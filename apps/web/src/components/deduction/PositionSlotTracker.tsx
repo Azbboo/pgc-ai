@@ -6,7 +6,7 @@ import { ArrowRightLeft, CheckSquare, Radio, ShieldAlert, Trash2, X } from "luci
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, safeDiv } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type { PositionSlot } from "@/types/terminal";
 
 const THREE_QUESTIONS = [
@@ -26,12 +26,12 @@ function signalMeta(signal: string) {
 /** High-density 5-Slot Watch Plan tailored for the Right Action Cockpit. */
 export function PositionSlotTracker() {
   const slots = useTerminalStore((s) => s.slots);
-  const liveTicks = useTerminalStore((s) => s.liveTicks);
+  const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
   const sopRegime = useTerminalStore((s) => s.sopRegime);
   const sopTheme = useTerminalStore((s) => s.sopTheme);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const tradeLogs = useTerminalStore((s) => s.tradeLogs);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const pushToast = useTerminalStore((s) => s.pushToast);

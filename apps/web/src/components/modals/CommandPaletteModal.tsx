@@ -29,7 +29,7 @@ import {
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { MarketSearchHit } from "@/types/terminal";
 
 interface PaletteCommand {
@@ -110,7 +110,7 @@ export function CommandPaletteModal() {
   const recentSymbols = useTerminalStore((s) => s.recentSymbols);
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 

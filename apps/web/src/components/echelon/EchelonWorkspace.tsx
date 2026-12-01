@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { FolderPlus, GitBranch, Layers, Network, TrendingUp } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct } from "@/lib/formatters";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { EchelonResponse } from "@/types/terminal";
 import { CapitalSankeyChart } from "./CapitalSankeyChart";
 import { LadderFunnelMap } from "./LadderFunnelMap";
@@ -27,7 +27,7 @@ export function EchelonWorkspace() {
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const setSopFields = useTerminalStore((s) => s.setSopFields);

@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -24,7 +25,7 @@ import {
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, fmtRatio } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type {
   ChartLayoutMode,
   KlineMarkerItem,
@@ -37,9 +38,16 @@ import type {
 import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
 import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
 import { KlineMarkerCard } from "./KlineMarkerCard";
-import { MultiChartMonitor } from "./MultiChartMonitor";
 import { ProKlineChart } from "./ProKlineChart";
-import { RiskSandboxCard } from "./RiskSandboxCard";
+
+const MultiChartMonitor = dynamic(
+  () => import("./MultiChartMonitor").then((m) => m.MultiChartMonitor),
+  { ssr: false }
+);
+const RiskSandboxCard = dynamic(
+  () => import("./RiskSandboxCard").then((m) => m.RiskSandboxCard),
+  { ssr: false }
+);
 
 const VIEW_LABELS: Record<WorkstationView, string> = {
   watch: "实盘看盘",
@@ -107,15 +115,15 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const customTargetPrice = useTerminalStore((s) => s.customTargetPrice);
   const setCustomPrices = useTerminalStore((s) => s.setCustomPrices);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const liveTicks = useTerminalStore((s) => s.liveTicks);
-  const tickFlash = useTerminalStore((s) => s.tickFlash);
+  const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
+  const tickFlash = useRealtimeTickStore((s) => s.tickFlash);
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
   const researchPool = useTerminalStore((s) => s.researchPool);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const setRightTab = useTerminalStore((s) => s.setRightTab);
   const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 

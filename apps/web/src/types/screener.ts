@@ -1,0 +1,378 @@
+import type { EmotionStageKey } from "./review";
+
+export interface VolumeScreenerItem {
+  symbol: string;
+  code: string;
+  name: string;
+  industry: string;
+  price: number;
+  pctChg: number;
+  volMult: number;
+  amountYi: number;
+  ma5: number;
+  boards: number;
+  firstTime: string;
+  signalTag: string;
+  reasonBrief: string;
+}
+
+export interface FirstBoardScreenerItem {
+  symbol: string;
+  code: string;
+  name: string;
+  industry: string;
+  sectorZtCount: number;
+  price: number;
+  pctChg: number;
+  firstTime: string;
+  fdAmountYi: number;
+  openTimes: number;
+  amountYi: number;
+  signalTag: string;
+  reasonBrief: string;
+}
+
+export interface PullbackScreenerItem {
+  symbol: string;
+  code: string;
+  name: string;
+  industry: string;
+  price: number;
+  pctChg: number;
+  amountYi: number;
+  firstBoardDate: string;
+  daysSinceFirstBoard: number;
+  shrinkRatio: number;
+  pullbackPct: number;
+  ma5: number;
+  ma10: number;
+  fbOpen: number;
+  fbHalfBody: number;
+  score: number;
+  signalTag: string;
+  reasonBrief: string;
+}
+
+export interface ScreenerResponse<T> {
+  trade_date: string;
+  total_scanned?: number;
+  total_first_boards?: number;
+  matched: number;
+  items: T[];
+}
+
+export interface ResearchPoolKeyPoint {
+  ok: boolean;
+  label: string;
+  detail: string;
+}
+
+export interface ResearchPoolItem {
+  pool_id: string;
+  symbol: string;
+  code: string;
+  name: string;
+  source_tag: string;
+  ai_grade: "S" | "A" | "B" | "AVOID";
+  pattern_label: string;
+  ai_summary: {
+    grade_label: string;
+    score: number;
+    industry: string;
+    sector_zt_count: number;
+    price: number;
+    pct_chg: number;
+    vol_mult: number;
+    ma5?: number;
+    ma10?: number;
+    peak_chip: number;
+    why_watch: string;
+    key_points: ResearchPoolKeyPoint[];
+    action_rule: string;
+  };
+  strike_low: number;
+  strike_high: number;
+  stop_price: number;
+  target_price: number;
+  rr_ratio: number;
+  analyzed_at: string;
+  ma5?: number;
+  ma10?: number;
+  peak_chip?: number;
+  plan_status?: "WATCH" | "READY" | "EXECUTED" | "AUDITED" | string;
+  planned_pct?: number;
+  source_strategy?: string;
+  added_trade_date?: string;
+  alerts_mounted?: boolean;
+  audit_t1_open_pct?: number | null;
+  audit_t1_high_pct?: number | null;
+  audit_t1_close_pct?: number | null;
+  audit_t3_close_pct?: number | null;
+  audit_note?: string;
+}
+
+
+// ============================================================================
+// PGC-AI v7.0 6-Strategy Arena, Multi-Horizon Verification & Self-Evolving Agent
+// ============================================================================
+
+export type StrategyId =
+  | "vol_breakout"
+  | "first_board"
+  | "first_board_pullback"
+  | "mainline_leader_dip"
+  | "weak_to_strong"
+  | "hotmoney_resonance";
+
+export interface StrategyQuadrantSpec {
+  x_label: string;
+  y_label: string;
+  sweet_x: [number, number];
+  sweet_y: [number, number];
+  sweet_label: string;
+}
+
+export interface StrategyArenaSummaryItem {
+  strategy_id: StrategyId;
+  name: string;
+  short_name: string;
+  tagline: string;
+  version_id: string;
+  version_tag: string;
+  suitability: string;
+  suit_tone: "up" | "gold" | "optic" | "down";
+  win_rate: number;
+  meat_rate: number;
+  avg_close_pct: number;
+  big_noodle_rate: number;
+  portfolio_return_pct: number;
+  verified_picks: number;
+  stage_win_rate: number;
+  stage_avg_pct: number;
+}
+
+export interface StrategyArenaPickItem {
+  symbol: string;
+  code: string;
+  name: string;
+  industry: string;
+  price: number;
+  pct_chg: number;
+  amount_yi: number;
+  score: number;
+  grade: "S" | "A" | "B";
+  rank_idx: number;
+  emotion_stage: EmotionStageKey;
+  emotion_temp: number;
+  sector_zt_count: number;
+  signal_tag: string;
+  reason_brief: string;
+  quadrant: {
+    x: number;
+    y: number;
+    size: number;
+    sweet: boolean;
+  };
+  factors: Record<string, unknown>;
+  levels: {
+    strike_low: number;
+    strike_high: number;
+    stop_price: number;
+    target_price: number;
+    rr_ratio: number;
+    ma5: number;
+    ma10: number;
+  };
+}
+
+export interface StrategyArenaPayload {
+  trade_date: string;
+  history_days: number;
+  total_scanned: number;
+  emotion: {
+    stage_key: EmotionStageKey;
+    stage_label: string;
+    temp: number;
+    position_cap_pct: number;
+    today_banner: string;
+    stage_blocked: boolean;
+  };
+  pending_proposals: number;
+  selected_strategy: {
+    strategy_id: StrategyId;
+    name: string;
+    short_name: string;
+    tagline: string;
+    best_stages: EmotionStageKey[];
+    quadrant: StrategyQuadrantSpec;
+  };
+  active_params: Record<string, unknown>;
+  strategies: StrategyArenaSummaryItem[];
+  items: StrategyArenaPickItem[];
+}
+
+export interface StrategyEquityPoint {
+  trade_date: string;
+  mmdd: string;
+  stage_key: EmotionStageKey;
+  stage_label: string;
+  temp: number;
+  pos_cap_pct: number;
+  picks_count: number;
+  day_signal_pct: number;
+  disc_return_pct: number;
+  disc_equity_wan: number;
+  raw_return_pct: number;
+  sh_return_pct: number;
+  cy_return_pct: number;
+}
+
+export interface StrategyLeaderboardRow {
+  version_id: string;
+  strategy_id: StrategyId;
+  strategy_name: string;
+  short_name: string;
+  version_tag: string;
+  status: "ACTIVE" | "SHADOW" | "ARCHIVED";
+  verified_picks: number;
+  win_rate: number;
+  meat_rate: number;
+  avg_open_pct: number;
+  avg_high_pct: number;
+  avg_close_pct: number;
+  avg_t3_pct: number;
+  avg_t5_pct: number;
+  profit_loss_ratio: number;
+  big_noodle_rate: number;
+  portfolio_return_pct: number;
+  portfolio_final_wan: number;
+  portfolio_max_dd_pct: number;
+  unconstrained_return_pct: number;
+  saved_dd_pct: number;
+}
+
+export interface StrategyStageCell {
+  stage_key: EmotionStageKey;
+  stage_label: string;
+  count: number;
+  win_rate: number;
+  avg_close_pct: number;
+  noodle_rate: number;
+  advice: string;
+}
+
+export interface StrategyPerformancePayload {
+  window_days: number;
+  start_date?: string;
+  end_date?: string;
+  emotion_stages: Array<{ key: EmotionStageKey; label: string; cap_pct: number }>;
+  leaderboard: StrategyLeaderboardRow[];
+  equity_series: Array<{
+    version_id: string;
+    strategy_id: StrategyId;
+    label: string;
+    status: "ACTIVE" | "SHADOW" | "ARCHIVED";
+    points: StrategyEquityPoint[];
+  }>;
+  benchmark_curve: StrategyEquityPoint[];
+  heatmap: Array<{
+    strategy_id: StrategyId;
+    strategy_name: string;
+    version_tag: string;
+    cells: StrategyStageCell[];
+  }>;
+}
+
+export interface StrategyHistoryItem {
+  trade_date: string;
+  strategy_id: StrategyId;
+  strategy_name: string;
+  symbol: string;
+  code: string;
+  name: string;
+  industry: string;
+  rank_idx: number;
+  score: number;
+  grade: string;
+  entry_close: number;
+  pct_chg: number;
+  amount_yi: number;
+  emotion_stage: EmotionStageKey;
+  emotion_label: string;
+  emotion_temp: number;
+  sector_zt_count: number;
+  reason_brief: string;
+  next_trade_date: string | null;
+  next_open_pct: number | null;
+  next_high_pct: number | null;
+  next_close_pct: number | null;
+  t3_max_pct: number | null;
+  t3_close_pct: number | null;
+  t5_max_pct: number | null;
+  t5_close_pct: number | null;
+  is_big_noodle: boolean;
+  outcome_status: "PENDING" | "PARTIAL" | "COMPLETE";
+}
+
+export interface StrategyVersionRecord {
+  version_id: string;
+  strategy_id: StrategyId;
+  strategy_name: string;
+  version_tag: string;
+  parent_version_id: string;
+  status: "ACTIVE" | "SHADOW" | "ARCHIVED";
+  params: Record<string, unknown>;
+  summary: Record<string, unknown>;
+  change_note: string;
+  created_at: string;
+  promoted_at: string;
+}
+
+export interface StrategyEvolutionProposal {
+  proposal_id: string;
+  trade_date: string;
+  strategy_id: StrategyId;
+  strategy_name: string;
+  base_version_id: string;
+  proposed_version_tag: string;
+  title: string;
+  diagnosis_text: string;
+  diff_items: Array<{ field: string; old: string; new: string }>;
+  proposed_params: Record<string, unknown>;
+  baseline_metrics: {
+    verified_picks: number;
+    win_rate: number;
+    avg_close_pct: number;
+    big_noodle_rate: number;
+    portfolio_return_pct: number;
+    portfolio_max_dd_pct: number;
+  };
+  proposed_metrics: {
+    verified_picks: number;
+    win_rate: number;
+    avg_close_pct: number;
+    big_noodle_rate: number;
+    portfolio_return_pct: number;
+    portfolio_max_dd_pct: number;
+  };
+  attribution: {
+    win_traits: string[];
+    loss_traits: string[];
+    top_winners: Array<{ trade_date: string; symbol: string; name: string; next_close_pct: number }>;
+    top_noodles: Array<{ trade_date: string; symbol: string; name: string; next_close_pct: number }>;
+  };
+  status: "PROPOSED" | "SHADOW" | "ADOPTED" | "DISMISSED";
+  shadow_version_id: string;
+  engine_mode: string;
+  created_at: string;
+}
+
+export interface StrategyEvolutionPayload {
+  latest_trade_date: string;
+  history_days: number;
+  overall_brief: string;
+  pending_count: number;
+  proposals: StrategyEvolutionProposal[];
+  shadow_versions: StrategyVersionRecord[];
+  version_tree: StrategyVersionRecord[];
+}

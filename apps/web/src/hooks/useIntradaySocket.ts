@@ -2,17 +2,17 @@
 
 import { useEffect, useRef } from "react";
 import { WS_BASE } from "@/lib/api";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 
 /** Real-time WebSocket client pushing live quotes, radar flashes, AI Sentinel cards & monitor rule alerts. */
 export function useIntradaySocket() {
-  const streamMode = useTerminalStore((s) => s.streamMode);
-  const authUserId = useTerminalStore((s) => s.authUser?.user_id ?? null);
-  const setWsStatus = useTerminalStore((s) => s.setWsStatus);
-  const applyLiveTicks = useTerminalStore((s) => s.applyLiveTicks);
-  const pushLiveFlash = useTerminalStore((s) => s.pushLiveFlash);
-  const pushSentinel = useTerminalStore((s) => s.pushSentinel);
-  const pushRuleAlert = useTerminalStore((s) => s.pushRuleAlert);
+  const streamMode = useRealtimeTickStore((s) => s.streamMode);
+  const authUserId = useAuthStore((s) => s.authUser?.user_id ?? null);
+  const setWsStatus = useRealtimeTickStore((s) => s.setWsStatus);
+  const applyLiveTicks = useRealtimeTickStore((s) => s.applyLiveTicks);
+  const pushLiveFlash = useRealtimeTickStore((s) => s.pushLiveFlash);
+  const pushSentinel = useRealtimeTickStore((s) => s.pushSentinel);
+  const pushRuleAlert = useRealtimeTickStore((s) => s.pushRuleAlert);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const lastToastRef = useRef<Record<string, number>>({});

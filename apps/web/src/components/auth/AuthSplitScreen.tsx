@@ -24,7 +24,7 @@ import {
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { api } from "@/lib/api";
 import { sanitizeNextUrl } from "@/lib/authRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 
 interface PasswordStrength {
   score: 0 | 1 | 2 | 3 | 4;
@@ -244,8 +244,8 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
 
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
-  const authUser = useTerminalStore((s) => s.authUser);
-  const setAuth = useTerminalStore((s) => s.setAuth);
+  const authUser = useAuthStore((s) => s.authUser);
+  const setAuth = useAuthStore((s) => s.setAuth);
   const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
   const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);

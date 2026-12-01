@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 
 /**
  * Global Floating Stock Right-Click Context Menu:
@@ -34,7 +34,7 @@ export function StockContextMenu() {
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const setSopFields = useTerminalStore((s) => s.setSopFields);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 

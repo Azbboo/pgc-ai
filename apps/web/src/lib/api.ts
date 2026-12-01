@@ -1,5 +1,5 @@
+import type { components as ApiContractComponents } from "@pgc-ai/api-contract";
 import type {
-  AuctionJudgeResponse,
   AuctionScanItem,
   AuthUser,
   DailyReviewSummaryPayload,
@@ -40,6 +40,13 @@ import type {
   VolumeScreenerItem,
   WatchlistPayload,
 } from "@/types/terminal";
+
+type ApiSchemas = ApiContractComponents["schemas"];
+export type AgentConfigContract = ApiSchemas["AgentConfigResponse"];
+export type LogoutContract = ApiSchemas["LogoutResponse"];
+export type AuctionJudgeContractRequest = ApiSchemas["AuctionJudgeRequest"];
+export type AuctionJudgeContractResponse = ApiSchemas["AuctionJudgeResponse"];
+export type HealthContractResponse = ApiSchemas["HealthResponse"];
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8000/api/v1";
@@ -254,21 +261,16 @@ export const api = {
     }),
 
   // Stock AI Agents
-  agentConfig: () =>
-    request<{
-      llm_configured: boolean;
-      base_url: string;
-      model: string;
-      engine_mode: string;
-    }>("/agents/config"),
+  agentConfig: () => request<AgentConfigContract>("/agents/config"),
   updateAgentConfig: (
     token: string,
     payload: { base_url?: string; model?: string; api_key?: string }
   ) =>
-    request<{ llm_configured: boolean; base_url: string; model: string; engine_mode: string }>(
-      "/agents/config",
-      { method: "PUT", token, body: JSON.stringify(payload) }
-    ),
+    request<AgentConfigContract>("/agents/config", {
+      method: "PUT",
+      token,
+      body: JSON.stringify(payload),
+    }),
   diagnoseStock: (token: string | null, symbol: string, question: string) =>
     request<{ agent: string; symbol: string; name: string; engine: string; content: string }>(
       "/agents/diagnose",
@@ -297,12 +299,8 @@ export const api = {
     ),
   echelonBoardLadder: (tradeDate: string) =>
     request<EchelonResponse>(`/echelon/board-ladder?trade_date=${encodeURIComponent(tradeDate)}`),
-  auctionJudge: (payload: {
-    high_leader_open: "mid" | "strong" | "nuke";
-    core_undertake: "mid" | "strong" | "nuke";
-    est_turnover: "mid" | "strong" | "nuke";
-  }) =>
-    request<AuctionJudgeResponse>("/deduction/auction-judge", {
+  auctionJudge: (payload: AuctionJudgeContractRequest) =>
+    request<AuctionJudgeContractResponse>("/deduction/auction-judge", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -327,7 +325,7 @@ export const api = {
       method: "POST",
     }),
   logout: () =>
-    request<{ status: string; message: string }>("/auth/logout", {
+    request<LogoutContract>("/auth/logout", {
       method: "POST",
     }),
   me: (token?: string | null) => request<{ user: AuthUser }>("/auth/me", { token }),

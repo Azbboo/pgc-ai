@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct } from "@/lib/formatters";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { IntelLhbSeat, IntelStockDossier } from "@/types/terminal";
 
 function crowdingBadgeCls(tone: string) {
@@ -49,7 +49,7 @@ export function StockIntelTab({
   onAskIntelDiagnose: (question: string) => void;
 }) {
   const activeSymbol = useTerminalStore((s) => s.activeSymbol);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const [dossier, setDossier] = useState<IntelStockDossier | null>(null);

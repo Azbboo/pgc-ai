@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  CategoryScale,
   Chart,
   Filler,
   Legend,
@@ -9,30 +10,22 @@ import {
   LineController,
   LineElement,
   PointElement,
-  CategoryScale,
   Tooltip,
 } from "chart.js";
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  ArrowUpDown,
-  Compass,
-  Flame,
-  FolderPlus,
-  LineChart,
-  Newspaper,
-  Radio,
-  RefreshCw,
-  Search,
-  Zap,
-} from "lucide-react";
-import { ChartSkeleton, TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
+import { ArrowLeft, Compass, Flame, LineChart, RefreshCw } from "lucide-react";
+import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
 import { api } from "@/lib/api";
-import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { useTerminalStore } from "@/stores/useTerminalStore";
-import type { ThemeRadarBoardPayload, ThemeRadarDetailPayload, WorkstationView } from "@/types/terminal";
+import { fmtPct } from "@/lib/formatters";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import type {
+  ThemeRadarBoardPayload,
+  ThemeRadarDetailPayload,
+  WorkstationView,
+} from "@/types/terminal";
+import { ThemeConstituentsTable } from "./ThemeConstituentsTable";
 import { ThemeQuadrantChart } from "./ThemeQuadrantChart";
+import { ThemeRadarListPane, type ThemeSortKey } from "./ThemeRadarListPane";
+import { ThemeRadarRightPane } from "./ThemeRadarRightPane";
 
 const VIEW_LABELS: Record<WorkstationView, string> = {
   watch: "实盘看盘",
@@ -42,31 +35,23 @@ const VIEW_LABELS: Record<WorkstationView, string> = {
   review: "盘后复盘",
 };
 
-Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Tooltip, Legend, Filler);
-
-type SortKey = "strength" | "pct_chg" | "chg_speed" | "main_net";
-
-const SORT_OPTIONS: Array<{ id: SortKey; label: string }> = [
-  { id: "strength", label: "强度" },
-  { id: "pct_chg", label: "涨幅" },
-  { id: "chg_speed", label: "5分涨速" },
-  { id: "main_net", label: "主力净额" },
-];
+Chart.register(
+  LineController,
+  LineElement,
+  PointElement,
+  LinearScale,
+  CategoryScale,
+  Tooltip,
+  Legend,
+  Filler
+);
 
 const CURVE_COLORS = ["#f23645", "#38bdf8", "#f59e0b"];
 
-function roleBadgeStyle(role: string) {
-  if (role === "前排领涨") return "bg-up/15 text-up border-up/40";
-  if (role === "容量中军") return "bg-optic/15 text-optic border-optic/40";
-  if (role === "强势助攻") return "bg-gold/15 text-gold border-gold/40";
-  if (role === "炸板警示" || role === "午后跟风") return "bg-purpleWarn/15 text-purpleWarn border-purpleWarn/40";
-  return "bg-subtle text-ink2 border-hairline";
-}
-
-/** Redesigned v4.0 Locked 3-Pane Real-Time Theme Wind-Mouth Monitor (Zero Report Clutter). */
+/** Locked 3-Pane Real-Time Theme Wind-Mouth Monitor (全市场题材风口实盘监控). */
 export function ThemeRadarWorkstation() {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const openDualCompare = useTerminalStore((s) => s.openDualCompare);
@@ -80,7 +65,7 @@ export function ThemeRadarWorkstation() {
   const setSopFields = useTerminalStore((s) => s.setSopFields);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
-  const [sortBy, setSortBy] = useState<SortKey>("strength");
+  const [sortBy, setSortBy] = useState<ThemeSortKey>("strength");
   const [searchQ, setSearchQ] = useState("");
   const [board, setBoard] = useState<ThemeRadarBoardPayload | null>(null);
   const [selectedSym, setSelectedSym] = useState<string>("");
@@ -113,7 +98,6 @@ export function ThemeRadarWorkstation() {
     return copy;
   }, [detail?.constituents, cSortCol, cSortAsc]);
 
-  // Cross-view jump: auto-filter & lock onto jumped theme sector from 盘后复盘
   useEffect(() => {
     if (!targetThemeQuery) return;
     setSearchQ(targetThemeQuery);
@@ -158,7 +142,6 @@ export function ThemeRadarWorkstation() {
     };
   }, [selectedSym]);
 
-  // Render real 5-minute intraday comparison chart
   useEffect(() => {
     const canvas = canvasRef.current;
     if (centerChartMode !== "intraday" || !canvas || !detail) return;
@@ -255,7 +238,11 @@ export function ThemeRadarWorkstation() {
 
   const handleQuickPool = async (symbol: string, name: string) => {
     try {
-      const updated = await api.addResearchPool(accessToken, [symbol], `题材风口·${detail?.theme_name || "主线"}`);
+      const updated = await api.addResearchPool(
+        accessToken,
+        [symbol],
+        `题材风口·${detail?.theme_name || "主线"}`
+      );
       setResearchPool(updated);
       const clean = symbol.toUpperCase();
       if (!sopPicks.includes(clean)) {
@@ -268,11 +255,9 @@ export function ThemeRadarWorkstation() {
   };
 
   const summary = board?.market_summary;
-  const maxStrength = Math.max(1, ...(board?.themes.map((t) => t.strength) ?? [1]));
 
   return (
     <div className="flex flex-col bg-app lg:h-[calc(100vh-44px)] lg:overflow-hidden">
-      {/* Top Compact Market Wind-Mouth Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           {previousView && previousView !== "theme" && (
@@ -331,90 +316,18 @@ export function ThemeRadarWorkstation() {
         </button>
       </div>
 
-      {/* Main Locked 3-Pane Split */}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
-        {/* LEFT PANE: Sortable Real Themes List */}
-        <aside className="flex w-full shrink-0 flex-col border-b border-hairline bg-rail lg:w-[295px] lg:border-b-0 lg:border-r">
-          <div className="space-y-2 border-b border-hairline p-2.5">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink2" />
-              <input
-                value={searchQ}
-                onChange={(e) => setSearchQ(e.target.value)}
-                placeholder="筛选题材名称..."
-                className="h-7 w-full rounded border border-hairline bg-panel pl-8 pr-2 text-xs text-ink1 outline-none focus:border-optic"
-              />
-            </div>
-            <div className="grid grid-cols-4 gap-1 rounded bg-subtle p-0.5 text-[11px]">
-              {SORT_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setSortBy(opt.id)}
-                  className={`rounded py-1 font-medium transition-colors ${
-                    sortBy === opt.id ? "bg-panel text-ink1 font-semibold" : "text-ink2 hover:text-ink1"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+        <ThemeRadarListPane
+          themes={board?.themes ?? []}
+          selectedSym={selectedSym}
+          searchQ={searchQ}
+          sortBy={sortBy}
+          onSearchChange={setSearchQ}
+          onSortChange={setSortBy}
+          onSelectTheme={setSelectedSym}
+        />
 
-          <div className="max-h-72 flex-1 divide-y divide-hairline overflow-y-auto lg:max-h-none">
-            {(board?.themes ?? []).map((t, idx) => {
-              const active = t.theme_symbol === selectedSym;
-              const barPct = Math.min(100, Math.round((t.strength / maxStrength) * 100));
-              return (
-                <button
-                  key={t.theme_symbol}
-                  type="button"
-                  onClick={() => setSelectedSym(t.theme_symbol)}
-                  className={`flex w-full flex-col gap-1 px-3 py-2 text-left transition-colors ${
-                    active ? "bg-optic/10 border-l-2 border-l-optic" : "hover:bg-subtle/70"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className={`font-mono-num flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
-                          idx < 3 ? "bg-up/20 text-up" : "bg-subtle text-ink2"
-                        }`}
-                      >
-                        {idx + 1}
-                      </span>
-                      <span className="truncate text-xs font-semibold text-ink1">{t.theme_name}</span>
-                    </div>
-                    <span className={`font-mono-num shrink-0 text-xs font-bold ${t.pct_chg >= 0 ? "text-up" : "text-down"}`}>
-                      {fmtPct(t.pct_chg)}
-                    </span>
-                  </div>
-
-                  <div className="font-mono-num flex items-center justify-between text-[10px] text-ink2">
-                    <div className="flex items-center gap-1.5">
-                      {t.zt_count > 0 && (
-                        <span className="rounded bg-up/15 px-1 text-up">{t.zt_count}涨停</span>
-                      )}
-                      <span>净流 {t.main_net_yi >= 0 ? "+" : ""}{t.main_net_yi.toFixed(1)}亿</span>
-                    </div>
-                    <span>涨速 {t.chg_speed >= 0 ? "+" : ""}{t.chg_speed.toFixed(2)}</span>
-                  </div>
-
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-subtle">
-                    <div
-                      className={`h-full rounded-full ${t.pct_chg >= 0 ? "bg-up/75" : "bg-down/75"}`}
-                      style={{ width: `${barPct}%` }}
-                    />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-
-        {/* CENTER PANE: Selected Theme 5-Min Intraday Curve + Real Constituent Stocks */}
         <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Upper: Toggleable Theme Quadrant Star Map (One-Chart #2) <-> 5-Min Intraday Curve */}
           <div className="flex h-[288px] shrink-0 flex-col border-b border-hairline bg-panel p-3">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
@@ -479,7 +392,7 @@ export function ThemeRadarWorkstation() {
                   themes={board?.themes ?? []}
                   selectedSym={selectedSym}
                   opticTheme={opticTheme}
-                  onSelectTheme={(tsym) => setSelectedSym(tsym)}
+                  onSelectTheme={setSelectedSym}
                 />
               ) : detail && detail.intraday.minutes.length > 0 ? (
                 <canvas ref={canvasRef} />
@@ -493,420 +406,30 @@ export function ThemeRadarWorkstation() {
             </div>
           </div>
 
-          {/* Middle Strip: Matched Theme Catalyst Logic & Popularity Resonance */}
-          {detail && ((detail.catalysts?.length ?? 0) > 0 || (detail.hot_stocks?.length ?? 0) > 0) && (
-            <div className="shrink-0 space-y-1.5 border-b border-hairline bg-rail/80 px-3 py-2 text-[11px]">
-              {(detail.catalysts?.length ?? 0) > 0 && (
-                <div className="flex items-start gap-2">
-                  <span className="mt-0.5 shrink-0 rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
-                    催化逻辑
-                  </span>
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    {detail.catalysts!.slice(0, 2).map((cat) => (
-                      <div key={cat.news_id} className="truncate text-ink1" title={cat.summary || cat.title}>
-                        <span className="font-mono-num mr-1.5 text-[10px] text-ink2">{cat.pub_time}</span>
-                        <span className="font-medium">{cat.title}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {(detail.hot_stocks?.length ?? 0) > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="shrink-0 text-[10px] font-semibold text-ink2">
-                    板块人气聚焦（{detail.hot_count ?? 0}只
-                    {(detail.crowded_count ?? 0) > 0 ? ` · ${detail.crowded_count}只高拥挤预警` : ""}）：
-                  </span>
-                  {detail.hot_stocks!.map((hs) => (
-                    <button
-                      key={hs.symbol}
-                      type="button"
-                      onClick={() =>
-                        selectStock(hs.symbol, true, {
-                          title: `${detail.theme_name} 人气焦点`,
-                          items: detail.hot_stocks!.map((x) => ({
-                            symbol: x.symbol,
-                            name: x.name,
-                            tag: `#${x.rank_num} ${x.signal_label}`,
-                          })),
-                        })
-                      }
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: hs.symbol, name: hs.name });
-                      }}
-                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors hover:border-optic ${
-                        hs.signal_tone === "warn"
-                          ? "border-purpleWarn/50 bg-purpleWarn/12 text-purpleWarn"
-                          : hs.signal_tone === "up"
-                          ? "border-up/40 bg-up/12 text-up"
-                          : "border-hairline bg-panel text-ink1"
-                      }`}
-                    >
-                      <span className="font-mono-num">#{hs.rank_num}</span>
-                      <span>{hs.name}</span>
-                      <span className="opacity-80">· {hs.signal_label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Lower: Real Constituent Stocks Table */}
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
-            <div className="mb-2 flex items-center justify-between text-xs">
-              <span className="font-bold text-ink1">
-                板块真实成分股阵型（前排领涨 · 容量中军 · 强势助攻 · 炸板警示）
-              </span>
-              <span className="font-mono-num text-[11px] text-ink2">
-                展示前 {detail?.constituents.length ?? 0} 只核心标的
-              </span>
-            </div>
-
-            <div className="panel-card flex-1 overflow-auto">
-              <table className="w-full min-w-[640px] text-left text-xs">
-                <thead className="sticky top-0 z-10 border-b border-hairline bg-subtle text-[11px] text-ink2">
-                  <tr>
-                    <th className="px-3 py-2 font-medium">阵型定位</th>
-                    <th className="px-3 py-2 font-medium">股票名称 / 代码</th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      <button
-                        type="button"
-                        onClick={() => toggleCSort("pctChg")}
-                        className={`inline-flex items-center justify-end gap-1 transition-colors hover:text-ink1 ${
-                          cSortCol === "pctChg" ? "font-bold text-optic" : ""
-                        }`}
-                      >
-                        现价 / 涨幅
-                        {cSortCol === "pctChg" ? (
-                          cSortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                        ) : (
-                          <ArrowUpDown className="h-3 w-3 opacity-45" />
-                        )}
-                      </button>
-                    </th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      <button
-                        type="button"
-                        onClick={() => toggleCSort("amountYi")}
-                        className={`inline-flex items-center justify-end gap-1 transition-colors hover:text-ink1 ${
-                          cSortCol === "amountYi" ? "font-bold text-optic" : ""
-                        }`}
-                      >
-                        成交额
-                        {cSortCol === "amountYi" ? (
-                          cSortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                        ) : (
-                          <ArrowUpDown className="h-3 w-3 opacity-45" />
-                        )}
-                      </button>
-                    </th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      <button
-                        type="button"
-                        onClick={() => toggleCSort("boards")}
-                        className={`inline-flex items-center justify-end gap-1 transition-colors hover:text-ink1 ${
-                          cSortCol === "boards" ? "font-bold text-optic" : ""
-                        }`}
-                      >
-                        连板 / 首封 / 封单
-                        {cSortCol === "boards" ? (
-                          cSortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-                        ) : (
-                          <ArrowUpDown className="h-3 w-3 opacity-45" />
-                        )}
-                      </button>
-                    </th>
-                    <th className="px-3 py-2 text-right font-medium">操作</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-hairline">
-                  {loadingDetail && sortedConstituents.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="p-2">
-                        <TableRowsSkeleton rows={5} cols={5} compact />
-                      </td>
-                    </tr>
-                  ) : !detail || sortedConstituents.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-ink2">
-                        点击左侧题材查看真实成分股
-                      </td>
-                    </tr>
-                  ) : (
-                    sortedConstituents.map((c) => {
-                      const constituentQueue = {
-                        title: `${detail.theme_name} 成分股阵型`,
-                        items: sortedConstituents.map((x) => ({
-                          symbol: x.symbol,
-                          name: x.name,
-                          tag: x.boards > 0 ? `${x.boards}板 · ${x.roleGroup}` : x.roleGroup,
-                        })),
-                      };
-                      return (
-                      <tr
-                        key={c.symbol}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: c.symbol, name: c.name });
-                        }}
-                        className="group transition-colors duration-150 hover:bg-subtle/60"
-                      >
-                        <td className="px-3 py-2">
-                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${roleBadgeStyle(c.roleGroup)}`}>
-                            {c.roleGroup}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2">
-                          <button
-                            type="button"
-                            onClick={() => selectStock(c.symbol, true, constituentQueue)}
-                            className="font-bold text-ink1 hover:text-optic"
-                          >
-                            {c.name}
-                          </button>
-                          <span className="font-mono-num ml-1.5 text-[10px] text-ink2">{c.code}</span>
-                        </td>
-                        <td className="font-mono-num px-3 py-2 text-right">
-                          <span className="mr-1.5 font-semibold text-ink1">{fmtPrice(c.price)}</span>
-                          <span className={c.pctChg >= 0 ? "text-up font-bold" : "text-down font-bold"}>
-                            {fmtPct(c.pctChg)}
-                          </span>
-                        </td>
-                        <td className="font-mono-num px-3 py-2 text-right text-ink2">
-                          {c.amountYi.toFixed(1)}亿
-                        </td>
-                        <td className="font-mono-num px-3 py-2 text-right text-[11px]">
-                          {c.boards > 0 ? (
-                            <span className="text-up font-semibold">
-                              {c.boards}板 · {c.firstTime || "—"} · 封{c.fdAmountYi.toFixed(1)}亿
-                            </span>
-                          ) : c.isBreak ? (
-                            <span className="text-purpleWarn">盘中炸板</span>
-                          ) : (
-                            <span className="text-ink2">—</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openDualCompare(c.symbol)}
-                              className="rounded border border-hairline bg-subtle/80 px-1.5 py-0.5 text-[10px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-optic/60 hover:text-optic group-hover:opacity-100"
-                            >
-                              对比
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openDrillModal({ symbol: c.symbol, mode: "target" })}
-                              className="rounded border border-hairline bg-subtle/80 px-1.5 py-0.5 text-[10px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-gold/60 hover:text-gold group-hover:opacity-100"
-                            >
-                              练盘
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => selectStock(c.symbol, true, constituentQueue)}
-                              className="rounded border border-hairline bg-subtle px-2 py-0.5 text-[11px] text-ink1 hover:border-optic"
-                            >
-                              看K线
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleQuickPool(c.symbol, c.name)}
-                              className="rounded bg-optic/15 px-2 py-0.5 text-[11px] text-optic hover:bg-optic hover:text-slate-950"
-                            >
-                              +入池
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );})
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <ThemeConstituentsTable
+            detail={detail}
+            sortedConstituents={sortedConstituents}
+            loadingDetail={loadingDetail}
+            cSortCol={cSortCol}
+            cSortAsc={cSortAsc}
+            onToggleSort={toggleCSort}
+            onSelectStock={selectStock}
+            onOpenContextMenu={openStockContextMenu}
+            onOpenDualCompare={openDualCompare}
+            onOpenDrill={(symbol) => openDrillModal({ symbol, mode: "target" })}
+            onQuickPool={(sym, nm) => void handleQuickPool(sym, nm)}
+          />
         </section>
 
-        {/* RIGHT PANE: Real 5-Min Intraday Anomaly Timeline, Wind-Mouth Leaders & Catalyst News */}
-        <aside className="flex w-full shrink-0 flex-col border-t border-hairline bg-rail lg:w-[320px] lg:border-l lg:border-t-0">
-          <div className="grid grid-cols-3 border-b border-hairline bg-panel text-[11px]">
-            <button
-              type="button"
-              onClick={() => setRightTab("timeline")}
-              className={`flex items-center justify-center gap-1 whitespace-nowrap py-2.5 font-semibold transition-colors ${
-                rightTab === "timeline"
-                  ? "border-b-2 border-optic text-optic"
-                  : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              <Radio className="h-3 w-3" />
-              异动时间轴
-            </button>
-            <button
-              type="button"
-              onClick={() => setRightTab("leaders")}
-              className={`flex items-center justify-center gap-1 whitespace-nowrap py-2.5 font-semibold transition-colors ${
-                rightTab === "leaders"
-                  ? "border-b-2 border-up text-up"
-                  : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              <Zap className="h-3 w-3" />
-              风口龙头
-            </button>
-            <button
-              type="button"
-              onClick={() => setRightTab("catalysts")}
-              className={`flex items-center justify-center gap-1 whitespace-nowrap py-2.5 font-semibold transition-colors ${
-                rightTab === "catalysts"
-                  ? "border-b-2 border-gold text-gold"
-                  : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              <Newspaper className="h-3 w-3" />
-              催化快讯
-            </button>
-          </div>
-
-          <div className="max-h-80 flex-1 divide-y divide-hairline overflow-y-auto lg:max-h-none">
-            {rightTab === "timeline" ? (
-              (board?.timeline ?? []).length === 0 ? (
-                <div className="py-12 text-center text-xs text-ink2">暂无盘中分钟级异动记录</div>
-              ) : (
-                board!.timeline.map((ev) => (
-                  <button
-                    key={ev.id}
-                    type="button"
-                    onClick={() => setSelectedSym(ev.theme_symbol)}
-                    className="flex w-full items-start justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-subtle/70"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono-num text-[10px] text-ink2">{ev.time}</span>
-                        <span
-                          className={`rounded px-1 py-0.5 text-[10px] font-semibold ${
-                            ev.kind === "急拉点火"
-                              ? "bg-up/15 text-up"
-                              : ev.kind === "资金抽血"
-                              ? "bg-down/15 text-down"
-                              : "bg-gold/15 text-gold"
-                          }`}
-                        >
-                          {ev.kind}
-                        </span>
-                      </div>
-                      <div className="mt-1 truncate font-semibold text-ink1">{ev.theme_name}</div>
-                    </div>
-                    <span className={`font-mono-num shrink-0 font-bold ${ev.pct_chg >= 0 ? "text-up" : "text-down"}`}>
-                      {fmtPct(ev.pct_chg)}
-                    </span>
-                  </button>
-                ))
-              )
-            ) : rightTab === "leaders" ? (
-              (board?.wind_leaders ?? []).length === 0 ? (
-                <div className="py-12 text-center text-xs text-ink2">暂无风口龙头数据</div>
-              ) : (
-                board!.wind_leaders.map((wl) => (
-                  <div
-                    key={wl.symbol}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: wl.symbol, name: wl.name });
-                    }}
-                    className="space-y-1 px-3 py-2.5 text-xs hover:bg-subtle/50"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          selectStock(wl.symbol, true, {
-                            title: "全市场风口龙头",
-                            items: board!.wind_leaders.map((x) => ({
-                              symbol: x.symbol,
-                              name: x.name,
-                            })),
-                          })
-                        }
-                        className="font-bold text-ink1 hover:text-optic"
-                      >
-                        {wl.name}{" "}
-                        <span className="font-mono-num text-[10px] font-normal text-ink2">
-                          {wl.symbol.split(".")[0]}
-                        </span>
-                      </button>
-                      <span className={`font-mono-num font-bold ${wl.pct_chg >= 0 ? "text-up" : "text-down"}`}>
-                        {fmtPct(wl.pct_chg)}
-                      </span>
-                    </div>
-                    <div className="font-mono-num flex items-center justify-between text-[10px] text-ink2">
-                      <span>
-                        主力净流{" "}
-                        <b className={wl.main_net_yi >= 0 ? "text-up" : "text-down"}>
-                          {wl.main_net_yi >= 0 ? "+" : ""}
-                          {wl.main_net_yi.toFixed(2)}亿
-                        </b>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleQuickPool(wl.symbol, wl.name)}
-                        className="flex items-center gap-0.5 text-optic hover:underline"
-                      >
-                        <FolderPlus className="h-3 w-3" />
-                        入池分析
-                      </button>
-                    </div>
-                    {wl.themes && (
-                      <p className="line-clamp-1 text-[10px] text-ink2/90">{wl.themes}</p>
-                    )}
-                  </div>
-                ))
-              )
-            ) : (board?.catalyst_feed ?? []).length === 0 ? (
-              <div className="py-12 text-center text-xs text-ink2">暂无当日涨停逻辑与催化快讯</div>
-            ) : (
-              board!.catalyst_feed!.map((nw) => (
-                <div key={nw.news_id} className="space-y-1 px-3 py-2.5 text-xs hover:bg-subtle/50">
-                  <div className="flex items-center justify-between gap-1 text-[10px]">
-                    <div className="flex items-center gap-1">
-                      <span
-                        className={`rounded px-1 py-0.5 font-semibold ${
-                          nw.sentiment_tag === "风险提示"
-                            ? "bg-purpleWarn/15 text-purpleWarn"
-                            : "bg-optic/15 text-optic"
-                        }`}
-                      >
-                        {nw.source}
-                      </span>
-                      <span className="text-ink2">{nw.sentiment_tag}</span>
-                    </div>
-                    <span className="font-mono-num text-ink2">{nw.pub_time}</span>
-                  </div>
-                  <div className="font-semibold leading-snug text-ink1">{nw.title}</div>
-                  {nw.summary && nw.summary !== nw.title && (
-                    <p className="line-clamp-2 text-[10.5px] leading-relaxed text-ink2">{nw.summary}</p>
-                  )}
-                  {(nw.symbols?.length ?? 0) > 0 && (
-                    <div className="flex flex-wrap gap-1 pt-0.5">
-                      {nw.symbols!.slice(0, 3).map((sym) => (
-                        <button
-                          key={sym}
-                          type="button"
-                          onClick={() => selectStock(sym, true)}
-                          className="font-mono-num rounded border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-optic hover:border-optic"
-                        >
-                          {sym.split(".")[0]} ➔
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        </aside>
+        <ThemeRadarRightPane
+          board={board}
+          rightTab={rightTab}
+          onRightTabChange={setRightTab}
+          onSelectTheme={setSelectedSym}
+          onSelectStock={selectStock}
+          onOpenContextMenu={openStockContextMenu}
+          onQuickPool={(sym, nm) => void handleQuickPool(sym, nm)}
+        />
       </div>
     </div>
   );

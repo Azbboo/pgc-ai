@@ -5,12 +5,12 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Bot, RefreshCw, Settings, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 
 export function SettingsModal() {
   const open = useTerminalStore((s) => s.settingsModalOpen);
   const setOpen = useTerminalStore((s) => s.setSettingsModalOpen);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 

@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type {
   EmotionStageKey,
   StrategyEvolutionPayload,
@@ -50,7 +50,7 @@ export function StrategyEvolutionPanel({
   onEvolutionChanged,
 }: StrategyEvolutionPanelProps) {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const pushToast = useTerminalStore((s) => s.pushToast);

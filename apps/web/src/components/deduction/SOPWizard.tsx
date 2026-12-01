@@ -16,7 +16,7 @@ import {
 import { api } from "@/lib/api";
 import { copyTextSafe, fmtPct, fmtPrice } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { PlayScriptData } from "@/types/terminal";
 
 const REGIME_PRESETS = [
@@ -43,7 +43,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   const setSopFields = useTerminalStore((s) => s.setSopFields);
   const slots = useTerminalStore((s) => s.slots);
   const tradeLogs = useTerminalStore((s) => s.tradeLogs);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const pushToast = useTerminalStore((s) => s.pushToast);

@@ -18,7 +18,7 @@ import {
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, fmtRatio } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type {
   KlineMarkerItem,
   KlineMarkersPayload,
@@ -85,13 +85,13 @@ export function StockQuickViewModal() {
   const showKlineMarkers = useTerminalStore((s) => s.showKlineMarkers);
   const toggleKlineMarkers = useTerminalStore((s) => s.toggleKlineMarkers);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const liveTicks = useTerminalStore((s) => s.liveTicks);
+  const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const setSopFields = useTerminalStore((s) => s.setSopFields);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type {
   KlinePeriod,
   KlineRange,
@@ -147,8 +147,8 @@ function MultiChartTile({
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const showMA = useTerminalStore((s) => s.showMA);
   const subIndicator = useTerminalStore((s) => s.subIndicator);
-  const liveTicks = useTerminalStore((s) => s.liveTicks);
-  const tickFlash = useTerminalStore((s) => s.tickFlash);
+  const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
+  const tickFlash = useRealtimeTickStore((s) => s.tickFlash);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
 
   const [kdata, setKdata] = useState<UniversalKlineResponse | null>(null);
@@ -290,7 +290,7 @@ export function MultiChartMonitor() {
   const klinePeriod = useTerminalStore((s) => s.klinePeriod);
   const klineRange = useTerminalStore((s) => s.klineRange);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const liveTicks = useTerminalStore((s) => s.liveTicks);
+  const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const pushToast = useTerminalStore((s) => s.pushToast);

@@ -2,11 +2,11 @@
 
 PGC-AI 面向 A 股主线趋势与超短连板交易者，提供「实盘看盘三栏工作台、全市场 5,600+ A 股秒搜与多周期 K 线、题材异动雷达、6 策略赛马与自进化复盘、游资龙虎榜与情绪周期推演」一体化终端。
 
-> 当前处于**商业化多用户架构演进（Phase 0 → Phase 4）**阶段，详细架构决策见 [docs/adr/001-commercial-architecture.md](docs/adr/001-commercial-architecture.md)。
+> 已完成**商业化多用户架构演进（Phase 0 → Phase 4）**全阶段重构，详细架构决策见 [docs/adr/001-commercial-architecture.md](docs/adr/001-commercial-architecture.md)。
 
 ## 仓库结构
 
-- `apps/web`：Next.js 15 + React 19 + TypeScript Strict + Tailwind CSS + Zustand 前端工作台
+- `apps/web`：Next.js 15 App Router（持久化 44px 顶栏多路由 `/`、`/screener`、`/theme`、`/echelon`、`/review`）+ React 19 + TanStack Query + 切片化 Zustand 前端工作台
 - `packages/api-contract`：由 FastAPI 代码自动导出的 OpenAPI 3.1 权威契约与 TypeScript 类型定义
 - `services/quant-api`：Python 3.11+ + FastAPI + Pydantic v2 垂直领域量化与业务接口服务（支持 PostgreSQL + Alembic OLTP、Redis 缓存/Single-Flight/限流/PubSub 与 DuckDB 只读 OLAP 双层架构）
 - `services/quant-worker`：独立后台行情采集、情报同步、策略验真与规则评估 Worker（通过 Redis Pub/Sub 扇出至无状态 API 副本）

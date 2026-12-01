@@ -1,0 +1,240 @@
+// --- v5.0 Intelligence: Hot Popularity, Hot-Money LHB, Catalysts, Anomaly Redline & Forum Clips ---
+
+export interface IntelHotRankItem {
+  symbol: string;
+  code: string;
+  name: string;
+  rank_num: number;
+  rank_change: number;
+  heat_score: number;
+  heat_tag: string;
+  sources: string[];
+  price: number | null;
+  pct_chg: number | null;
+  boards: number;
+  lhb_profile: string;
+  lhb_net_yi: number | null;
+  signal_code: "LOW_RESONANCE" | "CROWDED_WARN" | "DIVERGENCE_WATCH" | "NEUTRAL";
+  signal_label: string;
+  crowd_score: number;
+  signal_tone: "up" | "warn" | "gold" | "neutral";
+  verdict_text: string;
+}
+
+export interface IntelHotRankBoard {
+  trade_date: string;
+  available_sources: Array<{ id: string; label: string }>;
+  items: IntelHotRankItem[];
+}
+
+export interface IntelLhbSeat {
+  side: "BUY" | "SELL";
+  seat_idx: number;
+  seat_name: string;
+  hot_money_tag: string;
+  seat_category: "HOT_MONEY" | "INSTITUTION" | "NORTHBOUND" | "RETAIL_QUANT" | "NORMAL";
+  buy_yi: number;
+  sell_yi: number;
+  net_yi: number;
+}
+
+export interface IntelLhbRecord {
+  trade_date: string;
+  reason: string;
+  close: number;
+  pct_chg: number;
+  buy_yi: number;
+  sell_yi: number;
+  net_yi: number;
+  seat_profile: string;
+  profile_note: string;
+}
+
+export interface IntelLhbDailyItem {
+  symbol: string;
+  code: string;
+  name: string;
+  reason: string;
+  close: number;
+  pct_chg: number;
+  buy_yi: number;
+  sell_yi: number;
+  net_yi: number;
+  seat_profile: string;
+  profile_note: string;
+  top_buy_tags: string[];
+  buy_seats: IntelLhbSeat[];
+  sell_seats: IntelLhbSeat[];
+}
+
+export interface IntelLhbDailyBoard {
+  trade_date: string;
+  items: IntelLhbDailyItem[];
+}
+
+export interface IntelCatalystNewsItem {
+  news_id: string;
+  trade_date: string;
+  pub_time: string;
+  source: string;
+  title: string;
+  summary: string;
+  symbols?: string[];
+  themes?: string[];
+  sentiment_tag: string;
+  matched_by?: string;
+}
+
+export interface IntelStockDossier {
+  symbol: string;
+  code: string;
+  name: string;
+  industry: string;
+  price: number | null;
+  pct_chg: number | null;
+  boards: number;
+  popularity: {
+    best_rank: number | null;
+    rank_change: number;
+    entries: Array<{
+      source: string;
+      source_label: string;
+      rank_num: number;
+      rank_change: number;
+      heat_score: number;
+      heat_tag: string;
+    }>;
+  };
+  crowding: {
+    signal_code: "LOW_RESONANCE" | "CROWDED_WARN" | "DIVERGENCE_WATCH" | "NEUTRAL";
+    signal_label: string;
+    crowd_score: number;
+    tone: "up" | "warn" | "gold" | "neutral";
+    verdict_text: string;
+  };
+  anomaly: {
+    trade_date: string;
+    anomaly_type: string;
+    dev_10d_pct: number;
+    dev_30d_pct: number;
+    room_to_trigger_pct: number;
+    risk_level: "SAFE" | "WATCH" | "DANGER";
+    forecast_note: string;
+  } | null;
+  lhb: {
+    latest: IntelLhbRecord | null;
+    history: IntelLhbRecord[];
+    buy_seats: IntelLhbSeat[];
+    sell_seats: IntelLhbSeat[];
+  };
+  catalysts: IntelCatalystNewsItem[];
+  related_clips: Array<{
+    clip_id: string;
+    trade_date: string;
+    stance: string;
+    logic_note: string;
+    cross_grade: string;
+    cross_reason: string;
+    source_platform: string;
+    author_name: string;
+    title: string;
+  }>;
+}
+
+export interface IntelClipMention {
+  mention_id: string;
+  symbol: string;
+  code: string;
+  name: string;
+  stance: "BULL" | "BEAR" | "PULLBACK" | "WATCH";
+  logic_note: string;
+  mention_price: number;
+  pct_chg?: number;
+  boards?: number;
+  lhb_profile?: string;
+  crowding_label?: string;
+  cross_grade: string;
+  cross_reason: string;
+  ret_3d_pct?: number | null;
+  ret_5d_pct?: number | null;
+  latest_ret_pct?: number | null;
+}
+
+export interface IntelClipItem {
+  clip_id: string;
+  trade_date: string;
+  source_platform: string;
+  author_name: string;
+  title: string;
+  raw_text?: string;
+  has_image: boolean;
+  ai_summary: string;
+  overall_stance: string;
+  crowding_warning: string;
+  parse_engine: string;
+  vision_note?: string;
+  created_at: string;
+  mentions: IntelClipMention[];
+}
+
+export interface IntelAuthorScorecardItem {
+  author_name: string;
+  platforms: string[];
+  clip_count: number;
+  total_mentions: number;
+  bull_mentions: number;
+  crowded_trap_cnt: number;
+  evaluated_count: number;
+  avg_ret_3d_pct: number | null;
+  avg_ret_5d_pct: number | null;
+  avg_latest_ret_pct: number | null;
+  win_rate_pct: number | null;
+  verdict: string;
+  tone: "up" | "warn" | "gold" | "neutral";
+}
+
+
+export interface SeatDossierTradeItem {
+  trade_date: string;
+  symbol: string;
+  code: string;
+  name: string;
+  industry: string;
+  side: "BUY" | "SELL";
+  buy_wan: number;
+  sell_wan: number;
+  net_wan: number;
+  seat_name: string;
+  auth_grade: string;
+  auth_label: string;
+  auth_reason: string;
+  event_pct_chg: number;
+  next_open_pct: number | null;
+  next_close_pct: number | null;
+  next_verdict: string;
+}
+
+export interface SeatDossierPayload {
+  trader_name: string;
+  trade_date: string;
+  scan_days: number;
+  profile_hint: string;
+  shared_branch_risk: boolean;
+  style_tag: string;
+  style_tone: "up" | "down" | "gold" | "optic" | "purple";
+  style_verdict: string;
+  stats: {
+    total_appearances: number;
+    buy_appearances: number;
+    high_conf_count: number;
+    high_conf_ratio_pct: number;
+    avg_buy_wan: number;
+    total_net_yi: number;
+    tracked_next_count: number;
+    next_open_avg_pct: number | null;
+    next_close_avg_pct: number | null;
+    next_win_rate_pct: number | null;
+  };
+  preferred_industries: Array<{ industry: string; count: number; net_wan: number }>;
+  recent_trades: SeatDossierTradeItem[];
+}

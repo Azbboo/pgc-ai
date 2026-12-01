@@ -41,7 +41,7 @@ describe("authRedirect open-redirect protection", () => {
   it("builds login URL preserving view and symbol", () => {
     const url = buildLoginUrl({ view: "screener", symbol: "600410.SH", reason: "请登录" });
     expect(url).toContain("/login?");
-    expect(url).toContain("view%3Dscreener");
+    expect(url).toContain("%2Fscreener");
     expect(url).toContain("600410.SH");
   });
 });

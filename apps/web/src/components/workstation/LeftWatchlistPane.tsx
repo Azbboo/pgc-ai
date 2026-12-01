@@ -5,7 +5,7 @@ import { Flame, Gavel, RefreshCw, Star, Target, TrendingUp, X } from "lucide-rea
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type { AuctionScanItem, IntelHotRankBoard, LimitRadarItem, ResearchPoolItem } from "@/types/terminal";
 
 export function LeftWatchlistPane() {
@@ -19,10 +19,10 @@ export function LeftWatchlistPane() {
   const researchPool = useTerminalStore((s) => s.researchPool);
   const setCustomPrices = useTerminalStore((s) => s.setCustomPrices);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
-  const liveTicks = useTerminalStore((s) => s.liveTicks);
-  const tickFlash = useTerminalStore((s) => s.tickFlash);
+  const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
+  const tickFlash = useRealtimeTickStore((s) => s.tickFlash);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 

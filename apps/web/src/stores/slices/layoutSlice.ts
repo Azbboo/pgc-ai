@@ -1,0 +1,285 @@
+import type { StateCreator } from "zustand";
+import type {
+  ChartLayoutMode,
+  EmotionStageKey,
+  OpticTheme,
+  RollingDayPulse,
+  StockContextMenuState,
+  ToastNotice,
+  VisualStyle,
+} from "@/types/terminal";
+import type { TerminalStore } from "../useTerminalStore";
+import { DEFAULT_QUAD_SYMBOLS, deriveMoodFromDay } from "./helpers";
+
+export interface LayoutSlice {
+  opticTheme: OpticTheme;
+  visualStyle: VisualStyle;
+  marketMoodStage: EmotionStageKey;
+  rollingDays: RollingDayPulse[];
+  dayIdx: number;
+
+  chartLayoutMode: ChartLayoutMode;
+  quadSymbols: string[];
+  compareSymbol: string;
+  leftPaneCollapsed: boolean;
+  rightPaneCollapsed: boolean;
+  reviewRightCollapsed: boolean;
+  leftPaneWidth: number;
+  rightPaneWidth: number;
+  reviewRightWidth: number;
+  focusMode: boolean;
+
+  commandPaletteOpen: boolean;
+  shortcutsHelpOpen: boolean;
+  settingsModalOpen: boolean;
+  stockContextMenu: StockContextMenuState | null;
+  showKlineMarkers: boolean;
+  showRiskSandbox: boolean;
+  sandboxCapitalWan: number;
+  sandboxRiskPct: number;
+  drillModalOpen: boolean;
+  drillMode: "random" | "target";
+  drillSymbol: string | null;
+  seatDossierTrader: string | null;
+  miniDockOverride: "auto" | "expanded" | "collapsed";
+  toasts: ToastNotice[];
+
+  toggleOpticTheme: () => void;
+  toggleVisualStyle: () => void;
+  setVisualStyle: (style: VisualStyle) => void;
+  setMarketMoodStage: (stage: EmotionStageKey) => void;
+  setRollingDays: (days: RollingDayPulse[]) => void;
+  setDayIdx: (idx: number) => void;
+
+  setChartLayoutMode: (mode: ChartLayoutMode) => void;
+  setQuadSymbols: (symbols: string[]) => void;
+  setQuadSlot: (slotIdx: number, symbol: string) => void;
+  setCompareSymbol: (symbol: string) => void;
+  toggleLeftPane: () => void;
+  toggleRightPane: () => void;
+  toggleReviewRight: () => void;
+  setLeftPaneWidth: (w: number) => void;
+  setRightPaneWidth: (w: number) => void;
+  setReviewRightWidth: (w: number) => void;
+  resetPaneWidths: (target?: "left" | "right" | "review" | "all") => void;
+  toggleFocusMode: () => void;
+  setFocusMode: (on: boolean) => void;
+
+  setCommandPaletteOpen: (open: boolean) => void;
+  setShortcutsHelpOpen: (open: boolean) => void;
+  setSettingsModalOpen: (open: boolean) => void;
+  openStockContextMenu: (ctx: StockContextMenuState) => void;
+  closeStockContextMenu: () => void;
+  toggleKlineMarkers: () => void;
+  toggleRiskSandbox: () => void;
+  setShowRiskSandbox: (on: boolean) => void;
+  setSandboxConfig: (patch: { capitalWan?: number; riskPct?: number }) => void;
+  openDrillModal: (opts?: { symbol?: string | null; mode?: "random" | "target" }) => void;
+  closeDrillModal: () => void;
+  openSeatDossier: (traderName: string) => void;
+  closeSeatDossier: () => void;
+  setMiniDockOverride: (mode: "auto" | "expanded" | "collapsed") => void;
+  closeAllModals: () => void;
+  pushToast: (toast: Omit<ToastNotice, "id">) => void;
+  dismissToast: (id: string) => void;
+}
+
+export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice> = (set, get) => ({
+  opticTheme: "midnight",
+  visualStyle: "precision",
+  marketMoodStage: "start",
+  rollingDays: [],
+  dayIdx: 19,
+
+  chartLayoutMode: "single",
+  quadSymbols: DEFAULT_QUAD_SYMBOLS,
+  compareSymbol: "300502.SZ",
+  leftPaneCollapsed: false,
+  rightPaneCollapsed: false,
+  reviewRightCollapsed: false,
+  leftPaneWidth: 272,
+  rightPaneWidth: 362,
+  reviewRightWidth: 480,
+  focusMode: false,
+
+  commandPaletteOpen: false,
+  shortcutsHelpOpen: false,
+  settingsModalOpen: false,
+  stockContextMenu: null,
+  showKlineMarkers: true,
+  showRiskSandbox: false,
+  sandboxCapitalWan: 50,
+  sandboxRiskPct: 2.0,
+  drillModalOpen: false,
+  drillMode: "random",
+  drillSymbol: null,
+  seatDossierTrader: null,
+  miniDockOverride: "auto",
+  toasts: [],
+
+  toggleOpticTheme: () => {
+    const next: OpticTheme = get().opticTheme === "midnight" ? "daylight" : "midnight";
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-optic", next);
+    }
+    set({ opticTheme: next });
+  },
+
+  toggleVisualStyle: () => {
+    const next: VisualStyle = get().visualStyle === "precision" ? "frosted" : "precision";
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-style", next);
+    }
+    set({ visualStyle: next });
+  },
+
+  setVisualStyle: (style) => {
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-style", style);
+    }
+    set({ visualStyle: style });
+  },
+
+  setMarketMoodStage: (stage) => {
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-mood", stage);
+    }
+    set({ marketMoodStage: stage });
+  },
+
+  setRollingDays: (days) =>
+    set((st) => {
+      const clampedIdx = days.length > 0 ? Math.min(st.dayIdx, days.length - 1) : 0;
+      const mood = deriveMoodFromDay(days[clampedIdx]);
+      if (typeof document !== "undefined") {
+        document.documentElement.setAttribute("data-mood", mood);
+      }
+      return {
+        rollingDays: days,
+        dayIdx: clampedIdx,
+        marketMoodStage: mood,
+      };
+    }),
+
+  setDayIdx: (idx) => {
+    const days = get().rollingDays;
+    const maxIdx = Math.max(0, days.length - 1);
+    const clamped = Math.max(0, Math.min(maxIdx, idx));
+    const mood = deriveMoodFromDay(days[clamped]);
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-mood", mood);
+    }
+    set({ dayIdx: clamped, marketMoodStage: mood });
+  },
+
+  setChartLayoutMode: (mode) => set({ chartLayoutMode: mode, pickMode: null }),
+  setQuadSymbols: (symbols) => {
+    const clean = symbols
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean)
+      .slice(0, 4);
+    while (clean.length < 4) {
+      const fb = DEFAULT_QUAD_SYMBOLS[clean.length];
+      clean.push(clean.includes(fb) ? "000001.SZ" : fb);
+    }
+    set({ quadSymbols: clean });
+  },
+  setQuadSlot: (slotIdx, symbol) => {
+    const clean = symbol.trim().toUpperCase();
+    if (!clean || slotIdx < 0 || slotIdx > 3) return;
+    set((st) => {
+      const next = [...st.quadSymbols];
+      while (next.length < 4) next.push(DEFAULT_QUAD_SYMBOLS[next.length]);
+      next[slotIdx] = clean;
+      return { quadSymbols: next };
+    });
+  },
+  setCompareSymbol: (symbol) => {
+    const clean = symbol.trim().toUpperCase();
+    if (clean) set({ compareSymbol: clean });
+  },
+
+  toggleLeftPane: () =>
+    set((st) => ({ leftPaneCollapsed: !st.leftPaneCollapsed, focusMode: false })),
+  toggleRightPane: () =>
+    set((st) => ({ rightPaneCollapsed: !st.rightPaneCollapsed, focusMode: false })),
+  toggleReviewRight: () => set((st) => ({ reviewRightCollapsed: !st.reviewRightCollapsed })),
+  setLeftPaneWidth: (w) => set({ leftPaneWidth: Math.round(Math.max(220, Math.min(390, w))) }),
+  setRightPaneWidth: (w) => set({ rightPaneWidth: Math.round(Math.max(296, Math.min(490, w))) }),
+  setReviewRightWidth: (w) =>
+    set({ reviewRightWidth: Math.round(Math.max(360, Math.min(640, w))) }),
+  resetPaneWidths: (target = "all") =>
+    set((st) => ({
+      leftPaneWidth: target === "all" || target === "left" ? 272 : st.leftPaneWidth,
+      rightPaneWidth: target === "all" || target === "right" ? 362 : st.rightPaneWidth,
+      reviewRightWidth: target === "all" || target === "review" ? 480 : st.reviewRightWidth,
+    })),
+  toggleFocusMode: () =>
+    set((st) => {
+      const next = !st.focusMode;
+      return {
+        focusMode: next,
+        leftPaneCollapsed: next,
+        rightPaneCollapsed: next,
+      };
+    }),
+  setFocusMode: (on) =>
+    set({
+      focusMode: on,
+      leftPaneCollapsed: on,
+      rightPaneCollapsed: on,
+    }),
+
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open, stockContextMenu: null }),
+  setShortcutsHelpOpen: (open) => set({ shortcutsHelpOpen: open, stockContextMenu: null }),
+  setSettingsModalOpen: (open) => set({ settingsModalOpen: open }),
+  openStockContextMenu: (ctx) => set({ stockContextMenu: ctx }),
+  closeStockContextMenu: () => set({ stockContextMenu: null }),
+  toggleKlineMarkers: () => set((st) => ({ showKlineMarkers: !st.showKlineMarkers })),
+  toggleRiskSandbox: () => set((st) => ({ showRiskSandbox: !st.showRiskSandbox })),
+  setShowRiskSandbox: (on) => set({ showRiskSandbox: on }),
+  setSandboxConfig: (patch) =>
+    set((st) => ({
+      sandboxCapitalWan:
+        patch.capitalWan !== undefined && Number.isFinite(patch.capitalWan) && patch.capitalWan > 0
+          ? patch.capitalWan
+          : st.sandboxCapitalWan,
+      sandboxRiskPct:
+        patch.riskPct !== undefined && Number.isFinite(patch.riskPct) && patch.riskPct > 0
+          ? patch.riskPct
+          : st.sandboxRiskPct,
+    })),
+  openDrillModal: (opts) =>
+    set({
+      drillModalOpen: true,
+      drillMode: opts?.mode ?? (opts?.symbol ? "target" : "random"),
+      drillSymbol: opts?.symbol ? opts.symbol.trim().toUpperCase() : null,
+      commandPaletteOpen: false,
+      stockContextMenu: null,
+    }),
+  closeDrillModal: () => set({ drillModalOpen: false }),
+  openSeatDossier: (traderName) => {
+    const clean = traderName.trim();
+    if (!clean) return;
+    set({ seatDossierTrader: clean, stockContextMenu: null });
+  },
+  closeSeatDossier: () => set({ seatDossierTrader: null }),
+  setMiniDockOverride: (mode) => set({ miniDockOverride: mode }),
+  closeAllModals: () =>
+    set({
+      stockContextMenu: null,
+      commandPaletteOpen: false,
+      shortcutsHelpOpen: false,
+      settingsModalOpen: false,
+      drillModalOpen: false,
+      seatDossierTrader: null,
+      quickViewSymbol: null,
+      pickMode: null,
+    }),
+
+  pushToast: (toast) => {
+    const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    set((st) => ({ toasts: [...st.toasts.slice(-3), { ...toast, id }] }));
+  },
+  dismissToast: (id) => set((st) => ({ toasts: st.toasts.filter((t) => t.id !== id) })),
+});

@@ -18,7 +18,7 @@ import {
 import { API_BASE, api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type { FlashFilter, MonitorRule } from "@/types/terminal";
 import { StockIntelTab } from "./StockIntelTab";
 
@@ -85,10 +85,10 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
   const selectStock = useTerminalStore((s) => s.selectStock);
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const dayIdx = useTerminalStore((s) => s.dayIdx);
-  const liveFlashes = useTerminalStore((s) => s.liveFlashes);
-  const sentinelPushes = useTerminalStore((s) => s.sentinelPushes);
-  const pushSentinel = useTerminalStore((s) => s.pushSentinel);
-  const ruleAlerts = useTerminalStore((s) => s.ruleAlerts);
+  const liveFlashes = useRealtimeTickStore((s) => s.liveFlashes);
+  const sentinelPushes = useRealtimeTickStore((s) => s.sentinelPushes);
+  const pushSentinel = useRealtimeTickStore((s) => s.pushSentinel);
+  const ruleAlerts = useRealtimeTickStore((s) => s.ruleAlerts);
   const monitorRules = useTerminalStore((s) => s.monitorRules);
   const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);
   const agentMessages = useTerminalStore((s) => s.agentMessages);
@@ -96,7 +96,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
   const updateAgentMessage = useTerminalStore((s) => s.updateAgentMessage);
   const clearAgentMessages = useTerminalStore((s) => s.clearAgentMessages);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const customTrigPrice = useTerminalStore((s) => s.customTrigPrice);
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
   const pushToast = useTerminalStore((s) => s.pushToast);

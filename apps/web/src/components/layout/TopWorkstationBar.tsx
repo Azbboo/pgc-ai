@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   Bell,
@@ -18,7 +19,8 @@ import {
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { viewToPath } from "@/lib/routes";
+import { useTerminalStore, useAuthStore, useRealtimeTickStore, performLocalLogout } from "@/stores/useTerminalStore";
 import type { WorkstationView } from "@/types/terminal";
 
 const VIEWS: Array<{ id: WorkstationView; label: string; keyHint: string }> = [
@@ -38,16 +40,15 @@ export function TopWorkstationBar() {
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
   const toggleVisualStyle = useTerminalStore((s) => s.toggleVisualStyle);
-  const streamMode = useTerminalStore((s) => s.streamMode);
-  const setStreamMode = useTerminalStore((s) => s.setStreamMode);
-  const wsConnected = useTerminalStore((s) => s.wsConnected);
-  const sessionLabel = useTerminalStore((s) => s.sessionLabel);
-  const ruleAlerts = useTerminalStore((s) => s.ruleAlerts);
+  const streamMode = useRealtimeTickStore((s) => s.streamMode);
+  const setStreamMode = useRealtimeTickStore((s) => s.setStreamMode);
+  const wsConnected = useRealtimeTickStore((s) => s.wsConnected);
+  const sessionLabel = useRealtimeTickStore((s) => s.sessionLabel);
+  const ruleAlerts = useRealtimeTickStore((s) => s.ruleAlerts);
   const setRightTab = useTerminalStore((s) => s.setRightTab);
   const setCommandPaletteOpen = useTerminalStore((s) => s.setCommandPaletteOpen);
   const setShortcutsHelpOpen = useTerminalStore((s) => s.setShortcutsHelpOpen);
-  const authUser = useTerminalStore((s) => s.authUser);
-  const logoutLocal = useTerminalStore((s) => s.logoutLocal);
+  const authUser = useAuthStore((s) => s.authUser);
   const setSettingsModalOpen = useTerminalStore((s) => s.setSettingsModalOpen);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
@@ -85,15 +86,15 @@ export function TopWorkstationBar() {
 
       {/* Left: Brand + Compact A-Share Index Strip */}
       <div className="flex shrink-0 items-center gap-2.5">
-        <button
-          type="button"
+        <Link
+          href="/"
           onClick={() => setActiveView("watch")}
           title="PGC · 永赚资本"
           className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-bold tracking-tight text-ink1 transition-opacity hover:opacity-90"
         >
           <PgcBrandBadge size="sm" />
           <span className="hidden sm:inline">PGC看盘</span>
-        </button>
+        </Link>
 
         {curDay && (
           <div className="hidden items-center gap-2.5 border-l border-hairline pl-2.5 text-[11px] xl:flex">
@@ -144,9 +145,9 @@ export function TopWorkstationBar() {
         {VIEWS.map((v) => {
           const active = activeView === v.id;
           return (
-            <button
+            <Link
               key={v.id}
-              type="button"
+              href={viewToPath(v.id)}
               onClick={() => setActiveView(v.id)}
               title={`快捷键 ${v.keyHint}`}
               className={`relative whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-all duration-150 ${
@@ -159,7 +160,7 @@ export function TopWorkstationBar() {
               {active && (
                 <span className="pointer-events-none absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-optic shadow-[0_0_8px_rgba(56,189,248,0.65)]" />
               )}
-            </button>
+            </Link>
           );
         })}
       </nav>
@@ -259,9 +260,9 @@ export function TopWorkstationBar() {
             <div className="glass-surface pgc-pop-in absolute right-0 top-8 z-50 w-56 rounded-xl border border-line-strong p-2 text-xs">
               <div className="mb-2 grid grid-cols-2 gap-1 border-b border-hairline pb-2 md:hidden">
                 {VIEWS.map((v) => (
-                  <button
+                  <Link
                     key={v.id}
-                    type="button"
+                    href={viewToPath(v.id)}
                     onClick={() => {
                       setActiveView(v.id);
                       setMenuOpen(false);
@@ -273,7 +274,7 @@ export function TopWorkstationBar() {
                     }`}
                   >
                     {v.label}
-                  </button>
+                  </Link>
                 ))}
               </div>
 
@@ -294,7 +295,7 @@ export function TopWorkstationBar() {
                   type="button"
                   onClick={() => {
                     void api.logout().catch(() => {});
-                    logoutLocal();
+                    performLocalLogout();
                     setMenuOpen(false);
                     pushToast({ title: "已退出当前账号", tone: "info" });
                   }}

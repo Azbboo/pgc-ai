@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { ChevronDown, ChevronUp, Radio } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 
 function MiniSparkline({ points, isUp }: { points: number[]; isUp: boolean }) {
   const stroke = isUp ? "#f23645" : "#089981";
@@ -51,8 +51,8 @@ export function MiniTickerDock() {
   const setMiniDockOverride = useTerminalStore((s) => s.setMiniDockOverride);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
-  const liveTicks = useTerminalStore((s) => s.liveTicks);
-  const tickFlash = useTerminalStore((s) => s.tickFlash);
+  const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
+  const tickFlash = useRealtimeTickStore((s) => s.tickFlash);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const focusMode = useTerminalStore((s) => s.focusMode);

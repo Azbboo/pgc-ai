@@ -15,7 +15,7 @@ import { Plus, Scale, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, safeDiv } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { TradeMirrorEntry } from "@/types/terminal";
 
 Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip, Legend);
@@ -27,7 +27,7 @@ export function TradeMirrorLedger() {
   const sopRegime = useTerminalStore((s) => s.sopRegime);
   const sopTheme = useTerminalStore((s) => s.sopTheme);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
   const setTradeLogsLocal = useTerminalStore((s) => s.setTradeLogsLocal);
   const opticTheme = useTerminalStore((s) => s.opticTheme);

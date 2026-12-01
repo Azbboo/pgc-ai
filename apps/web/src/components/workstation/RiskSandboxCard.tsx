@@ -5,7 +5,7 @@ import { BellPlus, Calculator, Check, Crosshair, RotateCcw, Scale, X } from "luc
 import { api } from "@/lib/api";
 import { fmtPrice, safeDiv } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { UniversalKlineResponse } from "@/types/terminal";
 
 /**
@@ -29,7 +29,7 @@ export function RiskSandboxCard({
   const sandboxCapitalWan = useTerminalStore((s) => s.sandboxCapitalWan);
   const sandboxRiskPct = useTerminalStore((s) => s.sandboxRiskPct);
   const setSandboxConfig = useTerminalStore((s) => s.setSandboxConfig);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);
   const slots = useTerminalStore((s) => s.slots);
   const sopRegime = useTerminalStore((s) => s.sopRegime);

@@ -19,7 +19,7 @@ import {
 import { api } from "@/lib/api";
 import { exportDailyReviewPoster } from "@/lib/reviewPosterExport";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
+import { useTerminalStore, type QuickViewQueueContext, useAuthStore } from "@/stores/useTerminalStore";
 import type { HotmoneyReviewPayload } from "@/types/terminal";
 import { PanelCardSkeleton, SkeletonBlock } from "@/components/shared/SkeletonLoader";
 import { SplitResizer } from "@/components/shared/SplitResizer";
@@ -47,8 +47,8 @@ export function DeductionWorkspace() {
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const dayIdx = useTerminalStore((s) => s.dayIdx);
   const setDayIdx = useTerminalStore((s) => s.setDayIdx);
-  const authUser = useTerminalStore((s) => s.authUser);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const authUser = useAuthStore((s) => s.authUser);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const setSopFields = useTerminalStore((s) => s.setSopFields);
