@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_optional_user, require_admin
-from app.domains.copilot.service import list_user_agent_history
+from app.config import Settings, get_settings
+from app.domains.copilot.service import enforce_copilot_quota, list_user_agent_history
 from app.services.agent_service import (
     get_redacted_llm_status,
     run_daily_reviewer,
@@ -63,9 +64,12 @@ def update_agent_config(
 @router.post("/diagnose")
 async def diagnose_stock(
     body: DiagnoseRequest,
+    request: Request,
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    enforce_copilot_quota(request, user, settings)
     uid = user.user_id if user else ""
     return await run_stock_analyst(db, uid, body.symbol, body.question)
 
@@ -73,9 +77,12 @@ async def diagnose_stock(
 @router.post("/diagnose/stream")
 async def diagnose_stock_stream(
     body: DiagnoseRequest,
+    request: Request,
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> StreamingResponse:
+    enforce_copilot_quota(request, user, settings)
     uid = user.user_id if user else ""
     return StreamingResponse(
         stream_stock_analyst(db, uid, body.symbol, body.question),
@@ -87,19 +94,25 @@ async def diagnose_stock_stream(
 @router.post("/sentinel-brief")
 async def sentinel_brief(
     body: SentinelRequest,
+    request: Request,
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    enforce_copilot_quota(request, user, settings)
     uid = user.user_id if user else ""
     return await run_sentinel_brief(db, uid, body.symbol, body.event_text)
 
 
 @router.post("/daily-review")
 async def daily_review(
+    request: Request,
     trade_date: str | None = Query(default=None),
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    enforce_copilot_quota(request, user, settings)
     uid = user.user_id if user else ""
     return await run_daily_reviewer(db, uid, trade_date=trade_date)
 

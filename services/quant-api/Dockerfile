@@ -12,6 +12,8 @@ WORKDIR /app/services/quant-api
 RUN uv sync --frozen --no-dev
 
 COPY sql/schema.sql /app/sql/schema.sql
+COPY services/quant-api/alembic.ini /app/services/quant-api/alembic.ini
+COPY services/quant-api/migrations /app/services/quant-api/migrations
 COPY services/quant-api/app /app/services/quant-api/app
 
 EXPOSE 8000

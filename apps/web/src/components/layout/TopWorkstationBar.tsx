@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { api } from "@/lib/api";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { WorkstationView } from "@/types/terminal";
 
@@ -292,6 +293,7 @@ export function TopWorkstationBar() {
                 <button
                   type="button"
                   onClick={() => {
+                    void api.logout().catch(() => {});
                     logoutLocal();
                     setMenuOpen(false);
                     pushToast({ title: "已退出当前账号", tone: "info" });

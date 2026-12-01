@@ -284,6 +284,12 @@ export interface paths {
       response: components["schemas"]["AuthMeResponse"];
     };
   };
+  "/api/v1/auth/refresh": {
+    post: {
+      requestBody: never;
+      response: components["schemas"]["AuthTokenResponse"];
+    };
+  };
   "/api/v1/auth/register": {
     post: {
       requestBody: components["schemas"]["RegisterRequest"];

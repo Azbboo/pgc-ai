@@ -69,6 +69,7 @@ async function request<T>(
   const res = await fetch(`${API_BASE}${path}`, {
     ...rest,
     headers: finalHeaders,
+    credentials: "include",
     cache: "no-store",
   });
 
@@ -321,7 +322,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ username, password }),
     }),
-  me: (token: string) => request<{ user: AuthUser }>("/auth/me", { token }),
+  refreshSession: () =>
+    request<{ access_token: string; user: AuthUser }>("/auth/refresh", {
+      method: "POST",
+    }),
+  logout: () =>
+    request<{ status: string; message: string }>("/auth/logout", {
+      method: "POST",
+    }),
+  me: (token?: string | null) => request<{ user: AuthUser }>("/auth/me", { token }),
   getRiskBook: (token: string) => request<RiskBookResponse>("/user/risk-book", { token }),
   saveRiskBook: (
     token: string,

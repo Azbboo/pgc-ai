@@ -10,6 +10,7 @@ from worker.config import ensure_quant_api_importable
 ensure_quant_api_importable()
 
 from app.config import Settings  # noqa: E402
+from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime  # noqa: E402
 from app.services.market_data_service import ensure_starter_directory, sync_full_ashare_directory  # noqa: E402
 from app.services.screener_service import ensure_screener_window  # noqa: E402
 from app.storage.duckdb_client import DuckDBClient  # noqa: E402
@@ -36,6 +37,11 @@ def run_market_ingest_once(
         dir_synced = True
 
     window_res = ensure_screener_window(db, days=screener_days, force=False, settings=settings)
+    rt = get_redis_runtime(settings)
+    rt.publish_event(
+        {"type": "heartbeat", "label": "快照已同步", "window": window_res},
+        channel=INTRADAY_EVENTS_CHANNEL,
+    )
     return {
         "skipped": False,
         "directory_synced": dir_synced,

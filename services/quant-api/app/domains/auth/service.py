@@ -12,8 +12,12 @@ from app.auth.security import (
     create_access_token,
     create_user_account,
     ensure_user_risk_book,
+    issue_refresh_token,
+    revoke_refresh_token,
+    rotate_refresh_token,
     verify_password,
 )
+from app.config import Settings
 from app.storage.duckdb_client import DuckDBClient
 
 
@@ -55,13 +59,24 @@ def register_trader_account(
     username: str,
     password: str,
     display_name: str | None = None,
-) -> dict[str, object]:
+    settings: Settings | None = None,
+) -> tuple[dict[str, object], str, str]:
     user = create_user_account(db, username, password, display_name)
-    token = create_access_token(user)
-    return {"access_token": token, "token_type": "bearer", "user": user.model_dump()}
+    token = create_access_token(user, settings)
+    refresh_token = issue_refresh_token(db, user.user_id, settings)
+    return (
+        {"access_token": token, "token_type": "bearer", "user": user.model_dump()},
+        token,
+        refresh_token,
+    )
 
 
-def authenticate_user_login(db: DuckDBClient, username: str, password: str) -> dict[str, object]:
+def authenticate_user_login(
+    db: DuckDBClient,
+    username: str,
+    password: str,
+    settings: Settings | None = None,
+) -> tuple[dict[str, object], str, str]:
     clean_user = username.strip().lower()
     row = db.fetchone_dict(
         "SELECT user_id, username, display_name, password_hash, role FROM users WHERE username = ?",
@@ -81,5 +96,28 @@ def authenticate_user_login(db: DuckDBClient, username: str, password: str) -> d
         display_name=str(row["display_name"]),
         role=str(row["role"]),
     )
-    token = create_access_token(user)
-    return {"access_token": token, "token_type": "bearer", "user": user.model_dump()}
+    token = create_access_token(user, settings)
+    refresh_token = issue_refresh_token(db, user.user_id, settings)
+    return (
+        {"access_token": token, "token_type": "bearer", "user": user.model_dump()},
+        token,
+        refresh_token,
+    )
+
+
+def refresh_user_session(
+    db: DuckDBClient,
+    raw_refresh_token: str,
+    settings: Settings | None = None,
+) -> tuple[dict[str, object], str, str]:
+    user, access_token, new_refresh = rotate_refresh_token(db, raw_refresh_token, settings)
+    return (
+        {"access_token": access_token, "token_type": "bearer", "user": user.model_dump()},
+        access_token,
+        new_refresh,
+    )
+
+
+def logout_user_session(db: DuckDBClient, raw_refresh_token: str | None) -> dict[str, str]:
+    revoke_refresh_token(db, raw_refresh_token)
+    return {"status": "ok", "message": "已安全退出登录并吊销会话凭证"}

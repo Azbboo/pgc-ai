@@ -187,8 +187,21 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
       const resp = await fetch(`${API_BASE}/agents/diagnose/stream`, {
         method: "POST",
         headers,
+        credentials: "include",
         body: JSON.stringify({ symbol: activeSymbol, question: q }),
       });
+
+      if (resp.status === 429) {
+        let detail = "当前时段诊股次数已达上限，请稍后再试";
+        try {
+          const errBody = await resp.json();
+          if (errBody?.detail) detail = String(errBody.detail);
+        } catch {
+          // ignore
+        }
+        updateAgentMessage(replyId, detail);
+        return;
+      }
 
       if (!resp.ok || !resp.body) {
         const res = await api.diagnoseStock(accessToken, activeSymbol, q);

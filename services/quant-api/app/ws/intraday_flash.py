@@ -1,8 +1,11 @@
 """Real-Time Snapshot Quote, Anomaly Flash, Monitor Rule & AI Sentinel WebSocket (/ws/v1/intraday-flash).
 
-Commercial Truthfulness Redline:
-- NEVER fabricate intraday price drift (e.g. sine-wave simulation) or trigger monitor alerts from fake prices.
-- Unauthenticated visitors receive public market flashes/snapshots only (zero fallback to any demo account).
+Commercial Invariants:
+- Authenticates via HttpOnly cookie (`pgc_access_token`) first, with optional `?token=` fallback.
+- Subscribes to Redis Pub/Sub (`pgc:intraday:events`) so `quant-worker` broadcasts fan out across
+  all stateless API replicas in real time.
+- NEVER fabricates intraday price drift (zero sine-wave simulation) or triggers alerts from fake prices.
+- Unauthenticated visitors receive public market flashes/snapshots only (zero demo-account leak).
 """
 
 from __future__ import annotations
@@ -14,7 +17,8 @@ from typing import Any
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
-from app.auth.security import decode_access_token
+from app.auth.security import ACCESS_COOKIE_NAME, decode_access_token
+from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime
 from app.services.agent_service import _quant_sentinel_fallback
 from app.services.monitor_service import evaluate_rules_for_ticks
 from app.storage.duckdb_client import get_db
@@ -122,6 +126,17 @@ def _load_real_snapshot_feed(db: Any, user_id: str) -> tuple[list[dict[str, Any]
     return quotes, flashes
 
 
+async def _pubsub_forwarder(websocket: WebSocket, effective_uid: str) -> None:
+    """Forward real worker-published Redis Pub/Sub events to this WebSocket client."""
+    rt = get_redis_runtime()
+    async for event in rt.subscribe_events(channel=INTRADAY_EVENTS_CHANNEL):
+        target_uid = event.get("target_user_id")
+        if target_uid and str(target_uid) != effective_uid:
+            continue
+        payload = {k: v for k, v in event.items() if k != "target_user_id"}
+        await websocket.send_json(payload)
+
+
 @router.websocket("/ws/v1/intraday-flash")
 async def intraday_flash_ws(
     websocket: WebSocket,
@@ -130,7 +145,8 @@ async def intraday_flash_ws(
 ) -> None:
     await websocket.accept()
     db = get_db()
-    user = decode_access_token(token) if token else None
+    raw_token = websocket.cookies.get(ACCESS_COOKIE_NAME) or token
+    user = decode_access_token(raw_token) if raw_token else None
     effective_uid = user.user_id if user else ""
 
     session_info = _detect_ashare_session()
@@ -144,6 +160,7 @@ async def intraday_flash_ws(
     )
 
     quotes, flashes = _load_real_snapshot_feed(db, effective_uid)
+    pubsub_task = asyncio.create_task(_pubsub_forwarder(websocket, effective_uid))
     step = 0
     rules_evaluated_once = False
     try:
@@ -228,7 +245,6 @@ async def intraday_flash_ws(
                         }
                     )
 
-            # Only evaluate real monitor rules for authenticated users on real snapshot prices (once per snapshot)
             if effective_uid and tick_map and not rules_evaluated_once:
                 rules_evaluated_once = True
                 rule_alerts = evaluate_rules_for_ticks(db, effective_uid, tick_map)
@@ -240,3 +256,9 @@ async def intraday_flash_ws(
         return
     except Exception:
         return
+    finally:
+        pubsub_task.cancel()
+        try:
+            await pubsub_task
+        except BaseException:
+            pass

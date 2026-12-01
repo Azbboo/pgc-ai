@@ -1,9 +1,40 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pgc-ai-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pgc_ai}
+      POSTGRES_USER: ${POSTGRES_USER:-pgc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pgc_dev_password}
+    volumes:
+      - pgc_ai_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pgc} -d ${POSTGRES_DB:-pgc_ai}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: pgc-ai-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - pgc_ai_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   quant-api:
     build:
       context: .
       dockerfile: services/quant-api/Dockerfile
     container_name: pgc-ai-quant-api
+    command:
+      - /bin/sh
+      - -c
+      - uv run --no-sync alembic upgrade head && uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
     ports:
       - "8000:8000"
     env_file:
@@ -11,15 +42,46 @@ services:
         required: false
     environment:
       PGC_ENV: ${PGC_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pgc}:${POSTGRES_PASSWORD:-pgc_dev_password}@postgres:5432/${POSTGRES_DB:-pgc_ai}
+      REDIS_URL: redis://redis:6379/0
       DUCKDB_PATH: /app/data/pgc_ai_20d.duckdb
+      ENABLE_EMBEDDED_SCHEDULERS: "false"
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
     volumes:
       - pgc_ai_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
       interval: 15s
       timeout: 5s
       retries: 5
+
+  quant-worker:
+    build:
+      context: .
+      dockerfile: services/quant-worker/Dockerfile
+    container_name: pgc-ai-quant-worker
+    env_file:
+      - path: ./services/quant-api/.env
+        required: false
+    environment:
+      PGC_ENV: ${PGC_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pgc}:${POSTGRES_PASSWORD:-pgc_dev_password}@postgres:5432/${POSTGRES_DB:-pgc_ai}
+      REDIS_URL: redis://redis:6379/0
+      DUCKDB_PATH: /app/data/pgc_ai_20d.duckdb
+    volumes:
+      - pgc_ai_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      quant-api:
+        condition: service_healthy
 
   web:
     build:
@@ -40,3 +102,5 @@ services:
 
 volumes:
   pgc_ai_data:
+  pgc_ai_pgdata:
+  pgc_ai_redis:

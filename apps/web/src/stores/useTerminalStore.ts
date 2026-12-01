@@ -936,8 +936,6 @@ export const useTerminalStore = create<TerminalStore>()(
         quadSymbols: s.quadSymbols,
         compareSymbol: s.compareSymbol,
         recentSymbols: s.recentSymbols,
-        authUser: s.authUser,
-        accessToken: s.accessToken,
         activeSymbol: s.activeSymbol,
       }),
     }

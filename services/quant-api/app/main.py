@@ -13,6 +13,7 @@ from app.auth.security import ensure_bootstrap_admin, ensure_demo_user
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import close_shared_meoz_adapter
 from app.domains.registry import register_domain_routers
+from app.infra.redis_client import reset_redis_runtime
 from app.services.intel_service import IntelBackgroundScheduler, ensure_intel_baseline_if_empty
 from app.services.market_data_service import ensure_starter_directory, sync_full_ashare_directory
 from app.services.monitor_service import ensure_demo_monitor_rules
@@ -76,6 +77,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if strategy_scheduler is not None:
             strategy_scheduler.stop()
         close_shared_meoz_adapter()
+        reset_redis_runtime(None)
 
 
 def create_app() -> FastAPI:

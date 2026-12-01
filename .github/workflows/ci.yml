@@ -31,8 +31,13 @@ jobs:
       - name: Install dependencies (locked)
         run: uv sync --frozen --extra dev
 
-      - name: Ruff lint (quant-api + scripts + quant-worker)
-        run: uv run ruff check app/ scripts/ tests/ ../quant-worker/worker ../quant-worker/tests
+      - name: Ruff lint (quant-api + scripts + migrations + quant-worker)
+        run: uv run ruff check app/ scripts/ tests/ migrations/ ../quant-worker/worker ../quant-worker/tests
+
+      - name: Alembic PostgreSQL migration SQL check
+        env:
+          DATABASE_URL: postgresql+psycopg://pgc:pgc@localhost:5432/pgc_ai
+        run: uv run alembic upgrade head --sql > /dev/null
 
       - name: OpenAPI contract zero-drift check
         run: uv run python scripts/export_openapi.py --check

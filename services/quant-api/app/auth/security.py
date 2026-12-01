@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -10,7 +12,7 @@ from typing import Any
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
@@ -19,6 +21,9 @@ from app.storage.duckdb_client import DuckDBClient, get_db
 
 _hasher = PasswordHasher()
 _bearer = HTTPBearer(auto_error=False)
+
+ACCESS_COOKIE_NAME = "pgc_access_token"
+REFRESH_COOKIE_NAME = "pgc_refresh_token"
 
 
 class AuthUser(BaseModel):
@@ -290,14 +295,142 @@ def ensure_bootstrap_admin(db: DuckDBClient, settings: Settings | None = None) -
     return AuthUser(user_id=uid, username=uname, display_name="平台管理员", role="admin")
 
 
+def _hash_refresh_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def issue_refresh_token(
+    db: DuckDBClient,
+    user_id: str,
+    settings: Settings | None = None,
+) -> str:
+    """Create a rotating refresh token and store only its SHA-256 hash in OLTP storage."""
+    cfg = settings or get_settings()
+    raw_token = secrets.token_urlsafe(48)
+    now = datetime.now(UTC).replace(tzinfo=None)
+    expires_at = now + timedelta(days=cfg.refresh_token_expire_days)
+    db.execute(
+        """
+        INSERT INTO refresh_tokens (token_id, user_id, token_hash, expires_at, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        [str(uuid.uuid4()), user_id, _hash_refresh_token(raw_token), expires_at, now],
+    )
+    return raw_token
+
+
+def rotate_refresh_token(
+    db: DuckDBClient,
+    raw_token: str,
+    settings: Settings | None = None,
+) -> tuple[AuthUser, str, str]:
+    """Validate, revoke old refresh token, and issue a fresh (access_token, refresh_token) pair."""
+    if not raw_token or not raw_token.strip():
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="刷新凭证缺失，请重新登录")
+    cfg = settings or get_settings()
+    now = datetime.now(UTC).replace(tzinfo=None)
+    row = db.fetchone_dict(
+        """
+        SELECT token_id, user_id, expires_at, revoked_at
+        FROM refresh_tokens
+        WHERE token_hash = ?
+        """,
+        [_hash_refresh_token(raw_token.strip())],
+    )
+    if not row or row.get("revoked_at") is not None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录状态已失效，请重新登录")
+
+    exp = row.get("expires_at")
+    if isinstance(exp, str):
+        exp = datetime.fromisoformat(exp)
+    if exp is None or exp <= now:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录状态已过期，请重新登录")
+
+    db.execute("UPDATE refresh_tokens SET revoked_at = ? WHERE token_id = ?", [now, row["token_id"]])
+    u_row = db.fetchone_dict(
+        "SELECT user_id, username, display_name, role FROM users WHERE user_id = ?",
+        [row["user_id"]],
+    )
+    if not u_row:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号不存在或已注销")
+
+    user = AuthUser(
+        user_id=str(u_row["user_id"]),
+        username=str(u_row["username"]),
+        display_name=str(u_row["display_name"]),
+        role=str(u_row.get("role") or "trader"),
+    )
+    new_access = create_access_token(user, cfg)
+    new_refresh = issue_refresh_token(db, user.user_id, cfg)
+    return user, new_access, new_refresh
+
+
+def revoke_refresh_token(db: DuckDBClient, raw_token: str | None) -> None:
+    if not raw_token or not raw_token.strip():
+        return
+    now = datetime.now(UTC).replace(tzinfo=None)
+    db.execute(
+        "UPDATE refresh_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
+        [now, _hash_refresh_token(raw_token.strip())],
+    )
+
+
+def set_auth_cookies(
+    response: Response,
+    access_token: str,
+    refresh_token: str,
+    settings: Settings | None = None,
+) -> None:
+    cfg = settings or get_settings()
+    secure = cfg.resolved_cookie_secure()
+    response.set_cookie(
+        key=ACCESS_COOKIE_NAME,
+        value=access_token,
+        httponly=True,
+        secure=secure,
+        samesite=cfg.cookie_samesite,
+        max_age=cfg.jwt_expire_minutes * 60,
+        path="/",
+    )
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        httponly=True,
+        secure=secure,
+        samesite=cfg.cookie_samesite,
+        max_age=cfg.refresh_token_expire_days * 86400,
+        path="/api/v1/auth",
+    )
+
+
+def clear_auth_cookies(response: Response, settings: Settings | None = None) -> None:
+    cfg = settings or get_settings()
+    secure = cfg.resolved_cookie_secure()
+    response.delete_cookie(key=ACCESS_COOKIE_NAME, path="/", samesite=cfg.cookie_samesite, secure=secure)
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path="/api/v1/auth",
+        samesite=cfg.cookie_samesite,
+        secure=secure,
+    )
+
+
 def get_optional_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> AuthUser | None:
-    if not credentials or not credentials.credentials:
+    raw_token: str | None = None
+    if credentials and credentials.credentials:
+        raw_token = credentials.credentials
+    else:
+        cookie_tok = request.cookies.get(ACCESS_COOKIE_NAME)
+        if cookie_tok:
+            raw_token = cookie_tok
+    if not raw_token:
         return None
-    token_user = decode_access_token(credentials.credentials, settings)
+    token_user = decode_access_token(raw_token, settings)
     if token_user is None:
         return None
     row = db.fetchone_dict(

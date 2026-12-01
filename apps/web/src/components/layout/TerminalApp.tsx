@@ -108,6 +108,25 @@ export function TerminalApp() {
     };
   }, [setRollingDays, setDayIdx]);
 
+  // Hydrate authenticated session silently via HttpOnly Refresh Token cookie on page load
+  useEffect(() => {
+    if (accessToken) return;
+    let active = true;
+    api
+      .refreshSession()
+      .then((res) => {
+        if (active && res.access_token) {
+          setAuth(res.user, res.access_token);
+        }
+      })
+      .catch(() => {
+        if (active) setResearchPool([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, setAuth, setResearchPool]);
+
   useEffect(() => {
     if (!accessToken) {
       setResearchPool([]);

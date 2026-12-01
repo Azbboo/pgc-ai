@@ -17,6 +17,7 @@ from app.domains.market.directory_service import (
     get_latest_real_trade_date,
     normalize_symbol,
 )
+from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 
@@ -112,8 +113,8 @@ def _synthesize_offline_fallback_bars(symbol: str, period: str, count: int = 120
     return bars
 
 
-def _fetch_real_meoz_kline(symbol: str, period: str, lookback_days: int, settings: Settings) -> list[dict[str, Any]]:
-    """Fetch 100% real multi-year daily / weekly / monthly bars from MeoZ."""
+def _fetch_real_meoz_kline_uncached(symbol: str, period: str, lookback_days: int, settings: Settings) -> list[dict[str, Any]]:
+    """Fetch 100% real multi-year daily / weekly / monthly bars from MeoZ (called behind Single-Flight lock)."""
     if not settings.has_meoz_api_key():
         return []
     code6 = symbol.split(".")[0]
@@ -172,6 +173,19 @@ def _fetch_real_meoz_kline(symbol: str, period: str, lookback_days: int, setting
         return []
     finally:
         adapter.close()
+
+
+def _fetch_real_meoz_kline(symbol: str, period: str, lookback_days: int, settings: Settings) -> list[dict[str, Any]]:
+    """Fetch real MeoZ bars behind a distributed Redis Single-Flight lock to prevent cache-miss stampedes."""
+    if not settings.has_meoz_api_key():
+        return []
+    rt = get_redis_runtime(settings)
+    cache_key = f"kline:meoz:{symbol}:{period}:{lookback_days}"
+    return rt.single_flight(
+        cache_key,
+        lambda: _fetch_real_meoz_kline_uncached(symbol, period, lookback_days, settings),
+        ttl_seconds=60.0,
+    )
 
 
 def get_universal_kline(

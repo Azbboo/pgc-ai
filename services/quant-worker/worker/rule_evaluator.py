@@ -8,6 +8,7 @@ from worker.config import ensure_quant_api_importable
 
 ensure_quant_api_importable()
 
+from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime  # noqa: E402
 from app.services.monitor_service import evaluate_rules_for_ticks  # noqa: E402
 from app.storage.duckdb_client import DuckDBClient  # noqa: E402
 from app.utils.math_safe import safe_float  # noqa: E402
@@ -31,9 +32,16 @@ def evaluate_all_active_rules_from_latest_snapshot(db: DuckDBClient) -> dict[str
         for r in snap_rows
     }
     user_rows = db.fetchall_dicts("SELECT DISTINCT user_id FROM monitor_rules WHERE enabled = TRUE")
+    rt = get_redis_runtime()
     total_alerts = 0
     for u in user_rows:
-        alerts = evaluate_rules_for_ticks(db, str(u["user_id"]), tick_map)
+        uid = str(u["user_id"])
+        alerts = evaluate_rules_for_ticks(db, uid, tick_map)
+        for ra in alerts:
+            rt.publish_event(
+                {"type": "rule_triggered", "target_user_id": uid, **ra},
+                channel=INTRADAY_EVENTS_CHANNEL,
+            )
         total_alerts += len(alerts)
 
     return {

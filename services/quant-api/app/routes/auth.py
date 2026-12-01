@@ -1,14 +1,23 @@
-"""Multi-user authentication routes (Register / Login / Check-Username / Me / Logout)."""
+"""Multi-user authentication routes (Register / Login / Refresh / Check-Username / Me / Logout)."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel
 
-from app.auth.security import AuthUser, get_current_user
+from app.auth.security import (
+    REFRESH_COOKIE_NAME,
+    AuthUser,
+    clear_auth_cookies,
+    get_current_user,
+    set_auth_cookies,
+)
+from app.config import Settings, get_settings
 from app.domains.auth.service import (
     authenticate_user_login,
     check_username_availability,
+    logout_user_session,
+    refresh_user_session,
     register_trader_account,
 )
 from app.schemas import LoginRequest, RegisterRequest
@@ -49,13 +58,45 @@ def check_username(
 
 
 @router.post("/register", response_model=AuthTokenResponse)
-def register(body: RegisterRequest, db: DuckDBClient = Depends(get_db)) -> dict[str, object]:
-    return register_trader_account(db, body.username, body.password, body.display_name)
+def register(
+    body: RegisterRequest,
+    response: Response,
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    payload, access_token, refresh_token = register_trader_account(
+        db, body.username, body.password, body.display_name, settings=settings
+    )
+    set_auth_cookies(response, access_token, refresh_token, settings)
+    return payload
 
 
 @router.post("/login", response_model=AuthTokenResponse)
-def login(body: LoginRequest, db: DuckDBClient = Depends(get_db)) -> dict[str, object]:
-    return authenticate_user_login(db, body.username, body.password)
+def login(
+    body: LoginRequest,
+    response: Response,
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    payload, access_token, refresh_token = authenticate_user_login(
+        db, body.username, body.password, settings=settings
+    )
+    set_auth_cookies(response, access_token, refresh_token, settings)
+    return payload
+
+
+@router.post("/refresh", response_model=AuthTokenResponse)
+def refresh_session(
+    request: Request,
+    response: Response,
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    """Rotate HttpOnly refresh token cookie and issue a fresh session pair."""
+    raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME, "")
+    payload, access_token, new_refresh = refresh_user_session(db, raw_refresh, settings=settings)
+    set_auth_cookies(response, access_token, new_refresh, settings)
+    return payload
 
 
 @router.get("/me", response_model=AuthMeResponse)
@@ -64,5 +105,13 @@ def me(user: AuthUser = Depends(get_current_user)) -> dict[str, object]:
 
 
 @router.post("/logout", response_model=LogoutResponse)
-def logout() -> dict[str, str]:
-    return {"status": "ok", "message": "已安全退出登录（客户端清除本地令牌）"}
+def logout(
+    request: Request,
+    response: Response,
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, str]:
+    raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+    res = logout_user_session(db, raw_refresh)
+    clear_auth_cookies(response, settings)
+    return res

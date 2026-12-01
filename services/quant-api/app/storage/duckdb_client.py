@@ -1,4 +1,4 @@
-"""Thread-safe DuckDB client with automatic schema initialization."""
+"""Thread-safe DuckDB OLAP client + optional PostgreSQL OLTP Dual-Layer Storage Router."""
 
 from __future__ import annotations
 
@@ -10,22 +10,33 @@ from typing import Any
 import duckdb
 
 from app.config import Settings, get_settings
+from app.infra.oltp_store import DualLayerStorageClient, PostgresOLTPStore
 
 
 class DuckDBClient:
-    """Singleton-friendly thread-safe DuckDB wrapper for PGC-AI."""
+    """Singleton-friendly thread-safe DuckDB wrapper for PGC-AI (supports read-only OLAP replicas)."""
 
-    def __init__(self, db_path: str | Path, schema_sql_path: str | Path) -> None:
+    def __init__(
+        self,
+        db_path: str | Path,
+        schema_sql_path: str | Path,
+        *,
+        read_only: bool = False,
+    ) -> None:
         self.db_path = Path(db_path)
-        if str(db_path) != ":memory:":
+        self.read_only = read_only
+        if str(db_path) != ":memory:" and not read_only:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.schema_sql_path = Path(schema_sql_path)
         self._lock = threading.RLock()
-        self._conn = duckdb.connect(str(db_path))
-        self.init_schema()
+        self._conn = duckdb.connect(str(db_path), read_only=read_only)
+        if not read_only:
+            self.init_schema()
 
     def init_schema(self) -> None:
         """Execute sql/schema.sql idempotently."""
+        if self.read_only:
+            return
         if not self.schema_sql_path.is_file():
             raise FileNotFoundError(f"Schema SQL not found: {self.schema_sql_path}")
         ddl = self.schema_sql_path.read_text(encoding="utf-8")
@@ -67,21 +78,29 @@ class DuckDBClient:
             self._conn.close()
 
 
-_db_instance: DuckDBClient | None = None
+_db_instance: Any = None
 _db_lock = threading.Lock()
 
 
+def _build_storage_client(settings: Settings) -> Any:
+    olap = DuckDBClient(
+        db_path=settings.resolved_duckdb_path(),
+        schema_sql_path=settings.schema_sql_path,
+        read_only=settings.duckdb_read_only,
+    )
+    if settings.database_url.strip():
+        oltp = PostgresOLTPStore(settings.database_url.strip())
+        return DualLayerStorageClient(olap_db=olap, oltp_store=oltp)
+    return olap
+
+
 def get_db() -> DuckDBClient:
-    """FastAPI dependency returning the process-wide DuckDBClient (zero query/body args)."""
+    """FastAPI dependency returning the process-wide storage client (DuckDB or PG+DuckDB DualLayer)."""
     global _db_instance
     if _db_instance is None:
         with _db_lock:
             if _db_instance is None:
-                cfg = get_settings()
-                _db_instance = DuckDBClient(
-                    db_path=cfg.resolved_duckdb_path(),
-                    schema_sql_path=cfg.schema_sql_path,
-                )
+                _db_instance = _build_storage_client(get_settings())
     return _db_instance
 
 
@@ -90,14 +109,11 @@ def init_db_for_settings(settings: Settings) -> DuckDBClient:
     if _db_instance is None:
         with _db_lock:
             if _db_instance is None:
-                _db_instance = DuckDBClient(
-                    db_path=settings.resolved_duckdb_path(),
-                    schema_sql_path=settings.schema_sql_path,
-                )
+                _db_instance = _build_storage_client(settings)
     return _db_instance
 
 
-def reset_db_singleton(new_db: DuckDBClient | None = None) -> None:
+def reset_db_singleton(new_db: Any = None) -> None:
     """Replace or reset global DB singleton (used in tests)."""
     global _db_instance
     with _db_lock:

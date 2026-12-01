@@ -16,6 +16,10 @@ dependencies = [
     "numpy>=2.1.0",
     "pandas>=2.2.3",
     "websockets>=13.1",
+    "sqlalchemy>=2.0.36",
+    "psycopg[binary]>=3.2.0",
+    "alembic>=1.14.0",
+    "redis>=5.2.0",
 ]
 
 [project.optional-dependencies]

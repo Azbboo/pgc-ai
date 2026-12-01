@@ -64,7 +64,10 @@ class Settings(BaseSettings):
     meoz_timeout_seconds: float = Field(default=15.0, alias="MEOZ_TIMEOUT_SECONDS")
 
     duckdb_path: str = Field(default="./data/pgc_ai_20d.duckdb", alias="DUCKDB_PATH")
+    duckdb_read_only: bool = Field(default=False, alias="DUCKDB_READ_ONLY")
     schema_sql_path: str = Field(default=str(DEFAULT_SCHEMA_PATH), alias="SCHEMA_SQL_PATH")
+    database_url: str = Field(default="", alias="DATABASE_URL")
+    redis_url: str = Field(default="", alias="REDIS_URL")
 
     jwt_secret_key: SecretStr = Field(
         default=SecretStr(DEV_DEFAULT_JWT_SECRET),
@@ -72,6 +75,9 @@ class Settings(BaseSettings):
     )
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     jwt_expire_minutes: int = Field(default=60 * 24 * 7, alias="JWT_EXPIRE_MINUTES")
+    refresh_token_expire_days: int = Field(default=14, ge=1, le=90, alias="REFRESH_TOKEN_EXPIRE_DAYS")
+    cookie_secure: bool | None = Field(default=None, alias="COOKIE_SECURE")
+    cookie_samesite: Literal["lax", "strict", "none"] = Field(default="lax", alias="COOKIE_SAMESITE")
     admin_bootstrap_username: str = Field(default="", alias="ADMIN_BOOTSTRAP_USERNAME")
     admin_bootstrap_password: SecretStr | None = Field(
         default=None, alias="ADMIN_BOOTSTRAP_PASSWORD"
@@ -83,10 +89,17 @@ class Settings(BaseSettings):
     auto_seed_fallback: bool = Field(default=True, alias="AUTO_SEED_FALLBACK")
     enable_embedded_schedulers: bool = Field(default=True, alias="ENABLE_EMBEDDED_SCHEDULERS")
 
-    # --- Optional OpenAI-Compatible LLM Configuration (DeepSeek / Qwen / Gemini / GPT / Ollama) ---
+    # --- Optional OpenAI-Compatible LLM Configuration & Platform Quota ---
     llm_base_url: str = Field(default="https://api.deepseek.com/v1", alias="LLM_BASE_URL")
     llm_api_key: SecretStr | None = Field(default=None, alias="LLM_API_KEY")
     llm_model: str = Field(default="deepseek-chat", alias="LLM_MODEL")
+    llm_quota_per_hour_user: int = Field(default=30, ge=1, le=1000, alias="LLM_QUOTA_PER_HOUR_USER")
+    llm_quota_per_hour_guest: int = Field(default=5, ge=0, le=200, alias="LLM_QUOTA_PER_HOUR_GUEST")
+
+    def resolved_cookie_secure(self) -> bool:
+        if self.cookie_secure is not None:
+            return bool(self.cookie_secure)
+        return self.pgc_env in ("staging", "production")
 
     def resolve_llm_api_key(self) -> str | None:
         if self.llm_api_key is not None:

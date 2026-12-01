@@ -7,7 +7,7 @@ import { useTerminalStore } from "@/stores/useTerminalStore";
 /** Real-time WebSocket client pushing live quotes, radar flashes, AI Sentinel cards & monitor rule alerts. */
 export function useIntradaySocket() {
   const streamMode = useTerminalStore((s) => s.streamMode);
-  const accessToken = useTerminalStore((s) => s.accessToken);
+  const authUserId = useTerminalStore((s) => s.authUser?.user_id ?? null);
   const setWsStatus = useTerminalStore((s) => s.setWsStatus);
   const applyLiveTicks = useTerminalStore((s) => s.applyLiveTicks);
   const pushLiveFlash = useTerminalStore((s) => s.pushLiveFlash);
@@ -29,12 +29,10 @@ export function useIntradaySocket() {
 
     const connect = () => {
       if (!alive) return;
-      const params = new URLSearchParams();
-      if (accessToken) params.set("token", accessToken);
-      const qs = params.toString();
-
       try {
-        ws = new WebSocket(`${WS_BASE}/intraday-flash${qs ? `?${qs}` : ""}`);
+        // Re-handshake whenever authUserId changes so the HttpOnly cookie identity refreshes.
+        void authUserId;
+        ws = new WebSocket(`${WS_BASE}/intraday-flash`);
       } catch {
         setWsStatus(false);
         return;
@@ -110,7 +108,7 @@ export function useIntradaySocket() {
     };
   }, [
     streamMode,
-    accessToken,
+    authUserId,
     setWsStatus,
     applyLiveTicks,
     pushLiveFlash,
