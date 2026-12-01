@@ -8,6 +8,7 @@ Fully resumable per (table, trade_date). Never logs or echoes credentials.
 
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 import time
@@ -21,17 +22,14 @@ from typing import Any
 import duckdb
 import pandas as pd
 
-SERVICE_ROOT = Path(__file__).resolve().parents[1]
-if str(SERVICE_ROOT) not in sys.path:
-    sys.path.insert(0, str(SERVICE_ROOT))
+from paths import ARTIFACTS_DIR as CACHE_DIR
+from paths import DB_PATH, ensure_quant_api_on_path, resolve_input_xlsx
+
+SERVICE_ROOT = ensure_quant_api_on_path()
 
 from app.config import get_settings
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError
 from app.utils.math_safe import safe_float
-
-XLSX_PATH = SERVICE_ROOT / "data" / "入池明细_更新至2026-11-30.xlsx"
-CACHE_DIR = SERVICE_ROOT / "data" / "research_cache"
-DB_PATH = CACHE_DIR / "research_market.duckdb"
 START_DATE = "20251009"
 END_DATE = "20261130"
 NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
@@ -450,6 +448,12 @@ def _insert_rows_fast(con: duckdb.DuckDBPyConnection, table: str, cols: list[str
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Build local research DuckDB cache from pool Excel + MeoZ.")
+    parser.add_argument("--input-file", default=None, help="Path to pool entries .xlsx file")
+    parser.add_argument("--sheet-name", default="全量明细", help="Worksheet name inside the Excel file")
+    args = parser.parse_args()
+
+    xlsx_path = resolve_input_xlsx(args.input_file)
     t_start = time.time()
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cfg = get_settings()
@@ -460,7 +464,7 @@ def main() -> None:
     init_schema(con)
 
     # 1. Load pool entries from Excel
-    pool_rows = load_pool_xlsx(XLSX_PATH, sheet_name="全量明细")
+    pool_rows = load_pool_xlsx(xlsx_path, sheet_name=args.sheet_name)
     con.execute("DELETE FROM pool_entries")
     con.executemany(
         "INSERT INTO pool_entries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -479,7 +483,7 @@ def main() -> None:
             for r in pool_rows
         ],
     )
-    print(f"[1/5] Loaded {len(pool_rows)} pool_entries from {XLSX_PATH.name}", flush=True)
+    print(f"[1/5] Loaded {len(pool_rows)} pool_entries from {xlsx_path.name}", flush=True)
 
     ad = MeoZAdapter(settings=cfg)
     try:

@@ -13,15 +13,13 @@ from typing import Any
 import duckdb
 import pandas as pd
 
-SERVICE_ROOT = Path(__file__).resolve().parents[1]
-if str(SERVICE_ROOT) not in sys.path:
-    sys.path.insert(0, str(SERVICE_ROOT))
+from paths import DB_PATH, ensure_quant_api_on_path
+
+SERVICE_ROOT = ensure_quant_api_on_path()
 
 from app.config import get_settings
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError
 from app.utils.math_safe import safe_float
-
-DB_PATH = SERVICE_ROOT / "data" / "research_cache" / "research_market.duckdb"
 
 
 def norm_code(raw: Any) -> str:

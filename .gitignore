@@ -5,12 +5,17 @@
 services/quant-api/.env
 apps/web/.env.local
 
-# Databases & Local Data
+# Databases, Runtime State & Offline Research Data
 *.duckdb
 *.duckdb.wal
 *.duckdb.tmp
 data/
+var/
 services/quant-api/data/
+research/artifacts/*
+!research/artifacts/.gitkeep
+research/datasets/*
+!research/datasets/.gitkeep
 
 # Python
 __pycache__/

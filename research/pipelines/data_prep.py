@@ -12,9 +12,10 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-SERVICE_ROOT = Path(__file__).resolve().parents[1]
-DB_PATH = SERVICE_ROOT / "data" / "research_cache" / "research_market.duckdb"
-OUT_DIR = SERVICE_ROOT / "data" / "research_cache"
+from paths import ARTIFACTS_DIR as OUT_DIR
+from paths import DB_PATH, RESEARCH_ROOT
+
+SERVICE_ROOT = RESEARCH_ROOT
 
 IS_END_DATE = "2026-08-31"
 OOS_START_DATE = "2026-09-01"

@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   quant-api:
-    name: Backend Lint & Test (quant-api)
+    name: Backend, Worker, Research Syntax & Contract CI
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -31,11 +31,22 @@ jobs:
       - name: Install dependencies (locked)
         run: uv sync --frozen --extra dev
 
-      - name: Ruff lint
-        run: uv run ruff check app/ tests/
+      - name: Ruff lint (quant-api + scripts + quant-worker)
+        run: uv run ruff check app/ scripts/ tests/ ../quant-worker/worker ../quant-worker/tests
 
-      - name: Pytest suite
+      - name: OpenAPI contract zero-drift check
+        run: uv run python scripts/export_openapi.py --check
+
+      - name: Research scripts syntax compile check
+        run: uv run python -m py_compile ../../research/pipelines/*.py ../../research/probes/*.py
+
+      - name: Pytest suite (quant-api)
         run: uv run pytest -q
+
+      - name: Pytest suite (quant-worker)
+        env:
+          PYTHONPATH: ".:../quant-worker"
+        run: uv run pytest -q ../quant-worker/tests
 
   web:
     name: Frontend Typecheck, Lint, Test & Build (web)

@@ -66,17 +66,19 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     intel_scheduler: IntelBackgroundScheduler | None = None
     strategy_scheduler: StrategyEvolutionScheduler | None = None
     if settings.has_meoz_api_key():
-        # Hydrate 100% real market snapshot non-blockingly so uvicorn binds port immediately
-        threading.Thread(
-            target=_background_hydrate_real_market,
-            args=(db, settings),
-            daemon=True,
-            name="pgc-real-hydrate",
-        ).start()
-        intel_scheduler = IntelBackgroundScheduler(db, settings)
-        intel_scheduler.start()
-        strategy_scheduler = StrategyEvolutionScheduler(db, settings)
-        strategy_scheduler.start()
+        if settings.enable_embedded_schedulers:
+            # Hydrate 100% real market snapshot non-blockingly so uvicorn binds port immediately.
+            # Set ENABLE_EMBEDDED_SCHEDULERS=false in multi-replica deployments and run services/quant-worker instead.
+            threading.Thread(
+                target=_background_hydrate_real_market,
+                args=(db, settings),
+                daemon=True,
+                name="pgc-real-hydrate",
+            ).start()
+            intel_scheduler = IntelBackgroundScheduler(db, settings)
+            intel_scheduler.start()
+            strategy_scheduler = StrategyEvolutionScheduler(db, settings)
+            strategy_scheduler.start()
     else:
         if settings.auto_seed_fallback:
             seed_database_if_empty(db, force=False)

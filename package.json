@@ -6,11 +6,16 @@
   "scripts": {
     "dev:api": "cd services/quant-api && uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000",
     "dev:web": "pnpm --filter @pgc-ai/web dev",
+    "worker:dev": "cd services/quant-api && PYTHONPATH=.:../quant-worker uv run python -m worker.main",
+    "worker:once": "cd services/quant-api && PYTHONPATH=.:../quant-worker uv run python -m worker.main --once",
+    "contract:export": "cd services/quant-api && uv run python scripts/export_openapi.py",
+    "contract:check": "cd services/quant-api && uv run python scripts/export_openapi.py --check",
     "typecheck": "pnpm --filter @pgc-ai/web typecheck",
     "lint": "pnpm --filter @pgc-ai/web lint",
     "test:web": "pnpm --filter @pgc-ai/web test",
     "build": "pnpm --filter @pgc-ai/web build",
-    "test:api": "cd services/quant-api && uv run ruff check app/ tests/ && uv run pytest -q",
+    "test:api": "cd services/quant-api && uv run ruff check app/ scripts/ tests/ && uv run pytest -q",
+    "test:worker": "cd services/quant-api && uv run ruff check ../quant-worker/worker ../quant-worker/tests && PYTHONPATH=.:../quant-worker uv run pytest -q ../quant-worker/tests",
     "sync:meoz": "cd services/quant-api && uv run python -m app.connectors.sync_meoz_daily"
   },
   "engines": {

@@ -7,7 +7,10 @@ PGC-AI 面向 A 股主线趋势与超短连板交易者，提供「实盘看盘�
 ## 仓库结构
 
 - `apps/web`：Next.js 15 + React 19 + TypeScript Strict + Tailwind CSS + Zustand 前端工作台
+- `packages/api-contract`：由 FastAPI 代码自动导出的 OpenAPI 3.1 权威契约与前端共享路径清单
 - `services/quant-api`：Python 3.11+ + FastAPI + Pydantic v2 量化与业务接口服务
+- `services/quant-worker`：独立后台行情采集、情报同步、策略验真与规则评估 Worker
+- `research/`：与线上服务彻底隔离的离线因子解剖、消融实验与回测流水线
 - `sql/schema.sql`：当前 DuckDB 基线 DDL（Phase 3 迁往 PostgreSQL + Alembic 与只读 OLAP 分层）
 - `docs/`：现行架构索引、ADR 决策记录与历史归档（`docs/archive/`）
 

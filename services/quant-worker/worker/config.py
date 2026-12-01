@@ -1,0 +1,36 @@
+"""Configuration for the standalone PGC-AI background worker."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+WORKER_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = WORKER_ROOT.parent.parent
+QUANT_API_ROOT = REPO_ROOT / "services" / "quant-api"
+
+
+def ensure_quant_api_importable() -> Path:
+    """Expose services/quant-api on sys.path until shared domain packages are extracted in Phase 2."""
+    api_str = str(QUANT_API_ROOT)
+    if api_str not in sys.path:
+        sys.path.insert(0, api_str)
+    return QUANT_API_ROOT
+
+
+class WorkerSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(str(QUANT_API_ROOT / ".env"), str(REPO_ROOT / ".env")),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    enable_market_ingestor: bool = Field(default=True, alias="WORKER_ENABLE_MARKET_INGESTOR")
+    enable_intel_scheduler: bool = Field(default=True, alias="WORKER_ENABLE_INTEL_SCHEDULER")
+    enable_strategy_scheduler: bool = Field(default=True, alias="WORKER_ENABLE_STRATEGY_SCHEDULER")
+    enable_rule_evaluator: bool = Field(default=True, alias="WORKER_ENABLE_RULE_EVALUATOR")
+    market_poll_seconds: int = Field(default=300, ge=30, le=3600, alias="WORKER_MARKET_POLL_SECONDS")
+    screener_window_days: int = Field(default=10, ge=5, le=60, alias="WORKER_SCREENER_WINDOW_DAYS")

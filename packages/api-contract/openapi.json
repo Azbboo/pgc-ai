@@ -1,0 +1,4462 @@
+{
+  "components": {
+    "schemas": {
+      "AuctionJudgeRequest": {
+        "properties": {
+          "core_undertake": {
+            "enum": [
+              "mid",
+              "strong",
+              "nuke"
+            ],
+            "title": "Core Undertake",
+            "type": "string"
+          },
+          "est_turnover": {
+            "enum": [
+              "mid",
+              "strong",
+              "nuke"
+            ],
+            "title": "Est Turnover",
+            "type": "string"
+          },
+          "high_leader_open": {
+            "enum": [
+              "mid",
+              "strong",
+              "nuke"
+            ],
+            "title": "High Leader Open",
+            "type": "string"
+          }
+        },
+        "required": [
+          "high_leader_open",
+          "core_undertake",
+          "est_turnover"
+        ],
+        "title": "AuctionJudgeRequest",
+        "type": "object"
+      },
+      "AuctionJudgeResponse": {
+        "properties": {
+          "action_checklist": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Action Checklist",
+            "type": "array"
+          },
+          "directive": {
+            "title": "Directive",
+            "type": "string"
+          },
+          "matched_scenario": {
+            "enum": [
+              "base",
+              "bull",
+              "bear"
+            ],
+            "title": "Matched Scenario",
+            "type": "string"
+          },
+          "max_position_pct": {
+            "title": "Max Position Pct",
+            "type": "integer"
+          },
+          "scenario_title": {
+            "title": "Scenario Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "matched_scenario",
+          "scenario_title",
+          "max_position_pct",
+          "directive",
+          "action_checklist"
+        ],
+        "title": "AuctionJudgeResponse",
+        "type": "object"
+      },
+      "BattlePlanMetaUpdateRequest": {
+        "properties": {
+          "alerts_mounted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alerts Mounted"
+          },
+          "plan_status": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Status"
+          },
+          "planned_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Pct"
+          }
+        },
+        "title": "BattlePlanMetaUpdateRequest",
+        "type": "object"
+      },
+      "ClipParseRequest": {
+        "properties": {
+          "author_name": {
+            "default": "未署名博主",
+            "maxLength": 64,
+            "title": "Author Name",
+            "type": "string"
+          },
+          "image_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Base64"
+          },
+          "raw_text": {
+            "default": "",
+            "maxLength": 12000,
+            "title": "Raw Text",
+            "type": "string"
+          },
+          "source_platform": {
+            "default": "淘股吧",
+            "maxLength": 32,
+            "title": "Source Platform",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Title",
+            "type": "string"
+          },
+          "trade_date": {
+            "anyOf": [
+              {
+                "maxLength": 12,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Date"
+          }
+        },
+        "title": "ClipParseRequest",
+        "type": "object"
+      },
+      "ConvertSlotToLogRequest": {
+        "properties": {
+          "clear_slot": {
+            "default": true,
+            "title": "Clear Slot",
+            "type": "boolean"
+          },
+          "entry_price": {
+            "exclusiveMinimum": 0.0,
+            "title": "Entry Price",
+            "type": "number"
+          },
+          "exit_price": {
+            "exclusiveMinimum": 0.0,
+            "title": "Exit Price",
+            "type": "number"
+          },
+          "mode": {
+            "default": "A_CORE_PULLBACK",
+            "enum": [
+              "A_CORE_PULLBACK",
+              "B_CHASE_LAGGARD"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_price",
+          "exit_price"
+        ],
+        "title": "ConvertSlotToLogRequest",
+        "type": "object"
+      },
+      "CreateRuleRequest": {
+        "properties": {
+          "name": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          },
+          "rule_type": {
+            "enum": [
+              "PRICE_BELOW",
+              "PRICE_ABOVE",
+              "STOP_LOSS",
+              "PCT_SURGE",
+              "VOL_SPIKE"
+            ],
+            "title": "Rule Type",
+            "type": "string"
+          },
+          "symbol": {
+            "maxLength": 16,
+            "minLength": 4,
+            "title": "Symbol",
+            "type": "string"
+          },
+          "threshold": {
+            "exclusiveMinimum": 0.0,
+            "title": "Threshold",
+            "type": "number"
+          }
+        },
+        "required": [
+          "symbol",
+          "rule_type",
+          "threshold"
+        ],
+        "title": "CreateRuleRequest",
+        "type": "object"
+      },
+      "DiagnoseRequest": {
+        "properties": {
+          "question": {
+            "default": "请诊断该股当前量价、均线、筹码与低吸买卖点风险",
+            "maxLength": 400,
+            "title": "Question",
+            "type": "string"
+          },
+          "symbol": {
+            "maxLength": 16,
+            "minLength": 4,
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "DiagnoseRequest",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "data_source": {
+            "title": "Data Source",
+            "type": "string"
+          },
+          "latest_trade_date": {
+            "title": "Latest Trade Date",
+            "type": "string"
+          },
+          "meoz_configured": {
+            "title": "Meoz Configured",
+            "type": "boolean"
+          },
+          "status": {
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "trading_days_count": {
+            "title": "Trading Days Count",
+            "type": "integer"
+          },
+          "window_mode": {
+            "default": "rolling_20_trading_days",
+            "title": "Window Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "latest_trade_date",
+          "trading_days_count",
+          "meoz_configured",
+          "data_source"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "IntelRefreshRequest": {
+        "properties": {
+          "mode": {
+            "default": "all",
+            "enum": [
+              "intraday",
+              "postmarket",
+              "all"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "trade_date": {
+            "anyOf": [
+              {
+                "maxLength": 12,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Date"
+          }
+        },
+        "title": "IntelRefreshRequest",
+        "type": "object"
+      },
+      "LlmConfigUpdateRequest": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "title": "LlmConfigUpdateRequest",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "PositionSlot": {
+        "properties": {
+          "dist_to_stop_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dist To Stop Pct"
+          },
+          "dist_to_target_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dist To Target Pct"
+          },
+          "dist_to_trig_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dist To Trig Pct"
+          },
+          "live_chg_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Chg Pct"
+          },
+          "live_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Price"
+          },
+          "locked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "planned_pct": {
+            "default": 0.0,
+            "title": "Planned Pct",
+            "type": "number"
+          },
+          "slot_idx": {
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Slot Idx",
+            "type": "integer"
+          },
+          "status": {
+            "default": "EMPTY",
+            "title": "Status",
+            "type": "string"
+          },
+          "stop": {
+            "default": 0.0,
+            "title": "Stop",
+            "type": "number"
+          },
+          "symbol": {
+            "default": "",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "target": {
+            "default": 0.0,
+            "title": "Target",
+            "type": "number"
+          },
+          "theme": {
+            "default": "",
+            "title": "Theme",
+            "type": "string"
+          },
+          "track_signal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Signal"
+          },
+          "trig": {
+            "default": 0.0,
+            "title": "Trig",
+            "type": "number"
+          }
+        },
+        "required": [
+          "slot_idx"
+        ],
+        "title": "PositionSlot",
+        "type": "object"
+      },
+      "ProposalActionRequest": {
+        "properties": {
+          "action": {
+            "enum": [
+              "adopt",
+              "shadow",
+              "dismiss"
+            ],
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ProposalActionRequest",
+        "type": "object"
+      },
+      "RegisterRequest": {
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 6,
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 32,
+            "minLength": 3,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "RegisterRequest",
+        "type": "object"
+      },
+      "ResearchPoolAddRequest": {
+        "properties": {
+          "planned_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Pct"
+          },
+          "source_strategy": {
+            "default": "",
+            "maxLength": 48,
+            "title": "Source Strategy",
+            "type": "string"
+          },
+          "source_tag": {
+            "default": "选股入池",
+            "maxLength": 32,
+            "title": "Source Tag",
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 15,
+            "minItems": 1,
+            "title": "Symbols",
+            "type": "array"
+          }
+        },
+        "required": [
+          "symbols"
+        ],
+        "title": "ResearchPoolAddRequest",
+        "type": "object"
+      },
+      "RiskBookPayload": {
+        "properties": {
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/PositionSlot"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "sop_picks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sop Picks",
+            "type": "array"
+          },
+          "sop_regime": {
+            "default": "",
+            "title": "Sop Regime",
+            "type": "string"
+          },
+          "sop_theme": {
+            "default": "",
+            "title": "Sop Theme",
+            "type": "string"
+          },
+          "trade_logs": {
+            "items": {
+              "$ref": "#/components/schemas/TradeMirrorEntry"
+            },
+            "title": "Trade Logs",
+            "type": "array"
+          }
+        },
+        "title": "RiskBookPayload",
+        "type": "object"
+      },
+      "RollingDayPulse": {
+        "properties": {
+          "amt": {
+            "title": "Amt",
+            "type": "string"
+          },
+          "amtYi": {
+            "title": "Amtyi",
+            "type": "number"
+          },
+          "ceil": {
+            "title": "Ceil",
+            "type": "integer"
+          },
+          "consecTotal": {
+            "title": "Consectotal",
+            "type": "integer"
+          },
+          "cyChg": {
+            "title": "Cychg",
+            "type": "string"
+          },
+          "cyPct": {
+            "title": "Cypct",
+            "type": "number"
+          },
+          "d": {
+            "title": "D",
+            "type": "string"
+          },
+          "dt": {
+            "title": "Dt",
+            "type": "integer"
+          },
+          "iso": {
+            "title": "Iso",
+            "type": "string"
+          },
+          "kcChg": {
+            "title": "Kcchg",
+            "type": "string"
+          },
+          "kcPct": {
+            "title": "Kcpct",
+            "type": "number"
+          },
+          "promRate": {
+            "title": "Promrate",
+            "type": "number"
+          },
+          "regime": {
+            "title": "Regime",
+            "type": "string"
+          },
+          "seal": {
+            "title": "Seal",
+            "type": "number"
+          },
+          "shChg": {
+            "title": "Shchg",
+            "type": "string"
+          },
+          "shClose": {
+            "title": "Shclose",
+            "type": "number"
+          },
+          "shPct": {
+            "title": "Shpct",
+            "type": "number"
+          },
+          "temp": {
+            "title": "Temp",
+            "type": "integer"
+          },
+          "zt": {
+            "title": "Zt",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "d",
+          "iso",
+          "shClose",
+          "zt",
+          "dt",
+          "ceil",
+          "seal",
+          "consecTotal",
+          "promRate",
+          "temp",
+          "amt",
+          "amtYi",
+          "shChg",
+          "cyChg",
+          "kcChg",
+          "shPct",
+          "cyPct",
+          "kcPct",
+          "regime"
+        ],
+        "title": "RollingDayPulse",
+        "type": "object"
+      },
+      "SentinelRequest": {
+        "properties": {
+          "event_text": {
+            "maxLength": 300,
+            "minLength": 2,
+            "title": "Event Text",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "event_text"
+        ],
+        "title": "SentinelRequest",
+        "type": "object"
+      },
+      "SnapshotImportRequest": {
+        "properties": {
+          "intraday_vwap_bars": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Intraday Vwap Bars",
+            "type": "array"
+          },
+          "market_pulse_daily": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Market Pulse Daily",
+            "type": "array"
+          },
+          "sector_anomalies": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Sector Anomalies",
+            "type": "array"
+          }
+        },
+        "title": "SnapshotImportRequest",
+        "type": "object"
+      },
+      "StrategyEvolutionRunRequest": {
+        "properties": {
+          "days": {
+            "default": 45,
+            "maximum": 65.0,
+            "minimum": 10.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "force_rescan": {
+            "default": false,
+            "title": "Force Rescan",
+            "type": "boolean"
+          },
+          "hydrate_remote": {
+            "default": true,
+            "title": "Hydrate Remote",
+            "type": "boolean"
+          },
+          "polish_with_llm": {
+            "default": true,
+            "title": "Polish With Llm",
+            "type": "boolean"
+          }
+        },
+        "title": "StrategyEvolutionRunRequest",
+        "type": "object"
+      },
+      "ToggleRuleRequest": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "ToggleRuleRequest",
+        "type": "object"
+      },
+      "TradeMirrorEntry": {
+        "properties": {
+          "entry_price": {
+            "title": "Entry Price",
+            "type": "number"
+          },
+          "exit_price": {
+            "title": "Exit Price",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "A_CORE_PULLBACK",
+              "B_CHASE_LAGGARD"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "pnl_pct": {
+            "title": "Pnl Pct",
+            "type": "number"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "trade_date",
+          "symbol",
+          "name",
+          "mode",
+          "entry_price",
+          "exit_price",
+          "pnl_pct"
+        ],
+        "title": "TradeMirrorEntry",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WatchlistAddRequest": {
+        "properties": {
+          "group_name": {
+            "default": "默认自选",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Group Name",
+            "type": "string"
+          },
+          "symbol": {
+            "maxLength": 16,
+            "minLength": 4,
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "WatchlistAddRequest",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "全市场 5,660+ A股多周期 K 线、6策略赛马与自进化复盘、游资龙虎榜验真、统一明日作战池与全图可视化服务",
+    "title": "PGC-AI 实盘看盘工作台、游资舆情情报与策略自进化终端接口",
+    "version": "7.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/agents/config": {
+      "get": {
+        "operationId": "get_agent_config_api_v1_agents_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Agent Config Api V1 Agents Config Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Agent Config",
+        "tags": [
+          "agents"
+        ]
+      },
+      "put": {
+        "description": "Safely update platform-managed OpenAI-compatible LLM config without ever echoing the raw key.",
+        "operationId": "update_agent_config_api_v1_agents_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlmConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Agent Config Api V1 Agents Config Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Agent Config",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/daily-review": {
+      "post": {
+        "operationId": "daily_review_api_v1_agents_daily_review_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Daily Review Api V1 Agents Daily Review Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Daily Review",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/diagnose": {
+      "post": {
+        "operationId": "diagnose_stock_api_v1_agents_diagnose_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagnoseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Diagnose Stock Api V1 Agents Diagnose Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Diagnose Stock",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/diagnose/stream": {
+      "post": {
+        "operationId": "diagnose_stock_stream_api_v1_agents_diagnose_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiagnoseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Diagnose Stock Stream",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/history": {
+      "get": {
+        "operationId": "agent_history_api_v1_agents_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 60,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Agent History Api V1 Agents History Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Agent History",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/sentinel-brief": {
+      "post": {
+        "operationId": "sentinel_brief_api_v1_agents_sentinel_brief_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SentinelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Sentinel Brief Api V1 Agents Sentinel Brief Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sentinel Brief",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/auth/check-username": {
+      "get": {
+        "description": "Real-time username availability & format validation for registration form.",
+        "operationId": "check_username_api_v1_auth_check_username_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Check Username Api V1 Auth Check Username Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Username",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Login Api V1 Auth Login Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "logout_api_v1_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Logout Api V1 Auth Logout Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "operationId": "me_api_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Me Api V1 Auth Me Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "register_api_v1_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Register Api V1 Auth Register Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/deduction/auction-judge": {
+      "post": {
+        "description": "09:25 Call Auction 3-factor deterministic scenario matching (A/B/C).",
+        "operationId": "auction_judge_api_v1_deduction_auction_judge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuctionJudgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuctionJudgeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auction Judge",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/echelon/board-ladder": {
+      "get": {
+        "operationId": "get_board_ladder_api_v1_echelon_board_ladder_get",
+        "parameters": [
+          {
+            "description": "ISO date YYYY-MM-DD",
+            "in": "query",
+            "name": "trade_date",
+            "required": true,
+            "schema": {
+              "description": "ISO date YYYY-MM-DD",
+              "title": "Trade Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Board Ladder Api V1 Echelon Board Ladder Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Board Ladder",
+        "tags": [
+          "echelon"
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "overview"
+        ]
+      }
+    },
+    "/api/v1/intel/authors/scorecard": {
+      "get": {
+        "operationId": "intel_author_scorecard_api_v1_intel_authors_scorecard_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Intel Author Scorecard Api V1 Intel Authors Scorecard Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel Author Scorecard",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/clips": {
+      "get": {
+        "operationId": "intel_list_clips_api_v1_intel_clips_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 60,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Intel List Clips Api V1 Intel Clips Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel List Clips",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/clips/parse": {
+      "post": {
+        "operationId": "intel_parse_clip_api_v1_intel_clips_parse_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClipParseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Intel Parse Clip Api V1 Intel Clips Parse Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel Parse Clip",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/clips/{clip_id}": {
+      "delete": {
+        "operationId": "intel_delete_clip_api_v1_intel_clips__clip_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clip_id",
+            "required": true,
+            "schema": {
+              "title": "Clip Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Intel Delete Clip Api V1 Intel Clips  Clip Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel Delete Clip",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/hot-ranks": {
+      "get": {
+        "operationId": "intel_hot_ranks_api_v1_intel_hot_ranks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "maxLength": 24,
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 80,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Intel Hot Ranks Api V1 Intel Hot Ranks Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Intel Hot Ranks",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/lhb/daily": {
+      "get": {
+        "operationId": "intel_lhb_daily_api_v1_intel_lhb_daily_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 60,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Intel Lhb Daily Api V1 Intel Lhb Daily Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Intel Lhb Daily",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/news": {
+      "get": {
+        "operationId": "intel_catalyst_news_api_v1_intel_news_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 80,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Intel Catalyst News Api V1 Intel News Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Intel Catalyst News",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/refresh": {
+      "post": {
+        "operationId": "intel_manual_refresh_api_v1_intel_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntelRefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Intel Manual Refresh Api V1 Intel Refresh Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel Manual Refresh",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/stock/{symbol}": {
+      "get": {
+        "operationId": "intel_stock_dossier_api_v1_intel_stock__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Intel Stock Dossier Api V1 Intel Stock  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel Stock Dossier",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/market/auction-scan": {
+      "get": {
+        "operationId": "market_auction_scan_api_v1_market_auction_scan_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Market Auction Scan Api V1 Market Auction Scan Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Market Auction Scan",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/drill-pack": {
+      "get": {
+        "description": "Return real historical K-line window for A-share T+1 blind trading drill.",
+        "operationId": "market_drill_pack_api_v1_market_drill_pack_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "random",
+              "pattern": "^(random|target)$",
+              "title": "Mode",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Market Drill Pack Api V1 Market Drill Pack Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Market Drill Pack",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/index-history": {
+      "get": {
+        "description": "Return 20 / 60 / 120+ trading days of real A-share major index history (上证 / 创业板 / 科创50).",
+        "operationId": "market_index_history_api_v1_market_index_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 250,
+              "minimum": 10,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Market Index History Api V1 Market Index History Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Market Index History",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/kline-markers/{symbol}": {
+      "get": {
+        "description": "Return real K-line DNA markers (涨停/炸板/真席买/游资出) aligned to candle dates.",
+        "operationId": "market_kline_markers_api_v1_market_kline_markers__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "1y",
+              "pattern": "^(6m|1y|3y|all)$",
+              "title": "Range",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Market Kline Markers Api V1 Market Kline Markers  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Market Kline Markers",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/kline/{symbol}": {
+      "get": {
+        "description": "Return multi-year intraday / daily / weekly / monthly K-line + MA5/10/20/60 + MACD + Chip Distribution for ANY stock.",
+        "operationId": "market_kline_api_v1_market_kline__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "pattern": "^(intraday|day|week|month)$",
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "1y",
+              "pattern": "^(6m|1y|3y|all)$",
+              "title": "Range",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Market Kline Api V1 Market Kline  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Market Kline",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/limit-radar": {
+      "get": {
+        "operationId": "market_limit_radar_api_v1_market_limit_radar_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Market Limit Radar Api V1 Market Limit Radar Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Market Limit Radar",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/search": {
+      "get": {
+        "description": "Search across all 5,660+ listed A-shares by code, Chinese name, or pinyin initials (cnspell).",
+        "operationId": "market_search_api_v1_market_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Market Search Api V1 Market Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Market Search",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/sync-directory": {
+      "post": {
+        "operationId": "market_sync_directory_api_v1_market_sync_directory_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Market Sync Directory Api V1 Market Sync Directory Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Market Sync Directory",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/monitor/rules": {
+      "get": {
+        "operationId": "get_rules_api_v1_monitor_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Rules Api V1 Monitor Rules Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Rules",
+        "tags": [
+          "monitor"
+        ]
+      },
+      "post": {
+        "operationId": "post_rule_api_v1_monitor_rules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Rule Api V1 Monitor Rules Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Rule",
+        "tags": [
+          "monitor"
+        ]
+      }
+    },
+    "/api/v1/monitor/rules/{rule_id}": {
+      "delete": {
+        "operationId": "delete_rule_api_v1_monitor_rules__rule_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Delete Rule Api V1 Monitor Rules  Rule Id  Delete",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Rule",
+        "tags": [
+          "monitor"
+        ]
+      },
+      "patch": {
+        "operationId": "toggle_rule_api_v1_monitor_rules__rule_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToggleRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Toggle Rule Api V1 Monitor Rules  Rule Id  Patch",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Toggle Rule",
+        "tags": [
+          "monitor"
+        ]
+      }
+    },
+    "/api/v1/overview/rolling20d": {
+      "get": {
+        "operationId": "get_rolling_20d_api_v1_overview_rolling20d_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 120,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RollingDayPulse"
+                  },
+                  "title": "Response Get Rolling 20D Api V1 Overview Rolling20D Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rolling 20D",
+        "tags": [
+          "overview"
+        ]
+      }
+    },
+    "/api/v1/research-pool": {
+      "get": {
+        "operationId": "get_research_pool_api_v1_research_pool_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get Research Pool Api V1 Research Pool Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Research Pool",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/research-pool/add": {
+      "post": {
+        "operationId": "post_research_pool_add_api_v1_research_pool_add_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchPoolAddRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Post Research Pool Add Api V1 Research Pool Add Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Research Pool Add",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/research-pool/audit": {
+      "post": {
+        "operationId": "post_research_pool_audit_api_v1_research_pool_audit_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Post Research Pool Audit Api V1 Research Pool Audit Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Research Pool Audit",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/research-pool/reanalyze": {
+      "post": {
+        "operationId": "post_research_pool_reanalyze_api_v1_research_pool_reanalyze_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Post Research Pool Reanalyze Api V1 Research Pool Reanalyze Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Research Pool Reanalyze",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/research-pool/{pool_id}": {
+      "delete": {
+        "operationId": "delete_research_pool_item_api_v1_research_pool__pool_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "title": "Pool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Delete Research Pool Item Api V1 Research Pool  Pool Id  Delete",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Research Pool Item",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/research-pool/{symbol}/meta": {
+      "patch": {
+        "operationId": "patch_research_pool_meta_api_v1_research_pool__symbol__meta_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BattlePlanMetaUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Patch Research Pool Meta Api V1 Research Pool  Symbol  Meta Patch",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Research Pool Meta",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/review/daily-summary": {
+      "get": {
+        "description": "Post-Market Daily Review Bundle: Selected-date top themes + user watchlist & research-pool performance.",
+        "operationId": "get_daily_review_summary_api_v1_review_daily_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Daily Review Summary Api V1 Review Daily Summary Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Daily Review Summary",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/hotmoney-panoramic": {
+      "get": {
+        "description": "Veteran Hot-Money Panoramic Post-Market Review (Emotion Cycle / Mainlines / Height / Dragon-Tiger / Noodles / Script).",
+        "operationId": "get_review_hotmoney_panoramic_api_v1_review_hotmoney_panoramic_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Review Hotmoney Panoramic Api V1 Review Hotmoney Panoramic Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Hotmoney Panoramic",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/seat-dossier": {
+      "get": {
+        "description": "Hot-Money Seat Dossier with multi-day real appearances & next-day open/close premium stats.",
+        "operationId": "get_review_seat_dossier_api_v1_review_seat_dossier_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "trader",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Trader",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Review Seat Dossier Api V1 Review Seat Dossier Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Seat Dossier",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/screener/first-board-pullback": {
+      "get": {
+        "operationId": "screener_first_board_pullback_api_v1_screener_first_board_pullback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lookback_days",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "maximum": 12,
+              "minimum": 2,
+              "title": "Lookback Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_shrink_ratio",
+            "required": false,
+            "schema": {
+              "default": 0.85,
+              "maximum": 1.5,
+              "minimum": 0.2,
+              "title": "Max Shrink Ratio",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "above_ma10_only",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Above Ma10 Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 120,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Screener First Board Pullback Api V1 Screener First Board Pullback Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Screener First Board Pullback",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/screener/first-boards": {
+      "get": {
+        "operationId": "screener_first_boards_api_v1_screener_first_boards_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before_time",
+            "required": false,
+            "schema": {
+              "default": "15:00",
+              "maxLength": 8,
+              "title": "Before Time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "zero_break_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Zero Break Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_fd_yi",
+            "required": false,
+            "schema": {
+              "default": 0.0,
+              "maximum": 50.0,
+              "minimum": 0.0,
+              "title": "Min Fd Yi",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_amount_yi",
+            "required": false,
+            "schema": {
+              "default": 1.0,
+              "maximum": 200.0,
+              "minimum": 0.0,
+              "title": "Min Amount Yi",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 80,
+              "maximum": 150,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Screener First Boards Api V1 Screener First Boards Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Screener First Boards",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/screener/refresh": {
+      "post": {
+        "operationId": "screener_refresh_api_v1_screener_refresh_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Screener Refresh Api V1 Screener Refresh Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Screener Refresh",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/screener/volume": {
+      "get": {
+        "operationId": "screener_volume_api_v1_screener_volume_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "min_vol_mult",
+            "required": false,
+            "schema": {
+              "default": 1.5,
+              "maximum": 20.0,
+              "minimum": 0.5,
+              "title": "Min Vol Mult",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_vol_mult",
+            "required": false,
+            "schema": {
+              "default": 3.5,
+              "maximum": 30.0,
+              "minimum": 1.0,
+              "title": "Max Vol Mult",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_pct",
+            "required": false,
+            "schema": {
+              "default": 2.0,
+              "maximum": 20.0,
+              "minimum": -10.0,
+              "title": "Min Pct",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_pct",
+            "required": false,
+            "schema": {
+              "default": 20.5,
+              "maximum": 30.5,
+              "minimum": -10.0,
+              "title": "Max Pct",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_amount_yi",
+            "required": false,
+            "schema": {
+              "default": 2.0,
+              "maximum": 200.0,
+              "minimum": 0.0,
+              "title": "Min Amount Yi",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bullish_only",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Bullish Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 120,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Screener Volume Api V1 Screener Volume Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Screener Volume",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/strategy/arena": {
+      "get": {
+        "operationId": "strategy_arena_api_v1_strategy_arena_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "strategy_id",
+            "required": false,
+            "schema": {
+              "default": "first_board_pullback",
+              "maxLength": 32,
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Strategy Arena Api V1 Strategy Arena Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Strategy Arena",
+        "tags": [
+          "strategy"
+        ]
+      }
+    },
+    "/api/v1/strategy/evolution": {
+      "get": {
+        "operationId": "strategy_evolution_api_v1_strategy_evolution_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Strategy Evolution Api V1 Strategy Evolution Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Strategy Evolution",
+        "tags": [
+          "strategy"
+        ]
+      }
+    },
+    "/api/v1/strategy/evolution/proposals/{proposal_id}/action": {
+      "post": {
+        "operationId": "proposal_action_api_v1_strategy_evolution_proposals__proposal_id__action_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Proposal Action Api V1 Strategy Evolution Proposals  Proposal Id  Action Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Proposal Action",
+        "tags": [
+          "strategy"
+        ]
+      }
+    },
+    "/api/v1/strategy/evolution/run": {
+      "post": {
+        "operationId": "run_strategy_evolution_api_v1_strategy_evolution_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StrategyEvolutionRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Run Strategy Evolution Api V1 Strategy Evolution Run Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Strategy Evolution",
+        "tags": [
+          "strategy"
+        ]
+      }
+    },
+    "/api/v1/strategy/history": {
+      "get": {
+        "operationId": "strategy_history_api_v1_strategy_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "strategy_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "ALL",
+              "title": "Strategy Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": "ALL",
+              "title": "Stage Key"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome_filter",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "maxLength": 16,
+              "title": "Outcome Filter",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 65,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 120,
+              "maximum": 300,
+              "minimum": 10,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Strategy History Api V1 Strategy History Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Strategy History",
+        "tags": [
+          "strategy"
+        ]
+      }
+    },
+    "/api/v1/strategy/performance": {
+      "get": {
+        "operationId": "strategy_performance_api_v1_strategy_performance_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "window_days",
+            "required": false,
+            "schema": {
+              "default": 45,
+              "maximum": 65,
+              "minimum": 10,
+              "title": "Window Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strategy_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Strategy Performance Api V1 Strategy Performance Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Strategy Performance",
+        "tags": [
+          "strategy"
+        ]
+      }
+    },
+    "/api/v1/strategy/versions/{version_id}/rollback": {
+      "post": {
+        "operationId": "version_rollback_api_v1_strategy_versions__version_id__rollback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Version Rollback Api V1 Strategy Versions  Version Id  Rollback Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Version Rollback",
+        "tags": [
+          "strategy"
+        ]
+      }
+    },
+    "/api/v1/system/import-snapshot": {
+      "post": {
+        "operationId": "import_snapshot_endpoint_api_v1_system_import_snapshot_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Import Snapshot Endpoint Api V1 System Import Snapshot Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Import Snapshot Endpoint",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/system/reseed": {
+      "post": {
+        "description": "Restore baseline 20-trading-day empirical dataset cleanly.",
+        "operationId": "trigger_reseed_api_v1_system_reseed_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Trigger Reseed Api V1 System Reseed Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Trigger Reseed",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/system/status": {
+      "get": {
+        "operationId": "system_status_api_v1_system_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response System Status Api V1 System Status Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "System Status",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/system/sync": {
+      "post": {
+        "description": "Trigger rolling 20-trading-day sync from MeoZ (redacted, zero key echo).",
+        "operationId": "trigger_meoz_sync_api_v1_system_sync_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Trigger Meoz Sync Api V1 System Sync Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Trigger Meoz Sync",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/theme-radar/board": {
+      "get": {
+        "operationId": "theme_radar_board_api_v1_theme_radar_board_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "strength",
+              "pattern": "^(strength|pct_chg|chg_speed|main_net)$",
+              "title": "Sort By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 48,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Theme Radar Board Api V1 Theme Radar Board Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Theme Radar Board",
+        "tags": [
+          "theme-radar"
+        ]
+      }
+    },
+    "/api/v1/theme-radar/{theme_symbol}/detail": {
+      "get": {
+        "operationId": "theme_radar_detail_api_v1_theme_radar__theme_symbol__detail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme_symbol",
+            "required": true,
+            "schema": {
+              "title": "Theme Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Theme Radar Detail Api V1 Theme Radar  Theme Symbol  Detail Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Theme Radar Detail",
+        "tags": [
+          "theme-radar"
+        ]
+      }
+    },
+    "/api/v1/themes/anomalies": {
+      "get": {
+        "operationId": "get_theme_anomalies_api_v1_themes_anomalies_get",
+        "parameters": [
+          {
+            "description": "ISO date YYYY-MM-DD",
+            "in": "query",
+            "name": "trade_date",
+            "required": true,
+            "schema": {
+              "description": "ISO date YYYY-MM-DD",
+              "title": "Trade Date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "pattern": "^(ALL|IGNITE|BLEED|LAGGARD|ROTATION)$",
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Theme Anomalies Api V1 Themes Anomalies Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Theme Anomalies",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/v1/user/risk-book": {
+      "get": {
+        "operationId": "get_user_risk_book_api_v1_user_risk_book_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get User Risk Book Api V1 User Risk Book Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get User Risk Book",
+        "tags": [
+          "deduction"
+        ]
+      },
+      "put": {
+        "operationId": "update_user_risk_book_api_v1_user_risk_book_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiskBookPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update User Risk Book Api V1 User Risk Book Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update User Risk Book",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/user/slots/{slot_idx}/convert-log": {
+      "post": {
+        "description": "One-click settle a tracked conditional slot into the behavioral discipline trade ledger.",
+        "operationId": "convert_slot_to_trade_log_api_v1_user_slots__slot_idx__convert_log_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slot_idx",
+            "required": true,
+            "schema": {
+              "title": "Slot Idx",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConvertSlotToLogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Convert Slot To Trade Log Api V1 User Slots  Slot Idx  Convert Log Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Convert Slot To Trade Log",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/watchlist": {
+      "get": {
+        "operationId": "get_watchlist_api_v1_watchlist_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Watchlist Api V1 Watchlist Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Watchlist",
+        "tags": [
+          "watchlist"
+        ]
+      },
+      "post": {
+        "operationId": "add_to_watchlist_api_v1_watchlist_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistAddRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Add To Watchlist Api V1 Watchlist Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add To Watchlist",
+        "tags": [
+          "watchlist"
+        ]
+      }
+    },
+    "/api/v1/watchlist/{symbol}": {
+      "delete": {
+        "operationId": "remove_from_watchlist_api_v1_watchlist__symbol__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Remove From Watchlist Api V1 Watchlist  Symbol  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove From Watchlist",
+        "tags": [
+          "watchlist"
+        ]
+      }
+    }
+  }
+}

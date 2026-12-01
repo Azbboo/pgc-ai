@@ -1,0 +1,12 @@
+{
+  "name": "@pgc-ai/api-contract",
+  "version": "7.0.0",
+  "private": true,
+  "description": "PGC-AI Single-Source-of-Truth OpenAPI Schema & Generated TypeScript Contract",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./openapi.json": "./openapi.json"
+  }
+}

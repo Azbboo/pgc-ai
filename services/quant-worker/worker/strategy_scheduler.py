@@ -1,0 +1,32 @@
+"""Standalone strategy verification & self-evolution scheduler adapter."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from worker.config import ensure_quant_api_importable
+
+ensure_quant_api_importable()
+
+from app.config import Settings  # noqa: E402
+from app.services.strategy_evolution_service import (  # noqa: E402
+    StrategyEvolutionScheduler,
+    ensure_default_strategy_versions,
+    sync_and_verify_strategy_arena,
+)
+from app.storage.duckdb_client import DuckDBClient  # noqa: E402
+
+
+def build_strategy_scheduler(db: DuckDBClient, settings: Settings) -> StrategyEvolutionScheduler:
+    return StrategyEvolutionScheduler(db, settings)
+
+
+def run_strategy_verify_once(db: DuckDBClient, settings: Settings) -> dict[str, Any]:
+    ensure_default_strategy_versions(db)
+    return sync_and_verify_strategy_arena(
+        db,
+        days=45,
+        run_evolution=False,
+        force_rescan=False,
+        hydrate_remote=settings.has_meoz_api_key(),
+    )

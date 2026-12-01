@@ -5,8 +5,10 @@ RUN corepack enable
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml /app/
 COPY apps/web/package.json /app/apps/web/package.json
+COPY packages/api-contract/package.json /app/packages/api-contract/package.json
 RUN pnpm install --frozen-lockfile --filter @pgc-ai/web
 
+COPY packages/api-contract /app/packages/api-contract
 COPY apps/web /app/apps/web
 WORKDIR /app/apps/web
 

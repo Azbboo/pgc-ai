@@ -19,10 +19,10 @@ DEV_DEFAULT_JWT_SECRET = "pgc-ai-dev-jwt-secret-change-in-production-32bytes"
 
 def _load_meoz_key_from_home_config() -> str | None:
     """Safely inspect ~/.meoz/config.json for an API key without ever logging it."""
-    cfg_path = Path.home() / ".meoz" / "config.json"
-    if not cfg_path.is_file():
-        return None
     try:
+        cfg_path = Path.home() / ".meoz" / "config.json"
+        if not cfg_path.is_file():
+            return None
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
     except Exception:
         return None
@@ -81,6 +81,7 @@ class Settings(BaseSettings):
         default="http://localhost:3000,http://127.0.0.1:3000", alias="CORS_ORIGINS"
     )
     auto_seed_fallback: bool = Field(default=True, alias="AUTO_SEED_FALLBACK")
+    enable_embedded_schedulers: bool = Field(default=True, alias="ENABLE_EMBEDDED_SCHEDULERS")
 
     # --- Optional OpenAI-Compatible LLM Configuration (DeepSeek / Qwen / Gemini / GPT / Ollama) ---
     llm_base_url: str = Field(default="https://api.deepseek.com/v1", alias="LLM_BASE_URL")

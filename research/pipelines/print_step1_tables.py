@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-RES_PATH = Path(__file__).resolve().parents[1] / "data" / "research_cache" / "step1_anatomy_results.json"
+from paths import ARTIFACTS_DIR
+
+RES_PATH = ARTIFACTS_DIR / "step1_anatomy_results.json"
 
 
 def main() -> None:
