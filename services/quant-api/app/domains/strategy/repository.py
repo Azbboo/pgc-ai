@@ -1,0 +1,404 @@
+"""PGC-AI v7.0 Strategy Arena Persistence, Multi-Horizon Verification, Self-Evolving Agent & 15:25 Scheduler Service."""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from datetime import UTC, date, datetime
+from typing import Any
+
+from app.engines.strategy_arena_engine import (
+    STRATEGY_CATALOG,
+    MarketHistoryBundle,
+    compute_pick_outcome,
+    evaluate_strategy_on_date,
+    simulate_dual_track_metrics,
+)
+from app.services.market_data_service import ensure_starter_directory
+from app.services.screener_service import ensure_offline_screener_baseline
+from app.storage.duckdb_client import DuckDBClient
+from app.utils.math_safe import safe_float
+
+logger = logging.getLogger("pgc_ai.strategy_evolution")
+
+_evo_lock = threading.Lock()
+_last_bundle_cache: tuple[float, int, MarketHistoryBundle] | None = None
+
+
+def _parse_json(raw: Any, default: Any) -> Any:
+    if raw is None:
+        return default
+    if isinstance(raw, (dict, list)):
+        return raw
+    try:
+        return json.loads(str(raw))
+    except Exception:
+        return default
+
+
+def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
+    """Idempotently seed v1.0 ACTIVE versions for all 6 strategies."""
+    now = datetime.now(UTC).replace(tzinfo=None)
+    existing = {
+        str(r["strategy_id"])
+        for r in db.fetchall_dicts("SELECT DISTINCT strategy_id FROM strategy_versions")
+    }
+    rows = []
+    for spec in STRATEGY_CATALOG:
+        sid = spec["strategy_id"]
+        if sid in existing:
+            continue
+        vid = f"{sid}@v1.0"
+        rows.append(
+            (
+                vid,
+                sid,
+                spec["name"],
+                "v1.0",
+                "",
+                "ACTIVE",
+                json.dumps(spec["default_params"], ensure_ascii=False),
+                json.dumps({}, ensure_ascii=False),
+                "初始标准实盘规则版本",
+                now,
+                now,
+            )
+        )
+    if rows:
+        db.executemany(
+            """
+            INSERT OR IGNORE INTO strategy_versions
+            (version_id, strategy_id, strategy_name, version_tag, parent_version_id,
+             status, params_json, summary_json, change_note, created_at, promoted_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+    return list_strategy_versions(db)
+
+
+def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -> list[dict[str, Any]]:
+    where = "WHERE status = ?" if status_filter else ""
+    params = [status_filter] if status_filter else None
+    rows = db.fetchall_dicts(
+        f"""
+        SELECT version_id, strategy_id, strategy_name, version_tag, parent_version_id,
+               status, params_json, summary_json, change_note, created_at, promoted_at
+        FROM strategy_versions
+        {where}
+        ORDER BY strategy_id ASC, created_at DESC
+        """,
+        params,
+    )
+    out = []
+    for r in rows:
+        out.append(
+            {
+                "version_id": str(r["version_id"]),
+                "strategy_id": str(r["strategy_id"]),
+                "strategy_name": str(r["strategy_name"]),
+                "version_tag": str(r["version_tag"]),
+                "parent_version_id": str(r.get("parent_version_id") or ""),
+                "status": str(r["status"]),
+                "params": _parse_json(r.get("params_json"), {}),
+                "summary": _parse_json(r.get("summary_json"), {}),
+                "change_note": str(r.get("change_note") or ""),
+                "created_at": str(r.get("created_at") or ""),
+                "promoted_at": str(r.get("promoted_at") or ""),
+            }
+        )
+    return out
+
+
+def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: bool = True) -> MarketHistoryBundle:
+    """Load up to `max_days` trading days of quotes, limit-pools, market pulse, LHB & hot ranks into RAM."""
+    global _last_bundle_cache
+    ensure_starter_directory(db)
+    ensure_offline_screener_baseline(db)
+
+    snap_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot") or 0)
+    now = time.time()
+    if use_cache and _last_bundle_cache is not None:
+        ts, cached_cnt, cached_bundle = _last_bundle_cache
+        if cached_cnt == snap_cnt and (now - ts) < 90.0:
+            return cached_bundle
+
+    date_rows = db.fetchall_dicts(
+        """
+        SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
+        FROM screener_daily_snapshot
+        ORDER BY trade_date DESC
+        LIMIT ?
+        """,
+        [max_days],
+    )
+    dates = sorted([str(r["td"])[:10] for r in date_rows if r.get("td")])
+    if not dates:
+        return MarketHistoryBundle([], {}, {}, {}, {}, {}, {}, {}, {})
+
+    min_td = dates[0]
+    date_to_idx = {d: i for i, d in enumerate(dates)}
+
+    # 1. Directory industry map
+    dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, COALESCE(industry, 'A股') AS industry FROM stock_directory")
+    industry_map = {str(r["symbol"]): str(r["industry"] or "A股") for r in dir_rows}
+
+    # 2. Daily bars
+    bar_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
+               open, high, low, close, prev_close, pct_chg, vol, amount_yi
+        FROM screener_daily_snapshot
+        WHERE trade_date >= ?
+        ORDER BY trade_date ASC
+        """,
+        [min_td],
+    )
+    bars_by_date: dict[str, list[dict[str, Any]]] = {d: [] for d in dates}
+    bars_by_sym: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in bar_rows:
+        td = str(r["td"])[:10]
+        if td not in date_to_idx:
+            continue
+        sym = str(r["symbol"]).upper()
+        item = {
+            "trade_date": td,
+            "symbol": sym,
+            "name": str(r["name"]),
+            "open": safe_float(r["open"]),
+            "high": safe_float(r["high"]),
+            "low": safe_float(r["low"]),
+            "close": safe_float(r["close"]),
+            "prev_close": safe_float(r["prev_close"]),
+            "pct_chg": safe_float(r["pct_chg"]),
+            "vol": safe_float(r["vol"]),
+            "amount_yi": safe_float(r["amount_yi"]),
+        }
+        bars_by_date[td].append(item)
+        bars_by_sym.setdefault(sym, {})[td] = item
+
+    # 3. Limit pool history
+    lim_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
+               limit_type, is_break, limit_times, fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi
+        FROM limit_pool_history
+        WHERE trade_date >= ?
+        """,
+        [min_td],
+    )
+    limits_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in lim_rows:
+        td = str(r["td"])[:10]
+        sym = str(r["symbol"]).upper()
+        limits_by_date.setdefault(td, {})[sym] = {
+            "symbol": sym,
+            "name": str(r["name"]),
+            "limit_type": str(r.get("limit_type") or "u"),
+            "is_break": bool(r.get("is_break")),
+            "limit_times": int(r.get("limit_times") or 1),
+            "fd_amount_yi": safe_float(r.get("fd_amount_yi")),
+            "first_time": str(r.get("first_time") or "15:00"),
+            "open_times": int(r.get("open_times") or 0),
+            "close": safe_float(r.get("close")),
+            "pct_chg": safe_float(r.get("pct_chg")),
+            "amount_yi": safe_float(r.get("amount_yi")),
+        }
+
+    # 4. Market pulse daily
+    pulse_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, sh_close, sh_pct, cy_pct, kc50_pct,
+               turnover_yi, limit_up_cnt, limit_down_cnt, seal_rate, max_board,
+               consec_board_total, promotion_rate, sentiment_temp, regime_label
+        FROM market_pulse_daily
+        WHERE trade_date >= ?
+        """,
+        [min_td],
+    )
+    pulse_by_date = {str(r["td"])[:10]: r for r in pulse_rows}
+
+    # 5. LHB summary & hot ranks
+    lhb_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
+               buy_yi, sell_yi, net_yi, seat_profile, profile_note
+        FROM intel_lhb_summary
+        WHERE trade_date >= ?
+        """,
+        [min_td],
+    )
+    lhb_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in lhb_rows:
+        td = str(r["td"])[:10]
+        lhb_by_date.setdefault(td, {})[str(r["symbol"]).upper()] = r
+
+    hot_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
+               MIN(rank_num) AS rank_num, MAX(rank_change) AS rank_change, MAX(heat_score) AS heat_score
+        FROM intel_hot_ranks
+        WHERE trade_date >= ?
+        GROUP BY trade_date, UPPER(symbol)
+        """,
+        [min_td],
+    )
+    hot_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in hot_rows:
+        td = str(r["td"])[:10]
+        hot_by_date.setdefault(td, {})[str(r["symbol"]).upper()] = r
+
+    bundle = MarketHistoryBundle(
+        dates=dates,
+        date_to_idx=date_to_idx,
+        bars_by_date=bars_by_date,
+        bars_by_sym=bars_by_sym,
+        limits_by_date=limits_by_date,
+        industry_map=industry_map,
+        pulse_by_date=pulse_by_date,
+        lhb_by_date=lhb_by_date,
+        hot_by_date=hot_by_date,
+    )
+    _last_bundle_cache = (now, snap_cnt, bundle)
+    return bundle
+
+
+def _persist_version_picks_and_outcomes(
+    db: DuckDBClient,
+    bundle: MarketHistoryBundle,
+    version: dict[str, Any],
+    *,
+    force_rescan: bool = False,
+    per_day_limit: int = 12,
+) -> dict[str, Any]:
+    """Backfill missing daily picks and refresh forward T+1/T+3/T+5 outcomes for a single strategy version."""
+    vid = version["version_id"]
+    sid = version["strategy_id"]
+    params = version["params"]
+
+    if force_rescan:
+        db.execute("DELETE FROM strategy_daily_picks WHERE version_id = ?", [vid])
+        db.execute("DELETE FROM strategy_pick_outcomes WHERE version_id = ?", [vid])
+        existing_dates: set[str] = set()
+    else:
+        existing_dates = {
+            str(r["td"])[:10]
+            for r in db.fetchall_dicts(
+                "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM strategy_daily_picks WHERE version_id = ?",
+                [vid],
+            )
+        }
+
+    # Always rescan the latest date + any missing dates
+    latest_td = bundle.dates[-1] if bundle.dates else ""
+    target_dates = [d for d in bundle.dates if d not in existing_dates or d == latest_td]
+
+    pick_batch = []
+    for td in target_dates:
+        picks = evaluate_strategy_on_date(bundle, sid, params, td, limit=per_day_limit)
+        if td == latest_td:
+            db.execute("DELETE FROM strategy_daily_picks WHERE version_id = ? AND trade_date = ?", [vid, td])
+        d_obj = date.fromisoformat(td)
+        for p in picks:
+            pick_batch.append(
+                (
+                    d_obj,
+                    vid,
+                    sid,
+                    p["symbol"],
+                    p["name"],
+                    p["industry"],
+                    int(p.get("rank_idx") or 1),
+                    safe_float(p["score"]),
+                    p["grade"],
+                    safe_float(p["price"]),
+                    safe_float(p["pct_chg"]),
+                    safe_float(p["amount_yi"]),
+                    p["emotion_stage"],
+                    int(p["emotion_temp"]),
+                    int(p["sector_zt_count"]),
+                    json.dumps(p["factors"], ensure_ascii=False),
+                    p["reason_brief"],
+                )
+            )
+    if pick_batch:
+        db.executemany(
+            """
+            INSERT OR REPLACE INTO strategy_daily_picks
+            (trade_date, version_id, strategy_id, symbol, name, industry, rank_idx,
+             score, grade, entry_close, pct_chg, amount_yi, emotion_stage, emotion_temp,
+             sector_zt_count, factors_json, reason_brief)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            pick_batch,
+        )
+
+    # Refresh forward outcomes for all picks of this version
+    saved_picks = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS trade_date, symbol, name, industry, rank_idx,
+               score, grade, entry_close, pct_chg, amount_yi, emotion_stage, emotion_temp,
+               sector_zt_count, factors_json, reason_brief
+        FROM strategy_daily_picks
+        WHERE version_id = ?
+        ORDER BY trade_date ASC, rank_idx ASC
+        """,
+        [vid],
+    )
+    now = datetime.now(UTC).replace(tzinfo=None)
+    outcome_batch = []
+    combined_for_sim: list[dict[str, Any]] = []
+    for sp in saved_picks:
+        td = str(sp["trade_date"])[:10]
+        sym = str(sp["symbol"])
+        entry_c = safe_float(sp["entry_close"])
+        out = compute_pick_outcome(bundle, sym, td, entry_c)
+        nxt_d = date.fromisoformat(out["next_trade_date"]) if out.get("next_trade_date") else None
+        outcome_batch.append(
+            (
+                date.fromisoformat(td),
+                vid,
+                sid,
+                sym,
+                nxt_d,
+                out.get("next_open_pct"),
+                out.get("next_high_pct"),
+                out.get("next_close_pct"),
+                out.get("t3_max_pct"),
+                out.get("t3_close_pct"),
+                out.get("t5_max_pct"),
+                out.get("t5_close_pct"),
+                bool(out.get("is_big_noodle", False)),
+                str(out.get("outcome_status") or "PENDING"),
+                now,
+            )
+        )
+        combined_for_sim.append({**sp, "trade_date": td, **out})
+
+    if outcome_batch:
+        db.executemany(
+            """
+            INSERT OR REPLACE INTO strategy_pick_outcomes
+            (trade_date, version_id, strategy_id, symbol, next_trade_date,
+             next_open_pct, next_high_pct, next_close_pct, t3_max_pct, t3_close_pct,
+             t5_max_pct, t5_close_pct, is_big_noodle, outcome_status, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            outcome_batch,
+        )
+
+    metrics = simulate_dual_track_metrics(
+        bundle,
+        combined_for_sim,
+        max_daily_picks=int(params.get("max_daily_picks", 3)),
+    )
+    compact_summary = {k: v for k, v in metrics.items() if k != "equity_curve"}
+    db.execute(
+        "UPDATE strategy_versions SET summary_json = ? WHERE version_id = ?",
+        [json.dumps(compact_summary, ensure_ascii=False), vid],
+    )
+    return {"picks": combined_for_sim, "metrics": metrics}
+
+

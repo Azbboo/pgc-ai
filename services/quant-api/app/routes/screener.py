@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
+from app.domains.screener.service import remove_research_pool_entry
 from app.services.research_pool_service import (
     add_and_analyze_pool,
     list_research_pool,
@@ -176,8 +177,4 @@ def delete_research_pool_item(
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    db.execute(
-        "DELETE FROM user_research_pool WHERE pool_id = ? AND user_id = ?",
-        [pool_id, user.user_id],
-    )
-    return list_research_pool(db, user.user_id)
+    return remove_research_pool_entry(db, user.user_id, pool_id)

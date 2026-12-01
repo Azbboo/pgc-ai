@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, require_admin
-from app.services.agent_service import SYSTEM_TRADER_PROMPT, _call_openai_compat_llm
+from app.domains.strategy.service import polish_top_pending_proposal_with_llm
 from app.services.strategy_evolution_service import (
     act_on_proposal,
     get_strategy_arena_payload,
@@ -91,21 +91,7 @@ async def run_strategy_evolution(
     )
     # Optional Dual-Engine LLM polish on the top pending proposal diagnosis (zero failure if LLM_API_KEY unset)
     if body.polish_with_llm and res.get("ok"):
-        top_prop = db.fetchone_dict(
-            "SELECT proposal_id, strategy_name, title, diagnosis_text FROM strategy_evolution_proposals WHERE status = 'PROPOSED' ORDER BY created_at DESC LIMIT 1"
-        )
-        if top_prop:
-            prompt = (
-                f"请用资深A股游资实战口吻（犀利、克制、不讲空话、严禁英文技术缩写），"
-                f"基于以下已通过历史实测的选股复盘数据，润色为 4 句直击要害的《选股进化复盘结论》，务必保留所有真实数字：\n"
-                f"{top_prop['diagnosis_text']}"
-            )
-            polished = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, prompt)
-            if polished:
-                db.execute(
-                    "UPDATE strategy_evolution_proposals SET diagnosis_text = ?, engine_mode = '大模型+量化双引擎' WHERE proposal_id = ?",
-                    [polished, top_prop["proposal_id"]],
-                )
+        await polish_top_pending_proposal_with_llm(db)
     return {**res, "evolution": get_strategy_evolution_payload(db)}
 
 

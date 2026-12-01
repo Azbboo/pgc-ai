@@ -9,6 +9,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      "@pgc-ai/api-contract": path.resolve(__dirname, "../../packages/api-contract/src/index.ts"),
     },
   },
 });

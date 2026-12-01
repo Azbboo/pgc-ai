@@ -27,7 +27,7 @@ import certifi
 import httpx
 
 from app.config import Settings, get_settings
-from app.connectors.meoz_adapter import MeoZAdapter, MeoZError
+from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
 from app.services.market_data_service import normalize_symbol
 from app.utils.math_safe import safe_float
 
@@ -134,7 +134,7 @@ class MeoZIntelFetcher:
         if not self.settings.has_meoz_api_key():
             return []
         td_compact = trade_date_iso.replace("-", "")
-        ad = MeoZAdapter(settings=self.settings)
+        ad = get_meoz_adapter(self.settings)
         try:
             rows = ad.query("hotstock", params={"tradedate": td_compact}, task_id=f"intel-hot-{td_compact}")
         except MeoZError:
@@ -177,7 +177,7 @@ class MeoZIntelFetcher:
         if not self.settings.has_meoz_api_key():
             return [], []
         td_compact = trade_date_iso.replace("-", "")
-        ad = MeoZAdapter(settings=self.settings)
+        ad = get_meoz_adapter(self.settings)
         summary_rows: list[dict[str, Any]] = []
         seat_rows: list[dict[str, Any]] = []
         hot_money_map: dict[str, str] = {}
@@ -282,7 +282,7 @@ class MeoZIntelFetcher:
         if not self.settings.has_meoz_api_key():
             return []
         td_compact = trade_date_iso.replace("-", "")
-        ad = MeoZAdapter(settings=self.settings)
+        ad = get_meoz_adapter(self.settings)
         items: list[dict[str, Any]] = []
         try:
             try:
@@ -364,7 +364,7 @@ class MeoZIntelFetcher:
         if not self.settings.has_meoz_api_key():
             return []
         td_compact = trade_date_iso.replace("-", "")
-        ad = MeoZAdapter(settings=self.settings)
+        ad = get_meoz_adapter(self.settings)
         try:
             rows = ad.query("anomaly_forecast", params={"tradedate": td_compact}, task_id=f"intel-anom-{td_compact}")
         except MeoZError:

@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user
-from app.services.monitor_service import create_monitor_rule, list_monitor_rules
+from app.domains.monitor.service import (
+    create_monitor_rule,
+    delete_user_monitor_rule,
+    list_monitor_rules,
+    toggle_user_monitor_rule,
+)
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/monitor", tags=["monitor"])
@@ -60,17 +65,7 @@ def toggle_rule(
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    row = db.fetchone_dict(
-        "SELECT rule_id FROM monitor_rules WHERE rule_id = ? AND user_id = ?",
-        [rule_id, user.user_id],
-    )
-    if not row:
-        raise HTTPException(status_code=404, detail="未找到该监控规则")
-    db.execute(
-        "UPDATE monitor_rules SET enabled = ? WHERE rule_id = ? AND user_id = ?",
-        [body.enabled, rule_id, user.user_id],
-    )
-    return list_monitor_rules(db, user.user_id)
+    return toggle_user_monitor_rule(db, user.user_id, rule_id, body.enabled)
 
 
 @router.delete("/rules/{rule_id}")
@@ -79,8 +74,4 @@ def delete_rule(
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    db.execute(
-        "DELETE FROM monitor_rules WHERE rule_id = ? AND user_id = ?",
-        [rule_id, user.user_id],
-    )
-    return list_monitor_rules(db, user.user_id)
+    return delete_user_monitor_rule(db, user.user_id, rule_id)

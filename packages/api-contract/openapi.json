@@ -1,6 +1,34 @@
 {
   "components": {
     "schemas": {
+      "AgentConfigResponse": {
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "engine_mode": {
+            "title": "Engine Mode",
+            "type": "string"
+          },
+          "llm_configured": {
+            "title": "Llm Configured",
+            "type": "boolean"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "llm_configured",
+          "base_url",
+          "model",
+          "engine_mode"
+        ],
+        "title": "AgentConfigResponse",
+        "type": "object"
+      },
       "AuctionJudgeRequest": {
         "properties": {
           "core_undertake": {
@@ -78,6 +106,68 @@
           "action_checklist"
         ],
         "title": "AuctionJudgeResponse",
+        "type": "object"
+      },
+      "AuthMeResponse": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
+          }
+        },
+        "required": [
+          "user"
+        ],
+        "title": "AuthMeResponse",
+        "type": "object"
+      },
+      "AuthTokenResponse": {
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "token_type": {
+            "default": "bearer",
+            "title": "Token Type",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
+          }
+        },
+        "required": [
+          "access_token",
+          "user"
+        ],
+        "title": "AuthTokenResponse",
+        "type": "object"
+      },
+      "AuthUser": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "role": {
+            "default": "trader",
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "display_name"
+        ],
+        "title": "AuthUser",
         "type": "object"
       },
       "BattlePlanMetaUpdateRequest": {
@@ -421,6 +511,24 @@
           "password"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "LogoutResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "LogoutResponse",
         "type": "object"
       },
       "PositionSlot": {
@@ -950,6 +1058,34 @@
         "title": "TradeMirrorEntry",
         "type": "object"
       },
+      "UsernameCheckResponse": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "username",
+          "available",
+          "valid",
+          "message"
+        ],
+        "title": "UsernameCheckResponse",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -1011,6 +1147,101 @@
         ],
         "title": "WatchlistAddRequest",
         "type": "object"
+      },
+      "WatchlistItemResponse": {
+        "properties": {
+          "boards": {
+            "default": 0,
+            "title": "Boards",
+            "type": "integer"
+          },
+          "chg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chg"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
+          },
+          "industry": {
+            "default": "",
+            "title": "Industry",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "volMult": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volmult"
+          }
+        },
+        "required": [
+          "symbol",
+          "code",
+          "name",
+          "group_name"
+        ],
+        "title": "WatchlistItemResponse",
+        "type": "object"
+      },
+      "WatchlistPayloadResponse": {
+        "properties": {
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WatchlistItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups",
+          "items"
+        ],
+        "title": "WatchlistPayloadResponse",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -1035,9 +1266,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Agent Config Api V1 Agents Config Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AgentConfigResponse"
                 }
               }
             },
@@ -1067,9 +1296,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Agent Config Api V1 Agents Config Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AgentConfigResponse"
                 }
               }
             },
@@ -1370,9 +1597,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Check Username Api V1 Auth Check Username Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/UsernameCheckResponse"
                 }
               }
             },
@@ -1413,9 +1638,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Login Api V1 Auth Login Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AuthTokenResponse"
                 }
               }
             },
@@ -1446,11 +1669,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Logout Api V1 Auth Logout Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LogoutResponse"
                 }
               }
             },
@@ -1471,9 +1690,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Me Api V1 Auth Me Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AuthMeResponse"
                 }
               }
             },
@@ -1509,9 +1726,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Register Api V1 Auth Register Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AuthTokenResponse"
                 }
               }
             },
@@ -4343,9 +4558,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Watchlist Api V1 Watchlist Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WatchlistPayloadResponse"
                 }
               }
             },
@@ -4379,9 +4592,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Add To Watchlist Api V1 Watchlist Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WatchlistPayloadResponse"
                 }
               }
             },
@@ -4428,9 +4639,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Remove From Watchlist Api V1 Watchlist  Symbol  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WatchlistPayloadResponse"
                 }
               }
             },

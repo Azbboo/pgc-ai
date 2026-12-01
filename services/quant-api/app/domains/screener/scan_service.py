@@ -1,0 +1,380 @@
+"""Full-market volume breakout, first-board & first-board pullback scanners."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.domains.screener.snapshot_service import (
+    ensure_screener_window,
+)
+from app.services.market_data_service import ensure_starter_directory, fmt_hhmm
+from app.storage.duckdb_client import DuckDBClient
+from app.utils.math_safe import safe_div, safe_float, safe_pct_change
+
+
+def scan_volume_breakout(
+    db: DuckDBClient,
+    *,
+    min_vol_mult: float = 1.5,
+    max_vol_mult: float = 3.5,
+    min_pct: float = 2.0,
+    max_pct: float = 20.5,
+    min_amount_yi: float = 2.0,
+    bullish_only: bool = True,
+    limit: int = 60,
+) -> dict[str, Any]:
+    """Screen full A-share market for mild-volume breakout stocks (真实全市场温和放量启动)."""
+    ensure_starter_directory(db)
+    ensure_screener_window(db, days=8)
+
+    latest_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
+    if not latest_td:
+        return {"trade_date": "", "total_scanned": 0, "matched": 0, "items": []}
+    latest_str = str(latest_td)
+
+    total_scanned = int(
+        db.fetch_scalar(
+            "SELECT COUNT(*) FROM screener_daily_snapshot WHERE trade_date = ? AND UPPER(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'",
+            [latest_str],
+        )
+        or 0
+    )
+
+    bull_cond = "AND t.close > t.open" if bullish_only else ""
+    rows = db.fetchall_dicts(
+        f"""
+        WITH ranked AS (
+            SELECT trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi,
+                   ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_date DESC) AS rn
+            FROM screener_daily_snapshot
+        ),
+        today_bar AS (
+            SELECT * FROM ranked WHERE rn = 1 AND trade_date = ?
+        ),
+        prev5 AS (
+            SELECT symbol,
+                   AVG(vol) AS avg_vol5,
+                   AVG(close) AS ma5_prev,
+                   AVG(CASE WHEN rn <= 10 THEN close END) AS ma10_prev
+            FROM ranked
+            WHERE rn BETWEEN 2 AND 6
+            GROUP BY symbol
+            HAVING COUNT(*) >= 3 AND AVG(vol) > 0
+        )
+        SELECT t.symbol, t.name, t.open, t.high, t.low, t.close, t.pct_chg, t.amount_yi,
+               ROUND(t.vol / p.avg_vol5, 2) AS vol_mult_5d,
+               ROUND((t.close + p.ma5_prev * 4.0) / 5.0, 2) AS ma5,
+               COALESCE(d.industry, 'A股') AS industry,
+               COALESCE(lp.limit_times, 0) AS boards,
+               lp.first_time
+        FROM today_bar t
+        JOIN prev5 p ON t.symbol = p.symbol
+        LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(t.symbol)
+        LEFT JOIN limit_pool_history lp ON lp.symbol = t.symbol AND lp.trade_date = t.trade_date AND lp.limit_type = 'u' AND lp.is_break = FALSE
+        WHERE UPPER(t.name) NOT LIKE '%ST%'
+          AND t.name NOT LIKE '%退%'
+          AND (t.vol / p.avg_vol5) BETWEEN ? AND ?
+          AND t.pct_chg BETWEEN ? AND ?
+          AND t.amount_yi >= ?
+          {bull_cond}
+        ORDER BY t.amount_yi DESC, (t.vol / p.avg_vol5) DESC
+        LIMIT ?
+        """,
+        [latest_str, min_vol_mult, max_vol_mult, min_pct, max_pct, min_amount_yi, limit],
+    )
+
+    items = []
+    for r in rows:
+        vm = safe_float(r["vol_mult_5d"], 1.0)
+        pct = safe_float(r["pct_chg"], 0.0)
+        boards = int(r.get("boards") or 0)
+        tag = (
+            f"放量{vm:.1f}倍·首板启动"
+            if boards == 1
+            else (f"放量{vm:.1f}倍·{boards}连板" if boards >= 2 else (f"温和放量{vm:.1f}倍·中大阳" if pct >= 5.0 else f"温和放量{vm:.1f}倍·阳线启动"))
+        )
+        items.append(
+            {
+                "symbol": str(r["symbol"]),
+                "code": str(r["symbol"]).split(".")[0],
+                "name": str(r["name"]),
+                "industry": str(r["industry"]),
+                "price": round(safe_float(r["close"]), 2),
+                "pctChg": round(pct, 2),
+                "volMult": round(vm, 2),
+                "amountYi": round(safe_float(r["amount_yi"]), 2),
+                "ma5": round(safe_float(r["ma5"]), 2),
+                "boards": boards,
+                "firstTime": str(r.get("first_time") or ""),
+                "signalTag": tag,
+                "reasonBrief": f"今日成交 {safe_float(r['amount_yi']):.1f} 亿，量能为近 5 日均量的 {vm:.2f} 倍（落在温和放量健康区间），站稳 5 日线 {safe_float(r['ma5']):.2f}。",
+            }
+        )
+
+    return {
+        "trade_date": latest_str,
+        "total_scanned": total_scanned,
+        "matched": len(items),
+        "items": items,
+    }
+
+
+def scan_first_boards(
+    db: DuckDBClient,
+    *,
+    before_time: str = "15:00",
+    zero_break_only: bool = False,
+    min_fd_yi: float = 0.0,
+    min_amount_yi: float = 1.0,
+    limit: int = 80,
+) -> dict[str, Any]:
+    """Screen today's REAL first-board limit-up stocks (今日首板精选)."""
+    ensure_starter_directory(db)
+    ensure_screener_window(db, days=8)
+
+    latest_td = db.fetch_scalar("SELECT MAX(trade_date) FROM limit_pool_history")
+    if not latest_td:
+        return {"trade_date": "", "total_first_boards": 0, "matched": 0, "items": []}
+    latest_str = str(latest_td)
+
+    total_fb = int(
+        db.fetch_scalar(
+            """
+            SELECT COUNT(*) FROM limit_pool_history
+            WHERE trade_date = ? AND limit_type = 'u' AND is_break = FALSE AND limit_times = 1
+              AND UPPER(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+            """,
+            [latest_str],
+        )
+        or 0
+    )
+
+    # Industry limit-up count map for sector live-protection judgment
+    ind_cnt_rows = db.fetchall_dicts(
+        """
+        SELECT COALESCE(d.industry, '其他') AS ind, COUNT(*) AS cnt
+        FROM limit_pool_history lp
+        LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(lp.symbol)
+        WHERE lp.trade_date = ? AND lp.limit_type = 'u' AND lp.is_break = FALSE
+        GROUP BY ind
+        """,
+        [latest_str],
+    )
+    ind_zt_map = {str(r["ind"]): int(r["cnt"]) for r in ind_cnt_rows}
+
+    brk_cond = "AND lp.open_times = 0" if zero_break_only else ""
+    rows = db.fetchall_dicts(
+        f"""
+        SELECT lp.symbol, lp.name, lp.fd_amount_yi, lp.first_time, lp.open_times,
+               lp.close, lp.pct_chg, lp.amount_yi,
+               COALESCE(d.industry, 'A股') AS industry
+        FROM limit_pool_history lp
+        LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(lp.symbol)
+        WHERE lp.trade_date = ?
+          AND lp.limit_type = 'u'
+          AND lp.is_break = FALSE
+          AND lp.limit_times = 1
+          AND UPPER(lp.name) NOT LIKE '%ST%'
+          AND lp.name NOT LIKE '%退%'
+          AND lp.fd_amount_yi >= ?
+          AND lp.amount_yi >= ?
+          {brk_cond}
+        ORDER BY lp.first_time ASC, lp.fd_amount_yi DESC
+        LIMIT ?
+        """,
+        [latest_str, min_fd_yi, min_amount_yi, limit],
+    )
+
+    items = []
+    for r in rows:
+        ftime = fmt_hhmm(str(r.get("first_time") or "")) or "15:00"
+        if before_time and ftime > before_time:
+            continue
+        ind = str(r["industry"])
+        sec_zt = ind_zt_map.get(ind, 1)
+        open_t = int(r.get("open_times") or 0)
+        fd = safe_float(r.get("fd_amount_yi"), 0.0)
+
+        if ftime <= "10:15" and open_t == 0 and sec_zt >= 3:
+            quality = "S级早盘硬首板"
+            brief = f"{ftime} 早盘先手零炸板封死，封单 {fd:.2f} 亿，所属「{ind}」板块共 {sec_zt} 家涨停助攻，属于先手强逻辑首板。"
+        elif ftime <= "11:30" and sec_zt >= 2:
+            quality = "A级上午先手板"
+            brief = f"上午 {ftime} 封板（炸板 {open_t} 次），封单 {fd:.2f} 亿，板块「{ind}」有 {sec_zt} 家涨停配合，具备次日溢价基础。"
+        elif ftime >= "14:00":
+            quality = "午后跟风需谨慎"
+            brief = f"尾盘 {ftime} 才上板，情绪高潮期被动补涨特征偏重，次日高开分化风险较大，切忌无脑追接力。"
+        else:
+            quality = "B级盘中换手板"
+            brief = f"{ftime} 封板，成交 {safe_float(r.get('amount_yi')):.1f} 亿，观察次日集合竞价承接再定强弱。"
+
+        items.append(
+            {
+                "symbol": str(r["symbol"]),
+                "code": str(r["symbol"]).split(".")[0],
+                "name": str(r["name"]),
+                "industry": ind,
+                "sectorZtCount": sec_zt,
+                "price": round(safe_float(r["close"]), 2),
+                "pctChg": round(safe_float(r["pct_chg"]), 2),
+                "firstTime": ftime,
+                "fdAmountYi": round(fd, 2),
+                "openTimes": open_t,
+                "amountYi": round(safe_float(r["amount_yi"]), 2),
+                "signalTag": quality,
+                "reasonBrief": brief,
+            }
+        )
+
+    return {
+        "trade_date": latest_str,
+        "total_first_boards": total_fb,
+        "matched": len(items),
+        "items": items,
+    }
+
+
+def scan_first_board_pullback(
+    db: DuckDBClient,
+    *,
+    lookback_days: int = 8,
+    max_shrink_ratio: float = 0.85,
+    above_ma10_only: bool = True,
+    limit: int = 60,
+) -> dict[str, Any]:
+    """Screen REAL stocks that hit a First Board in the last 3-10 trading days and are now pulling back smoothly (近期首板后缩量调整)."""
+    ensure_starter_directory(db)
+    ensure_screener_window(db, days=max(10, lookback_days + 2))
+
+    dates = [
+        str(r["trade_date"])
+        for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM screener_daily_snapshot ORDER BY trade_date DESC LIMIT 12")
+    ]
+    if len(dates) < 3:
+        return {"trade_date": "", "matched": 0, "items": []}
+
+    latest_str = dates[0]
+    window_dates = dates[1 : min(len(dates), lookback_days + 1)]
+    date_rank_map = {d: idx for idx, d in enumerate(dates)}  # latest=0, yesterday=1, ...
+    placeholders = ",".join(["?"] * len(window_dates))
+
+    # Find stocks that had a first board in the lookback window (excluding today's limit-ups)
+    fb_rows = db.fetchall_dicts(
+        f"""
+        WITH fb_candidates AS (
+            SELECT symbol, name, MAX(trade_date) AS fb_date
+            FROM limit_pool_history
+            WHERE trade_date IN ({placeholders})
+              AND limit_type = 'u'
+              AND is_break = FALSE
+              AND limit_times = 1
+              AND UPPER(name) NOT LIKE '%ST%'
+              AND name NOT LIKE '%退%'
+            GROUP BY symbol, name
+        ),
+        today_zt AS (
+            SELECT symbol FROM limit_pool_history
+            WHERE trade_date = ? AND limit_type = 'u' AND is_break = FALSE
+        ),
+        ma_stats AS (
+            SELECT symbol,
+                   AVG(CASE WHEN rn <= 5 THEN close END) AS ma5,
+                   AVG(CASE WHEN rn <= 10 THEN close END) AS ma10
+            FROM (
+                SELECT symbol, close, ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_date DESC) AS rn
+                FROM screener_daily_snapshot
+            ) s
+            GROUP BY symbol
+        )
+        SELECT c.symbol, c.name, c.fb_date,
+               fb.open AS fb_open, fb.close AS fb_close, fb.vol AS fb_vol, fb.amount_yi AS fb_amt,
+               td.close AS cur_close, td.pct_chg AS cur_pct, td.vol AS cur_vol, td.amount_yi AS cur_amt,
+               m.ma5, m.ma10,
+               COALESCE(d.industry, 'A股') AS industry
+        FROM fb_candidates c
+        LEFT JOIN today_zt tz ON tz.symbol = c.symbol
+        JOIN screener_daily_snapshot fb ON fb.symbol = c.symbol AND fb.trade_date = c.fb_date
+        JOIN screener_daily_snapshot td ON td.symbol = c.symbol AND td.trade_date = ?
+        LEFT JOIN ma_stats m ON m.symbol = c.symbol
+        LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(c.symbol)
+        WHERE tz.symbol IS NULL
+          AND fb.vol > 0
+          AND td.amount_yi >= 1.2
+        ORDER BY td.amount_yi DESC
+        """,
+        [*window_dates, latest_str, latest_str],
+    )
+
+    items = []
+    for r in fb_rows:
+        fb_iso = str(r["fb_date"])
+        days_since = date_rank_map.get(fb_iso, 2)
+        fb_open = safe_float(r["fb_open"])
+        fb_close = safe_float(r["fb_close"])
+        fb_half = round((fb_open + fb_close) / 2.0, 2)
+        cur_close = safe_float(r["cur_close"])
+        ma5 = round(safe_float(r.get("ma5"), cur_close), 2)
+        ma10 = round(safe_float(r.get("ma10"), cur_close), 2)
+        shrink_ratio = round(safe_div(safe_float(r["cur_vol"]), safe_float(r["fb_vol"]), 1.0), 2)
+        pullback_pct = safe_pct_change(cur_close, fb_close, 0.0)
+
+        above_ma10 = cur_close >= ma10 * 0.985
+        above_fb_open = cur_close >= fb_open * 0.99
+        if shrink_ratio > max_shrink_ratio:
+            continue
+        if above_ma10_only and not (above_ma10 and above_fb_open):
+            continue
+
+        # Score pullback quality (best = 45%~75% shrink + holding MA5/MA10 + holding first-board half-body)
+        score = 50
+        if 0.40 <= shrink_ratio <= 0.75:
+            score += 25
+        elif shrink_ratio <= 0.85:
+            score += 12
+        if cur_close >= ma5 * 0.985:
+            score += 15
+        elif above_ma10:
+            score += 8
+        if cur_close >= fb_half:
+            score += 10
+
+        support_txt = (
+            "守稳5日线与首板实体半分位"
+            if (cur_close >= ma5 * 0.985 and cur_close >= fb_half)
+            else ("回踩10日线且未破首板起涨点" if above_ma10 else "临近破位边缘需谨慎")
+        )
+        vol_txt = (
+            f"黄金缩量至首板日 {int(shrink_ratio * 100)}%"
+            if 0.40 <= shrink_ratio <= 0.75
+            else f"量能萎缩至首板日 {int(shrink_ratio * 100)}%"
+        )
+
+        items.append(
+            {
+                "symbol": str(r["symbol"]),
+                "code": str(r["symbol"]).split(".")[0],
+                "name": str(r["name"]),
+                "industry": str(r["industry"]),
+                "price": round(cur_close, 2),
+                "pctChg": round(safe_float(r["cur_pct"]), 2),
+                "amountYi": round(safe_float(r["cur_amt"]), 2),
+                "firstBoardDate": fb_iso,
+                "daysSinceFirstBoard": days_since,
+                "shrinkRatio": shrink_ratio,
+                "pullbackPct": pullback_pct,
+                "ma5": ma5,
+                "ma10": ma10,
+                "fbOpen": round(fb_open, 2),
+                "fbHalfBody": fb_half,
+                "score": score,
+                "signalTag": f"{days_since}天前首板 · 缩量{int(shrink_ratio * 100)}%",
+                "reasonBrief": f"{fb_iso} 走出首板后已调整 {days_since} 天，今日{vol_txt}，{support_txt}（首板起涨价 {fb_open:.2f} / 5日线 {ma5:.2f}）。",
+            }
+        )
+
+    items.sort(key=lambda x: (-x["score"], -x["amountYi"]))
+    return {
+        "trade_date": latest_str,
+        "matched": len(items[:limit]),
+        "items": items[:limit],
+    }

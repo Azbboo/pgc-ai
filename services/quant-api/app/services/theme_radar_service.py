@@ -11,7 +11,7 @@ import time
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.connectors.meoz_adapter import MeoZAdapter, MeoZError
+from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
 from app.services.intel_service import get_catalyst_news_feed, get_theme_catalysts
 from app.services.market_data_service import fmt_hhmm, get_latest_real_trade_date, normalize_symbol
 from app.services.screener_service import ensure_screener_window
@@ -57,7 +57,7 @@ def _fetch_real_theme_bundle(db: DuckDBClient, settings: Settings) -> dict[str, 
     themes_minute: list[dict[str, Any]] = []
     fengk_leaders: list[dict[str, Any]] = []
 
-    ad = MeoZAdapter(settings=settings)
+    ad = get_meoz_adapter(settings)
     try:
         themes_daily = ad.query("themedaily_jx", params={"tradedate": td_compact}, task_id="tr-daily")
     except MeoZError:

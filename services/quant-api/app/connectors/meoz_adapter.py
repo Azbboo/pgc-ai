@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -109,18 +110,28 @@ class MeoZAdapter:
     ) -> None:
         self.settings = settings or get_settings()
         self._external_client = http_client is not None
+        self._managed_singleton = False
+        self._state_lock = threading.RLock()
         self._client = http_client or httpx.Client(
             timeout=self.settings.meoz_timeout_seconds,
             verify=certifi.where(),
+            limits=httpx.Limits(
+                max_connections=32,
+                max_keepalive_connections=16,
+                keepalive_expiry=30.0,
+            ),
         )
         self._circuit_open_401: bool = False
         self._unauthorized_ops: set[str] = set()
         self._manifest: dict[str, Any] = self._load_manifest_cache()
         self._last_manifest_check_ts: float = 0.0
 
-    def close(self) -> None:
-        if not self._external_client:
-            self._client.close()
+    def close(self, *, force: bool = False) -> None:
+        if self._external_client:
+            return
+        if self._managed_singleton and not force:
+            return
+        self._client.close()
 
     def _manifest_cache_path(self) -> Path:
         return self.settings.resolved_manifest_cache_path()
@@ -423,3 +434,42 @@ class MeoZAdapter:
             "intraday_nodes": [self.settings.meoz_intraday_primary, self.settings.meoz_intraday_fallback],
             "history_node": self.settings.meoz_history_endpoint,
         }
+
+
+_shared_adapter_lock = threading.Lock()
+_shared_adapters: dict[tuple[str, str, str, str, float], MeoZAdapter] = {}
+
+
+def _settings_pool_key(cfg: Settings) -> tuple[str, str, str, str, float]:
+    return (
+        cfg.meoz_auth_mode,
+        cfg.meoz_intraday_primary,
+        cfg.meoz_intraday_fallback,
+        cfg.meoz_history_endpoint,
+        float(cfg.meoz_timeout_seconds),
+    )
+
+
+def get_meoz_adapter(settings: Settings | None = None) -> MeoZAdapter:
+    """Return a process-wide pooled MeoZAdapter singleton (eliminates per-request httpx.Client churn)."""
+    cfg = settings or get_settings()
+    key = _settings_pool_key(cfg)
+    with _shared_adapter_lock:
+        adapter = _shared_adapters.get(key)
+        if adapter is None:
+            adapter = MeoZAdapter(settings=cfg)
+            adapter._managed_singleton = True
+            _shared_adapters[key] = adapter
+        return adapter
+
+
+def close_shared_meoz_adapter() -> None:
+    """Close and clear all pooled MeoZAdapter instances cleanly on process shutdown."""
+    with _shared_adapter_lock:
+        adapters = list(_shared_adapters.values())
+        _shared_adapters.clear()
+    for adapter in adapters:
+        try:
+            adapter.close(force=True)
+        except Exception:
+            pass

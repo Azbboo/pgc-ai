@@ -11,22 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth.security import ensure_bootstrap_admin, ensure_demo_user
 from app.config import Settings, get_settings
-from app.routes import (
-    agents,
-    auth,
-    deduction,
-    echelon,
-    intel,
-    market,
-    monitor,
-    overview,
-    screener,
-    strategy,
-    system,
-    theme_live,
-    themes,
-    watchlist,
-)
+from app.connectors.meoz_adapter import close_shared_meoz_adapter
+from app.domains.registry import register_domain_routers
 from app.services.intel_service import IntelBackgroundScheduler, ensure_intel_baseline_if_empty
 from app.services.market_data_service import ensure_starter_directory, sync_full_ashare_directory
 from app.services.monitor_service import ensure_demo_monitor_rules
@@ -37,7 +23,6 @@ from app.services.strategy_evolution_service import (
 )
 from app.storage.duckdb_client import DuckDBClient, init_db_for_settings
 from app.storage.seed_loader import seed_database_if_empty
-from app.ws import intraday_flash
 
 
 def _background_hydrate_real_market(db: DuckDBClient, settings: Settings) -> None:
@@ -90,6 +75,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             intel_scheduler.stop()
         if strategy_scheduler is not None:
             strategy_scheduler.stop()
+        close_shared_meoz_adapter()
 
 
 def create_app() -> FastAPI:
@@ -109,22 +95,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    prefix = "/api/v1"
-    app.include_router(auth.router, prefix=prefix)
-    app.include_router(overview.router, prefix=prefix)
-    app.include_router(themes.router, prefix=prefix)
-    app.include_router(theme_live.router, prefix=prefix)
-    app.include_router(screener.router, prefix=prefix)
-    app.include_router(strategy.router, prefix=prefix)
-    app.include_router(echelon.router, prefix=prefix)
-    app.include_router(deduction.router, prefix=prefix)
-    app.include_router(system.router, prefix=prefix)
-    app.include_router(market.router, prefix=prefix)
-    app.include_router(watchlist.router, prefix=prefix)
-    app.include_router(monitor.router, prefix=prefix)
-    app.include_router(agents.router, prefix=prefix)
-    app.include_router(intel.router, prefix=prefix)
-    app.include_router(intraday_flash.router)
+    register_domain_routers(app, api_prefix="/api/v1")
 
     return app
 

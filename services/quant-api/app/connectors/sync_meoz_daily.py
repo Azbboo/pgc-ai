@@ -24,6 +24,7 @@ from app.connectors.meoz_adapter import (
     MeoZError,
     MeoZForbiddenError,
     MeoZUnauthorizedError,
+    get_meoz_adapter,
 )
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.funnel_screener import run_daily_selection_funnel
@@ -74,7 +75,7 @@ def sync_rolling_20d_from_meoz(
 ) -> dict[str, Any]:
     """Execute a full rolling 20-trading-day sync from MeoZ into DuckDB."""
     cfg = settings or get_settings()
-    client = adapter or MeoZAdapter(settings=cfg)
+    client = adapter or get_meoz_adapter(cfg)
     job_id = str(uuid.uuid4())
     task_id = f"sync20d-{job_id[:8]}"
     started = datetime.now(UTC)

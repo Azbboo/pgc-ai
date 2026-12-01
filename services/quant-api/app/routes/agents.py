@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_optional_user, require_admin
+from app.domains.copilot.service import list_user_agent_history
 from app.services.agent_service import (
     get_redacted_llm_status,
     run_daily_reviewer,
@@ -38,12 +39,19 @@ class LlmConfigUpdateRequest(BaseModel):
     api_key: str | None = Field(default=None, max_length=256)
 
 
-@router.get("/config")
+class AgentConfigResponse(BaseModel):
+    llm_configured: bool
+    base_url: str
+    model: str
+    engine_mode: str
+
+
+@router.get("/config", response_model=AgentConfigResponse)
 def get_agent_config() -> dict[str, Any]:
     return get_redacted_llm_status()
 
 
-@router.put("/config")
+@router.put("/config", response_model=AgentConfigResponse)
 def update_agent_config(
     body: LlmConfigUpdateRequest,
     _admin: AuthUser = Depends(require_admin),
@@ -104,16 +112,4 @@ def agent_history(
 ) -> list[dict[str, Any]]:
     if not user:
         return []
-    rows = db.fetchall_dicts(
-        """
-        SELECT msg_id, agent_role, symbol, role, content, created_at
-        FROM agent_messages
-        WHERE user_id = ?
-        ORDER BY created_at DESC
-        LIMIT ?
-        """,
-        [user.user_id, limit],
-    )
-    for r in rows:
-        r["created_at"] = str(r["created_at"])
-    return list(reversed(rows))
+    return list_user_agent_history(db, user.user_id, limit=limit)
