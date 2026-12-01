@@ -1,0 +1,498 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-optic="midnight"] {
+  --bg-app-rgb: 7 10 15;
+  --bg-rail-rgb: 9 13 20;
+  --bg-panel-rgb: 14 19 28;
+  --bg-subtle-rgb: 22 30 44;
+  --ink-1-rgb: 241 245 249;
+  --ink-2-rgb: 148 163 184;
+  --up-rgb: 242 54 69;
+  --down-rgb: 8 153 129;
+  --gold-rgb: 245 158 11;
+  --optic-rgb: 56 189 248;
+  --purple-rgb: 192 132 252;
+  --mood-rgb: 245 158 11;
+
+  --bg-app: #070a0f;
+  --bg-rail: #090d14;
+  --bg-panel: #0e131c;
+  --bg-subtle: #161e2c;
+  --line: rgba(148, 163, 184, 0.09);
+  --line-strong: rgba(148, 163, 184, 0.2);
+  --ink-1: #f1f5f9;
+  --ink-2: #94a3b8;
+  --up: #f23645;
+  --down: #089981;
+  --gold: #f59e0b;
+  --optic: #38bdf8;
+  --purple: #c084fc;
+
+  --card-radius: 10px;
+  --subtle-radius: 8px;
+  --panel-bg: var(--bg-panel);
+  --subtle-bg: var(--bg-subtle);
+  --panel-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --panel-blur: none;
+  --header-bg: rgba(9, 13, 20, 0.94);
+}
+
+[data-optic="daylight"] {
+  --bg-app-rgb: 244 246 250;
+  --bg-rail-rgb: 255 255 255;
+  --bg-panel-rgb: 255 255 255;
+  --bg-subtle-rgb: 241 245 249;
+  --ink-1-rgb: 15 23 42;
+  --ink-2-rgb: 71 85 105;
+  --up-rgb: 225 29 72;
+  --down-rgb: 5 150 105;
+  --gold-rgb: 217 119 6;
+  --optic-rgb: 2 132 199;
+  --purple-rgb: 147 51 234;
+  --mood-rgb: 217 119 6;
+
+  --bg-app: #f4f6fa;
+  --bg-rail: #ffffff;
+  --bg-panel: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --line: rgba(15, 23, 42, 0.085);
+  --line-strong: rgba(15, 23, 42, 0.17);
+  --ink-1: #0f172a;
+  --ink-2: #475569;
+  --up: #e11d48;
+  --down: #059669;
+  --gold: #d97706;
+  --optic: #0284c7;
+  --purple: #9333ea;
+
+  --card-radius: 10px;
+  --subtle-radius: 8px;
+  --panel-bg: var(--bg-panel);
+  --subtle-bg: var(--bg-subtle);
+  --panel-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --panel-blur: none;
+  --header-bg: rgba(255, 255, 255, 0.94);
+}
+
+/* ============================================================================
+   Market Emotion Ambient Mood Palette (Drives Precision Mood Pulse & Accents)
+   ============================================================================ */
+[data-mood="climax"] {
+  --mood-rgb: 242 54 69;
+}
+[data-mood="ferment"] {
+  --mood-rgb: 242 54 69;
+}
+[data-mood="start"] {
+  --mood-rgb: 245 158 11;
+}
+[data-mood="diverge"] {
+  --mood-rgb: 56 189 248;
+}
+[data-mood="ebb"] {
+  --mood-rgb: 8 153 129;
+}
+[data-mood="ice"] {
+  --mood-rgb: 56 189 248;
+}
+
+/* ============================================================================
+   Skin A: Precision Optics · 光学暗房 × 情绪脉搏 (Linear x Pro Finance)
+   ============================================================================ */
+[data-style="precision"][data-optic="midnight"] {
+  --bg-app-rgb: 6 9 14;
+  --bg-rail-rgb: 9 13 21;
+  --bg-panel-rgb: 13 18 28;
+  --bg-subtle-rgb: 20 28 42;
+  --bg-app: #06090e;
+  --bg-rail: #090d15;
+  --bg-panel: #0d121c;
+  --bg-subtle: #141c2a;
+  --line: rgba(148, 163, 184, 0.095);
+  --line-strong: rgba(148, 163, 184, 0.22);
+  --card-radius: 9px;
+  --subtle-radius: 7px;
+  --panel-bg: linear-gradient(180deg, rgba(18, 25, 38, 0.92) 0%, rgba(12, 17, 26, 0.98) 100%);
+  --subtle-bg: rgba(20, 28, 42, 0.85);
+  --panel-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 6px 20px -12px rgba(0, 0, 0, 0.72);
+  --header-bg: linear-gradient(
+    90deg,
+    rgb(var(--mood-rgb) / 0.1) 0%,
+    rgba(9, 13, 21, 0.96) 28%,
+    rgba(9, 13, 21, 0.96) 76%,
+    rgb(var(--optic-rgb) / 0.07) 100%
+  );
+}
+
+[data-style="precision"][data-optic="daylight"] {
+  --bg-app-rgb: 243 246 251;
+  --bg-app: #f3f6fb;
+  --card-radius: 9px;
+  --subtle-radius: 7px;
+  --panel-bg: linear-gradient(180deg, #ffffff 0%, #fbfcfe 100%);
+  --subtle-bg: #f1f5f9;
+  --panel-shadow: inset 0 1px 0 #ffffff, 0 2px 10px -4px rgba(15, 23, 42, 0.08);
+  --header-bg: linear-gradient(
+    90deg,
+    rgb(var(--mood-rgb) / 0.09) 0%,
+    rgba(255, 255, 255, 0.96) 32%,
+    rgba(255, 255, 255, 0.96) 100%
+  );
+}
+
+/* ============================================================================
+   Skin B: Frosted Breath · 极简磨砂 × 通透呼吸 (Apple Pro x Futu Airy Glass)
+   ============================================================================ */
+[data-style="frosted"][data-optic="midnight"] {
+  --bg-app-rgb: 10 15 24;
+  --bg-rail-rgb: 15 22 35;
+  --bg-panel-rgb: 19 27 42;
+  --bg-subtle-rgb: 28 39 58;
+  --bg-app: #0a0f18;
+  --bg-rail: rgba(15, 22, 35, 0.78);
+  --bg-panel: rgba(20, 29, 46, 0.72);
+  --bg-subtle: rgba(31, 43, 66, 0.56);
+  --line: rgba(226, 232, 240, 0.1);
+  --line-strong: rgba(226, 232, 240, 0.2);
+  --card-radius: 14px;
+  --subtle-radius: 10px;
+  --panel-bg: rgba(20, 29, 46, 0.68);
+  --subtle-bg: rgba(31, 43, 66, 0.5);
+  --panel-shadow: 0 12px 34px -16px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --panel-blur: blur(16px) saturate(135%);
+  --header-bg: rgba(13, 19, 31, 0.76);
+}
+
+[data-style="frosted"][data-optic="daylight"] {
+  --bg-app-rgb: 236 241 248;
+  --bg-rail-rgb: 255 255 255;
+  --bg-panel-rgb: 255 255 255;
+  --bg-subtle-rgb: 243 246 251;
+  --bg-app: #ecf1f8;
+  --bg-rail: rgba(255, 255, 255, 0.78);
+  --bg-panel: rgba(255, 255, 255, 0.76);
+  --bg-subtle: rgba(241, 245, 249, 0.72);
+  --line: rgba(15, 23, 42, 0.075);
+  --line-strong: rgba(15, 23, 42, 0.15);
+  --card-radius: 14px;
+  --subtle-radius: 10px;
+  --panel-bg: rgba(255, 255, 255, 0.74);
+  --subtle-bg: rgba(241, 245, 249, 0.68);
+  --panel-shadow: 0 12px 28px -14px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --panel-blur: blur(16px) saturate(145%);
+  --header-bg: rgba(255, 255, 255, 0.78);
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--line);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-app);
+  color: var(--ink-1);
+  font-family: var(--font-sans), "Plus Jakarta Sans", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  transition: background-color 220ms ease, color 180ms ease;
+}
+
+/* Atmospheric backdrop for Frosted Glass skin so blur truly breathes */
+[data-style="frosted"][data-optic="midnight"] body {
+  background-image:
+    radial-gradient(60rem 36rem at 12% -6%, rgb(var(--optic-rgb) / 0.11), transparent 62%),
+    radial-gradient(50rem 30rem at 92% 4%, rgb(var(--mood-rgb) / 0.09), transparent 58%),
+    radial-gradient(45rem 35rem at 55% 108%, rgb(var(--purple-rgb) / 0.06), transparent 60%);
+  background-attachment: fixed;
+}
+
+[data-style="frosted"][data-optic="daylight"] body {
+  background-image:
+    radial-gradient(62rem 36rem at 10% -8%, rgb(var(--optic-rgb) / 0.11), transparent 62%),
+    radial-gradient(50rem 32rem at 92% 0%, rgb(var(--mood-rgb) / 0.08), transparent 58%);
+  background-attachment: fixed;
+}
+
+/* Precision Optics subtle top ambient market-mood glow */
+[data-style="precision"][data-optic="midnight"] body {
+  background-image:
+    radial-gradient(48rem 18rem at 18% -4%, rgb(var(--mood-rgb) / 0.085), transparent 68%),
+    radial-gradient(38rem 16rem at 88% -4%, rgb(var(--optic-rgb) / 0.055), transparent 65%);
+  background-attachment: fixed;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-card {
+  background: var(--panel-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: var(--panel-blur);
+  -webkit-backdrop-filter: var(--panel-blur);
+  transition: border-color 160ms ease, box-shadow 200ms ease, background 200ms ease;
+}
+
+[data-style="precision"][data-optic="midnight"] .panel-card:hover {
+  border-color: rgba(148, 163, 184, 0.17);
+}
+
+.subtle-card {
+  background: var(--subtle-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--subtle-radius);
+  transition: border-color 140ms ease, background 160ms ease, transform 140ms ease;
+}
+
+.terminal-topbar {
+  background: var(--header-bg);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+
+/* Precision-skin signature 1.5px market emotion accent bar along top edge */
+.mood-pulse-line {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--mood-rgb) / 0.92) 0%,
+    rgb(var(--mood-rgb) / 0.35) 35%,
+    rgb(var(--optic-rgb) / 0.38) 72%,
+    transparent 100%
+  );
+}
+
+.mood-banner-surface {
+  background: linear-gradient(
+    105deg,
+    rgb(var(--mood-rgb) / 0.095) 0%,
+    rgb(var(--bg-panel-rgb) / 0.96) 36%,
+    rgb(var(--bg-panel-rgb) / 0.98) 100%
+  );
+}
+
+[data-style="frosted"] .mood-banner-surface {
+  background: linear-gradient(
+    110deg,
+    rgb(var(--mood-rgb) / 0.08) 0%,
+    rgb(var(--bg-panel-rgb) / 0.72) 42%,
+    rgb(var(--bg-panel-rgb) / 0.72) 100%
+  );
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+
+.glass-surface {
+  background: rgb(var(--bg-panel-rgb) / 0.92);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+[data-optic="daylight"] .glass-surface {
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 24px 60px -18px rgba(15, 23, 42, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Live Price Tick Flash Animations (A-Share Red Up / Green Down) */
+@keyframes tick-flash-up {
+  0% {
+    background-color: rgb(var(--up-rgb) / 0.28);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes tick-flash-down {
+  0% {
+    background-color: rgb(var(--down-rgb) / 0.28);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.tick-flash-up {
+  animation: tick-flash-up 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tick-flash-down {
+  animation: tick-flash-down 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Smooth Entrance Animation for Command Palette, Context Menus, Quick-View */
+@keyframes pgc-pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pgc-pop-in {
+  animation: pgc-pop-in 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Restrained View Switch Entrance (150ms Pro Terminal Feel) */
+@keyframes pgc-view-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pgc-view-enter {
+  animation: pgc-view-enter 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Shimmer Skeleton Placeholder (Matches Dark & Daylight Skins) */
+@keyframes pgc-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.pgc-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--bg-subtle-rgb) / 0.52) 20%,
+    rgb(var(--ink-2-rgb) / 0.14) 50%,
+    rgb(var(--bg-subtle-rgb) / 0.52) 80%
+  );
+  background-size: 220% 100%;
+  animation: pgc-shimmer 1.6s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+/* Toast Slide-In & Countdown Progress Bar */
+@keyframes pgc-toast-in {
+  0% {
+    opacity: 0;
+    transform: translateX(14px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes pgc-toast-bar {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+.pgc-toast-item {
+  animation: pgc-toast-in 170ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pgc-toast-progress {
+  transform-origin: left center;
+  animation: pgc-toast-bar 4200ms linear forwards;
+}
+
+.pgc-toast-item:hover .pgc-toast-progress {
+  animation-play-state: paused;
+}
+
+/* Resizable Split Pane Divider Handle */
+.pgc-split-handle {
+  position: relative;
+  width: 5px;
+  margin-left: -2px;
+  margin-right: -2px;
+  cursor: col-resize;
+  z-index: 20;
+  flex-shrink: 0;
+  user-select: none;
+  touch-action: none;
+}
+
+.pgc-split-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: transparent;
+  transition: background-color 140ms ease, width 140ms ease, box-shadow 140ms ease;
+}
+
+.pgc-split-handle:hover::after,
+.pgc-split-handle[data-dragging="true"]::after {
+  width: 2px;
+  left: 1.5px;
+  background: rgb(var(--optic-rgb) / 0.82);
+  box-shadow: 0 0 10px rgb(var(--optic-rgb) / 0.45);
+}
+
+/* Optical Darkroom Floating Glass Tooltip Surface */
+.pgc-chart-tooltip {
+  background: rgba(9, 13, 22, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+}
+
+[data-optic="daylight"] .pgc-chart-tooltip {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 12px 30px -10px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+/* Subtle Keyboard Shortcut Keycap */
+.pgc-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: rgb(var(--bg-subtle-rgb) / 0.9);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ink-2);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--ink-2-rgb) / 0.45);
+}

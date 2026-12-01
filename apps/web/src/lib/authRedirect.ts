@@ -1,0 +1,35 @@
+import type { WorkstationView } from "@/types/terminal";
+
+/** Build a clean /login redirect URL preserving the user's current view, stock symbol, and prompt reason. */
+export function buildLoginUrl(opts?: {
+  tab?: "login" | "register";
+  view?: WorkstationView;
+  symbol?: string;
+  reason?: string;
+}): string {
+  const ret = new URLSearchParams();
+  if (opts?.view && opts.view !== "watch") ret.set("view", opts.view);
+  if (opts?.symbol) ret.set("symbol", opts.symbol);
+  const nextPath = ret.toString() ? `/?${ret.toString()}` : "/";
+
+  const qs = new URLSearchParams();
+  if (opts?.tab === "register") qs.set("tab", "register");
+  qs.set("next", nextPath);
+  if (opts?.reason) qs.set("reason", opts.reason);
+  return `/login?${qs.toString()}`;
+}
+
+/** Ensure post-login redirect stays strictly on the same origin and never loops back to /login or /register. */
+export function sanitizeNextUrl(raw: string | null | undefined): string {
+  if (!raw || typeof raw !== "string") return "/";
+  const trimmed = raw.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/login") ||
+    trimmed.startsWith("/register")
+  ) {
+    return "/";
+  }
+  return trimmed;
+}

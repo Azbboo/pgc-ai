@@ -1,0 +1,171 @@
+"use client";
+
+import { Dna, ShieldCheck, Users, X } from "lucide-react";
+import { fmtPct } from "@/lib/formatters";
+import { useTerminalStore } from "@/stores/useTerminalStore";
+import type { KlineMarkerItem, KlineMarkersPayload } from "@/types/terminal";
+
+function fmtWan(wan: number): string {
+  const abs = Math.abs(wan);
+  const sign = wan > 0 ? "+" : wan < 0 ? "-" : "";
+  if (abs >= 10000) return `${sign}${(abs / 10000).toFixed(2)}亿`;
+  return `${sign}${Math.round(abs)}万`;
+}
+
+function markerChipTone(kind: KlineMarkerItem["kind"]): string {
+  if (kind === "lhb_buy") return "border-gold/55 bg-gold/15 text-gold";
+  if (kind === "lhb_sell") return "border-purpleWarn/55 bg-purpleWarn/15 text-purpleWarn";
+  if (kind === "zb") return "border-down/50 bg-down/15 text-down";
+  return "border-up/50 bg-up/15 text-up";
+}
+
+/**
+ * Compact DNA Marker Strip + Clickable Dragon-Tiger Postcard on top of the K-Line chart:
+ * - Zero visual clutter when idle: shows 1-line summary + recent 5 DNA date pills
+ * - Clicking any pill (or clicking a marked candle) pops the exact day's LHB seat breakdown
+ * - Clicking any famous trader name inside the postcard opens their full Seat Dossier Drawer!
+ */
+export function KlineMarkerCard({
+  payload,
+  selectedMarker,
+  onSelectMarker,
+}: {
+  payload: KlineMarkersPayload | null;
+  selectedMarker: KlineMarkerItem | null;
+  onSelectMarker: (m: KlineMarkerItem | null) => void;
+}) {
+  const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
+
+  if (!payload || payload.markers.length === 0) return null;
+
+  const recent = payload.markers.slice(-6).reverse();
+
+  return (
+    <>
+      {/* Slim DNA Ribbon anchored cleanly at top-left of chart */}
+      <div className="pointer-events-auto absolute left-2.5 top-2 z-20 flex max-w-[calc(100%-86px)] flex-wrap items-center gap-1 rounded-lg border border-hairline bg-panel/90 px-2 py-1 text-[10.5px] shadow-md backdrop-blur-sm">
+        <span className="flex items-center gap-1 font-bold text-ink1">
+          <Dna className="h-3 w-3 text-gold" />
+          游资基因
+        </span>
+        <span className="font-mono-num text-[10px] text-ink2">
+          {payload.summary.zt_count}板 / {payload.summary.zb_count}炸
+          {payload.summary.lhb_count > 0 ? ` / ${payload.summary.lhb_count}龙虎` : ""}
+        </span>
+        <span className="mx-0.5 h-3 w-px bg-hairline" />
+        <div className="flex flex-wrap items-center gap-1">
+          {recent.map((m) => {
+            const active = selectedMarker?.date === m.date;
+            return (
+              <button
+                key={`${m.date}-${m.kind}`}
+                type="button"
+                onClick={() => onSelectMarker(active ? null : m)}
+                title={m.detail}
+                className={`font-mono-num rounded border px-1.5 py-0.5 text-[10px] font-semibold transition-all ${markerChipTone(
+                  m.kind
+                )} ${active ? "ring-1 ring-optic" : "opacity-85 hover:opacity-100"}`}
+              >
+                {m.date.slice(5)} {m.short_label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Expandable Dragon-Tiger DNA Postcard */}
+      {selectedMarker && (
+        <div className="glass-surface pgc-pop-in pointer-events-auto absolute left-2.5 top-11 z-30 w-[min(360px,calc(100%-24px))] rounded-xl border border-line-strong p-3 text-xs shadow-2xl">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${markerChipTone(
+                    selectedMarker.kind
+                  )}`}
+                >
+                  {selectedMarker.short_label}
+                </span>
+                <span className="font-mono-num font-bold text-ink1">{selectedMarker.date}</span>
+                <span
+                  className={`font-mono-num font-bold ${
+                    selectedMarker.pct_chg >= 0 ? "text-up" : "text-down"
+                  }`}
+                >
+                  {fmtPct(selectedMarker.pct_chg)}
+                </span>
+              </div>
+              <div className="mt-1 font-semibold text-ink1">{selectedMarker.title}</div>
+              <p className="mt-0.5 text-[10.5px] leading-snug text-ink2">{selectedMarker.detail}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectMarker(null)}
+              className="rounded p-1 text-ink2 hover:bg-subtle hover:text-ink1"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {selectedMarker.seats.length > 0 && (
+            <div className="mt-2.5 space-y-1 border-t border-hairline pt-2">
+              <div className="flex items-center justify-between text-[10px] font-semibold text-ink2">
+                <span className="flex items-center gap-1">
+                  <Users className="h-3 w-3 text-optic" />
+                  当日龙虎榜席位验真明细（点大佬名查历史战绩）
+                </span>
+              </div>
+              <div className="max-h-40 space-y-1 overflow-y-auto">
+                {selectedMarker.seats.map((s, idx) => (
+                  <div
+                    key={`${s.seat_name}-${s.side}-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded-md border border-hairline bg-subtle/60 px-2 py-1 text-[10.5px]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span
+                          className={`rounded px-1 text-[9px] font-bold ${
+                            s.side === "BUY" ? "bg-up/15 text-up" : "bg-down/15 text-down"
+                          }`}
+                        >
+                          {s.side === "BUY" ? "买" : "卖"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openSeatDossier(s.trader_name)}
+                          className="truncate font-bold text-ink1 hover:text-optic hover:underline"
+                        >
+                          {s.trader_name}
+                        </button>
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 text-[9px] font-semibold ${
+                            s.auth_grade === "HIGH"
+                              ? "bg-optic/15 text-optic"
+                              : s.auth_grade === "LASA"
+                              ? "bg-down/15 text-down"
+                              : "bg-gold/15 text-gold"
+                          }`}
+                        >
+                          {s.auth_grade === "HIGH" && <ShieldCheck className="h-2.5 w-2.5" />}
+                          {s.auth_label}
+                        </span>
+                      </div>
+                      <div className="truncate text-[9.5px] text-ink2">{s.seat_name}</div>
+                    </div>
+                    <span
+                      className={`font-mono-num shrink-0 font-bold ${
+                        s.net_wan >= 0 ? "text-up" : "text-down"
+                      }`}
+                    >
+                      {fmtWan(s.net_wan)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,167 @@
+openapi: 3.1.0
+info:
+  title: PGC-AI Institutional Review, Live Radar & Deduction API
+  version: 2.0.0
+  description: 强者恒强五维自上而下看盘、复盘、题材异动雷达、回踩低吸核验、连板梯队与T+1条件单跟踪网关契约
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local FastAPI + DuckDB Quant Server
+
+paths:
+  /health:
+    get:
+      summary: 健康检查与数据截面状态
+      responses:
+        "200":
+          description: OK
+  /auth/register:
+    post:
+      summary: 注册新交易员账号并返回 JWT
+      responses:
+        "200":
+          description: 注册成功
+  /auth/login:
+    post:
+      summary: 账号密码登录并返回 JWT
+      responses:
+        "200":
+          description: 登录成功
+  /auth/me:
+    get:
+      summary: 获取当前已认证用户信息
+      responses:
+        "200":
+          description: OK
+  /overview/rolling20d:
+    get:
+      summary: 获取滚动近20个交易日市场温度、涨跌停与空间高度序列
+      responses:
+        "200":
+          description: 20个交易日序列
+  /overview/snapshot:
+    get:
+      summary: 获取指定交易日焦点池（历史截面自动计算后验至最新收盘涨跌幅）与梯队速览
+      parameters:
+        - name: trade_date
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: 总览截面快照
+  /themes/anomalies:
+    get:
+      summary: 获取指定交易日板块分时跷跷板曲线、盘中异动电报流、六大题材前后排解剖与20x6轮动矩阵
+      parameters:
+        - name: trade_date
+          in: query
+          required: true
+          schema: { type: string }
+        - name: kind
+          in: query
+          required: false
+          schema: { type: string, enum: [ALL, IGNITE, BLEED, LAGGARD, ROTATION] }
+      responses:
+        "200":
+          description: 题材异动全量数据包
+  /stocks/pool:
+    get:
+      summary: 获取四级漏斗统计计数、策略透镜标的列表与淘汰对比审计池
+      parameters:
+        - name: trade_date
+          in: query
+          required: true
+          schema: { type: string }
+        - name: lens
+          in: query
+          required: false
+          schema: { type: string, enum: [ALL, PULLBACK, LEADER, REF], default: ALL }
+      responses:
+        "200":
+          description: 选股工作台列表与漏斗统计
+  /stocks/search:
+    get:
+      summary: 全局 / 命令面板全池模糊检索
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: trade_date
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: 检索结果
+  /stocks/{symbol}/chart:
+    get:
+      summary: 获取单只标的近20日OHLC+均线+BOLL+当日分时VWAP黄线+筹码峰VBP序列
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema: { type: string }
+        - name: trade_date
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: 双联图表序列
+  /stocks/odds-calc:
+    post:
+      summary: 实时对比击球带低吸赔率/建议仓位上限与次日+5%追高负期望盈亏比
+      responses:
+        "200":
+          description: 赔率测算结果
+  /echelon/board-ladder:
+    get:
+      summary: 获取今日连板谱系、近5日晋级演化表、D3三级资金虹吸桑基流与板块Treemap
+      parameters:
+        - name: trade_date
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: 梯队全量数据
+  /deduction/auction-judge:
+    post:
+      summary: 09:25 集合竞价三因子自动剧本匹配（剧本 A/B/C）
+      responses:
+        "200":
+          description: 匹配剧本与建议仓位上限
+  /user/risk-book:
+    get:
+      summary: 读取当前登录用户的五格实时跟踪条件单、SOP复盘状态与行为纠偏账本
+      responses:
+        "200":
+          description: 用户隔离风控账本
+    put:
+      summary: 保存更新用户五格仓位槽（含玄学/后排422物理拦截）与纠偏账本
+      responses:
+        "200":
+          description: 保存成功
+  /user/slots/{slot_idx}/convert-log:
+    post:
+      summary: 将五格条件单槽一键结算转为行为纠偏交割日志并重算剪刀差曲线
+      responses:
+        "200":
+          description: 转换成功
+  /system/status:
+    get:
+      summary: 查看脱敏 MeoZ Manifest 与 DuckDB 数据表统计（绝不回显密钥）
+      responses:
+        "200":
+          description: 系统工程状态
+  /system/sync:
+    post:
+      summary: 触发真实 MeoZ 滚动20日数据同步（无密钥时优雅降级）
+      responses:
+        "200":
+          description: 同步任务结果
+  /system/import-snapshot:
+    post:
+      summary: 导入本地盘后快照 JSON
+      responses:
+        "200":
+          description: 导入结果
