@@ -37,13 +37,8 @@ def test_health_and_rolling20d_and_snapshot(client: TestClient) -> None:
     assert days[-1]["iso"] == "2026-11-27"
     assert days[-1]["zt"] == 417
 
-    # Historical snapshot MUST calculate posterior return to latest trading date
-    snap_hist = client.get("/api/v1/overview/snapshot", params={"trade_date": days[5]["iso"]})
-    assert snap_hist.status_code == 200
-    sd = snap_hist.json()
-    assert sd["is_historical"] is True
-    assert len(sd["focus_pool"]) >= 5
-    assert sd["focus_pool"][0]["posteriorPct"] is not None
+    # Legacy v1/v2 snapshot endpoint has been retired
+    assert client.get("/api/v1/overview/snapshot", params={"trade_date": days[5]["iso"]}).status_code == 404
 
 
 def test_themes_stocks_echelon_and_auction_judge(client: TestClient) -> None:
@@ -55,19 +50,9 @@ def test_themes_stocks_echelon_and_auction_judge(client: TestClient) -> None:
     assert len(td["rotation_20d"]) == 6
     assert len(td["rotation_20d"][0]["days"]) == 20
 
-    p = client.get("/api/v1/stocks/pool", params={"trade_date": "2026-11-27", "lens": "PULLBACK"})
-    assert p.status_code == 200
-    pd_json = p.json()
-    assert pd_json["funnel_counts"]["curated_cores"] == 7
-    assert all("PULLBACK" in s["lenses"] for s in pd_json["stocks"])
-    assert len(pd_json["rejected_audit"]) >= 3
-
-    ch = client.get("/api/v1/stocks/600410.SH/chart")
-    assert ch.status_code == 200
-    chd = ch.json()
-    assert len(chd["daily_bars"]) == 20
-    assert len(chd["intraday_bars"]) >= 20
-    assert len(chd["vbp_bins"]) == 14
+    # Legacy v1/v2 /stocks/* routes have been retired in favor of /market/* & /screener/*
+    assert client.get("/api/v1/stocks/pool", params={"trade_date": "2026-11-27", "lens": "PULLBACK"}).status_code == 404
+    assert client.get("/api/v1/stocks/600410.SH/chart").status_code == 404
 
     ech = client.get("/api/v1/echelon/board-ladder", params={"trade_date": "2026-11-27"})
     assert ech.status_code == 200
@@ -168,9 +153,10 @@ def test_multi_user_auth_isolation_slot_guard_and_convert_log(client: TestClient
 
 
 def test_websocket_intraday_flash_stream(client: TestClient) -> None:
-    with client.websocket_connect("/ws/v1/intraday-flash?simulate=true") as ws:
+    with client.websocket_connect("/ws/v1/intraday-flash") as ws:
         msg1 = ws.receive_json()
         assert msg1["type"] == "session_status"
+        assert msg1["synthetic_ticks"] is False
         ws.send_json({"type": "ping"})
         msg2 = ws.receive_json()
         assert msg2["type"] == "pong"

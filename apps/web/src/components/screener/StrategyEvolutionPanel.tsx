@@ -50,6 +50,7 @@ export function StrategyEvolutionPanel({
   onEvolutionChanged,
 }: StrategyEvolutionPanelProps) {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const accessToken = useTerminalStore((s) => s.accessToken);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const pushToast = useTerminalStore((s) => s.pushToast);
@@ -105,11 +106,14 @@ export function StrategyEvolutionPanel({
     if (runningEvo) return;
     setRunningEvo(true);
     try {
-      const res = await api.runStrategyEvolution({
-        days: windowDays,
-        force_rescan: false,
-        hydrate_remote: true,
-      });
+      const res = await api.runStrategyEvolution(
+        {
+          days: windowDays,
+          force_rescan: false,
+          hydrate_remote: true,
+        },
+        accessToken
+      );
       setEvo(res.evolution);
       await loadAll();
       onEvolutionChanged?.();
@@ -128,7 +132,7 @@ export function StrategyEvolutionPanel({
   const handleProposalAction = async (proposalId: string, action: "adopt" | "shadow" | "dismiss") => {
     setActingId(proposalId);
     try {
-      const res = await api.actOnEvolutionProposal(proposalId, action);
+      const res = await api.actOnEvolutionProposal(proposalId, action, accessToken);
       setEvo(res.evolution);
       await loadAll();
       onEvolutionChanged?.();
@@ -143,7 +147,7 @@ export function StrategyEvolutionPanel({
   const handleRollback = async (versionId: string) => {
     setActingId(versionId);
     try {
-      const res = await api.rollbackStrategyVersion(versionId);
+      const res = await api.rollbackStrategyVersion(versionId, accessToken);
       setEvo(res.evolution);
       await loadAll();
       onEvolutionChanged?.();

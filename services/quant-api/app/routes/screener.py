@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
-from app.auth.security import AuthUser, get_optional_user
+from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.services.research_pool_service import (
     add_and_analyze_pool,
     list_research_pool,
@@ -98,7 +98,10 @@ def screener_first_board_pullback(
 
 
 @router.post("/screener/refresh")
-def screener_refresh(db: DuckDBClient = Depends(get_db)) -> dict[str, Any]:
+def screener_refresh(
+    _admin: AuthUser = Depends(require_admin),
+    db: DuckDBClient = Depends(get_db),
+) -> dict[str, Any]:
     return ensure_screener_window(db, days=10, force=True)
 
 
@@ -107,20 +110,20 @@ def get_research_pool(
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    uid = user.user_id if user else "user-demo-trader"
-    return list_research_pool(db, uid)
+    if user is None:
+        return []
+    return list_research_pool(db, user.user_id)
 
 
 @router.post("/research-pool/add")
 def post_research_pool_add(
     body: ResearchPoolAddRequest,
-    user: AuthUser | None = Depends(get_optional_user),
+    user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    uid = user.user_id if user else "user-demo-trader"
     return add_and_analyze_pool(
         db,
-        uid,
+        user.user_id,
         symbols=body.symbols,
         source_tag=body.source_tag,
         source_strategy=body.source_strategy,
@@ -132,13 +135,12 @@ def post_research_pool_add(
 def patch_research_pool_meta(
     symbol: str,
     body: BattlePlanMetaUpdateRequest,
-    user: AuthUser | None = Depends(get_optional_user),
+    user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    uid = user.user_id if user else "user-demo-trader"
     return update_battle_plan_meta(
         db,
-        uid,
+        user.user_id,
         symbol,
         plan_status=body.plan_status,
         planned_pct=body.planned_pct,
@@ -148,37 +150,34 @@ def patch_research_pool_meta(
 
 @router.post("/research-pool/audit")
 def post_research_pool_audit(
-    user: AuthUser | None = Depends(get_optional_user),
+    user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    uid = user.user_id if user else "user-demo-trader"
-    updated = audit_user_battle_plan(db)
-    return {"audited": updated, "items": list_research_pool(db, uid)}
+    updated = audit_user_battle_plan(db, user_id=user.user_id)
+    return {"audited": updated, "items": list_research_pool(db, user.user_id)}
 
 
 @router.post("/research-pool/reanalyze")
 def post_research_pool_reanalyze(
-    user: AuthUser | None = Depends(get_optional_user),
+    user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    uid = user.user_id if user else "user-demo-trader"
-    existing = list_research_pool(db, uid)
+    existing = list_research_pool(db, user.user_id)
     if not existing:
         return []
     for item in existing:
-        add_and_analyze_pool(db, uid, symbols=[item["symbol"]], source_tag=item["source_tag"])
-    return list_research_pool(db, uid)
+        add_and_analyze_pool(db, user.user_id, symbols=[item["symbol"]], source_tag=item["source_tag"])
+    return list_research_pool(db, user.user_id)
 
 
 @router.delete("/research-pool/{pool_id}")
 def delete_research_pool_item(
     pool_id: str,
-    user: AuthUser | None = Depends(get_optional_user),
+    user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    uid = user.user_id if user else "user-demo-trader"
     db.execute(
         "DELETE FROM user_research_pool WHERE pool_id = ? AND user_id = ?",
-        [pool_id, uid],
+        [pool_id, user.user_id],
     )
-    return list_research_pool(db, uid)
+    return list_research_pool(db, user.user_id)

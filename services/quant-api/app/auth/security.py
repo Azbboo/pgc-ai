@@ -260,6 +260,36 @@ def create_user_account(
     return AuthUser(user_id=uid, username=clean_user, display_name=dn, role="trader")
 
 
+def ensure_bootstrap_admin(db: DuckDBClient, settings: Settings | None = None) -> AuthUser | None:
+    """Create or promote a configured platform admin account without ever logging passwords."""
+    cfg = settings or get_settings()
+    uname = cfg.admin_bootstrap_username.strip().lower()
+    raw_pwd = cfg.admin_bootstrap_password.get_secret_value().strip() if cfg.admin_bootstrap_password else ""
+    if not uname or len(raw_pwd) < 8:
+        return None
+    row = db.fetchone_dict(
+        "SELECT user_id, username, display_name, role FROM users WHERE username = ?",
+        [uname],
+    )
+    if row:
+        if row.get("role") != "admin":
+            db.execute("UPDATE users SET role = 'admin' WHERE user_id = ?", [row["user_id"]])
+            row["role"] = "admin"
+        ensure_user_risk_book(db, str(row["user_id"]), seed_demo=False)
+        return AuthUser(**row)
+
+    uid = f"admin-{uuid.uuid4()}"
+    db.execute(
+        """
+        INSERT INTO users (user_id, username, display_name, password_hash, role)
+        VALUES (?, ?, ?, ?, 'admin')
+        """,
+        [uid, uname, "平台管理员", hash_password(raw_pwd)],
+    )
+    ensure_user_risk_book(db, uid, seed_demo=False)
+    return AuthUser(user_id=uid, username=uname, display_name="平台管理员", role="admin")
+
+
 def get_optional_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: DuckDBClient = Depends(get_db),
@@ -267,18 +297,37 @@ def get_optional_user(
 ) -> AuthUser | None:
     if not credentials or not credentials.credentials:
         return None
-    user = decode_access_token(credentials.credentials, settings)
-    if user is None:
+    token_user = decode_access_token(credentials.credentials, settings)
+    if token_user is None:
         return None
-    exists = db.fetchone_dict("SELECT user_id FROM users WHERE user_id = ?", [user.user_id])
-    return user if exists else None
+    row = db.fetchone_dict(
+        "SELECT user_id, username, display_name, role FROM users WHERE user_id = ?",
+        [token_user.user_id],
+    )
+    if not row:
+        return None
+    return AuthUser(
+        user_id=str(row["user_id"]),
+        username=str(row["username"]),
+        display_name=str(row["display_name"]),
+        role=str(row.get("role") or "trader"),
+    )
 
 
 def get_current_user(user: AuthUser | None = Depends(get_optional_user)) -> AuthUser:
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="请先登录账号以存取个人仓位槽与行为纠偏账本",
+            detail="请先登录账号以继续操作",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+def require_admin(user: AuthUser = Depends(get_current_user)) -> AuthUser:
+    if user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="该操作仅限平台管理员执行",
         )
     return user

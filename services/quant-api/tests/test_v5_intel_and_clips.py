@@ -159,9 +159,14 @@ def test_clip_parse_crosscheck_screenshot_fallback_and_scorecard(tmp_path) -> No
             ],
         )
 
+        reg = client.post("/api/v1/auth/register", json={"username": "clip_trader", "password": "password123"})
+        assert reg.status_code == 200
+        hdr = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
         # 1. Text clip parsing + cross-check grading
         parse_resp = client.post(
             "/api/v1/intel/clips/parse",
+            headers=hdr,
             json={
                 "source_platform": "淘股吧",
                 "author_name": "实盘龙头哥",
@@ -181,6 +186,7 @@ def test_clip_parse_crosscheck_screenshot_fallback_and_scorecard(tmp_path) -> No
         # 2. Screenshot-only clip without LLM API key degrades cleanly with pure-Chinese guidance
         img_resp = client.post(
             "/api/v1/intel/clips/parse",
+            headers=hdr,
             json={
                 "source_platform": "复盘啦",
                 "author_name": "截图复盘君",
@@ -194,13 +200,13 @@ def test_clip_parse_crosscheck_screenshot_fallback_and_scorecard(tmp_path) -> No
         assert "大模型" in img_clip["vision_note"]
 
         # 3. List clips includes dynamic 3-day hindsight return
-        list_resp = client.get("/api/v1/intel/clips")
+        list_resp = client.get("/api/v1/intel/clips", headers=hdr)
         assert list_resp.status_code == 200
         clips = list_resp.json()
         assert len(clips) >= 2
 
         # 4. Author scorecard aggregates cleanly
-        sc_resp = client.get("/api/v1/intel/authors/scorecard")
+        sc_resp = client.get("/api/v1/intel/authors/scorecard", headers=hdr)
         assert sc_resp.status_code == 200
         scorecard = sc_resp.json()
         leader_row = next((x for x in scorecard if x["author_name"] == "实盘龙头哥"), None)
@@ -209,6 +215,6 @@ def test_clip_parse_crosscheck_screenshot_fallback_and_scorecard(tmp_path) -> No
         assert leader_row["total_mentions"] >= 2
 
         # 5. Delete clip works cleanly
-        del_resp = client.delete(f"/api/v1/intel/clips/{img_clip['clip_id']}")
+        del_resp = client.delete(f"/api/v1/intel/clips/{img_clip['clip_id']}", headers=hdr)
         assert del_resp.status_code == 200
         assert del_resp.json()["deleted"] is True

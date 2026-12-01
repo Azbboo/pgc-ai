@@ -501,7 +501,7 @@ def get_daily_review_summary(
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     """Post-Market Daily Review Bundle: Selected-date top themes + user watchlist & research-pool performance."""
-    uid = user.user_id if user else "user-demo-trader"
+    uid = user.user_id if user else ""
     latest_snap = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
     latest_pulse = db.fetch_scalar("SELECT MAX(trade_date) FROM market_pulse_daily")
     default_td = str(latest_snap or latest_pulse or "2026-11-27")
@@ -514,13 +514,21 @@ def get_daily_review_summary(
 
     top_themes = _fetch_themes_for_review_date(db, target_td)
 
-    wl_rows = db.fetchall_dicts(
-        "SELECT symbol, group_name FROM user_watchlists WHERE user_id = ? ORDER BY sort_order ASC, created_at DESC",
-        [uid],
+    wl_rows = (
+        db.fetchall_dicts(
+            "SELECT symbol, group_name FROM user_watchlists WHERE user_id = ? ORDER BY sort_order ASC, created_at DESC",
+            [uid],
+        )
+        if uid
+        else []
     )
-    rp_rows = db.fetchall_dicts(
-        "SELECT symbol, name, ai_grade, pattern_label FROM user_research_pool WHERE user_id = ? ORDER BY analyzed_at DESC",
-        [uid],
+    rp_rows = (
+        db.fetchall_dicts(
+            "SELECT symbol, name, ai_grade, pattern_label FROM user_research_pool WHERE user_id = ? ORDER BY analyzed_at DESC",
+            [uid],
+        )
+        if uid
+        else []
     )
     rp_map = {str(r["symbol"]).upper(): r for r in rp_rows}
     wl_set = {str(r["symbol"]).upper() for r in wl_rows}

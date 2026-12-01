@@ -7,7 +7,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.auth.security import AuthUser, get_optional_user
+from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
 from app.services.clip_service import (
     delete_clip,
@@ -82,6 +82,7 @@ def intel_catalyst_news(
 @router.post("/refresh")
 def intel_manual_refresh(
     body: IntelRefreshRequest,
+    _admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
@@ -93,15 +94,14 @@ def intel_manual_refresh(
 @router.post("/clips/parse")
 async def intel_parse_clip(
     body: ClipParseRequest,
-    user: AuthUser | None = Depends(get_optional_user),
+    user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    uid = user.user_id if user else "user-demo-trader"
     try:
         return await parse_and_save_clip(
             db,
-            user_id=uid,
+            user_id=user.user_id,
             source_platform=body.source_platform,
             author_name=body.author_name,
             title=body.title,
@@ -122,18 +122,18 @@ def intel_list_clips(
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    uid = user.user_id if user else "user-demo-trader"
-    return list_clips(db, user_id=uid, trade_date=trade_date, author=author, limit=limit)
+    if user is None:
+        return []
+    return list_clips(db, user_id=user.user_id, trade_date=trade_date, author=author, limit=limit)
 
 
 @router.delete("/clips/{clip_id}")
 def intel_delete_clip(
     clip_id: str,
-    user: AuthUser | None = Depends(get_optional_user),
+    user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    uid = user.user_id if user else "user-demo-trader"
-    ok = delete_clip(db, user_id=uid, clip_id=clip_id)
+    ok = delete_clip(db, user_id=user.user_id, clip_id=clip_id)
     if not ok:
         raise HTTPException(status_code=404, detail="未找到该复盘剪藏记录")
     return {"deleted": True, "clip_id": clip_id}
@@ -144,5 +144,6 @@ def intel_author_scorecard(
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    uid = user.user_id if user else "user-demo-trader"
-    return get_author_scorecard(db, user_id=uid)
+    if user is None:
+        return []
+    return get_author_scorecard(db, user_id=user.user_id)

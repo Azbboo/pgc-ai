@@ -1,4 +1,4 @@
-"""PGC-AI FastAPI Application Entrypoint (v5.0 Live Workstation, Intelligence/LHB/Crowding & Forum Clip Layer)."""
+"""PGC-AI FastAPI Application Entrypoint (v7.0 Live Workstation, Intelligence/LHB/Crowding & Self-Evolving Strategy Layer)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.auth.security import ensure_demo_user
+from app.auth.security import ensure_bootstrap_admin, ensure_demo_user
 from app.config import Settings, get_settings
 from app.routes import (
     agents,
@@ -21,7 +21,6 @@ from app.routes import (
     monitor,
     overview,
     screener,
-    stocks,
     strategy,
     system,
     theme_live,
@@ -56,10 +55,13 @@ def _background_hydrate_real_market(db: DuckDBClient, settings: Settings) -> Non
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    settings.validate_security_posture()
     db = init_db_for_settings(settings)
-    demo_user = ensure_demo_user(db)
+    ensure_bootstrap_admin(db, settings)
+    if settings.pgc_env == "development":
+        demo_user = ensure_demo_user(db)
+        ensure_demo_monitor_rules(db, demo_user.user_id)
     ensure_starter_directory(db)
-    ensure_demo_monitor_rules(db, demo_user.user_id)
     ensure_default_strategy_versions(db)
     intel_scheduler: IntelBackgroundScheduler | None = None
     strategy_scheduler: StrategyEvolutionScheduler | None = None
@@ -112,7 +114,6 @@ def create_app() -> FastAPI:
     app.include_router(theme_live.router, prefix=prefix)
     app.include_router(screener.router, prefix=prefix)
     app.include_router(strategy.router, prefix=prefix)
-    app.include_router(stocks.router, prefix=prefix)
     app.include_router(echelon.router, prefix=prefix)
     app.include_router(deduction.router, prefix=prefix)
     app.include_router(system.router, prefix=prefix)

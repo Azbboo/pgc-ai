@@ -1,10 +1,8 @@
-"""Health, Multi-Day Real Market Pulse (20~120d), and Overview Snapshot routes."""
+"""Health and Multi-Day Real Market Pulse (20~120d) routes."""
 
 from __future__ import annotations
 
-import json
 import time
-from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
@@ -12,7 +10,7 @@ from app.config import Settings, get_settings
 from app.schemas import HealthResponse, RollingDayPulse
 from app.services.market_data_service import get_real_index_history
 from app.storage.duckdb_client import DuckDBClient, get_db
-from app.utils.math_safe import safe_div, safe_float, safe_pct_change
+from app.utils.math_safe import safe_div, safe_float
 
 router = APIRouter(tags=["overview"])
 
@@ -203,77 +201,3 @@ def get_rolling_20d(
             )
         )
     return out
-
-
-@router.get("/overview/snapshot")
-def get_overview_snapshot(
-    trade_date: str | None = Query(default=None),
-    db: DuckDBClient = Depends(get_db),
-) -> dict[str, Any]:
-    """Return focus pool with exact posterior return to latest close + echelon quick glance."""
-    latest = _latest_trade_date(db)
-    target = trade_date or latest
-    is_historical = target < latest
-
-    latest_closes_rows = db.fetchall_dicts(
-        "SELECT symbol, close FROM daily_quotes WHERE trade_date = ?",
-        [latest],
-    )
-    latest_close_map = {str(r["symbol"]): safe_float(r["close"], 0.0) for r in latest_closes_rows}
-
-    pool_rows = db.fetchall_dicts(
-        """
-        SELECT p.symbol, p.name, p.pool_role, p.lenses_json, p.niche_desc, p.drv_tag, p.short_tag,
-               p.drv_class, p.strike_low, p.strike_high, p.fund_pct, p.pos_pct, p.meta_pct,
-               q.close, q.pct_chg, q.vol_mult_5d, q.consec_boards
-        FROM stock_selection_pool p
-        LEFT JOIN daily_quotes q ON p.trade_date = q.trade_date AND p.symbol = q.symbol
-        WHERE p.trade_date = ? AND p.pool_role = 'PICK'
-        ORDER BY q.pct_chg DESC
-        """,
-        [target],
-    )
-    focus_pool: list[dict[str, Any]] = []
-    for r in pool_rows:
-        sym = str(r["symbol"])
-        px = safe_float(r.get("close"), 0.0)
-        latest_px = latest_close_map.get(sym, px)
-        posterior = safe_pct_change(latest_px, px, 0.0) if (is_historical and px > 0) else None
-        focus_pool.append(
-            {
-                "code": sym,
-                "name": str(r["name"]),
-                "themeName": str(r["short_tag"]),
-                "niche": str(r["niche_desc"]),
-                "drvTag": str(r["drv_tag"]),
-                "drvClass": str(r["drv_class"]),
-                "lenses": json.loads(r["lenses_json"]) if isinstance(r["lenses_json"], str) else (r["lenses_json"] or []),
-                "price": round(px, 2),
-                "chg": round(safe_float(r.get("pct_chg"), 0.0), 2),
-                "volMult": round(safe_float(r.get("vol_mult_5d"), 1.0), 2),
-                "boards": int(r.get("consec_boards") or 0),
-                "strikeZone": [round(safe_float(r["strike_low"]), 2), round(safe_float(r["strike_high"]), 2)],
-                "posteriorPct": posterior,
-                "latestPrice": round(latest_px, 2) if is_historical else None,
-            }
-        )
-
-    ech_rows = db.fetchall_dicts(
-        """
-        SELECT symbol, name, theme_name, board_count, tier_role, drv_class, drv_label,
-               seal_time, pct_chg, promotion_status
-        FROM echelon_ladder_daily
-        WHERE trade_date = ? AND promotion_status != 'ELIMINATED'
-        ORDER BY board_count DESC, pct_chg DESC
-        LIMIT 8
-        """,
-        [target],
-    )
-
-    return {
-        "trade_date": target,
-        "latest_trade_date": latest,
-        "is_historical": is_historical,
-        "focus_pool": focus_pool,
-        "echelon_glance": ech_rows,
-    }

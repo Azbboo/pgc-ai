@@ -71,11 +71,17 @@ def test_v7_six_strategy_arena_and_dual_track_performance(v7_client) -> None:
 
 
 def test_v7_self_evolving_agent_lifecycle_shadow_adopt_and_rollback(v7_client) -> None:
-    client, _db = v7_client
+    client, db = v7_client
+    reg = client.post("/api/v1/auth/register", json={"username": "evo_admin", "password": "password123"})
+    assert reg.status_code == 200
+    uid = reg.json()["user"]["user_id"]
+    db.execute("UPDATE users SET role = 'admin' WHERE user_id = ?", [uid])
+    admin_hdr = {"Authorization": f"Bearer {reg.json()['access_token']}"}
 
-    # Trigger full verification + evolution run offline
+    # Trigger full verification + evolution run offline as platform admin
     run_res = client.post(
         "/api/v1/strategy/evolution/run",
+        headers=admin_hdr,
         json={"days": 45, "force_rescan": False, "hydrate_remote": False, "polish_with_llm": False},
     )
     assert run_res.status_code == 200
@@ -96,6 +102,7 @@ def test_v7_self_evolving_agent_lifecycle_shadow_adopt_and_rollback(v7_client) -
     # Action 1: Send proposal to shadow pool
     sh_res = client.post(
         f"/api/v1/strategy/evolution/proposals/{prop0['proposal_id']}/action",
+        headers=admin_hdr,
         json={"action": "shadow"},
     )
     assert sh_res.status_code == 200
@@ -108,13 +115,14 @@ def test_v7_self_evolving_agent_lifecycle_shadow_adopt_and_rollback(v7_client) -
     if target_prop["status"] == "PROPOSED":
         ad_res = client.post(
             f"/api/v1/strategy/evolution/proposals/{target_prop['proposal_id']}/action",
+            headers=admin_hdr,
             json={"action": "adopt"},
         )
         assert ad_res.status_code == 200
         assert ad_res.json()["ok"] is True
         base_vid = target_prop["base_version_id"]
 
-        rb_res = client.post(f"/api/v1/strategy/versions/{base_vid}/rollback")
+        rb_res = client.post(f"/api/v1/strategy/versions/{base_vid}/rollback", headers=admin_hdr)
         assert rb_res.status_code == 200
         assert rb_res.json()["ok"] is True
         tree = rb_res.json()["evolution"]["version_tree"]
@@ -124,10 +132,14 @@ def test_v7_self_evolving_agent_lifecycle_shadow_adopt_and_rollback(v7_client) -
 
 def test_v7_unified_battle_plan_meta_audit_and_theme_quadrant(v7_client) -> None:
     client, db = v7_client
+    reg = client.post("/api/v1/auth/register", json={"username": "battle_trader", "password": "password123"})
+    assert reg.status_code == 200
+    hdr = {"Authorization": f"Bearer {reg.json()['access_token']}"}
 
     # Add stock with strategy provenance + planned position %
     add_res = client.post(
         "/api/v1/research-pool/add",
+        headers=hdr,
         json={
             "symbols": ["600410.SH"],
             "source_tag": "温和放量启动",
@@ -144,6 +156,7 @@ def test_v7_unified_battle_plan_meta_audit_and_theme_quadrant(v7_client) -> None
     # Update battle plan metadata
     patch_res = client.patch(
         "/api/v1/research-pool/600410.SH/meta",
+        headers=hdr,
         json={"planned_pct": 25, "alerts_mounted": True, "plan_status": "READY"},
     )
     assert patch_res.status_code == 200
@@ -157,7 +170,7 @@ def test_v7_unified_battle_plan_meta_audit_and_theme_quadrant(v7_client) -> None
         "UPDATE user_battle_plan_meta SET added_trade_date = ? WHERE symbol = '600410.SH'",
         [earliest_td],
     )
-    audit_res = client.post("/api/v1/research-pool/audit")
+    audit_res = client.post("/api/v1/research-pool/audit", headers=hdr)
     assert audit_res.status_code == 200
     assert audit_res.json()["audited"] >= 1
     audited_item = next(x for x in audit_res.json()["items"] if x["symbol"] == "600410.SH")

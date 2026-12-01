@@ -462,7 +462,9 @@ async def parse_and_save_clip(
     )
 
     now = datetime.now(UTC).replace(tzinfo=None)
-    eff_uid = user_id or "user-demo-trader"
+    eff_uid = user_id.strip()
+    if not eff_uid:
+        raise ValueError("缺少有效用户身份，无法保存复盘笔记")
 
     db.execute(
         """
@@ -537,7 +539,9 @@ def list_clips(
     author: str | None = None,
     limit: int = 25,
 ) -> list[dict[str, Any]]:
-    eff_uid = user_id or "user-demo-trader"
+    eff_uid = user_id.strip()
+    if not eff_uid:
+        return []
     clauses = ["user_id = ?"]
     params: list[Any] = [eff_uid]
     if trade_date:
@@ -618,7 +622,9 @@ def list_clips(
 
 
 def delete_clip(db: DuckDBClient, user_id: str, clip_id: str) -> bool:
-    eff_uid = user_id or "user-demo-trader"
+    eff_uid = user_id.strip()
+    if not eff_uid:
+        return False
     exists = db.fetch_scalar(
         "SELECT COUNT(*) FROM intel_clips WHERE clip_id = ? AND user_id = ?",
         [clip_id, eff_uid],
@@ -632,7 +638,9 @@ def delete_clip(db: DuckDBClient, user_id: str, clip_id: str) -> bool:
 
 def get_author_scorecard(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
     """Aggregate clipped authors into a 3-day/5-day hindsight accuracy leaderboard."""
-    eff_uid = user_id or "user-demo-trader"
+    eff_uid = user_id.strip()
+    if not eff_uid:
+        return []
     rows = db.fetchall_dicts(
         """
         SELECT c.author_name, c.source_platform, c.clip_id,

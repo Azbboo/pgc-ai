@@ -103,30 +103,31 @@ export function TerminalApp() {
       .catch(() => {
         if (active) setBootError("行情服务暂未连接，请确认本地行情服务已启动。");
       });
-    api
-      .getResearchPool(accessToken)
-      .then((pool) => active && setResearchPool(pool))
-      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [accessToken, setRollingDays, setDayIdx, setResearchPool]);
+  }, [setRollingDays, setDayIdx]);
 
   useEffect(() => {
-    if (!accessToken) return;
+    if (!accessToken) {
+      setResearchPool([]);
+      return;
+    }
     let active = true;
     Promise.all([
       api.me(accessToken),
       api.getRiskBook(accessToken),
       api.getWatchlist(accessToken),
       api.getMonitorRules(accessToken),
+      api.getResearchPool(accessToken),
     ])
-      .then(([meRes, rb, wl, rules]) => {
+      .then(([meRes, rb, wl, rules, pool]) => {
         if (!active) return;
         setAuth(meRes.user, accessToken);
         applyRiskBook(rb);
         setWatchlist(wl.groups, wl.items);
         setMonitorRules(rules);
+        setResearchPool(pool);
       })
       .catch(() => {
         if (active) logoutLocal();
@@ -134,7 +135,7 @@ export function TerminalApp() {
     return () => {
       active = false;
     };
-  }, [accessToken, setAuth, applyRiskBook, setWatchlist, setMonitorRules, logoutLocal]);
+  }, [accessToken, setAuth, applyRiskBook, setWatchlist, setMonitorRules, setResearchPool, logoutLocal]);
 
   return (
     <div className="flex min-h-screen flex-col text-ink1">

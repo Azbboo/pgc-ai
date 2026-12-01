@@ -410,18 +410,32 @@ def _persist_version_picks_and_outcomes(
     return {"picks": combined_for_sim, "metrics": metrics}
 
 
-def audit_user_battle_plan(db: DuckDBClient, bundle: MarketHistoryBundle | None = None) -> int:
+def audit_user_battle_plan(
+    db: DuckDBClient,
+    bundle: MarketHistoryBundle | None = None,
+    user_id: str | None = None,
+) -> int:
     """Auto-audit user's battle plan picks whose `added_trade_date` has subsequent trading bars."""
     b = bundle or load_market_history_bundle(db)
     if not b.dates:
         return 0
-    rows = db.fetchall_dicts(
-        """
-        SELECT user_id, symbol, CAST(added_trade_date AS VARCHAR) AS added_td, plan_status
-        FROM user_battle_plan_meta
-        WHERE added_trade_date IS NOT NULL
-        """
-    )
+    if user_id:
+        rows = db.fetchall_dicts(
+            """
+            SELECT user_id, symbol, CAST(added_trade_date AS VARCHAR) AS added_td, plan_status
+            FROM user_battle_plan_meta
+            WHERE user_id = ? AND added_trade_date IS NOT NULL
+            """,
+            [user_id],
+        )
+    else:
+        rows = db.fetchall_dicts(
+            """
+            SELECT user_id, symbol, CAST(added_trade_date AS VARCHAR) AS added_td, plan_status
+            FROM user_battle_plan_meta
+            WHERE added_trade_date IS NOT NULL
+            """
+        )
     updated = 0
     now = datetime.now(UTC).replace(tzinfo=None)
     for r in rows:

@@ -132,8 +132,9 @@ def get_watchlist(
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    uid = user.user_id if user else "user-demo-trader"
-    return _fetch_enriched_watchlist(db, uid)
+    if user is None:
+        return {"groups": ["默认自选"], "items": []}
+    return _fetch_enriched_watchlist(db, user.user_id)
 
 
 @router.post("")

@@ -10,8 +10,9 @@ services:
       - path: ./services/quant-api/.env
         required: false
     environment:
+      PGC_ENV: ${PGC_ENV:-development}
       DUCKDB_PATH: /app/data/pgc_ai_20d.duckdb
-      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
     volumes:
       - pgc_ai_data:/app/data
     healthcheck:
@@ -24,12 +25,15 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+        NEXT_PUBLIC_WS_BASE_URL: ${NEXT_PUBLIC_WS_BASE_URL:-ws://localhost:8000/ws/v1}
     container_name: pgc-ai-web
     ports:
       - "3000:3000"
     environment:
-      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
-      NEXT_PUBLIC_WS_BASE_URL: ws://localhost:8000/ws/v1
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
+      NEXT_PUBLIC_WS_BASE_URL: ${NEXT_PUBLIC_WS_BASE_URL:-ws://localhost:8000/ws/v1}
     depends_on:
       quant-api:
         condition: service_healthy

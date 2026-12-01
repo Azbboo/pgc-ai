@@ -111,9 +111,14 @@ def test_v4_three_screeners_and_ai_research_pool_grading(v4_client) -> None:
     pbdata = r_pb.json()
     assert any(x["symbol"] == "002242.SZ" and x["price"] == 42.15 for x in pbdata["items"])
 
-    # 4. Batch add to Research Pool + AI Auto-Grading (verify pure-Chinese explanations & zero 688 metaphysics)
+    # 4. Batch add to Research Pool + AI Auto-Grading (verify auth required & pure-Chinese explanations)
+    reg = client.post("/api/v1/auth/register", json={"username": "pool_trader", "password": "password123"})
+    assert reg.status_code == 200
+    hdr = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
     add_res = client.post(
         "/api/v1/research-pool/add",
+        headers=hdr,
         json={"symbols": ["688256.SH", "002242.SZ", "600410.SH"], "source_tag": "近期首板后调整"},
     )
     assert add_res.status_code == 200
@@ -128,11 +133,11 @@ def test_v4_three_screeners_and_ai_research_pool_grading(v4_client) -> None:
     assert "688" not in summary_str
 
     # Reanalyze & delete one item
-    re_res = client.post("/api/v1/research-pool/reanalyze")
+    re_res = client.post("/api/v1/research-pool/reanalyze", headers=hdr)
     assert re_res.status_code == 200
     assert len(re_res.json()) == 3
 
-    del_res = client.delete(f"/api/v1/research-pool/{hwj['pool_id']}")
+    del_res = client.delete(f"/api/v1/research-pool/{hwj['pool_id']}", headers=hdr)
     assert del_res.status_code == 200
     assert len(del_res.json()) == 2
 

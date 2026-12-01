@@ -154,7 +154,8 @@ export const api = {
     });
     return request<ScreenerResponse<PullbackScreenerItem>>(`/screener/first-board-pullback?${qs.toString()}`);
   },
-  screenerRefresh: () => request<Record<string, unknown>>("/screener/refresh", { method: "POST" }),
+  screenerRefresh: (token?: string | null) =>
+    request<Record<string, unknown>>("/screener/refresh", { method: "POST", token }),
 
   getResearchPool: (token?: string | null) =>
     request<ResearchPoolItem[]>("/research-pool", { token }),
@@ -379,9 +380,10 @@ export const api = {
     request<IntelCatalystNewsItem[]>(
       `/intel/news?q=${encodeURIComponent(q)}&limit=${limit}`
     ),
-  intelRefresh: (mode: "intraday" | "postmarket" | "all" = "all") =>
+  intelRefresh: (mode: "intraday" | "postmarket" | "all" = "all", token?: string | null) =>
     request<Record<string, unknown>>("/intel/refresh", {
       method: "POST",
+      token,
       body: JSON.stringify({ mode }),
     }),
   intelParseClip: (
@@ -462,11 +464,15 @@ export const api = {
     );
   },
   strategyEvolution: () => request<StrategyEvolutionPayload>("/strategy/evolution"),
-  runStrategyEvolution: (opts?: { days?: number; force_rescan?: boolean; hydrate_remote?: boolean }) =>
+  runStrategyEvolution: (
+    opts?: { days?: number; force_rescan?: boolean; hydrate_remote?: boolean },
+    token?: string | null
+  ) =>
     request<Record<string, unknown> & { evolution: StrategyEvolutionPayload }>(
       "/strategy/evolution/run",
       {
         method: "POST",
+        token,
         body: JSON.stringify({
           days: opts?.days ?? 45,
           force_rescan: opts?.force_rescan ?? false,
@@ -475,19 +481,25 @@ export const api = {
         }),
       }
     ),
-  actOnEvolutionProposal: (proposalId: string, action: "adopt" | "shadow" | "dismiss") =>
+  actOnEvolutionProposal: (
+    proposalId: string,
+    action: "adopt" | "shadow" | "dismiss",
+    token?: string | null
+  ) =>
     request<{ ok: boolean; message: string; evolution: StrategyEvolutionPayload }>(
       `/strategy/evolution/proposals/${encodeURIComponent(proposalId)}/action`,
       {
         method: "POST",
+        token,
         body: JSON.stringify({ action }),
       }
     ),
-  rollbackStrategyVersion: (versionId: string) =>
+  rollbackStrategyVersion: (versionId: string, token?: string | null) =>
     request<{ ok: boolean; message: string; evolution: StrategyEvolutionPayload }>(
       `/strategy/versions/${encodeURIComponent(versionId)}/rollback`,
       {
         method: "POST",
+        token,
       }
     ),
 };

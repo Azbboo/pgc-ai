@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.auth.security import AuthUser, get_current_user, get_optional_user
+from app.auth.security import AuthUser, get_optional_user, require_admin
 from app.services.agent_service import (
     get_redacted_llm_status,
     run_daily_reviewer,
@@ -46,9 +46,9 @@ def get_agent_config() -> dict[str, Any]:
 @router.put("/config")
 def update_agent_config(
     body: LlmConfigUpdateRequest,
-    _user: AuthUser = Depends(get_current_user),
+    _admin: AuthUser = Depends(require_admin),
 ) -> dict[str, Any]:
-    """Safely update runtime OpenAI-compatible LLM config without ever echoing the raw key."""
+    """Safely update platform-managed OpenAI-compatible LLM config without ever echoing the raw key."""
     return set_runtime_llm_config(body.base_url, body.model, body.api_key)
 
 

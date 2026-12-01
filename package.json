@@ -1,12 +1,14 @@
 {
   "name": "pgc-ai",
-  "version": "2.0.0",
+  "version": "7.0.0",
   "private": true,
-  "description": "PGC-AI 强者恒强全景复盘、题材异动与选股推演平台",
+  "description": "PGC-AI 实盘看盘、题材异动监控、策略自进化与股票 AI 副驾驶工作台",
   "scripts": {
     "dev:api": "cd services/quant-api && uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000",
     "dev:web": "pnpm --filter @pgc-ai/web dev",
     "typecheck": "pnpm --filter @pgc-ai/web typecheck",
+    "lint": "pnpm --filter @pgc-ai/web lint",
+    "test:web": "pnpm --filter @pgc-ai/web test",
     "build": "pnpm --filter @pgc-ai/web build",
     "test:api": "cd services/quant-api && uv run ruff check app/ tests/ && uv run pytest -q",
     "sync:meoz": "cd services/quant-api && uv run python -m app.connectors.sync_meoz_daily"

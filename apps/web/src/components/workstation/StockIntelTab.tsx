@@ -74,7 +74,7 @@ export function StockIntelTab({
     if (refreshing) return;
     setRefreshing(true);
     try {
-      await api.intelRefresh("all");
+      await api.intelRefresh("all", accessToken);
       loadDossier();
       pushToast({ title: "龙虎榜与人气情报已刷新", tone: "success" });
     } catch {

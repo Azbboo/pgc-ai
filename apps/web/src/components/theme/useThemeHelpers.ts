@@ -10,7 +10,7 @@ export interface HeatmapHoverInfo {
   catalyst: string;
 }
 
-export function useterminalTooltip() {
+export function useTerminalTooltip() {
   const [hovered, setHovered] = useState<HeatmapHoverInfo | null>(null);
   return { hovered, setHovered };
 }

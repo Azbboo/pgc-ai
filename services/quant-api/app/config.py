@@ -14,6 +14,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SCHEMA_PATH = PROJECT_ROOT / "sql" / "schema.sql"
+DEV_DEFAULT_JWT_SECRET = "pgc-ai-dev-jwt-secret-change-in-production-32bytes"
 
 
 def _load_meoz_key_from_home_config() -> str | None:
@@ -41,6 +42,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    pgc_env: Literal["development", "staging", "production"] = Field(
+        default="development", alias="PGC_ENV"
+    )
     meoz_api_key: SecretStr | None = Field(default=None, alias="MEOZ_API_KEY")
     meoz_auth_mode: Literal["body_transport", "header"] = Field(
         default="body_transport", alias="MEOZ_AUTH_MODE"
@@ -63,11 +67,15 @@ class Settings(BaseSettings):
     schema_sql_path: str = Field(default=str(DEFAULT_SCHEMA_PATH), alias="SCHEMA_SQL_PATH")
 
     jwt_secret_key: SecretStr = Field(
-        default=SecretStr("pgc-ai-dev-jwt-secret-change-in-production-32bytes"),
+        default=SecretStr(DEV_DEFAULT_JWT_SECRET),
         alias="JWT_SECRET_KEY",
     )
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     jwt_expire_minutes: int = Field(default=60 * 24 * 7, alias="JWT_EXPIRE_MINUTES")
+    admin_bootstrap_username: str = Field(default="", alias="ADMIN_BOOTSTRAP_USERNAME")
+    admin_bootstrap_password: SecretStr | None = Field(
+        default=None, alias="ADMIN_BOOTSTRAP_PASSWORD"
+    )
 
     cors_origins: str = Field(
         default="http://localhost:3000,http://127.0.0.1:3000", alias="CORS_ORIGINS"
@@ -116,6 +124,21 @@ class Settings(BaseSettings):
 
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    def validate_security_posture(self) -> None:
+        """Fail fast in staging/production when critical secrets are weak or default."""
+        if self.pgc_env == "development":
+            return
+        secret = self.jwt_secret_key.get_secret_value().strip()
+        if (
+            not secret
+            or secret == DEV_DEFAULT_JWT_SECRET
+            or secret.startswith("change-me")
+            or len(secret) < 32
+        ):
+            raise RuntimeError(
+                "PGC_ENV is staging/production, but JWT_SECRET_KEY is unset, default, or shorter than 32 chars."
+            )
 
 
 @lru_cache

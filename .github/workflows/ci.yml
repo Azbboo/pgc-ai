@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "refactor/**"]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quant-api:
+    name: Backend Lint & Test (quant-api)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/quant-api
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies (locked)
+        run: uv sync --frozen --extra dev
+
+      - name: Ruff lint
+        run: uv run ruff check app/ tests/
+
+      - name: Pytest suite
+        run: uv run pytest -q
+
+  web:
+    name: Frontend Typecheck, Lint, Test & Build (web)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Enable Corepack (pnpm)
+        run: corepack enable
+
+      - name: Install dependencies (locked)
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --filter @pgc-ai/web typecheck
+
+      - name: Lint
+        run: pnpm --filter @pgc-ai/web lint
+
+      - name: Unit tests
+        run: pnpm --filter @pgc-ai/web test
+
+      - name: Production build
+        env:
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+          NEXT_PUBLIC_WS_BASE_URL: ws://localhost:8000/ws/v1
+        run: pnpm --filter @pgc-ai/web build

@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
-from app.auth.security import AuthUser, get_current_user
+from app.auth.security import AuthUser, require_admin
 from app.services.creative_analytics_service import (
     get_drill_pack,
     get_stock_kline_markers,
@@ -36,7 +36,7 @@ def market_search(
 
 @router.post("/sync-directory")
 def market_sync_directory(
-    _user: AuthUser = Depends(get_current_user),
+    _admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     return sync_full_ashare_directory(db)

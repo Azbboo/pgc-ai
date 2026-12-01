@@ -31,8 +31,9 @@ def get_rules(
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    uid = user.user_id if user else "user-demo-trader"
-    return list_monitor_rules(db, uid)
+    if user is None:
+        return []
+    return list_monitor_rules(db, user.user_id)
 
 
 @router.post("/rules")

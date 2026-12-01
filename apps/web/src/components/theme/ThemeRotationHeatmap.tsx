@@ -1,6 +1,6 @@
 "use client";
 
-import { useterminalTooltip } from "./useThemeHelpers";
+import { useTerminalTooltip } from "./useThemeHelpers";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { ThemeWorkspacePayload } from "@/types/terminal";
 
@@ -23,7 +23,7 @@ export function ThemeRotationHeatmap({ dates, matrix, activeTradeDate }: Props) 
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const setDayIdx = useTerminalStore((s) => s.setDayIdx);
   const setActiveThemeId = useTerminalStore((s) => s.setActiveThemeId);
-  const { hovered, setHovered } = useterminalTooltip();
+  const { hovered, setHovered } = useTerminalTooltip();
 
   const jumpToDate = (iso: string, themeId: string) => {
     const idx = rollingDays.findIndex((d) => d.iso === iso);

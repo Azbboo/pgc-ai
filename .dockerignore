@@ -1,0 +1,41 @@
+# Version Control & IDE
+.git
+.gitignore
+.DS_Store
+*.log
+
+# Secrets (keep .env.example out of images too)
+.env
+.env.*
+services/quant-api/.env
+apps/web/.env.local
+
+# Node / Next.js caches & artifacts
+node_modules
+**/node_modules
+apps/web/.next
+apps/web/out
+.pnpm-store
+*.tsbuildinfo
+
+# Python virtualenvs & caches
+.venv
+**/.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Runtime databases, offline research & docs (never bake into service images)
+data
+services/quant-api/data
+services/quant-api/research
+research
+var
+docs
+*.duckdb
+*.duckdb.wal
+*.duckdb.tmp
+*.xlsx

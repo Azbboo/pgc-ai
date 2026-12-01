@@ -87,12 +87,22 @@ def test_watchlist_monitor_rules_and_trigger_engine(v3_client) -> None:
 
 
 def test_three_stock_ai_agents_and_zero_key_leak(v3_client) -> None:
-    client, _db = v3_client
+    client, db = v3_client
     reg = client.post("/api/v1/auth/register", json={"username": "ai_trader", "password": "password123"})
     tok = reg.json()["access_token"]
+    uid = reg.json()["user"]["user_id"]
     hdr = {"Authorization": f"Bearer {tok}"}
 
-    # Update runtime LLM config and verify raw key is NEVER echoed back
+    # Ordinary trader MUST be blocked from overwriting platform LLM config (403 RBAC)
+    denied = client.put(
+        "/api/v1/agents/config",
+        headers=hdr,
+        json={"base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "api_key": "sk-secret-do-not-leak"},
+    )
+    assert denied.status_code == 403
+
+    # Promote account to platform admin and verify config update + zero key leak
+    db.execute("UPDATE users SET role = 'admin' WHERE user_id = ?", [uid])
     cfg = client.put(
         "/api/v1/agents/config",
         headers=hdr,

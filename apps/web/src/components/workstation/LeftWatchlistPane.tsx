@@ -67,7 +67,7 @@ export function LeftWatchlistPane() {
     if (hotRefreshing) return;
     setHotRefreshing(true);
     try {
-      await api.intelRefresh("intraday");
+      await api.intelRefresh("intraday", accessToken);
       const res = await api.intelHotRanks(hotSource, 30);
       setHotBoard(res);
       pushToast({ title: "全网与社区人气榜已更新", tone: "success" });

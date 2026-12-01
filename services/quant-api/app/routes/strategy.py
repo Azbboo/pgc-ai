@@ -7,6 +7,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.auth.security import AuthUser, require_admin
 from app.services.agent_service import SYSTEM_TRADER_PROMPT, _call_openai_compat_llm
 from app.services.strategy_evolution_service import (
     act_on_proposal,
@@ -78,6 +79,7 @@ def strategy_evolution(db: DuckDBClient = Depends(get_db)) -> dict[str, Any]:
 @router.post("/evolution/run")
 async def run_strategy_evolution(
     body: StrategyEvolutionRunRequest,
+    _admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     res = sync_and_verify_strategy_arena(
@@ -111,6 +113,7 @@ async def run_strategy_evolution(
 def proposal_action(
     proposal_id: str,
     body: ProposalActionRequest,
+    _admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     try:
@@ -123,6 +126,7 @@ def proposal_action(
 @router.post("/versions/{version_id}/rollback")
 def version_rollback(
     version_id: str,
+    _admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     try:

@@ -29,11 +29,12 @@ export function useIntradaySocket() {
 
     const connect = () => {
       if (!alive) return;
-      const params = new URLSearchParams({ simulate: "true" });
+      const params = new URLSearchParams();
       if (accessToken) params.set("token", accessToken);
+      const qs = params.toString();
 
       try {
-        ws = new WebSocket(`${WS_BASE}/intraday-flash?${params.toString()}`);
+        ws = new WebSocket(`${WS_BASE}/intraday-flash${qs ? `?${qs}` : ""}`);
       } catch {
         setWsStatus(false);
         return;
