@@ -1,48 +1,63 @@
-import type { StrategyArenaPickItem, StrategyQuadrantSpec } from "@/types/terminal";
+import { fmtPct } from "@/lib/formatters";
+import { getThemeColors } from "@/lib/themeColors";
+import type { ColorScheme, StrategyArenaPickItem, StrategyQuadrantSpec } from "@/types/terminal";
 
 export interface LabelBox {
   x: number;
   y: number;
   w: number;
   h: number;
-  textX: number;
-  textY: number;
-  anchor: "middle" | "start" | "end";
   edgeX: number;
   edgeY: number;
+  elbowX: number;
+  elbowY: number;
+  nameText: string;
+  pctText: string;
 }
 
 export interface PlacedNode {
   item: StrategyArenaPickItem;
   rank: number;
+  rawCx: number;
+  rawCy: number;
   cx: number;
   cy: number;
   r: number;
   labelBox: LabelBox | null;
 }
 
+export interface QuadrantZoneLabels {
+  topLeft: string;
+  topRight: string;
+  bottomLeft: string;
+  bottomRight: string;
+}
+
 export interface ScreenerQuadrantPalette {
   bgStart: string;
   bgEnd: string;
+  quadTintAlt: string;
   frameStroke: string;
   pillBg: string;
   pillStroke: string;
+  leaderStroke: string;
   grid: string;
+  crosshair: string;
   zeroLine: string;
   axis: string;
+  zoneWatermark: string;
   ink: string;
   up: string;
   upLight: string;
-  upDeep: string;
   down: string;
+  downLight: string;
   gold: string;
   goldLight: string;
-  goldDeep: string;
   optic: string;
   opticLight: string;
-  opticDeep: string;
+  sweetFill: string;
   sweetStroke: string;
-  sweetHatch: string;
+  sweetGuide: string;
   tooltipBg: string;
 }
 
@@ -57,6 +72,8 @@ export interface ScreenerQuadrantLayout {
   innerH: number;
   mapX: (v: number) => number;
   mapY: (v: number) => number;
+  midX: number;
+  midY: number;
   sx: number;
   sy: number;
   sw: number;
@@ -66,51 +83,119 @@ export interface ScreenerQuadrantLayout {
   yTicks: number[];
   zeroX: number | null;
   zeroY: number | null;
+  zoneLabels: QuadrantZoneLabels;
 }
 
 export function fmtAxisNum(v: number): string {
+  if (!Number.isFinite(v)) return "0.0";
   const abs = Math.abs(v);
   if (abs >= 100) return v.toFixed(0);
-  if (abs >= 10) return v.toFixed(1);
   return v.toFixed(1);
 }
 
-export function buildScreenerQuadrantPalette(isLight: boolean): ScreenerQuadrantPalette {
+export function resolveQuadrantZoneLabels(quadrant: StrategyQuadrantSpec): QuadrantZoneLabels {
+  const xl = quadrant.x_label || "";
+  const yl = quadrant.y_label || "";
+  if (xl.includes("首封时间")) {
+    return {
+      topLeft: "早封强梯队",
+      topRight: "午后跟风板",
+      bottomLeft: "早封独苗板",
+      bottomRight: "尾盘弱助攻",
+    };
+  }
+  if (xl.includes("缩量比")) {
+    return {
+      topLeft: "极致缩量抗跌",
+      topRight: "放量分歧震荡",
+      bottomLeft: "缩量深调回踩",
+      bottomRight: "放量走弱回避",
+    };
+  }
+  if (xl.includes("偏离")) {
+    return {
+      topLeft: "回踩均线强趋势",
+      topRight: "偏离均线加速",
+      bottomLeft: "跌破均线转弱",
+      bottomRight: "偏离均线滞涨",
+    };
+  }
+  if (yl.includes("承接倍数")) {
+    return {
+      topLeft: "轻筹反包试盘",
+      topRight: "放量弱转强共振",
+      bottomLeft: "缩量弱反抽",
+      bottomRight: "小涨放量分歧",
+    };
+  }
+  if (xl.includes("红开幅度")) {
+    return {
+      topLeft: "微红开强承接",
+      topRight: "高开弱转强确认",
+      bottomLeft: "低平开弱修复",
+      bottomRight: "高开兑现谨防",
+    };
+  }
   return {
-    bgStart: isLight ? "#fbfdff" : "#0b111c",
-    bgEnd: isLight ? "#f1f5fb" : "#060910",
-    frameStroke: isLight ? "rgba(15,23,42,0.1)" : "rgba(148,163,184,0.14)",
-    pillBg: isLight ? "rgba(255,255,255,0.92)" : "rgba(12,18,30,0.88)",
-    pillStroke: isLight ? "rgba(15,23,42,0.12)" : "rgba(148,163,184,0.22)",
-    grid: isLight ? "rgba(15,23,42,0.065)" : "rgba(148,163,184,0.09)",
-    zeroLine: isLight ? "rgba(15,23,42,0.18)" : "rgba(148,163,184,0.24)",
-    axis: isLight ? "#475569" : "#94a3b8",
-    ink: isLight ? "#0f172a" : "#f8fafc",
-    up: isLight ? "#e11d48" : "#f23645",
-    upLight: isLight ? "#fb7185" : "#ff6b78",
-    upDeep: isLight ? "#9f1239" : "#a81322",
-    down: isLight ? "#059669" : "#089981",
-    gold: isLight ? "#d97706" : "#f59e0b",
-    goldLight: isLight ? "#fbbf24" : "#fde68a",
-    goldDeep: isLight ? "#92400e" : "#b45309",
-    optic: isLight ? "#0284c7" : "#38bdf8",
-    opticLight: isLight ? "#38bdf8" : "#93e2ff",
-    opticDeep: isLight ? "#075985" : "#0369a1",
-    sweetStroke: isLight ? "rgba(217,119,6,0.72)" : "rgba(245,158,11,0.75)",
-    sweetHatch: isLight ? "rgba(217,119,6,0.07)" : "rgba(245,158,11,0.08)",
-    tooltipBg: isLight ? "rgba(15,23,42,0.94)" : "rgba(10,16,28,0.95)",
+    topLeft: "缩量控盘上攻",
+    topRight: "放量主升共振",
+    bottomLeft: "缩量横盘观察",
+    bottomRight: "放量滞涨分歧",
   };
 }
 
-/** Deterministic bubble separation + greedy bounding-box label placement with hairline leader anchors. */
-function layoutNonOverlappingNodes(
-  rawNodes: Array<{ item: StrategyArenaPickItem; rank: number; cx: number; cy: number; r: number }>,
+export function buildScreenerQuadrantPalette(
+  isLight: boolean,
+  colorScheme: ColorScheme = "red-up"
+): ScreenerQuadrantPalette {
+  const pal = getThemeColors(isLight ? "daylight" : "midnight", colorScheme);
+  return {
+    bgStart: isLight ? "#f8fafc" : "#0a0f18",
+    bgEnd: isLight ? "#f1f5f9" : "#070b12",
+    quadTintAlt: isLight ? "rgba(15,23,42,0.022)" : "rgba(148,163,184,0.024)",
+    frameStroke: pal.frameStroke,
+    pillBg: isLight ? "rgba(255,255,255,0.92)" : "rgba(11,17,28,0.88)",
+    pillStroke: isLight ? "rgba(15,23,42,0.14)" : "rgba(148,163,184,0.22)",
+    leaderStroke: isLight ? "rgba(71,85,105,0.42)" : "rgba(148,163,184,0.38)",
+    grid: pal.grid,
+    crosshair: isLight ? "rgba(15,23,42,0.16)" : "rgba(148,163,184,0.2)",
+    zeroLine: isLight ? "rgba(15,23,42,0.22)" : "rgba(148,163,184,0.28)",
+    axis: pal.axisText,
+    zoneWatermark: isLight ? "rgba(71,85,105,0.48)" : "rgba(148,163,184,0.42)",
+    ink: isLight ? "#0f172a" : "#f8fafc",
+    up: pal.up,
+    upLight: pal.upLight,
+    down: pal.down,
+    downLight: pal.downLight,
+    gold: pal.gold,
+    goldLight: pal.goldLight,
+    optic: pal.optic,
+    opticLight: pal.opticLight,
+    sweetFill: isLight ? "rgba(217,119,6,0.065)" : "rgba(245,158,11,0.065)",
+    sweetStroke: isLight ? "rgba(217,119,6,0.68)" : "rgba(245,158,11,0.68)",
+    sweetGuide: isLight ? "rgba(217,119,6,0.22)" : "rgba(245,158,11,0.18)",
+    tooltipBg: isLight ? "rgba(15,23,42,0.95)" : "rgba(8,13,23,0.96)",
+  };
+}
+
+/** Minimal optical reticle deconfliction (preserves coordinate fidelity) + crisp micro-callout placement. */
+function layoutOpticalReticleNodes(
+  rawNodes: Array<{
+    item: StrategyArenaPickItem;
+    rank: number;
+    rawCx: number;
+    rawCy: number;
+    cx: number;
+    cy: number;
+    r: number;
+  }>,
   bounds: { minX: number; maxX: number; minY: number; maxY: number },
   maxLabels: number
 ): PlacedNode[] {
   const pts = rawNodes.map((n) => ({ ...n }));
+  const maxDrift = 7;
 
-  for (let iter = 0; iter < 22; iter++) {
+  for (let iter = 0; iter < 14; iter++) {
     for (let i = 0; i < pts.length; i++) {
       for (let j = i + 1; j < pts.length; j++) {
         const a = pts[i];
@@ -118,7 +203,7 @@ function layoutNonOverlappingNodes(
         let dx = b.cx - a.cx;
         let dy = b.cy - a.cy;
         let dist = Math.hypot(dx, dy);
-        const minDist = a.r + b.r + 6.5;
+        const minDist = a.r + b.r + 5;
         if (dist < minDist) {
           if (dist < 0.01) {
             const angle = ((i * 7 + j * 13) % 12) * (Math.PI / 6);
@@ -126,39 +211,51 @@ function layoutNonOverlappingNodes(
             dy = Math.sin(angle);
             dist = 1;
           }
-          const push = (minDist - dist) * 0.52;
+          const push = (minDist - dist) * 0.45;
           const nx = dx / dist;
           const ny = dy / dist;
-          a.cx = Math.max(bounds.minX + a.r, Math.min(bounds.maxX - a.r, a.cx - nx * push));
-          a.cy = Math.max(bounds.minY + a.r, Math.min(bounds.maxY - a.r, a.cy - ny * push));
-          b.cx = Math.max(bounds.minX + b.r, Math.min(bounds.maxX - b.r, b.cx + nx * push));
-          b.cy = Math.max(bounds.minY + b.r, Math.min(bounds.maxY - b.r, b.cy + ny * push));
+          a.cx = Math.max(
+            bounds.minX + a.r,
+            Math.min(bounds.maxX - a.r, Math.max(a.rawCx - maxDrift, Math.min(a.rawCx + maxDrift, a.cx - nx * push)))
+          );
+          a.cy = Math.max(
+            bounds.minY + a.r,
+            Math.min(bounds.maxY - a.r, Math.max(a.rawCy - maxDrift, Math.min(a.rawCy + maxDrift, a.cy - ny * push)))
+          );
+          b.cx = Math.max(
+            bounds.minX + b.r,
+            Math.min(bounds.maxX - b.r, Math.max(b.rawCx - maxDrift, Math.min(b.rawCx + maxDrift, b.cx + nx * push)))
+          );
+          b.cy = Math.max(
+            bounds.minY + b.r,
+            Math.min(bounds.maxY - b.r, Math.max(b.rawCy - maxDrift, Math.min(b.rawCy + maxDrift, b.cy + ny * push)))
+          );
         }
       }
     }
   }
 
   const occupied: Array<{ x: number; y: number; w: number; h: number }> = pts.map((p) => ({
-    x: p.cx - p.r - 2.5,
-    y: p.cy - p.r - 2.5,
-    w: (p.r + 2.5) * 2,
-    h: (p.r + 2.5) * 2,
+    x: p.cx - p.r - 3,
+    y: p.cy - p.r - 3,
+    w: (p.r + 3) * 2,
+    h: (p.r + 3) * 2,
   }));
 
   const overlaps = (box: { x: number; y: number; w: number; h: number }) =>
     occupied.some(
       (o) =>
-        box.x < o.x + o.w + 3 &&
-        box.x + box.w + 3 > o.x &&
-        box.y < o.y + o.h + 2.5 &&
-        box.y + box.h + 2.5 > o.y
+        box.x < o.x + o.w + 2.5 &&
+        box.x + box.w + 2.5 > o.x &&
+        box.y < o.y + o.h + 2 &&
+        box.y + box.h + 2 > o.y
     );
 
   const inBounds = (box: { x: number; y: number; w: number; h: number }) =>
     box.x >= bounds.minX &&
     box.x + box.w <= bounds.maxX &&
-    box.y >= bounds.minY - 6 &&
-    box.y + box.h <= bounds.maxY + 4;
+    box.y >= bounds.minY - 4 &&
+    box.y + box.h <= bounds.maxY + 2;
 
   const placed: PlacedNode[] = [];
   let labelCount = 0;
@@ -166,60 +263,36 @@ function layoutNonOverlappingNodes(
   for (const p of pts) {
     let labelBox: LabelBox | null = null;
     if (labelCount < maxLabels) {
-      const text = p.item.name.replace(/\s+/g, "");
-      const lw = Math.max(42, text.length * 10.6 + 10);
+      const nameText = p.item.name.replace(/\s+/g, "");
+      const pctText = fmtPct(p.item.pct_chg);
+      const lw = Math.round(Math.max(66, nameText.length * 10.2 + pctText.length * 5.6 + 15));
       const lh = 16;
-      const gap = 6;
-      const candidates: LabelBox[] = [
-        {
-          x: p.cx - lw / 2,
-          y: p.cy - p.r - lh - gap,
-          w: lw,
-          h: lh,
-          textX: p.cx,
-          textY: p.cy - p.r - gap - 4.2,
-          anchor: "middle",
-          edgeX: p.cx,
-          edgeY: p.cy - p.r - gap,
-        },
-        {
-          x: p.cx + p.r + gap,
-          y: p.cy - lh / 2,
-          w: lw,
-          h: lh,
-          textX: p.cx + p.r + gap + 5,
-          textY: p.cy + 3.6,
-          anchor: "start",
-          edgeX: p.cx + p.r + gap,
-          edgeY: p.cy,
-        },
-        {
-          x: p.cx - lw / 2,
-          y: p.cy + p.r + gap,
-          w: lw,
-          h: lh,
-          textX: p.cx,
-          textY: p.cy + p.r + gap + 11.6,
-          anchor: "middle",
-          edgeX: p.cx,
-          edgeY: p.cy + p.r + gap,
-        },
-        {
-          x: p.cx - p.r - lw - gap,
-          y: p.cy - lh / 2,
-          w: lw,
-          h: lh,
-          textX: p.cx - p.r - gap - 5,
-          textY: p.cy + 3.6,
-          anchor: "end",
-          edgeX: p.cx - p.r - gap,
-          edgeY: p.cy,
-        },
+      const d = p.r + 7;
+
+      const candidates: Array<{ x: number; y: number; edgeX: number; edgeY: number; elbowX: number; elbowY: number }> = [
+        // Right
+        { x: p.cx + d + 4, y: p.cy - lh / 2, edgeX: p.cx + d + 4, edgeY: p.cy, elbowX: p.cx + d, elbowY: p.cy },
+        // Top-Right
+        { x: p.cx + d + 2, y: p.cy - d - lh + 2, edgeX: p.cx + d + 2, edgeY: p.cy - d - lh / 2 + 2, elbowX: p.cx + d - 2, elbowY: p.cy - d - lh / 2 + 2 },
+        // Bottom-Right
+        { x: p.cx + d + 2, y: p.cy + d - 2, edgeX: p.cx + d + 2, edgeY: p.cy + d + lh / 2 - 2, elbowX: p.cx + d - 2, elbowY: p.cy + d + lh / 2 - 2 },
+        // Left
+        { x: p.cx - d - 4 - lw, y: p.cy - lh / 2, edgeX: p.cx - d - 4, edgeY: p.cy, elbowX: p.cx - d, elbowY: p.cy },
+        // Top
+        { x: p.cx - lw / 2, y: p.cy - d - lh - 2, edgeX: p.cx, edgeY: p.cy - d - 2, elbowX: p.cx, elbowY: p.cy - d },
+        // Bottom
+        { x: p.cx - lw / 2, y: p.cy + d + 2, edgeX: p.cx, edgeY: p.cy + d + 2, elbowX: p.cx, elbowY: p.cy + d },
+        // Top-Left
+        { x: p.cx - d - 2 - lw, y: p.cy - d - lh + 2, edgeX: p.cx - d - 2, edgeY: p.cy - d - lh / 2 + 2, elbowX: p.cx - d + 2, elbowY: p.cy - d - lh / 2 + 2 },
+        // Bottom-Left
+        { x: p.cx - d - 2 - lw, y: p.cy + d - 2, edgeX: p.cx - d - 2, edgeY: p.cy + d + lh / 2 - 2, elbowX: p.cx - d + 2, elbowY: p.cy + d + lh / 2 - 2 },
       ];
+
       for (const c of candidates) {
-        if (inBounds(c) && !overlaps(c)) {
-          labelBox = c;
-          occupied.push({ x: c.x, y: c.y, w: c.w, h: c.h });
+        const box = { x: c.x, y: c.y, w: lw, h: lh };
+        if (inBounds(box) && !overlaps(box)) {
+          labelBox = { ...c, w: lw, h: lh, nameText, pctText };
+          occupied.push(box);
           labelCount += 1;
           break;
         }
@@ -239,11 +312,11 @@ export function buildScreenerQuadrantLayout(opts: {
 }): ScreenerQuadrantLayout {
   const { visibleItems, allItems, quadrant, tall, isLarge } = opts;
   const W = isLarge ? 1040 : 880;
-  const H = isLarge ? 520 : tall ? 420 : 340;
-  const padL = 58;
-  const padR = 30;
-  const padT = 30;
-  const padB = 42;
+  const H = isLarge ? 520 : tall ? 420 : 336;
+  const padL = 56;
+  const padR = 28;
+  const padT = 28;
+  const padB = 40;
   const innerW = W - padL - padR;
   const innerH = H - padT - padB;
 
@@ -256,9 +329,9 @@ export function buildScreenerQuadrantLayout(opts: {
   const rawMaxY = Math.max(...ys);
   const spanX = Math.max(rawMaxX - rawMinX, 0.8);
   const spanY = Math.max(rawMaxY - rawMinY, 1.5);
-  const minX = rawMinX - spanX * 0.1;
-  const maxX = rawMaxX + spanX * 0.12;
-  const minY = rawMinY - spanY * 0.12;
+  const minX = rawMinX - spanX * 0.11;
+  const maxX = rawMaxX + spanX * 0.14;
+  const minY = rawMinY - spanY * 0.13;
   const maxY = rawMaxY + spanY * 0.16;
 
   const mapX = (v: number) => padL + ((v - minX) / Math.max(maxX - minX, 0.01)) * innerW;
@@ -269,31 +342,47 @@ export function buildScreenerQuadrantLayout(opts: {
   const sy1 = Math.max(padT, Math.min(padT + innerH, mapY(quadrant.sweet_y[1])));
   const sy2 = Math.max(padT, Math.min(padT + innerH, mapY(quadrant.sweet_y[0])));
 
-  const maxSize = Math.max(...visibleItems.map((i) => Math.max(i.quadrant.size, 1)), 10);
+  const sx = Math.min(sx1, sx2);
+  const sy = Math.min(sy1, sy2);
+  const sw = Math.max(24, Math.abs(sx2 - sx1));
+  const sh = Math.max(24, Math.abs(sy2 - sy1));
+
+  // Optical quadrant reference crosshair anchored to median/center without hugging frame edges
+  const sortedX = [...source.map((i) => i.quadrant.x)].sort((a, b) => a - b);
+  const sortedY = [...source.map((i) => i.quadrant.y)].sort((a, b) => a - b);
+  const medX = sortedX.length > 0 ? sortedX[Math.floor(sortedX.length / 2)] : (minX + maxX) / 2;
+  const medY = sortedY.length > 0 ? sortedY[Math.floor(sortedY.length / 2)] : (minY + maxY) / 2;
+  const midX = Math.max(padL + innerW * 0.28, Math.min(padL + innerW * 0.72, mapX(medX)));
+  const midY = Math.max(padT + innerH * 0.28, Math.min(padT + innerH * 0.72, mapY(medY)));
+
+  // Flat geometric reticle radii strictly capped at 4.0 ~ 6.2px (zero pool-ball / bubble bloat)
   const rawNodes = visibleItems.map((item, idx) => {
-    const cx = mapX(item.quadrant.x);
-    const cy = mapY(item.quadrant.y);
-    const baseMin = isLarge ? 8 : 7;
-    const baseSpan = isLarge ? 11.5 : 9.5;
-    const r = Math.max(
-      baseMin,
-      Math.min(
-        baseMin + baseSpan,
-        baseMin + Math.sqrt(Math.max(item.quadrant.size, 0.5) / maxSize) * baseSpan
-      )
-    );
-    return { item, rank: idx + 1, cx, cy, r };
+    const rawCx = mapX(item.quadrant.x);
+    const rawCy = mapY(item.quadrant.y);
+    const r =
+      item.grade === "S"
+        ? isLarge
+          ? 6.2
+          : 5.4
+        : item.grade === "A"
+        ? isLarge
+          ? 5.0
+          : 4.4
+        : isLarge
+        ? 4.4
+        : 3.9;
+    return { item, rank: idx + 1, rawCx, rawCy, cx: rawCx, cy: rawCy, r };
   });
 
-  const nodes = layoutNonOverlappingNodes(
+  const nodes = layoutOpticalReticleNodes(
     rawNodes,
     {
-      minX: padL + 4,
-      maxX: padL + innerW - 4,
-      minY: padT + 4,
-      maxY: padT + innerH - 4,
+      minX: padL + 6,
+      maxX: padL + innerW - 6,
+      minY: padT + 6,
+      maxY: padT + innerH - 6,
     },
-    isLarge ? 22 : 14
+    isLarge ? 24 : 16
   );
 
   const xTicks = Array.from({ length: 5 }, (_, i) => minX + ((maxX - minX) * i) / 4);
@@ -312,14 +401,17 @@ export function buildScreenerQuadrantLayout(opts: {
     innerH,
     mapX,
     mapY,
-    sx: Math.min(sx1, sx2),
-    sy: Math.min(sy1, sy2),
-    sw: Math.max(22, Math.abs(sx2 - sx1)),
-    sh: Math.max(22, Math.abs(sy2 - sy1)),
+    midX,
+    midY,
+    sx,
+    sy,
+    sw,
+    sh,
     nodes,
     xTicks,
     yTicks,
     zeroX,
     zeroY,
+    zoneLabels: resolveQuadrantZoneLabels(quadrant),
   };
 }

@@ -3,11 +3,439 @@
 
 export interface components {
   schemas: {
+    AccountMembershipResponse: {
+      expires_at?: string | null;
+      features: Record<string, boolean>;
+      is_admin_bypass?: boolean;
+      is_expiring_soon?: boolean;
+      ledger: components["schemas"]["MembershipLedgerItem"][];
+      overrides: Record<string, unknown>[];
+      plan_code: string;
+      plan_name: string;
+      quotas: Record<string, number>;
+      recent_ledger: components["schemas"]["MembershipLedgerItem"][];
+      source?: string;
+      starts_at?: string | null;
+      status: string;
+      tier_rank: number;
+      usage: components["schemas"]["AccountUsageSnapshot"];
+    };
+    AccountPasswordChangeRequest: {
+      new_password: string;
+      old_password: string;
+    };
+    AccountPasswordChangeResponse: {
+      message: string;
+      must_change_password?: boolean;
+      status: string;
+    };
+    AccountProfileResponse: {
+      created_at?: string | null;
+      display_name: string;
+      email?: string | null;
+      last_active_at?: string | null;
+      last_login_at?: string | null;
+      must_change_password?: boolean;
+      phone?: string | null;
+      plan_code?: string;
+      role: string;
+      status: string;
+      user_id: string;
+      username: string;
+    };
+    AccountProfileUpdateRequest: {
+      display_name?: string | null;
+      email?: string | null;
+      phone?: string | null;
+    };
+    AccountRedeemRequest: {
+      code: string;
+    };
+    AccountRedeemResponse: {
+      action: string;
+      delta_days: number;
+      expires_at: string;
+      membership: Record<string, unknown>;
+      plan_code: string;
+      plan_name: string;
+      status: string;
+    };
+    AccountSessionItem: {
+      created_at?: string | null;
+      device_label?: string;
+      expires_at?: string | null;
+      ip_address?: string;
+      is_current?: boolean;
+      last_seen_at?: string | null;
+      session_id: string;
+      user_agent?: string;
+    };
+    AccountSessionKickResponse: {
+      revoked?: boolean;
+      session_id: string;
+      status: string;
+    };
+    AccountSessionsResponse: {
+      items: components["schemas"]["AccountSessionItem"][];
+      sessions: components["schemas"]["AccountSessionItem"][];
+    };
+    AccountUsageSnapshot: {
+      ai_calls_day_used?: number;
+      ai_calls_hour_used?: number;
+      clips_month_used?: number;
+      monitor_rules_used?: number;
+      research_pool_month_used?: number;
+      watchlist_used?: number;
+    };
+    ActiveAnnouncementsResponse: {
+      announcements?: components["schemas"]["AnnouncementPublicItem"][];
+      items?: components["schemas"]["AnnouncementPublicItem"][];
+      unread_count?: number;
+    };
+    AdminAgentConfigUpdateRequest: {
+      bocha_api_key?: string | null;
+      enable_auction?: boolean | null;
+      enable_intraday?: boolean | null;
+      enable_postmarket?: boolean | null;
+      enable_premarket?: boolean | null;
+      fast_model?: string | null;
+      intraday_poll_minutes?: number | null;
+      max_daily_auto_picks?: number | null;
+      preferred_cn?: "bocha" | "tavily" | null;
+      preferred_global?: "bocha" | "tavily" | null;
+      reasoning_model?: string | null;
+      search_enabled?: boolean | null;
+      tavily_api_key?: string | null;
+    };
+    AdminAgentTriggerRequest: {
+      offline_only?: boolean;
+      slot_kind?: "PREMARKET_0845" | "AUCTION_0926" | "INTRADAY_ALERT" | "POSTMARKET_1525" | "POSTMARKET_1730";
+      style_mode?: "short_mainline" | "trend_leader" | "event_lurk";
+      trade_date?: string | null;
+    };
+    AdminAiUsageResponse: {
+      avg_latency_ms?: number;
+      by_engine?: components["schemas"]["AiUsageEngineBreakdown"][];
+      by_role?: components["schemas"]["AiUsageRoleBreakdown"][];
+      daily_trend?: components["schemas"]["AiUsageDailyPoint"][];
+      days?: number;
+      error_calls?: number;
+      fallback_calls?: number;
+      llm_calls?: number;
+      ok_calls?: number;
+      rate_limited_calls?: number;
+      top_users?: components["schemas"]["AiUsageTopUserItem"][];
+      total_calls?: number;
+    };
+    AdminAnnouncementItem: {
+      announcement_id: string;
+      content: string;
+      created_at?: string | null;
+      created_by?: string | null;
+      ends_at?: string | null;
+      kind?: string;
+      read_count?: number;
+      severity?: string;
+      starts_at?: string | null;
+      status?: string;
+      target_plans?: string[];
+      title: string;
+      updated_at?: string | null;
+    };
+    AdminAnnouncementsListResponse: {
+      announcements?: components["schemas"]["AdminAnnouncementItem"][];
+      items?: components["schemas"]["AdminAnnouncementItem"][];
+      limit?: number;
+      offset?: number;
+      total?: number;
+    };
+    AdminCodeItem: {
+      batch_no?: string;
+      code_display?: string;
+      code_id: string;
+      code_prefix?: string;
+      code_type: string;
+      created_at?: string | null;
+      created_by?: string | null;
+      duration_days?: number | null;
+      expires_at?: string | null;
+      max_uses?: number;
+      note?: string;
+      plan_code?: string | null;
+      status: string;
+      used_count?: number;
+    };
+    AdminCodesListResponse: {
+      codes: components["schemas"]["AdminCodeItem"][];
+      items: components["schemas"]["AdminCodeItem"][];
+      limit: number;
+      offset: number;
+      total: number;
+    };
+    AdminLedgerListResponse: {
+      items: Record<string, unknown>[];
+      ledger: Record<string, unknown>[];
+      limit: number;
+      offset: number;
+      total: number;
+    };
+    AdminLlmConfigUpdate: {
+      api_key?: string | null;
+      base_url?: string | null;
+      model?: string | null;
+    };
+    AdminMembershipGrantResponse: {
+      action: string;
+      membership: Record<string, unknown>;
+      status?: string;
+      user_id: string;
+    };
+    AdminOpsOverviewResponse: {
+      duckdb_path?: string;
+      meoz?: Record<string, unknown>;
+      oltp_backend?: string;
+      recent_jobs?: Record<string, unknown>[];
+      redis_enabled?: boolean;
+      settings: components["schemas"]["AdminSettingsResponse"];
+      strategy_active_versions?: number;
+      strategy_pending_proposals?: number;
+      strategy_shadow_versions?: number;
+      table_counts?: Record<string, number>;
+      us_universe_enabled?: number;
+      us_universe_total?: number;
+    };
+    AdminOverviewResponse: {
+      daily_activity?: components["schemas"]["DailyActivityPoint"][];
+      dau?: number;
+      dormant_14d?: number;
+      dormant_30d?: number;
+      mau?: number;
+      new_today?: number;
+      online_count?: number;
+      plan_distribution?: Record<string, number>;
+      system_health?: Record<string, unknown>;
+      today_ai_429?: number;
+      today_ai_calls?: number;
+      total_users?: number;
+      wau?: number;
+    };
+    AdminPlanItem: {
+      description?: string;
+      enabled?: boolean;
+      features: Record<string, boolean>;
+      name: string;
+      plan_code: string;
+      quotas: Record<string, number>;
+      tier_rank: number;
+      updated_at?: string | null;
+    };
+    AdminPlansListResponse: {
+      items: components["schemas"]["AdminPlanItem"][];
+      plans: components["schemas"]["AdminPlanItem"][];
+    };
+    AdminQuotaOverridesResponse: {
+      membership: Record<string, unknown>;
+      overrides: Record<string, unknown>[];
+      status?: string;
+      user_id: string;
+    };
+    AdminSessionKickResponse: {
+      revoked?: boolean;
+      session_id: string;
+      status?: string;
+      user_id: string;
+    };
+    AdminSettingsLlmConfig: {
+      base_url?: string;
+      engine_mode?: string;
+      llm_configured?: boolean;
+      model?: string;
+    };
+    AdminSettingsResponse: {
+      audit_retention_days?: number;
+      llm_config: components["schemas"]["AdminSettingsLlmConfig"];
+      registration_mode?: string;
+      updated_at?: string | null;
+    };
+    AdminSettingsUpdateRequest: {
+      audit_retention_days?: number | null;
+      llm_config?: components["schemas"]["AdminLlmConfigUpdate"] | null;
+      registration_mode?: "open" | "invite_only" | "closed" | null;
+    };
+    AdminUsUniverseResponse: {
+      items?: components["schemas"]["UsUniverseSymbolItem"][];
+      symbols?: components["schemas"]["UsUniverseSymbolItem"][];
+      total?: number;
+    };
+    AdminUserCreateRequest: {
+      admin_note?: string;
+      display_name?: string | null;
+      duration_days?: number | null;
+      email?: string | null;
+      must_change_password?: boolean;
+      password: string;
+      phone?: string | null;
+      plan_code?: string | null;
+      role?: "trader" | "admin";
+      username: string;
+    };
+    AdminUserDetailResponse: {
+      admin_note?: string;
+      created_at?: string | null;
+      disabled_at?: string | null;
+      disabled_reason?: string | null;
+      display_name: string;
+      email?: string | null;
+      is_online?: boolean;
+      last_active_at?: string | null;
+      last_login_at?: string | null;
+      login_events?: Record<string, unknown>[];
+      membership?: Record<string, unknown>;
+      membership_ledger?: Record<string, unknown>[];
+      must_change_password?: boolean;
+      phone?: string | null;
+      plan_code?: string;
+      plan_expires_at?: string | null;
+      quota_overrides?: Record<string, unknown>[];
+      recent_audit_logs?: Record<string, unknown>[];
+      role?: string;
+      sessions?: Record<string, unknown>[];
+      status?: string;
+      token_version?: number;
+      user: components["schemas"]["AdminUserSummary"];
+      user_id: string;
+      username: string;
+    };
+    AdminUserPatchRequest: {
+      admin_note?: string | null;
+      display_name?: string | null;
+      email?: string | null;
+      phone?: string | null;
+      role?: "trader" | "admin" | null;
+    };
+    AdminUserStatusRequest: {
+      reason?: string;
+      status: "active" | "disabled";
+    };
+    AdminUserSummary: {
+      admin_note?: string;
+      created_at?: string | null;
+      disabled_at?: string | null;
+      disabled_reason?: string | null;
+      display_name: string;
+      email?: string | null;
+      is_online?: boolean;
+      last_active_at?: string | null;
+      last_login_at?: string | null;
+      must_change_password?: boolean;
+      phone?: string | null;
+      plan_code?: string;
+      plan_expires_at?: string | null;
+      role?: string;
+      status?: string;
+      token_version?: number;
+      user_id: string;
+      username: string;
+    };
+    AdminUsersListResponse: {
+      items: components["schemas"]["AdminUserSummary"][];
+      limit: number;
+      offset: number;
+      total: number;
+      users: components["schemas"]["AdminUserSummary"][];
+    };
+    AdvisorChatRequest: {
+      deep_consult?: boolean;
+      market?: "CN_A" | "US";
+      message: string;
+      session_id?: string | null;
+      symbol?: string | null;
+    };
     AgentConfigResponse: {
       base_url: string;
       engine_mode: string;
       llm_configured: boolean;
       model: string;
+    };
+    AiUsageDailyPoint: {
+      date: string;
+      error?: number;
+      fallback_calls?: number;
+      llm_calls?: number;
+      ok?: number;
+      rate_limited?: number;
+      total?: number;
+    };
+    AiUsageEngineBreakdown: {
+      count?: number;
+      engine_mode: string;
+      label: string;
+      share_pct?: number;
+    };
+    AiUsageRoleBreakdown: {
+      agent_role: string;
+      count?: number;
+      error_count?: number;
+      label: string;
+      ok_count?: number;
+      rate_limited_count?: number;
+      share_pct?: number;
+    };
+    AiUsageTopUserItem: {
+      avg_latency_ms?: number;
+      display_name: string;
+      last_call_at?: string | null;
+      ok_calls?: number;
+      plan_code?: string;
+      rate_limited_calls?: number;
+      total_calls?: number;
+      user_id: string;
+      username: string;
+    };
+    AnnouncementCreateRequest: {
+      content: string;
+      ends_at?: string | null;
+      kind?: "BANNER" | "INBOX";
+      severity?: "INFO" | "WARN" | "IMPORTANT";
+      starts_at?: string | null;
+      status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+      target_plans?: string[];
+      title: string;
+    };
+    AnnouncementDeleteResponse: {
+      announcement_id: string;
+      deleted?: boolean;
+    };
+    AnnouncementPublicItem: {
+      announcement_id: string;
+      content: string;
+      created_at?: string | null;
+      ends_at?: string | null;
+      is_read?: boolean;
+      kind?: string;
+      read_at?: string | null;
+      severity?: string;
+      starts_at?: string | null;
+      status?: string;
+      target_plans?: string[];
+      title: string;
+      updated_at?: string | null;
+    };
+    AnnouncementReadResponse: {
+      announcement_id: string;
+      is_read?: boolean;
+      read_at: string;
+      status?: string;
+    };
+    AnnouncementUpdateRequest: {
+      content?: string | null;
+      ends_at?: string | null;
+      kind?: "BANNER" | "INBOX" | null;
+      severity?: "INFO" | "WARN" | "IMPORTANT" | null;
+      starts_at?: string | null;
+      status?: "DRAFT" | "PUBLISHED" | "ARCHIVED" | null;
+      target_plans?: string[] | null;
+      title?: string | null;
     };
     AuctionJudgeRequest: {
       core_undertake: "mid" | "strong" | "nuke";
@@ -21,6 +449,13 @@ export interface components {
       max_position_pct: number;
       scenario_title: string;
     };
+    AuditLogsListResponse: {
+      items: Record<string, unknown>[];
+      limit: number;
+      logs: Record<string, unknown>[];
+      offset: number;
+      total: number;
+    };
     AuthMeResponse: {
       user: components["schemas"]["AuthUser"];
     };
@@ -31,9 +466,31 @@ export interface components {
     };
     AuthUser: {
       display_name: string;
+      email?: string | null;
+      must_change_password?: boolean;
+      phone?: string | null;
+      plan_code?: string;
       role?: string;
+      status?: string;
       user_id: string;
       username: string;
+    };
+    BatchCodeCreateRequest: {
+      batch_no?: string | null;
+      code_type: "INVITE" | "MEMBERSHIP";
+      count?: number;
+      duration_days?: number | null;
+      expires_at?: string | null;
+      max_uses?: number;
+      note?: string;
+      plan_code?: string | null;
+    };
+    BatchCodeCreateResponse: {
+      batch_no: string;
+      code_type: string;
+      codes: string[];
+      count: number;
+      items: Record<string, unknown>[];
     };
     BattlePlanMetaUpdateRequest: {
       alerts_mounted?: boolean | null;
@@ -62,9 +519,30 @@ export interface components {
       symbol: string;
       threshold: number;
     };
+    DailyActivityPoint: {
+      date: string;
+      dau?: number;
+      mau?: number;
+      new_users?: number;
+      wau?: number;
+    };
     DiagnoseRequest: {
       question?: string;
       symbol: string;
+    };
+    DiffusionDeepDiveRequest: {
+      lens?: string;
+      theme_name: string;
+      trade_date?: string | null;
+    };
+    ForceLogoutRequest: {
+      reason?: string;
+    };
+    ForceLogoutResponse: {
+      revoked_sessions?: number;
+      status?: string;
+      token_version: number;
+      user_id: string;
     };
     HTTPValidationError: {
       detail?: components["schemas"]["ValidationError"][];
@@ -94,6 +572,92 @@ export interface components {
       message: string;
       status: string;
     };
+    MembershipGrantRequest: {
+      action?: "grant" | "extend" | "upgrade" | "downgrade" | "revoke" | null;
+      duration_days?: number | null;
+      note?: string;
+      plan_code: string;
+    };
+    MembershipLedgerItem: {
+      action: string;
+      created_at?: string | null;
+      delta_days?: number;
+      expires_after?: string | null;
+      from_plan?: string | null;
+      ledger_id: string;
+      note?: string;
+      ref_code_id?: string | null;
+      source?: string;
+      to_plan: string;
+    };
+    MemoryStatusRequest: {
+      is_active?: boolean | null;
+      weight?: number | null;
+    };
+    MissionRunRequest: {
+      include_personal_clips?: boolean;
+      include_web_search?: boolean;
+      market?: "CN_A" | "US";
+      max_picks?: number;
+      query: string;
+      style_mode?: "short_mainline" | "trend_leader" | "event_lurk";
+    };
+    OptionStrategyDraft: {
+      breakevens?: number[];
+      delay_minutes?: number;
+      draft_id: string;
+      engine_mode?: string;
+      is_delayed?: boolean;
+      legs: components["schemas"]["OptionStrategyLegDraft"][];
+      market_view: string;
+      max_loss_estimate?: number | null;
+      max_loss_usd?: number | null;
+      max_profit_usd?: number | null;
+      rationale: string;
+      risk_warnings?: string[];
+      spot_price: number;
+      strategy_name: string;
+      strategy_type: string;
+      underlying: string;
+      underlying_symbol: string;
+    };
+    OptionStrategyLegDraft: {
+      contracts: number;
+      dte: number;
+      entry_price: number;
+      expiration: string;
+      iv: number;
+      occ_symbol: string;
+      option_symbol: string;
+      option_type: "call" | "put";
+      quantity: number;
+      ref_price: number;
+      side: "BUY" | "SELL";
+      strike: number;
+      underlying: string;
+    };
+    PanoramicTrackGenerateRequest: {
+      catalyst_note?: string;
+      concept_name: string;
+      preferred_kind?: string;
+      trade_date?: string | null;
+    };
+    PanoramicTrackSaveRequest: {
+      track: Record<string, unknown>;
+    };
+    PickActionRequest: {
+      action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "CONFIRM_PENDING" | "DISMISS";
+      group_name?: string;
+      planned_pct?: number | null;
+    };
+    PlanUpdateRequest: {
+      description?: string | null;
+      enabled?: boolean | null;
+      features?: Record<string, boolean> | null;
+      name?: string | null;
+      quotas?: Record<string, number> | null;
+      tier_rank?: number | null;
+    };
     PositionSlot: {
       dist_to_stop_pct?: number | null;
       dist_to_target_pct?: number | null;
@@ -116,8 +680,28 @@ export interface components {
     ProposalActionRequest: {
       action: "adopt" | "shadow" | "dismiss";
     };
+    ProposalResolveRequest: {
+      decision: "ACCEPT" | "MODIFY_ACCEPT" | "REJECT";
+      note?: string;
+      payload_override?: Record<string, unknown> | null;
+    };
+    PublicAuthConfigResponse: {
+      invite_required: boolean;
+      registration_mode: string;
+    };
+    QuotaOverrideItem: {
+      expires_at?: string | null;
+      override_value?: number | boolean | null;
+      quota_key: string;
+      reason?: string;
+      value?: number | boolean | null;
+    };
+    QuotaOverridesRequest: {
+      overrides?: components["schemas"]["QuotaOverrideItem"][];
+    };
     RegisterRequest: {
       display_name?: string | null;
+      invite_code?: string | null;
       password: string;
       username: string;
     };
@@ -126,6 +710,15 @@ export interface components {
       source_strategy?: string;
       source_tag?: string;
       symbols: string[];
+    };
+    ResetPasswordRequest: {
+      new_password?: string | null;
+    };
+    ResetPasswordResponse: {
+      generated_password?: string | null;
+      must_change_password?: boolean;
+      status?: string;
+      user_id: string;
     };
     RiskBookPayload: {
       slots?: components["schemas"]["PositionSlot"][];
@@ -184,6 +777,381 @@ export interface components {
       symbol: string;
       trade_date: string;
     };
+    TradingProfileUpdateRequest: {
+      auto_sync_enabled?: boolean | null;
+      capital_tier?: "SMALL" | "MID" | "LARGE" | null;
+      enable_auction_check?: boolean | null;
+      enable_intraday_sentinel?: boolean | null;
+      max_drawdown_alert_pct?: number | null;
+      max_single_pos_pct?: number | null;
+      preferred_style?: "short_mainline" | "trend_leader" | "event_lurk" | null;
+      primary_style?: string | null;
+      sync_research_pool?: boolean | null;
+      sync_review_plan?: boolean | null;
+      sync_watchlist?: boolean | null;
+      watchlist_retention_days?: number | null;
+    };
+    UsBarItem: {
+      close: number;
+      high: number;
+      low: number;
+      open: number;
+      timestamp: string;
+      transactions?: number;
+      volume?: number;
+      vwap?: number | null;
+    };
+    UsCopilotAnalyzeRequest: {
+      question?: string;
+      underlying: string;
+    };
+    UsCopilotAnalyzeResponse: {
+      agent?: string;
+      analysis: string;
+      context?: Record<string, unknown>;
+      delay_minutes?: number;
+      engine_mode: string;
+      is_delayed?: boolean;
+      summary: string;
+      underlying: string;
+    };
+    UsCopilotDraftRequest: {
+      max_loss_usd?: number | null;
+      prompt: string;
+      underlying: string;
+    };
+    UsExpirationItem: {
+      contract_count?: number;
+      cycle_type?: string;
+      dte: number;
+      expiration: string;
+      is_0dte?: boolean;
+      is_monthly?: boolean;
+      is_weekly?: boolean;
+    };
+    UsExpirationsResponse: {
+      expirations?: components["schemas"]["UsExpirationItem"][];
+      underlying: string;
+    };
+    UsFlowEventItem: {
+      aggressor: string;
+      ask: number;
+      bid: number;
+      dte: number;
+      event_id: string;
+      expiration: string;
+      flow_tag: string;
+      is_delayed?: boolean;
+      iv: number;
+      last_price: number;
+      notional_usd: number;
+      occ_symbol: string;
+      open_interest: number;
+      option_symbol: string;
+      option_type: "call" | "put";
+      side_sentiment: string;
+      size: number;
+      strike: number;
+      ts: string;
+      underlying: string;
+      vol_gt_oi: boolean;
+      vol_oi_ratio: number;
+      volume: number;
+    };
+    UsFlowListResponse: {
+      delay_minutes?: number;
+      events?: components["schemas"]["UsFlowEventItem"][];
+      is_delayed?: boolean;
+      source_mode?: string;
+    };
+    UsGexStrikeItem: {
+      call_gex?: number;
+      call_oi?: number;
+      net_gex?: number;
+      put_gex?: number;
+      put_oi?: number;
+      strike: number;
+    };
+    UsGexStructureResponse: {
+      call_wall?: number | null;
+      delay_minutes?: number;
+      expiration?: string | null;
+      is_delayed?: boolean;
+      max_pain?: number | null;
+      per_strike?: components["schemas"]["UsGexStrikeItem"][];
+      put_wall?: number | null;
+      source_mode?: string;
+      spot: number;
+      spot_price: number;
+      total_call_oi?: number;
+      total_net_gex?: number;
+      total_put_oi?: number;
+      underlying: string;
+      zero_gamma_flip?: number | null;
+    };
+    UsLabAggregateGreeks: {
+      net_delta?: number;
+      net_gamma?: number;
+      net_rho?: number;
+      net_theta?: number;
+      net_vega?: number;
+    };
+    UsLabLegInput: {
+      contract_type?: string | null;
+      contracts?: number | null;
+      dte?: number | null;
+      entry_price?: number | null;
+      expiration?: string;
+      iv?: number | null;
+      occ_symbol?: string;
+      option_symbol?: string;
+      option_type?: string | null;
+      quantity?: number | null;
+      side?: "BUY" | "SELL";
+      strike?: number | null;
+      underlying?: string;
+    };
+    UsLabSimulateRequest: {
+      dte_offset?: number;
+      iv_shift?: number;
+      legs: components["schemas"]["UsLabLegInput"][];
+      r?: number;
+      spot_price?: number | null;
+      underlying: string;
+    };
+    UsLabSimulateResponse: {
+      aggregate_greeks: components["schemas"]["UsLabAggregateGreeks"];
+      breakevens: number[];
+      expiration_payoff: number[];
+      expiration_pnl: number[];
+      grid_max_loss: number;
+      grid_max_profit: number;
+      max_loss?: number | null;
+      max_profit?: number | null;
+      net_entry_cost: number;
+      spot_grid: number[];
+      spot_price: number;
+      t_plus_n_payoff: number[];
+      tn_pnl: number[];
+      underlying: string;
+    };
+    UsMonitorRuleCreateRequest: {
+      asset_class?: "EQUITY" | "ETF" | "OPTION";
+      meta_json?: Record<string, unknown> | string | null;
+      name?: string;
+      note?: string;
+      rule_type: "OPTION_PRICE_ABOVE" | "OPTION_PRICE_BELOW" | "OPTION_IV_ABOVE" | "OPTION_IV_BELOW" | "GEX_WALL_TOUCH" | "ZERO_GAMMA_CROSS";
+      symbol: string;
+      threshold: number;
+      underlying_symbol?: string;
+    };
+    UsMonitorRuleItem: {
+      asset_class?: string;
+      created_at?: string;
+      enabled?: boolean;
+      last_triggered_at?: string | null;
+      market?: string;
+      meta_json?: string;
+      name: string;
+      note?: string;
+      over_limit_paused?: boolean;
+      rule_id: string;
+      rule_label: string;
+      rule_type: string;
+      symbol: string;
+      threshold: number;
+      underlying_symbol?: string;
+      user_id: string;
+    };
+    UsMonitorRulePatchRequest: {
+      enabled?: boolean | null;
+      note?: string | null;
+      threshold?: number | null;
+    };
+    UsOptionChainResponse: {
+      as_of?: string;
+      calls?: components["schemas"]["UsOptionContractItem"][];
+      contracts?: components["schemas"]["UsOptionContractItem"][];
+      delay_minutes?: number;
+      expiration: string;
+      is_delayed?: boolean;
+      puts?: components["schemas"]["UsOptionContractItem"][];
+      source_mode?: string;
+      spot_price: number;
+      underlying: string;
+    };
+    UsOptionContractItem: {
+      ask?: number;
+      bid?: number;
+      break_even?: number | null;
+      contract_type: "call" | "put";
+      delay_minutes?: number;
+      delta?: number | null;
+      expiration: string;
+      gamma?: number | null;
+      implied_volatility?: number | null;
+      is_delayed?: boolean;
+      iv?: number | null;
+      last?: number;
+      mid?: number;
+      occ_symbol: string;
+      open_interest?: number;
+      option_type: "call" | "put";
+      strike: number;
+      theta?: number | null;
+      underlying: string;
+      vega?: number | null;
+      volume?: number;
+    };
+    UsPortfolioGreeks: {
+      net_delta?: number;
+      net_gamma?: number;
+      net_theta?: number;
+      net_vega?: number;
+      total_unrealized_pnl?: number;
+    };
+    UsPositionCloseRequest: {
+      close_price?: number | null;
+      exit_price?: number | null;
+      review_note?: string;
+    };
+    UsPositionCreateRequest: {
+      contracts?: number | null;
+      entry_price?: number | null;
+      expiration?: string;
+      legs?: components["schemas"]["UsPositionLegInput"][] | null;
+      occ_symbol?: string;
+      option_symbol?: string;
+      option_type?: string | null;
+      quantity?: number | null;
+      review_note?: string;
+      side?: "BUY" | "SELL";
+      strategy_group_id?: string | null;
+      strategy_id?: string | null;
+      strike?: number | null;
+      underlying: string;
+    };
+    UsPositionItem: {
+      close_price?: number | null;
+      closed_at?: string | null;
+      contract_symbol: string;
+      contracts: number;
+      delta?: number;
+      entry_price: number;
+      exit_price?: number | null;
+      expiration: string;
+      gamma?: number;
+      mark_price?: number | null;
+      occ_symbol: string;
+      opened_at: string;
+      option_type: "call" | "put";
+      position_id: string;
+      quantity: number;
+      realized_pnl?: number | null;
+      review_note?: string;
+      side: "BUY" | "SELL";
+      status: "OPEN" | "CLOSED";
+      strategy_group_id?: string;
+      strategy_id?: string;
+      strike: number;
+      theta?: number;
+      underlying: string;
+      unrealized_pnl?: number;
+      user_id: string;
+      vega?: number;
+    };
+    UsPositionLegInput: {
+      contracts?: number | null;
+      entry_price: number;
+      expiration?: string;
+      occ_symbol?: string;
+      option_symbol?: string;
+      option_type?: string | null;
+      quantity?: number | null;
+      review_note?: string;
+      side?: "BUY" | "SELL";
+      strategy_group_id?: string | null;
+      strategy_id?: string | null;
+      strike?: number | null;
+      underlying?: string;
+    };
+    UsPositionPatchRequest: {
+      review_note?: string;
+    };
+    UsPositionsCreateResponse: {
+      position?: components["schemas"]["UsPositionItem"] | null;
+      position_id?: string | null;
+      positions?: components["schemas"]["UsPositionItem"][];
+    };
+    UsPositionsListResponse: {
+      portfolio_greeks: components["schemas"]["UsPortfolioGreeks"];
+      positions?: components["schemas"]["UsPositionItem"][];
+    };
+    UsQuoteBundleResponse: {
+      ask?: number | null;
+      asset_class?: string;
+      bars?: components["schemas"]["UsBarItem"][];
+      bid?: number | null;
+      change?: number;
+      delay_minutes?: number;
+      is_delayed?: boolean;
+      name_cn?: string;
+      pct_chg?: number;
+      prev_close?: number;
+      price: number;
+      session?: string;
+      source_mode?: string;
+      symbol: string;
+      timestamp_et?: string;
+      updated_ts_ms?: number;
+      volume?: number;
+    };
+    UsStrategyCreateRequest: {
+      legs?: components["schemas"]["UsLabLegInput"][];
+      notes?: string;
+      strategy_name: string;
+      strategy_type?: string;
+      underlying: string;
+    };
+    UsStrategyItem: {
+      created_at: string;
+      legs?: Record<string, unknown>[];
+      notes?: string;
+      strategy_id: string;
+      strategy_name: string;
+      strategy_type: string;
+      underlying: string;
+      updated_at: string;
+      user_id: string;
+    };
+    UsUniverseCreateRequest: {
+      asset_class?: "EQUITY" | "ETF";
+      enabled?: boolean;
+      name_cn: string;
+      sector?: string;
+      sort_order?: number;
+      symbol: string;
+    };
+    UsUniverseDeleteResponse: {
+      deleted: boolean;
+      symbol: string;
+    };
+    UsUniversePatchRequest: {
+      asset_class?: "EQUITY" | "ETF" | null;
+      enabled?: boolean | null;
+      name_cn?: string | null;
+      sector?: string | null;
+      sort_order?: number | null;
+    };
+    UsUniverseSymbolItem: {
+      asset_class?: string;
+      enabled?: boolean;
+      name_cn: string;
+      sector?: string;
+      sort_order?: number;
+      symbol: string;
+      updated_at?: string | null;
+    };
     UsernameCheckResponse: {
       available: boolean;
       message: string;
@@ -202,6 +1170,11 @@ export interface components {
       symbol: string;
     };
     WatchlistItemResponse: {
+      aucAmtYi?: number | null;
+      aucPct?: number | null;
+      aucSignal?: string | null;
+      aucStrength?: number | null;
+      aucVolRatio?: number | null;
       boards?: number;
       chg?: number | null;
       code: string;
@@ -220,6 +1193,234 @@ export interface components {
 }
 
 export interface paths {
+  "/api/v1/account/membership": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AccountMembershipResponse"];
+    };
+  };
+  "/api/v1/account/password": {
+    post: {
+      requestBody: components["schemas"]["AccountPasswordChangeRequest"];
+      response: components["schemas"]["AccountPasswordChangeResponse"];
+    };
+  };
+  "/api/v1/account/profile": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AccountProfileResponse"];
+    };
+    patch: {
+      requestBody: components["schemas"]["AccountProfileUpdateRequest"];
+      response: components["schemas"]["AccountProfileResponse"];
+    };
+  };
+  "/api/v1/account/redeem": {
+    post: {
+      requestBody: components["schemas"]["AccountRedeemRequest"];
+      response: components["schemas"]["AccountRedeemResponse"];
+    };
+  };
+  "/api/v1/account/sessions": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AccountSessionsResponse"];
+    };
+  };
+  "/api/v1/account/sessions/{session_id}": {
+    delete: {
+      requestBody: never;
+      response: components["schemas"]["AccountSessionKickResponse"];
+    };
+  };
+  "/api/v1/admin/ai-usage": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminAiUsageResponse"];
+    };
+  };
+  "/api/v1/admin/announcements": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminAnnouncementsListResponse"];
+    };
+    post: {
+      requestBody: components["schemas"]["AnnouncementCreateRequest"];
+      response: components["schemas"]["AdminAnnouncementItem"];
+    };
+  };
+  "/api/v1/admin/announcements/{announcement_id}": {
+    delete: {
+      requestBody: never;
+      response: components["schemas"]["AnnouncementDeleteResponse"];
+    };
+    patch: {
+      requestBody: components["schemas"]["AnnouncementUpdateRequest"];
+      response: components["schemas"]["AdminAnnouncementItem"];
+    };
+  };
+  "/api/v1/admin/codes": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminCodesListResponse"];
+    };
+  };
+  "/api/v1/admin/codes/batch": {
+    post: {
+      requestBody: components["schemas"]["BatchCodeCreateRequest"];
+      response: components["schemas"]["BatchCodeCreateResponse"];
+    };
+  };
+  "/api/v1/admin/codes/{code_id}/void": {
+    post: {
+      requestBody: never;
+      response: components["schemas"]["AdminCodeItem"];
+    };
+  };
+  "/api/v1/admin/logs": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AuditLogsListResponse"];
+    };
+  };
+  "/api/v1/admin/logs/export": {
+    get: {
+      requestBody: never;
+      response: unknown;
+    };
+  };
+  "/api/v1/admin/membership/ledger": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminLedgerListResponse"];
+    };
+  };
+  "/api/v1/admin/ops/agent-config": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+    put: {
+      requestBody: components["schemas"]["AdminAgentConfigUpdateRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/admin/ops/agent-trigger": {
+    post: {
+      requestBody: components["schemas"]["AdminAgentTriggerRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/admin/ops/overview": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminOpsOverviewResponse"];
+    };
+  };
+  "/api/v1/admin/ops/us-universe": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminUsUniverseResponse"];
+    };
+    post: {
+      requestBody: components["schemas"]["UsUniverseCreateRequest"];
+      response: components["schemas"]["UsUniverseSymbolItem"];
+    };
+  };
+  "/api/v1/admin/ops/us-universe/{symbol}": {
+    delete: {
+      requestBody: never;
+      response: components["schemas"]["UsUniverseDeleteResponse"];
+    };
+    patch: {
+      requestBody: components["schemas"]["UsUniversePatchRequest"];
+      response: components["schemas"]["UsUniverseSymbolItem"];
+    };
+  };
+  "/api/v1/admin/overview": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminOverviewResponse"];
+    };
+  };
+  "/api/v1/admin/plans": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminPlansListResponse"];
+    };
+  };
+  "/api/v1/admin/plans/{plan_code}": {
+    put: {
+      requestBody: components["schemas"]["PlanUpdateRequest"];
+      response: components["schemas"]["AdminPlanItem"];
+    };
+  };
+  "/api/v1/admin/settings": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminSettingsResponse"];
+    };
+    put: {
+      requestBody: components["schemas"]["AdminSettingsUpdateRequest"];
+      response: components["schemas"]["AdminSettingsResponse"];
+    };
+  };
+  "/api/v1/admin/users": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminUsersListResponse"];
+    };
+    post: {
+      requestBody: components["schemas"]["AdminUserCreateRequest"];
+      response: components["schemas"]["AdminUserSummary"];
+    };
+  };
+  "/api/v1/admin/users/{user_id}": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AdminUserDetailResponse"];
+    };
+    patch: {
+      requestBody: components["schemas"]["AdminUserPatchRequest"];
+      response: components["schemas"]["AdminUserSummary"];
+    };
+  };
+  "/api/v1/admin/users/{user_id}/force-logout": {
+    post: {
+      requestBody: components["schemas"]["ForceLogoutRequest"] | null;
+      response: components["schemas"]["ForceLogoutResponse"];
+    };
+  };
+  "/api/v1/admin/users/{user_id}/membership": {
+    post: {
+      requestBody: components["schemas"]["MembershipGrantRequest"];
+      response: components["schemas"]["AdminMembershipGrantResponse"];
+    };
+  };
+  "/api/v1/admin/users/{user_id}/quota-overrides": {
+    put: {
+      requestBody: components["schemas"]["QuotaOverridesRequest"];
+      response: components["schemas"]["AdminQuotaOverridesResponse"];
+    };
+  };
+  "/api/v1/admin/users/{user_id}/reset-password": {
+    post: {
+      requestBody: components["schemas"]["ResetPasswordRequest"] | null;
+      response: components["schemas"]["ResetPasswordResponse"];
+    };
+  };
+  "/api/v1/admin/users/{user_id}/sessions/{session_id}": {
+    delete: {
+      requestBody: never;
+      response: components["schemas"]["AdminSessionKickResponse"];
+    };
+  };
+  "/api/v1/admin/users/{user_id}/status": {
+    post: {
+      requestBody: components["schemas"]["AdminUserStatusRequest"];
+      response: components["schemas"]["AdminUserSummary"];
+    };
+  };
   "/api/v1/agents/config": {
     get: {
       requestBody: never;
@@ -260,6 +1461,18 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/announcements/active": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["ActiveAnnouncementsResponse"];
+    };
+  };
+  "/api/v1/announcements/{announcement_id}/read": {
+    post: {
+      requestBody: never;
+      response: components["schemas"]["AnnouncementReadResponse"];
+    };
+  };
   "/api/v1/auth/check-username": {
     get: {
       requestBody: never;
@@ -284,6 +1497,12 @@ export interface paths {
       response: components["schemas"]["AuthMeResponse"];
     };
   };
+  "/api/v1/auth/public-config": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["PublicAuthConfigResponse"];
+    };
+  };
   "/api/v1/auth/refresh": {
     post: {
       requestBody: never;
@@ -300,6 +1519,12 @@ export interface paths {
     post: {
       requestBody: components["schemas"]["AuctionJudgeRequest"];
       response: components["schemas"]["AuctionJudgeResponse"];
+    };
+  };
+  "/api/v1/deduction/auction-live-factors": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
     };
   };
   "/api/v1/echelon/board-ladder": {
@@ -372,6 +1597,12 @@ export interface paths {
     get: {
       requestBody: never;
       response: Record<string, unknown>[];
+    };
+  };
+  "/api/v1/market/broken-board-auction": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
     };
   };
   "/api/v1/market/drill-pack": {
@@ -484,8 +1715,50 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/review/diffusion-ai-deepdive": {
+    post: {
+      requestBody: components["schemas"]["DiffusionDeepDiveRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/hardware-anatomy": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
   "/api/v1/review/hotmoney-panoramic": {
     get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/panoramic-tracks": {
+    post: {
+      requestBody: components["schemas"]["PanoramicTrackSaveRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/panoramic-tracks/generate": {
+    post: {
+      requestBody: components["schemas"]["PanoramicTrackGenerateRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/panoramic-tracks/public/{track_key}": {
+    delete: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/panoramic-tracks/publish": {
+    post: {
+      requestBody: components["schemas"]["PanoramicTrackSaveRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/panoramic-tracks/{track_key}": {
+    delete: {
       requestBody: never;
       response: Record<string, unknown>;
     };
@@ -604,6 +1877,236 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/trading-agent/atlas-overlays": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/trading-agent/briefings/latest": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/trading-agent/chat/stream": {
+    post: {
+      requestBody: components["schemas"]["AdvisorChatRequest"];
+      response: unknown;
+    };
+  };
+  "/api/v1/trading-agent/feed": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>[];
+    };
+  };
+  "/api/v1/trading-agent/ledger": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/trading-agent/memories": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>[];
+    };
+  };
+  "/api/v1/trading-agent/memories/{memory_id}": {
+    patch: {
+      requestBody: components["schemas"]["MemoryStatusRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/trading-agent/missions/stream": {
+    post: {
+      requestBody: components["schemas"]["MissionRunRequest"];
+      response: unknown;
+    };
+  };
+  "/api/v1/trading-agent/picks/{pick_id}/action": {
+    post: {
+      requestBody: components["schemas"]["PickActionRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/trading-agent/profile": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+    put: {
+      requestBody: components["schemas"]["TradingProfileUpdateRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/trading-agent/proposals": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>[];
+    };
+  };
+  "/api/v1/trading-agent/proposals/{proposal_id}/resolve": {
+    post: {
+      requestBody: components["schemas"]["ProposalResolveRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/trading-agent/review-picks": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/trading-agent/runs": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>[];
+    };
+  };
+  "/api/v1/trading-agent/runs/{run_id}": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/trading-agent/stock/{symbol}/verdict": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/us/copilot/analyze": {
+    post: {
+      requestBody: components["schemas"]["UsCopilotAnalyzeRequest"];
+      response: components["schemas"]["UsCopilotAnalyzeResponse"];
+    };
+  };
+  "/api/v1/us/copilot/strategy-draft": {
+    post: {
+      requestBody: components["schemas"]["UsCopilotDraftRequest"];
+      response: components["schemas"]["OptionStrategyDraft"];
+    };
+  };
+  "/api/v1/us/flow": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["UsFlowListResponse"];
+    };
+  };
+  "/api/v1/us/lab/simulate": {
+    post: {
+      requestBody: components["schemas"]["UsLabSimulateRequest"];
+      response: components["schemas"]["UsLabSimulateResponse"];
+    };
+  };
+  "/api/v1/us/monitor/rules": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["UsMonitorRuleItem"][];
+    };
+    post: {
+      requestBody: components["schemas"]["UsMonitorRuleCreateRequest"];
+      response: components["schemas"]["UsMonitorRuleItem"];
+    };
+  };
+  "/api/v1/us/monitor/rules/{rule_id}": {
+    delete: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+    patch: {
+      requestBody: components["schemas"]["UsMonitorRulePatchRequest"];
+      response: components["schemas"]["UsMonitorRuleItem"];
+    };
+  };
+  "/api/v1/us/options/{underlying}/chain": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["UsOptionChainResponse"];
+    };
+  };
+  "/api/v1/us/options/{underlying}/expirations": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["UsExpirationsResponse"];
+    };
+  };
+  "/api/v1/us/options/{underlying}/structure": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["UsGexStructureResponse"];
+    };
+  };
+  "/api/v1/us/positions": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["UsPositionsListResponse"];
+    };
+    post: {
+      requestBody: components["schemas"]["UsPositionCreateRequest"];
+      response: components["schemas"]["UsPositionsCreateResponse"];
+    };
+  };
+  "/api/v1/us/positions/{position_id}": {
+    delete: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+    patch: {
+      requestBody: components["schemas"]["UsPositionPatchRequest"];
+      response: components["schemas"]["UsPositionItem"];
+    };
+  };
+  "/api/v1/us/positions/{position_id}/close": {
+    post: {
+      requestBody: components["schemas"]["UsPositionCloseRequest"];
+      response: components["schemas"]["UsPositionItem"];
+    };
+  };
+  "/api/v1/us/quotes/{symbol}": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["UsQuoteBundleResponse"];
+    };
+  };
+  "/api/v1/us/strategies": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["UsStrategyItem"][];
+    };
+    post: {
+      requestBody: components["schemas"]["UsStrategyCreateRequest"];
+      response: components["schemas"]["UsStrategyItem"];
+    };
+  };
+  "/api/v1/us/strategies/{strategy_id}": {
+    delete: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/us/universe": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["UsUniverseSymbolItem"][];
+    };
+    post: {
+      requestBody: components["schemas"]["UsUniverseCreateRequest"];
+      response: components["schemas"]["UsUniverseSymbolItem"];
+    };
+  };
+  "/api/v1/us/universe/{symbol}": {
+    delete: {
+      requestBody: never;
+      response: components["schemas"]["UsUniverseDeleteResponse"];
+    };
+    patch: {
+      requestBody: components["schemas"]["UsUniversePatchRequest"];
+      response: components["schemas"]["UsUniverseSymbolItem"];
+    };
+  };
   "/api/v1/user/risk-book": {
     get: {
       requestBody: never;
@@ -638,27 +2141,98 @@ export interface paths {
   };
 }
 
+export type ApiAccountMembershipResponse = components["schemas"]["AccountMembershipResponse"];
+export type ApiAccountPasswordChangeRequest = components["schemas"]["AccountPasswordChangeRequest"];
+export type ApiAccountPasswordChangeResponse = components["schemas"]["AccountPasswordChangeResponse"];
+export type ApiAccountProfileResponse = components["schemas"]["AccountProfileResponse"];
+export type ApiAccountProfileUpdateRequest = components["schemas"]["AccountProfileUpdateRequest"];
+export type ApiAccountRedeemRequest = components["schemas"]["AccountRedeemRequest"];
+export type ApiAccountRedeemResponse = components["schemas"]["AccountRedeemResponse"];
+export type ApiAccountSessionItem = components["schemas"]["AccountSessionItem"];
+export type ApiAccountSessionKickResponse = components["schemas"]["AccountSessionKickResponse"];
+export type ApiAccountSessionsResponse = components["schemas"]["AccountSessionsResponse"];
+export type ApiAccountUsageSnapshot = components["schemas"]["AccountUsageSnapshot"];
+export type ApiActiveAnnouncementsResponse = components["schemas"]["ActiveAnnouncementsResponse"];
+export type ApiAdminAgentConfigUpdateRequest = components["schemas"]["AdminAgentConfigUpdateRequest"];
+export type ApiAdminAgentTriggerRequest = components["schemas"]["AdminAgentTriggerRequest"];
+export type ApiAdminAiUsageResponse = components["schemas"]["AdminAiUsageResponse"];
+export type ApiAdminAnnouncementItem = components["schemas"]["AdminAnnouncementItem"];
+export type ApiAdminAnnouncementsListResponse = components["schemas"]["AdminAnnouncementsListResponse"];
+export type ApiAdminCodeItem = components["schemas"]["AdminCodeItem"];
+export type ApiAdminCodesListResponse = components["schemas"]["AdminCodesListResponse"];
+export type ApiAdminLedgerListResponse = components["schemas"]["AdminLedgerListResponse"];
+export type ApiAdminLlmConfigUpdate = components["schemas"]["AdminLlmConfigUpdate"];
+export type ApiAdminMembershipGrantResponse = components["schemas"]["AdminMembershipGrantResponse"];
+export type ApiAdminOpsOverviewResponse = components["schemas"]["AdminOpsOverviewResponse"];
+export type ApiAdminOverviewResponse = components["schemas"]["AdminOverviewResponse"];
+export type ApiAdminPlanItem = components["schemas"]["AdminPlanItem"];
+export type ApiAdminPlansListResponse = components["schemas"]["AdminPlansListResponse"];
+export type ApiAdminQuotaOverridesResponse = components["schemas"]["AdminQuotaOverridesResponse"];
+export type ApiAdminSessionKickResponse = components["schemas"]["AdminSessionKickResponse"];
+export type ApiAdminSettingsLlmConfig = components["schemas"]["AdminSettingsLlmConfig"];
+export type ApiAdminSettingsResponse = components["schemas"]["AdminSettingsResponse"];
+export type ApiAdminSettingsUpdateRequest = components["schemas"]["AdminSettingsUpdateRequest"];
+export type ApiAdminUsUniverseResponse = components["schemas"]["AdminUsUniverseResponse"];
+export type ApiAdminUserCreateRequest = components["schemas"]["AdminUserCreateRequest"];
+export type ApiAdminUserDetailResponse = components["schemas"]["AdminUserDetailResponse"];
+export type ApiAdminUserPatchRequest = components["schemas"]["AdminUserPatchRequest"];
+export type ApiAdminUserStatusRequest = components["schemas"]["AdminUserStatusRequest"];
+export type ApiAdminUserSummary = components["schemas"]["AdminUserSummary"];
+export type ApiAdminUsersListResponse = components["schemas"]["AdminUsersListResponse"];
+export type ApiAdvisorChatRequest = components["schemas"]["AdvisorChatRequest"];
 export type ApiAgentConfigResponse = components["schemas"]["AgentConfigResponse"];
+export type ApiAiUsageDailyPoint = components["schemas"]["AiUsageDailyPoint"];
+export type ApiAiUsageEngineBreakdown = components["schemas"]["AiUsageEngineBreakdown"];
+export type ApiAiUsageRoleBreakdown = components["schemas"]["AiUsageRoleBreakdown"];
+export type ApiAiUsageTopUserItem = components["schemas"]["AiUsageTopUserItem"];
+export type ApiAnnouncementCreateRequest = components["schemas"]["AnnouncementCreateRequest"];
+export type ApiAnnouncementDeleteResponse = components["schemas"]["AnnouncementDeleteResponse"];
+export type ApiAnnouncementPublicItem = components["schemas"]["AnnouncementPublicItem"];
+export type ApiAnnouncementReadResponse = components["schemas"]["AnnouncementReadResponse"];
+export type ApiAnnouncementUpdateRequest = components["schemas"]["AnnouncementUpdateRequest"];
 export type ApiAuctionJudgeRequest = components["schemas"]["AuctionJudgeRequest"];
 export type ApiAuctionJudgeResponse = components["schemas"]["AuctionJudgeResponse"];
+export type ApiAuditLogsListResponse = components["schemas"]["AuditLogsListResponse"];
 export type ApiAuthMeResponse = components["schemas"]["AuthMeResponse"];
 export type ApiAuthTokenResponse = components["schemas"]["AuthTokenResponse"];
 export type ApiAuthUser = components["schemas"]["AuthUser"];
+export type ApiBatchCodeCreateRequest = components["schemas"]["BatchCodeCreateRequest"];
+export type ApiBatchCodeCreateResponse = components["schemas"]["BatchCodeCreateResponse"];
 export type ApiBattlePlanMetaUpdateRequest = components["schemas"]["BattlePlanMetaUpdateRequest"];
 export type ApiClipParseRequest = components["schemas"]["ClipParseRequest"];
 export type ApiConvertSlotToLogRequest = components["schemas"]["ConvertSlotToLogRequest"];
 export type ApiCreateRuleRequest = components["schemas"]["CreateRuleRequest"];
+export type ApiDailyActivityPoint = components["schemas"]["DailyActivityPoint"];
 export type ApiDiagnoseRequest = components["schemas"]["DiagnoseRequest"];
+export type ApiDiffusionDeepDiveRequest = components["schemas"]["DiffusionDeepDiveRequest"];
+export type ApiForceLogoutRequest = components["schemas"]["ForceLogoutRequest"];
+export type ApiForceLogoutResponse = components["schemas"]["ForceLogoutResponse"];
 export type ApiHTTPValidationError = components["schemas"]["HTTPValidationError"];
 export type ApiHealthResponse = components["schemas"]["HealthResponse"];
 export type ApiIntelRefreshRequest = components["schemas"]["IntelRefreshRequest"];
 export type ApiLlmConfigUpdateRequest = components["schemas"]["LlmConfigUpdateRequest"];
 export type ApiLoginRequest = components["schemas"]["LoginRequest"];
 export type ApiLogoutResponse = components["schemas"]["LogoutResponse"];
+export type ApiMembershipGrantRequest = components["schemas"]["MembershipGrantRequest"];
+export type ApiMembershipLedgerItem = components["schemas"]["MembershipLedgerItem"];
+export type ApiMemoryStatusRequest = components["schemas"]["MemoryStatusRequest"];
+export type ApiMissionRunRequest = components["schemas"]["MissionRunRequest"];
+export type ApiOptionStrategyDraft = components["schemas"]["OptionStrategyDraft"];
+export type ApiOptionStrategyLegDraft = components["schemas"]["OptionStrategyLegDraft"];
+export type ApiPanoramicTrackGenerateRequest = components["schemas"]["PanoramicTrackGenerateRequest"];
+export type ApiPanoramicTrackSaveRequest = components["schemas"]["PanoramicTrackSaveRequest"];
+export type ApiPickActionRequest = components["schemas"]["PickActionRequest"];
+export type ApiPlanUpdateRequest = components["schemas"]["PlanUpdateRequest"];
 export type ApiPositionSlot = components["schemas"]["PositionSlot"];
 export type ApiProposalActionRequest = components["schemas"]["ProposalActionRequest"];
+export type ApiProposalResolveRequest = components["schemas"]["ProposalResolveRequest"];
+export type ApiPublicAuthConfigResponse = components["schemas"]["PublicAuthConfigResponse"];
+export type ApiQuotaOverrideItem = components["schemas"]["QuotaOverrideItem"];
+export type ApiQuotaOverridesRequest = components["schemas"]["QuotaOverridesRequest"];
 export type ApiRegisterRequest = components["schemas"]["RegisterRequest"];
 export type ApiResearchPoolAddRequest = components["schemas"]["ResearchPoolAddRequest"];
+export type ApiResetPasswordRequest = components["schemas"]["ResetPasswordRequest"];
+export type ApiResetPasswordResponse = components["schemas"]["ResetPasswordResponse"];
 export type ApiRiskBookPayload = components["schemas"]["RiskBookPayload"];
 export type ApiRollingDayPulse = components["schemas"]["RollingDayPulse"];
 export type ApiSentinelRequest = components["schemas"]["SentinelRequest"];
@@ -666,6 +2240,41 @@ export type ApiSnapshotImportRequest = components["schemas"]["SnapshotImportRequ
 export type ApiStrategyEvolutionRunRequest = components["schemas"]["StrategyEvolutionRunRequest"];
 export type ApiToggleRuleRequest = components["schemas"]["ToggleRuleRequest"];
 export type ApiTradeMirrorEntry = components["schemas"]["TradeMirrorEntry"];
+export type ApiTradingProfileUpdateRequest = components["schemas"]["TradingProfileUpdateRequest"];
+export type ApiUsBarItem = components["schemas"]["UsBarItem"];
+export type ApiUsCopilotAnalyzeRequest = components["schemas"]["UsCopilotAnalyzeRequest"];
+export type ApiUsCopilotAnalyzeResponse = components["schemas"]["UsCopilotAnalyzeResponse"];
+export type ApiUsCopilotDraftRequest = components["schemas"]["UsCopilotDraftRequest"];
+export type ApiUsExpirationItem = components["schemas"]["UsExpirationItem"];
+export type ApiUsExpirationsResponse = components["schemas"]["UsExpirationsResponse"];
+export type ApiUsFlowEventItem = components["schemas"]["UsFlowEventItem"];
+export type ApiUsFlowListResponse = components["schemas"]["UsFlowListResponse"];
+export type ApiUsGexStrikeItem = components["schemas"]["UsGexStrikeItem"];
+export type ApiUsGexStructureResponse = components["schemas"]["UsGexStructureResponse"];
+export type ApiUsLabAggregateGreeks = components["schemas"]["UsLabAggregateGreeks"];
+export type ApiUsLabLegInput = components["schemas"]["UsLabLegInput"];
+export type ApiUsLabSimulateRequest = components["schemas"]["UsLabSimulateRequest"];
+export type ApiUsLabSimulateResponse = components["schemas"]["UsLabSimulateResponse"];
+export type ApiUsMonitorRuleCreateRequest = components["schemas"]["UsMonitorRuleCreateRequest"];
+export type ApiUsMonitorRuleItem = components["schemas"]["UsMonitorRuleItem"];
+export type ApiUsMonitorRulePatchRequest = components["schemas"]["UsMonitorRulePatchRequest"];
+export type ApiUsOptionChainResponse = components["schemas"]["UsOptionChainResponse"];
+export type ApiUsOptionContractItem = components["schemas"]["UsOptionContractItem"];
+export type ApiUsPortfolioGreeks = components["schemas"]["UsPortfolioGreeks"];
+export type ApiUsPositionCloseRequest = components["schemas"]["UsPositionCloseRequest"];
+export type ApiUsPositionCreateRequest = components["schemas"]["UsPositionCreateRequest"];
+export type ApiUsPositionItem = components["schemas"]["UsPositionItem"];
+export type ApiUsPositionLegInput = components["schemas"]["UsPositionLegInput"];
+export type ApiUsPositionPatchRequest = components["schemas"]["UsPositionPatchRequest"];
+export type ApiUsPositionsCreateResponse = components["schemas"]["UsPositionsCreateResponse"];
+export type ApiUsPositionsListResponse = components["schemas"]["UsPositionsListResponse"];
+export type ApiUsQuoteBundleResponse = components["schemas"]["UsQuoteBundleResponse"];
+export type ApiUsStrategyCreateRequest = components["schemas"]["UsStrategyCreateRequest"];
+export type ApiUsStrategyItem = components["schemas"]["UsStrategyItem"];
+export type ApiUsUniverseCreateRequest = components["schemas"]["UsUniverseCreateRequest"];
+export type ApiUsUniverseDeleteResponse = components["schemas"]["UsUniverseDeleteResponse"];
+export type ApiUsUniversePatchRequest = components["schemas"]["UsUniversePatchRequest"];
+export type ApiUsUniverseSymbolItem = components["schemas"]["UsUniverseSymbolItem"];
 export type ApiUsernameCheckResponse = components["schemas"]["UsernameCheckResponse"];
 export type ApiValidationError = components["schemas"]["ValidationError"];
 export type ApiWatchlistAddRequest = components["schemas"]["WatchlistAddRequest"];

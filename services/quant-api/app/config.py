@@ -74,8 +74,13 @@ class Settings(BaseSettings):
         alias="JWT_SECRET_KEY",
     )
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
-    jwt_expire_minutes: int = Field(default=60 * 24 * 7, alias="JWT_EXPIRE_MINUTES")
+    jwt_expire_minutes: int = Field(default=60, alias="JWT_EXPIRE_MINUTES")
     refresh_token_expire_days: int = Field(default=14, ge=1, le=90, alias="REFRESH_TOKEN_EXPIRE_DAYS")
+    login_rate_limit_attempts: int = Field(default=5, ge=1, le=50, alias="LOGIN_RATE_LIMIT_ATTEMPTS")
+    login_rate_limit_window_seconds: int = Field(
+        default=300, ge=30, le=3600, alias="LOGIN_RATE_LIMIT_WINDOW_SECONDS"
+    )
+    trust_proxy_headers: bool = Field(default=False, alias="TRUST_PROXY_HEADERS")
     cookie_secure: bool | None = Field(default=None, alias="COOKIE_SECURE")
     cookie_samesite: Literal["lax", "strict", "none"] = Field(default="lax", alias="COOKIE_SAMESITE")
     admin_bootstrap_username: str = Field(default="", alias="ADMIN_BOOTSTRAP_USERNAME")
@@ -93,8 +98,24 @@ class Settings(BaseSettings):
     llm_base_url: str = Field(default="https://api.deepseek.com/v1", alias="LLM_BASE_URL")
     llm_api_key: SecretStr | None = Field(default=None, alias="LLM_API_KEY")
     llm_model: str = Field(default="deepseek-chat", alias="LLM_MODEL")
+    llm_fast_model: str = Field(default="", alias="LLM_FAST_MODEL")
+    llm_reasoning_model: str = Field(default="", alias="LLM_REASONING_MODEL")
     llm_quota_per_hour_user: int = Field(default=30, ge=1, le=1000, alias="LLM_QUOTA_PER_HOUR_USER")
     llm_quota_per_hour_guest: int = Field(default=5, ge=0, le=200, alias="LLM_QUOTA_PER_HOUR_GUEST")
+
+    # --- Optional External Web Search Adapters (Bocha CN + Tavily Global, zero-key fallback) ---
+    bocha_api_key: SecretStr | None = Field(default=None, alias="BOCHA_API_KEY")
+    tavily_api_key: SecretStr | None = Field(default=None, alias="TAVILY_API_KEY")
+
+    # --- US Market / Massive Options & Independent US DuckDB/Parquet ---
+    massive_api_key: SecretStr | None = Field(default=None, alias="MASSIVE_API_KEY")
+    massive_base_url: str = Field(default="https://api.massive.com", alias="MASSIVE_BASE_URL")
+    massive_ws_url: str = Field(default="wss://socket.massive.com/options", alias="MASSIVE_WS_URL")
+    massive_tier: Literal["auto", "starter", "advanced"] = Field(default="auto", alias="MASSIVE_TIER")
+    massive_timeout_seconds: float = Field(default=15.0, alias="MASSIVE_TIMEOUT_SECONDS")
+    us_duckdb_path: str = Field(default="./data/pgc_us_options.duckdb", alias="US_DUCKDB_PATH")
+    us_duckdb_read_only: bool = Field(default=False, alias="US_DUCKDB_READ_ONLY")
+    us_parquet_dir: str = Field(default="./data/us_parquet", alias="US_PARQUET_DIR")
 
     def resolved_cookie_secure(self) -> bool:
         if self.cookie_secure is not None:
@@ -108,6 +129,28 @@ class Settings(BaseSettings):
                 return val
         env_val = os.environ.get("LLM_API_KEY", "").strip()
         if env_val and not env_val.startswith("your_"):
+            return env_val
+        return None
+
+    def resolve_bocha_api_key(self) -> str | None:
+        """Resolve BOCHA_API_KEY from Settings or environment. Never log or echo."""
+        if self.bocha_api_key is not None:
+            val = self.bocha_api_key.get_secret_value().strip()
+            if val and not val.lower().startswith(("your_", "changeme")):
+                return val
+        env_val = os.environ.get("BOCHA_API_KEY", "").strip()
+        if env_val and not env_val.lower().startswith(("your_", "changeme")):
+            return env_val
+        return None
+
+    def resolve_tavily_api_key(self) -> str | None:
+        """Resolve TAVILY_API_KEY from Settings or environment. Never log or echo."""
+        if self.tavily_api_key is not None:
+            val = self.tavily_api_key.get_secret_value().strip()
+            if val and not val.lower().startswith(("your_", "changeme")):
+                return val
+        env_val = os.environ.get("TAVILY_API_KEY", "").strip()
+        if env_val and not env_val.lower().startswith(("your_", "changeme")):
             return env_val
         return None
 
@@ -125,11 +168,41 @@ class Settings(BaseSettings):
     def has_meoz_api_key(self) -> bool:
         return self.resolve_meoz_api_key() is not None
 
+    def resolve_massive_api_key(self) -> str | None:
+        """Resolve MASSIVE_API_KEY from Settings or environment. Never log or echo result."""
+        if self.massive_api_key is not None:
+            val = self.massive_api_key.get_secret_value().strip()
+            if val and not val.lower().startswith(("your_", "changeme")):
+                return val
+        env_val = os.environ.get("MASSIVE_API_KEY", "").strip()
+        if env_val and not env_val.lower().startswith(("your_", "changeme")):
+            return env_val
+        return None
+
+    def has_massive_api_key(self) -> bool:
+        return self.resolve_massive_api_key() is not None
+
     def resolved_duckdb_path(self) -> Path:
         p = Path(self.duckdb_path)
         if not p.is_absolute():
             p = (SERVICE_ROOT / p).resolve()
         p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def resolved_us_duckdb_path(self) -> Path:
+        p = Path(self.us_duckdb_path)
+        if not p.is_absolute():
+            p = (SERVICE_ROOT / p).resolve()
+        if not self.us_duckdb_read_only:
+            p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def resolved_us_parquet_dir(self) -> Path:
+        p = Path(self.us_parquet_dir)
+        if not p.is_absolute():
+            p = (SERVICE_ROOT / p).resolve()
+        if not self.us_duckdb_read_only:
+            p.mkdir(parents=True, exist_ok=True)
         return p
 
     def resolved_manifest_cache_path(self) -> Path:

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
 from app.config import Settings
+from app.domains.admin.ai_usage_service import record_ai_usage_event
+from app.domains.audit.logger import write_audit_log
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.intel.clip_parser import (
     MAX_IMAGE_BASE64_LEN,
@@ -52,10 +55,12 @@ async def parse_and_save_clip(
         td_iso = _latest_db_trade_date(db, settings)
         td_obj = date.fromisoformat(td_iso)
 
+    t0 = time.perf_counter()
     llm_parsed, vision_note = await _call_multimodal_llm(clean_text, clean_img, settings)
 
     mentions_map: dict[str, dict[str, Any]] = {}
     parse_engine = "视觉大模型" if (llm_parsed and clean_img) else ("大模型拆解" if llm_parsed else "本地量化词典引擎")
+    record_ai_usage_event(db, user_id=user_id or None, agent_role="clip_parser", engine_mode=parse_engine, status="OK", latency_ms=int((time.perf_counter() - t0) * 1000))
 
     if llm_parsed:
         for item in llm_parsed.get("mentions") or []:
@@ -231,6 +236,15 @@ async def parse_and_save_clip(
             ],
         )
 
+    write_audit_log(
+        db,
+        category="user_action",
+        action="clip_create",
+        actor_user_id=user_id,
+        resource_type="intel_clip",
+        resource_id=clip_id,
+        detail={"source_platform": eff_platform, "author_name": eff_author, "mentions_count": len(verified_mentions)},
+    )
     return {
         "clip_id": clip_id,
         "trade_date": td_iso,
@@ -349,6 +363,7 @@ def delete_clip(db: DuckDBClient, user_id: str, clip_id: str) -> bool:
         return False
     db.execute("DELETE FROM intel_clip_mentions WHERE clip_id = ? AND user_id = ?", [clip_id, eff_uid])
     db.execute("DELETE FROM intel_clips WHERE clip_id = ? AND user_id = ?", [clip_id, eff_uid])
+    write_audit_log(db, category="user_action", action="clip_delete", actor_user_id=eff_uid, resource_type="intel_clip", resource_id=clip_id)
     return True
 
 

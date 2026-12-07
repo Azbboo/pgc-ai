@@ -42,8 +42,12 @@ _kline_synced_depth: dict[tuple[str, str], int] = {}
 _latest_real_td_cache: tuple[float, str] | None = None
 
 
-def normalize_symbol(raw: str) -> str:
+def normalize_symbol(raw: str, market: str = "CN_A") -> str:
     s = str(raw or "").strip().upper()
+    if not s:
+        return ""
+    if market.strip().upper() == "US" or s.startswith("O:"):
+        return s
     if "." in s:
         return s
     if len(s) == 6 and s.isdigit():

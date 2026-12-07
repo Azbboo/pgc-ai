@@ -1,0 +1,89 @@
+{
+  "default_plans": {
+    "free": {
+      "tier_rank": 1,
+      "ai_calls_per_hour": 15,
+      "ai_calls_per_day": 60,
+      "max_monitor_rules": 5,
+      "max_watchlist": 30,
+      "research_pool_monthly": 20,
+      "clips_monthly": 30
+    },
+    "pro": {
+      "tier_rank": 2,
+      "ai_calls_per_hour": 60,
+      "ai_calls_per_day": 300,
+      "max_monitor_rules": 30,
+      "max_watchlist": 200,
+      "research_pool_monthly": 100,
+      "clips_monthly": 200
+    },
+    "vip": {
+      "tier_rank": 3,
+      "ai_calls_per_hour": 200,
+      "ai_calls_per_day": 1200,
+      "max_monitor_rules": 100,
+      "max_watchlist": 500,
+      "research_pool_monthly": 500,
+      "clips_monthly": 1000
+    }
+  },
+  "sample_symbols": [
+    "600410.SH",
+    "300502.SZ",
+    "688256.SH",
+    "600519.SH",
+    "000001.SZ",
+    "300750.SZ",
+    "601318.SH",
+    "002594.SZ",
+    "600036.SH",
+    "601138.SH"
+  ],
+  "csv_formula_payloads": [
+    "=CMD()|'/C calc'!A0",
+    "+1+1",
+    "-2+3",
+    "@SUM(1,1)",
+    "\t=1+1"
+  ],
+  "sensitive_field_keys": [
+    "password",
+    "old_password",
+    "new_password",
+    "password_hash",
+    "api_key",
+    "llm_api_key",
+    "token",
+    "access_token",
+    "refresh_token",
+    "cookie",
+    "secret",
+    "authorization"
+  ],
+  "settings_removed_markers": [
+    "systemStatus",
+    "syncDirectory",
+    "triggerSync",
+    "agentConfig",
+    "updateAgentConfig",
+    "同步全市场 5000+ 股票",
+    "刷新近 20 日行情",
+    "保存 AI 模型配置"
+  ],
+  "account_tab_labels": [
+    "会员与兑换码",
+    "额度与用量",
+    "账号安全与登录设备",
+    "站内通知"
+  ],
+  "admin_module_routes": [
+    "/admin",
+    "/admin/users",
+    "/admin/membership",
+    "/admin/logs",
+    "/admin/ai-usage",
+    "/admin/announcements",
+    "/admin/ops"
+  ]
+}

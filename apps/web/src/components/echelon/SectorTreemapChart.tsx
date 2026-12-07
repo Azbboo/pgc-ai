@@ -5,6 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as d3 from "d3";
 import { Download, Maximize2, X } from "lucide-react";
 import { exportSvgToPng } from "@/lib/svgExport";
+import { getThemeColors, type ThemePalette } from "@/lib/themeColors";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { EchelonResponse, OpticTheme } from "@/types/terminal";
 
@@ -35,21 +36,21 @@ interface HoverTile {
   drvHex: string;
 }
 
-function heatGradientStops(pct: number, drvClass?: string): [string, string] {
-  if (drvClass === "meta") return ["rgba(192, 132, 252, 0.72)", "rgba(126, 34, 206, 0.56)"];
-  if (pct >= 9.5) return ["rgba(242, 54, 69, 0.94)", "rgba(185, 28, 44, 0.88)"];
-  if (pct >= 5.0) return ["rgba(242, 54, 69, 0.72)", "rgba(190, 35, 50, 0.56)"];
-  if (pct > 0) return ["rgba(242, 54, 69, 0.44)", "rgba(153, 27, 41, 0.34)"];
-  if (pct <= -4.0) return ["rgba(8, 153, 129, 0.88)", "rgba(6, 95, 70, 0.78)"];
-  return ["rgba(8, 153, 129, 0.56)", "rgba(6, 95, 70, 0.42)"];
+function heatGradientStops(pct: number, pal: ThemePalette, drvClass?: string): [string, string] {
+  if (drvClass === "meta") return [pal.purpleRgba(0.72), pal.purpleRgba(0.56)];
+  if (pct >= 9.5) return [pal.upRgba(0.94), pal.upRgba(0.8)];
+  if (pct >= 5.0) return [pal.upRgba(0.72), pal.upRgba(0.56)];
+  if (pct > 0) return [pal.upRgba(0.44), pal.upRgba(0.32)];
+  if (pct <= -4.0) return [pal.downRgba(0.88), pal.downRgba(0.74)];
+  return [pal.downRgba(0.56), pal.downRgba(0.42)];
 }
 
-function drvLabelInfo(pct: number, drvClass?: string): { tag: string; hex: string } {
-  if (drvClass === "meta") return { tag: "玄学/热梗情绪", hex: "#c084fc" };
-  if (pct >= 9.5) return { tag: "涨停领涨标", hex: "#f23645" };
-  if (pct >= 5.0) return { tag: "主升强攻", hex: "#fb7185" };
-  if (pct > 0) return { tag: "红盘跟涨", hex: "#f59e0b" };
-  return { tag: "水下分歧", hex: "#089981" };
+function drvLabelInfo(pct: number, pal: ThemePalette, drvClass?: string): { tag: string; hex: string } {
+  if (drvClass === "meta") return { tag: "玄学/热梗情绪", hex: pal.purple };
+  if (pct >= 9.5) return { tag: "涨停领涨标", hex: pal.up };
+  if (pct >= 5.0) return { tag: "主升强攻", hex: pal.upLight };
+  if (pct > 0) return { tag: "红盘跟涨", hex: pal.gold };
+  return { tag: "水下分歧", hex: pal.down };
 }
 
 function SectorTreemapCanvas({
@@ -69,6 +70,7 @@ function SectorTreemapCanvas({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const [hover, setHover] = useState<HoverTile | null>(null);
 
   useEffect(() => {
@@ -76,11 +78,12 @@ function SectorTreemapCanvas({
     const svgEl = svgRef.current;
     if (!wrap || !svgEl) return;
 
-    const isLight = opticTheme === "daylight";
+    const pal = getThemeColors(opticTheme, colorScheme);
+    const isLight = pal.isLight;
     const borderCol = isLight ? "rgba(15,23,42,0.14)" : "rgba(148,163,184,0.16)";
     const groupBg = isLight ? "#eef2f7" : "#0b111c";
-    const ink1 = isLight ? "#0f172a" : "#f1f5f9";
-    const ink2 = isLight ? "#64748b" : "#94a3b8";
+    const ink1 = pal.ink1;
+    const ink2 = pal.ink2;
 
     const render = () => {
       const width = Math.max(420, wrap.clientWidth);
@@ -156,7 +159,7 @@ function SectorTreemapCanvas({
 
       // Create per-tile vertical gradients
       leafData.forEach((d, idx) => {
-        const [topCol, botCol] = heatGradientStops(d.data.pct_chg || 0, d.data.drv_class);
+        const [topCol, botCol] = heatGradientStops(d.data.pct_chg || 0, pal, d.data.drv_class);
         const lg = defs
           .append("linearGradient")
           .attr("id", `tm-tile-${uid}-${idx}`)
@@ -171,7 +174,7 @@ function SectorTreemapCanvas({
       const updateHover = (evt: MouseEvent, d: d3.HierarchyRectangularNode<LeafDatum>) => {
         const bounds = wrap.getBoundingClientRect();
         const pct = d.data.pct_chg || 0;
-        const drv = drvLabelInfo(pct, d.data.drv_class);
+        const drv = drvLabelInfo(pct, pal, d.data.drv_class);
         setHover({
           x: evt.clientX - bounds.left,
           y: evt.clientY - bounds.top,
@@ -289,7 +292,7 @@ function SectorTreemapCanvas({
       ro.disconnect();
       d3.select(svgEl).selectAll("*").remove();
     };
-  }, [treemap, opticTheme, height, onSelectSymbol, openStockContextMenu, uid]);
+  }, [treemap, opticTheme, colorScheme, height, onSelectSymbol, openStockContextMenu, uid]);
 
   return (
     <div ref={wrapRef} className="relative w-full overflow-x-auto">

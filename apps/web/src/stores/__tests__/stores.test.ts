@@ -20,7 +20,9 @@ if (typeof globalThis.localStorage === "undefined") {
 }
 
 import {
+  hasSessionHint,
   performLocalLogout,
+  PGC_SESSION_HINT_KEY,
   useAuthStore,
   useRealtimeTickStore,
   useTerminalStore,
@@ -125,5 +127,21 @@ describe("Split Zustand stores isolation & lifecycle", () => {
 
     useTerminalStore.getState().closeQuickView();
     expect(useTerminalStore.getState().quickViewSymbol).toBeNull();
+  });
+
+  it("tracks non-sensitive pgc_session_hint flag without persisting tokens or PII", () => {
+    expect(hasSessionHint()).toBe(false);
+    expect(localStorage.getItem(PGC_SESSION_HINT_KEY)).toBeNull();
+
+    useAuthStore.getState().setAuth(
+      { user_id: "u-2", username: "trader2", display_name: "测试员", role: "trader" },
+      "tok-ephemeral"
+    );
+    expect(hasSessionHint()).toBe(true);
+    expect(localStorage.getItem(PGC_SESSION_HINT_KEY)).toBe("1");
+
+    performLocalLogout();
+    expect(hasSessionHint()).toBe(false);
+    expect(localStorage.getItem(PGC_SESSION_HINT_KEY)).toBeNull();
   });
 });

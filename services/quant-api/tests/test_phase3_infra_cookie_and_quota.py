@@ -161,11 +161,11 @@ def test_pubsub_local_fanout_and_oltp_olap_routing(tmp_path) -> None:
     assert classify_sql_layer("SELECT * FROM user_watchlists w JOIN screener_daily_snapshot s ON w.symbol = s.symbol") == "hybrid"
 
     pg_sql, binds = translate_duckdb_sql_to_postgres(
-        "INSERT OR REPLACE INTO user_watchlists (user_id, symbol, group_name) VALUES (?, ?, ?)",
-        ["u1", "600410.SH", "核心"],
+        "INSERT OR REPLACE INTO user_watchlists (user_id, market, symbol, group_name) VALUES (?, ?, ?, ?)",
+        ["u1", "CN_A", "600410.SH", "核心"],
     )
-    assert "ON CONFLICT (user_id, symbol) DO UPDATE SET group_name = EXCLUDED.group_name" in pg_sql
-    assert binds == {"p0": "u1", "p1": "600410.SH", "p2": "核心"}
+    assert "ON CONFLICT (user_id, market, symbol) DO UPDATE SET group_name = EXCLUDED.group_name" in pg_sql
+    assert binds == {"p0": "u1", "p1": "CN_A", "p2": "600410.SH", "p3": "核心"}
 
     # Verify DualLayerStorageClient delegates OLTP queries to oltp store and OLAP queries to olap store
     class _SpyStore:

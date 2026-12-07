@@ -1,29 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import {
-  ColorType,
-  CrosshairMode,
-  createChart,
-  type IChartApi,
-  type ISeriesApi,
-  type SeriesMarker,
-  type Time,
-} from "lightweight-charts";
 import { Eye, EyeOff, FastForward, History, Pause, Play, Shuffle, X } from "lucide-react";
 import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, safeDiv } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import type { DrillPackPayload, UniversalKlineBar } from "@/types/terminal";
+import type { DrillPackPayload } from "@/types/terminal";
 import { KlineDrillSidebar } from "./KlineDrillSidebar";
+import { useKlineDrillChart } from "./useKlineDrillChart";
 import {
   DRILL_INIT_CASH,
   gradeTraderRank,
   isOneWordLimitDown,
   isOneWordLimitUp,
-  syntheticTimeAt,
   type DrillEquityPoint,
   type DrillTradeRecord,
 } from "./klineDrillUtils";
@@ -37,6 +28,7 @@ export function KlineDrillModal() {
   const closeDrillModal = useTerminalStore((s) => s.closeDrillModal);
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const [pack, setPack] = useState<DrillPackPayload | null>(null);
@@ -53,14 +45,6 @@ export function KlineDrillModal() {
   const [trades, setTrades] = useState<DrillTradeRecord[]>([]);
   const [equityCurve, setEquityCurve] = useState<DrillEquityPoint[]>([]);
   const [finished, setFinished] = useState(false);
-
-  const chartHostRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<IChartApi | null>(null);
-  const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
-  const ma5Ref = useRef<ISeriesApi<"Line"> | null>(null);
-  const ma10Ref = useRef<ISeriesApi<"Line"> | null>(null);
-  const ma20Ref = useRef<ISeriesApi<"Line"> | null>(null);
-  const volRef = useRef<ISeriesApi<"Histogram"> | null>(null);
 
   const loadPack = useCallback(
     async (mode: "random" | "target", sym?: string | null) => {
@@ -281,112 +265,7 @@ export function KlineDrillModal() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open, finished, stepNext, handleBuy, handleSell]);
 
-  useEffect(() => {
-    if (!open || !pack) return;
-    const host = chartHostRef.current;
-    if (!host) return;
-
-    const isLight = opticTheme === "daylight";
-    const chart = createChart(host, {
-      width: host.clientWidth || 760,
-      height: host.clientHeight || 420,
-      layout: {
-        background: { type: ColorType.Solid, color: isLight ? "#ffffff" : "#0b0f17" },
-        textColor: isLight ? "#475569" : "#94a3b8",
-        fontFamily: "'JetBrains Mono', monospace",
-        fontSize: 11,
-      },
-      grid: {
-        vertLines: { color: isLight ? "rgba(15,23,42,0.045)" : "rgba(148,163,184,0.055)" },
-        horzLines: { color: isLight ? "rgba(15,23,42,0.045)" : "rgba(148,163,184,0.055)" },
-      },
-      crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: isLight ? "rgba(15,23,42,0.1)" : "rgba(148,163,184,0.12)" },
-      timeScale: { borderColor: isLight ? "rgba(15,23,42,0.1)" : "rgba(148,163,184,0.12)" },
-    });
-
-    const candle = chart.addCandlestickSeries({
-      upColor: isLight ? "#e11d48" : "#f23645",
-      downColor: isLight ? "#059669" : "#089981",
-      borderUpColor: isLight ? "#e11d48" : "#f23645",
-      borderDownColor: isLight ? "#059669" : "#089981",
-      wickUpColor: isLight ? "#e11d48" : "#f23645",
-      wickDownColor: isLight ? "#059669" : "#089981",
-    });
-    candle.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.26 } });
-
-    const ma5 = chart.addLineSeries({ color: "#38bdf8", lineWidth: 1, priceLineVisible: false });
-    const ma10 = chart.addLineSeries({ color: "#f59e0b", lineWidth: 1, priceLineVisible: false });
-    const ma20 = chart.addLineSeries({ color: "#c084fc", lineWidth: 1, priceLineVisible: false });
-    const vol = chart.addHistogramSeries({
-      priceFormat: { type: "volume" },
-      priceScaleId: "sub",
-      priceLineVisible: false,
-    });
-    chart.priceScale("sub").applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
-
-    chartRef.current = chart;
-    candleRef.current = candle;
-    ma5Ref.current = ma5;
-    ma10Ref.current = ma10;
-    ma20Ref.current = ma20;
-    volRef.current = vol;
-
-    const ro = new ResizeObserver(() => {
-      if (host.clientWidth > 0 && host.clientHeight > 0) {
-        chart.applyOptions({ width: host.clientWidth, height: host.clientHeight });
-      }
-    });
-    ro.observe(host);
-
-    return () => {
-      ro.disconnect();
-      candleRef.current = null;
-      ma5Ref.current = null;
-      ma10Ref.current = null;
-      ma20Ref.current = null;
-      volRef.current = null;
-      chart.remove();
-      chartRef.current = null;
-    };
-  }, [open, pack, opticTheme]);
-
-  useEffect(() => {
-    if (!pack || !candleRef.current || !ma5Ref.current || !ma10Ref.current || !ma20Ref.current || !volRef.current) {
-      return;
-    }
-    const timeOf = (b: UniversalKlineBar, i: number) =>
-      (blindMode ? syntheticTimeAt(i) : b.iso) as Time;
-
-    candleRef.current.setData(
-      visibleBars.map((b, i) => ({ time: timeOf(b, i), open: b.o, high: b.h, low: b.l, close: b.c }))
-    );
-    ma5Ref.current.setData(visibleBars.map((b, i) => ({ time: timeOf(b, i), value: b.ma5 })));
-    ma10Ref.current.setData(visibleBars.map((b, i) => ({ time: timeOf(b, i), value: b.ma10 })));
-    ma20Ref.current.setData(visibleBars.map((b, i) => ({ time: timeOf(b, i), value: b.ma20 })));
-    volRef.current.setData(
-      visibleBars.map((b, i) => ({
-        time: timeOf(b, i),
-        value: b.turnoverYi,
-        color: b.c >= b.o ? "rgba(242,54,69,0.55)" : "rgba(8,153,129,0.55)",
-      }))
-    );
-
-    const tvMarkers: SeriesMarker<Time>[] = trades
-      .filter((t) => t.idx < visibleBars.length)
-      .map((t) => ({
-        time: timeOf(visibleBars[t.idx], t.idx),
-        position: t.side === "BUY" ? "belowBar" : "aboveBar",
-        shape: t.side === "BUY" ? "arrowUp" : "arrowDown",
-        color: t.side === "BUY" ? "#f59e0b" : "#38bdf8",
-        text:
-          t.side === "BUY"
-            ? "买"
-            : `卖${t.pnlPct !== undefined ? (t.pnlPct >= 0 ? "+" : "") + t.pnlPct.toFixed(0) + "%" : ""}`,
-      }));
-    candleRef.current.setMarkers(tvMarkers);
-    chartRef.current?.timeScale().fitContent();
-  }, [pack, visibleBars, blindMode, trades]);
+  const chartHostRef = useKlineDrillChart({ open, pack, visibleBars, blindMode, trades, opticTheme, colorScheme });
 
   const rankCard = useMemo(
     () => (pack ? gradeTraderRank(totalRetPct, pack.actual_buy_hold_pct, perfStats.maxDd) : null),
@@ -394,12 +273,7 @@ export function KlineDrillModal() {
   );
 
   return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={(v) => {
-        if (!v) closeDrillModal();
-      }}
-    >
+    <Dialog.Root open={open} onOpenChange={(v) => !v && closeDrillModal()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm" />
         <Dialog.Content
@@ -586,25 +460,14 @@ export function KlineDrillModal() {
             </div>
 
             <KlineDrillSidebar
-              finished={finished}
-              pack={pack}
-              rankCard={rankCard}
-              totalRetPct={totalRetPct}
-              totalEquity={totalEquity}
-              equityCurve={equityCurve}
-              perfStats={perfStats}
-              posRatioPct={posRatioPct}
-              totalShares={totalShares}
-              sharesSellable={sharesSellable}
-              sharesBoughtToday={sharesBoughtToday}
-              avgCost={avgCost}
-              holdingPnlPct={holdingPnlPct}
-              trades={trades}
+              finished={finished} pack={pack} rankCard={rankCard}
+              totalRetPct={totalRetPct} totalEquity={totalEquity}
+              equityCurve={equityCurve} perfStats={perfStats} posRatioPct={posRatioPct}
+              totalShares={totalShares} sharesSellable={sharesSellable}
+              sharesBoughtToday={sharesBoughtToday} avgCost={avgCost}
+              holdingPnlPct={holdingPnlPct} trades={trades}
               onNextRandom={() => void loadPack("random", null)}
-              onOpenWatch={(sym) => {
-                closeDrillModal();
-                openFullWatch(sym);
-              }}
+              onOpenWatch={(sym) => { closeDrillModal(); openFullWatch(sym); }}
             />
           </div>
         </Dialog.Content>

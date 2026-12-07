@@ -56,6 +56,19 @@ def _fmt_iso_date(yyyymmdd: str) -> str:
     return clean
 
 
+def _safe_num_series(
+    df: pd.DataFrame,
+    column: str,
+    default: float | pd.Series,
+) -> pd.Series:
+    """Safely coerce a DataFrame column to numeric Series even when the column is absent."""
+    if column not in df.columns:
+        if isinstance(default, pd.Series):
+            return pd.to_numeric(default, errors="coerce").fillna(0.0)
+        return pd.Series(float(default), index=df.index, dtype=float)
+    return pd.to_numeric(df[column], errors="coerce").fillna(default)
+
+
 def _compute_regime_label(temp: int, zt_cnt: int, dt_cnt: int) -> str:
     if temp >= 88:
         return "全市场主线高潮·次日强分歧只低吸前排真核，严禁追午后补涨"
@@ -233,18 +246,21 @@ def sync_rolling_20d_from_meoz(
 
         if daily_rows:
             df_q = pd.DataFrame(daily_rows)
+            if "symbol" not in df_q.columns:
+                df_q["symbol"] = ""
             df_q["symbol"] = df_q["symbol"].apply(_normalize_symbol)
-            df_q["close"] = pd.to_numeric(df_q.get("close"), errors="coerce").fillna(0.0)
-            df_q["open"] = pd.to_numeric(df_q.get("open"), errors="coerce").fillna(df_q["close"])
-            df_q["high"] = pd.to_numeric(df_q.get("high"), errors="coerce").fillna(df_q["close"])
-            df_q["low"] = pd.to_numeric(df_q.get("low"), errors="coerce").fillna(df_q["close"])
+            df_q = df_q[df_q["symbol"].astype(str).str.len() >= 6].copy()
+            df_q["close"] = _safe_num_series(df_q, "close", 0.0)
+            df_q["open"] = _safe_num_series(df_q, "open", df_q["close"])
+            df_q["high"] = _safe_num_series(df_q, "high", df_q["close"])
+            df_q["low"] = _safe_num_series(df_q, "low", df_q["close"])
             pre_col = "pre_close" if "pre_close" in df_q.columns else "preclose"
-            df_q["prev_close"] = pd.to_numeric(df_q.get(pre_col), errors="coerce").fillna(df_q["close"])
-            df_q["pct_chg"] = pd.to_numeric(df_q.get("pct_chg"), errors="coerce").fillna(0.0)
-            df_q["amount"] = pd.to_numeric(df_q.get("amount"), errors="coerce").fillna(0.0)
+            df_q["prev_close"] = _safe_num_series(df_q, pre_col, df_q["close"])
+            df_q["pct_chg"] = _safe_num_series(df_q, "pct_chg", 0.0)
+            df_q["amount"] = _safe_num_series(df_q, "amount", 0.0)
             df_q["turnover_yi"] = (df_q["amount"] / 1e8).round(2)
-            df_q["vol_mult_5d"] = pd.to_numeric(df_q.get("vol_mult_5d"), errors="coerce").fillna(1.65)
-            df_q["turnover_rate"] = pd.to_numeric(df_q.get("turnover_rate"), errors="coerce").fillna(5.0)
+            df_q["vol_mult_5d"] = _safe_num_series(df_q, "vol_mult_5d", 1.65)
+            df_q["turnover_rate"] = _safe_num_series(df_q, "turnover_rate", 5.0)
             df_q["consec_boards"] = df_q["symbol"].map(limit_board_map).fillna(0).astype(int)
             df_q["theme_id"] = "CHIP"
             df_q["tier_bucket"] = df_q["consec_boards"].apply(lambda b: "LEADER" if b >= 2 else "CORE")
@@ -255,10 +271,16 @@ def sync_rolling_20d_from_meoz(
             q_batch = []
             for row in top_q.to_dict(orient="records"):
                 c = safe_float(row["close"], 1.0)
+                raw_name = row.get("name")
+                clean_name = (
+                    str(raw_name).strip()
+                    if raw_name is not None and not (isinstance(raw_name, float) and pd.isna(raw_name)) and str(raw_name).strip()
+                    else row["symbol"]
+                )
                 q_batch.append((
                     date.fromisoformat(latest_td),
                     row["symbol"],
-                    str(row.get("name", row["symbol"]))[:32],
+                    clean_name[:32],
                     safe_float(row["open"], c),
                     safe_float(row["high"], c),
                     safe_float(row["low"], c),

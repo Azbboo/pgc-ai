@@ -1,0 +1,1569 @@
+{
+  "schema_version": "2.0.0",
+  "generated_at": "2026-12-03",
+  "dataset": {
+    "db_path": "/Users/azboo/Desktop/Person/ai/pgc-ai/research/artifacts/research_market.duckdb",
+    "date_range": [
+      "2025-10-09",
+      "2026-11-30"
+    ],
+    "trading_days": 279,
+    "is_range": [
+      "2025-10-09",
+      "2026-08-31"
+    ],
+    "oos_range": [
+      "2026-09-01",
+      "2026-11-30"
+    ],
+    "market_benchmarks": {
+      "sh_000001_full_pct": -6.6,
+      "sh_000001_is_pct": 1.3,
+      "sh_000001_oos_pct": -7.7,
+      "cy_399006_full_pct": -22.1,
+      "cy_399006_is_pct": 5.4,
+      "cy_399006_oos_pct": -25.1,
+      "hs300_399300_full_pct": -12.6
+    },
+    "rebuilt_emotion_stage_days": {
+      "FREEZE": 91,
+      "MAIN_UP": 70,
+      "CHAOS": 68,
+      "EBB": 37,
+      "CLIMAX": 13
+    }
+  },
+  "realism_assumptions": {
+    "zero_lookahead": true,
+    "zero_board_break_survivorship_bias": true,
+    "emotion_rebuilt_from_complete_daily_bars": true,
+    "t_plus_1": true,
+    "st_and_delist_excluded": true,
+    "locked_limit_up_unbuyable": true,
+    "locked_limit_down_unsellable": true,
+    "standard_round_trip_cost_pct": 0.3,
+    "board_fill_round_trip_cost_pct": 0.45,
+    "portfolio_default_slots": 4
+  },
+  "rules": [
+    {
+      "rule_id": "R01_T1_FREEZE_OVERSOLD_BOUNCE",
+      "tactic_id": "T1_EMOTION_CYCLE_TIMING",
+      "name": "情绪冰点超跌大成交核心试错（养家/小鳄鱼）",
+      "masters": [
+        "炒股养家",
+        "小鳄鱼"
+      ],
+      "exec_mode": "EOD_CLOSE",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "全资金体量（10万~千万+）",
+      "exit_style": "swing_hold",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.3,
+      "verdict": "量化市失效",
+      "verdict_reason": "扣除双边摩擦后净期望为负（全样本 -0.68%，PF=0.82；IS -0.65% / OOS -0.73%）",
+      "metrics_full": {
+        "n_trades": 369,
+        "n_days": 84,
+        "win_rate_pct": 41.19,
+        "mean_ret_pct": -0.678,
+        "median_ret_pct": -2.408,
+        "profit_factor": 0.817,
+        "payoff_ratio": 1.166,
+        "avg_win_pct": 7.338,
+        "avg_loss_pct": -6.292,
+        "p05_ret_pct": -7.959,
+        "avg_mae_3d_pct": -5.401,
+        "avg_hold_days": 3.09
+      },
+      "metrics_is": {
+        "n_trades": 260,
+        "n_days": 58,
+        "win_rate_pct": 41.92,
+        "mean_ret_pct": -0.654,
+        "median_ret_pct": -2.076,
+        "profit_factor": 0.819,
+        "payoff_ratio": 1.134,
+        "avg_win_pct": 7.054,
+        "avg_loss_pct": -6.218,
+        "p05_ret_pct": -7.945,
+        "avg_mae_3d_pct": -5.337,
+        "avg_hold_days": 3.15
+      },
+      "metrics_oos": {
+        "n_trades": 109,
+        "n_days": 26,
+        "win_rate_pct": 39.45,
+        "mean_ret_pct": -0.734,
+        "median_ret_pct": -3.657,
+        "profit_factor": 0.812,
+        "payoff_ratio": 1.247,
+        "avg_win_pct": 8.057,
+        "avg_loss_pct": -6.462,
+        "p05_ret_pct": -8.338,
+        "avg_mae_3d_pct": -5.553,
+        "avg_hold_days": 2.94
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 178,
+        "total_ret_pct": -55.75,
+        "max_dd_pct": -62.78,
+        "sharpe": -2.13,
+        "calmar": -0.81
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 122,
+        "total_ret_pct": -42.83,
+        "max_dd_pct": -48.98,
+        "sharpe": -2.12,
+        "calmar": -0.94
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 56,
+        "total_ret_pct": -22.6,
+        "max_dd_pct": -33.03,
+        "sharpe": -2.33,
+        "calmar": -1.97
+      }
+    },
+    {
+      "rule_id": "R02_T2_NAIVE_HIGH_BOARD_TOUCH",
+      "tactic_id": "T2_MAINLINE_LEADER_RELAY",
+      "name": "[真实含炸板基线] 无过滤3板+盲目打板接力",
+      "masters": [
+        "传统高标连板对照基线"
+      ],
+      "exec_mode": "TOUCH_BOARD_REAL",
+      "reproducibility": "低复现（依赖极速打板）",
+      "capital_tier": "小资金（10万~200万）",
+      "exit_style": "fast_next_day",
+      "is_baseline_naive": true,
+      "rt_cost_pct": 0.45,
+      "verdict": "量化市失效",
+      "verdict_reason": "真实触板炸板率高达 48.4%，扣除双边摩擦后全样本净亏 -3.98%（PF=0.40）",
+      "metrics_full": {
+        "n_trades": 946,
+        "n_days": 255,
+        "win_rate_pct": 25.79,
+        "mean_ret_pct": -3.977,
+        "median_ret_pct": -5.18,
+        "profit_factor": 0.401,
+        "payoff_ratio": 1.154,
+        "avg_win_pct": 10.332,
+        "avg_loss_pct": -8.951,
+        "p05_ret_pct": -20.275,
+        "avg_mae_3d_pct": -8.769,
+        "avg_hold_days": 1.28
+      },
+      "metrics_is": {
+        "n_trades": 737,
+        "n_days": 198,
+        "win_rate_pct": 26.46,
+        "mean_ret_pct": -3.639,
+        "median_ret_pct": -4.773,
+        "profit_factor": 0.426,
+        "payoff_ratio": 1.183,
+        "avg_win_pct": 10.196,
+        "avg_loss_pct": -8.616,
+        "p05_ret_pct": -20.267,
+        "avg_mae_3d_pct": -8.512,
+        "avg_hold_days": 1.3
+      },
+      "metrics_oos": {
+        "n_trades": 209,
+        "n_days": 57,
+        "win_rate_pct": 23.44,
+        "mean_ret_pct": -5.171,
+        "median_ret_pct": -7.456,
+        "profit_factor": 0.33,
+        "payoff_ratio": 1.078,
+        "avg_win_pct": 10.874,
+        "avg_loss_pct": -10.084,
+        "p05_ret_pct": -20.748,
+        "avg_mae_3d_pct": -9.676,
+        "avg_hold_days": 1.21
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 696,
+        "total_ret_pct": -99.95,
+        "max_dd_pct": -99.95,
+        "sharpe": -6.85,
+        "calmar": -1.0
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 533,
+        "total_ret_pct": -99.52,
+        "max_dd_pct": -99.53,
+        "sharpe": -6.1,
+        "calmar": -1.0
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 164,
+        "total_ret_pct": -89.46,
+        "max_dd_pct": -90.1,
+        "sharpe": -9.82,
+        "calmar": -1.11
+      },
+      "board_touch_diagnostics": {
+        "real_break_rate_pct": 48.41,
+        "sealed_count": 488,
+        "broken_count": 458,
+        "sealed_only_mean_ret_pct": 1.873,
+        "broken_only_mean_ret_pct": -10.211,
+        "breakeven_max_break_rate_pct": 15.5,
+        "note": "实盘真实触板炸板率 48.4%；封死样本均值 +1.87%，炸板样本均值 -10.21%；只有通过盘口/分时/回封筛选把实盘炸板率压低到 15.5% 以下，该打板策略才能跨过盈亏平衡线。"
+      }
+    },
+    {
+      "rule_id": "R03_T2_MAINLINE_LEADER_AUCTION",
+      "tactic_id": "T2_MAINLINE_LEADER_RELAY",
+      "name": "主线高标次日温和竞价确认（新一/退学/陈小群）",
+      "masters": [
+        "作手新一",
+        "退学炒股",
+        "陈小群"
+      ],
+      "exec_mode": "AUC_OPEN",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "中小至中等资金（50万~2000万）",
+      "exit_style": "fast_next_day",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.3,
+      "verdict": "需加过滤",
+      "verdict_reason": "震荡牛市样本内有效（IS +1.62%，PF=1.52），但在 2026-09~11 创业板-25%熊市压力期转负（OOS -1.03%），须强绑定大盘空仓护栏",
+      "metrics_full": {
+        "n_trades": 152,
+        "n_days": 101,
+        "win_rate_pct": 38.16,
+        "mean_ret_pct": 1.235,
+        "median_ret_pct": -2.409,
+        "profit_factor": 1.373,
+        "payoff_ratio": 2.225,
+        "avg_win_pct": 11.913,
+        "avg_loss_pct": -5.354,
+        "p05_ret_pct": -10.031,
+        "avg_mae_3d_pct": -5.123,
+        "avg_hold_days": 1.2
+      },
+      "metrics_is": {
+        "n_trades": 130,
+        "n_days": 84,
+        "win_rate_pct": 38.46,
+        "mean_ret_pct": 1.617,
+        "median_ret_pct": -2.409,
+        "profit_factor": 1.518,
+        "payoff_ratio": 2.429,
+        "avg_win_pct": 12.325,
+        "avg_loss_pct": -5.075,
+        "p05_ret_pct": -9.652,
+        "avg_mae_3d_pct": -4.906,
+        "avg_hold_days": 1.22
+      },
+      "metrics_oos": {
+        "n_trades": 22,
+        "n_days": 17,
+        "win_rate_pct": 36.36,
+        "mean_ret_pct": -1.027,
+        "median_ret_pct": -2.626,
+        "profit_factor": 0.768,
+        "payoff_ratio": 1.343,
+        "avg_win_pct": 9.337,
+        "avg_loss_pct": -6.95,
+        "p05_ret_pct": -12.179,
+        "avg_mae_3d_pct": -6.405,
+        "avg_hold_days": 1.05
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 148,
+        "total_ret_pct": 36.93,
+        "max_dd_pct": -18.04,
+        "sharpe": 1.01,
+        "calmar": 1.74
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 126,
+        "total_ret_pct": 45.68,
+        "max_dd_pct": -18.04,
+        "sharpe": 1.38,
+        "calmar": 2.84
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 22,
+        "total_ret_pct": -6.0,
+        "max_dd_pct": -11.79,
+        "sharpe": -1.11,
+        "calmar": -1.9
+      }
+    },
+    {
+      "rule_id": "R04_T3_NAIVE_FIRST_BOARD_TOUCH",
+      "tactic_id": "T3_FIRST_BOARD_AND_1TO2",
+      "name": "[真实含炸板基线] 全市场无过滤首板打板",
+      "masters": [
+        "传统首板对照基线"
+      ],
+      "exec_mode": "TOUCH_BOARD_REAL",
+      "reproducibility": "中复现（需盯盘）",
+      "capital_tier": "小资金（10万~500万）",
+      "exit_style": "fast_next_day",
+      "is_baseline_naive": true,
+      "rt_cost_pct": 0.45,
+      "verdict": "量化市失效",
+      "verdict_reason": "扣除双边摩擦后净期望为负（全样本 -2.24%，PF=0.41；IS -2.07% / OOS -2.84%）",
+      "metrics_full": {
+        "n_trades": 2064,
+        "n_days": 258,
+        "win_rate_pct": 27.37,
+        "mean_ret_pct": -2.241,
+        "median_ret_pct": -3.049,
+        "profit_factor": 0.405,
+        "payoff_ratio": 1.074,
+        "avg_win_pct": 5.564,
+        "avg_loss_pct": -5.183,
+        "p05_ret_pct": -10.461,
+        "avg_mae_3d_pct": -5.748,
+        "avg_hold_days": 1.08
+      },
+      "metrics_is": {
+        "n_trades": 1600,
+        "n_days": 200,
+        "win_rate_pct": 28.31,
+        "mean_ret_pct": -2.067,
+        "median_ret_pct": -2.893,
+        "profit_factor": 0.424,
+        "payoff_ratio": 1.075,
+        "avg_win_pct": 5.383,
+        "avg_loss_pct": -5.009,
+        "p05_ret_pct": -10.409,
+        "avg_mae_3d_pct": -5.551,
+        "avg_hold_days": 1.08
+      },
+      "metrics_oos": {
+        "n_trades": 464,
+        "n_days": 58,
+        "win_rate_pct": 24.14,
+        "mean_ret_pct": -2.84,
+        "median_ret_pct": -3.814,
+        "profit_factor": 0.349,
+        "payoff_ratio": 1.096,
+        "avg_win_pct": 6.299,
+        "avg_loss_pct": -5.748,
+        "p05_ret_pct": -11.064,
+        "avg_mae_3d_pct": -6.429,
+        "avg_hold_days": 1.06
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 953,
+        "total_ret_pct": -99.76,
+        "max_dd_pct": -99.78,
+        "sharpe": -9.38,
+        "calmar": -1.0
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 732,
+        "total_ret_pct": -98.72,
+        "max_dd_pct": -98.72,
+        "sharpe": -9.18,
+        "calmar": -1.0
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 221,
+        "total_ret_pct": -81.53,
+        "max_dd_pct": -82.94,
+        "sharpe": -10.63,
+        "calmar": -1.2
+      },
+      "board_touch_diagnostics": {
+        "real_break_rate_pct": 50.68,
+        "sealed_count": 1018,
+        "broken_count": 1046,
+        "sealed_only_mean_ret_pct": 0.791,
+        "broken_only_mean_ret_pct": -5.192,
+        "breakeven_max_break_rate_pct": 13.2,
+        "note": "实盘真实触板炸板率 50.7%；封死样本均值 +0.79%，炸板样本均值 -5.19%；只有通过盘口/分时/回封筛选把实盘炸板率压低到 13.2% 以下，该打板策略才能跨过盈亏平衡线。"
+      }
+    },
+    {
+      "rule_id": "R05_T3_BEICHAO_RESONANT_TOUCH",
+      "tactic_id": "T3_FIRST_BOARD_AND_1TO2",
+      "name": "北京炒家/消闲派 板块共振+趋势+健康换手首板（含真实炸板）",
+      "masters": [
+        "北京炒家",
+        "消闲派"
+      ],
+      "exec_mode": "TOUCH_BOARD_REAL",
+      "reproducibility": "中复现（需盯盘）",
+      "capital_tier": "中小资金分仓（50万~2000万）",
+      "exit_style": "fast_next_day",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.45,
+      "verdict": "量化市失效",
+      "verdict_reason": "真实触板炸板率高达 33.8%，扣除双边摩擦后全样本净亏 -0.86%（PF=0.72）",
+      "metrics_full": {
+        "n_trades": 1277,
+        "n_days": 224,
+        "win_rate_pct": 32.26,
+        "mean_ret_pct": -0.864,
+        "median_ret_pct": -2.396,
+        "profit_factor": 0.716,
+        "payoff_ratio": 1.504,
+        "avg_win_pct": 6.753,
+        "avg_loss_pct": -4.491,
+        "p05_ret_pct": -9.198,
+        "avg_mae_3d_pct": -4.862,
+        "avg_hold_days": 1.13
+      },
+      "metrics_is": {
+        "n_trades": 994,
+        "n_days": 171,
+        "win_rate_pct": 33.9,
+        "mean_ret_pct": -0.49,
+        "median_ret_pct": -2.247,
+        "profit_factor": 0.824,
+        "payoff_ratio": 1.607,
+        "avg_win_pct": 6.788,
+        "avg_loss_pct": -4.224,
+        "p05_ret_pct": -8.601,
+        "avg_mae_3d_pct": -4.573,
+        "avg_hold_days": 1.13
+      },
+      "metrics_oos": {
+        "n_trades": 283,
+        "n_days": 53,
+        "win_rate_pct": 26.5,
+        "mean_ret_pct": -2.174,
+        "median_ret_pct": -3.563,
+        "profit_factor": 0.446,
+        "payoff_ratio": 1.236,
+        "avg_win_pct": 6.592,
+        "avg_loss_pct": -5.335,
+        "p05_ret_pct": -9.974,
+        "avg_mae_3d_pct": -5.88,
+        "avg_hold_days": 1.11
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 783,
+        "total_ret_pct": -79.09,
+        "max_dd_pct": -83.25,
+        "sharpe": -2.31,
+        "calmar": -0.89
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 597,
+        "total_ret_pct": -50.09,
+        "max_dd_pct": -52.1,
+        "sharpe": -1.22,
+        "calmar": -1.03
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 186,
+        "total_ret_pct": -58.1,
+        "max_dd_pct": -66.09,
+        "sharpe": -6.31,
+        "calmar": -1.47
+      },
+      "board_touch_diagnostics": {
+        "real_break_rate_pct": 33.75,
+        "sealed_count": 846,
+        "broken_count": 431,
+        "sealed_only_mean_ret_pct": 1.238,
+        "broken_only_mean_ret_pct": -4.988,
+        "breakeven_max_break_rate_pct": 19.9,
+        "note": "实盘真实触板炸板率 33.8%；封死样本均值 +1.24%，炸板样本均值 -4.99%；只有通过盘口/分时/回封筛选把实盘炸板率压低到 19.9% 以下，该打板策略才能跨过盈亏平衡线。"
+      }
+    },
+    {
+      "rule_id": "R06_T3_FIRST_BOARD_1TO2_AUCTION",
+      "tactic_id": "T3_FIRST_BOARD_AND_1TO2",
+      "name": "首板共振次日温和竞价一进二（非打板高复现版）",
+      "masters": [
+        "北京炒家",
+        "消闲派",
+        "炒股养家"
+      ],
+      "exec_mode": "AUC_OPEN",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "中小至中等资金（50万~1500万）",
+      "exit_style": "fast_next_day",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.3,
+      "verdict": "量化市失效",
+      "verdict_reason": "扣除双边摩擦后净期望为负（全样本 -0.23%，PF=0.92；IS -0.09% / OOS -0.83%）",
+      "metrics_full": {
+        "n_trades": 562,
+        "n_days": 193,
+        "win_rate_pct": 36.12,
+        "mean_ret_pct": -0.232,
+        "median_ret_pct": -2.176,
+        "profit_factor": 0.921,
+        "payoff_ratio": 1.628,
+        "avg_win_pct": 7.45,
+        "avg_loss_pct": -4.575,
+        "p05_ret_pct": -9.437,
+        "avg_mae_3d_pct": -4.401,
+        "avg_hold_days": 1.07
+      },
+      "metrics_is": {
+        "n_trades": 454,
+        "n_days": 150,
+        "win_rate_pct": 36.78,
+        "mean_ret_pct": -0.089,
+        "median_ret_pct": -2.135,
+        "profit_factor": 0.968,
+        "payoff_ratio": 1.664,
+        "avg_win_pct": 7.374,
+        "avg_loss_pct": -4.432,
+        "p05_ret_pct": -8.993,
+        "avg_mae_3d_pct": -4.197,
+        "avg_hold_days": 1.07
+      },
+      "metrics_oos": {
+        "n_trades": 108,
+        "n_days": 43,
+        "win_rate_pct": 33.33,
+        "mean_ret_pct": -0.83,
+        "median_ret_pct": -2.3,
+        "profit_factor": 0.758,
+        "payoff_ratio": 1.516,
+        "avg_win_pct": 7.801,
+        "avg_loss_pct": -5.146,
+        "p05_ret_pct": -11.629,
+        "avg_mae_3d_pct": -5.257,
+        "avg_hold_days": 1.06
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 517,
+        "total_ret_pct": -32.15,
+        "max_dd_pct": -59.95,
+        "sharpe": -0.51,
+        "calmar": -0.48
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 414,
+        "total_ret_pct": -15.72,
+        "max_dd_pct": -44.63,
+        "sharpe": -0.19,
+        "calmar": -0.38
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 103,
+        "total_ret_pct": -19.5,
+        "max_dd_pct": -33.44,
+        "sharpe": -1.79,
+        "calmar": -1.76
+      }
+    },
+    {
+      "rule_id": "R07_T4_NAIVE_HIGH_OPEN_W2S",
+      "tactic_id": "T4_WEAK_TO_STRONG_AUCTION",
+      "name": "[反例对照] 烂板/炸板次日大高开一致性追涨（+4%~+9%）",
+      "masters": [
+        "竞价追高一致反例对照"
+      ],
+      "exec_mode": "AUC_OPEN",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "中小资金（10万~500万）",
+      "exit_style": "fast_next_day",
+      "is_baseline_naive": true,
+      "rt_cost_pct": 0.3,
+      "verdict": "量化市失效",
+      "verdict_reason": "扣除双边摩擦后净期望为负（全样本 +0.03%，PF=1.01；IS +0.27% / OOS -0.99%）",
+      "metrics_full": {
+        "n_trades": 868,
+        "n_days": 241,
+        "win_rate_pct": 38.71,
+        "mean_ret_pct": 0.031,
+        "median_ret_pct": -2.687,
+        "profit_factor": 1.008,
+        "payoff_ratio": 1.596,
+        "avg_win_pct": 10.536,
+        "avg_loss_pct": -6.603,
+        "p05_ret_pct": -13.749,
+        "avg_mae_3d_pct": -5.875,
+        "avg_hold_days": 1.19
+      },
+      "metrics_is": {
+        "n_trades": 701,
+        "n_days": 189,
+        "win_rate_pct": 40.37,
+        "mean_ret_pct": 0.274,
+        "median_ret_pct": -2.608,
+        "profit_factor": 1.07,
+        "payoff_ratio": 1.58,
+        "avg_win_pct": 10.401,
+        "avg_loss_pct": -6.583,
+        "p05_ret_pct": -12.958,
+        "avg_mae_3d_pct": -5.739,
+        "avg_hold_days": 1.2
+      },
+      "metrics_oos": {
+        "n_trades": 167,
+        "n_days": 52,
+        "win_rate_pct": 31.74,
+        "mean_ret_pct": -0.986,
+        "median_ret_pct": -3.474,
+        "profit_factor": 0.784,
+        "payoff_ratio": 1.686,
+        "avg_win_pct": 11.257,
+        "avg_loss_pct": -6.678,
+        "p05_ret_pct": -14.539,
+        "avg_mae_3d_pct": -6.444,
+        "avg_hold_days": 1.16
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 671,
+        "total_ret_pct": -21.57,
+        "max_dd_pct": -64.43,
+        "sharpe": 0.09,
+        "calmar": -0.29
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 537,
+        "total_ret_pct": 25.56,
+        "max_dd_pct": -48.85,
+        "sharpe": 0.7,
+        "calmar": 0.58
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 134,
+        "total_ret_pct": -37.54,
+        "max_dd_pct": -46.53,
+        "sharpe": -2.46,
+        "calmar": -1.84
+      }
+    },
+    {
+      "rule_id": "R08_T4_FILTERED_WEAK_TO_STRONG",
+      "tactic_id": "T4_WEAK_TO_STRONG_AUCTION",
+      "name": "量化市适度弱转强（主线+竞价+1%~+4.5%放量承接）",
+      "masters": [
+        "炒股养家",
+        "陈小群",
+        "淘股吧实盘赛"
+      ],
+      "exec_mode": "AUC_OPEN",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "中小至中等资金（50万~2000万）",
+      "exit_style": "fast_next_day",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.3,
+      "verdict": "当下有效",
+      "verdict_reason": "全样本净期望 +0.45%（PF=1.15），IS +0.16% / OOS（熊市压力期）+1.48%",
+      "metrics_full": {
+        "n_trades": 192,
+        "n_days": 121,
+        "win_rate_pct": 40.62,
+        "mean_ret_pct": 0.445,
+        "median_ret_pct": -1.789,
+        "profit_factor": 1.151,
+        "payoff_ratio": 1.682,
+        "avg_win_pct": 8.363,
+        "avg_loss_pct": -4.973,
+        "p05_ret_pct": -9.703,
+        "avg_mae_3d_pct": -4.328,
+        "avg_hold_days": 1.08
+      },
+      "metrics_is": {
+        "n_trades": 150,
+        "n_days": 95,
+        "win_rate_pct": 40.67,
+        "mean_ret_pct": 0.156,
+        "median_ret_pct": -1.839,
+        "profit_factor": 1.053,
+        "payoff_ratio": 1.537,
+        "avg_win_pct": 7.57,
+        "avg_loss_pct": -4.926,
+        "p05_ret_pct": -9.988,
+        "avg_mae_3d_pct": -4.201,
+        "avg_hold_days": 1.07
+      },
+      "metrics_oos": {
+        "n_trades": 42,
+        "n_days": 26,
+        "win_rate_pct": 40.48,
+        "mean_ret_pct": 1.475,
+        "median_ret_pct": -1.674,
+        "profit_factor": 1.482,
+        "payoff_ratio": 2.179,
+        "avg_win_pct": 11.208,
+        "avg_loss_pct": -5.142,
+        "p05_ret_pct": -8.137,
+        "avg_mae_3d_pct": -4.784,
+        "avg_hold_days": 1.14
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 192,
+        "total_ret_pct": 17.49,
+        "max_dd_pct": -25.24,
+        "sharpe": 0.62,
+        "calmar": 0.59
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 150,
+        "total_ret_pct": 1.58,
+        "max_dd_pct": -25.24,
+        "sharpe": 0.2,
+        "calmar": 0.07
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 42,
+        "total_ret_pct": 15.66,
+        "max_dd_pct": -10.5,
+        "sharpe": 2.0,
+        "calmar": 7.77
+      }
+    },
+    {
+      "rule_id": "R09_T4_BREAK_ZT_ANTI_NUKE_LOW_OPEN",
+      "tactic_id": "T4_WEAK_TO_STRONG_AUCTION",
+      "name": "强股炸板次日水下分歧反核承接（小鳄鱼/陈小群）",
+      "masters": [
+        "小鳄鱼",
+        "陈小群"
+      ],
+      "exec_mode": "AUC_OPEN",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "中小至中等资金（50万~2000万）",
+      "exit_style": "anti_nuke_fast",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.3,
+      "verdict": "需加过滤",
+      "verdict_reason": "震荡牛市样本内有效（IS +0.98%，PF=1.38），但在 2026-09~11 创业板-25%熊市压力期转负（OOS -1.62%），须强绑定大盘空仓护栏",
+      "metrics_full": {
+        "n_trades": 575,
+        "n_days": 203,
+        "win_rate_pct": 45.74,
+        "mean_ret_pct": 0.379,
+        "median_ret_pct": -0.576,
+        "profit_factor": 1.133,
+        "payoff_ratio": 1.344,
+        "avg_win_pct": 7.075,
+        "avg_loss_pct": -5.265,
+        "p05_ret_pct": -11.08,
+        "avg_mae_3d_pct": -4.238,
+        "avg_hold_days": 1.07
+      },
+      "metrics_is": {
+        "n_trades": 441,
+        "n_days": 156,
+        "win_rate_pct": 49.43,
+        "mean_ret_pct": 0.985,
+        "median_ret_pct": -0.1,
+        "profit_factor": 1.375,
+        "payoff_ratio": 1.406,
+        "avg_win_pct": 7.312,
+        "avg_loss_pct": -5.199,
+        "p05_ret_pct": -10.581,
+        "avg_mae_3d_pct": -3.991,
+        "avg_hold_days": 1.08
+      },
+      "metrics_oos": {
+        "n_trades": 134,
+        "n_days": 47,
+        "win_rate_pct": 33.58,
+        "mean_ret_pct": -1.616,
+        "median_ret_pct": -2.42,
+        "profit_factor": 0.552,
+        "payoff_ratio": 1.092,
+        "avg_win_pct": 5.928,
+        "avg_loss_pct": -5.431,
+        "p05_ret_pct": -11.514,
+        "avg_mae_3d_pct": -5.052,
+        "avg_hold_days": 1.05
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 525,
+        "total_ret_pct": 32.04,
+        "max_dd_pct": -48.16,
+        "sharpe": 0.74,
+        "calmar": 0.57
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 402,
+        "total_ret_pct": 128.48,
+        "max_dd_pct": -26.74,
+        "sharpe": 2.13,
+        "calmar": 5.54
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 123,
+        "total_ret_pct": -42.24,
+        "max_dd_pct": -46.94,
+        "sharpe": -4.48,
+        "calmar": -1.91
+      }
+    },
+    {
+      "rule_id": "R10_T5_NAIVE_LEFT_DIP",
+      "tactic_id": "T5_PULLBACK_DIP_AND_ANTI_NUKE",
+      "name": "[反例对照] 散户误读版近期涨停股左侧急跌接飞刀",
+      "masters": [
+        "左侧盲目低吸反例"
+      ],
+      "exec_mode": "EOD_CLOSE",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "全资金体量",
+      "exit_style": "swing_hold",
+      "is_baseline_naive": true,
+      "rt_cost_pct": 0.3,
+      "verdict": "量化市失效",
+      "verdict_reason": "扣除双边摩擦后净期望为负（全样本 -2.48%，PF=0.50；IS -2.21% / OOS -3.39%）",
+      "metrics_full": {
+        "n_trades": 1249,
+        "n_days": 257,
+        "win_rate_pct": 28.82,
+        "mean_ret_pct": -2.476,
+        "median_ret_pct": -7.3,
+        "profit_factor": 0.496,
+        "payoff_ratio": 1.224,
+        "avg_win_pct": 8.443,
+        "avg_loss_pct": -6.897,
+        "p05_ret_pct": -8.939,
+        "avg_mae_3d_pct": -6.988,
+        "avg_hold_days": 2.21
+      },
+      "metrics_is": {
+        "n_trades": 971,
+        "n_days": 199,
+        "win_rate_pct": 29.97,
+        "mean_ret_pct": -2.214,
+        "median_ret_pct": -7.3,
+        "profit_factor": 0.536,
+        "payoff_ratio": 1.253,
+        "avg_win_pct": 8.542,
+        "avg_loss_pct": -6.817,
+        "p05_ret_pct": -8.755,
+        "avg_mae_3d_pct": -6.847,
+        "avg_hold_days": 2.31
+      },
+      "metrics_oos": {
+        "n_trades": 278,
+        "n_days": 58,
+        "win_rate_pct": 24.82,
+        "mean_ret_pct": -3.392,
+        "median_ret_pct": -7.3,
+        "profit_factor": 0.37,
+        "payoff_ratio": 1.12,
+        "avg_win_pct": 8.023,
+        "avg_loss_pct": -7.16,
+        "p05_ret_pct": -9.387,
+        "avg_mae_3d_pct": -7.483,
+        "avg_hold_days": 1.87
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 487,
+        "total_ret_pct": -92.31,
+        "max_dd_pct": -94.34,
+        "sharpe": -3.75,
+        "calmar": -0.95
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 362,
+        "total_ret_pct": -80.08,
+        "max_dd_pct": -83.92,
+        "sharpe": -3.51,
+        "calmar": -0.99
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 127,
+        "total_ret_pct": -64.34,
+        "max_dd_pct": -72.51,
+        "sharpe": -5.18,
+        "calmar": -1.36
+      }
+    },
+    {
+      "rule_id": "R11_T5_QIAO_RIGHT_CONFIRMED_DIP",
+      "tactic_id": "T5_PULLBACK_DIP_AND_ANTI_NUKE",
+      "name": "乔帮主进化版龙回头（首阴缩量回踩5/10日线+右侧翻红确认）",
+      "masters": [
+        "乔帮主",
+        "作手新一"
+      ],
+      "exec_mode": "EOD_CLOSE",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "全资金体量（10万~千万+）",
+      "exit_style": "swing_hold",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.3,
+      "verdict": "量化市失效",
+      "verdict_reason": "扣除双边摩擦后净期望为负（全样本 -1.84%，PF=0.59；IS -1.59% / OOS -2.78%）",
+      "metrics_full": {
+        "n_trades": 990,
+        "n_days": 221,
+        "win_rate_pct": 33.33,
+        "mean_ret_pct": -1.836,
+        "median_ret_pct": -7.3,
+        "profit_factor": 0.588,
+        "payoff_ratio": 1.175,
+        "avg_win_pct": 7.852,
+        "avg_loss_pct": -6.68,
+        "p05_ret_pct": -7.698,
+        "avg_mae_3d_pct": -6.203,
+        "avg_hold_days": 3.01
+      },
+      "metrics_is": {
+        "n_trades": 788,
+        "n_days": 170,
+        "win_rate_pct": 34.77,
+        "mean_ret_pct": -1.595,
+        "median_ret_pct": -7.3,
+        "profit_factor": 0.631,
+        "payoff_ratio": 1.185,
+        "avg_win_pct": 7.859,
+        "avg_loss_pct": -6.634,
+        "p05_ret_pct": -7.657,
+        "avg_mae_3d_pct": -6.084,
+        "avg_hold_days": 3.09
+      },
+      "metrics_oos": {
+        "n_trades": 202,
+        "n_days": 51,
+        "win_rate_pct": 27.72,
+        "mean_ret_pct": -2.777,
+        "median_ret_pct": -7.3,
+        "profit_factor": 0.438,
+        "payoff_ratio": 1.143,
+        "avg_win_pct": 7.815,
+        "avg_loss_pct": -6.84,
+        "p05_ret_pct": -7.814,
+        "avg_mae_3d_pct": -6.666,
+        "avg_hold_days": 2.71
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 346,
+        "total_ret_pct": -86.09,
+        "max_dd_pct": -88.32,
+        "sharpe": -3.78,
+        "calmar": -0.93
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 264,
+        "total_ret_pct": -76.78,
+        "max_dd_pct": -76.78,
+        "sharpe": -3.87,
+        "calmar": -1.04
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 84,
+        "total_ret_pct": -39.22,
+        "max_dd_pct": -48.95,
+        "sharpe": -3.42,
+        "calmar": -1.78
+      }
+    },
+    {
+      "rule_id": "R12_T5_TREND_SHRINK_PULLBACK",
+      "tactic_id": "T5_PULLBACK_DIP_AND_ANTI_NUKE",
+      "name": "主线趋势股（非连板妖股）缩量回踩10日线企稳 + 双指数多头门控",
+      "masters": [
+        "乔帮主",
+        "作手新一",
+        "呼家楼"
+      ],
+      "exec_mode": "EOD_CLOSE",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "全资金体量（10万~千万+）",
+      "exit_style": "swing_hold",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.3,
+      "verdict": "量化市失效",
+      "verdict_reason": "扣除双边摩擦后净期望为负（全样本 -0.49%，PF=0.86；IS -0.30% / OOS -4.11%）",
+      "metrics_full": {
+        "n_trades": 333,
+        "n_days": 69,
+        "win_rate_pct": 30.03,
+        "mean_ret_pct": -0.486,
+        "median_ret_pct": -2.834,
+        "profit_factor": 0.857,
+        "payoff_ratio": 1.996,
+        "avg_win_pct": 9.682,
+        "avg_loss_pct": -4.85,
+        "p05_ret_pct": -7.3,
+        "avg_mae_3d_pct": -4.555,
+        "avg_hold_days": 3.82
+      },
+      "metrics_is": {
+        "n_trades": 317,
+        "n_days": 65,
+        "win_rate_pct": 30.91,
+        "mean_ret_pct": -0.303,
+        "median_ret_pct": -2.676,
+        "profit_factor": 0.909,
+        "payoff_ratio": 2.032,
+        "avg_win_pct": 9.794,
+        "avg_loss_pct": -4.821,
+        "p05_ret_pct": -7.3,
+        "avg_mae_3d_pct": -4.452,
+        "avg_hold_days": 3.85
+      },
+      "metrics_oos": {
+        "n_trades": 16,
+        "n_days": 4,
+        "win_rate_pct": 12.5,
+        "mean_ret_pct": -4.113,
+        "median_ret_pct": -4.688,
+        "profit_factor": 0.114,
+        "payoff_ratio": 0.796,
+        "avg_win_pct": 4.224,
+        "avg_loss_pct": -5.305,
+        "p05_ret_pct": -7.3,
+        "avg_mae_3d_pct": -6.591,
+        "avg_hold_days": 3.06
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 108,
+        "total_ret_pct": -16.82,
+        "max_dd_pct": -22.39,
+        "sharpe": -0.54,
+        "calmar": -0.66
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 99,
+        "total_ret_pct": -11.66,
+        "max_dd_pct": -15.8,
+        "sharpe": -0.38,
+        "calmar": -0.81
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 9,
+        "total_ret_pct": -5.84,
+        "max_dd_pct": -7.82,
+        "sharpe": -2.31,
+        "calmar": -2.79
+      }
+    },
+    {
+      "rule_id": "R13_T6_HUJIALOU_CAPACITY_CHASE",
+      "tactic_id": "T6_CAPACITY_TREND_CORE",
+      "name": "[对照] 百亿容量中军放量大阳线追高（+3%~+9%）",
+      "masters": [
+        "容量中军追高对照"
+      ],
+      "exec_mode": "EOD_CLOSE",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "中等至大资金（500万~亿级）",
+      "exit_style": "swing_hold",
+      "is_baseline_naive": true,
+      "rt_cost_pct": 0.3,
+      "verdict": "量化市失效",
+      "verdict_reason": "扣除双边摩擦后净期望为负（全样本 -1.15%，PF=0.74；IS -0.61% / OOS -3.44%）",
+      "metrics_full": {
+        "n_trades": 1126,
+        "n_days": 249,
+        "win_rate_pct": 32.68,
+        "mean_ret_pct": -1.149,
+        "median_ret_pct": -7.3,
+        "profit_factor": 0.742,
+        "payoff_ratio": 1.529,
+        "avg_win_pct": 10.12,
+        "avg_loss_pct": -6.62,
+        "p05_ret_pct": -7.731,
+        "avg_mae_3d_pct": -5.746,
+        "avg_hold_days": 3.84
+      },
+      "metrics_is": {
+        "n_trades": 911,
+        "n_days": 195,
+        "win_rate_pct": 35.24,
+        "mean_ret_pct": -0.607,
+        "median_ret_pct": -7.3,
+        "profit_factor": 0.859,
+        "payoff_ratio": 1.579,
+        "avg_win_pct": 10.497,
+        "avg_loss_pct": -6.649,
+        "p05_ret_pct": -7.774,
+        "avg_mae_3d_pct": -5.634,
+        "avg_hold_days": 3.86
+      },
+      "metrics_oos": {
+        "n_trades": 215,
+        "n_days": 54,
+        "win_rate_pct": 21.86,
+        "mean_ret_pct": -3.444,
+        "median_ret_pct": -7.3,
+        "profit_factor": 0.324,
+        "payoff_ratio": 1.157,
+        "avg_win_pct": 7.545,
+        "avg_loss_pct": -6.519,
+        "p05_ret_pct": -7.39,
+        "avg_mae_3d_pct": -6.22,
+        "avg_hold_days": 3.76
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 264,
+        "total_ret_pct": -58.23,
+        "max_dd_pct": -68.09,
+        "sharpe": -1.53,
+        "calmar": -0.78
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 209,
+        "total_ret_pct": -36.97,
+        "max_dd_pct": -49.5,
+        "sharpe": -0.92,
+        "calmar": -0.8
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 56,
+        "total_ret_pct": -35.89,
+        "max_dd_pct": -41.85,
+        "sharpe": -4.76,
+        "calmar": -2.0
+      }
+    },
+    {
+      "rule_id": "R14_T6_HUJIALOU_CAPACITY_PULLBACK",
+      "tactic_id": "T6_CAPACITY_TREND_CORE",
+      "name": "呼家楼/六一中路 百亿容量中军缩量回踩均线承接 + 指数门控",
+      "masters": [
+        "呼家楼",
+        "六一中路",
+        "陈小群"
+      ],
+      "exec_mode": "EOD_CLOSE",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "中等至大资金核心（500万~亿级，中小资金亦友好）",
+      "exit_style": "swing_hold",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.3,
+      "verdict": "量化市失效",
+      "verdict_reason": "扣除双边摩擦后净期望为负（全样本 -0.25%，PF=0.93；IS +0.07% / OOS -5.41%）",
+      "metrics_full": {
+        "n_trades": 345,
+        "n_days": 69,
+        "win_rate_pct": 33.91,
+        "mean_ret_pct": -0.249,
+        "median_ret_pct": -3.312,
+        "profit_factor": 0.931,
+        "payoff_ratio": 1.814,
+        "avg_win_pct": 9.855,
+        "avg_loss_pct": -5.434,
+        "p05_ret_pct": -7.3,
+        "avg_mae_3d_pct": -5.008,
+        "avg_hold_days": 4.01
+      },
+      "metrics_is": {
+        "n_trades": 325,
+        "n_days": 65,
+        "win_rate_pct": 36.0,
+        "mean_ret_pct": 0.069,
+        "median_ret_pct": -3.184,
+        "profit_factor": 1.02,
+        "payoff_ratio": 1.813,
+        "avg_win_pct": 9.855,
+        "avg_loss_pct": -5.436,
+        "p05_ret_pct": -7.3,
+        "avg_mae_3d_pct": -4.843,
+        "avg_hold_days": 4.1
+      },
+      "metrics_oos": {
+        "n_trades": 20,
+        "n_days": 4,
+        "win_rate_pct": 0.0,
+        "mean_ret_pct": -5.409,
+        "median_ret_pct": -7.168,
+        "profit_factor": 0.0,
+        "payoff_ratio": 0.0,
+        "avg_win_pct": 0.0,
+        "avg_loss_pct": -5.409,
+        "p05_ret_pct": -7.3,
+        "avg_mae_3d_pct": -7.687,
+        "avg_hold_days": 2.55
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 110,
+        "total_ret_pct": -26.02,
+        "max_dd_pct": -29.38,
+        "sharpe": -0.56,
+        "calmar": -0.78
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 98,
+        "total_ret_pct": -13.67,
+        "max_dd_pct": -26.63,
+        "sharpe": -0.23,
+        "calmar": -0.56
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 12,
+        "total_ret_pct": -14.31,
+        "max_dd_pct": -14.31,
+        "sharpe": -3.63,
+        "calmar": -3.28
+      }
+    },
+    {
+      "rule_id": "R15_T6_20CM_ELASTIC_PULLBACK",
+      "tactic_id": "T6_CAPACITY_TREND_CORE",
+      "name": "20cm创业板/科创板主线趋势核心低位蓄势/分歧回踩 + 双指数门控",
+      "masters": [
+        "淘股吧 & 复利笔记近2年实盘赛代表组"
+      ],
+      "exec_mode": "EOD_CLOSE",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "中小至中等资金（30万~2000万）",
+      "exit_style": "swing_hold",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.3,
+      "verdict": "量化市失效",
+      "verdict_reason": "扣除双边摩擦后净期望为负（全样本 -0.23%，PF=0.94；IS +0.28% / OOS -7.46%）",
+      "metrics_full": {
+        "n_trades": 256,
+        "n_days": 56,
+        "win_rate_pct": 36.72,
+        "mean_ret_pct": -0.233,
+        "median_ret_pct": -3.632,
+        "profit_factor": 0.939,
+        "payoff_ratio": 1.618,
+        "avg_win_pct": 9.726,
+        "avg_loss_pct": -6.011,
+        "p05_ret_pct": -8.3,
+        "avg_mae_3d_pct": -5.081,
+        "avg_hold_days": 4.11
+      },
+      "metrics_is": {
+        "n_trades": 239,
+        "n_days": 52,
+        "win_rate_pct": 38.91,
+        "mean_ret_pct": 0.281,
+        "median_ret_pct": -3.05,
+        "profit_factor": 1.079,
+        "payoff_ratio": 1.695,
+        "avg_win_pct": 9.824,
+        "avg_loss_pct": -5.797,
+        "p05_ret_pct": -8.3,
+        "avg_mae_3d_pct": -4.824,
+        "avg_hold_days": 4.2
+      },
+      "metrics_oos": {
+        "n_trades": 17,
+        "n_days": 4,
+        "win_rate_pct": 5.88,
+        "mean_ret_pct": -7.46,
+        "median_ret_pct": -8.3,
+        "profit_factor": 0.005,
+        "payoff_ratio": 0.081,
+        "avg_win_pct": 0.645,
+        "avg_loss_pct": -7.966,
+        "p05_ret_pct": -8.476,
+        "avg_mae_3d_pct": -8.693,
+        "avg_hold_days": 2.88
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 92,
+        "total_ret_pct": -22.17,
+        "max_dd_pct": -31.72,
+        "sharpe": -0.86,
+        "calmar": -0.62
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 82,
+        "total_ret_pct": -7.21,
+        "max_dd_pct": -19.88,
+        "sharpe": -0.23,
+        "calmar": -0.4
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 10,
+        "total_ret_pct": -16.12,
+        "max_dd_pct": -16.12,
+        "sharpe": -4.56,
+        "calmar": -3.19
+      }
+    },
+    {
+      "rule_id": "R16_T7_JIUYAN_CATALYST_LURK",
+      "tactic_id": "T7_CATALYST_GRADING_AND_RISK_REDLINE",
+      "name": "韭研公社 2日强主力净流入题材 + 低位反拥挤潜伏 + 双指数门控",
+      "masters": [
+        "韭研公社题材催化与定级体系"
+      ],
+      "exec_mode": "EOD_CLOSE",
+      "reproducibility": "高复现（非手速）",
+      "capital_tier": "全资金体量（10万~千万+）",
+      "exit_style": "swing_hold",
+      "is_baseline_naive": false,
+      "rt_cost_pct": 0.3,
+      "verdict": "需加过滤",
+      "verdict_reason": "震荡牛市样本内有效（IS +0.89%，PF=1.29），但在 2026-09~11 创业板-25%熊市压力期转负（OOS -4.98%），须强绑定大盘空仓护栏",
+      "metrics_full": {
+        "n_trades": 271,
+        "n_days": 56,
+        "win_rate_pct": 42.07,
+        "mean_ret_pct": 0.496,
+        "median_ret_pct": -2.443,
+        "profit_factor": 1.153,
+        "payoff_ratio": 1.589,
+        "avg_win_pct": 8.863,
+        "avg_loss_pct": -5.579,
+        "p05_ret_pct": -7.3,
+        "avg_mae_3d_pct": -4.331,
+        "avg_hold_days": 4.25
+      },
+      "metrics_is": {
+        "n_trades": 253,
+        "n_days": 52,
+        "win_rate_pct": 43.87,
+        "mean_ret_pct": 0.885,
+        "median_ret_pct": -1.559,
+        "profit_factor": 1.287,
+        "payoff_ratio": 1.647,
+        "avg_win_pct": 9.047,
+        "avg_loss_pct": -5.494,
+        "p05_ret_pct": -7.3,
+        "avg_mae_3d_pct": -4.154,
+        "avg_hold_days": 4.37
+      },
+      "metrics_oos": {
+        "n_trades": 18,
+        "n_days": 4,
+        "win_rate_pct": 16.67,
+        "mean_ret_pct": -4.977,
+        "median_ret_pct": -6.419,
+        "profit_factor": 0.065,
+        "payoff_ratio": 0.326,
+        "avg_win_pct": 2.082,
+        "avg_loss_pct": -6.388,
+        "p05_ret_pct": -7.3,
+        "avg_mae_3d_pct": -6.809,
+        "avg_hold_days": 2.67
+      },
+      "portfolio_4slot_full": {
+        "executed_trades": 92,
+        "total_ret_pct": -17.59,
+        "max_dd_pct": -25.1,
+        "sharpe": -0.78,
+        "calmar": -0.62
+      },
+      "portfolio_4slot_is": {
+        "executed_trades": 81,
+        "total_ret_pct": -5.65,
+        "max_dd_pct": -14.36,
+        "sharpe": -0.22,
+        "calmar": -0.43
+      },
+      "portfolio_4slot_oos": {
+        "executed_trades": 11,
+        "total_ret_pct": -12.66,
+        "max_dd_pct": -12.66,
+        "sharpe": -3.55,
+        "calmar": -3.37
+      }
+    }
+  ],
+  "meta_studies": {
+    "rebuilt_279d_emotion_stage_forward_market": {
+      "CHAOS": {
+        "days": 60,
+        "next_1d_mkt_avg_pct": -0.28,
+        "next_1d_win_days_pct": 35.0,
+        "next_3d_mkt_avg_pct": -0.805
+      },
+      "CLIMAX": {
+        "days": 13,
+        "next_1d_mkt_avg_pct": 0.255,
+        "next_1d_win_days_pct": 46.2,
+        "next_3d_mkt_avg_pct": -0.781
+      },
+      "EBB": {
+        "days": 34,
+        "next_1d_mkt_avg_pct": 0.041,
+        "next_1d_win_days_pct": 58.8,
+        "next_3d_mkt_avg_pct": -0.25
+      },
+      "FREEZE": {
+        "days": 86,
+        "next_1d_mkt_avg_pct": -0.101,
+        "next_1d_win_days_pct": 58.1,
+        "next_3d_mkt_avg_pct": -0.072
+      },
+      "MAIN_UP": {
+        "days": 66,
+        "next_1d_mkt_avg_pct": 0.193,
+        "next_1d_win_days_pct": 56.1,
+        "next_3d_mkt_avg_pct": 0.483
+      }
+    },
+    "quant_era_auction_divergence_vs_consensus_curve": {
+      "deep_low_open_-10_to_-2": {
+        "n_samples": 2076,
+        "intraday_open_to_close_pct": 1.167,
+        "open_to_t1_close_net_pct": 0.027,
+        "open_to_t3_close_net_pct": -1.053
+      },
+      "flat_open_-2_to_+1": {
+        "n_samples": 6312,
+        "intraday_open_to_close_pct": -0.002,
+        "open_to_t1_close_net_pct": -0.61,
+        "open_to_t3_close_net_pct": -0.858
+      },
+      "mild_high_+1_to_+3": {
+        "n_samples": 3433,
+        "intraday_open_to_close_pct": 0.272,
+        "open_to_t1_close_net_pct": -0.365,
+        "open_to_t3_close_net_pct": -0.595
+      },
+      "mid_high_+3_to_+6": {
+        "n_samples": 2799,
+        "intraday_open_to_close_pct": -0.173,
+        "open_to_t1_close_net_pct": -0.731,
+        "open_to_t3_close_net_pct": -1.159
+      },
+      "hot_consensus_+6_to_+9.5": {
+        "n_samples": 1214,
+        "intraday_open_to_close_pct": -1.452,
+        "open_to_t1_close_net_pct": -1.029,
+        "open_to_t3_close_net_pct": -1.506
+      }
+    },
+    "anomaly_10d_redline_crash_risk": {
+      "lt_20pct": {
+        "n_samples": 10984,
+        "fwd1_mean_pct": 1.388,
+        "fwd3_mean_pct": 1.446,
+        "next_day_crash_le_neg7_pct": 4.99
+      },
+      "20_to_50pct": {
+        "n_samples": 5309,
+        "fwd1_mean_pct": 1.964,
+        "fwd3_mean_pct": 2.133,
+        "next_day_crash_le_neg7_pct": 10.57
+      },
+      "50_to_80pct": {
+        "n_samples": 942,
+        "fwd1_mean_pct": 2.537,
+        "fwd3_mean_pct": 3.113,
+        "next_day_crash_le_neg7_pct": 15.18
+      },
+      "ge_80pct_redline_zone": {
+        "n_samples": 275,
+        "fwd1_mean_pct": 3.571,
+        "fwd3_mean_pct": 3.634,
+        "next_day_crash_le_neg7_pct": 14.18
+      }
+    },
+    "beichao_slot_diversification_drawdown_study": {
+      "R09_T4_BREAK_ZT_ANTI_NUKE_LOW_OPEN": {
+        "slots_1": {
+          "executed_trades": 192,
+          "total_ret_pct": -74.05,
+          "max_dd_pct": -90.47,
+          "sharpe": -0.57,
+          "calmar": -0.76
+        },
+        "slots_2": {
+          "executed_trades": 345,
+          "total_ret_pct": -44.37,
+          "max_dd_pct": -76.26,
+          "sharpe": -0.27,
+          "calmar": -0.52
+        },
+        "slots_4": {
+          "executed_trades": 525,
+          "total_ret_pct": 32.04,
+          "max_dd_pct": -48.16,
+          "sharpe": 0.74,
+          "calmar": 0.57
+        },
+        "slots_8": {
+          "executed_trades": 575,
+          "total_ret_pct": 25.97,
+          "max_dd_pct": -28.56,
+          "sharpe": 0.92,
+          "calmar": 0.78
+        }
+      },
+      "R14_T6_HUJIALOU_CAPACITY_PULLBACK": {
+        "slots_1": {
+          "executed_trades": 29,
+          "total_ret_pct": -43.65,
+          "max_dd_pct": -43.65,
+          "sharpe": -0.95,
+          "calmar": -0.9
+        },
+        "slots_2": {
+          "executed_trades": 56,
+          "total_ret_pct": -32.92,
+          "max_dd_pct": -32.92,
+          "sharpe": -0.7,
+          "calmar": -0.89
+        },
+        "slots_4": {
+          "executed_trades": 110,
+          "total_ret_pct": -26.02,
+          "max_dd_pct": -29.38,
+          "sharpe": -0.56,
+          "calmar": -0.78
+        },
+        "slots_8": {
+          "executed_trades": 192,
+          "total_ret_pct": -23.61,
+          "max_dd_pct": -27.13,
+          "sharpe": -1.01,
+          "calmar": -0.77
+        }
+      },
+      "R15_T6_20CM_ELASTIC_PULLBACK": {
+        "slots_1": {
+          "executed_trades": 24,
+          "total_ret_pct": -32.23,
+          "max_dd_pct": -42.35,
+          "sharpe": -0.94,
+          "calmar": -0.68
+        },
+        "slots_2": {
+          "executed_trades": 48,
+          "total_ret_pct": -31.98,
+          "max_dd_pct": -45.91,
+          "sharpe": -1.2,
+          "calmar": -0.62
+        },
+        "slots_4": {
+          "executed_trades": 92,
+          "total_ret_pct": -22.17,
+          "max_dd_pct": -31.72,
+          "sharpe": -0.86,
+          "calmar": -0.62
+        },
+        "slots_8": {
+          "executed_trades": 160,
+          "total_ret_pct": -13.69,
+          "max_dd_pct": -26.65,
+          "sharpe": -0.62,
+          "calmar": -0.45
+        }
+      },
+      "R05_SEALED_ONLY_DRAWDOWN_DEMO": {
+        "slots_1": {
+          "executed_trades": 182,
+          "total_ret_pct": 2928.67,
+          "max_dd_pct": -37.97,
+          "sharpe": 3.32,
+          "calmar": 48.11
+        },
+        "slots_2": {
+          "executed_trades": 358,
+          "total_ret_pct": 1816.2,
+          "max_dd_pct": -25.17,
+          "sharpe": 3.95,
+          "calmar": 47.49
+        },
+        "slots_4": {
+          "executed_trades": 667,
+          "total_ret_pct": 628.1,
+          "max_dd_pct": -27.04,
+          "sharpe": 3.89,
+          "calmar": 17.0
+        },
+        "slots_8": {
+          "executed_trades": 844,
+          "total_ret_pct": 235.32,
+          "max_dd_pct": -16.0,
+          "sharpe": 4.01,
+          "calmar": 11.6
+        }
+      }
+    }
+  }
+}

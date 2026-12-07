@@ -335,3 +335,155 @@ def eval_hotmoney_resonance(ctx: EvalContext) -> list[dict[str, Any]]:
 
 
     return picks
+
+
+def eval_broken_board_rebound(ctx: EvalContext) -> list[dict[str, Any]]:
+    """Broken-board next-day red-open weak-to-strong evaluator (zero future lookahead)."""
+    bundle = ctx.bundle
+    params = ctx.params
+    date_idx = ctx.date_idx
+    day_bars = ctx.day_bars
+    stage_key = ctx.stage_key
+    temp = ctx.temp
+    ind_zt_map = ctx.ind_zt_map
+    max_meta_pct = ctx.max_meta_pct
+
+    if date_idx < 1:
+        return []
+
+    min_open_pct = safe_float(params.get("min_open_pct"), 1.5)
+    max_open_pct = safe_float(params.get("max_open_pct"), 8.5)
+    min_break_pct = safe_float(params.get("min_break_day_pct"), -3.0)
+    min_pre_boards = int(params.get("min_pre_boards", 1))
+    min_amt = safe_float(params.get("min_amount_yi"), 1.8)
+
+    prev_td = bundle.dates[date_idx - 1]
+    prev_lims = bundle.limits_by_date.get(prev_td, {})
+    prev2_td = bundle.dates[date_idx - 2] if date_idx >= 2 else ""
+    prev2_lims = bundle.limits_by_date.get(prev2_td, {}) if prev2_td else {}
+
+    picks: list[dict[str, Any]] = []
+    for bar in day_bars:
+        name = str(bar.get("name") or "")
+        if "ST" in name.upper() or "退" in name:
+            continue
+        sym = str(bar["symbol"])
+        amt = safe_float(bar["amount_yi"])
+        o = safe_float(bar["open"])
+        c = safe_float(bar["close"])
+        pct = safe_float(bar["pct_chg"])
+        if amt < min_amt or o <= 0 or c <= 0:
+            continue
+
+        st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
+        prev_bar = st.get("prev_bar")
+        if not prev_bar:
+            continue
+        prev_close = safe_float(prev_bar.get("close"), 0.0)
+        if prev_close <= 0:
+            continue
+
+        # Check if yesterday (prev_td) was a broken-board day:
+        # Either sealed ZT on t-2 and NOT sealed ZT on t-1, OR intraday broken ZT on t-1
+        lp_prev = prev_lims.get(sym)
+        lp_prev2 = prev2_lims.get(sym)
+        was_sealed_prev = bool(lp_prev and lp_prev.get("limit_type") == "u" and not lp_prev.get("is_break"))
+        if was_sealed_prev:
+            continue
+        was_zhban_prev = bool(lp_prev and lp_prev.get("limit_type") == "u" and lp_prev.get("is_break"))
+        was_zt_prev2 = bool(lp_prev2 and lp_prev2.get("limit_type") == "u" and not lp_prev2.get("is_break"))
+        if not (was_zt_prev2 or was_zhban_prev):
+            continue
+
+        pre_boards = int(lp_prev2.get("limit_times") or 1) if was_zt_prev2 else max(1, int((lp_prev or {}).get("limit_times") or 1))
+        if pre_boards < min_pre_boards:
+            continue
+
+        break_day_pct = round(safe_float(prev_bar.get("pct_chg"), 0.0), 2)
+        if break_day_pct < min_break_pct:
+            continue
+
+        open_pct = round(safe_pct_change(o, prev_close, 0.0), 2)
+        if not (min_open_pct <= open_pct <= max_open_pct):
+            continue
+
+        vm = safe_float(st.get("vol_mult_5d"), 1.0)
+        ind = bundle.industry_map.get(sym, "A股")
+        sec_zt = ind_zt_map.get(ind, 0)
+        drv = attribute_stock_drivers(
+            symbol=sym,
+            name=name,
+            has_hard_tech_orders=(sec_zt >= 2 or amt >= 5.0),
+            consec_boards=pre_boards,
+        )
+        if drv.meta_pct > max_meta_pct:
+            continue
+
+        # Score aligned with 279-day empirical findings
+        score = 54.0
+        if pre_boards >= 3:
+            score += 18.0
+        elif pre_boards == 2:
+            score += 13.0
+        else:
+            score += 4.0
+
+        if was_zhban_prev and break_day_pct >= 0.0:
+            score += 15.0
+        elif break_day_pct >= 0.0:
+            score += 9.0
+        else:
+            score += 2.0
+
+        if 5.0 <= open_pct <= 8.5:
+            score += 14.0
+        elif 2.0 <= open_pct < 5.0:
+            score += 10.0
+        else:
+            score += 4.0
+
+        if 1.2 <= vm <= 3.0:
+            score += 6.0
+        score += min(6.0, sec_zt * 2.0)
+        if drv.meta_pct >= 50:
+            score -= 10.0
+        score = round(clamp(score, 40.0, 98.0), 1)
+        grade = "S" if score >= 82 else ("A" if score >= 68 else "B")
+        sweet = (2.0 <= open_pct <= 8.2) and (break_day_pct >= 0.0)
+
+        ma5 = safe_float(st.get("ma5"), c)
+        ma10 = safe_float(st.get("ma10"), c)
+        levels = _make_trade_levels(c, ma5, ma10)
+        shape_lbl = f"昨{pre_boards}板炸板红" if (was_zhban_prev and break_day_pct >= 0) else f"昨{pre_boards}板断({break_day_pct:+.1f}%)"
+
+        picks.append(
+            {
+                "symbol": sym,
+                "code": sym.split(".")[0],
+                "name": name,
+                "industry": ind,
+                "price": round(c, 2),
+                "pct_chg": round(pct, 2),
+                "amount_yi": round(amt, 2),
+                "score": score,
+                "grade": grade,
+                "emotion_stage": stage_key,
+                "emotion_temp": temp,
+                "sector_zt_count": sec_zt,
+                "signal_tag": f"{shape_lbl} · 红开{open_pct:+.1f}%",
+                "reason_brief": f"{shape_lbl}后今日竞价红开 {open_pct:+.2f}%（避开 >8.5% 一字坑，量比 {vm:.2f} 倍），属高胜率断板弱转强反包结构。",
+                "quadrant": {"x": open_pct, "y": break_day_pct, "size": round(amt, 2), "sweet": sweet},
+                "factors": {
+                    "open_pct": open_pct,
+                    "break_day_pct": break_day_pct,
+                    "pre_boards": pre_boards,
+                    "was_zhban": was_zhban_prev,
+                    "vol_mult": vm,
+                    "sector_zt": sec_zt,
+                    "meta_pct": drv.meta_pct,
+                },
+                "levels": levels,
+            }
+        )
+
+    return picks

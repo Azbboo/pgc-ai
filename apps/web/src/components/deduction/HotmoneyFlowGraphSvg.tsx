@@ -3,6 +3,7 @@
 import { useMemo, type RefObject } from "react";
 import { linkHorizontal } from "d3";
 import { fmtPct } from "@/lib/formatters";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import type {
   FlowCapitalNode,
   FlowLinkItem,
@@ -48,7 +49,8 @@ export function HotmoneyFlowGraphSvg({
   onSelectStock,
   onSelectCapital,
 }: HotmoneyFlowGraphSvgProps) {
-  const pal = paletteForFlowTheme(opticTheme);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
+  const pal = paletteForFlowTheme(opticTheme, colorScheme);
 
   const layout = useMemo(() => {
     const W = 980;

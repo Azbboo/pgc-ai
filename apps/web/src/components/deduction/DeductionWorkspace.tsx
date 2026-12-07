@@ -5,16 +5,12 @@ import {
   ClipboardList,
   ClipboardPaste,
   Compass,
-  Crown,
   ImageDown,
   LockKeyhole,
-  Network,
   PanelRightClose,
   PanelRightOpen,
   Radio,
   Scale,
-  ShieldAlert,
-  Users,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { exportDailyReviewPoster } from "@/lib/reviewPosterExport";
@@ -25,6 +21,7 @@ import { PanelCardSkeleton, SkeletonBlock } from "@/components/shared/SkeletonLo
 import { SplitResizer } from "@/components/shared/SplitResizer";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
 import { AuctionJudgePanel } from "./AuctionJudgePanel";
+import { DiffusionMapPanel } from "./DiffusionMapPanel";
 import { DragonTigerPanel } from "./DragonTigerPanel";
 import { EmotionCycleBanner } from "./EmotionCycleBanner";
 import { ForumClipWorkspace } from "./ForumClipWorkspace";
@@ -32,6 +29,7 @@ import { HotmoneyFlowMapPanel } from "./HotmoneyFlowMapPanel";
 import { MainlineHeightPanel } from "./MainlineHeightPanel";
 import { NoodleWarningPanel } from "./NoodleWarningPanel";
 import { PositionSlotTracker } from "./PositionSlotTracker";
+import { ReviewNavRail } from "./ReviewNavRail";
 import { SOPWizard } from "./SOPWizard";
 import { TradeMirrorLedger } from "./TradeMirrorLedger";
 
@@ -73,6 +71,8 @@ export function DeductionWorkspace() {
   const [overrideIso, setOverrideIso] = useState<string | null>(null);
   const [panoramic, setPanoramic] = useState<HotmoneyReviewPayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [diffusionFocusTheme, setDiffusionFocusTheme] = useState<string | null>(null);
+  const [navCollapsed, setNavCollapsed] = useState(false);
 
   const curDay = rollingDays[dayIdx] ?? rollingDays[rollingDays.length - 1];
   const storeDate = curDay?.iso || "2026-11-27";
@@ -139,7 +139,7 @@ export function DeductionWorkspace() {
   const maxBoard = panoramic?.emotion_header.pulse_metrics.max_board ?? curDay?.ceil ?? 0;
 
   return (
-    <div className="flex flex-col bg-app lg:h-[calc(100vh-44px)] lg:overflow-hidden">
+    <div className="flex flex-col bg-app lg:h-full lg:min-h-0 lg:overflow-hidden">
       {/* ZONE 1: Clean Top Daily Review Bar (Deduplicated from TopWorkstationBar) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-3">
@@ -162,7 +162,12 @@ export function DeductionWorkspace() {
             <button
               type="button"
               onClick={() => {
-                exportDailyReviewPoster(panoramic, sopPicks, opticTheme);
+                exportDailyReviewPoster(
+                  panoramic,
+                  sopPicks,
+                  opticTheme,
+                  useTerminalStore.getState().colorScheme
+                );
                 pushToast({
                   title: `已导出《游资复盘战报》高清图`,
                   description: `PGC游资复盘战报_${panoramic.trade_date}.png`,
@@ -218,6 +223,7 @@ export function DeductionWorkspace() {
               data={panoramic.emotion_header}
               selectedIso={tradeDate}
               onSelectDate={handleSelectDateFromCycle}
+              compact={leftTab === "diffusion"}
             />
           ) : (
             <div className="flex h-[152px] shrink-0 flex-col justify-between border-b border-hairline bg-panel p-3.5">
@@ -241,89 +247,28 @@ export function DeductionWorkspace() {
             </div>
           )}
 
-          {/* 4 Focused Sub-Tab Switcher Bar */}
-          <div className="flex shrink-0 items-center justify-between border-b border-hairline bg-rail px-3.5 text-xs">
-            <div className="flex items-center gap-0.5 overflow-x-auto">
-              <button
-                type="button"
-                onClick={() => setLeftTab("mainline")}
-                className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2 font-semibold transition-colors ${
-                  leftTab === "mainline"
-                    ? "border-up text-up"
-                    : "border-transparent text-ink2 hover:text-ink1"
-                }`}
-              >
-                <Crown className="h-3.5 w-3.5" />
-                主线与最高标
-                {maxBoard > 0 && (
-                  <span className="font-mono-num rounded bg-up/15 px-1 text-[9.5px] font-bold text-up">
-                    {maxBoard}板
-                  </span>
-                )}
-              </button>
+          {/* Collapsible Left Vertical Review Menu Rail + Focused Sub-Panel Content */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+            <ReviewNavRail
+              activeTab={leftTab}
+              collapsed={navCollapsed}
+              onToggleCollapse={() => setNavCollapsed((v) => !v)}
+              onSelectTab={setLeftTab}
+              badges={{
+                maxBoard,
+                diffusionAmbush: panoramic?.diffusion_map
+                  ? panoramic.diffusion_map.summary.igniting_count +
+                    panoramic.diffusion_map.summary.lurking_count
+                  : 0,
+                flowHighConf: panoramic?.flow_map.summary.high_conf_links ?? 0,
+                lhbHighConf: lhbStats?.high_conf_traders_count ?? 0,
+                lhbActive: lhbStats?.active_traders_count ?? 0,
+                brokenCount: noodleStats?.broken_count ?? 0,
+                dtCount: noodleStats?.dt_count ?? 0,
+              }}
+            />
 
-              <button
-                type="button"
-                onClick={() => setLeftTab("flow")}
-                className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2 font-semibold transition-colors ${
-                  leftTab === "flow"
-                    ? "border-gold text-gold"
-                    : "border-transparent text-ink2 hover:text-ink1"
-                }`}
-              >
-                <Network className="h-3.5 w-3.5" />
-                一图看游资
-                {panoramic && panoramic.flow_map.links.length > 0 && (
-                  <span className="font-mono-num rounded bg-gold/15 px-1 text-[9.5px] font-bold text-gold">
-                    {panoramic.flow_map.summary.high_conf_links}真
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setLeftTab("lhb")}
-                className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2 font-semibold transition-colors ${
-                  leftTab === "lhb"
-                    ? "border-optic text-optic"
-                    : "border-transparent text-ink2 hover:text-ink1"
-                }`}
-              >
-                <Users className="h-3.5 w-3.5" />
-                龙虎榜验真
-                {lhbStats && lhbStats.high_conf_traders_count > 0 && (
-                  <span className="font-mono-num rounded bg-optic/15 px-1 text-[9.5px] font-bold text-optic">
-                    {lhbStats.high_conf_traders_count}真/{lhbStats.active_traders_count}路
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setLeftTab("noodle")}
-                className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2 font-semibold transition-colors ${
-                  leftTab === "noodle"
-                    ? "border-down text-down"
-                    : "border-transparent text-ink2 hover:text-ink1"
-                }`}
-              >
-                <ShieldAlert className="h-3.5 w-3.5" />
-                大面避雷
-                {noodleStats && (noodleStats.broken_count > 0 || noodleStats.dt_count > 0) && (
-                  <span className="font-mono-num rounded bg-down/15 px-1 text-[9.5px] font-bold text-down">
-                    {noodleStats.broken_count}炸/{noodleStats.dt_count}跌
-                  </span>
-                )}
-              </button>
-            </div>
-
-            <span className="font-mono-num hidden text-[10.5px] text-ink2 xl:inline">
-              复盘日 {tradeDate} · 点票看图后可 ←/→ 连翻
-            </span>
-          </div>
-
-          {/* Focused Sub-Panel Content */}
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {!panoramic ? (
               <div className="flex-1 overflow-y-auto p-3.5">
                 <PanelCardSkeleton cards={3} label="正在拆解多日主线趋势、空间龙成色与龙虎榜席位真伪" />
@@ -333,6 +278,7 @@ export function DeductionWorkspace() {
                 mainlines={panoramic.mainline_and_height.mainlines}
                 spaceDragons={panoramic.mainline_and_height.height_battle.space_dragons}
                 yesterdayFeedback={panoramic.mainline_and_height.height_battle.yesterday_high_feedback}
+                brokenBoardWatch={panoramic.broken_board_watch ?? []}
                 ladderGaps={panoramic.mainline_and_height.height_battle.ladder_gaps}
                 gapAlert={panoramic.mainline_and_height.height_battle.gap_alert}
                 relayDifficulty={panoramic.mainline_and_height.height_battle.relay_difficulty}
@@ -341,6 +287,49 @@ export function DeductionWorkspace() {
                 onSelectStock={(sym, queueCtx?: QuickViewQueueContext) => selectStock(sym, true, queueCtx)}
                 onAddToPlan={handleAddToPlan}
                 onJumpTheme={jumpToThemeSector}
+                onJumpDiffusion={(themeName) => {
+                  setDiffusionFocusTheme(themeName);
+                  setLeftTab("diffusion");
+                }}
+              />
+            ) : leftTab === "diffusion" ? (
+              <DiffusionMapPanel
+                data={
+                  panoramic.diffusion_map ?? {
+                    trade_date: panoramic.trade_date,
+                    summary: {
+                      parent_count: 0,
+                      branch_count: 0,
+                      igniting_count: 0,
+                      lurking_count: 0,
+                      climax_count: 0,
+                      lurk_stock_count: 0,
+                    },
+                    parent_nodes: [],
+                    branch_nodes: [],
+                    stock_nodes: [],
+                    links: [],
+                  }
+                }
+                initialFocusTheme={diffusionFocusTheme}
+                onConsumedFocusTheme={() => setDiffusionFocusTheme(null)}
+                rightCollapsed={reviewRightCollapsed}
+                onToggleRight={toggleReviewRight}
+                sopPicks={sopPicks}
+                onSelectStock={(sym, queueItems) =>
+                  selectStock(sym, true, {
+                    title: "发酵扩散细分标的",
+                    items:
+                      queueItems && queueItems.length > 0
+                        ? queueItems
+                        : (panoramic.diffusion_map?.stock_nodes ?? []).map((s) => ({
+                            symbol: s.symbol,
+                            name: s.name,
+                            tag: `${s.role}`,
+                          })),
+                  })
+                }
+                onAddToPlan={handleAddToPlan}
               />
             ) : leftTab === "flow" ? (
               <HotmoneyFlowMapPanel
@@ -377,6 +366,8 @@ export function DeductionWorkspace() {
             ) : (
               <NoodleWarningPanel
                 data={panoramic.noodle_warnings}
+                sopPicks={sopPicks}
+                onAddToPlan={handleAddToPlan}
                 onSelectStock={(sym) =>
                   selectStock(sym, true, {
                     title: "大面避雷清单",
@@ -401,6 +392,7 @@ export function DeductionWorkspace() {
                 }
               />
             )}
+            </div>
           </div>
         </section>
 

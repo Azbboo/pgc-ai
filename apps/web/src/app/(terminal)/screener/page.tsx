@@ -7,7 +7,7 @@ const StockScreenerWorkspace = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-[calc(100vh-44px)] items-center justify-center text-xs text-ink2">
+      <div className="flex h-full min-h-[240px] items-center justify-center text-xs text-ink2">
         正在载入选股入池工作台...
       </div>
     ),

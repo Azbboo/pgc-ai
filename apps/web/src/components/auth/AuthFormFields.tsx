@@ -1,0 +1,208 @@
+"use client";
+
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Lock,
+  LogIn,
+  User,
+  UserPlus,
+} from "lucide-react";
+import type { PasswordStrength } from "./AuthHeroShowcase";
+
+export interface AuthFormFieldsProps {
+  mode: "login" | "register";
+  registrationClosed: boolean;
+  showInviteInput: boolean;
+  busy: boolean;
+  cooldownSec: number;
+  username: string;
+  displayName: string;
+  password: string;
+  inviteCode: string;
+  showPwd: boolean;
+  unameStatus: "idle" | "checking" | "available" | "taken" | "invalid";
+  unameHint: string;
+  pwdStrength: PasswordStrength;
+  onUsernameChange: (v: string) => void;
+  onDisplayNameChange: (v: string) => void;
+  onPasswordChange: (v: string) => void;
+  onInviteCodeChange: (v: string) => void;
+  onToggleShowPwd: () => void;
+  onSubmit: (e: React.FormEvent) => void;
+}
+
+export function AuthFormFields(p: AuthFormFieldsProps) {
+  return (
+    <form onSubmit={p.onSubmit} className="space-y-4">
+      <div>
+        <label htmlFor="pgc-auth-username" className="mb-1.5 block text-xs font-medium text-ink1">
+          用户名
+        </label>
+        <div className="relative">
+          <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink2" />
+          <input
+            id="pgc-auth-username"
+            name="username"
+            autoComplete="username"
+            disabled={p.registrationClosed}
+            value={p.username}
+            onChange={(e) => p.onUsernameChange(e.target.value)}
+            placeholder={p.mode === "login" ? "请输入用户名（如 trader）" : "3~32 位字母、数字或下划线"}
+            className={`h-10 w-full rounded-lg border bg-panel pl-9 pr-9 text-sm text-ink1 outline-none transition-colors placeholder:text-ink2/60 disabled:opacity-50 ${
+              p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid")
+                ? "border-up focus:border-up"
+                : p.mode === "register" && p.unameStatus === "available"
+                ? "border-down/70 focus:border-down"
+                : "border-hairline focus:border-optic"
+            }`}
+          />
+          {p.mode === "register" && p.unameStatus !== "idle" && (
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">
+              {p.unameStatus === "checking" && <Loader2 className="h-4 w-4 animate-spin text-ink2" />}
+              {p.unameStatus === "available" && <CheckCircle2 className="h-4 w-4 text-down" />}
+              {(p.unameStatus === "taken" || p.unameStatus === "invalid") && (
+                <AlertCircle className="h-4 w-4 text-up" />
+              )}
+            </span>
+          )}
+        </div>
+        {p.mode === "register" && p.unameHint && (
+          <p
+            className={`mt-1 text-[11px] ${
+              p.unameStatus === "available"
+                ? "text-down"
+                : p.unameStatus === "taken" || p.unameStatus === "invalid"
+                ? "text-up"
+                : "text-ink2"
+            }`}
+          >
+            {p.unameHint}
+          </p>
+        )}
+      </div>
+
+      {p.mode === "register" && (
+        <div>
+          <label htmlFor="pgc-auth-nickname" className="mb-1.5 block text-xs font-medium text-ink1">
+            交易昵称 <span className="font-normal text-ink2">（选填）</span>
+          </label>
+          <input
+            id="pgc-auth-nickname"
+            name="display_name"
+            disabled={p.registrationClosed}
+            value={p.displayName}
+            onChange={(e) => p.onDisplayNameChange(e.target.value)}
+            placeholder="例如：主线龙头猎手"
+            maxLength={32}
+            className="h-10 w-full rounded-lg border border-hairline bg-panel px-3 text-sm text-ink1 outline-none transition-colors placeholder:text-ink2/60 focus:border-optic disabled:opacity-50"
+          />
+        </div>
+      )}
+
+      <div>
+        <label htmlFor="pgc-auth-password" className="mb-1.5 block text-xs font-medium text-ink1">
+          {p.mode === "login" ? "登录密码" : "设置密码"}
+        </label>
+        <div className="relative">
+          <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink2" />
+          <input
+            id="pgc-auth-password"
+            name="password"
+            type={p.showPwd ? "text" : "password"}
+            autoComplete={p.mode === "login" ? "current-password" : "new-password"}
+            disabled={p.registrationClosed}
+            value={p.password}
+            onChange={(e) => p.onPasswordChange(e.target.value)}
+            placeholder={p.mode === "login" ? "请输入密码" : "至少 6 位，建议字母+数字组合"}
+            className="h-10 w-full rounded-lg border border-hairline bg-panel pl-9 pr-10 text-sm text-ink1 outline-none transition-colors placeholder:text-ink2/60 focus:border-optic disabled:opacity-50"
+          />
+          <button
+            type="button"
+            onClick={p.onToggleShowPwd}
+            aria-label={p.showPwd ? "隐藏密码" : "显示密码"}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-ink2 hover:text-ink1"
+          >
+            {p.showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
+        </div>
+
+        {p.mode === "register" && p.password.length > 0 && (
+          <div className="mt-2 space-y-1">
+            <div className="grid grid-cols-4 gap-1.5">
+              {[1, 2, 3, 4].map((lvl) => (
+                <div
+                  key={lvl}
+                  className={`h-1 rounded-full transition-colors ${
+                    lvl <= p.pwdStrength.score ? p.pwdStrength.barClass : "bg-subtle"
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-ink2">{p.pwdStrength.hint}</span>
+              <span className={`font-semibold ${p.pwdStrength.textClass}`}>强度：{p.pwdStrength.label}</span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {p.showInviteInput && (
+        <div>
+          <label htmlFor="pgc-auth-invite" className="mb-1.5 block text-xs font-medium text-ink1">
+            注册邀请码 <span className="text-up">*</span>
+          </label>
+          <div className="relative">
+            <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gold" />
+            <input
+              id="pgc-auth-invite"
+              name="invite_code"
+              disabled={p.registrationClosed}
+              value={p.inviteCode}
+              onChange={(e) => p.onInviteCodeChange(e.target.value)}
+              placeholder="请输入注册邀请码"
+              maxLength={64}
+              className="font-mono-num h-10 w-full rounded-lg border border-hairline bg-panel pl-9 pr-3 text-sm text-ink1 outline-none transition-colors placeholder:text-ink2/60 focus:border-optic disabled:opacity-50"
+            />
+          </div>
+        </div>
+      )}
+
+      <button
+        type="submit"
+        disabled={
+          p.busy ||
+          p.registrationClosed ||
+          (p.mode === "login" && p.cooldownSec > 0) ||
+          (p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid"))
+        }
+        className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-optic text-sm font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-45"
+      >
+        {p.busy ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : p.mode === "login" ? (
+          <LogIn className="h-4 w-4" />
+        ) : (
+          <UserPlus className="h-4 w-4" />
+        )}
+        <span>
+          {p.busy
+            ? p.mode === "login"
+              ? "正在登录..."
+              : "正在创建账号..."
+            : p.mode === "login" && p.cooldownSec > 0
+            ? `请 ${p.cooldownSec} 秒后再试`
+            : p.registrationClosed
+            ? "当前已关闭公开注册"
+            : p.mode === "login"
+            ? "登录并进入工作台"
+            : "创建账号并进入工作台"}
+        </span>
+      </button>
+    </form>
+  );
+}

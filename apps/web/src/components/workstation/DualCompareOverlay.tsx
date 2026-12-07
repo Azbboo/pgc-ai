@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { Flame, Scale } from "lucide-react";
+import { getThemeColors } from "@/lib/themeColors";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { LiveTick, OpticTheme, UniversalKlineResponse } from "@/types/terminal";
 
 interface Props {
@@ -24,6 +26,7 @@ export function DualCompareOverlay({
   secondaryTick,
   opticTheme,
 }: Props) {
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hoverIdxRef = useRef<number | null>(null);
@@ -76,7 +79,7 @@ export function DualCompareOverlay({
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const isLight = opticTheme === "daylight";
+      const pal = getThemeColors(opticTheme, colorScheme);
       ctx.clearRect(0, 0, w, h);
 
       const plotW = Math.max(60, w - padL - padR);
@@ -96,14 +99,7 @@ export function DualCompareOverlay({
       ctx.font = "500 10px 'JetBrains Mono', monospace";
       [span, 0, -span].forEach((val, idx) => {
         const y = yOf(val);
-        ctx.strokeStyle =
-          idx === 1
-            ? isLight
-              ? "rgba(15,23,42,0.22)"
-              : "rgba(148,163,184,0.26)"
-            : isLight
-            ? "rgba(15,23,42,0.06)"
-            : "rgba(148,163,184,0.08)";
+        ctx.strokeStyle = idx === 1 ? pal.zeroLine : pal.grid;
         ctx.setLineDash(idx === 1 ? [4, 4] : []);
         ctx.beginPath();
         ctx.moveTo(padL, y);
@@ -112,7 +108,7 @@ export function DualCompareOverlay({
         ctx.setLineDash([]);
 
         ctx.fillStyle =
-          val > 0.01 ? "#f23645" : val < -0.01 ? "#089981" : isLight ? "#64748b" : "#94a3b8";
+          val > 0.01 ? pal.up : val < -0.01 ? pal.down : pal.axisText;
         ctx.textAlign = "right";
         ctx.fillText(`${val > 0 ? "+" : ""}${val.toFixed(1)}%`, padL - 5, y + 3);
       });
@@ -127,11 +123,11 @@ export function DualCompareOverlay({
         ctx.lineTo(xOf(i), yOf(aligned[i].bPct));
       }
       ctx.closePath();
-      ctx.fillStyle = spread >= 0 ? "rgba(242,54,69,0.09)" : "rgba(56,189,248,0.09)";
+      ctx.fillStyle = spread >= 0 ? pal.upRgba(0.09) : pal.opticRgba(0.09);
       ctx.fill();
 
       // Secondary B curve (Sky Blue)
-      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeStyle = pal.optic;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       aligned.forEach((r, i) => {
@@ -140,8 +136,8 @@ export function DualCompareOverlay({
       });
       ctx.stroke();
 
-      // Primary A curve (A-Share Red)
-      ctx.strokeStyle = "#f23645";
+      // Primary A curve
+      ctx.strokeStyle = pal.up;
       ctx.lineWidth = 2;
       ctx.beginPath();
       aligned.forEach((r, i) => {
@@ -151,7 +147,7 @@ export function DualCompareOverlay({
       ctx.stroke();
 
       // Time axis landmarks
-      ctx.fillStyle = isLight ? "#64748b" : "#94a3b8";
+      ctx.fillStyle = pal.axisText;
       ctx.textAlign = "center";
       [0, Math.floor(aligned.length * 0.5), aligned.length - 1].forEach((idx) => {
         if (aligned[idx]) ctx.fillText(aligned[idx].time, xOf(idx), h - 4);
@@ -165,7 +161,7 @@ export function DualCompareOverlay({
         const ya = yOf(pt.aPct);
         const yb = yOf(pt.bPct);
 
-        ctx.strokeStyle = isLight ? "rgba(15,23,42,0.35)" : "rgba(226,232,240,0.38)";
+        ctx.strokeStyle = pal.crosshair;
         ctx.lineWidth = 1;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
@@ -175,12 +171,12 @@ export function DualCompareOverlay({
         ctx.setLineDash([]);
 
         // Dots
-        ctx.fillStyle = "#f23645";
+        ctx.fillStyle = pal.up;
         ctx.beginPath();
         ctx.arc(cx, ya, 3.5, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = "#38bdf8";
+        ctx.fillStyle = pal.optic;
         ctx.beginPath();
         ctx.arc(cx, yb, 3.5, 0, Math.PI * 2);
         ctx.fill();
@@ -190,14 +186,14 @@ export function DualCompareOverlay({
         ctx.font = "600 10.5px 'JetBrains Mono', monospace";
         const tw = ctx.measureText(hud).width + 14;
         const bx = Math.min(Math.max(padL + 4, cx - tw / 2), w - padR - tw - 4);
-        ctx.fillStyle = isLight ? "rgba(255,255,255,0.92)" : "rgba(13,18,28,0.92)";
-        ctx.strokeStyle = isLight ? "rgba(15,23,42,0.16)" : "rgba(148,163,184,0.28)";
+        ctx.fillStyle = pal.tooltipBg;
+        ctx.strokeStyle = pal.tooltipBorder;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.roundRect(bx, 2, tw, 17, 5);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = isLight ? "#0f172a" : "#f1f5f9";
+        ctx.fillStyle = pal.tooltipText;
         ctx.textAlign = "left";
         ctx.fillText(hud, bx + 7, 14);
       }
@@ -234,7 +230,7 @@ export function DualCompareOverlay({
       canvas.removeEventListener("mousemove", onMove);
       canvas.removeEventListener("mouseleave", onLeave);
     };
-  }, [aligned, opticTheme, spread]);
+  }, [aligned, opticTheme, colorScheme, spread]);
 
   const verdict =
     Math.abs(spread) < 0.4

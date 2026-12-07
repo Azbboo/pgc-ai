@@ -1,0 +1,40 @@
+{
+  "status": "OK",
+  "results": [
+    {
+      "ticker": "O:NVDA261204C00140000",
+      "underlying_ticker": "NVDA",
+      "contract_type": "call",
+      "expiration_date": "2026-12-04",
+      "strike_price": 140
+    },
+    {
+      "ticker": "O:NVDA261204P00140000",
+      "underlying_ticker": "NVDA",
+      "contract_type": "put",
+      "expiration_date": "2026-12-04",
+      "strike_price": 140
+    },
+    {
+      "ticker": "O:NVDA261218C00145000",
+      "underlying_ticker": "NVDA",
+      "contract_type": "call",
+      "expiration_date": "2026-12-18",
+      "strike_price": 145
+    },
+    {
+      "ticker": "O:NVDA261218P00145000",
+      "underlying_ticker": "NVDA",
+      "contract_type": "put",
+      "expiration_date": "2026-12-18",
+      "strike_price": 145
+    },
+    {
+      "ticker": "O:NVDA261218C00150000",
+      "underlying_ticker": "NVDA",
+      "contract_type": "call",
+      "expiration_date": "2026-12-18",
+      "strike_price": 150
+    }
+  ]
+}

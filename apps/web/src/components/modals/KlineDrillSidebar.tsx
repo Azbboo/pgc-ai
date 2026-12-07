@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { Award, LineChart, Shuffle, TrendingDown, TrendingUp } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { DrillPackPayload } from "@/types/terminal";
 import {
   paintDrillEquityCanvas,
@@ -48,12 +49,14 @@ export function KlineDrillSidebar({
   onNextRandom,
   onOpenWatch,
 }: KlineDrillSidebarProps) {
+  const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const equityCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     if (!equityCanvasRef.current) return;
-    paintDrillEquityCanvas(equityCanvasRef.current, equityCurve, totalRetPct);
-  }, [equityCurve, totalRetPct]);
+    paintDrillEquityCanvas(equityCanvasRef.current, equityCurve, totalRetPct, opticTheme, colorScheme);
+  }, [equityCurve, totalRetPct, opticTheme, colorScheme]);
 
   return (
     <aside className="flex min-h-0 flex-col overflow-y-auto bg-rail p-3.5 text-xs lg:col-span-4 xl:col-span-3">

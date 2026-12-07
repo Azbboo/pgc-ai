@@ -17,8 +17,10 @@ from typing import Any
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
-from app.auth.security import ACCESS_COOKIE_NAME, decode_access_token
-from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime
+from app.auth.security import ACCESS_COOKIE_NAME, verify_token_session
+from app.config import get_settings
+from app.domains.audit.presence import record_user_activity
+from app.infra.redis_client import CONTROL_EVENTS_CHANNEL, INTRADAY_EVENTS_CHANNEL, get_redis_runtime
 from app.services.agent_service import _quant_sentinel_fallback
 from app.services.monitor_service import evaluate_rules_for_ticks
 from app.storage.duckdb_client import get_db
@@ -55,9 +57,15 @@ def _load_real_snapshot_feed(db: Any, user_id: str) -> tuple[list[dict[str, Any]
                 FROM screener_daily_snapshot s
                 WHERE s.trade_date = ?
                   AND (
-                    UPPER(s.symbol) IN (SELECT UPPER(symbol) FROM user_watchlists WHERE user_id = ?)
+                    UPPER(s.symbol) IN (
+                        SELECT UPPER(symbol) FROM user_watchlists
+                        WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'
+                    )
                     OR UPPER(s.symbol) IN (SELECT UPPER(symbol) FROM user_research_pool WHERE user_id = ?)
-                    OR UPPER(s.symbol) IN (SELECT UPPER(symbol) FROM monitor_rules WHERE user_id = ?)
+                    OR UPPER(s.symbol) IN (
+                        SELECT UPPER(symbol) FROM monitor_rules
+                        WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'
+                    )
                   )
                 LIMIT 60
                 """,
@@ -126,10 +134,34 @@ def _load_real_snapshot_feed(db: Any, user_id: str) -> tuple[list[dict[str, Any]
     return quotes, flashes
 
 
-async def _pubsub_forwarder(websocket: WebSocket, effective_uid: str) -> None:
-    """Forward real worker-published Redis Pub/Sub events to this WebSocket client."""
-    rt = get_redis_runtime()
-    async for event in rt.subscribe_events(channel=INTRADAY_EVENTS_CHANNEL):
+async def _pubsub_forwarder(
+    websocket: WebSocket,
+    effective_uid: str,
+    effective_sid: str,
+    force_closed: asyncio.Event,
+) -> None:
+    """Forward intraday Pub/Sub events and immediate `force_logout` control frames."""
+    rt = get_redis_runtime(get_settings())
+    async for ch, event in rt.subscribe_multi([INTRADAY_EVENTS_CHANNEL, CONTROL_EVENTS_CHANNEL]):
+        if ch == CONTROL_EVENTS_CHANNEL:
+            if not effective_uid:
+                continue
+            if event.get("type") == "force_logout" and str(event.get("user_id") or "") == effective_uid:
+                target_sid = event.get("session_id")
+                if not target_sid or str(target_sid) == effective_sid:
+                    try:
+                        await websocket.send_json(
+                            {
+                                "type": "force_logout",
+                                "reason": str(event.get("reason") or "会话已被强制下线"),
+                            }
+                        )
+                        await websocket.close(code=4001)
+                    except Exception:
+                        pass
+                    force_closed.set()
+                    return
+            continue
         target_uid = event.get("target_user_id")
         if target_uid and str(target_uid) != effective_uid:
             continue
@@ -145,9 +177,25 @@ async def intraday_flash_ws(
 ) -> None:
     await websocket.accept()
     db = get_db()
+    settings = get_settings()
+    rt = get_redis_runtime(settings)
     raw_token = websocket.cookies.get(ACCESS_COOKIE_NAME) or token
-    user = decode_access_token(raw_token) if raw_token else None
-    effective_uid = user.user_id if user else ""
+    effective_uid = ""
+    effective_sid = ""
+    if raw_token:
+        verified = verify_token_session(db, raw_token, settings, rt)
+        if verified is None:
+            try:
+                await websocket.send_json(
+                    {"type": "force_logout", "reason": "登录状态已失效，请重新登录"}
+                )
+                await websocket.close(code=4001)
+            except Exception:
+                pass
+            return
+        user, _ver, effective_sid = verified
+        effective_uid = user.user_id
+        record_user_activity(db, effective_uid, rt=rt, settings=settings)
 
     session_info = _detect_ashare_session()
     await websocket.send_json(
@@ -160,32 +208,57 @@ async def intraday_flash_ws(
     )
 
     quotes, flashes = _load_real_snapshot_feed(db, effective_uid)
-    pubsub_task = asyncio.create_task(_pubsub_forwarder(websocket, effective_uid))
+    force_closed = asyncio.Event()
+    pubsub_task = asyncio.create_task(
+        _pubsub_forwarder(websocket, effective_uid, effective_sid, force_closed)
+    )
     step = 0
     rules_evaluated_once = False
     try:
-        while True:
-            try:
-                raw_msg = await asyncio.wait_for(websocket.receive_text(), timeout=4.0)
-                msg = json.loads(raw_msg)
-                if msg.get("type") == "ping":
-                    await websocket.send_json({"type": "pong", "ts": datetime.now(UTC).isoformat()})
-                    continue
-                if msg.get("type") in ("set_replay", "set_simulate"):
-                    replay = bool(msg.get("replay", False))
-                    await websocket.send_json(
-                        {
-                            "type": "session_status",
-                            **_detect_ashare_session(),
-                            "mode": "replay" if replay else "snapshot",
-                            "synthetic_ticks": False,
-                        }
-                    )
-                    continue
-            except TimeoutError:
-                pass
-            except json.JSONDecodeError:
-                pass
+        while not force_closed.is_set():
+            receive_task = asyncio.create_task(websocket.receive_text())
+            close_task = asyncio.create_task(force_closed.wait())
+            done, pending = await asyncio.wait(
+                {receive_task, close_task},
+                timeout=4.0,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for t in pending:
+                t.cancel()
+                try:
+                    await t
+                except BaseException:
+                    pass
+
+            for t in done:
+                if not t.cancelled():
+                    _ = t.exception()
+
+            if force_closed.is_set() or close_task in done:
+                return
+
+            if receive_task in done:
+                try:
+                    raw_msg = receive_task.result()
+                    msg = json.loads(raw_msg)
+                    if msg.get("type") == "ping":
+                        if effective_uid:
+                            record_user_activity(db, effective_uid, rt=rt, settings=settings)
+                        await websocket.send_json({"type": "pong", "ts": datetime.now(UTC).isoformat()})
+                        continue
+                    if msg.get("type") in ("set_replay", "set_simulate"):
+                        replay = bool(msg.get("replay", False))
+                        await websocket.send_json(
+                            {
+                                "type": "session_status",
+                                **_detect_ashare_session(),
+                                "mode": "replay" if replay else "snapshot",
+                                "synthetic_ticks": False,
+                            }
+                        )
+                        continue
+                except json.JSONDecodeError:
+                    pass
 
             # Strictly anchor ticks to real stored prices (zero synthetic sine-wave distortion)
             ticks: list[dict[str, Any]] = []

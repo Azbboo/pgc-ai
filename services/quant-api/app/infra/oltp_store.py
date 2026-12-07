@@ -31,6 +31,31 @@ OLTP_TABLES: frozenset[str] = frozenset(
         "strategy_versions",
         "strategy_evolution_proposals",
         "sync_job_runs",
+        "us_universe_symbols",
+        "us_option_strategies",
+        "us_option_positions",
+        "login_events",
+        "audit_logs",
+        "membership_plans",
+        "user_memberships",
+        "membership_ledger",
+        "redemption_codes",
+        "user_quota_overrides",
+        "announcements",
+        "announcement_reads",
+        "platform_settings",
+        "ai_usage_events",
+        "intel_raw_items",
+        "intel_agent_catalysts",
+        "intel_agent_picks",
+        "user_trading_profiles",
+        "user_agent_sync_log",
+        "agent_daily_briefs",
+        "agent_sessions",
+        "agent_runs",
+        "agent_proposals",
+        "agent_decision_ledger",
+        "agent_episodic_memories",
     }
 )
 
@@ -44,7 +69,7 @@ _OLTP_CONFLICT_KEYS: dict[str, tuple[str, ...]] = {
     "users": ("user_id",),
     "refresh_tokens": ("token_id",),
     "user_risk_book": ("user_id",),
-    "user_watchlists": ("user_id", "symbol"),
+    "user_watchlists": ("user_id", "market", "symbol"),
     "monitor_rules": ("rule_id",),
     "agent_messages": ("msg_id",),
     "user_research_pool": ("pool_id",),
@@ -54,6 +79,31 @@ _OLTP_CONFLICT_KEYS: dict[str, tuple[str, ...]] = {
     "strategy_versions": ("version_id",),
     "strategy_evolution_proposals": ("proposal_id",),
     "sync_job_runs": ("job_id",),
+    "us_universe_symbols": ("symbol",),
+    "us_option_strategies": ("strategy_id",),
+    "us_option_positions": ("position_id",),
+    "login_events": ("event_id",),
+    "audit_logs": ("log_id",),
+    "membership_plans": ("plan_code",),
+    "user_memberships": ("user_id",),
+    "membership_ledger": ("ledger_id",),
+    "redemption_codes": ("code_id",),
+    "user_quota_overrides": ("override_id",),
+    "announcements": ("announcement_id",),
+    "announcement_reads": ("user_id", "announcement_id"),
+    "platform_settings": ("setting_key",),
+    "ai_usage_events": ("usage_id",),
+    "intel_raw_items": ("item_id",),
+    "intel_agent_catalysts": ("catalyst_id",),
+    "intel_agent_picks": ("pick_id",),
+    "user_trading_profiles": ("user_id",),
+    "user_agent_sync_log": ("sync_id",),
+    "agent_daily_briefs": ("brief_id",),
+    "agent_sessions": ("session_id",),
+    "agent_runs": ("run_id",),
+    "agent_proposals": ("proposal_id",),
+    "agent_decision_ledger": ("decision_id",),
+    "agent_episodic_memories": ("memory_id",),
 }
 
 _INSERT_OR_REPLACE_RE = re.compile(
@@ -179,6 +229,18 @@ class PostgresOLTPStore:
             result = conn.execute(text(pg_sql), binds)
             return result.scalar()
 
+    def execute_returning_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
+        pg_sql, binds = translate_duckdb_sql_to_postgres(sql, params)
+        with self._engine.begin() as conn:
+            result = conn.execute(text(pg_sql), binds)
+            if not result.returns_rows:
+                return []
+            return [dict(r._mapping) for r in result.fetchall()]
+
+    def execute_returning_one(self, sql: str, params: Sequence[Any] | None = None) -> dict[str, Any] | None:
+        rows = self.execute_returning_dicts(sql, params)
+        return rows[0] if rows else None
+
     def close(self) -> None:
         self._engine.dispose()
 
@@ -208,6 +270,12 @@ class DualLayerStorageClient:
 
     def fetch_scalar(self, sql: str, params: Sequence[Any] | None = None) -> Any:
         return self._target(sql).fetch_scalar(sql, params)
+
+    def execute_returning_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
+        return self._target(sql).execute_returning_dicts(sql, params)
+
+    def execute_returning_one(self, sql: str, params: Sequence[Any] | None = None) -> dict[str, Any] | None:
+        return self._target(sql).execute_returning_one(sql, params)
 
     def close(self) -> None:
         try:

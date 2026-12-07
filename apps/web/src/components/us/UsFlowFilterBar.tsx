@@ -1,0 +1,194 @@
+"use client";
+
+import type { UsFlowSentimentFilter, UsFlowTagFilter } from "@/lib/usLabHelpers";
+import { OptionTermTooltip } from "./OptionTermTooltip";
+
+const MIN_PREMIUM_OPTIONS = [
+  { value: 0, label: "全部权利金" },
+  { value: 50_000, label: "$5万+" },
+  { value: 100_000, label: "$10万+" },
+  { value: 500_000, label: "$50万+" },
+  { value: 1_000_000, label: "$100万+" },
+];
+
+const FLOW_TAG_OPTIONS: Array<{ id: UsFlowTagFilter; label: string }> = [
+  { id: "ALL", label: "全部类型" },
+  { id: "SWEEP", label: "Sweep" },
+  { id: "BLOCK", label: "Block" },
+  { id: "UNUSUAL_VOL", label: "异常放量" },
+  { id: "SNAPSHOT_SPIKE", label: "快照脉冲" },
+];
+
+interface UsFlowFilterBarProps {
+  underlying: string;
+  setUnderlying: (val: string) => void;
+  universeSymbols: string[];
+  minPremium: number;
+  setMinPremium: (val: number) => void;
+  sentiment: UsFlowSentimentFilter;
+  setSentiment: (val: UsFlowSentimentFilter) => void;
+  minDteInput: string;
+  setMinDteInput: (val: string) => void;
+  maxDteInput: string;
+  setMaxDteInput: (val: string) => void;
+  volGtOiOnly: boolean;
+  setVolGtOiOnly: (updater: (v: boolean) => boolean) => void;
+  flowTag: UsFlowTagFilter;
+  setFlowTag: (val: UsFlowTagFilter) => void;
+}
+
+export function UsFlowFilterBar({
+  underlying,
+  setUnderlying,
+  universeSymbols,
+  minPremium,
+  setMinPremium,
+  sentiment,
+  setSentiment,
+  minDteInput,
+  setMinDteInput,
+  maxDteInput,
+  setMaxDteInput,
+  volGtOiOnly,
+  setVolGtOiOnly,
+  flowTag,
+  setFlowTag,
+}: UsFlowFilterBarProps) {
+  return (
+    <div className="panel-card flex shrink-0 flex-wrap items-center gap-2 px-3 py-2 text-[11px]">
+      <label className="flex items-center gap-1.5 text-ink2">
+        <span>标的</span>
+        <select
+          aria-label="标的筛选"
+          value={underlying}
+          onChange={(e) => setUnderlying(e.target.value)}
+          className="font-mono-num rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+        >
+          <option value="ALL">全部标的</option>
+          {universeSymbols.map((sym) => (
+            <option key={sym} value={sym}>
+              {sym}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex items-center gap-1.5 text-ink2">
+        <span>最小权利金</span>
+        <select
+          aria-label="最小权利金筛选"
+          value={String(minPremium)}
+          onChange={(e) => setMinPremium(Number(e.target.value) || 0)}
+          className="font-mono-num rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+        >
+          {MIN_PREMIUM_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex items-center gap-1.5 text-ink2">
+        <span>方向</span>
+        <select
+          aria-label="方向情绪筛选"
+          value={sentiment}
+          onChange={(e) => setSentiment(e.target.value as UsFlowSentimentFilter)}
+          className="rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+        >
+          <option value="ALL">全部方向</option>
+          <option value="BULLISH">看涨</option>
+          <option value="BEARISH">看跌</option>
+          <option value="NEUTRAL">中性</option>
+        </select>
+      </label>
+
+      <div className="flex items-center gap-1 text-ink2">
+        <span>
+          <OptionTermTooltip term="DTE" />
+        </span>
+        <input
+          type="number"
+          min={0}
+          step={1}
+          value={minDteInput}
+          onChange={(e) => setMinDteInput(e.target.value)}
+          placeholder="最小"
+          aria-label="最小剩余天数"
+          className="font-mono-num w-14 rounded border border-hairline bg-subtle px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
+        />
+        <span>-</span>
+        <input
+          type="number"
+          min={0}
+          step={1}
+          value={maxDteInput}
+          onChange={(e) => setMaxDteInput(e.target.value)}
+          placeholder="最大"
+          aria-label="最大剩余天数"
+          className="font-mono-num w-14 rounded border border-hairline bg-subtle px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            setMinDteInput("0");
+            setMaxDteInput("0");
+          }}
+          className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] hover:border-optic hover:text-ink1"
+        >
+          0DTE
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMinDteInput("0");
+            setMaxDteInput("7");
+          }}
+          className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] hover:border-optic hover:text-ink1"
+        >
+          7日内
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMinDteInput("");
+            setMaxDteInput("");
+          }}
+          className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] hover:border-optic hover:text-ink1"
+        >
+          不限
+        </button>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setVolGtOiOnly((v) => !v)}
+        className={`rounded border px-2 py-1 text-[11px] font-semibold transition-colors ${
+          volGtOiOnly
+            ? "border-gold/60 bg-gold/15 text-gold"
+            : "border-hairline bg-subtle text-ink2 hover:text-ink1"
+        }`}
+      >
+        <OptionTermTooltip term="Vol" /> &gt; <OptionTermTooltip term="OI" />
+      </button>
+
+      <div className="flex items-center gap-1 rounded border border-hairline bg-subtle/60 p-0.5">
+        {FLOW_TAG_OPTIONS.map((tag) => (
+          <button
+            key={tag.id}
+            type="button"
+            onClick={() => setFlowTag(tag.id)}
+            className={`rounded px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+              flowTag === tag.id
+                ? "bg-panel font-semibold text-optic shadow-sm"
+                : "text-ink2 hover:text-ink1"
+            }`}
+          >
+            {tag.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

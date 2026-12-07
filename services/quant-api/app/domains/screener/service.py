@@ -4,13 +4,64 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.services.research_pool_service import list_research_pool
+from app.domains.audit.logger import write_audit_log
+from app.services.research_pool_service import add_and_analyze_pool, list_research_pool
+from app.services.strategy_evolution_service import audit_user_battle_plan
 from app.storage.duckdb_client import DuckDBClient
+
+
+def audit_research_pool(db: DuckDBClient, user_id: str) -> dict[str, Any]:
+    updated = audit_user_battle_plan(db, user_id=user_id)
+    write_audit_log(
+        db,
+        category="user_action",
+        action="research_pool_update",
+        actor_user_id=user_id,
+        resource_type="research_pool",
+        resource_id=user_id,
+        detail={"op": "audit", "audited_count": updated},
+    )
+    return {"audited": updated, "items": list_research_pool(db, user_id)}
+
+
+def reanalyze_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
+    existing = list_research_pool(db, user_id)
+    if not existing:
+        return []
+    syms: list[str] = []
+    for item in existing:
+        syms.append(str(item["symbol"]))
+        add_and_analyze_pool(
+            db,
+            user_id,
+            symbols=[item["symbol"]],
+            source_tag=item["source_tag"],
+            emit_audit=False,
+        )
+    write_audit_log(
+        db,
+        category="user_action",
+        action="research_pool_update",
+        actor_user_id=user_id,
+        resource_type="research_pool",
+        resource_id=",".join(syms)[:64],
+        detail={"op": "reanalyze", "symbols": syms},
+    )
+    return list_research_pool(db, user_id)
 
 
 def remove_research_pool_entry(db: DuckDBClient, user_id: str, pool_id: str) -> list[dict[str, Any]]:
     db.execute(
         "DELETE FROM user_research_pool WHERE pool_id = ? AND user_id = ?",
         [pool_id, user_id],
+    )
+    write_audit_log(
+        db,
+        category="user_action",
+        action="research_pool_update",
+        actor_user_id=user_id,
+        resource_type="research_pool",
+        resource_id=pool_id,
+        detail={"op": "delete"},
     )
     return list_research_pool(db, user_id)

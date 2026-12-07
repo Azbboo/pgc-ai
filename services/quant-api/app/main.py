@@ -12,9 +12,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.auth.security import ensure_bootstrap_admin, ensure_demo_user
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import close_shared_meoz_adapter
+from app.connectors.us_market.massive_adapter import close_shared_massive_adapter
+from app.domains.membership.plans_service import ensure_default_plans_seeded
 from app.domains.registry import register_domain_routers
+from app.domains.us_options.universe_service import ensure_us_universe_seeded
 from app.infra.redis_client import reset_redis_runtime
 from app.services.intel_service import IntelBackgroundScheduler, ensure_intel_baseline_if_empty
+from app.services.llm_config_service import load_persisted_llm_config
 from app.services.market_data_service import ensure_starter_directory, sync_full_ashare_directory
 from app.services.monitor_service import ensure_demo_monitor_rules
 from app.services.screener_service import ensure_screener_window
@@ -24,6 +28,7 @@ from app.services.strategy_evolution_service import (
 )
 from app.storage.duckdb_client import DuckDBClient, init_db_for_settings
 from app.storage.seed_loader import seed_database_if_empty
+from app.storage.us_duckdb_client import reset_us_duckdb_singleton
 
 
 def _background_hydrate_real_market(db: DuckDBClient, settings: Settings) -> None:
@@ -43,12 +48,15 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     settings.validate_security_posture()
     db = init_db_for_settings(settings)
+    ensure_default_plans_seeded(db)
+    load_persisted_llm_config(db)
     ensure_bootstrap_admin(db, settings)
     if settings.pgc_env == "development":
         demo_user = ensure_demo_user(db)
         ensure_demo_monitor_rules(db, demo_user.user_id)
     ensure_starter_directory(db)
     ensure_default_strategy_versions(db)
+    ensure_us_universe_seeded(db)
     intel_scheduler: IntelBackgroundScheduler | None = None
     strategy_scheduler: StrategyEvolutionScheduler | None = None
     if settings.has_meoz_api_key():
@@ -77,6 +85,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if strategy_scheduler is not None:
             strategy_scheduler.stop()
         close_shared_meoz_adapter()
+        close_shared_massive_adapter()
+        reset_us_duckdb_singleton(None)
         reset_redis_runtime(None)
 
 

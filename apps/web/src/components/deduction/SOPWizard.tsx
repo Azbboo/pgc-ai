@@ -13,11 +13,13 @@ import {
   Swords,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { api } from "@/lib/api";
 import { copyTextSafe, fmtPct, fmtPrice } from "@/lib/formatters";
+import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
-import type { PlayScriptData } from "@/types/terminal";
+import type { AgentPickItem, PlayScriptData } from "@/types/terminal";
 
 const REGIME_PRESETS = [
   "高潮次日强分歧·去弱留强（控仓<=50%，严禁追高开一致后排）",
@@ -51,11 +53,16 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
 
   const [aiDraft, setAiDraft] = useState("");
   const [generating, setGenerating] = useState(false);
+  const [aiReviewPicks, setAiReviewPicks] = useState<AgentPickItem[]>([]);
 
   // Reset custom AI draft when switching review date so the new day's real script shows immediately
   useEffect(() => {
     setAiDraft("");
-  }, [tradeDate]);
+    tradingAgentApi
+      .getReviewPicks(tradeDate, accessToken)
+      .then((res) => setAiReviewPicks(res.items ?? []))
+      .catch(() => setAiReviewPicks([]));
+  }, [tradeDate, accessToken]);
 
   const buildPlanText = () => {
     if (aiDraft.trim()) return aiDraft;
@@ -196,6 +203,49 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
           </button>
         </div>
       </div>
+
+      {/* Non-clobbering AI Tomorrow Picks Strip (synced from 17:30 postmarket Agent) */}
+      {aiReviewPicks.length > 0 && (
+        <div className="panel-card space-y-1.5 border border-optic/30 bg-optic/5 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1 text-[11px] font-bold text-optic">
+              <Sparkles className="h-3 w-3" />
+              情报研判 · 明日备选待审（{aiReviewPicks.length} 只，不覆盖已锁槽位）
+            </span>
+            <Link href="/agent?mode=intel" className="text-[10px] text-optic hover:underline">
+              打开作战室 ➔
+            </Link>
+          </div>
+          <div className="space-y-1">
+            {aiReviewPicks.slice(0, 4).map((pk) => (
+              <div
+                key={pk.pick_id}
+                className="flex items-center justify-between gap-2 rounded-md border border-hairline bg-panel px-2 py-1 text-[10.5px]"
+              >
+                <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => selectStock(pk.symbol, true)}
+                    className="font-bold text-ink1 hover:text-optic"
+                  >
+                    [{pk.grade}] {pk.name}
+                  </button>
+                  <span className="font-mono-num ml-1.5 text-[10px] text-ink2">
+                    低吸 {fmtPrice(pk.strike_low)}~{fmtPrice(pk.strike_high)} · 止损 {fmtPrice(pk.stop_price)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => addPick(pk.symbol, pk.name)}
+                  className="shrink-0 rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                >
+                  +明日关注
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Instant Veteran Tactical Readout (Zero-Wait Real Data) */}
       {playScript && (

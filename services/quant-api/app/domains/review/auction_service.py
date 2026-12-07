@@ -1,8 +1,17 @@
-"""09:25 Call Auction 3-factor deterministic scenario matching service."""
+"""09:25 Call Auction 3-factor deterministic scenario matching & live anchor auto-fill service."""
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
+from app.config import Settings, get_settings
+from app.domains.market.directory_service import normalize_symbol
+from app.domains.market.radar_service import get_market_auction_map
 from app.schemas import AuctionJudgeRequest, AuctionJudgeResponse
+from app.storage.duckdb_client import DuckDBClient
+from app.utils.math_safe import safe_float
+
+FactorLevel = Literal["strong", "mid", "nuke"]
 
 
 def evaluate_auction_scenario(body: AuctionJudgeRequest) -> AuctionJudgeResponse:
@@ -50,3 +59,77 @@ def evaluate_auction_scenario(body: AuctionJudgeRequest) -> AuctionJudgeResponse
             "对玄学退潮与破位独苗保持零抄底红线",
         ],
     )
+
+
+def compute_live_auction_factors(
+    db: DuckDBClient,
+    *,
+    dragon_symbol: str | None = None,
+    core_symbol: str | None = None,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Auto-infer 09:25 3-factor scenario levels from real auction quotes of Space Dragon & Capacity Core."""
+    cfg = settings or get_settings()
+    auc_map = get_market_auction_map(db, symbols=None, settings=cfg)
+
+    d_sym = normalize_symbol(dragon_symbol or "").upper() if dragon_symbol else ""
+    c_sym = normalize_symbol(core_symbol or "").upper() if core_symbol else ""
+
+    dragon_auc = auc_map.get(d_sym) if d_sym else None
+    core_auc = auc_map.get(c_sym) if c_sym else None
+
+    # Factor 1: Space Dragon open gap
+    high_leader_open: FactorLevel = "mid"
+    if dragon_auc is not None:
+        dp = safe_float(dragon_auc.get("aucPct"), 0.0)
+        if dp >= 4.5:
+            high_leader_open = "strong"
+        elif dp <= -3.5:
+            high_leader_open = "nuke"
+        else:
+            high_leader_open = "mid"
+
+    # Factor 2: Capacity Core undertaking
+    core_undertake: FactorLevel = "mid"
+    if core_auc is not None:
+        cp = safe_float(core_auc.get("aucPct"), 0.0)
+        cs = int(core_auc.get("aucStrength") or 50)
+        if cp >= 1.2 or cs >= 68:
+            core_undertake = "strong"
+        elif cp <= -2.5 or cs < 35:
+            core_undertake = "nuke"
+        else:
+            core_undertake = "mid"
+
+    # Factor 3: Estimated full-market turnover (scaled from call-auction turnover or latest market_pulse_daily)
+    total_auc_yi = sum(safe_float(v.get("aucAmtYi"), 0.0) for v in auc_map.values())
+    est_turnover_wan_yi = 0.0
+    if total_auc_yi >= 30.0 and len(auc_map) >= 1000:
+        est_turnover_wan_yi = round((total_auc_yi / 0.0125) / 10000.0, 2)
+    else:
+        latest_t = db.fetch_scalar(
+            "SELECT turnover_yi FROM market_pulse_daily ORDER BY trade_date DESC LIMIT 1"
+        )
+        est_turnover_wan_yi = round(safe_float(latest_t, 16500.0) / 10000.0, 2)
+
+    est_turnover: FactorLevel = (
+        "strong" if est_turnover_wan_yi >= 2.0 else ("nuke" if est_turnover_wan_yi < 1.4 else "mid")
+    )
+
+    judge = evaluate_auction_scenario(
+        AuctionJudgeRequest(
+            high_leader_open=high_leader_open,
+            core_undertake=core_undertake,
+            est_turnover=est_turnover,
+        )
+    )
+    return {
+        "auto_detected": bool(dragon_auc or core_auc),
+        "high_leader_open": high_leader_open,
+        "core_undertake": core_undertake,
+        "est_turnover": est_turnover,
+        "est_turnover_wan_yi": est_turnover_wan_yi,
+        "dragon_auc": dragon_auc,
+        "core_auc": core_auc,
+        "scenario": judge.model_dump(),
+    }

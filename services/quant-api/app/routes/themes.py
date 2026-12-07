@@ -14,7 +14,7 @@ router = APIRouter(prefix="/themes", tags=["themes"])
 
 @router.get("/anomalies")
 def get_theme_anomalies(
-    trade_date: str = Query(..., description="ISO date YYYY-MM-DD"),
+    trade_date: str | None = Query(default=None, description="ISO date YYYY-MM-DD"),
     kind: str = Query(default="ALL", pattern="^(ALL|IGNITE|BLEED|LAGGARD|ROTATION)$"),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:

@@ -14,6 +14,8 @@ import {
   PointElement,
   Tooltip,
 } from "chart.js";
+import { getThemeColors } from "@/lib/themeColors";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { OpticTheme, StrategyPerformancePayload } from "@/types/terminal";
 
 Chart.register(
@@ -29,8 +31,6 @@ Chart.register(
   Filler
 );
 
-const PALETTE = ["#f23645", "#f59e0b", "#38bdf8", "#c084fc", "#089981", "#fb7185", "#a78bfa", "#34d399"];
-
 interface StrategyEquityChartProps {
   data: StrategyPerformancePayload;
   opticTheme: OpticTheme;
@@ -39,6 +39,7 @@ interface StrategyEquityChartProps {
 
 /** One-Chart #1-B: Dual-Track 100万 Disciplined Portfolio Equity Race vs Unconstrained & Market Benchmarks. */
 export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: StrategyEquityChartProps) {
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const [mode, setMode] = useState<"disc" | "raw_vs_disc" | "daily_bar">("disc");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
@@ -64,15 +65,17 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
     chartRef.current?.destroy();
     chartRef.current = null;
 
-    const isLight = opticTheme === "daylight";
-    const gridCol = isLight ? "rgba(15,23,42,0.06)" : "rgba(148,163,184,0.085)";
-    const textCol = isLight ? "#475569" : "#94a3b8";
+    const pal = getThemeColors(opticTheme, colorScheme);
+    const palette = [pal.up, pal.gold, pal.optic, pal.purple, pal.down, pal.upLight, "#a78bfa", pal.downLight];
+    const isLight = pal.isLight;
+    const gridCol = pal.grid;
+    const textCol = pal.axisText;
     const tooltipStyle = {
-      backgroundColor: isLight ? "rgba(255,255,255,0.96)" : "rgba(9,13,22,0.95)",
-      borderColor: isLight ? "rgba(15,23,42,0.14)" : "rgba(148,163,184,0.24)",
+      backgroundColor: pal.tooltipBg,
+      borderColor: pal.tooltipBorder,
       borderWidth: 1,
-      titleColor: isLight ? "#0f172a" : "#f1f5f9",
-      bodyColor: isLight ? "#334155" : "#cbd5e1",
+      titleColor: pal.tooltipText,
+      bodyColor: pal.tooltipBody,
       padding: 10,
       cornerRadius: 8,
       boxPadding: 4,
@@ -85,12 +88,12 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
     const discGrad = ctx2d
       ? (() => {
           const g = ctx2d.createLinearGradient(0, 0, 0, 220);
-          g.addColorStop(0, "rgba(242,54,69,0.26)");
-          g.addColorStop(0.75, "rgba(242,54,69,0.04)");
-          g.addColorStop(1, "rgba(242,54,69,0.0)");
+          g.addColorStop(0, pal.upRgba(0.26));
+          g.addColorStop(0.75, pal.upRgba(0.04));
+          g.addColorStop(1, pal.upRgba(0.0));
           return g;
         })()
-      : "rgba(242,54,69,0.10)";
+      : pal.upRgba(0.1);
     const labels = timeline.map((d) => d.slice(5));
 
     const benchMap = new Map(data.benchmark_curve.map((b) => [b.trade_date, b]));
@@ -106,7 +109,7 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
             {
               label: `${focusedSeries.label} 每日精选次日收益(%)`,
               data: vals,
-              backgroundColor: vals.map((v) => (v >= 0 ? "rgba(242,54,69,0.78)" : "rgba(8,153,129,0.78)")),
+              backgroundColor: vals.map((v) => (v >= 0 ? pal.upRgba(0.78) : pal.downRgba(0.78))),
               borderRadius: 3,
             },
           ],
@@ -162,7 +165,7 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
             {
               label: `${focusedSeries.label} · 100万情绪控仓版(%)`,
               data: discArr,
-              borderColor: "#f23645",
+              borderColor: pal.up,
               backgroundColor: discGrad,
               borderWidth: 2.4,
               fill: true,
@@ -173,7 +176,7 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
             {
               label: `${focusedSeries.label} · 无风控满仓版(%)`,
               data: rawArr,
-              borderColor: "#f59e0b",
+              borderColor: pal.gold,
               borderWidth: 1.8,
               borderDash: [4, 3],
               pointRadius: 0,
@@ -229,7 +232,7 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
         return {
           label: ser.label,
           data: vals,
-          borderColor: PALETTE[idx % PALETTE.length],
+          borderColor: palette[idx % palette.length],
           borderWidth: isFocused ? 2.8 : isShadow ? 1.8 : 1.7,
           borderDash: isShadow ? [5, 3] : [],
           pointRadius: 0,
@@ -287,7 +290,7 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
       chartRef.current?.destroy();
       chartRef.current = null;
     };
-  }, [data, timeline, mode, focusedStrategyId, focusedSeries, opticTheme]);
+  }, [data, timeline, mode, focusedStrategyId, focusedSeries, opticTheme, colorScheme]);
 
   return (
     <div className="panel-card flex flex-col p-3">
@@ -306,7 +309,7 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
             onClick={() => setMode("disc")}
             className={`rounded px-2 py-0.5 font-medium ${mode === "disc" ? "bg-panel text-ink1 font-semibold" : "text-ink2 hover:text-ink1"}`}
           >
-            6策略赛马
+            7策略赛马
           </button>
           <button
             type="button"

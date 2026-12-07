@@ -108,6 +108,7 @@ export function HotmoneyFlowMapPanel({
       await exportFlowMapSvgToPng({
         svgEl,
         opticTheme,
+        colorScheme: useTerminalStore.getState().colorScheme,
         tradeDate: data.trade_date,
         emotionHeader,
       });

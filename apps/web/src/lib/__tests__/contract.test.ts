@@ -4,6 +4,8 @@ import {
   API_CONTRACT_VERSION,
   type ApiAgentConfigResponse,
   type ApiAuthTokenResponse,
+  type ApiOptionStrategyDraft,
+  type ApiUsPositionsListResponse,
   type ApiWatchlistPayloadResponse,
   type paths,
 } from "@pgc-ai/api-contract";
@@ -15,11 +17,20 @@ describe("@pgc-ai/api-contract generated types & manifest", () => {
     expect(API_CONTRACT_PATHS).toContain("/api/v1/auth/login");
     expect(API_CONTRACT_PATHS).toContain("/api/v1/strategy/arena");
     expect(API_CONTRACT_PATHS).toContain("/api/v1/review/hotmoney-panoramic");
+    expect(API_CONTRACT_PATHS).toContain("/api/v1/us/universe");
+    expect(API_CONTRACT_PATHS).toContain("/api/v1/us/quotes/{symbol}");
+    expect(API_CONTRACT_PATHS).toContain("/api/v1/us/options/{underlying}/chain");
+    expect(API_CONTRACT_PATHS).toContain("/api/v1/us/options/{underlying}/structure");
+    expect(API_CONTRACT_PATHS).toContain("/api/v1/us/flow");
+    expect(API_CONTRACT_PATHS).toContain("/api/v1/us/lab/simulate");
+    expect(API_CONTRACT_PATHS).toContain("/api/v1/us/positions");
+    expect(API_CONTRACT_PATHS).toContain("/api/v1/us/monitor/rules");
+    expect(API_CONTRACT_PATHS).toContain("/api/v1/us/copilot/strategy-draft");
     expect(API_CONTRACT_PATHS).not.toContain("/api/v1/stocks/pool");
     expect(API_CONTRACT_PATHS).not.toContain("/api/v1/overview/snapshot");
   });
 
-  it("matches generated schema types for auth, watchlist, and agent config", () => {
+  it("matches generated schema types for auth, watchlist, agent config, and US options", () => {
     const authRes: ApiAuthTokenResponse = {
       access_token: "tok",
       token_type: "bearer",
@@ -37,6 +48,43 @@ describe("@pgc-ai/api-contract generated types & manifest", () => {
       model: "deepseek-chat",
       engine_mode: "内置量化策略引擎",
     };
+    const usPosRes: ApiUsPositionsListResponse = {
+      positions: [],
+      portfolio_greeks: {
+        net_delta: 0,
+        net_gamma: 0,
+        net_theta: 0,
+        net_vega: 0,
+        total_unrealized_pnl: 0,
+      },
+    };
+    const draftSample: ApiOptionStrategyDraft = {
+      draft_id: "d1",
+      underlying: "NVDA",
+      underlying_symbol: "NVDA",
+      spot_price: 145,
+      strategy_name: "牛市看涨价差",
+      strategy_type: "BULL_CALL_SPREAD",
+      market_view: "温和看涨",
+      rationale: "GEX 支撑良好",
+      legs: [
+        {
+          occ_symbol: "O:NVDA261218C00145000",
+          option_symbol: "O:NVDA261218C00145000",
+          underlying: "NVDA",
+          option_type: "call",
+          side: "BUY",
+          strike: 145,
+          expiration: "2026-12-18",
+          dte: 17,
+          quantity: 1,
+          contracts: 1,
+          entry_price: 5.42,
+          ref_price: 5.42,
+          iv: 0.44,
+        },
+      ],
+    };
     type HealthResp = paths["/api/v1/health"]["get"]["response"];
     const healthSample: HealthResp = {
       status: "ok",
@@ -49,6 +97,8 @@ describe("@pgc-ai/api-contract generated types & manifest", () => {
     expect(authRes.user.role).toBe("trader");
     expect(wlRes.items[0].symbol).toBe("600410.SH");
     expect(cfgRes.llm_configured).toBe(false);
+    expect(usPosRes.portfolio_greeks.net_delta).toBe(0);
+    expect(draftSample.legs[0].occ_symbol).toBe("O:NVDA261218C00145000");
     expect(healthSample.status).toBe("ok");
   });
 });

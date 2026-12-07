@@ -1,0 +1,32 @@
+[
+  {
+    "ev": "status",
+    "status": "connected",
+    "message": "Connected Successfully"
+  },
+  {
+    "ev": "status",
+    "status": "auth_success",
+    "message": "authenticated"
+  },
+  {
+    "ev": "T",
+    "sym": "O:NVDA261218C00150000",
+    "p": 3.15,
+    "s": 250,
+    "x": 302,
+    "c": [209, 232],
+    "t": 1764604805000
+  },
+  {
+    "ev": "Q",
+    "sym": "O:NVDA261218C00150000",
+    "bp": 3.10,
+    "bs": 40,
+    "ap": 3.15,
+    "as": 120,
+    "bx": 302,
+    "ax": 302,
+    "t": 1764604805100
+  }
+]

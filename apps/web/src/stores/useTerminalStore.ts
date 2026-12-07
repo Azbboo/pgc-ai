@@ -1,7 +1,8 @@
 "use client";
 
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { registerSessionHandlers } from "@/lib/httpClient";
 import { createLayoutSlice, type LayoutSlice } from "./slices/layoutSlice";
 import {
   createNavigationSlice,
@@ -10,14 +11,70 @@ import {
   type ReviewLeftTab,
   type ReviewRightTab,
 } from "./slices/navigationSlice";
+import {
+  createUsOptionsSlice,
+  type UsCycleFilter,
+  type UsKlinePeriod,
+  type UsLabDraftState,
+  type UsOptionsSlice,
+  type UsRightTab,
+} from "./slices/usOptionsSlice";
 import { createWorkstationSlice, type WorkstationSlice } from "./slices/workstationSlice";
-import { useAuthStore } from "./useAuthStore";
-import { useRealtimeTickStore, type TickFlashInfo } from "./useRealtimeTickStore";
+import {
+  hasSessionHint,
+  PGC_SESSION_HINT_KEY,
+  setSessionHint,
+  useAuthStore,
+} from "./useAuthStore";
+import {
+  useRealtimeTickStore,
+  type TickFlashInfo,
+  type UsDelayMeta,
+  type UsRuleAlertItem,
+  type UsSessionStatus,
+} from "./useRealtimeTickStore";
 
-export type { QuickViewQueueContext, ReviewLeftTab, ReviewRightTab, TickFlashInfo };
-export { useAuthStore, useRealtimeTickStore };
+export type {
+  QuickViewQueueContext,
+  ReviewLeftTab,
+  ReviewRightTab,
+  TickFlashInfo,
+  UsCycleFilter,
+  UsDelayMeta,
+  UsKlinePeriod,
+  UsLabDraftState,
+  UsRightTab,
+  UsRuleAlertItem,
+  UsSessionStatus,
+};
+export {
+  hasSessionHint,
+  PGC_SESSION_HINT_KEY,
+  setSessionHint,
+  useAuthStore,
+  useRealtimeTickStore,
+};
 
-export type TerminalStore = NavigationSlice & LayoutSlice & WorkstationSlice;
+export type TerminalStore = NavigationSlice & LayoutSlice & WorkstationSlice & UsOptionsSlice;
+
+const noopStorage: StateStorage = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+};
+
+function resolveSafeLocalStorage(): StateStorage {
+  if (typeof window === "undefined") return noopStorage;
+  try {
+    const ls = window.localStorage;
+    if (ls && typeof ls.getItem === "function" && typeof ls.setItem === "function") {
+      return ls;
+    }
+  } catch {
+    // ignore restricted storage
+  }
+  return noopStorage;
+}
 
 /**
  * Primary UI & workstation state store composed from focused slices.
@@ -30,11 +87,14 @@ export const useTerminalStore = create<TerminalStore>()(
       ...createNavigationSlice(...args),
       ...createLayoutSlice(...args),
       ...createWorkstationSlice(...args),
+      ...createUsOptionsSlice(...args),
     }),
     {
       name: "pgc-ai-workstation-v4",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => resolveSafeLocalStorage()),
       partialize: (s) => ({
+        marketMode: s.marketMode,
+        colorScheme: s.colorScheme,
         opticTheme: s.opticTheme,
         visualStyle: s.visualStyle,
         klinePeriod: s.klinePeriod,
@@ -53,6 +113,7 @@ export const useTerminalStore = create<TerminalStore>()(
         compareSymbol: s.compareSymbol,
         recentSymbols: s.recentSymbols,
         activeSymbol: s.activeSymbol,
+        usSelectedSymbol: s.usSelectedSymbol,
       }),
     }
   )
@@ -62,5 +123,9 @@ export const useTerminalStore = create<TerminalStore>()(
 export function performLocalLogout(): void {
   useAuthStore.getState().clearAuth();
   useTerminalStore.getState().resetUserPortfolio();
+  useTerminalStore.getState().resetUsUserPortfolio();
   useRealtimeTickStore.getState().clearRuleAlerts();
+  useRealtimeTickStore.getState().clearUsRuleAlerts();
 }
+
+registerSessionHandlers(performLocalLogout);

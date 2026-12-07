@@ -47,7 +47,11 @@ def test_full_market_search_by_pinyin_and_multi_period_kline(v3_client) -> None:
         assert len(d["chip_bins"]) == 16
         assert "dif" in d["bars"][-1] and "macd" in d["bars"][-1] and "ma60" in d["bars"][-1]
 
-    assert len(client.get("/api/v1/market/auction-scan").json()) >= 5
+    auc_items = client.get("/api/v1/market/auction-scan").json()
+    assert len(auc_items) >= 5
+    assert all(isinstance(x.get("aucStrength"), int) and 0 <= x["aucStrength"] <= 100 for x in auc_items)
+    strengths = [x["aucStrength"] for x in auc_items]
+    assert strengths == sorted(strengths, reverse=True)
     assert len(client.get("/api/v1/market/limit-radar").json()) >= 5
 
 
@@ -58,6 +62,16 @@ def test_watchlist_monitor_rules_and_trigger_engine(v3_client) -> None:
     tok = reg.json()["access_token"]
     uid = reg.json()["user"]["user_id"]
     hdr = {"Authorization": f"Bearer {tok}"}
+
+    # GET watchlist first initializes default seeded watchlist items with real quote + auction strength
+    wl_init = client.get("/api/v1/watchlist", headers=hdr)
+    assert wl_init.status_code == 200
+    priced_wl = [x for x in wl_init.json()["items"] if x.get("price") is not None]
+    assert len(priced_wl) >= 1
+    for item in priced_wl:
+        assert isinstance(item.get("aucStrength"), int)
+        assert 0 <= item["aucStrength"] <= 100
+        assert item.get("aucSignal") in ("极强抢筹", "竞价偏强", "平开承接", "竞价偏弱", "竞价核警")
 
     # Add 贵州茅台 to watchlist
     wl_add = client.post("/api/v1/watchlist", headers=hdr, json={"symbol": "600519", "group_name": "核心观察"})
@@ -147,3 +161,23 @@ def test_three_stock_ai_agents_and_zero_key_leak(v3_client) -> None:
     rev = client.post("/api/v1/agents/daily-review", headers=hdr)
     assert rev.status_code == 200
     assert "明日交易计划" in rev.json()["content"]
+
+
+def test_auction_strength_formula_monotonic_and_nan_safe() -> None:
+    from app.domains.market.auction_strength import compute_auction_strength
+
+    strong = compute_auction_strength(auc_pct=5.2, auc_amt_yi=1.2, auc_vol_ratio=4.5, auc_to_pre_vol_pct=4.2)
+    flat = compute_auction_strength(auc_pct=0.0, auc_amt_yi=0.05, auc_vol_ratio=1.0, auc_to_pre_vol_pct=0.4)
+    nuke = compute_auction_strength(auc_pct=-5.5, auc_amt_yi=1.5, auc_vol_ratio=5.0, auc_to_pre_vol_pct=4.0)
+    nan_safe = compute_auction_strength(
+        auc_pct=float("nan"),
+        auc_amt_yi=float("inf"),
+        auc_vol_ratio=float("nan"),
+        auc_to_pre_vol_pct=0.0,
+    )
+
+    assert strong.score >= 80 and strong.signal == "极强抢筹"
+    assert 45 <= flat.score <= 60 and flat.signal == "平开承接"
+    assert nuke.score < 30 and nuke.signal == "竞价核警"
+    assert strong.score > flat.score > nuke.score
+    assert 0 <= nan_safe.score <= 100

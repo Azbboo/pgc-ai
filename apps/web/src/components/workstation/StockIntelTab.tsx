@@ -10,10 +10,12 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import Link from "next/link";
 import { api } from "@/lib/api";
-import { fmtPct } from "@/lib/formatters";
+import { fmtPct, fmtPrice } from "@/lib/formatters";
+import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
-import type { IntelLhbSeat, IntelStockDossier } from "@/types/terminal";
+import type { IntelLhbSeat, IntelStockDossier, StockAgentVerdictPayload } from "@/types/terminal";
 
 function crowdingBadgeCls(tone: string) {
   if (tone === "up") return "border-up/50 bg-up/15 text-up";
@@ -53,6 +55,7 @@ export function StockIntelTab({
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const [dossier, setDossier] = useState<IntelStockDossier | null>(null);
+  const [agentVerdict, setAgentVerdict] = useState<StockAgentVerdictPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -64,6 +67,10 @@ export function StockIntelTab({
       .then(setDossier)
       .catch(() => {})
       .finally(() => setLoading(false));
+    tradingAgentApi
+      .getStockVerdict(activeSymbol, accessToken)
+      .then(setAgentVerdict)
+      .catch(() => setAgentVerdict(null));
   }, [activeSymbol, accessToken]);
 
   useEffect(() => {
@@ -161,6 +168,39 @@ export function StockIntelTab({
           </button>
         </div>
       </div>
+
+      {/* Latest Intelligence Agent Verdict & Evidence Card */}
+      {agentVerdict?.has_verdict && agentVerdict.pick && (
+        <div className="panel-card space-y-1.5 border border-optic/35 bg-optic/5 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="rounded bg-optic/20 px-1.5 py-0.5 text-[10px] font-bold text-optic">
+                情报研判 · {agentVerdict.pick.grade}级
+              </span>
+              <span className="font-mono-num text-[10px] text-ink2">
+                低吸 {fmtPrice(agentVerdict.pick.strike_low)}~{fmtPrice(agentVerdict.pick.strike_high)} · 止损{" "}
+                {fmtPrice(agentVerdict.pick.stop_price)}
+              </span>
+            </div>
+            <Link
+              href={`/agent?mode=advisor&symbol=${encodeURIComponent(activeSymbol)}`}
+              className="text-[10px] font-semibold text-optic hover:underline"
+            >
+              去作战室 ➔
+            </Link>
+          </div>
+          <p className="text-[11px] leading-relaxed text-ink1">{agentVerdict.pick.conviction_summary}</p>
+          {agentVerdict.evidence_items.length > 0 && (
+            <div className="space-y-0.5 border-t border-hairline/70 pt-1 text-[10px] text-ink2">
+              {agentVerdict.evidence_items.slice(0, 2).map((ev) => (
+                <div key={ev.item_id} className="truncate">
+                  [{ev.source_name}] {ev.title}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Card 1: Popularity Crowding & Cross-Check Verdict */}
       <div className="panel-card p-2.5">

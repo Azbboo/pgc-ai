@@ -1,0 +1,64 @@
+{
+  "valid_occ": [
+    {
+      "symbol": "O:SPY261218C00580000",
+      "underlying": "SPY",
+      "expiration": "2026-12-18",
+      "option_type": "call",
+      "strike": 580.0,
+      "length": 20
+    },
+    {
+      "symbol": "O:NVDA261218C00150000",
+      "underlying": "NVDA",
+      "expiration": "2026-12-18",
+      "option_type": "call",
+      "strike": 150.0,
+      "length": 21
+    },
+    {
+      "symbol": "O:GOOGL261218P00185500",
+      "underlying": "GOOGL",
+      "expiration": "2026-12-18",
+      "option_type": "put",
+      "strike": 185.5,
+      "length": 22
+    },
+    {
+      "symbol": "O:BRK.B261218C00450000",
+      "underlying": "BRK.B",
+      "expiration": "2026-12-18",
+      "option_type": "call",
+      "strike": 450.0,
+      "length": 22
+    },
+    {
+      "symbol": "O:ABCDEF261218C00100000",
+      "underlying": "ABCDEF",
+      "expiration": "2026-12-18",
+      "option_type": "call",
+      "strike": 100.0,
+      "length": 23
+    }
+  ],
+  "invalid_occ": [
+    "NVDA261218C00150000",
+    "O:nvda261218C00150000",
+    "O:NVDA261218X00150000",
+    "O:NVDA26121C00150000",
+    "O:NVDA261218C0015000",
+    "O:TOOLONG7261218C00150000",
+    "600519.SH",
+    ""
+  ],
+  "cn_a_symbols": [
+    {"raw": "600519", "expected": "600519.SH"},
+    {"raw": "000001", "expected": "000001.SZ"},
+    {"raw": "300750.SZ", "expected": "300750.SZ"}
+  ],
+  "us_symbols": [
+    {"raw": "nvda", "expected": "NVDA"},
+    {"raw": "SPY", "expected": "SPY"},
+    {"raw": "O:NVDA261218C00150000", "expected": "O:NVDA261218C00150000"}
+  ]
+}

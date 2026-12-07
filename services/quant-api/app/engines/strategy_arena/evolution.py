@@ -180,6 +180,24 @@ def _candidate_mutations_for_strategy(
             )
         )
 
+    elif strategy_id == "broken_board_rebound":
+        p1 = copy.deepcopy(base_params)
+        p1["min_open_pct"] = 2.5
+        p1["max_open_pct"] = 8.0
+        p1["min_break_day_pct"] = 0.0
+        p1["blocked_stages"] = sorted(cur_blocked | {"ebb"})
+        cands.append(
+            (
+                "聚焦断板日收红 + 次日红开 +2.5%~+8.0% 黄金窗口 + 避开退潮",
+                p1,
+                [
+                    {"field": "红开区间", "old": f"+{safe_float(base_params.get('min_open_pct'), 1.5):.1f}%~+{safe_float(base_params.get('max_open_pct'), 8.5):.1f}%", "new": "+2.5%~+8.0%"},
+                    {"field": "断板日最低涨跌", "old": f"{safe_float(base_params.get('min_break_day_pct'), -3.0):+.1f}%", "new": "≥0.0%（仅留红盘断板）"},
+                    {"field": "情绪保护", "old": "未过滤", "new": "退潮期停用"},
+                ],
+            )
+        )
+
     return cands
 
 

@@ -96,20 +96,22 @@ def get_hot_rank_board(
     merged: dict[str, dict[str, Any]] = {}
     for r in raw_rows:
         sym = str(r["symbol"]).upper()
+        raw_rank = max(1, int(r["rank_num"]))
         if sym not in merged:
             merged[sym] = {
                 "symbol": sym,
                 "code": str(r["code"]),
                 "name": str(r["name"]),
-                "rank_num": int(r["rank_num"]),
+                "origin_rank": raw_rank,
                 "rank_change": int(r.get("rank_change") or 0),
                 "heat_score": round(safe_float(r.get("heat_score"), 0.0), 1),
                 "heat_tag": str(r.get("heat_tag") or ""),
                 "sources": [str(r.get("source_label") or r["source"])],
             }
         else:
-            merged[sym]["rank_num"] = min(merged[sym]["rank_num"], int(r["rank_num"]))
+            merged[sym]["origin_rank"] = min(merged[sym]["origin_rank"], raw_rank)
             merged[sym]["rank_change"] = max(merged[sym]["rank_change"], int(r.get("rank_change") or 0))
+            merged[sym]["heat_score"] = max(merged[sym]["heat_score"], round(safe_float(r.get("heat_score"), 0.0), 1))
             lbl = str(r.get("source_label") or r["source"])
             if lbl not in merged[sym]["sources"]:
                 merged[sym]["sources"].append(lbl)
@@ -142,9 +144,12 @@ def get_hot_rank_board(
     ):
         clip_bull_counts[str(cr["sym"])] = int(cr["cnt"] or 0)
 
-    items = sorted(merged.values(), key=lambda x: (x["rank_num"], -x["heat_score"]))[:limit]
+    items = sorted(
+        merged.values(),
+        key=lambda x: (x["origin_rank"], -len(x["sources"]), -x["heat_score"]),
+    )[:limit]
     enriched: list[dict[str, Any]] = []
-    for it in items:
+    for display_idx, it in enumerate(items, start=1):
         sym = it["symbol"]
         q = quote_map.get(sym, {})
         boards = board_map.get(sym, 0)
@@ -157,7 +162,7 @@ def get_hot_rank_board(
         drv = attribute_stock_drivers(symbol=sym, name=it["name"], consec_boards=boards)
 
         verdict = evaluate_crowding_and_resonance(
-            rank_num=it["rank_num"],
+            rank_num=it["origin_rank"],
             rank_change=it["rank_change"],
             pct_chg=pct,
             boards=boards,
@@ -172,7 +177,8 @@ def get_hot_rank_board(
                 "symbol": sym,
                 "code": it["code"],
                 "name": it["name"],
-                "rank_num": it["rank_num"],
+                "rank_num": display_idx,
+                "origin_rank": it["origin_rank"],
                 "rank_change": it["rank_change"],
                 "heat_score": it["heat_score"],
                 "heat_tag": it["heat_tag"],

@@ -16,24 +16,17 @@ import { ArrowLeft, Compass, Flame, LineChart, RefreshCw } from "lucide-react";
 import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
 import { api } from "@/lib/api";
 import { fmtPct } from "@/lib/formatters";
+import { VIEW_LABELS } from "@/lib/routes";
+import { getThemeColors } from "@/lib/themeColors";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type {
   ThemeRadarBoardPayload,
   ThemeRadarDetailPayload,
-  WorkstationView,
 } from "@/types/terminal";
 import { ThemeConstituentsTable } from "./ThemeConstituentsTable";
 import { ThemeQuadrantChart } from "./ThemeQuadrantChart";
 import { ThemeRadarListPane, type ThemeSortKey } from "./ThemeRadarListPane";
 import { ThemeRadarRightPane } from "./ThemeRadarRightPane";
-
-const VIEW_LABELS: Record<WorkstationView, string> = {
-  watch: "实盘看盘",
-  screener: "选股入池",
-  theme: "题材异动",
-  echelon: "连板梯队",
-  review: "盘后复盘",
-};
 
 Chart.register(
   LineController,
@@ -46,11 +39,10 @@ Chart.register(
   Filler
 );
 
-const CURVE_COLORS = ["#f23645", "#38bdf8", "#f59e0b"];
-
 /** Locked 3-Pane Real-Time Theme Wind-Mouth Monitor (全市场题材风口实盘监控). */
 export function ThemeRadarWorkstation() {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const accessToken = useAuthStore((s) => s.accessToken);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
@@ -153,18 +145,19 @@ export function ThemeRadarWorkstation() {
     const curves = detail.intraday.curves;
     if (mins.length === 0 || curves.length === 0) return;
 
-    const isLight = opticTheme === "daylight";
-    const gridCol = isLight ? "rgba(15,23,42,0.06)" : "rgba(148,163,184,0.08)";
-    const txtCol = isLight ? "#475569" : "#94a3b8";
+    const pal = getThemeColors(opticTheme, colorScheme);
+    const curveColors = [pal.up, pal.optic, pal.gold];
+    const gridCol = pal.grid;
+    const txtCol = pal.axisText;
     const ctx2d = canvas.getContext("2d");
     const primaryGrad = ctx2d
       ? (() => {
           const g = ctx2d.createLinearGradient(0, 0, 0, 210);
-          g.addColorStop(0, "rgba(242,54,69,0.24)");
-          g.addColorStop(1, "rgba(242,54,69,0.0)");
+          g.addColorStop(0, pal.upRgba(0.24));
+          g.addColorStop(1, pal.upRgba(0.0));
           return g;
         })()
-      : "rgba(242,54,69,0.08)";
+      : pal.upRgba(0.08);
 
     chartInstRef.current = new Chart(canvas, {
       type: "line",
@@ -173,7 +166,7 @@ export function ThemeRadarWorkstation() {
         datasets: curves.map((c, idx) => ({
           label: c.theme_name,
           data: c.points,
-          borderColor: CURVE_COLORS[idx % CURVE_COLORS.length],
+          borderColor: curveColors[idx % curveColors.length],
           backgroundColor: idx === 0 ? primaryGrad : "transparent",
           borderWidth: idx === 0 ? 2.4 : 1.5,
           borderDash: idx === 0 ? [] : [4, 3],
@@ -195,11 +188,11 @@ export function ThemeRadarWorkstation() {
             labels: { color: txtCol, boxWidth: 12, font: { size: 11 } },
           },
           tooltip: {
-            backgroundColor: isLight ? "rgba(255,255,255,0.96)" : "rgba(9,13,22,0.95)",
-            borderColor: isLight ? "rgba(15,23,42,0.14)" : "rgba(148,163,184,0.24)",
+            backgroundColor: pal.tooltipBg,
+            borderColor: pal.tooltipBorder,
             borderWidth: 1,
-            titleColor: isLight ? "#0f172a" : "#f1f5f9",
-            bodyColor: isLight ? "#334155" : "#cbd5e1",
+            titleColor: pal.tooltipText,
+            bodyColor: pal.tooltipBody,
             padding: 10,
             cornerRadius: 8,
             boxPadding: 4,
@@ -234,7 +227,7 @@ export function ThemeRadarWorkstation() {
         chartInstRef.current = null;
       }
     };
-  }, [detail, opticTheme, centerChartMode]);
+  }, [detail, opticTheme, colorScheme, centerChartMode]);
 
   const handleQuickPool = async (symbol: string, name: string) => {
     try {
@@ -257,7 +250,7 @@ export function ThemeRadarWorkstation() {
   const summary = board?.market_summary;
 
   return (
-    <div className="flex flex-col bg-app lg:h-[calc(100vh-44px)] lg:overflow-hidden">
+    <div className="flex flex-col bg-app lg:h-full lg:min-h-0 lg:overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           {previousView && previousView !== "theme" && (

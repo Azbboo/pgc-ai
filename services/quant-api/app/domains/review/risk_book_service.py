@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.auth.security import ensure_user_risk_book
+from app.domains.audit.logger import write_audit_log
 from app.schemas import ConvertSlotToLogRequest, RiskBookPayload
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
@@ -192,6 +193,15 @@ def save_risk_book(db: DuckDBClient, user_id: str, body: RiskBookPayload) -> dic
             user_id,
         ],
     )
+    write_audit_log(
+        db,
+        category="user_action",
+        action="risk_book_save",
+        actor_user_id=user_id,
+        resource_type="risk_book",
+        resource_id=user_id,
+        detail={"active_slots": sum(1 for s in slots_clean if s.get("symbol")), "trade_logs_count": len(logs_clean)},
+    )
     return load_risk_book(db, user_id)
 
 
@@ -255,5 +265,14 @@ def settle_slot_to_trade_log(
             datetime.now(UTC).replace(tzinfo=None),
             user_id,
         ],
+    )
+    write_audit_log(
+        db,
+        category="user_action",
+        action="risk_book_save",
+        actor_user_id=user_id,
+        resource_type="risk_book",
+        resource_id=f"{user_id}:{slot_idx}",
+        detail={"op": "convert_log", "symbol": new_entry["symbol"], "pnl_pct": pnl_pct},
     )
     return load_risk_book(db, user_id)

@@ -13,7 +13,9 @@ APP_DIR = Path(__file__).resolve().parents[1] / "app"
 
 def test_zero_raw_sql_in_route_handlers() -> None:
     """Enforce AGENTS.md rule: HTTP routes MUST NOT execute raw SQL directly."""
-    sql_call_re = re.compile(r"\.(fetchall_dicts|fetchone_dict|fetch_scalar|execute|executemany)\s*\(")
+    sql_call_re = re.compile(
+        r"\.(fetchall_dicts|fetchone_dict|fetch_scalar|execute|executemany|execute_returning_dicts|execute_returning_one)\s*\("
+    )
     offenders: list[str] = []
     for py_file in sorted((APP_DIR / "routes").glob("*.py")):
         src = py_file.read_text(encoding="utf-8")

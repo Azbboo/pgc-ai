@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, fmtRatio } from "@/lib/formatters";
+import { VIEW_LABELS } from "@/lib/routes";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type {
@@ -33,7 +34,6 @@ import type {
   KlinePeriod,
   KlineRange,
   UniversalKlineResponse,
-  WorkstationView,
 } from "@/types/terminal";
 import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
 import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
@@ -48,14 +48,6 @@ const RiskSandboxCard = dynamic(
   () => import("./RiskSandboxCard").then((m) => m.RiskSandboxCard),
   { ssr: false }
 );
-
-const VIEW_LABELS: Record<WorkstationView, string> = {
-  watch: "实盘看盘",
-  screener: "选股入池",
-  theme: "题材异动",
-  echelon: "连板梯队",
-  review: "盘后复盘",
-};
 
 const PERIODS: Array<{ id: KlinePeriod; label: string }> = [
   { id: "intraday", label: "分时" },

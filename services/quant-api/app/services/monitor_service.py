@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from app.domains.membership.entitlement import get_user_entitlement
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
@@ -22,21 +23,27 @@ RULE_LABELS: dict[str, str] = {
 def ensure_demo_monitor_rules(db: DuckDBClient, user_id: str) -> None:
     if user_id != "user-demo-trader":
         return
-    cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM monitor_rules WHERE user_id = ?", [user_id]) or 0)
+    cnt = int(
+        db.fetch_scalar(
+            "SELECT COUNT(*) FROM monitor_rules WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'",
+            [user_id],
+        )
+        or 0
+    )
     if cnt > 0:
         return
     now = datetime.now(UTC).replace(tzinfo=None)
     demo_rules = [
-        ("rule-demo-1", user_id, "600410.SH", "华胜天成", "PRICE_BELOW", 13.95, "回踩5日线附近低吸区", True, None, now),
-        ("rule-demo-2", user_id, "600410.SH", "华胜天成", "STOP_LOSS", 12.10, "跌破强趋势底线无条件风控", True, None, now),
-        ("rule-demo-3", user_id, "300502.SZ", "新易盛", "PRICE_BELOW", 138.00, "光模块中军回踩均价线低吸", True, None, now),
-        ("rule-demo-4", user_id, "688256.SH", "寒武纪", "PCT_SURGE", 5.0, "国产算力芯片中军盘中强势拉升", True, None, now),
+        ("rule-demo-1", user_id, "CN_A", "EQUITY", "600410.SH", "华胜天成", "PRICE_BELOW", 13.95, "回踩5日线附近低吸区", True, None, now),
+        ("rule-demo-2", user_id, "CN_A", "EQUITY", "600410.SH", "华胜天成", "STOP_LOSS", 12.10, "跌破强趋势底线无条件风控", True, None, now),
+        ("rule-demo-3", user_id, "CN_A", "EQUITY", "300502.SZ", "新易盛", "PRICE_BELOW", 138.00, "光模块中军回踩均价线低吸", True, None, now),
+        ("rule-demo-4", user_id, "CN_A", "EQUITY", "688256.SH", "寒武纪", "PCT_SURGE", 5.0, "国产算力芯片中军盘中强势拉升", True, None, now),
     ]
     db.executemany(
         """
         INSERT OR IGNORE INTO monitor_rules
-        (rule_id, user_id, symbol, name, rule_type, threshold, note, enabled, last_triggered_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (rule_id, user_id, market, asset_class, symbol, name, rule_type, threshold, note, enabled, last_triggered_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         demo_rules,
     )
@@ -52,27 +59,42 @@ def list_monitor_rules(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
                q.close AS live_price, q.pct_chg AS live_pct, q.vol_mult_5d AS live_vol
         FROM monitor_rules r
         LEFT JOIN daily_quotes q ON UPPER(q.symbol) = UPPER(r.symbol) AND q.trade_date = ?
-        WHERE r.user_id = ?
-        ORDER BY r.created_at DESC
+        WHERE r.user_id = ? AND COALESCE(r.market, 'CN_A') = 'CN_A'
+        ORDER BY r.created_at DESC, r.rule_id DESC
         """,
         [latest_td, user_id],
     )
+    ent = get_user_entitlement(db, user_id)
+    is_unlimited = bool(ent.get("is_admin_bypass"))
+    max_rules = max(0, int((ent.get("quotas") or {}).get("max_monitor_rules", 5)))
+    enabled_rows = sorted(
+        (r for r in rows if bool(r["enabled"])),
+        key=lambda r: (str(r.get("created_at") or ""), str(r["rule_id"])),
+    )
+    active_ids = {
+        str(r["rule_id"])
+        for r in (enabled_rows if is_unlimited else enabled_rows[:max_rules])
+    }
+
     out = []
     for r in rows:
         live_px = safe_float(r.get("live_price"), 0.0)
         thr = safe_float(r.get("threshold"), 0.0)
         rtype = str(r["rule_type"])
+        rid = str(r["rule_id"])
+        is_enabled = bool(r["enabled"])
         dist = safe_pct_change(live_px, thr, 0.0) if (live_px > 0 and thr > 0 and rtype in ("PRICE_BELOW", "PRICE_ABOVE", "STOP_LOSS")) else None
         out.append(
             {
-                "rule_id": str(r["rule_id"]),
+                "rule_id": rid,
                 "symbol": str(r["symbol"]),
                 "name": str(r["name"]),
                 "rule_type": rtype,
                 "rule_label": RULE_LABELS.get(rtype, rtype),
                 "threshold": round(thr, 2),
                 "note": str(r.get("note") or ""),
-                "enabled": bool(r["enabled"]),
+                "enabled": is_enabled,
+                "over_limit_paused": is_enabled and (rid not in active_ids),
                 "live_price": round(live_px, 2) if live_px > 0 else None,
                 "live_pct": round(safe_float(r.get("live_pct"), 0.0), 2) if r.get("live_pct") is not None else None,
                 "dist_pct": dist,
@@ -97,8 +119,8 @@ def create_monitor_rule(
     db.execute(
         """
         INSERT INTO monitor_rules
-        (rule_id, user_id, symbol, name, rule_type, threshold, note, enabled, last_triggered_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, NULL, ?)
+        (rule_id, user_id, market, asset_class, symbol, name, rule_type, threshold, note, enabled, last_triggered_at, created_at)
+        VALUES (?, ?, 'CN_A', 'EQUITY', ?, ?, ?, ?, ?, TRUE, NULL, ?)
         """,
         [rid, user_id, sym, name.strip() or sym, rule_type, round(safe_float(threshold), 2), note.strip()[:200], now],
     )
@@ -111,12 +133,18 @@ def evaluate_rules_for_ticks(
     user_id: str,
     tick_map: dict[str, dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Evaluate active monitoring rules against live ticks and return triggered alerts."""
+    """Evaluate earliest `max_monitor_rules` active monitoring rules against live ticks."""
     ensure_demo_monitor_rules(db, user_id)
     rows = db.fetchall_dicts(
-        "SELECT rule_id, symbol, name, rule_type, threshold, note FROM monitor_rules WHERE user_id = ? AND enabled = TRUE",
+        "SELECT rule_id, symbol, name, rule_type, threshold, note FROM monitor_rules "
+        "WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A' AND enabled = TRUE "
+        "ORDER BY created_at ASC, rule_id ASC",
         [user_id],
     )
+    ent = get_user_entitlement(db, user_id)
+    if not ent.get("is_admin_bypass"):
+        max_rules = max(0, int((ent.get("quotas") or {}).get("max_monitor_rules", 5)))
+        rows = rows[:max_rules]
     alerts: list[dict[str, Any]] = []
     for r in rows:
         sym = str(r["symbol"]).upper()

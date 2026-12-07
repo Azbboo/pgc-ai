@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
-from app.domains.screener.service import remove_research_pool_entry
+from app.config import Settings, get_settings
+from app.domains.audit.logger import extract_client_context, write_audit_log
+from app.domains.screener.service import (
+    audit_research_pool,
+    reanalyze_research_pool,
+    remove_research_pool_entry,
+)
 from app.services.research_pool_service import (
     add_and_analyze_pool,
     list_research_pool,
@@ -20,7 +27,6 @@ from app.services.screener_service import (
     scan_first_boards,
     scan_volume_breakout,
 )
-from app.services.strategy_evolution_service import audit_user_battle_plan
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(tags=["screener"])
@@ -100,10 +106,28 @@ def screener_first_board_pullback(
 
 @router.post("/screener/refresh")
 def screener_refresh(
-    _admin: AuthUser = Depends(require_admin),
+    request: Request,
+    admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    return ensure_screener_window(db, days=10, force=True)
+    t0 = time.perf_counter()
+    ctx = extract_client_context(request, settings=settings)
+    res = ensure_screener_window(db, days=10, force=True)
+    write_audit_log(
+        db,
+        category="admin_action",
+        action="screener_refresh",
+        actor_user_id=admin.user_id,
+        actor_username=admin.username,
+        resource_type="screener_snapshot",
+        resource_id="rolling_10d",
+        ip_address=ctx["ip_address"],
+        latency_ms=int((time.perf_counter() - t0) * 1000),
+        before={},
+        after=res,
+    )
+    return res
 
 
 @router.get("/research-pool")
@@ -154,8 +178,7 @@ def post_research_pool_audit(
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    updated = audit_user_battle_plan(db, user_id=user.user_id)
-    return {"audited": updated, "items": list_research_pool(db, user.user_id)}
+    return audit_research_pool(db, user.user_id)
 
 
 @router.post("/research-pool/reanalyze")
@@ -163,12 +186,7 @@ def post_research_pool_reanalyze(
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    existing = list_research_pool(db, user.user_id)
-    if not existing:
-        return []
-    for item in existing:
-        add_and_analyze_pool(db, user.user_id, symbols=[item["symbol"]], source_tag=item["source_tag"])
-    return list_research_pool(db, user.user_id)
+    return reanalyze_research_pool(db, user.user_id)
 
 
 @router.delete("/research-pool/{pool_id}")

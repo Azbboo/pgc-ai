@@ -13,6 +13,7 @@ import signal
 import threading
 from typing import Any
 
+from worker.agent_scheduler import UnifiedAgentScheduler, run_agent_slot_sync
 from worker.config import WorkerSettings, ensure_quant_api_importable
 from worker.intel_scheduler import build_intel_scheduler, run_intel_sync_once
 from worker.market_ingestor import run_market_ingest_once
@@ -50,6 +51,10 @@ def run_once(
         summary["strategy"] = run_strategy_verify_once(db, api_settings)
     if worker_settings.enable_rule_evaluator:
         summary["rules"] = evaluate_all_active_rules_from_latest_snapshot(db)
+    if worker_settings.enable_agent_scheduler:
+        summary["agent_settlement"] = run_agent_slot_sync(
+            db, api_settings, slot_kind="POSTMARKET_1525", offline_only=not api_settings.has_meoz_api_key()
+        )
     return summary
 
 
@@ -70,6 +75,7 @@ def run_daemon(
 
     intel_sched = None
     strategy_sched = None
+    agent_sched = None
     try:
         if worker_settings.enable_market_ingestor:
             run_market_ingest_once(
@@ -86,6 +92,9 @@ def run_daemon(
                 strategy_sched.start()
         else:
             logger.warning("MEOZ_API_KEY unset; running in passive standby mode.")
+        if worker_settings.enable_agent_scheduler:
+            agent_sched = UnifiedAgentScheduler(db, api_settings)
+            agent_sched.start()
 
         logger.info("PGC-AI quant-worker started (poll=%ss).", worker_settings.market_poll_seconds)
         while not stop_event.wait(timeout=worker_settings.market_poll_seconds):
@@ -102,6 +111,8 @@ def run_daemon(
             intel_sched.stop()
         if strategy_sched is not None:
             strategy_sched.stop()
+        if agent_sched is not None:
+            agent_sched.stop()
         logger.info("PGC-AI quant-worker stopped cleanly.")
 
 

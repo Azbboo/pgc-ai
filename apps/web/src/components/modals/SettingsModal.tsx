@@ -1,222 +1,210 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Bot, RefreshCw, Settings, X } from "lucide-react";
-import { api } from "@/lib/api";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
+import { Eye, Keyboard, Layers, Moon, Palette, Settings, Sparkles, Sun, X } from "lucide-react";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 
 export function SettingsModal() {
   const open = useTerminalStore((s) => s.settingsModalOpen);
   const setOpen = useTerminalStore((s) => s.setSettingsModalOpen);
-  const accessToken = useAuthStore((s) => s.accessToken);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
+  const setColorScheme = useTerminalStore((s) => s.setColorScheme);
+  const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const setOpticTheme = useTerminalStore((s) => s.setOpticTheme);
+  const visualStyle = useTerminalStore((s) => s.visualStyle);
+  const setVisualStyle = useTerminalStore((s) => s.setVisualStyle);
+  const showKlineMarkers = useTerminalStore((s) => s.showKlineMarkers);
+  const toggleKlineMarkers = useTerminalStore((s) => s.toggleKlineMarkers);
+  const setShortcutsHelpOpen = useTerminalStore((s) => s.setShortcutsHelpOpen);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
-
-  const [marketReady, setMarketReady] = useState(false);
-  const [stockCount, setStockCount] = useState(0);
-  const [llmStatus, setLlmStatus] = useState<{
-    llm_configured: boolean;
-    base_url: string;
-    model: string;
-    engine_mode: string;
-  } | null>(null);
-
-  const [baseUrl, setBaseUrl] = useState("https://api.deepseek.com/v1");
-  const [model, setModel] = useState("deepseek-chat");
-  const [apiKey, setApiKey] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const loadInfo = () => {
-    api
-      .systemStatus()
-      .then((res) => {
-        setMarketReady(res.meoz.meoz_key_configured);
-        setStockCount(res.table_counts.stock_directory ?? res.table_counts.daily_quotes ?? 0);
-      })
-      .catch(() => {});
-    api
-      .agentConfig()
-      .then((res) => {
-        setLlmStatus(res);
-        setBaseUrl(res.base_url);
-        setModel(res.model);
-      })
-      .catch(() => {});
-  };
-
-  useEffect(() => {
-    if (open) loadInfo();
-  }, [open]);
-
-  const requireLogin = () => {
-    if (!accessToken) {
-      setOpen(false);
-      redirectToLogin("登录后可管理行情同步与个人 AI 模型配置");
-      return false;
-    }
-    return true;
-  };
-
-  const handleSyncDirectory = async () => {
-    if (!requireLogin() || !accessToken) return;
-    setBusy(true);
-    try {
-      const res = await api.syncDirectory(accessToken);
-      pushToast({
-        title: "全市场股票列表已更新",
-        description: `当前可检索 ${res.count} 只 A 股（支持代码/名称/拼音首字母）`,
-        tone: "success",
-      });
-      loadInfo();
-    } catch (err) {
-      pushToast({ title: "同步失败", description: String(err), tone: "danger" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSyncQuotes = async () => {
-    if (!requireLogin() || !accessToken) return;
-    setBusy(true);
-    try {
-      await api.triggerSync(accessToken);
-      pushToast({ title: "近 20 个交易日行情已刷新", tone: "success" });
-      loadInfo();
-    } catch (err) {
-      pushToast({ title: "行情刷新失败", description: String(err), tone: "danger" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSaveLlm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!requireLogin() || !accessToken) return;
-    setBusy(true);
-    try {
-      const res = await api.updateAgentConfig(accessToken, {
-        base_url: baseUrl,
-        model,
-        api_key: apiKey || undefined,
-      });
-      setLlmStatus(res);
-      setApiKey("");
-      pushToast({
-        title: "AI 副驾驶引擎已更新",
-        description: res.engine_mode,
-        tone: "success",
-      });
-    } catch (err) {
-      pushToast({ title: "保存失败", description: String(err), tone: "danger" });
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-16 z-50 w-[92vw] max-w-lg -translate-x-1/2 rounded-xl border border-hairline bg-panel p-5 shadow-2xl outline-none">
+        <Dialog.Content className="fixed left-1/2 top-14 z-50 max-h-[calc(100vh-5rem)] w-[92vw] max-w-xl -translate-x-1/2 overflow-y-auto rounded-xl border border-hairline bg-panel p-5 shadow-2xl outline-none">
           <div className="flex items-center justify-between border-b border-hairline pb-3">
             <Dialog.Title className="flex items-center gap-2 text-sm font-bold text-ink1">
               <Settings className="h-4 w-4 text-optic" />
-              行情数据源与 AI 模型设置
+              看盘偏好设置
             </Dialog.Title>
-            <Dialog.Close className="rounded p-1 text-ink2 hover:text-ink1">
+            <Dialog.Close
+              aria-label="关闭设置弹窗"
+              className="rounded p-1 text-ink2 transition-colors hover:bg-subtle hover:text-ink1"
+            >
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
 
-          <div className="mt-4 space-y-4 text-xs">
-            {/* Market Data Sync */}
-            <div className="subtle-card space-y-2.5 p-3">
+          <div className="mt-4 space-y-3.5 text-xs">
+            {/* Global Color Scheme Preference */}
+            <div className="subtle-card space-y-2 p-3">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-ink1">实盘行情连接状态</span>
-                <span className={`font-semibold ${marketReady ? "text-down" : "text-gold"}`}>
-                  {marketReady ? "已连接实盘行情源" : "离线演示模式"}
+                <span className="flex items-center gap-1.5 font-semibold text-ink1">
+                  <Palette className="h-3.5 w-3.5 text-optic" />
+                  涨跌配色方案
                 </span>
-              </div>
-              <div className="text-[11px] text-ink2">
-                当前股票索引池已收录 <b className="font-mono-num text-ink1">{stockCount}</b> 条标的记录。
+                <span className="text-[11px] text-ink2">全站行情与图表实时生效</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={handleSyncDirectory}
-                  className="flex items-center justify-center gap-1 rounded border border-optic/40 bg-optic/10 py-1.5 font-medium text-optic hover:bg-optic/20 disabled:opacity-50"
+                  onClick={() => {
+                    setColorScheme("red-up");
+                    pushToast({ title: "已切换配色：红涨绿跌", tone: "info" });
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-md border py-2 font-medium transition-colors ${
+                    colorScheme === "red-up"
+                      ? "border-optic bg-optic/15 font-semibold text-ink1"
+                      : "border-hairline bg-panel text-ink2 hover:text-ink1"
+                  }`}
                 >
-                  <RefreshCw className={`h-3 w-3 ${busy ? "animate-spin" : ""}`} />
-                  同步全市场 5000+ 股票
+                  <span className="inline-block h-2 w-2 rounded-full bg-[#f23645]" />
+                  <span className="inline-block h-2 w-2 rounded-full bg-[#089981]" />
+                  红涨绿跌（默认）
                 </button>
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={handleSyncQuotes}
-                  className="flex items-center justify-center gap-1 rounded border border-hairline bg-panel py-1.5 font-medium text-ink1 hover:border-optic disabled:opacity-50"
+                  onClick={() => {
+                    setColorScheme("green-up");
+                    pushToast({ title: "已切换配色：绿涨红跌", tone: "info" });
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-md border py-2 font-medium transition-colors ${
+                    colorScheme === "green-up"
+                      ? "border-optic bg-optic/15 font-semibold text-ink1"
+                      : "border-hairline bg-panel text-ink2 hover:text-ink1"
+                  }`}
                 >
-                  <RefreshCw className={`h-3 w-3 ${busy ? "animate-spin" : ""}`} />
-                  刷新近 20 日行情
+                  <span className="inline-block h-2 w-2 rounded-full bg-[#089981]" />
+                  <span className="inline-block h-2 w-2 rounded-full bg-[#f23645]" />
+                  绿涨红跌（美股习惯）
                 </button>
               </div>
             </div>
 
-            {/* LLM Configuration for 3 Stock AI Agents */}
-            <form onSubmit={handleSaveLlm} className="subtle-card space-y-2.5 p-3">
+            {/* Optic Theme (Dark / Light) */}
+            <div className="subtle-card space-y-2 p-3">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-semibold text-ink1">
-                  <Bot className="h-3.5 w-3.5 text-optic" />
-                  股票 AI 副驾驶大模型配置（可选）
+                  <Moon className="h-3.5 w-3.5 text-gold" />
+                  界面明暗主题
                 </span>
-                <span className="text-[11px] text-gold">{llmStatus?.engine_mode || "内置量化引擎"}</span>
+                <span className="text-[11px] text-ink2">适配夜盘专注与日间强光环境</span>
               </div>
-              <p className="text-[11px] text-ink2">
-                兼容 DeepSeek、通义千问、Gemini、GPT 或本地 Ollama；留空时自动使用内置策略引擎实时诊股。
-              </p>
-
-              <div>
-                <label className="text-[11px] text-ink2">模型接口地址</label>
-                <input
-                  value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
-                  placeholder="https://api.deepseek.com/v1"
-                  className="font-mono-num mt-1 w-full rounded border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
-                />
-              </div>
-
               <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOpticTheme("midnight")}
+                  className={`flex items-center justify-center gap-1.5 rounded-md border py-2 font-medium transition-colors ${
+                    opticTheme === "midnight"
+                      ? "border-optic bg-optic/15 font-semibold text-ink1"
+                      : "border-hairline bg-panel text-ink2 hover:text-ink1"
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5" />
+                  深色夜盘
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpticTheme("daylight")}
+                  className={`flex items-center justify-center gap-1.5 rounded-md border py-2 font-medium transition-colors ${
+                    opticTheme === "daylight"
+                      ? "border-optic bg-optic/15 font-semibold text-ink1"
+                      : "border-hairline bg-panel text-ink2 hover:text-ink1"
+                  }`}
+                >
+                  <Sun className="h-3.5 w-3.5" />
+                  浅色日间
+                </button>
+              </div>
+            </div>
+
+            {/* Visual Style */}
+            <div className="subtle-card space-y-2 p-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-semibold text-ink1">
+                  <Sparkles className="h-3.5 w-3.5 text-optic" />
+                  视觉皮肤风格
+                </span>
+                <span className="text-[11px] text-ink2">双套盘面质感即时切换</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setVisualStyle("precision")}
+                  className={`flex items-center justify-center gap-1.5 rounded-md border py-2 font-medium transition-colors ${
+                    visualStyle === "precision"
+                      ? "border-gold bg-gold/15 font-semibold text-ink1"
+                      : "border-hairline bg-panel text-ink2 hover:text-ink1"
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-gold" />
+                  光学暗房
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisualStyle("frosted")}
+                  className={`flex items-center justify-center gap-1.5 rounded-md border py-2 font-medium transition-colors ${
+                    visualStyle === "frosted"
+                      ? "border-optic bg-optic/15 font-semibold text-ink1"
+                      : "border-hairline bg-panel text-ink2 hover:text-ink1"
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5 text-optic" />
+                  极简磨砂
+                </button>
+              </div>
+            </div>
+
+            {/* Chart & Shortcut Preferences */}
+            <div className="subtle-card space-y-2.5 p-3">
+              <div className="flex items-center justify-between">
                 <div>
-                  <label className="text-[11px] text-ink2">模型名称</label>
-                  <input
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    placeholder="deepseek-chat"
-                    className="font-mono-num mt-1 w-full rounded border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
-                  />
+                  <div className="flex items-center gap-1.5 font-semibold text-ink1">
+                    <Eye className="h-3.5 w-3.5 text-optic" />
+                    主图信号与异动标注
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-ink2">
+                    在日线主图上叠加连板节点、异动放量与低吸买点标签
+                  </div>
                 </div>
-                <div>
-                  <label className="text-[11px] text-ink2">访问密钥（仅服务端内存保存）</label>
-                  <input
-                    type="password"
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    placeholder={llmStatus?.llm_configured ? "已配置（留空保持不变）" : "sk-..."}
-                    className="font-mono-num mt-1 w-full rounded border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
-                  />
-                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showKlineMarkers}
+                  onClick={() => toggleKlineMarkers()}
+                  className={`rounded-md border px-3 py-1 font-semibold transition-colors ${
+                    showKlineMarkers
+                      ? "border-optic bg-optic/15 text-optic"
+                      : "border-hairline bg-panel text-ink2 hover:text-ink1"
+                  }`}
+                >
+                  {showKlineMarkers ? "已开启" : "已隐藏"}
+                </button>
               </div>
 
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full rounded bg-optic py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
-              >
-                保存 AI 模型配置
-              </button>
-            </form>
+              <div className="flex items-center justify-between border-t border-hairline pt-2.5">
+                <div>
+                  <div className="flex items-center gap-1.5 font-semibold text-ink1">
+                    <Keyboard className="h-3.5 w-3.5 text-gold" />
+                    键盘快捷键速查
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-ink2">
+                    数字等宽显示已默认启用，按 <span className="pgc-kbd">?</span> 可随时呼出
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setShortcutsHelpOpen(true);
+                  }}
+                  className="rounded-md border border-hairline bg-panel px-3 py-1 font-medium text-ink1 transition-colors hover:border-optic"
+                >
+                  查看快捷键
+                </button>
+              </div>
+            </div>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

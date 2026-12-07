@@ -19,7 +19,7 @@ router = APIRouter(prefix="/watchlist", tags=["watchlist"])
 
 
 class WatchlistAddRequest(BaseModel):
-    symbol: str = Field(..., min_length=4, max_length=16)
+    symbol: str = Field(..., min_length=1, max_length=32)
     group_name: str = Field(default="默认自选", min_length=1, max_length=32)
 
 
@@ -33,6 +33,11 @@ class WatchlistItemResponse(BaseModel):
     chg: float | None = None
     volMult: float | None = None
     boards: int = 0
+    aucPct: float | None = None
+    aucStrength: int | None = None
+    aucSignal: str | None = None
+    aucAmtYi: float | None = None
+    aucVolRatio: float | None = None
 
 
 class WatchlistPayloadResponse(BaseModel):
@@ -56,7 +61,7 @@ def add_to_watchlist(
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return upsert_watchlist_symbol(db, user.user_id, body.symbol, body.group_name)
+    return upsert_watchlist_symbol(db, user.user_id, body.symbol, body.group_name, role=user.role)
 
 
 @router.delete("/{symbol}", response_model=WatchlistPayloadResponse)

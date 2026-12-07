@@ -7,6 +7,8 @@ import type { NoodleWarningsSection } from "@/types/terminal";
 
 interface NoodleWarningPanelProps {
   data: NoodleWarningsSection;
+  sopPicks?: string[];
+  onAddToPlan?: (symbol: string, name: string) => void;
   onSelectStock: (symbol: string) => void;
 }
 
@@ -17,7 +19,12 @@ interface NoodleWarningPanelProps {
  * 2. Limit-Downs & High-Board Nukes (跌停与高标核按钮)
  * 3. Deep Intraday Upper-Shadow Retrace Traps (冲高回落大面)
  */
-export function NoodleWarningPanel({ data, onSelectStock }: NoodleWarningPanelProps) {
+export function NoodleWarningPanel({
+  data,
+  sopPicks = [],
+  onAddToPlan,
+  onSelectStock,
+}: NoodleWarningPanelProps) {
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const st = data.noodle_stats;
 
@@ -88,13 +95,35 @@ export function NoodleWarningPanel({ data, onSelectStock }: NoodleWarningPanelPr
                         {item.risk_tag}
                       </span>
                     </div>
-                    <span
-                      className={`font-mono-num shrink-0 font-bold ${
-                        item.pct_chg >= 0 ? "text-up" : "text-down"
-                      }`}
-                    >
-                      {fmtPct(item.pct_chg)}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span
+                        className={`font-mono-num shrink-0 font-bold ${
+                          item.pct_chg >= 0 ? "text-up" : "text-down"
+                        }`}
+                      >
+                        {fmtPct(item.pct_chg)}
+                      </span>
+                      {onAddToPlan && (
+                        <button
+                          type="button"
+                          onClick={() => onAddToPlan(item.symbol, item.name)}
+                          title={
+                            item.pct_chg >= 0
+                              ? "炸板收红承接良好，一键转入明日反包观察计划"
+                              : "加入明日计划观察次日弱转强修复"
+                          }
+                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold transition-colors ${
+                            sopPicks.includes(item.symbol)
+                              ? "bg-gold/15 text-gold"
+                              : item.pct_chg >= 0
+                              ? "bg-gold/20 text-gold hover:bg-gold hover:text-slate-950"
+                              : "bg-optic/15 text-optic hover:bg-optic hover:text-slate-950"
+                          }`}
+                        >
+                          {sopPicks.includes(item.symbol) ? "已加" : item.pct_chg >= 0 ? "+反包" : "+计划"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="font-mono-num flex items-center gap-2 text-[10px] text-ink2">
                     <span>首封 {item.first_time}</span>
@@ -149,9 +178,25 @@ export function NoodleWarningPanel({ data, onSelectStock }: NoodleWarningPanelPr
                         {item.risk_tag}
                       </span>
                     </div>
-                    <span className="font-mono-num shrink-0 font-bold text-down">
-                      {fmtPct(item.pct_chg)}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="font-mono-num shrink-0 font-bold text-down">
+                        {fmtPct(item.pct_chg)}
+                      </span>
+                      {onAddToPlan && (
+                        <button
+                          type="button"
+                          onClick={() => onAddToPlan(item.symbol, item.name)}
+                          title="加入明日观察计划（盯次日是否超预期弱转强）"
+                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold transition-colors ${
+                            sopPicks.includes(item.symbol)
+                              ? "bg-gold/15 text-gold"
+                              : "bg-subtle text-ink2 hover:bg-optic hover:text-slate-950"
+                          }`}
+                        >
+                          {sopPicks.includes(item.symbol) ? "已加" : "+计划"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="flex items-center gap-2 text-[10px] text-ink2">
                     <span>{item.industry}</span>

@@ -14,22 +14,69 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any, TypeVar
 
 import redis
 import redis.asyncio as aioredis
 
 from app.config import Settings, get_settings
+from app.infra.redis_keys import (
+    CONTROL_EVENTS_CHANNEL,
+    INTRADAY_EVENTS_CHANNEL,
+    PRESENCE_ONLINE_KEY,
+    US_ALERT_CHANNEL,
+    US_ALL_CHANNELS,
+    US_FLOW_CHANNEL,
+    US_TICK_CHANNEL,
+    entitlement_cache_key,
+    llm_day_quota_key,
+    llm_guest_quota_key,
+    llm_hour_quota_key,
+    login_ratelimit_key,
+    login_user_ratelimit_key,
+    revoked_sid_key,
+    us_chain_key,
+    us_flow_recent_key,
+    us_quote_key,
+    us_sf_key,
+    us_structure_key,
+    user_auth_cache_key,
+)
+from app.infra.redis_ops import RedisSecurityOpsMixin
 
 logger = logging.getLogger("pgc_ai.redis_runtime")
 
 T = TypeVar("T")
 
-INTRADAY_EVENTS_CHANNEL = "pgc:intraday:events"
+__all__ = [
+    "CONTROL_EVENTS_CHANNEL",
+    "INTRADAY_EVENTS_CHANNEL",
+    "PRESENCE_ONLINE_KEY",
+    "US_ALERT_CHANNEL",
+    "US_ALL_CHANNELS",
+    "US_FLOW_CHANNEL",
+    "US_TICK_CHANNEL",
+    "RedisRuntime",
+    "entitlement_cache_key",
+    "get_redis_runtime",
+    "llm_day_quota_key",
+    "llm_guest_quota_key",
+    "llm_hour_quota_key",
+    "login_ratelimit_key",
+    "login_user_ratelimit_key",
+    "reset_redis_runtime",
+    "revoked_sid_key",
+    "us_chain_key",
+    "us_flow_recent_key",
+    "us_quote_key",
+    "us_sf_key",
+    "us_structure_key",
+    "user_auth_cache_key",
+]
 
 
-class RedisRuntime:
+class RedisRuntime(RedisSecurityOpsMixin):
     """Unified Redis / in-memory runtime providing cache, Single-Flight, quota, and Pub/Sub."""
 
     def __init__(self, redis_url: str = "") -> None:
@@ -48,13 +95,18 @@ class RedisRuntime:
 
         self._mem_lock = threading.RLock()
         self._mem_cache: dict[str, tuple[float, str]] = {}
+        self._mem_lists: dict[str, tuple[float, list[str]]] = {}
         self._mem_quotas: dict[str, tuple[float, int]] = {}
+        self._mem_zsets: dict[str, dict[str, float]] = {}
         self._key_locks_guard = threading.Lock()
         self._key_locks: dict[str, threading.Lock] = {}
 
         # In-process Pub/Sub subscriber registry (used when REDIS_URL is unset)
         self._sub_lock = threading.Lock()
         self._local_subs: dict[str, set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]]] = {}
+        self._local_multi_subs: dict[
+            str, set[tuple[asyncio.AbstractEventLoop, asyncio.Queue[tuple[str, dict[str, Any]]]]]
+        ] = {}
 
     @property
     def is_redis_enabled(self) -> bool:
@@ -97,6 +149,101 @@ class RedisRuntime:
         with self._mem_lock:
             self._mem_cache[key] = (time.time() + max(1.0, ttl_seconds), raw)
 
+    def delete_key(self, key: str) -> None:
+        if self._sync_client is not None:
+            try:
+                self._sync_client.delete(key)
+            except Exception:
+                pass
+        with self._mem_lock:
+            self._mem_cache.pop(key, None)
+            self._mem_lists.pop(key, None)
+            self._mem_quotas.pop(key, None)
+            self._mem_zsets.pop(key, None)
+
+    def append_capped_json(
+        self,
+        key: str,
+        item: Any,
+        *,
+        max_items: int = 200,
+        ttl_seconds: float = 86400.0,
+    ) -> list[Any]:
+        """Prepend `item` to a bounded JSON list (newest first) in Redis or in-memory fallback."""
+        cap = max(1, int(max_items))
+        raw = json.dumps(item, ensure_ascii=False)
+        if self._sync_client is not None:
+            try:
+                pipe = self._sync_client.pipeline()
+                pipe.lpush(key, raw)
+                pipe.ltrim(key, 0, cap - 1)
+                pipe.expire(key, max(1, int(ttl_seconds)))
+                pipe.lrange(key, 0, cap - 1)
+                res = pipe.execute()
+                items = res[-1] if res else []
+                return [json.loads(x) for x in items]
+            except Exception:
+                pass
+
+        with self._mem_lock:
+            now = time.time()
+            entry = self._mem_lists.get(key)
+            existing = list(entry[1]) if entry and now <= entry[0] else []
+            updated = [raw, *existing][:cap]
+            self._mem_lists[key] = (now + max(1.0, ttl_seconds), updated)
+            return [json.loads(x) for x in updated]
+
+    def get_json_list(self, key: str, *, limit: int | None = None) -> list[Any]:
+        """Read bounded JSON list (newest first) from Redis or in-memory fallback."""
+        if limit is not None and limit <= 0:
+            return []
+        if self._sync_client is not None:
+            try:
+                end = (limit - 1) if limit is not None else -1
+                items = self._sync_client.lrange(key, 0, end)
+                return [json.loads(x) for x in items]
+            except Exception:
+                pass
+
+        with self._mem_lock:
+            entry = self._mem_lists.get(key)
+            if not entry:
+                return []
+            exp_ts, raw_items = entry
+            if time.time() > exp_ts:
+                self._mem_lists.pop(key, None)
+                return []
+            sliced = raw_items[:limit] if limit is not None else raw_items
+            return [json.loads(x) for x in sliced]
+
+    @staticmethod
+    def resolve_sf_lock_key(key: str, lock_key: str | None = None) -> str:
+        if lock_key:
+            return lock_key
+        if key.startswith("pgc:us:"):
+            return us_sf_key(key)
+        return f"sf:lock:{key}"
+
+    def acquire_single_flight(self, key: str, *, ttl_seconds: float = 120.0) -> bool:
+        """Acquire a non-blocking distributed lock / debounce key (Redis SET NX EX + in-memory fallback)."""
+        ttl = max(1, int(ttl_seconds))
+        if self._sync_client is not None:
+            try:
+                return bool(self._sync_client.set(key, "1", nx=True, ex=ttl))
+            except Exception:
+                pass
+        with self._mem_lock:
+            now = time.time()
+            entry = self._mem_cache.get(key)
+            if entry and entry[0] > now:
+                return False
+            self._mem_cache[key] = (now + float(ttl), "1")
+            return True
+
+    def release_single_flight(self, key: str) -> None:
+        """Release a lock key previously acquired via `acquire_single_flight`."""
+        self.delete_key(key)
+
     # --- 2. Distributed Single-Flight Anti-Stampede Lock ---
     def single_flight(
         self,
@@ -105,6 +252,7 @@ class RedisRuntime:
         *,
         ttl_seconds: float = 60.0,
         lock_timeout_seconds: float = 15.0,
+        lock_key: str | None = None,
     ) -> T:
         """Coalesce concurrent cold misses for `key` into a single upstream call."""
         cached = self.get_json(key)
@@ -118,36 +266,42 @@ class RedisRuntime:
                 return cached
 
             if self._sync_client is not None:
-                dist_lock_key = f"sf:lock:{key}"
+                dist_lock_key = self.resolve_sf_lock_key(key, lock_key=lock_key)
                 token = uuid.uuid4().hex
                 deadline = time.time() + lock_timeout_seconds
                 acquired = False
+                redis_failed = False
                 try:
-                    while time.time() < deadline:
-                        acquired = bool(
-                            self._sync_client.set(
-                                dist_lock_key,
-                                token,
-                                nx=True,
-                                px=int(lock_timeout_seconds * 1000),
+                    try:
+                        while time.time() < deadline:
+                            acquired = bool(
+                                self._sync_client.set(
+                                    dist_lock_key,
+                                    token,
+                                    nx=True,
+                                    px=int(lock_timeout_seconds * 1000),
+                                )
                             )
-                        )
-                        if acquired:
-                            break
-                        time.sleep(0.05)
-                        cached = self.get_json(key)
-                        if cached is not None:
-                            return cached
-                    val = loader()
-                    self.set_json(key, val, ttl_seconds=ttl_seconds)
-                    return val
-                except Exception:
-                    pass
+                            if acquired:
+                                break
+                            time.sleep(0.05)
+                            cached = self.get_json(key)
+                            if cached is not None:
+                                return cached
+                    except redis.RedisError:
+                        redis_failed = True
+
+                    if not redis_failed:
+                        val = loader()
+                        self.set_json(key, val, ttl_seconds=ttl_seconds)
+                        return val
                 finally:
                     if acquired:
                         try:
                             if self._sync_client.get(dist_lock_key) == token:
                                 self._sync_client.delete(dist_lock_key)
+                        except redis.RedisError:
+                            pass
                         except Exception:
                             pass
 
@@ -206,9 +360,16 @@ class RedisRuntime:
         delivered = 0
         with self._sub_lock:
             subs = list(self._local_subs.get(channel, set()))
+            multi_subs = list(self._local_multi_subs.get(channel, set()))
         for loop, queue in subs:
             try:
                 loop.call_soon_threadsafe(queue.put_nowait, payload)
+                delivered += 1
+            except Exception:
+                pass
+        for loop, multi_queue in multi_subs:
+            try:
+                loop.call_soon_threadsafe(multi_queue.put_nowait, (channel, payload))
                 delivered += 1
             except Exception:
                 pass
@@ -261,10 +422,65 @@ class RedisRuntime:
                 if subs:
                     subs.discard(entry)
 
+    async def subscribe_multi(
+        self,
+        channels: Sequence[str],
+        *,
+        poll_timeout: float = 1.0,
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """Yield `(channel, payload)` pairs across multiple channels (Redis Pub/Sub or local queue)."""
+        target_channels = [str(ch) for ch in channels if str(ch).strip()]
+        if not target_channels:
+            return
+
+        if self.redis_url:
+            client = aioredis.from_url(self.redis_url, decode_responses=True)
+            pubsub = client.pubsub()
+            try:
+                await pubsub.subscribe(*target_channels)
+                while True:
+                    msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=poll_timeout)
+                    if msg and msg.get("type") == "message":
+                        try:
+                            data = json.loads(str(msg["data"]))
+                            if isinstance(data, dict):
+                                yield str(msg.get("channel", "")), data
+                        except Exception:
+                            continue
+                    else:
+                        await asyncio.sleep(0.05)
+            finally:
+                try:
+                    await pubsub.unsubscribe(*target_channels)
+                    await pubsub.close()
+                    await client.aclose()
+                except Exception:
+                    pass
+            return
+
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=512)
+        entry = (loop, queue)
+        with self._sub_lock:
+            for ch in target_channels:
+                self._local_multi_subs.setdefault(ch, set()).add(entry)
+        try:
+            while True:
+                ch_name, item = await queue.get()
+                yield ch_name, item
+        finally:
+            with self._sub_lock:
+                for ch in target_channels:
+                    subs = self._local_multi_subs.get(ch)
+                    if subs:
+                        subs.discard(entry)
+
     def clear_local_state(self) -> None:
         with self._mem_lock:
             self._mem_cache.clear()
+            self._mem_lists.clear()
             self._mem_quotas.clear()
+            self._mem_zsets.clear()
 
     def close(self) -> None:
         if self._sync_client is not None:

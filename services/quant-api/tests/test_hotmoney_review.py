@@ -316,8 +316,150 @@ def test_offline_panoramic_contract_and_zero_jargon(offline_review_client, monke
     assert len(data["noodle_warnings"]["deep_retrace_traps"]) >= 1
     assert data["play_script"]["full_review_text"]
     assert len(data["play_script"]["anchors"]) >= 1
+    assert "diffusion_map" in data and len(data["diffusion_map"]["branch_nodes"]) >= 1
+    assert "broken_board_watch" in data and len(data["broken_board_watch"]) >= 1
 
     # Strict AGENTS.md zero-tech-jargon check
     serialized = json.dumps(data, ensure_ascii=False)
     for forbidden in ("VWAP", "VBP", "SOP", "DuckDB", "MeoZ", "JWT", "JSON", "Treemap", "NaN", "Infinity"):
         assert forbidden not in serialized
+
+
+def test_diffusion_map_noise_filtering_and_hybrid_chain_ranking() -> None:
+    from app.domains.review.panoramic.diffusion_map import build_diffusion_map
+
+    mainlines = [
+        {
+            "theme_symbol": "801843k",
+            "theme_name": "商业航天",
+            "rank": 1,
+            "tier_tag": "持续主线",
+            "trend_pos": "上升趋势",
+            "pct_chg": 4.2,
+            "main_net_yi": 28.5,
+            "zt_count": 6,
+            "trend_evidence": {"cum_5d_pct": 11.4, "cum_10d_pct": 18.2, "net_5d_yi": 65.0},
+            "catalyst_reason": "商业火箭密集发射催化",
+            "roles": [],
+        }
+    ]
+    all_themes = [
+        {"theme_symbol": "801843k", "theme_name": "商业航天", "pct_chg": 4.2, "main_net_amount": 28.5e8},
+        {"theme_symbol": "NOISE1", "theme_name": "国有企业", "pct_chg": 1.1, "main_net_amount": 5e8},
+        {"theme_symbol": "NOISE2", "theme_name": "广东省", "pct_chg": 0.9, "main_net_amount": 3e8},
+        {"theme_symbol": "NOISE3", "theme_name": "中字头", "pct_chg": 1.5, "main_net_amount": 8e8},
+        {"theme_symbol": "NOISE4", "theme_name": "生物质能", "pct_chg": 1.2, "main_net_amount": 4e8},
+        {"theme_symbol": "NOISE5", "theme_name": "乡村振兴", "pct_chg": 1.4, "main_net_amount": 6e8},
+        {"theme_symbol": "NOISE6", "theme_name": "武汉", "pct_chg": 1.3, "main_net_amount": 4e8},
+        {"theme_symbol": "SUB_SAT", "theme_name": "卫星导航", "pct_chg": 2.4, "main_net_amount": 6.2e8},
+        {"theme_symbol": "SUB_LASER", "theme_name": "激光", "pct_chg": 0.6, "main_net_amount": 1.1e8},
+    ]
+    shared = ["600118.SH", "002465.SZ", "300045.SZ", "300101.SZ", "600879.SH"]
+    mem_map = {
+        "801843k": shared,
+        "NOISE1": shared,
+        "NOISE2": shared,
+        "NOISE3": shared,
+        "NOISE4": shared,
+        "NOISE5": shared,
+        "NOISE6": shared,
+        "SUB_SAT": shared[:4] + ["002151.SZ"],
+        "SUB_LASER": shared[:3] + ["300747.SZ", "688550.SH"],
+    }
+    snap_by_sym = {
+        "600118.SH": {"symbol": "600118.SH", "name": "中国卫星", "close": 31.2, "pct_chg": 10.0, "amount_yi": 24.5},
+        "002465.SZ": {"symbol": "002465.SZ", "name": "海格通信", "close": 12.8, "pct_chg": 3.4, "amount_yi": 11.2},
+        "300045.SZ": {"symbol": "300045.SZ", "name": "华力创通", "close": 21.5, "pct_chg": 2.1, "amount_yi": 8.4},
+        "300101.SZ": {"symbol": "300101.SZ", "name": "振芯科技", "close": 19.6, "pct_chg": 1.2, "amount_yi": 4.8},
+        "600879.SH": {"symbol": "600879.SH", "name": "航天电子", "close": 9.8, "pct_chg": 0.8, "amount_yi": 9.1},
+        "002151.SZ": {"symbol": "002151.SZ", "name": "北斗星通", "close": 28.4, "pct_chg": 1.6, "amount_yi": 5.2},
+        "300747.SZ": {"symbol": "300747.SZ", "name": "锐科激光", "close": 22.1, "pct_chg": 0.9, "amount_yi": 3.6},
+        "688550.SH": {"symbol": "688550.SH", "name": "瑞联新材", "close": 35.0, "pct_chg": 0.4, "amount_yi": 2.2},
+    }
+    zt_by_sym = {"600118.SH": {"symbol": "600118.SH", "limit_times": 2}}
+    # 002465.SZ already surged +28.5% in 5 days -> MUST be rejected from low-position picks!
+    stock_5d_map = {
+        "600118.SH": {"cum_5d_pct": 21.5, "vol_mult_5d": 2.1, "ma5_dev_pct": 9.2},
+        "002465.SZ": {"cum_5d_pct": 28.5, "vol_mult_5d": 2.4, "ma5_dev_pct": 14.0},
+        "300045.SZ": {"cum_5d_pct": 3.2, "vol_mult_5d": 1.6, "ma5_dev_pct": 1.2},
+        "300101.SZ": {"cum_5d_pct": 1.4, "vol_mult_5d": 1.2, "ma5_dev_pct": 0.5},
+        "002151.SZ": {"cum_5d_pct": 2.5, "vol_mult_5d": 1.4, "ma5_dev_pct": 0.9},
+        "300747.SZ": {"cum_5d_pct": 0.8, "vol_mult_5d": 1.1, "ma5_dev_pct": 0.2},
+        "688550.SH": {"cum_5d_pct": -0.5, "vol_mult_5d": 1.0, "ma5_dev_pct": -0.6},
+    }
+
+    diff = build_diffusion_map(
+        target_td="2026-11-25",
+        mainlines=mainlines,
+        all_themes_today=all_themes,
+        theme_10d_stats={"SUB_SAT": {"cum_5d_pct": 3.2}, "SUB_LASER": {"cum_5d_pct": 0.5}},
+        mem_map=mem_map,
+        snap_by_sym=snap_by_sym,
+        zt_by_sym=zt_by_sym,
+        stock_5d_map=stock_5d_map,
+    )
+    assert diff["default_lens"] == "relative_lag"
+    assert set(diff["lenses"].keys()) == {"relative_lag", "leader_spillover", "industry_chain"}
+
+    # Strict noise elimination across ALL 3 lenses
+    for lens_key, lens_payload in diff["lenses"].items():
+        labels = [b["label"] for b in lens_payload["branch_nodes"]]
+        for banned in ("国有企业", "广东省", "中字头", "生物质能", "乡村振兴", "武汉"):
+            assert banned not in labels, f"{banned} leaked into {lens_key}"
+
+    branch_labels = [b["label"] for b in diff["branch_nodes"]]
+    assert "卫星导航" in branch_labels
+    assert "激光" in branch_labels
+    stages = {b["label"]: b["stage_key"] for b in diff["branch_nodes"]}
+    assert stages["卫星导航"] == "IGNITING"
+    assert stages["激光"] == "LURKING"
+
+    # Real 5-day high-chasing guard: 002465.SZ (+28.5% in 5D) must NOT appear as low-position pick
+    low_pos_syms = {s["symbol"] for s in diff["stock_nodes"] if s["role_type"] in ("LURK", "CATCHUP")}
+    assert "002465.SZ" not in low_pos_syms
+    assert "300045.SZ" in low_pos_syms
+    # Click-to-expand stock_pool populated on every branch with real 5D gain
+    assert all(len(b.get("stock_pool") or []) >= 2 for b in diff["branch_nodes"])
+    assert any(s["role_type"] == "ANCHOR" for s in diff["stock_nodes"])
+    assert any(s["role_type"] in ("LURK", "CATCHUP") for s in diff["stock_nodes"])
+    # Industry chain lens maps structured tiers (核心部件 + 下游应用)
+    chain_tiers = {b["chain_tier_label"] for b in diff["lenses"]["industry_chain"]["branch_nodes"]}
+    assert "下游应用" in chain_tiers and "核心部件" in chain_tiers
+
+
+def test_broken_board_auction_live_factors_and_ai_deepdive_endpoints(offline_review_client, monkeypatch) -> None:
+    client, db = offline_review_client
+    monkeypatch.setattr(Settings, "has_meoz_api_key", lambda _self: False)
+
+    # 1. Broken-board next-day red-open scanner (selected vs all)
+    r_sel = client.get("/api/v1/market/broken-board-auction", params={"mode": "selected"})
+    assert r_sel.status_code == 200
+    assert r_sel.json()["mode"] == "selected"
+    r_all = client.get("/api/v1/market/broken-board-auction", params={"mode": "all"})
+    assert r_all.status_code == 200
+    assert r_all.json()["mode"] == "all"
+
+    # 2. Auto 09:25 live auction 3-factor pre-selection
+    lf = client.get(
+        "/api/v1/deduction/auction-live-factors",
+        params={"dragon_symbol": "600410.SH", "core_symbol": "300502.SZ"},
+    )
+    assert lf.status_code == 200
+    lf_body = lf.json()
+    assert lf_body["high_leader_open"] in ("strong", "mid", "nuke")
+    assert lf_body["core_undertake"] in ("strong", "mid", "nuke")
+    assert lf_body["est_turnover"] in ("strong", "mid", "nuke")
+    assert lf_body["scenario"]["matched_scenario"] in ("base", "bull", "bear")
+
+    # 3. Authenticated AI diffusion deep-dive endpoint (quant fallback when LLM key unset)
+    reg = client.post("/api/v1/auth/register", json={"username": "diff_tester", "password": "password123"})
+    assert reg.status_code == 200
+    tok = reg.json()["access_token"]
+    dd = client.post(
+        "/api/v1/review/diffusion-ai-deepdive",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"theme_name": "华为智算", "trade_date": "2026-11-25", "lens": "industry_chain"},
+    )
+    assert dd.status_code == 200
+    assert dd.json()["content"]
+    assert "DuckDB" not in dd.json()["content"]

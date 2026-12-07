@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user
 from app.domains.monitor.service import (
-    create_monitor_rule,
+    create_user_monitor_rule,
     delete_user_monitor_rule,
     list_monitor_rules,
     toggle_user_monitor_rule,
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/monitor", tags=["monitor"])
 
 
 class CreateRuleRequest(BaseModel):
-    symbol: str = Field(..., min_length=4, max_length=16)
+    symbol: str = Field(..., min_length=1, max_length=32)
     name: str = Field(default="", max_length=32)
     rule_type: Literal["PRICE_BELOW", "PRICE_ABOVE", "STOP_LOSS", "PCT_SURGE", "VOL_SPIKE"]
     threshold: float = Field(..., gt=0)
@@ -47,7 +47,7 @@ def post_rule(
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return create_monitor_rule(
+    return create_user_monitor_rule(
         db=db,
         user_id=user.user_id,
         symbol=body.symbol,
@@ -55,6 +55,7 @@ def post_rule(
         rule_type=body.rule_type,
         threshold=body.threshold,
         note=body.note,
+        role=user.role,
     )
 
 
@@ -65,7 +66,7 @@ def toggle_rule(
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    return toggle_user_monitor_rule(db, user.user_id, rule_id, body.enabled)
+    return toggle_user_monitor_rule(db, user.user_id, rule_id, body.enabled, role=user.role)
 
 
 @router.delete("/rules/{rule_id}")

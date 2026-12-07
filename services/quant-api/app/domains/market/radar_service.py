@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+import threading
+import time
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.domains.market.auction_strength import compute_auction_strength
 from app.domains.market.directory_service import (
     fmt_hhmm,
     fmt_iso_date,
@@ -15,6 +18,21 @@ from app.domains.market.directory_service import (
 )
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
+
+_AUCTION_MAP_CACHE_LOCK = threading.Lock()
+_AUCTION_MAP_CACHE: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
+_AUCTION_MAP_TTL_SECONDS = 60.0
+_AUCTION_WINDOW_TTL_SECONDS = 15.0
+
+
+def _current_auction_cache_ttl() -> float:
+    """Use 15s TTL during CN A-share 09:15~09:27 call-auction window, 60s otherwise."""
+    cn_now = datetime.fromtimestamp(datetime.now(UTC).timestamp() + 8 * 3600, tz=UTC)
+    if cn_now.weekday() < 5:
+        hhmm = cn_now.hour * 60 + cn_now.minute
+        if 9 * 60 + 15 <= hhmm <= 9 * 60 + 27:
+            return _AUCTION_WINDOW_TTL_SECONDS
+    return _AUCTION_MAP_TTL_SECONDS
 
 
 def get_real_index_history(db: DuckDBClient, days: int = 60, settings: Settings | None = None) -> list[dict[str, Any]]:
@@ -74,68 +92,208 @@ def get_real_index_history(db: DuckDBClient, days: int = 60, settings: Settings 
     return [{**r, "iso": str(r["iso"])} for r in rows[-days:]]
 
 
-def get_auction_scan(db: DuckDBClient, settings: Settings | None = None) -> list[dict[str, Any]]:
-    """Real 09:15-09:25 Call-Auction Scanner from MeoZ `daily_auc` (5,581 real stocks)."""
-    cfg = settings or get_settings()
-    if cfg.has_meoz_api_key():
-        td_compact = get_latest_real_trade_date(cfg).replace("-", "")
-        adapter = get_meoz_adapter(cfg)
-        try:
-            rows = adapter.query(
-                "daily_auc",
-                fields="tradedate,symbol,name,m_price,auc_pct_chg,auc_amt,auc_vol_ratio,auc_to_pre_auc_vol_ratio",
-                params={"tradedate": td_compact},
-                task_id="real-auc-scan",
-            )
-            if rows:
-                clean = [
-                    r for r in rows
-                    if safe_float(r.get("m_price"), 0.0) > 0 and "ST" not in str(r.get("name", "")).upper()
-                ]
-                ranked = sorted(clean, key=lambda r: safe_float(r.get("auc_amt"), 0.0), reverse=True)[:25]
-                return [
-                    {
-                        "symbol": normalize_symbol(str(r.get("symbol", ""))),
-                        "name": str(r.get("name") or r.get("symbol")),
-                        "matchPrice": round(safe_float(r.get("m_price"), 0.0), 2),
-                        "aucPct": round(safe_float(r.get("auc_pct_chg"), 0.0), 2),
-                        "aucAmtYi": round(safe_float(r.get("auc_amt"), 0.0) / 1e8, 2),
-                        "aucVolRatio": round(safe_float(r.get("auc_to_pre_auc_vol_ratio") or r.get("auc_vol_ratio"), 1.0), 2),
-                        "signal": "竞价抢筹" if safe_float(r.get("auc_pct_chg"), 0.0) >= 3.0 else ("竞价转弱" if safe_float(r.get("auc_pct_chg"), 0.0) <= -3.0 else "平开承接"),
-                    }
-                    for r in ranked
-                ]
-        except MeoZError:
-            pass
-        finally:
-            adapter.close()
+def _fetch_remote_auction_map(cfg: Settings) -> dict[str, dict[str, Any]]:
+    """Fetch & 60s-cache full-market 09:25 real call-auction map from MeoZ `daily_auc`."""
+    if not cfg.has_meoz_api_key():
+        return {}
+    td_compact = get_latest_real_trade_date(cfg).replace("-", "")
+    now_ts = time.time()
+    ttl = _current_auction_cache_ttl()
+    with _AUCTION_MAP_CACHE_LOCK:
+        hit = _AUCTION_MAP_CACHE.get(td_compact)
+        if hit and (now_ts - hit[0]) < ttl:
+            return hit[1]
 
-    # Offline / pytest fallback using DuckDB tables when no MEOZ_API_KEY
-    latest_td = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
-    if not latest_td:
-        return []
-    rows = db.fetchall_dicts(
-        """
-        SELECT symbol, name, open, close, pct_chg, turnover_yi, vol_mult_5d
-        FROM daily_quotes
-        WHERE trade_date = ?
-        ORDER BY turnover_yi DESC
-        LIMIT 12
-        """,
-        [str(latest_td)],
-    )
-    return [
-        {
-            "symbol": str(r["symbol"]),
-            "name": str(r["name"]),
-            "matchPrice": round(safe_float(r["open"]), 2),
-            "aucPct": round(safe_float(r["pct_chg"]) * 0.4, 2),
-            "aucAmtYi": round(safe_float(r["turnover_yi"]) * 0.08, 2),
-            "aucVolRatio": round(safe_float(r["vol_mult_5d"], 1.0), 2),
-            "signal": "竞价抢筹" if safe_float(r["pct_chg"]) >= 3.0 else "平开承接",
+    adapter = get_meoz_adapter(cfg)
+    try:
+        rows = adapter.query(
+            "daily_auc",
+            fields=(
+                "tradedate,symbol,name,m_price,auc_pct_chg,auc_amt,"
+                "auc_vol_ratio,auc_to_pre_auc_vol_ratio,auc_to_pre_vol_pct,open_bid_pct"
+            ),
+            params={"tradedate": td_compact},
+            task_id=f"real-auc-map-{td_compact}",
+        )
+    except MeoZError:
+        rows = []
+    finally:
+        adapter.close()
+
+    if not rows:
+        return {}
+
+    auc_map: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        m_price = safe_float(r.get("m_price"), 0.0)
+        if m_price <= 0:
+            continue
+        sym = normalize_symbol(str(r.get("symbol") or "")).upper()
+        if not sym:
+            continue
+        name = str(r.get("name") or sym)
+        auc_pct = round(safe_float(r.get("auc_pct_chg"), 0.0), 2)
+        auc_amt_yi = round(safe_float(r.get("auc_amt"), 0.0) / 1e8, 3)
+        raw_vr = r.get("auc_to_pre_auc_vol_ratio")
+        if raw_vr is None:
+            raw_vr = r.get("auc_vol_ratio")
+        auc_vol_ratio = round(safe_float(raw_vr, 1.0), 2)
+        raw_pv = r.get("auc_to_pre_vol_pct")
+        auc_prev_vol_pct = round(safe_float(raw_pv, 0.0), 2) if raw_pv is not None else None
+        raw_ob = r.get("open_bid_pct")
+        open_bid_pct = round(safe_float(raw_ob, 0.0), 2) if raw_ob is not None else None
+
+        res = compute_auction_strength(
+            auc_pct=auc_pct,
+            auc_amt_yi=auc_amt_yi,
+            auc_vol_ratio=auc_vol_ratio,
+            auc_to_pre_vol_pct=auc_prev_vol_pct,
+            open_bid_pct=open_bid_pct,
+        )
+        auc_map[sym] = {
+            "symbol": sym,
+            "name": name,
+            "matchPrice": round(m_price, 2),
+            "aucPct": auc_pct,
+            "aucAmtYi": round(auc_amt_yi, 2),
+            "aucVolRatio": auc_vol_ratio,
+            "aucPrevVolPct": auc_prev_vol_pct,
+            "aucStrength": res.score,
+            "aucTone": res.tone,
+            "signal": res.signal,
         }
-        for r in rows
+
+    if auc_map:
+        with _AUCTION_MAP_CACHE_LOCK:
+            _AUCTION_MAP_CACHE[td_compact] = (now_ts, auc_map)
+    return auc_map
+
+
+def get_market_auction_map(
+    db: DuckDBClient,
+    symbols: list[str] | None = None,
+    settings: Settings | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Return full-market (or subset) call-auction metrics + unified 0~100 strength score.
+
+    Uses live MeoZ `daily_auc` (60s TTL cache) when configured; falls back cleanly to local
+    `screener_daily_snapshot` / `daily_quotes` opening gap when offline or in unit tests.
+    """
+    cfg = settings or get_settings()
+    remote_map = _fetch_remote_auction_map(cfg)
+    if remote_map:
+        if symbols is None:
+            return remote_map
+        want = {normalize_symbol(s).upper() for s in symbols if s}
+        return {k: v for k, v in remote_map.items() if k in want}
+
+    # Offline / test fallback using real opening gap (open vs prev_close) from DuckDB
+    sym_filter_set = {normalize_symbol(s).upper() for s in symbols if s} if symbols is not None else None
+
+    snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
+    rows: list[dict[str, Any]] = []
+    if snap_td is not None:
+        if sym_filter_set:
+            placeholders = ",".join(["?"] * len(sym_filter_set))
+            rows = db.fetchall_dicts(
+                f"""
+                SELECT symbol, name, open, prev_close, amount_yi AS turnover_yi, 1.0 AS vol_mult_5d
+                FROM screener_daily_snapshot
+                WHERE trade_date = ? AND UPPER(symbol) IN ({placeholders})
+                """,
+                [str(snap_td), *sorted(sym_filter_set)],
+            )
+        else:
+            rows = db.fetchall_dicts(
+                """
+                SELECT symbol, name, open, prev_close, amount_yi AS turnover_yi, 1.0 AS vol_mult_5d
+                FROM screener_daily_snapshot
+                WHERE trade_date = ?
+                ORDER BY amount_yi DESC
+                LIMIT 80
+                """,
+                [str(snap_td)],
+            )
+    else:
+        latest_td = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
+        if latest_td is None:
+            return {}
+        if sym_filter_set:
+            placeholders = ",".join(["?"] * len(sym_filter_set))
+            rows = db.fetchall_dicts(
+                f"""
+                SELECT symbol, name, open, prev_close, turnover_yi, vol_mult_5d
+                FROM daily_quotes
+                WHERE trade_date = ? AND UPPER(symbol) IN ({placeholders})
+                """,
+                [str(latest_td), *sorted(sym_filter_set)],
+            )
+        else:
+            rows = db.fetchall_dicts(
+                """
+                SELECT symbol, name, open, prev_close, turnover_yi, vol_mult_5d
+                FROM daily_quotes
+                WHERE trade_date = ?
+                ORDER BY turnover_yi DESC
+                LIMIT 40
+                """,
+                [str(latest_td)],
+            )
+
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        open_px = safe_float(r.get("open"), 0.0)
+        pre_px = safe_float(r.get("prev_close"), 0.0)
+        if open_px <= 0:
+            continue
+        sym = normalize_symbol(str(r.get("symbol") or "")).upper()
+        if not sym:
+            continue
+        auc_pct = round(safe_pct_change(open_px, pre_px, 0.0), 2) if pre_px > 0 else 0.0
+        auc_amt_yi = round(max(0.0, safe_float(r.get("turnover_yi"), 0.0)) * 0.06, 2)
+        auc_vol_ratio = round(max(0.1, safe_float(r.get("vol_mult_5d"), 1.0)), 2)
+        res = compute_auction_strength(
+            auc_pct=auc_pct,
+            auc_amt_yi=auc_amt_yi,
+            auc_vol_ratio=auc_vol_ratio,
+        )
+        out[sym] = {
+            "symbol": sym,
+            "name": str(r.get("name") or sym),
+            "matchPrice": round(open_px, 2),
+            "aucPct": auc_pct,
+            "aucAmtYi": auc_amt_yi,
+            "aucVolRatio": auc_vol_ratio,
+            "aucPrevVolPct": None,
+            "aucStrength": res.score,
+            "aucTone": res.tone,
+            "signal": res.signal,
+        }
+    return out
+
+
+def get_auction_scan(db: DuckDBClient, settings: Settings | None = None) -> list[dict[str, Any]]:
+    """Real 09:15-09:25 Call-Auction Scanner ranked by unified 0~100 auction strength within liquid names."""
+    auc_map = get_market_auction_map(db, symbols=None, settings=settings)
+    if not auc_map:
+        return []
+    clean = [
+        item
+        for item in auc_map.values()
+        if item["matchPrice"] > 0 and "ST" not in str(item.get("name", "")).upper()
     ]
+    # Focus on active-liquidity pool (top 80 by auction turnover) then rank by auction strength DESC
+    liquid_pool = sorted(clean, key=lambda r: safe_float(r.get("aucAmtYi"), 0.0), reverse=True)[:80]
+    ranked = sorted(
+        liquid_pool,
+        key=lambda r: (
+            int(r.get("aucStrength") or 0),
+            safe_float(r.get("aucPct"), 0.0),
+            safe_float(r.get("aucAmtYi"), 0.0),
+        ),
+        reverse=True,
+    )[:25]
+    return ranked
 
 
 def get_limit_radar(db: DuckDBClient, settings: Settings | None = None) -> list[dict[str, Any]]:

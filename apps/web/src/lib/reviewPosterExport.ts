@@ -1,4 +1,5 @@
-import type { HotmoneyReviewPayload, OpticTheme } from "@/types/terminal";
+import { getThemeColors } from "@/lib/themeColors";
+import type { ColorScheme, HotmoneyReviewPayload, OpticTheme } from "@/types/terminal";
 
 function wrapText(
   ctx: CanvasRenderingContext2D,
@@ -44,34 +45,26 @@ function fmtWanLabel(wan: number): string {
 export function exportDailyReviewPoster(
   panoramic: HotmoneyReviewPayload,
   sopPicks: string[],
-  opticTheme: OpticTheme
+  opticTheme: OpticTheme,
+  colorScheme: ColorScheme = "red-up"
 ): void {
-  const isLight = opticTheme === "daylight";
-  const pal = isLight
-    ? {
-        bg: "#f4f6fa",
-        panel: "#ffffff",
-        subtle: "#eef2f7",
-        line: "rgba(15,23,42,0.12)",
-        ink1: "#0f172a",
-        ink2: "#475569",
-        up: "#e11d48",
-        down: "#059669",
-        gold: "#d97706",
-        optic: "#0284c7",
-      }
-    : {
-        bg: "#070a0f",
-        panel: "#0e1420",
-        subtle: "#151e2e",
-        line: "rgba(148,163,184,0.16)",
-        ink1: "#f1f5f9",
-        ink2: "#94a3b8",
-        up: "#f23645",
-        down: "#089981",
-        gold: "#f59e0b",
-        optic: "#38bdf8",
-      };
+  const theme = getThemeColors(opticTheme, colorScheme);
+  const isLight = theme.isLight;
+  const pal = {
+    bg: theme.bgApp,
+    panel: isLight ? "#ffffff" : "#0e1420",
+    subtle: isLight ? "#eef2f7" : "#151e2e",
+    line: isLight ? "rgba(15,23,42,0.12)" : "rgba(148,163,184,0.16)",
+    ink1: theme.ink1,
+    ink2: theme.ink2,
+    up: theme.up,
+    down: theme.down,
+    gold: theme.gold,
+    optic: theme.optic,
+    upRgba: theme.upRgba,
+    goldRgba: theme.goldRgba,
+    opticRgba: theme.opticRgba,
+  };
 
   const eh = panoramic.emotion_header;
   const pm = eh.pulse_metrics;
@@ -100,10 +93,10 @@ export function exportDailyReviewPoster(
   ctx.fillRect(0, 0, W, H);
   const glowColor =
     eh.stage_key === "climax" || eh.stage_key === "ferment"
-      ? "rgba(242,54,69,0.14)"
+      ? pal.upRgba(0.14)
       : eh.stage_key === "start"
-      ? "rgba(245,158,11,0.14)"
-      : "rgba(56,189,248,0.13)";
+      ? pal.goldRgba(0.14)
+      : pal.opticRgba(0.13);
   const rad = ctx.createRadialGradient(180, 40, 10, 180, 40, 420);
   rad.addColorStop(0, glowColor);
   rad.addColorStop(1, "transparent");

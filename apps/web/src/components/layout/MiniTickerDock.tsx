@@ -3,10 +3,14 @@
 import { useEffect, useMemo, useRef } from "react";
 import { ChevronDown, ChevronUp, Radio } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
+import { getThemeColors } from "@/lib/themeColors";
 import { useTerminalStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 
 function MiniSparkline({ points, isUp }: { points: number[]; isUp: boolean }) {
-  const stroke = isUp ? "#f23645" : "#089981";
+  const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
+  const pal = getThemeColors(opticTheme, colorScheme);
+  const stroke = isUp ? pal.up : pal.down;
   if (points.length < 2) {
     // Subtle clean flat-to-trend hairline when only 1 tick is present
     const d = isUp ? "M1 12 L10 9 L19 10 L28 4" : "M1 4 L10 7 L19 6 L28 12";
@@ -147,7 +151,7 @@ export function MiniTickerDock() {
         <Radio className="h-3 w-3 animate-pulse text-up" />
         <span>盯盘条</span>
         <span className="font-mono-num text-[10px]">
-          <b className="text-up">{upCount}红</b>/<b className="text-down">{dnCount}绿</b>
+          <b className="text-up">{upCount}涨</b>/<b className="text-down">{dnCount}跌</b>
         </span>
         <ChevronUp className="h-3 w-3 text-ink2" />
       </button>
@@ -160,7 +164,7 @@ export function MiniTickerDock() {
         <Radio className="h-3 w-3 text-up" />
         <span className="hidden font-bold text-ink1 sm:inline">盯盘条</span>
         <span className="font-mono-num text-[10px]">
-          <b className="text-up">{upCount}红</b>/<b className="text-down">{dnCount}绿</b>
+          <b className="text-up">{upCount}涨</b>/<b className="text-down">{dnCount}跌</b>
         </span>
       </div>
 

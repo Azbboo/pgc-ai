@@ -2,12 +2,25 @@
 
 import { useEffect, useRef } from "react";
 import { WS_BASE } from "@/lib/api";
-import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
+import {
+  performLocalLogout,
+  useAuthStore,
+  useRealtimeTickStore,
+  useTerminalStore,
+} from "@/stores/useTerminalStore";
+import {
+  dispatchIntradayWsFrame,
+  FORCE_LOGOUT_CLOSE_CODE,
+  processIntradayWsClose,
+} from "./intradaySocketHelpers";
+
+export { dispatchIntradayWsFrame, processIntradayWsClose, shouldStopReconnectOnClose } from "./intradaySocketHelpers";
 
 /** Real-time WebSocket client pushing live quotes, radar flashes, AI Sentinel cards & monitor rule alerts. */
-export function useIntradaySocket() {
+export function useIntradaySocket(enabled = true) {
   const streamMode = useRealtimeTickStore((s) => s.streamMode);
   const authUserId = useAuthStore((s) => s.authUser?.user_id ?? null);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const setWsStatus = useRealtimeTickStore((s) => s.setWsStatus);
   const applyLiveTicks = useRealtimeTickStore((s) => s.applyLiveTicks);
   const pushLiveFlash = useRealtimeTickStore((s) => s.pushLiveFlash);
@@ -16,99 +29,148 @@ export function useIntradaySocket() {
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const lastToastRef = useRef<Record<string, number>>({});
+  const forceLoggedOutRef = useRef(false);
+  const prevAuthUserIdRef = useRef<string | null>(authUserId);
 
   useEffect(() => {
-    if (streamMode !== "LIVE") {
-      setWsStatus(false, "已暂停推送");
+    if (authUserId && authUserId !== prevAuthUserIdRef.current) {
+      forceLoggedOutRef.current = false;
+    }
+    prevAuthUserIdRef.current = authUserId;
+
+    if (!enabled || streamMode !== "LIVE") {
+      setWsStatus(false, enabled ? "已暂停推送" : "已切换市场");
+      return;
+    }
+    if (forceLoggedOutRef.current) {
+      setWsStatus(false, "会话已下线");
       return;
     }
 
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
     let alive = true;
+    let localForceLoggedOut = false;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const triggerForceLogout = (reason: string) => {
+      if (localForceLoggedOut) return;
+      localForceLoggedOut = true;
+      forceLoggedOutRef.current = true;
+      clearReconnectTimer();
+      setWsStatus(false, "会话已下线");
+      performLocalLogout();
+      pushToast({
+        title: "会话已失效，请重新登录",
+        description: reason,
+        tone: "warn",
+      });
+    };
 
     const connect = () => {
-      if (!alive) return;
+      if (!alive || localForceLoggedOut || forceLoggedOutRef.current) return;
       try {
-        // Re-handshake whenever authUserId changes so the HttpOnly cookie identity refreshes.
-        void authUserId;
-        ws = new WebSocket(`${WS_BASE}/intraday-flash`);
+        const wsUrl = accessToken
+          ? `${WS_BASE}/intraday-flash?token=${encodeURIComponent(accessToken)}`
+          : `${WS_BASE}/intraday-flash`;
+        ws = new WebSocket(wsUrl);
       } catch {
         setWsStatus(false);
         return;
       }
 
-      ws.onopen = () => alive && setWsStatus(true);
+      ws.onopen = () => {
+        if (alive && !localForceLoggedOut) {
+          setWsStatus(true);
+        }
+      };
 
       ws.onmessage = (evt) => {
         if (!alive) return;
-        try {
-          const msg = JSON.parse(String(evt.data));
-          if (msg.type === "session_status" || msg.type === "heartbeat") {
-            setWsStatus(true, String(msg.label || "盘中实时"));
-          } else if (msg.type === "vwap_tick" && Array.isArray(msg.ticks)) {
-            applyLiveTicks(msg.ticks);
-          } else if (msg.type === "anomaly_flash" && msg.event) {
-            pushLiveFlash(msg.event);
-          } else if (msg.type === "sentinel_push") {
-            pushSentinel({
-              id: String(msg.id || Date.now()),
-              symbol: String(msg.symbol || ""),
-              title: String(msg.title || "盘中盯盘哨兵"),
-              content: String(msg.content || ""),
-              ts: String(msg.ts || ""),
-            });
-          } else if (msg.type === "rule_triggered") {
-            const key = `${msg.rule_id}-${msg.symbol}`;
+        const result = dispatchIntradayWsFrame(evt.data, {
+          onSessionStatus: (label) => setWsStatus(true, label),
+          onTicks: (ticks) => applyLiveTicks(ticks),
+          onFlash: (event) => pushLiveFlash(event as never),
+          onSentinel: (payload) => pushSentinel(payload),
+          onRuleTriggered: (payload) => {
+            const key = `${payload.rule_id}-${payload.symbol}`;
             const now = Date.now();
             pushRuleAlert({
-              id: `ra-${now}-${msg.rule_id}`,
-              rule_id: String(msg.rule_id || ""),
-              symbol: String(msg.symbol || ""),
-              name: String(msg.name || ""),
-              severity: msg.severity === "danger" ? "danger" : "gold",
-              live_price: Number(msg.live_price || 0),
-              live_pct: Number(msg.live_pct || 0),
-              message: String(msg.message || ""),
+              id: `ra-${now}-${payload.rule_id}`,
+              ...payload,
               ts: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
             });
             if (!lastToastRef.current[key] || now - lastToastRef.current[key] > 45000) {
               lastToastRef.current[key] = now;
               pushToast({
-                title: msg.severity === "danger" ? "止损预警触发" : "盯盘规则触发",
-                description: String(msg.message || ""),
-                tone: msg.severity === "danger" ? "danger" : "warn",
+                title: payload.severity === "danger" ? "止损预警触发" : "盯盘规则触发",
+                description: payload.message,
+                tone: payload.severity === "danger" ? "danger" : "warn",
               });
             }
-          }
-        } catch {
-          // ignore malformed frames
+          },
+          onForceLogout: (reason) => {
+            triggerForceLogout(reason);
+            try {
+              ws?.close(FORCE_LOGOUT_CLOSE_CODE, "force_logout");
+            } catch {
+              // ignore close errors
+            }
+          },
+        });
+        if (result === "force_logout") {
+          clearReconnectTimer();
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (evt) => {
         if (!alive) return;
-        setWsStatus(false);
-        reconnectTimer = window.setTimeout(connect, 4000);
+        processIntradayWsClose({
+          code: evt?.code,
+          reason: evt?.reason,
+          alreadyForceLoggedOut: localForceLoggedOut || forceLoggedOutRef.current,
+          onForceLogout: triggerForceLogout,
+          onDisconnected: () => setWsStatus(false, localForceLoggedOut ? "会话已下线" : undefined),
+          scheduleReconnect: () => {
+            clearReconnectTimer();
+            reconnectTimer = window.setTimeout(connect, 4000);
+          },
+        });
       };
+
       ws.onerror = () => ws?.close();
     };
 
-    connect();
-    return () => {
+    const closeForUnload = () => {
       alive = false;
-      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      clearReconnectTimer();
       if (ws) {
         ws.onopen = null;
         ws.onmessage = null;
         ws.onclose = null;
         ws.onerror = null;
         ws.close();
+        ws = null;
       }
     };
+
+    window.addEventListener("pagehide", closeForUnload);
+    connect();
+    return () => {
+      window.removeEventListener("pagehide", closeForUnload);
+      closeForUnload();
+    };
   }, [
+    enabled,
     streamMode,
     authUserId,
+    accessToken,
     setWsStatus,
     applyLiveTicks,
     pushLiveFlash,

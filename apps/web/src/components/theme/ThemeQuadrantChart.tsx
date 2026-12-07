@@ -26,6 +26,7 @@ export function ThemeQuadrantChart({
 }: ThemeQuadrantChartProps) {
   const uid = useId().replace(/:/g, "");
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
 
   const [yMetric, setYMetric] = useState<"net" | "pct">("net");
   const [hovered, setHovered] = useState<ThemeRadarItem | null>(null);
@@ -36,7 +37,7 @@ export function ThemeQuadrantChart({
   const fullSvgRef = useRef<SVGSVGElement | null>(null);
   const isLight = opticTheme === "daylight";
 
-  const pal = useMemo(() => buildThemeQuadrantPalette(isLight), [isLight]);
+  const pal = useMemo(() => buildThemeQuadrantPalette(isLight, colorScheme), [isLight, colorScheme]);
   const sample = useMemo(() => themes.slice(0, 24), [themes]);
 
   const layout = useMemo(

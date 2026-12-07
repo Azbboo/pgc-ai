@@ -9,7 +9,7 @@ Engine B: Instant zero-latency built-in quant reasoning engine when LLM_API_KEY 
 from __future__ import annotations
 
 import json
-import threading
+import time
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -18,49 +18,34 @@ from typing import Any
 import certifi
 import httpx
 
-from app.config import Settings, get_settings
+from app.config import Settings
+from app.domains.admin.ai_usage_service import record_ai_usage_event
+from app.domains.audit.logger import write_audit_log
 from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
+from app.services.llm_config_service import (
+    _resolve_llm_effective,
+    _runtime_llm_cfg,
+    _runtime_llm_lock,
+    get_redacted_llm_status,
+    load_persisted_llm_config,
+    set_runtime_llm_config,
+)
 from app.services.market_data_service import get_universal_kline, normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
-# Process-local runtime override for LLM settings (never written to git or returned with raw key)
-_runtime_llm_lock = threading.Lock()
-_runtime_llm_cfg: dict[str, str] = {}
-
-
-def set_runtime_llm_config(base_url: str | None, model: str | None, api_key: str | None) -> dict[str, Any]:
-    with _runtime_llm_lock:
-        if base_url is not None and base_url.strip():
-            _runtime_llm_cfg["base_url"] = base_url.strip().rstrip("/")
-        if model is not None and model.strip():
-            _runtime_llm_cfg["model"] = model.strip()
-        if api_key is not None:
-            clean = api_key.strip()
-            if clean:
-                _runtime_llm_cfg["api_key"] = clean
-            else:
-                _runtime_llm_cfg.pop("api_key", None)
-    return get_redacted_llm_status()
-
-
-def _resolve_llm_effective(settings: Settings | None = None) -> tuple[str, str, str | None]:
-    cfg = settings or get_settings()
-    with _runtime_llm_lock:
-        base_url = _runtime_llm_cfg.get("base_url") or cfg.llm_base_url.rstrip("/")
-        model = _runtime_llm_cfg.get("model") or cfg.llm_model
-        api_key = _runtime_llm_cfg.get("api_key") or cfg.resolve_llm_api_key()
-    return base_url, model, api_key
-
-
-def get_redacted_llm_status(settings: Settings | None = None) -> dict[str, Any]:
-    base_url, model, api_key = _resolve_llm_effective(settings)
-    return {
-        "llm_configured": bool(api_key),
-        "base_url": base_url,
-        "model": model,
-        "engine_mode": "大模型实时研判" if api_key else "内置量化策略引擎（填密钥可升级大模型）",
-    }
+__all__ = [
+    "_resolve_llm_effective",
+    "_runtime_llm_cfg",
+    "_runtime_llm_lock",
+    "get_redacted_llm_status",
+    "load_persisted_llm_config",
+    "run_daily_reviewer",
+    "run_sentinel_brief",
+    "run_stock_analyst",
+    "set_runtime_llm_config",
+    "stream_stock_analyst",
+]
 
 
 def _build_stock_grounding_context(db: DuckDBClient, symbol: str) -> dict[str, Any]:
@@ -107,6 +92,17 @@ def _build_stock_grounding_context(db: DuckDBClient, symbol: str) -> dict[str, A
             "top_catalyst": str(cats[0]["title"]) if cats else "",
             "clip_count": len(clips),
         }
+        try:
+            from app.domains.trading_agent.service import get_stock_agent_verdict
+
+            av = get_stock_agent_verdict(db, kdata["symbol"])
+            if av.get("has_verdict") and av.get("pick"):
+                pk = av["pick"]
+                intel_ctx["agent_grade"] = str(pk.get("grade") or "")
+                intel_ctx["agent_summary"] = str(pk.get("conviction_summary") or "")
+                intel_ctx["agent_risks"] = list(pk.get("risk_counterpoints") or [])[:2]
+        except Exception:
+            pass
     except Exception:
         intel_ctx = {}
 
@@ -160,6 +156,8 @@ def _format_intel_prompt_block(ctx: dict[str, Any]) -> str:
         parts.append(f"核心催化：{intel['top_catalyst']}")
     if intel.get("clip_count"):
         parts.append(f"已有 {intel['clip_count']} 篇社区/大V复盘剪藏提及该股")
+    if intel.get("agent_summary"):
+        parts.append(f"最新情报研判（{intel.get('agent_grade', '')}级）：{intel['agent_summary']}")
     return "；".join(parts)
 
 
@@ -285,6 +283,8 @@ async def _stream_openai_compat_llm(
     user_prompt: str,
     fallback_text: str,
     settings: Settings | None = None,
+    *,
+    stream_meta: dict[str, Any] | None = None,
 ) -> AsyncIterator[str]:
     """Stream tokens from OpenAI-compatible LLM, or stream chunked quant fallback seamlessly."""
     base_url, model, api_key = _resolve_llm_effective(settings)
@@ -320,10 +320,16 @@ async def _stream_openai_compat_llm(
                             except Exception:
                                 continue
             if yielded:
+                if stream_meta is not None:
+                    stream_meta["engine"] = "大模型"
+                    stream_meta["model"] = model
                 return
         except Exception:
             pass
 
+    if stream_meta is not None:
+        stream_meta["engine"] = "量化引擎"
+        stream_meta["model"] = ""
     # Seamless quant-engine fallback chunked streaming
     step = 18
     for i in range(0, len(fallback_text), step):
@@ -338,104 +344,149 @@ SYSTEM_TRADER_PROMPT = (
 )
 
 
-async def run_stock_analyst(
-    db: DuckDBClient,
-    user_id: str,
-    symbol: str,
-    question: str,
-    settings: Settings | None = None,
-) -> dict[str, Any]:
+def _record_agent_usage(
+    db: DuckDBClient, user_id: str, role: str, symbol: str, engine: str, status: str, t0: float, settings: Settings | None
+) -> None:
+    model_name = _resolve_llm_effective(settings, db=db)[1] if engine == "大模型" else ""
+    record_ai_usage_event(db, user_id=user_id or None, agent_role=role, symbol=symbol, engine_mode=engine, model_name=model_name, status=status, latency_ms=int((time.perf_counter() - t0) * 1000))
+
+
+async def run_stock_analyst(db: DuckDBClient, user_id: str, symbol: str, question: str, settings: Settings | None = None) -> dict[str, Any]:
+    t0 = time.perf_counter()
     sym = normalize_symbol(symbol)
-    ctx = _build_stock_grounding_context(db, sym)
-    fallback = _quant_diagnose_fallback(ctx, question)
-    intel_block = _format_intel_prompt_block(ctx)
-    user_prompt = (
-        f"当前查看股票：{ctx['name']}（{ctx['symbol']}，板块：{ctx['industry']}）。\n"
-        f"最新数据：现价 {ctx['price']}，涨跌幅 {ctx['pctChg']}%，量比 {ctx['volMult']}倍，"
-        f"均线 MA5={ctx['ma5']} / MA10={ctx['ma10']} / MA20={ctx['ma20']} / MA60={ctx['ma60']}（{ctx['ma_trend']}），"
-        f"MACD({ctx['macd_state']})，筹码峰 {ctx['peak_chip_price']}，参考低吸带 {ctx['strike_low']}~{ctx['strike_high']}，止损 {ctx['stop_price']}。\n"
-        + (f"游资与舆情情报：{intel_block}\n" if intel_block else "")
-        + f"用户提问：{question}"
-    )
-    llm_reply = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, settings)
-    content = llm_reply or fallback
-    engine = "大模型" if llm_reply else "量化引擎"
-    _save_agent_pair(db, user_id, "analyst", sym, question, content)
-    return {"agent": "个股诊股助手", "symbol": sym, "name": ctx["name"], "engine": engine, "content": content}
+    try:
+        ctx = _build_stock_grounding_context(db, sym)
+        fallback = _quant_diagnose_fallback(ctx, question)
+        intel_block = _format_intel_prompt_block(ctx)
+        user_prompt = (
+            f"当前查看股票：{ctx['name']}（{ctx['symbol']}，板块：{ctx['industry']}）。\n"
+            f"最新数据：现价 {ctx['price']}，涨跌幅 {ctx['pctChg']}%，量比 {ctx['volMult']}倍，"
+            f"均线 MA5={ctx['ma5']} / MA10={ctx['ma10']} / MA20={ctx['ma20']} / MA60={ctx['ma60']}（{ctx['ma_trend']}），"
+            f"MACD({ctx['macd_state']})，筹码峰 {ctx['peak_chip_price']}，参考低吸带 {ctx['strike_low']}~{ctx['strike_high']}，止损 {ctx['stop_price']}。\n"
+            + (f"游资与舆情情报：{intel_block}\n" if intel_block else "")
+            + f"用户提问：{question}"
+        )
+        llm_reply = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, settings)
+        content = llm_reply or fallback
+        engine = "大模型" if llm_reply else "量化引擎"
+        _save_agent_pair(db, user_id, "analyst", sym, question, content)
+        write_audit_log(db, category="user_action", action="ai_diagnose", actor_user_id=user_id or None, resource_type="stock", resource_id=sym, latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": engine, "stream": False})
+        _record_agent_usage(db, user_id, "analyst", sym, engine, "OK", t0, settings)
+        return {"agent": "个股诊股助手", "symbol": sym, "name": ctx["name"], "engine": engine, "content": content}
+    except Exception:
+        _record_agent_usage(db, user_id, "analyst", sym, "量化引擎", "ERROR", t0, settings)
+        raise
 
 
-async def stream_stock_analyst(
-    db: DuckDBClient,
-    user_id: str,
-    symbol: str,
-    question: str,
-    settings: Settings | None = None,
-) -> AsyncIterator[str]:
+async def stream_stock_analyst(db: DuckDBClient, user_id: str, symbol: str, question: str, settings: Settings | None = None) -> AsyncIterator[str]:
+    t0 = time.perf_counter()
     sym = normalize_symbol(symbol)
-    ctx = _build_stock_grounding_context(db, sym)
-    fallback = _quant_diagnose_fallback(ctx, question)
-    intel_block = _format_intel_prompt_block(ctx)
-    user_prompt = (
-        f"股票：{ctx['name']}({ctx['symbol']})，板块：{ctx['industry']}，现价 {ctx['price']}({ctx['pctChg']:+.2f}%)，"
-        f"量比 {ctx['volMult']}倍，MA5={ctx['ma5']}/MA10={ctx['ma10']}/MA20={ctx['ma20']}（{ctx['ma_trend']}），"
-        f"MACD：{ctx['macd_state']}，筹码密集峰：{ctx['peak_chip_price']}，低吸带：{ctx['strike_low']}~{ctx['strike_high']}，止损：{ctx['stop_price']}。\n"
-        + (f"游资与舆情情报：{intel_block}\n" if intel_block else "")
-        + f"问题：{question}"
-    )
-    full: list[str] = []
-    async for chunk in _stream_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, fallback, settings):
-        full.append(chunk)
-        yield f"data: {json.dumps({'delta': chunk}, ensure_ascii=False)}\n\n"
-    _save_agent_pair(db, user_id, "analyst", sym, question, "".join(full))
-    yield "data: [DONE]\n\n"
+    stream_meta: dict[str, Any] = {"engine": "量化引擎", "model": ""}
+    status_val = "ERROR"
+    try:
+        ctx = _build_stock_grounding_context(db, sym)
+        fallback = _quant_diagnose_fallback(ctx, question)
+        intel_block = _format_intel_prompt_block(ctx)
+        user_prompt = (
+            f"股票：{ctx['name']}({ctx['symbol']})，板块：{ctx['industry']}，现价 {ctx['price']}({ctx['pctChg']:+.2f}%)，"
+            f"量比 {ctx['volMult']}倍，MA5={ctx['ma5']}/MA10={ctx['ma10']}/MA20={ctx['ma20']}（{ctx['ma_trend']}），"
+            f"MACD：{ctx['macd_state']}，筹码密集峰：{ctx['peak_chip_price']}，低吸带：{ctx['strike_low']}~{ctx['strike_high']}，止损：{ctx['stop_price']}。\n"
+            + (f"游资与舆情情报：{intel_block}\n" if intel_block else "")
+            + f"问题：{question}"
+        )
+        full: list[str] = []
+        async for chunk in _stream_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, fallback, settings, stream_meta=stream_meta):
+            full.append(chunk)
+            yield f"data: {json.dumps({'delta': chunk}, ensure_ascii=False)}\n\n"
+        _save_agent_pair(db, user_id, "analyst", sym, question, "".join(full))
+        write_audit_log(db, category="user_action", action="ai_diagnose", actor_user_id=user_id or None, resource_type="stock", resource_id=sym, latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": stream_meta["engine"], "stream": True})
+        status_val = "OK"
+        yield "data: [DONE]\n\n"
+    finally:
+        _record_agent_usage(db, user_id, "analyst", sym, str(stream_meta["engine"]), status_val, t0, settings)
 
 
-async def run_sentinel_brief(
-    db: DuckDBClient,
-    user_id: str,
-    symbol: str | None,
-    event_text: str,
-    settings: Settings | None = None,
-) -> dict[str, Any]:
+async def run_sentinel_brief(db: DuckDBClient, user_id: str, symbol: str | None, event_text: str, settings: Settings | None = None) -> dict[str, Any]:
+    t0 = time.perf_counter()
     sym = normalize_symbol(symbol) if symbol else ""
-    fallback = _quant_sentinel_fallback(db, sym or None, event_text)
-    user_prompt = f"盘中触发监控异动：{event_text}（标的：{sym or '全市场'}）。请用不超过 3 句话给出实盘定性与应对动作。"
-    llm_reply = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, settings)
-    content = llm_reply or fallback
-    _save_agent_msg(db, user_id, "sentinel", sym, "assistant", content)
-    return {"agent": "盘中盯盘哨兵", "symbol": sym, "engine": "大模型" if llm_reply else "量化引擎", "content": content}
+    try:
+        fallback = _quant_sentinel_fallback(db, sym or None, event_text)
+        user_prompt = f"盘中触发监控异动：{event_text}（标的：{sym or '全市场'}）。请用不超过 3 句话给出实盘定性与应对动作。"
+        llm_reply = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, settings)
+        content = llm_reply or fallback
+        engine = "大模型" if llm_reply else "量化引擎"
+        _save_agent_msg(db, user_id, "sentinel", sym, "assistant", content)
+        write_audit_log(db, category="user_action", action="ai_sentinel", actor_user_id=user_id or None, resource_type="stock", resource_id=sym, latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": engine})
+        _record_agent_usage(db, user_id, "sentinel", sym, engine, "OK", t0, settings)
+        return {"agent": "盘中盯盘哨兵", "symbol": sym, "engine": engine, "content": content}
+    except Exception:
+        _record_agent_usage(db, user_id, "sentinel", sym, "量化引擎", "ERROR", t0, settings)
+        raise
 
 
-async def run_daily_reviewer(
+async def run_daily_reviewer(db: DuckDBClient, user_id: str, trade_date: str | None = None, settings: Settings | None = None) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    try:
+        fallback = _quant_daily_review_fallback(db, trade_date=trade_date)
+        user_prompt = (
+            "请你以实战派一线游资（类似陈小群、炒股养家的盘后复盘帖口吻：犀利克制、不讲官话、直击情绪预期差、先手后手与承接），"
+            "基于以下当日真实盘面数据，润色并输出一份可直接照着实盘操作的《盘后复盘与明日博弈剧本》，保留具体标的与锚定观察点：\n"
+            f"{fallback}"
+        )
+        llm_reply = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, settings)
+        content = llm_reply or fallback
+        engine = "大模型" if llm_reply else "游资量化引擎"
+        _save_agent_pair(db, user_id, "reviewer", "", f"生成 {trade_date or '当日'} 游资盘后复盘与明日剧本", content)
+        write_audit_log(db, category="user_action", action="ai_daily_review", actor_user_id=user_id or None, resource_type="daily_review", resource_id=trade_date or "latest", latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": engine})
+        _record_agent_usage(db, user_id, "reviewer", "", engine, "OK", t0, settings)
+        return {"agent": "盘后复盘助理", "engine": engine, "content": content}
+    except Exception:
+        _record_agent_usage(db, user_id, "reviewer", "", "游资量化引擎", "ERROR", t0, settings)
+        raise
+
+
+def _save_agent_msg(
     db: DuckDBClient,
     user_id: str,
-    trade_date: str | None = None,
-    settings: Settings | None = None,
-) -> dict[str, Any]:
-    fallback = _quant_daily_review_fallback(db, trade_date=trade_date)
-    user_prompt = (
-        "请你以实战派一线游资（类似陈小群、炒股养家的盘后复盘帖口吻：犀利克制、不讲官话、直击情绪预期差、先手后手与承接），"
-        "基于以下当日真实盘面数据，润色并输出一份可直接照着实盘操作的《盘后复盘与明日博弈剧本》，保留具体标的与锚定观察点：\n"
-        f"{fallback}"
-    )
-    llm_reply = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, settings)
-    content = llm_reply or fallback
-    _save_agent_pair(db, user_id, "reviewer", "", f"生成 {trade_date or '当日'} 游资盘后复盘与明日剧本", content)
-    return {"agent": "盘后复盘助理", "engine": "大模型" if llm_reply else "游资量化引擎", "content": content}
-
-
-def _save_agent_msg(db: DuckDBClient, user_id: str, agent_role: str, symbol: str, role: str, content: str) -> None:
+    agent_role: str,
+    symbol: str,
+    role: str,
+    content: str,
+    *,
+    market: str = "CN_A",
+    asset_class: str = "EQUITY",
+) -> None:
     if not user_id:
         return
     db.execute(
         """
-        INSERT INTO agent_messages (msg_id, user_id, agent_role, symbol, role, content, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO agent_messages (msg_id, user_id, market, asset_class, agent_role, symbol, role, content, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        [f"msg-{uuid.uuid4().hex[:10]}", user_id, agent_role, symbol, role, content, datetime.now(UTC).replace(tzinfo=None)],
+        [
+            f"msg-{uuid.uuid4().hex[:10]}",
+            user_id,
+            market,
+            asset_class,
+            agent_role,
+            symbol,
+            role,
+            content,
+            datetime.now(UTC).replace(tzinfo=None),
+        ],
     )
 
 
-def _save_agent_pair(db: DuckDBClient, user_id: str, agent_role: str, symbol: str, q: str, a: str) -> None:
-    _save_agent_msg(db, user_id, agent_role, symbol, "user", q)
-    _save_agent_msg(db, user_id, agent_role, symbol, "assistant", a)
+def _save_agent_pair(
+    db: DuckDBClient,
+    user_id: str,
+    agent_role: str,
+    symbol: str,
+    q: str,
+    a: str,
+    *,
+    market: str = "CN_A",
+    asset_class: str = "EQUITY",
+) -> None:
+    _save_agent_msg(db, user_id, agent_role, symbol, "user", q, market=market, asset_class=asset_class)
+    _save_agent_msg(db, user_id, agent_role, symbol, "assistant", a, market=market, asset_class=asset_class)

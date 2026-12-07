@@ -1,9 +1,10 @@
 "use client";
 
-import { AlertTriangle, ArrowUpRight, Crown, Flame, GitCommitHorizontal, Plus, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Crown, Flame, GitBranch, GitCommitHorizontal, Plus, Sparkles } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import { useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
 import type {
+  BrokenBoardWatchItem,
   LadderGapBucket,
   MainlineAnatomyItem,
   SpaceDragonItem,
@@ -30,6 +31,7 @@ interface MainlineHeightPanelProps {
   mainlines: MainlineAnatomyItem[];
   spaceDragons: SpaceDragonItem[];
   yesterdayFeedback: YesterdayHighFeedbackItem[];
+  brokenBoardWatch?: BrokenBoardWatchItem[];
   ladderGaps: LadderGapBucket[];
   gapAlert: string;
   relayDifficulty: string;
@@ -38,6 +40,7 @@ interface MainlineHeightPanelProps {
   onSelectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onAddToPlan: (symbol: string, name: string) => void;
   onJumpTheme?: (themeName: string) => void;
+  onJumpDiffusion?: (themeName: string) => void;
 }
 
 /**
@@ -47,6 +50,7 @@ export function MainlineHeightPanel({
   mainlines,
   spaceDragons,
   yesterdayFeedback,
+  brokenBoardWatch = [],
   ladderGaps,
   gapAlert,
   relayDifficulty,
@@ -55,6 +59,7 @@ export function MainlineHeightPanel({
   onSelectStock,
   onAddToPlan,
   onJumpTheme,
+  onJumpDiffusion,
 }: MainlineHeightPanelProps) {
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
 
@@ -152,6 +157,17 @@ export function MainlineHeightPanel({
                     <span className={`font-bold ${ml.pct_chg >= 0 ? "text-up" : "text-down"}`}>
                       {fmtPct(ml.pct_chg)}
                     </span>
+                    {onJumpDiffusion && (
+                      <button
+                        type="button"
+                        onClick={() => onJumpDiffusion(ml.theme_name)}
+                        title={`查看「${ml.theme_name}」的细分扩散图谱与低位埋伏方向`}
+                        className="font-sans flex items-center gap-0.5 rounded border border-gold/45 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold transition-colors hover:bg-gold hover:text-slate-950"
+                      >
+                        <GitBranch className="h-2.5 w-2.5" />
+                        看扩散
+                      </button>
+                    )}
                     {onJumpTheme && (
                       <button
                         type="button"
@@ -477,6 +493,95 @@ export function MainlineHeightPanel({
               </div>
             )}
           </div>
+
+          {/* Tomorrow Broken-Board Red-Open Rebound Watch Pool */}
+          {brokenBoardWatch.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-bold text-ink1">
+                <span className="flex items-center gap-1">
+                  <Sparkles className="h-3.5 w-3.5 text-gold" />
+                  明日断板红开反包观察池
+                </span>
+                <span className="text-[10px] font-normal text-ink2">明早 09:25 盯红开 +2%~+8.5%</span>
+              </div>
+              <div className="divide-y divide-hairline panel-card">
+                {brokenBoardWatch.slice(0, 6).map((bw) => {
+                  const inPlan = sopPicks.includes(bw.symbol);
+                  return (
+                    <div
+                      key={bw.symbol}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: bw.symbol, name: bw.name });
+                      }}
+                      className="space-y-1 px-2.5 py-1.5 text-[11px] hover:bg-subtle/40"
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={`font-mono-num shrink-0 rounded px-1 py-0.5 text-[9px] font-bold ${
+                              bw.watch_grade === "S"
+                                ? "bg-up/20 text-up"
+                                : bw.watch_grade === "A"
+                                ? "bg-gold/20 text-gold"
+                                : "bg-subtle text-ink2"
+                            }`}
+                          >
+                            {bw.watch_grade}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectStock(bw.symbol, {
+                                title: "明日断板反包观察池",
+                                items: brokenBoardWatch.map((x) => ({
+                                  symbol: x.symbol,
+                                  name: x.name,
+                                  tag: x.shape_tag,
+                                })),
+                              })
+                            }
+                            className="truncate font-bold text-ink1 hover:text-optic"
+                          >
+                            {bw.name}
+                          </button>
+                          <span className="shrink-0 rounded bg-subtle px-1 py-0.5 text-[9.5px] text-ink2">
+                            {bw.shape_tag}
+                          </span>
+                          {bw.risk_flag && (
+                            <span className="shrink-0 rounded bg-down/15 px-1 py-0.5 text-[9px] font-semibold text-down">
+                              {bw.risk_flag}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span
+                            className={`font-mono-num font-bold ${
+                              bw.break_day_pct >= 0 ? "text-up" : "text-down"
+                            }`}
+                          >
+                            {fmtPct(bw.break_day_pct)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onAddToPlan(bw.symbol, bw.name)}
+                            className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold transition-colors ${
+                              inPlan
+                                ? "bg-gold/15 text-gold"
+                                : "bg-optic/15 text-optic hover:bg-optic hover:text-slate-950"
+                            }`}
+                          >
+                            {inPlan ? "已加" : "+计划"}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="truncate text-[10px] text-ink2">{bw.trigger_rule}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

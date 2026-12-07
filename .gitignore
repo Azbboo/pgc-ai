@@ -30,6 +30,8 @@ venv/
 # Node / Next.js
 node_modules/
 apps/web/.next/
+apps/web/.next-e2e/
+apps/web/.tsconfig.e2e.json
 apps/web/out/
 *.tsbuildinfo
 .pnpm-store/

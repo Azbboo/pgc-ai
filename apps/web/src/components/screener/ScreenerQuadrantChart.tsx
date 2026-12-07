@@ -38,6 +38,7 @@ export function ScreenerQuadrantChart({
   const uid = useId().replace(/:/g, "");
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
 
   const [hovered, setHovered] = useState<StrategyArenaPickItem | null>(null);
   const [density, setDensity] = useState<"top16" | "all">("top16");
@@ -55,7 +56,7 @@ export function ScreenerQuadrantChart({
     return density === "top16" ? base.slice(0, 16) : base.slice(0, 36);
   }, [items, density, sweetOnly]);
 
-  const pal = useMemo(() => buildScreenerQuadrantPalette(isLight), [isLight]);
+  const pal = useMemo(() => buildScreenerQuadrantPalette(isLight, colorScheme), [isLight, colorScheme]);
   const chart = useMemo(
     () =>
       buildScreenerQuadrantLayout({
@@ -143,16 +144,25 @@ export function ScreenerQuadrantChart({
 
         <div className="flex flex-wrap items-center gap-2 text-[10px] text-ink2">
           <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-2.5 w-2.5 rounded-full bg-gradient-to-br from-rose-400 to-up shadow-sm" />
-            S级
+            <svg viewBox="0 0 12 12" className="h-3 w-3 shrink-0" aria-hidden="true">
+              <path d="M6 1 L11 6 L6 11 L1 6 Z" className="fill-up/20 stroke-up" strokeWidth="1.2" />
+              <path d="M6 3.2 L8.8 6 L6 8.8 L3.2 6 Z" className="fill-up" />
+            </svg>
+            S级核心
           </span>
           <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-2.5 w-2.5 rounded-full bg-gradient-to-br from-amber-200 to-gold shadow-sm" />
-            A级
+            <svg viewBox="0 0 12 12" className="h-3 w-3 shrink-0" aria-hidden="true">
+              <circle cx="6" cy="6" r="4.6" className="fill-gold/20 stroke-gold" strokeWidth="1" />
+              <circle cx="6" cy="6" r="2.4" className="fill-gold" />
+            </svg>
+            A级关注
           </span>
           <span className="hidden items-center gap-1 sm:inline-flex">
-            <span className="h-2.5 w-2.5 rounded-full bg-gradient-to-br from-sky-200 to-optic shadow-sm" />
-            B级
+            <svg viewBox="0 0 12 12" className="h-3 w-3 shrink-0" aria-hidden="true">
+              <circle cx="6" cy="6" r="4.2" className="fill-none stroke-optic" strokeWidth="1.5" />
+              <circle cx="6" cy="6" r="1.3" className="fill-optic" />
+            </svg>
+            B级观察
           </span>
 
           {items.length > 16 && !sweetOnly && (

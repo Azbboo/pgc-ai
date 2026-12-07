@@ -32,5 +32,6 @@ class WorkerSettings(BaseSettings):
     enable_intel_scheduler: bool = Field(default=True, alias="WORKER_ENABLE_INTEL_SCHEDULER")
     enable_strategy_scheduler: bool = Field(default=True, alias="WORKER_ENABLE_STRATEGY_SCHEDULER")
     enable_rule_evaluator: bool = Field(default=True, alias="WORKER_ENABLE_RULE_EVALUATOR")
+    enable_agent_scheduler: bool = Field(default=True, alias="WORKER_ENABLE_AGENT_SCHEDULER")
     market_poll_seconds: int = Field(default=300, ge=30, le=3600, alias="WORKER_MARKET_POLL_SECONDS")
     screener_window_days: int = Field(default=10, ge=5, le=60, alias="WORKER_SCREENER_WINDOW_DAYS")

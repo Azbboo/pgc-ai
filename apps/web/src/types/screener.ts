@@ -99,7 +99,9 @@ export interface ResearchPoolItem {
   ma5?: number;
   ma10?: number;
   peak_chip?: number;
-  plan_status?: "WATCH" | "READY" | "EXECUTED" | "AUDITED" | string;
+  plan_status?: "WATCH" | "READY" | "EXECUTED" | "AUDITED" | "AI_PENDING" | "AI_ARCHIVED" | string;
+  origin_type?: string;
+  agent_pick_id?: string;
   planned_pct?: number;
   source_strategy?: string;
   added_trade_date?: string;
@@ -109,11 +111,16 @@ export interface ResearchPoolItem {
   audit_t1_close_pct?: number | null;
   audit_t3_close_pct?: number | null;
   audit_note?: string;
+  auc_pct?: number | null;
+  auc_strength?: number | null;
+  auc_signal?: string | null;
+  auc_amt_yi?: number | null;
+  auc_vol_ratio?: number | null;
 }
 
 
 // ============================================================================
-// PGC-AI v7.0 6-Strategy Arena, Multi-Horizon Verification & Self-Evolving Agent
+// PGC-AI v7.0 7-Strategy Arena, Multi-Horizon Verification & Self-Evolving Agent
 // ============================================================================
 
 export type StrategyId =
@@ -122,7 +129,8 @@ export type StrategyId =
   | "first_board_pullback"
   | "mainline_leader_dip"
   | "weak_to_strong"
-  | "hotmoney_resonance";
+  | "hotmoney_resonance"
+  | "broken_board_rebound";
 
 export interface StrategyQuadrantSpec {
   x_label: string;

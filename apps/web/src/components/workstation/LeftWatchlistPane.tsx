@@ -1,12 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Flame, Gavel, RefreshCw, Star, Target, TrendingUp, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
-import type { AuctionScanItem, IntelHotRankBoard, LimitRadarItem, ResearchPoolItem } from "@/types/terminal";
+import type {
+  AuctionScanItem,
+  BrokenBoardAuctionPayload,
+  IntelHotRankBoard,
+  LimitRadarItem,
+  ResearchPoolItem,
+} from "@/types/terminal";
+import {
+  aucStrengthBadgeCls,
+  buildAuctionTooltip,
+  isCnAuctionWindow,
+  LeftAuctionList,
+} from "./LeftAuctionList";
 
 export function LeftWatchlistPane() {
   const leftTab = useTerminalStore((s) => s.leftTab);
@@ -17,6 +29,7 @@ export function LeftWatchlistPane() {
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
   const researchPool = useTerminalStore((s) => s.researchPool);
+  const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const setCustomPrices = useTerminalStore((s) => s.setCustomPrices);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
   const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
@@ -27,11 +40,30 @@ export function LeftWatchlistPane() {
   const redirectToLogin = useAuthRedirect();
 
   const [selectedGroup, setSelectedGroup] = useState("全部");
+  const [watchSortByAuc, setWatchSortByAuc] = useState(false);
+  const [planSortByAuc, setPlanSortByAuc] = useState(false);
+  const [auctionSubMode, setAuctionSubMode] = useState<"all_strong" | "broken_rebound">("all_strong");
+  const [brokenFilterMode, setBrokenFilterMode] = useState<"selected" | "all">("selected");
   const [strongList, setStrongList] = useState<LimitRadarItem[]>([]);
   const [auctionList, setAuctionList] = useState<AuctionScanItem[]>([]);
+  const [brokenPayload, setBrokenPayload] = useState<BrokenBoardAuctionPayload | null>(null);
   const [hotBoard, setHotBoard] = useState<IntelHotRankBoard | null>(null);
   const [hotSource, setHotSource] = useState("ALL");
   const [hotRefreshing, setHotRefreshing] = useState(false);
+
+  const refreshAuctionData = useCallback(() => {
+    if (auctionSubMode === "broken_rebound") {
+      api
+        .brokenBoardAuction(brokenFilterMode)
+        .then(setBrokenPayload)
+        .catch(() => {});
+    } else {
+      api
+        .auctionScan()
+        .then(setAuctionList)
+        .catch(() => {});
+    }
+  }, [auctionSubMode, brokenFilterMode]);
 
   useEffect(() => {
     let alive = true;
@@ -51,17 +83,36 @@ export function LeftWatchlistPane() {
         .then(setStrongList)
         .catch(() => {});
     } else if (leftTab === "auction") {
-      api
-        .auctionScan()
-        .then(setAuctionList)
-        .catch(() => {});
+      refreshAuctionData();
     } else if (leftTab === "hot") {
       api
         .intelHotRanks(hotSource, 30)
         .then(setHotBoard)
         .catch(() => {});
     }
-  }, [leftTab, hotSource]);
+  }, [leftTab, hotSource, refreshAuctionData]);
+
+  // 09:15~09:27 call-auction live window: lightweight 15s auto-refresh (silent outside auction window)
+  useEffect(() => {
+    if (leftTab !== "watchlist" && leftTab !== "plan" && leftTab !== "auction") return;
+    const timer = window.setInterval(() => {
+      if (!isCnAuctionWindow()) return;
+      if (leftTab === "watchlist") {
+        api
+          .getWatchlist(accessToken)
+          .then((res) => setWatchlist(res.groups, res.items))
+          .catch(() => {});
+      } else if (leftTab === "plan") {
+        api
+          .getResearchPool(accessToken)
+          .then(setResearchPool)
+          .catch(() => {});
+      } else if (leftTab === "auction") {
+        refreshAuctionData();
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [leftTab, accessToken, setWatchlist, setResearchPool, refreshAuctionData]);
 
   const handleRefreshHot = async () => {
     if (hotRefreshing) return;
@@ -78,10 +129,16 @@ export function LeftWatchlistPane() {
     }
   };
 
-  const filteredWatch =
+  const baseWatch =
     selectedGroup === "全部"
       ? watchlistItems
       : watchlistItems.filter((x) => x.group_name === selectedGroup);
+  const filteredWatch = watchSortByAuc
+    ? [...baseWatch].sort((a, b) => (b.aucStrength ?? -1) - (a.aucStrength ?? -1))
+    : baseWatch;
+  const sortedPlan = planSortByAuc
+    ? [...researchPool].sort((a, b) => (b.auc_strength ?? -1) - (a.auc_strength ?? -1))
+    : researchPool;
 
   const handleRemove = async (e: React.MouseEvent, sym: string, name: string) => {
     e.stopPropagation();
@@ -220,30 +277,125 @@ export function LeftWatchlistPane() {
         </div>
       )}
 
+      {/* Battle Plan Sort Header */}
+      {leftTab === "plan" && researchPool.length > 0 && (
+        <div className="flex items-center justify-between gap-1 border-b border-hairline px-2 py-1.5 text-[10px]">
+          <span className="text-ink2">作战计划 · 悬停徽章看竞价</span>
+          <button
+            type="button"
+            onClick={() => setPlanSortByAuc((v) => !v)}
+            title="按 09:25 竞价强度从高到低排序作战池"
+            className={`shrink-0 rounded px-1.5 py-0.5 transition-colors ${
+              planSortByAuc
+                ? "bg-gold/20 font-semibold text-gold"
+                : "text-ink2 hover:bg-subtle hover:text-ink1"
+            }`}
+          >
+            按竞价
+          </button>
+        </div>
+      )}
+
+      {/* Auction Mode Sub-Filter Pills (全部强竞价 | 断板反包) */}
+      {leftTab === "auction" && (
+        <div className="space-y-1 border-b border-hairline px-2 py-1.5">
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setAuctionSubMode("all_strong")}
+                className={`rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+                  auctionSubMode === "all_strong"
+                    ? "bg-optic/15 font-semibold text-optic"
+                    : "text-ink2 hover:bg-subtle hover:text-ink1"
+                }`}
+              >
+                全部强竞价
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuctionSubMode("broken_rebound")}
+                className={`rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+                  auctionSubMode === "broken_rebound"
+                    ? "bg-gold/20 font-semibold text-gold"
+                    : "text-ink2 hover:bg-subtle hover:text-ink1"
+                }`}
+              >
+                断板反包
+              </button>
+            </div>
+            {auctionSubMode === "broken_rebound" && (
+              <div className="flex items-center gap-0.5 text-[9.5px]">
+                <button
+                  type="button"
+                  onClick={() => setBrokenFilterMode("selected")}
+                  className={`rounded px-1 py-0.5 ${
+                    brokenFilterMode === "selected"
+                      ? "bg-up/15 font-bold text-up"
+                      : "text-ink2 hover:text-ink1"
+                  }`}
+                >
+                  精选
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBrokenFilterMode("all")}
+                  className={`rounded px-1 py-0.5 ${
+                    brokenFilterMode === "all"
+                      ? "bg-subtle font-bold text-ink1"
+                      : "text-ink2 hover:text-ink1"
+                  }`}
+                >
+                  全红
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Watchlist Group Filter Pills */}
       {leftTab === "watchlist" && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-hairline px-2 py-1.5">
-          {watchlistGroups.map((g) => (
-            <button
-              key={g}
-              type="button"
-              onClick={() => setSelectedGroup(g)}
-              className={`rounded px-1.5 py-0.5 text-[10.5px] transition-colors ${
-                selectedGroup === g
-                  ? "bg-optic/15 font-semibold text-optic"
-                  : "text-ink2 hover:bg-subtle hover:text-ink1"
-              }`}
-            >
-              {g}
-            </button>
-          ))}
+        <div className="flex items-center justify-between gap-1 border-b border-hairline px-2 py-1.5">
+          <div className="flex flex-wrap items-center gap-1">
+            {watchlistGroups.map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setSelectedGroup(g)}
+                className={`rounded px-1.5 py-0.5 text-[10.5px] transition-colors ${
+                  selectedGroup === g
+                    ? "bg-optic/15 font-semibold text-optic"
+                    : "text-ink2 hover:bg-subtle hover:text-ink1"
+                }`}
+              >
+                {g}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setWatchSortByAuc((v) => !v)}
+            title="按 09:25 竞价强度从高到低排序自选股"
+            className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+              watchSortByAuc
+                ? "bg-gold/20 font-semibold text-gold"
+                : "text-ink2 hover:bg-subtle hover:text-ink1"
+            }`}
+          >
+            按竞价
+          </button>
         </div>
       )}
 
       {/* Column Header */}
       <div className="grid grid-cols-12 border-b border-hairline px-2.5 py-1 text-[10px] text-ink2">
         <span className={leftTab === "hot" ? "col-span-7" : "col-span-5"}>
-          {leftTab === "hot" ? "排名 / 人气标的" : "名称/代码"}
+          {leftTab === "hot"
+            ? "排名 / 人气标的"
+            : leftTab === "watchlist"
+            ? "名称 / 竞价强度"
+            : "名称/代码"}
         </span>
         {leftTab !== "hot" && (
           <span className="col-span-3 text-right">
@@ -271,7 +423,7 @@ export function LeftWatchlistPane() {
               </button>
             </div>
           ) : (
-            researchPool.map((item) => {
+            sortedPlan.map((item) => {
               const sym = item.symbol.toUpperCase();
               const active = sym === activeSymbol.toUpperCase();
               const tick = liveTicks[sym];
@@ -307,6 +459,22 @@ export function LeftWatchlistPane() {
                       <span className={`truncate font-bold ${active ? "text-gold" : "text-ink1"}`}>
                         {item.name}
                       </span>
+                      {item.auc_strength != null && Number.isFinite(item.auc_strength) && (
+                        <span
+                          title={buildAuctionTooltip({
+                            aucStrength: item.auc_strength,
+                            aucSignal: item.auc_signal,
+                            aucPct: item.auc_pct,
+                            aucAmtYi: item.auc_amt_yi,
+                            aucVolRatio: item.auc_vol_ratio,
+                          })}
+                          className={`font-mono-num shrink-0 rounded px-1 py-0 text-[9px] leading-tight ${aucStrengthBadgeCls(
+                            item.auc_strength
+                          )}`}
+                        >
+                          竞{item.auc_strength}
+                        </span>
+                      )}
                       {(item.planned_pct ?? 0) > 0 && (
                         <span className="font-mono-num shrink-0 rounded bg-subtle px-1 text-[9px] text-ink2">
                           {item.planned_pct}%仓
@@ -370,7 +538,19 @@ export function LeftWatchlistPane() {
                       </span>
                     )}
                   </div>
-                  <div className="font-mono-num text-[10px] text-ink2">{item.code}</div>
+                  <div className="mt-0.5 flex items-center gap-1">
+                    <span className="font-mono-num text-[10px] text-ink2">{item.code}</span>
+                    {item.aucStrength != null && Number.isFinite(item.aucStrength) && (
+                      <span
+                        title={buildAuctionTooltip(item)}
+                        className={`font-mono-num shrink-0 rounded px-1 py-0 text-[9px] leading-tight ${aucStrengthBadgeCls(
+                          item.aucStrength
+                        )}`}
+                      >
+                        竞{item.aucStrength}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div
@@ -454,42 +634,20 @@ export function LeftWatchlistPane() {
             );
           })}
 
-        {leftTab === "auction" &&
-          auctionList.map((item) => {
-            const active = item.symbol.toUpperCase() === activeSymbol.toUpperCase();
-            return (
-              <div
-                key={item.symbol}
-                onClick={() => selectStock(item.symbol, false)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: item.symbol, name: item.name });
-                }}
-                className={`grid cursor-pointer grid-cols-12 items-center border-l-2 px-2 py-2 text-xs transition-colors duration-150 ${
-                  active
-                    ? "border-l-up bg-up/10"
-                    : "border-l-transparent hover:bg-subtle/75"
-                }`}
-              >
-                <div className="col-span-5 min-w-0">
-                  <div className="truncate font-semibold text-ink1">{item.name}</div>
-                  <div className="text-[10px] text-gold">{item.signal}</div>
-                </div>
-                <div className="font-mono-num col-span-3 text-right text-ink1">
-                  {fmtPrice(item.matchPrice)}
-                </div>
-                <div className="col-span-4 text-right">
-                  <span
-                    className={`font-mono-num rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                      item.aucPct >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
-                    }`}
-                  >
-                    {fmtPct(item.aucPct)}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
+        {leftTab === "auction" && (
+          <LeftAuctionList
+            mode={auctionSubMode}
+            brokenMode={brokenFilterMode}
+            auctionList={auctionList}
+            brokenPayload={brokenPayload}
+            activeSymbol={activeSymbol}
+            onSelectStock={(sym) => selectStock(sym, false)}
+            onContextMenu={(e, sym, name) => {
+              e.preventDefault();
+              openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: sym, name });
+            }}
+          />
+        )}
 
         {leftTab === "hot" &&
           (hotBoard?.items ?? []).map((item) => {
@@ -519,6 +677,11 @@ export function LeftWatchlistPane() {
                 <div className="grid grid-cols-12 items-center gap-1">
                   <div className="col-span-7 flex min-w-0 items-center gap-1">
                     <span
+                      title={
+                        item.origin_rank && item.origin_rank !== item.rank_num
+                          ? `当前顺位 #${item.rank_num}（单榜原位 #${item.origin_rank}）`
+                          : `人气顺位 #${item.rank_num}`
+                      }
                       className={`font-mono-num flex h-4 w-4 shrink-0 items-center justify-center rounded text-[9.5px] font-bold ${
                         item.rank_num <= 3 ? "bg-up/20 text-up" : "bg-subtle text-ink2"
                       }`}

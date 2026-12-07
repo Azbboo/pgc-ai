@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.domains.market.broken_board_rebound import build_postmarket_broken_watch
 from app.domains.review.panoramic.assembler import _assemble_final_payload
+from app.domains.review.panoramic.diffusion_map import build_diffusion_map, load_stock_5d_metrics
 from app.domains.review.panoramic.flow_map import _build_flow_map
 from app.domains.review.panoramic.helpers import _compute_day_temp_and_stage
 from app.domains.review.panoramic.ladder_and_noodles import (
@@ -294,6 +296,29 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
         "listed_stocks": [],
     }
     flow_map = _build_flow_map(target_td, dragon_tiger, mainlines, {})
+    snap_by_sym = {str(r["symbol"]).upper(): r for r in snap_rows}
+    zt_by_sym = {
+        str(r["symbol"]).upper(): r
+        for r in lp_rows
+        if r.get("limit_type") == "u" and not r.get("is_break")
+    }
+    stock_5d_map = load_stock_5d_metrics(db, quote_td)
+    diffusion_map = build_diffusion_map(
+        target_td=target_td,
+        mainlines=mainlines,
+        all_themes_today=[],
+        theme_10d_stats={},
+        mem_map={},
+        snap_by_sym=snap_by_sym,
+        zt_by_sym=zt_by_sym,
+        stock_5d_map=stock_5d_map,
+    )
+    broken_board_watch = build_postmarket_broken_watch(
+        yesterday_high_feedback=[],
+        broken_boards=broken_boards,
+        lpy_clean=[],
+        sealed_syms=set(zt_by_sym.keys()),
+    )
 
     return _assemble_final_payload(
         target_td=target_td,
@@ -312,6 +337,8 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
         gap_alert=gap_alert,
         dragon_tiger=dragon_tiger,
         flow_map=flow_map,
+        diffusion_map=diffusion_map,
+        broken_board_watch=broken_board_watch,
         broken_boards=broken_boards,
         limit_downs_and_nukes=limit_downs_and_nukes,
         deep_retrace_traps=deep_retrace_traps,

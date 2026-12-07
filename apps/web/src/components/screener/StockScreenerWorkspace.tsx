@@ -269,7 +269,7 @@ export function StockScreenerWorkspace() {
   };
 
   return (
-    <div className="flex flex-col bg-app lg:h-[calc(100vh-44px)] lg:flex-row lg:overflow-hidden">
+    <div className="flex flex-col bg-app lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -282,7 +282,7 @@ export function StockScreenerWorkspace() {
                 }`}
               >
                 <Target className="h-3.5 w-3.5 text-optic" />
-                今日选股雷达（6策略）
+                今日选股雷达（7策略）
               </button>
               <button
                 type="button"
@@ -391,7 +391,7 @@ export function StockScreenerWorkspace() {
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="shrink-0 space-y-2 border-b border-hairline bg-rail px-3.5 py-2">
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 2xl:grid-cols-6">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 2xl:grid-cols-7">
                 {(arena?.strategies ?? []).map((st) => {
                   const active = st.strategy_id === strategyId;
                   return (

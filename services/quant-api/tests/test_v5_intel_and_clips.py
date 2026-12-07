@@ -99,6 +99,14 @@ def test_intel_routes_dossier_lhb_and_ai_grounding(tmp_path) -> None:
         hot_data = hot_resp.json()
         assert len(hot_data["items"]) >= 5
         assert all("signal_label" in x and "crowd_score" in x for x in hot_data["items"])
+        # Rank numbers must be strictly contiguous 1..N with zero gaps or duplicates
+        assert [x["rank_num"] for x in hot_data["items"]] == list(range(1, len(hot_data["items"]) + 1))
+
+        single_hot = client.get("/api/v1/intel/hot-ranks?source=meoz_hot&limit=20")
+        assert single_hot.status_code == 200
+        s_items = single_hot.json()["items"]
+        assert len(s_items) >= 3
+        assert [x["rank_num"] for x in s_items] == list(range(1, len(s_items) + 1))
 
         dossier_resp = client.get("/api/v1/intel/stock/600410.SH")
         assert dossier_resp.status_code == 200

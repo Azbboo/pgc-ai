@@ -1,4 +1,10 @@
-import type { components as ApiContractComponents } from "@pgc-ai/api-contract";
+import type {
+  ApiPublicAuthConfigResponse,
+  components as ApiContractComponents,
+} from "@pgc-ai/api-contract";
+import { accountApi } from "./accountApi";
+import { API_BASE, ApiError, WS_BASE, request } from "./httpClient";
+import { reviewApi } from "./reviewApi";
 import type {
   AuctionScanItem,
   AuthUser,
@@ -6,7 +12,6 @@ import type {
   DrillPackPayload,
   EchelonResponse,
   FirstBoardScreenerItem,
-  HotmoneyReviewPayload,
   IndexHistoryPoint,
   IntelAuthorScorecardItem,
   IntelCatalystNewsItem,
@@ -26,7 +31,6 @@ import type {
   RiskBookResponse,
   RollingDayPulse,
   ScreenerResponse,
-  SeatDossierPayload,
   StrategyArenaPayload,
   StrategyEvolutionPayload,
   StrategyHistoryItem,
@@ -48,50 +52,7 @@ export type AuctionJudgeContractRequest = ApiSchemas["AuctionJudgeRequest"];
 export type AuctionJudgeContractResponse = ApiSchemas["AuctionJudgeResponse"];
 export type HealthContractResponse = ApiSchemas["HealthResponse"];
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8000/api/v1";
-
-export const WS_BASE =
-  process.env.NEXT_PUBLIC_WS_BASE_URL?.replace(/\/$/, "") || "ws://localhost:8000/ws/v1";
-
-export class ApiError extends Error {
-  status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
-
-async function request<T>(
-  path: string,
-  options: RequestInit & { token?: string | null } = {}
-): Promise<T> {
-  const { token, headers, ...rest } = options;
-  const finalHeaders: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(headers as Record<string, string> | undefined),
-  };
-  if (token) finalHeaders["Authorization"] = `Bearer ${token}`;
-
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...rest,
-    headers: finalHeaders,
-    credentials: "include",
-    cache: "no-store",
-  });
-
-  if (!res.ok) {
-    let detail = `操作失败 (${res.status})`;
-    try {
-      const errBody = await res.json();
-      if (errBody?.detail) detail = String(errBody.detail);
-    } catch {
-      // ignore
-    }
-    throw new ApiError(detail, res.status);
-  }
-  return (await res.json()) as T;
-}
+export { API_BASE, ApiError, WS_BASE };
 
 export const api = {
   rolling20d: (days = 120) => request<RollingDayPulse[]>(`/overview/rolling20d?days=${days}`),
@@ -102,10 +63,7 @@ export const api = {
       { token }
     ),
 
-  hotmoneyReview: (tradeDate: string) =>
-    request<HotmoneyReviewPayload>(
-      `/review/hotmoney-panoramic?trade_date=${encodeURIComponent(tradeDate)}`
-    ),
+  ...reviewApi,
 
   // Full-Market 5,000+ A-Share Lookup & Multi-Period K-Line
   marketSearch: (q: string, limit = 20) =>
@@ -306,29 +264,48 @@ export const api = {
     }),
 
   // Auth & Risk Book
+  publicConfig: () =>
+    request<ApiPublicAuthConfigResponse>("/auth/public-config", {
+      token: null,
+      skipAuthRefresh: true,
+    }),
   checkUsername: (username: string) =>
     request<{ username: string; available: boolean; valid: boolean; message: string }>(
-      `/auth/check-username?username=${encodeURIComponent(username)}`
+      `/auth/check-username?username=${encodeURIComponent(username)}`,
+      { token: null, skipAuthRefresh: true }
     ),
-  register: (username: string, password: string, displayName?: string) =>
+  register: (username: string, password: string, displayName?: string, inviteCode?: string) =>
     request<{ access_token: string; user: AuthUser }>("/auth/register", {
       method: "POST",
-      body: JSON.stringify({ username, password, display_name: displayName || username }),
+      token: null,
+      skipAuthRefresh: true,
+      body: JSON.stringify({
+        username,
+        password,
+        display_name: displayName || username,
+        ...(inviteCode?.trim() ? { invite_code: inviteCode.trim() } : {}),
+      }),
     }),
   login: (username: string, password: string) =>
     request<{ access_token: string; user: AuthUser }>("/auth/login", {
       method: "POST",
+      token: null,
+      skipAuthRefresh: true,
       body: JSON.stringify({ username, password }),
     }),
   refreshSession: () =>
     request<{ access_token: string; user: AuthUser }>("/auth/refresh", {
       method: "POST",
+      token: null,
+      skipAuthRefresh: true,
     }),
   logout: () =>
     request<LogoutContract>("/auth/logout", {
       method: "POST",
+      skipAuthRefresh: true,
     }),
   me: (token?: string | null) => request<{ user: AuthUser }>("/auth/me", { token }),
+  ...accountApi,
   getRiskBook: (token: string) => request<RiskBookResponse>("/user/risk-book", { token }),
   saveRiskBook: (
     token: string,
@@ -436,13 +413,7 @@ export const api = {
     if (opts?.symbol) qs.set("symbol", opts.symbol);
     return request<DrillPackPayload>(`/market/drill-pack?${qs.toString()}`);
   },
-  seatDossier: (trader: string, tradeDate?: string) => {
-    const qs = new URLSearchParams({ trader });
-    if (tradeDate) qs.set("trade_date", tradeDate);
-    return request<SeatDossierPayload>(`/review/seat-dossier?${qs.toString()}`);
-  },
-
-  // v7.0 6-Strategy Arena, Multi-Horizon Verification & Self-Evolving Agent
+  // v7.0 7-Strategy Arena, Multi-Horizon Verification & Self-Evolving Agent
   strategyArena: (strategyId: StrategyId = "first_board_pullback", tradeDate?: string) => {
     const qs = new URLSearchParams({ strategy_id: strategyId });
     if (tradeDate) qs.set("trade_date", tradeDate);

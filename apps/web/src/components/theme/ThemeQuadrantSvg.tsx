@@ -194,7 +194,8 @@ export function ThemeQuadrantSvg({
           width={90}
           height={17}
           rx={4.5}
-          fill={isLight ? "rgba(255,241,242,0.9)" : "rgba(242,54,69,0.16)"}
+          fill={pal.pillBg}
+          fillOpacity={0.9}
           stroke={pal.up}
           strokeOpacity="0.45"
           strokeWidth="0.8"
@@ -209,7 +210,8 @@ export function ThemeQuadrantSvg({
           width={88}
           height={17}
           rx={4.5}
-          fill={isLight ? "rgba(240,249,255,0.9)" : "rgba(56,189,248,0.14)"}
+          fill={pal.pillBg}
+          fillOpacity={0.9}
           stroke={pal.optic}
           strokeOpacity="0.4"
           strokeWidth="0.8"
@@ -224,7 +226,8 @@ export function ThemeQuadrantSvg({
           width={90}
           height={16}
           rx={4}
-          fill={isLight ? "rgba(255,251,235,0.88)" : "rgba(245,158,11,0.12)"}
+          fill={pal.pillBg}
+          fillOpacity={0.88}
           stroke={pal.gold}
           strokeOpacity="0.35"
           strokeWidth="0.7"
@@ -239,7 +242,8 @@ export function ThemeQuadrantSvg({
           width={92}
           height={16}
           rx={4}
-          fill={isLight ? "rgba(236,253,245,0.88)" : "rgba(8,153,129,0.12)"}
+          fill={pal.pillBg}
+          fillOpacity={0.88}
           stroke={pal.down}
           strokeOpacity="0.35"
           strokeWidth="0.7"
@@ -435,7 +439,7 @@ export function ThemeQuadrantSvg({
               <rect x={bx} y={by + 6} width={3} height={bh - 12} rx={1.5} fill={accent} />
               <text x={bx + 10} y={by + 16} fill="#f8fafc" fontSize="10.5" fontWeight="700">
                 {hovered.theme_name}{" "}
-                <tspan fill={hovered.pct_chg >= 0 ? "#ff6b78" : "#34d399"} fontFamily="'JetBrains Mono', monospace">
+                <tspan fill={hovered.pct_chg >= 0 ? pal.upLight : pal.downLight} fontFamily="'JetBrains Mono', monospace">
                   {fmtPct(hovered.pct_chg)}
                 </tspan>
               </text>

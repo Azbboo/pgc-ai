@@ -4,12 +4,20 @@ import { useEffect } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { WorkstationView } from "@/types/terminal";
 
-const VIEW_KEYS: Record<string, WorkstationView> = {
+const CN_VIEW_KEYS: Record<string, WorkstationView> = {
   "1": "watch",
-  "2": "screener",
-  "3": "theme",
-  "4": "echelon",
-  "5": "review",
+  "2": "agent",
+  "3": "screener",
+  "4": "theme",
+  "5": "echelon",
+  "6": "review",
+  "7": "atlas",
+};
+
+const US_VIEW_KEYS: Record<string, WorkstationView> = {
+  "1": "us_options",
+  "2": "us_flow",
+  "3": "us_lab",
 };
 
 /**
@@ -106,7 +114,7 @@ export function useGlobalShortcuts() {
 
       if (e.key.toLowerCase() === "f") {
         e.preventDefault();
-        if (store.activeView === "watch") {
+        if (store.activeView === "watch" || store.activeView === "us_options") {
           store.toggleFocusMode();
         } else if (store.activeView === "review") {
           store.toggleReviewRight();
@@ -114,13 +122,25 @@ export function useGlobalShortcuts() {
         return;
       }
 
-      if (VIEW_KEYS[e.key]) {
+      const viewMap = store.marketMode === "US" ? US_VIEW_KEYS : CN_VIEW_KEYS;
+      if (viewMap[e.key]) {
         e.preventDefault();
-        store.setActiveView(VIEW_KEYS[e.key]);
+        store.setActiveView(viewMap[e.key]);
         return;
       }
 
-      // Up/Down flips through watchlist stocks when on watch screen
+      // Up/Down flips through US elite pool on us_options, or watchlist stocks on CN_A watch screen
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && store.activeView === "us_options") {
+        const list = store.usUniverse.filter((u) => u.enabled !== false);
+        if (list.length === 0) return;
+        e.preventDefault();
+        const curIdx = list.findIndex((x) => x.symbol === store.usSelectedSymbol);
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length;
+        store.setUsSelectedSymbol(list[nextIdx].symbol);
+        return;
+      }
+
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && store.activeView === "watch") {
         const list = store.watchlistItems;
         if (list.length === 0) return;

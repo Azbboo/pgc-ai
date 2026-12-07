@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, Flame, Gauge, ShieldAlert, TrendingDown, TrendingUp } from "lucide-react";
+import { Activity, ChevronDown, ChevronUp, Flame, Gauge, ShieldAlert, TrendingDown, TrendingUp } from "lucide-react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { EmotionCycleBar, EmotionHeaderData, EmotionStageKey } from "@/types/terminal";
 import { EmotionLifelineChart } from "./EmotionLifelineChart";
@@ -37,10 +37,11 @@ interface EmotionCycleBannerProps {
   data: EmotionHeaderData;
   selectedIso: string;
   onSelectDate: (iso: string) => void;
+  compact?: boolean;
 }
 
 /**
- * Permanent Top Strip of the Left Review Screen (~155px):
+ * Permanent Top Strip of the Left Review Screen (~155px, or sleek 38px compact strip on wide graph tabs):
  * - 6-Stage A-Share Emotion Cycle Coordinate + Temperature + Position Cap
  * - Veteran 1-Liner Verdict + 6 Tactile Market Feel Metrics
  * - Interactive 15-Day Mini Emotion Cycle Bars (Click Any Bar to Jump Review Date)
@@ -49,10 +50,12 @@ export function EmotionCycleBanner({
   data,
   selectedIso,
   onSelectDate,
+  compact = false,
 }: EmotionCycleBannerProps) {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const [hoverBar, setHoverBar] = useState<EmotionCycleBar | null>(null);
   const [showLifeline, setShowLifeline] = useState(false);
+  const [expandedInCompact, setExpandedInCompact] = useState(false);
   const pm = data.pulse_metrics;
   const bars = data.cycle_15d;
 
@@ -61,6 +64,43 @@ export function EmotionCycleBanner({
   const amtDiffTxt = `${amtDiffSign}${Math.round(pm.turnover_diff_yi)}亿`;
 
   const displayBar = hoverBar ?? bars.find((b) => b.iso === selectedIso) ?? bars[bars.length - 1] ?? null;
+
+  if (compact && !expandedInCompact) {
+    return (
+      <div className="mood-banner-surface flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-3.5 py-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1 font-bold text-ink1">
+            <Gauge className="h-3.5 w-3.5 text-optic" />
+            {data.stage_label}
+          </span>
+          <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10.5px] font-bold text-ink1">
+            {data.temperature}°
+          </span>
+          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${feelPillClass(pm.feel_tag)}`}>
+            {pm.feel_tag}
+          </span>
+          <span className="font-mono-num hidden text-[10.5px] text-ink2 sm:inline">
+            涨停 <b className="text-up">{pm.zt_count}</b> / 跌停 <b className="text-down">{pm.dt_count}</b> · 成交{" "}
+            <b className="text-ink1">{amtWan}万亿</b>（{amtDiffTxt}）
+          </span>
+          <span className="hidden text-[10.5px] text-gold xl:inline">· {data.inflection_tag}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="font-mono-num rounded border border-gold/45 bg-gold/10 px-1.5 py-0.5 text-[10.5px] font-bold text-gold">
+            建议仓位 ≤ {data.position_cap_pct}%
+          </span>
+          <button
+            type="button"
+            onClick={() => setExpandedInCompact(true)}
+            className="flex items-center gap-0.5 rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink2 hover:border-optic/50 hover:text-ink1"
+          >
+            展开情绪条
+            <ChevronDown className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mood-banner-surface shrink-0 border-b border-hairline px-3.5 py-2.5 text-xs">
@@ -105,6 +145,16 @@ export function EmotionCycleBanner({
         </div>
 
         <div className="flex items-center gap-2">
+          {compact && (
+            <button
+              type="button"
+              onClick={() => setExpandedInCompact(false)}
+              className="flex items-center gap-0.5 rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink2 hover:border-optic/50 hover:text-ink1"
+            >
+              收起情绪条
+              <ChevronUp className="h-3 w-3" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowLifeline((v) => !v)}

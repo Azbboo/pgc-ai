@@ -7,6 +7,12 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from app.domains.audit.logger import write_audit_log
+from app.domains.membership.entitlement import (
+    enforce_monthly_quota,
+    get_monthly_research_pool_count,
+    get_user_quota_lock,
+)
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.pullback_validator import compute_odds_and_position
 from app.services.market_data_service import fmt_hhmm, get_universal_kline, normalize_symbol
@@ -228,12 +234,20 @@ def analyze_pool_stock(db: DuckDBClient, symbol: str, source_tag: str = "手动�
 
 
 def list_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
+    try:
+        from app.domains.trading_agent.sync_service import lazy_sync_user_if_stale
+
+        lazy_sync_user_if_stale(db, user_id)
+    except Exception:
+        pass
     rows = db.fetchall_dicts(
         """
         SELECT p.pool_id, p.symbol, p.name, p.source_tag, p.ai_grade, p.pattern_label,
                p.ai_summary_json, p.strike_low, p.strike_high, p.stop_price, p.target_price,
                p.rr_ratio, p.added_at, p.analyzed_at,
                m.plan_status, m.planned_pct, m.source_strategy,
+               COALESCE(m.origin_type, 'MANUAL') AS origin_type,
+               COALESCE(m.agent_pick_id, '') AS agent_pick_id,
                CAST(m.added_trade_date AS VARCHAR) AS added_trade_date,
                m.alerts_mounted, m.ma5, m.ma10, m.peak_chip,
                m.audit_t1_open_pct, m.audit_t1_high_pct, m.audit_t1_close_pct,
@@ -242,7 +256,10 @@ def list_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
         LEFT JOIN user_battle_plan_meta m
           ON m.user_id = p.user_id AND UPPER(m.symbol) = UPPER(p.symbol)
         WHERE p.user_id = ?
-        ORDER BY CASE p.ai_grade WHEN 'S' THEN 1 WHEN 'A' THEN 2 WHEN 'B' THEN 3 ELSE 4 END, p.analyzed_at DESC
+          AND COALESCE(m.plan_status, 'READY') <> 'AI_ARCHIVED'
+        ORDER BY CASE WHEN COALESCE(m.plan_status, '') = 'AI_PENDING' THEN 0 ELSE 1 END,
+                 CASE p.ai_grade WHEN 'S' THEN 1 WHEN 'A' THEN 2 WHEN 'B' THEN 3 ELSE 4 END,
+                 p.analyzed_at DESC
         """,
         [user_id],
     )
@@ -250,14 +267,20 @@ def list_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
     rule_syms = {
         str(r["symbol"]).upper()
         for r in db.fetchall_dicts(
-            "SELECT DISTINCT UPPER(symbol) AS symbol FROM monitor_rules WHERE user_id = ? AND enabled = TRUE",
+            "SELECT DISTINCT UPPER(symbol) AS symbol FROM monitor_rules "
+            "WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A' AND enabled = TRUE",
             [user_id],
         )
     }
+    pool_syms = [str(r["symbol"]).upper() for r in rows]
+    from app.domains.market.radar_service import get_market_auction_map
+
+    auc_map = get_market_auction_map(db, symbols=pool_syms) if pool_syms else {}
     out = []
     for r in rows:
         summary = json.loads(r["ai_summary_json"]) if isinstance(r["ai_summary_json"], str) else (r["ai_summary_json"] or {})
         sym = str(r["symbol"]).upper()
+        auc = auc_map.get(sym)
         price = safe_float(summary.get("price"), 0.0)
         ma5 = round(safe_float(r.get("ma5"), safe_float(summary.get("ma5"), price)), 2)
         ma10 = round(safe_float(r.get("ma10"), safe_float(summary.get("ma10"), price)), 2)
@@ -284,6 +307,8 @@ def list_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
                 "ma10": ma10,
                 "peak_chip": peak_chip,
                 "plan_status": str(r.get("plan_status") or ("READY" if grade in ("S", "A") else "WATCH")),
+                "origin_type": str(r.get("origin_type") or "MANUAL"),
+                "agent_pick_id": str(r.get("agent_pick_id") or ""),
                 "planned_pct": int(r.get("planned_pct")) if r.get("planned_pct") is not None else default_pct,
                 "source_strategy": str(r.get("source_strategy") or r["source_tag"]),
                 "added_trade_date": str(r["added_trade_date"])[:10] if r.get("added_trade_date") else "",
@@ -293,6 +318,11 @@ def list_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
                 "audit_t1_close_pct": r.get("audit_t1_close_pct"),
                 "audit_t3_close_pct": r.get("audit_t3_close_pct"),
                 "audit_note": str(r.get("audit_note") or ""),
+                "auc_pct": auc["aucPct"] if auc else None,
+                "auc_strength": int(auc["aucStrength"]) if auc else None,
+                "auc_signal": str(auc["signal"]) if auc else None,
+                "auc_amt_yi": auc["aucAmtYi"] if auc else None,
+                "auc_vol_ratio": auc["aucVolRatio"] if auc else None,
             }
         )
     return out
@@ -305,81 +335,116 @@ def add_and_analyze_pool(
     source_tag: str = "选股入池",
     source_strategy: str = "",
     planned_pct: int | None = None,
+    *,
+    emit_audit: bool = True,
 ) -> list[dict[str, Any]]:
     now = datetime.now(UTC).replace(tzinfo=None)
-    latest_td_raw = (
-        db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
-        or db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
-    )
-    for raw_sym in symbols[:15]:
-        sym = normalize_symbol(raw_sym)
-        if not sym:
-            continue
-        analysis = analyze_pool_stock(db, sym, source_tag=source_tag)
-        existing = db.fetchone_dict(
-            "SELECT pool_id FROM user_research_pool WHERE user_id = ? AND UPPER(symbol) = ?",
-            [user_id, sym],
+    with get_user_quota_lock(user_id):
+        if emit_audit:
+            req_syms = list(dict.fromkeys(s for s in (normalize_symbol(x) for x in symbols[:15]) if s))
+            if req_syms:
+                existing_rows = db.fetchall_dicts(
+                    "SELECT UPPER(symbol) AS sym FROM user_research_pool WHERE user_id = ?",
+                    [user_id],
+                )
+                existing_syms = {str(r["sym"]) for r in existing_rows}
+                new_units = sum(1 for s in req_syms if s not in existing_syms)
+                if new_units > 0:
+                    used = get_monthly_research_pool_count(db, user_id)
+                    enforce_monthly_quota(
+                        db,
+                        user_id,
+                        used_count=used,
+                        requested_units=new_units,
+                        quota_key="research_pool_monthly",
+                        item_label="研选池入池",
+                    )
+        added_symbols: list[str] = []
+        latest_td_raw = (
+            db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
+            or db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
         )
-        pid = str(existing["pool_id"]) if existing else f"pool-{uuid.uuid4().hex[:10]}"
-        db.execute(
-            """
-            INSERT OR REPLACE INTO user_research_pool
-            (pool_id, user_id, symbol, name, source_tag, ai_grade, pattern_label,
-             ai_summary_json, strike_low, strike_high, stop_price, target_price,
-             rr_ratio, added_at, analyzed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                pid,
-                user_id,
-                analysis["symbol"],
-                analysis["name"],
-                analysis["source_tag"],
-                analysis["ai_grade"],
-                analysis["pattern_label"],
-                json.dumps(analysis["ai_summary"], ensure_ascii=False),
-                analysis["strike_low"],
-                analysis["strike_high"],
-                analysis["stop_price"],
-                analysis["target_price"],
-                analysis["rr_ratio"],
-                now,
-                now,
-            ],
-        )
-        grade = analysis["ai_grade"]
-        p_pct = planned_pct if planned_pct is not None else (20 if grade == "S" else (15 if grade == "A" else (10 if grade == "B" else 0)))
-        existing_meta = db.fetchone_dict(
-            "SELECT added_trade_date, alerts_mounted, audit_t1_open_pct, audit_t1_high_pct, audit_t1_close_pct, audit_t3_close_pct, audit_note, plan_status FROM user_battle_plan_meta WHERE user_id = ? AND UPPER(symbol) = ?",
-            [user_id, sym],
-        )
-        db.execute(
-            """
-            INSERT OR REPLACE INTO user_battle_plan_meta
-            (user_id, symbol, plan_status, planned_pct, source_strategy, added_trade_date,
-             alerts_mounted, ma5, ma10, peak_chip,
-             audit_t1_open_pct, audit_t1_high_pct, audit_t1_close_pct, audit_t3_close_pct, audit_note, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                user_id,
-                analysis["symbol"],
-                str((existing_meta or {}).get("plan_status") or ("READY" if grade in ("S", "A") else "WATCH")),
-                p_pct,
-                source_strategy or source_tag,
-                (existing_meta or {}).get("added_trade_date") or latest_td_raw,
-                bool((existing_meta or {}).get("alerts_mounted", False)),
-                analysis["ma5"],
-                analysis["ma10"],
-                analysis["peak_chip"],
-                (existing_meta or {}).get("audit_t1_open_pct"),
-                (existing_meta or {}).get("audit_t1_high_pct"),
-                (existing_meta or {}).get("audit_t1_close_pct"),
-                (existing_meta or {}).get("audit_t3_close_pct"),
-                str((existing_meta or {}).get("audit_note") or ""),
-                now,
-            ],
-        )
+        for raw_sym in symbols[:15]:
+            sym = normalize_symbol(raw_sym)
+            if not sym:
+                continue
+            added_symbols.append(sym)
+            analysis = analyze_pool_stock(db, sym, source_tag=source_tag)
+            existing = db.fetchone_dict(
+                "SELECT pool_id, added_at FROM user_research_pool WHERE user_id = ? AND UPPER(symbol) = ?",
+                [user_id, sym],
+            )
+            pid = str(existing["pool_id"]) if existing else f"pool-{uuid.uuid4().hex[:10]}"
+            added_at = existing["added_at"] if (existing is not None and existing.get("added_at") is not None) else now
+            db.execute(
+                """
+                INSERT OR REPLACE INTO user_research_pool
+                (pool_id, user_id, symbol, name, source_tag, ai_grade, pattern_label,
+                 ai_summary_json, strike_low, strike_high, stop_price, target_price,
+                 rr_ratio, added_at, analyzed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    pid,
+                    user_id,
+                    analysis["symbol"],
+                    analysis["name"],
+                    analysis["source_tag"],
+                    analysis["ai_grade"],
+                    analysis["pattern_label"],
+                    json.dumps(analysis["ai_summary"], ensure_ascii=False),
+                    analysis["strike_low"],
+                    analysis["strike_high"],
+                    analysis["stop_price"],
+                    analysis["target_price"],
+                    analysis["rr_ratio"],
+                    added_at,
+                    now,
+                ],
+            )
+            grade = analysis["ai_grade"]
+            p_pct = planned_pct if planned_pct is not None else (20 if grade == "S" else (15 if grade == "A" else (10 if grade == "B" else 0)))
+            existing_meta = db.fetchone_dict(
+                "SELECT added_trade_date, alerts_mounted, audit_t1_open_pct, audit_t1_high_pct, audit_t1_close_pct, audit_t3_close_pct, audit_note, plan_status FROM user_battle_plan_meta WHERE user_id = ? AND UPPER(symbol) = ?",
+                [user_id, sym],
+            )
+            db.execute(
+                """
+                INSERT OR REPLACE INTO user_battle_plan_meta
+                (user_id, symbol, plan_status, planned_pct, source_strategy, added_trade_date,
+                 alerts_mounted, ma5, ma10, peak_chip,
+                 audit_t1_open_pct, audit_t1_high_pct, audit_t1_close_pct, audit_t3_close_pct, audit_note, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    user_id,
+                    analysis["symbol"],
+                    str((existing_meta or {}).get("plan_status") or ("READY" if grade in ("S", "A") else "WATCH")),
+                    p_pct,
+                    source_strategy or source_tag,
+                    (existing_meta or {}).get("added_trade_date") or latest_td_raw,
+                    bool((existing_meta or {}).get("alerts_mounted", False)),
+                    analysis["ma5"],
+                    analysis["ma10"],
+                    analysis["peak_chip"],
+                    (existing_meta or {}).get("audit_t1_open_pct"),
+                    (existing_meta or {}).get("audit_t1_high_pct"),
+                    (existing_meta or {}).get("audit_t1_close_pct"),
+                    (existing_meta or {}).get("audit_t3_close_pct"),
+                    str((existing_meta or {}).get("audit_note") or ""),
+                    now,
+                ],
+            )
+        if emit_audit and added_symbols:
+            write_audit_log(
+                db,
+                category="user_action",
+                action="research_pool_update",
+                actor_user_id=user_id,
+                resource_type="research_pool",
+                resource_id=",".join(added_symbols)[:64],
+                detail={"op": "add", "symbols": added_symbols, "source_tag": source_tag},
+            )
     return list_research_pool(db, user_id)
 
 
@@ -413,5 +478,14 @@ def update_battle_plan_meta(
                 user_id,
                 sym,
             ],
+        )
+        write_audit_log(
+            db,
+            category="user_action",
+            action="research_pool_update",
+            actor_user_id=user_id,
+            resource_type="battle_plan_meta",
+            resource_id=sym,
+            detail={"op": "update_meta", "plan_status": plan_status, "planned_pct": planned_pct, "alerts_mounted": alerts_mounted},
         )
     return list_research_pool(db, user_id)

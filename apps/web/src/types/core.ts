@@ -1,4 +1,18 @@
-export type WorkstationView = "watch" | "screener" | "theme" | "echelon" | "review";
+export type MarketMode = "CN_A" | "US";
+export type ColorScheme = "red-up" | "green-up";
+export type WorkstationView =
+  | "watch"
+  | "agent"
+  | "screener"
+  | "theme"
+  | "echelon"
+  | "review"
+  | "atlas"
+  | "us_options"
+  | "us_flow"
+  | "us_lab"
+  | "us_stocks"
+  | "us_review";
 export type KlinePeriod = "intraday" | "day" | "week" | "month";
 export type KlineRange = "6m" | "1y" | "3y" | "all";
 export type SubIndicator = "vol" | "macd";
@@ -34,6 +48,11 @@ export interface AuthUser {
   username: string;
   display_name: string;
   role: string;
+  status?: string;
+  must_change_password?: boolean;
+  email?: string | null;
+  phone?: string | null;
+  plan_code?: string;
 }
 
 export interface RollingDayPulse {
@@ -69,6 +88,11 @@ export interface WatchlistItem {
   chg: number | null;
   volMult: number | null;
   boards: number;
+  aucPct?: number | null;
+  aucStrength?: number | null;
+  aucSignal?: string | null;
+  aucAmtYi?: number | null;
+  aucVolRatio?: number | null;
 }
 
 export interface WatchlistPayload {
@@ -83,8 +107,58 @@ export interface AuctionScanItem {
   aucPct: number;
   aucAmtYi: number;
   aucVolRatio: number;
+  aucPrevVolPct?: number | null;
+  aucStrength?: number;
+  aucTone?: "up" | "gold" | "neutral" | "down";
   boards?: number;
   signal: string;
+}
+
+export interface BrokenBoardAuctionItem {
+  symbol: string;
+  code: string;
+  name: string;
+  matchPrice: number;
+  aucPct: number;
+  aucAmtYi: number;
+  aucVolRatio: number;
+  aucPrevVolPct?: number | null;
+  aucStrength: number;
+  signal: string;
+  grade: "S" | "A" | "B";
+  reboundScore: number;
+  preBoards: number;
+  breakDayPct: number;
+  wasZhban: boolean;
+  shapeTag: string;
+  riskFlags: string[];
+  selectedMatch: boolean;
+}
+
+export interface BrokenBoardAuctionPayload {
+  trade_date: string;
+  mode: "selected" | "all";
+  total_candidates: number;
+  selected_count?: number;
+  all_red_count?: number;
+  items: BrokenBoardAuctionItem[];
+}
+
+export interface AuctionLiveFactorsPayload {
+  auto_detected: boolean;
+  high_leader_open: "strong" | "mid" | "nuke";
+  core_undertake: "strong" | "mid" | "nuke";
+  est_turnover: "strong" | "mid" | "nuke";
+  est_turnover_wan_yi: number;
+  dragon_auc: AuctionScanItem | null;
+  core_auc: AuctionScanItem | null;
+  scenario: {
+    matched_scenario: "base" | "bull" | "bear";
+    scenario_title: string;
+    max_position_pct: number;
+    directive: string;
+    action_checklist: string[];
+  };
 }
 
 export interface LimitRadarItem {
@@ -110,6 +184,7 @@ export interface MonitorRule {
   threshold: number;
   note: string;
   enabled: boolean;
+  over_limit_paused?: boolean;
   live_price: number | null;
   live_pct: number | null;
   dist_pct: number | null;

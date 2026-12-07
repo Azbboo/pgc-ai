@@ -1,0 +1,136 @@
+"""Optional AI Deep-Dive for Mainline Diffusion & Low-Position Sub-Segment Ambush Logic."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from app.config import Settings, get_settings
+from app.domains.audit.logger import write_audit_log
+from app.services.agent_service import (
+    SYSTEM_TRADER_PROMPT,
+    _call_openai_compat_llm,
+    _record_agent_usage,
+)
+from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
+from app.storage.duckdb_client import DuckDBClient
+
+
+def _build_quant_deepdive_fallback(
+    parent: dict[str, Any],
+    branches: list[dict[str, Any]],
+    stocks_by_branch: dict[str, list[dict[str, Any]]],
+) -> str:
+    lines: list[str] = [
+        f"### 「{parent['label']}」发酵扩散与埋伏路线（{parent['tier_tag']} · 5日 {parent['cum_5d_pct']:+.1f}%）",
+    ]
+    if parent.get("catalyst_reason"):
+        lines.append(f"- **核心催化**：{parent['catalyst_reason']}")
+
+    igniting = [b for b in branches if b["stage_key"] == "IGNITING"]
+    lurking = [b for b in branches if b["stage_key"] == "LURKING"]
+    climax = [b for b in branches if b["stage_key"] == "CLIMAX"]
+
+    if igniting:
+        lines.append("### 一、今日刚初动细分（资金外溢第一落点）")
+        for b in igniting[:2]:
+            stks = stocks_by_branch.get(b["id"], [])
+            anchors = [s["name"] for s in stks if s["role_type"] == "ANCHOR"]
+            lurks = [f"{s['name']}(今{s['pct_chg']:+.1f}%/5日{s.get('cum_5d_pct', s['pct_chg']):+.1f}%)" for s in stks if s["role_type"] in ("LURK", "CATCHUP")]
+            lines.append(
+                f"- **{b['label']}**（今日 {b['pct_chg']:+.2f}% / 5日 {b['cum_5d_pct']:+.1f}% / 较主线滞涨 {b.get('lag_vs_parent_5d', 0):+.1f}% / 净流 {b['main_net_yi']:+.1f}亿）："
+                f"锚标看 {', '.join(anchors) or '前排核心'} 承接；"
+                + (f"低位补涨/潜伏重点跟踪 {'、'.join(lurks)}。" if lurks else "等待早盘首板或放量突破确认。")
+            )
+
+    if lurking:
+        lines.append("### 二、低位待轮动细分（高赔率埋伏窗）")
+        for b in lurking[:2]:
+            stks = stocks_by_branch.get(b["id"], [])
+            lurks = [f"{s['name']}(5日{s.get('cum_5d_pct', s['pct_chg']):+.1f}%)" for s in stks if s["role_type"] in ("LURK", "CATCHUP")]
+            lines.append(
+                f"- **{b['label']}**（5日 {b['cum_5d_pct']:+.1f}%，较主线滞涨 {b.get('lag_vs_parent_5d', 0):+.1f}%，纯度 {b.get('purity_pct', 0)}%）："
+                + (f"可提前纳入自选低吸观察 {'、'.join(lurks)}，严守 5 日线不追高。" if lurks else "跟踪细分内率先放量异动的核心标的。")
+            )
+
+    if climax:
+        names = "、".join(b["label"] for b in climax[:2])
+        lines.append("### 三、已高潮前排风控提醒")
+        lines.append(f"- **{names}** 近 5 日已明显加速，次日只盯细分锚标分歧回踩低吸，严禁追买无辨识度的午后跟风杂毛。")
+
+    return "\n".join(lines)
+
+
+async def run_diffusion_ai_deepdive(
+    db: DuckDBClient,
+    user_id: str,
+    *,
+    theme_name: str,
+    trade_date: str | None = None,
+    lens: str = "relative_lag",
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Generate actionable sub-segment diffusion & ambush playbook grounded in real panoramic diffusion data."""
+    t0 = time.perf_counter()
+    cfg = settings or get_settings()
+    panoramic = get_hotmoney_panoramic_review(db, trade_date=trade_date, settings=cfg)
+    diff = panoramic.get("diffusion_map") or {}
+    lens_data = (diff.get("lenses") or {}).get(lens) or diff
+    parents = lens_data.get("parent_nodes") or diff.get("parent_nodes") or []
+    branches = lens_data.get("branch_nodes") or []
+    stocks = lens_data.get("stock_nodes") or []
+    links = lens_data.get("links") or []
+
+    target_parent = next(
+        (p for p in parents if p["label"] == theme_name or theme_name in p["label"]),
+        parents[0] if parents else None,
+    )
+    if target_parent is None:
+        return {
+            "theme_name": theme_name,
+            "trade_date": panoramic.get("trade_date", ""),
+            "engine": "量化引擎",
+            "content": "当前复盘日暂无可拆解的持续发酵主线扩散数据，请先同步当日行情后重试。",
+        }
+
+    p_branches = [b for b in branches if b["parent_id"] == target_parent["id"]]
+    stk_by_id = {s["id"]: s for s in stocks}
+    stocks_by_branch: dict[str, list[dict[str, Any]]] = {}
+    for lnk in links:
+        if lnk["parent_id"] != target_parent["id"]:
+            continue
+        stk = stk_by_id.get(lnk["stock_id"])
+        if stk:
+            stocks_by_branch.setdefault(lnk["branch_id"], []).append(stk)
+
+    fallback = _build_quant_deepdive_fallback(target_parent, p_branches, stocks_by_branch)
+    user_prompt = (
+        "请你以实战派游资产业链研究口吻，基于以下真实主线扩散数据，提炼一份精炼的《细分扩散与低位埋伏路线》：\n"
+        "要求：1) 指出为什么资金会从母主线外溢到这些细分；2) 明确给出明日 09:25 观察锚标和埋伏低吸条件；3) 严禁编造数据外不存在的股票代码；4) 全文控制在 350 字以内。\n\n"
+        f"{fallback}"
+    )
+
+    try:
+        llm_reply = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, cfg)
+        content = llm_reply or fallback
+        engine = "大模型" if llm_reply else "游资量化引擎"
+        write_audit_log(
+            db,
+            category="user_action",
+            action="ai_diffusion_deepdive",
+            actor_user_id=user_id or None,
+            resource_type="theme",
+            resource_id=target_parent["label"],
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            detail={"engine": engine, "trade_date": panoramic.get("trade_date", "")},
+        )
+        _record_agent_usage(db, user_id, "reviewer", target_parent["label"], engine, "OK", t0, cfg)
+        return {
+            "theme_name": target_parent["label"],
+            "trade_date": panoramic.get("trade_date", ""),
+            "engine": engine,
+            "content": content,
+        }
+    except Exception:
+        _record_agent_usage(db, user_id, "reviewer", target_parent["label"], "游资量化引擎", "ERROR", t0, cfg)
+        raise

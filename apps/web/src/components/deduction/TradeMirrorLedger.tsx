@@ -14,6 +14,7 @@ import {
 import { Plus, Scale, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, safeDiv } from "@/lib/formatters";
+import { getThemeColors } from "@/lib/themeColors";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { TradeMirrorEntry } from "@/types/terminal";
@@ -31,6 +32,7 @@ export function TradeMirrorLedger() {
   const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
   const setTradeLogsLocal = useTerminalStore((s) => s.setTradeLogsLocal);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 
@@ -80,9 +82,9 @@ export function TradeMirrorLedger() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     chartRef.current?.destroy();
-    const isLight = opticTheme === "daylight";
-    const gridColor = isLight ? "rgba(15,23,42,0.06)" : "rgba(148,163,184,0.08)";
-    const textColor = isLight ? "#475569" : "#94a3b8";
+    const pal = getThemeColors(opticTheme, colorScheme);
+    const gridColor = pal.grid;
+    const textColor = pal.axisText;
 
     const chart = new Chart(canvas, {
       type: "line",
@@ -92,8 +94,8 @@ export function TradeMirrorLedger() {
           {
             label: "A类·核心低吸(%)",
             data: analytics.curveA,
-            borderColor: "#f23645",
-            backgroundColor: "rgba(242,54,69,0.12)",
+            borderColor: pal.up,
+            backgroundColor: pal.upRgba(0.12),
             borderWidth: 2,
             tension: 0.25,
             pointRadius: 2.5,
@@ -101,8 +103,8 @@ export function TradeMirrorLedger() {
           {
             label: "B类·追高后排(%)",
             data: analytics.curveB,
-            borderColor: "#089981",
-            backgroundColor: "rgba(8,153,129,0.12)",
+            borderColor: pal.down,
+            backgroundColor: pal.downRgba(0.12),
             borderWidth: 2,
             borderDash: [4, 3],
             tension: 0.25,
@@ -139,7 +141,7 @@ export function TradeMirrorLedger() {
       chart.destroy();
       chartRef.current = null;
     };
-  }, [analytics, opticTheme]);
+  }, [analytics, opticTheme, colorScheme]);
 
   const persistLogs = async (nextLogs: TradeMirrorEntry[]) => {
     setTradeLogsLocal(nextLogs);

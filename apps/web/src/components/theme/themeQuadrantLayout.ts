@@ -1,4 +1,5 @@
-import type { ThemeRadarItem } from "@/types/terminal";
+import { getThemeColors } from "@/lib/themeColors";
+import type { ColorScheme, ThemeRadarItem } from "@/types/terminal";
 
 export interface ThemeLabelBox {
   x: number;
@@ -77,29 +78,33 @@ export function fmtThemeTick(v: number, unit: string): string {
   return `${v > 0 ? "+" : ""}${s}${unit}`;
 }
 
-export function buildThemeQuadrantPalette(isLight: boolean): ThemeQuadrantPalette {
+export function buildThemeQuadrantPalette(
+  isLight: boolean,
+  colorScheme: ColorScheme = "red-up"
+): ThemeQuadrantPalette {
+  const pal = getThemeColors(isLight ? "daylight" : "midnight", colorScheme);
   return {
     bgStart: isLight ? "#fbfdff" : "#0b111d",
     bgEnd: isLight ? "#f0f4fa" : "#060910",
-    frameStroke: isLight ? "rgba(15,23,42,0.1)" : "rgba(148,163,184,0.14)",
-    pillBg: isLight ? "rgba(255,255,255,0.92)" : "rgba(12,18,30,0.88)",
-    pillStroke: isLight ? "rgba(15,23,42,0.12)" : "rgba(148,163,184,0.22)",
-    grid: isLight ? "rgba(15,23,42,0.06)" : "rgba(148,163,184,0.085)",
+    frameStroke: pal.frameStroke,
+    pillBg: pal.pillBg,
+    pillStroke: pal.pillStroke,
+    grid: pal.grid,
     cross: isLight ? "rgba(15,23,42,0.24)" : "rgba(148,163,184,0.3)",
-    axis: isLight ? "#475569" : "#94a3b8",
+    axis: pal.axisText,
     ink: isLight ? "#0f172a" : "#f8fafc",
-    up: isLight ? "#e11d48" : "#f23645",
-    upLight: isLight ? "#fb7185" : "#ff6b78",
-    upDeep: isLight ? "#9f1239" : "#a81322",
-    down: isLight ? "#059669" : "#089981",
-    downLight: isLight ? "#34d399" : "#2dd4bf",
-    downDeep: "#065f46",
-    gold: isLight ? "#d97706" : "#f59e0b",
-    goldLight: isLight ? "#fbbf24" : "#fde68a",
-    goldDeep: isLight ? "#92400e" : "#b45309",
-    optic: isLight ? "#0284c7" : "#38bdf8",
-    opticLight: isLight ? "#38bdf8" : "#93e2ff",
-    opticDeep: isLight ? "#075985" : "#0369a1",
+    up: pal.up,
+    upLight: pal.upLight,
+    upDeep: pal.upDeep,
+    down: pal.down,
+    downLight: pal.downLight,
+    downDeep: pal.downDeep,
+    gold: pal.gold,
+    goldLight: pal.goldLight,
+    goldDeep: pal.goldDeep,
+    optic: pal.optic,
+    opticLight: pal.opticLight,
+    opticDeep: pal.opticDeep,
     tooltipBg: isLight ? "rgba(15,23,42,0.94)" : "rgba(10,16,28,0.95)",
   };
 }

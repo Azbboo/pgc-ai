@@ -1,0 +1,97 @@
+"""Platform-wide key-value settings persisted in OLTP `platform_settings`."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from fastapi import HTTPException
+
+from app.storage.duckdb_client import DuckDBClient
+
+KEY_REGISTRATION_MODE = "registration_mode"
+KEY_AUDIT_RETENTION_DAYS = "audit_retention_days"
+KEY_LLM_CONFIG = "llm_config"
+KEY_INTEL_SEARCH_CONFIG = "intel_search_config"
+KEY_AGENT_POLICY = "intel_agent_policy"
+
+VALID_REGISTRATION_MODES: tuple[str, ...] = ("open", "invite_only", "closed")
+RegistrationMode = Literal["open", "invite_only", "closed"]
+
+
+def get_setting(db: DuckDBClient, key: str, default: Any = None) -> Any:
+    row = db.fetchone_dict(
+        "SELECT value_json FROM platform_settings WHERE setting_key = ?",
+        [key],
+    )
+    if not row or row.get("value_json") is None:
+        return default
+    raw = row["value_json"]
+    if not isinstance(raw, str):
+        return raw
+    try:
+        return json.loads(raw)
+    except Exception:
+        return raw
+
+
+def set_setting(
+    db: DuckDBClient,
+    key: str,
+    value: Any,
+    *,
+    updated_by: str | None = None,
+) -> None:
+    now = datetime.now(UTC).replace(tzinfo=None)
+    raw = json.dumps(value, ensure_ascii=False)
+    db.execute(
+        """
+        INSERT OR REPLACE INTO platform_settings (setting_key, value_json, updated_by, updated_at)
+        VALUES (?, ?, ?, ?)
+        """,
+        [key, raw, updated_by, now],
+    )
+
+
+def get_registration_mode(db: DuckDBClient) -> RegistrationMode:
+    val = get_setting(db, KEY_REGISTRATION_MODE, "open")
+    mode = str(val or "open").strip().lower()
+    if mode == "invite_only":
+        return "invite_only"
+    if mode == "closed":
+        return "closed"
+    return "open"
+
+
+def set_registration_mode(
+    db: DuckDBClient,
+    mode: str,
+    *,
+    updated_by: str | None = None,
+) -> RegistrationMode:
+    clean = (mode or "").strip().lower()
+    if clean not in VALID_REGISTRATION_MODES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的注册模式: {mode}（仅支持 open / invite_only / closed）",
+        )
+    set_setting(db, KEY_REGISTRATION_MODE, clean, updated_by=updated_by)
+    return clean  # type: ignore[return-value]
+
+
+def get_audit_retention_days(db: DuckDBClient) -> int:
+    raw = get_setting(db, KEY_AUDIT_RETENTION_DAYS, 90)
+    try:
+        days = int(raw)
+    except Exception:
+        days = 90
+    return max(30, min(3650, days))
+
+
+def get_public_auth_config(db: DuckDBClient) -> dict[str, Any]:
+    mode = get_registration_mode(db)
+    return {
+        "registration_mode": mode,
+        "invite_required": mode == "invite_only",
+    }

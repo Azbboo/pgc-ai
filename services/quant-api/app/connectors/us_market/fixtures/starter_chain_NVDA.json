@@ -1,0 +1,136 @@
+{
+  "status": "OK",
+  "results": [
+    {
+      "details": {
+        "ticker": "O:NVDA261218C00140000",
+        "contract_type": "call",
+        "expiration_date": "2026-12-18",
+        "strike_price": 140
+      },
+      "underlying_asset": {
+        "ticker": "NVDA",
+        "price": 143.8
+      },
+      "day": {
+        "close": 7.65,
+        "volume": 12450
+      },
+      "last_quote": {
+        "bid": 7.55,
+        "ask": 7.75,
+        "last_updated": 1764604800000000000
+      },
+      "last_trade": {
+        "price": 7.65,
+        "sip_timestamp": 1764604800000000000
+      },
+      "open_interest": 18200,
+      "implied_volatility": 0.482,
+      "break_even_price": 147.65,
+      "greeks": {
+        "delta": 0.624,
+        "gamma": 0.025,
+        "theta": -0.185,
+        "vega": 0.121
+      }
+    },
+    {
+      "details": {
+        "ticker": "O:NVDA261218P00140000",
+        "contract_type": "put",
+        "expiration_date": "2026-12-18",
+        "strike_price": 140
+      },
+      "underlying_asset": {
+        "ticker": "NVDA",
+        "price": 143.8
+      },
+      "day": {
+        "close": 3.45,
+        "volume": 9800
+      },
+      "last_quote": {
+        "bid": 3.4,
+        "ask": 3.5,
+        "last_updated": 1764604800000000000
+      },
+      "last_trade": {
+        "price": 3.45,
+        "sip_timestamp": 1764604800000000000
+      },
+      "open_interest": 22100,
+      "implied_volatility": 0.476,
+      "break_even_price": 136.55,
+      "greeks": {
+        "delta": -0.376,
+        "gamma": 0.024,
+        "theta": -0.172,
+        "vega": 0.119
+      }
+    },
+    {
+      "details": {
+        "ticker": "O:NVDA261218C00150000",
+        "contract_type": "call",
+        "expiration_date": "2026-12-18",
+        "strike_price": 150
+      },
+      "underlying_asset": {
+        "ticker": "NVDA",
+        "price": 143.8
+      },
+      "day": {
+        "close": 3.1,
+        "volume": 15600
+      },
+      "last_quote": {
+        "bid": 3.05,
+        "ask": 3.15,
+        "last_updated": 1764604800000000000
+      },
+      "last_trade": {
+        "price": 3.1,
+        "sip_timestamp": 1764604800000000000
+      },
+      "open_interest": 0,
+      "implied_volatility": null,
+      "break_even_price": 153.1,
+      "greeks": {}
+    },
+    {
+      "details": {
+        "ticker": "O:NVDA261218P00150000",
+        "contract_type": "put",
+        "expiration_date": "2026-12-18",
+        "strike_price": 150
+      },
+      "underlying_asset": {
+        "ticker": "NVDA",
+        "price": 143.8
+      },
+      "day": {
+        "close": 8.95,
+        "volume": 420
+      },
+      "last_quote": {
+        "bid": 0.0,
+        "ask": 0.0,
+        "last_updated": 1764604800000000000
+      },
+      "last_trade": {
+        "price": 8.95,
+        "sip_timestamp": 1764604800000000000
+      },
+      "open_interest": 5400,
+      "implied_volatility": 0.505,
+      "break_even_price": 141.05,
+      "greeks": {
+        "delta": -0.68,
+        "gamma": 0.021,
+        "theta": -0.155,
+        "vega": 0.112
+      }
+    }
+  ]
+}

@@ -27,6 +27,8 @@ def _assemble_final_payload(
     gap_alert: str,
     dragon_tiger: dict[str, Any],
     flow_map: dict[str, Any],
+    diffusion_map: dict[str, Any] | None = None,
+    broken_board_watch: list[dict[str, Any]] | None = None,
     broken_boards: list[dict[str, Any]],
     limit_downs_and_nukes: list[dict[str, Any]],
     deep_retrace_traps: list[dict[str, Any]],
@@ -320,6 +322,23 @@ def _assemble_final_payload(
         },
         "dragon_tiger": dragon_tiger,
         "flow_map": flow_map,
+        "diffusion_map": diffusion_map
+        or {
+            "trade_date": target_td,
+            "summary": {
+                "parent_count": 0,
+                "branch_count": 0,
+                "igniting_count": 0,
+                "lurking_count": 0,
+                "climax_count": 0,
+                "lurk_stock_count": 0,
+            },
+            "parent_nodes": [],
+            "branch_nodes": [],
+            "stock_nodes": [],
+            "links": [],
+        },
+        "broken_board_watch": broken_board_watch or [],
         "noodle_warnings": {
             "loss_summary": loss_summary,
             "noodle_stats": {

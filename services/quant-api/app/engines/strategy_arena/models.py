@@ -168,6 +168,30 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
             "max_daily_picks": 3,
         },
     },
+    {
+        "strategy_id": "broken_board_rebound",
+        "name": "断板红开反包",
+        "short_name": "断板红开",
+        "tagline": "昨断板/炸板红盘 + 今竞价红开 +1.5%~+8.5% 避开一字坑",
+        "best_stages": ["start", "ferment", "diverge"],
+        "quadrant": {
+            "x_label": "次日开盘红开幅度（%）",
+            "y_label": "断板日收盘涨跌（%）",
+            "sweet_x": [2.0, 8.2],
+            "sweet_y": [0.0, 8.0],
+            "sweet_label": "黄金红开弱转强甜区",
+        },
+        "default_params": {
+            "min_open_pct": 1.5,
+            "max_open_pct": 8.5,
+            "min_break_day_pct": -3.0,
+            "min_pre_boards": 1,
+            "min_amount_yi": 1.8,
+            "max_meta_pct": 65,
+            "blocked_stages": [],
+            "max_daily_picks": 3,
+        },
+    },
 ]
 
 STRATEGY_BY_ID: dict[str, dict[str, Any]] = {s["strategy_id"]: s for s in STRATEGY_CATALOG}

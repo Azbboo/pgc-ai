@@ -5,6 +5,7 @@ export interface IntelHotRankItem {
   code: string;
   name: string;
   rank_num: number;
+  origin_rank?: number;
   rank_change: number;
   heat_score: number;
   heat_tag: string;

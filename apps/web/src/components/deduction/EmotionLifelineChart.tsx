@@ -15,6 +15,8 @@ import {
   Tooltip,
   type Plugin,
 } from "chart.js";
+import { getThemeColors } from "@/lib/themeColors";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { EmotionCycleBar, EmotionStageKey, OpticTheme } from "@/types/terminal";
 
 Chart.register(
@@ -30,15 +32,6 @@ Chart.register(
   Filler
 );
 
-const STAGE_BAND_BG: Record<EmotionStageKey, string> = {
-  ice: "rgba(8,153,129,0.16)",
-  ebb: "rgba(8,153,129,0.09)",
-  diverge: "rgba(56,189,248,0.09)",
-  start: "rgba(245,158,11,0.10)",
-  ferment: "rgba(242,54,69,0.09)",
-  climax: "rgba(242,54,69,0.17)",
-};
-
 interface EmotionLifelineChartProps {
   bars: EmotionCycleBar[];
   selectedIso: string;
@@ -53,6 +46,7 @@ export function EmotionLifelineChart({
   opticTheme,
   onSelectDate,
 }: EmotionLifelineChartProps) {
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
 
@@ -62,24 +56,32 @@ export function EmotionLifelineChart({
     chartRef.current?.destroy();
     chartRef.current = null;
 
-    const isLight = opticTheme === "daylight";
-    const gridCol = isLight ? "rgba(15,23,42,0.06)" : "rgba(148,163,184,0.085)";
-    const textCol = isLight ? "#475569" : "#94a3b8";
-    const tooltipBg = isLight ? "rgba(255,255,255,0.96)" : "rgba(9,13,22,0.95)";
-    const tooltipBorder = isLight ? "rgba(15,23,42,0.14)" : "rgba(148,163,184,0.24)";
-    const tooltipTitle = isLight ? "#0f172a" : "#f1f5f9";
-    const tooltipBody = isLight ? "#334155" : "#cbd5e1";
+    const pal = getThemeColors(opticTheme, colorScheme);
+    const stageBandBg: Record<EmotionStageKey, string> = {
+      ice: pal.downRgba(0.16),
+      ebb: pal.downRgba(0.09),
+      diverge: pal.opticRgba(0.09),
+      start: pal.goldRgba(0.1),
+      ferment: pal.upRgba(0.09),
+      climax: pal.upRgba(0.17),
+    };
+    const gridCol = pal.grid;
+    const textCol = pal.axisText;
+    const tooltipBg = pal.tooltipBg;
+    const tooltipBorder = pal.tooltipBorder;
+    const tooltipTitle = pal.tooltipText;
+    const tooltipBody = pal.tooltipBody;
 
     const ctx2d = canvas.getContext("2d");
     const tempGrad = ctx2d
       ? (() => {
           const g = ctx2d.createLinearGradient(0, 0, 0, 185);
-          g.addColorStop(0, "rgba(242,54,69,0.28)");
-          g.addColorStop(0.7, "rgba(242,54,69,0.05)");
-          g.addColorStop(1, "rgba(242,54,69,0.0)");
+          g.addColorStop(0, pal.upRgba(0.28));
+          g.addColorStop(0.7, pal.upRgba(0.05));
+          g.addColorStop(1, pal.upRgba(0.0));
           return g;
         })()
-      : "rgba(242,54,69,0.12)";
+      : pal.upRgba(0.12);
 
     const stageBandPlugin: Plugin = {
       id: "pgcEmotionStageBands",
@@ -93,18 +95,18 @@ export function EmotionLifelineChart({
           const step = bars.length > 1 ? Math.abs(xScale.getPixelForValue(1) - xScale.getPixelForValue(0)) : chartArea.width;
           const xLeft = Math.max(chartArea.left, xCenter - step / 2);
           const xRight = Math.min(chartArea.right, xCenter + step / 2);
-          ctx.fillStyle = STAGE_BAND_BG[b.stage_key] || "transparent";
+          ctx.fillStyle = stageBandBg[b.stage_key] || "transparent";
           ctx.fillRect(xLeft, chartArea.top, xRight - xLeft, chartArea.bottom - chartArea.top);
           if (b.iso === selectedIso) {
-            ctx.fillStyle = isLight ? "rgba(2,132,199,0.08)" : "rgba(56,189,248,0.11)";
+            ctx.fillStyle = pal.opticRgba(pal.isLight ? 0.08 : 0.11);
             ctx.fillRect(xLeft, chartArea.top, xRight - xLeft, chartArea.bottom - chartArea.top);
-            ctx.strokeStyle = "#38bdf8";
+            ctx.strokeStyle = pal.optic;
             ctx.lineWidth = 1.4;
             ctx.beginPath();
             ctx.moveTo(xCenter, chartArea.top);
             ctx.lineTo(xCenter, chartArea.bottom);
             ctx.stroke();
-            ctx.fillStyle = "#38bdf8";
+            ctx.fillStyle = pal.optic;
             ctx.beginPath();
             ctx.arc(xCenter, chartArea.top + 3, 2.5, 0, Math.PI * 2);
             ctx.fill();
@@ -124,15 +126,15 @@ export function EmotionLifelineChart({
             label: "情绪温度(°)",
             data: bars.map((b) => b.temp),
             yAxisID: "y",
-            borderColor: "#f23645",
+            borderColor: pal.up,
             backgroundColor: tempGrad,
             fill: true,
             borderWidth: 2.3,
             tension: 0.28,
             pointRadius: bars.map((b) => (b.iso === selectedIso ? 5 : 2.2)),
             pointHoverRadius: 5.5,
-            pointBackgroundColor: bars.map((b) => (b.iso === selectedIso ? "#38bdf8" : "#f23645")),
-            pointBorderColor: isLight ? "#ffffff" : "#0b111c",
+            pointBackgroundColor: bars.map((b) => (b.iso === selectedIso ? pal.optic : pal.up)),
+            pointBorderColor: pal.isLight ? "#ffffff" : "#0b111c",
             pointBorderWidth: 1.5,
           },
           {
@@ -140,7 +142,7 @@ export function EmotionLifelineChart({
             label: "炸板率(%)",
             data: bars.map((b) => b.break_rate),
             yAxisID: "y",
-            borderColor: "#c084fc",
+            borderColor: pal.purple,
             borderWidth: 1.5,
             borderDash: [4, 3],
             tension: 0.2,
@@ -151,7 +153,7 @@ export function EmotionLifelineChart({
             label: "最高连板(板)",
             data: bars.map((b) => b.max_board),
             yAxisID: "yBoard",
-            borderColor: "#f59e0b",
+            borderColor: pal.gold,
             borderWidth: 2,
             stepped: true,
             pointRadius: 2.5,
@@ -161,7 +163,7 @@ export function EmotionLifelineChart({
             label: "涨停家数",
             data: bars.map((b) => b.zt_count),
             yAxisID: "yCnt",
-            backgroundColor: "rgba(242,54,69,0.38)",
+            backgroundColor: pal.upRgba(0.38),
             borderRadius: 2,
             barPercentage: 0.45,
           },
@@ -170,7 +172,7 @@ export function EmotionLifelineChart({
             label: "跌停家数",
             data: bars.map((b) => -b.dt_count),
             yAxisID: "yCnt",
-            backgroundColor: "rgba(8,153,129,0.55)",
+            backgroundColor: pal.downRgba(0.55),
             borderRadius: 2,
             barPercentage: 0.45,
           },
@@ -250,7 +252,7 @@ export function EmotionLifelineChart({
       chartRef.current?.destroy();
       chartRef.current = null;
     };
-  }, [bars, selectedIso, opticTheme, onSelectDate]);
+  }, [bars, selectedIso, opticTheme, colorScheme, onSelectDate]);
 
   return (
     <div className="panel-card mt-2 p-2.5">

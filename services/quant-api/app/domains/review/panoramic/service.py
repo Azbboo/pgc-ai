@@ -9,7 +9,9 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.domains.market.broken_board_rebound import build_postmarket_broken_watch
 from app.domains.review.panoramic.assembler import _assemble_final_payload
+from app.domains.review.panoramic.diffusion_map import build_diffusion_map, load_stock_5d_metrics
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
 from app.domains.review.panoramic.flow_map import _build_flow_map
 from app.domains.review.panoramic.helpers import (
@@ -443,12 +445,29 @@ def get_hotmoney_panoramic_review(
         dir_map=dir_map,
     )
     flow_map = _build_flow_map(target_td, dragon_tiger, mainlines, mem_map)
+    stock_5d_map = load_stock_5d_metrics(db, quote_td)
+    diffusion_map = build_diffusion_map(
+        target_td=target_td,
+        mainlines=mainlines,
+        all_themes_today=themes_raw,
+        theme_10d_stats=theme_10d_stats,
+        mem_map=mem_map,
+        snap_by_sym=snap_by_sym,
+        zt_by_sym=zt_by_sym,
+        stock_5d_map=stock_5d_map,
+    )
 
-    # 6. Big-noodle & loss-effect traps
+    # 6. Big-noodle & loss-effect traps + Tomorrow broken-board red-open watch pool
     broken_boards, limit_downs_and_nukes, deep_retrace_traps = _scan_noodles(
         lp_rows=lp_rows,
         snap_rows=snap_rows,
         yes_high_feedback=yesterday_high_feedback,
+    )
+    broken_board_watch = build_postmarket_broken_watch(
+        yesterday_high_feedback=yesterday_high_feedback,
+        broken_boards=broken_boards,
+        lpy_clean=lpy_clean,
+        sealed_syms=sealed_syms,
     )
 
     up_cnt = int(safe_float(sel_er.get("s2"), 0))
@@ -503,6 +522,8 @@ def get_hotmoney_panoramic_review(
         gap_alert=gap_alert,
         dragon_tiger=dragon_tiger,
         flow_map=flow_map,
+        diffusion_map=diffusion_map,
+        broken_board_watch=broken_board_watch,
         broken_boards=broken_boards,
         limit_downs_and_nukes=limit_downs_and_nukes,
         deep_retrace_traps=deep_retrace_traps,

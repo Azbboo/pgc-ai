@@ -5,7 +5,11 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from app.routes import (
+    account,
+    admin,
+    admin_ops,
     agents,
+    announcements,
     auth,
     deduction,
     echelon,
@@ -18,12 +22,18 @@ from app.routes import (
     system,
     theme_live,
     themes,
+    trading_agent,
+    us_options,
     watchlist,
 )
-from app.ws import intraday_flash
+from app.ws import intraday_flash, us_options_ws
 
 API_V1_ROUTERS = (
     auth.router,
+    account.router,
+    announcements.router,
+    admin.router,
+    admin_ops.router,
     overview.router,
     themes.router,
     theme_live.router,
@@ -37,6 +47,8 @@ API_V1_ROUTERS = (
     monitor.router,
     agents.router,
     intel.router,
+    trading_agent.router,
+    us_options.router,
 )
 
 
@@ -45,3 +57,4 @@ def register_domain_routers(app: FastAPI, *, api_prefix: str = "/api/v1") -> Non
     for router in API_V1_ROUTERS:
         app.include_router(router, prefix=api_prefix)
     app.include_router(intraday_flash.router)
+    app.include_router(us_options_ws.router)

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   Bell,
@@ -399,6 +400,17 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
       {/* TAB 1: AI 副驾驶 (盯盘哨兵 + 个股诊股助手 + 盘后复盘助理) */}
       {rightTab === "copilot" && (
         <div className="flex min-h-0 flex-1 flex-col">
+          {/* Lightweight War Room Deep-Link Strip */}
+          <div className="flex items-center justify-between gap-2 border-b border-hairline bg-subtle/60 px-2.5 py-1.5 text-[10.5px]">
+            <span className="truncate text-ink2">多流派会诊 / 情报选股 / 待审批提案</span>
+            <Link
+              href={`/agent?mode=advisor${activeSymbol ? `&symbol=${encodeURIComponent(activeSymbol)}` : ""}`}
+              className="shrink-0 rounded border border-optic/40 bg-optic/10 px-2 py-0.5 font-semibold text-optic hover:bg-optic hover:text-slate-950"
+            >
+              打开情报作战室 ➔
+            </Link>
+          </div>
+
           {/* Pinned Live Sentinel Card */}
           {sentinelPushes.length > 0 && (
             <div className="border-b border-hairline bg-gold/8 p-2.5 text-[11px]">
@@ -752,23 +764,34 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      if (!accessToken) {
-                        redirectToLogin("登录后可启停或管理个人盯盘提醒规则");
-                        return;
-                      }
-                      const updated = await api.toggleMonitorRule(accessToken, rule.rule_id, !rule.enabled);
-                      setMonitorRules(updated);
-                    }}
-                    className={`rounded px-1.5 py-0.5 text-[10px] ${
-                      rule.enabled ? "bg-optic/15 text-optic" : "bg-subtle text-ink2"
-                    }`}
-                  >
-                    {rule.enabled ? "监控中" : "已停"}
-                  </button>
+                  {rule.over_limit_paused ? (
+                    <Link
+                      href="/account?tab=quota"
+                      onClick={(e) => e.stopPropagation()}
+                      title="当前已超出套餐盯盘规则上限，升级或精简规则后自动恢复"
+                      className="rounded bg-gold/15 px-1.5 py-0.5 text-[10px] font-medium text-gold hover:bg-gold/25"
+                    >
+                      超额暂停
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        if (!accessToken) {
+                          redirectToLogin("登录后可启停或管理个人盯盘提醒规则");
+                          return;
+                        }
+                        const updated = await api.toggleMonitorRule(accessToken, rule.rule_id, !rule.enabled);
+                        setMonitorRules(updated);
+                      }}
+                      className={`rounded px-1.5 py-0.5 text-[10px] ${
+                        rule.enabled ? "bg-optic/15 text-optic" : "bg-subtle text-ink2"
+                      }`}
+                    >
+                      {rule.enabled ? "监控中" : "已停"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={async (e) => {

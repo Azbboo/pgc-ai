@@ -13,7 +13,8 @@ import {
 } from "lucide-react";
 import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import type { QuickViewQueueContext } from "@/stores/useTerminalStore";
+import { tradingAgentApi } from "@/lib/tradingAgentApi";
+import { useAuthStore, useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
 import type { ResearchPoolItem, StockContextMenuState } from "@/types/terminal";
 import { gradeBadgeClass } from "./ScreenerResultsTable";
 
@@ -44,9 +45,27 @@ export function ResearchPoolSidebar({
   onDeletePool,
   onOpenContextMenu,
 }: ResearchPoolSidebarProps) {
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const pushToast = useTerminalStore((s) => s.pushToast);
   const sCount = researchPool.filter((x) => x.ai_grade === "S").length;
   const aCount = researchPool.filter((x) => x.ai_grade === "A").length;
+  const pendingAiCount = researchPool.filter((x) => x.plan_status === "AI_PENDING").length;
   const totalPlannedPct = researchPool.reduce((acc, x) => acc + (x.planned_pct ?? 0), 0);
+
+  const handleConfirmPending = async (item: ResearchPoolItem) => {
+    if (!item.agent_pick_id) return;
+    try {
+      await tradingAgentApi.pickAction(item.agent_pick_id, { action: "CONFIRM_PENDING" }, accessToken);
+      pushToast({ title: `已确认 ${item.name} 转入明日实战计划`, tone: "success" });
+      onReanalyze();
+    } catch (err) {
+      pushToast({
+        title: "确认待审标的失败",
+        description: err instanceof Error ? err.message : undefined,
+        tone: "danger",
+      });
+    }
+  };
 
   return (
     <aside className="flex w-full shrink-0 flex-col border-t border-hairline bg-rail lg:w-[365px] lg:border-l lg:border-t-0 xl:w-[392px]">
@@ -60,6 +79,7 @@ export function ResearchPoolSidebar({
             <span>共 {researchPool.length} 只</span>
             <span className="text-up">S级 {sCount}</span>
             <span className="text-optic">A级 {aCount}</span>
+            {pendingAiCount > 0 && <span className="text-gold">AI待审 {pendingAiCount}</span>}
             <span className={totalPlannedPct > positionCapPct ? "font-bold text-gold" : ""}>
               计划总仓 {totalPlannedPct}%
             </span>
@@ -139,6 +159,22 @@ export function ResearchPoolSidebar({
                     <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
                       <span className="rounded bg-subtle px-1.5 py-0.5 text-ink1">{item.pattern_label}</span>
                       <span className="rounded bg-subtle px-1.5 py-0.5 text-ink2">{item.source_tag}</span>
+                      {item.plan_status === "AI_PENDING" && (
+                        <>
+                          <span className="rounded border border-gold/50 bg-gold/15 px-1.5 py-0.5 font-semibold text-gold">
+                            AI待审
+                          </span>
+                          {item.agent_pick_id && (
+                            <button
+                              type="button"
+                              onClick={() => void handleConfirmPending(item)}
+                              className="rounded bg-optic/15 px-1.5 py-0.5 font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                            >
+                              确认入战
+                            </button>
+                          )}
+                        </>
+                      )}
                       {item.alerts_mounted && (
                         <span className="rounded bg-optic/15 px-1.5 py-0.5 font-semibold text-optic">已挂盯盘</span>
                       )}

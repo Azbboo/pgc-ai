@@ -145,32 +145,46 @@ class MeoZIntelFetcher:
         finally:
             ad.close()
 
-        out: list[dict[str, Any]] = []
-        for idx, r in enumerate(rows[:60]):
+        dedup: dict[str, dict[str, Any]] = {}
+        for idx, r in enumerate(rows):
             raw_sym = str(_pick_first(r, ("symbol", "ts_code", "code", "stock_code"), ""))
             sym = normalize_symbol(raw_sym)
-            if len(sym) < 6:
+            if len(sym) < 6 or not _extract_6digit_code(sym.split(".")[0]):
                 continue
             code = sym.split(".")[0]
             name = str(_pick_first(r, ("name", "stock_name", "sec_name"), code))[:32]
-            rank_num = int(safe_float(_pick_first(r, ("rank", "hot_rank", "rank_num", "order"), idx + 1), idx + 1))
+            raw_rank = max(1, int(safe_float(_pick_first(r, ("rank", "hot_rank", "rank_num", "order"), idx + 1), idx + 1)))
             rank_chg = int(safe_float(_pick_first(r, ("rank_change", "change", "rank_chg", "chg_rank"), 0), 0))
             heat_score = round(safe_float(_pick_first(r, ("hot_value", "heat", "score", "popularity"), max(10, 100 - idx)), 0.0), 1)
             tag = str(_pick_first(r, ("tag", "concept", "reason", "hot_tag", "source"), ""))[:64]
-            out.append(
-                {
+            prev = dedup.get(sym)
+            if prev is None or (raw_rank, -heat_score) < (prev["_raw_rank"], -prev["heat_score"]):
+                dedup[sym] = {
                     "source": "meoz_hot",
                     "source_label": "全网人气榜",
                     "symbol": sym,
                     "code": code,
                     "name": name,
-                    "rank_num": max(1, rank_num),
+                    "_raw_rank": raw_rank,
                     "rank_change": rank_chg,
                     "heat_score": heat_score,
                     "heat_tag": tag,
                 }
-            )
-        return out
+        ordered = sorted(dedup.values(), key=lambda x: (x["_raw_rank"], -x["heat_score"]))[:60]
+        return [
+            {
+                "source": item["source"],
+                "source_label": item["source_label"],
+                "symbol": item["symbol"],
+                "code": item["code"],
+                "name": item["name"],
+                "rank_num": rank_idx,
+                "rank_change": item["rank_change"],
+                "heat_score": item["heat_score"],
+                "heat_tag": item["heat_tag"],
+            }
+            for rank_idx, item in enumerate(ordered, start=1)
+        ]
 
     def fetch_lhb_bundle(self, trade_date_iso: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Fetch daily LHB summary + brokerage seats + hot-money tags on isolated history endpoint."""
@@ -458,8 +472,8 @@ class TaogubaPublicAdapter(_PublicCommunityCircuitBreaker):
         if not isinstance(raw_list, list):
             return []
 
-        out: list[dict[str, Any]] = []
-        for idx, item in enumerate(raw_list[:30]):
+        dedup: dict[str, dict[str, Any]] = {}
+        for idx, item in enumerate(raw_list[:40]):
             if not isinstance(item, dict):
                 continue
             code = _extract_6digit_code(str(item.get("fullCode") or item.get("stockCode") or item.get("code") or ""))
@@ -467,24 +481,37 @@ class TaogubaPublicAdapter(_PublicCommunityCircuitBreaker):
                 continue
             sym = normalize_symbol(code)
             name = str(item.get("stockName") or item.get("name") or code)[:32]
-            rank_num = int(safe_float(item.get("ranking") or item.get("rank") or (idx + 1), idx + 1))
+            raw_rank = max(1, int(safe_float(item.get("ranking") or item.get("rank") or (idx + 1), idx + 1)))
             rank_chg = int(safe_float(item.get("rankingChange") or item.get("change") or 0, 0))
             heat = round(safe_float(item.get("hotValue") or item.get("popularity") or max(10, 100 - idx * 2), 0.0), 1)
             gn = str(item.get("gn") or item.get("concept") or item.get("reason") or "")[:64]
-            out.append(
-                {
+            if sym not in dedup or raw_rank < dedup[sym]["_raw_rank"]:
+                dedup[sym] = {
                     "source": "taoguba",
                     "source_label": "淘股吧人气",
                     "symbol": sym,
                     "code": code,
                     "name": name,
-                    "rank_num": max(1, rank_num),
+                    "_raw_rank": raw_rank,
                     "rank_change": rank_chg,
                     "heat_score": heat,
                     "heat_tag": gn,
                 }
-            )
-        return out
+        ordered = sorted(dedup.values(), key=lambda x: (x["_raw_rank"], -x["heat_score"]))[:30]
+        return [
+            {
+                "source": x["source"],
+                "source_label": x["source_label"],
+                "symbol": x["symbol"],
+                "code": x["code"],
+                "name": x["name"],
+                "rank_num": rank_idx,
+                "rank_change": x["rank_change"],
+                "heat_score": x["heat_score"],
+                "heat_tag": x["heat_tag"],
+            }
+            for rank_idx, x in enumerate(ordered, start=1)
+        ]
 
 
 class FupanlaPublicAdapter(_PublicCommunityCircuitBreaker):
@@ -518,8 +545,8 @@ class FupanlaPublicAdapter(_PublicCommunityCircuitBreaker):
         if not isinstance(raw_list, list):
             return []
 
-        out: list[dict[str, Any]] = []
-        for idx, item in enumerate(raw_list[:30]):
+        dedup: dict[str, dict[str, Any]] = {}
+        for idx, item in enumerate(raw_list[:40]):
             if not isinstance(item, dict):
                 continue
             code = _extract_6digit_code(str(item.get("code") or item.get("symbol") or ""))
@@ -527,20 +554,33 @@ class FupanlaPublicAdapter(_PublicCommunityCircuitBreaker):
                 continue
             sym = normalize_symbol(code)
             name = str(item.get("name") or code)[:32]
-            rank_num = int(safe_float(item.get("rank") or (idx + 1), idx + 1))
+            raw_rank = max(1, int(safe_float(item.get("rank") or (idx + 1), idx + 1)))
             rank_chg = int(safe_float(item.get("rank_change") or 0, 0))
             tag = str(item.get("reason") or item.get("theme") or "")[:64]
-            out.append(
-                {
+            if sym not in dedup or raw_rank < dedup[sym]["_raw_rank"]:
+                dedup[sym] = {
                     "source": "fupanla",
                     "source_label": "复盘啦热股",
                     "symbol": sym,
                     "code": code,
                     "name": name,
-                    "rank_num": max(1, rank_num),
+                    "_raw_rank": raw_rank,
                     "rank_change": rank_chg,
                     "heat_score": round(max(10.0, 96.0 - idx * 2.0), 1),
                     "heat_tag": tag,
                 }
-            )
-        return out
+        ordered = sorted(dedup.values(), key=lambda x: (x["_raw_rank"], -x["heat_score"]))[:30]
+        return [
+            {
+                "source": x["source"],
+                "source_label": x["source_label"],
+                "symbol": x["symbol"],
+                "code": x["code"],
+                "name": x["name"],
+                "rank_num": rank_idx,
+                "rank_change": x["rank_change"],
+                "heat_score": x["heat_score"],
+                "heat_tag": x["heat_tag"],
+            }
+            for rank_idx, x in enumerate(ordered, start=1)
+        ]

@@ -1,4 +1,5 @@
-import type { UniversalKlineBar } from "@/types/terminal";
+import { getThemeColors } from "@/lib/themeColors";
+import type { ColorScheme, OpticTheme, UniversalKlineBar } from "@/types/terminal";
 
 export interface DrillTradeRecord {
   idx: number;
@@ -97,9 +98,12 @@ export function gradeTraderRank(
 export function paintDrillEquityCanvas(
   canvas: HTMLCanvasElement,
   equityCurve: DrillEquityPoint[],
-  totalRetPct: number
+  totalRetPct: number,
+  opticTheme: OpticTheme = "midnight",
+  colorScheme: ColorScheme = "red-up"
 ): void {
   if (equityCurve.length === 0) return;
+  const pal = getThemeColors(opticTheme, colorScheme);
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth || 300;
   const h = canvas.clientHeight || 110;
@@ -141,7 +145,7 @@ export function paintDrillEquityCanvas(
   ctx.fillText("0%", padL - 4, y0 + 3);
   ctx.fillText(`${minV.toFixed(0)}%`, padL - 4, h - padB + 2);
 
-  ctx.strokeStyle = "rgba(56,189,248,0.55)";
+  ctx.strokeStyle = pal.opticRgba(0.55);
   ctx.lineWidth = 1.4;
   ctx.setLineDash([4, 3]);
   ctx.beginPath();
@@ -152,7 +156,7 @@ export function paintDrillEquityCanvas(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  ctx.strokeStyle = totalRetPct >= 0 ? "#f23645" : "#089981";
+  ctx.strokeStyle = totalRetPct >= 0 ? pal.up : pal.down;
   ctx.lineWidth = 2;
   ctx.beginPath();
   equityCurve.forEach((p, i) => {

@@ -11,6 +11,7 @@ from app.engines.strategy_arena.evaluators_breakout import (
     eval_vol_breakout,
 )
 from app.engines.strategy_arena.evaluators_momentum import (
+    eval_broken_board_rebound,
     eval_hotmoney_resonance,
     eval_mainline_leader_dip,
     eval_weak_to_strong,
@@ -29,6 +30,7 @@ STRATEGY_EVALUATORS: dict[str, Callable[[EvalContext], list[dict[str, Any]]]] = 
     "mainline_leader_dip": eval_mainline_leader_dip,
     "weak_to_strong": eval_weak_to_strong,
     "hotmoney_resonance": eval_hotmoney_resonance,
+    "broken_board_rebound": eval_broken_board_rebound,
 }
 
 

@@ -101,6 +101,24 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
     }
 
 
+def get_proposal_snapshot(db: DuckDBClient, proposal_id: str) -> dict[str, Any]:
+    row = db.fetchone_dict(
+        "SELECT proposal_id, strategy_id, strategy_name, proposed_version_tag, status, shadow_version_id, CAST(resolved_at AS VARCHAR) AS resolved_at "
+        "FROM strategy_evolution_proposals WHERE proposal_id = ?",
+        [proposal_id],
+    )
+    return dict(row) if row else {}
+
+
+def get_version_snapshot(db: DuckDBClient, version_id: str) -> dict[str, Any]:
+    row = db.fetchone_dict(
+        "SELECT version_id, strategy_id, strategy_name, version_tag, status, CAST(promoted_at AS VARCHAR) AS promoted_at "
+        "FROM strategy_versions WHERE version_id = ?",
+        [version_id],
+    )
+    return dict(row) if row else {}
+
+
 def act_on_proposal(db: DuckDBClient, proposal_id: str, action: str) -> dict[str, Any]:
     """Handle user decision on an Agent proposal: adopt (promote active) | shadow (spawn shadow test) | dismiss."""
     row = db.fetchone_dict(

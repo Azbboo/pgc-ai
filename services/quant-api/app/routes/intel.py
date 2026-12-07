@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
+from app.domains.audit.logger import extract_client_context, write_audit_log
+from app.domains.membership.entitlement import (
+    enforce_monthly_quota,
+    get_monthly_clips_count,
+    get_user_async_quota_lock,
+)
 from app.services.clip_service import (
     delete_clip,
     get_author_scorecard,
@@ -82,13 +89,31 @@ def intel_catalyst_news(
 @router.post("/refresh")
 def intel_manual_refresh(
     body: IntelRefreshRequest,
-    _admin: AuthUser = Depends(require_admin),
+    request: Request,
+    admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    ctx = extract_client_context(request, settings=settings)
     if body.mode == "intraday":
-        return sync_intraday_intel(db, settings=settings, force=True)
-    return sync_postmarket_intel(db, settings=settings, trade_date=body.trade_date, force=True)
+        res = sync_intraday_intel(db, settings=settings, force=True)
+    else:
+        res = sync_postmarket_intel(db, settings=settings, trade_date=body.trade_date, force=True)
+    write_audit_log(
+        db,
+        category="admin_action",
+        action="intel_refresh",
+        actor_user_id=admin.user_id,
+        actor_username=admin.username,
+        resource_type="intel",
+        resource_id=body.mode,
+        ip_address=ctx["ip_address"],
+        latency_ms=int((time.perf_counter() - t0) * 1000),
+        before={"mode": body.mode, "trade_date": body.trade_date},
+        after=res,
+    )
+    return res
 
 
 @router.post("/clips/parse")
@@ -98,20 +123,30 @@ async def intel_parse_clip(
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    try:
-        return await parse_and_save_clip(
+    async with get_user_async_quota_lock(user.user_id):
+        enforce_monthly_quota(
             db,
-            user_id=user.user_id,
-            source_platform=body.source_platform,
-            author_name=body.author_name,
-            title=body.title,
-            raw_text=body.raw_text,
-            image_base64=body.image_base64,
-            trade_date=body.trade_date,
-            settings=settings,
+            user.user_id,
+            used_count=get_monthly_clips_count(db, user.user_id),
+            requested_units=1,
+            quota_key="clips_monthly",
+            role=user.role,
+            item_label="复盘剪报",
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            return await parse_and_save_clip(
+                db,
+                user_id=user.user_id,
+                source_platform=body.source_platform,
+                author_name=body.author_name,
+                title=body.title,
+                raw_text=body.raw_text,
+                image_base64=body.image_base64,
+                trade_date=body.trade_date,
+                settings=settings,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/clips")

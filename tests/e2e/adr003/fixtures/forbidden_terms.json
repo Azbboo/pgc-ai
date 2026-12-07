@@ -1,0 +1,52 @@
+{
+  "global": [
+    "DuckDB",
+    "Redis",
+    "JWT",
+    "API",
+    "JSON",
+    "WebSocket",
+    "Polygon",
+    "Massive",
+    "OPRA",
+    "工程"
+  ],
+  "cn_a": [
+    "VWAP",
+    "VBP",
+    "SOP",
+    "Rolling 20D",
+    "LIVE",
+    "IGNITE",
+    "BLEED",
+    "LAGGARD",
+    "Stage 3",
+    "SLOT",
+    "D3",
+    "Treemap",
+    "MeoZ"
+  ],
+  "us_allowed_acronyms": [
+    "Call",
+    "Put",
+    "IV",
+    "IVR",
+    "Delta",
+    "Gamma",
+    "Theta",
+    "Vega",
+    "OI",
+    "GEX",
+    "0DTE",
+    "Max Pain",
+    "ITM",
+    "ATM",
+    "OTM"
+  ],
+  "sentinel_tokens": [
+    "NaN",
+    "undefined",
+    "Infinity",
+    "[object Object]"
+  ]
+}

@@ -134,6 +134,15 @@ CREATE TABLE IF NOT EXISTS users (
     display_name VARCHAR(64) NOT NULL,
     password_hash VARCHAR(256) NOT NULL,
     role VARCHAR(16) DEFAULT 'trader',
+    email VARCHAR(128),
+    phone VARCHAR(32),
+    status VARCHAR(16) DEFAULT 'active',
+    disabled_reason VARCHAR(256),
+    disabled_at TIMESTAMP,
+    token_version INTEGER DEFAULT 1,
+    must_change_password BOOLEAN DEFAULT FALSE,
+    last_active_at TIMESTAMP,
+    admin_note VARCHAR(512),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     last_login_at TIMESTAMP
 );
@@ -142,6 +151,12 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
     token_id VARCHAR(36) PRIMARY KEY,
     user_id VARCHAR(36) NOT NULL,
     token_hash VARCHAR(128) UNIQUE NOT NULL,
+    session_id VARCHAR(36),
+    ip_address VARCHAR(64),
+    user_agent VARCHAR(256),
+    device_label VARCHAR(96),
+    last_seen_at TIMESTAMP,
+    revoke_reason VARCHAR(64),
     expires_at TIMESTAMP NOT NULL,
     revoked_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -220,21 +235,27 @@ CREATE TABLE IF NOT EXISTS kline_cache (
 
 CREATE TABLE IF NOT EXISTS user_watchlists (
     user_id VARCHAR(36) NOT NULL,
-    symbol VARCHAR(12) NOT NULL,
+    market VARCHAR(8) NOT NULL DEFAULT 'CN_A',
+    asset_class VARCHAR(16) NOT NULL DEFAULT 'EQUITY',
+    symbol VARCHAR(32) NOT NULL,
     group_name VARCHAR(32) DEFAULT '默认自选',
     sort_order INTEGER DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (user_id, symbol)
+    PRIMARY KEY (user_id, market, symbol)
 );
 
 CREATE TABLE IF NOT EXISTS monitor_rules (
     rule_id VARCHAR(36) PRIMARY KEY,
     user_id VARCHAR(36) NOT NULL,
-    symbol VARCHAR(12) NOT NULL,
+    market VARCHAR(8) NOT NULL DEFAULT 'CN_A',
+    asset_class VARCHAR(16) NOT NULL DEFAULT 'EQUITY',
+    symbol VARCHAR(32) NOT NULL,
+    underlying_symbol VARCHAR(16),
     name VARCHAR(32) NOT NULL,
-    rule_type VARCHAR(24) NOT NULL,    -- PRICE_BELOW | PRICE_ABOVE | STOP_LOSS | PCT_SURGE | VOL_SPIKE
+    rule_type VARCHAR(24) NOT NULL,    -- PRICE_BELOW | PRICE_ABOVE | STOP_LOSS | PCT_SURGE | VOL_SPIKE | OPTION_* | GEX_*
     threshold DOUBLE NOT NULL,
     note VARCHAR(256) DEFAULT '',
+    meta_json VARCHAR,
     enabled BOOLEAN DEFAULT TRUE,
     last_triggered_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -243,8 +264,10 @@ CREATE TABLE IF NOT EXISTS monitor_rules (
 CREATE TABLE IF NOT EXISTS agent_messages (
     msg_id VARCHAR(36) PRIMARY KEY,
     user_id VARCHAR(36) NOT NULL,
+    market VARCHAR(8) NOT NULL DEFAULT 'CN_A',
+    asset_class VARCHAR(16) NOT NULL DEFAULT 'EQUITY',
     agent_role VARCHAR(24) NOT NULL,   -- sentinel | analyst | reviewer
-    symbol VARCHAR(12) DEFAULT '',
+    symbol VARCHAR(32) DEFAULT '',
     role VARCHAR(16) NOT NULL,         -- user | assistant
     content VARCHAR NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -515,3 +538,496 @@ CREATE TABLE IF NOT EXISTS user_battle_plan_meta (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, symbol)
 );
+
+-- ==============================================================================
+-- PGC-AI Phase U1 Multi-Market & US Options OLTP Extensions (Mirrors Alembic 0002)
+-- ==============================================================================
+
+-- Note: DuckDBClient.init_schema() also migrates legacy 0001 user_watchlists PK
+-- from (user_id, symbol) to (user_id, market, symbol) with symbol VARCHAR(32).
+ALTER TABLE user_watchlists ADD COLUMN IF NOT EXISTS market VARCHAR(8) DEFAULT 'CN_A';
+ALTER TABLE user_watchlists ADD COLUMN IF NOT EXISTS asset_class VARCHAR(16) DEFAULT 'EQUITY';
+
+ALTER TABLE monitor_rules ADD COLUMN IF NOT EXISTS market VARCHAR(8) DEFAULT 'CN_A';
+ALTER TABLE monitor_rules ADD COLUMN IF NOT EXISTS asset_class VARCHAR(16) DEFAULT 'EQUITY';
+ALTER TABLE monitor_rules ADD COLUMN IF NOT EXISTS underlying_symbol VARCHAR(16);
+ALTER TABLE monitor_rules ADD COLUMN IF NOT EXISTS meta_json VARCHAR;
+ALTER TABLE monitor_rules ALTER COLUMN symbol TYPE VARCHAR(32);
+
+ALTER TABLE agent_messages ADD COLUMN IF NOT EXISTS market VARCHAR(8) DEFAULT 'CN_A';
+ALTER TABLE agent_messages ADD COLUMN IF NOT EXISTS asset_class VARCHAR(16) DEFAULT 'EQUITY';
+ALTER TABLE agent_messages ALTER COLUMN symbol TYPE VARCHAR(32);
+
+CREATE TABLE IF NOT EXISTS us_universe_symbols (
+    symbol VARCHAR(16) PRIMARY KEY,
+    name_cn VARCHAR(64) NOT NULL,
+    sector VARCHAR(64) DEFAULT '',
+    asset_class VARCHAR(16) DEFAULT 'EQUITY',
+    enabled BOOLEAN DEFAULT TRUE,
+    sort_order INTEGER DEFAULT 0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS us_option_strategies (
+    strategy_id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    underlying VARCHAR(16) NOT NULL,
+    strategy_name VARCHAR(64) NOT NULL,
+    strategy_type VARCHAR(32) NOT NULL,
+    legs_json VARCHAR NOT NULL,
+    notes VARCHAR(512) DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS us_option_positions (
+    position_id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    strategy_group_id VARCHAR(36) DEFAULT '',
+    underlying VARCHAR(16) NOT NULL,
+    contract_symbol VARCHAR(32) NOT NULL,
+    option_type VARCHAR(4) NOT NULL,
+    strike DOUBLE NOT NULL,
+    expiration DATE NOT NULL,
+    side VARCHAR(8) NOT NULL,
+    contracts INTEGER DEFAULT 1,
+    entry_price DOUBLE NOT NULL,
+    close_price DOUBLE,
+    status VARCHAR(16) DEFAULT 'OPEN',
+    opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    closed_at TIMESTAMP,
+    review_note VARCHAR(512) DEFAULT ''
+);
+
+-- ==============================================================================
+-- PGC-AI ADR-003 User Admin, Membership, Announcements, AI Telemetry & Audit (Mirrors Alembic 0003)
+-- ==============================================================================
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(128);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(32);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status VARCHAR(16) DEFAULT 'active';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_reason VARCHAR(256);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS disabled_at TIMESTAMP;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 1;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMP;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_note VARCHAR(512);
+CREATE INDEX IF NOT EXISTS ix_users_status ON users (status);
+CREATE INDEX IF NOT EXISTS ix_users_last_active_at ON users (last_active_at);
+
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS session_id VARCHAR(36);
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64);
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS user_agent VARCHAR(256);
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS device_label VARCHAR(96);
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP;
+ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS revoke_reason VARCHAR(64);
+CREATE INDEX IF NOT EXISTS ix_refresh_tokens_session_id ON refresh_tokens (session_id);
+
+CREATE TABLE IF NOT EXISTS login_events (
+    event_id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36),
+    username VARCHAR(64) NOT NULL,
+    outcome VARCHAR(16) NOT NULL,
+    failure_reason VARCHAR(32),
+    ip_address VARCHAR(64) DEFAULT '',
+    device_label VARCHAR(96) DEFAULT '',
+    user_agent VARCHAR(256) DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_login_events_user_created ON login_events (user_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_login_events_created ON login_events (created_at);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    log_id VARCHAR(36) PRIMARY KEY,
+    category VARCHAR(24) NOT NULL,
+    action VARCHAR(64) NOT NULL,
+    actor_user_id VARCHAR(36),
+    actor_username VARCHAR(64) DEFAULT '',
+    target_user_id VARCHAR(36),
+    resource_type VARCHAR(48) DEFAULT '',
+    resource_id VARCHAR(64) DEFAULT '',
+    outcome VARCHAR(24) NOT NULL DEFAULT 'SUCCESS',
+    ip_address VARCHAR(64) DEFAULT '',
+    latency_ms INTEGER,
+    detail_json VARCHAR,
+    before_json VARCHAR,
+    after_json VARCHAR,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_cat_created ON audit_logs (category, created_at);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_actor_created ON audit_logs (actor_user_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_target_created ON audit_logs (target_user_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_created ON audit_logs (created_at);
+
+CREATE TABLE IF NOT EXISTS membership_plans (
+    plan_code VARCHAR(24) PRIMARY KEY,
+    name VARCHAR(64) NOT NULL,
+    tier_rank INTEGER NOT NULL DEFAULT 0,
+    description VARCHAR(256) NOT NULL DEFAULT '',
+    quotas_json VARCHAR NOT NULL,
+    features_json VARCHAR NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_memberships (
+    user_id VARCHAR(36) PRIMARY KEY,
+    plan_code VARCHAR(24) NOT NULL DEFAULT 'free',
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    starts_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP,
+    source VARCHAR(24) NOT NULL DEFAULT 'DEFAULT',
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_user_memberships_plan_status ON user_memberships (plan_code, status);
+
+CREATE TABLE IF NOT EXISTS membership_ledger (
+    ledger_id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    action VARCHAR(32) NOT NULL,
+    from_plan VARCHAR(24),
+    to_plan VARCHAR(24) NOT NULL,
+    delta_days INTEGER NOT NULL DEFAULT 0,
+    expires_after TIMESTAMP,
+    source VARCHAR(24) NOT NULL DEFAULT 'SYSTEM',
+    ref_code_id VARCHAR(36),
+    order_id VARCHAR(64),
+    payment_channel VARCHAR(32),
+    amount_cents INTEGER,
+    operator_user_id VARCHAR(36),
+    note VARCHAR(256) NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_membership_ledger_user_created ON membership_ledger (user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS redemption_codes (
+    code_id VARCHAR(36) PRIMARY KEY,
+    code_hash VARCHAR(128) UNIQUE NOT NULL,
+    code_prefix VARCHAR(24) DEFAULT '',
+    code_display VARCHAR(48) DEFAULT '',
+    code_type VARCHAR(16) NOT NULL,
+    batch_no VARCHAR(48) NOT NULL DEFAULT '',
+    plan_code VARCHAR(24),
+    duration_days INTEGER NOT NULL DEFAULT 0,
+    max_uses INTEGER NOT NULL DEFAULT 1,
+    used_count INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+    expires_at TIMESTAMP,
+    created_by VARCHAR(36),
+    note VARCHAR(256) NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_redemption_codes_batch_status ON redemption_codes (batch_no, status);
+CREATE INDEX IF NOT EXISTS ix_redemption_codes_type_status ON redemption_codes (code_type, status);
+
+CREATE TABLE IF NOT EXISTS user_quota_overrides (
+    override_id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    quota_key VARCHAR(48) NOT NULL,
+    override_value_json VARCHAR NOT NULL,
+    expires_at TIMESTAMP,
+    reason VARCHAR(256) NOT NULL DEFAULT '',
+    operator_user_id VARCHAR(36),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_user_quota_overrides_user_key ON user_quota_overrides (user_id, quota_key);
+
+CREATE TABLE IF NOT EXISTS announcements (
+    announcement_id VARCHAR(36) PRIMARY KEY,
+    title VARCHAR(160) NOT NULL,
+    content VARCHAR NOT NULL,
+    kind VARCHAR(16) NOT NULL DEFAULT 'INBOX',
+    severity VARCHAR(16) NOT NULL DEFAULT 'INFO',
+    target_plans_json VARCHAR NOT NULL DEFAULT '[]',
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
+    starts_at TIMESTAMP,
+    ends_at TIMESTAMP,
+    created_by VARCHAR(36),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_announcements_status_starts ON announcements (status, starts_at);
+
+CREATE TABLE IF NOT EXISTS announcement_reads (
+    user_id VARCHAR(36) NOT NULL,
+    announcement_id VARCHAR(36) NOT NULL,
+    read_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, announcement_id)
+);
+
+CREATE TABLE IF NOT EXISTS platform_settings (
+    setting_key VARCHAR(64) PRIMARY KEY,
+    value_json VARCHAR NOT NULL,
+    updated_by VARCHAR(36),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ai_usage_events (
+    usage_id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36),
+    agent_role VARCHAR(32) NOT NULL,
+    symbol VARCHAR(32) DEFAULT '',
+    engine_mode VARCHAR(32) NOT NULL DEFAULT '',
+    model_name VARCHAR(80) NOT NULL DEFAULT '',
+    status VARCHAR(24) NOT NULL DEFAULT 'OK',
+    latency_ms INTEGER,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_ai_usage_events_created ON ai_usage_events (created_at);
+CREATE INDEX IF NOT EXISTS ix_ai_usage_events_user_created ON ai_usage_events (user_id, created_at);
+
+-- ==============================================================================
+-- PGC-AI ADR-004 + ADR-005 Unified Trading & Intelligence Agent Layer (Mirrors Alembic 0004)
+-- ==============================================================================
+
+ALTER TABLE user_watchlists ADD COLUMN IF NOT EXISTS origin_type VARCHAR(16) DEFAULT 'MANUAL';
+ALTER TABLE user_watchlists ADD COLUMN IF NOT EXISTS agent_pick_id VARCHAR(36);
+ALTER TABLE user_watchlists ADD COLUMN IF NOT EXISTS added_trade_date DATE;
+CREATE INDEX IF NOT EXISTS ix_user_watchlists_origin ON user_watchlists (user_id, origin_type, group_name);
+
+ALTER TABLE user_battle_plan_meta ADD COLUMN IF NOT EXISTS origin_type VARCHAR(16) DEFAULT 'MANUAL';
+ALTER TABLE user_battle_plan_meta ADD COLUMN IF NOT EXISTS agent_run_id VARCHAR(36);
+ALTER TABLE user_battle_plan_meta ADD COLUMN IF NOT EXISTS agent_pick_id VARCHAR(36);
+CREATE INDEX IF NOT EXISTS ix_battle_plan_meta_origin ON user_battle_plan_meta (user_id, origin_type, plan_status);
+
+CREATE TABLE IF NOT EXISTS intel_raw_items (
+    item_id VARCHAR(64) PRIMARY KEY,
+    market VARCHAR(8) DEFAULT 'CN_A',
+    trade_date DATE NOT NULL,
+    source_tier VARCHAR(16) DEFAULT 'PUBLIC_FEED',
+    source_name VARCHAR(32) DEFAULT '',
+    category VARCHAR(24) DEFAULT 'FLASH',
+    title VARCHAR(256) NOT NULL,
+    summary VARCHAR(1500) DEFAULT '',
+    url VARCHAR(512) DEFAULT '',
+    content_hash VARCHAR(64) NOT NULL,
+    published_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    symbols_json VARCHAR DEFAULT '[]',
+    themes_json VARCHAR DEFAULT '[]',
+    atlas_tracks_json VARCHAR DEFAULT '[]',
+    importance_score INTEGER DEFAULT 0,
+    materiality_passed BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_intel_raw_market_date ON intel_raw_items (market, trade_date, published_at);
+CREATE INDEX IF NOT EXISTS ix_intel_raw_content_hash ON intel_raw_items (content_hash);
+
+CREATE TABLE IF NOT EXISTS intel_agent_catalysts (
+    catalyst_id VARCHAR(36) PRIMARY KEY,
+    run_id VARCHAR(36) NOT NULL,
+    market VARCHAR(8) DEFAULT 'CN_A',
+    trade_date DATE NOT NULL,
+    title VARCHAR(160) NOT NULL,
+    event_type VARCHAR(24) DEFAULT '题材催化',
+    strength VARCHAR(16) DEFAULT 'MEDIUM',
+    direction VARCHAR(16) DEFAULT 'BULL',
+    summary VARCHAR(1000) DEFAULT '',
+    themes_json VARCHAR DEFAULT '[]',
+    atlas_track_key VARCHAR(48) DEFAULT '',
+    atlas_part_id VARCHAR(48) DEFAULT '',
+    evidence_item_ids_json VARCHAR DEFAULT '[]',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_intel_cat_run ON intel_agent_catalysts (run_id);
+CREATE INDEX IF NOT EXISTS ix_intel_cat_date_strength ON intel_agent_catalysts (market, trade_date, strength);
+CREATE INDEX IF NOT EXISTS ix_intel_cat_atlas ON intel_agent_catalysts (atlas_track_key, trade_date);
+
+CREATE TABLE IF NOT EXISTS intel_agent_picks (
+    pick_id VARCHAR(36) PRIMARY KEY,
+    run_id VARCHAR(36) NOT NULL,
+    catalyst_id VARCHAR(36) DEFAULT '',
+    market VARCHAR(8) DEFAULT 'CN_A',
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(32) NOT NULL,
+    name VARCHAR(32) DEFAULT '',
+    industry VARCHAR(48) DEFAULT '',
+    style_mode VARCHAR(24) DEFAULT 'short_mainline',
+    grade VARCHAR(12) DEFAULT 'B',
+    composite_score DOUBLE DEFAULT 0.0,
+    quant_score DOUBLE DEFAULT 0.0,
+    catalyst_score DOUBLE DEFAULT 0.0,
+    conviction_summary VARCHAR(600) DEFAULT '',
+    bull_points_json VARCHAR DEFAULT '[]',
+    risk_counterpoints_json VARCHAR DEFAULT '[]',
+    quant_facts_json VARCHAR DEFAULT '{}',
+    strike_low DOUBLE DEFAULT 0.0,
+    strike_high DOUBLE DEFAULT 0.0,
+    stop_price DOUBLE DEFAULT 0.0,
+    target_price DOUBLE DEFAULT 0.0,
+    rr_ratio DOUBLE DEFAULT 0.0,
+    atlas_track_key VARCHAR(48) DEFAULT '',
+    atlas_part_id VARCHAR(48) DEFAULT '',
+    arbitration_rule_id VARCHAR(48) DEFAULT '',
+    auto_sync_eligible BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_intel_picks_run_grade ON intel_agent_picks (run_id, grade, composite_score);
+CREATE INDEX IF NOT EXISTS ix_intel_picks_symbol_date ON intel_agent_picks (market, symbol, trade_date);
+
+CREATE TABLE IF NOT EXISTS user_trading_profiles (
+    user_id VARCHAR(36) PRIMARY KEY,
+    capital_tier VARCHAR(16) DEFAULT 'MID',
+    primary_style VARCHAR(32) DEFAULT 'emotion_cycle',
+    preferred_style VARCHAR(24) DEFAULT 'short_mainline',
+    max_single_pos_pct DOUBLE DEFAULT 25.0,
+    max_drawdown_alert_pct DOUBLE DEFAULT 10.0,
+    enable_intraday_sentinel BOOLEAN DEFAULT TRUE,
+    enable_auction_check BOOLEAN DEFAULT TRUE,
+    auto_sync_enabled BOOLEAN DEFAULT TRUE,
+    sync_watchlist BOOLEAN DEFAULT TRUE,
+    sync_research_pool BOOLEAN DEFAULT TRUE,
+    sync_review_plan BOOLEAN DEFAULT TRUE,
+    watchlist_retention_days INTEGER DEFAULT 3,
+    last_synced_run_id VARCHAR(36) DEFAULT '',
+    last_synced_trade_date DATE,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_agent_sync_log (
+    sync_id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    trade_date DATE NOT NULL,
+    run_id VARCHAR(36) DEFAULT '',
+    pick_id VARCHAR(36) DEFAULT '',
+    symbol VARCHAR(32) NOT NULL,
+    target_module VARCHAR(24) NOT NULL,
+    status VARCHAR(16) DEFAULT 'ACTIVE',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_user_agent_sync_unique ON user_agent_sync_log (user_id, trade_date, symbol, target_module);
+CREATE INDEX IF NOT EXISTS ix_user_agent_sync_status ON user_agent_sync_log (user_id, target_module, status);
+
+CREATE TABLE IF NOT EXISTS agent_daily_briefs (
+    brief_id VARCHAR(36) PRIMARY KEY,
+    market VARCHAR(8) DEFAULT 'CN_A',
+    trade_date DATE NOT NULL,
+    slot_kind VARCHAR(24) NOT NULL,
+    owner_user_id VARCHAR(36) DEFAULT '',
+    run_id VARCHAR(36) DEFAULT '',
+    emotion_stage VARCHAR(24) DEFAULT '',
+    index_regime VARCHAR(24) DEFAULT '',
+    arbitration_rule_id VARCHAR(48) DEFAULT '',
+    position_cap_pct INTEGER DEFAULT 50,
+    engine_mode VARCHAR(32) DEFAULT '',
+    title VARCHAR(160) DEFAULT '',
+    summary_md VARCHAR DEFAULT '',
+    structured_json VARCHAR DEFAULT '{}',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_agent_briefs_lookup ON agent_daily_briefs (market, trade_date, slot_kind, owner_user_id);
+
+CREATE TABLE IF NOT EXISTS agent_sessions (
+    session_id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    market VARCHAR(8) DEFAULT 'CN_A',
+    asset_class VARCHAR(16) DEFAULT 'EQUITY',
+    symbol VARCHAR(32) DEFAULT '',
+    title VARCHAR(120) DEFAULT '',
+    active_personas_json VARCHAR DEFAULT '[]',
+    last_message_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_agent_sessions_user ON agent_sessions (user_id, market, last_message_at);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+    run_id VARCHAR(36) PRIMARY KEY,
+    session_id VARCHAR(36) DEFAULT '',
+    owner_user_id VARCHAR(36) DEFAULT '',
+    market VARCHAR(8) DEFAULT 'CN_A',
+    trade_date DATE NOT NULL,
+    run_kind VARCHAR(32) NOT NULL,
+    style_mode VARCHAR(24) DEFAULT 'short_mainline',
+    symbol VARCHAR(32) DEFAULT '',
+    query_text VARCHAR(500) DEFAULT '',
+    status VARCHAR(16) DEFAULT 'RUNNING',
+    engine_mode VARCHAR(32) DEFAULT '',
+    model_tier VARCHAR(16) DEFAULT 'ENGINE_B',
+    brief_title VARCHAR(160) DEFAULT '',
+    brief_summary VARCHAR(2000) DEFAULT '',
+    gate_snapshot_json VARCHAR DEFAULT '{}',
+    steps_json VARCHAR DEFAULT '[]',
+    tool_trace_json VARCHAR DEFAULT '[]',
+    personas_debate_json VARCHAR DEFAULT '[]',
+    source_stats_json VARCHAR DEFAULT '{}',
+    latency_ms INTEGER DEFAULT 0,
+    token_in INTEGER DEFAULT 0,
+    token_out INTEGER DEFAULT 0,
+    error_message VARCHAR(500) DEFAULT '',
+    started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    finished_at TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_agent_runs_market_kind ON agent_runs (market, trade_date, run_kind);
+CREATE INDEX IF NOT EXISTS ix_agent_runs_owner ON agent_runs (owner_user_id, started_at);
+
+CREATE TABLE IF NOT EXISTS agent_proposals (
+    proposal_id VARCHAR(36) PRIMARY KEY,
+    run_id VARCHAR(36) DEFAULT '',
+    brief_id VARCHAR(36) DEFAULT '',
+    user_id VARCHAR(36) DEFAULT '',
+    market VARCHAR(8) DEFAULT 'CN_A',
+    asset_class VARCHAR(16) DEFAULT 'EQUITY',
+    symbol VARCHAR(32) DEFAULT '',
+    name VARCHAR(32) DEFAULT '',
+    proposal_type VARCHAR(32) NOT NULL,
+    title VARCHAR(160) DEFAULT '',
+    rationale VARCHAR(1200) DEFAULT '',
+    payload_json VARCHAR DEFAULT '{}',
+    risk_check_json VARCHAR DEFAULT '{}',
+    status VARCHAR(24) DEFAULT 'PENDING',
+    target_ref_id VARCHAR(64) DEFAULT '',
+    expires_at TIMESTAMP,
+    resolved_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_agent_proposals_user_status ON agent_proposals (user_id, status, created_at);
+
+CREATE TABLE IF NOT EXISTS agent_decision_ledger (
+    decision_id VARCHAR(36) PRIMARY KEY,
+    run_id VARCHAR(36) DEFAULT '',
+    proposal_id VARCHAR(36) DEFAULT '',
+    pick_id VARCHAR(36) DEFAULT '',
+    user_id VARCHAR(36) DEFAULT '',
+    market VARCHAR(8) DEFAULT 'CN_A',
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(32) NOT NULL,
+    name VARCHAR(32) DEFAULT '',
+    action_verdict VARCHAR(24) NOT NULL,
+    primary_persona VARCHAR(32) DEFAULT '',
+    arbitration_rule_id VARCHAR(48) DEFAULT '',
+    emotion_stage VARCHAR(24) DEFAULT '',
+    ref_price DOUBLE DEFAULT 0.0,
+    stop_price DOUBLE DEFAULT 0.0,
+    audit_status VARCHAR(16) DEFAULT 'PENDING',
+    t1_open_pct DOUBLE,
+    t1_high_pct DOUBLE,
+    t1_close_pct DOUBLE,
+    t3_close_pct DOUBLE,
+    was_broken_board BOOLEAN,
+    verdict_outcome VARCHAR(24) DEFAULT 'PENDING',
+    audit_note VARCHAR(300) DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    audited_at TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_agent_ledger_date_status ON agent_decision_ledger (market, trade_date, audit_status);
+CREATE INDEX IF NOT EXISTS ix_agent_ledger_user_date ON agent_decision_ledger (user_id, trade_date);
+
+CREATE TABLE IF NOT EXISTS agent_episodic_memories (
+    memory_id VARCHAR(36) PRIMARY KEY,
+    scope VARCHAR(16) DEFAULT 'PLATFORM',
+    user_id VARCHAR(36) DEFAULT '',
+    market VARCHAR(8) DEFAULT 'CN_A',
+    source_decision_id VARCHAR(36) DEFAULT '',
+    lesson_type VARCHAR(24) DEFAULT 'MISTAKE',
+    emotion_stage VARCHAR(24) DEFAULT '',
+    index_regime VARCHAR(24) DEFAULT '',
+    persona_id VARCHAR(32) DEFAULT '',
+    pattern_tag VARCHAR(64) DEFAULT '',
+    title VARCHAR(120) DEFAULT '',
+    lesson_text VARCHAR(500) DEFAULT '',
+    weight DOUBLE DEFAULT 1.0,
+    is_active BOOLEAN DEFAULT TRUE,
+    trade_date DATE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_agent_memories_lookup ON agent_episodic_memories (scope, user_id, market, emotion_stage, is_active);

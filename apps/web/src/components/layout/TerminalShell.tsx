@@ -8,11 +8,14 @@ import { ToastViewport } from "@/components/layout/ToastViewport";
 import { TopWorkstationBar } from "@/components/layout/TopWorkstationBar";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { useIntradaySocket } from "@/hooks/useIntradaySocket";
+import { useUsOptionsSocket } from "@/hooks/useUsOptionsSocket";
 import { useRollingDaysQuery, useUserSessionBundleQuery } from "@/hooks/useMarketQueries";
 import { api } from "@/lib/api";
-import { pathToView, viewToPath } from "@/lib/routes";
+import { marketModeForView, pathToView, viewToPath } from "@/lib/routes";
 import {
+  hasSessionHint,
   performLocalLogout,
+  setSessionHint,
   useAuthStore,
   useTerminalStore,
 } from "@/stores/useTerminalStore";
@@ -47,12 +50,27 @@ const StockContextMenu = dynamic(
   { ssr: false }
 );
 
-const VALID_VIEWS: ReadonlySet<string> = new Set(["watch", "screener", "theme", "echelon", "review"]);
+const VALID_VIEWS: ReadonlySet<string> = new Set([
+  "watch",
+  "screener",
+  "theme",
+  "echelon",
+  "review",
+  "atlas",
+  "us_options",
+  "us_flow",
+  "us_lab",
+  "us_stocks",
+  "us_review",
+]);
 
 export function TerminalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
   const router = useRouter();
 
+  const marketMode = useTerminalStore((s) => s.marketMode);
+  const setMarketMode = useTerminalStore((s) => s.setMarketMode);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const activeView = useTerminalStore((s) => s.activeView);
   const syncViewFromRoute = useTerminalStore((s) => s.syncViewFromRoute);
   const selectStock = useTerminalStore((s) => s.selectStock);
@@ -79,13 +97,18 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
 
   const [refreshAttempted, setRefreshAttempted] = useState(false);
 
-  useGlobalShortcuts();
-  useIntradaySocket();
-
-  // Bidirectional App Router URL <-> Zustand activeView sync (zero feedback loops)
+  // Bidirectional App Router URL <-> Zustand activeView & marketMode sync (zero feedback loops)
   const didInitRouteRef = useRef(false);
   const prevPathRef = useRef(pathname);
   const prevViewRef = useRef<WorkstationView>(pathToView(pathname));
+
+  const routeMarket = marketModeForView(pathToView(pathname));
+  const effectiveMarketMode =
+    !didInitRouteRef.current || pathname !== prevPathRef.current ? routeMarket : marketMode;
+
+  useGlobalShortcuts();
+  useIntradaySocket(effectiveMarketMode === "CN_A");
+  useUsOptionsSocket(effectiveMarketMode === "US");
 
   useEffect(() => {
     if (!didInitRouteRef.current) {
@@ -93,19 +116,22 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
       const initialView = pathToView(pathname);
       prevPathRef.current = pathname;
       prevViewRef.current = initialView;
+      setMarketMode(marketModeForView(initialView));
       syncViewFromRoute(initialView);
 
       if (typeof window !== "undefined") {
         const sp = new URLSearchParams(window.location.search);
         const legacyView = sp.get("view");
         const symParam = sp.get("symbol");
-        if (symParam && symParam.trim().length >= 4) {
+        if (symParam && symParam.trim().length >= 4 && marketModeForView(initialView) === "CN_A") {
           selectStock(symParam.trim(), false);
         }
         if (legacyView && VALID_VIEWS.has(legacyView)) {
-          const target = viewToPath(legacyView as WorkstationView);
-          prevViewRef.current = legacyView as WorkstationView;
-          syncViewFromRoute(legacyView as WorkstationView);
+          const lv = legacyView as WorkstationView;
+          const target = viewToPath(lv);
+          prevViewRef.current = lv;
+          setMarketMode(marketModeForView(lv));
+          syncViewFromRoute(lv);
           if (target !== pathname) {
             router.replace(target);
             return;
@@ -122,6 +148,10 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
       prevPathRef.current = pathname;
       const routeView = pathToView(pathname);
       prevViewRef.current = routeView;
+      const nextMarket = marketModeForView(routeView);
+      if (marketMode !== nextMarket) {
+        setMarketMode(nextMarket);
+      }
       if (activeView !== routeView) {
         syncViewFromRoute(routeView);
       }
@@ -130,20 +160,26 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
 
     if (activeView !== prevViewRef.current) {
       prevViewRef.current = activeView;
+      const nextMarket = marketModeForView(activeView);
+      if (marketMode !== nextMarket) {
+        setMarketMode(nextMarket);
+      }
       const targetPath = viewToPath(activeView);
       if (targetPath !== pathname) {
         router.push(targetPath);
       }
     }
-  }, [pathname, activeView, router, syncViewFromRoute, selectStock]);
+  }, [pathname, activeView, marketMode, router, setMarketMode, syncViewFromRoute, selectStock]);
 
-  // Keep HTML data attributes synced for dual skins, dark/light theme & ambient mood pulse
+  // Keep HTML data attributes synced for dual skins, dark/light theme, color scheme & ambient mood pulse
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute("data-optic", opticTheme);
     root.setAttribute("data-style", visualStyle);
     root.setAttribute("data-mood", marketMoodStage);
-  }, [opticTheme, visualStyle, marketMoodStage]);
+    root.setAttribute("data-color-scheme", colorScheme);
+    root.setAttribute("data-terminal-ready", "1");
+  }, [opticTheme, visualStyle, marketMoodStage, colorScheme]);
 
   // TanStack Query: rolling trading days pulse (deduplicated & cached across all routes)
   const rollingQuery = useRollingDaysQuery(120);
@@ -155,8 +191,13 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   }, [rollingQuery.data, setRollingDays, setDayIdx]);
 
   // Hydrate authenticated session silently via HttpOnly Refresh Token cookie on page load
+  // only when a non-sensitive prior-session hint exists (avoids guest 401 noise).
   useEffect(() => {
     if (accessToken || refreshAttempted) return;
+    if (!hasSessionHint()) {
+      setRefreshAttempted(true);
+      return;
+    }
     let active = true;
     api
       .refreshSession()
@@ -166,7 +207,10 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
         }
       })
       .catch(() => {
-        if (active) setResearchPool([]);
+        if (active) {
+          setSessionHint(false);
+          setResearchPool([]);
+        }
       })
       .finally(() => {
         if (active) setRefreshAttempted(true);
@@ -207,12 +251,13 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
     }
   }, [accessToken, bundleQuery.isError]);
 
-  const bootError = rollingQuery.isError
-    ? "行情服务暂未连接，请确认本地行情服务已启动。"
-    : null;
+  const bootError =
+    marketMode === "CN_A" && rollingQuery.isError
+      ? "行情服务暂未连接，请确认本地行情服务已启动。"
+      : null;
 
   return (
-    <div className="flex min-h-screen flex-col text-ink1">
+    <div className="flex min-h-screen flex-col text-ink1 lg:h-screen lg:overflow-hidden">
       <TopWorkstationBar />
 
       {bootError && (
@@ -221,11 +266,11 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <main key={pathname} className="pgc-view-enter min-w-0 flex-1">
+      <main key={pathname} className="pgc-view-enter min-h-0 min-w-0 flex-1 lg:overflow-y-auto">
         {children}
       </main>
 
-      <MiniTickerDock />
+      {marketMode === "CN_A" && <MiniTickerDock />}
       {quickViewSymbol && <StockQuickViewModal />}
       {seatDossierTrader && <SeatDossierModal />}
       {drillModalOpen && <KlineDrillModal />}

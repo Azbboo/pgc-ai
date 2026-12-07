@@ -21,12 +21,21 @@ def _safe_json_list(val: Any) -> list[Any]:
     return []
 
 
+def _resolve_latest_theme_trade_date(db: DuckDBClient) -> str:
+    for tbl in ("sector_anomalies", "theme_rotation_daily", "theme_intraday_bars"):
+        val = db.fetch_scalar(f"SELECT MAX(trade_date) FROM {tbl}")
+        if val is not None and str(val).strip():
+            return str(val).strip()[:10]
+    return ""
+
+
 def get_theme_anomalies_payload(
     db: DuckDBClient,
     *,
-    trade_date: str,
+    trade_date: str | None = None,
     kind: str = "ALL",
 ) -> dict[str, Any]:
+    resolved_td = (trade_date or "").strip() or _resolve_latest_theme_trade_date(db)
     bar_rows = db.fetchall_dicts(
         """
         SELECT minute_label, theme_id, theme_name, gain_pct, net_inflow_yi
@@ -34,7 +43,7 @@ def get_theme_anomalies_payload(
         WHERE trade_date = ?
         ORDER BY minute_label ASC
         """,
-        [trade_date],
+        [resolved_td],
     )
     if not bar_rows:
         latest_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_intraday_bars")
@@ -69,7 +78,7 @@ def get_theme_anomalies_payload(
             WHERE trade_date = ?
             ORDER BY event_time DESC, event_id DESC
             """,
-            [trade_date],
+            [resolved_td],
         )
     else:
         ev_rows = db.fetchall_dicts(
@@ -80,7 +89,7 @@ def get_theme_anomalies_payload(
             WHERE trade_date = ? AND anomaly_kind = ?
             ORDER BY event_time DESC, event_id DESC
             """,
-            [trade_date, kind],
+            [resolved_td, kind],
         )
 
     all_ev_counts = db.fetchall_dicts(
@@ -90,7 +99,7 @@ def get_theme_anomalies_payload(
         WHERE trade_date = ?
         GROUP BY anomaly_kind
         """,
-        [trade_date],
+        [resolved_td],
     )
     kpi_counts = {str(r["anomaly_kind"]): int(r["cnt"]) for r in all_ev_counts}
 
@@ -103,7 +112,7 @@ def get_theme_anomalies_payload(
         WHERE trade_date = ?
         ORDER BY heat_score DESC, net_inflow_yi DESC
         """,
-        [trade_date],
+        [resolved_td],
     )
     themes_anatomy = [
         {
@@ -186,7 +195,7 @@ def get_theme_anomalies_payload(
 
     top_inflow = max(themes_anatomy, key=lambda x: x["net_inflow_yi"]) if themes_anatomy else None
     return {
-        "trade_date": trade_date,
+        "trade_date": resolved_td,
         "summary_kpis": {
             "ignite_count": kpi_counts.get("IGNITE", 0),
             "bleed_count": kpi_counts.get("BLEED", 0),

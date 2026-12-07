@@ -24,7 +24,7 @@ export function TradingWorkstation() {
   const effectiveQuestion = queuedQuestion || pendingAgentQuestion;
 
   return (
-    <div className="flex min-h-[calc(100vh-44px)] w-full flex-col lg:h-[calc(100vh-44px)] lg:flex-row lg:overflow-hidden">
+    <div className="flex min-h-[calc(100vh-44px)] w-full flex-col lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
       {!leftPaneCollapsed && (
         <>
           <div

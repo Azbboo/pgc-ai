@@ -197,7 +197,8 @@ def build_daily_review_summary(
 
     wl_rows = (
         db.fetchall_dicts(
-            "SELECT symbol, group_name FROM user_watchlists WHERE user_id = ? ORDER BY sort_order ASC, created_at DESC",
+            "SELECT symbol, group_name FROM user_watchlists WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A' "
+            "ORDER BY sort_order ASC, created_at DESC",
             [user_id],
         )
         if user_id

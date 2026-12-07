@@ -34,9 +34,9 @@ services:
     command:
       - /bin/sh
       - -c
-      - uv run --no-sync alembic upgrade head && uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+      - uv run --no-sync alembic upgrade head && uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     env_file:
       - path: ./services/quant-api/.env
         required: false
@@ -45,17 +45,21 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pgc}:${POSTGRES_PASSWORD:-pgc_dev_password}@postgres:5432/${POSTGRES_DB:-pgc_ai}
       REDIS_URL: redis://redis:6379/0
       DUCKDB_PATH: /app/data/pgc_ai_20d.duckdb
-      ENABLE_EMBEDDED_SCHEDULERS: "false"
+      US_DUCKDB_PATH: /app/data/pgc_us_options.duckdb
+      US_DUCKDB_READ_ONLY: "true"
+      US_PARQUET_DIR: /app/data/us_parquet
+      ENABLE_EMBEDDED_SCHEDULERS: ${ENABLE_EMBEDDED_SCHEDULERS:-true}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
     volumes:
       - pgc_ai_data:/app/data
+      - ${HOME}/.meoz:/root/.meoz:ro
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=3)"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -72,7 +76,38 @@ services:
       PGC_ENV: ${PGC_ENV:-development}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pgc}:${POSTGRES_PASSWORD:-pgc_dev_password}@postgres:5432/${POSTGRES_DB:-pgc_ai}
       REDIS_URL: redis://redis:6379/0
-      DUCKDB_PATH: /app/data/pgc_ai_20d.duckdb
+      DUCKDB_PATH: /app/data/pgc_worker_20d.duckdb
+    volumes:
+      - pgc_ai_data:/app/data
+      - ${HOME}/.meoz:/root/.meoz:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      quant-api:
+        condition: service_healthy
+
+  quant-worker-us:
+    build:
+      context: .
+      dockerfile: services/quant-worker/Dockerfile
+    container_name: pgc-ai-quant-worker-us
+    command: ["/app/services/quant-api/.venv/bin/python", "-m", "worker.us_main"]
+    env_file:
+      - path: ./services/quant-api/.env
+        required: false
+    environment:
+      PGC_ENV: ${PGC_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pgc}:${POSTGRES_PASSWORD:-pgc_dev_password}@postgres:5432/${POSTGRES_DB:-pgc_ai}
+      REDIS_URL: redis://redis:6379/0
+      DUCKDB_PATH: /app/data/pgc_worker_us_stub.duckdb
+      DUCKDB_READ_ONLY: "false"
+      US_DUCKDB_PATH: /app/data/pgc_us_options.duckdb
+      US_DUCKDB_READ_ONLY: "false"
+      US_PARQUET_DIR: /app/data/us_parquet
+      MASSIVE_API_KEY: ${MASSIVE_API_KEY:-}
+      MASSIVE_TIER: ${MASSIVE_TIER:-auto}
     volumes:
       - pgc_ai_data:/app/data
     depends_on:
@@ -92,7 +127,7 @@ services:
         NEXT_PUBLIC_WS_BASE_URL: ${NEXT_PUBLIC_WS_BASE_URL:-ws://localhost:8000/ws/v1}
     container_name: pgc-ai-web
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
     environment:
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
       NEXT_PUBLIC_WS_BASE_URL: ${NEXT_PUBLIC_WS_BASE_URL:-ws://localhost:8000/ws/v1}

@@ -1,7 +1,9 @@
 import type { StateCreator } from "zustand";
 import type {
   ChartLayoutMode,
+  ColorScheme,
   EmotionStageKey,
+  MarketMode,
   OpticTheme,
   RollingDayPulse,
   StockContextMenuState,
@@ -12,6 +14,8 @@ import type { TerminalStore } from "../useTerminalStore";
 import { DEFAULT_QUAD_SYMBOLS, deriveMoodFromDay } from "./helpers";
 
 export interface LayoutSlice {
+  marketMode: MarketMode;
+  colorScheme: ColorScheme;
   opticTheme: OpticTheme;
   visualStyle: VisualStyle;
   marketMoodStage: EmotionStageKey;
@@ -44,6 +48,10 @@ export interface LayoutSlice {
   miniDockOverride: "auto" | "expanded" | "collapsed";
   toasts: ToastNotice[];
 
+  setMarketMode: (mode: MarketMode) => void;
+  setColorScheme: (scheme: ColorScheme) => void;
+  toggleColorScheme: () => void;
+  setOpticTheme: (theme: OpticTheme) => void;
   toggleOpticTheme: () => void;
   toggleVisualStyle: () => void;
   setVisualStyle: (style: VisualStyle) => void;
@@ -85,6 +93,8 @@ export interface LayoutSlice {
 }
 
 export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice> = (set, get) => ({
+  marketMode: "CN_A",
+  colorScheme: "red-up",
   opticTheme: "midnight",
   visualStyle: "precision",
   marketMoodStage: "start",
@@ -116,6 +126,30 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   seatDossierTrader: null,
   miniDockOverride: "auto",
   toasts: [],
+
+  setMarketMode: (mode) => set({ marketMode: mode }),
+
+  setColorScheme: (scheme) => {
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-color-scheme", scheme);
+    }
+    set({ colorScheme: scheme });
+  },
+
+  toggleColorScheme: () => {
+    const next: ColorScheme = get().colorScheme === "red-up" ? "green-up" : "red-up";
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-color-scheme", next);
+    }
+    set({ colorScheme: next });
+  },
+
+  setOpticTheme: (theme) => {
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-optic", theme);
+    }
+    set({ opticTheme: theme });
+  },
 
   toggleOpticTheme: () => {
     const next: OpticTheme = get().opticTheme === "midnight" ? "daylight" : "midnight";

@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Compass, ExternalLink, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Compass, ExternalLink, RefreshCw, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import type { AuctionAnchorItem, AuctionJudgeResponse } from "@/types/terminal";
+import type {
+  AuctionAnchorItem,
+  AuctionJudgeResponse,
+  AuctionLiveFactorsPayload,
+} from "@/types/terminal";
 
 type FactorLevel = "strong" | "mid" | "nuke";
 
@@ -39,6 +43,35 @@ export function AuctionJudgePanel({ anchors = [] }: AuctionJudgePanelProps) {
   const [undertake, setUndertake] = useState<FactorLevel>("strong");
   const [turnover, setTurnover] = useState<FactorLevel>("mid");
   const [result, setResult] = useState<AuctionJudgeResponse | null>(null);
+  const [liveMeta, setLiveMeta] = useState<AuctionLiveFactorsPayload | null>(null);
+  const [syncingLive, setSyncingLive] = useState(false);
+
+  const dragonAnchor = anchors.find((a) => a.role.includes("空间龙")) ?? anchors[0];
+  const coreAnchor = anchors.find((a) => a.role.includes("中军")) ?? anchors[1];
+  const dragonSym = dragonAnchor?.symbol ?? "";
+  const coreSym = coreAnchor?.symbol ?? "";
+
+  const syncLiveFactors = useCallback(async () => {
+    setSyncingLive(true);
+    try {
+      const res = await api.auctionLiveFactors(dragonSym || null, coreSym || null);
+      setLiveMeta(res);
+      setHighOpen(res.high_leader_open);
+      setUndertake(res.core_undertake);
+      setTurnover(res.est_turnover);
+      setResult(res.scenario);
+      setActiveScenario(res.scenario.matched_scenario);
+    } catch {
+      // keep manual selection safely
+    } finally {
+      setSyncingLive(false);
+    }
+  }, [dragonSym, coreSym, setActiveScenario]);
+
+  // Auto-bind real 09:25 auction quotes whenever anchors update
+  useEffect(() => {
+    void syncLiveFactors();
+  }, [syncLiveFactors]);
 
   useEffect(() => {
     let active = true;
@@ -58,9 +91,6 @@ export function AuctionJudgePanel({ anchors = [] }: AuctionJudgePanelProps) {
       active = false;
     };
   }, [highOpen, undertake, turnover, setActiveScenario]);
-
-  const dragonAnchor = anchors.find((a) => a.role.includes("空间龙")) ?? anchors[0];
-  const coreAnchor = anchors.find((a) => a.role.includes("中军")) ?? anchors[1];
 
   const factors: FactorConfig[] = [
     {
@@ -112,21 +142,69 @@ export function AuctionJudgePanel({ anchors = [] }: AuctionJudgePanelProps) {
 
   return (
     <div className="space-y-3 text-xs">
-      {/* Header + Live Max Position Cap */}
+      {/* Header + Live Auto-Fill + Live Max Position Cap */}
       <div className="flex items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-1.5 font-bold text-ink1">
             <Compass className="h-3.5 w-3.5 text-gold" />
             09:25 集合竞价三因子推演
           </div>
-          <p className="mt-0.5 text-[11px] text-ink2">已自动绑定当日真实最高标与中军，明早对照点选即出仓位剧本</p>
+          <p className="mt-0.5 text-[11px] text-ink2">
+            {liveMeta?.auto_detected
+              ? `已自动读取实时竞价预选（预估两市 ${liveMeta.est_turnover_wan_yi.toFixed(2)}万亿），可随时手动微调`
+              : "已自动绑定当日真实最高标与中军，明早对照点选即出仓位剧本"}
+          </p>
         </div>
-        {result && (
-          <span className="font-mono-num shrink-0 rounded-md border border-gold/40 bg-gold/10 px-2 py-1 text-[11px] font-bold text-gold">
-            仓位 ≤ {result.max_position_pct}%
-          </span>
-        )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            disabled={syncingLive}
+            onClick={() => void syncLiveFactors()}
+            title="重新读取 09:25 最高标与中军真实竞价数据并自动匹配剧本"
+            className="inline-flex items-center gap-1 rounded-md border border-optic/40 bg-optic/10 px-2 py-1 text-[10px] font-semibold text-optic hover:bg-optic hover:text-slate-950 disabled:opacity-40"
+          >
+            <RefreshCw className={`h-3 w-3 ${syncingLive ? "animate-spin" : ""}`} />
+            读竞价
+          </button>
+          {result && (
+            <span className="font-mono-num shrink-0 rounded-md border border-gold/40 bg-gold/10 px-2 py-1 text-[11px] font-bold text-gold">
+              仓位 ≤ {result.max_position_pct}%
+            </span>
+          )}
+        </div>
       </div>
+
+      {/* Live Anchor Auction Telemetry Strip */}
+      {liveMeta && (liveMeta.dragon_auc || liveMeta.core_auc) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-hairline bg-panel/80 px-2.5 py-1.5 text-[10.5px]">
+          {liveMeta.dragon_auc && (
+            <span className="font-mono-num text-ink2">
+              空间龙 <b className="text-ink1">{liveMeta.dragon_auc.name}</b>{" "}
+              <b className={liveMeta.dragon_auc.aucPct >= 0 ? "text-up" : "text-down"}>
+                {fmtPct(liveMeta.dragon_auc.aucPct)}
+              </b>
+              {liveMeta.dragon_auc.aucStrength != null && (
+                <span className="ml-1 rounded bg-subtle px-1 text-[9.5px] text-gold">
+                  竞{liveMeta.dragon_auc.aucStrength}
+                </span>
+              )}
+            </span>
+          )}
+          {liveMeta.core_auc && (
+            <span className="font-mono-num text-ink2">
+              中军 <b className="text-ink1">{liveMeta.core_auc.name}</b>{" "}
+              <b className={liveMeta.core_auc.aucPct >= 0 ? "text-up" : "text-down"}>
+                {fmtPct(liveMeta.core_auc.aucPct)}
+              </b>
+              {liveMeta.core_auc.aucStrength != null && (
+                <span className="ml-1 rounded bg-subtle px-1 text-[9.5px] text-gold">
+                  竞{liveMeta.core_auc.aucStrength}
+                </span>
+              )}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* 3-Factor Clickable Segmented Controls Bound to Real Anchors */}
       <div className="space-y-2.5">

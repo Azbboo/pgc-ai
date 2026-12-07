@@ -1,4 +1,6 @@
+import { getThemeColors } from "@/lib/themeColors";
 import type {
+  ColorScheme,
   EmotionHeaderData,
   FlowCapitalNode,
   FlowLinkItem,
@@ -18,20 +20,24 @@ export function fmtAbsWan(wan: number): string {
   return `${abs.toFixed(0)}万`;
 }
 
-export function paletteForFlowTheme(opticTheme: OpticTheme) {
-  const isLight = opticTheme === "daylight";
+export function paletteForFlowTheme(
+  opticTheme: OpticTheme,
+  colorScheme: ColorScheme = "red-up"
+) {
+  const pal = getThemeColors(opticTheme, colorScheme);
+  const isLight = pal.isLight;
   return {
-    bg: isLight ? "#f4f6fa" : "#070a0f",
-    cardBg: isLight ? "#ffffff" : "#0e131c",
-    cardBgHover: isLight ? "#f1f5f9" : "#161e2c",
+    bg: pal.bgApp,
+    cardBg: pal.panelBg,
+    cardBgHover: pal.subtleBg,
     cardStroke: isLight ? "rgba(15,23,42,0.14)" : "rgba(148,163,184,0.20)",
-    ink1: isLight ? "#0f172a" : "#f1f5f9",
-    ink2: isLight ? "#475569" : "#94a3b8",
-    up: isLight ? "#e11d48" : "#f23645",
-    down: isLight ? "#059669" : "#089981",
-    gold: isLight ? "#d97706" : "#f59e0b",
-    optic: isLight ? "#0284c7" : "#38bdf8",
-    purple: isLight ? "#9333ea" : "#c084fc",
+    ink1: pal.ink1,
+    ink2: pal.ink2,
+    up: pal.up,
+    down: pal.down,
+    gold: pal.gold,
+    optic: pal.optic,
+    purple: pal.purple,
     headerBg: isLight ? "#e2e8f0" : "#111827",
   };
 }
@@ -81,10 +87,11 @@ export function authShortTag(grade: FlowCapitalNode["auth_grade"]): string {
 export async function exportFlowMapSvgToPng(opts: {
   svgEl: SVGSVGElement;
   opticTheme: OpticTheme;
+  colorScheme?: ColorScheme;
   tradeDate: string;
   emotionHeader: EmotionHeaderData;
 }): Promise<void> {
-  const { svgEl, opticTheme, tradeDate, emotionHeader } = opts;
+  const { svgEl, opticTheme, colorScheme = "red-up", tradeDate, emotionHeader } = opts;
   const vb = svgEl.viewBox.baseVal;
   const svgW = vb.width || 980;
   const svgH = vb.height || 520;
@@ -112,7 +119,7 @@ export async function exportFlowMapSvgToPng(opts: {
         if (!ctx) throw new Error("Canvas context unavailable");
         ctx.scale(scale, scale);
 
-        const pal = paletteForFlowTheme(opticTheme);
+        const pal = paletteForFlowTheme(opticTheme, colorScheme);
         ctx.fillStyle = pal.bg;
         ctx.fillRect(0, 0, svgW, svgH + headerH + footerH);
 

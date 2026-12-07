@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.auth.security import AuthUser, require_admin
+from app.config import Settings, get_settings
+from app.domains.audit.logger import extract_client_context, write_audit_log
+from app.domains.market.broken_board_rebound import get_broken_board_auction_scan
 from app.services.creative_analytics_service import (
     get_drill_pack,
     get_stock_kline_markers,
@@ -36,10 +40,28 @@ def market_search(
 
 @router.post("/sync-directory")
 def market_sync_directory(
-    _admin: AuthUser = Depends(require_admin),
+    request: Request,
+    admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    return sync_full_ashare_directory(db)
+    t0 = time.perf_counter()
+    ctx = extract_client_context(request, settings=settings)
+    res = sync_full_ashare_directory(db)
+    write_audit_log(
+        db,
+        category="admin_action",
+        action="market_sync_trigger",
+        actor_user_id=admin.user_id,
+        actor_username=admin.username,
+        resource_type="stock_directory",
+        resource_id="full_ashare",
+        ip_address=ctx["ip_address"],
+        latency_ms=int((time.perf_counter() - t0) * 1000),
+        before={},
+        after=res,
+    )
+    return res
 
 
 @router.get("/kline/{symbol}")
@@ -65,6 +87,15 @@ def market_index_history(
 @router.get("/auction-scan")
 def market_auction_scan(db: DuckDBClient = Depends(get_db)) -> list[dict[str, Any]]:
     return get_auction_scan(db)
+
+
+@router.get("/broken-board-auction")
+def market_broken_board_auction(
+    mode: str = Query(default="selected", pattern="^(selected|all)$"),
+    db: DuckDBClient = Depends(get_db),
+) -> dict[str, Any]:
+    """09:25 Broken-Board Next-Day Red-Open Weak-to-Strong Scanner (selected high-win-rate vs all red opens)."""
+    return get_broken_board_auction_scan(db, mode=mode)
 
 
 @router.get("/limit-radar")
