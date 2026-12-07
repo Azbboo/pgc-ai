@@ -42,7 +42,8 @@ export interface WorkstationSlice {
 
   flashFilter: FlashFilter;
   activeThemeId: string;
-  echelonMode: "FUNNEL" | "TODAY" | "EVO";
+  echelonMode: "FUNNEL" | "TODAY" | "EVO" | "SAFETY";
+  safetySpaceFocusSymbol: string | null;
   sopRegime: string;
   sopTheme: string;
   sopPicks: string[];
@@ -76,7 +77,8 @@ export interface WorkstationSlice {
 
   setFlashFilter: (f: FlashFilter) => void;
   setActiveThemeId: (id: string) => void;
-  setEchelonMode: (m: "FUNNEL" | "TODAY" | "EVO") => void;
+  setEchelonMode: (m: "FUNNEL" | "TODAY" | "EVO" | "SAFETY") => void;
+  setSafetySpaceFocusSymbol: (sym: string | null) => void;
   setSopFields: (patch: { sopRegime?: string; sopTheme?: string; sopPicks?: string[] }) => void;
   setActiveScenario: (s: ScenarioKey) => void;
   applyRiskBook: (rb: RiskBookResponse) => void;
@@ -121,6 +123,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   flashFilter: "ALL",
   activeThemeId: "CHIP",
   echelonMode: "FUNNEL",
+  safetySpaceFocusSymbol: null,
   sopRegime: "主升强分歧·去弱留强（控仓<=50%，严禁追午后后排）",
   sopTheme: "芯片半导体 + 华为智算 + 光模块算力",
   sopPicks: ["600410.SH", "300502.SZ", "688256.SH"],
@@ -224,6 +227,8 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   setFlashFilter: (f) => set({ flashFilter: f }),
   setActiveThemeId: (id) => set({ activeThemeId: id }),
   setEchelonMode: (m) => set({ echelonMode: m }),
+  setSafetySpaceFocusSymbol: (sym) =>
+    set({ safetySpaceFocusSymbol: sym ? sym.trim().toUpperCase() : null }),
   setSopFields: (patch) =>
     set((st) => ({
       sopRegime: patch.sopRegime ?? st.sopRegime,

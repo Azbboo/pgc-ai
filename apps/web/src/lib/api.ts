@@ -4,13 +4,13 @@ import type {
 } from "@pgc-ai/api-contract";
 import { accountApi } from "./accountApi";
 import { API_BASE, ApiError, WS_BASE, request } from "./httpClient";
+import { echelonApi } from "./echelonApi";
 import { reviewApi } from "./reviewApi";
 import type {
   AuctionScanItem,
   AuthUser,
   DailyReviewSummaryPayload,
   DrillPackPayload,
-  EchelonResponse,
   FirstBoardScreenerItem,
   IndexHistoryPoint,
   IntelAuthorScorecardItem,
@@ -63,6 +63,7 @@ export const api = {
       { token }
     ),
 
+  ...echelonApi,
   ...reviewApi,
 
   // Full-Market 5,000+ A-Share Lookup & Multi-Period K-Line
@@ -257,13 +258,11 @@ export const api = {
       }
     ),
 
-  // Themes / Echelon / Review
+  // Themes / Deduction
   themeAnomalies: (tradeDate: string, kind = "ALL") =>
     request<ThemeWorkspacePayload>(
       `/themes/anomalies?trade_date=${encodeURIComponent(tradeDate)}&kind=${encodeURIComponent(kind)}`
     ),
-  echelonBoardLadder: (tradeDate: string) =>
-    request<EchelonResponse>(`/echelon/board-ladder?trade_date=${encodeURIComponent(tradeDate)}`),
   auctionJudge: (payload: AuctionJudgeContractRequest) =>
     request<AuctionJudgeContractResponse>("/deduction/auction-judge", {
       method: "POST",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.domains.echelon.safety_space_service import compute_single_stock_safety
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.intel.boards_service import _load_quote_lookup
 from app.engines.driver_attribution import attribute_stock_drivers
@@ -85,7 +86,7 @@ def get_stock_intel_dossier(
         for lr in lhb_records:
             lr["trade_date"] = str(lr["trade_date"])[:10]
 
-    # 3. Regulatory anomaly redline watch
+    # 3. Regulatory anomaly redline watch (with deterministic 10-day safety space enrichment)
     anom_row = db.fetchone_dict(
         """
         SELECT trade_date, anomaly_type, dev_10d_pct, dev_30d_pct, room_to_trigger_pct, risk_level, forecast_note
@@ -96,10 +97,46 @@ def get_stock_intel_dossier(
         """,
         [sym],
     )
+    safety_row: dict[str, Any] | None = None
+    try:
+        safety_sim = compute_single_stock_safety(db, sym)
+        cand = safety_sim.get("row")
+        if isinstance(cand, dict) and safe_float(cand.get("close"), 0.0) > 0.0:
+            safety_row = cand
+    except Exception:
+        safety_row = None
+
+    needs_override = (
+        anom_row is None
+        or (
+            safe_float(anom_row.get("dev_10d_pct"), 0.0) == 0.0
+            and safe_float(anom_row.get("dev_30d_pct"), 0.0) == 0.0
+        )
+    )
     if anom_row:
         anom_row["trade_date"] = str(anom_row["trade_date"])[:10]
-    else:
-        # Derive safe baseline estimate from daily_quotes if available
+
+    if needs_override and safety_row is not None:
+        d10 = round(safe_float(safety_row.get("dev_10d_pct"), 0.0), 1)
+        d30 = round(safe_float(safety_row.get("dev_30d_pct"), 0.0), 1)
+        room = round(safe_float(safety_row.get("room_to_trigger_pct"), 100.0), 1)
+        rlevel = str(safety_row.get("risk_level") or "SAFE")
+        cap_px = safe_float(safety_row.get("t1_safe_cap_price"), 0.0)
+        trig_px = safe_float(safety_row.get("t1_trigger_price"), 0.0)
+        note = (
+            f"10日偏离 {d10:.1f}% / 30日偏离 {d30:.1f}%，距红线余量 {room:.1f}%"
+            + (f"，明日安全上限 {cap_px:.2f} 元（触线 {trig_px:.2f} 元）。" if cap_px > 0 else "。")
+        )
+        anom_row = {
+            "trade_date": str(safety_row.get("as_of_date") or _latest_db_trade_date(db))[:10],
+            "anomaly_type": "异动红线测算",
+            "dev_10d_pct": d10,
+            "dev_30d_pct": d30,
+            "room_to_trigger_pct": room,
+            "risk_level": rlevel,
+            "forecast_note": note,
+        }
+    elif not anom_row:
         dq = db.fetchone_dict(
             "SELECT dev_10d_pct, dev_30d_pct FROM daily_quotes WHERE UPPER(symbol) = ? ORDER BY trade_date DESC LIMIT 1",
             [sym],
@@ -117,6 +154,26 @@ def get_stock_intel_dossier(
             "risk_level": rlevel,
             "forecast_note": f"10日偏离 {d10:.1f}% / 30日偏离 {d30:.1f}%，距监管红线余量约 {room:.1f}%。",
         }
+
+    if anom_row and safety_row is not None:
+        anom_row["t1_safe_cap_price"] = safety_row.get("t1_safe_cap_price")
+        anom_row["t1_trigger_price"] = safety_row.get("t1_trigger_price")
+        anom_row["t1_status"] = safety_row.get("t1_status")
+        anom_row["t1_max_safe_pct"] = safety_row.get("t1_max_safe_pct")
+        anom_row["consec_safe_limit_days"] = safety_row.get("consec_safe_limit_days")
+        anom_row["cum_10d_pct"] = safety_row.get("cum_10d_pct")
+        anom_row["ord_anomaly_count_10d"] = safety_row.get("ord_anomaly_count_10d")
+        anom_row["ord_anomaly_limit"] = safety_row.get("ord_anomaly_limit")
+        anom_row["mini_days"] = [
+            {
+                "day_idx": d["day_idx"],
+                "mmdd": d["mmdd"],
+                "label": d["label"],
+                "pct_chg": d["pct_chg"],
+                "status": d["status"],
+            }
+            for d in (safety_row.get("days") or [])[:5]
+        ]
 
     # 4. Matched catalyst news & limit-up reasons
     all_news = db.fetchall_dicts(

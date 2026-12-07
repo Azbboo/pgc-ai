@@ -53,6 +53,8 @@ export function StockIntelTab({
   const activeSymbol = useTerminalStore((s) => s.activeSymbol);
   const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const setEchelonMode = useTerminalStore((s) => s.setEchelonMode);
+  const setSafetySpaceFocusSymbol = useTerminalStore((s) => s.setSafetySpaceFocusSymbol);
 
   const [dossier, setDossier] = useState<IntelStockDossier | null>(null);
   const [agentVerdict, setAgentVerdict] = useState<StockAgentVerdictPayload | null>(null);
@@ -248,7 +250,58 @@ export function StockIntelTab({
               30日偏离 <b className="text-ink1">{anom.dev_30d_pct.toFixed(1)}%</b> / 200%
             </div>
           </div>
-          <p className="mt-1 text-[10.5px] leading-relaxed text-ink2">{anom.forecast_note}</p>
+          {(anom.t1_safe_cap_price || 0) > 0 && (
+            <div className="font-mono-num mt-1.5 flex flex-wrap items-center justify-between gap-1 rounded bg-subtle/80 px-2 py-1 text-[10px] text-ink2">
+              <span>
+                明日安全上限 <b className="text-gold">¥{anom.t1_safe_cap_price!.toFixed(2)}</b>
+              </span>
+              {(anom.t1_trigger_price || 0) > 0 && (
+                <span>
+                  触线 <b className="text-purpleWarn">¥{anom.t1_trigger_price!.toFixed(2)}</b>
+                </span>
+              )}
+              {(anom.ord_anomaly_count_10d || 0) > 0 && (
+                <span className="text-gold">
+                  普通异动 {anom.ord_anomaly_count_10d}/{anom.ord_anomaly_limit ?? 4}次
+                </span>
+              )}
+            </div>
+          )}
+          {anom.mini_days && anom.mini_days.length > 0 && (
+            <div className="mt-1.5 grid grid-cols-5 gap-1">
+              {anom.mini_days.map((md) => (
+                <div
+                  key={md.day_idx}
+                  className={`font-mono-num rounded border px-1 py-1 text-center text-[9.5px] ${
+                    md.status === "LIMIT_UP"
+                      ? "border-amber-500/80 bg-amber-400/85 font-bold text-amber-950"
+                      : md.status === "PARTIAL"
+                      ? "border-gold/35 bg-gold/15 text-ink1"
+                      : "border-optic/20 bg-optic/10 text-ink2"
+                  }`}
+                >
+                  <div className="text-[8.5px] opacity-80">{md.label}</div>
+                  <div>
+                    {md.pct_chg >= 0 ? "+" : ""}
+                    {md.pct_chg.toFixed(1)}%
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <p className="text-[10.5px] leading-relaxed text-ink2">{anom.forecast_note}</p>
+            <Link
+              href="/echelon?tab=safety"
+              onClick={() => {
+                setEchelonMode("SAFETY");
+                setSafetySpaceFocusSymbol(dossier.symbol);
+              }}
+              className="shrink-0 rounded border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold/20"
+            >
+              十日推演 →
+            </Link>
+          </div>
         </div>
       )}
 

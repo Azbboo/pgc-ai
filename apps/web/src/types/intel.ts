@@ -121,6 +121,21 @@ export interface IntelStockDossier {
     room_to_trigger_pct: number;
     risk_level: "SAFE" | "WATCH" | "DANGER";
     forecast_note: string;
+    t1_safe_cap_price?: number;
+    t1_trigger_price?: number;
+    t1_status?: "LIMIT_UP" | "PARTIAL" | "NO_ROOM" | "TRIGGERED";
+    t1_max_safe_pct?: number;
+    consec_safe_limit_days?: number;
+    cum_10d_pct?: number;
+    ord_anomaly_count_10d?: number;
+    ord_anomaly_limit?: number;
+    mini_days?: Array<{
+      day_idx: number;
+      mmdd: string;
+      label: string;
+      pct_chg: number;
+      status: "LIMIT_UP" | "PARTIAL" | "NO_ROOM" | "TRIGGERED";
+    }>;
   } | null;
   lhb: {
     latest: IntelLhbRecord | null;

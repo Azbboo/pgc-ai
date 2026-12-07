@@ -1,0 +1,393 @@
+"use client";
+
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, LineChart, Lock, Pin, ShieldCheck, Sliders, X } from "lucide-react";
+import { api } from "@/lib/api";
+import { exportSafetySpacePoster } from "@/lib/safetySpaceExport";
+import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import type { MarketSearchHit } from "@/types/market";
+import type {
+  SafetySpaceDayCell,
+  SafetySpaceFilterKey,
+  SafetySpaceMatrixResponse,
+  SafetySpaceMode,
+  SafetySpacePoolKey,
+  SafetySpaceSortKey,
+} from "@/types/theme";
+import { SafetySpaceSandboxDrawer } from "./SafetySpaceSandboxDrawer";
+import { SafetySpaceToolbar, bottleneckLabel } from "./SafetySpaceToolbar";
+
+function tileCls(cell: SafetySpaceDayCell): string {
+  if (cell.status === "LIMIT_UP") {
+    return "border-amber-500/80 bg-amber-400/90 font-bold text-amber-950";
+  }
+  if (cell.status === "PARTIAL") {
+    return "border-gold/35 bg-gold/15 font-medium text-ink1";
+  }
+  if (cell.status === "TRIGGERED") {
+    return "border-purpleWarn/60 bg-purpleWarn/20 font-bold text-purpleWarn";
+  }
+  return "border-optic/20 bg-optic/10 text-ink2";
+}
+
+function fmtSigned(v: number, digits = 2): string {
+  const safe = Number.isFinite(v) ? v : 0;
+  return `${safe >= 0 ? "+" : ""}${safe.toFixed(digits)}%`;
+}
+
+export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const colorScheme = useTerminalStore((s) => s.colorScheme);
+  const selectStock = useTerminalStore((s) => s.selectStock);
+  const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
+  const pushToast = useTerminalStore((s) => s.pushToast);
+  const focusSymbol = useTerminalStore((s) => s.safetySpaceFocusSymbol);
+  const setFocusSymbol = useTerminalStore((s) => s.setSafetySpaceFocusSymbol);
+  const redirectToLogin = useAuthRedirect();
+
+  const [pool, setPool] = useState<SafetySpacePoolKey>("limit_10");
+  const [mode, setMode] = useState<SafetySpaceMode>("EXACT");
+  const [assumedIdx, setAssumedIdx] = useState<number>(0.0);
+  const [sortBy, setSortBy] = useState<SafetySpaceSortKey>("cum_10d");
+  const [filterMode, setFilterMode] = useState<SafetySpaceFilterKey>("all");
+  const [pinnedSymbols, setPinnedSymbols] = useState<string[]>([]);
+
+  const [data, setData] = useState<SafetySpaceMatrixResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [expandedSymbol, setExpandedSymbol] = useState<string | null>(null);
+  const [hoveredCell, setHoveredCell] = useState<{
+    name: string;
+    cell: SafetySpaceDayCell;
+  } | null>(null);
+
+  const [searchQ, setSearchQ] = useState("");
+  const [searchHits, setSearchHits] = useState<MarketSearchHit[]>([]);
+
+  useEffect(() => {
+    if (!focusSymbol) return;
+    setPinnedSymbols((prev) => (prev.includes(focusSymbol) ? prev : [focusSymbol, ...prev]));
+    setExpandedSymbol(focusSymbol);
+    setFocusSymbol(null);
+  }, [focusSymbol, setFocusSymbol]);
+
+  useEffect(() => {
+    const q = searchQ.trim();
+    if (!q) {
+      setSearchHits([]);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      api
+        .marketSearch(q, 8)
+        .then((hits) => active && setSearchHits(hits))
+        .catch(() => {});
+    }, 160);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [searchQ]);
+
+  const loadMatrix = useCallback(() => {
+    let active = true;
+    setLoading(true);
+    api
+      .echelonSafetySpace(
+        {
+          trade_date: tradeDate,
+          pool,
+          mode,
+          assumed_index_pct: assumedIdx,
+          sort_by: sortBy,
+          filter_mode: filterMode,
+          extra_symbols: pinnedSymbols.join(","),
+          limit: 30,
+        },
+        accessToken
+      )
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch(() => {
+        if (active) pushToast({ title: "安全空间矩阵加载失败", tone: "warn" });
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tradeDate, pool, mode, assumedIdx, sortBy, filterMode, pinnedSymbols, accessToken, pushToast]);
+
+  useEffect(() => {
+    return loadMatrix();
+  }, [loadMatrix]);
+
+  const rows = useMemo(() => data?.rows ?? [], [data]);
+  const queueItems = useMemo(
+    () =>
+      rows.map((r) => ({
+        symbol: r.symbol,
+        name: r.name,
+        tag: `${r.board_label} · T+10 ${fmtSigned(r.cum_10d_pct)}`,
+      })),
+    [rows]
+  );
+
+  const handlePinStock = (hit: MarketSearchHit) => {
+    const clean = hit.symbol.toUpperCase();
+    setPinnedSymbols((prev) => (prev.includes(clean) ? prev : [clean, ...prev].slice(0, 12)));
+    setExpandedSymbol(clean);
+    setSearchQ("");
+    setSearchHits([]);
+  };
+
+  return (
+    <section className="space-y-2.5">
+      <SafetySpaceToolbar
+        pool={pool}
+        onPoolChange={setPool}
+        mode={mode}
+        onModeChange={setMode}
+        assumedIdx={assumedIdx}
+        onAssumedIdxChange={setAssumedIdx}
+        sortBy={sortBy}
+        onSortByChange={setSortBy}
+        filterMode={filterMode}
+        onFilterModeChange={setFilterMode}
+        searchQ={searchQ}
+        onSearchQChange={setSearchQ}
+        searchHits={searchHits}
+        onClearSearch={() => {
+          setSearchQ("");
+          setSearchHits([]);
+        }}
+        onPinStock={handlePinStock}
+        data={data}
+        tradeDate={tradeDate}
+        hoveredCell={hoveredCell}
+        onExportPoster={() => data && exportSafetySpacePoster(data, opticTheme, colorScheme)}
+      />
+
+      <div className="panel-card overflow-hidden">
+        {data?.requires_login && pool === "watchlist" ? (
+          <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-xs text-ink2">
+            <Lock className="h-6 w-6 text-optic" />
+            <p>登录后即可查看个人「自选股与明日作战池」的未来十日安全空间推演</p>
+            <button
+              type="button"
+              onClick={() => redirectToLogin("登录后查看个人自选股十日安全空间")}
+              className="rounded bg-optic px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
+            >
+              立即登录
+            </button>
+          </div>
+        ) : loading && !data ? (
+          <div className="py-12 text-center text-xs text-ink2">正在推演全市场未来十日安全空间...</div>
+        ) : rows.length === 0 ? (
+          <div className="py-12 text-center text-xs text-ink2">
+            当前筛选条件下暂无标的，可切换上方股票池或使用右上角搜索加入对比个股。
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-hairline bg-up/10 text-[11px] text-ink1">
+                  <th className="sticky left-0 z-10 min-w-[195px] bg-panel/95 px-3 py-2.5 font-semibold backdrop-blur">
+                    股票 / 明日安全上限价
+                  </th>
+                  {(data?.future_dates ?? []).map((fd) => (
+                    <th key={fd.label} className="font-mono-num px-1.5 py-2 text-center font-medium">
+                      <div className="text-[11px] font-bold text-ink1">{fd.label}</div>
+                      <div className="text-[10px] text-ink2">{fd.mmdd}</div>
+                    </th>
+                  ))}
+                  <th className="px-3 py-2.5 text-right font-semibold">T+10累计可涨</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline">
+                {rows.map((row) => {
+                  const isExpanded = expandedSymbol === row.symbol;
+                  return (
+                    <Fragment key={row.symbol}>
+                      <tr
+                        onClick={() =>
+                          setExpandedSymbol((cur) => (cur === row.symbol ? null : row.symbol))
+                        }
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          openStockContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            symbol: row.symbol,
+                            name: row.name,
+                          });
+                        }}
+                        className={`cursor-pointer transition-colors hover:bg-subtle/70 ${
+                          isExpanded ? "bg-subtle/80" : ""
+                        }`}
+                      >
+                        <td className="sticky left-0 z-10 bg-panel/95 px-3 py-2 backdrop-blur">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate font-bold text-ink1">{row.name}</span>
+                                <span className="font-mono-num text-[10px] text-ink2">
+                                  {row.code}
+                                </span>
+                                {row.boards > 0 && (
+                                  <span className="font-mono-num rounded bg-up/15 px-1 py-0.2 text-[9.5px] font-bold text-up">
+                                    {row.boards}板
+                                  </span>
+                                )}
+                                {row.is_pinned && (
+                                  <button
+                                    type="button"
+                                    title="取消置顶对比"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPinnedSymbols((prev) =>
+                                        prev.filter((s) => s !== row.symbol)
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-0.5 rounded bg-optic/15 px-1 text-[9.5px] text-optic hover:bg-optic/30"
+                                  >
+                                    <Pin className="h-2.5 w-2.5" />
+                                    <X className="h-2.5 w-2.5" />
+                                  </button>
+                                )}
+                              </div>
+                              <div className="font-mono-num mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-ink2">
+                                <span>
+                                  上限{" "}
+                                  <b className="text-gold">
+                                    {row.t1_safe_cap_price > 0
+                                      ? `¥${row.t1_safe_cap_price.toFixed(2)}`
+                                      : "—"}
+                                  </b>
+                                </span>
+                                <span>· 10日 {row.dev_10d_pct.toFixed(0)}%</span>
+                                {row.risk_level === "DANGER" ? (
+                                  <span className="inline-flex items-center gap-0.5 font-semibold text-purpleWarn">
+                                    <AlertTriangle className="h-2.5 w-2.5" />
+                                    高危
+                                  </span>
+                                ) : row.risk_level === "SAFE" ? (
+                                  <span className="inline-flex items-center gap-0.5 text-optic">
+                                    <ShieldCheck className="h-2.5 w-2.5" />
+                                    安全
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                title="打开 K 线图"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  selectStock(row.symbol, true, {
+                                    title: `安全空间 · ${data?.pool_label || ""}`,
+                                    items: queueItems,
+                                  });
+                                }}
+                                className="rounded p-1 text-ink2 hover:bg-subtle hover:text-optic"
+                              >
+                                <LineChart className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title="控异动沙盘"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedSymbol((cur) =>
+                                    cur === row.symbol ? null : row.symbol
+                                  );
+                                }}
+                                className={`rounded p-1 ${
+                                  isExpanded
+                                    ? "bg-optic/20 text-optic"
+                                    : "text-ink2 hover:bg-subtle hover:text-ink1"
+                                }`}
+                              >
+                                <Sliders className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </td>
+
+                        {row.days.map((cell) => (
+                          <td key={cell.day_idx} className="px-1 py-1.5 text-center">
+                            <div
+                              onMouseEnter={() => setHoveredCell({ name: row.name, cell })}
+                              onMouseLeave={() => setHoveredCell(null)}
+                              title={`${row.name} ${cell.label} (${cell.trade_date})\n安全涨幅: ${fmtSigned(cell.pct_chg)} | 上限价: ¥${cell.safe_cap_price.toFixed(2)}\n触线价: ¥${cell.trigger_price.toFixed(2)} (${fmtSigned(cell.trigger_pct)})\n${bottleneckLabel(cell.bottleneck)}${
+                                cell.window_released && cell.rolled_off_date
+                                  ? `\n滚出 ${cell.rolled_off_date} (收¥${cell.rolled_off_close.toFixed(2)}) 释放空间`
+                                  : ""
+                              }`}
+                              className={`font-mono-num relative rounded border px-1.5 py-2 text-[11px] tabular-nums transition-transform hover:scale-[1.03] ${tileCls(
+                                cell
+                              )}`}
+                            >
+                              {fmtSigned(cell.pct_chg)}
+                              {cell.window_released && (
+                                <span
+                                  className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-up"
+                                  title="旧低价滚出窗口，空间重新打开"
+                                />
+                              )}
+                            </div>
+                          </td>
+                        ))}
+
+                        <td className="px-3 py-2 text-right">
+                          <div
+                            className={`font-mono-num text-[13px] font-bold tabular-nums ${
+                              row.cum_10d_pct >= 0 ? "text-up" : "text-down"
+                            }`}
+                          >
+                            {fmtSigned(row.cum_10d_pct)}
+                          </div>
+                          <div className="font-mono-num text-[10px] text-ink2">
+                            {row.consec_safe_limit_days > 0
+                              ? `连板空间 ${row.consec_safe_limit_days}天`
+                              : "当前承压"}
+                          </div>
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr>
+                          <td colSpan={12} className="bg-panel/40 p-2.5">
+                            <SafetySpaceSandboxDrawer
+                              row={row}
+                              tradeDate={data?.trade_date || tradeDate}
+                              mode={mode}
+                              assumedIndexPct={assumedIdx}
+                              onClose={() => setExpandedSymbol(null)}
+                              onSelectKline={(sym) =>
+                                selectStock(sym, true, {
+                                  title: `安全空间 · ${data?.pool_label || ""}`,
+                                  items: queueItems,
+                                })
+                              }
+                            />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

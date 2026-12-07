@@ -1,15 +1,29 @@
-"""Board Ladder, 5-Day Promotion Evolution, Capital Flow Sankey & Sector Turnover Heatmap routes."""
+"""Board Ladder, 5-Day Promotion Evolution, Capital Flow Sankey, Sector Heatmap & 10-Day Safety Space routes."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
 
+from app.auth.security import AuthUser, get_optional_user
+from app.domains.echelon.safety_space_service import (
+    build_safety_space_matrix,
+    compute_single_stock_safety,
+)
 from app.domains.echelon.service import get_board_ladder_payload
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/echelon", tags=["echelon"])
+
+
+class SafetySimulateRequest(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=32)
+    trade_date: str | None = Field(default=None, max_length=16)
+    mode: Literal["EXACT", "SIMPLE"] = "EXACT"
+    assumed_index_pct: float = Field(default=0.0, ge=-10.0, le=10.0)
+    custom_overrides: dict[int, float] = Field(default_factory=dict)
 
 
 @router.get("/board-ladder")
@@ -18,3 +32,45 @@ def get_board_ladder(
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     return get_board_ladder_payload(db, trade_date)
+
+
+@router.get("/safety-space")
+def get_safety_space(
+    trade_date: str | None = Query(default=None, description="ISO date YYYY-MM-DD"),
+    pool: str = Query(default="limit_10", description="limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist"),
+    mode: Literal["EXACT", "SIMPLE"] = Query(default="EXACT"),
+    assumed_index_pct: float = Query(default=0.0, ge=-10.0, le=10.0),
+    sort_by: str = Query(default="cum_10d", description="cum_10d|t1_pct|consec_limit|boards|danger_first"),
+    filter_mode: str = Query(default="all", description="all|t1_limit_up|near_redline"),
+    extra_symbols: str = Query(default="", description="Comma-separated pinned symbols"),
+    limit: int = Query(default=30, ge=5, le=60),
+    user: AuthUser | None = Depends(get_optional_user),
+    db: DuckDBClient = Depends(get_db),
+) -> dict[str, Any]:
+    return build_safety_space_matrix(
+        db,
+        trade_date=trade_date,
+        pool=pool,
+        mode=mode,
+        assumed_index_pct=assumed_index_pct,
+        sort_by=sort_by,
+        filter_mode=filter_mode,
+        extra_symbols=extra_symbols,
+        limit=limit,
+        user_id=user.user_id if user else "",
+    )
+
+
+@router.post("/safety-space/simulate")
+def simulate_safety_space(
+    body: SafetySimulateRequest,
+    db: DuckDBClient = Depends(get_db),
+) -> dict[str, Any]:
+    return compute_single_stock_safety(
+        db,
+        body.symbol,
+        trade_date=body.trade_date,
+        mode=body.mode,
+        assumed_index_pct=body.assumed_index_pct,
+        custom_overrides=body.custom_overrides,
+    )

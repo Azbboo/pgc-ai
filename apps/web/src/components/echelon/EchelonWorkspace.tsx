@@ -8,6 +8,7 @@ import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { EchelonResponse } from "@/types/terminal";
 import { CapitalSankeyChart } from "./CapitalSankeyChart";
 import { LadderFunnelMap } from "./LadderFunnelMap";
+import { SafetySpaceMatrix } from "./SafetySpaceMatrix";
 import { SectorTreemapChart } from "./SectorTreemapChart";
 import { ChartSkeleton, PanelCardSkeleton } from "@/components/shared/SkeletonLoader";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
@@ -50,6 +51,14 @@ export function EchelonWorkspace() {
 
   const [data, setData] = useState<EchelonResponse | null>(null);
   const tradeDate = rollingDays[dayIdx]?.iso || "2026-11-27";
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("tab") === "safety") {
+      setEchelonMode("SAFETY");
+    }
+  }, [setEchelonMode]);
 
   useEffect(() => {
     let active = true;
@@ -102,10 +111,21 @@ export function EchelonWorkspace() {
           >
             近 5 日晋级演化
           </button>
+          <button
+            type="button"
+            onClick={() => setEchelonMode("SAFETY")}
+            className={`rounded px-2.5 py-1 font-medium ${
+              echelonMode === "SAFETY" ? "bg-panel font-bold text-gold" : "text-ink2 hover:text-ink1"
+            }`}
+          >
+            十日安全空间
+          </button>
         </div>
       </section>
 
-      {!data ? (
+      {echelonMode === "SAFETY" ? (
+        <SafetySpaceMatrix tradeDate={tradeDate} />
+      ) : !data ? (
         <div className="space-y-3">
           <PanelCardSkeleton cards={3} label="正在加载连板梯队与晋级图谱" />
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -293,7 +313,7 @@ export function EchelonWorkspace() {
         </section>
       )}
 
-      {data && (
+      {data && echelonMode !== "SAFETY" && (
         <section className="grid grid-cols-1 gap-3 lg:grid-cols-12">
           <div className="panel-card p-3.5 lg:col-span-6">
             <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink1">

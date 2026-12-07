@@ -206,3 +206,107 @@ export interface ThemeRadarDetailPayload {
   hot_count?: number;
   crowded_count?: number;
 }
+
+export type SafetySpacePoolKey =
+  | "limit_10"
+  | "limit_20"
+  | "limit_30"
+  | "ladder_2plus"
+  | "hot_10d"
+  | "watchlist";
+
+export type SafetySpaceMode = "EXACT" | "SIMPLE";
+
+export type SafetySpaceSortKey =
+  | "cum_10d"
+  | "t1_pct"
+  | "consec_limit"
+  | "boards"
+  | "danger_first";
+
+export type SafetySpaceFilterKey = "all" | "t1_limit_up" | "near_redline";
+
+export interface SafetySpaceDayCell {
+  day_idx: number;
+  trade_date: string;
+  mmdd: string;
+  label: string;
+  pct_chg: number;
+  max_safe_pct: number;
+  sim_close: number;
+  safe_cap_price: number;
+  trigger_price: number;
+  trigger_pct: number;
+  limit_up_price: number;
+  status: "LIMIT_UP" | "PARTIAL" | "NO_ROOM" | "TRIGGERED";
+  bottleneck: "NONE" | "10D_100" | "30D_200";
+  tight_base_date: string;
+  rolled_off_date: string;
+  rolled_off_close: number;
+  window_released: boolean;
+  is_overridden: boolean;
+  would_trigger: boolean;
+}
+
+export interface SafetySpaceStockRow {
+  symbol: string;
+  code: string;
+  name: string;
+  industry: string;
+  board_kind: string;
+  board_label: string;
+  limit_ratio_pct: number;
+  as_of_date: string;
+  close: number;
+  pct_chg: number;
+  amount_yi: number;
+  boards: number;
+  is_break: boolean;
+  seal_time: string;
+  fd_amount_yi: number;
+  dev_10d_pct: number;
+  dev_30d_pct: number;
+  room_to_trigger_pct: number;
+  ord_anomaly_count_10d: number;
+  ord_anomaly_limit: number;
+  ord_anomaly_risk: "SAFE" | "WATCH" | "DANGER";
+  risk_level: "SAFE" | "WATCH" | "DANGER";
+  t1_safe_cap_price: number;
+  t1_trigger_price: number;
+  t1_trigger_pct: number;
+  t1_max_safe_pct: number;
+  t1_status: "LIMIT_UP" | "PARTIAL" | "NO_ROOM" | "TRIGGERED";
+  t1_bottleneck: "NONE" | "10D_100" | "30D_200";
+  cum_10d_pct: number;
+  consec_safe_limit_days: number;
+  control_hint: string;
+  is_pinned: boolean;
+  days: SafetySpaceDayCell[];
+}
+
+export interface SafetySpaceMatrixResponse {
+  trade_date: string;
+  pool: SafetySpacePoolKey;
+  pool_label: string;
+  mode: SafetySpaceMode;
+  assumed_index_pct: number;
+  requires_login: boolean;
+  future_dates: Array<{ day_idx: number; iso: string; mmdd: string; label: string }>;
+  summary: {
+    total_count: number;
+    t1_limit_up_count: number;
+    near_redline_count: number;
+    avg_cum_10d_pct: number;
+  };
+  rows: SafetySpaceStockRow[];
+}
+
+export interface SafetySpaceSimulateResponse {
+  trade_date: string;
+  mode: SafetySpaceMode;
+  assumed_index_pct: number;
+  baseline_cum_10d_pct: number;
+  baseline_consec_limit_days: number;
+  delta_cum_10d_pct: number;
+  row: SafetySpaceStockRow;
+}
