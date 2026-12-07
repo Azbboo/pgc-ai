@@ -263,6 +263,12 @@ def _archive_eod_snapshot(
         if chain_rows:
             target_db.export_month_parquet("us_option_chain_eod", month_ym)
 
+        publish_path = WorkerSettings().us_duckdb_publish_path.strip()
+        if publish_path:
+            from app.storage.snapshot_publisher import publish_duckdb_snapshot
+
+            publish_duckdb_snapshot(target_db, publish_path)
+
         return {"daily_rows": len(daily_rows), "chain_rows": len(chain_rows)}
     finally:
         if owns_db:

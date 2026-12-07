@@ -16,6 +16,7 @@ from app.domains.membership.entitlement import (
     get_monthly_clips_count,
     get_user_async_quota_lock,
 )
+from app.infra.redis_client import get_redis_runtime
 from app.services.clip_service import (
     delete_clip,
     get_author_scorecard,
@@ -96,7 +97,20 @@ def intel_manual_refresh(
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
-    if body.mode == "intraday":
+    if getattr(db, "read_only", False):
+        cmd = get_redis_runtime(settings).enqueue_worker_command(
+            "intel_refresh",
+            {"mode": body.mode, "trade_date": body.trade_date},
+        )
+        res: dict[str, Any] = {
+            "synced": True,
+            "queued": True,
+            "action": "intel_refresh",
+            "mode": body.mode,
+            "command": cmd,
+            "message": "已通知后台服务立即刷新情报缓存",
+        }
+    elif body.mode == "intraday":
         res = sync_intraday_intel(db, settings=settings, force=True)
     else:
         res = sync_postmarket_intel(db, settings=settings, trade_date=body.trade_date, force=True)

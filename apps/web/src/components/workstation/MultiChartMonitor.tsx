@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
+import { formatKlineStatusBadge, isAshareIntradayWindow } from "@/lib/klineHelpers";
 import { useTerminalStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type {
   KlinePeriod,
@@ -153,19 +154,27 @@ function MultiChartTile({
 
   const [kdata, setKdata] = useState<UniversalKlineResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const effectivePeriod: KlinePeriod = period === "intraday" ? "day" : period;
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setKdata(null);
+    setLoadError(null);
     api
-      .kline(symbol, period, range)
+      .kline(symbol, effectivePeriod, range)
       .then((res) => {
         if (!alive) return;
         setKdata(res);
+        setLoadError(null);
         onDataLoaded?.(res);
       })
-      .catch(() => {
-        if (alive) onDataLoaded?.(null);
+      .catch((err) => {
+        if (!alive) return;
+        setKdata(null);
+        setLoadError(err instanceof Error && err.message ? err.message : "行情加载失败");
+        onDataLoaded?.(null);
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -173,9 +182,31 @@ function MultiChartTile({
     return () => {
       alive = false;
     };
-  }, [symbol, period, range, onDataLoaded]);
+  }, [symbol, effectivePeriod, range, onDataLoaded]);
 
-  const sym = symbol.toUpperCase();
+  useEffect(() => {
+    let alive = true;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (!isAshareIntradayWindow()) return;
+      api
+        .kline(symbol, effectivePeriod, range)
+        .then((res) => {
+          if (!alive) return;
+          setKdata(res);
+          setLoadError(null);
+          onDataLoaded?.(res);
+        })
+        .catch(() => {});
+    }, 30_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [symbol, effectivePeriod, range, onDataLoaded]);
+
+  const sym = (kdata?.symbol || symbol).toUpperCase();
+  const statusBadge = kdata ? formatKlineStatusBadge(kdata) : null;
   const tick = liveTicks[sym];
   const flash = tickFlash[sym];
   const livePrice = tick?.price ?? kdata?.quote.price ?? 0;
@@ -213,6 +244,21 @@ function MultiChartTile({
           <span className="font-mono-num hidden text-[10px] text-ink2 sm:inline">
             {kdata?.code || sym.split(".")[0]}
           </span>
+          {statusBadge && (
+            <span
+              className={`hidden rounded border px-1 py-0.5 text-[9px] font-medium xl:inline ${
+                statusBadge.tone === "live"
+                  ? "border-optic/40 bg-optic/10 text-optic"
+                  : statusBadge.tone === "warn"
+                    ? "border-gold/45 bg-gold/10 text-gold"
+                    : statusBadge.tone === "closed"
+                      ? "border-hairline bg-subtle text-ink1"
+                      : "border-hairline bg-subtle text-ink2"
+              }`}
+            >
+              {statusBadge.text}
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -247,9 +293,18 @@ function MultiChartTile({
           <div className="flex h-full items-center justify-center text-[11px] text-ink2">
             加载 {sym}...
           </div>
+        ) : !kdata && loadError ? (
+          <div className="flex h-full items-center justify-center p-4 text-center text-[11px] text-up">
+            {sym}：{loadError}
+          </div>
+        ) : kdata && kdata.bars.length === 0 ? (
+          <div className="flex h-full items-center justify-center p-4 text-center text-[11px] text-ink2">
+            暂无 {kdata.name || sym} K线数据
+          </div>
         ) : kdata ? (
           <ProKlineChart
-            period={period}
+            symbol={kdata.symbol}
+            period={effectivePeriod}
             bars={kdata.bars}
             intradayBars={kdata.intraday_bars}
             prevClose={kdata.quote.prevClose}

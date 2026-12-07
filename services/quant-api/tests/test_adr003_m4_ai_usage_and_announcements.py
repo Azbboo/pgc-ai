@@ -18,11 +18,18 @@ from app.infra.redis_client import reset_redis_runtime
 from app.main import create_app
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
 from app.storage.seed_loader import seed_database_if_empty
+from app.storage.us_duckdb_client import reset_us_duckdb_singleton
+from tests._us_test_helpers import seed_test_us_symbol
 
 
 @pytest.fixture()
-def client_and_db(tmp_path):
+def client_and_db(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("US_DUCKDB_PATH", str(tmp_path / "m4_us.duckdb"))
+    monkeypatch.setenv("US_PARQUET_DIR", str(tmp_path / "m4_us_pq"))
+    get_settings.cache_clear()
     reset_redis_runtime(None)
+    reset_us_duckdb_singleton(None)
+    seed_test_us_symbol(tmp_path / "m4_us.duckdb", tmp_path / "m4_us_pq", "NVDA")
     db = DuckDBClient(tmp_path / "m4_ai_ann.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
@@ -30,8 +37,10 @@ def client_and_db(tmp_path):
     app = create_app()
     with TestClient(app) as c:
         yield c, db
+    reset_us_duckdb_singleton(None)
     reset_db_singleton(None)
     reset_redis_runtime(None)
+    get_settings.cache_clear()
 
 
 def _create_user_and_headers(

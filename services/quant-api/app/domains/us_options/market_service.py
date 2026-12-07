@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 from fastapi import HTTPException
@@ -18,13 +18,7 @@ from app.connectors.us_market import (
     UsQuoteSnapshot,
     get_massive_adapter,
 )
-from app.domains.us_options.baseline_fixtures import (
-    build_baseline_bars,
-    build_baseline_chain,
-    build_baseline_expirations,
-    build_baseline_quote,
-    get_ny_session_dict,
-)
+from app.domains.us_options.baseline_fixtures import get_ny_session_dict
 from app.domains.us_options.universe_service import ensure_us_universe_seeded
 from app.engines.us_options.gex_engine import compute_gex_structure
 from app.infra.redis_client import (
@@ -36,10 +30,19 @@ from app.infra.redis_client import (
 )
 from app.storage.duckdb_client import DuckDBClient
 from app.storage.us_duckdb_client import UsDuckDBClient, get_us_duckdb
-from app.utils.math_safe import safe_float
+from app.utils.math_safe import safe_float, safe_pct_change
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _INDEX_ALLOWLIST = frozenset({"VIX", "SPY", "QQQ", "IWM"})
+
+
+def _trade_date_to_ms(raw_td: Any) -> int:
+    try:
+        d_obj = date.fromisoformat(str(raw_td)[:10])
+        dt = datetime(d_obj.year, d_obj.month, d_obj.day, 21, 0, tzinfo=UTC)
+        return int(dt.timestamp() * 1000)
+    except Exception:
+        return int(datetime.now(UTC).timestamp() * 1000)
 
 
 def validate_pool_symbol(db: DuckDBClient, raw_symbol: str, *, allow_vix: bool = False) -> tuple[str, dict[str, Any]]:
@@ -97,8 +100,8 @@ def _load_quote_from_us_db(us_db: UsDuckDBClient | None, sym: str) -> UsQuoteSna
             change=chg,
             pct_chg=pct,
             volume=int(safe_float(r.get("volume"), 0)),
-            timestamp_et=str(sess["et_time_str"]),
-            updated_ts_ms=1_764_604_800_000,
+            timestamp_et=f"{str(r['trade_date'])[:10]} 16:00:00",
+            updated_ts_ms=_trade_date_to_ms(r.get("trade_date")),
             is_delayed=True,
             delay_minutes=15,
             source_mode="starter_delayed",
@@ -108,17 +111,64 @@ def _load_quote_from_us_db(us_db: UsDuckDBClient | None, sym: str) -> UsQuoteSna
         return None
 
 
-def _load_bars_from_us_db(us_db: UsDuckDBClient | None, sym: str, limit: int) -> list[UsBar]:
+def _aggregate_us_daily_to_weekly(daily_bars: list[UsBar], limit: int) -> list[UsBar]:
+    buckets: dict[tuple[int, int], list[UsBar]] = {}
+    for b in daily_bars:
+        try:
+            d_obj = date.fromisoformat(str(b.timestamp)[:10])
+        except ValueError:
+            continue
+        iso = d_obj.isocalendar()
+        buckets.setdefault((int(iso.year), int(iso.week)), []).append(b)
+    out: list[UsBar] = []
+    for key in sorted(buckets.keys()):
+        grp = buckets[key]
+        out.append(
+            UsBar(
+                timestamp=str(grp[-1].timestamp)[:10],
+                open=grp[0].open,
+                high=max(x.high for x in grp),
+                low=min(x.low for x in grp),
+                close=grp[-1].close,
+                volume=sum(x.volume for x in grp),
+                vwap=grp[-1].vwap,
+                transactions=sum(x.transactions for x in grp),
+            )
+        )
+    return out[-limit:]
+
+
+def _load_bars_from_us_db(us_db: UsDuckDBClient | None, sym: str, period: str, limit: int) -> list[UsBar]:
     if us_db is None:
         return []
+    p_norm = period.strip().lower()
     try:
+        if p_norm in ("intraday", "5m"):
+            rows = us_db.fetchall_dicts(
+                "SELECT bar_ts, open, high, low, close, volume, vwap "
+                "FROM us_underlying_intraday WHERE symbol = ? ORDER BY bar_ts DESC LIMIT ?",
+                [sym, limit],
+            )
+            return [
+                UsBar(
+                    timestamp=str(r["bar_ts"]).replace("T", " ")[:19],
+                    open=safe_float(r.get("open"), 0.0),
+                    high=safe_float(r.get("high"), 0.0),
+                    low=safe_float(r.get("low"), 0.0),
+                    close=safe_float(r.get("close"), 0.0),
+                    volume=int(safe_float(r.get("volume"), 0)),
+                    vwap=safe_float(r.get("vwap"), 0.0) or None,
+                )
+                for r in reversed(rows)
+                if safe_float(r.get("close"), 0.0) > 0
+            ]
+
+        fetch_lim = limit * 6 if p_norm in ("week", "weekly", "1w") else limit
         rows = us_db.fetchall_dicts(
             "SELECT trade_date, open, high, low, close, volume, vwap, transactions "
             "FROM us_underlying_daily WHERE symbol = ? ORDER BY trade_date DESC LIMIT ?",
-            [sym, limit],
+            [sym, fetch_lim],
         )
-        if not rows:
-            return []
         bars = [
             UsBar(
                 timestamp=str(r["trade_date"])[:10],
@@ -131,8 +181,11 @@ def _load_bars_from_us_db(us_db: UsDuckDBClient | None, sym: str, limit: int) ->
                 transactions=int(safe_float(r.get("transactions"), 0)),
             )
             for r in reversed(rows)
+            if safe_float(r.get("close"), 0.0) > 0
         ]
-        return bars if len(bars) >= 3 else []
+        if p_norm in ("week", "weekly", "1w"):
+            return _aggregate_us_daily_to_weekly(bars, limit)
+        return bars
     except Exception:
         return []
 
@@ -198,6 +251,27 @@ def _contract_to_item(c: UsOptionContract) -> dict[str, Any]:
     return d
 
 
+def _unavailable_quote(sym: str, reason: str) -> dict[str, Any]:
+    sess = get_ny_session_dict()
+    return {
+        "symbol": sym,
+        "price": 0.0,
+        "prev_close": 0.0,
+        "change": 0.0,
+        "pct_chg": 0.0,
+        "bid": None,
+        "ask": None,
+        "volume": 0,
+        "timestamp_et": str(sess.get("et_time_str") or ""),
+        "updated_ts_ms": 0,
+        "is_delayed": False,
+        "delay_minutes": 0,
+        "source_mode": "unavailable",
+        "unavailable_reason": reason,
+        "session": str(sess.get("session") or ""),
+    }
+
+
 def get_us_quote_and_bars(
     db: DuckDBClient,
     symbol: str,
@@ -208,29 +282,41 @@ def get_us_quote_and_bars(
     rt: RedisRuntime | None = None,
     us_db: UsDuckDBClient | None = None,
 ) -> dict[str, Any]:
-    """Resolve US underlying quote + K-line bars through Redis -> Massive -> US DuckDB -> baseline."""
+    """Resolve US underlying quote + K-line bars through Redis -> Massive -> US DuckDB (honest unavailable if empty)."""
     sym, meta = validate_pool_symbol(db, symbol, allow_vix=True)
     cfg = settings or get_settings()
     redis_rt = rt or get_redis_runtime(cfg)
     olap = us_db or get_us_duckdb(cfg)
+    has_key = cfg.has_massive_api_key()
+    fail_reason = "upstream_unavailable" if has_key else "missing_api_key"
 
     def _load_quote() -> dict[str, Any]:
-        if cfg.has_massive_api_key():
+        if has_key:
             try:
                 adapter = get_massive_adapter(cfg)
                 q = adapter.get_underlying_quote(sym)
-                return q.model_dump()
+                if q.price > 0:
+                    dumped = q.model_dump()
+                    dumped["unavailable_reason"] = None
+                    return dumped
             except MassiveError:
                 pass
         db_q = _load_quote_from_us_db(olap, sym)
         if db_q is not None:
-            return db_q.model_dump()
-        return build_baseline_quote(sym).model_dump()
+            dumped = db_q.model_dump()
+            dumped["unavailable_reason"] = None
+            return dumped
+        return _unavailable_quote(sym, fail_reason)
 
-    quote_data = redis_rt.single_flight(us_quote_key(sym), _load_quote, ttl_seconds=60.0)
+    quote_data = redis_rt.single_flight(
+        us_quote_key(sym),
+        _load_quote,
+        ttl_seconds=60.0,
+        cache_predicate=lambda v: bool(isinstance(v, dict) and v.get("source_mode") != "unavailable"),
+    )
 
     def _load_bars() -> list[dict[str, Any]]:
-        if cfg.has_massive_api_key():
+        if has_key:
             try:
                 adapter = get_massive_adapter(cfg)
                 bars = adapter.get_underlying_bars(sym, period=period, limit=limit)
@@ -238,14 +324,35 @@ def get_us_quote_and_bars(
                     return [b.model_dump() for b in bars]
             except MassiveError:
                 pass
-        if period == "day":
-            db_bars = _load_bars_from_us_db(olap, sym, limit)
-            if db_bars:
-                return [b.model_dump() for b in db_bars]
-        return [b.model_dump() for b in build_baseline_bars(sym, period=period, limit=limit)]
+        db_bars = _load_bars_from_us_db(olap, sym, period, limit)
+        if db_bars:
+            return [b.model_dump() for b in db_bars]
+        return []
 
     bars_key = f"pgc:us:bars:{sym}:{period}:{limit}"
-    bars_data = redis_rt.single_flight(bars_key, _load_bars, ttl_seconds=60.0)
+    bars_data = redis_rt.single_flight(
+        bars_key,
+        _load_bars,
+        ttl_seconds=60.0,
+        cache_predicate=bool,
+    )
+
+    if quote_data.get("source_mode") == "unavailable" and bars_data:
+        last_bar = bars_data[-1]
+        c_px = safe_float(last_bar.get("close"), 0.0)
+        p_px = safe_float(last_bar.get("open"), c_px)
+        if c_px > 0:
+            quote_data = {
+                **quote_data,
+                "price": round(c_px, 4),
+                "prev_close": round(p_px, 4),
+                "change": round(c_px - p_px, 4),
+                "pct_chg": safe_pct_change(c_px, p_px, 0.0),
+                "source_mode": "starter_delayed",
+                "is_delayed": True,
+                "delay_minutes": 15,
+                "unavailable_reason": None,
+            }
 
     return {
         **quote_data,
@@ -261,11 +368,13 @@ def get_us_expirations(
     *,
     settings: Settings | None = None,
     rt: RedisRuntime | None = None,
+    us_db: UsDuckDBClient | None = None,
 ) -> dict[str, Any]:
     """List option expirations (`0DTE` / weekly / monthly) for an enabled US underlying."""
     sym, _ = validate_pool_symbol(db, underlying)
     cfg = settings or get_settings()
     redis_rt = rt or get_redis_runtime(cfg)
+    olap = us_db or get_us_duckdb(cfg)
 
     def _load_exps() -> list[dict[str, Any]]:
         metas: list[UsExpirationMeta] = []
@@ -274,15 +383,32 @@ def get_us_expirations(
                 metas = get_massive_adapter(cfg).get_option_expirations(sym)
             except MassiveError:
                 metas = []
-        if not metas:
-            metas = build_baseline_expirations(sym)
+        if not metas and olap is not None:
+            try:
+                rows = olap.fetchall_dicts(
+                    "SELECT DISTINCT CAST(expiration AS VARCHAR) AS exp "
+                    "FROM us_option_chain_eod WHERE underlying = ? ORDER BY exp ASC",
+                    [sym],
+                )
+                today_ny = date.fromisoformat(str(get_ny_session_dict().get("et_time_str") or "")[:10])
+                for r in rows:
+                    exp_str = str(r["exp"])[:10]
+                    dte = max(0, (date.fromisoformat(exp_str) - today_ny).days)
+                    metas.append(UsExpirationMeta(expiration=exp_str, dte=dte, is_0dte=(dte == 0)))
+            except Exception:
+                pass
         out: list[dict[str, Any]] = []
         for m in metas:
             cycle = "0DTE" if m.is_0dte else ("MONTHLY" if m.is_monthly else "WEEKLY")
             out.append({**m.model_dump(), "cycle_type": cycle})
         return out
 
-    items = redis_rt.single_flight(f"pgc:us:expirations:{sym}", _load_exps, ttl_seconds=120.0)
+    items = redis_rt.single_flight(
+        f"pgc:us:expirations:{sym}",
+        _load_exps,
+        ttl_seconds=120.0,
+        cache_predicate=bool,
+    )
     return {"underlying": sym, "expirations": items}
 
 
@@ -295,21 +421,38 @@ def get_us_option_chain(
     rt: RedisRuntime | None = None,
     us_db: UsDuckDBClient | None = None,
 ) -> dict[str, Any]:
-    """Resolve option chain for `underlying` and `expiration` (defaults to nearest expiration)."""
+    """Resolve option chain for `underlying` and `expiration` (honest unavailable when unconfigured/empty)."""
     sym, _ = validate_pool_symbol(db, underlying)
     cfg = settings or get_settings()
     redis_rt = rt or get_redis_runtime(cfg)
     olap = us_db or get_us_duckdb(cfg)
+    has_key = cfg.has_massive_api_key()
+    fail_reason = "upstream_unavailable" if has_key else "missing_api_key"
 
     if expiration is not None and expiration.strip():
         target_exp = validate_expiration_date(expiration)
     else:
-        exps = get_us_expirations(db, sym, settings=cfg, rt=redis_rt)["expirations"]
-        target_exp = str(exps[0]["expiration"]) if exps else build_baseline_expirations(sym)[0].expiration
+        exps = get_us_expirations(db, sym, settings=cfg, rt=redis_rt, us_db=olap)["expirations"]
+        target_exp = str(exps[0]["expiration"]) if exps else ""
+
+    if not target_exp:
+        return {
+            "underlying": sym,
+            "expiration": "",
+            "spot_price": 0.0,
+            "as_of": "",
+            "is_delayed": False,
+            "delay_minutes": 0,
+            "source_mode": "unavailable",
+            "unavailable_reason": fail_reason,
+            "calls": [],
+            "puts": [],
+            "contracts": [],
+        }
 
     def _load_chain() -> dict[str, Any]:
         snap: UsOptionChainSnapshot | None = None
-        if cfg.has_massive_api_key():
+        if has_key:
             try:
                 snap = get_massive_adapter(cfg).get_option_chain(sym, target_exp)
                 if snap.spot_price <= 0:
@@ -320,7 +463,19 @@ def get_us_option_chain(
         if snap is None or (not snap.calls and not snap.puts):
             snap = _load_chain_from_us_db(olap, sym, target_exp)
         if snap is None or (not snap.calls and not snap.puts):
-            snap = build_baseline_chain(sym, target_exp)
+            return {
+                "underlying": sym,
+                "expiration": target_exp,
+                "spot_price": 0.0,
+                "as_of": "",
+                "is_delayed": False,
+                "delay_minutes": 0,
+                "source_mode": "unavailable",
+                "unavailable_reason": fail_reason,
+                "calls": [],
+                "puts": [],
+                "contracts": [],
+            }
 
         calls = [_contract_to_item(c) for c in snap.calls]
         puts = [_contract_to_item(p) for p in snap.puts]
@@ -333,12 +488,18 @@ def get_us_option_chain(
             "is_delayed": snap.is_delayed,
             "delay_minutes": snap.delay_minutes,
             "source_mode": snap.source_mode,
+            "unavailable_reason": None,
             "calls": calls,
             "puts": puts,
             "contracts": contracts,
         }
 
-    return redis_rt.single_flight(us_chain_key(sym, target_exp), _load_chain, ttl_seconds=60.0)
+    return redis_rt.single_flight(
+        us_chain_key(sym, target_exp),
+        _load_chain,
+        ttl_seconds=60.0,
+        cache_predicate=lambda v: bool(isinstance(v, dict) and v.get("source_mode") != "unavailable"),
+    )
 
 
 def get_us_gex_structure(
@@ -350,7 +511,7 @@ def get_us_gex_structure(
     rt: RedisRuntime | None = None,
     us_db: UsDuckDBClient | None = None,
 ) -> dict[str, Any]:
-    """Compute Call/Put Wall, Zero Gamma Flip, Max Pain & strike GEX profile."""
+    """Compute Call/Put Wall, Zero Gamma Flip, Max Pain & strike GEX profile (zero-safe when unavailable)."""
     sym, _ = validate_pool_symbol(db, underlying)
     cfg = settings or get_settings()
     redis_rt = rt or get_redis_runtime(cfg)
@@ -365,6 +526,25 @@ def get_us_gex_structure(
         chain = get_us_option_chain(db, sym, expiration=target_exp, settings=cfg, rt=redis_rt, us_db=us_db)
         spot = safe_float(chain.get("spot_price"), 0.0)
         all_contracts = [*chain.get("calls", []), *chain.get("puts", [])]
+        if chain.get("source_mode") == "unavailable" or spot <= 0 or not all_contracts:
+            return {
+                "underlying": sym,
+                "expiration": chain.get("expiration") or None,
+                "spot": 0.0,
+                "spot_price": 0.0,
+                "per_strike": [],
+                "total_net_gex": 0.0,
+                "zero_gamma_flip": None,
+                "call_wall": None,
+                "put_wall": None,
+                "max_pain": None,
+                "total_call_oi": 0,
+                "total_put_oi": 0,
+                "is_delayed": False,
+                "delay_minutes": 0,
+                "source_mode": "unavailable",
+                "unavailable_reason": chain.get("unavailable_reason") or "missing_api_key",
+            }
         gex = compute_gex_structure(spot, all_contracts, expiration_filter=chain["expiration"])
         dumped = gex.model_dump()
         return {
@@ -383,6 +563,12 @@ def get_us_gex_structure(
             "is_delayed": bool(chain.get("is_delayed", True)),
             "delay_minutes": int(chain.get("delay_minutes", 15)),
             "source_mode": str(chain.get("source_mode") or "starter_delayed"),
+            "unavailable_reason": None,
         }
 
-    return redis_rt.single_flight(cache_key, _compute, ttl_seconds=60.0)
+    return redis_rt.single_flight(
+        cache_key,
+        _compute,
+        ttl_seconds=60.0,
+        cache_predicate=lambda v: bool(isinstance(v, dict) and v.get("source_mode") != "unavailable"),
+    )

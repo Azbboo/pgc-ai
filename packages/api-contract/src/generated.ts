@@ -863,6 +863,7 @@ export interface components {
       events?: components["schemas"]["UsFlowEventItem"][];
       is_delayed?: boolean;
       source_mode?: string;
+      unavailable_reason?: string | null;
     };
     UsGexStrikeItem: {
       call_gex?: number;
@@ -886,6 +887,7 @@ export interface components {
       total_call_oi?: number;
       total_net_gex?: number;
       total_put_oi?: number;
+      unavailable_reason?: string | null;
       underlying: string;
       zero_gamma_flip?: number | null;
     };
@@ -978,6 +980,7 @@ export interface components {
       puts?: components["schemas"]["UsOptionContractItem"][];
       source_mode?: string;
       spot_price: number;
+      unavailable_reason?: string | null;
       underlying: string;
     };
     UsOptionContractItem: {
@@ -1103,6 +1106,7 @@ export interface components {
       source_mode?: string;
       symbol: string;
       timestamp_et?: string;
+      unavailable_reason?: string | null;
       updated_ts_ms?: number;
       volume?: number;
     };

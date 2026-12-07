@@ -50,6 +50,11 @@ export interface UniversalKlineResponse {
   range?: KlineRange;
   bar_count?: number;
   data_origin: string;
+  intraday_available?: boolean;
+  fetched_at?: string | null;
+  is_closed_final?: boolean;
+  latest_trade_date?: string | null;
+  stale_reason?: string | null;
   quote: {
     price: number;
     prevClose: number;

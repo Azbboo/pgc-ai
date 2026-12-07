@@ -14,6 +14,8 @@ import app.config as cfg_mod
 from app.main import create_app
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import reset_db_singleton
+from app.storage.us_duckdb_client import reset_us_duckdb_singleton
+from tests._us_test_helpers import seed_test_us_symbol
 
 
 def _assert_finite_json(obj: Any, path: str = "root") -> None:
@@ -37,9 +39,12 @@ def m3_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("ENABLE_EMBEDDED_SCHEDULERS", "false")
     cfg_mod.get_settings.cache_clear()
     reset_db_singleton(None)
+    reset_us_duckdb_singleton(None)
+    seed_test_us_symbol(tmp_path / "us_test.duckdb", tmp_path / "us_parquet", "NVDA")
     app = create_app()
     with TestClient(app) as client:
         yield client
+    reset_us_duckdb_singleton(None)
     reset_db_singleton(None)
     cfg_mod.get_settings.cache_clear()
 

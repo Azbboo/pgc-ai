@@ -49,11 +49,22 @@ def normalize_symbol(raw: str, market: str = "CN_A") -> str:
     if market.strip().upper() == "US" or s.startswith("O:"):
         return s
     if "." in s:
+        code_part, suffix = s.split(".", 1)
+        if len(code_part) == 6 and code_part.isdigit():
+            if code_part.startswith("92") and suffix == "SH":
+                return f"{code_part}.BJ"
+            if code_part.startswith("20") and suffix == "BJ":
+                return f"{code_part}.SZ"
         return s
+    for prefix in ("SH", "SZ", "BJ"):
+        if s.startswith(prefix) and len(s) == 8 and s[2:].isdigit():
+            return f"{s[2:]}.{prefix}"
     if len(s) == 6 and s.isdigit():
-        if s.startswith(("6", "9")):
+        if s.startswith(("92", "8", "43")):
+            return f"{s}.BJ"
+        if s.startswith(("6", "90")):
             return f"{s}.SH"
-        if s.startswith(("0", "3")):
+        if s.startswith(("0", "3", "20")):
             return f"{s}.SZ"
         return f"{s}.BJ"
     return s
@@ -85,7 +96,10 @@ def fmt_hhmm(raw: str) -> str:
     return s[:5]
 
 
-def get_latest_real_trade_date(settings: Settings | None = None) -> str:
+def get_latest_real_trade_date(
+    settings: Settings | None = None,
+    db: DuckDBClient | None = None,
+) -> str:
     """Resolve the exact latest open trading date from MeoZ `tradecal` (cached 15 min)."""
     global _latest_real_td_cache
     now = datetime.now(UTC).timestamp()
@@ -107,6 +121,20 @@ def get_latest_real_trade_date(settings: Settings | None = None) -> str:
             pass
         finally:
             adapter.close()
+    if _latest_real_td_cache:
+        return _latest_real_td_cache[1]
+    if db is not None:
+        for sql in (
+            "SELECT MAX(trade_date) FROM screener_daily_snapshot",
+            "SELECT MAX(trade_date) FROM market_pulse_daily",
+            "SELECT MAX(trade_date) FROM daily_quotes",
+        ):
+            try:
+                val = db.fetch_scalar(sql)
+                if val is not None:
+                    return str(val)[:10]
+            except Exception:
+                pass
     return "2026-11-27"
 
 
@@ -131,7 +159,7 @@ def get_recent_real_trade_dates(days: int = 10, settings: Settings | None = None
 
 def ensure_starter_directory(db: DuckDBClient) -> int:
     cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0)
-    if cnt >= len(STARTER_ASHARE_DIRECTORY):
+    if cnt >= len(STARTER_ASHARE_DIRECTORY) or getattr(db, "read_only", False):
         return cnt
     now = datetime.now(UTC).replace(tzinfo=None)
     rows = [(sym, code, name, spell, ind, mkt, exch, "L", now) for sym, code, name, spell, ind, mkt, exch in STARTER_ASHARE_DIRECTORY]
@@ -149,6 +177,9 @@ def ensure_starter_directory(db: DuckDBClient) -> int:
 def sync_full_ashare_directory(db: DuckDBClient, settings: Settings | None = None) -> dict[str, Any]:
     """Hydrate ALL 5,660+ listed A-shares from real MeoZ `stockbasic` (with `cnspell`)."""
     ensure_starter_directory(db)
+    if getattr(db, "read_only", False):
+        cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0)
+        return {"source": "read_only_olap", "count": cnt}
     cfg = settings or get_settings()
     if not cfg.has_meoz_api_key():
         cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0)
@@ -197,8 +228,82 @@ def sync_full_ashare_directory(db: DuckDBClient, settings: Settings | None = Non
         adapter.close()
 
 
+MAJOR_ASHARE_INDICES: tuple[tuple[str, str, str, str], ...] = (
+    ("000001.SH", "000001", "上证指数", "szzs"),
+    ("399001.SZ", "399001", "深证成指", "szcz"),
+    ("399006.SZ", "399006", "创业板指", "cybz"),
+    ("000688.SH", "000688", "科创50", "kc50"),
+    ("000300.SH", "000300", "沪深300", "hs300"),
+    ("899050.BJ", "899050", "北证50", "bz50"),
+)
+
+
+def sync_directory_if_stale(
+    db: DuckDBClient,
+    settings: Settings | None = None,
+    *,
+    max_age_hours: float = 20.0,
+) -> dict[str, Any]:
+    """Refresh `stock_directory` on cold start or once per trading day so new IPOs appear automatically."""
+    if getattr(db, "read_only", False):
+        return {"synced": False, "reason": "read_only_olap"}
+    cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0)
+    if cnt < 500:
+        return sync_full_ashare_directory(db, settings=settings)
+    latest_upd = db.fetch_scalar("SELECT MAX(updated_at) FROM stock_directory")
+    if latest_upd is None:
+        return sync_full_ashare_directory(db, settings=settings)
+    try:
+        if isinstance(latest_upd, datetime):
+            dt_upd = latest_upd.replace(tzinfo=UTC) if latest_upd.tzinfo is None else latest_upd.astimezone(UTC)
+        else:
+            dt_upd = datetime.fromisoformat(str(latest_upd)).replace(tzinfo=UTC)
+        age_hours = (datetime.now(UTC) - dt_upd).total_seconds() / 3600.0
+    except Exception:
+        age_hours = max_age_hours + 1.0
+    if age_hours >= max_age_hours:
+        return sync_full_ashare_directory(db, settings=settings)
+    return {"synced": False, "count": cnt, "age_hours": round(age_hours, 2)}
+
+
+def repair_misclassified_bse_symbols(db: DuckDBClient) -> dict[str, int]:
+    """Idempotently normalize historical `92*.SH` -> `92*.BJ` and `20*.BJ` -> `20*.SZ` in OLAP tables."""
+    if getattr(db, "read_only", False):
+        return {"skipped": 1}
+    repaired: dict[str, int] = {}
+    table_specs: list[tuple[str, str, str]] = [
+        (
+            "screener_daily_snapshot",
+            "trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi",
+            "trade_date, REPLACE(UPPER(symbol), '.SH', '.BJ'), name, open, high, low, close, prev_close, pct_chg, vol, amount_yi",
+        ),
+        (
+            "limit_pool_history",
+            "trade_date, symbol, name, limit_type, is_break, limit_times, fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi",
+            "trade_date, REPLACE(UPPER(symbol), '.SH', '.BJ'), name, limit_type, is_break, limit_times, fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi",
+        ),
+        (
+            "kline_cache",
+            "symbol, period, trade_date, open, high, low, close, prev_close, pct_chg, vol, amount_yi",
+            "REPLACE(UPPER(symbol), '.SH', '.BJ'), period, trade_date, open, high, low, close, prev_close, pct_chg, vol, amount_yi",
+        ),
+    ]
+    for tbl, cols, sel_expr in table_specs:
+        cnt_92 = int(db.fetch_scalar(f"SELECT COUNT(*) FROM {tbl} WHERE UPPER(symbol) LIKE '92%.SH'") or 0)
+        if cnt_92 > 0:
+            db.execute(f"INSERT OR REPLACE INTO {tbl} ({cols}) SELECT {sel_expr} FROM {tbl} WHERE UPPER(symbol) LIKE '92%.SH'")
+            db.execute(f"DELETE FROM {tbl} WHERE UPPER(symbol) LIKE '92%.SH'")
+        cnt_20 = int(db.fetch_scalar(f"SELECT COUNT(*) FROM {tbl} WHERE UPPER(symbol) LIKE '20%.BJ'") or 0)
+        if cnt_20 > 0:
+            sel_20 = sel_expr.replace("'.SH', '.BJ'", "'.BJ', '.SZ'")
+            db.execute(f"INSERT OR REPLACE INTO {tbl} ({cols}) SELECT {sel_20} FROM {tbl} WHERE UPPER(symbol) LIKE '20%.BJ'")
+            db.execute(f"DELETE FROM {tbl} WHERE UPPER(symbol) LIKE '20%.BJ'")
+        repaired[tbl] = cnt_92 + cnt_20
+    return repaired
+
+
 def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[str, Any]]:
-    """Millisecond search across all 5,660+ A-shares enriched with real latest prices."""
+    """Millisecond search across all 5,580+ active A-shares (excluding unsupported B-shares) + major indices."""
     ensure_starter_directory(db)
     kw = q.strip().lower()
     snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
@@ -216,6 +321,9 @@ def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[s
         vol_col = "q.vol_mult_5d"
         amt_col = "q.turnover_yi AS amount_yi"
 
+    # Exclude 90xxxx.SH / 20xxxx.SZ B-shares which MeoZ daily does not serve
+    b_share_filter = "d.code NOT LIKE '90%' AND d.code NOT LIKE '20%'"
+
     if not kw:
         rows = db.fetchall_dicts(
             f"""
@@ -223,6 +331,7 @@ def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[s
                    q.close, q.pct_chg, {vol_col}, {amt_col}
             FROM stock_directory d
             {price_join}
+            WHERE {b_share_filter}
             ORDER BY CASE WHEN q.close IS NOT NULL THEN 0 ELSE 1 END, amount_yi DESC NULLS LAST, d.code ASC
             LIMIT ?
             """,
@@ -237,11 +346,14 @@ def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[s
                    q.close, q.pct_chg, {vol_col}, {amt_col}
             FROM stock_directory d
             {price_join}
-            WHERE LOWER(d.code) LIKE ?
-               OR LOWER(d.symbol) LIKE ?
-               OR LOWER(d.name) LIKE ?
-               OR LOWER(d.cnspell) LIKE ?
-               OR LOWER(d.industry) LIKE ?
+            WHERE ({b_share_filter})
+              AND (
+                   LOWER(d.code) LIKE ?
+                OR LOWER(d.symbol) LIKE ?
+                OR LOWER(d.name) LIKE ?
+                OR LOWER(d.cnspell) LIKE ?
+                OR LOWER(d.industry) LIKE ?
+              )
             ORDER BY
                CASE
                  WHEN LOWER(d.code) = ? OR LOWER(d.cnspell) = ? OR LOWER(d.name) = ? THEN 0
@@ -256,7 +368,7 @@ def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[s
             [td_arg, like_pat, like_pat, like_pat, like_pat, like_pat, kw, kw, kw, prefix_pat, prefix_pat, limit],
         )
 
-    return [
+    items = [
         {
             "symbol": str(r["symbol"]),
             "code": str(r["code"]),
@@ -270,5 +382,36 @@ def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[s
         }
         for r in rows
     ]
+
+    if kw:
+        seen = {it["symbol"].upper() for it in items}
+        idx_hits = []
+        for sym, code, name, spell in MAJOR_ASHARE_INDICES:
+            if sym in seen:
+                continue
+            if kw in sym.lower() or kw in code or kw in name.lower() or kw in spell:
+                idx_hits.append(
+                    {
+                        "symbol": sym,
+                        "code": code,
+                        "name": name,
+                        "cnspell": spell,
+                        "industry": "核心指数",
+                        "market": "指数",
+                        "price": None,
+                        "chg": None,
+                        "volMult": None,
+                    }
+                )
+        if idx_hits:
+            items = (idx_hits + items)[:limit]
+
+    return items
+
+
+def get_stock_directory_count(db: DuckDBClient) -> int:
+    """Return total indexed A-share rows in stock_directory."""
+    return int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0)
+
 
 

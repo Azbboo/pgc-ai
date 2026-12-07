@@ -113,6 +113,12 @@ def sync_and_verify_strategy_arena(
 ) -> dict[str, Any]:
     """Full pipeline: ensure versions -> (optional remote 45d sync) -> verify all ACTIVE & SHADOW strategies -> audit battle plan -> run self-evolving Agent."""
     global _last_bundle_cache
+    if getattr(db, "read_only", False):
+        return {
+            "ok": False,
+            "reason": "read_only_olap",
+            "sync_info": {"synced": False, "reason": "read_only_olap"},
+        }
     cfg = settings or get_settings()
     with _evo_lock:
         ensure_default_strategy_versions(db)
@@ -202,7 +208,7 @@ def sync_and_verify_strategy_arena(
 def _ensure_arena_ready(db: DuckDBClient) -> MarketHistoryBundle:
     ensure_default_strategy_versions(db)
     bundle = load_market_history_bundle(db)
-    if not bundle.dates:
+    if not bundle.dates or getattr(db, "read_only", False):
         return bundle
     pick_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_daily_picks") or 0)
     prop_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals") or 0)

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ApiUsQuoteBundleResponse } from "@pgc-ai/api-contract";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
+import { extractEtClockHHMM } from "@/lib/klineHelpers";
 import { usApi } from "@/lib/usApi";
 import { useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 
@@ -36,9 +37,12 @@ export function TopBarUsIndexStrip() {
   return (
     <div className="hidden items-center gap-2 border-l border-hairline pl-2 text-[11px] xl:flex">
       {INDEX_SYMBOLS.map((sym) => {
-        const q = usTicks[sym] ?? seedQuotes[sym];
-        const priceStr = q ? fmtPrice(q.price) : "--";
-        const pctVal = q?.pct_chg;
+        const tickQ = usTicks[sym];
+        const seedQ = seedQuotes[sym];
+        const q = tickQ ?? seedQ;
+        const available = Boolean(q && q.source_mode !== "unavailable" && q.price > 0);
+        const priceStr = available && q ? fmtPrice(q.price) : "--";
+        const pctVal = available ? q?.pct_chg : undefined;
         const isUp = (pctVal ?? 0) >= 0;
         const canSelect = sym !== "VIX";
         const isSecondary = sym === "IWM" || sym === "VIX";
@@ -58,8 +62,8 @@ export function TopBarUsIndexStrip() {
             title={canSelect ? `点击查看 ${sym} 期权链` : "美股波动率恐慌指数"}
           >
             <span>{sym}</span>
-            <b className={`font-mono-num ${q ? (isUp ? "text-up" : "text-down") : "text-ink2"}`}>
-              {priceStr} {q && pctVal !== undefined ? fmtPct(pctVal) : ""}
+            <b className={`font-mono-num ${available ? (isUp ? "text-up" : "text-down") : "text-ink2"}`}>
+              {priceStr} {available && pctVal !== undefined ? fmtPct(pctVal) : ""}
             </b>
           </button>
         );
@@ -97,9 +101,9 @@ export function TopBarUsSessionPill() {
           }`}
         />
         <span>{streamMode === "LIVE" ? sessionText : "静默模式"}</span>
-        {usSession?.et_time_str && (
+        {usSession?.et_time_str && extractEtClockHHMM(usSession.et_time_str) && (
           <span className="font-mono-num hidden text-[10px] text-ink2/80 2xl:inline">
-            ET {usSession.et_time_str.slice(0, 5)}
+            ET {extractEtClockHHMM(usSession.et_time_str)}
           </span>
         )}
       </button>

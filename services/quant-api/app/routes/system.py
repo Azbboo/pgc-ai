@@ -12,6 +12,7 @@ from app.config import Settings, get_settings
 from app.connectors.sync_meoz_daily import import_local_snapshot, sync_rolling_20d_from_meoz
 from app.domains.admin.service import get_system_status_summary
 from app.domains.audit.logger import extract_client_context, write_audit_log
+from app.infra.redis_client import get_redis_runtime
 from app.schemas import SnapshotImportRequest
 from app.storage.duckdb_client import DuckDBClient, get_db
 from app.storage.seed_loader import seed_database_if_empty
@@ -37,7 +38,17 @@ def trigger_meoz_sync(
     """Trigger rolling 20-trading-day sync from MeoZ (redacted, zero key echo)."""
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
-    res = sync_rolling_20d_from_meoz(db=db, settings=settings)
+    if getattr(db, "read_only", False):
+        cmd = get_redis_runtime(settings).enqueue_worker_command("full_sync")
+        res: dict[str, Any] = {
+            "status": "queued",
+            "queued": True,
+            "action": "full_sync",
+            "command": cmd,
+            "message": "已通知后台同步服务执行全量数据刷新",
+        }
+    else:
+        res = sync_rolling_20d_from_meoz(db=db, settings=settings)
     write_audit_log(
         db,
         category="admin_action",

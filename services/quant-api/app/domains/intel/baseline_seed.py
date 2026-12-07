@@ -47,6 +47,8 @@ def _latest_db_trade_date(db: DuckDBClient, settings: Settings | None = None) ->
 
 def ensure_intel_baseline_if_empty(db: DuckDBClient) -> None:
     """Populate realistic empirical baseline intelligence when offline/empty so zero empty states occur."""
+    if getattr(db, "read_only", False):
+        return
     hot_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM intel_hot_ranks") or 0)
     lhb_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM intel_lhb_summary") or 0)
     news_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM intel_catalyst_news") or 0)

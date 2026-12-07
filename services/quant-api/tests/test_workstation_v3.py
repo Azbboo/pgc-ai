@@ -10,6 +10,7 @@ from app.main import create_app
 from app.services.monitor_service import evaluate_rules_for_ticks
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
 from app.storage.seed_loader import seed_database_if_empty
+from tests._us_test_helpers import seed_test_ashare_daily_history
 
 
 @pytest.fixture()
@@ -17,6 +18,7 @@ def v3_client(tmp_path):
     db = DuckDBClient(tmp_path / "v3_test.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
+    seed_test_ashare_daily_history(db, symbol="600519.SH", name="贵州茅台", trading_days=260, base_price=1520.0)
     app = create_app()
     with TestClient(app) as c:
         yield c, db
@@ -35,7 +37,7 @@ def test_full_market_search_by_pinyin_and_multi_period_kline(v3_client) -> None:
     assert r_hstc.status_code == 200
     assert r_hstc.json()[0]["symbol"] == "600410.SH"
 
-    # Universal K-line across day / week / month / intraday including non-seeded arbitrary A-share 600519.SH
+    # Universal K-line across day / week / month / intraday (coerced -> day) without synthetic intraday curve
     for period in ("day", "week", "month", "intraday"):
         res = client.get("/api/v1/market/kline/600519.SH", params={"period": period})
         assert res.status_code == 200
@@ -43,9 +45,16 @@ def test_full_market_search_by_pinyin_and_multi_period_kline(v3_client) -> None:
         assert d["symbol"] == "600519.SH"
         assert d["name"] == "贵州茅台"
         assert len(d["bars"]) >= 10
-        assert len(d["intraday_bars"]) >= 15
+        assert d["intraday_bars"] == []
+        assert d["intraday_available"] is False
         assert len(d["chip_bins"]) == 16
         assert "dif" in d["bars"][-1] and "macd" in d["bars"][-1] and "ma60" in d["bars"][-1]
+
+    unseeded = client.get("/api/v1/market/kline/601318.SH", params={"period": "day"})
+    assert unseeded.status_code == 200
+    ud = unseeded.json()
+    assert ud["data_origin"] == "unavailable"
+    assert ud["bars"] == []
 
     auc_items = client.get("/api/v1/market/auction-scan").json()
     assert len(auc_items) >= 5

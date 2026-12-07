@@ -75,9 +75,16 @@ export const api = {
       token,
     }),
 
-  kline: (symbol: string, period: KlinePeriod = "day", range: KlineRange = "1y") =>
+  kline: (
+    symbol: string,
+    period: KlinePeriod = "day",
+    range: KlineRange = "1y",
+    opts?: { refresh?: boolean }
+  ) =>
     request<UniversalKlineResponse>(
-      `/market/kline/${encodeURIComponent(symbol)}?period=${encodeURIComponent(period)}&range=${encodeURIComponent(range)}`
+      `/market/kline/${encodeURIComponent(symbol)}?period=${encodeURIComponent(period)}&range=${encodeURIComponent(range)}${
+        opts?.refresh ? "&refresh=true" : ""
+      }`
     ),
 
   indexHistory: (days = 60) => request<IndexHistoryPoint[]>(`/market/index-history?days=${days}`),

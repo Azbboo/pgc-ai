@@ -45,10 +45,11 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pgc}:${POSTGRES_PASSWORD:-pgc_dev_password}@postgres:5432/${POSTGRES_DB:-pgc_ai}
       REDIS_URL: redis://redis:6379/0
       DUCKDB_PATH: /app/data/pgc_ai_20d.duckdb
+      DUCKDB_READ_ONLY: "true"
       US_DUCKDB_PATH: /app/data/pgc_us_options.duckdb
       US_DUCKDB_READ_ONLY: "true"
       US_PARQUET_DIR: /app/data/us_parquet
-      ENABLE_EMBEDDED_SCHEDULERS: ${ENABLE_EMBEDDED_SCHEDULERS:-true}
+      ENABLE_EMBEDDED_SCHEDULERS: ${ENABLE_EMBEDDED_SCHEDULERS:-false}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
     volumes:
       - pgc_ai_data:/app/data
@@ -77,6 +78,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pgc}:${POSTGRES_PASSWORD:-pgc_dev_password}@postgres:5432/${POSTGRES_DB:-pgc_ai}
       REDIS_URL: redis://redis:6379/0
       DUCKDB_PATH: /app/data/pgc_worker_20d.duckdb
+      DUCKDB_PUBLISH_PATH: /app/data/pgc_ai_20d.duckdb
     volumes:
       - pgc_ai_data:/app/data
       - ${HOME}/.meoz:/root/.meoz:ro
@@ -103,7 +105,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       DUCKDB_PATH: /app/data/pgc_worker_us_stub.duckdb
       DUCKDB_READ_ONLY: "false"
-      US_DUCKDB_PATH: /app/data/pgc_us_options.duckdb
+      US_DUCKDB_PATH: /app/data/pgc_worker_us_options.duckdb
+      US_DUCKDB_PUBLISH_PATH: /app/data/pgc_us_options.duckdb
       US_DUCKDB_READ_ONLY: "false"
       US_PARQUET_DIR: /app/data/us_parquet
       MASSIVE_API_KEY: ${MASSIVE_API_KEY:-}

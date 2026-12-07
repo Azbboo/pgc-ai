@@ -88,6 +88,7 @@ class UsQuoteBundleResponse(BaseModel):
     is_delayed: bool = True
     delay_minutes: int = 15
     source_mode: str = "starter_delayed"
+    unavailable_reason: str | None = None
     session: str = ""
     bars: list[UsBarItem] = Field(default_factory=list)
 
@@ -139,6 +140,7 @@ class UsOptionChainResponse(BaseModel):
     is_delayed: bool = True
     delay_minutes: int = 15
     source_mode: str = "starter_delayed"
+    unavailable_reason: str | None = None
     calls: list[UsOptionContractItem] = Field(default_factory=list)
     puts: list[UsOptionContractItem] = Field(default_factory=list)
     contracts: list[UsOptionContractItem] = Field(default_factory=list)
@@ -169,6 +171,7 @@ class UsGexStructureResponse(BaseModel):
     is_delayed: bool = True
     delay_minutes: int = 15
     source_mode: str = "starter_delayed"
+    unavailable_reason: str | None = None
 
 
 class UsFlowEventItem(BaseModel):
@@ -202,6 +205,7 @@ class UsFlowListResponse(BaseModel):
     is_delayed: bool = True
     delay_minutes: int = 15
     source_mode: str = "starter_delayed"
+    unavailable_reason: str | None = None
 
 
 class UsLabLegInput(BaseModel):

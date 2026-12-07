@@ -259,8 +259,7 @@ def emit_intraday_sentinel_alert(
     dkey = agent_sentinel_debounce_key(symbol, event_kind)
     if not rt.acquire_single_flight(dkey, ttl_seconds=float(debounce_seconds)):
         return False
-    rt.publish_json(
-        INTRADAY_EVENTS_CHANNEL,
+    rt.publish_event(
         {
             "type": "agent_sentinel_alert",
             "symbol": symbol.upper(),
@@ -269,6 +268,7 @@ def emit_intraday_sentinel_alert(
             "detail": detail[:320],
             "ts": datetime.now(UTC).isoformat(),
         },
+        channel=INTRADAY_EVENTS_CHANNEL,
     )
     return True
 

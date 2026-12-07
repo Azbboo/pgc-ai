@@ -13,6 +13,7 @@ from app.config import Settings, get_settings
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.strategy.lifecycle_service import get_proposal_snapshot, get_version_snapshot
 from app.domains.strategy.service import polish_top_pending_proposal_with_llm
+from app.infra.redis_client import get_redis_runtime
 from app.services.strategy_evolution_service import (
     act_on_proposal,
     get_strategy_arena_payload,
@@ -90,17 +91,31 @@ async def run_strategy_evolution(
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
-    res = sync_and_verify_strategy_arena(
-        db,
-        days=body.days,
-        run_evolution=True,
-        force_rescan=body.force_rescan,
-        hydrate_remote=body.hydrate_remote,
-    )
-    # Optional Dual-Engine LLM polish on the top pending proposal diagnosis (zero failure if LLM_API_KEY unset)
-    if body.polish_with_llm and res.get("ok"):
-        await polish_top_pending_proposal_with_llm(db, actor_user_id=admin.user_id)
-    evo = get_strategy_evolution_payload(db)
+    if getattr(db, "read_only", False):
+        cmd = get_redis_runtime(settings).enqueue_worker_command(
+            "strategy_evolution",
+            {"days": body.days, "force_rescan": body.force_rescan, "hydrate_remote": body.hydrate_remote},
+        )
+        evo = get_strategy_evolution_payload(db)
+        res: dict[str, Any] = {
+            "ok": True,
+            "queued": True,
+            "action": "strategy_evolution",
+            "command": cmd,
+            "message": "已通知后台服务执行策略验真与进化",
+        }
+    else:
+        res = sync_and_verify_strategy_arena(
+            db,
+            days=body.days,
+            run_evolution=True,
+            force_rescan=body.force_rescan,
+            hydrate_remote=body.hydrate_remote,
+        )
+        # Optional Dual-Engine LLM polish on the top pending proposal diagnosis (zero failure if LLM_API_KEY unset)
+        if body.polish_with_llm and res.get("ok"):
+            await polish_top_pending_proposal_with_llm(db, actor_user_id=admin.user_id)
+        evo = get_strategy_evolution_payload(db)
     write_audit_log(
         db,
         category="admin_action",

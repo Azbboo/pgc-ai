@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -12,9 +14,12 @@ import duckdb
 from app.config import Settings, get_settings
 from app.infra.oltp_store import DualLayerStorageClient, PostgresOLTPStore
 
+logger = logging.getLogger("pgc_ai.duckdb_client")
+_RO_STAT_POLL_SECONDS = 1.0
+
 
 class DuckDBClient:
-    """Singleton-friendly thread-safe DuckDB wrapper for PGC-AI (supports read-only OLAP replicas)."""
+    """Singleton-friendly thread-safe DuckDB wrapper for PGC-AI (supports auto-reloading read-only snapshots)."""
 
     def __init__(
         self,
@@ -25,13 +30,87 @@ class DuckDBClient:
     ) -> None:
         self.db_path = Path(db_path)
         self.read_only = read_only
-        if str(db_path) != ":memory:" and not read_only:
+        self._is_memory = str(db_path) == ":memory:"
+        if not self._is_memory and not read_only:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.schema_sql_path = Path(schema_sql_path)
         self._lock = threading.RLock()
-        self._conn = duckdb.connect(str(db_path), read_only=read_only)
-        if not read_only:
+        self._snapshot_sig: tuple[int, int, int] | None = None
+        self._last_stat_check: float = 0.0
+        self._is_memory_placeholder = False
+
+        if self._is_memory:
+            self._conn = duckdb.connect(":memory:")
+            if not read_only:
+                self.init_schema()
+        elif read_only:
+            self._conn = self._open_ro_or_placeholder()
+        else:
+            self._conn = duckdb.connect(str(self.db_path), read_only=False)
             self.init_schema()
+
+    def _current_snapshot_sig(self) -> tuple[int, int, int] | None:
+        if self._is_memory or not self.db_path.is_file():
+            return None
+        try:
+            st = self.db_path.stat()
+            if st.st_size <= 0:
+                return None
+            return (int(st.st_ino), int(st.st_mtime_ns), int(st.st_size))
+        except OSError:
+            return None
+
+    def _build_memory_placeholder(self) -> duckdb.DuckDBPyConnection:
+        mem = duckdb.connect(":memory:")
+        if self.schema_sql_path.is_file():
+            mem.execute(self.schema_sql_path.read_text(encoding="utf-8"))
+        self._is_memory_placeholder = True
+        self._snapshot_sig = None
+        return mem
+
+    def _open_ro_or_placeholder(self) -> duckdb.DuckDBPyConnection:
+        sig = self._current_snapshot_sig()
+        wal_path = Path(f"{self.db_path}.wal")
+        if sig is not None and not (wal_path.exists() and wal_path.stat().st_size > 0):
+            try:
+                conn = duckdb.connect(str(self.db_path), read_only=True)
+                self._snapshot_sig = sig
+                self._is_memory_placeholder = False
+                return conn
+            except (duckdb.Error, OSError) as exc:
+                logger.warning("Read-only DuckDB open failed for %s (%s); using empty placeholder.", self.db_path, exc)
+        return self._build_memory_placeholder()
+
+    def _maybe_reload_ro(self) -> None:
+        if not self.read_only or self._is_memory:
+            return
+        now = time.monotonic()
+        if (now - self._last_stat_check) < _RO_STAT_POLL_SECONDS:
+            return
+        self._last_stat_check = now
+        sig = self._current_snapshot_sig()
+        if sig is None:
+            return
+        if not self._is_memory_placeholder and sig == self._snapshot_sig:
+            return
+        wal_path = Path(f"{self.db_path}.wal")
+        try:
+            if wal_path.exists() and wal_path.stat().st_size > 0:
+                return
+        except OSError:
+            return
+        old_conn = self._conn
+        try:
+            old_conn.close()
+        except Exception:
+            pass
+        try:
+            self._conn = duckdb.connect(str(self.db_path), read_only=True)
+            self._snapshot_sig = sig
+            self._is_memory_placeholder = False
+        except (duckdb.Error, OSError) as exc:
+            logger.warning("Read-only snapshot reload failed for %s (%s); using empty placeholder.", self.db_path, exc)
+            self._conn = self._build_memory_placeholder()
 
     def init_schema(self) -> None:
         """Execute sql/schema.sql idempotently."""
@@ -58,6 +137,14 @@ class DuckDBClient:
         if "market" in pk_cols and pk_cols == ["user_id", "market", "symbol"]:
             return
 
+        existing_cols = {
+            str(r[1]).lower()
+            for r in self._conn.execute("PRAGMA table_info('user_watchlists')").fetchall()
+        }
+        origin_expr = "COALESCE(origin_type, 'MANUAL')" if "origin_type" in existing_cols else "'MANUAL'"
+        pick_expr = "agent_pick_id" if "agent_pick_id" in existing_cols else "NULL"
+        date_expr = "added_trade_date" if "added_trade_date" in existing_cols else "NULL"
+
         self._conn.execute("BEGIN TRANSACTION")
         try:
             self._conn.execute("DROP TABLE IF EXISTS user_watchlists__migrating")
@@ -71,14 +158,18 @@ class DuckDBClient:
                     group_name VARCHAR(32) DEFAULT '默认自选',
                     sort_order INTEGER DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    origin_type VARCHAR(16) DEFAULT 'MANUAL',
+                    agent_pick_id VARCHAR(36),
+                    added_trade_date DATE,
                     PRIMARY KEY (user_id, market, symbol)
                 )
                 """
             )
             self._conn.execute(
-                """
+                f"""
                 INSERT INTO user_watchlists__migrating (
-                    user_id, market, asset_class, symbol, group_name, sort_order, created_at
+                    user_id, market, asset_class, symbol, group_name, sort_order, created_at,
+                    origin_type, agent_pick_id, added_trade_date
                 )
                 SELECT
                     user_id,
@@ -87,12 +178,19 @@ class DuckDBClient:
                     symbol,
                     COALESCE(group_name, '默认自选'),
                     COALESCE(sort_order, 0),
-                    COALESCE(created_at, CURRENT_TIMESTAMP)
+                    COALESCE(created_at, CURRENT_TIMESTAMP),
+                    {origin_expr},
+                    {pick_expr},
+                    {date_expr}
                 FROM user_watchlists
                 """
             )
             self._conn.execute("DROP TABLE user_watchlists")
             self._conn.execute("ALTER TABLE user_watchlists__migrating RENAME TO user_watchlists")
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS ix_user_watchlists_origin "
+                "ON user_watchlists (user_id, origin_type, group_name)"
+            )
             self._conn.execute("COMMIT")
         except Exception:
             self._conn.execute("ROLLBACK")
@@ -100,6 +198,7 @@ class DuckDBClient:
 
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> None:
         with self._lock:
+            self._maybe_reload_ro()
             if params is not None:
                 self._conn.execute(sql, list(params))
             else:
@@ -109,10 +208,12 @@ class DuckDBClient:
         if not rows:
             return
         with self._lock:
+            self._maybe_reload_ro()
             self._conn.executemany(sql, [list(r) for r in rows])
 
     def fetchall_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
         with self._lock:
+            self._maybe_reload_ro()
             cursor = self._conn.execute(sql, list(params)) if params is not None else self._conn.execute(sql)
             cols = [desc[0] for desc in cursor.description] if cursor.description else []
             rows = cursor.fetchall()
@@ -124,12 +225,14 @@ class DuckDBClient:
 
     def fetch_scalar(self, sql: str, params: Sequence[Any] | None = None) -> Any:
         with self._lock:
+            self._maybe_reload_ro()
             cursor = self._conn.execute(sql, list(params)) if params is not None else self._conn.execute(sql)
             row = cursor.fetchone()
             return row[0] if row else None
 
     def execute_returning_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
         with self._lock:
+            self._maybe_reload_ro()
             cursor = self._conn.execute(sql, list(params)) if params is not None else self._conn.execute(sql)
             cols = [desc[0] for desc in cursor.description] if cursor.description else []
             rows = cursor.fetchall()

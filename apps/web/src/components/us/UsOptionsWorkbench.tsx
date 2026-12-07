@@ -148,8 +148,12 @@ export function UsOptionsWorkbench() {
     };
   }, [usSelectedSymbol, usSelectedExpiration, chainReady]);
 
-  const activeSpot = liveTick?.price ?? quoteBundle?.price ?? structure?.spot_price ?? null;
-  const activePct = liveTick?.pct_chg ?? quoteBundle?.pct_chg ?? null;
+  const quoteUnavailable =
+    !liveTick && (quoteBundle?.source_mode === "unavailable" || (quoteBundle?.price ?? 0) <= 0);
+  const activeSpot = quoteUnavailable
+    ? null
+    : (liveTick?.price ?? quoteBundle?.price ?? structure?.spot_price ?? null);
+  const activePct = quoteUnavailable ? null : (liveTick?.pct_chg ?? quoteBundle?.pct_chg ?? null);
   const isDelayed = liveTick?.is_delayed ?? quoteBundle?.is_delayed ?? chain?.is_delayed ?? true;
   const delayMins = liveTick?.delay_minutes ?? quoteBundle?.delay_minutes ?? chain?.delay_minutes ?? 15;
 
@@ -201,12 +205,14 @@ export function UsOptionsWorkbench() {
             </span>
             <span
               className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
-                isDelayed
-                  ? "border-gold/45 bg-gold/10 text-gold"
-                  : "border-optic/45 bg-optic/10 text-optic"
+                quoteUnavailable
+                  ? "border-hairline bg-subtle text-ink2"
+                  : isDelayed
+                    ? "border-gold/45 bg-gold/10 text-gold"
+                    : "border-optic/45 bg-optic/10 text-optic"
               }`}
             >
-              {isDelayed ? `${delayMins}分钟延迟行情` : "实时行情"}
+              {quoteUnavailable ? "行情未启用" : isDelayed ? `${delayMins}分钟延迟行情` : "实时行情"}
             </span>
           </div>
 
@@ -269,6 +275,8 @@ export function UsOptionsWorkbench() {
               bars={quoteBundle?.bars ?? []}
               structure={structure}
               showGexOverlay={usShowGexOverlay}
+              liveTick={liveTick}
+              unavailableReason={quoteBundle?.unavailable_reason}
             />
           </div>
           <div className="min-h-0 lg:col-span-4">

@@ -40,12 +40,15 @@ def _normalize_symbol(raw_symbol: str) -> str:
     s = str(raw_symbol or "").strip().upper()
     if "." in s:
         return s
-    if s.startswith(("6", "9")):
-        return f"{s}.SH"
-    if s.startswith(("0", "3")):
-        return f"{s}.SZ"
-    if s.startswith(("4", "8")):
+    for prefix in ("SH", "SZ", "BJ"):
+        if s.startswith(prefix) and len(s) == 8 and s[2:].isdigit():
+            return f"{s[2:]}.{prefix}"
+    if s.startswith(("92", "8", "43")):
         return f"{s}.BJ"
+    if s.startswith(("6", "90")):
+        return f"{s}.SH"
+    if s.startswith(("0", "3", "20")):
+        return f"{s}.SZ"
     return s
 
 

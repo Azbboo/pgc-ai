@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.infra.redis_client import get_redis_runtime
 from app.services.market_data_service import (
     fmt_hhmm,
     get_recent_real_trade_dates,
@@ -23,6 +25,46 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 
 _sync_lock = threading.Lock()
+_last_today_sync_meta: dict[str, Any] = {"trade_date": "", "ts": 0.0, "is_closed_final": False}
+
+
+def _cst_now() -> datetime:
+    return datetime.fromtimestamp(datetime.now(UTC).timestamp() + 8 * 3600, tz=UTC)
+
+
+def _should_refresh_latest_td(latest_td: str, existing_daily_dates: set[str], settings: Settings) -> tuple[bool, bool]:
+    """Determine if `latest_td` needs intraday/post-market refresh and whether post-market close is final."""
+    if latest_td not in existing_daily_dates:
+        cn_now = _cst_now()
+        today_cn = cn_now.date().isoformat()
+        hhmm = cn_now.hour * 60 + cn_now.minute
+        is_closed_final = (latest_td < today_cn) or (latest_td == today_cn and (cn_now.weekday() >= 5 or hhmm >= 15 * 60 + 5))
+        return True, is_closed_final
+
+    cn_now = _cst_now()
+    today_cn = cn_now.date().isoformat()
+    if latest_td != today_cn or cn_now.weekday() >= 5:
+        return False, True
+
+    hhmm = cn_now.hour * 60 + cn_now.minute
+    if hhmm < 9 * 60 + 15:
+        return False, False
+
+    rt = get_redis_runtime(settings)
+    meta = rt.get_json(f"pgc:screener:last_sync:{latest_td}")
+    if not isinstance(meta, dict):
+        meta = _last_today_sync_meta if _last_today_sync_meta.get("trade_date") == latest_td else {}
+
+    last_ts = safe_float(meta.get("ts"), 0.0)
+    was_closed_final = bool(meta.get("is_closed_final", False))
+
+    if hhmm >= 15 * 60 + 5:
+        return (not was_closed_final), True
+
+    # Intraday 09:15 ~ 15:05 CST: refresh every 180 seconds
+    if (time.time() - last_ts) >= 180.0:
+        return True, False
+    return False, False
 
 
 def ensure_screener_window(
@@ -32,6 +74,8 @@ def ensure_screener_window(
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Hydrate up to 60 real trading days of full-market `daily` + `limit_pool` + `thememembers_jx` + `market_pulse_daily` into DuckDB."""
+    if getattr(db, "read_only", False):
+        return {"synced": False, "reason": "read_only_olap"}
     cfg = settings or get_settings()
     if not cfg.has_meoz_api_key():
         return {"synced": False, "reason": "offline"}
@@ -55,10 +99,21 @@ def ensure_screener_window(
             for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM market_pulse_daily")
         }
 
+        latest_td = trade_dates[-1]
+        refresh_today, mark_closed_final = _should_refresh_latest_td(latest_td, existing_daily_dates, cfg)
+
         missing_daily = trade_dates if force else [d for d in trade_dates if d not in existing_daily_dates]
         missing_limit = trade_dates if force else [d for d in trade_dates if d not in existing_limit_dates]
         missing_pulse = [d for d in trade_dates if d not in existing_pulse_dates]
-        latest_td = trade_dates[-1]
+        if not force and refresh_today:
+            if latest_td not in missing_daily:
+                missing_daily.append(latest_td)
+            if latest_td not in missing_limit:
+                missing_limit.append(latest_td)
+            if latest_td not in missing_pulse:
+                missing_pulse.append(latest_td)
+        if force and latest_td not in missing_pulse:
+            missing_pulse.append(latest_td)
 
         def _fetch_daily_day(td_iso: str) -> tuple[str, list[dict[str, Any]]]:
             ad = get_meoz_adapter(cfg)
@@ -199,7 +254,7 @@ def ensure_screener_window(
                     i_rows = ad.query(
                         "indexdaily",
                         fields="tradedate,close,pct_chg",
-                        params={"symbol": idx_sym, "startdate": start_compact, "enddate": end_compact},
+                        params={"symbols": idx_sym, "startdate": start_compact, "enddate": end_compact},
                         task_id=f"scr-idx-{key}",
                     )
                     for ir in i_rows:
@@ -296,7 +351,7 @@ def ensure_screener_window(
             if pulse_batch:
                 db.executemany(
                     """
-                    INSERT OR IGNORE INTO market_pulse_daily
+                    INSERT OR REPLACE INTO market_pulse_daily
                     (trade_date, mmdd_label, sh_close, sh_pct, cy_pct, kc50_pct, turnover_yi,
                      limit_up_cnt, limit_down_cnt, seal_rate, max_board, consec_board_total,
                      promotion_rate, sentiment_temp, regime_label)
@@ -304,6 +359,19 @@ def ensure_screener_window(
                     """,
                     pulse_batch,
                 )
+
+        if latest_td in missing_daily or force:
+            sync_meta = {
+                "trade_date": latest_td,
+                "ts": time.time(),
+                "is_closed_final": bool(mark_closed_final),
+            }
+            _last_today_sync_meta.update(sync_meta)
+            get_redis_runtime(cfg).set_json(
+                f"pgc:screener:last_sync:{latest_td}",
+                sync_meta,
+                ttl_seconds=86400.0,
+            )
 
         return {
             "synced": True,
@@ -316,6 +384,8 @@ def ensure_screener_window(
 
 def ensure_offline_screener_baseline(db: DuckDBClient) -> int:
     """When offline & `screener_daily_snapshot` is empty, hydrate it deterministically from `daily_quotes` so 6 strategies & 20d+ backtests work seamlessly."""
+    if getattr(db, "read_only", False):
+        return int(db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot") or 0)
     existing = int(db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot") or 0)
     if existing > 0:
         return existing

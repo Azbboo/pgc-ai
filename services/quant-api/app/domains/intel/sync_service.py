@@ -32,6 +32,8 @@ def sync_intraday_intel(
 ) -> dict[str, Any]:
     """Sync live hot popularity ranks (MeoZ + public Taoguba/Fupanla) and catalyst news."""
     global _last_intraday_sync_ts
+    if getattr(db, "read_only", False):
+        return {"synced": False, "reason": "read_only_olap"}
     cfg = settings or get_settings()
     now_ts = time.time()
     if not force and (now_ts - _last_intraday_sync_ts) < 240.0:
@@ -135,6 +137,8 @@ def sync_postmarket_intel(
 ) -> dict[str, Any]:
     """Archive daily LHB (seats + hot money), anomaly redlines, theme reasons & hot ranks."""
     global _last_postmarket_date
+    if getattr(db, "read_only", False):
+        return {"synced": False, "reason": "read_only_olap", "trade_date": trade_date or ""}
     cfg = settings or get_settings()
     td_iso = trade_date or _latest_db_trade_date(db, cfg)
     if not force and _last_postmarket_date == td_iso:

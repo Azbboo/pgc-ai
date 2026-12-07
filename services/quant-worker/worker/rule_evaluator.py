@@ -24,13 +24,15 @@ def evaluate_all_active_rules_from_latest_snapshot(db: DuckDBClient) -> dict[str
         "SELECT symbol, close, pct_chg FROM screener_daily_snapshot WHERE trade_date = ?",
         [str(snap_td)],
     )
-    tick_map = {
-        str(r["symbol"]).upper(): {
-            "price": round(max(0.01, safe_float(r["close"], 0.0)), 2),
+    tick_map = {}
+    for r in snap_rows:
+        px = safe_float(r.get("close"), 0.0)
+        if px <= 0:
+            continue
+        tick_map[str(r["symbol"]).upper()] = {
+            "price": round(px, 2),
             "pct_chg": round(safe_float(r.get("pct_chg"), 0.0), 2),
         }
-        for r in snap_rows
-    }
     user_rows = db.fetchall_dicts("SELECT DISTINCT user_id FROM monitor_rules WHERE enabled = TRUE")
     rt = get_redis_runtime()
     total_alerts = 0

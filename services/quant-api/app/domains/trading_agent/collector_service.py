@@ -245,7 +245,7 @@ def _persist_raw_items_and_bridge(
             raw_rows,
         )
 
-    if bridge_rows:
+    if bridge_rows and not getattr(db, "read_only", False):
         db.executemany(
             """
             INSERT OR REPLACE INTO intel_catalyst_news (

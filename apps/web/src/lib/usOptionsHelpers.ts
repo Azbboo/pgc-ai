@@ -212,7 +212,36 @@ export interface NormalizedChartBar {
   volume: number;
 }
 
-function parseUsTimestampMs(rawTs: string): number {
+const NY_WALL_CLOCK_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+function toNyWallClockUtcMs(utcMs: number): number {
+  const parts = NY_WALL_CLOCK_FORMATTER.formatToParts(new Date(utcMs));
+  const map: Record<string, string> = {};
+  for (const p of parts) {
+    map[p.type] = p.value;
+  }
+  const y = Number(map.year);
+  const m = Number(map.month);
+  const d = Number(map.day);
+  const hh = Number(map.hour === "24" ? "0" : map.hour);
+  const mm = Number(map.minute);
+  const ss = Number(map.second);
+  if (![y, m, d, hh, mm, ss].every((n) => Number.isFinite(n))) {
+    return utcMs;
+  }
+  return Date.UTC(y, m - 1, d, hh, mm, ss);
+}
+
+function parseUsTimestampMs(rawTs: string, period: "day" | "intraday" | "week" = "day"): number {
   if (/^\d{4}-\d{2}-\d{2}$/.test(rawTs)) {
     const ms = Date.parse(`${rawTs}T00:00:00Z`);
     if (!Number.isFinite(ms)) return NaN;
@@ -220,7 +249,9 @@ function parseUsTimestampMs(rawTs: string): number {
   }
   const iso = rawTs.includes("T") ? rawTs : rawTs.replace(" ", "T");
   if (/([zZ]|[+-]\d{2}:?\d{2})$/.test(iso)) {
-    return Date.parse(iso);
+    const parsed = Date.parse(iso);
+    if (!Number.isFinite(parsed)) return NaN;
+    return period === "intraday" ? toNyWallClockUtcMs(parsed) : parsed;
   }
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(iso)) {
     return Date.parse(`${iso}:00Z`);
@@ -264,7 +295,7 @@ export function normalizeUsBarsForChart(
     const rawTs = (b.timestamp || "").trim();
     if (!rawTs) continue;
 
-    const ms = parseUsTimestampMs(rawTs);
+    const ms = parseUsTimestampMs(rawTs, period);
     if (!Number.isFinite(ms)) continue;
 
     if (period !== "intraday") {

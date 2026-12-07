@@ -60,59 +60,111 @@ def fetch_enriched_watchlist(db: DuckDBClient, user_id: str) -> dict[str, Any]:
     except Exception:
         pass
 
+    watch_rows = db.fetchall_dicts(
+        """
+        SELECT symbol, group_name, sort_order, created_at,
+               COALESCE(origin_type, 'MANUAL') AS origin_type,
+               agent_pick_id, added_trade_date
+        FROM user_watchlists
+        WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'
+        ORDER BY sort_order ASC, created_at DESC
+        """,
+        [user_id],
+    )
+    if not watch_rows:
+        return {"groups": ["全部"], "items": []}
+
+    sym_list = list(dict.fromkeys(str(r["symbol"]).upper() for r in watch_rows if r.get("symbol")))
+    ph = ",".join(["?"] * len(sym_list))
+
+    dir_rows = db.fetchall_dicts(
+        f"SELECT UPPER(symbol) AS sym, name, industry FROM stock_directory WHERE UPPER(symbol) IN ({ph})",
+        sym_list,
+    )
+    dir_map = {str(r["sym"]): r for r in dir_rows}
+
     snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
+    snap_map: dict[str, dict[str, Any]] = {}
+    avg_vol_map: dict[str, float] = {}
+    limit_map: dict[str, dict[str, Any]] = {}
     if snap_td is not None:
         snap_str = str(snap_td)
-        rows = db.fetchall_dicts(
-            """
-            WITH ranked AS (
-                SELECT symbol, trade_date, vol,
-                       ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_date DESC) AS rn
-                FROM screener_daily_snapshot
-                WHERE UPPER(symbol) IN (
-                    SELECT UPPER(symbol) FROM user_watchlists
-                    WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'
-                )
-            ),
-            avg_v AS (
-                SELECT symbol, AVG(vol) AS avg_vol5
-                FROM ranked
-                WHERE rn BETWEEN 2 AND 6
-                GROUP BY symbol
-                HAVING AVG(vol) > 0
-            )
-            SELECT w.symbol, w.group_name, w.sort_order,
-                   COALESCE(d.name, s.name, w.symbol) AS name,
-                   COALESCE(d.industry, '') AS industry,
-                   s.open, s.prev_close, s.close, s.pct_chg,
-                   CASE WHEN av.avg_vol5 > 0 THEN ROUND(s.vol / av.avg_vol5, 2) ELSE NULL END AS vol_mult_5d,
-                   s.amount_yi AS turnover_yi,
-                   CASE WHEN lp.limit_type = 'u' AND lp.is_break = FALSE THEN COALESCE(lp.limit_times, 0) ELSE 0 END AS consec_boards
-            FROM user_watchlists w
-            LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(w.symbol)
-            LEFT JOIN screener_daily_snapshot s ON UPPER(s.symbol) = UPPER(w.symbol) AND s.trade_date = ?
-            LEFT JOIN avg_v av ON UPPER(av.symbol) = UPPER(w.symbol)
-            LEFT JOIN limit_pool_history lp ON UPPER(lp.symbol) = UPPER(w.symbol) AND lp.trade_date = ? AND lp.limit_type = 'u'
-            WHERE w.user_id = ? AND COALESCE(w.market, 'CN_A') = 'CN_A'
-            ORDER BY w.sort_order ASC, w.created_at DESC
+        snap_rows = db.fetchall_dicts(
+            f"""
+            SELECT UPPER(symbol) AS sym, name, open, prev_close, close, pct_chg, vol, amount_yi
+            FROM screener_daily_snapshot
+            WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
             """,
-            [user_id, snap_str, snap_str, user_id],
+            [snap_str, *sym_list],
         )
+        snap_map = {str(r["sym"]): r for r in snap_rows}
+        avg_rows = db.fetchall_dicts(
+            f"""
+            WITH ranked AS (
+                SELECT UPPER(symbol) AS sym, vol,
+                       ROW_NUMBER() OVER (PARTITION BY UPPER(symbol) ORDER BY trade_date DESC) AS rn
+                FROM screener_daily_snapshot
+                WHERE UPPER(symbol) IN ({ph})
+            )
+            SELECT sym, AVG(vol) AS avg_vol5
+            FROM ranked
+            WHERE rn BETWEEN 2 AND 6
+            GROUP BY sym
+            HAVING AVG(vol) > 0
+            """,
+            sym_list,
+        )
+        avg_vol_map = {str(r["sym"]): safe_float(r.get("avg_vol5"), 0.0) for r in avg_rows}
+        lp_rows = db.fetchall_dicts(
+            f"""
+            SELECT UPPER(symbol) AS sym, limit_type, is_break, limit_times
+            FROM limit_pool_history
+            WHERE trade_date = ? AND limit_type = 'u' AND UPPER(symbol) IN ({ph})
+            """,
+            [snap_str, *sym_list],
+        )
+        limit_map = {str(r["sym"]): r for r in lp_rows}
     else:
         latest_td = str(db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes") or "2026-11-27")
-        rows = db.fetchall_dicts(
-            """
-            SELECT w.symbol, w.group_name, w.sort_order,
-                   COALESCE(d.name, q.name, w.symbol) AS name,
-                   COALESCE(d.industry, '') AS industry,
-                   q.open, q.prev_close, q.close, q.pct_chg, q.vol_mult_5d, q.turnover_yi, q.consec_boards
-            FROM user_watchlists w
-            LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(w.symbol)
-            LEFT JOIN daily_quotes q ON UPPER(q.symbol) = UPPER(w.symbol) AND q.trade_date = ?
-            WHERE w.user_id = ? AND COALESCE(w.market, 'CN_A') = 'CN_A'
-            ORDER BY w.sort_order ASC, w.created_at DESC
+        dq_rows = db.fetchall_dicts(
+            f"""
+            SELECT UPPER(symbol) AS sym, name, open, prev_close, close, pct_chg,
+                   vol_mult_5d, turnover_yi AS amount_yi, consec_boards
+            FROM daily_quotes
+            WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
             """,
-            [latest_td, user_id],
+            [latest_td, *sym_list],
+        )
+        snap_map = {str(r["sym"]): r for r in dq_rows}
+
+    rows: list[dict[str, Any]] = []
+    for w in watch_rows:
+        sym_upper = str(w["symbol"]).upper()
+        d = dir_map.get(sym_upper) or {}
+        s = snap_map.get(sym_upper) or {}
+        lp = limit_map.get(sym_upper) or {}
+        avg_v5 = avg_vol_map.get(sym_upper, 0.0)
+        vol_mult = s.get("vol_mult_5d")
+        if vol_mult is None and avg_v5 > 0 and s.get("vol") is not None:
+            vol_mult = round(safe_float(s.get("vol"), 0.0) / avg_v5, 2)
+        consec = s.get("consec_boards")
+        if consec is None:
+            consec = int(lp.get("limit_times") or 0) if (lp.get("limit_type") == "u" and not lp.get("is_break")) else 0
+        rows.append(
+            {
+                "symbol": str(w["symbol"]),
+                "group_name": w.get("group_name"),
+                "sort_order": w.get("sort_order"),
+                "name": d.get("name") or s.get("name") or str(w["symbol"]),
+                "industry": d.get("industry") or "",
+                "open": s.get("open"),
+                "prev_close": s.get("prev_close"),
+                "close": s.get("close"),
+                "pct_chg": s.get("pct_chg"),
+                "vol_mult_5d": vol_mult,
+                "turnover_yi": s.get("amount_yi"),
+                "consec_boards": consec,
+            }
         )
 
     watch_syms = [str(r["symbol"]).upper() for r in rows]

@@ -62,7 +62,12 @@ export function UsFlowRadarView() {
   const [flowTag, setFlowTag] = useState<UsFlowTagFilter>("ALL");
 
   const [restEvents, setRestEvents] = useState<ApiUsFlowEventItem[]>([]);
-  const [restMeta, setRestMeta] = useState<{ isDelayed: boolean; delayMinutes: number }>({
+  const [restMeta, setRestMeta] = useState<{
+    isDelayed: boolean;
+    delayMinutes: number;
+    sourceMode?: string;
+    unavailableReason?: string | null;
+  }>({
     isDelayed: usDelayMeta.isDelayed,
     delayMinutes: usDelayMeta.delayMinutes,
   });
@@ -103,6 +108,8 @@ export function UsFlowRadarView() {
       setRestMeta({
         isDelayed: Boolean(res.is_delayed ?? usDelayMeta.isDelayed),
         delayMinutes: res.delay_minutes ?? usDelayMeta.delayMinutes ?? 15,
+        sourceMode: res.source_mode,
+        unavailableReason: res.unavailable_reason ?? null,
       });
     } catch (err) {
       const msg = err instanceof Error && err.message ? err.message : "异动流拉取失败，请检查网络或筛选条件";
@@ -169,6 +176,7 @@ export function UsFlowRadarView() {
 
   const isDelayed = restMeta.isDelayed ?? usDelayMeta.isDelayed;
   const delayMins = restMeta.delayMinutes || usDelayMeta.delayMinutes || 15;
+  const flowUnavailable = restMeta.sourceMode === "unavailable" && events.length === 0;
 
   const handleOpenChain = (ev: ApiUsFlowEventItem) => {
     setUsSelectedSymbol(ev.underlying);
@@ -185,12 +193,18 @@ export function UsFlowRadarView() {
           <h1 className="text-sm font-bold text-ink1">美股期权异动雷达</h1>
           <span
             className={`rounded border px-2 py-0.5 text-[10.5px] font-medium ${
-              isDelayed
-                ? "border-gold/45 bg-gold/10 text-gold"
-                : "border-optic/45 bg-optic/10 text-optic"
+              flowUnavailable
+                ? "border-hairline bg-subtle text-ink2"
+                : isDelayed
+                  ? "border-gold/45 bg-gold/10 text-gold"
+                  : "border-optic/45 bg-optic/10 text-optic"
             }`}
           >
-            {isDelayed ? `${delayMins}分钟延迟行情 · 快照增量` : "实时行情"}
+            {flowUnavailable
+              ? "行情未启用"
+              : isDelayed
+                ? `${delayMins}分钟延迟行情 · 快照增量`
+                : "实时行情"}
           </span>
           <div className="font-mono-num hidden items-center gap-3 text-[11px] text-ink2 md:flex">
             <span>
@@ -267,9 +281,17 @@ export function UsFlowRadarView() {
         ) : events.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center p-6 text-center">
             <Radar className="h-7 w-7 text-ink2/60" />
-            <div className="mt-2 text-xs font-semibold text-ink1">暂无符合筛选条件的期权异动大单</div>
+            <div className="mt-2 text-xs font-semibold text-ink1">
+              {flowUnavailable
+                ? "美股期权异动暂未启用"
+                : "暂无符合筛选条件的期权异动大单"}
+            </div>
             <div className="mt-1 text-[11px] text-ink2">
-              可放宽权利金门槛、剩余天数或切换“全部标的”查看更多异动记录。
+              {restMeta.unavailableReason === "missing_api_key"
+                ? "请先在服务端配置美股行情数据源后刷新重试。"
+                : flowUnavailable
+                  ? "当前美股实时异动数据源暂不可用，请稍后刷新重试。"
+                  : "可放宽权利金门槛、剩余天数或切换“全部标的”查看更多异动记录。"}
             </div>
           </div>
         ) : (

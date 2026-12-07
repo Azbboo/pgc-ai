@@ -565,6 +565,8 @@ def _generate_intraday_vwap(prev_close: float, final_close: float, pattern: str)
 def seed_database_if_empty(db: DuckDBClient, force: bool = False) -> dict[str, Any]:
     """Seed DuckDB with the full 20-trading-day empirical dataset if empty or forced."""
     ensure_demo_user(db)
+    if getattr(db, "read_only", False):
+        return {"seeded": False, "reason": "read_only_olap"}
     existing_days = int(db.fetch_scalar("SELECT COUNT(*) FROM market_pulse_daily") or 0)
     if existing_days >= 20 and not force:
         return {"seeded": False, "existing_days": existing_days}

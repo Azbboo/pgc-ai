@@ -4,6 +4,8 @@ from __future__ import annotations
 
 INTRADAY_EVENTS_CHANNEL = "pgc:intraday:events"
 CONTROL_EVENTS_CHANNEL = "pgc:control:events"
+WORKER_COMMANDS_CHANNEL = "pgc:worker:commands"
+WORKER_COMMAND_QUEUE_KEY = "pgc:worker:cmd_queue"
 
 US_TICK_CHANNEL = "pgc:us:ticks"
 US_FLOW_CHANNEL = "pgc:us:flow"

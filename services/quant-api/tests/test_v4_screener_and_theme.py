@@ -12,6 +12,7 @@ from app.config import DEFAULT_SCHEMA_PATH
 from app.main import create_app
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
 from app.storage.seed_loader import seed_database_if_empty
+from tests._us_test_helpers import seed_test_ashare_daily_history
 
 
 @pytest.fixture()
@@ -82,6 +83,7 @@ def v4_client(tmp_path):
         "INSERT OR REPLACE INTO theme_members_cache (trade_date, theme_symbol, symbols_json) VALUES (?, ?, ?)",
         [latest_d, "THM_SEMI", json.dumps(["688256.SH", "688981.SH", "300502.SZ"])],
     )
+    seed_test_ashare_daily_history(db, symbol="600519.SH", name="贵州茅台", trading_days=260, base_price=1520.0)
 
     app = create_app()
     with TestClient(app) as c:

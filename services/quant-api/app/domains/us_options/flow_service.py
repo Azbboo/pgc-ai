@@ -5,13 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.domains.us_options.baseline_fixtures import build_baseline_chain, build_baseline_expirations
-from app.engines.us_options.flow_detector import OptionFlowEvent, detect_flow_from_snapshot_delta
+from app.engines.us_options.flow_detector import OptionFlowEvent
 from app.infra.redis_client import US_FLOW_CHANNEL, RedisRuntime, get_redis_runtime, us_flow_recent_key
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
-
-_STARTER_FLOW_SYMBOLS: tuple[str, ...] = ("NVDA", "SPY", "QQQ", "TSLA", "AAPL")
 
 
 def _normalize_flow_item(raw: dict[str, Any]) -> dict[str, Any]:
@@ -41,68 +38,6 @@ def _normalize_flow_item(raw: dict[str, Any]) -> dict[str, Any]:
         "flow_tag": str(raw.get("flow_tag") or "UNUSUAL_VOL"),
         "is_delayed": bool(raw.get("is_delayed", True)),
     }
-
-
-def _baseline_starter_flow() -> list[dict[str, Any]]:
-    """Compute deterministic baseline Starter snapshot-delta flow when Redis has no live worker events yet."""
-    collected: list[OptionFlowEvent] = []
-    for sym in _STARTER_FLOW_SYMBOLS:
-        exps = build_baseline_expirations(sym)
-        target_exp = next((e.expiration for e in exps if e.dte >= 3), exps[0].expiration)
-        cur_snap = build_baseline_chain(sym, target_exp)
-        prev_contracts: list[dict[str, Any]] = []
-        cur_contracts: list[dict[str, Any]] = []
-        for idx, c in enumerate([*cur_snap.calls, *cur_snap.puts]):
-            prev_vol = max(0, int(c.volume * 0.15)) if idx % 2 == 0 else c.volume
-            # Anchor last print to ask on ask-side flow bursts so BULLISH/BEARISH classification works naturally
-            last_px = c.ask if (idx % 2 == 0 and c.ask > 0) else c.last
-            prev_contracts.append(
-                {
-                    "option_symbol": c.occ_symbol,
-                    "underlying": c.underlying,
-                    "expiration": c.expiration,
-                    "strike": c.strike,
-                    "option_type": c.contract_type,
-                    "bid": c.bid,
-                    "ask": c.ask,
-                    "mid": c.mid,
-                    "last": c.last,
-                    "volume": prev_vol,
-                    "open_interest": c.open_interest,
-                    "iv": c.implied_volatility or 0.35,
-                    "is_delayed": True,
-                }
-            )
-            cur_contracts.append(
-                {
-                    "option_symbol": c.occ_symbol,
-                    "underlying": c.underlying,
-                    "expiration": c.expiration,
-                    "strike": c.strike,
-                    "option_type": c.contract_type,
-                    "bid": c.bid,
-                    "ask": c.ask,
-                    "mid": c.mid,
-                    "last": last_px,
-                    "volume": c.volume,
-                    "open_interest": c.open_interest,
-                    "iv": c.implied_volatility or 0.35,
-                    "as_of": cur_snap.as_of,
-                    "is_delayed": True,
-                }
-            )
-        events = detect_flow_from_snapshot_delta(
-            prev_contracts,
-            cur_contracts,
-            min_notional_usd=50_000.0,
-            min_delta_volume=20,
-            is_delayed=True,
-            ts=cur_snap.as_of,
-        )
-        collected.extend(events[:4])
-
-    collected.sort(key=lambda e: (e.notional_usd, e.option_symbol), reverse=True)
-    return [_normalize_flow_item(ev.model_dump()) for ev in collected]
 
 
 def record_flow_events(
@@ -158,7 +93,7 @@ def list_us_flow(
     if raw_items:
         events = [_normalize_flow_item(it) for it in raw_items if isinstance(it, dict)]
     else:
-        events = _baseline_starter_flow()
+        events = []
 
     ul_filter = underlying.strip().upper() if underlying and underlying.strip() else None
     sent_filter = sentiment.strip().upper() if sentiment and sentiment.strip() else None
@@ -180,10 +115,28 @@ def list_us_flow(
             continue
         filtered.append(ev)
 
-    any_delayed = any(ev.get("is_delayed", True) for ev in filtered) if filtered else True
+    if not filtered:
+        if not cfg.has_massive_api_key() and not raw_items:
+            return {
+                "events": [],
+                "is_delayed": False,
+                "delay_minutes": 0,
+                "source_mode": "unavailable",
+                "unavailable_reason": "missing_api_key",
+            }
+        return {
+            "events": [],
+            "is_delayed": True,
+            "delay_minutes": 15,
+            "source_mode": "starter_delayed",
+            "unavailable_reason": None,
+        }
+
+    any_delayed = any(ev.get("is_delayed", True) for ev in filtered)
     return {
         "events": filtered[: max(1, limit)],
         "is_delayed": any_delayed,
         "delay_minutes": 15 if any_delayed else 0,
         "source_mode": "starter_delayed" if any_delayed else "advanced_live",
+        "unavailable_reason": None,
     }

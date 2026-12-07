@@ -16,6 +16,7 @@ from app.domains.screener.service import (
     reanalyze_research_pool,
     remove_research_pool_entry,
 )
+from app.infra.redis_client import get_redis_runtime
 from app.services.research_pool_service import (
     add_and_analyze_pool,
     list_research_pool,
@@ -113,7 +114,17 @@ def screener_refresh(
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
-    res = ensure_screener_window(db, days=10, force=True)
+    if getattr(db, "read_only", False):
+        cmd = get_redis_runtime(settings).enqueue_worker_command("screener_refresh", {"days": 10})
+        res: dict[str, Any] = {
+            "synced": True,
+            "queued": True,
+            "action": "screener_refresh",
+            "command": cmd,
+            "message": "已通知后台服务立即刷新全市场行情快照",
+        }
+    else:
+        res = ensure_screener_window(db, days=10, force=True)
     write_audit_log(
         db,
         category="admin_action",

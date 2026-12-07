@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-SourceMode = Literal["starter_delayed", "advanced_live"]
+SourceMode = Literal["starter_delayed", "advanced_live", "unavailable"]
 
 
 class UsQuoteSnapshot(BaseModel):

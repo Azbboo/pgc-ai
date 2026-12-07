@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowLeft,
@@ -11,12 +11,14 @@ import {
   FolderPlus,
   Grid2x2,
   Plus,
+  RefreshCw,
   Sparkles,
   Star,
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, fmtRatio } from "@/lib/formatters";
+import { formatKlineStatusBadge, isAshareIntradayWindow } from "@/lib/klineHelpers";
 import { VIEW_LABELS } from "@/lib/routes";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
@@ -33,7 +35,6 @@ import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
 import { StockIntelTab } from "@/components/workstation/StockIntelTab";
 
 const PERIODS: Array<{ id: KlinePeriod; label: string }> = [
-  { id: "intraday", label: "分时" },
   { id: "day", label: "日K" },
   { id: "week", label: "周K" },
   { id: "month", label: "月K" },
@@ -87,40 +88,80 @@ export function StockQuickViewModal() {
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 
+  const effectivePeriod: KlinePeriod = klinePeriod === "intraday" ? "day" : klinePeriod;
+
   const [kdata, setKdata] = useState<UniversalKlineResponse | null>(null);
   const [markerData, setMarkerData] = useState<KlineMarkersPayload | null>(null);
   const [selectedMarker, setSelectedMarker] = useState<KlineMarkerItem | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [bgRefreshFailed, setBgRefreshFailed] = useState(false);
   const [pooling, setPooling] = useState(false);
+  const fetchSeqRef = useRef(0);
 
-  const sym = (quickViewSymbol || "").toUpperCase();
+  const sym = (kdata?.symbol || quickViewSymbol || "").toUpperCase();
   const inWatch = watchlistItems.some((w) => w.symbol === sym);
   const inPlan = sopPicks.includes(sym);
   const backLabel = VIEW_LABELS[activeView] || "上一页";
   const hasQueue = quickViewQueue.length > 1 && quickViewIndex >= 0;
   const currentQueueItem = hasQueue ? quickViewQueue[quickViewIndex] : null;
 
-  useEffect(() => {
-    if (!quickViewSymbol) return;
-    let alive = true;
-    setLoading(true);
-    setSelectedMarker(null);
-    api
-      .kline(quickViewSymbol, klinePeriod, klineRange)
-      .then((res) => {
-        if (alive) setKdata(res);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [quickViewSymbol, klinePeriod, klineRange]);
+  const loadQuickKline = useCallback(
+    async (opts?: { refresh?: boolean; background?: boolean }) => {
+      if (!quickViewSymbol) return;
+      const seq = ++fetchSeqRef.current;
+      const isBg = Boolean(opts?.background);
+      if (isBg) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+        setFetchError(null);
+        setBgRefreshFailed(false);
+        setSelectedMarker(null);
+      }
+      try {
+        const res = await api.kline(quickViewSymbol, effectivePeriod, klineRange, {
+          refresh: Boolean(opts?.refresh),
+        });
+        if (seq !== fetchSeqRef.current) return;
+        setKdata(res);
+        setFetchError(null);
+        setBgRefreshFailed(false);
+      } catch (err) {
+        if (seq !== fetchSeqRef.current) return;
+        if (isBg) {
+          setBgRefreshFailed(true);
+        } else {
+          setKdata(null);
+          setFetchError(err instanceof Error && err.message ? err.message : "行情拉取失败，请重试");
+        }
+      } finally {
+        if (seq === fetchSeqRef.current) {
+          if (isBg) setRefreshing(false);
+          else setLoading(false);
+        }
+      }
+    },
+    [quickViewSymbol, effectivePeriod, klineRange]
+  );
 
   useEffect(() => {
-    if (!quickViewSymbol || klinePeriod !== "day") {
+    void loadQuickKline();
+  }, [loadQuickKline]);
+
+  useEffect(() => {
+    if (!quickViewSymbol) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (!isAshareIntradayWindow()) return;
+      void loadQuickKline({ background: true });
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [quickViewSymbol, loadQuickKline]);
+
+  useEffect(() => {
+    if (!quickViewSymbol || effectivePeriod !== "day") {
       setMarkerData(null);
       return;
     }
@@ -132,7 +173,7 @@ export function StockQuickViewModal() {
     return () => {
       alive = false;
     };
-  }, [quickViewSymbol, klinePeriod, klineRange]);
+  }, [quickViewSymbol, effectivePeriod, klineRange]);
 
   const handleToggleWatch = useCallback(async () => {
     if (!sym) return;
@@ -252,6 +293,7 @@ export function StockQuickViewModal() {
   if (!quickViewSymbol) return null;
 
   const tick = liveTicks[sym];
+  const statusBadge = formatKlineStatusBadge(kdata, bgRefreshFailed);
   const livePrice = tick?.price ?? kdata?.quote.price ?? 0;
   const livePct = tick?.pct_chg ?? kdata?.quote.pctChg ?? 0;
   const trigPx = kdata ? Number((kdata.quote.ma5 * 0.99).toFixed(2)) : 0;
@@ -445,7 +487,7 @@ export function StockQuickViewModal() {
                         type="button"
                         onClick={() => setKlinePeriod(p.id)}
                         className={`rounded px-2 py-0.5 font-medium transition-colors ${
-                          klinePeriod === p.id
+                          effectivePeriod === p.id
                             ? "bg-panel font-semibold text-ink1"
                             : "text-ink2 hover:text-ink1"
                         }`}
@@ -455,24 +497,45 @@ export function StockQuickViewModal() {
                     ))}
                   </div>
 
-                  {klinePeriod !== "intraday" && (
-                    <div className="flex items-center gap-0.5 rounded bg-subtle p-0.5">
-                      {RANGES.map((r) => (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => setKlineRange(r.id)}
-                          className={`rounded px-1.5 py-0.5 text-[10.5px] transition-colors ${
-                            klineRange === r.id
-                              ? "bg-panel font-semibold text-optic"
-                              : "text-ink2 hover:text-ink1"
-                          }`}
-                        >
-                          {r.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <div className="flex items-center gap-0.5 rounded bg-subtle p-0.5">
+                    {RANGES.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setKlineRange(r.id)}
+                        className={`rounded px-1.5 py-0.5 text-[10.5px] transition-colors ${
+                          klineRange === r.id
+                            ? "bg-panel font-semibold text-optic"
+                            : "text-ink2 hover:text-ink1"
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <span
+                    className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                      statusBadge.tone === "live"
+                        ? "border-optic/45 bg-optic/10 text-optic"
+                        : statusBadge.tone === "closed"
+                        ? "border-hairline bg-subtle text-ink2"
+                        : statusBadge.tone === "warn"
+                        ? "border-gold/45 bg-gold/10 text-gold"
+                        : "border-hairline bg-subtle text-ink2/80"
+                    }`}
+                  >
+                    {statusBadge.text}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={loading || refreshing}
+                    onClick={() => void loadQuickKline({ refresh: true, background: Boolean(kdata) })}
+                    className="flex items-center gap-0.5 rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink2 hover:border-optic/60 hover:text-ink1 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-2.5 w-2.5 ${refreshing ? "animate-spin" : ""}`} />
+                    刷新
+                  </button>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1">
@@ -509,7 +572,7 @@ export function StockQuickViewModal() {
                   >
                     布林
                   </button>
-                  {klinePeriod === "day" && (
+                  {effectivePeriod === "day" && (
                     <button
                       type="button"
                       onClick={toggleKlineMarkers}
@@ -555,10 +618,24 @@ export function StockQuickViewModal() {
                       label={`正在加载 ${sym} 多周期 K 线与筹码分布`}
                     />
                   </div>
-                ) : kdata ? (
+                ) : fetchError && !kdata ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-ink2">
+                    <span className="font-semibold text-ink1">暂未获取到 {sym} K 线行情</span>
+                    <span className="text-[11px]">{fetchError}</span>
+                    <button
+                      type="button"
+                      onClick={() => void loadQuickKline({ refresh: true })}
+                      className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/15 px-3 py-1 font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      重新加载
+                    </button>
+                  </div>
+                ) : kdata && kdata.bars.length > 0 ? (
                   <>
                     <ProKlineChart
-                      period={klinePeriod}
+                      symbol={kdata.symbol}
+                      period={effectivePeriod}
                       bars={kdata.bars}
                       intradayBars={kdata.intraday_bars}
                       prevClose={kdata.quote.prevClose}
@@ -577,7 +654,7 @@ export function StockQuickViewModal() {
                       liveTick={tick}
                       onPickPrice={() => {}}
                     />
-                    {klinePeriod === "day" && showKlineMarkers && (
+                    {effectivePeriod === "day" && showKlineMarkers && (
                       <KlineMarkerCard
                         payload={markerData}
                         selectedMarker={selectedMarker}
@@ -586,8 +663,16 @@ export function StockQuickViewModal() {
                     )}
                   </>
                 ) : (
-                  <div className="flex h-full items-center justify-center text-xs text-ink2">
-                    暂无该标的 K 线行情数据
+                  <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-ink2">
+                    <span>暂无该标的真实 K 线行情数据</span>
+                    <button
+                      type="button"
+                      onClick={() => void loadQuickKline({ refresh: true })}
+                      className="inline-flex items-center gap-1 rounded border border-hairline bg-subtle px-2.5 py-1 text-[11px] text-ink1 hover:border-optic/60"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      刷新
+                    </button>
                   </div>
                 )}
               </div>

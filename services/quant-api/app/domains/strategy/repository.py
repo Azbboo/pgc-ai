@@ -274,6 +274,8 @@ def _persist_version_picks_and_outcomes(
     per_day_limit: int = 12,
 ) -> dict[str, Any]:
     """Backfill missing daily picks and refresh forward T+1/T+3/T+5 outcomes for a single strategy version."""
+    if getattr(db, "read_only", False):
+        return {"picks_written": 0, "outcomes_written": 0, "skipped": True}
     vid = version["version_id"]
     sid = version["strategy_id"]
     params = version["params"]

@@ -253,6 +253,10 @@ class DualLayerStorageClient:
         self.oltp = oltp_store
         self.db_path = getattr(olap_db, "db_path", None)
 
+    @property
+    def read_only(self) -> bool:
+        return bool(getattr(self.olap, "read_only", False))
+
     def _target(self, sql: str) -> Any:
         return self.oltp if classify_sql_layer(sql) == "oltp" else self.olap
 

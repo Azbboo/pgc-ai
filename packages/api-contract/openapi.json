@@ -5455,6 +5455,17 @@
             "default": "starter_delayed",
             "title": "Source Mode",
             "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
           }
         },
         "title": "UsFlowListResponse",
@@ -5588,6 +5599,17 @@
             "default": 0,
             "title": "Total Put Oi",
             "type": "integer"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
           },
           "underlying": {
             "title": "Underlying",
@@ -6205,6 +6227,17 @@
           "spot_price": {
             "title": "Spot Price",
             "type": "number"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
           },
           "underlying": {
             "title": "Underlying",
@@ -7058,6 +7091,17 @@
             "default": "",
             "title": "Timestamp Et",
             "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
           },
           "updated_ts_ms": {
             "default": 0,
@@ -11760,7 +11804,7 @@
     },
     "/api/v1/market/kline/{symbol}": {
       "get": {
-        "description": "Return multi-year intraday / daily / weekly / monthly K-line + MA5/10/20/60 + MACD + Chip Distribution for ANY stock.",
+        "description": "Return multi-year daily / weekly / monthly K-line + MA5/10/20/60 + MACD + Chip Distribution for ANY stock or index.",
         "operationId": "market_kline_api_v1_market_kline__symbol__get",
         "parameters": [
           {
@@ -11792,6 +11836,16 @@
               "pattern": "^(6m|1y|3y|all)$",
               "title": "Range",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
             }
           }
         ],

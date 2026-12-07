@@ -15,9 +15,9 @@ interface Props {
 }
 
 /**
- * Dual-Stock Normalized Intraday Relative-Strength Overlay (分时强弱同轴叠加曲线):
- * Plots Stock A (Red) vs Stock B (Sky Blue) on a shared 0%-origin percentage axis,
- * highlighting the live strength spread (剪刀差) so traders spot who ignited first and who is lagging.
+ * Dual-Stock Normalized Interval Relative-Strength Overlay (区间强弱同轴叠加曲线):
+ * Plots Stock A (Red) vs Stock B (Sky Blue) on a shared 0%-origin cumulative return axis
+ * over their aligned recent K-line bars, highlighting the live strength spread (剪刀差).
  */
 export function DualCompareOverlay({
   primary,
@@ -32,25 +32,32 @@ export function DualCompareOverlay({
   const hoverIdxRef = useRef<number | null>(null);
 
   const aligned = useMemo(() => {
-    const aBars = primary?.intraday_bars ?? [];
-    const bBars = secondary?.intraday_bars ?? [];
+    const aBars = (primary?.bars ?? []).slice(-60);
+    const bBars = (secondary?.bars ?? []).slice(-60);
     if (aBars.length === 0 || bBars.length === 0) return [];
-    const bMap = new Map(bBars.map((x) => [x.time, x]));
-    const rows: Array<{ time: string; aPct: number; bPct: number }> = [];
-    for (let i = 0; i < aBars.length; i++) {
-      const a = aBars[i];
-      const b = bMap.get(a.time) ?? bBars[Math.min(i, bBars.length - 1)];
-      if (!b) continue;
-      rows.push({
-        time: a.time,
-        aPct: Number.isFinite(a.pct) ? a.pct : 0,
-        bPct: Number.isFinite(b.pct) ? b.pct : 0,
-      });
+    const bMap = new Map(bBars.map((x) => [x.iso, x]));
+    const paired: Array<{ iso: string; aClose: number; bClose: number }> = [];
+    for (const a of aBars) {
+      const b = bMap.get(a.iso);
+      if (!b || a.c <= 0 || b.c <= 0) continue;
+      paired.push({ iso: a.iso, aClose: a.c, bClose: b.c });
     }
+    if (paired.length === 0) return [];
+    const baseA = paired[0].aClose;
+    const baseB = paired[0].bClose;
+    const rows = paired.map((p) => ({
+      time: p.iso.slice(5, 10),
+      aPct: Number((((p.aClose - baseA) / baseA) * 100).toFixed(2)),
+      bPct: Number((((p.bClose - baseB) / baseB) * 100).toFixed(2)),
+    }));
     if (rows.length > 0) {
       const last = rows[rows.length - 1];
-      if (primaryTick && Number.isFinite(primaryTick.pct_chg)) last.aPct = primaryTick.pct_chg;
-      if (secondaryTick && Number.isFinite(secondaryTick.pct_chg)) last.bPct = secondaryTick.pct_chg;
+      if (primaryTick && Number.isFinite(primaryTick.price) && primaryTick.price > 0 && baseA > 0) {
+        last.aPct = Number((((primaryTick.price - baseA) / baseA) * 100).toFixed(2));
+      }
+      if (secondaryTick && Number.isFinite(secondaryTick.price) && secondaryTick.price > 0 && baseB > 0) {
+        last.bPct = Number((((secondaryTick.price - baseB) / baseB) * 100).toFixed(2));
+      }
     }
     return rows;
   }, [primary, secondary, primaryTick, secondaryTick]);
@@ -251,7 +258,7 @@ export function DualCompareOverlay({
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex items-center gap-1 font-bold text-ink1">
             <Scale className="h-3.5 w-3.5 text-gold" />
-            分时强弱同轴对比（谁先点火 · 谁是真龙）
+            区间强弱同轴叠加（谁先走强 · 谁是真龙）
           </span>
           <span className="flex items-center gap-1 text-up">
             <span className="h-2 w-2 rounded-full bg-up" />
@@ -284,7 +291,7 @@ export function DualCompareOverlay({
       <div ref={hostRef} className="relative h-[108px] w-full">
         {aligned.length === 0 ? (
           <div className="flex h-full items-center justify-center text-[11px] text-ink2">
-            正在对齐两只股票的分时强弱曲线...
+            正在对齐两只股票的区间强弱曲线...
           </div>
         ) : (
           <canvas ref={canvasRef} className="h-full w-full cursor-crosshair" />

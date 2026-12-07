@@ -29,6 +29,8 @@ from app.infra.redis_keys import (
     US_ALL_CHANNELS,
     US_FLOW_CHANNEL,
     US_TICK_CHANNEL,
+    WORKER_COMMAND_QUEUE_KEY,
+    WORKER_COMMANDS_CHANNEL,
     entitlement_cache_key,
     llm_day_quota_key,
     llm_guest_quota_key,
@@ -57,6 +59,8 @@ __all__ = [
     "US_ALL_CHANNELS",
     "US_FLOW_CHANNEL",
     "US_TICK_CHANNEL",
+    "WORKER_COMMANDS_CHANNEL",
+    "WORKER_COMMAND_QUEUE_KEY",
     "RedisRuntime",
     "entitlement_cache_key",
     "get_redis_runtime",
@@ -253,16 +257,18 @@ class RedisRuntime(RedisSecurityOpsMixin):
         ttl_seconds: float = 60.0,
         lock_timeout_seconds: float = 15.0,
         lock_key: str | None = None,
+        cache_predicate: Callable[[Any], bool] | None = None,
     ) -> T:
         """Coalesce concurrent cold misses for `key` into a single upstream call."""
+        should_cache = cache_predicate or (lambda v: v is not None)
         cached = self.get_json(key)
-        if cached is not None:
+        if cached is not None and should_cache(cached):
             return cached
 
         local_lock = self._get_key_lock(key)
         with local_lock:
             cached = self.get_json(key)
-            if cached is not None:
+            if cached is not None and should_cache(cached):
                 return cached
 
             if self._sync_client is not None:
@@ -286,14 +292,15 @@ class RedisRuntime(RedisSecurityOpsMixin):
                                 break
                             time.sleep(0.05)
                             cached = self.get_json(key)
-                            if cached is not None:
+                            if cached is not None and should_cache(cached):
                                 return cached
                     except redis.RedisError:
                         redis_failed = True
 
                     if not redis_failed:
                         val = loader()
-                        self.set_json(key, val, ttl_seconds=ttl_seconds)
+                        if should_cache(val):
+                            self.set_json(key, val, ttl_seconds=ttl_seconds)
                         return val
                 finally:
                     if acquired:
@@ -306,7 +313,8 @@ class RedisRuntime(RedisSecurityOpsMixin):
                             pass
 
             val = loader()
-            self.set_json(key, val, ttl_seconds=ttl_seconds)
+            if should_cache(val):
+                self.set_json(key, val, ttl_seconds=ttl_seconds)
             return val
 
     # --- 3. Fixed/Sliding-Window Quota & Rate Limiter ---
@@ -374,6 +382,50 @@ class RedisRuntime(RedisSecurityOpsMixin):
             except Exception:
                 pass
         return delivered
+
+    def enqueue_worker_command(self, action: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Queue a manual sync/refresh command for `quant-worker` via Redis list + Pub/Sub."""
+        msg = {"action": action, **(payload or {}), "queued_at": time.time()}
+        raw = json.dumps(msg, ensure_ascii=False)
+        if self._sync_client is not None:
+            try:
+                self._sync_client.rpush(WORKER_COMMAND_QUEUE_KEY, raw)
+                self._sync_client.ltrim(WORKER_COMMAND_QUEUE_KEY, -64, -1)
+            except Exception:
+                pass
+        else:
+            with self._mem_lock:
+                _, items = self._mem_lists.get(WORKER_COMMAND_QUEUE_KEY, (0.0, []))
+                self._mem_lists[WORKER_COMMAND_QUEUE_KEY] = (time.time() + 3600.0, [*items, raw][-64:])
+        self.publish_event(msg, channel=WORKER_COMMANDS_CHANNEL)
+        return msg
+
+    def pop_worker_command(self, timeout_seconds: float = 1.0) -> dict[str, Any] | None:
+        """Pop the next queued worker command if available."""
+        if self._sync_client is not None:
+            try:
+                if timeout_seconds > 0:
+                    item = self._sync_client.blpop([WORKER_COMMAND_QUEUE_KEY], timeout=max(1, int(timeout_seconds)))
+                    if item and len(item) == 2:
+                        return json.loads(item[1])
+                else:
+                    raw = self._sync_client.lpop(WORKER_COMMAND_QUEUE_KEY)
+                    if raw:
+                        return json.loads(raw)
+                return None
+            except Exception:
+                return None
+        with self._mem_lock:
+            entry = self._mem_lists.get(WORKER_COMMAND_QUEUE_KEY)
+            if not entry or not entry[1]:
+                return None
+            exp_ts, items = entry
+            if time.time() > exp_ts:
+                self._mem_lists.pop(WORKER_COMMAND_QUEUE_KEY, None)
+                return None
+            raw = items.pop(0)
+            self._mem_lists[WORKER_COMMAND_QUEUE_KEY] = (exp_ts, items)
+            return json.loads(raw)
 
     async def subscribe_events(
         self,

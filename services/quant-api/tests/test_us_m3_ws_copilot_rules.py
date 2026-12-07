@@ -26,7 +26,8 @@ from app.domains.us_options.rules_service import evaluate_us_monitor_rules
 from app.infra.redis_client import US_ALERT_CHANNEL, get_redis_runtime
 from app.main import create_app
 from app.storage.duckdb_client import get_db, reset_db_singleton
-from app.storage.us_duckdb_client import UsDuckDBClient
+from app.storage.us_duckdb_client import UsDuckDBClient, reset_us_duckdb_singleton
+from tests._us_test_helpers import seed_test_us_symbol
 
 
 @pytest.fixture()
@@ -39,9 +40,12 @@ def m3_ws_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("ENABLE_EMBEDDED_SCHEDULERS", "false")
     cfg_mod.get_settings.cache_clear()
     reset_db_singleton(None)
+    reset_us_duckdb_singleton(None)
+    seed_test_us_symbol(tmp_path / "us_ws.duckdb", tmp_path / "us_parquet", "NVDA")
     app = create_app()
     with TestClient(app) as client:
         yield client
+    reset_us_duckdb_singleton(None)
     reset_db_singleton(None)
     cfg_mod.get_settings.cache_clear()
 

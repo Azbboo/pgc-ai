@@ -147,7 +147,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
       pickMode: null,
     });
   },
-  setKlinePeriod: (p) => set({ klinePeriod: p }),
+  setKlinePeriod: (p) => set({ klinePeriod: p === "intraday" ? "day" : p }),
   setKlineRange: (r) => set({ klineRange: r }),
   setSubIndicator: (s) => set({ subIndicator: s }),
   toggleMA: () => set((st) => ({ showMA: !st.showMA })),

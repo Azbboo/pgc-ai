@@ -11,6 +11,8 @@ from app.auth.security import AuthUser, require_admin
 from app.config import Settings, get_settings
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.market.broken_board_rebound import get_broken_board_auction_scan
+from app.domains.market.directory_service import get_stock_directory_count
+from app.infra.redis_client import get_redis_runtime
 from app.services.creative_analytics_service import (
     get_drill_pack,
     get_stock_kline_markers,
@@ -47,7 +49,19 @@ def market_sync_directory(
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
-    res = sync_full_ashare_directory(db)
+    if getattr(db, "read_only", False):
+        cmd = get_redis_runtime(settings).enqueue_worker_command("sync_directory")
+        res: dict[str, Any] = {
+            "status": "queued",
+            "queued": True,
+            "source": "worker_queue",
+            "action": "sync_directory",
+            "count": get_stock_directory_count(db),
+            "command": cmd,
+            "message": "已通知后台同步服务更新证券目录",
+        }
+    else:
+        res = sync_full_ashare_directory(db)
     write_audit_log(
         db,
         category="admin_action",
@@ -69,10 +83,11 @@ def market_kline(
     symbol: str,
     period: str = Query(default="day", pattern="^(intraday|day|week|month)$"),
     range: str = Query(default="1y", pattern="^(6m|1y|3y|all)$"),
+    refresh: bool = Query(default=False),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return multi-year intraday / daily / weekly / monthly K-line + MA5/10/20/60 + MACD + Chip Distribution for ANY stock."""
-    return get_universal_kline(db, symbol=symbol, period=period, range_key=range)
+    """Return multi-year daily / weekly / monthly K-line + MA5/10/20/60 + MACD + Chip Distribution for ANY stock or index."""
+    return get_universal_kline(db, symbol=symbol, period=period, range_key=range, force_refresh=refresh)
 
 
 @router.get("/index-history")

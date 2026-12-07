@@ -121,6 +121,11 @@ def _normalize_ticker(raw: str) -> str:
     return clean
 
 
+def _massive_api_ticker(ticker: str) -> str:
+    """Map index strip symbols (e.g., VIX) to Massive/Polygon index ticker prefix `I:`."""
+    return "I:VIX" if ticker == "VIX" else ticker
+
+
 def _extract_underlying_from_occ(occ_symbol: str) -> str:
     s = occ_symbol.strip().upper()
     if s.startswith("O:"):
@@ -326,15 +331,20 @@ class MassiveAdapter(USMarketAdapter):
 
     def get_underlying_quote(self, symbol: str) -> UsQuoteSnapshot:
         ticker = _normalize_ticker(symbol)
+        api_ticker = _massive_api_ticker(ticker)
         base = self.settings.massive_base_url.rstrip("/")
-        snap_url = f"{base}/v2/snapshot/locale/us/markets/stocks/tickers/{ticker}"
+        if api_ticker.startswith("I:"):
+            prev_url = f"{base}/v2/aggs/ticker/{api_ticker}/prev"
+            prev_body = self._request_json(prev_url, params={"adjusted": "true"}, operation="get_underlying_quote_prev")
+            return self._parse_prev_aggs_quote(ticker, prev_body, force_delayed=self.is_delayed)
+        snap_url = f"{base}/v2/snapshot/locale/us/markets/stocks/tickers/{api_ticker}"
 
         body: dict[str, Any] | None = None
         try:
             body = self._request_json(snap_url, operation="get_underlying_quote")
         except MassiveForbiddenError:
             # Starter / options-only tier may reject stock snapshot; fallback to prev-day aggregate.
-            prev_url = f"{base}/v2/aggs/ticker/{ticker}/prev"
+            prev_url = f"{base}/v2/aggs/ticker/{api_ticker}/prev"
             body = self._request_json(prev_url, params={"adjusted": "true"}, operation="get_underlying_quote_prev")
             return self._parse_prev_aggs_quote(ticker, body, force_delayed=True)
 
@@ -343,7 +353,7 @@ class MassiveAdapter(USMarketAdapter):
             return self._parse_snapshot_quote(ticker, ticker_obj, body)
 
         # Fallback if snapshot wrapper lacks ticker payload
-        prev_url = f"{base}/v2/aggs/ticker/{ticker}/prev"
+        prev_url = f"{base}/v2/aggs/ticker/{api_ticker}/prev"
         prev_body = self._request_json(prev_url, params={"adjusted": "true"}, operation="get_underlying_quote_prev")
         return self._parse_prev_aggs_quote(ticker, prev_body, force_delayed=self.is_delayed)
 
@@ -441,6 +451,7 @@ class MassiveAdapter(USMarketAdapter):
 
     def get_underlying_bars(self, symbol: str, period: str = "day", limit: int = 120) -> list[UsBar]:
         ticker = _normalize_ticker(symbol)
+        api_ticker = _massive_api_ticker(ticker)
         p_norm = period.strip().lower()
         if p_norm in ("day", "daily", "1d"):
             mult, timespan, lookback_days = 1, "day", max(30, limit * 2)
@@ -456,14 +467,14 @@ class MassiveAdapter(USMarketAdapter):
         today_ny = datetime.now(_NY_TZ).date()
         start_ny = today_ny - timedelta(days=lookback_days)
         base = self.settings.massive_base_url.rstrip("/")
-        url = f"{base}/v2/aggs/ticker/{ticker}/range/{mult}/{timespan}/{start_ny.isoformat()}/{today_ny.isoformat()}"
+        url = f"{base}/v2/aggs/ticker/{api_ticker}/range/{mult}/{timespan}/{start_ny.isoformat()}/{today_ny.isoformat()}"
         body = self._request_json(
             url,
-            params={"adjusted": "true", "sort": "asc", "limit": max(1, min(5000, int(limit)))},
+            params={"adjusted": "true", "sort": "desc", "limit": max(1, min(5000, int(limit)))},
             operation="get_underlying_bars",
         )
-        bars: list[UsBar] = []
-        for item in body.get("results") or []:
+        pairs: list[tuple[int, UsBar]] = []
+        for idx, item in enumerate(body.get("results") or []):
             if not isinstance(item, dict):
                 continue
             ts_et, ts_ms = _epoch_to_et_str(item.get("t"))
@@ -471,19 +482,24 @@ class MassiveAdapter(USMarketAdapter):
                 ts_label = datetime.fromtimestamp(ts_ms / 1000.0, tz=UTC).astimezone(_NY_TZ).date().isoformat()
             else:
                 ts_label = ts_et
-            bars.append(
-                UsBar(
-                    timestamp=ts_label,
-                    open=_safe_float(item.get("o"), 0.0),
-                    high=_safe_float(item.get("h"), 0.0),
-                    low=_safe_float(item.get("l"), 0.0),
-                    close=_safe_float(item.get("c"), 0.0),
-                    volume=_safe_int(item.get("v"), 0),
-                    vwap=_safe_opt_float(item.get("vw")),
-                    transactions=_safe_int(item.get("n"), 0),
+            sort_key = ts_ms if ts_ms > 0 else idx
+            pairs.append(
+                (
+                    sort_key,
+                    UsBar(
+                        timestamp=ts_label,
+                        open=_safe_float(item.get("o"), 0.0),
+                        high=_safe_float(item.get("h"), 0.0),
+                        low=_safe_float(item.get("l"), 0.0),
+                        close=_safe_float(item.get("c"), 0.0),
+                        volume=_safe_int(item.get("v"), 0),
+                        vwap=_safe_opt_float(item.get("vw")),
+                        transactions=_safe_int(item.get("n"), 0),
+                    ),
                 )
             )
-        return bars[-limit:]
+        pairs.sort(key=lambda p: p[0])
+        return [bar for _, bar in pairs][-limit:]
 
     def get_option_expirations(self, underlying: str) -> list[UsExpirationMeta]:
         ul = _normalize_ticker(underlying)

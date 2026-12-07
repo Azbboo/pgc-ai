@@ -11,6 +11,7 @@ import argparse
 import logging
 import signal
 import threading
+import time
 from typing import Any
 
 from worker.agent_scheduler import UnifiedAgentScheduler, run_agent_slot_sync
@@ -23,13 +24,73 @@ from worker.strategy_scheduler import build_strategy_scheduler, run_strategy_ver
 ensure_quant_api_importable()
 
 from app.config import Settings, get_settings  # noqa: E402
+from app.connectors.sync_meoz_daily import sync_rolling_20d_from_meoz  # noqa: E402
+from app.domains.market.directory_service import (  # noqa: E402
+    repair_misclassified_bse_symbols,
+    sync_full_ashare_directory,
+)
+from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime  # noqa: E402
+from app.services.intel_service import sync_intraday_intel, sync_postmarket_intel  # noqa: E402
+from app.services.strategy_evolution_service import sync_and_verify_strategy_arena  # noqa: E402
 from app.storage.duckdb_client import DuckDBClient, init_db_for_settings  # noqa: E402
+from app.storage.snapshot_publisher import publish_duckdb_snapshot  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("pgc.worker.main")
+
+
+def _handle_worker_command(
+    cmd: dict[str, Any],
+    db: DuckDBClient,
+    api_settings: Settings,
+    worker_settings: WorkerSettings,
+) -> None:
+    action = str(cmd.get("action") or "").strip().lower()
+    publish_path = worker_settings.duckdb_publish_path.strip()
+    rt = get_redis_runtime(api_settings)
+    try:
+        if action == "sync_directory":
+            sync_full_ashare_directory(db, settings=api_settings)
+        elif action == "screener_refresh":
+            days = int(cmd.get("days") or worker_settings.screener_window_days)
+            run_market_ingest_once(
+                db,
+                api_settings,
+                screener_days=days,
+                force=True,
+                publish_path=publish_path,
+            )
+            return
+        elif action == "intel_refresh":
+            mode = str(cmd.get("mode") or "intraday")
+            if mode == "intraday":
+                sync_intraday_intel(db, settings=api_settings, force=True)
+            else:
+                sync_postmarket_intel(db, settings=api_settings, trade_date=cmd.get("trade_date"), force=True)
+        elif action == "full_sync":
+            sync_rolling_20d_from_meoz(db=db, settings=api_settings)
+        elif action == "strategy_evolution":
+            sync_and_verify_strategy_arena(
+                db,
+                days=int(cmd.get("days") or 45),
+                run_evolution=True,
+                force_rescan=bool(cmd.get("force_rescan", False)),
+                hydrate_remote=bool(cmd.get("hydrate_remote", True)),
+                settings=api_settings,
+            )
+        else:
+            logger.warning("Unknown worker command ignored: %s", action)
+            return
+
+        if publish_path:
+            publish_duckdb_snapshot(db, publish_path)
+        rt.publish_event({"type": "snapshot_updated", "action": action}, channel=INTRADAY_EVENTS_CHANNEL)
+        logger.info("Executed worker command: %s", action)
+    except Exception as exc:
+        logger.warning("Worker command %s failed: %s", action, exc)
 
 
 def run_once(
@@ -39,11 +100,14 @@ def run_once(
 ) -> dict[str, Any]:
     """Execute one coordinated pass across enabled worker modules."""
     summary: dict[str, Any] = {}
+    summary["bse_repair"] = repair_misclassified_bse_symbols(db)
+    publish_path = worker_settings.duckdb_publish_path.strip()
     if worker_settings.enable_market_ingestor:
         summary["market"] = run_market_ingest_once(
             db,
             api_settings,
             screener_days=worker_settings.screener_window_days,
+            publish_path=publish_path,
         )
     if worker_settings.enable_intel_scheduler:
         summary["intel"] = run_intel_sync_once(db, api_settings)
@@ -55,6 +119,8 @@ def run_once(
         summary["agent_settlement"] = run_agent_slot_sync(
             db, api_settings, slot_kind="POSTMARKET_1525", offline_only=not api_settings.has_meoz_api_key()
         )
+    if publish_path:
+        summary["snapshot_published"] = publish_duckdb_snapshot(db, publish_path)
     return summary
 
 
@@ -65,6 +131,7 @@ def run_daemon(
 ) -> None:
     """Run background schedulers in a single standalone worker process until signaled."""
     stop_event = threading.Event()
+    publish_path = worker_settings.duckdb_publish_path.strip()
 
     def _handle_stop(signum: int, _frame: Any) -> None:
         logger.info("Received signal %s; shutting down quant-worker gracefully...", signum)
@@ -77,11 +144,18 @@ def run_daemon(
     strategy_sched = None
     agent_sched = None
     try:
+        repaired = repair_misclassified_bse_symbols(db)
+        if any(v > 0 for v in repaired.values() if isinstance(v, int)):
+            logger.info("Repaired historical BSE/B-share symbol suffixes: %s", repaired)
+        if publish_path:
+            publish_duckdb_snapshot(db, publish_path)
+
         if worker_settings.enable_market_ingestor:
             run_market_ingest_once(
                 db,
                 api_settings,
                 screener_days=worker_settings.screener_window_days,
+                publish_path=publish_path,
             )
         if api_settings.has_meoz_api_key():
             if worker_settings.enable_intel_scheduler:
@@ -96,16 +170,36 @@ def run_daemon(
             agent_sched = UnifiedAgentScheduler(db, api_settings)
             agent_sched.start()
 
-        logger.info("PGC-AI quant-worker started (poll=%ss).", worker_settings.market_poll_seconds)
-        while not stop_event.wait(timeout=worker_settings.market_poll_seconds):
-            if worker_settings.enable_market_ingestor:
-                run_market_ingest_once(
-                    db,
-                    api_settings,
-                    screener_days=worker_settings.screener_window_days,
-                )
-            if worker_settings.enable_rule_evaluator:
-                evaluate_all_active_rules_from_latest_snapshot(db)
+        rt = get_redis_runtime(api_settings)
+        logger.info("PGC-AI quant-worker started (poll=%ss, publish=%s).", worker_settings.market_poll_seconds, publish_path or "disabled")
+        last_poll_ts = time.monotonic()
+        last_pub_ts = time.monotonic()
+        while not stop_event.is_set():
+            pop_t0 = time.monotonic()
+            cmd = rt.pop_worker_command(timeout_seconds=1.0)
+            if cmd:
+                _handle_worker_command(cmd, db, api_settings, worker_settings)
+                last_pub_ts = time.monotonic()
+                continue
+            if (time.monotonic() - pop_t0) < 0.5 and stop_event.wait(timeout=1.0):
+                break
+
+            now_m = time.monotonic()
+            if (now_m - last_poll_ts) >= worker_settings.market_poll_seconds:
+                last_poll_ts = now_m
+                if worker_settings.enable_market_ingestor:
+                    run_market_ingest_once(
+                        db,
+                        api_settings,
+                        screener_days=worker_settings.screener_window_days,
+                        publish_path=publish_path,
+                    )
+                    last_pub_ts = time.monotonic()
+                if worker_settings.enable_rule_evaluator:
+                    evaluate_all_active_rules_from_latest_snapshot(db)
+            elif publish_path and (now_m - last_pub_ts) >= 60.0:
+                publish_duckdb_snapshot(db, publish_path)
+                last_pub_ts = now_m
     finally:
         if intel_sched is not None:
             intel_sched.stop()

@@ -20,6 +20,7 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from app.auth.security import ACCESS_COOKIE_NAME, verify_token_session
 from app.config import get_settings
 from app.domains.audit.presence import record_user_activity
+from app.domains.market.directory_service import normalize_symbol
 from app.infra.redis_client import CONTROL_EVENTS_CHANNEL, INTRADAY_EVENTS_CHANNEL, get_redis_runtime
 from app.services.agent_service import _quant_sentinel_fallback
 from app.services.monitor_service import evaluate_rules_for_ticks
@@ -45,31 +46,86 @@ def _detect_ashare_session() -> dict[str, str]:
     return {"session": "POST_MARKET", "label": "盘后·收盘快照"}
 
 
-def _load_real_snapshot_feed(db: Any, user_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load real stored quotes & anomaly flashes without fabricating prices or leaking demo user data."""
+def _collect_user_oltp_symbols(db: Any, user_id: str) -> list[str]:
+    """Load user's CN_A watchlist, research pool & monitor rule symbols purely from OLTP."""
+    if not user_id:
+        return []
+    seen: list[str] = []
+    seen_set: set[str] = set()
+    queries = (
+        (
+            "SELECT symbol FROM user_watchlists WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'",
+            [user_id],
+        ),
+        ("SELECT symbol FROM user_research_pool WHERE user_id = ?", [user_id]),
+        (
+            "SELECT symbol FROM monitor_rules WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'",
+            [user_id],
+        ),
+    )
+    for sql, params in queries:
+        for row in db.fetchall_dicts(sql, params):
+            sym = normalize_symbol(str(row.get("symbol") or ""))
+            if sym and sym not in seen_set:
+                seen_set.add(sym)
+                seen.append(sym)
+    return seen
+
+
+def _build_tick_items(quotes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    ticks: list[dict[str, Any]] = []
+    tick_map: dict[str, dict[str, Any]] = {}
+    for q in quotes:
+        px = safe_float(q.get("close"), 0.0)
+        if px <= 0:
+            continue
+        sym = str(q["symbol"]).upper()
+        real_close = round(px, 2)
+        real_pct = round(safe_float(q.get("pct_chg"), 0.0), 2)
+        tick_obj = {
+            "symbol": sym,
+            "price": real_close,
+            "pct_chg": real_pct,
+            "vwap": real_close,
+            "is_snapshot": True,
+        }
+        ticks.append(tick_obj)
+        tick_map[sym] = tick_obj
+    return ticks, tick_map
+
+
+def _load_real_snapshot_feed(
+    db: Any,
+    user_id: str,
+    subscribed_symbols: list[str] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load real stored quotes & anomaly flashes without hybrid SQL or fabricating prices."""
+    target_syms: list[str] = []
+    target_set: set[str] = set()
+    for s in subscribed_symbols or []:
+        norm = normalize_symbol(s)
+        if norm and norm not in target_set:
+            target_set.add(norm)
+            target_syms.append(norm)
+    for s in _collect_user_oltp_symbols(db, user_id):
+        if s not in target_set:
+            target_set.add(s)
+            target_syms.append(s)
+    target_syms = target_syms[:80]
+
     snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
     if snap_td is not None:
         snap_str = str(snap_td)
-        if user_id:
+        if target_syms:
+            ph = ",".join(["?"] * len(target_syms))
             quotes = db.fetchall_dicts(
-                """
-                SELECT s.symbol, s.name, s.close, s.prev_close, s.pct_chg
-                FROM screener_daily_snapshot s
-                WHERE s.trade_date = ?
-                  AND (
-                    UPPER(s.symbol) IN (
-                        SELECT UPPER(symbol) FROM user_watchlists
-                        WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'
-                    )
-                    OR UPPER(s.symbol) IN (SELECT UPPER(symbol) FROM user_research_pool WHERE user_id = ?)
-                    OR UPPER(s.symbol) IN (
-                        SELECT UPPER(symbol) FROM monitor_rules
-                        WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'
-                    )
-                  )
-                LIMIT 60
+                f"""
+                SELECT symbol, name, close, prev_close, pct_chg
+                FROM screener_daily_snapshot
+                WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
+                LIMIT 80
                 """,
-                [snap_str, user_id, user_id, user_id],
+                [snap_str, *target_syms],
             )
         else:
             quotes = db.fetchall_dicts(
@@ -139,6 +195,7 @@ async def _pubsub_forwarder(
     effective_uid: str,
     effective_sid: str,
     force_closed: asyncio.Event,
+    snapshot_dirty: asyncio.Event,
 ) -> None:
     """Forward intraday Pub/Sub events and immediate `force_logout` control frames."""
     rt = get_redis_runtime(get_settings())
@@ -161,6 +218,9 @@ async def _pubsub_forwarder(
                         pass
                     force_closed.set()
                     return
+            continue
+        if event.get("type") == "snapshot_updated":
+            snapshot_dirty.set()
             continue
         target_uid = event.get("target_user_id")
         if target_uid and str(target_uid) != effective_uid:
@@ -207,10 +267,12 @@ async def intraday_flash_ws(
         }
     )
 
-    quotes, flashes = _load_real_snapshot_feed(db, effective_uid)
+    subscribed_symbols: list[str] = []
+    quotes, flashes = _load_real_snapshot_feed(db, effective_uid, subscribed_symbols)
     force_closed = asyncio.Event()
+    snapshot_dirty = asyncio.Event()
     pubsub_task = asyncio.create_task(
-        _pubsub_forwarder(websocket, effective_uid, effective_sid, force_closed)
+        _pubsub_forwarder(websocket, effective_uid, effective_sid, force_closed, snapshot_dirty)
     )
     step = 0
     rules_evaluated_once = False
@@ -218,8 +280,9 @@ async def intraday_flash_ws(
         while not force_closed.is_set():
             receive_task = asyncio.create_task(websocket.receive_text())
             close_task = asyncio.create_task(force_closed.wait())
+            snap_task = asyncio.create_task(snapshot_dirty.wait())
             done, pending = await asyncio.wait(
-                {receive_task, close_task},
+                {receive_task, close_task, snap_task},
                 timeout=4.0,
                 return_when=asyncio.FIRST_COMPLETED,
             )
@@ -237,6 +300,12 @@ async def intraday_flash_ws(
             if force_closed.is_set() or close_task in done:
                 return
 
+            force_push_ticks = False
+            if snap_task in done and snapshot_dirty.is_set():
+                snapshot_dirty.clear()
+                quotes, flashes = _load_real_snapshot_feed(db, effective_uid, subscribed_symbols)
+                force_push_ticks = True
+
             if receive_task in done:
                 try:
                     raw_msg = receive_task.result()
@@ -246,7 +315,15 @@ async def intraday_flash_ws(
                             record_user_activity(db, effective_uid, rt=rt, settings=settings)
                         await websocket.send_json({"type": "pong", "ts": datetime.now(UTC).isoformat()})
                         continue
-                    if msg.get("type") in ("set_replay", "set_simulate"):
+                    if msg.get("type") == "subscribe":
+                        raw_syms = msg.get("symbols") or []
+                        if isinstance(raw_syms, list):
+                            subscribed_symbols = [
+                                s for s in (normalize_symbol(str(x)) for x in raw_syms) if s
+                            ][:20]
+                            quotes, flashes = _load_real_snapshot_feed(db, effective_uid, subscribed_symbols)
+                            force_push_ticks = True
+                    elif msg.get("type") in ("set_replay", "set_simulate"):
                         replay = bool(msg.get("replay", False))
                         await websocket.send_json(
                             {
@@ -260,24 +337,9 @@ async def intraday_flash_ws(
                 except json.JSONDecodeError:
                     pass
 
-            # Strictly anchor ticks to real stored prices (zero synthetic sine-wave distortion)
-            ticks: list[dict[str, Any]] = []
-            tick_map: dict[str, dict[str, Any]] = {}
-            for q in quotes:
-                sym = str(q["symbol"]).upper()
-                real_close = round(max(0.01, safe_float(q["close"], 0.0)), 2)
-                real_pct = round(safe_float(q.get("pct_chg"), 0.0), 2)
-                tick_obj = {
-                    "symbol": sym,
-                    "price": real_close,
-                    "pct_chg": real_pct,
-                    "vwap": real_close,
-                    "is_snapshot": True,
-                }
-                ticks.append(tick_obj)
-                tick_map[sym] = tick_obj
+            ticks, tick_map = _build_tick_items(quotes)
 
-            if ticks and step == 0:
+            if ticks and (step == 0 or force_push_ticks):
                 await websocket.send_json(
                     {
                         "type": "vwap_tick",

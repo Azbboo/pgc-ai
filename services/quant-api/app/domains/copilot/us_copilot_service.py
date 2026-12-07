@@ -11,6 +11,7 @@ from typing import Any
 
 import certifi
 import httpx
+from fastapi import HTTPException
 
 from app.config import Settings, get_settings
 from app.domains.admin.ai_usage_service import record_ai_usage_event
@@ -253,6 +254,12 @@ def _quant_strategy_draft_fallback(
         market_view = "温和看跌" if is_bearish else "温和看涨"
         legs = [_build_leg_draft(puts[len(puts) // 2], "BUY" if is_bearish else "SELL", 1, dte)]
 
+    if not legs:
+        raise HTTPException(
+            status_code=503,
+            detail="当前暂无可用美股期权链数据，无法生成策略草案，请先配置或刷新行情数据源",
+        )
+
     grid = [round(spot * (0.75 + 0.025 * i), 2) for i in range(21)]
     sim = simulate_strategy_payoff(
         [
@@ -387,6 +394,11 @@ async def run_us_copilot_strategy_draft(
         exps = ctx.get("expirations") or []
         target_exp = next((e["expiration"] for e in exps if int(e.get("dte", 0)) >= 3), exps[0]["expiration"] if exps else None)
         chain = get_us_option_chain(db, sym, expiration=target_exp, settings=cfg, rt=rt, us_db=us_db)
+        if not (chain.get("calls") or []) and not (chain.get("puts") or []):
+            raise HTTPException(
+                status_code=503,
+                detail="当前暂无可用美股期权链数据，无法生成策略草案，请先配置或刷新行情数据源",
+            )
         budget = _extract_budget_usd(prompt, max_loss_usd)
 
         draft: OptionStrategyDraft | None = None

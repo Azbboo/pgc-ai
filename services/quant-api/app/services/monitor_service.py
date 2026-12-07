@@ -51,19 +51,53 @@ def ensure_demo_monitor_rules(db: DuckDBClient, user_id: str) -> None:
 
 def list_monitor_rules(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
     ensure_demo_monitor_rules(db, user_id)
-    latest_td = str(db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes") or "2026-11-27")
-    rows = db.fetchall_dicts(
+    rule_rows = db.fetchall_dicts(
         """
-        SELECT r.rule_id, r.symbol, r.name, r.rule_type, r.threshold, r.note,
-               r.enabled, r.last_triggered_at, r.created_at,
-               q.close AS live_price, q.pct_chg AS live_pct, q.vol_mult_5d AS live_vol
-        FROM monitor_rules r
-        LEFT JOIN daily_quotes q ON UPPER(q.symbol) = UPPER(r.symbol) AND q.trade_date = ?
-        WHERE r.user_id = ? AND COALESCE(r.market, 'CN_A') = 'CN_A'
-        ORDER BY r.created_at DESC, r.rule_id DESC
+        SELECT rule_id, symbol, name, rule_type, threshold, note,
+               enabled, last_triggered_at, created_at
+        FROM monitor_rules
+        WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'
+        ORDER BY created_at DESC, rule_id DESC
         """,
-        [latest_td, user_id],
+        [user_id],
     )
+    quote_map: dict[str, dict[str, Any]] = {}
+    if rule_rows:
+        sym_list = list(dict.fromkeys(str(r["symbol"]).upper() for r in rule_rows if r.get("symbol")))
+        if sym_list:
+            ph = ",".join(["?"] * len(sym_list))
+            snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
+            if snap_td is not None:
+                snap_rows = db.fetchall_dicts(
+                    f"""
+                    SELECT UPPER(symbol) AS sym, close AS live_price, pct_chg AS live_pct, NULL AS live_vol
+                    FROM screener_daily_snapshot
+                    WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
+                    """,
+                    [str(snap_td), *sym_list],
+                )
+                quote_map = {str(r["sym"]): r for r in snap_rows}
+            else:
+                latest_td = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
+                if latest_td is not None:
+                    dq_rows = db.fetchall_dicts(
+                        f"""
+                        SELECT UPPER(symbol) AS sym, close AS live_price, pct_chg AS live_pct, vol_mult_5d AS live_vol
+                        FROM daily_quotes
+                        WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
+                        """,
+                        [str(latest_td), *sym_list],
+                    )
+                    quote_map = {str(r["sym"]): r for r in dq_rows}
+    rows = [
+        {
+            **r,
+            "live_price": (quote_map.get(str(r["symbol"]).upper()) or {}).get("live_price"),
+            "live_pct": (quote_map.get(str(r["symbol"]).upper()) or {}).get("live_pct"),
+            "live_vol": (quote_map.get(str(r["symbol"]).upper()) or {}).get("live_vol"),
+        }
+        for r in rule_rows
+    ]
     ent = get_user_entitlement(db, user_id)
     is_unlimited = bool(ent.get("is_admin_bypass"))
     max_rules = max(0, int((ent.get("quotas") or {}).get("max_monitor_rules", 5)))
@@ -125,7 +159,26 @@ def create_monitor_rule(
         [rid, user_id, sym, name.strip() or sym, rule_type, round(safe_float(threshold), 2), note.strip()[:200], now],
     )
     rules = list_monitor_rules(db, user_id)
-    return next((x for x in rules if x["rule_id"] == rid), rules[0])
+    hit = next((x for x in rules if x["rule_id"] == rid), None)
+    if hit is not None:
+        return hit
+    if rules:
+        return rules[0]
+    return {
+        "rule_id": rid,
+        "symbol": sym,
+        "name": name.strip() or sym,
+        "rule_type": rule_type,
+        "rule_label": RULE_LABELS.get(rule_type, rule_type),
+        "threshold": round(safe_float(threshold), 2),
+        "note": note.strip()[:200],
+        "enabled": True,
+        "over_limit_paused": False,
+        "live_price": None,
+        "live_pct": None,
+        "dist_pct": None,
+        "last_triggered_at": None,
+    }
 
 
 def evaluate_rules_for_ticks(

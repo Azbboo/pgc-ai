@@ -115,6 +115,11 @@ export const useTerminalStore = create<TerminalStore>()(
         activeSymbol: s.activeSymbol,
         usSelectedSymbol: s.usSelectedSymbol,
       }),
+      onRehydrateStorage: () => (state) => {
+        if (state && state.klinePeriod === "intraday") {
+          state.setKlinePeriod("day");
+        }
+      },
     }
   )
 );

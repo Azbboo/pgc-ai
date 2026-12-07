@@ -22,6 +22,8 @@ interface UsUnderlyingKlineChartProps {
   bars: ApiUsBarItem[];
   structure: ApiUsGexStructureResponse | null;
   showGexOverlay: boolean;
+  liveTick?: { price: number; symbol?: string } | null;
+  unavailableReason?: string | null;
 }
 
 export function UsUnderlyingKlineChart({
@@ -30,6 +32,8 @@ export function UsUnderlyingKlineChart({
   bars,
   structure,
   showGexOverlay,
+  liveTick,
+  unavailableReason,
 }: UsUnderlyingKlineChartProps) {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -158,10 +162,36 @@ export function UsUnderlyingKlineChart({
     addWall(structure.max_pain, pal.gold, LineStyle.Solid, `最大痛点 ${structure.max_pain?.toFixed(1)}`);
   }, [structure, showGexOverlay, opticTheme, colorScheme, normalizedBars]);
 
+  // Real-time incremental last-bar update without rebuilding chart instance
+  useEffect(() => {
+    const candle = candleRef.current;
+    if (!candle || !liveTick || !Number.isFinite(liveTick.price) || liveTick.price <= 0) return;
+    if (liveTick.symbol && liveTick.symbol.toUpperCase() !== symbol.toUpperCase()) return;
+    if (normalizedBars.length === 0) return;
+    const last = normalizedBars[normalizedBars.length - 1];
+    try {
+      candle.update({
+        time: last.time as Time,
+        open: last.open,
+        high: Math.max(last.high, liveTick.price),
+        low: Math.min(last.low, liveTick.price),
+        close: liveTick.price,
+      });
+    } catch {
+      // Ignore out-of-order updates during period switch
+    }
+  }, [liveTick, symbol, normalizedBars]);
+
   if (normalizedBars.length === 0) {
+    const emptyMsg =
+      unavailableReason === "missing_api_key"
+        ? "美股行情暂未启用，请先在服务端配置行情数据源"
+        : unavailableReason === "upstream_unavailable"
+          ? `暂无 ${symbol} 真实行情数据，请稍后重试`
+          : `暂无 ${symbol} K线数据`;
     return (
-      <div className="flex h-full w-full items-center justify-center rounded-lg border border-hairline bg-panel text-xs text-ink2">
-        暂无 {symbol} K线数据
+      <div className="flex h-full w-full items-center justify-center rounded-lg border border-hairline bg-panel px-4 text-center text-xs text-ink2">
+        {emptyMsg}
       </div>
     );
   }

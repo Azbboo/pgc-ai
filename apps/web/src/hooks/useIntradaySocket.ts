@@ -19,6 +19,7 @@ export { dispatchIntradayWsFrame, processIntradayWsClose, shouldStopReconnectOnC
 /** Real-time WebSocket client pushing live quotes, radar flashes, AI Sentinel cards & monitor rule alerts. */
 export function useIntradaySocket(enabled = true) {
   const streamMode = useRealtimeTickStore((s) => s.streamMode);
+  const activeSymbol = useTerminalStore((s) => s.activeSymbol);
   const authUserId = useAuthStore((s) => s.authUser?.user_id ?? null);
   const accessToken = useAuthStore((s) => s.accessToken);
   const setWsStatus = useRealtimeTickStore((s) => s.setWsStatus);
@@ -31,6 +32,9 @@ export function useIntradaySocket(enabled = true) {
   const lastToastRef = useRef<Record<string, number>>({});
   const forceLoggedOutRef = useRef(false);
   const prevAuthUserIdRef = useRef<string | null>(authUserId);
+  const wsRef = useRef<WebSocket | null>(null);
+  const activeSymbolRef = useRef<string>(activeSymbol);
+  activeSymbolRef.current = activeSymbol;
 
   useEffect(() => {
     if (authUserId && authUserId !== prevAuthUserIdRef.current) {
@@ -87,7 +91,16 @@ export function useIntradaySocket(enabled = true) {
 
       ws.onopen = () => {
         if (alive && !localForceLoggedOut) {
+          wsRef.current = ws;
           setWsStatus(true);
+          const sym = activeSymbolRef.current.trim().toUpperCase();
+          if (sym && ws) {
+            try {
+              ws.send(JSON.stringify({ type: "subscribe", symbols: [sym] }));
+            } catch {
+              // ignore initial subscribe send error
+            }
+          }
         }
       };
 
@@ -150,6 +163,7 @@ export function useIntradaySocket(enabled = true) {
     const closeForUnload = () => {
       alive = false;
       clearReconnectTimer();
+      wsRef.current = null;
       if (ws) {
         ws.onopen = null;
         ws.onmessage = null;
@@ -178,4 +192,17 @@ export function useIntradaySocket(enabled = true) {
     pushRuleAlert,
     pushToast,
   ]);
+
+  useEffect(() => {
+    const ws = wsRef.current;
+    const sym = activeSymbol.trim().toUpperCase();
+    if (!enabled || streamMode !== "LIVE" || !ws || ws.readyState !== WebSocket.OPEN || !sym) {
+      return;
+    }
+    try {
+      ws.send(JSON.stringify({ type: "subscribe", symbols: [sym] }));
+    } catch {
+      // ignore send errors on closing socket
+    }
+  }, [activeSymbol, enabled, streamMode]);
 }
