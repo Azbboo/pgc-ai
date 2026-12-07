@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, Search, X } from "lucide-react";
+import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import type { MarketSearchHit } from "@/types/market";
 import type {
   SafetySpaceDayCell,
@@ -11,13 +12,13 @@ import type {
   SafetySpaceSortKey,
 } from "@/types/theme";
 
-const POOL_TABS: Array<{ key: SafetySpacePoolKey; label: string }> = [
-  { key: "limit_10", label: "10%涨停池" },
-  { key: "limit_20", label: "20%双创池" },
-  { key: "limit_30", label: "30%北交所" },
-  { key: "ladder_2plus", label: "连板高标池" },
-  { key: "hot_10d", label: "近10日牛股池" },
-  { key: "watchlist", label: "我的自选/作战池" },
+const POOL_TABS: UnderlineTabItem<SafetySpacePoolKey>[] = [
+  { key: "limit_10", label: "10%涨停池", tone: "up" },
+  { key: "limit_20", label: "20%双创池", tone: "up" },
+  { key: "limit_30", label: "30%北交所", tone: "up" },
+  { key: "ladder_2plus", label: "连板高标池", tone: "up" },
+  { key: "hot_10d", label: "近10日牛股池", tone: "up" },
+  { key: "watchlist", label: "我的自选/作战池", tone: "up" },
 ];
 
 const SORT_OPTIONS: Array<{ key: SafetySpaceSortKey; label: string }> = [
@@ -92,118 +93,92 @@ export function SafetySpaceToolbar({
 
   return (
     <div className="panel-card space-y-2.5 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {POOL_TABS.map((tab) => (
+      <UnderlineTabs
+        ariaLabel="安全空间股票池"
+        items={POOL_TABS}
+        activeKey={pool}
+        onChange={onPoolChange}
+        size="sm"
+        rightSlot={
+          <div className="flex flex-wrap items-center gap-3 pb-1 text-[11px]">
+            <div className="flex items-center gap-2 text-ink2">
+              <span className="flex items-center gap-1">
+                <i className="inline-block h-3 w-4 rounded-sm border border-amber-500/80 bg-amber-400/90" />
+                可涨停
+              </span>
+              <span className="flex items-center gap-1">
+                <i className="inline-block h-3 w-4 rounded-sm border border-gold/40 bg-gold/15" />
+                可涨
+              </span>
+              <span className="flex items-center gap-1">
+                <i className="inline-block h-3 w-4 rounded-sm border border-optic/25 bg-optic/10" />
+                无空间
+              </span>
+            </div>
+
             <button
-              key={tab.key}
               type="button"
-              onClick={() => onPoolChange(tab.key)}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                pool === tab.key
-                  ? "bg-up/15 font-bold text-up ring-1 ring-up/40"
-                  : "bg-subtle text-ink2 hover:text-ink1"
-              }`}
+              disabled={rowCount === 0}
+              onClick={onExportPoster}
+              className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2.5 py-1 text-[11px] font-medium text-ink1 hover:border-optic disabled:opacity-40"
             >
-              {tab.label}
+              <Download className="h-3.5 w-3.5 text-optic" />
+              导出高清矩阵图
             </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 text-[11px]">
-          <div className="flex items-center gap-2 text-ink2">
-            <span className="flex items-center gap-1">
-              <i className="inline-block h-3 w-4 rounded-sm border border-amber-500/80 bg-amber-400/90" />
-              可涨停
-            </span>
-            <span className="flex items-center gap-1">
-              <i className="inline-block h-3 w-4 rounded-sm border border-gold/40 bg-gold/15" />
-              可涨
-            </span>
-            <span className="flex items-center gap-1">
-              <i className="inline-block h-3 w-4 rounded-sm border border-optic/25 bg-optic/10" />
-              无空间
-            </span>
           </div>
+        }
+      />
 
-          <button
-            type="button"
-            disabled={rowCount === 0}
-            onClick={onExportPoster}
-            className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2.5 py-1 text-[11px] font-medium text-ink1 hover:border-optic disabled:opacity-40"
-          >
-            <Download className="h-3.5 w-3.5 text-optic" />
-            导出高清矩阵图
-          </button>
-        </div>
-      </div>
-
-      {/* Mode / Index Assumption / Sort / Filter / Search Pin */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-[11px]">
+      {/* Mode / Index Assumption / Filter / Sort / Search Pin */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded bg-subtle p-0.5">
-            <button
-              type="button"
-              onClick={() => onModeChange("EXACT")}
-              className={`rounded px-2 py-0.5 font-medium ${
-                mode === "EXACT" ? "bg-panel font-semibold text-optic" : "text-ink2 hover:text-ink1"
-              }`}
+          <label className="flex items-center gap-1.5 text-ink2">
+            <span>口径</span>
+            <select
+              aria-label="计算口径"
+              value={mode}
+              onChange={(e) => onModeChange(e.target.value as SafetySpaceMode)}
+              className="rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"
             >
-              精确扣指数
-            </button>
-            <button
-              type="button"
-              onClick={() => onModeChange("SIMPLE")}
-              className={`rounded px-2 py-0.5 font-medium ${
-                mode === "SIMPLE" ? "bg-panel font-semibold text-gold" : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              简化纯涨幅
-            </button>
-          </div>
+              <option value="EXACT">精确扣指数</option>
+              <option value="SIMPLE">简化纯涨幅</option>
+            </select>
+          </label>
 
           {mode === "EXACT" && (
-            <div className="flex items-center gap-1 rounded bg-subtle p-0.5">
-              <span className="px-1.5 text-[10px] text-ink2">未来大盘:</span>
-              {INDEX_ASSUMPTIONS.map((item) => (
-                <button
-                  key={item.val}
-                  type="button"
-                  onClick={() => onAssumedIdxChange(item.val)}
-                  className={`font-mono-num rounded px-1.5 py-0.5 text-[10.5px] ${
-                    assumedIdx === item.val
-                      ? "bg-panel font-semibold text-ink1"
-                      : "text-ink2 hover:text-ink1"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+            <label className="flex items-center gap-1.5 text-ink2">
+              <span>大盘假设</span>
+              <select
+                aria-label="未来大盘假设"
+                value={String(assumedIdx)}
+                onChange={(e) => onAssumedIdxChange(Number(e.target.value))}
+                className="font-mono-num rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"
+              >
+                {INDEX_ASSUMPTIONS.map((item) => (
+                  <option key={item.val} value={String(item.val)}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
 
-          <div className="flex items-center gap-1 rounded bg-subtle p-0.5">
-            {(
-              [
-                { k: "all", label: "全部" },
-                { k: "t1_limit_up", label: "明日可涨停" },
-                { k: "near_redline", label: "逼近红线" },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.k}
-                type="button"
-                onClick={() => onFilterModeChange(f.k)}
-                className={`rounded px-2 py-0.5 ${
-                  filterMode === f.k ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+          <label className="flex items-center gap-1.5 text-ink2">
+            <span>筛选</span>
+            <select
+              aria-label="空间筛选"
+              value={filterMode}
+              onChange={(e) => onFilterModeChange(e.target.value as SafetySpaceFilterKey)}
+              className="rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"
+            >
+              <option value="all">全部标的</option>
+              <option value="t1_limit_up">明日可涨停</option>
+              <option value="near_redline">逼近红线</option>
+            </select>
+          </label>
 
           <select
+            aria-label="排序方式"
             value={sortBy}
             onChange={(e) => onSortByChange(e.target.value as SafetySpaceSortKey)}
             className="rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"

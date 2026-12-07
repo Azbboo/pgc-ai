@@ -112,6 +112,12 @@ export function useGlobalShortcuts() {
         return;
       }
 
+      if (e.key === "[") {
+        e.preventDefault();
+        store.toggleNavRail();
+        return;
+      }
+
       if (e.key.toLowerCase() === "f") {
         e.preventDefault();
         if (store.activeView === "watch" || store.activeView === "us_options") {

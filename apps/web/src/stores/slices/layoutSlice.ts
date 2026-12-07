@@ -32,6 +32,7 @@ export interface LayoutSlice {
   rightPaneWidth: number;
   reviewRightWidth: number;
   focusMode: boolean;
+  navRailExpanded: boolean;
 
   commandPaletteOpen: boolean;
   shortcutsHelpOpen: boolean;
@@ -72,6 +73,8 @@ export interface LayoutSlice {
   resetPaneWidths: (target?: "left" | "right" | "review" | "all") => void;
   toggleFocusMode: () => void;
   setFocusMode: (on: boolean) => void;
+  toggleNavRail: () => void;
+  setNavRailExpanded: (expanded: boolean) => void;
 
   setCommandPaletteOpen: (open: boolean) => void;
   setShortcutsHelpOpen: (open: boolean) => void;
@@ -111,6 +114,7 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   rightPaneWidth: 362,
   reviewRightWidth: 480,
   focusMode: false,
+  navRailExpanded: false,
 
   commandPaletteOpen: false,
   shortcutsHelpOpen: false,
@@ -263,6 +267,8 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
       leftPaneCollapsed: on,
       rightPaneCollapsed: on,
     }),
+  toggleNavRail: () => set((st) => ({ navRailExpanded: !st.navRailExpanded })),
+  setNavRailExpanded: (expanded) => set({ navRailExpanded: expanded }),
 
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open, stockContextMenu: null }),
   setShortcutsHelpOpen: (open) => set({ shortcutsHelpOpen: open, stockContextMenu: null }),

@@ -306,7 +306,7 @@ export function UsOptionsWorkbench() {
             style={{ "--pane-w": `${rightPaneWidth}px` } as CSSProperties}
             className="flex w-full shrink-0 flex-col border-l border-hairline bg-rail lg:h-full lg:w-[var(--pane-w)] lg:overflow-hidden"
           >
-            <div className="flex shrink-0 items-center gap-1 border-b border-hairline px-2.5 py-1.5 text-xs">
+            <div className="grid shrink-0 grid-cols-3 border-b border-hairline bg-panel text-[11px]">
               {(
                 [
                   { id: "copilot", label: "AI 副驾驶" },
@@ -318,10 +318,10 @@ export function UsOptionsWorkbench() {
                   key={tab.id}
                   type="button"
                   onClick={() => setUsRightTab(tab.id)}
-                  className={`flex-1 rounded-md py-1 text-center font-semibold transition-colors ${
+                  className={`-mb-px border-b-2 py-2 text-center font-semibold transition-colors ${
                     usRightTab === tab.id
-                      ? "bg-panel text-optic shadow-sm ring-1 ring-inset ring-white/10"
-                      : "text-ink2 hover:text-ink1"
+                      ? "border-b-optic text-optic"
+                      : "border-b-transparent text-ink2 hover:text-ink1"
                   }`}
                 >
                   {tab.label}

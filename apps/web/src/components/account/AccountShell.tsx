@@ -21,6 +21,7 @@ import { AnnouncementBanner } from "@/components/layout/AnnouncementBanner";
 import { ToastViewport } from "@/components/layout/ToastViewport";
 import { SettingsModal } from "@/components/modals/SettingsModal";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
+import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
 import { accountApi } from "@/lib/accountApi";
 import { api } from "@/lib/api";
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -228,7 +229,7 @@ export function AccountShell() {
 
       <AnnouncementBanner />
 
-      <main className="mx-auto w-full max-w-5xl flex-1 space-y-4 px-4 py-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 px-4 py-6">
         {mustChangePwd && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-up/50 bg-up/10 px-4 py-2.5 text-xs">
             <div className="flex items-center gap-2 text-up">
@@ -249,56 +250,71 @@ export function AccountShell() {
           </div>
         )}
 
-        <div
-          role="tablist"
-          aria-label="个人中心栏目"
-          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-hairline bg-panel p-1.5"
-        >
-          {ACCOUNT_TABS.map(({ id, label, Icon }) => {
-            const active = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => switchTab(id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
-                  active
-                    ? "bg-optic text-slate-950 shadow-sm"
-                    : "text-ink2 hover:bg-subtle hover:text-ink1"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
-                {id === "notifications" && unreadCount > 0 && (
-                  <span
-                    className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      active ? "bg-slate-950/20 text-slate-950" : "bg-up text-white"
-                    }`}
-                  >
-                    {unreadCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <div className="md:hidden">
+          <UnderlineTabs
+            ariaLabel="个人中心栏目"
+            activeKey={activeTab}
+            onChange={switchTab}
+            items={ACCOUNT_TABS.map(({ id, label, Icon }) => ({
+              key: id,
+              label,
+              icon: <Icon className="h-3.5 w-3.5" />,
+              badge: id === "notifications" && unreadCount > 0 ? unreadCount : null,
+            }))}
+          />
         </div>
 
-        <div role="tabpanel">
-          {activeTab === "membership" && (
-            <MembershipTab membership={membershipQuery.data} isLoading={membershipQuery.isLoading} />
-          )}
-          {activeTab === "quota" && (
-            <QuotaUsageTab membership={membershipQuery.data} isLoading={membershipQuery.isLoading} />
-          )}
-          {activeTab === "security" && <SecurityDevicesTab />}
-          {activeTab === "notifications" && (
-            <NotificationsTab
-              membership={membershipQuery.data}
-              onGoMembership={() => switchTab("membership")}
-            />
-          )}
+        <div className="flex flex-col gap-5 md:flex-row md:items-start">
+          <nav
+            role="tablist"
+            aria-label="个人中心栏目"
+            aria-orientation="vertical"
+            className="hidden w-52 shrink-0 flex-col gap-1 border-r border-hairline pr-3 md:flex"
+          >
+            {ACCOUNT_TABS.map(({ id, label, Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => switchTab(id)}
+                  className={`flex items-center justify-between gap-2 rounded-r-lg border-l-2 px-3 py-2 text-left text-xs transition-colors ${
+                    active
+                      ? "border-l-optic bg-optic/10 font-semibold text-ink1"
+                      : "border-l-transparent text-ink2 hover:bg-subtle/60 hover:text-ink1"
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? "text-optic" : ""}`} />
+                    <span className="truncate">{label}</span>
+                  </span>
+                  {id === "notifications" && unreadCount > 0 && (
+                    <span className="font-mono-num shrink-0 rounded-full bg-up px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div role="tabpanel" className="min-w-0 flex-1">
+            {activeTab === "membership" && (
+              <MembershipTab membership={membershipQuery.data} isLoading={membershipQuery.isLoading} />
+            )}
+            {activeTab === "quota" && (
+              <QuotaUsageTab membership={membershipQuery.data} isLoading={membershipQuery.isLoading} />
+            )}
+            {activeTab === "security" && <SecurityDevicesTab />}
+            {activeTab === "notifications" && (
+              <NotificationsTab
+                membership={membershipQuery.data}
+                onGoMembership={() => switchTab("membership")}
+              />
+            )}
+          </div>
         </div>
       </main>
 
