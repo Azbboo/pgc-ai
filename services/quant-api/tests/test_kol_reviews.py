@@ -456,10 +456,54 @@ def test_worker_kol_scheduler_windows(tmp_path: Path, monkeypatch: pytest.Monkey
     assert calls == ["sync", "sync", "backfill", "sync", "sync"]
 
 
+def test_phase2_author_detail_and_batch_screener_badges(kol_client: tuple[TestClient, DuckDBClient]) -> None:
+    client, db = kol_client
+    dir_row = db.fetchone_dict("SELECT symbol, name FROM stock_directory LIMIT 1")
+    assert dir_row is not None
+    sym = str(dir_row["symbol"])
+    name = str(dir_row["name"])
+
+    # Ingest a real review by 炒股养家
+    post = KolRawPost(
+        source_platform="淘股吧",
+        author_name="炒股养家",
+        author_handle="炒股养家",
+        title="核心二波关注",
+        content=f"{name} 分歧换手充分，留意次日低吸承接。",
+        source_url="https://www.tgb.cn/Article/2002/1",
+        published_at="2026-12-09 10:00:00",
+        likes=88,
+        is_essence=True,
+    )
+    ingest_kol_posts(db, [post])
+
+    # 1. GET /api/v1/kol/authors/{author_id}
+    detail = client.get("/api/v1/kol/authors/kol-seed-yangjia")
+    assert detail.status_code == 200
+    d_json = detail.json()
+    assert d_json["author"]["display_name"] == "炒股养家"
+    assert len(d_json["recent_reviews"]) >= 1
+    assert d_json["recent_reviews"][0]["symbol"] == sym
+
+    assert client.get("/api/v1/kol/authors/nonexistent-id").status_code == 404
+
+    # 2. POST /api/v1/kol/stocks/batch-badges
+    badges_res = client.post("/api/v1/kol/stocks/batch-badges", json={"symbols": [sym, "000001.SZ"]})
+    assert badges_res.status_code == 200
+    badges = badges_res.json()["badges"]
+    assert sym in badges
+    assert badges[sym]["real_count"] >= 1
+    assert badges[sym]["top_tier"] == "S"
+
+
 def test_pure_trader_chinese_terminology_redline() -> None:
-    card_src = (REPO_ROOT / "apps" / "web" / "src" / "components" / "workstation" / "StockKolReviewsCard.tsx").read_text(
-        encoding="utf-8"
+    ui_paths = (
+        REPO_ROOT / "apps" / "web" / "src" / "components" / "workstation" / "StockKolReviewsCard.tsx",
+        REPO_ROOT / "apps" / "web" / "src" / "components" / "kol" / "KolLeaderboardPanel.tsx",
+        REPO_ROOT / "apps" / "web" / "src" / "components" / "kol" / "KolAdminPanel.tsx",
     )
     forbidden = ("DuckDB", "PostgreSQL", "Redis", "Alembic", "JSON", "WebSocket", "Polygon", "Massive", "OPRA", "MeoZ", "VWAP", "VBP", "爬虫")
-    for bad in forbidden:
-        assert bad not in card_src, f"Forbidden jargon '{bad}' found in StockKolReviewsCard.tsx"
+    for p in ui_paths:
+        src = p.read_text(encoding="utf-8")
+        for bad in forbidden:
+            assert bad not in src, f"Forbidden jargon '{bad}' found in {p.name}"

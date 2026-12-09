@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { ExternalLink, MessageSquareQuote, RefreshCw, Sparkles } from "lucide-react";
 import { kolApi } from "@/lib/kolApi";
 import { ApiError } from "@/lib/httpClient";
@@ -158,24 +159,32 @@ export function StockKolReviewsCard({
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={handleOnDemandAnalyze}
-          disabled={analyzing}
-          title={
-            accessToken
-              ? "全网公开社区检索或生成流派视角速评"
-              : "登录后可触发全网拉取或流派视角速评"
-          }
-          className="flex shrink-0 items-center gap-1 rounded border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold/20 disabled:opacity-50"
-        >
-          {analyzing ? (
-            <RefreshCw className="h-3 w-3 animate-spin" />
-          ) : (
-            <Sparkles className="h-3 w-3" />
-          )}
-          {analyzing ? "检索中..." : "拉取/速评"}
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Link
+            href="/agent?mode=kol"
+            className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-ink2 hover:border-optic hover:text-optic"
+          >
+            胜率榜 →
+          </Link>
+          <button
+            type="button"
+            onClick={handleOnDemandAnalyze}
+            disabled={analyzing}
+            title={
+              accessToken
+                ? "全网公开社区检索或生成流派视角速评"
+                : "登录后可触发全网拉取或流派视角速评"
+            }
+            className="flex shrink-0 items-center gap-1 rounded border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold/20 disabled:opacity-50"
+          >
+            {analyzing ? (
+              <RefreshCw className="h-3 w-3 animate-spin" />
+            ) : (
+              <Sparkles className="h-3 w-3" />
+            )}
+            {analyzing ? "检索中..." : "拉取/速评"}
+          </button>
+        </div>
       </div>
 
       {/* 4-Stance Consensus Bar */}

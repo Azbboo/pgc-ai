@@ -17,6 +17,7 @@ import {
 import { ChartSkeleton, TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
+import { kolApi } from "@/lib/kolApi";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { isAshareIntradayWindow } from "@/lib/klineHelpers";
 import {
@@ -24,7 +25,12 @@ import {
   useTerminalStore,
   type QuickViewQueueContext,
 } from "@/stores/useTerminalStore";
-import type { ResearchPoolItem, StrategyArenaPayload, StrategyId } from "@/types/terminal";
+import type {
+  KolBatchBadgeItem,
+  ResearchPoolItem,
+  StrategyArenaPayload,
+  StrategyId,
+} from "@/types/terminal";
 import { FirstBoardLiveStrip } from "./FirstBoardLiveStrip";
 import { ResearchPoolSidebar } from "./ResearchPoolSidebar";
 import { ScreenerQuadrantChart } from "./ScreenerQuadrantChart";
@@ -313,6 +319,26 @@ export function StockScreenerWorkspace() {
     })),
   };
 
+  const [kolBadges, setKolBadges] = useState<Record<string, KolBatchBadgeItem>>({});
+  const itemSymbolsKey = useMemo(() => items.map((x) => x.symbol).join(","), [items]);
+
+  useEffect(() => {
+    if (!itemSymbolsKey) {
+      setKolBadges({});
+      return;
+    }
+    let cancelled = false;
+    kolApi
+      .batchStockBadges(itemSymbolsKey.split(","), 7, accessToken)
+      .then((res) => {
+        if (!cancelled) setKolBadges(res.badges || {});
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [itemSymbolsKey, accessToken]);
+
   return (
     <div className="flex flex-col bg-app lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -569,6 +595,7 @@ export function StockScreenerWorkspace() {
                       sortCol={sortCol}
                       sortAsc={sortAsc}
                       arenaQueue={arenaQueue}
+                      kolBadges={kolBadges}
                       onToggleSort={toggleSortCol}
                       onToggleSelect={toggleSelect}
                       onSelectStock={selectStock}

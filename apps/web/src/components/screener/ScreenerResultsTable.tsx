@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/useTerminalStore";
 import type {
+  KolBatchBadgeItem,
   ResearchPoolItem,
   StockContextMenuState,
   StrategyArenaPickItem,
@@ -26,6 +27,7 @@ interface ScreenerResultsTableProps {
   sortCol: ScreenerSortCol;
   sortAsc: boolean;
   arenaQueue: QuickViewQueueContext;
+  kolBadges?: Record<string, KolBatchBadgeItem>;
   onToggleSort: (col: ScreenerSortCol) => void;
   onToggleSelect: (sym: string) => void;
   onSelectStock: (symbol: string, jumpToWatch: boolean, queueCtx?: QuickViewQueueContext) => void;
@@ -43,6 +45,7 @@ export function ScreenerResultsTable({
   sortCol,
   sortAsc,
   arenaQueue,
+  kolBadges,
   onToggleSort,
   onToggleSelect,
   onSelectStock,
@@ -155,11 +158,32 @@ export function ScreenerResultsTable({
                       </button>
                       <span className="font-mono-num text-[10px] text-ink2">{it.code}</span>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-1 text-[10px] text-ink2">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-ink2">
                       <span>{it.industry}</span>
                       {it.quadrant.sweet && (
                         <span className="rounded bg-gold/15 px-1 font-semibold text-gold">★甜区</span>
                       )}
+                      {(() => {
+                        const kb = kolBadges?.[it.symbol.toUpperCase()];
+                        if (!kb) return null;
+                        const cnt = kb.real_count > 0 ? kb.real_count : kb.ai_count;
+                        if (cnt <= 0) return null;
+                        const isReal = kb.real_count > 0;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onSelectStock(it.symbol, true, arenaQueue)}
+                            title={`看多${kb.bull} / 低吸${kb.pullback} / 分歧${kb.diverge} / 避险${kb.bear}`}
+                            className={`font-mono-num rounded border px-1 font-semibold ${
+                              isReal
+                                ? "border-up/40 bg-up/10 text-up hover:bg-up/20"
+                                : "border-optic/40 bg-optic/10 text-optic hover:bg-optic/20"
+                            }`}
+                          >
+                            {isReal ? `大V·${cnt}评` : `流派·${cnt}评`}
+                          </button>
+                        );
+                      })()}
                     </div>
                   </td>
                   <td className="font-mono-num px-2.5 py-2 text-right">

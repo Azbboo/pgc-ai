@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  Award,
   Clock,
   RefreshCw,
   ShieldAlert,
@@ -11,6 +12,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { KolLeaderboardPanel } from "@/components/kol/KolLeaderboardPanel";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -39,6 +41,7 @@ import {
 export function AgentWarRoomWorkspace() {
   const searchParams = useSearchParams();
   const urlSymbol = searchParams?.get("symbol") ?? "";
+  const urlMode = searchParams?.get("mode") ?? "";
 
   const accessToken = useAuthStore((s) => s.accessToken);
   const authUser = useAuthStore((s) => s.authUser);
@@ -79,10 +82,15 @@ export function AgentWarRoomWorkspace() {
   const [memories, setMemories] = useState<AgentEpisodicMemory[]>([]);
   const [profile, setProfile] = useState<UserTradingProfile | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [kolMode, setKolMode] = useState(urlMode === "kol");
 
   useEffect(() => {
     if (urlSymbol) setFocusedSymbol(urlSymbol);
   }, [urlSymbol]);
+
+  useEffect(() => {
+    setKolMode(urlMode === "kol");
+  }, [urlMode]);
 
   useEffect(() => {
     return () => {
@@ -522,6 +530,18 @@ export function AgentWarRoomWorkspace() {
           </button>
           <button
             type="button"
+            onClick={() => setKolMode((prev) => !prev)}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
+              kolMode
+                ? "border-gold/60 bg-gold/15 text-gold"
+                : "border-hairline bg-subtle text-ink1 hover:border-optic"
+            }`}
+          >
+            <Award className="h-3 w-3 text-gold" />
+            选手胜率榜
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setDrawerTab("profile");
               setDrawerOpen(true);
@@ -549,8 +569,13 @@ export function AgentWarRoomWorkspace() {
         </div>
       </div>
 
-      {/* Unified 3-Column Locked Viewport: Left Leads | Center Live Chat | Right Conclusion & Pool */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
+      {/* Unified 3-Column Locked Viewport or KOL Leaderboard */}
+      {kolMode ? (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <KolLeaderboardPanel onBack={() => setKolMode(false)} />
+        </div>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
         <WarRoomLeadsPane
           picks={mergedPicks}
           feedItems={feedItems}
@@ -647,7 +672,8 @@ export function AgentWarRoomWorkspace() {
           }}
           onResolveProposal={(pid, dec) => void handleResolveProposal(pid, dec)}
         />
-      </div>
+        </div>
+      )}
 
       <WarRoomDrawerModal
         open={drawerOpen}

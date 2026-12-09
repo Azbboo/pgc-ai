@@ -12,6 +12,7 @@ from app.auth.security import AuthUser, get_current_user, get_optional_user, req
 from app.config import Settings, get_settings
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.kol.collector_service import publish_admin_public_clip, sync_kol_public_reviews
+from app.domains.kol.leaderboard_service import get_batch_kol_badges, get_kol_author_detail
 from app.domains.kol.repository import (
     delete_author,
     get_author,
@@ -53,6 +54,11 @@ class KolPublicClipRequest(BaseModel):
     raw_text: str = Field(..., min_length=4, max_length=12000)
     source_url: str = Field(default="", max_length=512)
     trade_date: str | None = Field(default=None, max_length=12)
+
+
+class KolBatchBadgesRequest(BaseModel):
+    symbols: list[str] = Field(default_factory=list, max_length=100)
+    days: int = Field(default=7, ge=1, le=30)
 
 
 @router.get("/stocks/{symbol}/reviews")
@@ -101,6 +107,32 @@ def get_kol_authors(
     for a in authors:
         a["scorecard"] = cards.get(str(a["author_id"]))
     return {"authors": authors, "total": len(authors)}
+
+
+@router.get("/authors/{author_id}")
+def get_kol_author_profile(
+    author_id: str,
+    limit: int = Query(default=30, ge=1, le=100),
+    _user: AuthUser | None = Depends(get_optional_user),
+    db: DuckDBClient = Depends(get_db),
+) -> dict[str, Any]:
+    """Read-only KOL author profile, 30-day scorecard & recent stock calls."""
+    detail = get_kol_author_detail(db, author_id, limit=limit)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="未找到该选手档案")
+    return detail
+
+
+@router.post("/stocks/batch-badges")
+def get_kol_batch_stock_badges(
+    body: KolBatchBadgesRequest,
+    _user: AuthUser | None = Depends(get_optional_user),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Batch read-only lightweight KOL review counts for screener result rows."""
+    badges = get_batch_kol_badges(db, body.symbols, days=body.days, settings=settings)
+    return {"badges": badges}
 
 
 @router.post("/authors")

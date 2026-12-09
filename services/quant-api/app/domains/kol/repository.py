@@ -349,3 +349,92 @@ def get_scorecards_map(db: DuckDBClient) -> dict[str, dict[str, Any]]:
         r["updated_at"] = str(r.get("updated_at") or "")[:19]
         out[str(r["author_id"])] = r
     return out
+
+
+def list_author_reviews(
+    db: DuckDBClient,
+    author_id: str,
+    *,
+    limit: int = 30,
+) -> list[dict[str, Any]]:
+    rows = db.fetchall_dicts(
+        """
+        SELECT review_id, trade_date, symbol, stock_name, author_id, author_name,
+               author_tier, source_platform, source_url, published_at, stance,
+               summary_text, key_levels_text, crosscheck_grade, crosscheck_note,
+               entry_close, t1_close_pct, t3_close_pct, outcome_status
+        FROM stock_kol_reviews
+        WHERE author_id = ? AND is_ai_simulated = FALSE
+        ORDER BY published_at DESC, trade_date DESC
+        LIMIT ?
+        """,
+        [author_id, max(1, min(100, limit))],
+    )
+    for r in rows:
+        r["trade_date"] = str(r.get("trade_date") or "")[:10]
+        r["published_at"] = str(r.get("published_at") or "")[:19]
+    return rows
+
+
+def get_batch_stock_kol_counts(
+    db: DuckDBClient,
+    symbols: list[str],
+    *,
+    days: int = 7,
+    anchor_date: str | None = None,
+) -> dict[str, dict[str, Any]]:
+    clean_syms = list(dict.fromkeys(str(s or "").strip().upper() for s in symbols if str(s or "").strip()))[:100]
+    if not clean_syms:
+        return {}
+    base_day = datetime.now(UTC).date()
+    if anchor_date:
+        try:
+            base_day = datetime.fromisoformat(str(anchor_date)[:10]).date()
+        except ValueError:
+            pass
+    cutoff = (base_day - timedelta(days=max(1, days))).isoformat()
+    placeholders = ", ".join("?" for _ in clean_syms)
+    rows = db.fetchall_dicts(
+        f"""
+        SELECT UPPER(symbol) AS symbol, author_tier, stance, is_ai_simulated
+        FROM stock_kol_reviews
+        WHERE UPPER(symbol) IN ({placeholders}) AND trade_date >= ?
+        """,
+        [*clean_syms, cutoff],
+    )
+    tier_rank = {"S": 1, "A": 2, "B": 3, "AI": 4}
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        sym = str(r.get("symbol") or "").upper()
+        if not sym:
+            continue
+        bucket = out.setdefault(
+            sym,
+            {
+                "symbol": sym,
+                "real_count": 0,
+                "ai_count": 0,
+                "bull": 0,
+                "pullback": 0,
+                "diverge": 0,
+                "bear": 0,
+                "top_tier": "AI",
+            },
+        )
+        if bool(r.get("is_ai_simulated", False)):
+            bucket["ai_count"] += 1
+        else:
+            bucket["real_count"] += 1
+        st = str(r.get("stance") or "DIVERGE").upper()
+        if st == "BULL":
+            bucket["bull"] += 1
+        elif st == "PULLBACK":
+            bucket["pullback"] += 1
+        elif st == "BEAR":
+            bucket["bear"] += 1
+        else:
+            bucket["diverge"] += 1
+        cur_tier = str(r.get("author_tier") or "B").upper()
+        if tier_rank.get(cur_tier, 9) < tier_rank.get(str(bucket["top_tier"]), 9):
+            bucket["top_tier"] = cur_tier
+    return out

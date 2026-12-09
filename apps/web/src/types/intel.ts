@@ -312,3 +312,41 @@ export interface StockKolReviewsPayload {
   quota_consumed?: boolean;
   disclaimer: string;
 }
+
+export interface KolAuthorItem {
+  author_id: string;
+  display_name: string;
+  tier: "S" | "A" | "B";
+  school_tag: string;
+  platform_handles: Record<string, string>;
+  bio: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  scorecard: (KolAuthorScorecardSummary & {
+    window_days?: number;
+    total_calls?: number;
+    t3_avg_pct?: number;
+  }) | null;
+}
+
+export interface KolAuthorDetailPayload {
+  author: KolAuthorItem;
+  scorecard: (KolAuthorScorecardSummary & {
+    window_days?: number;
+    total_calls?: number;
+    t3_avg_pct?: number;
+  }) | null;
+  recent_reviews: KolReviewItem[];
+}
+
+export interface KolBatchBadgeItem {
+  symbol: string;
+  real_count: number;
+  ai_count: number;
+  bull: number;
+  pullback: number;
+  diverge: number;
+  bear: number;
+  top_tier: KolAuthorTier;
+}
