@@ -23,6 +23,11 @@ from app.connectors.research_sources.base import (
     make_item_id,
     mark_source_failure,
 )
+from app.connectors.research_sources.extra_public_feeds import (
+    fetch_eastmoney_reports,
+    fetch_sina_live_flash,
+    fetch_ths_stock_flash,
+)
 
 logger = logging.getLogger("pgc_ai.research_public_feeds")
 
@@ -240,14 +245,38 @@ def collect_public_feeds(
 ) -> tuple[list[RawIntelRecord], dict[str, Any]]:
     """Collect Layer-2 public feeds with strict circuit-breaker isolation."""
     all_records: list[RawIntelRecord] = []
-    stats: dict[str, Any] = {"flash": 0, "announcements": 0, "overseas": 0, "sources_ok": []}
+    stats: dict[str, Any] = {
+        "flash": 0,
+        "announcements": 0,
+        "overseas": 0,
+        "reports": 0,
+        "sources_ok": [],
+    }
 
     if include_flash:
         fl = fetch_eastmoney_public_flash(trade_date, timeout=timeout)
         all_records.extend(fl)
-        stats["flash"] = len(fl)
+        stats["flash"] += len(fl)
         if fl:
             stats["sources_ok"].append("财经快讯")
+
+        sina = fetch_sina_live_flash(trade_date, timeout=timeout)
+        all_records.extend(sina)
+        stats["flash"] += len(sina)
+        if sina:
+            stats["sources_ok"].append("新浪财经7x24")
+
+        ths = fetch_ths_stock_flash(trade_date, timeout=timeout)
+        all_records.extend(ths)
+        stats["flash"] += len(ths)
+        if ths:
+            stats["sources_ok"].append("同花顺快讯")
+
+        rpt = fetch_eastmoney_reports(trade_date, timeout=max(timeout, 5.5))
+        all_records.extend(rpt)
+        stats["reports"] = len(rpt)
+        if rpt:
+            stats["sources_ok"].append("券商研报")
 
     if include_announcements:
         ann = fetch_cninfo_public_announcements(trade_date, timeout=timeout)

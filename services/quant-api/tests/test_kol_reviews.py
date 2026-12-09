@@ -784,6 +784,110 @@ def test_auto_enroll_live_authors_skips_system_and_repairs_t1_anomalies(
     assert live_item["scorecard"]["reliability_tag"] == "实盘强手"
 
 
+def test_batch1_jiuyan_ssr_tgb_bbs_ths_hot_and_em_influ(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.connectors.kol_forum_sources import (
+        fetch_public_author_feed,
+        fetch_tgb_hot_stocks,
+        fetch_ths_hot_stocks,
+    )
+
+    reset_kol_source_breakers()
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "jiuyangongshe.com" in url and "/api/" not in url:
+            ssr_html = (
+                '<script>window.__NUXT__={list:['
+                '{article_id:"pin001",title:"官方合集：清朗行动指南",create_time:"2026-12-09 08:00:00",content:"规则说明",nickname:"官方号",stock_list:[]},'
+                '{article_id:"jy1001",title:"电科数字——量子计算核心",create_time:"2026-12-09 14:41:19",'
+                'content:"电科数字参与量子计算超节点核心研发。",user:{nickname:"为布道而吹"},'
+                'stock_list:[{name:"电科数字",code:"sh600850"}]}'
+                ']}</script>'
+            )
+            return httpx.Response(200, text=ssr_html)
+        if "tgb.cn/bbs" in url:
+            bbs_html = (
+                '<div class="Nbbs-tiezi-lists">'
+                '<div class="left middle-list-tittle"><a href="/a/low1" title="水贴">水贴</a></div>'
+                '<div class="left middle-list-talk overhide">1 / 100</div>'
+                '<div class="left middle-list-reply">12-09 12:00</div>'
+                '<div class="left middle-list-user"><a href="/blog/1">路人</a></div>'
+                '<div class="clear"></div>'
+                '<div class="Nbbs-tiezi-lists">'
+                '<div class="left middle-list-tittle"><a href="/a/hot99" title="算力前排换手研判">算力前排换手研判</a></div>'
+                '<div class="left middle-list-talk overhide">25 / 3200</div>'
+                '<div class="left middle-list-reply">12-09 14:15</div>'
+                '<div class="left middle-list-user"><a href="/blog/202">一线复盘手</a></div>'
+                '<div class="clear"></div>'
+            )
+            return httpx.Response(200, text=bbs_html)
+        if "tgb.cn/a/hot99" in url:
+            return httpx.Response(
+                200,
+                text='<div id="first">拓维信息今日换手承接良好，留意分歧低吸。</div><div class="article-label"></div>',
+            )
+        if "tgb.cn/jinghua" in url:
+            return httpx.Response(200, text="<html></html>")
+        if "tgb.cn/new/nrnt/getNoticeStock" in url:
+            return httpx.Response(
+                200,
+                json={"dto": [{"fullCode": "sz002261", "stockName": "拓维信息"}]},
+            )
+        if "dq.10jqka.com.cn" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "status_code": 0,
+                    "data": {
+                        "stock_list": [
+                            {"code": "002131", "name": "利欧股份"},
+                            {"code": "600410", "name": "华胜天成"},
+                        ]
+                    },
+                },
+            )
+        if "guba.eastmoney.com" in url:
+            em_html = (
+                "<!doctype html><html><script>var article_list = "
+                '{"re":[{"post_id":9001,"post_title":"中芯国际深度跟踪",'
+                '"post_content":"中芯国际先进制程需求持续放量，关注回踩10日线低吸承接机会。",'
+                '"post_user":{"user_id":"u88","user_nickname":"大V复盘记","user_influ_level":6},'
+                '"post_like_count":2,"post_comment_count":1,"post_publish_time":"2026-12-09 15:10:00","post_type":0}]};'
+                "</script></html>"
+            )
+            return httpx.Response(200, text=em_html)
+        return httpx.Response(404, text="")
+
+    transport = httpx.MockTransport(_mock_handler)
+    real_client = httpx.Client
+
+    def _patched_client(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = transport
+        return real_client(**kwargs)
+
+    monkeypatch.setattr(httpx, "Client", _patched_client)
+
+    feed = fetch_public_author_feed([], limit_per_source=20)
+    titles = {p.title: p for p in feed}
+    assert "官方合集：清朗行动指南" not in titles
+    assert "电科数字——量子计算核心" in titles
+    assert titles["电科数字——量子计算核心"].author_name == "为布道而吹"
+    assert "电科数字(600850)" in titles["电科数字——量子计算核心"].content
+    assert "算力前排换手研判" in titles
+    assert "水贴" not in titles
+
+    ths_syms = fetch_ths_hot_stocks(limit=10)
+    assert ths_syms == [("002131.SZ", "利欧股份"), ("600410.SH", "华胜天成")]
+    tgb_syms = fetch_tgb_hot_stocks(limit=10)
+    assert tgb_syms == [("002261.SZ", "拓维信息")]
+
+    em_posts = EastmoneyGubaAdapter().fetch_stock_posts("688981.SH", "中芯国际")
+    assert len(em_posts) == 1
+    assert em_posts[0].author_name == "大V复盘记"
+    assert em_posts[0].likes >= 12 and em_posts[0].is_essence is True
+    reset_kol_source_breakers()
+
+
 def test_pure_trader_chinese_terminology_redline() -> None:
     ui_paths = (
         REPO_ROOT / "apps" / "web" / "src" / "components" / "workstation" / "StockKolReviewsCard.tsx",

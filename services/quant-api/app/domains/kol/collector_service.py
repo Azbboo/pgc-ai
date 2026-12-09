@@ -12,6 +12,8 @@ from app.connectors.kol_forum_sources import (
     KolRawPost,
     fetch_public_author_feed,
     fetch_public_stock_posts,
+    fetch_tgb_hot_stocks,
+    fetch_ths_hot_stocks,
 )
 from app.domains.intel.baseline_seed import _latest_db_trade_date
 from app.domains.intel.clip_parser import (
@@ -292,7 +294,12 @@ def ingest_kol_posts(
     return stats
 
 
-def _collect_hot_target_stocks(db: DuckDBClient, *, max_symbols: int = 25) -> list[tuple[str, str]]:
+def _collect_hot_target_stocks(
+    db: DuckDBClient,
+    *,
+    max_symbols: int = 55,
+    include_live_rankings: bool = False,
+) -> list[tuple[str, str]]:
     """Gather high-priority stocks using separate OLAP & OLTP queries (never cross-layer join)."""
     targets: dict[str, str] = {}
 
@@ -344,13 +351,21 @@ def _collect_hot_target_stocks(db: DuckDBClient, *, max_symbols: int = 25) -> li
             if sym not in targets:
                 targets[sym] = name_lookup.get(sym, sym.split(".")[0])
 
+    # 4. External public live hot rankings (10jqka hourly hot + Taoguba 24h notice)
+    if include_live_rankings and len(targets) < max_symbols:
+        for sym, s_name in [*fetch_ths_hot_stocks(limit=35), *fetch_tgb_hot_stocks(limit=25)]:
+            if sym and sym not in targets:
+                targets[sym] = s_name
+            if len(targets) >= max_symbols:
+                break
+
     return list(targets.items())[: max(1, max_symbols)]
 
 
 def sync_kol_public_reviews(
     db: DuckDBClient,
     *,
-    max_symbols: int = 35,
+    max_symbols: int = 55,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Scheduled batch crawl across KOL author feeds + priority hot/watchlist stock pools."""
@@ -366,7 +381,7 @@ def sync_kol_public_reviews(
     total_deduped = 0
 
     # A. Author feeds first (1 post can cover many stocks)
-    author_posts = fetch_public_author_feed(authors, limit_per_source=24)
+    author_posts = fetch_public_author_feed(authors, limit_per_source=40)
     if author_posts:
         st = ingest_kol_posts(db, author_posts, trade_date_iso=td_iso)
         total_fetched += st["fetched_posts"]
@@ -375,7 +390,9 @@ def sync_kol_public_reviews(
         total_deduped += st["deduped"]
 
     # B. Target stock pool pre-crawl
-    targets = _collect_hot_target_stocks(db, max_symbols=max_symbols)
+    targets = _collect_hot_target_stocks(
+        db, max_symbols=max_symbols, include_live_rankings=True
+    )
     for sym, name in targets:
         stock_posts = fetch_public_stock_posts(sym, name, limit_per_source=6)
         if not stock_posts:

@@ -87,7 +87,7 @@ def _handle_worker_command(
                 settings=api_settings,
             )
         elif action == "kol_sync":
-            run_kol_sync_once(db, api_settings, max_symbols=int(cmd.get("max_symbols") or 35))
+            run_kol_sync_once(db, api_settings, max_symbols=int(cmd.get("max_symbols") or 55))
         elif action == "kol_backfill":
             run_kol_backfill_once(
                 db,

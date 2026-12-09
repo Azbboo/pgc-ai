@@ -31,6 +31,9 @@ _SOURCE_LABEL_MAP: dict[str, str] = {
     "cs": "中证网",
     "jin10": "金十财经",
     "wallstreetcn": "华尔街见闻",
+    "sina_724": "新浪财经7x24",
+    "ths_flash": "同花顺快讯",
+    "em_report": "券商研报",
 }
 
 
