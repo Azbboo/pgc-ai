@@ -106,9 +106,12 @@ def passes_kol_quality_filter(
     if matched is not None:
         return True, matched, "whitelist"
 
-    content_ok = len(str(post.content or "").strip()) >= 60 or bool(post.is_essence)
-    engagement_ok = int(post.likes or 0) >= 20 or int(post.replies or 0) >= 15
-    if content_ok and engagement_ok:
+    clean_len = len(str(post.content or "").strip())
+    likes = int(post.likes or 0)
+    replies = int(post.replies or 0)
+    if post.is_essence and clean_len >= 24 and (likes >= 10 or replies >= 10):
+        return True, None, "b_tier_essence"
+    if clean_len >= 60 and (likes >= 20 or replies >= 15):
         return True, None, "b_tier_essence"
     return False, None, "low_substance_noise"
 

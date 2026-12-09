@@ -113,19 +113,32 @@ def test_public_adapters_mocked_and_circuit_breaker(monkeypatch: pytest.MonkeyPa
 
     def _mock_handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        if "tgb.cn" in url:
+        if "tgb.cn/jinghua" in url:
+            html_page = (
+                '<div class="Nbbs-tiezi-lists">'
+                '<div class="left middle-list-tittle"><a href="/a/2xmqlLTXn7P" title="华胜天成二板强承接">华胜天成二板强承接</a></div>'
+                '<div class="left middle-list-talk overhide">120 / 18000</div>'
+                '<div class="left middle-list-reply">12-09 13:40</div>'
+                '<div class="left middle-list-user"><a href="/blog/8888" data-user-id="8888">炒股养家</a></div>'
+                '<div class="clear"></div>'
+            )
+            return httpx.Response(200, text=html_page)
+        if "tgb.cn/a/" in url:
+            return httpx.Response(
+                200,
+                text='<div id="first">华胜天成今日放量换手封板，留意次日竞价+1%~+4%温和承接。</div><div class="article-label"></div>',
+            )
+        if "tgb.cn/new/nrnt/getNoticeStock" in url:
             return httpx.Response(
                 200,
                 json={
                     "dto": [
                         {
-                            "topicID": "1001",
-                            "userName": "炒股养家",
-                            "userID": "yangjia-1",
-                            "subject": "华胜天成二板强承接",
-                            "content": "华胜天成今日放量换手封板，留意次日竞价+1%~+4%温和承接。",
-                            "likeNum": 120,
-                            "replyNum": 35,
+                            "fullCode": "sh600410",
+                            "stockName": "华胜天成",
+                            "ranking": 3,
+                            "reason": "算力分支领涨换手",
+                            "popularValue": 72,
                         }
                     ]
                 },
@@ -145,21 +158,16 @@ def test_public_adapters_mocked_and_circuit_breaker(monkeypatch: pytest.MonkeyPa
                     ]
                 },
             )
-        if "eastmoney" in url:
-            return httpx.Response(
-                200,
-                json={
-                    "re": [
-                        {
-                            "post_id": "em-7",
-                            "user_nickname": "热心散户",
-                            "post_title": "水帖",
-                            "post_content": "加微信领牛股明天一字",
-                            "post_like_count": 1,
-                        }
-                    ]
-                },
+        if "guba.eastmoney.com" in url:
+            em_html = (
+                "<!doctype html><html><script>var article_list = "
+                '{"re":[{"post_id":1807223994,"post_title":"华胜天成午盘观察",'
+                '"post_content":"华胜天成放量换手承接良好，关注5日线支撑。",'
+                '"post_user":{"user_id":"9349","user_nickname":"短狙亮哥","user_influ_level":6},'
+                '"post_like_count":98,"post_comment_count":66,"post_publish_time":"2026-12-09 13:07:34","post_type":20}]};'
+                "</script></html>"
             )
+            return httpx.Response(200, text=em_html)
         # Xueqiu returns 403 -> triggers immediate breaker open without throwing
         return httpx.Response(403, text="blocked")
 
@@ -178,9 +186,10 @@ def test_public_adapters_mocked_and_circuit_breaker(monkeypatch: pytest.MonkeyPa
     xq = XueqiuPublicAdapter()
     xq_posts = xq.fetch_stock_posts("600410.SH", "华胜天成")
 
-    assert len(tgb_posts) == 1 and tgb_posts[0].author_name == "炒股养家"
+    assert len(tgb_posts) >= 1 and tgb_posts[0].author_name == "炒股养家"
+    assert "温和承接" in tgb_posts[0].content
     assert len(jy_posts) == 1 and jy_posts[0].source_platform == "韭研公社"
-    assert len(em_posts) == 1
+    assert len(em_posts) == 1 and em_posts[0].author_name == "短狙亮哥" and em_posts[0].likes == 98
     assert xq_posts == []
     assert xq.resilience.is_open() is True
 
@@ -495,11 +504,18 @@ def test_phase2_author_detail_and_batch_screener_badges(kol_client: tuple[TestCl
     assert badges[sym]["real_count"] >= 1
     assert badges[sym]["top_tier"] == "S"
 
+    # 3. GET /api/v1/kol/reviews/recent
+    recent_res = client.get("/api/v1/kol/reviews/recent?limit=10")
+    assert recent_res.status_code == 200
+    assert recent_res.json()["total"] >= 1
+    assert recent_res.json()["reviews"][0]["symbol"] == sym
+
 
 def test_pure_trader_chinese_terminology_redline() -> None:
     ui_paths = (
         REPO_ROOT / "apps" / "web" / "src" / "components" / "workstation" / "StockKolReviewsCard.tsx",
         REPO_ROOT / "apps" / "web" / "src" / "components" / "kol" / "KolLeaderboardPanel.tsx",
+        REPO_ROOT / "apps" / "web" / "src" / "components" / "kol" / "KolRecentFeedList.tsx",
         REPO_ROOT / "apps" / "web" / "src" / "components" / "kol" / "KolAdminPanel.tsx",
     )
     forbidden = ("DuckDB", "PostgreSQL", "Redis", "Alembic", "JSON", "WebSocket", "Polygon", "Massive", "OPRA", "MeoZ", "VWAP", "VBP", "爬虫")

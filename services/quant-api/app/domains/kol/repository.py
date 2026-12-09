@@ -376,6 +376,32 @@ def list_author_reviews(
     return rows
 
 
+def list_recent_reviews(
+    db: DuckDBClient,
+    *,
+    limit: int = 30,
+    include_ai: bool = False,
+) -> list[dict[str, Any]]:
+    ai_clause = "" if include_ai else " WHERE is_ai_simulated = FALSE"
+    rows = db.fetchall_dicts(
+        f"""
+        SELECT review_id, trade_date, symbol, stock_name, author_id, author_name,
+               author_tier, source_platform, source_url, published_at, stance,
+               summary_text, key_levels_text, is_ai_simulated, crosscheck_grade,
+               crosscheck_note, entry_close, t1_close_pct, t3_close_pct, outcome_status
+        FROM stock_kol_reviews{ai_clause}
+        ORDER BY published_at DESC, trade_date DESC
+        LIMIT ?
+        """,
+        [max(1, min(100, limit))],
+    )
+    for r in rows:
+        r["trade_date"] = str(r.get("trade_date") or "")[:10]
+        r["published_at"] = str(r.get("published_at") or "")[:19]
+        r["is_ai_simulated"] = bool(r.get("is_ai_simulated", False))
+    return rows
+
+
 def get_batch_stock_kol_counts(
     db: DuckDBClient,
     symbols: list[str],

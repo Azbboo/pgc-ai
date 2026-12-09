@@ -13,6 +13,7 @@ from app.domains.kol.repository import (
     get_batch_stock_kol_counts,
     get_scorecards_map,
     list_author_reviews,
+    list_recent_reviews,
 )
 from app.domains.kol.seed_authors import ensure_seed_kol_authors
 from app.services.market_data_service import normalize_symbol
@@ -61,3 +62,15 @@ def get_batch_kol_badges(
     norm_syms = [normalize_symbol(s) for s in symbols if str(s or "").strip()]
     anchor_td = _latest_db_trade_date(db, settings) or datetime.now(CN_TZ).date().isoformat()
     return get_batch_stock_kol_counts(db, norm_syms, days=days, anchor_date=anchor_td)
+
+
+def get_recent_kol_reviews(
+    db: DuckDBClient,
+    *,
+    limit: int = 30,
+    include_ai: bool = False,
+) -> dict[str, Any]:
+    """Return most recent persisted KOL/essence reviews across all stocks."""
+    ensure_seed_kol_authors(db)
+    rows = list_recent_reviews(db, limit=limit, include_ai=include_ai)
+    return {"reviews": rows, "total": len(rows)}

@@ -12,7 +12,11 @@ from app.auth.security import AuthUser, get_current_user, get_optional_user, req
 from app.config import Settings, get_settings
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.kol.collector_service import publish_admin_public_clip, sync_kol_public_reviews
-from app.domains.kol.leaderboard_service import get_batch_kol_badges, get_kol_author_detail
+from app.domains.kol.leaderboard_service import (
+    get_batch_kol_badges,
+    get_kol_author_detail,
+    get_recent_kol_reviews,
+)
 from app.domains.kol.repository import (
     delete_author,
     get_author,
@@ -133,6 +137,17 @@ def get_kol_batch_stock_badges(
     """Batch read-only lightweight KOL review counts for screener result rows."""
     badges = get_batch_kol_badges(db, body.symbols, days=body.days, settings=settings)
     return {"badges": badges}
+
+
+@router.get("/reviews/recent")
+def get_recent_reviews_feed(
+    limit: int = Query(default=30, ge=1, le=100),
+    include_ai: bool = Query(default=False),
+    _user: AuthUser | None = Depends(get_optional_user),
+    db: DuckDBClient = Depends(get_db),
+) -> dict[str, Any]:
+    """Read-only feed of latest persisted real community/KOL commentary across stocks."""
+    return get_recent_kol_reviews(db, limit=limit, include_ai=include_ai)
 
 
 @router.post("/authors")

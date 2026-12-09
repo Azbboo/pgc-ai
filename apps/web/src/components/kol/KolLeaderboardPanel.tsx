@@ -12,8 +12,9 @@ import type {
   KolReviewStance,
 } from "@/types/terminal";
 import { KolAdminPanel } from "./KolAdminPanel";
+import { KolRecentFeedList } from "./KolRecentFeedList";
 
-type SubMode = "leaderboard" | "admin";
+type SubMode = "leaderboard" | "recent" | "admin";
 type SortMode = "win_rate" | "avg_pct" | "calls";
 
 function stanceBadge(stance: KolReviewStance) {
@@ -52,19 +53,32 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
   const [tierFilter, setTierFilter] = useState<"ALL" | "S" | "A">("ALL");
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortMode>("win_rate");
+  const [recentReviews, setRecentReviews] = useState<KolReviewItem[]>([]);
+  const [loadingRecent, setLoadingRecent] = useState(true);
+  const [userPickedTab, setUserPickedTab] = useState(false);
 
   const loadAuthors = useCallback(async () => {
     setLoading(true);
+    setLoadingRecent(true);
     try {
-      const res = await kolApi.listAuthors(!isAdmin, accessToken);
-      setAuthors(res.authors);
-      setSelectedId((prev) => prev || res.authors[0]?.author_id || "");
+      const [authRes, recRes] = await Promise.all([
+        kolApi.listAuthors(!isAdmin, accessToken),
+        kolApi.listRecentReviews(40, false, accessToken).catch(() => ({ reviews: [], total: 0 })),
+      ]);
+      setAuthors(authRes.authors);
+      setRecentReviews(recRes.reviews);
+      setSelectedId((prev) => prev || authRes.authors[0]?.author_id || "");
+      const hasAnyVerified = authRes.authors.some((a) => (a.scorecard?.verified_calls ?? 0) > 0);
+      if (!userPickedTab && recRes.reviews.length > 0 && !hasAnyVerified) {
+        setSubMode("recent");
+      }
     } catch {
       // Keep empty list safely
     } finally {
       setLoading(false);
+      setLoadingRecent(false);
     }
-  }, [accessToken, isAdmin]);
+  }, [accessToken, isAdmin, userPickedTab]);
 
   useEffect(() => {
     void loadAuthors();
@@ -147,20 +161,38 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
           </span>
         </div>
 
-        {isAdmin && (
-          <div className="flex items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">
+        <div className="flex items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => {
+              setUserPickedTab(true);
+              setSubMode("recent");
+            }}
+            className={`rounded px-2.5 py-1 font-semibold ${
+              subMode === "recent" ? "bg-panel text-up" : "text-ink2 hover:text-ink1"
+            }`}
+          >
+            最新实盘点评 ({recentReviews.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setUserPickedTab(true);
+              setSubMode("leaderboard");
+            }}
+            className={`rounded px-2.5 py-1 font-semibold ${
+              subMode === "leaderboard" ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
+            }`}
+          >
+            选手胜率榜
+          </button>
+          {isAdmin && (
             <button
               type="button"
-              onClick={() => setSubMode("leaderboard")}
-              className={`rounded px-2.5 py-1 font-semibold ${
-                subMode === "leaderboard" ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              选手胜率榜
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubMode("admin")}
+              onClick={() => {
+                setUserPickedTab(true);
+                setSubMode("admin");
+              }}
               className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold ${
                 subMode === "admin" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
               }`}
@@ -168,12 +200,21 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
               <ShieldCheck className="h-3 w-3" />
               白名单与摘录管理
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {subMode === "admin" && isAdmin ? (
         <KolAdminPanel authors={authors} onChanged={() => void loadAuthors()} />
+      ) : subMode === "recent" ? (
+        <KolRecentFeedList
+          reviews={recentReviews}
+          loading={loadingRecent}
+          onSelectStock={(sym) => {
+            selectStock(sym);
+            setActiveView("watch");
+          }}
+        />
       ) : (
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
           {/* Left: Author leaderboard list */}

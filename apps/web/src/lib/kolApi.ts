@@ -3,6 +3,7 @@ import type {
   KolAuthorDetailPayload,
   KolAuthorItem,
   KolBatchBadgeItem,
+  KolReviewItem,
   StockKolReviewsPayload,
 } from "@/types/terminal";
 
@@ -37,6 +38,12 @@ export const kolApi = {
       token,
       body: JSON.stringify({ symbols: symbols.slice(0, 100), days }),
     }),
+
+  listRecentReviews: (limit = 30, includeAi = false, token?: string | null) =>
+    request<{ reviews: KolReviewItem[]; total: number }>(
+      `/kol/reviews/recent?limit=${limit}&include_ai=${includeAi ? "true" : "false"}`,
+      { token }
+    ),
 
   createAuthor: (
     token: string,

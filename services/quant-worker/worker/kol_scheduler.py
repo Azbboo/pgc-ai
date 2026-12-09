@@ -106,8 +106,24 @@ class KolReviewScheduler:
 
         return triggered
 
+    def _bootstrap_if_empty(self) -> None:
+        try:
+            cnt = int(
+                self.db.fetch_scalar(
+                    "SELECT COUNT(*) FROM stock_kol_reviews WHERE is_ai_simulated = FALSE"
+                )
+                or 0
+            )
+            if cnt == 0:
+                sync_res = run_kol_sync_once(self.db, self.settings, max_symbols=20)
+                bf_res = run_kol_backfill_once(self.db)
+                logger.info("KOL startup bootstrap finished: sync=%s backfill=%s", sync_res, bf_res)
+        except Exception as exc:
+            logger.warning("KOL startup bootstrap failed safely: %s", exc)
+
     def _loop(self) -> None:
         logger.info("PGC-AI KolReviewScheduler loop started.")
+        self._bootstrap_if_empty()
         while not self._stop.wait(timeout=30.0):
             self.tick_once()
         logger.info("PGC-AI KolReviewScheduler loop stopped.")
