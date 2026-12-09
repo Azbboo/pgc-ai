@@ -1,20 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Award,
-  Clock,
+  Flame,
+  MessageSquare,
   RefreshCw,
-  ShieldAlert,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Trophy,
 } from "lucide-react";
-import { api } from "@/lib/api";
 import { KolLeaderboardPanel } from "@/components/kol/KolLeaderboardPanel";
-import { tradingAgentApi } from "@/lib/tradingAgentApi";
+import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { api } from "@/lib/api";
+import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type {
   AgentBriefingsBundle,
@@ -28,15 +30,12 @@ import type {
   StockAgentVerdictPayload,
   UserTradingProfile,
 } from "@/types/tradingAgent";
-import { WarRoomChatPane } from "./WarRoomChatPane";
-import { WarRoomConclusionPane } from "./WarRoomConclusionPane";
+import { useWarRoomAdvisor } from "./useWarRoomAdvisor";
+import { WarRoomAdvisorDrawer } from "./WarRoomAdvisorDrawer";
 import { WarRoomDrawerModal, type WarRoomDrawerTab } from "./WarRoomDrawerModal";
-import { WarRoomLeadsPane } from "./WarRoomLeadsPane";
-import {
-  shortCode,
-  type PersonaViewCard,
-  type WarRoomChatTurn,
-} from "./warRoomFormat";
+import { WarRoomFeedTab } from "./WarRoomFeedTab";
+import { WarRoomOverviewTab } from "./WarRoomOverviewTab";
+import { resolveIntelHubTab, shortCode, type IntelHubTab } from "./warRoomFormat";
 
 export function AgentWarRoomWorkspace() {
   const searchParams = useSearchParams();
@@ -52,12 +51,12 @@ export function AgentWarRoomWorkspace() {
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 
+  const [activeTab, setActiveTab] = useState<IntelHubTab>(() => resolveIntelHubTab(urlMode));
   const [bundle, setBundle] = useState<AgentBriefingsBundle | null>(null);
   const [loading, setLoading] = useState(true);
   const [feedCat, setFeedCat] = useState("ALL");
   const [feedItems, setFeedItems] = useState<AgentRawIntelItem[]>([]);
 
-  // Unified focus & chat-discovered picks state
   const [chatPicks, setChatPicks] = useState<AgentPickItem[]>([]);
   const [chatCatalysts, setChatCatalysts] = useState<AgentCatalystItem[]>([]);
   const [focusedSymbol, setFocusedSymbol] = useState(urlSymbol);
@@ -65,38 +64,24 @@ export function AgentWarRoomWorkspace() {
   const [stockVerdict, setStockVerdict] = useState<StockAgentVerdictPayload | null>(null);
   const [actingKey, setActingKey] = useState("");
 
-  // Live SSE chat state
-  const [deepConsult, setDeepConsult] = useState(true);
-  const [chatInput, setChatInput] = useState("");
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [streaming, setStreaming] = useState(false);
-  const [turns, setTurns] = useState<WarRoomChatTurn[]>([]);
-  const abortRef = useRef<AbortController | null>(null);
-
-  // Secondary drawer & proposals state
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<WarRoomDrawerTab>("briefs");
   const [proposals, setProposals] = useState<AgentProposalItem[]>([]);
-  const [resolvedProposalIds, setResolvedProposalIds] = useState<Record<string, "ACCEPT" | "REJECT">>({});
+  const [resolvedProposalIds, setResolvedProposalIds] = useState<
+    Record<string, "ACCEPT" | "REJECT">
+  >({});
   const [ledger, setLedger] = useState<AgentLedgerScorecard | null>(null);
   const [memories, setMemories] = useState<AgentEpisodicMemory[]>([]);
   const [profile, setProfile] = useState<UserTradingProfile | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
-  const [kolMode, setKolMode] = useState(urlMode === "kol");
 
   useEffect(() => {
     if (urlSymbol) setFocusedSymbol(urlSymbol);
   }, [urlSymbol]);
 
   useEffect(() => {
-    setKolMode(urlMode === "kol");
+    setActiveTab(resolveIntelHubTab(urlMode));
   }, [urlMode]);
-
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, []);
 
   const loadBundle = useCallback(async () => {
     setLoading(true);
@@ -113,7 +98,7 @@ export function AgentWarRoomWorkspace() {
       }
     } catch (err) {
       pushToast({
-        title: "加载情报作战室失败",
+        title: "加载情报页面失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
@@ -135,7 +120,7 @@ export function AgentWarRoomWorkspace() {
         setProposals(props);
       }
     } catch {
-      // keep existing state cleanly
+      // Keep existing state safely
     }
   }, [accessToken, authUser]);
 
@@ -149,7 +134,7 @@ export function AgentWarRoomWorkspace() {
 
   useEffect(() => {
     tradingAgentApi
-      .getFeed({ category: feedCat, limit: 35 })
+      .getFeed({ category: feedCat, limit: 50 })
       .then(setFeedItems)
       .catch(() => {
         if (bundle?.feed_preview) setFeedItems(bundle.feed_preview);
@@ -185,7 +170,6 @@ export function AgentWarRoomWorkspace() {
     [mergedCatalysts, selectedPick]
   );
 
-  // Fetch stock verdict when focusedSymbol is locked to a stock outside current pick list
   useEffect(() => {
     if (!focusedSymbol || selectedPick) {
       setStockVerdict(null);
@@ -207,151 +191,47 @@ export function AgentWarRoomWorkspace() {
     };
   }, [focusedSymbol, selectedPick, accessToken]);
 
-  const handleSendMessage = useCallback(
-    async (overrideText?: string, overrideSymbol?: string) => {
-      if (!authUser) {
-        redirectToLogin("登录后即可与交易参谋实时对话、自动核验并一键入池");
-        return;
+  const syncFocusSymbol = useCallback((sym: string, name?: string) => {
+    setFocusedSymbol(sym);
+    setFocusedName(name ?? "");
+  }, []);
+
+  const handleDiscoverPicks = useCallback(
+    (pks: AgentPickItem[], cats: AgentCatalystItem[]) => {
+      if (pks.length > 0) {
+        setChatPicks(pks);
+        setFocusedSymbol(pks[0].symbol);
+        setFocusedName(pks[0].name);
       }
-      const text = (overrideText ?? chatInput).trim();
-      if (!text || streaming) return;
-
-      const targetSym = (overrideSymbol !== undefined ? overrideSymbol : focusedSymbol).trim();
-      abortRef.current?.abort();
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
-
-      const userTurn: WarRoomChatTurn = { id: `u_${Date.now()}`, role: "user", text };
-      const advId = `a_${Date.now() + 1}`;
-      setTurns((prev) => [
-        ...prev,
-        userTurn,
-        {
-          id: advId,
-          role: "advisor",
-          text: "",
-          isStreaming: true,
-          statusLabel: "正在连接参谋并校验今日盘面水位...",
-          tools: [],
-          personas: [],
-          picks: [],
-          proposals: [],
-        },
-      ]);
-      if (overrideText === undefined) setChatInput("");
-      setStreaming(true);
-
-      try {
-        await tradingAgentApi.streamAdvisorChat(
-          {
-            message: text,
-            session_id: sessionId,
-            symbol: targetSym || undefined,
-            deep_consult: deepConsult,
-          },
-          accessToken,
-          (pkt) => {
-            if (pkt.event === "status") {
-              const lbl = String(pkt.data.label ?? "");
-              setTurns((prev) =>
-                prev.map((t) => (t.id === advId ? { ...t, statusLabel: lbl } : t))
-              );
-            } else if (pkt.event === "gate") {
-              if (pkt.data.session_id) setSessionId(String(pkt.data.session_id));
-              const resolved = String(pkt.data.resolved_symbol ?? "");
-              if (resolved && !focusedSymbol) {
-                setFocusedSymbol(resolved);
-              }
-            } else if (pkt.event === "tool_result") {
-              const tr = {
-                tool: String(pkt.data.tool ?? ""),
-                label: String(pkt.data.label ?? ""),
-                ok: Boolean(pkt.data.ok ?? true),
-              };
-              setTurns((prev) =>
-                prev.map((t) =>
-                  t.id === advId ? { ...t, tools: [...(t.tools ?? []), tr] } : t
-                )
-              );
-            } else if (pkt.event === "persona_view") {
-              const pv = pkt.data as unknown as PersonaViewCard;
-              setTurns((prev) =>
-                prev.map((t) =>
-                  t.id === advId ? { ...t, personas: [...(t.personas ?? []), pv] } : t
-                )
-              );
-            } else if (pkt.event === "picks") {
-              const pks = (pkt.data.picks as AgentPickItem[]) ?? [];
-              const cats = (pkt.data.catalysts as AgentCatalystItem[]) ?? [];
-              if (pks.length > 0) {
-                setChatPicks(pks);
-                setFocusedSymbol(pks[0].symbol);
-                setFocusedName(pks[0].name);
-              }
-              if (cats.length > 0) setChatCatalysts(cats);
-              setTurns((prev) =>
-                prev.map((t) => (t.id === advId ? { ...t, picks: pks } : t))
-              );
-            } else if (pkt.event === "delta") {
-              const chunk = String(pkt.data.text ?? "");
-              setTurns((prev) =>
-                prev.map((t) =>
-                  t.id === advId
-                    ? { ...t, text: t.text + chunk, statusLabel: "正在实时输出会诊结论..." }
-                    : t
-                )
-              );
-            } else if (pkt.event === "proposal") {
-              const prop = pkt.data as unknown as AgentProposalItem;
-              setTurns((prev) =>
-                prev.map((t) =>
-                  t.id === advId
-                    ? { ...t, proposals: [...(t.proposals ?? []), prop] }
-                    : t
-                )
-              );
-              setProposals((prev) => [
-                prop,
-                ...prev.filter((x) => x.proposal_id !== prop.proposal_id),
-              ]);
-            } else if (pkt.event === "done") {
-              const engine = String(pkt.data.engine_mode ?? "");
-              setTurns((prev) =>
-                prev.map((t) =>
-                  t.id === advId ? { ...t, isStreaming: false, engineMode: engine } : t
-                )
-              );
-            }
-          },
-          ctrl.signal
-        );
-      } catch (err) {
-        if ((err as Error).name === "AbortError") {
-          setTurns((prev) =>
-            prev.map((t) =>
-              t.id === advId ? { ...t, isStreaming: false, stopped: true } : t
-            )
-          );
-        } else {
-          const msg = err instanceof Error ? err.message : "连接参谋失败，请稍后重试";
-          setTurns((prev) =>
-            prev.map((t) =>
-              t.id === advId
-                ? { ...t, isStreaming: false, text: t.text || `对话中断：${msg}` }
-                : t
-            )
-          );
-          pushToast({ title: "参谋对话请求失败", description: msg, tone: "danger" });
-        }
-      } finally {
-        setTurns((prev) =>
-          prev.map((t) => (t.id === advId ? { ...t, isStreaming: false } : t))
-        );
-        setStreaming(false);
-      }
+      if (cats.length > 0) setChatCatalysts(cats);
     },
-    [authUser, redirectToLogin, chatInput, streaming, focusedSymbol, sessionId, deepConsult, accessToken, pushToast]
+    []
   );
+
+  const handleNewProposal = useCallback((prop: AgentProposalItem) => {
+    setProposals((prev) => [
+      prop,
+      ...prev.filter((x) => x.proposal_id !== prop.proposal_id),
+    ]);
+  }, []);
+
+  const handleAdvisorError = useCallback(
+    (title: string, description?: string) => {
+      pushToast({ title, description, tone: "danger" });
+    },
+    [pushToast]
+  );
+
+  const advisor = useWarRoomAdvisor({
+    authenticated: Boolean(authUser),
+    accessToken,
+    focusedSymbol,
+    onRequireLogin: redirectToLogin,
+    onSyncFocusSymbol: syncFocusSymbol,
+    onDiscoverPicks: handleDiscoverPicks,
+    onNewProposal: handleNewProposal,
+    onErrorToast: handleAdvisorError,
+  });
 
   const handlePickAction = async (
     pick: AgentPickItem,
@@ -466,219 +346,230 @@ export function AgentWarRoomWorkspace() {
     }
   };
 
-  const gate = bundle?.market_gate;
-  const isRiskTight = gate ? !gate.allow_new_buy || gate.position_cap_pct <= 30 : false;
+  const handleJumpWatchChart = (sym: string) => {
+    selectStock(sym);
+    setActiveView("watch");
+  };
+
+  const topTabs: UnderlineTabItem<IntelHubTab>[] = [
+    {
+      key: "overview",
+      label: "今日总览",
+      icon: <Sparkles className="h-3.5 w-3.5" />,
+      badge: mergedPicks.length > 0 ? mergedPicks.length : null,
+      tone: "optic",
+    },
+    {
+      key: "kol",
+      label: "选手热议",
+      icon: <Award className="h-3.5 w-3.5" />,
+      tone: "gold",
+    },
+    {
+      key: "feed",
+      label: "催化快讯",
+      icon: <Flame className="h-3.5 w-3.5" />,
+      badge: feedItems.length > 0 ? feedItems.length : null,
+      tone: "up",
+    },
+  ];
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-canvas">
-      {/* Slim Plain-Chinese Regime Bar + Toolbox Triggers */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-3 py-1.5 text-[11px]">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {gate ? (
-            <>
-              <span
-                className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-semibold ${
-                  isRiskTight
-                    ? "border-purpleWarn/50 bg-purpleWarn/15 text-purpleWarn"
-                    : "border-up/40 bg-up/15 text-up"
-                }`}
+      {/* Minimalist Top Bar: 3 Primary Perspectives + On-Demand Actions */}
+      <UnderlineTabs
+        ariaLabel="情报主视图切换"
+        items={topTabs}
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        className="shrink-0 bg-panel px-4"
+        rightSlot={
+          <div className="flex items-center gap-1.5 py-1.5">
+            {proposals.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerTab("proposals");
+                  setDrawerOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-gold/50 bg-gold/15 px-2.5 py-1 text-[11px] font-bold text-gold transition-colors hover:bg-gold hover:text-slate-950"
               >
-                {isRiskTight ? (
-                  <ShieldAlert className="h-3 w-3" />
-                ) : (
-                  <ShieldCheck className="h-3 w-3" />
-                )}
-                今日情绪：{gate.emotion_stage} · {gate.index_regime}
-              </span>
-              <span className="font-mono-num rounded border border-hairline bg-subtle px-2 py-0.5 text-ink1">
-                建议总仓 <strong>≤{gate.position_cap_pct}%</strong> · 单票 ≤{gate.single_pos_cap_pct}%
-              </span>
-              <span
-                className="hidden max-w-[420px] truncate text-ink2 xl:inline"
-                title={gate.arbitration_decision}
-              >
-                {gate.arbitration_decision}
-              </span>
-            </>
-          ) : (
-            <span className="text-ink2">正在读取今日情绪周期与仓位水位...</span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setDrawerTab("briefs");
-              setDrawerOpen(true);
-            }}
-            className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic"
-          >
-            <Clock className="h-3 w-3 text-optic" />
-            每日简报
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDrawerTab("ledger");
-              setDrawerOpen(true);
-            }}
-            className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic"
-          >
-            <Trophy className="h-3 w-3 text-gold" />
-            战绩复盘
-          </button>
-          <button
-            type="button"
-            onClick={() => setKolMode((prev) => !prev)}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
-              kolMode
-                ? "border-gold/60 bg-gold/15 text-gold"
-                : "border-hairline bg-subtle text-ink1 hover:border-optic"
-            }`}
-          >
-            <Award className="h-3 w-3 text-gold" />
-            选手胜率榜
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDrawerTab("profile");
-              setDrawerOpen(true);
-            }}
-            className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic"
-          >
-            <Sliders className="h-3 w-3 text-ink2" />
-            风控同步
-            {profile?.auto_sync_enabled && (
-              <span className="h-1.5 w-1.5 rounded-full bg-optic" title="S级自动同步已开启" />
+                <ShieldCheck className="h-3.5 w-3.5" />
+                待确认 ({proposals.length})
+              </button>
             )}
-          </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => {
-              void loadBundle();
-              void loadSideData();
-            }}
-            className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic"
-          >
-            <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
-            刷新
-          </button>
-        </div>
-      </div>
 
-      {/* Unified 3-Column Locked Viewport or KOL Leaderboard */}
-      {kolMode ? (
-        <div className="min-h-0 flex-1 overflow-hidden">
-          <KolLeaderboardPanel onBack={() => setKolMode(false)} />
-        </div>
-      ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
-        <WarRoomLeadsPane
+            <button
+              type="button"
+              onClick={() => advisor.setAdvisorOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-optic px-3 py-1 text-[11.5px] font-bold text-slate-950 transition-opacity hover:opacity-90"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              问参谋
+              {advisor.streaming ? (
+                <span className="h-2 w-2 animate-pulse rounded-full bg-slate-950" />
+              ) : (
+                advisor.turns.length > 0 && (
+                  <span className="font-mono-num rounded bg-slate-950/15 px-1 text-[10px]">
+                    {Math.ceil(advisor.turns.length / 2)}
+                  </span>
+                )
+              )}
+            </button>
+
+            <button
+              type="button"
+              title="战绩复盘与错题本"
+              aria-label="战绩复盘与错题本"
+              onClick={() => {
+                setDrawerTab("ledger");
+                setDrawerOpen(true);
+              }}
+              className="rounded-lg border border-hairline bg-subtle p-1.5 text-ink2 transition-colors hover:border-optic hover:text-gold"
+            >
+              <Trophy className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              title="个人风控与自动同步设置"
+              aria-label="个人风控与自动同步设置"
+              onClick={() => {
+                setDrawerTab("profile");
+                setDrawerOpen(true);
+              }}
+              className="relative rounded-lg border border-hairline bg-subtle p-1.5 text-ink2 transition-colors hover:border-optic hover:text-ink1"
+            >
+              <Sliders className="h-3.5 w-3.5" />
+              {profile?.auto_sync_enabled && (
+                <span
+                  className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-optic"
+                  title="S级自动同步已开启"
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={loading}
+              title="刷新情报数据"
+              aria-label="刷新情报数据"
+              onClick={() => {
+                void loadBundle();
+                void loadSideData();
+              }}
+              className="rounded-lg border border-hairline bg-subtle p-1.5 text-ink2 transition-colors hover:border-optic hover:text-ink1 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+        }
+      />
+
+      {/* Primary Perspective Body */}
+      {activeTab === "overview" && (
+        <WarRoomOverviewTab
+          gate={bundle?.market_gate}
+          briefs={bundle?.briefs ?? []}
+          catalysts={mergedCatalysts}
           picks={mergedPicks}
-          feedItems={feedItems}
-          feedCat={feedCat}
           loading={loading}
-          selectedSymbol={selectedPick?.symbol || focusedSymbol}
-          onChangeFeedCat={setFeedCat}
-          onSelectPick={(p) => {
-            setFocusedSymbol(p.symbol);
-            setFocusedName(p.name);
-          }}
-          onAskAboutPick={(p) => {
-            setFocusedSymbol(p.symbol);
-            setFocusedName(p.name);
-            void handleSendMessage(
-              `全面会诊 ${p.name}(${shortCode(p.symbol)})：当前位置适合低吸吗？止损位与明日竞价观察要点是什么？`,
-              p.symbol
-            );
-          }}
-          onAskAboutCatalyst={(item) => {
-            setFocusedSymbol("");
-            setFocusedName("");
-            void handleSendMessage(
-              `结合这条催化线索，帮我筛出受益核心标的并给出低吸与止损位：「${item.title.slice(0, 60)}」`,
-              ""
-            );
-          }}
-        />
-
-        <WarRoomChatPane
-          authenticated={Boolean(authUser)}
-          focusedSymbol={focusedSymbol}
-          focusedName={focusedName || selectedPick?.name || ""}
-          deepConsult={deepConsult}
-          streaming={streaming}
-          turns={turns}
-          chatInput={chatInput}
-          resolvedProposalIds={resolvedProposalIds}
-          onChangeFocusedSymbol={(sym) => {
-            setFocusedSymbol(sym);
-            setFocusedName("");
-          }}
-          onClearFocusedSymbol={() => {
-            setFocusedSymbol("");
-            setFocusedName("");
-          }}
-          onToggleDeepConsult={setDeepConsult}
-          onChangeChatInput={setChatInput}
-          onSendMessage={(txt, sym) => void handleSendMessage(txt, sym)}
-          onStopStreaming={() => abortRef.current?.abort()}
-          onClearTurns={() => {
-            setTurns([]);
-            setSessionId(null);
-          }}
-          onRequireLogin={() =>
-            redirectToLogin("登录后即可与交易参谋实时对话、自动核验并一键入池")
-          }
-          onSelectPick={(p) => {
-            setFocusedSymbol(p.symbol);
-            setFocusedName(p.name);
-          }}
-          onPickAction={(p, act) => void handlePickAction(p, act)}
-          onResolveProposal={(pid, dec) => void handleResolveProposal(pid, dec)}
-          onCopyText={(txt) => {
-            void navigator.clipboard
-              .writeText(txt)
-              .then(() => pushToast({ title: "已复制参谋结论", tone: "success" }))
-              .catch(() => pushToast({ title: "复制失败，请手动选中", tone: "warn" }));
-          }}
-        />
-
-        <WarRoomConclusionPane
           selectedPick={selectedPick}
           selectedCatalyst={selectedCatalyst}
           stockVerdict={stockVerdict}
           focusedSymbol={focusedSymbol}
           focusedName={focusedName}
-          pendingProposals={proposals}
           actingKey={actingKey}
+          onSelectPick={(p) => syncFocusSymbol(p.symbol, p.name)}
           onPickAction={(p, act) => void handlePickAction(p, act)}
           onDirectAddPool={(sym) => void handleDirectAddPool(sym)}
           onDirectAddWatchlist={(sym) => void handleDirectAddWatchlist(sym)}
-          onJumpWatchChart={(sym) => {
-            selectStock(sym);
-            setActiveView("watch");
-          }}
-          onAskFocusedStock={(sym, nm) => {
-            setFocusedSymbol(sym);
-            setFocusedName(nm);
-            void handleSendMessage(
+          onJumpWatchChart={handleJumpWatchChart}
+          onAskFocusedStock={(sym, nm) =>
+            advisor.openWithPrompt(
               `请详细分析 ${nm || shortCode(sym)} 的均线筹码、龙虎榜与拥挤度，并帮我生成明日低吸计划与止损提醒提案`,
-              sym
-            );
+              sym,
+              nm
+            )
+          }
+          onAskPrompt={(prompt) => advisor.openWithPrompt(prompt, "")}
+          onOpenBriefsDrawer={() => {
+            setDrawerTab("briefs");
+            setDrawerOpen(true);
           }}
-          onResolveProposal={(pid, dec) => void handleResolveProposal(pid, dec)}
+          onSwitchTab={setActiveTab}
         />
+      )}
+
+      {activeTab === "kol" && (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <KolLeaderboardPanel embedded />
         </div>
       )}
 
+      {activeTab === "feed" && (
+        <WarRoomFeedTab
+          feedItems={feedItems}
+          feedCat={feedCat}
+          catalysts={mergedCatalysts}
+          loading={loading}
+          onChangeFeedCat={setFeedCat}
+          onAskAboutFeedItem={(item) =>
+            advisor.openWithPrompt(
+              `结合这条催化快讯，帮我筛出受益核心标的并给出低吸与止损位：「${item.title.slice(0, 60)}」`,
+              ""
+            )
+          }
+          onAskAboutCatalyst={(cat) =>
+            advisor.openWithPrompt(
+              `围绕主线催化「${cat.title}」，帮我筛出核心受益标的并给出低吸与止损位`,
+              ""
+            )
+          }
+          onAskGeneralPrompt={(prompt) => advisor.openWithPrompt(prompt, "")}
+          onJumpWatchChart={handleJumpWatchChart}
+        />
+      )}
+
+      {/* Slide-out On-Demand AI Advisor Drawer */}
+      <WarRoomAdvisorDrawer
+        open={advisor.advisorOpen}
+        onOpenChange={advisor.setAdvisorOpen}
+        authenticated={Boolean(authUser)}
+        focusedSymbol={focusedSymbol}
+        focusedName={focusedName || selectedPick?.name || ""}
+        deepConsult={advisor.deepConsult}
+        streaming={advisor.streaming}
+        turns={advisor.turns}
+        chatInput={advisor.chatInput}
+        resolvedProposalIds={resolvedProposalIds}
+        onChangeFocusedSymbol={(sym) => syncFocusSymbol(sym)}
+        onClearFocusedSymbol={() => syncFocusSymbol("")}
+        onToggleDeepConsult={advisor.setDeepConsult}
+        onChangeChatInput={advisor.setChatInput}
+        onSendMessage={(txt, sym) => void advisor.handleSendMessage(txt, sym)}
+        onStopStreaming={advisor.stopStreaming}
+        onClearTurns={advisor.clearTurns}
+        onRequireLogin={() =>
+          redirectToLogin("登录后即可与交易参谋实时对话、自动核验并一键入池")
+        }
+        onSelectPick={(p) => syncFocusSymbol(p.symbol, p.name)}
+        onPickAction={(p, act) => void handlePickAction(p, act)}
+        onResolveProposal={(pid, dec) => void handleResolveProposal(pid, dec)}
+        onCopyText={(txt) => {
+          void navigator.clipboard
+            .writeText(txt)
+            .then(() => pushToast({ title: "已复制参谋结论", tone: "success" }))
+            .catch(() => pushToast({ title: "复制失败，请手动选中", tone: "warn" }));
+        }}
+      />
+
+      {/* Secondary Toolbox Drawer (Briefs / Proposals / Ledger / Risk Profile) */}
       <WarRoomDrawerModal
         open={drawerOpen}
         activeTab={drawerTab}
         briefs={bundle?.briefs ?? []}
+        proposals={proposals}
         ledger={ledger}
         memories={memories}
         profile={profile}
@@ -687,6 +578,7 @@ export function AgentWarRoomWorkspace() {
         onChangeTab={setDrawerTab}
         onChangeProfile={setProfile}
         onSaveProfile={() => void handleSaveProfile()}
+        onResolveProposal={(pid, dec) => void handleResolveProposal(pid, dec)}
       />
     </div>
   );

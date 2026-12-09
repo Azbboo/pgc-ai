@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  catalystStrengthMeta,
+  formatBriefSlotLabel,
+  formatFeedTime,
+  resolveIntelHubTab,
+} from "@/components/agent/warRoomFormat";
 import { buildScreenerQuadrantLayout } from "@/components/screener/screenerQuadrantLayout";
 import { useAuthStore } from "@/stores/useAuthStore";
 import type { StrategyArenaPickItem, StrategyQuadrantSpec } from "@/types/terminal";
@@ -8,6 +14,7 @@ import { pathToView, viewToPath, VIEW_LABELS } from "../routes";
 import { consumeSsePost, type SseEventPacket } from "../tradingAgentApi";
 
 const AGENT_COMPONENTS_DIR = path.resolve(__dirname, "../../components/agent");
+const KOL_PANEL_PATH = path.resolve(__dirname, "../../components/kol/KolLeaderboardPanel.tsx");
 const SCREENER_SVG_PATH = path.resolve(__dirname, "../../components/screener/ScreenerQuadrantSvg.tsx");
 
 const FORBIDDEN_DEV_JARGON = [
@@ -55,7 +62,7 @@ describe("Unified Trading & Intel Agent frontend routing, SSE & quadrant redesig
     expect(VIEW_LABELS.agent).toBe("情报作战室");
   });
 
-  it("keeps user-facing A-share War Room UI free of vendor/dev jargon", () => {
+  it("keeps user-facing A-share War Room & KOL UI free of vendor/dev jargon", () => {
     const files = fs
       .readdirSync(AGENT_COMPONENTS_DIR)
       .filter((f) => f.endsWith(".tsx"));
@@ -66,6 +73,31 @@ describe("Unified Trading & Intel Agent frontend routing, SSE & quadrant redesig
         expect(pat.test(content), `Forbidden dev/vendor term ${pat} found in ${file}`).toBe(false);
       }
     }
+    const kolContent = fs.readFileSync(KOL_PANEL_PATH, "utf-8");
+    for (const pat of FORBIDDEN_DEV_JARGON) {
+      expect(pat.test(kolContent), `Forbidden dev/vendor term ${pat} found in KolLeaderboardPanel.tsx`).toBe(false);
+    }
+  });
+
+  it("resolves intel hub tabs, brief slot labels, feed timestamps and catalyst strength cleanly", () => {
+    expect(resolveIntelHubTab("kol")).toBe("kol");
+    expect(resolveIntelHubTab("FEED")).toBe("feed");
+    expect(resolveIntelHubTab("intel")).toBe("overview");
+    expect(resolveIntelHubTab("")).toBe("overview");
+    expect(resolveIntelHubTab(null)).toBe("overview");
+
+    expect(formatBriefSlotLabel("PREMARKET_0845")).toBe("08:45 盘前定调");
+    expect(formatBriefSlotLabel("POSTMARKET_1730")).toBe("17:30 盘后剧本");
+    expect(formatBriefSlotLabel("")).toBe("每日简报");
+
+    expect(formatFeedTime("2026-12-09 09:32:10")).toBe("09:32");
+    expect(formatFeedTime("2026-12-09")).toBe("12-09");
+    expect(formatFeedTime("invalid-time", "2026-12-08")).toBe("12-08");
+    expect(formatFeedTime("", "")).toBe("--:--");
+
+    expect(catalystStrengthMeta("HIGH").label).toBe("强催化");
+    expect(catalystStrengthMeta("MEDIUM").label).toBe("重点关注");
+    expect(catalystStrengthMeta("LOW").label).toBe("常规跟踪");
   });
 
   it("refreshes expired access token on SSE 401 and streams chunked events cleanly", async () => {

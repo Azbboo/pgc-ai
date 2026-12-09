@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Award, ExternalLink, Search, ShieldCheck, Trophy } from "lucide-react";
+import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { kolApi } from "@/lib/kolApi";
 import { fmtPct } from "@/lib/formatters";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -38,7 +39,13 @@ function safeHttpUrl(url: string): string | null {
   return clean.startsWith("https://") || clean.startsWith("http://") ? clean : null;
 }
 
-export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
+export function KolLeaderboardPanel({
+  onBack,
+  embedded = false,
+}: {
+  onBack?: () => void;
+  embedded?: boolean;
+}) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const authUser = useAuthStore((s) => s.authUser);
   const selectStock = useTerminalStore((s) => s.selectStock);
@@ -137,78 +144,130 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
   const activeAuthor = detail?.author ?? authors.find((a) => a.author_id === selectedId) ?? null;
   const activeScorecard = detail?.scorecard ?? activeAuthor?.scorecard ?? null;
 
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3 text-xs">
-      {/* Top bar */}
-      <div className="panel-card flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回作战室
-          </button>
-          <div className="flex items-center gap-1.5 font-bold text-ink1">
-            <Trophy className="h-4 w-4 text-gold" />
-            知名选手胜率榜与实战踪迹
-          </div>
-          <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
-            共 {authors.length} 位跟踪选手
-          </span>
-          <Link
-            href="/review"
-            onClick={() => setReviewLeftTab("seats")}
-            className="rounded border border-gold/45 bg-gold/10 px-2 py-0.5 text-[10.5px] font-semibold text-gold hover:bg-gold/20"
-          >
-            游资席位胜率榜 →
-          </Link>
-        </div>
+  const embeddedTabs: UnderlineTabItem<SubMode>[] = [
+    { key: "rankings", label: "热议方向与个股", tone: "up" },
+    {
+      key: "recent",
+      label: "最新实盘点评",
+      badge: recentReviews.length > 0 ? recentReviews.length : null,
+      tone: "optic",
+    },
+    { key: "leaderboard", label: "选手胜率榜", tone: "gold" },
+    ...(isAdmin
+      ? [
+          {
+            key: "admin" as const,
+            label: "白名单与摘录管理",
+            icon: <ShieldCheck className="h-3 w-3" />,
+            tone: "gold" as const,
+          },
+        ]
+      : []),
+  ];
 
-        <div className="flex flex-wrap items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">
-          <button
-            type="button"
-            onClick={() => setSubMode("rankings")}
-            className={`rounded px-2.5 py-1 font-semibold ${
-              subMode === "rankings" ? "bg-panel text-up" : "text-ink2 hover:text-ink1"
-            }`}
-          >
-            热议方向与个股
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubMode("recent")}
-            className={`rounded px-2.5 py-1 font-semibold ${
-              subMode === "recent" ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
-            }`}
-          >
-            最新实盘点评 ({recentReviews.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubMode("leaderboard")}
-            className={`rounded px-2.5 py-1 font-semibold ${
-              subMode === "leaderboard" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
-            }`}
-          >
-            选手胜率榜
-          </button>
-          {isAdmin && (
+  return (
+    <div
+      className={
+        embedded
+          ? "flex h-full min-h-0 flex-col overflow-hidden text-xs"
+          : "flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3 text-xs"
+      }
+    >
+      {embedded ? (
+        <UnderlineTabs
+          size="sm"
+          ariaLabel="选手热议子视图"
+          items={embeddedTabs}
+          activeKey={subMode}
+          onChange={setSubMode}
+          className="shrink-0 bg-panel/70 px-4"
+          rightSlot={
+            <div className="flex items-center gap-2 text-[11px]">
+              <span className="font-mono-num text-ink2">共 {authors.length} 位选手</span>
+              <Link
+                href="/review"
+                onClick={() => setReviewLeftTab("seats")}
+                className="rounded border border-gold/45 bg-gold/10 px-2 py-0.5 text-[10.5px] font-semibold text-gold hover:bg-gold/20"
+              >
+                游资席位胜率榜 →
+              </Link>
+            </div>
+          }
+        />
+      ) : (
+        <div className="panel-card flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <div className="flex items-center gap-2">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                返回作战室
+              </button>
+            )}
+            <div className="flex items-center gap-1.5 font-bold text-ink1">
+              <Trophy className="h-4 w-4 text-gold" />
+              知名选手胜率榜与实战踪迹
+            </div>
+            <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+              共 {authors.length} 位跟踪选手
+            </span>
+            <Link
+              href="/review"
+              onClick={() => setReviewLeftTab("seats")}
+              className="rounded border border-gold/45 bg-gold/10 px-2 py-0.5 text-[10.5px] font-semibold text-gold hover:bg-gold/20"
+            >
+              游资席位胜率榜 →
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">
             <button
               type="button"
-              onClick={() => setSubMode("admin")}
-              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold ${
-                subMode === "admin" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
+              onClick={() => setSubMode("rankings")}
+              className={`rounded px-2.5 py-1 font-semibold ${
+                subMode === "rankings" ? "bg-panel text-up" : "text-ink2 hover:text-ink1"
               }`}
             >
-              <ShieldCheck className="h-3 w-3" />
-              白名单与摘录管理
+              热议方向与个股
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => setSubMode("recent")}
+              className={`rounded px-2.5 py-1 font-semibold ${
+                subMode === "recent" ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
+              }`}
+            >
+              最新实盘点评 ({recentReviews.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubMode("leaderboard")}
+              className={`rounded px-2.5 py-1 font-semibold ${
+                subMode === "leaderboard" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
+              }`}
+            >
+              选手胜率榜
+            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setSubMode("admin")}
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold ${
+                  subMode === "admin" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
+                }`}
+              >
+                <ShieldCheck className="h-3 w-3" />
+                白名单与摘录管理
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
+      <div className={embedded ? "flex min-h-0 flex-1 flex-col overflow-y-auto p-3" : "flex min-h-0 flex-1 flex-col"}>
       {subMode === "admin" && isAdmin ? (
         <KolAdminPanel authors={authors} onChanged={() => void loadAuthors()} />
       ) : subMode === "rankings" ? (
@@ -482,6 +541,7 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

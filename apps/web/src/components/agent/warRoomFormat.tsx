@@ -48,6 +48,63 @@ export function shortCode(symbol: string): string {
   return (symbol || "").split(".")[0] || symbol;
 }
 
+export type IntelHubTab = "overview" | "kol" | "feed";
+
+export function resolveIntelHubTab(mode: string | null | undefined): IntelHubTab {
+  const clean = (mode ?? "").trim().toLowerCase();
+  if (clean === "kol") return "kol";
+  if (clean === "feed") return "feed";
+  return "overview";
+}
+
+const BRIEF_SLOT_LABELS: Record<string, string> = {
+  PREMARKET_0845: "08:45 盘前定调",
+  AUCTION_0926: "09:26 竞价核验",
+  INTRADAY_ALERT: "盘中哨兵",
+  POSTMARKET_1525: "15:25 收盘结算",
+  POSTMARKET_1730: "17:30 盘后剧本",
+};
+
+export function formatBriefSlotLabel(slotKind: string): string {
+  const clean = (slotKind || "").trim();
+  if (!clean) return "每日简报";
+  return BRIEF_SLOT_LABELS[clean] ?? clean;
+}
+
+export function formatFeedTime(publishedAt: string, tradeDate?: string): string {
+  const raw = (publishedAt || "").trim();
+  if (raw) {
+    const hmMatch = raw.match(/\b(\d{2}:\d{2})(?::\d{2})?\b/);
+    if (hmMatch?.[1]) return hmMatch[1];
+    const dateOnlyMatch = raw.match(/^\d{4}-(\d{2}-\d{2})$/);
+    if (dateOnlyMatch?.[1]) return dateOnlyMatch[1];
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) {
+      const dt = new Date(parsed);
+      const hh = String(dt.getHours()).padStart(2, "0");
+      const mm = String(dt.getMinutes()).padStart(2, "0");
+      return `${hh}:${mm}`;
+    }
+    const mdMatch = raw.match(/(\d{2}-\d{2})/);
+    if (mdMatch?.[1]) return mdMatch[1];
+  }
+  const td = (tradeDate || "").trim();
+  const tdMd = td.match(/(\d{2}-\d{2})$/);
+  if (tdMd?.[1]) return tdMd[1];
+  return td || "--:--";
+}
+
+export function catalystStrengthMeta(strength: string): { label: string; cls: string } {
+  const norm = (strength || "").trim().toUpperCase();
+  if (norm === "S" || norm === "HIGH" || norm === "STRONG" || norm === "强") {
+    return { label: "强催化", cls: "border-up/45 bg-up/15 text-up" };
+  }
+  if (norm === "A" || norm === "MEDIUM" || norm === "MID" || norm === "中") {
+    return { label: "重点关注", cls: "border-gold/45 bg-gold/15 text-gold" };
+  }
+  return { label: "常规跟踪", cls: "border-optic/40 bg-optic/12 text-optic" };
+}
+
 /** Clean formatted renderer for War Room replies — turns ### headings, - bullets & **bold** into crisp UI (zero raw Markdown markers). */
 export function FormattedWarRoomText({
   text,

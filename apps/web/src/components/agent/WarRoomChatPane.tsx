@@ -36,6 +36,7 @@ interface WarRoomChatPaneProps {
   turns: WarRoomChatTurn[];
   chatInput: string;
   resolvedProposalIds: Record<string, "ACCEPT" | "REJECT">;
+  embeddedInDrawer?: boolean;
   onChangeFocusedSymbol: (symbol: string) => void;
   onClearFocusedSymbol: () => void;
   onToggleDeepConsult: (next: boolean) => void;
@@ -59,6 +60,7 @@ export function WarRoomChatPane({
   turns,
   chatInput,
   resolvedProposalIds,
+  embeddedInDrawer = false,
   onChangeFocusedSymbol,
   onClearFocusedSymbol,
   onToggleDeepConsult,
@@ -115,14 +117,20 @@ export function WarRoomChatPane({
   };
 
   return (
-    <section className="flex min-h-0 flex-col border-r border-hairline bg-canvas lg:col-span-5">
+    <section
+      className={`flex min-h-0 flex-col bg-canvas ${
+        embeddedInDrawer ? "flex-1" : "border-r border-hairline lg:col-span-5"
+      }`}
+    >
       {/* Focused Stock & Consultation Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-3 py-2 text-[11px]">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 font-bold text-ink1">
-            <Sparkles className="h-3.5 w-3.5 text-optic" />
-            实时参谋对话
-          </span>
+          {!embeddedInDrawer && (
+            <span className="inline-flex items-center gap-1.5 font-bold text-ink1">
+              <Sparkles className="h-3.5 w-3.5 text-optic" />
+              实时参谋对话
+            </span>
+          )}
 
           {focusedSymbol ? (
             <span className="inline-flex items-center gap-1 rounded-md border border-optic/45 bg-optic/12 px-2 py-0.5 text-[10.5px] font-semibold text-optic">

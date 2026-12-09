@@ -2,31 +2,35 @@
 
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { BookOpen, Clock, Scale, Sliders, Sparkles, Trophy, X } from "lucide-react";
+import {
+  BookOpen,
+  Check,
+  Clock,
+  Scale,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  Trophy,
+  X,
+} from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import type {
   AgentCapitalTier,
   AgentDailyBriefItem,
   AgentEpisodicMemory,
   AgentLedgerScorecard,
+  AgentProposalItem,
   UserTradingProfile,
 } from "@/types/tradingAgent";
-import { FormattedWarRoomText, shortCode } from "./warRoomFormat";
+import { formatBriefSlotLabel, FormattedWarRoomText, shortCode } from "./warRoomFormat";
 
-export type WarRoomDrawerTab = "briefs" | "ledger" | "profile";
-
-const SLOT_LABELS: Record<string, string> = {
-  PREMARKET_0845: "08:45 盘前定调",
-  AUCTION_0926: "09:26 竞价核验",
-  INTRADAY_ALERT: "盘中哨兵提醒",
-  POSTMARKET_1525: "15:25 收盘结算",
-  POSTMARKET_1730: "17:30 盘后剧本",
-};
+export type WarRoomDrawerTab = "briefs" | "proposals" | "ledger" | "profile";
 
 interface WarRoomDrawerModalProps {
   open: boolean;
   activeTab: WarRoomDrawerTab;
   briefs: AgentDailyBriefItem[];
+  proposals: AgentProposalItem[];
   ledger: AgentLedgerScorecard | null;
   memories: AgentEpisodicMemory[];
   profile: UserTradingProfile | null;
@@ -35,12 +39,14 @@ interface WarRoomDrawerModalProps {
   onChangeTab: (tab: WarRoomDrawerTab) => void;
   onChangeProfile: (next: UserTradingProfile) => void;
   onSaveProfile: () => void;
+  onResolveProposal: (proposalId: string, decision: "ACCEPT" | "REJECT") => void;
 }
 
 export function WarRoomDrawerModal({
   open,
   activeTab,
   briefs,
+  proposals,
   ledger,
   memories,
   profile,
@@ -49,6 +55,7 @@ export function WarRoomDrawerModal({
   onChangeTab,
   onChangeProfile,
   onSaveProfile,
+  onResolveProposal,
 }: WarRoomDrawerModalProps) {
   const [selectedBriefId, setSelectedBriefId] = useState("");
   const activeBrief =
@@ -72,11 +79,16 @@ export function WarRoomDrawerModal({
           </div>
 
           {/* Drawer Tabs */}
-          <div className="flex items-center gap-1 border-b border-hairline bg-panel/70 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1 border-b border-hairline bg-panel/70 px-3 py-2 text-xs">
             {[
-              { id: "briefs" as const, label: "每日盘前盘后简报", icon: Clock },
-              { id: "ledger" as const, label: "战绩与复盘错题", icon: Trophy },
-              { id: "profile" as const, label: "个人风控与自动同步", icon: Sliders },
+              { id: "briefs" as const, label: "每日简报", icon: Clock },
+              {
+                id: "proposals" as const,
+                label: proposals.length > 0 ? `待确认 (${proposals.length})` : "待确认提案",
+                icon: ShieldCheck,
+              },
+              { id: "ledger" as const, label: "战绩复盘", icon: Trophy },
+              { id: "profile" as const, label: "风控同步", icon: Sliders },
             ].map((t) => {
               const Icon = t.icon;
               return (
@@ -120,7 +132,7 @@ export function WarRoomDrawerModal({
                         >
                           <div className="flex items-center justify-between text-[10px]">
                             <span className="font-semibold text-optic">
-                              {SLOT_LABELS[b.slot_kind] ?? b.slot_kind}
+                              {formatBriefSlotLabel(b.slot_kind)}
                             </span>
                             <span className="font-mono-num text-ink2">{b.trade_date}</span>
                           </div>
@@ -138,6 +150,49 @@ export function WarRoomDrawerModal({
                       </div>
                     )}
                   </>
+                )}
+              </div>
+            )}
+
+            {activeTab === "proposals" && (
+              <div className="space-y-2.5">
+                {proposals.length === 0 ? (
+                  <div className="rounded-xl border border-hairline bg-panel p-5 text-center text-ink2">
+                    暂无待确认作战提案。在「问参谋」对话中生成低吸或止损计划提案后，可在此集中审批写回。
+                  </div>
+                ) : (
+                  proposals.map((prop) => (
+                    <div
+                      key={prop.proposal_id}
+                      className="space-y-2 rounded-xl border border-gold/45 bg-panel p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-ink1">{prop.title}</span>
+                        <span className="font-mono-num rounded bg-gold/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-gold">
+                          {shortCode(prop.symbol)}
+                        </span>
+                      </div>
+                      <p className="text-[11.5px] leading-relaxed text-ink2">{prop.rationale}</p>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => onResolveProposal(prop.proposal_id, "ACCEPT")}
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-optic px-3 py-1.5 text-xs font-bold text-slate-950 hover:opacity-90"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          一键采纳写回
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onResolveProposal(prop.proposal_id, "REJECT")}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-xs text-ink2 hover:text-ink1"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          忽略
+                        </button>
+                      </div>
+                    </div>
+                  ))
                 )}
               </div>
             )}
