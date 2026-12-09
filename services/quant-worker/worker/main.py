@@ -15,6 +15,7 @@ import time
 from typing import Any
 
 from worker.agent_scheduler import UnifiedAgentScheduler, run_agent_slot_sync
+from worker.auction_scheduler import CallAuctionScheduler
 from worker.config import WorkerSettings, ensure_quant_api_importable
 from worker.intel_scheduler import build_intel_scheduler, run_intel_sync_once
 from worker.kol_scheduler import KolReviewScheduler, run_kol_backfill_once, run_kol_sync_once
@@ -26,6 +27,12 @@ ensure_quant_api_importable()
 
 from app.config import Settings, get_settings  # noqa: E402
 from app.connectors.sync_meoz_daily import sync_rolling_20d_from_meoz  # noqa: E402
+from app.domains.auction import (  # noqa: E402
+    backfill_cold_start_outcomes,
+    recompute_calibration_bands,
+    run_0925_auction_pipeline,
+    settle_auction_outcomes,
+)
 from app.domains.market.directory_service import (  # noqa: E402
     repair_misclassified_bse_symbols,
     sync_full_ashare_directory,
@@ -98,6 +105,19 @@ def _handle_worker_command(
             backfill_lhb_seat_history(
                 db, settings=api_settings, target_days=int(cmd.get("days") or 60), max_fetch_per_run=30
             )
+        elif action == "auction_run":
+            run_0925_auction_pipeline(
+                db,
+                api_settings,
+                trade_date=cmd.get("trade_date"),
+                is_frozen=bool(cmd.get("is_frozen", True)),
+                run_dual_ai=bool(cmd.get("run_dual_ai", True)),
+                samples=int(cmd.get("samples") or 3),
+            )
+        elif action == "auction_backfill":
+            backfill_cold_start_outcomes(db, max_days=int(cmd.get("days") or 120))
+            settle_auction_outcomes(db)
+            recompute_calibration_bands(db)
         else:
             logger.warning("Unknown worker command ignored: %s", action)
             return
@@ -164,6 +184,7 @@ def run_daemon(
     strategy_sched = None
     agent_sched = None
     kol_sched = None
+    auction_sched = None
     try:
         repaired = repair_misclassified_bse_symbols(db)
         if any(v > 0 for v in repaired.values() if isinstance(v, int)):
@@ -204,6 +225,8 @@ def run_daemon(
         if worker_settings.enable_kol_scheduler:
             kol_sched = KolReviewScheduler(db, api_settings)
             kol_sched.start()
+        auction_sched = CallAuctionScheduler(db, api_settings, publish_path=publish_path)
+        auction_sched.start()
 
         rt = get_redis_runtime(api_settings)
         logger.info("PGC-AI quant-worker started (poll=%ss, publish=%s).", worker_settings.market_poll_seconds, publish_path or "disabled")
@@ -244,6 +267,8 @@ def run_daemon(
             agent_sched.stop()
         if kol_sched is not None:
             kol_sched.stop()
+        if auction_sched is not None:
+            auction_sched.stop()
         logger.info("PGC-AI quant-worker stopped cleanly.")
 
 

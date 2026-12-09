@@ -20,6 +20,8 @@ def _apply_dict_to_runtime(raw: Any) -> dict[str, str]:
         model = str(raw.get("model") or "").strip()
         fast_model = str(raw.get("fast_model") or "").strip()
         reasoning_model = str(raw.get("reasoning_model") or "").strip()
+        pro_model = str(raw.get("pro_model") or "").strip()
+        risk_model = str(raw.get("risk_model") or "").strip()
         api_key = str(raw.get("api_key") or "").strip()
         if base_url:
             _runtime_llm_cfg["base_url"] = base_url
@@ -29,6 +31,10 @@ def _apply_dict_to_runtime(raw: Any) -> dict[str, str]:
             _runtime_llm_cfg["fast_model"] = fast_model
         if reasoning_model:
             _runtime_llm_cfg["reasoning_model"] = reasoning_model
+        if pro_model:
+            _runtime_llm_cfg["pro_model"] = pro_model
+        if risk_model:
+            _runtime_llm_cfg["risk_model"] = risk_model
         if api_key:
             _runtime_llm_cfg["api_key"] = api_key
     return dict(_runtime_llm_cfg)
@@ -53,6 +59,8 @@ def set_runtime_llm_config(
     *,
     fast_model: str | None = None,
     reasoning_model: str | None = None,
+    pro_model: str | None = None,
+    risk_model: str | None = None,
     db: DuckDBClient | None = None,
     updated_by: str | None = None,
     settings: Settings | None = None,
@@ -65,30 +73,20 @@ def set_runtime_llm_config(
                 _runtime_llm_cfg["base_url"] = clean_url
             else:
                 _runtime_llm_cfg.pop("base_url", None)
-        if model is not None:
-            clean_model = model.strip()
-            if clean_model:
-                _runtime_llm_cfg["model"] = clean_model
-            else:
-                _runtime_llm_cfg.pop("model", None)
-        if fast_model is not None:
-            clean_fast = fast_model.strip()
-            if clean_fast:
-                _runtime_llm_cfg["fast_model"] = clean_fast
-            else:
-                _runtime_llm_cfg.pop("fast_model", None)
-        if reasoning_model is not None:
-            clean_reason = reasoning_model.strip()
-            if clean_reason:
-                _runtime_llm_cfg["reasoning_model"] = clean_reason
-            else:
-                _runtime_llm_cfg.pop("reasoning_model", None)
-        if api_key is not None:
-            clean_key = api_key.strip()
-            if clean_key:
-                _runtime_llm_cfg["api_key"] = clean_key
-            else:
-                _runtime_llm_cfg.pop("api_key", None)
+        for field_name, val in (
+            ("model", model),
+            ("fast_model", fast_model),
+            ("reasoning_model", reasoning_model),
+            ("pro_model", pro_model),
+            ("risk_model", risk_model),
+            ("api_key", api_key),
+        ):
+            if val is not None:
+                clean_val = val.strip()
+                if clean_val:
+                    _runtime_llm_cfg[field_name] = clean_val
+                else:
+                    _runtime_llm_cfg.pop(field_name, None)
         snapshot = dict(_runtime_llm_cfg)
 
     if db is not None:
@@ -102,17 +100,23 @@ def resolve_llm_for_tier(
     settings: Settings | None = None,
     db: DuckDBClient | None = None,
 ) -> tuple[str, str, str | None]:
-    """Resolve (base_url, model, api_key) for 'fast' | 'reasoning' | 'default' tiers."""
+    """Resolve (base_url, model, api_key) for 'fast' | 'reasoning' | 'pro' | 'risk' | 'default' tiers."""
     base_url, default_model, api_key = _resolve_llm_effective(settings=settings, db=db)
     cfg = settings or get_settings()
     clean_tier = (tier or "default").strip().lower()
     with _runtime_llm_lock:
         fast_m = _runtime_llm_cfg.get("fast_model") or cfg.llm_fast_model.strip()
         reason_m = _runtime_llm_cfg.get("reasoning_model") or cfg.llm_reasoning_model.strip()
+        pro_m = _runtime_llm_cfg.get("pro_model") or cfg.llm_pro_model.strip()
+        risk_m = _runtime_llm_cfg.get("risk_model") or cfg.llm_risk_model.strip()
     if clean_tier == "fast" and fast_m:
         return base_url, fast_m, api_key
     if clean_tier == "reasoning" and reason_m:
         return base_url, reason_m, api_key
+    if clean_tier == "pro":
+        return base_url, pro_m or fast_m or default_model, api_key
+    if clean_tier == "risk":
+        return base_url, risk_m or reason_m or default_model, api_key
     return base_url, default_model, api_key
 
 
@@ -143,11 +147,15 @@ def get_redacted_llm_status(
     base_url, model, api_key = _resolve_llm_effective(settings, db=db)
     _, fast_model, _ = resolve_llm_for_tier("fast", settings=settings, db=db)
     _, reasoning_model, _ = resolve_llm_for_tier("reasoning", settings=settings, db=db)
+    _, pro_model, _ = resolve_llm_for_tier("pro", settings=settings, db=db)
+    _, risk_model, _ = resolve_llm_for_tier("risk", settings=settings, db=db)
     return {
         "llm_configured": bool(api_key),
         "base_url": base_url,
         "model": model,
         "fast_model": fast_model,
         "reasoning_model": reasoning_model,
+        "pro_model": pro_model,
+        "risk_model": risk_model,
         "engine_mode": "大模型实时研判" if api_key else "内置量化策略引擎（填密钥可升级大模型）",
     }

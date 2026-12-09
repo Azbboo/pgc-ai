@@ -398,6 +398,34 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
             (str(r["theme_code"]), str(r.get("theme_name") or r["theme_code"]))
         )
 
+    auc_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
+               m_price, auc_pct_chg, auc_amt, auc_vol, auc_vol_ratio,
+               auc_to_pre_vol_pct, auc_to_pre_auc_vol_ratio, auc_net,
+               auc_buy, auc_sell, kp_nuke_flag
+        FROM daily_auction
+        WHERE trade_date >= ?
+        """,
+        [min_td],
+    )
+    auction_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in auc_rows:
+        auction_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
+
+    fd_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
+               ztwme_0920, ztwme_0925, seal_state, fd_ratio
+        FROM daily_auction_fd_frames
+        WHERE trade_date >= ?
+        """,
+        [min_td],
+    )
+    fd_frames_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in fd_rows:
+        fd_frames_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
+
     seat_winrate_map: dict[str, dict[str, Any]] = {}
     try:
         from app.domains.review.seat_analytics_service import get_cached_trader_winrate_map
@@ -420,6 +448,8 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
         valuation_by_date=valuation_by_date,
         theme_flow_by_date=theme_flow_by_date,
         symbol_themes_by_date=symbol_themes_by_date,
+        auction_by_date=auction_by_date,
+        fd_frames_by_date=fd_frames_by_date,
         seat_winrate_map=seat_winrate_map,
     )
     _last_bundle_cache = (now, cache_sig, bundle)

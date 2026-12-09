@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     llm_model: str = Field(default="deepseek-chat", alias="LLM_MODEL")
     llm_fast_model: str = Field(default="", alias="LLM_FAST_MODEL")
     llm_reasoning_model: str = Field(default="", alias="LLM_REASONING_MODEL")
+    llm_pro_model: str = Field(default="", alias="LLM_PRO_MODEL")
+    llm_risk_model: str = Field(default="", alias="LLM_RISK_MODEL")
     llm_quota_per_hour_user: int = Field(default=30, ge=1, le=1000, alias="LLM_QUOTA_PER_HOUR_USER")
     llm_quota_per_hour_guest: int = Field(default=5, ge=0, le=200, alias="LLM_QUOTA_PER_HOUR_GUEST")
 

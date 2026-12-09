@@ -113,7 +113,7 @@ export function ResearchPoolSidebar({
             <FolderPlus className="mx-auto mb-2 h-6 w-6 text-optic/70" />
             <div className="font-semibold text-ink1">明日作战池还是空的</div>
             <p className="mt-1 text-[11px] leading-relaxed">
-              在左侧战略象限图、6 策略列表、题材风口或盘后复盘里点「+作战」，系统会自动计算低吸甜区、纪律止损与筹码位置标尺，次日直接同步到「实盘看盘」左侧并自动画线盯盘！
+              在左侧战略象限图、选股与竞价列表、题材风口或盘后复盘里点「+作战」，系统会自动计算低吸甜区、纪律止损与筹码位置标尺，次日直接同步到「实盘看盘」左侧并自动画线盯盘！
             </p>
           </div>
         ) : (

@@ -136,6 +136,8 @@ def update_admin_settings(
             llm_config.get("base_url"),
             llm_config.get("model"),
             eff_key,
+            pro_model=llm_config.get("pro_model"),
+            risk_model=llm_config.get("risk_model"),
             db=db,
             updated_by=actor.user_id,
             settings=settings,

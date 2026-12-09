@@ -76,6 +76,8 @@ class TradingProfileUpdateRequest(BaseModel):
 class AdminAgentConfigUpdateRequest(BaseModel):
     fast_model: str | None = Field(default=None, max_length=80)
     reasoning_model: str | None = Field(default=None, max_length=80)
+    pro_model: str | None = Field(default=None, max_length=80)
+    risk_model: str | None = Field(default=None, max_length=80)
     search_enabled: bool | None = None
     bocha_api_key: str | None = Field(default=None, max_length=256)
     tavily_api_key: str | None = Field(default=None, max_length=256)

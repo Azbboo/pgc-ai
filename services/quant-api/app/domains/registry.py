@@ -10,6 +10,7 @@ from app.routes import (
     admin_ops,
     agents,
     announcements,
+    auction,
     auth,
     deduction,
     deduction_tracks,
@@ -52,6 +53,7 @@ API_V1_ROUTERS = (
     intel.router,
     kol.router,
     trading_agent.router,
+    auction.router,
     us_options.router,
 )
 

@@ -236,6 +236,64 @@ def _candidate_mutations_for_strategy(
             )
         )
 
+    elif strategy_id == "r08_weak_to_strong":
+        p1 = copy.deepcopy(base_params)
+        p1["min_pv_pct"] = max(5.0, round(safe_float(base_params.get("min_pv_pct"), 4.0) + 1.0, 1))
+        p1["min_sector_score"] = max(15, int(base_params.get("min_sector_score", 14)) + 1)
+        cands.append(
+            (
+                "收严早盘承接量能至占昨量 5% 以上 + 主线板块强度 ≥15",
+                p1,
+                [
+                    {"field": "竞价占昨量比", "old": f"≥{safe_float(base_params.get('min_pv_pct'), 4.0):.1f}%", "new": f"≥{p1['min_pv_pct']:.1f}%"},
+                    {"field": "主线板块门槛", "old": f"≥{int(base_params.get('min_sector_score', 14))}", "new": f"≥{p1['min_sector_score']}"},
+                ],
+            )
+        )
+
+    elif strategy_id == "auction_hunter":
+        p1 = copy.deepcopy(base_params)
+        p1["min_hunter_score"] = min(80, int(base_params.get("min_hunter_score", 64)) + 6)
+        p1["min_auc_amt_yi"] = max(0.25, round(safe_float(base_params.get("min_auc_amt_yi"), 0.15) + 0.1, 2))
+        cands.append(
+            (
+                "抬高竞价猎手综合打分门槛 + 提升竞价成交额流动性下限",
+                p1,
+                [
+                    {"field": "猎手起评线", "old": f"≥{int(base_params.get('min_hunter_score', 64))}分", "new": f"≥{p1['min_hunter_score']}分"},
+                    {"field": "竞价成交额", "old": f"≥{safe_float(base_params.get('min_auc_amt_yi'), 0.15):.2f}亿", "new": f"≥{p1['min_auc_amt_yi']:.2f}亿"},
+                ],
+            )
+        )
+
+    elif strategy_id == "r03_leader_relay":
+        p1 = copy.deepcopy(base_params)
+        p1["min_pv_pct"] = max(4.0, round(safe_float(base_params.get("min_pv_pct"), 3.0) + 1.0, 1))
+        cands.append(
+            (
+                "提高连板龙头接力早盘量能承接占比要求至 4% 以上",
+                p1,
+                [
+                    {"field": "竞价占昨量比", "old": f"≥{safe_float(base_params.get('min_pv_pct'), 3.0):.1f}%", "new": f"≥{p1['min_pv_pct']:.1f}%"},
+                ],
+            )
+        )
+
+    elif strategy_id == "r09_anti_nuke":
+        p1 = copy.deepcopy(base_params)
+        p1["min_pv_pct"] = max(2.0, round(safe_float(base_params.get("min_pv_pct"), 1.5) + 0.5, 1))
+        p1["min_auc_amt_yi"] = max(0.3, round(safe_float(base_params.get("min_auc_amt_yi"), 0.2) + 0.1, 2))
+        cands.append(
+            (
+                "收严低开承接成交额至 3000 万以上防阴跌流动性陷阱",
+                p1,
+                [
+                    {"field": "竞价成交额", "old": f"≥{safe_float(base_params.get('min_auc_amt_yi'), 0.2):.2f}亿", "new": f"≥{p1['min_auc_amt_yi']:.2f}亿"},
+                    {"field": "竞价占昨量比", "old": f"≥{safe_float(base_params.get('min_pv_pct'), 1.5):.1f}%", "new": f"≥{p1['min_pv_pct']:.1f}%"},
+                ],
+            )
+        )
+
     return cands
 
 

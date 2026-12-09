@@ -5,6 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from app.engines.strategy_arena.evaluators_auction import (
+    eval_auction_hunter,
+    eval_r03_leader_relay,
+    eval_r08_weak_to_strong,
+    eval_r09_anti_nuke,
+)
 from app.engines.strategy_arena.evaluators_breakout import (
     eval_first_board,
     eval_first_board_pullback,
@@ -33,6 +39,10 @@ STRATEGY_EVALUATORS: dict[str, Callable[[EvalContext], list[dict[str, Any]]]] = 
     "weak_to_strong": eval_weak_to_strong,
     "hotmoney_resonance": eval_hotmoney_resonance,
     "broken_board_rebound": eval_broken_board_rebound,
+    "r08_weak_to_strong": eval_r08_weak_to_strong,
+    "auction_hunter": eval_auction_hunter,
+    "r03_leader_relay": eval_r03_leader_relay,
+    "r09_anti_nuke": eval_r09_anti_nuke,
 }
 
 

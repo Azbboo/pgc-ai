@@ -27,6 +27,11 @@ def compute_pick_outcome(
         return {"outcome_status": "PENDING"}
 
     sym_bars = bundle.bars_by_sym.get(symbol, {})
+    b0 = sym_bars.get(trade_date)
+    t0_o2c_pct: float | None = None
+    if b0 is not None and safe_float(b0.get("open")) > 0 and safe_float(b0.get("close")) > 0:
+        t0_o2c_pct = round(safe_pct_change(safe_float(b0["close"]), safe_float(b0["open"]), 0.0), 2)
+
     future_bars: list[tuple[str, dict[str, Any]]] = []
     for i in range(d_idx + 1, min(len(bundle.dates), d_idx + 6)):
         td = bundle.dates[i]
@@ -35,7 +40,7 @@ def compute_pick_outcome(
             future_bars.append((td, b))
 
     if not future_bars:
-        return {"outcome_status": "PENDING"}
+        return {"t0_o2c_pct": t0_o2c_pct, "outcome_status": "PENDING"}
 
     nxt_td, b1 = future_bars[0]
     next_open_pct = round(safe_pct_change(safe_float(b1["open"]), entry_close, 0.0), 2)
@@ -54,6 +59,7 @@ def compute_pick_outcome(
     status = "COMPLETE" if len(future_bars) >= 5 else "PARTIAL"
     return {
         "next_trade_date": nxt_td,
+        "t0_o2c_pct": t0_o2c_pct,
         "next_open_pct": next_open_pct,
         "next_high_pct": next_high_pct,
         "next_close_pct": next_close_pct,

@@ -94,8 +94,9 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
             "sweet_y": [-4.0, 2.5],
             "sweet_label": "黄金极致缩量浅调甜区",
         },
+        "is_observation_demoted": True,
+        "observation_warning": "近一年量化环境下历史回测呈负期望，已退居观察位，建议优先关注主线分歧弱转强与竞价战法",
         "default_params": {
-            "min_days_since_fb": 2,
             "lookback_days": 3,
             "min_shrink_ratio": 0.30,
             "max_shrink_ratio": 0.60,
@@ -208,7 +209,85 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
             "max_gain_10d_pct": 75.0,
             "min_amount_yi": 1.8,
             "max_meta_pct": 60,
-            "blocked_stages": ["ebb", "ice", "diverge"],
+                "blocked_stages": ["ebb", "ice", "diverge"],
+                "max_daily_picks": 3,
+            },
+        },
+    {
+        "strategy_id": "r08_weak_to_strong",
+        "name": "主线分歧弱转强",
+        "short_name": "分歧弱转强",
+        "tagline": "昨日主线分歧炸板或巨震回踩今日竞价放量高开弱转强",
+        "best_stages": ["start", "ferment", "diverge", "climax"],
+        "quadrant": {
+            "x_label": "竞价占昨量比（%）",
+            "y_label": "竞价涨幅（%）",
+            "sweet_x": [4.0, 12.0],
+            "sweet_y": [1.0, 4.5],
+            "sweet_label": "弱转强黄金抢筹甜区",
+        },
+        "default_params": {
+            "min_sector_score": 14,
+            "min_auc_amt_yi": 0.3,
+            "min_pv_pct": 4.0,
+            "max_daily_picks": 3,
+        },
+    },
+    {
+        "strategy_id": "auction_hunter",
+        "name": "竞价猎手抢筹",
+        "short_name": "竞价抢筹",
+        "tagline": "主线题材强度共振 + 倒U甜区红开 + 量能封单综合打分",
+        "best_stages": ["start", "ferment", "diverge", "climax"],
+        "quadrant": {
+            "x_label": "竞价量比（倍）",
+            "y_label": "竞价涨幅（%）",
+            "sweet_x": [2.0, 6.0],
+            "sweet_y": [2.0, 5.5],
+            "sweet_label": "主线温和红开抢筹区",
+        },
+        "default_params": {
+            "min_hunter_score": 64,
+            "min_auc_amt_yi": 0.15,
+            "max_daily_picks": 3,
+        },
+    },
+    {
+        "strategy_id": "r03_leader_relay",
+        "name": "主线龙头温和接力",
+        "short_name": "龙头接力",
+        "tagline": "2至4板主线连板龙头非过热温和红开量能确认接力",
+        "best_stages": ["start", "ferment", "diverge"],
+        "quadrant": {
+            "x_label": "竞价占昨量比（%）",
+            "y_label": "竞价涨幅（%）",
+            "sweet_x": [3.0, 10.0],
+            "sweet_y": [1.0, 4.5],
+            "sweet_label": "连板龙头温和换手区",
+        },
+        "default_params": {
+            "min_boards": 2,
+            "max_boards": 4,
+            "min_pv_pct": 3.0,
+            "max_daily_picks": 3,
+        },
+    },
+    {
+        "strategy_id": "r09_anti_nuke",
+        "name": "断板低开防核反抽",
+        "short_name": "低开反抽",
+        "tagline": "非熊市高胜率主线断板次日恐慌低开且承接放量博弈修复",
+        "best_stages": ["start", "ferment", "climax"],
+        "quadrant": {
+            "x_label": "竞价占昨量比（%）",
+            "y_label": "竞价跌幅（%）",
+            "sweet_x": [1.8, 8.0],
+            "sweet_y": [-6.5, -1.8],
+            "sweet_label": "主线承接反抽甜区",
+        },
+        "default_params": {
+            "min_auc_amt_yi": 0.2,
+            "min_pv_pct": 1.5,
             "max_daily_picks": 3,
         },
     },
@@ -304,6 +383,8 @@ class MarketHistoryBundle:
     valuation_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
     theme_flow_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
     symbol_themes_by_date: dict[str, dict[str, list[tuple[str, str]]]] = field(default_factory=dict)
+    auction_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    fd_frames_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
     seat_winrate_map: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 

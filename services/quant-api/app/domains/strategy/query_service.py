@@ -26,17 +26,17 @@ from app.utils.math_safe import safe_float
 
 def get_strategy_arena_payload(
     db: DuckDBClient,
-    strategy_id: str = "first_board_pullback",
+    strategy_id: str = "r08_weak_to_strong",
     trade_date: str | None = None,
     override_params: dict[str, Any] | None = None,
     *,
     refresh: bool = False,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Return today's 7-strategy selector metadata, live quadrant picks, emotion recommendation & quick stats."""
+    """Return today's 11-strategy selector metadata, live quadrant picks, emotion recommendation & quick stats."""
     bundle = _ensure_arena_ready(db)
     if strategy_id not in STRATEGY_BY_ID:
-        strategy_id = "first_board_pullback"
+        strategy_id = "r08_weak_to_strong"
 
     eff_bundle, live_status, broken_alerts = overlay_live_intraday_data(
         bundle,
@@ -103,6 +103,8 @@ def get_strategy_arena_payload(
                 "avg_close_pct": safe_float(summary.get("avg_close_pct"), 0.0),
                 "big_noodle_rate": safe_float(summary.get("big_noodle_rate"), 0.0),
                 "portfolio_return_pct": safe_float(summary.get("portfolio_return_pct"), 0.0),
+                "is_observation_demoted": bool(spec.get("is_observation_demoted", False)),
+                "observation_warning": str(spec.get("observation_warning") or ""),
                 "verified_picks": int(summary.get("verified_picks") or 0),
                 "stage_win_rate": safe_float((stage_row or {}).get("win_rate"), safe_float(summary.get("win_rate"), 0.0)),
                 "stage_avg_pct": safe_float((stage_row or {}).get("avg_close_pct"), safe_float(summary.get("avg_close_pct"), 0.0)),

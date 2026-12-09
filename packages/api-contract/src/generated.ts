@@ -103,7 +103,9 @@ export interface components {
       max_daily_auto_picks?: number | null;
       preferred_cn?: "bocha" | "tavily" | null;
       preferred_global?: "bocha" | "tavily" | null;
+      pro_model?: string | null;
       reasoning_model?: string | null;
+      risk_model?: string | null;
       search_enabled?: boolean | null;
       tavily_api_key?: string | null;
     };
@@ -183,6 +185,8 @@ export interface components {
       api_key?: string | null;
       base_url?: string | null;
       model?: string | null;
+      pro_model?: string | null;
+      risk_model?: string | null;
     };
     AdminMembershipGrantResponse: {
       action: string;
@@ -250,6 +254,8 @@ export interface components {
       engine_mode?: string;
       llm_configured?: boolean;
       model?: string;
+      pro_model?: string;
+      risk_model?: string;
     };
     AdminSettingsResponse: {
       audit_retention_days?: number;
@@ -448,6 +454,12 @@ export interface components {
       matched_scenario: "base" | "bull" | "bear";
       max_position_pct: number;
       scenario_title: string;
+    };
+    AuctionRunRequest: {
+      is_frozen?: boolean;
+      run_dual_ai?: boolean;
+      samples?: number;
+      trade_date?: string | null;
     };
     AuditLogsListResponse: {
       items: Record<string, unknown>[];
@@ -1542,6 +1554,30 @@ export interface paths {
       response: components["schemas"]["AnnouncementReadResponse"];
     };
   };
+  "/api/v1/auction/matrix": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/auction/outcomes": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/auction/run": {
+    post: {
+      requestBody: components["schemas"]["AuctionRunRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/auction/traces/{symbol}": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
   "/api/v1/auth/check-username": {
     get: {
       requestBody: never;
@@ -2435,6 +2471,7 @@ export type ApiAnnouncementReadResponse = components["schemas"]["AnnouncementRea
 export type ApiAnnouncementUpdateRequest = components["schemas"]["AnnouncementUpdateRequest"];
 export type ApiAuctionJudgeRequest = components["schemas"]["AuctionJudgeRequest"];
 export type ApiAuctionJudgeResponse = components["schemas"]["AuctionJudgeResponse"];
+export type ApiAuctionRunRequest = components["schemas"]["AuctionRunRequest"];
 export type ApiAuditLogsListResponse = components["schemas"]["AuditLogsListResponse"];
 export type ApiAuthMeResponse = components["schemas"]["AuthMeResponse"];
 export type ApiAuthTokenResponse = components["schemas"]["AuthTokenResponse"];

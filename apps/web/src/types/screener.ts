@@ -130,7 +130,11 @@ export type StrategyId =
   | "mainline_leader_dip"
   | "weak_to_strong"
   | "hotmoney_resonance"
-  | "broken_board_rebound";
+  | "broken_board_rebound"
+  | "r08_weak_to_strong"
+  | "auction_hunter"
+  | "r03_leader_relay"
+  | "r09_anti_nuke";
 
 export interface StrategyQuadrantSpec {
   x_label: string;
@@ -157,6 +161,8 @@ export interface StrategyArenaSummaryItem {
   verified_picks: number;
   stage_win_rate: number;
   stage_avg_pct: number;
+  is_observation_demoted?: boolean;
+  observation_warning?: string;
 }
 
 export interface StrategyArenaPickItem {

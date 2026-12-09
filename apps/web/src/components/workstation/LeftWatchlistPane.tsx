@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Flame, Gavel, RefreshCw, Star, Target, TrendingUp, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { callAuctionApi } from "@/lib/callAuctionApi";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type {
+  AuctionMatrixPayload,
   AuctionScanItem,
   BrokenBoardAuctionPayload,
   IntelHotRankBoard,
@@ -42,9 +44,10 @@ export function LeftWatchlistPane() {
   const [selectedGroup, setSelectedGroup] = useState("全部");
   const [watchSortByAuc, setWatchSortByAuc] = useState(false);
   const [planSortByAuc, setPlanSortByAuc] = useState(false);
-  const [auctionSubMode, setAuctionSubMode] = useState<"all_strong" | "broken_rebound">("all_strong");
+  const [auctionSubMode, setAuctionSubMode] = useState<"matrix" | "all_strong" | "broken_rebound">("matrix");
   const [brokenFilterMode, setBrokenFilterMode] = useState<"selected" | "all">("selected");
   const [strongList, setStrongList] = useState<LimitRadarItem[]>([]);
+  const [matrixPayload, setMatrixPayload] = useState<AuctionMatrixPayload | null>(null);
   const [auctionList, setAuctionList] = useState<AuctionScanItem[]>([]);
   const [brokenPayload, setBrokenPayload] = useState<BrokenBoardAuctionPayload | null>(null);
   const [hotBoard, setHotBoard] = useState<IntelHotRankBoard | null>(null);
@@ -52,7 +55,12 @@ export function LeftWatchlistPane() {
   const [hotRefreshing, setHotRefreshing] = useState(false);
 
   const refreshAuctionData = useCallback(() => {
-    if (auctionSubMode === "broken_rebound") {
+    if (auctionSubMode === "matrix") {
+      callAuctionApi
+        .getAuctionMatrix({ strategy: "all" })
+        .then(setMatrixPayload)
+        .catch(() => {});
+    } else if (auctionSubMode === "broken_rebound") {
       api
         .brokenBoardAuction(brokenFilterMode)
         .then(setBrokenPayload)
@@ -296,11 +304,22 @@ export function LeftWatchlistPane() {
         </div>
       )}
 
-      {/* Auction Mode Sub-Filter Pills (全部强竞价 | 断板反包) */}
+      {/* Auction Mode Sub-Filter Pills (09:25精选 | 全部强竞价 | 断板反包) */}
       {leftTab === "auction" && (
         <div className="space-y-1 border-b border-hairline px-2 py-1.5">
           <div className="flex items-center justify-between gap-1">
             <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setAuctionSubMode("matrix")}
+                className={`rounded px-1.5 py-0.5 text-[10px] transition-colors ${
+                  auctionSubMode === "matrix"
+                    ? "bg-up/15 font-semibold text-up"
+                    : "text-ink2 hover:bg-subtle hover:text-ink1"
+                }`}
+              >
+                09:25精选
+              </button>
               <button
                 type="button"
                 onClick={() => setAuctionSubMode("all_strong")}
@@ -638,6 +657,7 @@ export function LeftWatchlistPane() {
           <LeftAuctionList
             mode={auctionSubMode}
             brokenMode={brokenFilterMode}
+            matrixPayload={matrixPayload}
             auctionList={auctionList}
             brokenPayload={brokenPayload}
             activeSymbol={activeSymbol}

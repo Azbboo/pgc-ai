@@ -312,13 +312,18 @@ def admin_put_agent_ops_config(
         "policy": get_agent_policy(db),
     }
 
-    if body.fast_model is not None or body.reasoning_model is not None:
+    if any(
+        v is not None
+        for v in (body.fast_model, body.reasoning_model, body.pro_model, body.risk_model)
+    ):
         set_runtime_llm_config(
             None,
             None,
             None,
             fast_model=body.fast_model,
             reasoning_model=body.reasoning_model,
+            pro_model=body.pro_model,
+            risk_model=body.risk_model,
             db=db,
             updated_by=admin.user_id,
             settings=settings,

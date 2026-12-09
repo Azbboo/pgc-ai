@@ -654,6 +654,18 @@
             ],
             "title": "Preferred Global"
           },
+          "pro_model": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pro Model"
+          },
           "reasoning_model": {
             "anyOf": [
               {
@@ -665,6 +677,18 @@
               }
             ],
             "title": "Reasoning Model"
+          },
+          "risk_model": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Model"
           },
           "search_enabled": {
             "anyOf": [
@@ -1177,6 +1201,30 @@
               }
             ],
             "title": "Model"
+          },
+          "pro_model": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pro Model"
+          },
+          "risk_model": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Model"
           }
         },
         "title": "AdminLlmConfigUpdate",
@@ -1523,6 +1571,16 @@
           "model": {
             "default": "",
             "title": "Model",
+            "type": "string"
+          },
+          "pro_model": {
+            "default": "",
+            "title": "Pro Model",
+            "type": "string"
+          },
+          "risk_model": {
+            "default": "",
+            "title": "Risk Model",
             "type": "string"
           }
         },
@@ -2884,6 +2942,41 @@
           "action_checklist"
         ],
         "title": "AuctionJudgeResponse",
+        "type": "object"
+      },
+      "AuctionRunRequest": {
+        "properties": {
+          "is_frozen": {
+            "default": true,
+            "title": "Is Frozen",
+            "type": "boolean"
+          },
+          "run_dual_ai": {
+            "default": true,
+            "title": "Run Dual Ai",
+            "type": "boolean"
+          },
+          "samples": {
+            "default": 3,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Samples",
+            "type": "integer"
+          },
+          "trade_date": {
+            "anyOf": [
+              {
+                "maxLength": 12,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Date"
+          }
+        },
+        "title": "AuctionRunRequest",
         "type": "object"
       },
       "AuditLogsListResponse": {
@@ -11143,6 +11236,244 @@
         ]
       }
     },
+    "/api/v1/auction/matrix": {
+      "get": {
+        "description": "Unified 09:25 call-auction sector board, 4-strategy matrix & dual-channel scores.",
+        "operationId": "auction_matrix_api_v1_auction_matrix_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "strategy",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "maxLength": 32,
+              "title": "Strategy",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_preview",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Preview",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Auction Matrix Api V1 Auction Matrix Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auction Matrix",
+        "tags": [
+          "auction"
+        ]
+      }
+    },
+    "/api/v1/auction/outcomes": {
+      "get": {
+        "description": "Recent settled T+0/T+1 call-auction outcomes and calibration bands.",
+        "operationId": "auction_outcomes_api_v1_auction_outcomes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 120,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Auction Outcomes Api V1 Auction Outcomes Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auction Outcomes",
+        "tags": [
+          "auction"
+        ]
+      }
+    },
+    "/api/v1/auction/run": {
+      "post": {
+        "description": "Admin RBAC: Manually trigger 09:25 call-auction pipeline & dual-channel scoring.",
+        "operationId": "admin_run_auction_pipeline_api_v1_auction_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuctionRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Run Auction Pipeline Api V1 Auction Run Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Run Auction Pipeline",
+        "tags": [
+          "auction"
+        ]
+      }
+    },
+    "/api/v1/auction/traces/{symbol}": {
+      "get": {
+        "description": "Authenticated user trace inspection (8-dim brief, few-shot cases, pro/risk samples).",
+        "operationId": "auction_trace_detail_api_v1_auction_traces__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Auction Trace Detail Api V1 Auction Traces  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Auction Trace Detail",
+        "tags": [
+          "auction"
+        ]
+      }
+    },
     "/api/v1/auth/check-username": {
       "get": {
         "description": "Real-time username availability & format validation for registration form.",
@@ -15923,7 +16254,7 @@
             "name": "strategy_id",
             "required": false,
             "schema": {
-              "default": "first_board_pullback",
+              "default": "r08_weak_to_strong",
               "maxLength": 32,
               "title": "Strategy Id",
               "type": "string"

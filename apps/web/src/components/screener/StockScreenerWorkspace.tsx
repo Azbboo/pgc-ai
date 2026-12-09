@@ -10,6 +10,7 @@ import {
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Sunrise,
   Table2,
   Target,
   Trophy,
@@ -32,6 +33,7 @@ import type {
   StrategyArenaPayload,
   StrategyId,
 } from "@/types/terminal";
+import { CallAuctionWorkspace } from "./CallAuctionWorkspace";
 import { FirstBoardLiveStrip } from "./FirstBoardLiveStrip";
 import { ResearchPoolSidebar } from "./ResearchPoolSidebar";
 import { ScreenerQuadrantChart } from "./ScreenerQuadrantChart";
@@ -42,8 +44,18 @@ const StrategyEvolutionPanel = dynamic(
   { ssr: false }
 );
 
-type ScreenerWorkspaceMode = "radar" | "evolution";
+type ScreenerWorkspaceMode = "auction" | "radar" | "evolution";
 type RadarDisplayMode = "split" | "chart" | "table";
+
+function isMorningAuctionFocusWindow(): boolean {
+  const now = new Date();
+  const utcMs = now.getTime() + now.getTimezoneOffset() * 60_000;
+  const cn = new Date(utcMs + 8 * 3600_000);
+  const day = cn.getDay();
+  if (day === 0 || day === 6) return false;
+  const mins = cn.getHours() * 60 + cn.getMinutes();
+  return mins >= 8 * 60 + 30 && mins <= 10 * 60;
+}
 
 function suitabilityPillClass(tone: "up" | "gold" | "optic" | "down") {
   if (tone === "up") return "bg-up/15 text-up border-up/40";
@@ -69,10 +81,12 @@ export function StockScreenerWorkspace() {
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 
-  const [mode, setMode] = useState<ScreenerWorkspaceMode>("radar");
+  const [mode, setMode] = useState<ScreenerWorkspaceMode>(() =>
+    isMorningAuctionFocusWindow() ? "auction" : "radar"
+  );
   const [displayMode, setDisplayMode] = useState<RadarDisplayMode>("split");
   const [poolCollapsed, setPoolCollapsed] = useState(false);
-  const [strategyId, setStrategyId] = useState<StrategyId>("first_board_pullback");
+  const [strategyId, setStrategyId] = useState<StrategyId>("r08_weak_to_strong");
   const [arena, setArena] = useState<StrategyArenaPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -169,13 +183,17 @@ export function StockScreenerWorkspace() {
   const activeStrategySummary =
     arena?.strategies.find((s) => s.strategy_id === strategyId) ?? null;
 
-  const handleAddToBattlePlan = async (symbols: string[]) => {
+  const handleAddToBattlePlan = async (
+    symbols: string[],
+    customLabel?: string,
+    customStrategyId?: string
+  ) => {
     if (symbols.length === 0) return;
     setAnalyzing(true);
     try {
-      const stratName = arena?.selected_strategy.name || "选股策略";
+      const stratName = customLabel || arena?.selected_strategy.name || "选股策略";
       const updated = await api.addResearchPool(accessToken, symbols, stratName, {
-        source_strategy: strategyId,
+        source_strategy: customStrategyId || strategyId,
       });
       setResearchPool(updated);
       const merged = Array.from(
@@ -350,8 +368,14 @@ export function StockScreenerWorkspace() {
           onChange={setMode}
           items={[
             {
+              key: "auction",
+              label: "09:25 竞价选股",
+              icon: <Sunrise className="h-3.5 w-3.5 text-gold" />,
+              tone: "gold",
+            },
+            {
               key: "radar",
-              label: "今日选股雷达（7策略）",
+              label: "今日选股雷达（11策略）",
               icon: <Target className="h-3.5 w-3.5 text-optic" />,
               tone: "optic",
             },
@@ -449,7 +473,14 @@ export function StockScreenerWorkspace() {
           }
         />
 
-        {mode === "evolution" ? (
+        {mode === "auction" ? (
+          <CallAuctionWorkspace
+            onSelectStock={(sym) => selectStock(sym, true)}
+            onAddToPool={(sym, stratLabel) =>
+              void handleAddToBattlePlan([sym], stratLabel, "auction_hunter")
+            }
+          />
+        ) : mode === "evolution" ? (
           <StrategyEvolutionPanel
             initialFocusStrategy={strategyId}
             onEvolutionChanged={() => {
@@ -460,7 +491,7 @@ export function StockScreenerWorkspace() {
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="shrink-0 space-y-2 border-b border-hairline bg-rail px-3.5 py-2">
-              <div className="grid grid-cols-2 divide-y divide-hairline border-b border-hairline sm:grid-cols-4 sm:divide-x sm:divide-y-0 2xl:grid-cols-7">
+              <div className="grid grid-cols-2 divide-y divide-hairline border-b border-hairline sm:grid-cols-4 sm:divide-x sm:divide-y-0 2xl:grid-cols-6">
                 {(arena?.strategies ?? []).map((st) => {
                   const active = st.strategy_id === strategyId;
                   return (
@@ -540,6 +571,16 @@ export function StockScreenerWorkspace() {
                         : "勾选加入明日作战"}
                     </button>
                   </div>
+                </div>
+              )}
+
+              {activeStrategySummary?.is_observation_demoted && (
+                <div className="flex items-center gap-1.5 rounded border border-gold/45 bg-gold/10 px-2.5 py-1 text-[11px] text-gold">
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {activeStrategySummary.observation_warning ||
+                      "该策略近期回测已退居观察位，建议优先关注主线分歧弱转强与早盘竞价战法。"}
+                  </span>
                 </div>
               )}
 

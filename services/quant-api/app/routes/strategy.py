@@ -41,7 +41,7 @@ class ProposalActionRequest(BaseModel):
 
 @router.get("/arena")
 def strategy_arena(
-    strategy_id: str = Query(default="first_board_pullback", max_length=32),
+    strategy_id: str = Query(default="r08_weak_to_strong", max_length=32),
     trade_date: str | None = Query(default=None, max_length=12),
     refresh: bool = Query(default=False),
     db: DuckDBClient = Depends(get_db),

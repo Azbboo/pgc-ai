@@ -67,6 +67,8 @@ class AdminSettingsLlmConfig(BaseModel):
     llm_configured: bool = False
     base_url: str = ""
     model: str = ""
+    pro_model: str = ""
+    risk_model: str = ""
     engine_mode: str = ""
 
 
@@ -80,6 +82,8 @@ class AdminSettingsResponse(BaseModel):
 class AdminLlmConfigUpdate(BaseModel):
     base_url: str | None = Field(default=None, max_length=200)
     model: str | None = Field(default=None, max_length=80)
+    pro_model: str | None = Field(default=None, max_length=80)
+    risk_model: str | None = Field(default=None, max_length=80)
     api_key: str | None = Field(default=None, max_length=256)
 
 
