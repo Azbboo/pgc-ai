@@ -464,3 +464,31 @@ def get_batch_stock_kol_counts(
         if tier_rank.get(cur_tier, 9) < tier_rank.get(str(bucket["top_tier"]), 9):
             bucket["top_tier"] = cur_tier
     return out
+
+
+def get_latest_real_review_trade_date(db: DuckDBClient) -> str | None:
+    """Return latest trade_date present in real (non-AI) KOL reviews."""
+    val = db.fetch_scalar("SELECT MAX(trade_date) FROM stock_kol_reviews WHERE is_ai_simulated = FALSE")
+    return str(val)[:10] if val else None
+
+
+def list_real_reviews_in_window(
+    db: DuckDBClient, *, since_trade_date: str, limit: int = 1200
+) -> list[dict[str, Any]]:
+    """Return real (non-AI) reviews since `since_trade_date` for consensus ranking."""
+    rows = db.fetchall_dicts(
+        """
+        SELECT review_id, trade_date, symbol, stock_name, author_id, author_name,
+               author_tier, source_platform, source_url, published_at, stance,
+               summary_text, key_levels_text, raw_excerpt, crosscheck_grade, crosscheck_note
+        FROM stock_kol_reviews
+        WHERE is_ai_simulated = FALSE AND trade_date >= ?
+        ORDER BY published_at DESC, trade_date DESC
+        LIMIT ?
+        """,
+        [str(since_trade_date or "")[:10], max(1, min(2000, limit))],
+    )
+    for r in rows:
+        r["trade_date"] = str(r.get("trade_date") or "")[:10]
+        r["published_at"] = str(r.get("published_at") or "")[:19]
+    return rows

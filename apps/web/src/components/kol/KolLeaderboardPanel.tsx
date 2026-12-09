@@ -13,9 +13,10 @@ import type {
   KolReviewStance,
 } from "@/types/terminal";
 import { KolAdminPanel } from "./KolAdminPanel";
+import { KolHotRankingsPanel } from "./KolHotRankingsPanel";
 import { KolRecentFeedList } from "./KolRecentFeedList";
 
-type SubMode = "leaderboard" | "recent" | "admin";
+type SubMode = "rankings" | "recent" | "leaderboard" | "admin";
 type SortMode = "win_rate" | "avg_pct" | "calls";
 
 function stanceBadge(stance: KolReviewStance) {
@@ -45,7 +46,7 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
   const setReviewLeftTab = useTerminalStore((s) => s.setReviewLeftTab);
 
   const isAdmin = authUser?.role === "admin";
-  const [subMode, setSubMode] = useState<SubMode>("leaderboard");
+  const [subMode, setSubMode] = useState<SubMode>("rankings");
   const [authors, setAuthors] = useState<KolAuthorItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string>("");
@@ -57,7 +58,6 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
   const [sortBy, setSortBy] = useState<SortMode>("win_rate");
   const [recentReviews, setRecentReviews] = useState<KolReviewItem[]>([]);
   const [loadingRecent, setLoadingRecent] = useState(true);
-  const [userPickedTab, setUserPickedTab] = useState(false);
 
   const loadAuthors = useCallback(async () => {
     setLoading(true);
@@ -70,17 +70,13 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
       setAuthors(authRes.authors);
       setRecentReviews(recRes.reviews);
       setSelectedId((prev) => prev || authRes.authors[0]?.author_id || "");
-      const hasAnyVerified = authRes.authors.some((a) => (a.scorecard?.verified_calls ?? 0) > 0);
-      if (!userPickedTab && recRes.reviews.length > 0 && !hasAnyVerified) {
-        setSubMode("recent");
-      }
     } catch {
       // Keep empty list safely
     } finally {
       setLoading(false);
       setLoadingRecent(false);
     }
-  }, [accessToken, isAdmin, userPickedTab]);
+  }, [accessToken, isAdmin]);
 
   useEffect(() => {
     void loadAuthors();
@@ -170,27 +166,30 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
           </Link>
         </div>
 
-        <div className="flex items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">
           <button
             type="button"
-            onClick={() => {
-              setUserPickedTab(true);
-              setSubMode("recent");
-            }}
+            onClick={() => setSubMode("rankings")}
             className={`rounded px-2.5 py-1 font-semibold ${
-              subMode === "recent" ? "bg-panel text-up" : "text-ink2 hover:text-ink1"
+              subMode === "rankings" ? "bg-panel text-up" : "text-ink2 hover:text-ink1"
+            }`}
+          >
+            热议方向与个股
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubMode("recent")}
+            className={`rounded px-2.5 py-1 font-semibold ${
+              subMode === "recent" ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
             }`}
           >
             最新实盘点评 ({recentReviews.length})
           </button>
           <button
             type="button"
-            onClick={() => {
-              setUserPickedTab(true);
-              setSubMode("leaderboard");
-            }}
+            onClick={() => setSubMode("leaderboard")}
             className={`rounded px-2.5 py-1 font-semibold ${
-              subMode === "leaderboard" ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
+              subMode === "leaderboard" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
             }`}
           >
             选手胜率榜
@@ -198,10 +197,7 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
           {isAdmin && (
             <button
               type="button"
-              onClick={() => {
-                setUserPickedTab(true);
-                setSubMode("admin");
-              }}
+              onClick={() => setSubMode("admin")}
               className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold ${
                 subMode === "admin" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
               }`}
@@ -215,6 +211,13 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
 
       {subMode === "admin" && isAdmin ? (
         <KolAdminPanel authors={authors} onChanged={() => void loadAuthors()} />
+      ) : subMode === "rankings" ? (
+        <KolHotRankingsPanel
+          onInspectAuthor={(aid) => {
+            setSelectedId(aid);
+            setSubMode("leaderboard");
+          }}
+        />
       ) : subMode === "recent" ? (
         <KolRecentFeedList
           reviews={recentReviews}

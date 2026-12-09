@@ -3,6 +3,7 @@ import type {
   KolAuthorDetailPayload,
   KolAuthorItem,
   KolBatchBadgeItem,
+  KolHotRankingsPayload,
   KolReviewItem,
   StockKolReviewsPayload,
 } from "@/types/terminal";
@@ -42,6 +43,12 @@ export const kolApi = {
   listRecentReviews: (limit = 30, includeAi = false, token?: string | null) =>
     request<{ reviews: KolReviewItem[]; total: number }>(
       `/kol/reviews/recent?limit=${limit}&include_ai=${includeAi ? "true" : "false"}`,
+      { token }
+    ),
+
+  getHotRankings: (days = 3, hideHighRisk = false, token?: string | null) =>
+    request<KolHotRankingsPayload>(
+      `/kol/rankings?days=${days}&hide_high_risk=${hideHighRisk ? "true" : "false"}`,
       { token }
     ),
 

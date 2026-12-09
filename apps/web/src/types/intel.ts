@@ -423,3 +423,95 @@ export interface KolBatchBadgeItem {
   bear: number;
   top_tier: KolAuthorTier;
 }
+
+export interface KolStanceCounts {
+  BULL: number;
+  PULLBACK: number;
+  DIVERGE: number;
+  BEAR: number;
+}
+
+export interface KolHotAuthorRef {
+  author_id: string | null;
+  author_name: string;
+  tier: KolAuthorTier;
+  school_tag: string;
+  reliability_tag: string;
+  stance: KolReviewStance;
+}
+
+export interface KolHotStockReviewExcerpt {
+  review_id: string;
+  trade_date: string;
+  author_id: string | null;
+  author_name: string;
+  author_tier: KolAuthorTier;
+  source_platform: string;
+  source_url: string;
+  published_at: string;
+  stance: KolReviewStance;
+  summary_text: string;
+  key_levels_text: string;
+  crosscheck_grade: string;
+  crosscheck_note: string;
+}
+
+export interface KolHotStockItem {
+  rank: number;
+  symbol: string;
+  stock_name: string;
+  primary_direction: string;
+  directions: string[];
+  direction_source: string;
+  latest_close: number;
+  pct_chg: number;
+  consec_boards: number;
+  consensus_score: number;
+  mention_count: number;
+  unique_authors: number;
+  sa_author_count: number;
+  stance_counts: KolStanceCounts;
+  net_bull_count: number;
+  risk_flags: string[];
+  is_high_risk: boolean;
+  top_authors: KolHotAuthorRef[];
+  latest_published_at: string;
+  reviews: KolHotStockReviewExcerpt[];
+}
+
+export interface KolHotDirectionLeadStock {
+  symbol: string;
+  stock_name: string;
+  pct_chg: number;
+  consensus_score: number;
+  unique_authors: number;
+}
+
+export interface KolHotDirectionItem {
+  rank: number;
+  direction_name: string;
+  direction_source: string;
+  sector_gain_pct: number;
+  consensus_score: number;
+  mention_count: number;
+  unique_authors: number;
+  sa_author_count: number;
+  stock_count: number;
+  stance_counts: KolStanceCounts;
+  risk_flags: string[];
+  is_high_risk: boolean;
+  leading_stocks: KolHotDirectionLeadStock[];
+  stock_symbols: string[];
+}
+
+export interface KolHotRankingsPayload {
+  days: number;
+  anchor_date: string;
+  since_date: string;
+  hide_high_risk: boolean;
+  total_reviews: number;
+  total_stocks: number;
+  total_directions: number;
+  directions: KolHotDirectionItem[];
+  stocks: KolHotStockItem[];
+}

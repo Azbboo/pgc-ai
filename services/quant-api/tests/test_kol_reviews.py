@@ -511,10 +511,143 @@ def test_phase2_author_detail_and_batch_screener_badges(kol_client: tuple[TestCl
     assert recent_res.json()["reviews"][0]["symbol"] == sym
 
 
+def test_kol_hot_directions_and_stocks_rankings_and_route(kol_client: tuple[TestClient, DuckDBClient]) -> None:
+    from app.domains.kol.rankings_service import get_kol_hot_rankings
+
+    client, db = kol_client
+    rows = db.fetchall_dicts("SELECT symbol, name, industry FROM stock_directory LIMIT 2")
+    assert len(rows) == 2
+    sym1, name1 = str(rows[0]["symbol"]), str(rows[0]["name"])
+    sym2, name2 = str(rows[1]["symbol"]), str(rows[1]["name"])
+
+    # Prepare S, A, and inverse-beacon authors
+    db.execute(
+        "INSERT OR REPLACE INTO kol_authors (author_id, display_name, tier, school_tag) VALUES (?, ?, 'S', '龙头接力')",
+        ["rank-s", "顶级一线"],
+    )
+    db.execute(
+        "INSERT OR REPLACE INTO kol_authors (author_id, display_name, tier, school_tag) VALUES (?, ?, 'A', '情绪趋势')",
+        ["rank-a", "活跃先锋"],
+    )
+    db.execute(
+        "INSERT OR REPLACE INTO kol_authors (author_id, display_name, tier, school_tag) VALUES (?, ?, 'A', '反向参考')",
+        ["rank-beacon", "踩坑专家"],
+    )
+    db.execute(
+        """
+        INSERT OR REPLACE INTO kol_scorecards (
+            author_id, window_days, total_calls, verified_calls, t1_win_rate, t1_avg_pct, t3_avg_pct, noodle_rate, reliability_tag
+        ) VALUES ('rank-beacon', 30, 8, 8, 12.5, -4.5, -6.2, 62.5, '反向明灯')
+        """
+    )
+
+    td = "2026-12-09"
+    # Bind sym1 to mainline theme via echelon_ladder_daily
+    db.execute(
+        """
+        INSERT OR REPLACE INTO echelon_ladder_daily (
+            trade_date, symbol, name, theme_id, theme_name, board_count,
+            tier_role, drv_class, drv_label, seal_time, pct_chg, promotion_status
+        ) VALUES (?, ?, ?, 'TH_AI_TEST', 'AI算力测试主线', 3, 'CORE', 'MAIN', '强逻辑', '09:40', 10.0, 'PROMOTED')
+        """,
+        [td, sym1, name1],
+    )
+    db.execute(
+        """
+        INSERT OR REPLACE INTO theme_rotation_daily (trade_date, theme_id, theme_name, heat_score, sector_gain_pct)
+        VALUES (?, 'TH_AI_TEST', 'AI算力测试主线', 3, 4.8)
+        """,
+        [td],
+    )
+
+    # S+A real reviews on sym1 (same author posts twice -> counted as 1 unique author)
+    db.execute(
+        """
+        INSERT INTO stock_kol_reviews (
+            review_id, trade_date, symbol, stock_name, author_id, author_name, author_tier,
+            source_platform, content_hash, published_at, stance, summary_text, is_ai_simulated
+        ) VALUES ('rk-1', ?, ?, ?, 'rank-s', '顶级一线', 'S', '淘股吧', 'hk-1', '2026-12-09 10:00:00', 'BULL', '算力核心放量转强', FALSE)
+        """,
+        [td, sym1, name1],
+    )
+    db.execute(
+        """
+        INSERT INTO stock_kol_reviews (
+            review_id, trade_date, symbol, stock_name, author_id, author_name, author_tier,
+            source_platform, content_hash, published_at, stance, summary_text, is_ai_simulated
+        ) VALUES ('rk-2', ?, ?, ?, 'rank-s', '顶级一线', 'S', '东财股吧', 'hk-2', '2026-12-09 11:00:00', 'PULLBACK', '盘中承接良好', FALSE)
+        """,
+        [td, sym1, name1],
+    )
+    db.execute(
+        """
+        INSERT INTO stock_kol_reviews (
+            review_id, trade_date, symbol, stock_name, author_id, author_name, author_tier,
+            source_platform, content_hash, published_at, stance, summary_text, is_ai_simulated
+        ) VALUES ('rk-3', ?, ?, ?, 'rank-a', '活跃先锋', 'A', '淘股吧', 'hk-3', '2026-12-09 12:00:00', 'BULL', '主线共振换手连板', FALSE)
+        """,
+        [td, sym1, name1],
+    )
+
+    # B-tier high-risk + inverse beacon review on sym2 (plus AI simulated post that MUST be excluded)
+    db.execute(
+        """
+        INSERT INTO stock_kol_reviews (
+            review_id, trade_date, symbol, stock_name, author_id, author_name, author_tier,
+            source_platform, content_hash, published_at, stance, summary_text,
+            crosscheck_grade, crosscheck_note, is_ai_simulated
+        ) VALUES ('rk-4', ?, ?, ?, 'rank-beacon', '踩坑专家', 'A', '东财股吧', 'hk-4', '2026-12-09 13:00:00', 'BULL', '人形机器人满仓干',
+                  '吹票预警', '高换手出货分歧', FALSE)
+        """,
+        [td, sym2, name2],
+    )
+    db.execute(
+        """
+        INSERT INTO stock_kol_reviews (
+            review_id, trade_date, symbol, stock_name, author_id, author_name, author_tier,
+            source_platform, content_hash, published_at, stance, summary_text, is_ai_simulated
+        ) VALUES ('rk-ai', ?, ?, ?, NULL, '游资风格AI', 'AI', 'AI流派推演', 'hk-ai', '2026-12-09 13:30:00', 'BULL', 'AI推演排除测试', TRUE)
+        """,
+        [td, sym2, name2],
+    )
+
+    res = get_kol_hot_rankings(db, days=3, hide_high_risk=False)
+    assert res["total_reviews"] == 4  # AI review excluded
+    assert len(res["stocks"]) == 2
+    top_st = res["stocks"][0]
+    assert top_st["symbol"] == sym1
+    assert top_st["unique_authors"] == 2  # rank-s deduplicated across 2 posts + rank-a
+    assert top_st["sa_author_count"] == 2
+    assert top_st["primary_direction"] == "AI算力测试主线"
+    assert top_st["direction_source"] == "主线题材"
+    assert res["directions"][0]["direction_name"] == "AI算力测试主线"
+    assert res["directions"][0]["sector_gain_pct"] == 4.8
+
+    risk_st = next(s for s in res["stocks"] if s["symbol"] == sym2)
+    assert risk_st["is_high_risk"] is True
+    assert "吹票警惕" in risk_st["risk_flags"]
+    assert "明灯扎堆" in risk_st["risk_flags"]
+
+    filtered = get_kol_hot_rankings(db, days=3, hide_high_risk=True)
+    assert [s["symbol"] for s in filtered["stocks"]] == [sym1]
+
+    # Route contract check (guest read-only)
+    r_ok = client.get("/api/v1/kol/rankings?days=3")
+    assert r_ok.status_code == 200
+    body = r_ok.json()
+    assert body["stocks"][0]["symbol"] == sym1
+    assert body["directions"][0]["direction_name"] == "AI算力测试主线"
+
+    r_filtered = client.get("/api/v1/kol/rankings?days=3&hide_high_risk=true")
+    assert r_filtered.status_code == 200
+    assert len(r_filtered.json()["stocks"]) == 1
+
+
 def test_pure_trader_chinese_terminology_redline() -> None:
     ui_paths = (
         REPO_ROOT / "apps" / "web" / "src" / "components" / "workstation" / "StockKolReviewsCard.tsx",
         REPO_ROOT / "apps" / "web" / "src" / "components" / "kol" / "KolLeaderboardPanel.tsx",
+        REPO_ROOT / "apps" / "web" / "src" / "components" / "kol" / "KolHotRankingsPanel.tsx",
         REPO_ROOT / "apps" / "web" / "src" / "components" / "kol" / "KolRecentFeedList.tsx",
         REPO_ROOT / "apps" / "web" / "src" / "components" / "kol" / "KolAdminPanel.tsx",
     )

@@ -17,6 +17,7 @@ from app.domains.kol.leaderboard_service import (
     get_kol_author_detail,
     get_recent_kol_reviews,
 )
+from app.domains.kol.rankings_service import get_kol_hot_rankings
 from app.domains.kol.repository import (
     delete_author,
     get_author,
@@ -148,6 +149,27 @@ def get_recent_reviews_feed(
 ) -> dict[str, Any]:
     """Read-only feed of latest persisted real community/KOL commentary across stocks."""
     return get_recent_kol_reviews(db, limit=limit, include_ai=include_ai)
+
+
+@router.get("/rankings")
+def get_kol_rankings(
+    days: int = Query(default=3, ge=1, le=7),
+    hide_high_risk: bool = Query(default=False),
+    limit_stocks: int = Query(default=30, ge=5, le=80),
+    limit_themes: int = Query(default=20, ge=5, le=50),
+    _user: AuthUser | None = Depends(get_optional_user),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Read-only ranked hot directions and stocks discussed by notable traders/essence posts."""
+    return get_kol_hot_rankings(
+        db,
+        days=days,
+        hide_high_risk=hide_high_risk,
+        limit_stocks=limit_stocks,
+        limit_themes=limit_themes,
+        settings=settings,
+    )
 
 
 @router.post("/authors")
