@@ -175,9 +175,30 @@ export function ScreenerResultsTable({
                     </div>
                   </td>
                   <td className="px-2.5 py-2">
-                    <span className="inline-block rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
-                      {it.signal_tag}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-block rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
+                        {it.signal_tag}
+                      </span>
+                      {typeof it.factors?.seal_status === "string" && (
+                        <span
+                          className={`font-mono-num inline-block rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${
+                            it.factors.break_risk === "高"
+                              ? "border-down/45 bg-down/10 text-down"
+                              : it.factors.break_risk === "中"
+                              ? "border-gold/45 bg-gold/10 text-gold"
+                              : "border-up/45 bg-up/10 text-up"
+                          }`}
+                        >
+                          封成比 {Number(it.factors.fd_ratio_pct ?? 0).toFixed(1)}% ·{" "}
+                          {String(it.factors.seal_status)}
+                        </span>
+                      )}
+                      {Number(it.factors?.sector_break_cnt ?? 0) > 0 && (
+                        <span className="font-mono-num inline-block rounded border border-down/40 bg-down/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-down">
+                          板块炸{Number(it.factors?.sector_break_cnt)}家
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-1 text-[11px] text-ink2">{it.reason_brief}</p>
                   </td>
                   <td className="px-2.5 py-2 text-right">

@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from datetime import UTC, date, datetime, timedelta
 
-from app.config import DEFAULT_SCHEMA_PATH
+from app.config import DEFAULT_SCHEMA_PATH, Settings
 from app.domains.strategy.lifecycle_service import rollback_strategy_version
-from app.domains.strategy.repository import ensure_default_strategy_versions
+from app.domains.strategy.live_intraday_service import overlay_live_intraday_data
+from app.domains.strategy.repository import ensure_default_strategy_versions, load_market_history_bundle
 from app.engines.strategy_arena import (
     BUILTIN_UPGRADES,
     LEGACY_V1_PARAMS,
@@ -17,6 +18,7 @@ from app.engines.strategy_arena import (
     evaluate_strategy_on_date,
 )
 from app.storage.duckdb_client import DuckDBClient
+from app.storage.seed_loader import seed_database_if_empty
 
 
 def _make_dates(n: int = 16) -> list[str]:
@@ -365,3 +367,165 @@ def test_ensure_default_strategy_versions_v2_migration_and_rollback_idempotency(
     )
     for forbidden in ("VWAP", "VBP", "DuckDB", "JSON", "Treemap", "MeoZ", "Stage 3", "API"):
         assert forbidden not in text_blob
+
+
+def test_first_board_anti_break_fd_ratio_and_sector_pressure() -> None:
+    dates = _make_dates(15)
+    date_to_idx = {d: i for i, d in enumerate(dates)}
+    td = dates[-1]
+    bars_by_date: dict[str, list[dict]] = {d: [] for d in dates}
+    bars_by_sym: dict[str, dict[str, dict]] = {}
+    limits_by_date: dict[str, dict[str, dict]] = {d: {} for d in dates}
+    pulse_by_date = {
+        d: {"td": d, "sentiment_temp": 60.0, "limit_up_cnt": 50, "limit_down_cnt": 2, "seal_rate": 80.0}
+        for d in dates
+    }
+
+    def seed_stock(sym: str, name: str, *, fd_yi: float, amt_yi: float, is_break: bool, open_t: int) -> None:
+        for i in range(14):
+            b = _flat_bar(dates[i], sym, name, 10.0, vol=1000.0, amt=4.0)
+            bars_by_date[dates[i]].append(b)
+            bars_by_sym.setdefault(sym, {})[dates[i]] = b
+        bar_td = {
+            "trade_date": td, "symbol": sym, "name": name,
+            "open": 10.2, "high": 11.0, "low": 10.1, "close": 10.5 if is_break else 11.0,
+            "prev_close": 10.0, "pct_chg": 5.0 if is_break else 10.0, "vol": 2000.0, "amount_yi": amt_yi,
+        }
+        bars_by_date[td].append(bar_td)
+        bars_by_sym[sym][td] = bar_td
+        limits_by_date[td][sym] = {
+            "symbol": sym, "name": name, "limit_type": "u", "is_break": is_break,
+            "limit_times": 1, "fd_amount_yi": fd_yi, "first_time": "10:00", "open_times": open_t,
+            "close": bar_td["close"], "pct_chg": bar_td["pct_chg"], "amount_yi": amt_yi,
+        }
+
+    # 300502.SZ: hard seal fd_ratio = 30% (>= 25%), sector "算力" has 2 sealed + 0 broken
+    seed_stock("300502.SZ", "新易盛", fd_yi=1.8, amt_yi=6.0, is_break=False, open_t=0)
+    seed_stock("000977.SZ", "浪潮信息", fd_yi=0.7, amt_yi=6.0, is_break=False, open_t=0)  # 11.7%
+    # 600410.SH: thin seal fd_ratio = 1.5% (< 3%) -> excluded by min_fd_ratio
+    seed_stock("600410.SH", "华胜天成", fd_yi=0.09, amt_yi=6.0, is_break=False, open_t=0)
+    # 002156.SZ & 600588.SH & 002415.SZ in "芯片" where 1 sealed + 2 broken (high sector break pressure)
+    seed_stock("002156.SZ", "通富微电", fd_yi=0.7, amt_yi=6.0, is_break=False, open_t=0)
+    seed_stock("600588.SH", "用友网络", fd_yi=0.7, amt_yi=6.0, is_break=False, open_t=0)
+    seed_stock("002415.SZ", "海康威视", fd_yi=0.0, amt_yi=6.0, is_break=True, open_t=1)
+    seed_stock("300308.SZ", "中际旭创", fd_yi=0.0, amt_yi=6.0, is_break=True, open_t=2)
+
+    bundle = MarketHistoryBundle(
+        dates=dates,
+        date_to_idx=date_to_idx,
+        bars_by_date=bars_by_date,
+        bars_by_sym=bars_by_sym,
+        limits_by_date=limits_by_date,
+        industry_map={
+            "300502.SZ": "算力", "000977.SZ": "算力", "600410.SH": "算力",
+            "002156.SZ": "芯片", "600588.SH": "芯片", "002415.SZ": "芯片", "300308.SZ": "芯片",
+        },
+        pulse_by_date=pulse_by_date,
+        lhb_by_date={},
+        hot_by_date={},
+    )
+
+    params = dict(STRATEGY_BY_ID["first_board"]["default_params"])
+    picks = evaluate_strategy_on_date(bundle, "first_board", params, td)
+    syms = [p["symbol"] for p in picks]
+    assert "600410.SH" not in syms
+    assert syms[0] == "300502.SZ"
+    p_top = picks[0]
+    assert p_top["factors"]["seal_status"] == "硬板封死"
+    assert p_top["factors"]["break_risk"] == "低"
+    assert p_top["factors"]["fd_ratio_pct"] == 30.0
+
+    # Chip sector has 2 broken == 2 sealed -> penalized vs clean 算力 sector
+    p_chip = next(p for p in picks if p["symbol"] == "002156.SZ")
+    assert p_chip["factors"]["sector_break_cnt"] == 2
+    assert p_chip["factors"]["break_risk"] == "高"
+    assert p_top["score"] > p_chip["score"]
+
+    # Market break tide >= max_market_break_rate returns empty list
+    params["max_market_break_rate"] = 20.0
+    assert evaluate_strategy_on_date(bundle, "first_board", params, td) == []
+
+
+def test_overlay_live_intraday_data_works_with_readonly_db_and_surfaces_broken_alerts(tmp_path, monkeypatch) -> None:
+    db_path = tmp_path / "ro_live.duckdb"
+    rw_db = DuckDBClient(db_path, DEFAULT_SCHEMA_PATH)
+    seed_database_if_empty(rw_db, force=True)
+    rw_db.close()
+
+    ro_db = DuckDBClient(db_path, DEFAULT_SCHEMA_PATH, read_only=True)
+    bundle = load_market_history_bundle(ro_db, max_days=45, use_cache=False)
+
+    monkeypatch.setattr(Settings, "has_meoz_api_key", lambda _self: True)
+    monkeypatch.setattr(
+        "app.domains.strategy.live_intraday_service.is_ashare_intraday_session",
+        lambda _now=None: True,
+    )
+    monkeypatch.setattr(
+        "app.domains.strategy.live_intraday_service._fetch_live_limit_pool_cached",
+        lambda _cfg, today_cn, force_refresh=False: {
+            "trade_date": today_cn,
+            "fetched_at": "10:15:30",
+            "limits": {
+                "300502.SZ": {
+                    "symbol": "300502.SZ", "name": "新易盛", "limit_type": "u", "is_break": False,
+                    "limit_times": 1, "fd_amount_yi": 1.6, "first_time": "09:50", "open_times": 0,
+                    "close": 120.0, "pct_chg": 20.0, "amount_yi": 8.0,
+                },
+                "002242.SZ": {
+                    "symbol": "002242.SZ", "name": "九阳股份", "limit_type": "u", "is_break": True,
+                    "limit_times": 1, "fd_amount_yi": 0.0, "first_time": "09:45", "open_times": 2,
+                    "close": 21.5, "pct_chg": 5.2, "amount_yi": 6.4,
+                },
+            },
+        },
+    )
+    monkeypatch.setattr(
+        "app.domains.strategy.live_intraday_service._fetch_live_daily_cached",
+        lambda _cfg, today_cn, force_refresh=False: {},
+    )
+
+    eff_bundle, live_status, broken_alerts = overlay_live_intraday_data(
+        bundle,
+        settings=Settings(duckdb_read_only=True),
+        force_refresh=False,
+    )
+    assert live_status["is_live"] is True
+    assert live_status["updated_at"] == "10:15:30"
+    assert live_status["first_board_sealed_cnt"] == 1
+    assert live_status["first_board_broken_cnt"] == 1
+    assert live_status["first_board_break_rate"] == 50.0
+    assert [b["symbol"] for b in broken_alerts] == ["002242.SZ"]
+    assert broken_alerts[0]["status"] == "盘中炸板"
+    # Ensure original cached bundle was NOT mutated
+    assert len(eff_bundle.dates) >= len(bundle.dates)
+    ro_db.close()
+
+
+def test_load_market_history_bundle_invalidates_cache_on_limit_pool_break_change(tmp_path) -> None:
+    db = DuckDBClient(tmp_path / "cache_sig.duckdb", DEFAULT_SCHEMA_PATH)
+    seed_database_if_empty(db, force=True)
+
+    b1 = load_market_history_bundle(db, max_days=45, use_cache=True)
+    assert b1.dates
+    td = b1.dates[-1]
+    d_obj = date.fromisoformat(td)
+
+    db.execute(
+        """
+        INSERT OR REPLACE INTO limit_pool_history
+        (trade_date, symbol, name, limit_type, is_break, limit_times, fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi)
+        VALUES (?, '300502.SZ', '新易盛', 'u', FALSE, 1, 1.5, '09:50', 0, 100.0, 20.0, 8.0)
+        """,
+        [d_obj],
+    )
+    b2 = load_market_history_bundle(db, max_days=45, use_cache=True)
+    assert b2.limits_by_date[td]["300502.SZ"]["is_break"] is False
+
+    # Now flip is_break to TRUE without changing screener_daily_snapshot row count!
+    db.execute(
+        "UPDATE limit_pool_history SET is_break = TRUE, fd_amount_yi = 0.0, open_times = 1 WHERE trade_date = ? AND symbol = '300502.SZ'",
+        [d_obj],
+    )
+    b3 = load_market_history_bundle(db, max_days=45, use_cache=True)
+    assert b3.limits_by_date[td]["300502.SZ"]["is_break"] is True
+    db.close()

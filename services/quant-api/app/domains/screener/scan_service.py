@@ -150,18 +150,34 @@ def scan_first_boards(
         or 0
     )
 
-    # Industry limit-up count map for sector live-protection judgment
+    total_fb_broken = int(
+        db.fetch_scalar(
+            """
+            SELECT COUNT(*) FROM limit_pool_history
+            WHERE trade_date = ? AND limit_type = 'u' AND is_break = TRUE AND limit_times <= 1
+              AND UPPER(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+            """,
+            [latest_str],
+        )
+        or 0
+    )
+    fb_brk_rate = round(safe_div(total_fb_broken, max(1, total_fb + total_fb_broken), 0.0) * 100.0, 1) if (total_fb + total_fb_broken) > 0 else 0.0
+
+    # Industry limit-up & broken-board count maps for sector live-protection judgment
     ind_cnt_rows = db.fetchall_dicts(
         """
-        SELECT COALESCE(d.industry, '其他') AS ind, COUNT(*) AS cnt
+        SELECT COALESCE(d.industry, '其他') AS ind,
+               SUM(CASE WHEN lp.is_break = FALSE THEN 1 ELSE 0 END) AS zt_cnt,
+               SUM(CASE WHEN lp.is_break = TRUE THEN 1 ELSE 0 END) AS brk_cnt
         FROM limit_pool_history lp
         LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(lp.symbol)
-        WHERE lp.trade_date = ? AND lp.limit_type = 'u' AND lp.is_break = FALSE
+        WHERE lp.trade_date = ? AND lp.limit_type = 'u'
         GROUP BY ind
         """,
         [latest_str],
     )
-    ind_zt_map = {str(r["ind"]): int(r["cnt"]) for r in ind_cnt_rows}
+    ind_zt_map = {str(r["ind"]): int(r["zt_cnt"] or 0) for r in ind_cnt_rows}
+    ind_brk_map = {str(r["ind"]): int(r["brk_cnt"] or 0) for r in ind_cnt_rows}
 
     brk_cond = "AND lp.open_times = 0" if zero_break_only else ""
     rows = db.fetchall_dicts(
@@ -195,8 +211,12 @@ def scan_first_boards(
             continue
         ind = str(r["industry"])
         sec_zt = ind_zt_map.get(ind, 1)
+        sec_brk = ind_brk_map.get(ind, 0)
         open_t = int(r.get("open_times") or 0)
         fd = safe_float(r.get("fd_amount_yi"), 0.0)
+        amt_yi = safe_float(r.get("amount_yi"), 0.0)
+        fd_ratio = safe_div(fd, max(amt_yi, 0.01), 0.0)
+        fd_ratio_pct = round(fd_ratio * 100.0, 1)
         close_p = safe_float(r.get("close"), 0.0)
         bar_open = r.get("bar_open")
         bar_low = r.get("bar_low")
@@ -218,18 +238,34 @@ def scan_first_boards(
             else ""
         )
 
-        if ftime <= "10:15" and open_t == 0 and sec_zt >= 3:
+        if fd_ratio < 0.05:
+            seal_status = "薄封防炸"
+            break_risk = "高"
+        elif open_t >= 2 or (sec_brk >= 2 and sec_brk >= sec_zt):
+            seal_status = "换手回封"
+            break_risk = "高"
+        elif open_t > 0 and fd_ratio >= 0.10:
+            seal_status = "回封强承接"
+            break_risk = "中"
+        elif fd_ratio >= 0.25:
+            seal_status = "硬板封死"
+            break_risk = "低"
+        else:
+            seal_status = "封板稳健"
+            break_risk = "中" if fd_ratio < 0.10 else "低"
+
+        if ftime <= "10:15" and open_t == 0 and sec_zt >= 3 and fd_ratio >= 0.10:
             quality = "S级早盘换手硬首板"
-            brief = f"{ftime} 早盘先手真实换手封死（{open_pct_txt}0炸板），封单 {fd:.2f} 亿，所属「{ind}」板块共 {sec_zt} 家涨停助攻，属于先手强逻辑首板。"
+            brief = f"{ftime} 早盘先手真实换手封死（{open_pct_txt}0炸板），封成比 {fd_ratio_pct:.1f}%（{seal_status}），所属「{ind}」板块共 {sec_zt} 家涨停助攻。"
         elif ftime <= "11:30" and sec_zt >= 2:
             quality = "A级上午先手换手板"
-            brief = f"上午 {ftime} 换手封板（{open_pct_txt}炸板 {open_t} 次），封单 {fd:.2f} 亿，板块「{ind}」有 {sec_zt} 家涨停配合，具备次日溢价基础。"
+            brief = f"上午 {ftime} 换手封板（{open_pct_txt}炸板 {open_t} 次），封成比 {fd_ratio_pct:.1f}%（{seal_status}），板块「{ind}」有 {sec_zt} 家涨停配合。"
         elif ftime >= "14:00":
             quality = "午后跟风需谨慎"
-            brief = f"尾盘 {ftime} 才上板，情绪高潮期被动补涨特征偏重，次日高开分化风险较大，切忌无脑追接力。"
+            brief = f"尾盘 {ftime} 才上板，封成比 {fd_ratio_pct:.1f}%（{seal_status}），情绪高潮期被动补涨特征偏重，切忌无脑追接力。"
         else:
             quality = "B级盘中换手板"
-            brief = f"{ftime} 换手封板（{open_pct_txt}成交 {safe_float(r.get('amount_yi')):.1f} 亿），观察次日集合竞价承接再定强弱。"
+            brief = f"{ftime} 换手封板（{open_pct_txt}成交 {amt_yi:.1f} 亿，封成比 {fd_ratio_pct:.1f}% · {seal_status}），观察次日集合竞价承接再定强弱。"
 
         items.append(
             {
@@ -238,12 +274,16 @@ def scan_first_boards(
                 "name": str(r["name"]),
                 "industry": ind,
                 "sectorZtCount": sec_zt,
+                "sectorBreakCount": sec_brk,
                 "price": round(safe_float(r["close"]), 2),
                 "pctChg": round(safe_float(r["pct_chg"]), 2),
                 "firstTime": ftime,
                 "fdAmountYi": round(fd, 2),
+                "fdRatioPct": fd_ratio_pct,
+                "sealStatus": seal_status,
+                "breakRisk": break_risk,
                 "openTimes": open_t,
-                "amountYi": round(safe_float(r["amount_yi"]), 2),
+                "amountYi": round(amt_yi, 2),
                 "signalTag": quality,
                 "reasonBrief": brief,
             }
@@ -252,6 +292,8 @@ def scan_first_boards(
     return {
         "trade_date": latest_str,
         "total_first_boards": total_fb,
+        "broken_first_boards": total_fb_broken,
+        "first_board_break_rate": fb_brk_rate,
         "matched": len(items),
         "items": items,
     }

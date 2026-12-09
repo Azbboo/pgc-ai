@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.config import Settings
+from app.domains.strategy.live_intraday_service import overlay_live_intraday_data
 from app.domains.strategy.repository import (
     list_strategy_versions,
 )
@@ -27,17 +29,31 @@ def get_strategy_arena_payload(
     strategy_id: str = "first_board_pullback",
     trade_date: str | None = None,
     override_params: dict[str, Any] | None = None,
+    *,
+    refresh: bool = False,
+    settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Return today's 6-strategy selector metadata, live quadrant picks, emotion recommendation & quick stats."""
+    """Return today's 7-strategy selector metadata, live quadrant picks, emotion recommendation & quick stats."""
     bundle = _ensure_arena_ready(db)
     if strategy_id not in STRATEGY_BY_ID:
         strategy_id = "first_board_pullback"
 
+    eff_bundle, live_status, broken_alerts = overlay_live_intraday_data(
+        bundle,
+        settings=settings,
+        force_refresh=refresh,
+        target_trade_date=trade_date,
+    )
+
     active_versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")}
-    latest_td = trade_date if (trade_date and trade_date in bundle.date_to_idx) else (bundle.dates[-1] if bundle.dates else "")
-    d_idx = bundle.date_to_idx.get(latest_td, 0) if latest_td else 0
-    pulse = bundle.pulse_by_date.get(latest_td) if latest_td else None
-    prev_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx - 1]) if (latest_td and d_idx > 0) else None
+    latest_td = (
+        trade_date
+        if (trade_date and trade_date in eff_bundle.date_to_idx)
+        else (eff_bundle.dates[-1] if eff_bundle.dates else "")
+    )
+    d_idx = eff_bundle.date_to_idx.get(latest_td, 0) if latest_td else 0
+    pulse = eff_bundle.pulse_by_date.get(latest_td) if latest_td else None
+    prev_pulse = eff_bundle.pulse_by_date.get(eff_bundle.dates[d_idx - 1]) if (latest_td and d_idx > 0) else None
     stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
     stage_label = EMOTION_LABEL_MAP.get(stage_key, "启动")
     pos_cap = EMOTION_CAP_MAP.get(stage_key, 50)
@@ -117,11 +133,12 @@ def get_strategy_arena_payload(
     if override_params:
         eff_params.update({k: v for k, v in override_params.items() if v is not None})
 
-    # If emotion stage is blocked in active params, still show candidates with warning flag so user can inspect them
+    # If emotion stage is blocked or break tide triggers in live radar, still show penalized candidates with explicit warning
     scan_params = dict(eff_params)
     stage_blocked = stage_key in set(eff_params.get("blocked_stages") or [])
     scan_params["blocked_stages"] = []
-    picks = evaluate_strategy_on_date(bundle, strategy_id, scan_params, latest_td, limit=48) if latest_td else []
+    scan_params["max_market_break_rate"] = 100.0
+    picks = evaluate_strategy_on_date(eff_bundle, strategy_id, scan_params, latest_td, limit=48) if latest_td else []
 
     pending_proposals = int(
         db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals WHERE status = 'PROPOSED'") or 0
@@ -129,8 +146,8 @@ def get_strategy_arena_payload(
 
     return {
         "trade_date": latest_td,
-        "history_days": len(bundle.dates),
-        "total_scanned": len(bundle.bars_by_date.get(latest_td, [])) if latest_td else 0,
+        "history_days": len(eff_bundle.dates),
+        "total_scanned": len(eff_bundle.bars_by_date.get(latest_td, [])) if latest_td else 0,
         "emotion": {
             "stage_key": stage_key,
             "stage_label": stage_label,
@@ -139,6 +156,8 @@ def get_strategy_arena_payload(
             "today_banner": today_banner,
             "stage_blocked": stage_blocked,
         },
+        "live_status": live_status,
+        "broken_alerts": broken_alerts,
         "pending_proposals": pending_proposals,
         "selected_strategy": STRATEGY_BY_ID[strategy_id],
         "active_params": eff_params,

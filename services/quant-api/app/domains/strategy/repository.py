@@ -25,7 +25,7 @@ from app.utils.math_safe import safe_float
 logger = logging.getLogger("pgc_ai.strategy_evolution")
 
 _evo_lock = threading.Lock()
-_last_bundle_cache: tuple[float, int, MarketHistoryBundle] | None = None
+_last_bundle_cache: tuple[float, tuple[int, int, int, float], MarketHistoryBundle] | None = None
 
 
 def _parse_json(raw: Any, default: Any) -> Any:
@@ -195,10 +195,22 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
     ensure_offline_screener_baseline(db)
 
     snap_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot") or 0)
+    lim_sig = db.fetchone_dict(
+        "SELECT COUNT(*) AS cnt, "
+        "COALESCE(SUM(CASE WHEN is_break THEN 1 ELSE 0 END), 0) AS brk_cnt, "
+        "COALESCE(SUM(fd_amount_yi), 0.0) AS fd_sum "
+        "FROM limit_pool_history"
+    ) or {}
+    cache_sig = (
+        snap_cnt,
+        int(lim_sig.get("cnt") or 0),
+        int(lim_sig.get("brk_cnt") or 0),
+        round(safe_float(lim_sig.get("fd_sum"), 0.0), 2),
+    )
     now = time.time()
     if use_cache and _last_bundle_cache is not None:
-        ts, cached_cnt, cached_bundle = _last_bundle_cache
-        if cached_cnt == snap_cnt and (now - ts) < 90.0:
+        ts, cached_sig, cached_bundle = _last_bundle_cache
+        if cached_sig == cache_sig and (now - ts) < 90.0:
             return cached_bundle
 
     date_rows = db.fetchall_dicts(
@@ -337,7 +349,7 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
         lhb_by_date=lhb_by_date,
         hot_by_date=hot_by_date,
     )
-    _last_bundle_cache = (now, snap_cnt, bundle)
+    _last_bundle_cache = (now, cache_sig, bundle)
     return bundle
 
 

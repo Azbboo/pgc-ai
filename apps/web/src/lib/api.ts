@@ -420,9 +420,14 @@ export const api = {
     return request<DrillPackPayload>(`/market/drill-pack?${qs.toString()}`);
   },
   // v7.0 7-Strategy Arena, Multi-Horizon Verification & Self-Evolving Agent
-  strategyArena: (strategyId: StrategyId = "first_board_pullback", tradeDate?: string) => {
+  strategyArena: (
+    strategyId: StrategyId = "first_board_pullback",
+    tradeDate?: string,
+    opts?: { refresh?: boolean }
+  ) => {
     const qs = new URLSearchParams({ strategy_id: strategyId });
     if (tradeDate) qs.set("trade_date", tradeDate);
+    if (opts?.refresh) qs.set("refresh", "true");
     return request<StrategyArenaPayload>(`/strategy/arena?${qs.toString()}`);
   },
   strategyPerformance: (windowDays = 45, strategyId?: string) => {

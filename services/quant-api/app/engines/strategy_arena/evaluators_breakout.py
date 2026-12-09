@@ -111,6 +111,41 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
     return picks
 
 
+def _classify_seal_and_break_risk(
+    *,
+    fd_ratio: float,
+    open_t: int,
+    sec_zt: int,
+    sec_brk: int,
+    sec_break_rate: float,
+    market_break_rate: float,
+) -> tuple[str, str]:
+    """Classify intraday seal stability & broken-board risk tier for a sealed first-board stock."""
+    if fd_ratio < 0.05:
+        seal_status = "薄封防炸"
+    elif open_t > 0 and fd_ratio >= 0.10:
+        seal_status = "回封强承接"
+    elif open_t > 0:
+        seal_status = "换手回封"
+    elif fd_ratio >= 0.25:
+        seal_status = "硬板封死"
+    else:
+        seal_status = "封板稳健"
+
+    if (
+        fd_ratio < 0.05
+        or open_t >= 2
+        or (sec_brk >= 2 and sec_brk >= sec_zt)
+        or market_break_rate >= 35.0
+    ):
+        break_risk = "高"
+    elif fd_ratio < 0.10 or open_t == 1 or (sec_brk >= 1 and sec_break_rate >= 40.0):
+        break_risk = "中"
+    else:
+        break_risk = "低"
+    return seal_status, break_risk
+
+
 def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = ctx.bundle
     params = ctx.params
@@ -120,6 +155,8 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
     temp = ctx.temp
     lims_today = ctx.lims_today
     ind_zt_map = ctx.ind_zt_map
+    ind_break_map = ctx.ind_break_map
+    market_break_rate = safe_float(ctx.market_break_rate, 0.0)
     max_meta_pct = ctx.max_meta_pct
     picks: list[dict[str, Any]] = []
     before_time = str(params.get("before_time") or "15:00")
@@ -130,8 +167,13 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
     require_above_ma20 = bool(params.get("require_above_ma20", False))
     max_pre_10d_pct = safe_float(params.get("max_pre_10d_pct"), 999.0)
     min_fd = safe_float(params.get("min_fd_yi"), 0.0)
+    min_fd_ratio = safe_float(params.get("min_fd_ratio"), 0.0)
+    max_mkt_brk = safe_float(params.get("max_market_break_rate"), 100.0)
     min_amt = safe_float(params.get("min_amount_yi"), 1.0)
     min_sec_zt = int(params.get("min_sector_zt", 1))
+
+    if market_break_rate >= max_mkt_brk:
+        return []
 
     for sym, lp in lims_today.items():
         if lp.get("limit_type") != "u" or lp.get("is_break") or int(lp.get("limit_times") or 0) != 1:
@@ -150,6 +192,11 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
         fd_yi = safe_float(lp.get("fd_amount_yi"), 0.0)
         amt = safe_float(lp.get("amount_yi"), 0.0)
         if fd_yi < min_fd or amt < min_amt:
+            continue
+
+        fd_ratio = round(safe_div(fd_yi, max(amt, 0.01), 0.0), 4)
+        fd_ratio_pct = round(fd_ratio * 100.0, 1)
+        if fd_ratio < min_fd_ratio:
             continue
 
         bar = bundle.bars_by_sym.get(sym, {}).get(trade_date)
@@ -176,6 +223,8 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
         sec_zt = ind_zt_map.get(ind, 1)
         if sec_zt < min_sec_zt:
             continue
+        sec_brk = ind_break_map.get(ind, 0)
+        sec_break_rate = round(safe_div(sec_brk, max(1, sec_zt + sec_brk), 0.0) * 100.0, 1)
 
         st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
         ma5 = safe_float(st.get("ma5"), c * 0.94)
@@ -203,32 +252,68 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
             score += 6.0
         elif ftime >= "14:00":
             score -= 12.0
+
+        if fd_ratio >= 0.25:
+            score += 10.0
+        elif fd_ratio >= 0.10:
+            score += 5.0
+        elif fd_ratio < 0.05:
+            score -= 4.0
+
         if open_t == 0:
             score += 6.0
-        elif open_t >= 2:
-            score -= 10.0
+        elif open_t == 1:
+            score += 1.0 if fd_ratio >= 0.10 else -5.0
+        else:
+            score -= 12.0
+
         score += min(14.0, sec_zt * 3.0)
+        if sec_brk >= 2 and sec_brk >= sec_zt:
+            score -= 10.0
+        elif sec_brk >= 1 and sec_break_rate >= 40.0:
+            score -= 4.0
+
         if amt >= 8.0:
-            score += 10.0
+            score += 8.0
         elif amt >= 4.0:
-            score += 6.0
+            score += 5.0
         else:
             score += 2.0
         if pre_10d_pct <= 10.0:
             score += 6.0
-        if fd_yi >= 0.5:
-            score += min(5.0, fd_yi * 2.5)
+        if market_break_rate >= 35.0:
+            score -= 8.0
         if drv.meta_pct >= 50:
             score -= 14.0
         score = round(clamp(score, 32.0, 99.0), 1)
         grade = "S" if score >= 82 else ("A" if score >= 68 else "B")
 
-        tag = "S级早盘换手硬首板" if (ftime <= "10:15" and open_t == 0 and sec_zt >= 2) else (
+        seal_status, break_risk = _classify_seal_and_break_risk(
+            fd_ratio=fd_ratio,
+            open_t=open_t,
+            sec_zt=sec_zt,
+            sec_brk=sec_brk,
+            sec_break_rate=sec_break_rate,
+            market_break_rate=market_break_rate,
+        )
+
+        tag = "S级早盘换手硬首板" if (ftime <= "10:15" and open_t == 0 and sec_zt >= 2 and fd_ratio >= 0.10) else (
             "A级上午先手换手板" if ftime <= "11:30" else ("午后跟风需谨慎" if ftime >= "14:00" else "B级换手首板")
         )
         hours_after = _hhmm_to_hours_after_open(ftime)
-        sweet = hours_after <= 1.5 and sec_zt >= 2 and open_t == 0
+        sweet = hours_after <= 1.5 and sec_zt >= 2 and open_t == 0 and fd_ratio >= 0.10 and break_risk == "低"
         levels = _make_trade_levels(c, ma5, ma10)
+
+        reason = (
+            f"{ftime} 真实换手首封（高开 {open_pct:+.1f}%，炸板 {open_t} 次），"
+            f"封成比 {fd_ratio_pct:.1f}%（{seal_status}），站稳20日线且启动前10日仅 {pre_10d_pct:+.1f}%，"
+            f"所属「{ind}」{sec_zt} 家涨停助攻"
+        )
+        if sec_brk > 0:
+            reason += f"（同板块有 {sec_brk} 家炸板注意分歧）"
+        if market_break_rate >= 35.0:
+            reason += f"；当前全市场炸板率 {market_break_rate:.0f}% 偏高防炸"
+        reason += "。"
 
         picks.append(
             {
@@ -245,7 +330,7 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
                 "emotion_temp": temp,
                 "sector_zt_count": sec_zt,
                 "signal_tag": tag,
-                "reason_brief": f"{ftime} 真实换手首封（高开 {open_pct:+.1f}%，炸板 {open_t} 次），站稳20日线且启动前10日仅 {pre_10d_pct:+.1f}%，所属「{ind}」{sec_zt} 家涨停助攻。",
+                "reason_brief": reason,
                 "quadrant": {"x": hours_after, "y": float(sec_zt), "size": round(max(fd_yi * 4.0, amt), 2), "sweet": sweet},
                 "factors": {
                     "first_time": ftime,
@@ -256,7 +341,13 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
                     "vol_mult": vm,
                     "above_ma20": above_ma20,
                     "fd_yi": fd_yi,
+                    "fd_ratio_pct": fd_ratio_pct,
+                    "seal_status": seal_status,
+                    "break_risk": break_risk,
                     "sector_zt": sec_zt,
+                    "sector_break_cnt": sec_brk,
+                    "sector_break_rate": sec_break_rate,
+                    "market_break_rate": market_break_rate,
                     "meta_pct": drv.meta_pct,
                 },
                 "levels": levels,

@@ -19,9 +19,11 @@ from app.engines.strategy_arena.evaluators_momentum import (
 from app.engines.strategy_arena.models import (
     EvalContext,
     MarketHistoryBundle,
+    _industry_break_counts_on_date,
     _industry_zt_counts_on_date,
     derive_emotion_stage_from_pulse,
 )
+from app.utils.math_safe import safe_div, safe_float
 
 STRATEGY_EVALUATORS: dict[str, Callable[[EvalContext], list[dict[str, Any]]]] = {
     "vol_breakout": eval_vol_breakout,
@@ -63,6 +65,16 @@ def evaluate_strategy_on_date(
     if evaluator is None:
         return []
 
+    lims_today = bundle.limits_by_date.get(trade_date, {})
+    sealed_u = sum(1 for lp in lims_today.values() if lp.get("limit_type") == "u" and not lp.get("is_break"))
+    broken_u = sum(1 for lp in lims_today.values() if lp.get("limit_type") == "u" and bool(lp.get("is_break")))
+    if broken_u > 0 and (sealed_u + broken_u) > 0:
+        live_brk = round(safe_div(broken_u, sealed_u + broken_u, 0.0) * 100.0, 1)
+    elif pulse and pulse.get("seal_rate") is not None:
+        live_brk = round(max(0.0, 100.0 - safe_float(pulse.get("seal_rate"), 75.0)), 1)
+    else:
+        live_brk = 0.0
+
     ctx = EvalContext(
         bundle=bundle,
         params=params,
@@ -71,9 +83,11 @@ def evaluate_strategy_on_date(
         day_bars=day_bars,
         stage_key=stage_key,
         temp=temp,
-        lims_today=bundle.limits_by_date.get(trade_date, {}),
+        lims_today=lims_today,
         ind_zt_map=_industry_zt_counts_on_date(bundle, trade_date),
         max_meta_pct=int(params.get("max_meta_pct", 70)),
+        ind_break_map=_industry_break_counts_on_date(bundle, trade_date),
+        market_break_rate=live_brk,
     )
     picks = evaluator(ctx)
     picks.sort(key=lambda x: (-x["score"], -x["amount_yi"]))

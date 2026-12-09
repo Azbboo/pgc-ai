@@ -193,6 +193,33 @@ export interface StrategyArenaPickItem {
   };
 }
 
+export interface StrategyArenaLiveStatus {
+  is_live: boolean;
+  is_trading_session: boolean;
+  data_source: string;
+  updated_at: string;
+  refresh_interval_sec: number;
+  first_board_sealed_cnt: number;
+  first_board_broken_cnt: number;
+  first_board_break_rate: number;
+  market_break_rate: number;
+  break_tide_warning: boolean;
+}
+
+export interface FirstBoardBrokenAlertItem {
+  symbol: string;
+  code: string;
+  name: string;
+  industry: string;
+  price: number;
+  pct_chg: number;
+  first_time: string;
+  open_times: number;
+  amount_yi: number;
+  status: string;
+  risk_note: string;
+}
+
 export interface StrategyArenaPayload {
   trade_date: string;
   history_days: number;
@@ -205,6 +232,8 @@ export interface StrategyArenaPayload {
     today_banner: string;
     stage_blocked: boolean;
   };
+  live_status?: StrategyArenaLiveStatus;
+  broken_alerts?: FirstBoardBrokenAlertItem[];
   pending_proposals: number;
   selected_strategy: {
     strategy_id: StrategyId;

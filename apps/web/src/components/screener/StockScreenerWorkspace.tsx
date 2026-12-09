@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   LayoutGrid,
@@ -18,12 +18,14 @@ import { ChartSkeleton, TableRowsSkeleton } from "@/components/shared/SkeletonLo
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
+import { isAshareIntradayWindow } from "@/lib/klineHelpers";
 import {
   useAuthStore,
   useTerminalStore,
   type QuickViewQueueContext,
 } from "@/stores/useTerminalStore";
 import type { ResearchPoolItem, StrategyArenaPayload, StrategyId } from "@/types/terminal";
+import { FirstBoardLiveStrip } from "./FirstBoardLiveStrip";
 import { ResearchPoolSidebar } from "./ResearchPoolSidebar";
 import { ScreenerQuadrantChart } from "./ScreenerQuadrantChart";
 import { ScreenerResultsTable, type ScreenerSortCol } from "./ScreenerResultsTable";
@@ -66,6 +68,8 @@ export function StockScreenerWorkspace() {
   const [strategyId, setStrategyId] = useState<StrategyId>("first_board_pullback");
   const [arena, setArena] = useState<StrategyArenaPayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const reqSeqRef = useRef(0);
 
   const [selectedSyms, setSelectedSyms] = useState<string[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
@@ -90,15 +94,33 @@ export function StockScreenerWorkspace() {
       .catch(() => {});
   }, [accessToken, setResearchPool]);
 
-  const fetchArena = useCallback(() => {
-    setLoading(true);
-    setSelectedSyms([]);
-    api
-      .strategyArena(strategyId)
-      .then((res) => setArena(res))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [strategyId]);
+  const fetchArena = useCallback(
+    (opts?: { silent?: boolean; refresh?: boolean }) => {
+      const seq = ++reqSeqRef.current;
+      const silent = Boolean(opts?.silent);
+      if (silent) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+        setSelectedSyms([]);
+      }
+      api
+        .strategyArena(strategyId, undefined, { refresh: opts?.refresh })
+        .then((res) => {
+          if (seq === reqSeqRef.current) {
+            setArena(res);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (seq === reqSeqRef.current) {
+            setLoading(false);
+            setRefreshing(false);
+          }
+        });
+    },
+    [strategyId]
+  );
 
   useEffect(() => {
     fetchPool();
@@ -107,6 +129,29 @@ export function StockScreenerWorkspace() {
   useEffect(() => {
     fetchArena();
   }, [fetchArena]);
+
+  // Silent 20s intraday auto-refresh during A-share trading hours (09:15~15:05 CST)
+  useEffect(() => {
+    if (mode !== "radar") return;
+    let alive = true;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (!isAshareIntradayWindow()) return;
+      const seq = reqSeqRef.current;
+      api
+        .strategyArena(strategyId)
+        .then((res) => {
+          if (alive && seq === reqSeqRef.current) {
+            setArena(res);
+          }
+        })
+        .catch(() => {});
+    }, 20_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [mode, strategyId]);
 
   const toggleSelect = (sym: string) => {
     setSelectedSyms((prev) =>
@@ -352,11 +397,11 @@ export function StockScreenerWorkspace() {
 
             <button
               type="button"
-              disabled={loading}
-              onClick={fetchArena}
+              disabled={loading || refreshing}
+              onClick={() => fetchArena({ silent: true, refresh: true })}
               className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic/60"
             >
-              <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw className={`h-3 w-3 ${loading || refreshing ? "animate-spin" : ""}`} />
               刷新
             </button>
 
@@ -481,6 +526,16 @@ export function StockScreenerWorkspace() {
                     当前策略已开启「{arena.emotion.stage_label}期自动空仓保护」：下方候选仅供盘后观察复盘，不建议实盘重仓出手。
                   </span>
                 </div>
+              )}
+
+              {arena && (
+                <FirstBoardLiveStrip
+                  strategyId={strategyId}
+                  tradeDate={arena.trade_date}
+                  liveStatus={arena.live_status}
+                  brokenAlerts={arena.broken_alerts}
+                  onSelectStock={(sym) => selectStock(sym, true, arenaQueue)}
+                />
               )}
             </div>
 

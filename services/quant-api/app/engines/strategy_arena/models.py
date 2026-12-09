@@ -5,7 +5,7 @@ Strictly zero future lookahead, zero division-by-zero risks, and 100% pure A-sha
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
@@ -54,7 +54,7 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
         "strategy_id": "first_board",
         "name": "今日首板精选",
         "short_name": "首板精选",
-        "tagline": "剔除买不到的一字板 · 低位站稳20日线 + 早盘换手硬首板 + 板块助攻",
+        "tagline": "盘中实时追踪 · 剔除一字板与薄封，结合封成比与板块炸板率防炸板吃面",
         "best_stages": ["start", "ferment"],
         "quadrant": {
             "x_label": "首封时间（越左越早）",
@@ -72,6 +72,8 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
             "require_above_ma20": True,
             "max_pre_10d_pct": 20.0,
             "min_fd_yi": 0.0,
+            "min_fd_ratio": 0.03,
+            "max_market_break_rate": 50.0,
             "min_amount_yi": 3.0,
             "min_sector_zt": 2,
             "max_meta_pct": 60,
@@ -224,6 +226,8 @@ LEGACY_V1_PARAMS: dict[str, dict[str, Any]] = {
         "require_above_ma20": False,
         "max_pre_10d_pct": 999.0,
         "min_fd_yi": 0.0,
+        "min_fd_ratio": 0.0,
+        "max_market_break_rate": 100.0,
         "min_amount_yi": 1.0,
         "min_sector_zt": 1,
         "max_meta_pct": 65,
@@ -267,7 +271,7 @@ LEGACY_V1_PARAMS: dict[str, dict[str, Any]] = {
 BUILTIN_UPGRADES: dict[str, dict[str, Any]] = {
     "first_board": {
         "version_tag": "v2.0",
-        "change_note": "剔除买不到的一字板，要求站稳20日线、启动前10日涨幅不超20%、真实换手及板块助攻",
+        "change_note": "剔除一字板与薄封陷阱，纳入封成比与板块/全市场炸板率实时风控，要求站稳20日线与低位真实换手",
         "legacy_v1_params": LEGACY_V1_PARAMS["first_board"],
     },
     "first_board_pullback": {
@@ -422,6 +426,16 @@ def _industry_zt_counts_on_date(bundle: MarketHistoryBundle, trade_date: str) ->
     return counts
 
 
+def _industry_break_counts_on_date(bundle: MarketHistoryBundle, trade_date: str) -> dict[str, int]:
+    lims = bundle.limits_by_date.get(trade_date, {})
+    counts: dict[str, int] = {}
+    for sym, lp in lims.items():
+        if lp.get("limit_type") == "u" and bool(lp.get("is_break")):
+            ind = bundle.industry_map.get(sym, "A股")
+            counts[ind] = counts.get(ind, 0) + 1
+    return counts
+
+
 def _make_trade_levels(close_p: float, ma5: float, ma10: float) -> dict[str, float]:
     strike_low = round(min(ma5 * 0.985, ma10 * 1.01, close_p * 0.97), 2)
     strike_high = round(max(ma5 * 1.01, close_p * 0.992), 2)
@@ -457,3 +471,5 @@ class EvalContext:
     lims_today: dict[str, dict[str, Any]]
     ind_zt_map: dict[str, int]
     max_meta_pct: int
+    ind_break_map: dict[str, int] = field(default_factory=dict)
+    market_break_rate: float = 0.0

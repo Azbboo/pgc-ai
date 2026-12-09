@@ -61,8 +61,8 @@ def _should_refresh_latest_td(latest_td: str, existing_daily_dates: set[str], se
     if hhmm >= 15 * 60 + 5:
         return (not was_closed_final), True
 
-    # Intraday 09:15 ~ 15:05 CST: refresh every 180 seconds
-    if (time.time() - last_ts) >= 180.0:
+    # Intraday 09:15 ~ 15:05 CST: refresh every 60 seconds
+    if (time.time() - last_ts) >= 60.0:
         return True, False
     return False, False
 
@@ -209,6 +209,9 @@ def ensure_screener_window(
                         round(safe_float(r.get("pct_chg"), 0.0), 2),
                         round(raw_amt / 1e8, 2),
                     ))
+                if not batch:
+                    continue
+                db.execute("DELETE FROM limit_pool_history WHERE trade_date = ?", [d_obj])
                 db.executemany(
                     """
                     INSERT OR REPLACE INTO limit_pool_history

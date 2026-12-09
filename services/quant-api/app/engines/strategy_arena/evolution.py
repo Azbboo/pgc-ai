@@ -82,16 +82,18 @@ def _candidate_mutations_for_strategy(
         p1["before_time"] = "11:00"
         p1["zero_break_only"] = True
         p1["max_open_times"] = 0
+        p1["min_fd_ratio"] = max(0.08, safe_float(base_params.get("min_fd_ratio"), 0.03))
         p1["min_amount_yi"] = max(4.0, safe_float(base_params.get("min_amount_yi"), 3.0))
         p1["min_sector_zt"] = max(2, int(base_params.get("min_sector_zt", 2)))
         p1["blocked_stages"] = sorted(cur_blocked | {"ebb"})
         cands.append(
             (
-                "锁定 11:00 前零炸板换手硬首板 + 流动性抬升至 4 亿",
+                "锁定 11:00 前零炸板换手硬首板 + 封成比防炸抬升至 8%",
                 p1,
                 [
                     {"field": "最晚首封时间", "old": str(base_params.get("before_time", "13:30")), "new": "11:00前（聚焦早盘先手）"},
                     {"field": "炸板容忍", "old": f"≤{int(base_params.get('max_open_times', 1))}次" if not base_params.get("zero_break_only") else "0炸板", "new": "全天 0 炸板"},
+                    {"field": "封成比防炸门槛", "old": f"{safe_float(base_params.get('min_fd_ratio'), 0.03) * 100:.0f}%", "new": f"{p1['min_fd_ratio'] * 100:.0f}%"},
                     {"field": "最低成交额", "old": f"{safe_float(base_params.get('min_amount_yi'), 3.0):.1f}亿", "new": f"{p1['min_amount_yi']:.1f}亿"},
                 ],
             )
