@@ -58,8 +58,18 @@ def test_schema_and_alembic_0008_parity() -> None:
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert mod.revision == "0008_unified_auction_and_calibration"
+    assert mod.revision == "0008_unified_auction_calib"
     assert mod.down_revision == "0007_intel_follows"
+
+    migrations_dir = REPO_ROOT / "services" / "quant-api" / "migrations" / "versions"
+    for ver_file in sorted(migrations_dir.glob("0*.py")):
+        ver_spec = importlib.util.spec_from_file_location(f"mig_{ver_file.stem}", ver_file)
+        assert ver_spec and ver_spec.loader
+        ver_mod = importlib.util.module_from_spec(ver_spec)
+        ver_spec.loader.exec_module(ver_mod)
+        assert len(ver_mod.revision) <= 32, (
+            f"{ver_file.name}: revision {ver_mod.revision!r} exceeds VARCHAR(32)"
+        )
 
 
 def test_normalize_limit_pool_rows_preserves_ub_without_overwriting_sealed_u() -> None:

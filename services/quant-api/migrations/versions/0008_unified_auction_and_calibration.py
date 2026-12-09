@@ -1,6 +1,6 @@
 """Unified Call-Auction Candidates, AI Score Traces, Outcomes & Calibration OLTP tables.
 
-Revision ID: 0008_unified_auction_and_calibration
+Revision ID: 0008_unified_auction_calib
 Revises: 0007_intel_follows
 Create Date: 2026-12-09
 """
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0008_unified_auction_and_calibration"
+revision = "0008_unified_auction_calib"
 down_revision = "0007_intel_follows"
 branch_labels = None
 depends_on = None
