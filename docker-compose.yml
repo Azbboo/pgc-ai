@@ -50,7 +50,7 @@ services:
       US_DUCKDB_READ_ONLY: "true"
       US_PARQUET_DIR: /app/data/us_parquet
       ENABLE_EMBEDDED_SCHEDULERS: ${ENABLE_EMBEDDED_SCHEDULERS:-false}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:3100,http://127.0.0.1:3100}
     volumes:
       - pgc_ai_data:/app/data
       - ${HOME}/.meoz:/root/.meoz:ro
