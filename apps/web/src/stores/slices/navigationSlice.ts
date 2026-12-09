@@ -9,7 +9,14 @@ import type {
 import type { TerminalStore } from "../useTerminalStore";
 import { DEFAULT_QUAD_SYMBOLS, upsertRecent } from "./helpers";
 
-export type ReviewLeftTab = "mainline" | "diffusion" | "flow" | "lhb" | "seats" | "noodle";
+export type ReviewLeftTab =
+  | "mainline"
+  | "diffusion"
+  | "holdings"
+  | "flow"
+  | "lhb"
+  | "seats"
+  | "noodle";
 export type ReviewRightTab = "plan" | "clip" | "auction" | "slots" | "ledger";
 
 export interface QuickViewQueueContext {

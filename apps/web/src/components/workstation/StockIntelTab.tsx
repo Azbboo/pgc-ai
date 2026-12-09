@@ -13,10 +13,16 @@ import {
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
+import { reviewApi } from "@/lib/reviewApi";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { StockKolReviewsCard } from "@/components/workstation/StockKolReviewsCard";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
-import type { IntelLhbSeat, IntelStockDossier, StockAgentVerdictPayload } from "@/types/terminal";
+import type {
+  IntelLhbSeat,
+  IntelStockDossier,
+  SingleStockHoldingsPayload,
+  StockAgentVerdictPayload,
+} from "@/types/terminal";
 
 function crowdingBadgeCls(tone: string) {
   if (tone === "up") return "border-up/50 bg-up/15 text-up";
@@ -60,6 +66,7 @@ export function StockIntelTab({
 
   const [dossier, setDossier] = useState<IntelStockDossier | null>(null);
   const [agentVerdict, setAgentVerdict] = useState<StockAgentVerdictPayload | null>(null);
+  const [stockHoldings, setStockHoldings] = useState<SingleStockHoldingsPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -75,6 +82,10 @@ export function StockIntelTab({
       .getStockVerdict(activeSymbol, accessToken)
       .then(setAgentVerdict)
       .catch(() => setAgentVerdict(null));
+    reviewApi
+      .singleStockHoldings(activeSymbol, 20, "all_active", "calibrated")
+      .then(setStockHoldings)
+      .catch(() => setStockHoldings(null));
   }, [activeSymbol, accessToken]);
 
   useEffect(() => {
@@ -306,6 +317,65 @@ export function StockIntelTab({
             >
               十日推演 →
             </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Card 2.5: Estimated Active Hot-Money Holdings */}
+      {stockHoldings && stockHoldings.positions.length > 0 && (
+        <div className="panel-card space-y-1.5 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1 font-semibold text-ink1">
+              <Users className="h-3.5 w-3.5 text-up" />
+              近20日在场席位推算持仓
+            </span>
+            <span className="font-mono-num text-[10.5px] font-bold text-up">
+              合计{" "}
+              {stockHoldings.est_holding_yi >= 1
+                ? `${stockHoldings.est_holding_yi.toFixed(2)}亿`
+                : `${Math.round(stockHoldings.est_holding_yi * 10000)}万`}
+              {" · "}
+              {stockHoldings.holder_count} 路
+            </span>
+          </div>
+          <div className="space-y-1">
+            {stockHoldings.positions.slice(0, 5).map((h) => (
+              <div
+                key={h.holder_key}
+                className="flex items-center justify-between gap-2 rounded bg-subtle/75 px-2 py-1 text-[10.5px]"
+              >
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openSeatDossier(h.holder_name)}
+                    className="truncate font-bold text-optic hover:underline"
+                  >
+                    {h.holder_name}
+                  </button>
+                  <span
+                    className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold ${
+                      h.status === "ACTIVE"
+                        ? "bg-up/15 text-up"
+                        : h.status === "WATCH"
+                        ? "bg-gold/15 text-gold"
+                        : "bg-panel text-ink2"
+                    }`}
+                  >
+                    {h.status_label}
+                  </span>
+                </div>
+                <div className="font-mono-num flex shrink-0 items-center gap-2">
+                  <span className="font-semibold text-ink1">
+                    {h.est_holding_yi >= 1
+                      ? `${h.est_holding_yi.toFixed(2)}亿`
+                      : `${Math.round(h.est_holding_yi * 10000)}万`}
+                  </span>
+                  <span className={h.unrealized_pct >= 0 ? "text-up" : "text-down"}>
+                    {fmtPct(h.unrealized_pct)}
+                  </span>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}

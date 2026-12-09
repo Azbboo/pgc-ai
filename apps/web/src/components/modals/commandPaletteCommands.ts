@@ -29,7 +29,9 @@ export function buildCnPaletteCommands(ctx: {
   opticTheme: "midnight" | "daylight";
   visualStyle: "precision" | "frosted";
   setActiveView: (v: WorkstationView) => void;
-  setReviewLeftTab: (t: "mainline" | "flow" | "lhb" | "noodle") => void;
+  setReviewLeftTab: (
+    t: "mainline" | "diffusion" | "holdings" | "flow" | "lhb" | "seats" | "noodle"
+  ) => void;
   setReviewRightTab: (t: "plan" | "clip" | "auction" | "slots" | "ledger") => void;
   setChartLayoutMode: (m: "single" | "dual" | "quad") => void;
   setShowRiskSandbox: (on: boolean) => void;
@@ -107,6 +109,17 @@ export function buildCnPaletteCommands(ctx: {
       run: () => {
         setActiveView("watch");
         setChartLayoutMode("dual");
+      },
+    },
+    {
+      id: "go-holdings",
+      title: "复盘 · 游资持仓金额排名",
+      subtitle: "按个股看游资持仓排名 ↔ 按游资看当前持仓股",
+      keywords: "chicang youzi paiming 持仓 游资 排名 净持仓",
+      icon: "lhb",
+      run: () => {
+        setActiveView("review");
+        setReviewLeftTab("holdings");
       },
     },
     {

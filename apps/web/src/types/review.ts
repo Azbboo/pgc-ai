@@ -761,3 +761,125 @@ export interface HotmoneyReviewPayload {
   noodle_warnings: NoodleWarningsSection;
   play_script: PlayScriptData;
 }
+
+export type HoldingConfidenceStatus = "ACTIVE" | "WATCH" | "SUSPECTED_EXIT";
+export type HoldingsScope = "hotmoney" | "hotmoney_inst" | "all_active";
+export type HoldingsMode = "calibrated" | "raw_net";
+
+export interface HoldingPositionDetail {
+  holder_key: string;
+  holder_name: string;
+  role_type: string;
+  tier: string;
+  symbol: string;
+  stock_name: string;
+  industry: string;
+  est_holding_yi: number;
+  est_holding_wan: number;
+  cost_basis_yi: number;
+  raw_net_yi: number;
+  total_buy_yi: number;
+  total_sell_yi: number;
+  unrealized_pct: number;
+  first_buy_date: string;
+  last_buy_date: string;
+  last_event_date: string;
+  days_since_buy: number;
+  events_count: number;
+  branches_count: number;
+  status: HoldingConfidenceStatus;
+  status_label: string;
+  exit_reason: string;
+  latest_close: number;
+  latest_pct_chg: number;
+}
+
+export interface StockHoldingRankItem {
+  symbol: string;
+  stock_name: string;
+  industry: string;
+  latest_close: number;
+  latest_pct_chg: number;
+  est_holding_yi: number;
+  est_holding_wan: number;
+  active_holding_yi: number;
+  total_buy_yi: number;
+  total_sell_yi: number;
+  holder_count: number;
+  active_holder_count: number;
+  watch_holder_count: number;
+  suspected_exit_count: number;
+  weighted_unrealized_pct: number;
+  latest_buy_date: string;
+  overall_status: HoldingConfidenceStatus;
+  overall_status_label: string;
+  holders: HoldingPositionDetail[];
+}
+
+export interface TraderHoldingRankItem {
+  holder_key: string;
+  holder_name: string;
+  role_type: string;
+  tier: string;
+  est_holding_yi: number;
+  est_holding_wan: number;
+  active_holding_yi: number;
+  stock_count: number;
+  active_stock_count: number;
+  suspected_exit_count: number;
+  weighted_unrealized_pct: number;
+  latest_buy_date: string;
+  positions: HoldingPositionDetail[];
+}
+
+export interface StockHoldingsPayload {
+  days: number;
+  actual_days: number;
+  latest_trade_date: string;
+  scope: HoldingsScope;
+  mode: HoldingsMode;
+  include_suspected_exit: boolean;
+  items: StockHoldingRankItem[];
+  total: number;
+}
+
+export interface TraderHoldingsPayload {
+  days: number;
+  actual_days: number;
+  latest_trade_date: string;
+  scope: HoldingsScope;
+  mode: HoldingsMode;
+  include_suspected_exit: boolean;
+  items: TraderHoldingRankItem[];
+  total: number;
+}
+
+export interface SingleStockHoldingsPayload {
+  symbol: string;
+  days: number;
+  actual_days: number;
+  latest_trade_date: string;
+  scope: HoldingsScope;
+  mode: HoldingsMode;
+  est_holding_yi: number;
+  active_holding_yi: number;
+  holder_count: number;
+  active_holder_count: number;
+  weighted_unrealized_pct: number;
+  positions: HoldingPositionDetail[];
+}
+
+export interface SingleTraderHoldingsPayload {
+  days: number;
+  actual_days: number;
+  latest_trade_date: string;
+  scope: HoldingsScope;
+  mode: HoldingsMode;
+  trader_name: string;
+  est_holding_yi: number;
+  active_holding_yi: number;
+  stock_count: number;
+  active_stock_count: number;
+  weighted_unrealized_pct: number;
+  positions: HoldingPositionDetail[];
+}

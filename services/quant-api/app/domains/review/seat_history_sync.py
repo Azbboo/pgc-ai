@@ -101,8 +101,9 @@ def backfill_lhb_seat_history(
     *,
     target_days: int = 60,
     max_fetch_per_run: int = 30,
+    refill_missing_sell_dates: bool = True,
 ) -> dict[str, Any]:
-    """Backfill missing recent trading days of real LHB summary & seat data into DuckDB."""
+    """Backfill missing recent trading days (or dates lacking SELL-side rows) of real LHB data."""
     if getattr(db, "read_only", False):
         return {"skipped": True, "reason": "read_only_olap", "fetched_days": 0}
     cfg = settings or get_settings()
@@ -121,9 +122,21 @@ def backfill_lhb_seat_history(
         candidate_dates = [str(r["td"])[:10] for r in rows if r.get("td")]
 
     existing_rows = db.fetchall_dicts(
-        "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM intel_lhb_seats"
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td,
+               SUM(CASE WHEN UPPER(side) = 'SELL' THEN 1 ELSE 0 END) AS sell_cnt
+        FROM intel_lhb_seats
+        GROUP BY trade_date
+        """
     )
-    existing_set = {str(r["td"])[:10] for r in existing_rows if r.get("td")}
+    if refill_missing_sell_dates:
+        existing_set = {
+            str(r["td"])[:10]
+            for r in existing_rows
+            if r.get("td") and int(r.get("sell_cnt") or 0) > 0
+        }
+    else:
+        existing_set = {str(r["td"])[:10] for r in existing_rows if r.get("td")}
     missing = [td for td in sorted(set(candidate_dates), reverse=True) if td not in existing_set]
     to_fetch = missing[: max(1, max_fetch_per_run)]
 

@@ -6,12 +6,18 @@ import type {
   EmergingSeatItem,
   HardwareAnatomyPayload,
   HotmoneyReviewPayload,
+  HoldingsMode,
+  HoldingsScope,
   PanoramicTrackDraft,
   PanoramicTrackGenerateResponse,
   PanoramicTrackSaveResponse,
   SeatAliasItem,
   SeatDossierPayload,
   SeatLeaderboardPayload,
+  SingleStockHoldingsPayload,
+  SingleTraderHoldingsPayload,
+  StockHoldingsPayload,
+  TraderHoldingsPayload,
 } from "@/types/terminal";
 
 /** Post-market review, mainline diffusion map, 09:25 broken-board auction & dynamic panoramic track endpoints. */
@@ -127,6 +133,62 @@ export const reviewApi = {
       method: "POST",
       token,
     }),
+  stockHoldingsRanking: (params?: {
+    days?: number;
+    scope?: HoldingsScope;
+    mode?: HoldingsMode;
+    includeSuspectedExit?: boolean;
+    search?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    qs.set("days", String(params?.days ?? 20));
+    qs.set("scope", params?.scope ?? "hotmoney");
+    qs.set("mode", params?.mode ?? "calibrated");
+    qs.set("include_suspected_exit", params?.includeSuspectedExit ? "true" : "false");
+    if (params?.search) qs.set("search", params.search);
+    qs.set("limit", String(params?.limit ?? 60));
+    return request<StockHoldingsPayload>(`/review/holdings/stocks?${qs.toString()}`);
+  },
+  traderHoldingsRanking: (params?: {
+    days?: number;
+    scope?: HoldingsScope;
+    mode?: HoldingsMode;
+    includeSuspectedExit?: boolean;
+    search?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    qs.set("days", String(params?.days ?? 20));
+    qs.set("scope", params?.scope ?? "hotmoney");
+    qs.set("mode", params?.mode ?? "calibrated");
+    qs.set("include_suspected_exit", params?.includeSuspectedExit ? "true" : "false");
+    if (params?.search) qs.set("search", params.search);
+    qs.set("limit", String(params?.limit ?? 60));
+    return request<TraderHoldingsPayload>(`/review/holdings/traders?${qs.toString()}`);
+  },
+  singleStockHoldings: (
+    symbol: string,
+    days = 20,
+    scope: HoldingsScope = "all_active",
+    mode: HoldingsMode = "calibrated"
+  ) =>
+    request<SingleStockHoldingsPayload>(
+      `/review/holdings/stock/${encodeURIComponent(symbol)}?days=${days}&scope=${scope}&mode=${mode}`
+    ),
+  singleTraderHoldings: (
+    trader: string,
+    days = 20,
+    mode: HoldingsMode = "calibrated",
+    includeSuspectedExit = true
+  ) =>
+    request<SingleTraderHoldingsPayload>(
+      `/review/holdings/trader?trader=${encodeURIComponent(
+        trader
+      )}&days=${days}&mode=${mode}&include_suspected_exit=${
+        includeSuspectedExit ? "true" : "false"
+      }`
+    ),
   hardwareAnatomy: (params: {
     track?: string | null;
     theme?: string | null;

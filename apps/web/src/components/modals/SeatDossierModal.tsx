@@ -17,7 +17,7 @@ import { PanelCardSkeleton, TableRowsSkeleton } from "@/components/shared/Skelet
 import { reviewApi } from "@/lib/reviewApi";
 import { fmtPct } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import type { SeatDossierPayload } from "@/types/terminal";
+import type { SeatDossierPayload, SingleTraderHoldingsPayload } from "@/types/terminal";
 
 function fmtWan(wan: number): string {
   const abs = Math.abs(wan);
@@ -55,6 +55,7 @@ export function SeatDossierModal() {
   const dayIdx = useTerminalStore((s) => s.dayIdx);
 
   const [data, setData] = useState<SeatDossierPayload | null>(null);
+  const [holdings, setHoldings] = useState<SingleTraderHoldingsPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [windowDays, setWindowDays] = useState<10 | 30 | 60>(30);
 
@@ -63,17 +64,26 @@ export function SeatDossierModal() {
   useEffect(() => {
     if (!trader) {
       setData(null);
+      setHoldings(null);
       return;
     }
     let alive = true;
     setLoading(true);
-    reviewApi
-      .seatDossier(trader, tradeDate, windowDays, false)
-      .then((res) => {
-        if (alive) setData(res);
+    Promise.all([
+      reviewApi.seatDossier(trader, tradeDate, windowDays, false),
+      reviewApi.singleTraderHoldings(trader, Math.min(30, Math.max(10, windowDays)), "calibrated", true).catch(() => null),
+    ])
+      .then(([res, holdRes]) => {
+        if (alive) {
+          setData(res);
+          setHoldings(holdRes);
+        }
       })
       .catch(() => {
-        if (alive) setData(null);
+        if (alive) {
+          setData(null);
+          setHoldings(null);
+        }
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -288,6 +298,63 @@ export function SeatDossierModal() {
                             {fmtWan(ind.net_wan)}
                           </span>
                         </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Estimated Current Held Stocks */}
+                {holdings && holdings.positions.length > 0 && (
+                  <div className="panel-card space-y-2 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-ink1">
+                        当前推算持仓股（近 {holdings.days} 日买卖口径）
+                      </span>
+                      <span className="font-mono-num text-[11px] font-bold text-up">
+                        合计{" "}
+                        {holdings.est_holding_yi >= 1
+                          ? `${holdings.est_holding_yi.toFixed(2)}亿`
+                          : `${Math.round(holdings.est_holding_yi * 10000)}万`}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                      {holdings.positions.slice(0, 6).map((pos) => (
+                        <button
+                          key={pos.symbol}
+                          type="button"
+                          onClick={() => {
+                            close();
+                            selectStock(pos.symbol, true, {
+                              title: `${trader} 当前持仓股`,
+                              items: holdings.positions.map((x) => ({
+                                symbol: x.symbol,
+                                name: x.stock_name,
+                              })),
+                            });
+                          }}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-subtle/60 px-2.5 py-1.5 text-left hover:border-optic"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-bold text-ink1">{pos.stock_name}</div>
+                            <div className="font-mono-num text-[9.5px] text-ink2">
+                              {pos.last_buy_date.slice(5)} · {pos.status_label}
+                            </div>
+                          </div>
+                          <div className="font-mono-num shrink-0 text-right">
+                            <div className="text-[11px] font-bold text-up">
+                              {pos.est_holding_yi >= 1
+                                ? `${pos.est_holding_yi.toFixed(2)}亿`
+                                : `${Math.round(pos.est_holding_yi * 10000)}万`}
+                            </div>
+                            <div
+                              className={`text-[10px] ${
+                                pos.unrealized_pct >= 0 ? "text-up" : "text-down"
+                              }`}
+                            >
+                              {fmtPct(pos.unrealized_pct)}
+                            </div>
+                          </div>
+                        </button>
                       ))}
                     </div>
                   </div>

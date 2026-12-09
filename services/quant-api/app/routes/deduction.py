@@ -35,6 +35,12 @@ from app.domains.review.seat_analytics_service import (
     get_emerging_untagged_seats,
     get_seat_leaderboard,
 )
+from app.domains.review.seat_holdings_service import (
+    get_single_stock_hotmoney_holdings,
+    get_single_trader_hotmoney_holdings,
+    get_stock_hotmoney_holdings_ranking,
+    get_trader_hotmoney_holdings_ranking,
+)
 from app.domains.review.seat_registry import (
     delete_seat_alias,
     ensure_seed_seat_aliases,
@@ -373,6 +379,96 @@ def trigger_review_seat_backfill(
         after=res,
     )
     return res
+
+
+@router.get("/review/holdings/stocks")
+def get_review_holdings_stocks(
+    days: int = Query(default=20, ge=5, le=60),
+    scope: str = Query(default="hotmoney", pattern="^(hotmoney|hotmoney_inst|all_active)$"),
+    mode: str = Query(default="calibrated", pattern="^(calibrated|raw_net)$"),
+    include_suspected_exit: bool = Query(default=False),
+    search: str = Query(default="", max_length=64),
+    limit: int = Query(default=60, ge=5, le=120),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Rank A-share stocks by estimated active hot-money holding value."""
+    return get_stock_hotmoney_holdings_ranking(
+        db,
+        days=days,
+        scope=scope,
+        mode=mode,
+        include_suspected_exit=include_suspected_exit,
+        search=search,
+        limit=limit,
+        settings=settings,
+    )
+
+
+@router.get("/review/holdings/traders")
+def get_review_holdings_traders(
+    days: int = Query(default=20, ge=5, le=60),
+    scope: str = Query(default="hotmoney", pattern="^(hotmoney|hotmoney_inst|all_active)$"),
+    mode: str = Query(default="calibrated", pattern="^(calibrated|raw_net)$"),
+    include_suspected_exit: bool = Query(default=False),
+    search: str = Query(default="", max_length=64),
+    limit: int = Query(default=60, ge=5, le=120),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Rank hot-money traders & active seats by total estimated current equity portfolio."""
+    return get_trader_hotmoney_holdings_ranking(
+        db,
+        days=days,
+        scope=scope,
+        mode=mode,
+        include_suspected_exit=include_suspected_exit,
+        search=search,
+        limit=limit,
+        settings=settings,
+    )
+
+
+@router.get("/review/holdings/stock/{symbol}")
+def get_review_holdings_single_stock(
+    symbol: str,
+    days: int = Query(default=20, ge=5, le=60),
+    scope: str = Query(default="all_active", pattern="^(hotmoney|hotmoney_inst|all_active)$"),
+    mode: str = Query(default="calibrated", pattern="^(calibrated|raw_net)$"),
+    include_suspected_exit: bool = Query(default=True),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Inspect estimated active hot-money/seat holdings inside a single stock."""
+    return get_single_stock_hotmoney_holdings(
+        db,
+        symbol=symbol,
+        days=days,
+        scope=scope,
+        mode=mode,
+        include_suspected_exit=include_suspected_exit,
+        settings=settings,
+    )
+
+
+@router.get("/review/holdings/trader")
+def get_review_holdings_single_trader(
+    trader: str = Query(..., min_length=1, max_length=64),
+    days: int = Query(default=20, ge=5, le=60),
+    mode: str = Query(default="calibrated", pattern="^(calibrated|raw_net)$"),
+    include_suspected_exit: bool = Query(default=True),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Inspect all currently held stocks estimated for a specific trader/seat."""
+    return get_single_trader_hotmoney_holdings(
+        db,
+        trader_name=trader,
+        days=days,
+        mode=mode,
+        include_suspected_exit=include_suspected_exit,
+        settings=settings,
+    )
 
 
 class PanoramicTrackGenerateRequest(BaseModel):

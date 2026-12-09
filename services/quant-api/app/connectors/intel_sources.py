@@ -216,8 +216,8 @@ class MeoZIntelFetcher:
             sym = normalize_symbol(raw_sym)
             if len(sym) < 6:
                 continue
-            raw_side = str(_pick_first(r, ("side", "direction", "type", "bs_flag"), "BUY")).upper()
-            side = "SELL" if raw_side in ("SELL", "S", "2", "卖出", "卖") else "BUY"
+            raw_side = str(_pick_first(r, ("side", "direction", "type", "bs_flag"), "BUY")).strip().upper()
+            side = "SELL" if raw_side in ("SELL", "S", "1", "2", "卖出", "卖") else "BUY"
             sname = str(_pick_first(r, ("seat_name", "dept_name", "exalter", "org_name"), "未知营业部"))[:128]
             api_tag = str(_pick_first(r, ("hot_money", "hot_money_name", "tag"), "")) or hot_money_map.get(sname, "")
             cat, display_tag = classify_lhb_seat(sname, api_tag)
