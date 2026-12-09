@@ -52,7 +52,12 @@ def summarize_lhb_profile(seats: list[dict[str, Any]], net_yi: float = 0.0) -> L
     buy_seats = [s for s in seats if str(s.get("side", "")).upper() == "BUY"]
     sell_seats = [s for s in seats if str(s.get("side", "")).upper() == "SELL"]
 
-    buy_hm = [s for s in buy_seats if s.get("seat_category") == "HOT_MONEY"]
+    buy_suspect = [s for s in buy_seats if str(s.get("auth_grade") or "") in ("SUSPECT", "SPOOF_RISK")]
+    buy_hm = [
+        s
+        for s in buy_seats
+        if s.get("seat_category") == "HOT_MONEY" and str(s.get("auth_grade") or "") not in ("SUSPECT", "SPOOF_RISK")
+    ]
     buy_inst = [s for s in buy_seats if s.get("seat_category") == "INSTITUTION"]
     buy_retail = [s for s in buy_seats if s.get("seat_category") == "RETAIL_QUANT"]
     sell_hm = [s for s in sell_seats if s.get("seat_category") == "HOT_MONEY"]
@@ -60,6 +65,13 @@ def summarize_lhb_profile(seats: list[dict[str, Any]], net_yi: float = 0.0) -> L
 
     hm_names = [str(s.get("hot_money_tag") or "").strip() for s in buy_hm if s.get("hot_money_tag")]
     hm_str = "、".join(list(dict.fromkeys(hm_names))[:3])
+
+    if buy_suspect and not buy_hm and not buy_inst and net_yi <= 0.2:
+        return LhbProfileVerdict(
+            seat_profile="疑似套壳/混用席位",
+            profile_note="买榜游资席位未通过真实性验真（体量或换手不匹配），谨防假席位借壳出货。",
+            tone="warn",
+        )
 
     if len(buy_retail) >= 3 or (len(buy_retail) >= 2 and net_yi < 0 and not buy_hm and not buy_inst):
         return LhbProfileVerdict(

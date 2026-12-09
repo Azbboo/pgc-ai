@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -20,8 +19,6 @@ from app.domains.review.panoramic.helpers import (
     _iso_from_compact,
     _load_hotmoney_seat_dict,
     _match_theme_catalyst,
-    _panoramic_cache,
-    _panoramic_cache_lock,
 )
 from app.domains.review.panoramic.ladder_and_noodles import (
     _compose_theme_battle_summary,
@@ -33,6 +30,7 @@ from app.domains.review.panoramic.ladder_and_noodles import (
 )
 from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic
 from app.engines.seat_authenticity import classify_theme_multiday
+from app.infra.redis_client import get_redis_runtime
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
@@ -53,11 +51,11 @@ def get_hotmoney_panoramic_review(
     if not cfg.has_meoz_api_key():
         return _build_offline_panoramic(db, target_td)
 
-    now = time.time()
-    with _panoramic_cache_lock:
-        hit = _panoramic_cache.get(target_td)
-        if hit and (now - hit[0]) < 180.0:
-            return hit[1]
+    rt = get_redis_runtime(cfg)
+    cache_key = f"pgc:review:panoramic:{target_td}"
+    cached_hit = rt.get_json(cache_key)
+    if isinstance(cached_hit, dict) and cached_hit.get("trade_date"):
+        return cached_hit
 
     td_compact = target_td.replace("-", "")
 
@@ -529,6 +527,5 @@ def get_hotmoney_panoramic_review(
         deep_retrace_traps=deep_retrace_traps,
     )
 
-    with _panoramic_cache_lock:
-        _panoramic_cache[target_td] = (now, payload)
+    rt.set_json(cache_key, payload, ttl_seconds=180.0)
     return payload

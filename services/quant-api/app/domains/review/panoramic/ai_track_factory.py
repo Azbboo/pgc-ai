@@ -25,6 +25,7 @@ from app.domains.review.panoramic.custom_tracks_store import (
 )
 from app.domains.review.panoramic.diffusion_taxonomy import is_noise_sub_theme
 from app.domains.review.panoramic.helpers import _panoramic_cache, _panoramic_cache_lock
+from app.infra.redis_client import get_redis_runtime
 from app.services.agent_service import _call_openai_compat_llm, _record_agent_usage
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -103,10 +104,12 @@ def discover_emerging_unmapped_themes(
     candidates: list[dict[str, Any]] = []
     seen_names: set[str] = set()
 
-    # Source 0: Live hot-money panoramic cache (specific real market concepts if warm)
-    with _panoramic_cache_lock:
-        cached_entry = _panoramic_cache.get(quote_td) if quote_td else None
-        cached_payload = cached_entry[1] if cached_entry else None
+    # Source 0: Live hot-money panoramic cache (Redis first, in-memory fallback)
+    cached_payload = get_redis_runtime().get_json(f"pgc:review:panoramic:{quote_td}") if quote_td else None
+    if not isinstance(cached_payload, dict):
+        with _panoramic_cache_lock:
+            cached_entry = _panoramic_cache.get(quote_td) if quote_td else None
+            cached_payload = cached_entry[1] if cached_entry else None
     if isinstance(cached_payload, dict):
         for ml in (cached_payload.get("mainline_and_height") or {}).get("mainlines") or []:
             tname = str(ml.get("theme_name") or "").strip()

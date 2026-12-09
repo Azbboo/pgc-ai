@@ -7,9 +7,47 @@ from typing import Any
 from app.domains.screener.snapshot_service import (
     ensure_screener_window,
 )
+from app.engines.unified_selection import evaluate_unified_batch
 from app.services.market_data_service import ensure_starter_directory, fmt_hhmm
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
+
+
+def _enrich_items_with_unified(
+    db: DuckDBClient,
+    items: list[dict[str, Any]],
+    *,
+    trade_date: str,
+    default_score: float = 68.0,
+) -> list[dict[str, Any]]:
+    """Apply UnifiedSelectionEngine Layer-1/2 verdicts across scanner results and demote vetoed AVOID rows."""
+    if not items:
+        return items
+    batch_in = [
+        {"symbol": it["symbol"], "base_score": float(it.get("score") or default_score)}
+        for it in items
+    ]
+    verdicts = evaluate_unified_batch(db, batch_in, trade_date=trade_date)
+    passing: list[dict[str, Any]] = []
+    vetoed: list[dict[str, Any]] = []
+    for it in items:
+        v = verdicts.get(str(it["symbol"]).upper())
+        if v is None:
+            passing.append(it)
+            continue
+        enriched = {
+            **it,
+            "unifiedGrade": v.final_grade,
+            "gatePassed": v.gate_passed,
+            "vetoReasons": v.veto_reasons,
+            "themeFlowBonus": v.layer2.theme_flow_bonus,
+            "lhbAuthBadge": v.layer2.lhb_auth_badge,
+        }
+        if v.gate_passed:
+            passing.append(enriched)
+        else:
+            vetoed.append(enriched)
+    return passing + vetoed
 
 
 def scan_volume_breakout(
@@ -111,6 +149,7 @@ def scan_volume_breakout(
             }
         )
 
+    items = _enrich_items_with_unified(db, items, trade_date=latest_str, default_score=68.0)
     return {
         "trade_date": latest_str,
         "total_scanned": total_scanned,
@@ -289,6 +328,7 @@ def scan_first_boards(
             }
         )
 
+    items = _enrich_items_with_unified(db, items, trade_date=latest_str, default_score=74.0)
     return {
         "trade_date": latest_str,
         "total_first_boards": total_fb,
@@ -458,8 +498,9 @@ def scan_first_board_pullback(
         )
 
     items.sort(key=lambda x: (-x["score"], -x["amountYi"]))
+    top_items = _enrich_items_with_unified(db, items[:limit], trade_date=latest_str, default_score=68.0)
     return {
         "trade_date": latest_str,
-        "matched": len(items[:limit]),
-        "items": items[:limit],
+        "matched": len(top_items),
+        "items": top_items,
     }

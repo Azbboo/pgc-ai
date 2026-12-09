@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import time
-
 from app.config import Settings
+from app.domains.market.emotion_service import get_rolling_market_emotion
+from app.infra.redis_client import get_redis_runtime
 from app.schemas import HealthResponse, RollingDayPulse
 from app.services.market_data_service import get_real_index_history
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
-
-_rolling_live_cache: dict[tuple[int, str], tuple[float, list[RollingDayPulse]]] = {}
 
 
 def _fmt_pct(val: float) -> str:
@@ -65,13 +63,14 @@ def get_rolling_market_pulse(
 ) -> list[RollingDayPulse]:
     if settings.has_meoz_api_key():
         snap_tag = str(db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot") or "none")
-        cache_key = (days, snap_tag)
-        hit = _rolling_live_cache.get(cache_key)
-        if hit and (time.time() - hit[0]) < 180.0:
-            return hit[1]
+        emo_tag = str(db.fetch_scalar("SELECT MAX(trade_date) FROM market_emotion_daily") or "none")
+        cache_key = f"pgc:overview:rolling_pulse:{days}:{snap_tag}:{emo_tag}"
 
-        idx_hist = get_real_index_history(db, days=days, settings=settings)
-        if idx_hist:
+        def _load_live() -> list[dict[str, object]]:
+            idx_hist = get_real_index_history(db, days=days, settings=settings)
+            if not idx_hist:
+                return []
+            emo_map = get_rolling_market_emotion(db, days=max(days, 30))
             lp_rows = db.fetchall_dicts(
                 """
                 SELECT trade_date,
@@ -81,51 +80,57 @@ def get_rolling_market_pulse(
                        MAX(CASE WHEN limit_type = 'u' AND is_break = FALSE THEN limit_times ELSE 0 END) AS max_b,
                        SUM(CASE WHEN limit_type = 'u' AND is_break = FALSE AND limit_times >= 2 THEN 1 ELSE 0 END) AS consec_cnt
                 FROM limit_pool_history
+                WHERE UPPER(name) NOT LIKE '%ST%'
                 GROUP BY trade_date
                 """
             )
             lp_map = {str(r["trade_date"]): r for r in lp_rows}
             amt_rows = db.fetchall_dicts(
-                "SELECT trade_date, SUM(amount_yi) AS mkt_amt FROM screener_daily_snapshot GROUP BY trade_date"
+                "SELECT trade_date, SUM(amount_yi) AS mkt_amt FROM screener_daily_snapshot WHERE UPPER(name) NOT LIKE '%ST%' GROUP BY trade_date"
             )
             amt_map = {str(r["trade_date"]): safe_float(r["mkt_amt"], 0.0) for r in amt_rows}
 
-            out_live: list[RollingDayPulse] = []
+            out_live: list[dict[str, object]] = []
             prev_zt = 0
             for item in idx_hist:
                 iso = str(item["iso"])
+                emo = emo_map.get(iso)
                 lp = lp_map.get(iso)
-                zt = int(lp["zt"] or 0) if lp else 0
-                brk = int(lp["brk"] or 0) if lp else 0
-                dt = int(lp["dt"] or 0) if lp else 0
-                ceil_b = int(lp["max_b"] or 0) if lp else 0
-                consec = int(lp["consec_cnt"] or 0) if lp else 0
-                seal = round(safe_div(zt, zt + brk, 0.72) * 100.0, 1) if (zt + brk) > 0 else 72.0
-                prom = (
-                    round(safe_div(consec, max(prev_zt, 1), 0.25) * 100.0, 1)
-                    if prev_zt > 0 and consec > 0
-                    else 28.0
-                )
-                if zt > 0:
-                    prev_zt = zt
-
                 sh_p = safe_float(item.get("shPct"), 0.0)
                 cy_p = safe_float(item.get("cyPct"), 0.0)
                 kc_p = safe_float(item.get("kcPct"), 0.0)
-                mkt_amt = amt_map.get(iso) or (safe_float(item.get("amtYi"), 0.0) * 2.2)
-                temp = (
-                    int(min(98, max(12, 48 + sh_p * 12 + (zt - 60) * 0.18 - dt * 1.2)))
-                    if zt > 0
-                    else int(min(90, max(20, 52 + sh_p * 15 + cy_p * 5)))
-                )
-                if temp >= 72:
-                    regime = "强势主升"
-                elif temp >= 52:
-                    regime = "分歧轮动"
-                elif temp >= 36:
-                    regime = "震荡整理"
+                if emo:
+                    zt = int(emo.get("zt_cnt") or 0)
+                    dt = int(emo.get("dt_cnt") or 0)
+                    ceil_b = int(emo.get("max_board") or 0)
+                    seal = round(safe_float(emo.get("seal_rate"), 72.0), 1)
+                    prom = round(safe_float(emo.get("promotion_rate"), 25.0), 1)
+                    consec = int(lp["consec_cnt"] or 0) if lp else max(0, int(zt * prom / 100.0))
+                    temp = int(emo.get("emotion_score") or 50)
+                    mkt_amt = safe_float(emo.get("market_amount_yi"), 0.0) or amt_map.get(iso) or (safe_float(item.get("amtYi"), 0.0) * 2.2)
+                    stage_label = str(emo.get("stage_label") or "")
+                    regime = (
+                        "强势主升"
+                        if str(emo.get("emotion_stage")) in ("ferment", "climax")
+                        else (
+                            "分歧轮动"
+                            if str(emo.get("emotion_stage")) == "diverge"
+                            else ("震荡整理" if str(emo.get("emotion_stage")) == "start" else ("冰点防守" if stage_label else "分歧轮动"))
+                        )
+                    )
                 else:
-                    regime = "冰点防守"
+                    zt = int(lp["zt"] or 0) if lp else 0
+                    brk = int(lp["brk"] or 0) if lp else 0
+                    dt = int(lp["dt"] or 0) if lp else 0
+                    ceil_b = int(lp["max_b"] or 0) if lp else 0
+                    consec = int(lp["consec_cnt"] or 0) if lp else 0
+                    seal = round(safe_div(zt, zt + brk, 0.72) * 100.0, 1) if (zt + brk) > 0 else 72.0
+                    prom = round(safe_div(consec, max(prev_zt, 1), 0.25) * 100.0, 1) if prev_zt > 0 and consec > 0 else 28.0
+                    mkt_amt = amt_map.get(iso) or (safe_float(item.get("amtYi"), 0.0) * 2.2)
+                    temp = int(min(98, max(12, 48 + sh_p * 12 + (zt - 60) * 0.18 - dt * 1.2))) if zt > 0 else int(min(90, max(20, 52 + sh_p * 15 + cy_p * 5)))
+                    regime = "强势主升" if temp >= 72 else ("分歧轮动" if temp >= 52 else ("震荡整理" if temp >= 36 else "冰点防守"))
+                if zt > 0:
+                    prev_zt = zt
 
                 out_live.append(
                     RollingDayPulse(
@@ -148,10 +153,18 @@ def get_rolling_market_pulse(
                         cyPct=round(cy_p, 2),
                         kcPct=round(kc_p, 2),
                         regime=regime,
-                    )
+                    ).model_dump()
                 )
-            _rolling_live_cache[cache_key] = (time.time(), out_live)
             return out_live
+
+        cached_live = get_redis_runtime(settings).single_flight(
+            cache_key,
+            _load_live,
+            ttl_seconds=180.0,
+            cache_predicate=bool,
+        )
+        if isinstance(cached_live, list) and cached_live:
+            return [RollingDayPulse(**row) if isinstance(row, dict) else row for row in cached_live]
 
     rows = db.fetchall_dicts(
         """

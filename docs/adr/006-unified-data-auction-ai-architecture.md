@@ -1,6 +1,6 @@
 # ADR-006 · PGC-AI 单一事实源、09:25 竞价选股矩阵与去套话 AI 统一架构决策
 
-- **状态**：待审阅（`/grill-me` 全部决策已对齐；Schema DDL 待用户高危审批后分期落地）
+- **状态**：已审批启动 Phase 1（`feat/kol-live-roster` 已并入 `main`，Alembic 迁移编号顺延为 `0008_unified_auction_and_calibration.py`）
 - **前置依赖**：
   - [ADR-001 · 商业化多用户目标架构](001-commercial-architecture.md)（PostgreSQL OLTP + Redis + DuckDB 只读 OLAP + 独立 `quant-worker`）
   - [ADR-002 · 多市场演进与美股期权工作台](002-us-market-options-architecture.md)（A 股与美股物理/命名空间隔离及 `us_copilot_service` 边界）
@@ -71,17 +71,17 @@
 3. **禁止跨库混合 SQL**：OLTP（PostgreSQL，43+ 张业务/用户/交易表）与 OLAP（DuckDB，120 交易日市场快照与竞价宽表）严格分库查询、Python 内存归并；重构 `strategy/verification_service.py` 等跨库 SQL。
 4. **清除伪造与 Mock 混染**：删除 `baseline_seed.py` 盘中写入当天日期演示股逻辑；删除 `boards_service.py` 假常量 `vol_mult=1.6`；删除 `hotmoney_resonance` 历史假净买额代理 `amt * 0.14`；修复 `intel_sources.py` 与 `panoramic/dragon_tiger.py` 统一走四层席位解析与 `verify_seat_authenticity()`；对 `intel_clip_mentions` 统计强制按 `user_id` 隔离。
 
-### 2.2 Schema DDL 草案（120 交易日 DuckDB 扩展 + PostgreSQL Alembic `0007`）
+### 2.2 Schema DDL 方案（120 交易日 DuckDB 扩展 + PostgreSQL Alembic `0008`）
 
-> [!CAUTION]
-> **高危节点 #2（Schema DDL 变更）**：以下 DuckDB OLAP 宽表与 PostgreSQL OLTP 迁移方案仅在本 ADR 中定稿，**须经用户显式审批拍板后，方可在 Phase 1 实施迁移脚本与建表**。
+> [!NOTE]
+> `feat/kol-live-roster` 已占用 `0007_intel_follows.py`，本 ADR 的 PostgreSQL OLTP 迁移编号定为 `0008_unified_auction_and_calibration.py`（`down_revision = "0007_intel_follows"`）。 DuckDB `limit_pool_history` 保留现有列名 `is_break` 与 `first_time` 以向后兼容。
 
 #### A. DuckDB OLAP（`120` 交易日滚动窗口，`pgc_ai_20d.duckdb`）
 
 | 表名 | 数据源 | 核心字段与职责 |
 | :--- | :--- | :--- |
 | **`market_emotion_daily`** | `emoindic_daily` + 统一去 ST `limit_pool` + `indexdaily` | `trade_date DATE PRIMARY KEY`, `zt_cnt`, `dt_cnt`, `broken_cnt`, `seal_rate`, `promotion_rate`（昨日涨停今日晋级率）, `max_board`, `market_amount_yi`, `emotion_score`, `emotion_stage`（唯一权威 6 阶段：`ice/start/ferment/climax/diverge/ebb`）, `sh_above_ma10`, `sh_above_ma20`, `cy_above_ma10`, `cy_above_ma20`, `index_regime`（`BULL/NEUTRAL/BEAR`） |
-| **`limit_pool_history`**（补全） | `limit_pool` (`u`/`d`/`ub`) | 强制合并炸板股 `type="ub"` 与统一去 ST 规则，新增 `is_broken BOOLEAN`、`first_limit_time`、`open_times`、`fd_amount_yi` |
+| **`limit_pool_history`**（补全） | `limit_pool` (`u`/`d`/`ub`) | 强制合并炸板股 `type="ub"` 与统一去 ST 规则，保留既有 `is_break`、`first_time`、`open_times`、`fd_amount_yi` 列 |
 | **`daily_valuation`** | MeoZ `valuation` | `(trade_date, symbol)` 主键，`circ_mv_yi`, `free_mv_yi`, `turnover_rate`, `turnover_rate_f`, `volume_ratio` |
 | **`daily_auction`** | `daily_auc` + `auc_kp` + `auc_kp_down` | `(trade_date, symbol)` 主键，`m_price`, `auc_pct_chg`, `auc_amt`, `auc_vol`, `auc_vol_ratio`, `auc_to_pre_vol_pct`, `auc_to_pre_auc_vol_ratio`, `auc_turnover_rate`, `open_bid_pct`, `auc_net`, `auc_buy`, `auc_sell`, `kp_nuke_flag` |
 | **`daily_auction_fd_frames`** | `daily_auc_fd`（09:20:05 与 09:25:15 双帧） | `(trade_date, symbol)` 主键，`ztwme_0920`（9:20 封单额）, `ztwme_0925`（9:25 封单额）, `seal_state`（`new_seal/add/stable/reduce/gone/none`）, `fd_ratio` |
@@ -89,7 +89,7 @@
 | **`theme_daily_flow`** | `themedaily_jx` + `themefundflow_jx` | `(trade_date, theme_code)` 主键，`theme_name`, `pct_chg`, `mf_net_yi`, `above_ma10`, `zt_cnt`, `cum_5d_pct`（真实 5 日计算，禁止单日公式伪造） |
 | **`theme_auction_daily`** | `theme_auc_kp` + 板块强度 v3 截面聚合 | `(trade_date, theme_code)` 主键，`theme_name`, `stock_count`, `strong_cnt`, `strong_ratio`, `auc_net`, `auc_buy`, `auc_sell`, `bs_ratio`, `out_ratio`, `avg_vr`, `avg_chg`, `sector_score`（10~20）, `is_emerging_small BOOLEAN`, `is_fake_strong BOOLEAN` |
 
-#### B. PostgreSQL OLTP（Alembic `0007_unified_auction_and_calibration.py`，同步更新 `sql/schema.sql` 与 `OLTP_TABLES`）
+#### B. PostgreSQL OLTP（Alembic `0008_unified_auction_and_calibration.py`，`down_revision = "0007_intel_follows"`，同步更新 `sql/schema.sql` 与 `OLTP_TABLES`）
 
 | 表名 | 核心职责与关键字段 |
 | :--- | :--- |
@@ -220,6 +220,6 @@ flowchart LR
 
 | 阶段 | 核心交付范围 | 关键验收门禁 |
 | :--- | :--- | :--- |
-| **Phase 1 · 数据底座与风控评分收口** | `quant-worker` 120 交易日宽表采集（统一 `emoindic_daily`、补 `ub` 炸板、`valuation`、`daily_auction`、`theme_daily_flow`、`theme_kpl_members`）；清除 `baseline_seed`/假量比/假净买额；修复 PG+DuckDB 跨库 SQL 与 Redis 迁移；修复盘后龙虎榜真假游资识别与剪报租户隔离；落地 `UnifiedSelectionEngine`（Layer 1/2/3）收口 4 套选股/评级入口；Alembic `0007` 建表（**待用户审批 DDL 后执行**） | 4 套情绪口径彻底合一；同股在研究池/选股器/作战室风控评级零冲突；无 PG/DuckDB 跨库 JOIN；`ruff` & `pytest` 全绿 |
+| **Phase 1 · 数据底座与风控评分收口** | `quant-worker` 120 交易日宽表采集（统一 `emoindic_daily`、补 `ub` 炸板、`valuation`、`daily_auction`、`theme_daily_flow`、`theme_kpl_members`）；清除 `baseline_seed`/假量比/假净买额；修复 PG+DuckDB 跨库 SQL 与 Redis 迁移；修复盘后龙虎榜真假游资识别与剪报租户隔离；落地 `UnifiedSelectionEngine`（Layer 1/2/3）收口 4 套选股/评级入口；Alembic `0008` 建表 | 4 套情绪口径彻底合一；同股在研究池/选股器/作战室风控评级零冲突；无 PG/DuckDB 跨库 JOIN；`ruff` & `pytest` 全绿 |
 | **Phase 2 · 09:25 竞价体系与验真闭环** | 接入 `theme_auc_kp`/`daily_auc_fd`/`auc_kp`/`auc_kp_down`；Worker `09:20:05`+`09:25:15` 双帧抓取、板块强度 v3（含小样本分层与身位折算）、4 竞价战法出票与 WS 推送；上线 `dual_score`（8 维画像 + 120 日冷启动案例库 + 异构双通道 3 采样中位数 + 15:35 T+0/T+1 核销校准）；`/screener` 竞价主板块与 `/` 左栏联动；4 竞价战法入策略赛马，降级并警示 `first_board_pullback` | 历史回放零未来函数；`09:25:15` 至推送全链路 `< 45s`；前后端 `typecheck/lint/test/build` 与 `pytest` 全绿 |
 | **Phase 3 · AI 底座合一与去套话重构** | 右栏副驾驶与 `/agent` 作战室合一；补齐多轮记忆与竞价/筹码/题材/游资工具；注入 `distilled_playbooks.yaml` 硬核双视角结构化 Prompt；摘除 6 处伪 AI 标签；升级盘后真错题归因与策略归因审查；清扫 `ai_track_factory`、配额校验、`funnel_engine` 与 `us_copilot_service` 已知 Bug | 离线 Golden Eval 覆盖异动/退潮/一致陷阱/双视角输出/无 Key 降级全绿；Prompt 变更产出 Before/After 实测对比；全仓无泄漏与术语红线达标 |

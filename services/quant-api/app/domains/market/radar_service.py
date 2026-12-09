@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import threading
-import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
 from app.domains.market.auction_strength import compute_auction_strength
 from app.domains.market.directory_service import (
     fmt_hhmm,
@@ -16,11 +14,10 @@ from app.domains.market.directory_service import (
     get_latest_real_trade_date,
     normalize_symbol,
 )
+from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
 
-_AUCTION_MAP_CACHE_LOCK = threading.Lock()
-_AUCTION_MAP_CACHE: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
 _AUCTION_MAP_TTL_SECONDS = 60.0
 _AUCTION_WINDOW_TTL_SECONDS = 15.0
 
@@ -93,80 +90,80 @@ def get_real_index_history(db: DuckDBClient, days: int = 60, settings: Settings 
 
 
 def _fetch_remote_auction_map(cfg: Settings) -> dict[str, dict[str, Any]]:
-    """Fetch & 60s-cache full-market 09:25 real call-auction map from MeoZ `daily_auc`."""
+    """Fetch & Redis-cache full-market 09:25 real call-auction map from MeoZ `daily_auc`."""
     if not cfg.has_meoz_api_key():
         return {}
     td_compact = get_latest_real_trade_date(cfg).replace("-", "")
-    now_ts = time.time()
     ttl = _current_auction_cache_ttl()
-    with _AUCTION_MAP_CACHE_LOCK:
-        hit = _AUCTION_MAP_CACHE.get(td_compact)
-        if hit and (now_ts - hit[0]) < ttl:
-            return hit[1]
 
-    adapter = get_meoz_adapter(cfg)
-    try:
-        rows = adapter.query(
-            "daily_auc",
-            fields=(
-                "tradedate,symbol,name,m_price,auc_pct_chg,auc_amt,"
-                "auc_vol_ratio,auc_to_pre_auc_vol_ratio,auc_to_pre_vol_pct,open_bid_pct"
-            ),
-            params={"tradedate": td_compact},
-            task_id=f"real-auc-map-{td_compact}",
-        )
-    except MeoZError:
-        rows = []
-    finally:
-        adapter.close()
+    def _loader() -> dict[str, dict[str, Any]]:
+        adapter = get_meoz_adapter(cfg)
+        try:
+            rows = adapter.query(
+                "daily_auc",
+                fields=(
+                    "tradedate,symbol,name,m_price,auc_pct_chg,auc_amt,"
+                    "auc_vol_ratio,auc_to_pre_auc_vol_ratio,auc_to_pre_vol_pct,open_bid_pct"
+                ),
+                params={"tradedate": td_compact},
+                task_id=f"real-auc-map-{td_compact}",
+            )
+        except MeoZError:
+            rows = []
+        finally:
+            adapter.close()
 
-    if not rows:
-        return {}
+        if not rows:
+            return {}
 
-    auc_map: dict[str, dict[str, Any]] = {}
-    for r in rows:
-        m_price = safe_float(r.get("m_price"), 0.0)
-        if m_price <= 0:
-            continue
-        sym = normalize_symbol(str(r.get("symbol") or "")).upper()
-        if not sym:
-            continue
-        name = str(r.get("name") or sym)
-        auc_pct = round(safe_float(r.get("auc_pct_chg"), 0.0), 2)
-        auc_amt_yi = round(safe_float(r.get("auc_amt"), 0.0) / 1e8, 3)
-        raw_vr = r.get("auc_to_pre_auc_vol_ratio")
-        if raw_vr is None:
-            raw_vr = r.get("auc_vol_ratio")
-        auc_vol_ratio = round(safe_float(raw_vr, 1.0), 2)
-        raw_pv = r.get("auc_to_pre_vol_pct")
-        auc_prev_vol_pct = round(safe_float(raw_pv, 0.0), 2) if raw_pv is not None else None
-        raw_ob = r.get("open_bid_pct")
-        open_bid_pct = round(safe_float(raw_ob, 0.0), 2) if raw_ob is not None else None
+        auc_map: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            m_price = safe_float(r.get("m_price"), 0.0)
+            if m_price <= 0:
+                continue
+            sym = normalize_symbol(str(r.get("symbol") or "")).upper()
+            if not sym:
+                continue
+            name = str(r.get("name") or sym)
+            auc_pct = round(safe_float(r.get("auc_pct_chg"), 0.0), 2)
+            auc_amt_yi = round(safe_float(r.get("auc_amt"), 0.0) / 1e8, 3)
+            raw_vr = r.get("auc_to_pre_auc_vol_ratio")
+            if raw_vr is None:
+                raw_vr = r.get("auc_vol_ratio")
+            auc_vol_ratio = round(safe_float(raw_vr, 1.0), 2)
+            raw_pv = r.get("auc_to_pre_vol_pct")
+            auc_prev_vol_pct = round(safe_float(raw_pv, 0.0), 2) if raw_pv is not None else None
+            raw_ob = r.get("open_bid_pct")
+            open_bid_pct = round(safe_float(raw_ob, 0.0), 2) if raw_ob is not None else None
 
-        res = compute_auction_strength(
-            auc_pct=auc_pct,
-            auc_amt_yi=auc_amt_yi,
-            auc_vol_ratio=auc_vol_ratio,
-            auc_to_pre_vol_pct=auc_prev_vol_pct,
-            open_bid_pct=open_bid_pct,
-        )
-        auc_map[sym] = {
-            "symbol": sym,
-            "name": name,
-            "matchPrice": round(m_price, 2),
-            "aucPct": auc_pct,
-            "aucAmtYi": round(auc_amt_yi, 2),
-            "aucVolRatio": auc_vol_ratio,
-            "aucPrevVolPct": auc_prev_vol_pct,
-            "aucStrength": res.score,
-            "aucTone": res.tone,
-            "signal": res.signal,
-        }
+            res = compute_auction_strength(
+                auc_pct=auc_pct,
+                auc_amt_yi=auc_amt_yi,
+                auc_vol_ratio=auc_vol_ratio,
+                auc_to_pre_vol_pct=auc_prev_vol_pct,
+                open_bid_pct=open_bid_pct,
+            )
+            auc_map[sym] = {
+                "symbol": sym,
+                "name": name,
+                "matchPrice": round(m_price, 2),
+                "aucPct": auc_pct,
+                "aucAmtYi": round(auc_amt_yi, 2),
+                "aucVolRatio": auc_vol_ratio,
+                "aucPrevVolPct": auc_prev_vol_pct,
+                "aucStrength": res.score,
+                "aucTone": res.tone,
+                "signal": res.signal,
+            }
+        return auc_map
 
-    if auc_map:
-        with _AUCTION_MAP_CACHE_LOCK:
-            _AUCTION_MAP_CACHE[td_compact] = (now_ts, auc_map)
-    return auc_map
+    res = get_redis_runtime(cfg).single_flight(
+        f"pgc:market:auction_map:{td_compact}",
+        _loader,
+        ttl_seconds=ttl,
+        cache_predicate=bool,
+    )
+    return res if isinstance(res, dict) else {}
 
 
 def get_market_auction_map(
@@ -303,12 +300,13 @@ def get_limit_radar(db: DuckDBClient, settings: Settings | None = None) -> list[
         td_compact = get_latest_real_trade_date(cfg).replace("-", "")
         adapter = get_meoz_adapter(cfg)
         try:
-            rows = adapter.query(
+            raw_rows = adapter.query(
                 "limit_pool",
-                fields="tradedate,symbol,name,type,is_break,limit_times,fd_amount,first_time,open_times,close,pct_chg,amount",
-                params={"tradedate": td_compact, "type": ["u", "d"]},
+                fields="tradedate,symbol,name,type,is_break,limit_times,pre_limit_times,fd_amount,first_time,open_times,close,pct_chg,amount",
+                params={"tradedate": td_compact, "type": ["u", "d", "ub"]},
                 task_id="real-limit-radar",
             )
+            rows = normalize_limit_pool_rows(raw_rows)
             if rows:
                 non_st = [r for r in rows if "ST" not in str(r.get("name", "")).upper()]
                 ranked = sorted(

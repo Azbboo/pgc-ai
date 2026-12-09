@@ -55,7 +55,12 @@ def evaluate_strategy_on_date(
 
     pulse = bundle.pulse_by_date.get(trade_date)
     prev_pulse = bundle.pulse_by_date.get(bundle.dates[date_idx - 1]) if date_idx > 0 else None
-    stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
+    emo_row = bundle.emotion_by_date.get(trade_date)
+    if emo_row and emo_row.get("emotion_stage"):
+        stage_key = str(emo_row["emotion_stage"])
+        temp = int(emo_row.get("emotion_score") or 55)
+    else:
+        stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
 
     blocked_stages = set(params.get("blocked_stages") or [])
     if stage_key in blocked_stages:
@@ -70,6 +75,8 @@ def evaluate_strategy_on_date(
     broken_u = sum(1 for lp in lims_today.values() if lp.get("limit_type") == "u" and bool(lp.get("is_break")))
     if broken_u > 0 and (sealed_u + broken_u) > 0:
         live_brk = round(safe_div(broken_u, sealed_u + broken_u, 0.0) * 100.0, 1)
+    elif emo_row and emo_row.get("break_rate") is not None:
+        live_brk = round(safe_float(emo_row.get("break_rate"), 25.0), 1)
     elif pulse and pulse.get("seal_rate") is not None:
         live_brk = round(max(0.0, 100.0 - safe_float(pulse.get("seal_rate"), 75.0)), 1)
     else:
@@ -90,6 +97,22 @@ def evaluate_strategy_on_date(
         market_break_rate=live_brk,
     )
     picks = evaluator(ctx)
+
+    # Layer-2 objective theme-flow feedback when wide-table theme flow is present
+    tflow_today = bundle.theme_flow_by_date.get(trade_date, {})
+    sym_themes_today = bundle.symbol_themes_by_date.get(trade_date, {})
+    if tflow_today and sym_themes_today:
+        for p in picks:
+            sym = str(p.get("symbol") or "").upper()
+            bonus = 0.0
+            for tcode, _tname in sym_themes_today.get(sym, []):
+                tf = tflow_today.get(tcode)
+                if tf and bool(tf.get("above_ma10")) and safe_float(tf.get("mf_net_yi"), 0.0) > 0:
+                    bonus = max(bonus, 4.0 if safe_float(tf.get("mf_net_yi"), 0.0) >= 5.0 else 2.5)
+            if bonus > 0:
+                p["score"] = round(min(99.0, safe_float(p.get("score"), 60.0) + bonus), 1)
+                p["grade"] = "S" if p["score"] >= 82 else ("A" if p["score"] >= 68 else "B")
+
     picks.sort(key=lambda x: (-x["score"], -x["amount_yi"]))
     for idx, p in enumerate(picks[:limit], start=1):
         p["rank_idx"] = idx

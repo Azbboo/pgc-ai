@@ -300,6 +300,11 @@ class MarketHistoryBundle:
     pulse_by_date: dict[str, dict[str, Any]]
     lhb_by_date: dict[str, dict[str, dict[str, Any]]]
     hot_by_date: dict[str, dict[str, dict[str, Any]]]
+    emotion_by_date: dict[str, dict[str, Any]] = field(default_factory=dict)
+    valuation_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    theme_flow_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    symbol_themes_by_date: dict[str, dict[str, list[tuple[str, str]]]] = field(default_factory=dict)
+    seat_winrate_map: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def derive_emotion_stage_from_pulse(pulse: dict[str, Any] | None, prev_pulse: dict[str, Any] | None = None) -> tuple[str, int]:

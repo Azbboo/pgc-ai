@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
 from app.engines.strategy_arena import MarketHistoryBundle
 from app.infra.redis_client import get_redis_runtime
 from app.services.market_data_service import fmt_hhmm, normalize_symbol
@@ -44,12 +44,13 @@ def _fetch_live_limit_pool_cached(
     def _loader() -> dict[str, Any]:
         adapter = get_meoz_adapter(settings)
         try:
-            rows = adapter.query(
+            raw_rows = adapter.query(
                 "limit_pool",
-                fields="tradedate,symbol,name,type,is_break,limit_times,fd_amount,first_time,open_times,close,pct_chg,amount",
-                params={"tradedate": today_cn.replace("-", ""), "type": ["u", "d"]},
+                fields="tradedate,symbol,name,type,is_break,limit_times,pre_limit_times,fd_amount,first_time,open_times,close,pct_chg,amount",
+                params={"tradedate": today_cn.replace("-", ""), "type": ["u", "d", "ub"]},
                 task_id=f"live-lp-{today_cn}",
             )
+            rows = normalize_limit_pool_rows(raw_rows)
         except MeoZError:
             return {}
         finally:

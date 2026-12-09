@@ -7,31 +7,16 @@
 from __future__ import annotations
 
 import json
-import time
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.infra.redis_client import get_redis_runtime
 from app.services.intel_service import get_catalyst_news_feed, get_theme_catalysts
 from app.services.market_data_service import fmt_hhmm, get_latest_real_trade_date, normalize_symbol
 from app.services.screener_service import ensure_screener_window
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
-
-# Short 2-min in-memory cache so switching sort_by or clicking themes is instant (<10ms)
-_radar_cache: dict[str, tuple[float, Any]] = {}
-
-
-def _get_cached(key: str, ttl: float = 120.0) -> Any | None:
-    hit = _radar_cache.get(key)
-    if hit and (time.time() - hit[0]) < ttl:
-        return hit[1]
-    return None
-
-
-def _set_cached(key: str, val: Any) -> Any:
-    _radar_cache[key] = (time.time(), val)
-    return val
 
 
 def _fetch_real_theme_bundle(db: DuckDBClient, settings: Settings) -> dict[str, Any]:
@@ -46,39 +31,44 @@ def _fetch_real_theme_bundle(db: DuckDBClient, settings: Settings) -> dict[str, 
         }
 
     td_iso = get_latest_real_trade_date(settings)
-    cached = _get_cached(f"bundle-{td_iso}")
-    if cached:
-        return cached
 
-    td_compact = td_iso.replace("-", "")
-    ensure_screener_window(db, days=8, settings=settings)
+    def _load() -> dict[str, Any]:
+        td_compact = td_iso.replace("-", "")
+        ensure_screener_window(db, days=8, settings=settings)
 
-    themes_daily: list[dict[str, Any]] = []
-    themes_minute: list[dict[str, Any]] = []
-    fengk_leaders: list[dict[str, Any]] = []
+        themes_daily: list[dict[str, Any]] = []
+        themes_minute: list[dict[str, Any]] = []
+        fengk_leaders: list[dict[str, Any]] = []
 
-    ad = get_meoz_adapter(settings)
-    try:
-        themes_daily = ad.query("themedaily_jx", params={"tradedate": td_compact}, task_id="tr-daily")
-    except MeoZError:
-        themes_daily = []
-    try:
-        themes_minute = ad.query("thememinute_jx", params={"tradedate": td_compact}, task_id="tr-min")
-    except MeoZError:
-        themes_minute = []
-    try:
-        fengk_leaders = ad.query("fengk_kp", params={"tradedate": td_compact}, task_id="tr-fengk")
-    except MeoZError:
-        fengk_leaders = []
-    ad.close()
+        ad = get_meoz_adapter(settings)
+        try:
+            themes_daily = ad.query("themedaily_jx", params={"tradedate": td_compact}, task_id="tr-daily")
+        except MeoZError:
+            themes_daily = []
+        try:
+            themes_minute = ad.query("thememinute_jx", params={"tradedate": td_compact}, task_id="tr-min")
+        except MeoZError:
+            themes_minute = []
+        try:
+            fengk_leaders = ad.query("fengk_kp", params={"tradedate": td_compact}, task_id="tr-fengk")
+        except MeoZError:
+            fengk_leaders = []
+        ad.close()
 
-    bundle = {
-        "trade_date": td_iso,
-        "themes_daily": themes_daily,
-        "themes_minute": themes_minute,
-        "fengk_leaders": fengk_leaders,
-    }
-    return _set_cached(f"bundle-{td_iso}", bundle)
+        return {
+            "trade_date": td_iso,
+            "themes_daily": themes_daily,
+            "themes_minute": themes_minute,
+            "fengk_leaders": fengk_leaders,
+        }
+
+    bundle = get_redis_runtime(settings).single_flight(
+        f"pgc:theme:radar_bundle:{td_iso}",
+        _load,
+        ttl_seconds=120.0,
+        cache_predicate=lambda b: bool(isinstance(b, dict) and b.get("themes_daily")),
+    )
+    return bundle if isinstance(bundle, dict) else {"trade_date": td_iso, "themes_daily": [], "themes_minute": [], "fengk_leaders": []}
 
 
 def get_theme_radar_board(
@@ -94,7 +84,7 @@ def get_theme_radar_board(
     raw_min = bundle["themes_minute"]
     raw_fengk = bundle["fengk_leaders"]
 
-    # Market-wide real limit-up / break summary
+    # Market-wide real limit-up / break summary (ST filtered for cross-module consistency)
     lp_stats = db.fetchone_dict(
         """
         SELECT
@@ -103,7 +93,7 @@ def get_theme_radar_board(
             SUM(CASE WHEN limit_type = 'd' THEN 1 ELSE 0 END) AS dt_cnt,
             MAX(CASE WHEN limit_type = 'u' AND is_break = FALSE THEN limit_times ELSE 0 END) AS max_board
         FROM limit_pool_history
-        WHERE trade_date = ?
+        WHERE trade_date = ? AND UPPER(name) NOT LIKE '%ST%'
         """,
         [td_iso],
     )
@@ -130,23 +120,33 @@ def get_theme_radar_board(
         syms = json.loads(mr["symbols_json"]) if isinstance(mr["symbols_json"], str) else (mr["symbols_json"] or [])
         theme_zt_cnt[str(mr["theme_symbol"])] = sum(1 for s in syms if str(s).split(".")[0] in zt_syms)
 
-    # Compute 5-day persistence proxy from local theme_rotation_daily so the Quadrant Star Map has rich X-axis data
-    rot_rows = db.fetchall_dicts(
+    # Compute real 5-day cumulative gain from `theme_daily_flow` (fallback to `theme_rotation_daily` only in offline seed)
+    tflow_rows = db.fetchall_dicts(
         """
-        SELECT theme_id, theme_name,
-               SUM(sector_gain_pct) AS cum_5d_pct,
-               SUM(CASE WHEN heat_score >= 1 THEN 1 ELSE 0 END) AS active_days
-        FROM (
-            SELECT theme_id, theme_name, sector_gain_pct, heat_score,
-                   ROW_NUMBER() OVER (PARTITION BY theme_id ORDER BY trade_date DESC) AS rn
-            FROM theme_rotation_daily
-        ) t
-        WHERE rn <= 5
-        GROUP BY theme_id, theme_name
+        SELECT theme_code, theme_name, cum_5d_pct
+        FROM theme_daily_flow
+        WHERE trade_date = (SELECT MAX(trade_date) FROM theme_daily_flow)
         """
     )
-    rot_by_name = {str(r["theme_name"]): (round(safe_float(r["cum_5d_pct"]), 2), int(r["active_days"] or 1)) for r in rot_rows}
-    rot_by_id = {str(r["theme_id"]): (round(safe_float(r["cum_5d_pct"]), 2), int(r["active_days"] or 1)) for r in rot_rows}
+    rot_by_name = {str(r["theme_name"]): (round(safe_float(r["cum_5d_pct"]), 2), 1) for r in tflow_rows}
+    rot_by_id = {str(r["theme_code"]): (round(safe_float(r["cum_5d_pct"]), 2), 1) for r in tflow_rows}
+    if not tflow_rows:
+        rot_rows = db.fetchall_dicts(
+            """
+            SELECT theme_id, theme_name,
+                   SUM(sector_gain_pct) AS cum_5d_pct,
+                   SUM(CASE WHEN heat_score >= 1 THEN 1 ELSE 0 END) AS active_days
+            FROM (
+                SELECT theme_id, theme_name, sector_gain_pct, heat_score,
+                       ROW_NUMBER() OVER (PARTITION BY theme_id ORDER BY trade_date DESC) AS rn
+                FROM theme_rotation_daily
+            ) t
+            WHERE rn <= 5
+            GROUP BY theme_id, theme_name
+            """
+        )
+        rot_by_name = {str(r["theme_name"]): (round(safe_float(r["cum_5d_pct"]), 2), int(r["active_days"] or 1)) for r in rot_rows}
+        rot_by_id = {str(r["theme_id"]): (round(safe_float(r["cum_5d_pct"]), 2), int(r["active_days"] or 1)) for r in rot_rows}
 
     # Normalize 240 curated themes
     themes: list[dict[str, Any]] = []
@@ -162,7 +162,7 @@ def get_theme_radar_board(
         net_yi = round(raw_net / 1e8, 2)
         zt_c = theme_zt_cnt.get(tsym, 0)
         rot_hit = rot_by_id.get(tsym) or rot_by_name.get(tname)
-        cum_5d = rot_hit[0] if rot_hit else round(pct_c * 1.45 + (zt_c * 0.45) + min(6.0, str_val / 25000.0), 2)
+        cum_5d = rot_hit[0] if rot_hit else pct_c
         q_tag = (
             "持续真主线"
             if (cum_5d >= 3.0 and (net_yi > 0 or pct_c >= 1.2))

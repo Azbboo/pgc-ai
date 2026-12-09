@@ -18,6 +18,7 @@ from app.domains.review.seat_registry import (
     resolve_seat_identity,
 )
 from app.engines.seat_authenticity import TRADER_PROFILES, verify_seat_authenticity
+from app.infra.redis_client import get_redis_runtime
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
@@ -25,6 +26,7 @@ from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 __all__ = [
     "_build_forward_perf_map",
     "backfill_lhb_seat_history",
+    "get_cached_trader_winrate_map",
     "get_emerging_untagged_seats",
     "get_seat_leaderboard",
     "repair_and_retag_local_lhb_seats",
@@ -340,6 +342,45 @@ def get_seat_leaderboard(
         "items": items[: max(1, min(120, limit))],
         "total": len(items),
     }
+
+
+def get_cached_trader_winrate_map(
+    db: DuckDBClient,
+    *,
+    days: int = 30,
+    settings: Settings | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Return Redis-cached {trader_name: leaderboard_metrics} for verified hot-money feedback."""
+    cfg = settings or get_settings()
+
+    def _load() -> dict[str, dict[str, Any]]:
+        lb = get_seat_leaderboard(
+            db,
+            days=days,
+            group_by="trader",
+            verified_only=True,
+            sort_by="win_rate",
+            min_appearances=1,
+            limit=120,
+            settings=cfg,
+        )
+        out: dict[str, dict[str, Any]] = {}
+        for item in lb.get("items") or []:
+            name = str(item.get("display_name") or "").strip()
+            if name:
+                out[name] = {
+                    "tier": str(item.get("tier") or "B"),
+                    "t1_win_rate": item.get("t1_win_rate"),
+                    "t3_close_avg_pct": item.get("t3_close_avg_pct"),
+                    "noodle_rate": item.get("noodle_rate"),
+                    "tracked_calls": int(item.get("tracked_calls") or 0),
+                    "verified_buy_count": int(item.get("verified_buy_count") or 0),
+                }
+        return out
+
+    key = f"pgc:lhb:seat_winrate:{int(days)}d"
+    res = get_redis_runtime(cfg).single_flight(key, _load, ttl_seconds=1800.0, cache_predicate=bool)
+    return res if isinstance(res, dict) else {}
 
 
 def get_emerging_untagged_seats(

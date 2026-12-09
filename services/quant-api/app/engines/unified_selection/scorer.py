@@ -1,0 +1,227 @@
+"""Layer 2 Objective Scoring & Layer 3 Live/Personalized Overlay for UnifiedSelectionEngine."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from app.engines.unified_selection.models import Layer2ObjectiveBreakdown, Layer3OverlaySummary
+from app.storage.duckdb_client import DuckDBClient
+from app.utils.math_safe import safe_float
+
+
+def _parse_json_list(raw: Any) -> list[Any]:
+    if isinstance(raw, list):
+        return raw
+    try:
+        val = json.loads(str(raw or "[]"))
+        return val if isinstance(val, list) else []
+    except Exception:
+        return []
+
+
+def compute_layer2_objective(
+    db: DuckDBClient,
+    symbol: str,
+    *,
+    trade_date: str,
+    sym_themes_map: dict[str, list[tuple[str, str]]] | None = None,
+    theme_flow_map: dict[str, dict[str, Any]] | None = None,
+    lhb_seats_rows: list[dict[str, Any]] | None = None,
+    lhb_summary_row: dict[str, Any] | None = None,
+    seat_winrate_map: dict[str, dict[str, Any]] | None = None,
+) -> Layer2ObjectiveBreakdown:
+    """Compute strictly backtestable Layer-2 bonuses from theme money-flow & verified LHB win-rates."""
+    sym = str(symbol or "").upper()
+    theme_bonus = 0.0
+    matched_themes: list[str] = []
+
+    if trade_date:
+        if sym_themes_map is not None:
+            t_pairs = sym_themes_map.get(sym, [])
+        else:
+            kpl_rows = db.fetchall_dicts(
+                "SELECT theme_code, theme_name FROM theme_kpl_members WHERE trade_date = ? AND UPPER(symbol) = ?",
+                [trade_date, sym],
+            )
+            t_pairs = [(str(r["theme_code"]), str(r.get("theme_name") or r["theme_code"])) for r in kpl_rows]
+            if not t_pairs:
+                mem_rows = db.fetchall_dicts(
+                    "SELECT theme_symbol, symbols_json FROM theme_members_cache WHERE trade_date = ?",
+                    [trade_date],
+                )
+                sym_short = sym.split(".")[0]
+                for mr in mem_rows:
+                    syms = _parse_json_list(mr.get("symbols_json"))
+                    if any(str(x).upper().split(".")[0] == sym_short for x in syms):
+                        tcode = str(mr["theme_symbol"])
+                        t_pairs.append((tcode, tcode))
+
+        if theme_flow_map is None and t_pairs:
+            tf_rows = db.fetchall_dicts(
+                "SELECT theme_code, theme_name, above_ma10, mf_net_yi FROM theme_daily_flow WHERE trade_date = ?",
+                [trade_date],
+            )
+            tf_map = {str(r["theme_code"]): r for r in tf_rows}
+        else:
+            tf_map = theme_flow_map or {}
+
+        best_bonus = 0.0
+        has_weak_only = False
+        for tcode, tname in t_pairs:
+            tf = tf_map.get(tcode)
+            if not tf:
+                continue
+            above_ma10 = bool(tf.get("above_ma10"))
+            mf_net = safe_float(tf.get("mf_net_yi"), 0.0)
+            disp_name = str(tf.get("theme_name") or tname)
+            if above_ma10 and mf_net > 0:
+                matched_themes.append(disp_name)
+                cand = 8.0 if mf_net >= 5.0 else 6.0
+                best_bonus = max(best_bonus, cand)
+            elif not above_ma10 and mf_net < -2.0:
+                has_weak_only = True
+        if best_bonus > 0:
+            theme_bonus = best_bonus
+        elif has_weak_only:
+            theme_bonus = -4.0
+
+    # LHB verified 30D hot-money win-rate bonus
+    lhb_bonus = 0.0
+    matched_traders: list[str] = []
+    seats = lhb_seats_rows
+    if seats is None and trade_date:
+        seats = db.fetchall_dicts(
+            """
+            SELECT side, seat_category, hot_money_tag
+            FROM intel_lhb_seats
+            WHERE trade_date <= ? AND UPPER(symbol) = ?
+            ORDER BY trade_date DESC, seat_idx ASC
+            LIMIT 10
+            """,
+            [trade_date, sym],
+        )
+
+    sw_map = seat_winrate_map or {}
+    for sr in seats or []:
+        if str(sr.get("side") or "").upper() != "BUY":
+            continue
+        if str(sr.get("seat_category") or "") != "HOT_MONEY":
+            continue
+        trader = str(sr.get("hot_money_tag") or "").strip()
+        if not trader:
+            continue
+        perf = sw_map.get(trader)
+        if not perf:
+            continue
+        win_rate = safe_float(perf.get("t1_win_rate"), 0.0)
+        calls = int(perf.get("tracked_calls") or 0)
+        if win_rate >= 55.0 and calls >= 3:
+            matched_traders.append(trader)
+            lhb_bonus = max(lhb_bonus, 6.0 if win_rate >= 65.0 else 4.0)
+
+    badge = str((lhb_summary_row or {}).get("seat_profile") or "")
+    if matched_traders and not badge:
+        badge = f"高胜率游资({matched_traders[0]})"
+
+    return Layer2ObjectiveBreakdown(
+        theme_flow_bonus=round(theme_bonus, 1),
+        lhb_winrate_bonus=round(lhb_bonus, 1),
+        matched_theme_names=list(dict.fromkeys(matched_themes))[:4],
+        matched_traders=list(dict.fromkeys(matched_traders))[:3],
+        lhb_auth_badge=badge,
+    )
+
+
+def build_layer3_overlay(
+    db: DuckDBClient,
+    symbol: str,
+    *,
+    trade_date: str,
+    user_id: str = "",
+    news_rows: list[dict[str, Any]] | None = None,
+) -> Layer3OverlaySummary:
+    """Build live-only & tenant-isolated Layer-3 overlay (catalysts, KOL consensus, episodic memories)."""
+    sym = str(symbol or "").upper()
+    sym_short = sym.split(".")[0]
+
+    # 1. Catalyst tags (OLAP: intel_catalyst_news)
+    catalyst_tags: list[str] = []
+    n_rows = news_rows
+    if n_rows is None and trade_date:
+        n_rows = db.fetchall_dicts(
+            """
+            SELECT title, symbols_json, sentiment_tag
+            FROM intel_catalyst_news
+            WHERE trade_date <= ?
+            ORDER BY trade_date DESC, pub_time DESC
+            LIMIT 60
+            """,
+            [trade_date],
+        )
+    for nr in n_rows or []:
+        syms = _parse_json_list(nr.get("symbols_json"))
+        if any(str(s).upper().split(".")[0] == sym_short for s in syms):
+            tag = str(nr.get("sentiment_tag") or "")
+            title = str(nr.get("title") or "")[:36]
+            catalyst_tags.append(f"{tag}:{title}" if tag else title)
+            if len(catalyst_tags) >= 3:
+                break
+
+    # 2. KOL consensus badge (pure OLTP join: stock_kol_reviews + kol_scorecards)
+    kol_badge = ""
+    if trade_date:
+        kol_rows = db.fetchall_dicts(
+            """
+            SELECT r.stance, r.author_name, COALESCE(k.t1_win_rate, 0.0) AS t1_win_rate
+            FROM stock_kol_reviews r
+            LEFT JOIN kol_scorecards k ON k.author_id = r.author_id
+            WHERE UPPER(r.symbol) = ? AND r.trade_date <= ?
+            ORDER BY r.trade_date DESC, r.published_at DESC
+            LIMIT 8
+            """,
+            [sym, trade_date],
+        )
+        if kol_rows:
+            bulls = sum(1 for kr in kol_rows if str(kr.get("stance") or "").upper() == "BULL")
+            bears = sum(1 for kr in kol_rows if str(kr.get("stance") or "").upper() == "BEAR")
+            if bulls >= 2 and bears == 0:
+                kol_badge = f"KOL偏多共识({bulls}位)"
+            elif bears >= 1 and bears >= bulls:
+                kol_badge = f"KOL分歧预警({bears}偏空)"
+
+    # 3. Personal & platform episodic memory alerts (pure OLTP, strictly tenant-isolated)
+    mem_alerts: list[str] = []
+    if user_id:
+        mem_rows = db.fetchall_dicts(
+            """
+            SELECT lesson_type, title, lesson_text
+            FROM agent_episodic_memories
+            WHERE is_active = TRUE
+              AND (scope = 'PLATFORM' OR user_id = ?)
+              AND (pattern_tag LIKE ? OR title LIKE ?)
+            ORDER BY weight DESC, created_at DESC
+            LIMIT 3
+            """,
+            [user_id, f"%{sym_short}%", f"%{sym_short}%"],
+        )
+        for mr in mem_rows:
+            mem_alerts.append(f"{mr.get('lesson_type', 'MEM')}: {str(mr.get('title') or '')[:60]}")
+
+        rb_row = db.fetchone_dict(
+            "SELECT slots_json, trade_logs_json FROM user_risk_book WHERE user_id = ?",
+            [user_id],
+        )
+        if rb_row:
+            for lg in _parse_json_list(rb_row.get("trade_logs_json"))[:20]:
+                if isinstance(lg, dict) and str(lg.get("symbol") or "").upper() == sym:
+                    pnl = safe_float(lg.get("pnl_pct") or lg.get("realized_pnl_pct"), 0.0)
+                    if pnl <= -4.5:
+                        mem_alerts.append(f"个人账本曾在该标的发生大亏({pnl:+.1f}%)")
+                        break
+
+    return Layer3OverlaySummary(
+        catalyst_tags=catalyst_tags,
+        kol_consensus_badge=kol_badge,
+        personal_memory_alerts=mem_alerts[:3],
+    )

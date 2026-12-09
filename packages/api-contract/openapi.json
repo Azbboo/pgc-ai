@@ -3415,6 +3415,61 @@
         "title": "DiffusionDeepDiveRequest",
         "type": "object"
       },
+      "FollowCreateRequest": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Note",
+            "type": "string"
+          },
+          "target_key": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Target Key",
+            "type": "string"
+          },
+          "target_name": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Target Name",
+            "type": "string"
+          },
+          "target_type": {
+            "enum": [
+              "STOCK",
+              "SEAT",
+              "KOL"
+            ],
+            "title": "Target Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_type",
+          "target_key"
+        ],
+        "title": "FollowCreateRequest",
+        "type": "object"
+      },
+      "FollowMarkReadRequest": {
+        "properties": {
+          "follow_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Id"
+          }
+        },
+        "title": "FollowMarkReadRequest",
+        "type": "object"
+      },
       "ForceLogoutRequest": {
         "properties": {
           "reason": {
@@ -3532,6 +3587,204 @@
           }
         },
         "title": "IntelRefreshRequest",
+        "type": "object"
+      },
+      "KolAuthorCreateRequest": {
+        "properties": {
+          "bio": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Bio",
+            "type": "string"
+          },
+          "display_name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "platform_handles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Platform Handles",
+            "type": "object"
+          },
+          "school_tag": {
+            "default": "",
+            "maxLength": 48,
+            "title": "School Tag",
+            "type": "string"
+          },
+          "tier": {
+            "default": "A",
+            "maxLength": 8,
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name"
+        ],
+        "title": "KolAuthorCreateRequest",
+        "type": "object"
+      },
+      "KolAuthorUpdateRequest": {
+        "properties": {
+          "bio": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bio"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "platform_handles": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Handles"
+          },
+          "school_tag": {
+            "anyOf": [
+              {
+                "maxLength": 48,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "School Tag"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "maxLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          }
+        },
+        "title": "KolAuthorUpdateRequest",
+        "type": "object"
+      },
+      "KolBatchBadgesRequest": {
+        "properties": {
+          "days": {
+            "default": 7,
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Symbols",
+            "type": "array"
+          }
+        },
+        "title": "KolBatchBadgesRequest",
+        "type": "object"
+      },
+      "KolPublicClipRequest": {
+        "properties": {
+          "author_name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Author Name",
+            "type": "string"
+          },
+          "raw_text": {
+            "maxLength": 12000,
+            "minLength": 4,
+            "title": "Raw Text",
+            "type": "string"
+          },
+          "source_platform": {
+            "default": "私域投研摘录",
+            "maxLength": 32,
+            "title": "Source Platform",
+            "type": "string"
+          },
+          "source_url": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Source Url",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Title",
+            "type": "string"
+          },
+          "trade_date": {
+            "anyOf": [
+              {
+                "maxLength": 12,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Date"
+          }
+        },
+        "required": [
+          "author_name",
+          "raw_text"
+        ],
+        "title": "KolPublicClipRequest",
         "type": "object"
       },
       "LlmConfigUpdateRequest": {
@@ -4773,6 +5026,231 @@
           "regime"
         ],
         "title": "RollingDayPulse",
+        "type": "object"
+      },
+      "SafetySimulateRequest": {
+        "properties": {
+          "assumed_index_pct": {
+            "default": 0.0,
+            "maximum": 10.0,
+            "minimum": -10.0,
+            "title": "Assumed Index Pct",
+            "type": "number"
+          },
+          "custom_overrides": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Custom Overrides",
+            "type": "object"
+          },
+          "mode": {
+            "default": "EXACT",
+            "enum": [
+              "EXACT",
+              "SIMPLE"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "symbol": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trade_date": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trade Date"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "SafetySimulateRequest",
+        "type": "object"
+      },
+      "SeatAliasCreateRequest": {
+        "properties": {
+          "min_wan": {
+            "default": 1000.0,
+            "maximum": 100000.0,
+            "minimum": 100.0,
+            "title": "Min Wan",
+            "type": "number"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Note",
+            "type": "string"
+          },
+          "seat_pattern": {
+            "maxLength": 128,
+            "minLength": 3,
+            "title": "Seat Pattern",
+            "type": "string"
+          },
+          "shared_branch_risk": {
+            "default": false,
+            "title": "Shared Branch Risk",
+            "type": "boolean"
+          },
+          "style_tag": {
+            "default": "",
+            "maxLength": 48,
+            "title": "Style Tag",
+            "type": "string"
+          },
+          "tier": {
+            "default": "A",
+            "maxLength": 8,
+            "title": "Tier",
+            "type": "string"
+          },
+          "trader_name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Trader Name",
+            "type": "string"
+          },
+          "typical_wan": {
+            "default": 2500.0,
+            "maximum": 200000.0,
+            "minimum": 100.0,
+            "title": "Typical Wan",
+            "type": "number"
+          }
+        },
+        "required": [
+          "seat_pattern",
+          "trader_name"
+        ],
+        "title": "SeatAliasCreateRequest",
+        "type": "object"
+      },
+      "SeatAliasUpdateRequest": {
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "min_wan": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Wan"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "seat_pattern": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Pattern"
+          },
+          "shared_branch_risk": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Branch Risk"
+          },
+          "style_tag": {
+            "anyOf": [
+              {
+                "maxLength": 48,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style Tag"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "maxLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "trader_name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trader Name"
+          },
+          "typical_wan": {
+            "anyOf": [
+              {
+                "maximum": 200000.0,
+                "minimum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typical Wan"
+          }
+        },
+        "title": "SeatAliasUpdateRequest",
         "type": "object"
       },
       "SentinelRequest": {
@@ -11041,6 +11519,193 @@
         ]
       }
     },
+    "/api/v1/echelon/safety-space": {
+      "get": {
+        "operationId": "get_safety_space_api_v1_echelon_safety_space_get",
+        "parameters": [
+          {
+            "description": "ISO date YYYY-MM-DD",
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date YYYY-MM-DD",
+              "title": "Trade Date"
+            }
+          },
+          {
+            "description": "limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist",
+            "in": "query",
+            "name": "pool",
+            "required": false,
+            "schema": {
+              "default": "limit_10",
+              "description": "limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist",
+              "title": "Pool",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "EXACT",
+              "enum": [
+                "EXACT",
+                "SIMPLE"
+              ],
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "assumed_index_pct",
+            "required": false,
+            "schema": {
+              "default": 0.0,
+              "maximum": 10.0,
+              "minimum": -10.0,
+              "title": "Assumed Index Pct",
+              "type": "number"
+            }
+          },
+          {
+            "description": "cum_10d|t1_pct|consec_limit|boards|danger_first",
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "cum_10d",
+              "description": "cum_10d|t1_pct|consec_limit|boards|danger_first",
+              "title": "Sort By",
+              "type": "string"
+            }
+          },
+          {
+            "description": "all|t1_limit_up|near_redline",
+            "in": "query",
+            "name": "filter_mode",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "description": "all|t1_limit_up|near_redline",
+              "title": "Filter Mode",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated pinned symbols",
+            "in": "query",
+            "name": "extra_symbols",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Comma-separated pinned symbols",
+              "title": "Extra Symbols",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 60,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Safety Space Api V1 Echelon Safety Space Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Safety Space",
+        "tags": [
+          "echelon"
+        ]
+      }
+    },
+    "/api/v1/echelon/safety-space/simulate": {
+      "post": {
+        "operationId": "simulate_safety_space_api_v1_echelon_safety_space_simulate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SafetySimulateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Simulate Safety Space Api V1 Echelon Safety Space Simulate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Simulate Safety Space",
+        "tags": [
+          "echelon"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "health_api_v1_health_get",
@@ -11279,6 +11944,308 @@
         ]
       }
     },
+    "/api/v1/intel/follows": {
+      "get": {
+        "operationId": "intel_list_follows_api_v1_intel_follows_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "STOCK",
+                    "SEAT",
+                    "KOL"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Intel List Follows Api V1 Intel Follows Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel List Follows",
+        "tags": [
+          "intel"
+        ]
+      },
+      "post": {
+        "operationId": "intel_create_follow_api_v1_intel_follows_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Intel Create Follow Api V1 Intel Follows Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel Create Follow",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/follows/feed": {
+      "get": {
+        "operationId": "intel_follows_feed_api_v1_intel_follows_feed_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 30,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 150,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "STOCK",
+                    "SEAT",
+                    "KOL"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unread_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unread Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Intel Follows Feed Api V1 Intel Follows Feed Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel Follows Feed",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/follows/mark-read": {
+      "post": {
+        "operationId": "intel_mark_follows_read_api_v1_intel_follows_mark_read_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowMarkReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Intel Mark Follows Read Api V1 Intel Follows Mark Read Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel Mark Follows Read",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
+    "/api/v1/intel/follows/{follow_id}": {
+      "delete": {
+        "operationId": "intel_delete_follow_api_v1_intel_follows__follow_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "follow_id",
+            "required": true,
+            "schema": {
+              "title": "Follow Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Intel Delete Follow Api V1 Intel Follows  Follow Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Intel Delete Follow",
+        "tags": [
+          "intel"
+        ]
+      }
+    },
     "/api/v1/intel/hot-ranks": {
       "get": {
         "operationId": "intel_hot_ranks_api_v1_intel_hot_ranks_get",
@@ -11331,6 +12298,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Intel Hot Ranks",
         "tags": [
           "intel"
@@ -11556,6 +12528,773 @@
         "summary": "Intel Stock Dossier",
         "tags": [
           "intel"
+        ]
+      }
+    },
+    "/api/v1/kol/authors": {
+      "get": {
+        "description": "List curated KOL authors with rolling 30-day scorecards.",
+        "operationId": "get_kol_authors_api_v1_kol_authors_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "active_only",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Active Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_reviews_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Has Reviews Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Kol Authors Api V1 Kol Authors Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Kol Authors",
+        "tags": [
+          "kol"
+        ]
+      },
+      "post": {
+        "operationId": "create_kol_author_api_v1_kol_authors_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KolAuthorCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Kol Author Api V1 Kol Authors Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Kol Author",
+        "tags": [
+          "kol"
+        ]
+      }
+    },
+    "/api/v1/kol/authors/{author_id}": {
+      "delete": {
+        "operationId": "remove_kol_author_api_v1_kol_authors__author_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "author_id",
+            "required": true,
+            "schema": {
+              "title": "Author Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Remove Kol Author Api V1 Kol Authors  Author Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Kol Author",
+        "tags": [
+          "kol"
+        ]
+      },
+      "get": {
+        "description": "Read-only KOL author profile, 30-day scorecard & recent stock calls.",
+        "operationId": "get_kol_author_profile_api_v1_kol_authors__author_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "author_id",
+            "required": true,
+            "schema": {
+              "title": "Author Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Kol Author Profile Api V1 Kol Authors  Author Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Kol Author Profile",
+        "tags": [
+          "kol"
+        ]
+      },
+      "patch": {
+        "operationId": "update_kol_author_api_v1_kol_authors__author_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "author_id",
+            "required": true,
+            "schema": {
+              "title": "Author Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KolAuthorUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Kol Author Api V1 Kol Authors  Author Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Kol Author",
+        "tags": [
+          "kol"
+        ]
+      }
+    },
+    "/api/v1/kol/backfill-scorecards": {
+      "post": {
+        "operationId": "trigger_kol_scorecard_backfill_api_v1_kol_backfill_scorecards_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "window_days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 90,
+              "minimum": 7,
+              "title": "Window Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recompute_all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Recompute All",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Trigger Kol Scorecard Backfill Api V1 Kol Backfill Scorecards Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Trigger Kol Scorecard Backfill",
+        "tags": [
+          "kol"
+        ]
+      }
+    },
+    "/api/v1/kol/clips/public": {
+      "post": {
+        "description": "Admin bridge publishing a pasted private/paid note into public stock KOL reviews.",
+        "operationId": "admin_publish_public_kol_clip_api_v1_kol_clips_public_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KolPublicClipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Admin Publish Public Kol Clip Api V1 Kol Clips Public Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Publish Public Kol Clip",
+        "tags": [
+          "kol"
+        ]
+      }
+    },
+    "/api/v1/kol/rankings": {
+      "get": {
+        "description": "Read-only ranked hot directions and stocks discussed by notable traders/essence posts.",
+        "operationId": "get_kol_rankings_api_v1_kol_rankings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "maximum": 7,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hide_high_risk",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Hide High Risk",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit_stocks",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 80,
+              "minimum": 5,
+              "title": "Limit Stocks",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit_themes",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 5,
+              "title": "Limit Themes",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Kol Rankings Api V1 Kol Rankings Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Kol Rankings",
+        "tags": [
+          "kol"
+        ]
+      }
+    },
+    "/api/v1/kol/reviews/recent": {
+      "get": {
+        "description": "Read-only feed of latest persisted real community/KOL commentary across stocks.",
+        "operationId": "get_recent_reviews_feed_api_v1_kol_reviews_recent_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 150,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_ai",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Ai",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Recent Reviews Feed Api V1 Kol Reviews Recent Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Recent Reviews Feed",
+        "tags": [
+          "kol"
+        ]
+      }
+    },
+    "/api/v1/kol/stocks/batch-badges": {
+      "post": {
+        "description": "Batch read-only lightweight KOL review counts for screener result rows.",
+        "operationId": "get_kol_batch_stock_badges_api_v1_kol_stocks_batch_badges_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KolBatchBadgesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Kol Batch Stock Badges Api V1 Kol Stocks Batch Badges Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Kol Batch Stock Badges",
+        "tags": [
+          "kol"
+        ]
+      }
+    },
+    "/api/v1/kol/stocks/{symbol}/refresh": {
+      "post": {
+        "description": "On-demand cold-stock live fetch or AI school fallback (login required; 2h shared cache).",
+        "operationId": "refresh_kol_reviews_for_stock_api_v1_kol_stocks__symbol__refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Force",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Refresh Kol Reviews For Stock Api V1 Kol Stocks  Symbol  Refresh Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Refresh Kol Reviews For Stock",
+        "tags": [
+          "kol"
+        ]
+      }
+    },
+    "/api/v1/kol/stocks/{symbol}/reviews": {
+      "get": {
+        "description": "Read-only per-stock KOL commentary view (open to guests & logged-in users).",
+        "operationId": "get_kol_reviews_for_stock_api_v1_kol_stocks__symbol__reviews_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 30,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_ai",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Ai",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Kol Reviews For Stock Api V1 Kol Stocks  Symbol  Reviews Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Kol Reviews For Stock",
+        "tags": [
+          "kol"
+        ]
+      }
+    },
+    "/api/v1/kol/sync": {
+      "post": {
+        "operationId": "trigger_kol_sync_api_v1_kol_sync_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_symbols",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Max Symbols",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Trigger Kol Sync Api V1 Kol Sync Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Trigger Kol Sync",
+        "tags": [
+          "kol"
         ]
       }
     },
@@ -12686,6 +14425,381 @@
         ]
       }
     },
+    "/api/v1/review/holdings/stock/{symbol}": {
+      "get": {
+        "description": "Inspect estimated active hot-money/seat holdings inside a single stock.",
+        "operationId": "get_review_holdings_single_stock_api_v1_review_holdings_stock__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 60,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "all_active",
+              "pattern": "^(hotmoney|hotmoney_inst|all_active)$",
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "calibrated",
+              "pattern": "^(calibrated|raw_net)$",
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_suspected_exit",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Suspected Exit",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Review Holdings Single Stock Api V1 Review Holdings Stock  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Holdings Single Stock",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/holdings/stocks": {
+      "get": {
+        "description": "Rank A-share stocks by estimated active hot-money holding value.",
+        "operationId": "get_review_holdings_stocks_api_v1_review_holdings_stocks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 60,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "hotmoney",
+              "pattern": "^(hotmoney|hotmoney_inst|all_active)$",
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "calibrated",
+              "pattern": "^(calibrated|raw_net)$",
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_suspected_exit",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Suspected Exit",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 120,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Review Holdings Stocks Api V1 Review Holdings Stocks Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Holdings Stocks",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/holdings/trader": {
+      "get": {
+        "description": "Inspect all currently held stocks estimated for a specific trader/seat.",
+        "operationId": "get_review_holdings_single_trader_api_v1_review_holdings_trader_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "trader",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Trader",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 60,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "calibrated",
+              "pattern": "^(calibrated|raw_net)$",
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_suspected_exit",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Suspected Exit",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Review Holdings Single Trader Api V1 Review Holdings Trader Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Holdings Single Trader",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/holdings/traders": {
+      "get": {
+        "description": "Rank hot-money traders & active seats by total estimated current equity portfolio.",
+        "operationId": "get_review_holdings_traders_api_v1_review_holdings_traders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 60,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "hotmoney",
+              "pattern": "^(hotmoney|hotmoney_inst|all_active)$",
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "calibrated",
+              "pattern": "^(calibrated|raw_net)$",
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_suspected_exit",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Suspected Exit",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 120,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Review Holdings Traders Api V1 Review Holdings Traders Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Holdings Traders",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
     "/api/v1/review/hotmoney-panoramic": {
       "get": {
         "description": "Veteran Hot-Money Panoramic Post-Market Review (Emotion Cycle / Mainlines / Height / Dragon-Tiger / Noodles / Script).",
@@ -12987,7 +15101,7 @@
     },
     "/api/v1/review/seat-dossier": {
       "get": {
-        "description": "Hot-Money Seat Dossier with multi-day real appearances & next-day open/close premium stats.",
+        "description": "Hot-Money Seat Dossier with multi-day real appearances & T+1/T+3 performance stats.",
         "operationId": "get_review_seat_dossier_api_v1_review_seat_dossier_get",
         "parameters": [
           {
@@ -13016,6 +15130,28 @@
               ],
               "title": "Trade Date"
             }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 90,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "verified_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Verified Only",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -13043,6 +15179,418 @@
           }
         },
         "summary": "Get Review Seat Dossier",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/seats/aliases": {
+      "get": {
+        "operationId": "list_review_seat_aliases_api_v1_review_seats_aliases_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "active_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Active Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Review Seat Aliases Api V1 Review Seats Aliases Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Review Seat Aliases",
+        "tags": [
+          "deduction"
+        ]
+      },
+      "post": {
+        "operationId": "create_review_seat_alias_api_v1_review_seats_aliases_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeatAliasCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Review Seat Alias Api V1 Review Seats Aliases Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Review Seat Alias",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/seats/aliases/{alias_id}": {
+      "delete": {
+        "operationId": "remove_review_seat_alias_api_v1_review_seats_aliases__alias_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alias_id",
+            "required": true,
+            "schema": {
+              "title": "Alias Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Remove Review Seat Alias Api V1 Review Seats Aliases  Alias Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Review Seat Alias",
+        "tags": [
+          "deduction"
+        ]
+      },
+      "patch": {
+        "operationId": "update_review_seat_alias_api_v1_review_seats_aliases__alias_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alias_id",
+            "required": true,
+            "schema": {
+              "title": "Alias Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeatAliasUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Review Seat Alias Api V1 Review Seats Aliases  Alias Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Review Seat Alias",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/seats/backfill": {
+      "post": {
+        "operationId": "trigger_review_seat_backfill_api_v1_review_seats_backfill_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 90,
+              "minimum": 10,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Trigger Review Seat Backfill Api V1 Review Seats Backfill Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Trigger Review Seat Backfill",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/seats/emerging": {
+      "get": {
+        "description": "Discover active high-amount untagged brokerage branches for one-click tagging.",
+        "operationId": "get_review_emerging_seats_api_v1_review_seats_emerging_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 90,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 60,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Review Emerging Seats Api V1 Review Seats Emerging Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Emerging Seats",
+        "tags": [
+          "deduction"
+        ]
+      }
+    },
+    "/api/v1/review/seats/leaderboard": {
+      "get": {
+        "description": "Ranked Hot-Money Seat Leaderboard across T+1 open/close, T+3 & noodle rate.",
+        "operationId": "get_review_seat_leaderboard_api_v1_review_seats_leaderboard_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 90,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "trader",
+              "maxLength": 16,
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "verified_only",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Verified Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "win_rate",
+              "maxLength": 16,
+              "title": "Sort By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 120,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Review Seat Leaderboard Api V1 Review Seats Leaderboard Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review Seat Leaderboard",
         "tags": [
           "deduction"
         ]
@@ -13396,6 +15944,16 @@
                 }
               ],
               "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
             }
           }
         ],

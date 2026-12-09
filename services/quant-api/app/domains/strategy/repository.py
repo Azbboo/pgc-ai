@@ -28,6 +28,12 @@ _evo_lock = threading.Lock()
 _last_bundle_cache: tuple[float, tuple[int, int, int, float], MarketHistoryBundle] | None = None
 
 
+def clear_bundle_cache() -> None:
+    """Clear the cached MarketHistoryBundle across repository & verification services."""
+    global _last_bundle_cache
+    _last_bundle_cache = None
+
+
 def _parse_json(raw: Any, default: Any) -> Any:
     if raw is None:
         return default
@@ -338,6 +344,68 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
         td = str(r["td"])[:10]
         hot_by_date.setdefault(td, {})[str(r["symbol"]).upper()] = r
 
+    # 6. ADR-006 wide-table context (unified emotion, valuation, theme flow & KPL/JX members, seat win-rate)
+    emo_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, emotion_score, emotion_stage,
+               index_regime, seal_rate, break_rate, promotion_rate, max_board,
+               zt_cnt, dt_cnt, market_amount_yi
+        FROM market_emotion_daily
+        WHERE trade_date >= ?
+        """,
+        [min_td],
+    )
+    emotion_by_date = {str(r["td"])[:10]: r for r in emo_rows}
+
+    val_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
+               circ_mv_yi, free_mv_yi, turnover_rate, volume_ratio
+        FROM daily_valuation
+        WHERE trade_date >= ?
+        """,
+        [min_td],
+    )
+    valuation_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in val_rows:
+        valuation_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
+
+    tf_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, theme_code, theme_name,
+               mf_net_yi, above_ma10, cum_5d_pct
+        FROM theme_daily_flow
+        WHERE trade_date >= ?
+        """,
+        [min_td],
+    )
+    theme_flow_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in tf_rows:
+        theme_flow_by_date.setdefault(str(r["td"])[:10], {})[str(r["theme_code"])] = r
+
+    symbol_themes_by_date: dict[str, dict[str, list[tuple[str, str]]]] = {}
+    kpl_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
+               theme_code, theme_name
+        FROM theme_kpl_members
+        WHERE trade_date >= ?
+        """,
+        [min_td],
+    )
+    for r in kpl_rows:
+        symbol_themes_by_date.setdefault(str(r["td"])[:10], {}).setdefault(str(r["symbol"]).upper(), []).append(
+            (str(r["theme_code"]), str(r.get("theme_name") or r["theme_code"]))
+        )
+
+    seat_winrate_map: dict[str, dict[str, Any]] = {}
+    try:
+        from app.domains.review.seat_analytics_service import get_cached_trader_winrate_map
+
+        seat_winrate_map = get_cached_trader_winrate_map(db, days=30)
+    except Exception:
+        seat_winrate_map = {}
+
     bundle = MarketHistoryBundle(
         dates=dates,
         date_to_idx=date_to_idx,
@@ -348,6 +416,11 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
         pulse_by_date=pulse_by_date,
         lhb_by_date=lhb_by_date,
         hot_by_date=hot_by_date,
+        emotion_by_date=emotion_by_date,
+        valuation_by_date=valuation_by_date,
+        theme_flow_by_date=theme_flow_by_date,
+        symbol_themes_by_date=symbol_themes_by_date,
+        seat_winrate_map=seat_winrate_map,
     )
     _last_bundle_cache = (now, cache_sig, bundle)
     return bundle

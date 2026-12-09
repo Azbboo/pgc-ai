@@ -12,6 +12,7 @@ from app.config import Settings, get_settings
 from app.domains.strategy.repository import (
     _evo_lock,
     _persist_version_picks_and_outcomes,
+    clear_bundle_cache,
     ensure_default_strategy_versions,
     list_strategy_versions,
     load_market_history_bundle,
@@ -112,7 +113,6 @@ def sync_and_verify_strategy_arena(
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Full pipeline: ensure versions -> (optional remote 45d sync) -> verify all ACTIVE & SHADOW strategies -> audit battle plan -> run self-evolving Agent."""
-    global _last_bundle_cache
     if getattr(db, "read_only", False):
         return {
             "ok": False,
@@ -125,7 +125,7 @@ def sync_and_verify_strategy_arena(
         sync_info: dict[str, Any] = {"synced": False, "reason": "local_cache"}
         if hydrate_remote and cfg.has_meoz_api_key():
             sync_info = ensure_screener_window(db, days=days, force=False, settings=cfg)
-            _last_bundle_cache = None
+            clear_bundle_cache()
 
         bundle = load_market_history_bundle(db, max_days=max(45, days), use_cache=not force_rescan)
         if not bundle.dates:
@@ -212,18 +212,17 @@ def _ensure_arena_ready(db: DuckDBClient) -> MarketHistoryBundle:
         return bundle
     pick_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_daily_picks") or 0)
     prop_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals") or 0)
-    missing_active = int(
-        db.fetch_scalar(
-            """
-            SELECT COUNT(*) FROM strategy_versions v
-            WHERE v.status = 'ACTIVE'
-              AND NOT EXISTS (
-                  SELECT 1 FROM strategy_daily_picks p WHERE p.version_id = v.version_id
-              )
-            """
-        )
-        or 0
-    )
+    active_vids = {
+        str(v["version_id"])
+        for v in list_strategy_versions(db, status_filter="ACTIVE")
+        if v.get("version_id")
+    }
+    picked_vids = {
+        str(r["version_id"])
+        for r in db.fetchall_dicts("SELECT DISTINCT version_id FROM strategy_daily_picks")
+        if r.get("version_id")
+    }
+    missing_active = len(active_vids - picked_vids)
     if pick_cnt == 0 or prop_cnt == 0 or missing_active > 0:
         sync_and_verify_strategy_arena(db, days=45, run_evolution=True, force_rescan=False, hydrate_remote=False)
     return bundle

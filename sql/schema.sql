@@ -1130,3 +1130,204 @@ CREATE TABLE IF NOT EXISTS user_intel_follows (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_user_intel_follows_key ON user_intel_follows (user_id, target_type, target_key);
 CREATE INDEX IF NOT EXISTS ix_user_intel_follows_user ON user_intel_follows (user_id, target_type, created_at);
+
+-- ==============================================================================
+-- PGC-AI ADR-006 Unified Single-Source OLAP Wide Tables (120-Day Rolling Window)
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS market_emotion_daily (
+    trade_date DATE PRIMARY KEY,
+    zt_cnt INTEGER DEFAULT 0,
+    dt_cnt INTEGER DEFAULT 0,
+    broken_cnt INTEGER DEFAULT 0,
+    up_cnt INTEGER DEFAULT 0,
+    down_cnt INTEGER DEFAULT 0,
+    seal_rate DOUBLE DEFAULT 0.0,
+    break_rate DOUBLE DEFAULT 0.0,
+    promotion_rate DOUBLE DEFAULT 0.0,
+    max_board INTEGER DEFAULT 0,
+    deep_retrace_cnt INTEGER DEFAULT 0,
+    market_amount_yi DOUBLE DEFAULT 0.0,
+    emotion_score INTEGER DEFAULT 50,
+    emotion_stage VARCHAR(24) DEFAULT 'ferment',
+    stage_label VARCHAR(32) DEFAULT '',
+    sh_above_ma10 BOOLEAN DEFAULT TRUE,
+    sh_above_ma20 BOOLEAN DEFAULT TRUE,
+    cy_above_ma10 BOOLEAN DEFAULT TRUE,
+    cy_above_ma20 BOOLEAN DEFAULT TRUE,
+    index_regime VARCHAR(16) DEFAULT 'NEUTRAL',
+    source_mode VARCHAR(24) DEFAULT 'emoindic_daily',
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS daily_valuation (
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    circ_mv_yi DOUBLE DEFAULT 0.0,
+    free_mv_yi DOUBLE DEFAULT 0.0,
+    turnover_rate DOUBLE DEFAULT 0.0,
+    turnover_rate_f DOUBLE DEFAULT 0.0,
+    volume_ratio DOUBLE DEFAULT 0.0,
+    PRIMARY KEY (trade_date, symbol)
+);
+CREATE INDEX IF NOT EXISTS ix_daily_valuation_sym ON daily_valuation (symbol, trade_date);
+
+CREATE TABLE IF NOT EXISTS daily_auction (
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    name VARCHAR(64) DEFAULT '',
+    m_price DOUBLE DEFAULT 0.0,
+    auc_pct_chg DOUBLE DEFAULT 0.0,
+    auc_amt DOUBLE DEFAULT 0.0,
+    auc_vol DOUBLE DEFAULT 0.0,
+    auc_vol_ratio DOUBLE DEFAULT 0.0,
+    auc_to_pre_vol_pct DOUBLE DEFAULT 0.0,
+    auc_to_pre_auc_vol_ratio DOUBLE DEFAULT 0.0,
+    auc_turnover_rate DOUBLE DEFAULT 0.0,
+    open_bid_pct DOUBLE DEFAULT 0.0,
+    auc_net DOUBLE DEFAULT 0.0,
+    auc_buy DOUBLE DEFAULT 0.0,
+    auc_sell DOUBLE DEFAULT 0.0,
+    kp_nuke_flag BOOLEAN DEFAULT FALSE,
+    PRIMARY KEY (trade_date, symbol)
+);
+CREATE INDEX IF NOT EXISTS ix_daily_auction_sym ON daily_auction (symbol, trade_date);
+
+CREATE TABLE IF NOT EXISTS daily_auction_fd_frames (
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    ztwme_0920 DOUBLE DEFAULT 0.0,
+    ztwme_0925 DOUBLE DEFAULT 0.0,
+    seal_state VARCHAR(16) DEFAULT 'none',
+    fd_ratio DOUBLE DEFAULT 0.0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (trade_date, symbol)
+);
+
+CREATE TABLE IF NOT EXISTS theme_kpl_members (
+    trade_date DATE NOT NULL,
+    theme_code VARCHAR(64) NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    theme_name VARCHAR(128) DEFAULT '',
+    source VARCHAR(24) DEFAULT 'kpl',
+    PRIMARY KEY (trade_date, theme_code, symbol)
+);
+CREATE INDEX IF NOT EXISTS ix_theme_kpl_members_sym ON theme_kpl_members (trade_date, symbol);
+
+CREATE TABLE IF NOT EXISTS theme_daily_flow (
+    trade_date DATE NOT NULL,
+    theme_code VARCHAR(64) NOT NULL,
+    theme_name VARCHAR(128) DEFAULT '',
+    close_idx DOUBLE DEFAULT 0.0,
+    pct_chg DOUBLE DEFAULT 0.0,
+    mf_net_yi DOUBLE DEFAULT 0.0,
+    amount_yi DOUBLE DEFAULT 0.0,
+    above_ma10 BOOLEAN DEFAULT FALSE,
+    zt_cnt INTEGER DEFAULT 0,
+    cum_5d_pct DOUBLE DEFAULT 0.0,
+    PRIMARY KEY (trade_date, theme_code)
+);
+CREATE INDEX IF NOT EXISTS ix_theme_daily_flow_name ON theme_daily_flow (trade_date, theme_name);
+
+CREATE TABLE IF NOT EXISTS theme_auction_daily (
+    trade_date DATE NOT NULL,
+    theme_code VARCHAR(64) NOT NULL,
+    theme_name VARCHAR(128) DEFAULT '',
+    stock_count INTEGER DEFAULT 0,
+    strong_cnt INTEGER DEFAULT 0,
+    strong_ratio DOUBLE DEFAULT 0.0,
+    auc_net DOUBLE DEFAULT 0.0,
+    auc_buy DOUBLE DEFAULT 0.0,
+    auc_sell DOUBLE DEFAULT 0.0,
+    bs_ratio DOUBLE DEFAULT 0.0,
+    out_ratio DOUBLE DEFAULT 0.5,
+    avg_vr DOUBLE DEFAULT 0.0,
+    avg_chg DOUBLE DEFAULT 0.0,
+    sector_score INTEGER DEFAULT 10,
+    is_emerging_small BOOLEAN DEFAULT FALSE,
+    is_fake_strong BOOLEAN DEFAULT FALSE,
+    PRIMARY KEY (trade_date, theme_code)
+);
+
+-- ==============================================================================
+-- PGC-AI ADR-006 Unified Auction & Calibration OLTP Tables (Mirrors Alembic 0008)
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS auction_candidates_daily (
+    candidate_id VARCHAR(64) PRIMARY KEY,
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(32) NOT NULL,
+    name VARCHAR(64) DEFAULT '',
+    strategy_tags_json VARCHAR DEFAULT '[]',
+    hunter_score DOUBLE DEFAULT 0.0,
+    hunter_grade VARCHAR(8) DEFAULT 'B',
+    sector_name VARCHAR(128) DEFAULT '',
+    sector_score INTEGER DEFAULT 10,
+    peer_rank INTEGER DEFAULT 99,
+    seal_state VARCHAR(16) DEFAULT 'none',
+    chg_risk_flag BOOLEAN DEFAULT FALSE,
+    gate_passed BOOLEAN DEFAULT TRUE,
+    veto_reasons_json VARCHAR DEFAULT '[]',
+    dual_ai_prob DOUBLE DEFAULT 0.0,
+    dual_ai_raw DOUBLE DEFAULT 0.0,
+    pro_score DOUBLE DEFAULT 0.0,
+    k3_risk DOUBLE DEFAULT 0.0,
+    dual_veto BOOLEAN DEFAULT FALSE,
+    verdict_tier VARCHAR(24) DEFAULT 'CORE_MEAT',
+    is_frozen BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_auction_candidates_date_sym ON auction_candidates_daily (trade_date, symbol);
+CREATE INDEX IF NOT EXISTS ix_auction_candidates_rank ON auction_candidates_daily (trade_date, gate_passed, dual_ai_prob);
+
+CREATE TABLE IF NOT EXISTS auction_ai_score_traces (
+    trace_id VARCHAR(64) PRIMARY KEY,
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(32) NOT NULL,
+    briefs_json VARCHAR DEFAULT '{}',
+    market_ctx_json VARCHAR DEFAULT '{}',
+    fewshot_ids_json VARCHAR DEFAULT '[]',
+    pro_samples_json VARCHAR DEFAULT '[]',
+    k3_samples_json VARCHAR DEFAULT '[]',
+    pro_median DOUBLE DEFAULT 0.0,
+    k3_median DOUBLE DEFAULT 0.0,
+    band_adjust DOUBLE DEFAULT 0.0,
+    ai_raw DOUBLE DEFAULT 0.0,
+    ai_prob DOUBLE DEFAULT 0.0,
+    model_routing_json VARCHAR DEFAULT '{}',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_auction_traces_date_sym ON auction_ai_score_traces (trade_date, symbol);
+
+CREATE TABLE IF NOT EXISTS auction_ai_outcomes (
+    outcome_id VARCHAR(64) PRIMARY KEY,
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(32) NOT NULL,
+    entry_strategy VARCHAR(32) DEFAULT 'auction_hunter',
+    ai_prob DOUBLE DEFAULT 0.0,
+    hunter_score DOUBLE DEFAULT 0.0,
+    sector_score INTEGER DEFAULT 10,
+    t0_o2c_pct DOUBLE,
+    t1_open_pct DOUBLE,
+    t1_high_pct DOUBLE,
+    t1_close_pct DOUBLE,
+    is_t0_zt BOOLEAN DEFAULT FALSE,
+    is_big_meat BOOLEAN DEFAULT FALSE,
+    feature_vector_json VARCHAR DEFAULT '{}',
+    audited_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_auction_outcomes_date_sym ON auction_ai_outcomes (trade_date, symbol);
+CREATE INDEX IF NOT EXISTS ix_auction_outcomes_meat ON auction_ai_outcomes (trade_date, is_big_meat);
+
+CREATE TABLE IF NOT EXISTS auction_calibration_bands (
+    calib_id VARCHAR(64) PRIMARY KEY,
+    as_of_date DATE NOT NULL,
+    band_key VARCHAR(24) NOT NULL,
+    sample_count INTEGER DEFAULT 0,
+    empirical_win_rate DOUBLE DEFAULT 0.0,
+    band_adjust DOUBLE DEFAULT 0.0,
+    dynamic_factor_weights_json VARCHAR DEFAULT '{}',
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_auction_calib_date_band ON auction_calibration_bands (as_of_date, band_key);

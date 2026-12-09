@@ -25,6 +25,7 @@ from app.connectors.meoz_adapter import (
     MeoZForbiddenError,
     MeoZUnauthorizedError,
     get_meoz_adapter,
+    normalize_limit_pool_rows,
 )
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.funnel_screener import run_daily_selection_funnel
@@ -162,12 +163,14 @@ def sync_rolling_20d_from_meoz(
                 )
                 if emo_rows:
                     er = emo_rows[0]
-                    zt_cnt = int(safe_float(er.get("limit_up_cnt") or er.get("zt_count") or er.get("up_limit_cnt"), zt_cnt))
-                    dt_cnt = int(safe_float(er.get("limit_down_cnt") or er.get("dt_count") or er.get("down_limit_cnt"), dt_cnt))
-                    seal_rate = safe_float(er.get("seal_rate") or er.get("zt_seal_rate"), seal_rate)
-                    max_board = int(safe_float(er.get("max_board") or er.get("highest_board"), max_board))
-                    amt_yi = safe_float(er.get("turnover_yi") or er.get("total_amount_yi"), amt_yi)
-                    prom_rate = safe_float(er.get("promotion_rate"), prom_rate)
+                    zt_cnt = int(safe_float(er.get("u5") or er.get("limit_up_cnt") or er.get("zt_count"), zt_cnt))
+                    dt_cnt = int(safe_float(er.get("d3") or er.get("limit_down_cnt") or er.get("dt_count"), dt_cnt))
+                    brk_rate = safe_float(er.get("fp108"), 100.0 - seal_rate)
+                    seal_rate = round(max(0.0, min(100.0, safe_float(er.get("seal_rate"), 100.0 - brk_rate))), 1)
+                    max_board = int(safe_float(er.get("l17") or er.get("max_board") or er.get("highest_board"), max_board))
+                    raw_am = safe_float(er.get("am"), 0.0)
+                    amt_yi = round(raw_am / 1e8, 1) if raw_am > 1e6 else safe_float(er.get("turnover_yi") or er.get("total_amount_yi"), amt_yi)
+                    prom_rate = round(safe_float(er.get("l21") or er.get("l2up_rate") or er.get("promotion_rate"), prom_rate), 1)
             except MeoZForbiddenError as e:
                 warnings.append(str(e))
             except MeoZError as e:
@@ -223,7 +226,12 @@ def sync_rolling_20d_from_meoz(
         )
         limit_rows: list[dict[str, Any]] = []
         try:
-            limit_rows = client.query("limit_pool", params={"tradedate": latest_compact}, task_id=task_id)
+            raw_limit_rows = client.query(
+                "limit_pool",
+                params={"tradedate": latest_compact, "type": ["u", "d", "ub"]},
+                task_id=task_id,
+            )
+            limit_rows = normalize_limit_pool_rows(raw_limit_rows)
         except MeoZError as e:
             warnings.append(f"limit_pool: {e}")
 
@@ -244,8 +252,9 @@ def sync_rolling_20d_from_meoz(
 
         limit_board_map: dict[str, int] = {}
         for lr in limit_rows:
-            s = _normalize_symbol(lr.get("symbol", ""))
-            limit_board_map[s] = int(safe_float(lr.get("consec_boards") or lr.get("limit_times") or lr.get("boards"), 1))
+            if lr.get("limit_type") == "u" and not lr.get("is_break"):
+                s = _normalize_symbol(lr.get("symbol", ""))
+                limit_board_map[s] = int(safe_float(lr.get("consec_boards") or lr.get("limit_times") or lr.get("boards"), 1))
 
         if daily_rows:
             df_q = pd.DataFrame(daily_rows)
@@ -262,10 +271,10 @@ def sync_rolling_20d_from_meoz(
             df_q["pct_chg"] = _safe_num_series(df_q, "pct_chg", 0.0)
             df_q["amount"] = _safe_num_series(df_q, "amount", 0.0)
             df_q["turnover_yi"] = (df_q["amount"] / 1e8).round(2)
-            df_q["vol_mult_5d"] = _safe_num_series(df_q, "vol_mult_5d", 1.65)
-            df_q["turnover_rate"] = _safe_num_series(df_q, "turnover_rate", 5.0)
+            df_q["vol_mult_5d"] = _safe_num_series(df_q, "vol_mult_5d", 1.0)
+            df_q["turnover_rate"] = _safe_num_series(df_q, "turnover_rate", 0.0)
             df_q["consec_boards"] = df_q["symbol"].map(limit_board_map).fillna(0).astype(int)
-            df_q["theme_id"] = "CHIP"
+            df_q["theme_id"] = ""
             df_q["tier_bucket"] = df_q["consec_boards"].apply(lambda b: "LEADER" if b >= 2 else "CORE")
             df_q["net_buy_yi"] = df_q["symbol"].map(lhb_net_map).fillna(0.0)
 
@@ -293,11 +302,11 @@ def sync_rolling_20d_from_meoz(
                     safe_float(row["turnover_yi"], 0.0),
                     safe_float(row["turnover_rate"], 0.0),
                     safe_float(row["vol_mult_5d"], 1.0),
-                    round(c * 0.97, 2),
-                    round(c * 0.94, 2),
-                    round(c * 0.90, 2),
-                    round(c * 1.08, 2),
-                    round(c * 0.88, 2),
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
                     0.0,
                     0.0,
                     int(row["consec_boards"]),

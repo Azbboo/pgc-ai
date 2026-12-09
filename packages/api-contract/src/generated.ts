@@ -535,6 +535,15 @@ export interface components {
       theme_name: string;
       trade_date?: string | null;
     };
+    FollowCreateRequest: {
+      note?: string;
+      target_key: string;
+      target_name?: string;
+      target_type: "STOCK" | "SEAT" | "KOL";
+    };
+    FollowMarkReadRequest: {
+      follow_id?: string | null;
+    };
     ForceLogoutRequest: {
       reason?: string;
     };
@@ -557,6 +566,34 @@ export interface components {
     };
     IntelRefreshRequest: {
       mode?: "intraday" | "postmarket" | "all";
+      trade_date?: string | null;
+    };
+    KolAuthorCreateRequest: {
+      bio?: string;
+      display_name: string;
+      is_active?: boolean;
+      platform_handles?: Record<string, string>;
+      school_tag?: string;
+      tier?: string;
+    };
+    KolAuthorUpdateRequest: {
+      bio?: string | null;
+      display_name?: string | null;
+      is_active?: boolean | null;
+      platform_handles?: Record<string, string> | null;
+      school_tag?: string | null;
+      tier?: string | null;
+    };
+    KolBatchBadgesRequest: {
+      days?: number;
+      symbols?: string[];
+    };
+    KolPublicClipRequest: {
+      author_name: string;
+      raw_text: string;
+      source_platform?: string;
+      source_url?: string;
+      title?: string;
       trade_date?: string | null;
     };
     LlmConfigUpdateRequest: {
@@ -747,6 +784,34 @@ export interface components {
       shPct: number;
       temp: number;
       zt: number;
+    };
+    SafetySimulateRequest: {
+      assumed_index_pct?: number;
+      custom_overrides?: Record<string, number>;
+      mode?: "EXACT" | "SIMPLE";
+      symbol: string;
+      trade_date?: string | null;
+    };
+    SeatAliasCreateRequest: {
+      min_wan?: number;
+      note?: string;
+      seat_pattern: string;
+      shared_branch_risk?: boolean;
+      style_tag?: string;
+      tier?: string;
+      trader_name: string;
+      typical_wan?: number;
+    };
+    SeatAliasUpdateRequest: {
+      is_active?: boolean | null;
+      min_wan?: number | null;
+      note?: string | null;
+      seat_pattern?: string | null;
+      shared_branch_risk?: boolean | null;
+      style_tag?: string | null;
+      tier?: string | null;
+      trader_name?: string | null;
+      typical_wan?: number | null;
     };
     SentinelRequest: {
       event_text: string;
@@ -1537,6 +1602,18 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/echelon/safety-space": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/echelon/safety-space/simulate": {
+    post: {
+      requestBody: components["schemas"]["SafetySimulateRequest"];
+      response: Record<string, unknown>;
+    };
+  };
   "/api/v1/health": {
     get: {
       requestBody: never;
@@ -1562,6 +1639,34 @@ export interface paths {
     };
   };
   "/api/v1/intel/clips/{clip_id}": {
+    delete: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/intel/follows": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>[];
+    };
+    post: {
+      requestBody: components["schemas"]["FollowCreateRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/intel/follows/feed": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/intel/follows/mark-read": {
+    post: {
+      requestBody: components["schemas"]["FollowMarkReadRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/intel/follows/{follow_id}": {
     delete: {
       requestBody: never;
       response: Record<string, unknown>;
@@ -1593,6 +1698,78 @@ export interface paths {
   };
   "/api/v1/intel/stock/{symbol}": {
     get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/kol/authors": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+    post: {
+      requestBody: components["schemas"]["KolAuthorCreateRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/kol/authors/{author_id}": {
+    delete: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+    patch: {
+      requestBody: components["schemas"]["KolAuthorUpdateRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/kol/backfill-scorecards": {
+    post: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/kol/clips/public": {
+    post: {
+      requestBody: components["schemas"]["KolPublicClipRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/kol/rankings": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/kol/reviews/recent": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/kol/stocks/batch-badges": {
+    post: {
+      requestBody: components["schemas"]["KolBatchBadgesRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/kol/stocks/{symbol}/refresh": {
+    post: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/kol/stocks/{symbol}/reviews": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/kol/sync": {
+    post: {
       requestBody: never;
       response: Record<string, unknown>;
     };
@@ -1731,6 +1908,30 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/review/holdings/stock/{symbol}": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/holdings/stocks": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/holdings/trader": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/holdings/traders": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
   "/api/v1/review/hotmoney-panoramic": {
     get: {
       requestBody: never;
@@ -1768,6 +1969,44 @@ export interface paths {
     };
   };
   "/api/v1/review/seat-dossier": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/seats/aliases": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+    post: {
+      requestBody: components["schemas"]["SeatAliasCreateRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/seats/aliases/{alias_id}": {
+    delete: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+    patch: {
+      requestBody: components["schemas"]["SeatAliasUpdateRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/seats/backfill": {
+    post: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/seats/emerging": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/review/seats/leaderboard": {
     get: {
       requestBody: never;
       response: Record<string, unknown>;
@@ -2209,11 +2448,17 @@ export type ApiCreateRuleRequest = components["schemas"]["CreateRuleRequest"];
 export type ApiDailyActivityPoint = components["schemas"]["DailyActivityPoint"];
 export type ApiDiagnoseRequest = components["schemas"]["DiagnoseRequest"];
 export type ApiDiffusionDeepDiveRequest = components["schemas"]["DiffusionDeepDiveRequest"];
+export type ApiFollowCreateRequest = components["schemas"]["FollowCreateRequest"];
+export type ApiFollowMarkReadRequest = components["schemas"]["FollowMarkReadRequest"];
 export type ApiForceLogoutRequest = components["schemas"]["ForceLogoutRequest"];
 export type ApiForceLogoutResponse = components["schemas"]["ForceLogoutResponse"];
 export type ApiHTTPValidationError = components["schemas"]["HTTPValidationError"];
 export type ApiHealthResponse = components["schemas"]["HealthResponse"];
 export type ApiIntelRefreshRequest = components["schemas"]["IntelRefreshRequest"];
+export type ApiKolAuthorCreateRequest = components["schemas"]["KolAuthorCreateRequest"];
+export type ApiKolAuthorUpdateRequest = components["schemas"]["KolAuthorUpdateRequest"];
+export type ApiKolBatchBadgesRequest = components["schemas"]["KolBatchBadgesRequest"];
+export type ApiKolPublicClipRequest = components["schemas"]["KolPublicClipRequest"];
 export type ApiLlmConfigUpdateRequest = components["schemas"]["LlmConfigUpdateRequest"];
 export type ApiLoginRequest = components["schemas"]["LoginRequest"];
 export type ApiLogoutResponse = components["schemas"]["LogoutResponse"];
@@ -2239,6 +2484,9 @@ export type ApiResetPasswordRequest = components["schemas"]["ResetPasswordReques
 export type ApiResetPasswordResponse = components["schemas"]["ResetPasswordResponse"];
 export type ApiRiskBookPayload = components["schemas"]["RiskBookPayload"];
 export type ApiRollingDayPulse = components["schemas"]["RollingDayPulse"];
+export type ApiSafetySimulateRequest = components["schemas"]["SafetySimulateRequest"];
+export type ApiSeatAliasCreateRequest = components["schemas"]["SeatAliasCreateRequest"];
+export type ApiSeatAliasUpdateRequest = components["schemas"]["SeatAliasUpdateRequest"];
 export type ApiSentinelRequest = components["schemas"]["SentinelRequest"];
 export type ApiSnapshotImportRequest = components["schemas"]["SnapshotImportRequest"];
 export type ApiStrategyEvolutionRunRequest = components["schemas"]["StrategyEvolutionRunRequest"];

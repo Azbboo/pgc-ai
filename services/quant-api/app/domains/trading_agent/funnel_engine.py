@@ -24,6 +24,7 @@ from app.config import Settings
 from app.connectors.research_sources.base import RawIntelRecord, evaluate_materiality
 from app.domains.admin.ai_usage_service import record_ai_usage_event
 from app.domains.intel.baseline_seed import _latest_db_trade_date
+from app.domains.market.emotion_service import get_latest_market_emotion
 from app.domains.trading_agent.mapper_service import enrich_item_mappings, map_text_to_atlas_tracks
 from app.domains.trading_agent.personas_loader import (
     evaluate_hard_risk_gate,
@@ -31,6 +32,7 @@ from app.domains.trading_agent.personas_loader import (
     normalize_index_regime,
 )
 from app.engines.driver_attribution import attribute_stock_drivers
+from app.engines.unified_selection import evaluate_unified_stock
 from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
 from app.services.intel_service import get_stock_intel_dossier
 from app.services.llm_config_service import resolve_llm_for_tier
@@ -53,6 +55,33 @@ def get_current_market_gate(
     max_single_pos_pct: float = 25.0,
 ) -> dict[str, Any]:
     """Compute today's deterministic Layer-1 Market Regime & Arbitration Gate snapshot."""
+    single_emo = get_latest_market_emotion(db, trade_date=trade_date)
+    if single_emo.get("source_mode") == "emoindic_daily" and single_emo.get("trade_date"):
+        zt_cnt = int(single_emo.get("zt_cnt") or 0)
+        dt_cnt = int(single_emo.get("dt_cnt") or 0)
+        break_rate = safe_float(single_emo.get("break_rate"), 0.0)
+        stage = normalize_emotion_stage(
+            str(single_emo.get("stage_label") or single_emo.get("emotion_stage") or ""),
+            zt_cnt=zt_cnt,
+            dt_cnt=dt_cnt,
+            break_rate=break_rate,
+        )
+        idx_regime = str(single_emo.get("index_regime") or "NEUTRAL")
+        gate = evaluate_hard_risk_gate(
+            emotion_stage=stage,
+            index_regime=idx_regime,
+            capital_tier=capital_tier,
+            max_single_pos_pct=max_single_pos_pct,
+            zt_cnt=zt_cnt,
+            dt_cnt=dt_cnt,
+            break_rate=break_rate,
+        )
+        gate["zt_cnt"] = zt_cnt
+        gate["dt_cnt"] = dt_cnt
+        gate["break_rate"] = round(break_rate, 1)
+        gate["trade_date"] = str(single_emo["trade_date"])
+        return gate
+
     try:
         panoramic = get_hotmoney_panoramic_review(db, trade_date=trade_date)
     except Exception:
@@ -455,6 +484,21 @@ def _evaluate_candidate_quant(
         cat_score = 20.0
     composite = round(max(0.0, min(100.0, quant_score * 0.6 + cat_score * 0.4)), 1)
 
+    unified = evaluate_unified_stock(
+        db,
+        sym,
+        base_score=composite,
+        trade_date=trade_date,
+        catalyst_stance=str(catalyst.get("direction") or ""),
+    )
+    for vr in unified.veto_reasons:
+        if vr not in risk_points:
+            risk_points.append(vr)
+    composite = unified.objective_score
+    if not unified.gate_passed:
+        has_stock_hard_veto = True
+        quant_score = min(quant_score - 28.0, 42.0)
+
     # Deterministic price anchors (zero-div safe, strictly anchored to real K-line)
     anchor_low = round(min(price, ma5) * 0.985, 2)
     anchor_high = round(max(ma5, min(price * 1.01, ma5 * 1.02)), 2)
@@ -467,9 +511,9 @@ def _evaluate_candidate_quant(
     rr_ratio = round(safe_div(target_price - anchor_high, max(anchor_high - stop_price, 0.01), 2.0), 2)
 
     # Determine final grade under Layer-1 constraints
-    if has_stock_hard_veto or composite < 48.0:
+    if has_stock_hard_veto or not unified.gate_passed or composite < 48.0:
         grade = "AVOID"
-    elif composite >= 80.0 and quant_score >= 68.0 and stock_gate["allow_new_buy"]:
+    elif composite >= 80.0 and quant_score >= 68.0 and stock_gate["allow_new_buy"] and unified.allow_new_buy:
         grade = "S"
     elif composite >= 64.0:
         grade = "A"

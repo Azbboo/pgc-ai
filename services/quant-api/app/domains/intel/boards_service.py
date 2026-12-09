@@ -22,15 +22,33 @@ def _load_quote_lookup(db: DuckDBClient) -> tuple[str, dict[str, dict[str, Any]]
     if snap_td is not None:
         td_str = str(snap_td)[:10]
         for r in db.fetchall_dicts(
-            "SELECT symbol, name, close, pct_chg, amount_yi FROM screener_daily_snapshot WHERE trade_date = ?",
-            [td_str],
+            """
+            WITH ranked AS (
+                SELECT trade_date, symbol, name, close, pct_chg, vol, amount_yi,
+                       ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_date DESC) AS rn
+                FROM screener_daily_snapshot
+                WHERE trade_date <= ?
+            ),
+            avg5 AS (
+                SELECT symbol, AVG(vol) AS avg5_vol
+                FROM ranked
+                WHERE rn BETWEEN 2 AND 6
+                GROUP BY symbol
+            )
+            SELECT r.symbol, r.name, r.close, r.pct_chg, r.amount_yi,
+                   CASE WHEN a.avg5_vol > 0 THEN r.vol / a.avg5_vol ELSE 1.0 END AS vol_mult
+            FROM ranked r
+            LEFT JOIN avg5 a ON a.symbol = r.symbol
+            WHERE r.rn = 1 AND r.trade_date = ?
+            """,
+            [td_str, td_str],
         ):
             quote_map[str(r["symbol"]).upper()] = {
                 "name": str(r["name"]),
                 "price": round(safe_float(r["close"]), 2),
                 "pct_chg": round(safe_float(r["pct_chg"]), 2),
                 "amount_yi": round(safe_float(r["amount_yi"]), 2),
-                "vol_mult": 1.6,
+                "vol_mult": round(safe_float(r.get("vol_mult"), 1.0), 2),
             }
         for lr in db.fetchall_dicts(
             "SELECT symbol, limit_times FROM limit_pool_history WHERE trade_date = ? AND limit_type = 'u' AND is_break = FALSE",
@@ -63,6 +81,8 @@ def get_hot_rank_board(
     db: DuckDBClient,
     source: str = "ALL",
     limit: int = 30,
+    *,
+    user_id: str = "",
 ) -> dict[str, Any]:
     """Return merged hot popularity board enriched with price, LHB & crowding/resonance signals."""
     ensure_intel_baseline_if_empty(db)
@@ -139,10 +159,12 @@ def get_hot_rank_board(
             anom_map[str(ar["symbol"]).upper()] = str(ar["risk_level"])
 
     clip_bull_counts: dict[str, int] = {}
-    for cr in db.fetchall_dicts(
-        "SELECT UPPER(symbol) AS sym, COUNT(*) AS cnt FROM intel_clip_mentions WHERE stance IN ('BULL', 'PULLBACK') GROUP BY UPPER(symbol)"
-    ):
-        clip_bull_counts[str(cr["sym"])] = int(cr["cnt"] or 0)
+    if user_id:
+        for cr in db.fetchall_dicts(
+            "SELECT UPPER(symbol) AS sym, COUNT(*) AS cnt FROM intel_clip_mentions WHERE user_id = ? AND stance IN ('BULL', 'PULLBACK') GROUP BY UPPER(symbol)",
+            [user_id],
+        ):
+            clip_bull_counts[str(cr["sym"])] = int(cr["cnt"] or 0)
 
     items = sorted(
         merged.values(),
@@ -321,6 +343,8 @@ def get_theme_catalysts(
     theme_name: str,
     constituent_symbols: list[str] | None = None,
     limit: int = 6,
+    *,
+    user_id: str = "",
 ) -> dict[str, Any]:
     """Match catalyst news/reasons and popularity resonance counts for a specific theme."""
     ensure_intel_baseline_if_empty(db)
@@ -340,7 +364,7 @@ def get_theme_catalysts(
                 break
 
     # Popularity count inside this theme
-    hot_board = get_hot_rank_board(db, source="ALL", limit=50)
+    hot_board = get_hot_rank_board(db, source="ALL", limit=50, user_id=user_id)
     hot_hits = [
         {
             "symbol": h["symbol"],

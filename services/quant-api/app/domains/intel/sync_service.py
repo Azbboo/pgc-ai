@@ -118,7 +118,12 @@ def sync_intraday_intel(
                 ],
             )
 
-        ensure_intel_baseline_if_empty(db)
+        if not cfg.has_meoz_api_key():
+            snap_cnt = int(
+                db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot WHERE trade_date = ?", [td_iso]) or 0
+            )
+            if snap_cnt == 0:
+                ensure_intel_baseline_if_empty(db)
         _last_intraday_sync_ts = time.time()
         return {
             "synced": True,
@@ -159,8 +164,33 @@ def sync_postmarket_intel(
         anom_rows: list[dict[str, Any]] = []
 
         if cfg.has_meoz_api_key():
-            lhb_summary, lhb_seats = fetcher.fetch_lhb_bundle(td_iso)
+            from app.domains.review.panoramic.helpers import _load_hotmoney_seat_dict
+            from app.domains.review.seat_registry import ensure_seed_seat_aliases, list_seat_aliases
+            from app.infra.redis_client import get_redis_runtime
+
+            ensure_seed_seat_aliases(db)
+            alias_rows = list_seat_aliases(db, active_only=True)
+            hm_entries = _load_hotmoney_seat_dict(cfg)
+            stock_ctx_map: dict[str, dict[str, Any]] = {}
+            for sr in db.fetchall_dicts(
+                """
+                SELECT s.symbol, s.pct_chg, s.amount_yi, COALESCE(v.turnover_rate, 0.0) AS turnover_rate
+                FROM screener_daily_snapshot s
+                LEFT JOIN daily_valuation v ON v.trade_date = s.trade_date AND v.symbol = s.symbol
+                WHERE s.trade_date = ?
+                """,
+                [td_iso],
+            ):
+                stock_ctx_map[str(sr["symbol"]).upper()] = sr
+            lhb_summary, lhb_seats = fetcher.fetch_lhb_bundle(
+                td_iso,
+                alias_rows=alias_rows,
+                hm_entries=hm_entries,
+                stock_ctx_map=stock_ctx_map,
+            )
             anom_rows = fetcher.fetch_anomaly_forecasts(td_iso)
+            if lhb_seats:
+                get_redis_runtime(cfg).delete_key("pgc:lhb:seat_winrate:30d")
 
         seats_by_sym: dict[str, list[dict[str, Any]]] = {}
         for s in lhb_seats:
@@ -243,7 +273,12 @@ def sync_postmarket_intel(
                 ],
             )
 
-        ensure_intel_baseline_if_empty(db)
+        if not cfg.has_meoz_api_key():
+            snap_cnt = int(
+                db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot WHERE trade_date = ?", [td_iso]) or 0
+            )
+            if snap_cnt == 0:
+                ensure_intel_baseline_if_empty(db)
         _last_postmarket_date = td_iso
         return {
             "synced": True,

@@ -15,6 +15,7 @@ from app.domains.membership.entitlement import (
 )
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.pullback_validator import compute_odds_and_position
+from app.engines.unified_selection import evaluate_unified_stock
 from app.services.market_data_service import fmt_hhmm, get_universal_kline, normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
@@ -166,19 +167,37 @@ def analyze_pool_stock(db: DuckDBClient, symbol: str, source_tag: str = "手动�
         score -= 20
         key_points.append({"ok": False, "label": f"玄学/热梗情绪偏高({drv.meta_pct}%)", "detail": drv.meta_note})
 
-    # Determine final grade S / A / B / AVOID
-    if score >= 82:
-        grade = "S"
+    # Converge onto UnifiedSelectionEngine (Layer-1 hard risk gate + Layer-2 objective bonus)
+    verdict = evaluate_unified_stock(db, sym, base_score=score)
+    score = int(round(verdict.objective_score))
+    grade = verdict.final_grade
+    if grade == "S":
         grade_label = "S · 重点盯盘"
-    elif score >= 68:
-        grade = "A"
+    elif grade == "A":
         grade_label = "A · 值得关注"
-    elif score >= 52:
-        grade = "B"
+    elif grade == "B":
         grade_label = "B · 观察待确认"
     else:
-        grade = "AVOID"
         grade_label = "淘汰回避"
+
+    for reason in verdict.veto_reasons:
+        key_points.append({"ok": False, "label": "统一风控闸门否决", "detail": reason})
+    if verdict.layer2.theme_flow_bonus > 0 and verdict.layer2.matched_theme_names:
+        key_points.append(
+            {
+                "ok": True,
+                "label": f"主线资金共振(+{verdict.layer2.theme_flow_bonus:.0f}分)",
+                "detail": f"所属概念「{'、'.join(verdict.layer2.matched_theme_names)}」位于十日线上方且资金净流入。",
+            }
+        )
+    if verdict.layer2.lhb_winrate_bonus > 0 and verdict.layer2.matched_traders:
+        key_points.append(
+            {
+                "ok": True,
+                "label": f"高胜率游资席位(+{verdict.layer2.lhb_winrate_bonus:.0f}分)",
+                "detail": f"近期买榜现高胜率游资（{'、'.join(verdict.layer2.matched_traders)}）。",
+            }
+        )
 
     strike_low = round(min(q["ma5"] * 0.985, q["ma10"] * 1.01), 2)
     strike_high = round(max(q["ma5"] * 1.01, q["price"] * 0.99), 2)
@@ -208,6 +227,14 @@ def analyze_pool_stock(db: DuckDBClient, symbol: str, source_tag: str = "手动�
         "peak_chip": round(safe_float(peak_chip, q["price"]), 2),
         "why_watch": why_watch,
         "key_points": key_points,
+        "unified_gate": {
+            "gate_passed": verdict.gate_passed,
+            "allow_new_buy": verdict.allow_new_buy,
+            "position_cap_pct": verdict.position_cap_pct,
+            "veto_reasons": verdict.veto_reasons,
+            "theme_flow_bonus": verdict.layer2.theme_flow_bonus,
+            "lhb_winrate_bonus": verdict.layer2.lhb_winrate_bonus,
+        },
         "action_rule": (
             f"参考低吸带 {strike_low:.2f}~{strike_high:.2f} 元，纪律止损 {stop_price:.2f} 元（低吸盈亏比 {rr_ratio:.2f}:1），切忌高开 +5% 以上追高。"
             if grade != "AVOID"

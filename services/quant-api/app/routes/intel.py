@@ -72,9 +72,10 @@ class FollowMarkReadRequest(BaseModel):
 def intel_hot_ranks(
     source: str = Query(default="ALL", max_length=24),
     limit: int = Query(default=30, ge=5, le=80),
+    user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return get_hot_rank_board(db, source=source, limit=limit)
+    return get_hot_rank_board(db, source=source, limit=limit, user_id=user.user_id if user else "")
 
 
 @router.get("/stock/{symbol}")

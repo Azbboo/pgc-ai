@@ -207,26 +207,23 @@ def get_stock_intel_dossier(
             if len(catalysts) >= 6:
                 break
 
-    # 5. Related forum/blogger clips mentioning this stock
-    clip_params: list[Any] = [sym]
-    user_clause = ""
+    # 5. Related forum/blogger clips mentioning this stock (strictly tenant-isolated; empty for guests)
+    related_clips: list[dict[str, Any]] = []
     if user_id:
-        user_clause = " AND m.user_id = ?"
-        clip_params.append(user_id)
-    related_clips = db.fetchall_dicts(
-        f"""
-        SELECT m.clip_id, m.trade_date, m.stance, m.logic_note, m.cross_grade, m.cross_reason,
-               c.source_platform, c.author_name, c.title
-        FROM intel_clip_mentions m
-        JOIN intel_clips c ON c.clip_id = m.clip_id
-        WHERE UPPER(m.symbol) = ? {user_clause}
-        ORDER BY m.created_at DESC
-        LIMIT 6
-        """,
-        clip_params,
-    )
-    for rc in related_clips:
-        rc["trade_date"] = str(rc["trade_date"])[:10]
+        related_clips = db.fetchall_dicts(
+            """
+            SELECT m.clip_id, m.trade_date, m.stance, m.logic_note, m.cross_grade, m.cross_reason,
+                   c.source_platform, c.author_name, c.title
+            FROM intel_clip_mentions m
+            JOIN intel_clips c ON c.clip_id = m.clip_id
+            WHERE UPPER(m.symbol) = ? AND m.user_id = ?
+            ORDER BY m.created_at DESC
+            LIMIT 6
+            """,
+            [sym, user_id],
+        )
+        for rc in related_clips:
+            rc["trade_date"] = str(rc["trade_date"])[:10]
 
     clip_bull_cnt = sum(1 for rc in related_clips if str(rc.get("stance", "")).upper() in ("BULL", "PULLBACK"))
     lhb_profile = str(latest_lhb["seat_profile"]) if latest_lhb else ""

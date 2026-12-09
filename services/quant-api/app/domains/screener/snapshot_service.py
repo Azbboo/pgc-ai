@@ -14,7 +14,14 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
+from app.domains.screener.wide_table_hydrator import (
+    hydrate_daily_auction,
+    hydrate_daily_valuation,
+    hydrate_theme_daily_flow,
+    hydrate_theme_kpl_members,
+    hydrate_unified_emotion_daily,
+)
 from app.infra.redis_client import get_redis_runtime
 from app.services.market_data_service import (
     fmt_hhmm,
@@ -22,7 +29,7 @@ from app.services.market_data_service import (
     normalize_symbol,
 )
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_div, safe_float, safe_pct_change
+from app.utils.math_safe import safe_float, safe_pct_change
 
 _sync_lock = threading.Lock()
 _last_today_sync_meta: dict[str, Any] = {"trade_date": "", "ts": 0.0, "is_closed_final": False}
@@ -81,7 +88,7 @@ def ensure_screener_window(
         return {"synced": False, "reason": "offline"}
 
     with _sync_lock:
-        target_days = max(8, min(65, int(days)))
+        target_days = max(8, min(130, int(days)))
         trade_dates = get_recent_real_trade_dates(days=target_days, settings=cfg)
         if not trade_dates:
             return {"synced": False, "reason": "no_trade_dates"}
@@ -135,11 +142,11 @@ def ensure_screener_window(
             try:
                 rows = ad.query(
                     "limit_pool",
-                    fields="tradedate,symbol,name,type,is_break,limit_times,fd_amount,first_time,open_times,close,pct_chg,amount",
-                    params={"tradedate": td_compact if (td_compact := td_iso.replace("-", "")) else "", "type": ["u", "d"]},
+                    fields="tradedate,symbol,name,type,is_break,limit_times,pre_limit_times,fd_amount,first_time,open_times,close,pct_chg,amount",
+                    params={"tradedate": td_compact if (td_compact := td_iso.replace("-", "")) else "", "type": ["u", "d", "ub"]},
                     task_id=f"scr-limit-{td_iso}",
                 )
-                return td_iso, rows
+                return td_iso, normalize_limit_pool_rows(rows)
             except MeoZError:
                 return td_iso, []
             finally:
@@ -246,122 +253,46 @@ def ensure_screener_window(
             finally:
                 ad.close()
 
-        # Synthesize/backfill market_pulse_daily for any missing dates in the 45-60d window
-        if missing_pulse:
-            idx_map: dict[str, dict[str, float]] = {}
-            ad = get_meoz_adapter(cfg)
-            try:
-                start_compact = trade_dates[0].replace("-", "")
-                end_compact = trade_dates[-1].replace("-", "")
-                for idx_sym, key in [("000001.SH", "sh"), ("399006.SZ", "cy"), ("000688.SH", "kc")]:
-                    i_rows = ad.query(
-                        "indexdaily",
-                        fields="tradedate,close,pct_chg",
-                        params={"symbols": idx_sym, "startdate": start_compact, "enddate": end_compact},
-                        task_id=f"scr-idx-{key}",
-                    )
-                    for ir in i_rows:
-                        td_raw = str(ir.get("tradedate") or "").replace("-", "")[:8]
-                        if len(td_raw) == 8:
-                            td_iso = f"{td_raw[:4]}-{td_raw[4:6]}-{td_raw[6:8]}"
-                            slot = idx_map.setdefault(td_iso, {})
-                            slot[f"{key}_pct"] = round(safe_float(ir.get("pct_chg"), 0.0), 2)
-                            if key == "sh":
-                                slot["sh_close"] = round(safe_float(ir.get("close"), 3300.0), 2)
-            except MeoZError:
-                pass
-            finally:
-                ad.close()
+        # Hydrate unified emotion & extended 120d wide tables (valuation, auction, theme flow, KPL members)
+        existing_emo_dates = {
+            str(r["trade_date"]) for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM market_emotion_daily")
+        }
+        missing_emo = sorted(set(missing_pulse) | {d for d in trade_dates if d not in existing_emo_dates})
+        if refresh_today and latest_td not in missing_emo:
+            missing_emo.append(latest_td)
 
-            pulse_batch = []
-            for td_iso in missing_pulse:
-                agg = db.fetchone_dict(
-                    """
-                    SELECT COUNT(*) AS total_cnt,
-                           SUM(CASE WHEN pct_chg > 0 THEN 1 ELSE 0 END) AS up_cnt,
-                           SUM(CASE WHEN pct_chg < 0 THEN 1 ELSE 0 END) AS down_cnt,
-                           SUM(amount_yi) AS total_amt
-                    FROM screener_daily_snapshot
-                    WHERE trade_date = ? AND UPPER(name) NOT LIKE '%ST%'
-                    """,
-                    [td_iso],
-                )
-                if not agg or int(agg.get("total_cnt") or 0) == 0:
-                    continue
-                lim = db.fetchone_dict(
-                    """
-                    SELECT SUM(CASE WHEN limit_type = 'u' AND is_break = FALSE THEN 1 ELSE 0 END) AS zt_cnt,
-                           SUM(CASE WHEN limit_type = 'u' AND is_break = TRUE THEN 1 ELSE 0 END) AS brk_cnt,
-                           SUM(CASE WHEN limit_type = 'd' THEN 1 ELSE 0 END) AS dt_cnt,
-                           MAX(CASE WHEN limit_type = 'u' AND is_break = FALSE THEN limit_times ELSE 0 END) AS max_b,
-                           SUM(CASE WHEN limit_type = 'u' AND is_break = FALSE AND limit_times >= 2 THEN 1 ELSE 0 END) AS cb_cnt
-                    FROM limit_pool_history
-                    WHERE trade_date = ? AND UPPER(name) NOT LIKE '%ST%'
-                    """,
-                    [td_iso],
-                )
-                up_c = int(agg.get("up_cnt") or 0)
-                dn_c = int(agg.get("down_cnt") or 0)
-                zt_c = int((lim or {}).get("zt_cnt") or 0)
-                brk_c = int((lim or {}).get("brk_cnt") or 0)
-                dt_c = int((lim or {}).get("dt_cnt") or 0)
-                max_b = max(1, int((lim or {}).get("max_b") or 1))
-                cb_c = int((lim or {}).get("cb_cnt") or 0)
-                seal_rate = round(safe_div(zt_c, max(1, zt_c + brk_c), 0.72) * 100.0, 1)
-                red_ratio = safe_div(up_c, max(1, up_c + dn_c), 0.5) * 100.0
-                temp = int(
-                    max(
-                        8.0,
-                        min(
-                            98.0,
-                            22.0 + red_ratio * 0.42 + min(24.0, zt_c * 0.16) + min(12.0, max_b * 1.8) - min(26.0, dt_c * 1.1) - max(0.0, (100.0 - seal_rate) - 25.0) * 0.35,
-                        ),
-                    )
-                )
-                idx_info = idx_map.get(td_iso, {})
-                regime = (
-                    "主线高潮加速·严防次日一致转分歧"
-                    if temp >= 80
-                    else (
-                        "主线持续发酵·紧抱前排核心"
-                        if temp >= 64
-                        else (
-                            "情绪回暖启动·先手试错前排"
-                            if temp >= 48
-                            else ("分歧震荡整理·去弱留强" if temp >= 36 else "冰点退潮防守·严控仓位")
-                        )
-                    )
-                )
-                pulse_batch.append(
-                    (
-                        date.fromisoformat(td_iso),
-                        td_iso[5:],
-                        safe_float(idx_info.get("sh_close"), 3350.0),
-                        safe_float(idx_info.get("sh_pct"), round((red_ratio - 50.0) * 0.04, 2)),
-                        safe_float(idx_info.get("cy_pct"), round((red_ratio - 50.0) * 0.07, 2)),
-                        safe_float(idx_info.get("kc_pct"), round((red_ratio - 50.0) * 0.08, 2)),
-                        round(safe_float(agg.get("total_amt"), 15000.0), 1),
-                        zt_c,
-                        dt_c,
-                        seal_rate,
-                        max_b,
-                        cb_c,
-                        round(safe_div(cb_c, max(1, zt_c), 0.25) * 100.0, 1),
-                        temp,
-                        regime,
-                    )
-                )
-            if pulse_batch:
-                db.executemany(
-                    """
-                    INSERT OR REPLACE INTO market_pulse_daily
-                    (trade_date, mmdd_label, sh_close, sh_pct, cy_pct, kc50_pct, turnover_yi,
-                     limit_up_cnt, limit_down_cnt, seal_rate, max_board, consec_board_total,
-                     promotion_rate, sentiment_temp, regime_label)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    pulse_batch,
-                )
+        existing_val_dates = {
+            str(r["trade_date"]) for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM daily_valuation")
+        }
+        missing_val = [d for d in trade_dates if d not in existing_val_dates]
+        if refresh_today and latest_td not in missing_val:
+            missing_val.append(latest_td)
+
+        existing_auc_dates = {
+            str(r["trade_date"]) for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM daily_auction")
+        }
+        missing_auc = [d for d in trade_dates if d not in existing_auc_dates]
+
+        existing_tflow_dates = {
+            str(r["trade_date"]) for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM theme_daily_flow")
+        }
+        missing_tflow = [d for d in trade_dates if d not in existing_tflow_dates]
+        if refresh_today and latest_td not in missing_tflow:
+            missing_tflow.append(latest_td)
+
+        ad_wide = get_meoz_adapter(cfg)
+        try:
+            if missing_emo:
+                hydrate_unified_emotion_daily(db, ad_wide, trade_dates, missing_emo)
+            if missing_val:
+                hydrate_daily_valuation(db, ad_wide, missing_val)
+            if missing_auc:
+                hydrate_daily_auction(db, ad_wide, missing_auc, latest_td=latest_td)
+            if missing_tflow:
+                hydrate_theme_daily_flow(db, ad_wide, missing_tflow, trade_dates)
+            hydrate_theme_kpl_members(db, ad_wide, latest_td)
+        finally:
+            ad_wide.close()
 
         if latest_td in missing_daily or force:
             sync_meta = {
@@ -381,7 +312,7 @@ def ensure_screener_window(
             "latest_trade_date": latest_td,
             "daily_days_fetched": len(missing_daily),
             "limit_days_fetched": len(missing_limit),
-            "pulse_days_backfilled": len(missing_pulse),
+            "pulse_days_backfilled": len(missing_emo),
         }
 
 

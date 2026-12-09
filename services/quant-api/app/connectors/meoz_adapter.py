@@ -51,7 +51,51 @@ DEFAULT_HISTORY_APINAMES = {
     "finance_indicator",
     "finance_forecast",
     "finance_express",
+    "auc_kp_down",
 }
+
+
+def _compact_td(trade_date: str) -> str:
+    return str(trade_date or "").replace("-", "").strip()[:8]
+
+
+def normalize_limit_pool_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Normalize MeoZ `limit_pool` rows (`u`, `d`, `ub`), ensuring sealed `u` precedes `ub`."""
+    by_sym: dict[str, tuple[int, dict[str, Any]]] = {}
+    for r in rows:
+        raw_sym = str(r.get("symbol") or "").strip().upper()
+        if not raw_sym:
+            continue
+        raw_type = str(r.get("type") or r.get("limit_type") or "u").strip().lower()
+        if raw_type == "ub":
+            limit_type = "u"
+            is_break = True
+            raw_lt = r.get("limit_times") if r.get("limit_times") not in (None, "", 0, "0") else r.get("pre_limit_times")
+            priority = 2
+        elif raw_type == "d":
+            limit_type = "d"
+            is_break = bool(r.get("is_break"))
+            raw_lt = r.get("limit_times")
+            priority = 1
+        else:
+            limit_type = "u"
+            is_break = bool(r.get("is_break"))
+            raw_lt = r.get("limit_times")
+            priority = 3 if not is_break else 2
+        try:
+            lt_val = max(1, int(float(raw_lt or 1)))
+        except (TypeError, ValueError):
+            lt_val = 1
+        norm = dict(r)
+        norm["symbol"] = raw_sym
+        norm["type"] = limit_type
+        norm["limit_type"] = limit_type
+        norm["is_break"] = is_break
+        norm["limit_times"] = lt_val
+        prev = by_sym.get(raw_sym)
+        if prev is None or priority > prev[0]:
+            by_sym[raw_sym] = (priority, norm)
+    return [item[1] for item in by_sym.values()]
 
 
 class MeoZError(Exception):
@@ -421,6 +465,132 @@ class MeoZAdapter:
                 if isinstance(data.get("list"), list):
                     return [r for r in data["list"] if isinstance(r, dict)]
         return []
+
+    def fetch_limit_pool(
+        self,
+        trade_date: str,
+        *,
+        types: tuple[str, ...] | list[str] = ("u", "d", "ub"),
+        fields: str = "tradedate,symbol,name,type,is_break,limit_times,pre_limit_times,fd_amount,first_time,open_times,close,pct_chg,amount",
+        task_id: str = "sync-limit-pool",
+    ) -> list[dict[str, Any]]:
+        rows = self.query(
+            "limit_pool",
+            fields=fields,
+            params={"tradedate": _compact_td(trade_date), "type": list(types)},
+            task_id=task_id,
+        )
+        return normalize_limit_pool_rows(rows)
+
+    def fetch_emoindic_daily(
+        self,
+        *,
+        trade_date: str | None = None,
+        recentdays: int | None = None,
+        task_id: str = "sync-emoindic",
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {}
+        if trade_date:
+            params["tradedate"] = _compact_td(trade_date)
+        elif recentdays is not None:
+            params["recentdays"] = int(recentdays)
+        return self.query("emoindic_daily", params=params, task_id=task_id)
+
+    def fetch_valuation(self, trade_date: str, *, task_id: str = "sync-valuation") -> list[dict[str, Any]]:
+        return self.query(
+            "valuation",
+            fields="tradedate,symbol,turnover_rate,turnover_rate_f,volume_ratio,circ_mv,free_mv",
+            params={"tradedate": _compact_td(trade_date)},
+            task_id=task_id,
+        )
+
+    def fetch_daily_auc(self, trade_date: str, *, task_id: str = "sync-daily-auc") -> list[dict[str, Any]]:
+        return self.query(
+            "daily_auc",
+            fields="tradedate,symbol,name,m_price,auc_pct_chg,auc_amt,auc_vol,auc_vol_ratio,auc_to_pre_auc_vol_ratio,auc_to_pre_vol_pct,auc_turnover_rate,open_bid_pct",
+            params={"tradedate": _compact_td(trade_date)},
+            task_id=task_id,
+        )
+
+    def fetch_auc_kp(
+        self,
+        trade_date: str,
+        *,
+        force_history: bool = False,
+        task_id: str = "sync-auc-kp",
+    ) -> list[dict[str, Any]]:
+        return self.query(
+            "auc_kp",
+            params={"tradedate": _compact_td(trade_date)},
+            task_id=task_id,
+            force_history=force_history,
+        )
+
+    def fetch_auc_kp_down(self, trade_date: str, *, task_id: str = "sync-auc-kp-down") -> list[dict[str, Any]]:
+        return self.query(
+            "auc_kp_down",
+            params={"tradedate": _compact_td(trade_date)},
+            task_id=task_id,
+            force_history=True,
+        )
+
+    def fetch_daily_auc_fd(self, trade_date: str, *, task_id: str = "sync-daily-auc-fd") -> list[dict[str, Any]]:
+        return self.query(
+            "daily_auc_fd",
+            params={"tradedate": _compact_td(trade_date)},
+            task_id=task_id,
+        )
+
+    def fetch_theme_lib_kp(
+        self,
+        trade_date: str | None = None,
+        *,
+        task_id: str = "sync-theme-lib-kp",
+    ) -> list[dict[str, Any]]:
+        params = {"tradedate": _compact_td(trade_date)} if trade_date else {}
+        return self.query("theme_lib_kp", params=params, task_id=task_id)
+
+    def fetch_theme_lib_detail_kp(
+        self,
+        *,
+        trade_date: str | None = None,
+        theme_code: str | None = None,
+        task_id: str = "sync-theme-lib-detail-kp",
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {}
+        if trade_date:
+            params["tradedate"] = _compact_td(trade_date)
+        if theme_code:
+            params["theme_code"] = theme_code
+        return self.query("theme_lib_detail_kp", params=params, task_id=task_id)
+
+    def fetch_theme_auc_kp(self, trade_date: str, *, task_id: str = "sync-theme-auc-kp") -> list[dict[str, Any]]:
+        return self.query(
+            "theme_auc_kp",
+            params={"tradedate": _compact_td(trade_date)},
+            task_id=task_id,
+        )
+
+    def fetch_themedaily_jx(self, trade_date: str, *, task_id: str = "sync-themedaily-jx") -> list[dict[str, Any]]:
+        return self.query(
+            "themedaily_jx",
+            params={"tradedate": _compact_td(trade_date)},
+            task_id=task_id,
+        )
+
+    def fetch_thememembers_jx(self, trade_date: str, *, task_id: str = "sync-thememembers-jx") -> list[dict[str, Any]]:
+        return self.query(
+            "thememembers_jx",
+            params={"tradedate": _compact_td(trade_date)},
+            task_id=task_id,
+        )
+
+    def fetch_themefundflow_jx(self, trade_date: str, *, task_id: str = "sync-themefundflow-jx") -> list[dict[str, Any]]:
+        return self.query(
+            "themefundflow_jx",
+            params={"tradedate": _compact_td(trade_date)},
+            task_id=task_id,
+        )
 
     def status_summary(self) -> dict[str, Any]:
         """Redacted health/status summary safe for frontend display."""
