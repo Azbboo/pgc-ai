@@ -117,7 +117,9 @@ export interface components {
     };
     AdminAiUsageResponse: {
       avg_latency_ms?: number;
+      budget_status?: components["schemas"]["AiDailyBudgetStatus"];
       by_engine?: components["schemas"]["AiUsageEngineBreakdown"][];
+      by_model?: components["schemas"]["AiUsageModelBreakdown"][];
       by_role?: components["schemas"]["AiUsageRoleBreakdown"][];
       daily_trend?: components["schemas"]["AiUsageDailyPoint"][];
       days?: number;
@@ -128,6 +130,11 @@ export interface components {
       rate_limited_calls?: number;
       top_users?: components["schemas"]["AiUsageTopUserItem"][];
       total_calls?: number;
+      total_completion_tokens?: number;
+      total_credits_charged?: number;
+      total_est_cost_cny?: number;
+      total_prompt_tokens?: number;
+      total_tokens?: number;
     };
     AdminAnnouncementItem: {
       announcement_id: string;
@@ -363,13 +370,38 @@ export interface components {
       llm_configured: boolean;
       model: string;
     };
+    AiDailyBudgetStatus: {
+      daily_budget_cny?: number;
+      date?: string;
+      soft_warn_ratio?: number;
+      spent_cny?: number;
+      spent_tokens?: number;
+      state?: "NORMAL" | "SOFT_WARN" | "HARD_STOP";
+      usage_ratio?: number;
+    };
+    AiMeteringPolicyResponse: {
+      budget_status?: components["schemas"]["AiDailyBudgetStatus"];
+      credit_weights?: Record<string, number>;
+      daily_budget_cny?: number;
+      model_pricing_cny_per_1m?: Record<string, components["schemas"]["ModelPriceSpec"]>;
+      soft_warn_ratio?: number;
+    };
+    AiMeteringPolicyUpdateRequest: {
+      credit_weights?: Record<string, number> | null;
+      daily_budget_cny?: number | null;
+      model_pricing_cny_per_1m?: Record<string, components["schemas"]["ModelPriceSpec"]> | null;
+      soft_warn_ratio?: number | null;
+    };
     AiUsageDailyPoint: {
+      credits?: number;
       date: string;
       error?: number;
+      est_cost_cny?: number;
       fallback_calls?: number;
       llm_calls?: number;
       ok?: number;
       rate_limited?: number;
+      tokens?: number;
       total?: number;
     };
     AiUsageEngineBreakdown: {
@@ -378,23 +410,36 @@ export interface components {
       label: string;
       share_pct?: number;
     };
+    AiUsageModelBreakdown: {
+      count?: number;
+      est_cost_cny?: number;
+      model_name: string;
+      share_pct?: number;
+      total_tokens?: number;
+    };
     AiUsageRoleBreakdown: {
       agent_role: string;
       count?: number;
+      credits?: number;
       error_count?: number;
+      est_cost_cny?: number;
       label: string;
       ok_count?: number;
       rate_limited_count?: number;
       share_pct?: number;
+      tokens?: number;
     };
     AiUsageTopUserItem: {
       avg_latency_ms?: number;
+      credits_charged?: number;
       display_name: string;
+      est_cost_cny?: number;
       last_call_at?: string | null;
       ok_calls?: number;
       plan_code?: string;
       rate_limited_calls?: number;
       total_calls?: number;
+      total_tokens?: number;
       user_id: string;
       username: string;
     };
@@ -650,6 +695,10 @@ export interface components {
       max_picks?: number;
       query: string;
       style_mode?: "short_mainline" | "trend_leader" | "event_lurk";
+    };
+    ModelPriceSpec: {
+      input?: number;
+      output?: number;
     };
     OptionStrategyDraft: {
       breakevens?: number[];
@@ -1312,6 +1361,16 @@ export interface paths {
     delete: {
       requestBody: never;
       response: components["schemas"]["AccountSessionKickResponse"];
+    };
+  };
+  "/api/v1/admin/ai-metering/policy": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["AiMeteringPolicyResponse"];
+    };
+    put: {
+      requestBody: components["schemas"]["AiMeteringPolicyUpdateRequest"];
+      response: components["schemas"]["AiMeteringPolicyResponse"];
     };
   };
   "/api/v1/admin/ai-usage": {
@@ -2460,8 +2519,12 @@ export type ApiAdminUserSummary = components["schemas"]["AdminUserSummary"];
 export type ApiAdminUsersListResponse = components["schemas"]["AdminUsersListResponse"];
 export type ApiAdvisorChatRequest = components["schemas"]["AdvisorChatRequest"];
 export type ApiAgentConfigResponse = components["schemas"]["AgentConfigResponse"];
+export type ApiAiDailyBudgetStatus = components["schemas"]["AiDailyBudgetStatus"];
+export type ApiAiMeteringPolicyResponse = components["schemas"]["AiMeteringPolicyResponse"];
+export type ApiAiMeteringPolicyUpdateRequest = components["schemas"]["AiMeteringPolicyUpdateRequest"];
 export type ApiAiUsageDailyPoint = components["schemas"]["AiUsageDailyPoint"];
 export type ApiAiUsageEngineBreakdown = components["schemas"]["AiUsageEngineBreakdown"];
+export type ApiAiUsageModelBreakdown = components["schemas"]["AiUsageModelBreakdown"];
 export type ApiAiUsageRoleBreakdown = components["schemas"]["AiUsageRoleBreakdown"];
 export type ApiAiUsageTopUserItem = components["schemas"]["AiUsageTopUserItem"];
 export type ApiAnnouncementCreateRequest = components["schemas"]["AnnouncementCreateRequest"];
@@ -2503,6 +2566,7 @@ export type ApiMembershipGrantRequest = components["schemas"]["MembershipGrantRe
 export type ApiMembershipLedgerItem = components["schemas"]["MembershipLedgerItem"];
 export type ApiMemoryStatusRequest = components["schemas"]["MemoryStatusRequest"];
 export type ApiMissionRunRequest = components["schemas"]["MissionRunRequest"];
+export type ApiModelPriceSpec = components["schemas"]["ModelPriceSpec"];
 export type ApiOptionStrategyDraft = components["schemas"]["OptionStrategyDraft"];
 export type ApiOptionStrategyLegDraft = components["schemas"]["OptionStrategyLegDraft"];
 export type ApiPanoramicTrackGenerateRequest = components["schemas"]["PanoramicTrackGenerateRequest"];

@@ -32,9 +32,9 @@ import type {
   RollingDayPulse,
   ScreenerResponse,
   StrategyArenaPayload,
+  StrategyArenaSelectionId,
   StrategyEvolutionPayload,
   StrategyHistoryItem,
-  StrategyId,
   StrategyPerformancePayload,
   ThemeRadarBoardPayload,
   ThemeRadarDetailPayload,
@@ -419,9 +419,9 @@ export const api = {
     if (opts?.symbol) qs.set("symbol", opts.symbol);
     return request<DrillPackPayload>(`/market/drill-pack?${qs.toString()}`);
   },
-  // v7.0 7-Strategy Arena, Multi-Horizon Verification & Self-Evolving Agent
+  // v7.0 Multi-Strategy Arena, Multi-Horizon Verification & Self-Evolving Agent
   strategyArena: (
-    strategyId: StrategyId = "first_board_pullback",
+    strategyId: StrategyArenaSelectionId = "r08_weak_to_strong",
     tradeDate?: string,
     opts?: { refresh?: boolean }
   ) => {

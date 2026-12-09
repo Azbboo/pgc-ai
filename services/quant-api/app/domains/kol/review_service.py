@@ -9,14 +9,13 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-import certifi
-import httpx
 from fastapi import Request
 
 from app.auth.security import AuthUser
 from app.config import Settings, get_settings
 from app.connectors.kol_forum_sources import fetch_public_stock_posts
-from app.domains.admin.ai_usage_service import record_ai_usage_event
+from app.domains.copilot.llm_gateway import call_openai_chat_metered
+from app.domains.copilot.metering import finalize_ai_usage
 from app.domains.copilot.service import enforce_copilot_quota
 from app.domains.intel.baseline_seed import _latest_db_trade_date
 from app.domains.intel.clip_parser import _extract_json_block
@@ -302,10 +301,10 @@ async def _try_llm_ai_school_views(
     *,
     db: DuckDBClient | None = None,
     tech_ctx: dict[str, Any] | None = None,
-) -> tuple[list[dict[str, str]] | None, str, str]:
+) -> tuple[list[dict[str, str]] | None, str, str, int, int]:
     base_url, model, api_key = _resolve_llm_effective(settings, db=db)
     if not api_key:
-        return None, "内置规则流派推演", ""
+        return None, "内置规则流派推演", "", 0, 0
 
     tctx = tech_ctx or {}
     anom = dossier.get("anomaly") or {}
@@ -354,26 +353,18 @@ async def _try_llm_ai_school_views(
         f"标的实盘事实：{json.dumps(fact_obj, ensure_ascii=False)}\n"
         f"参考流派：{[p.get('display_name') for p in personas[:4]]}"
     )
-    try:
-        async with httpx.AsyncClient(timeout=18.0, verify=certifi.where()) as client:
-            resp = await client.post(
-                f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json={
-                    "model": model,
-                    "temperature": 0.25,
-                    "messages": [{"role": "user", "content": prompt}],
-                },
-            )
-            if resp.status_code != 200:
-                return None, "内置规则流派推演", ""
-            choices = (resp.json().get("choices") or [])
-            if not choices:
-                return None, "内置规则流派推演", ""
-            parsed = _extract_json_block(str(choices[0].get("message", {}).get("content") or ""))
-            raw_views = parsed.get("views") if isinstance(parsed, dict) else None
-            if not isinstance(raw_views, list) or not raw_views:
-                return None, "内置规则流派推演", ""
+    txt, p_tok, c_tok = await call_openai_chat_metered(
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.25,
+        timeout=18.0,
+    )
+    if txt:
+        parsed = _extract_json_block(txt)
+        raw_views = parsed.get("views") if isinstance(parsed, dict) else None
+        if isinstance(raw_views, list) and raw_views:
             cleaned: list[dict[str, str]] = []
             for v in raw_views[:3]:
                 if not isinstance(v, dict):
@@ -395,10 +386,8 @@ async def _try_llm_ai_school_views(
                         }
                     )
             if cleaned:
-                return cleaned, f"大模型推演({model})", model
-    except Exception:
-        pass
-    return None, "内置规则流派推演", ""
+                return cleaned, f"大模型推演({model})", model, p_tok, c_tok
+    return None, "内置规则流派推演", "", 0, 0
 
 
 async def refresh_or_analyze_stock_kol(
@@ -452,15 +441,18 @@ async def refresh_or_analyze_stock_kol(
         )
 
         real_today = count_real_reviews_for_date(db, sym, td_iso)
+        p_tok = 0
+        c_tok = 0
         if real_today == 0 and ingest_stats.get("saved_reviews", 0) == 0:
             personas = _load_school_personas()
-            ai_views, engine_mode, model_used = await _try_llm_ai_school_views(
+            ai_views, engine_mode, model_used, p_tok, c_tok = await _try_llm_ai_school_views(
                 sym, stock_name, dossier, personas, settings, db=db, tech_ctx=tech_ctx
             )
             if not ai_views:
                 ai_views = _synthesize_ai_school_offline(sym, stock_name, dossier, personas)
                 engine_mode = "内置规则流派推演"
                 model_used = ""
+                p_tok, c_tok = 0, 0
 
             price = safe_float(dossier.get("price"), 0.0)
             pct = safe_float(dossier.get("pct_chg"), 0.0)
@@ -518,15 +510,19 @@ async def refresh_or_analyze_stock_kol(
             {"symbol": sym, "trade_date": td_iso, "cached_at": datetime.now(CN_TZ).isoformat()},
             ttl_seconds=ONDEMAND_CACHE_TTL_SEC,
         )
-        record_ai_usage_event(
+        finalize_ai_usage(
             db,
-            user_id=user.user_id,
             agent_role="kol_review",
+            user_id=user.user_id,
             symbol=sym,
-            engine_mode=engine_mode,
+            llm_used=bool(model_used),
             model_name=model_used,
-            status="OK",
+            engine_mode=engine_mode,
+            prompt_tokens=p_tok,
+            completion_tokens=c_tok,
+            status_str="OK",
             latency_ms=int((time.perf_counter() - t0) * 1000),
+            settings=settings,
         )
     finally:
         if acquired:

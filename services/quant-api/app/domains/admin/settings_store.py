@@ -15,6 +15,7 @@ KEY_AUDIT_RETENTION_DAYS = "audit_retention_days"
 KEY_LLM_CONFIG = "llm_config"
 KEY_INTEL_SEARCH_CONFIG = "intel_search_config"
 KEY_AGENT_POLICY = "intel_agent_policy"
+KEY_AI_METERING_POLICY = "ai_metering_policy"
 
 VALID_REGISTRATION_MODES: tuple[str, ...] = ("open", "invite_only", "closed")
 RegistrationMode = Literal["open", "invite_only", "closed"]

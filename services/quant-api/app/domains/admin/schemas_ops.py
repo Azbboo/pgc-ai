@@ -17,6 +17,9 @@ class AiUsageDailyPoint(BaseModel):
     error: int = 0
     llm_calls: int = 0
     fallback_calls: int = 0
+    tokens: int = 0
+    credits: int = 0
+    est_cost_cny: float = 0.0
 
 
 class AiUsageRoleBreakdown(BaseModel):
@@ -27,6 +30,9 @@ class AiUsageRoleBreakdown(BaseModel):
     rate_limited_count: int = 0
     error_count: int = 0
     share_pct: float = 0.0
+    tokens: int = 0
+    credits: int = 0
+    est_cost_cny: float = 0.0
 
 
 class AiUsageEngineBreakdown(BaseModel):
@@ -34,6 +40,24 @@ class AiUsageEngineBreakdown(BaseModel):
     label: str
     count: int = 0
     share_pct: float = 0.0
+
+
+class AiUsageModelBreakdown(BaseModel):
+    model_name: str
+    count: int = 0
+    total_tokens: int = 0
+    est_cost_cny: float = 0.0
+    share_pct: float = 0.0
+
+
+class AiDailyBudgetStatus(BaseModel):
+    date: str = ""
+    spent_cny: float = 0.0
+    spent_tokens: int = 0
+    daily_budget_cny: float = 50.0
+    soft_warn_ratio: float = 0.8
+    usage_ratio: float = 0.0
+    state: Literal["NORMAL", "SOFT_WARN", "HARD_STOP"] = "NORMAL"
 
 
 class AiUsageTopUserItem(BaseModel):
@@ -44,6 +68,9 @@ class AiUsageTopUserItem(BaseModel):
     total_calls: int = 0
     ok_calls: int = 0
     rate_limited_calls: int = 0
+    credits_charged: int = 0
+    total_tokens: int = 0
+    est_cost_cny: float = 0.0
     avg_latency_ms: float = 0.0
     last_call_at: str | None = None
 
@@ -57,10 +84,37 @@ class AdminAiUsageResponse(BaseModel):
     llm_calls: int = 0
     fallback_calls: int = 0
     avg_latency_ms: float = 0.0
+    total_prompt_tokens: int = 0
+    total_completion_tokens: int = 0
+    total_tokens: int = 0
+    total_credits_charged: int = 0
+    total_est_cost_cny: float = 0.0
+    budget_status: AiDailyBudgetStatus = Field(default_factory=AiDailyBudgetStatus)
     daily_trend: list[AiUsageDailyPoint] = Field(default_factory=list)
     by_role: list[AiUsageRoleBreakdown] = Field(default_factory=list)
     by_engine: list[AiUsageEngineBreakdown] = Field(default_factory=list)
+    by_model: list[AiUsageModelBreakdown] = Field(default_factory=list)
     top_users: list[AiUsageTopUserItem] = Field(default_factory=list)
+
+
+class ModelPriceSpec(BaseModel):
+    input: float = Field(default=2.0, ge=0.0, le=10000.0)
+    output: float = Field(default=8.0, ge=0.0, le=10000.0)
+
+
+class AiMeteringPolicyResponse(BaseModel):
+    daily_budget_cny: float = 50.0
+    soft_warn_ratio: float = 0.8
+    credit_weights: dict[str, int] = Field(default_factory=dict)
+    model_pricing_cny_per_1m: dict[str, ModelPriceSpec] = Field(default_factory=dict)
+    budget_status: AiDailyBudgetStatus = Field(default_factory=AiDailyBudgetStatus)
+
+
+class AiMeteringPolicyUpdateRequest(BaseModel):
+    daily_budget_cny: float | None = Field(default=None, ge=0.0, le=100000.0)
+    soft_warn_ratio: float | None = Field(default=None, ge=0.1, le=0.99)
+    credit_weights: dict[str, int] | None = None
+    model_pricing_cny_per_1m: dict[str, ModelPriceSpec] | None = None
 
 
 class AdminSettingsLlmConfig(BaseModel):

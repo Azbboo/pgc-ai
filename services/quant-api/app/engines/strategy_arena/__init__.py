@@ -11,6 +11,12 @@ from app.engines.strategy_arena.evolution import (
     _candidate_mutations_for_strategy,
     build_attribution_and_proposal,
 )
+from app.engines.strategy_arena.guides import (
+    STRATEGY_CATEGORIES,
+    format_active_params_thresholds,
+    get_strategy_category,
+    get_strategy_guide,
+)
 from app.engines.strategy_arena.models import (
     BUILTIN_UPGRADES,
     EMOTION_CAP_MAP,
@@ -35,6 +41,7 @@ __all__ = [
     "MarketHistoryBundle",
     "STRATEGY_BY_ID",
     "STRATEGY_CATALOG",
+    "STRATEGY_CATEGORIES",
     "STRATEGY_EVALUATORS",
     "_candidate_mutations_for_strategy",
     "backtest_strategy_params",
@@ -42,5 +49,8 @@ __all__ = [
     "compute_pick_outcome",
     "derive_emotion_stage_from_pulse",
     "evaluate_strategy_on_date",
+    "format_active_params_thresholds",
+    "get_strategy_category",
+    "get_strategy_guide",
     "simulate_dual_track_metrics",
 ]

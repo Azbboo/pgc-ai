@@ -4,8 +4,8 @@ import type { ApiAccountMembershipResponse } from "@pgc-ai/api-contract";
 import { Gauge, Info, Loader2, ShieldAlert, Sparkles } from "lucide-react";
 
 const QUOTA_LABELS: Record<string, string> = {
-  ai_calls_per_hour: "每小时 AI 副驾驶次数",
-  ai_calls_per_day: "每日 AI 副驾驶次数",
+  ai_calls_per_hour: "每小时 AI 算力点",
+  ai_calls_per_day: "每日 AI 算力点",
   max_monitor_rules: "实时盯盘规则数量",
   max_watchlist: "个人自选股收藏数",
   research_pool_monthly: "月度选股研选池入池数",
@@ -49,15 +49,15 @@ export function QuotaUsageTab({
   const rows: QuotaRowSpec[] = [
     {
       key: "ai_calls_per_hour",
-      label: "每小时 AI 副驾驶调用",
-      unit: "次",
+      label: "每小时 AI 算力点",
+      unit: "点",
       used: safeInt(usage.ai_calls_hour_used),
       limit: safeInt(quotas.ai_calls_per_hour, 15),
     },
     {
       key: "ai_calls_per_day",
-      label: "每日 AI 副驾驶调用",
-      unit: "次",
+      label: "每日 AI 算力点",
+      unit: "点",
       used: safeInt(usage.ai_calls_day_used),
       limit: safeInt(quotas.ai_calls_per_day, 60),
     },
@@ -118,12 +118,14 @@ export function QuotaUsageTab({
       )}
 
       <section className="panel-card p-4">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Gauge className="h-4 w-4 text-optic" />
             <h3 className="text-sm font-bold text-ink1">各项功能额度与实时用量</h3>
           </div>
-          <span className="text-[11px] text-ink2">按当前生效套餐与专项额度合并计算</span>
+          <span className="text-[11px] text-ink2">
+            诊股/复盘 1点 · 剪报识图/图谱 2点 · 参谋对话 3点 · 深度调研 5点（未调用大模型或失败自动退还）
+          </span>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

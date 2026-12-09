@@ -5,11 +5,11 @@ import { fmtPct } from "@/lib/formatters";
 import type {
   FirstBoardBrokenAlertItem,
   StrategyArenaLiveStatus,
-  StrategyId,
+  StrategyArenaSelectionId,
 } from "@/types/terminal";
 
 interface FirstBoardLiveStripProps {
-  strategyId: StrategyId;
+  strategyId: StrategyArenaSelectionId;
   tradeDate: string;
   liveStatus?: StrategyArenaLiveStatus;
   brokenAlerts?: FirstBoardBrokenAlertItem[];

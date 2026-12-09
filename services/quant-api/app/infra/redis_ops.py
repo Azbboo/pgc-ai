@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 from app.infra.redis_keys import (
     CONTROL_EVENTS_CHANNEL,
     PRESENCE_ONLINE_KEY,
+    ai_budget_cost_day_key,
+    ai_budget_tokens_day_key,
     entitlement_cache_key,
     revoked_sid_key,
     session_token_version_key,
@@ -51,6 +53,8 @@ _DUAL_QUOTA_CONSUME_LUA = """
 local hk, dk = KEYS[1], KEYS[2]
 local h_lim, d_lim = tonumber(ARGV[1]), tonumber(ARGV[2])
 local h_win, d_win = tonumber(ARGV[3]), tonumber(ARGV[4])
+local units = tonumber(ARGV[5]) or 1
+if units < 1 then units = 1 end
 local h_cur = tonumber(redis.call('GET', hk) or '0') or 0
 local h_ttl = tonumber(redis.call('TTL', hk)) or -2
 if h_ttl == -1 then
@@ -59,7 +63,7 @@ if h_ttl == -1 then
 elseif h_ttl < 0 then
     h_ttl = h_win
 end
-if h_cur >= h_lim then return {0, 'hour', h_cur, h_ttl, 0, d_win} end
+if (h_cur + units) > h_lim then return {0, 'hour', h_cur, h_ttl, 0, d_win} end
 local d_cur = tonumber(redis.call('GET', dk) or '0') or 0
 local d_ttl = tonumber(redis.call('TTL', dk)) or -2
 if d_ttl == -1 then
@@ -68,18 +72,35 @@ if d_ttl == -1 then
 elseif d_ttl < 0 then
     d_ttl = d_win
 end
-if d_cur >= d_lim then return {0, 'day', h_cur, h_ttl, d_cur, d_ttl} end
-local h_new = redis.call('INCR', hk)
-if h_new == 1 or tonumber(redis.call('TTL', hk)) < 0 then
+if (d_cur + units) > d_lim then return {0, 'day', h_cur, h_ttl, d_cur, d_ttl} end
+local h_new = redis.call('INCRBY', hk, units)
+if h_new == units or tonumber(redis.call('TTL', hk)) < 0 then
     redis.call('EXPIRE', hk, h_win)
     h_ttl = h_win
 end
-local d_new = redis.call('INCR', dk)
-if d_new == 1 or tonumber(redis.call('TTL', dk)) < 0 then
+local d_new = redis.call('INCRBY', dk, units)
+if d_new == units or tonumber(redis.call('TTL', dk)) < 0 then
     redis.call('EXPIRE', dk, d_win)
     d_ttl = d_win
 end
 return {1, '', h_new, h_ttl, d_new, d_ttl}
+"""
+
+_DUAL_QUOTA_REFUND_LUA = """
+local hk, dk = KEYS[1], KEYS[2]
+local units = tonumber(ARGV[1]) or 1
+if units < 1 then return 0 end
+for _, k in ipairs({hk, dk}) do
+    local cur = tonumber(redis.call('GET', k) or '0') or 0
+    if cur > 0 then
+        if cur <= units then
+            redis.call('SET', k, 0, 'KEEPTTL')
+        else
+            redis.call('DECRBY', k, units)
+        end
+    end
+end
+return 1
 """
 
 
@@ -349,8 +370,16 @@ class RedisSecurityOpsMixin:
         *,
         hour_window: int = 3600,
         day_window: int = 86400,
+        units: int = 1,
     ) -> tuple[bool, int, int, str]:
-        """Atomically check & consume 1 unit across hour + day buckets without burning one if the other rejects."""
+        """Atomically check & consume `units` across hour + day buckets without burning one if the other rejects."""
+        cost = max(0, int(units))
+        if cost == 0:
+            h_used, h_ttl = self.get_quota_usage(hour_key)
+            d_used, d_ttl = self.get_quota_usage(day_key)
+            rem = min(max(0, hour_limit - h_used), max(0, day_limit - d_used))
+            rst = min(h_ttl or hour_window, d_ttl or day_window)
+            return True, rem, max(1, rst), ""
         if hour_limit <= 0:
             return False, 0, max(1, hour_window), "hour"
         if day_limit <= 0:
@@ -369,6 +398,7 @@ class RedisSecurityOpsMixin:
                     str(int(day_limit)),
                     str(h_win),
                     str(d_win),
+                    str(cost),
                 )
                 if isinstance(res, list | tuple) and len(res) >= 6:
                     allowed = bool(int(res[0]))
@@ -394,20 +424,105 @@ class RedisSecurityOpsMixin:
                 d_exp = now + day_window
                 d_cnt = 0
 
-            if h_cnt + 1 > hour_limit:
+            if h_cnt + cost > hour_limit:
                 self._mem_quotas[hour_key] = (h_exp, h_cnt)
                 return False, 0, max(1, int(h_exp - now)), "hour"
-            if d_cnt + 1 > day_limit:
+            if d_cnt + cost > day_limit:
                 self._mem_quotas[day_key] = (d_exp, d_cnt)
                 return False, 0, max(1, int(d_exp - now)), "day"
 
-            h_cnt += 1
-            d_cnt += 1
+            h_cnt += cost
+            d_cnt += cost
             self._mem_quotas[hour_key] = (h_exp, h_cnt)
             self._mem_quotas[day_key] = (d_exp, d_cnt)
             rem = min(max(0, hour_limit - h_cnt), max(0, day_limit - d_cnt))
             reset_s = max(1, min(int(h_exp - now), int(d_exp - now)))
             return True, rem, reset_s, ""
+
+    def refund_dual_quota(self, hour_key: str, day_key: str, *, units: int = 1) -> None:
+        """Best-effort refund of previously reserved `units` across hour + day buckets."""
+        amt = max(0, int(units))
+        if amt <= 0:
+            return
+        if self._sync_client is not None:
+            try:
+                self._sync_client.eval(_DUAL_QUOTA_REFUND_LUA, 2, hour_key, day_key, str(amt))
+                return
+            except Exception:
+                pass
+        now = time.time()
+        with self._mem_lock:
+            for k in (hour_key, day_key):
+                entry = self._mem_quotas.get(k)
+                if entry and now < entry[0]:
+                    self._mem_quotas[k] = (entry[0], max(0, entry[1] - amt))
+
+    def record_ai_budget_spend(
+        self,
+        day_iso: str,
+        *,
+        cost_cny: float,
+        total_tokens: int,
+    ) -> tuple[float, int]:
+        """Atomically increment daily sitewide AI spend (milli-CNY) and token counter."""
+        cost_milli = max(0, int(round(max(0.0, float(cost_cny)) * 1000.0)))
+        toks = max(0, int(total_tokens))
+        c_key = ai_budget_cost_day_key(day_iso)
+        t_key = ai_budget_tokens_day_key(day_iso)
+        ttl_s = 172800
+
+        if self._sync_client is not None:
+            try:
+                pipe = self._sync_client.pipeline()
+                if cost_milli > 0:
+                    pipe.incrby(c_key, cost_milli)
+                    pipe.expire(c_key, ttl_s)
+                else:
+                    pipe.get(c_key)
+                if toks > 0:
+                    pipe.incrby(t_key, toks)
+                    pipe.expire(t_key, ttl_s)
+                else:
+                    pipe.get(t_key)
+                res = pipe.execute()
+                cur_milli = int(res[0] or 0)
+                cur_toks = int(res[2] if cost_milli > 0 else res[1] or 0)
+                return round(cur_milli / 1000.0, 4), cur_toks
+            except Exception:
+                pass
+
+        now = time.time()
+        with self._mem_lock:
+            c_exp, c_val = self._mem_quotas.get(c_key, (0.0, 0))
+            if now >= c_exp:
+                c_exp, c_val = now + ttl_s, 0
+            c_val += cost_milli
+            self._mem_quotas[c_key] = (c_exp, c_val)
+
+            t_exp, t_val = self._mem_quotas.get(t_key, (0.0, 0))
+            if now >= t_exp:
+                t_exp, t_val = now + ttl_s, 0
+            t_val += toks
+            self._mem_quotas[t_key] = (t_exp, t_val)
+            return round(c_val / 1000.0, 4), int(t_val)
+
+    def get_ai_budget_spend(self, day_iso: str) -> tuple[float, int]:
+        """Return `(spent_cny, spent_tokens)` for UTC `day_iso`."""
+        c_key = ai_budget_cost_day_key(day_iso)
+        t_key = ai_budget_tokens_day_key(day_iso)
+        if self._sync_client is not None:
+            try:
+                c_raw, t_raw = self._sync_client.mget(c_key, t_key)
+                return round((int(c_raw or 0)) / 1000.0, 4), int(t_raw or 0)
+            except Exception:
+                pass
+        now = time.time()
+        with self._mem_lock:
+            c_entry = self._mem_quotas.get(c_key)
+            t_entry = self._mem_quotas.get(t_key)
+            c_val = c_entry[1] if (c_entry and now < c_entry[0]) else 0
+            t_val = t_entry[1] if (t_entry and now < t_entry[0]) else 0
+            return round(c_val / 1000.0, 4), int(t_val)
 
     # --- Auth Cache, Revoked Session Blacklist, Entitlement Cache & Control Pub/Sub ---
     def get_auth_cache(self, user_id: str) -> dict[str, Any] | None:

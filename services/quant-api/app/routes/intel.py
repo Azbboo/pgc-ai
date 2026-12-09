@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
 from app.domains.audit.logger import extract_client_context, write_audit_log
+from app.domains.copilot.service import enforce_copilot_quota
 from app.domains.intel.follow_service import (
     delete_follow,
     get_follows_feed,
@@ -38,6 +39,7 @@ from app.services.intel_service import (
     sync_intraday_intel,
     sync_postmarket_intel,
 )
+from app.services.llm_config_service import _resolve_llm_effective
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/intel", tags=["intel"])
@@ -152,6 +154,7 @@ def intel_manual_refresh(
 @router.post("/clips/parse")
 async def intel_parse_clip(
     body: ClipParseRequest,
+    request: Request = None,  # type: ignore[assignment]
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -166,6 +169,9 @@ async def intel_parse_clip(
             role=user.role,
             item_label="复盘剪报",
         )
+        _, _, api_key = _resolve_llm_effective(settings, db=db)
+        if bool(api_key) or bool((body.image_base64 or "").strip()):
+            enforce_copilot_quota(request, user, settings, db=db, agent_role="clip_parser")
         try:
             return await parse_and_save_clip(
                 db,

@@ -9,13 +9,12 @@ import uuid
 from datetime import date
 from typing import Any
 
-import certifi
-import httpx
 from fastapi import HTTPException
 
 from app.config import Settings, get_settings
-from app.domains.admin.ai_usage_service import record_ai_usage_event
 from app.domains.audit.logger import write_audit_log
+from app.domains.copilot.llm_gateway import call_openai_chat_metered, pop_last_llm_usage, reset_last_llm_usage
+from app.domains.copilot.metering import finalize_ai_usage
 from app.domains.copilot.us_options_context import (
     build_us_options_context,
     format_us_analyze_prompt_context,
@@ -81,29 +80,18 @@ async def _call_llm_json(
 ) -> str | None:
     """Call OpenAI-compatible Chat Completions endpoint cleanly; returns raw string or None."""
     base_url, model, api_key = _resolve_llm_effective(settings, db=db)
-    if not api_key:
-        return None
-    url = f"{base_url}/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    payload = {
-        "model": model,
-        "temperature": 0.3,
-        "messages": [
+    text, _p, _c = await call_openai_chat_metered(
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+        messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
-    }
-    try:
-        async with httpx.AsyncClient(timeout=28.0, verify=certifi.where()) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            if resp.status_code != 200:
-                return None
-            choices = resp.json().get("choices") or []
-            if choices:
-                return str(choices[0].get("message", {}).get("content") or "").strip() or None
-    except Exception:
-        return None
-    return None
+        temperature=0.3,
+        timeout=28.0,
+    )
+    return text
 
 
 def _quant_analyze_fallback(ctx: dict[str, Any], question: str) -> str:
@@ -339,19 +327,30 @@ async def run_us_copilot_analyze(
             f"用户提问：{question}\n"
             f"请输出结构清晰、简洁实战的中文期权结构分析（明确立场/执行区间/失效条件/GEX与隐波风险）："
         )
+        reset_last_llm_usage()
         llm_reply = await _call_llm_json(_SYSTEM_US_OPTIONS_PROMPT, user_prompt, cfg, db=db)
         if llm_reply and not _contains_forbidden_terms(llm_reply):
             analysis = llm_reply
             engine_mode = "大模型"
+            p_tok, c_tok = pop_last_llm_usage(
+                prompt_chars=len(_SYSTEM_US_OPTIONS_PROMPT) + len(user_prompt),
+                completion_chars=len(llm_reply),
+            )
         else:
             analysis = fallback
             engine_mode = "内置量化策略引擎"
+            p_tok, c_tok = 0, 0
 
         _save_agent_pair(db, user_id, "us_options_copilot", sym, question, analysis, market="US", asset_class="OPTION")
         latency_ms = int((time.perf_counter() - t0) * 1000)
         write_audit_log(db, category="user_action", action="us_copilot_analyze", actor_user_id=user_id or None, resource_type="us_copilot", resource_id=sym, latency_ms=latency_ms, detail={"engine": engine_mode})
-        model_name = _resolve_llm_effective(cfg, db=db)[1] if engine_mode == "大模型" else ""
-        record_ai_usage_event(db, user_id=user_id or None, agent_role="us_options_copilot", symbol=sym, engine_mode=engine_mode, model_name=model_name, status="OK", latency_ms=latency_ms)
+        llm_used = engine_mode == "大模型"
+        model_name = _resolve_llm_effective(cfg, db=db)[1] if llm_used else ""
+        finalize_ai_usage(
+            db, agent_role="us_options_copilot", user_id=user_id or None, symbol=sym,
+            llm_used=llm_used, model_name=model_name, engine_mode=engine_mode,
+            prompt_tokens=p_tok, completion_tokens=c_tok, status_str="OK", latency_ms=latency_ms, settings=cfg,
+        )
         return {
             "agent": "美股期权结构副驾驶",
             "underlying": sym,
@@ -363,7 +362,11 @@ async def run_us_copilot_analyze(
             "context": ctx,
         }
     except Exception:
-        record_ai_usage_event(db, user_id=user_id or None, agent_role="us_options_copilot", symbol=sym, engine_mode="内置量化策略引擎", status="ERROR", latency_ms=int((time.perf_counter() - t0) * 1000))
+        finalize_ai_usage(
+            db, agent_role="us_options_copilot", user_id=user_id or None, symbol=sym,
+            llm_used=False, engine_mode="内置量化策略引擎", status_str="ERROR",
+            latency_ms=int((time.perf_counter() - t0) * 1000), settings=cfg,
+        )
         raise
 
 
@@ -416,7 +419,9 @@ async def run_us_copilot_strategy_draft(
             f"strike, expiration, dte, quantity, contracts, entry_price, ref_price, iv)。\n"
             f"{format_us_draft_prompt_context(ctx, chain, budget)}"
         )
+        reset_last_llm_usage()
         raw_llm = await _call_llm_json(_SYSTEM_US_OPTIONS_PROMPT, draft_prompt, cfg, db=db)
+        p_tok, c_tok = 0, 0
         if raw_llm:
             try:
                 parsed = json.loads(_strip_code_fence(raw_llm))
@@ -424,6 +429,10 @@ async def run_us_copilot_strategy_draft(
                 if _validate_draft_legs(candidate, sym) and not _draft_has_forbidden_terms(candidate):
                     draft = candidate.model_copy(update={"engine_mode": "大模型"})
                     engine_mode = "大模型"
+                    p_tok, c_tok = pop_last_llm_usage(
+                        prompt_chars=len(_SYSTEM_US_OPTIONS_PROMPT) + len(draft_prompt),
+                        completion_chars=len(raw_llm),
+                    )
             except Exception:
                 draft = None
 
@@ -433,9 +442,18 @@ async def run_us_copilot_strategy_draft(
         _save_agent_pair(db, user_id, "us_options_draft", sym, prompt, f"{draft.strategy_name}（{draft.strategy_type}）：{draft.rationale}", market="US", asset_class="OPTION")
         latency_ms = int((time.perf_counter() - t0) * 1000)
         write_audit_log(db, category="user_action", action="us_copilot_strategy_draft", actor_user_id=user_id or None, resource_type="us_copilot", resource_id=sym, latency_ms=latency_ms, detail={"engine": engine_mode, "strategy_type": draft.strategy_type, "legs": len(draft.legs)})
-        model_name = _resolve_llm_effective(cfg, db=db)[1] if engine_mode == "大模型" else ""
-        record_ai_usage_event(db, user_id=user_id or None, agent_role="us_options_draft", symbol=sym, engine_mode=engine_mode, model_name=model_name, status="OK", latency_ms=latency_ms)
+        llm_used = engine_mode == "大模型"
+        model_name = _resolve_llm_effective(cfg, db=db)[1] if llm_used else ""
+        finalize_ai_usage(
+            db, agent_role="us_options_draft", user_id=user_id or None, symbol=sym,
+            llm_used=llm_used, model_name=model_name, engine_mode=engine_mode,
+            prompt_tokens=p_tok, completion_tokens=c_tok, status_str="OK", latency_ms=latency_ms, settings=cfg,
+        )
         return draft
     except Exception:
-        record_ai_usage_event(db, user_id=user_id or None, agent_role="us_options_draft", symbol=sym, engine_mode="内置量化策略引擎", status="ERROR", latency_ms=int((time.perf_counter() - t0) * 1000))
+        finalize_ai_usage(
+            db, agent_role="us_options_draft", user_id=user_id or None, symbol=sym,
+            llm_used=False, engine_mode="内置量化策略引擎", status_str="ERROR",
+            latency_ms=int((time.perf_counter() - t0) * 1000), settings=cfg,
+        )
         raise

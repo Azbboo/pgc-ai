@@ -16,6 +16,7 @@ import time
 from typing import Any
 
 from app.config import Settings, get_settings
+from app.domains.copilot.llm_gateway import pop_last_llm_usage, reset_last_llm_usage
 from app.domains.review.panoramic.anatomy_specs import AnatomyTrackSpec
 from app.domains.review.panoramic.custom_tracks_store import (
     build_a_share_lookup,
@@ -502,8 +503,13 @@ async def generate_dynamic_track_draft(
                 else "请挑选你高度确信的真实 A 股上市标的（准确填写简称与代码），系统将逐只向实盘标的库反查验真。"
             )
         )
+        reset_last_llm_usage()
         raw_reply = await _call_openai_compat_llm(_FACTORY_SYSTEM_PROMPT, user_prompt, cfg, db=db)
         if raw_reply:
+            p_tok, c_tok = pop_last_llm_usage(
+                prompt_chars=len(_FACTORY_SYSTEM_PROMPT) + len(user_prompt),
+                completion_chars=len(raw_reply),
+            )
             parsed = _extract_json_object(raw_reply)
             if parsed and isinstance(parsed.get("parts"), list) and parsed["parts"]:
                 if preferred_kind in ("macro_flow", "geo_map"):
@@ -520,17 +526,12 @@ async def generate_dynamic_track_draft(
                     discarded_names = disc
                     engine = f"大模型 ({resolved_model})"
                     _record_agent_usage(
-                        db,
-                        user_id,
-                        "atlas_factory",
-                        clean_concept,
-                        "大模型",
-                        "OK",
-                        t0,
-                        cfg,
+                        db, user_id, "atlas_factory", clean_concept, "大模型", "OK", t0, cfg,
+                        prompt_tokens=p_tok, completion_tokens=c_tok,
                     )
 
     if draft is None:
+        _record_agent_usage(db, user_id, "atlas_factory", clean_concept, "量化规则视图", "OK", t0, cfg)
         draft = _build_quant_fallback_draft(
             db,
             concept_name=clean_concept,

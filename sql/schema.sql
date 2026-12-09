@@ -771,6 +771,11 @@ CREATE TABLE IF NOT EXISTS ai_usage_events (
     model_name VARCHAR(80) NOT NULL DEFAULT '',
     status VARCHAR(24) NOT NULL DEFAULT 'OK',
     latency_ms INTEGER,
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens INTEGER NOT NULL DEFAULT 0,
+    credits_charged INTEGER NOT NULL DEFAULT 0,
+    est_cost_cny DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS ix_ai_usage_events_created ON ai_usage_events (created_at);

@@ -769,11 +769,21 @@
             "title": "Avg Latency Ms",
             "type": "number"
           },
+          "budget_status": {
+            "$ref": "#/components/schemas/AiDailyBudgetStatus"
+          },
           "by_engine": {
             "items": {
               "$ref": "#/components/schemas/AiUsageEngineBreakdown"
             },
             "title": "By Engine",
+            "type": "array"
+          },
+          "by_model": {
+            "items": {
+              "$ref": "#/components/schemas/AiUsageModelBreakdown"
+            },
+            "title": "By Model",
             "type": "array"
           },
           "by_role": {
@@ -830,6 +840,31 @@
           "total_calls": {
             "default": 0,
             "title": "Total Calls",
+            "type": "integer"
+          },
+          "total_completion_tokens": {
+            "default": 0,
+            "title": "Total Completion Tokens",
+            "type": "integer"
+          },
+          "total_credits_charged": {
+            "default": 0,
+            "title": "Total Credits Charged",
+            "type": "integer"
+          },
+          "total_est_cost_cny": {
+            "default": 0.0,
+            "title": "Total Est Cost Cny",
+            "type": "number"
+          },
+          "total_prompt_tokens": {
+            "default": 0,
+            "title": "Total Prompt Tokens",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "default": 0,
+            "title": "Total Tokens",
             "type": "integer"
           }
         },
@@ -2346,8 +2381,152 @@
         "title": "AgentConfigResponse",
         "type": "object"
       },
+      "AiDailyBudgetStatus": {
+        "properties": {
+          "daily_budget_cny": {
+            "default": 50.0,
+            "title": "Daily Budget Cny",
+            "type": "number"
+          },
+          "date": {
+            "default": "",
+            "title": "Date",
+            "type": "string"
+          },
+          "soft_warn_ratio": {
+            "default": 0.8,
+            "title": "Soft Warn Ratio",
+            "type": "number"
+          },
+          "spent_cny": {
+            "default": 0.0,
+            "title": "Spent Cny",
+            "type": "number"
+          },
+          "spent_tokens": {
+            "default": 0,
+            "title": "Spent Tokens",
+            "type": "integer"
+          },
+          "state": {
+            "default": "NORMAL",
+            "enum": [
+              "NORMAL",
+              "SOFT_WARN",
+              "HARD_STOP"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "usage_ratio": {
+            "default": 0.0,
+            "title": "Usage Ratio",
+            "type": "number"
+          }
+        },
+        "title": "AiDailyBudgetStatus",
+        "type": "object"
+      },
+      "AiMeteringPolicyResponse": {
+        "properties": {
+          "budget_status": {
+            "$ref": "#/components/schemas/AiDailyBudgetStatus"
+          },
+          "credit_weights": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Credit Weights",
+            "type": "object"
+          },
+          "daily_budget_cny": {
+            "default": 50.0,
+            "title": "Daily Budget Cny",
+            "type": "number"
+          },
+          "model_pricing_cny_per_1m": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelPriceSpec"
+            },
+            "title": "Model Pricing Cny Per 1M",
+            "type": "object"
+          },
+          "soft_warn_ratio": {
+            "default": 0.8,
+            "title": "Soft Warn Ratio",
+            "type": "number"
+          }
+        },
+        "title": "AiMeteringPolicyResponse",
+        "type": "object"
+      },
+      "AiMeteringPolicyUpdateRequest": {
+        "properties": {
+          "credit_weights": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Weights"
+          },
+          "daily_budget_cny": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Budget Cny"
+          },
+          "model_pricing_cny_per_1m": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ModelPriceSpec"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Pricing Cny Per 1M"
+          },
+          "soft_warn_ratio": {
+            "anyOf": [
+              {
+                "maximum": 0.99,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Soft Warn Ratio"
+          }
+        },
+        "title": "AiMeteringPolicyUpdateRequest",
+        "type": "object"
+      },
       "AiUsageDailyPoint": {
         "properties": {
+          "credits": {
+            "default": 0,
+            "title": "Credits",
+            "type": "integer"
+          },
           "date": {
             "title": "Date",
             "type": "string"
@@ -2356,6 +2535,11 @@
             "default": 0,
             "title": "Error",
             "type": "integer"
+          },
+          "est_cost_cny": {
+            "default": 0.0,
+            "title": "Est Cost Cny",
+            "type": "number"
           },
           "fallback_calls": {
             "default": 0,
@@ -2375,6 +2559,11 @@
           "rate_limited": {
             "default": 0,
             "title": "Rate Limited",
+            "type": "integer"
+          },
+          "tokens": {
+            "default": 0,
+            "title": "Tokens",
             "type": "integer"
           },
           "total": {
@@ -2417,6 +2606,39 @@
         "title": "AiUsageEngineBreakdown",
         "type": "object"
       },
+      "AiUsageModelBreakdown": {
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "est_cost_cny": {
+            "default": 0.0,
+            "title": "Est Cost Cny",
+            "type": "number"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "share_pct": {
+            "default": 0.0,
+            "title": "Share Pct",
+            "type": "number"
+          },
+          "total_tokens": {
+            "default": 0,
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model_name"
+        ],
+        "title": "AiUsageModelBreakdown",
+        "type": "object"
+      },
       "AiUsageRoleBreakdown": {
         "properties": {
           "agent_role": {
@@ -2428,10 +2650,20 @@
             "title": "Count",
             "type": "integer"
           },
+          "credits": {
+            "default": 0,
+            "title": "Credits",
+            "type": "integer"
+          },
           "error_count": {
             "default": 0,
             "title": "Error Count",
             "type": "integer"
+          },
+          "est_cost_cny": {
+            "default": 0.0,
+            "title": "Est Cost Cny",
+            "type": "number"
           },
           "label": {
             "title": "Label",
@@ -2451,6 +2683,11 @@
             "default": 0.0,
             "title": "Share Pct",
             "type": "number"
+          },
+          "tokens": {
+            "default": 0,
+            "title": "Tokens",
+            "type": "integer"
           }
         },
         "required": [
@@ -2467,9 +2704,19 @@
             "title": "Avg Latency Ms",
             "type": "number"
           },
+          "credits_charged": {
+            "default": 0,
+            "title": "Credits Charged",
+            "type": "integer"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "est_cost_cny": {
+            "default": 0.0,
+            "title": "Est Cost Cny",
+            "type": "number"
           },
           "last_call_at": {
             "anyOf": [
@@ -2500,6 +2747,11 @@
           "total_calls": {
             "default": 0,
             "title": "Total Calls",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "default": 0,
+            "title": "Total Tokens",
             "type": "integer"
           },
           "user_id": {
@@ -4174,6 +4426,26 @@
           "query"
         ],
         "title": "MissionRunRequest",
+        "type": "object"
+      },
+      "ModelPriceSpec": {
+        "properties": {
+          "input": {
+            "default": 2.0,
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Input",
+            "type": "number"
+          },
+          "output": {
+            "default": 8.0,
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Output",
+            "type": "number"
+          }
+        },
+        "title": "ModelPriceSpec",
         "type": "object"
       },
       "OptionStrategyDraft": {
@@ -8488,6 +8760,76 @@
         "summary": "Delete Session",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/api/v1/admin/ai-metering/policy": {
+      "get": {
+        "operationId": "admin_get_ai_metering_policy_api_v1_admin_ai_metering_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiMeteringPolicyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Get Ai Metering Policy",
+        "tags": [
+          "admin-ops"
+        ]
+      },
+      "put": {
+        "operationId": "admin_put_ai_metering_policy_api_v1_admin_ai_metering_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiMeteringPolicyUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiMeteringPolicyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Put Ai Metering Policy",
+        "tags": [
+          "admin-ops"
         ]
       }
     },

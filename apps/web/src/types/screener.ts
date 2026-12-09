@@ -136,6 +136,46 @@ export type StrategyId =
   | "r03_leader_relay"
   | "r09_anti_nuke";
 
+export type StrategyArenaSelectionId = StrategyId | "resonance";
+
+export interface StrategyThresholdItem {
+  label: string;
+  value: string;
+}
+
+export interface StrategyGuideSpec {
+  category: string;
+  category_label: string;
+  core_logic: string;
+  best_stage_note: string;
+  entry_discipline: string;
+  risk_warnings: string[];
+  exit_discipline: string;
+  thresholds: StrategyThresholdItem[];
+}
+
+export interface StrategyCategoryMeta {
+  key: string;
+  label: string;
+  order: number;
+  default_collapsed: boolean;
+}
+
+export interface MatchedStrategyBadge {
+  strategy_id: StrategyId;
+  short_name: string;
+  name: string;
+  score: number;
+  grade: "S" | "A" | "B";
+  signal_tag: string;
+}
+
+export interface StrategyResonanceSummary {
+  count: number;
+  eligible_strategy_count: number;
+  excluded_strategy_count: number;
+}
+
 export interface StrategyQuadrantSpec {
   x_label: string;
   y_label: string;
@@ -149,6 +189,11 @@ export interface StrategyArenaSummaryItem {
   name: string;
   short_name: string;
   tagline: string;
+  category?: string;
+  category_label?: string;
+  category_order?: number;
+  today_hit_count?: number;
+  stage_blocked?: boolean;
   version_id: string;
   version_tag: string;
   suitability: string;
@@ -181,6 +226,8 @@ export interface StrategyArenaPickItem {
   sector_zt_count: number;
   signal_tag: string;
   reason_brief: string;
+  hit_strategy_count?: number;
+  matched_strategies?: MatchedStrategyBadge[];
   quadrant: {
     x: number;
     y: number;
@@ -242,14 +289,17 @@ export interface StrategyArenaPayload {
   broken_alerts?: FirstBoardBrokenAlertItem[];
   pending_proposals: number;
   selected_strategy: {
-    strategy_id: StrategyId;
+    strategy_id: StrategyArenaSelectionId;
     name: string;
     short_name: string;
     tagline: string;
     best_stages: EmotionStageKey[];
     quadrant: StrategyQuadrantSpec;
+    guide?: StrategyGuideSpec;
   };
   active_params: Record<string, unknown>;
+  categories?: StrategyCategoryMeta[];
+  resonance_summary?: StrategyResonanceSummary;
   strategies: StrategyArenaSummaryItem[];
   items: StrategyArenaPickItem[];
 }

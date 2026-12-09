@@ -79,6 +79,44 @@ __all__ = [
     "user_auth_cache_key",
 ]
 
+_SINGLE_QUOTA_CONSUME_LUA = """
+local k = KEYS[1]
+local lim = tonumber(ARGV[1])
+local win = tonumber(ARGV[2])
+local units = tonumber(ARGV[3]) or 1
+if units < 1 then units = 1 end
+local cur = tonumber(redis.call('GET', k) or '0') or 0
+local ttl = tonumber(redis.call('TTL', k)) or -2
+if ttl == -1 then
+    redis.call('EXPIRE', k, win)
+    ttl = win
+elseif ttl < 0 then
+    ttl = win
+end
+if (cur + units) > lim then
+    return {0, math.max(0, lim - cur), math.max(1, ttl)}
+end
+local nxt = redis.call('INCRBY', k, units)
+if nxt == units or tonumber(redis.call('TTL', k)) < 0 then
+    redis.call('EXPIRE', k, win)
+    ttl = win
+end
+return {1, math.max(0, lim - nxt), math.max(1, ttl)}
+"""
+
+_SINGLE_QUOTA_REFUND_LUA = """
+local k = KEYS[1]
+local units = tonumber(ARGV[1]) or 1
+if units < 1 then return 0 end
+local cur = tonumber(redis.call('GET', k) or '0') or 0
+if cur <= 0 then return 0 end
+if cur <= units then
+    redis.call('SET', k, 0, 'KEEPTTL')
+    return 0
+end
+return redis.call('DECRBY', k, units)
+"""
+
 
 class RedisRuntime(RedisSecurityOpsMixin):
     """Unified Redis / in-memory runtime providing cache, Single-Flight, quota, and Pub/Sub."""
@@ -324,24 +362,28 @@ class RedisRuntime(RedisSecurityOpsMixin):
         *,
         limit: int,
         window_seconds: int = 3600,
+        units: int = 1,
     ) -> tuple[bool, int, int]:
-        """Consume 1 unit from `bucket_key`. Returns (allowed, remaining, reset_seconds)."""
+        """Atomically check & consume `units` from `bucket_key`. Returns (allowed, remaining, reset_seconds)."""
+        cost = max(0, int(units))
+        if cost == 0:
+            used, ttl = self.get_quota_usage(bucket_key)
+            return True, max(0, limit - used), max(1, ttl or window_seconds)
         if limit <= 0:
             return False, 0, window_seconds
 
         if self._sync_client is not None:
             try:
-                pipe = self._sync_client.pipeline()
-                pipe.incr(bucket_key)
-                pipe.ttl(bucket_key)
-                count, ttl = pipe.execute()
-                count_i = int(count)
-                ttl_i = int(ttl)
-                if count_i == 1 or ttl_i < 0:
-                    self._sync_client.expire(bucket_key, window_seconds)
-                    ttl_i = window_seconds
-                allowed = count_i <= limit
-                return allowed, max(0, limit - count_i), max(1, ttl_i)
+                res = self._sync_client.eval(
+                    _SINGLE_QUOTA_CONSUME_LUA,
+                    1,
+                    bucket_key,
+                    str(int(limit)),
+                    str(max(1, int(window_seconds))),
+                    str(cost),
+                )
+                if isinstance(res, list | tuple) and len(res) >= 3:
+                    return bool(int(res[0])), max(0, int(res[1])), max(1, int(res[2]))
             except Exception:
                 pass
 
@@ -351,10 +393,29 @@ class RedisRuntime(RedisSecurityOpsMixin):
             if now >= exp_ts:
                 exp_ts = now + window_seconds
                 cnt = 0
-            cnt += 1
+            if cnt + cost > limit:
+                self._mem_quotas[bucket_key] = (exp_ts, cnt)
+                return False, max(0, limit - cnt), max(1, int(exp_ts - now))
+            cnt += cost
             self._mem_quotas[bucket_key] = (exp_ts, cnt)
-            allowed = cnt <= limit
-            return allowed, max(0, limit - cnt), max(1, int(exp_ts - now))
+            return True, max(0, limit - cnt), max(1, int(exp_ts - now))
+
+    def refund_quota(self, bucket_key: str, *, units: int = 1) -> None:
+        """Best-effort refund of previously reserved `units` into `bucket_key` (clamped at 0)."""
+        amt = max(0, int(units))
+        if amt <= 0:
+            return
+        if self._sync_client is not None:
+            try:
+                self._sync_client.eval(_SINGLE_QUOTA_REFUND_LUA, 1, bucket_key, str(amt))
+                return
+            except Exception:
+                pass
+        now = time.time()
+        with self._mem_lock:
+            entry = self._mem_quotas.get(bucket_key)
+            if entry and now < entry[0]:
+                self._mem_quotas[bucket_key] = (entry[0], max(0, entry[1] - amt))
 
     # --- 4. Pub/Sub Event Bus (Worker -> Multi-Replica WebSocket Fan-Out) ---
     def publish_event(self, payload: dict[str, Any], *, channel: str = INTRADAY_EVENTS_CHANNEL) -> int:

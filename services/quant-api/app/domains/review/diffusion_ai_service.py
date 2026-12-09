@@ -8,6 +8,7 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.domains.audit.logger import write_audit_log
+from app.domains.copilot.llm_gateway import pop_last_llm_usage, reset_last_llm_usage
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.services.agent_service import (
     SYSTEM_TRADER_PROMPT,
@@ -147,7 +148,16 @@ async def run_diffusion_ai_deepdive(
     )
 
     try:
+        reset_last_llm_usage()
         llm_reply = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, cfg, db=db)
+        p_tok, c_tok = (
+            pop_last_llm_usage(
+                prompt_chars=len(SYSTEM_TRADER_PROMPT) + len(user_prompt),
+                completion_chars=len(llm_reply),
+            )
+            if llm_reply
+            else (0, 0)
+        )
         content = llm_reply or fallback
         engine = "大模型" if llm_reply else "量化规则视图"
         write_audit_log(
@@ -160,7 +170,10 @@ async def run_diffusion_ai_deepdive(
             latency_ms=int((time.perf_counter() - t0) * 1000),
             detail={"engine": engine, "trade_date": panoramic.get("trade_date", "")},
         )
-        _record_agent_usage(db, user_id, "reviewer", target_parent["label"], engine, "OK", t0, cfg)
+        _record_agent_usage(
+            db, user_id, "reviewer", target_parent["label"], engine, "OK", t0, cfg,
+            prompt_tokens=p_tok, completion_tokens=c_tok,
+        )
         return {
             "theme_name": target_parent["label"],
             "trade_date": panoramic.get("trade_date", ""),

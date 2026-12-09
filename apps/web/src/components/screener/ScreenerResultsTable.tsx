@@ -217,6 +217,15 @@ export function ScreenerResultsTable({
                           {String(it.factors.seal_status)}
                         </span>
                       )}
+                      {Array.isArray(it.matched_strategies) &&
+                        it.matched_strategies.map((ms) => (
+                          <span
+                            key={ms.strategy_id}
+                            className="inline-block rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-gold"
+                          >
+                            {ms.short_name} · {ms.score.toFixed(0)}
+                          </span>
+                        ))}
                       {Number(it.factors?.sector_break_cnt ?? 0) > 0 && (
                         <span className="font-mono-num inline-block rounded border border-down/40 bg-down/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-down">
                           板块炸{Number(it.factors?.sector_break_cnt)}家

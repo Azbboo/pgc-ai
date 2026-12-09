@@ -68,6 +68,19 @@ def llm_guest_quota_key(client_ip: str) -> str:
     return f"pgc:quota:llm:guest:{clean_ip}"
 
 
+def ai_budget_cost_day_key(day_iso: str) -> str:
+    return f"pgc:ai:budget:cost_milli:{day_iso.strip()}"
+
+
+def ai_budget_tokens_day_key(day_iso: str) -> str:
+    return f"pgc:ai:budget:tokens:{day_iso.strip()}"
+
+
+def ai_fallback_spam_key(identity: str) -> str:
+    clean_id = identity.strip() or "unknown"
+    return f"pgc:ratelimit:ai_fallback:{clean_id}"
+
+
 def login_ratelimit_key(ip: str, username: str) -> str:
     clean_ip = ip.strip() or "unknown"
     clean_user = username.strip().lower() or "anonymous"

@@ -144,7 +144,12 @@ def test_intel_follows_feed_aggregation_and_unread_lifecycle(
 
     now_cn = datetime.now(CN_TZ).replace(tzinfo=None, microsecond=0)
     today_iso = now_cn.strftime("%Y-%m-%d")
-    past_seen = (now_cn - timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S")
+    # Ensure watermark precedes both newer_ts and date-only post-market LHB timestamps (17:30:00)
+    past_seen_dt = min(
+        now_cn - timedelta(hours=3),
+        now_cn.replace(hour=9, minute=0, second=0),
+    )
+    past_seen = past_seen_dt.strftime("%Y-%m-%d %H:%M:%S")
     newer_ts = (now_cn + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
 
     # Follow STOCK + SEAT + KOL

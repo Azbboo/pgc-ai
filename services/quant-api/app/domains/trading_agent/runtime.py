@@ -19,7 +19,11 @@ import certifi
 import httpx
 
 from app.config import Settings
-from app.domains.admin.ai_usage_service import record_ai_usage_event
+from app.domains.copilot.metering import (
+    extract_usage_from_response,
+    finalize_ai_usage,
+    is_current_request_llm_allowed,
+)
 from app.domains.intel.baseline_seed import _latest_db_trade_date
 from app.domains.trading_agent.collector_service import collect_multilayer_intel
 from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
@@ -365,53 +369,69 @@ async def _stream_llm_step(
     tool_calls_acc: dict[int, dict[str, str]] = {}
     content_parts: list[str] = []
     emitted_reasoning_hint = False
+    raw_usage: dict[str, Any] | None = None
+    prompt_chars = sum(len(str(m.get("content") or "")) for m in (payload.get("messages") or []))
 
-    async with client.stream("POST", url, headers=headers, json={**payload, "stream": True}) as resp:
-        if resp.status_code != 200:
-            yield {"kind": "http_error", "status_code": resp.status_code}
-            return
+    for include_usage in (True, False):
+        req_payload = {**payload, "stream": True}
+        if include_usage:
+            req_payload["stream_options"] = {"include_usage": True}
 
-        async for raw_line in resp.aiter_lines():
-            line = raw_line.strip()
-            if not line.startswith("data:"):
-                continue
-            data_str = line[5:].strip()
-            if not data_str or data_str == "[DONE]":
-                if data_str == "[DONE]":
-                    break
-                continue
-            try:
-                chunk = json.loads(data_str)
-            except Exception:
-                continue
+        retry_no_opts = False
+        async with client.stream("POST", url, headers=headers, json=req_payload) as resp:
+            if resp.status_code == 400 and include_usage:
+                retry_no_opts = True
+            elif resp.status_code != 200:
+                yield {"kind": "http_error", "status_code": resp.status_code}
+                return
+            else:
+                async for raw_line in resp.aiter_lines():
+                    line = raw_line.strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if not data_str or data_str == "[DONE]":
+                        if data_str == "[DONE]":
+                            break
+                        continue
+                    try:
+                        chunk = json.loads(data_str)
+                    except Exception:
+                        continue
 
-            choices = chunk.get("choices") or []
-            if not choices:
-                continue
-            delta = choices[0].get("delta") or {}
+                    if isinstance(chunk.get("usage"), dict):
+                        raw_usage = chunk["usage"]
 
-            reasoning_piece = delta.get("reasoning_content")
-            if reasoning_piece and not emitted_reasoning_hint and not content_parts:
-                emitted_reasoning_hint = True
-                yield {"kind": "reasoning_active"}
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
 
-            content_piece = delta.get("content")
-            if content_piece:
-                txt = str(content_piece)
-                content_parts.append(txt)
-                yield {"kind": "delta", "text": txt}
+                    reasoning_piece = delta.get("reasoning_content")
+                    if reasoning_piece and not emitted_reasoning_hint and not content_parts:
+                        emitted_reasoning_hint = True
+                        yield {"kind": "reasoning_active"}
 
-            tc_deltas = delta.get("tool_calls") or []
-            for tc in tc_deltas:
-                idx = int(tc.get("index") or 0)
-                entry = tool_calls_acc.setdefault(idx, {"id": "", "name": "", "arguments": ""})
-                if tc.get("id"):
-                    entry["id"] = str(tc["id"])
-                fn = tc.get("function") or {}
-                if fn.get("name"):
-                    entry["name"] += str(fn["name"])
-                if fn.get("arguments"):
-                    entry["arguments"] += str(fn["arguments"])
+                    content_piece = delta.get("content")
+                    if content_piece:
+                        txt = str(content_piece)
+                        content_parts.append(txt)
+                        yield {"kind": "delta", "text": txt}
+
+                    tc_deltas = delta.get("tool_calls") or []
+                    for tc in tc_deltas:
+                        idx = int(tc.get("index") or 0)
+                        entry = tool_calls_acc.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                        if tc.get("id"):
+                            entry["id"] = str(tc["id"])
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            entry["name"] += str(fn["name"])
+                        if fn.get("arguments"):
+                            entry["arguments"] += str(fn["arguments"])
+        if retry_no_opts:
+            continue
+        break
 
     assembled_tcs = [
         {
@@ -422,10 +442,18 @@ async def _stream_llm_step(
         for _, v in sorted(tool_calls_acc.items())
         if v["name"]
     ]
+    comp_text = "".join(content_parts)
+    p_tok, c_tok, _ = extract_usage_from_response(
+        {"usage": raw_usage} if raw_usage else None,
+        prompt_chars=prompt_chars,
+        completion_chars=len(comp_text) + sum(len(t["function"]["arguments"]) for t in assembled_tcs),
+    )
     yield {
         "kind": "step_complete",
-        "content": "".join(content_parts),
+        "content": comp_text,
         "tool_calls": assembled_tcs,
+        "prompt_tokens": p_tok,
+        "completion_tokens": c_tok,
     }
 
 
@@ -473,6 +501,8 @@ async def stream_trading_advisor_chat(
     proposals_created: list[dict[str, Any]] = []
     matched_picks: list[dict[str, Any]] = []
     matched_catalysts: list[dict[str, Any]] = []
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
 
     if norm_sym:
         yield _sse_pack("status", {"phase": "dossier", "label": f"正在调取 {norm_sym.split('.')[0]} 实时K线、筹码峰与龙虎榜..."})
@@ -562,6 +592,8 @@ async def stream_trading_advisor_chat(
             )
             matched_catalysts = list(funnel.get("catalysts") or [])
             matched_picks = list(funnel.get("picks") or [])
+            total_prompt_tokens += int(funnel.get("prompt_tokens") or 0)
+            total_completion_tokens += int(funnel.get("completion_tokens") or 0)
             tr_pick = {
                 "tool": "screen_catalyst_and_theme_picks",
                 "label": f"已从站内催化与量价漏斗筛出 {len(matched_picks)} 只核心候选股",
@@ -612,7 +644,7 @@ async def stream_trading_advisor_chat(
     engine_mode = "量化规则视图"
     model_tier_used = "ENGINE_B"
 
-    if api_key:
+    if api_key and is_current_request_llm_allowed():
         yield _sse_pack("status", {"phase": "llm", "label": "参谋正在实时推演并输出会诊结论..."})
         await asyncio.sleep(0)
         clean_gate = _format_gate_for_llm(market_gate)
@@ -687,6 +719,8 @@ async def stream_trading_advisor_chat(
                         elif ev["kind"] == "step_complete":
                             step_content = ev["content"]
                             step_tcs = ev["tool_calls"]
+                            total_prompt_tokens += int(ev.get("prompt_tokens") or 0)
+                            total_completion_tokens += int(ev.get("completion_tokens") or 0)
 
                     # Fallback if upstream model endpoint rejects `tools` + `stream` together
                     if step_http_err and tools and _step == 0 and not streamed_any_delta:
@@ -843,15 +877,20 @@ async def stream_trading_advisor_chat(
             now,
         ],
     )
-    record_ai_usage_event(
+    llm_used = model_tier_used != "ENGINE_B"
+    finalize_ai_usage(
         db,
-        user_id=user_id or None,
         agent_role="trading_advisor",
+        user_id=user_id or None,
         symbol=norm_sym,
+        llm_used=llm_used,
+        model_name=model if llm_used else "engine_b",
         engine_mode=engine_mode,
-        model_name=model if model_tier_used != "ENGINE_B" else "engine_b",
-        status="OK",
+        prompt_tokens=total_prompt_tokens if llm_used else 0,
+        completion_tokens=total_completion_tokens if llm_used else 0,
+        status_str="OK",
         latency_ms=latency_ms,
+        settings=settings,
     )
 
     verdict_card = _build_structured_verdict_card(market_gate, stock_dossier, matched_picks)

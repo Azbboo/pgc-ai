@@ -12,17 +12,20 @@ from __future__ import annotations
 
 import json
 import re
-import time
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
-import certifi
-import httpx
+import httpx  # noqa: F401 - preserved for test monkeypatching of funnel_engine.httpx.AsyncClient
 
 from app.config import Settings
 from app.connectors.research_sources.base import RawIntelRecord, evaluate_materiality
-from app.domains.admin.ai_usage_service import record_ai_usage_event
+from app.domains.copilot.llm_gateway import (
+    call_openai_chat_metered,
+    pop_last_llm_usage,
+    reset_last_llm_usage,
+)
+from app.domains.copilot.metering import is_current_request_llm_allowed, should_degrade_llm_for_budget
 from app.domains.intel.baseline_seed import _latest_db_trade_date
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.domains.trading_agent.mapper_service import enrich_item_mappings, map_text_to_atlas_tracks
@@ -601,6 +604,16 @@ async def _optional_llm_refine_picks(
     if not api_key or not picks:
         return "量化规则视图", "ENGINE_B", None, None
 
+    if user_id:
+        if not is_current_request_llm_allowed():
+            return "量化规则视图", "ENGINE_B", None, None
+    else:
+        degraded, _ = should_degrade_llm_for_budget(
+            db, plan_code="vip", is_background=True, settings=settings
+        )
+        if degraded:
+            return "量化规则视图", "ENGINE_B", None, None
+
     compact_picks = [
         {
             "symbol": p["symbol"],
@@ -640,42 +653,28 @@ async def _optional_llm_refine_picks(
         ensure_ascii=False,
     )
 
-    t0 = time.perf_counter()
-    try:
-        async with httpx.AsyncClient(timeout=20.0, verify=certifi.where()) as client:
-            resp = await client.post(
-                f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json={
-                    "model": model,
-                    "temperature": 0.25,
-                    "max_tokens": 900,
-                    "messages": [
-                        {"role": "system", "content": sys_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                },
-            )
-            if resp.status_code != 200:
-                return "量化规则视图", "ENGINE_B", None, None
-            raw_text = str((((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content")) or "")
-    except Exception:
+    raw_text, p_tok, c_tok = await call_openai_chat_metered(
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+        messages=[
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        temperature=0.25,
+        timeout=20.0,
+        bypass_request_guard=(user_id is None),
+    )
+    if not raw_text:
         return "量化规则视图", "ENGINE_B", None, None
 
-    latency_ms = int((time.perf_counter() - t0) * 1000)
     clean = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip())
     m = re.search(r"\{[\s\S]*\}", clean)
     if not m:
-        record_ai_usage_event(
-            db, user_id=user_id, agent_role="intel_funnel", engine_mode="量化规则视图", model_name="", status="FALLBACK", latency_ms=latency_ms
-        )
         return "量化规则视图", "ENGINE_B", None, None
     try:
         parsed = json.loads(m.group(0))
     except Exception:
-        record_ai_usage_event(
-            db, user_id=user_id, agent_role="intel_funnel", engine_mode="量化规则视图", model_name="", status="FALLBACK", latency_ms=latency_ms
-        )
         return "量化规则视图", "ENGINE_B", None, None
 
     by_sym = {p["symbol"]: p for p in picks}
@@ -699,20 +698,8 @@ async def _optional_llm_refine_picks(
     llm_title = str(parsed.get("brief_title") or "").strip()[:120] or None
     llm_summary = str(parsed.get("brief_summary") or "").strip()[:600] or None
     if applied_cnt == 0 and not llm_summary:
-        record_ai_usage_event(
-            db, user_id=user_id, agent_role="intel_funnel", engine_mode="量化规则视图", model_name="", status="FALLBACK", latency_ms=latency_ms
-        )
         return "量化规则视图", "ENGINE_B", None, None
 
-    record_ai_usage_event(
-        db,
-        user_id=user_id,
-        agent_role="intel_funnel",
-        engine_mode=f"大模型({tier})",
-        model_name=model,
-        status="OK",
-        latency_ms=latency_ms,
-    )
     return f"大模型证据链研判({model})", tier.upper(), llm_title, llm_summary
 
 
@@ -771,6 +758,7 @@ async def run_hybrid_funnel(
     picks.sort(key=lambda p: (grade_order.get(p["grade"], 9), -float(p["composite_score"])))
     picks = picks[:max_picks]
 
+    reset_last_llm_usage()
     engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
         db,
         picks,
@@ -779,6 +767,12 @@ async def run_hybrid_funnel(
         tier=model_tier,
         user_id=owner_user_id or None,
         settings=settings,
+    )
+    p_tok, c_tok = pop_last_llm_usage()
+    model_name = (
+        engine_mode[len("大模型证据链研判(") : -1]
+        if engine_mode.startswith("大模型证据链研判(") and engine_mode.endswith(")")
+        else ""
     )
 
     # Persist catalysts & picks
@@ -882,6 +876,9 @@ async def run_hybrid_funnel(
         "picks": picks,
         "engine_mode": engine_mode,
         "model_tier": resolved_tier,
+        "model_name": model_name,
+        "prompt_tokens": p_tok,
+        "completion_tokens": c_tok,
         "brief_title": brief_title,
         "brief_summary": brief_summary,
     }

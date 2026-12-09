@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 import time
 
-from app.domains.admin.ai_usage_service import record_ai_usage_event
+from app.domains.copilot.llm_gateway import pop_last_llm_usage, reset_last_llm_usage
+from app.domains.copilot.metering import (
+    record_background_llm_usage,
+    should_degrade_llm_for_budget,
+)
 from app.services.agent_service import SYSTEM_TRADER_PROMPT, _call_openai_compat_llm, _resolve_llm_effective
 from app.storage.duckdb_client import DuckDBClient
 
@@ -27,6 +31,18 @@ async def polish_top_pending_proposal_with_llm(db: DuckDBClient, *, actor_user_i
     if not top_prop:
         return False
 
+    degraded, _ = should_degrade_llm_for_budget(db, plan_code="vip", is_background=True)
+    if degraded:
+        record_background_llm_usage(
+            db,
+            agent_role="strategy_evolution",
+            symbol=str(top_prop.get("strategy_id") or ""),
+            engine_mode="量化规则视图",
+            status_str="OK",
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+        )
+        return False
+
     structured_facts = {
         "strategy_name": top_prop.get("strategy_name"),
         "title": top_prop.get("title"),
@@ -41,31 +57,36 @@ async def polish_top_pending_proposal_with_llm(db: DuckDBClient, *, actor_user_i
         "（4 句话以内，必须包含：参数改善物理机制、样本外或退潮期潜在过拟合/失效场景、是否建议先入影子观察池）：\n"
         f"{json.dumps(structured_facts, ensure_ascii=False)}"
     )
+    reset_last_llm_usage()
     reviewed = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, prompt, db=db)
     latency_ms = int((time.perf_counter() - t0) * 1000)
     if not reviewed:
-        record_ai_usage_event(
+        record_background_llm_usage(
             db,
-            user_id=actor_user_id,
             agent_role="strategy_evolution",
             symbol=str(top_prop.get("strategy_id") or ""),
             engine_mode="量化规则视图",
-            status="OK",
+            status_str="OK",
             latency_ms=latency_ms,
         )
         return False
+    p_tok, c_tok = pop_last_llm_usage(
+        prompt_chars=len(SYSTEM_TRADER_PROMPT) + len(prompt),
+        completion_chars=len(reviewed),
+    )
     db.execute(
         "UPDATE strategy_evolution_proposals SET diagnosis_text = ?, engine_mode = '大模型归因审查' WHERE proposal_id = ?",
         [reviewed, top_prop["proposal_id"]],
     )
-    record_ai_usage_event(
+    record_background_llm_usage(
         db,
-        user_id=actor_user_id,
         agent_role="strategy_evolution",
         symbol=str(top_prop.get("strategy_id") or ""),
         engine_mode="大模型",
         model_name=_resolve_llm_effective(db=db)[1],
-        status="OK",
+        prompt_tokens=p_tok,
+        completion_tokens=c_tok,
+        status_str="OK",
         latency_ms=latency_ms,
     )
     return True

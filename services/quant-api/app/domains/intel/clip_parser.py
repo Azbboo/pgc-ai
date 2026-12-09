@@ -21,6 +21,7 @@ import certifi
 import httpx
 
 from app.config import Settings
+from app.domains.copilot.metering import extract_usage_from_response, is_current_request_llm_allowed
 from app.services.agent_service import _resolve_llm_effective
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
@@ -91,12 +92,17 @@ async def _call_multimodal_llm(
     settings: Settings | None = None,
     *,
     db: DuckDBClient | None = None,
+    usage_out: dict[str, int] | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
     """Call OpenAI-compatible LLM (text or vision). Returns (parsed_dict, status_note)."""
     base_url, model, api_key = _resolve_llm_effective(settings, db=db)
     if not api_key:
         if image_base64:
             return None, "当前未配置大模型密钥，无法直接识图；请在右上角「设置」中填入支持看图的大模型配置，或同时粘贴文字内容。"
+        return None, ""
+    if not is_current_request_llm_allowed():
+        if image_base64:
+            return None, "当前全站算力触发预算降级，暂不支持识图；请稍后重试或粘贴文字内容。"
         return None, ""
 
     url = f"{base_url}/chat/completions"
@@ -109,11 +115,13 @@ async def _call_multimodal_llm(
             {"type": "image_url", "image_url": {"url": data_url}},
         ]
         messages = [{"role": "user", "content": user_content}]
+        prompt_chars = len(_VISION_PROMPT) + len(raw_text[:1500]) + 1200
     else:
         messages = [
             {"role": "system", "content": _TEXT_LLM_PROMPT},
             {"role": "user", "content": raw_text[:4000]},
         ]
+        prompt_chars = len(_TEXT_LLM_PROMPT) + len(raw_text[:4000])
 
     payload = {
         "model": model,
@@ -133,6 +141,12 @@ async def _call_multimodal_llm(
                 content = str(choices[0].get("message", {}).get("content") or "")
                 parsed = _extract_json_block(content)
                 if parsed:
+                    p_tok, c_tok, _ = extract_usage_from_response(
+                        data, prompt_chars=prompt_chars, completion_chars=len(content)
+                    )
+                    if usage_out is not None:
+                        usage_out["prompt_tokens"] = p_tok
+                        usage_out["completion_tokens"] = c_tok
                     return parsed, ""
     except Exception:
         if image_base64:

@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 import statistics
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -13,6 +14,11 @@ import certifi
 import httpx
 
 from app.config import Settings, get_settings
+from app.domains.copilot.metering import (
+    extract_usage_from_response,
+    record_background_llm_usage,
+    should_degrade_llm_for_budget,
+)
 from app.services.llm_config_service import resolve_llm_for_tier
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import clamp, safe_float
@@ -213,6 +219,8 @@ async def _default_openai_json_caller(
     system_prompt: str,
     user_prompt: str,
     temperature: float,
+    *,
+    usage_acc: list[tuple[int, int]] | None = None,
 ) -> dict[str, Any] | None:
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     body = {
@@ -230,6 +238,13 @@ async def _default_openai_json_caller(
             resp.raise_for_status()
             data = resp.json()
             content = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+            if usage_acc is not None:
+                p_t, c_t, _ = extract_usage_from_response(
+                    data,
+                    prompt_chars=len(system_prompt) + len(user_prompt),
+                    completion_chars=len(content),
+                )
+                usage_acc.append((p_t, c_t))
             return _extract_json_dict(content)
     except Exception:
         return None
@@ -311,11 +326,24 @@ async def score_candidates_dual_async(
     """Run dual-channel (`pro` + `risk`) 3-sample median scoring with chunking & offline fallback."""
     if not candidates:
         return []
+    t0 = time.perf_counter()
     cfg = settings or get_settings()
     pro_url, pro_model, pro_key = resolve_llm_for_tier("pro", settings=cfg, db=db)
     risk_url, risk_model, risk_key = resolve_llm_for_tier("risk", settings=cfg, db=db)
-    has_llm = bool(pro_key or risk_key or llm_caller is not None)
-    caller = llm_caller or _default_openai_json_caller
+    budget_degraded = False
+    if llm_caller is None:
+        budget_degraded, _ = should_degrade_llm_for_budget(
+            db, plan_code="vip", is_background=True, settings=cfg
+        )
+    has_llm = (not budget_degraded) and bool(pro_key or risk_key or llm_caller is not None)
+    usage_acc: list[tuple[int, int]] = []
+
+    async def _invoke_llm(
+        u: str, k: str, m: str, sp: str, up: str, temp: float
+    ) -> dict[str, Any] | None:
+        if llm_caller is not None:
+            return await llm_caller(u, k, m, sp, up, temp)
+        return await _default_openai_json_caller(u, k, m, sp, up, temp, usage_acc=usage_acc)
     cal_map = calibration_map or {}
     emo_stage = str(market_ctx.get("emotion_stage") or "ferment")
     sample_n = max(1, min(5, int(samples)))
@@ -355,13 +383,13 @@ async def score_candidates_dual_async(
                 if not (pro_key or llm_caller):
                     return None
                 async with sem:
-                    return await caller(pro_url, pro_key or "", pro_model, _PRO_SYSTEM_PROMPT, user_prompt, 0.15)
+                    return await _invoke_llm(pro_url, pro_key or "", pro_model, _PRO_SYSTEM_PROMPT, user_prompt, 0.15)
 
             async def _run_risk() -> dict[str, Any] | None:
                 if not (risk_key or llm_caller):
                     return None
                 async with sem:
-                    return await caller(risk_url, risk_key or "", risk_model, _RISK_SYSTEM_PROMPT, user_prompt, 0.20)
+                    return await _invoke_llm(risk_url, risk_key or "", risk_model, _RISK_SYSTEM_PROMPT, user_prompt, 0.20)
 
             pro_res_list, risk_res_list = await asyncio.gather(
                 asyncio.gather(*[_run_pro() for _ in range(sample_n)]),
@@ -458,4 +486,16 @@ async def score_candidates_dual_async(
         chunk = candidates[idx : idx + 4]
         chunk_res = await asyncio.gather(*[_score_one(c) for c in chunk])
         results.extend(chunk_res)
+    if usage_acc:
+        record_background_llm_usage(
+            db,
+            agent_role="auction_dual_scorer",
+            engine_mode="大模型双通道",
+            model_name=pro_model or risk_model,
+            prompt_tokens=sum(p for p, _ in usage_acc),
+            completion_tokens=sum(c for _, c in usage_acc),
+            status_str="OK",
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            settings=cfg,
+        )
     return results

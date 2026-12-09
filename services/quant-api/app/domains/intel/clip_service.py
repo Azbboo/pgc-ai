@@ -9,8 +9,8 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from app.config import Settings
-from app.domains.admin.ai_usage_service import record_ai_usage_event
 from app.domains.audit.logger import write_audit_log
+from app.domains.copilot.metering import finalize_ai_usage
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.intel.clip_parser import (
     MAX_IMAGE_BASE64_LEN,
@@ -23,6 +23,7 @@ from app.domains.intel.clip_parser import (
 from app.domains.intel.dossier_service import get_stock_intel_dossier
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.intel_crosscheck import evaluate_clip_mention
+from app.services.llm_config_service import _resolve_llm_effective
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
 
@@ -57,12 +58,32 @@ async def parse_and_save_clip(
         td_obj = date.fromisoformat(td_iso)
 
     t0 = time.perf_counter()
-    llm_kwargs = {"db": db} if "db" in inspect.signature(_call_multimodal_llm).parameters else {}
+    sig_params = inspect.signature(_call_multimodal_llm).parameters
+    llm_kwargs: dict[str, Any] = {}
+    if "db" in sig_params:
+        llm_kwargs["db"] = db
+    u_out: dict[str, int] = {}
+    if "usage_out" in sig_params:
+        llm_kwargs["usage_out"] = u_out
     llm_parsed, vision_note = await _call_multimodal_llm(clean_text, clean_img, settings, **llm_kwargs)
 
     mentions_map: dict[str, dict[str, Any]] = {}
-    parse_engine = "视觉大模型" if (llm_parsed and clean_img) else ("大模型拆解" if llm_parsed else "本地量化词典引擎")
-    record_ai_usage_event(db, user_id=user_id or None, agent_role="clip_parser", engine_mode=parse_engine, status="OK", latency_ms=int((time.perf_counter() - t0) * 1000))
+    llm_used = bool(llm_parsed)
+    parse_engine = "视觉大模型" if (llm_used and clean_img) else ("大模型拆解" if llm_used else "本地量化词典引擎")
+    model_name = _resolve_llm_effective(settings, db=db)[1] if llm_used else ""
+    finalize_ai_usage(
+        db,
+        agent_role="clip_parser",
+        user_id=user_id or None,
+        llm_used=llm_used,
+        model_name=model_name,
+        engine_mode=parse_engine,
+        prompt_tokens=u_out.get("prompt_tokens", 0),
+        completion_tokens=u_out.get("completion_tokens", 0),
+        status_str="OK",
+        latency_ms=int((time.perf_counter() - t0) * 1000),
+        settings=settings,
+    )
 
     if llm_parsed:
         for item in llm_parsed.get("mentions") or []:

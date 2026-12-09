@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.config import Settings
-from app.domains.admin.ai_usage_service import record_ai_usage_event
+from app.domains.copilot.metering import finalize_ai_usage
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.trading_agent.collector_service import collect_multilayer_intel, query_intel_raw_feed
 from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
@@ -182,14 +182,19 @@ async def stream_user_research_mission(
             now,
         ],
     )
-    record_ai_usage_event(
+    llm_used = funnel["model_tier"] != "ENGINE_B"
+    finalize_ai_usage(
         db,
-        user_id=user_id or None,
         agent_role="intel_mission",
+        user_id=user_id or None,
+        llm_used=llm_used,
+        model_name=str(funnel.get("model_name") or "") if llm_used else "",
         engine_mode=funnel["engine_mode"],
-        model_name=funnel["model_tier"],
-        status="OK",
+        prompt_tokens=int(funnel.get("prompt_tokens") or 0) if llm_used else 0,
+        completion_tokens=int(funnel.get("completion_tokens") or 0) if llm_used else 0,
+        status_str="OK",
         latency_ms=latency_ms,
+        settings=settings,
     )
 
     yield _sse(

@@ -17,6 +17,8 @@ import type {
   ApiAdminUserStatusRequest,
   ApiAdminUserSummary,
   ApiAdminUsersListResponse,
+  ApiAiMeteringPolicyResponse,
+  ApiAiMeteringPolicyUpdateRequest,
   ApiAnnouncementCreateRequest,
   ApiAnnouncementDeleteResponse,
   ApiAnnouncementUpdateRequest,
@@ -371,9 +373,18 @@ export const adminApi = {
 
   exportLogsCsv,
 
-  // Module 5: AI Usage
+  // Module 5: AI Usage & Metering Policy
   getAiUsage: (params: { days?: number; agent_role?: string; top_limit?: number }) =>
     adminRequest<ApiAdminAiUsageResponse>(`/admin/ai-usage${buildQuery(params)}`),
+
+  getAiMeteringPolicy: () =>
+    adminRequest<ApiAiMeteringPolicyResponse>("/admin/ai-metering/policy"),
+
+  updateAiMeteringPolicy: (payload: ApiAiMeteringPolicyUpdateRequest) =>
+    adminRequest<ApiAiMeteringPolicyResponse>("/admin/ai-metering/policy", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 
   // Module 6: Announcements
   listAnnouncements: (params: {

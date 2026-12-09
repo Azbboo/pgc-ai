@@ -18,6 +18,7 @@ from typing import Any
 
 from app.config import Settings
 from app.domains.admin.settings_store import KEY_AGENT_POLICY, get_setting, set_setting
+from app.domains.copilot.metering import record_background_llm_usage
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.market.radar_service import get_market_auction_map
 from app.domains.trading_agent.collector_service import collect_multilayer_intel
@@ -409,6 +410,17 @@ async def run_scheduled_slot(
         picks = funnel["picks"]
         catalysts = funnel["catalysts"]
         gate = funnel["market_gate"]
+        if funnel.get("model_tier") != "ENGINE_B":
+            record_background_llm_usage(
+                db,
+                agent_role="daily_briefing",
+                engine_mode=str(funnel.get("engine_mode") or "大模型"),
+                model_name=str(funnel.get("model_name") or ""),
+                prompt_tokens=int(funnel.get("prompt_tokens") or 0),
+                completion_tokens=int(funnel.get("completion_tokens") or 0),
+                status_str="OK",
+                settings=settings,
+            )
 
         # Record S/A/AVOID decisions into immutable decision ledger for T+1/T+3 verification
         for p in picks:

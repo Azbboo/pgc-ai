@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Bot, Clock, Cpu, RefreshCw } from "lucide-react";
-import type { ApiAdminAiUsageResponse } from "@pgc-ai/api-contract";
+import { AlertTriangle, Bot, Coins, Cpu, Flame, RefreshCw, ShieldAlert } from "lucide-react";
+import type {
+  ApiAdminAiUsageResponse,
+  ApiAiMeteringPolicyResponse,
+} from "@pgc-ai/api-contract";
 import {
   fmtDateTime,
   fmtLatencyMs,
@@ -11,10 +14,23 @@ import {
   labelOf,
   PLAN_LABELS,
 } from "@/components/admin/adminHelpers";
+import { AiMeteringPolicyCard } from "@/components/admin/AiMeteringPolicyCard";
 import { AiUsageCharts } from "@/components/admin/AiUsageCharts";
 import { adminApi } from "@/lib/adminApi";
 import { safeNum } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
+
+function fmtCny(val: unknown): string {
+  const n = safeNum(val, 0);
+  return `¥${n.toFixed(n >= 10 ? 2 : 4)}`;
+}
+
+function fmtTokens(val: unknown): string {
+  const n = safeNum(val, 0);
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(Math.round(n));
+}
 
 export function AiUsagePanel() {
   const pushToast = useTerminalStore((s) => s.pushToast);
@@ -22,17 +38,22 @@ export function AiUsagePanel() {
   const [days, setDays] = useState(14);
   const [agentRole, setAgentRole] = useState("");
   const [data, setData] = useState<ApiAdminAiUsageResponse | null>(null);
+  const [policy, setPolicy] = useState<ApiAiMeteringPolicyResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   const loadUsage = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await adminApi.getAiUsage({
-        days,
-        agent_role: agentRole || undefined,
-        top_limit: 15,
-      });
+      const [res, pol] = await Promise.all([
+        adminApi.getAiUsage({
+          days,
+          agent_role: agentRole || undefined,
+          top_limit: 15,
+        }),
+        adminApi.getAiMeteringPolicy(),
+      ]);
       setData(res);
+      setPolicy(pol);
     } catch (err) {
       pushToast({
         title: "加载智能用量监控失败",
@@ -53,21 +74,26 @@ export function AiUsagePanel() {
   const rateLimited = safeNum(data?.rate_limited_calls, 0);
   const llmCalls = safeNum(data?.llm_calls, 0);
   const fallbackCalls = safeNum(data?.fallback_calls, 0);
+  const totalTokens = safeNum(data?.total_tokens, 0);
+  const totalCredits = safeNum(data?.total_credits_charged, 0);
+  const totalCostCny = safeNum(data?.total_est_cost_cny, 0);
+  const budget = data?.budget_status ?? policy?.budget_status;
+  const budgetPct = Math.min(100, Math.round(safeNum(budget?.usage_ratio, 0) * 100));
 
   const kpis = [
     {
-      label: "总调用次数",
-      value: fmtSafeInt(totalCalls),
-      hint: `成功率 ${fmtSafeRate(okCalls, totalCalls)}`,
+      label: "周期总调用 / 实扣算力点",
+      value: `${fmtSafeInt(totalCalls)} / ${fmtSafeInt(totalCredits)} 点`,
+      hint: `成功率 ${fmtSafeRate(okCalls, totalCalls)} · 平均 ${fmtLatencyMs(data?.avg_latency_ms)}`,
       icon: Bot,
       tone: "text-optic",
     },
     {
-      label: "限流拦截 / 异常",
-      value: `${fmtSafeInt(rateLimited)} / ${fmtSafeInt(data?.error_calls)}`,
-      hint: `限流率 ${fmtSafeRate(rateLimited, totalCalls)}`,
-      icon: AlertTriangle,
-      tone: rateLimited > 0 ? "text-gold" : "text-down",
+      label: "预估模型总成本 / 字符量",
+      value: fmtCny(totalCostCny),
+      hint: `累计 ${fmtTokens(totalTokens)} tokens（输入 ${fmtTokens(data?.total_prompt_tokens)}）`,
+      icon: Coins,
+      tone: "text-gold",
     },
     {
       label: "外部大模型 / 内置规则",
@@ -77,22 +103,23 @@ export function AiUsagePanel() {
       tone: "text-purpleWarn",
     },
     {
-      label: "平均响应耗时",
-      value: fmtLatencyMs(data?.avg_latency_ms),
-      hint: `统计周期近 ${days} 日`,
-      icon: Clock,
-      tone: "text-ink1",
+      label: "限流拦截 / 执行异常",
+      value: `${fmtSafeInt(rateLimited)} / ${fmtSafeInt(data?.error_calls)}`,
+      hint: `限流率 ${fmtSafeRate(rateLimited, totalCalls)}`,
+      icon: AlertTriangle,
+      tone: rateLimited > 0 ? "text-gold" : "text-down",
     },
   ];
 
   const topUsers = data?.top_users ?? [];
+  const byModel = data?.by_model ?? [];
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-bold text-ink1">智能用量与成本监控</h1>
-          <p className="text-xs text-ink2">追踪副驾驶调用量、外部大模型消耗占比、限流告警与高频用户排行</p>
+          <h1 className="text-lg font-bold text-ink1">智能用量、算力点数与成本监控</h1>
+          <p className="text-xs text-ink2">追踪按场景加权点数消耗、模型费用核算、全站日预算熔断与高频用户排行</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -103,10 +130,16 @@ export function AiUsagePanel() {
             className="rounded-lg border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1"
           >
             <option value="">全部助手角色</option>
-            <option value="diagnose">个股诊断</option>
-            <option value="sentinel">异动哨兵</option>
-            <option value="daily_review">每日复盘</option>
-            <option value="us_copilot">美股期权助手</option>
+            <option value="analyst">个股诊股</option>
+            <option value="sentinel">盯盘哨兵</option>
+            <option value="reviewer">盘后复盘</option>
+            <option value="trading_advisor">作战室参谋</option>
+            <option value="intel_mission">深度专项调研</option>
+            <option value="clip_parser">复盘剪报拆解</option>
+            <option value="kol_review">选手点评研判</option>
+            <option value="atlas_factory">产业链图谱</option>
+            <option value="us_options_copilot">美股期权分析</option>
+            <option value="us_options_draft">期权策略草案</option>
           </select>
 
           <div className="flex items-center gap-1 rounded-lg border border-hairline bg-panel p-1 text-xs">
@@ -136,6 +169,61 @@ export function AiUsagePanel() {
         </div>
       </div>
 
+      {budget && (
+        <section className="panel-card space-y-2 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-bold text-ink1">
+              <Flame className="h-4 w-4 text-gold" />
+              今日全站算力预算水位（{budget.date || "今日"}）
+              <span
+                className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                  budget.state === "HARD_STOP"
+                    ? "border-up/60 bg-up/15 text-up"
+                    : budget.state === "SOFT_WARN"
+                    ? "border-gold/60 bg-gold/15 text-gold"
+                    : "border-down/50 bg-down/10 text-down"
+                }`}
+              >
+                {budget.state === "HARD_STOP"
+                  ? "已触发全站熔断（自动切内置规则）"
+                  : budget.state === "SOFT_WARN"
+                  ? "预警期（免费版/访客已降级）"
+                  : "运行正常"}
+              </span>
+            </div>
+            <div className="font-mono-num text-ink1">
+              已消耗 <b>{fmtCny(budget.spent_cny)}</b> /{" "}
+              <span className="text-ink2">
+                {safeNum(budget.daily_budget_cny, 0) <= 0 ? "不限" : fmtCny(budget.daily_budget_cny)}
+              </span>{" "}
+              <span className="text-ink2">({fmtTokens(budget.spent_tokens)} tokens)</span>
+            </div>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-rail">
+            <div
+              className={`h-full rounded-full transition-all ${
+                budget.state === "HARD_STOP"
+                  ? "bg-up"
+                  : budget.state === "SOFT_WARN"
+                  ? "bg-gold"
+                  : "bg-optic"
+              }`}
+              style={{ width: `${safeNum(budget.daily_budget_cny, 0) <= 0 ? 8 : budgetPct}%` }}
+            />
+          </div>
+          {budget.state !== "NORMAL" && (
+            <div className="flex items-center gap-1.5 text-[11px] text-gold">
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {budget.state === "HARD_STOP"
+                  ? "今日已达全站 100% 预算红线，所有外部模型请求已平滑降级至内置规则引擎；在下方调高每日预算保存后可立即恢复。"
+                  : "今日已触及预警比例，免费版与访客自动切换为内置规则引擎，专业版与旗舰版用户继续保留外部模型优先通道。"}
+              </span>
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map((card) => {
           const Icon = card.icon;
@@ -160,6 +248,39 @@ export function AiUsagePanel() {
         byEngine={data?.by_engine ?? []}
       />
 
+      {byModel.length > 0 && (
+        <section className="panel-card p-4">
+          <div className="mb-2.5 flex items-center justify-between">
+            <h2 className="text-sm font-bold text-ink1">外部模型调用与成本分布</h2>
+            <span className="text-[11px] text-ink2">按模型单价表实时折算</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {byModel.map((m) => (
+              <div
+                key={m.model_name}
+                className="subtle-card flex items-center justify-between px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-ink1">{m.model_name}</div>
+                  <div className="font-mono-num text-[10.5px] text-ink2">
+                    {fmtSafeInt(m.count)} 次 ({safeNum(m.share_pct, 0).toFixed(1)}%) · {fmtTokens(m.total_tokens)}
+                  </div>
+                </div>
+                <span className="font-mono-num font-bold text-gold">{fmtCny(m.est_cost_cny)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <AiMeteringPolicyCard
+        policy={policy}
+        onSaved={(next) => {
+          setPolicy(next);
+          void loadUsage();
+        }}
+      />
+
       <section className="panel-card overflow-hidden">
         <div className="flex items-center justify-between border-b border-hairline px-4 py-3">
           <h2 className="text-sm font-bold text-ink1">用户消耗排行</h2>
@@ -172,7 +293,8 @@ export function AiUsagePanel() {
                 <th className="px-4 py-2">用户</th>
                 <th className="px-4 py-2">套餐</th>
                 <th className="px-4 py-2 text-right">总调用</th>
-                <th className="px-4 py-2 text-right">成功次数</th>
+                <th className="px-4 py-2 text-right">实扣算力点</th>
+                <th className="px-4 py-2 text-right">预估成本</th>
                 <th className="px-4 py-2 text-right">触发限流</th>
                 <th className="px-4 py-2 text-right">平均耗时</th>
                 <th className="px-4 py-2">最近调用</th>
@@ -181,7 +303,7 @@ export function AiUsagePanel() {
             <tbody className="divide-y divide-hairline/60">
               {topUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-ink2">暂无用户消耗排行数据</td>
+                  <td colSpan={8} className="py-8 text-center text-ink2">暂无用户消耗排行数据</td>
                 </tr>
               ) : (
                 topUsers.map((u) => (
@@ -194,8 +316,11 @@ export function AiUsagePanel() {
                     <td className="font-mono-num px-4 py-2 text-right font-semibold text-ink1">
                       {fmtSafeInt(u.total_calls)}
                     </td>
-                    <td className="font-mono-num px-4 py-2 text-right text-down">
-                      {fmtSafeInt(u.ok_calls)}
+                    <td className="font-mono-num px-4 py-2 text-right font-semibold text-optic">
+                      {fmtSafeInt(u.credits_charged)} 点
+                    </td>
+                    <td className="font-mono-num px-4 py-2 text-right text-gold">
+                      {fmtCny(u.est_cost_cny)}
                     </td>
                     <td className="font-mono-num px-4 py-2 text-right text-gold">
                       {fmtSafeInt(u.rate_limited_calls)}

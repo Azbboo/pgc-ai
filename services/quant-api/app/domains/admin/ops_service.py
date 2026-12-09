@@ -304,3 +304,47 @@ def admin_delete_us_universe(
         after={},
     )
     return res
+
+
+def get_admin_ai_metering_policy(db: DuckDBClient, settings: Settings) -> dict[str, Any]:
+    from app.domains.copilot.metering import get_ai_metering_policy, get_daily_budget_status
+
+    policy = get_ai_metering_policy(db)
+    return {
+        **policy,
+        "budget_status": get_daily_budget_status(db, settings=settings),
+    }
+
+
+def update_admin_ai_metering_policy(
+    db: DuckDBClient,
+    settings: Settings,
+    *,
+    actor: AuthUser,
+    patch: dict[str, Any],
+    ip_address: str = "",
+) -> dict[str, Any]:
+    from app.domains.copilot.metering import (
+        get_ai_metering_policy,
+        get_daily_budget_status,
+        update_ai_metering_policy,
+    )
+
+    before = get_ai_metering_policy(db)
+    after = update_ai_metering_policy(db, patch, updated_by=actor.user_id)
+    write_audit_log(
+        db,
+        category="admin_action",
+        action="ai_metering_policy_update",
+        actor_user_id=actor.user_id,
+        actor_username=actor.username,
+        resource_type="platform_settings",
+        resource_id="ai_metering_policy",
+        ip_address=ip_address,
+        before=before,
+        after=after,
+    )
+    return {
+        **after,
+        "budget_status": get_daily_budget_status(db, settings=settings),
+    }

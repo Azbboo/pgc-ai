@@ -12,6 +12,7 @@ export const API_CONTRACT_PATHS = [
   "/api/v1/account/redeem",
   "/api/v1/account/sessions",
   "/api/v1/account/sessions/{session_id}",
+  "/api/v1/admin/ai-metering/policy",
   "/api/v1/admin/ai-usage",
   "/api/v1/admin/announcements",
   "/api/v1/admin/announcements/{announcement_id}",

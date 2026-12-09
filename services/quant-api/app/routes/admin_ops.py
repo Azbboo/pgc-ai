@@ -14,8 +14,10 @@ from app.domains.admin.ops_service import (
     admin_list_us_universe,
     admin_patch_us_universe,
     admin_upsert_us_universe,
+    get_admin_ai_metering_policy,
     get_admin_ops_overview,
     get_admin_settings,
+    update_admin_ai_metering_policy,
     update_admin_settings,
 )
 from app.domains.admin.schemas_ops import (
@@ -24,6 +26,8 @@ from app.domains.admin.schemas_ops import (
     AdminSettingsResponse,
     AdminSettingsUpdateRequest,
     AdminUsUniverseResponse,
+    AiMeteringPolicyResponse,
+    AiMeteringPolicyUpdateRequest,
 )
 from app.domains.audit.logger import extract_client_context
 from app.domains.us_options.schemas import (
@@ -46,6 +50,33 @@ def admin_ai_usage_dashboard(
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     return get_ai_usage_dashboard(db, days=days, agent_role=agent_role, top_limit=top_limit)
+
+
+@router.get("/ai-metering/policy", response_model=AiMeteringPolicyResponse)
+def admin_get_ai_metering_policy(
+    _admin: AuthUser = Depends(require_admin),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    return get_admin_ai_metering_policy(db, settings)
+
+
+@router.put("/ai-metering/policy", response_model=AiMeteringPolicyResponse)
+def admin_put_ai_metering_policy(
+    body: AiMeteringPolicyUpdateRequest,
+    request: Request,
+    admin: AuthUser = Depends(require_admin),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    ctx = extract_client_context(request, settings=settings)
+    return update_admin_ai_metering_policy(
+        db,
+        settings,
+        actor=admin,
+        patch=body.model_dump(exclude_unset=True),
+        ip_address=ctx["ip_address"],
+    )
 
 
 @router.get("/settings", response_model=AdminSettingsResponse)

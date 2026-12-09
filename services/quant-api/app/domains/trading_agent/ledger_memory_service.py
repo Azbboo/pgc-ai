@@ -19,7 +19,11 @@ import httpx
 from fastapi import HTTPException
 
 from app.config import Settings
-from app.domains.admin.ai_usage_service import record_ai_usage_event
+from app.domains.copilot.metering import (
+    extract_usage_from_response,
+    record_background_llm_usage,
+    should_degrade_llm_for_budget,
+)
 from app.services.llm_config_service import resolve_llm_for_tier
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
@@ -404,6 +408,9 @@ async def enrich_postmarket_memories_with_llm(
     base_url, model, api_key = resolve_llm_for_tier("reasoning", settings=settings, db=db)
     if not api_key:
         return {"enriched": 0, "engine": "量化规则视图"}
+    degraded, _ = should_degrade_llm_for_budget(db, plan_code="vip", is_background=True, settings=settings)
+    if degraded:
+        return {"enriched": 0, "engine": "量化规则视图"}
 
     rows = db.fetchall_dicts(
         """
@@ -422,6 +429,8 @@ async def enrich_postmarket_memories_with_llm(
 
     t0 = time.perf_counter()
     enriched = 0
+    total_p = 0
+    total_c = 0
     async with httpx.AsyncClient(timeout=20.0, verify=certifi.where()) as client:
         for r in rows:
             sym = str(r.get("symbol") or "").upper()
@@ -459,8 +468,14 @@ async def enrich_postmarket_memories_with_llm(
                 )
                 if resp.status_code != 200:
                     continue
-                txt = str((((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
+                data = resp.json()
+                txt = str((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
                 if txt:
+                    p_t, c_t, _ = extract_usage_from_response(
+                        data, prompt_chars=len(prompt), completion_chars=len(txt)
+                    )
+                    total_p += p_t
+                    total_c += c_t
                     db.execute(
                         "UPDATE agent_episodic_memories SET lesson_text = ? WHERE memory_id = ?",
                         [txt[:480], r["memory_id"]],
@@ -470,7 +485,15 @@ async def enrich_postmarket_memories_with_llm(
                 continue
 
     if enriched > 0:
-        record_ai_usage_event(
-            db, user_id=None, agent_role="memory_attribution", engine_mode=f"大模型({model})", model_name=model, status="OK", latency_ms=int((time.perf_counter() - t0) * 1000)
+        record_background_llm_usage(
+            db,
+            agent_role="memory_attribution",
+            engine_mode=f"大模型({model})",
+            model_name=model,
+            prompt_tokens=total_p,
+            completion_tokens=total_c,
+            status_str="OK",
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            settings=settings,
         )
     return {"enriched": enriched, "engine": f"大模型({model})" if enriched else "量化规则视图"}

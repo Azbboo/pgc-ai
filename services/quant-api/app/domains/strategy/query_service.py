@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import copy
+import json
+import threading
+import time
 from typing import Any
 
 from app.config import Settings
@@ -16,12 +20,172 @@ from app.engines.strategy_arena import (
     EMOTION_STAGES,
     STRATEGY_BY_ID,
     STRATEGY_CATALOG,
+    STRATEGY_CATEGORIES,
     derive_emotion_stage_from_pulse,
     evaluate_strategy_on_date,
+    get_strategy_category,
+    get_strategy_guide,
     simulate_dual_track_metrics,
 )
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
+
+_ARENA_SCAN_CACHE_TTL = 20.0
+_ARENA_SCAN_LOCK = threading.Lock()
+_ARENA_SCAN_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, list[dict[str, Any]]]]] = {}
+
+
+def _scan_all_strategies_cached(
+    eff_bundle: Any,
+    *,
+    latest_td: str,
+    active_versions: dict[str, dict[str, Any]],
+    live_status: dict[str, Any],
+    force_refresh: bool,
+) -> dict[str, list[dict[str, Any]]]:
+    """Evaluate all registered strategies for `latest_td` with a short-TTL cache."""
+    if not latest_td:
+        return {spec["strategy_id"]: [] for spec in STRATEGY_CATALOG}
+
+    versions_sig = tuple(
+        (
+            spec["strategy_id"],
+            str((active_versions.get(spec["strategy_id"]) or {}).get("version_id") or ""),
+            json.dumps(
+                (active_versions.get(spec["strategy_id"]) or {}).get("params")
+                or spec["default_params"],
+                sort_keys=True,
+                ensure_ascii=False,
+            ),
+        )
+        for spec in STRATEGY_CATALOG
+    )
+    cache_key = (
+        latest_td,
+        str(live_status.get("updated_at") or ""),
+        len(eff_bundle.dates),
+        len(eff_bundle.bars_by_date.get(latest_td, [])),
+        versions_sig,
+    )
+    now = time.monotonic()
+    if not force_refresh:
+        with _ARENA_SCAN_LOCK:
+            hit = _ARENA_SCAN_CACHE.get(cache_key)
+            if hit is not None and (now - hit[0]) < _ARENA_SCAN_CACHE_TTL:
+                return copy.deepcopy(hit[1])
+
+    picks_by_sid: dict[str, list[dict[str, Any]]] = {}
+    for spec in STRATEGY_CATALOG:
+        sid = spec["strategy_id"]
+        ver = active_versions.get(sid)
+        eff_params = dict((ver or {}).get("params") or spec["default_params"])
+        scan_params = dict(eff_params)
+        scan_params["blocked_stages"] = []
+        scan_params["max_market_break_rate"] = 100.0
+        picks_by_sid[sid] = evaluate_strategy_on_date(
+            eff_bundle,
+            sid,
+            scan_params,
+            latest_td,
+            limit=48,
+        )
+
+    with _ARENA_SCAN_LOCK:
+        if len(_ARENA_SCAN_CACHE) >= 16:
+            _ARENA_SCAN_CACHE.clear()
+        _ARENA_SCAN_CACHE[cache_key] = (now, copy.deepcopy(picks_by_sid))
+    return picks_by_sid
+
+
+def _build_resonance_picks(
+    picks_by_sid: dict[str, list[dict[str, Any]]],
+    *,
+    active_versions: dict[str, dict[str, Any]],
+    stage_key: str,
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Aggregate stocks hit by >= 2 eligible main-battle strategies (excluding observation & blocked)."""
+    eligible_sids: list[str] = []
+    for spec in STRATEGY_CATALOG:
+        sid = spec["strategy_id"]
+        if spec.get("is_observation_demoted"):
+            continue
+        ver = active_versions.get(sid)
+        eff_params = (ver or {}).get("params") or spec["default_params"]
+        blocked = set(eff_params.get("blocked_stages") or [])
+        if stage_key in blocked:
+            continue
+        eligible_sids.append(sid)
+
+    grouped: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
+    for sid in eligible_sids:
+        spec = STRATEGY_BY_ID[sid]
+        for pick in picks_by_sid.get(sid, []):
+            sym = str(pick.get("symbol") or "").upper()
+            if not sym:
+                continue
+            grouped.setdefault(sym, []).append((spec, pick))
+
+    items: list[dict[str, Any]] = []
+    for _sym, matches in grouped.items():
+        if len(matches) < 2:
+            continue
+        matches_sorted = sorted(
+            matches,
+            key=lambda pair: (-safe_float(pair[1].get("score"), 0.0), pair[0]["strategy_id"]),
+        )
+        top_spec, top_pick = matches_sorted[0]
+        matched_badges = [
+            {
+                "strategy_id": sp["strategy_id"],
+                "short_name": sp["short_name"],
+                "name": sp["name"],
+                "score": round(safe_float(pk.get("score"), 0.0), 1),
+                "grade": str(pk.get("grade") or "A"),
+                "signal_tag": str(pk.get("signal_tag") or sp["short_name"]),
+            }
+            for sp, pk in matches_sorted
+        ]
+        hit_cnt = len(matched_badges)
+        avg_score = round(sum(m["score"] for m in matched_badges) / hit_cnt, 1)
+        composite_score = round(min(99.0, avg_score + min(12.0, (hit_cnt - 1) * 4.0)), 1)
+        grade = "S" if composite_score >= 82.0 else ("A" if composite_score >= 68.0 else "B")
+        pct_chg = safe_float(top_pick.get("pct_chg"), 0.0)
+        amount_yi = safe_float(top_pick.get("amount_yi"), 0.0)
+        matched_names = " + ".join(m["short_name"] for m in matched_badges[:4])
+        if hit_cnt > 4:
+            matched_names += f" 等{hit_cnt}招"
+
+        merged_pick = copy.deepcopy(top_pick)
+        merged_pick["score"] = composite_score
+        merged_pick["grade"] = grade
+        merged_pick["signal_tag"] = f"{hit_cnt}策略共振"
+        merged_pick["hit_strategy_count"] = hit_cnt
+        merged_pick["matched_strategies"] = matched_badges
+        merged_pick["reason_brief"] = f"命中：{matched_names} · {top_pick.get('reason_brief') or top_spec['short_name']}"
+        merged_pick["quadrant"] = {
+            "x": composite_score,
+            "y": round(pct_chg, 2),
+            "size": round(max(6.0, min(28.0, amount_yi * 1.4)), 1),
+            "sweet": bool(composite_score >= 76.0 and -2.0 <= pct_chg <= 9.5),
+        }
+        factors = dict(merged_pick.get("factors") or {})
+        factors["hit_strategy_count"] = hit_cnt
+        factors["avg_score"] = avg_score
+        factors["matched_strategies"] = matched_badges
+        merged_pick["factors"] = factors
+        items.append(merged_pick)
+
+    items.sort(
+        key=lambda x: (
+            -int(x.get("hit_strategy_count") or 0),
+            -safe_float(x.get("score"), 0.0),
+            -safe_float(x.get("amount_yi"), 0.0),
+        )
+    )
+    limited = items[:48]
+    for idx, it in enumerate(limited, start=1):
+        it["rank_idx"] = idx
+    return limited, len(eligible_sids), len(STRATEGY_CATALOG) - len(eligible_sids)
 
 
 def get_strategy_arena_payload(
@@ -33,9 +197,10 @@ def get_strategy_arena_payload(
     refresh: bool = False,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Return today's 11-strategy selector metadata, live quadrant picks, emotion recommendation & quick stats."""
+    """Return today's multi-strategy selector metadata, live quadrant picks, resonance & playbooks."""
     bundle = _ensure_arena_ready(db)
-    if strategy_id not in STRATEGY_BY_ID:
+    is_resonance = strategy_id == "resonance"
+    if not is_resonance and strategy_id not in STRATEGY_BY_ID:
         strategy_id = "r08_weak_to_strong"
 
     eff_bundle, live_status, broken_alerts = overlay_live_intraday_data(
@@ -58,7 +223,14 @@ def get_strategy_arena_payload(
     stage_label = EMOTION_LABEL_MAP.get(stage_key, "启动")
     pos_cap = EMOTION_CAP_MAP.get(stage_key, 50)
 
-    # Build overview cards for all 6 strategies with stage suitability & quick metrics
+    picks_by_sid = _scan_all_strategies_cached(
+        eff_bundle,
+        latest_td=latest_td,
+        active_versions=active_versions,
+        live_status=live_status,
+        force_refresh=refresh,
+    )
+
     strategies_summary: list[dict[str, Any]] = []
     for spec in STRATEGY_CATALOG:
         sid = spec["strategy_id"]
@@ -66,7 +238,8 @@ def get_strategy_arena_payload(
         summary = (ver or {}).get("summary") or {}
         stage_mat = summary.get("stage_matrix") or []
         stage_row = next((s for s in stage_mat if s.get("stage_key") == stage_key), None)
-        blocked = set(((ver or {}).get("params") or {}).get("blocked_stages") or [])
+        blocked = set(((ver or {}).get("params") or spec["default_params"]).get("blocked_stages") or [])
+        cat_meta = get_strategy_category(spec)
 
         if stage_key == "ebb" or stage_key in blocked:
             suitability = "建议空仓"
@@ -94,6 +267,11 @@ def get_strategy_arena_payload(
                 "name": spec["name"],
                 "short_name": spec["short_name"],
                 "tagline": spec["tagline"],
+                "category": cat_meta["category"],
+                "category_label": cat_meta["category_label"],
+                "category_order": cat_meta["category_order"],
+                "today_hit_count": len(picks_by_sid.get(sid, [])),
+                "stage_blocked": bool(stage_key == "ebb" or stage_key in blocked),
                 "version_id": (ver or {}).get("version_id", f"{sid}@v1.0"),
                 "version_tag": (ver or {}).get("version_tag", "v1.0"),
                 "suitability": suitability,
@@ -111,7 +289,6 @@ def get_strategy_arena_payload(
             }
         )
 
-    # Pick today's recommended top strategy (or cash-out advice in ebb/ice)
     ranked_for_today = sorted(
         strategies_summary,
         key=lambda x: (
@@ -129,18 +306,55 @@ def get_strategy_arena_payload(
         top_names = " / ".join(x["name"] for x in ranked_for_today[:2] if x["suitability"] != "建议空仓")
         today_banner = f"当前大盘处于「{stage_label}({temp}°)」周期，建议仓位上限 ≤ {pos_cap}%，今日优先聚焦：{top_names or ranked_for_today[0]['name']}。"
 
-    # Evaluate selected strategy on latest_td (allowing optional interactive parameter tweaks)
-    sel_ver = active_versions.get(strategy_id)
-    eff_params = dict((sel_ver or {}).get("params") or STRATEGY_BY_ID[strategy_id]["default_params"])
-    if override_params:
-        eff_params.update({k: v for k, v in override_params.items() if v is not None})
+    resonance_items, eligible_cnt, excluded_cnt = _build_resonance_picks(
+        picks_by_sid,
+        active_versions=active_versions,
+        stage_key=stage_key,
+    )
+    resonance_summary = {
+        "count": len(resonance_items),
+        "eligible_strategy_count": eligible_cnt,
+        "excluded_strategy_count": excluded_cnt,
+    }
 
-    # If emotion stage is blocked or break tide triggers in live radar, still show penalized candidates with explicit warning
-    scan_params = dict(eff_params)
-    stage_blocked = stage_key in set(eff_params.get("blocked_stages") or [])
-    scan_params["blocked_stages"] = []
-    scan_params["max_market_break_rate"] = 100.0
-    picks = evaluate_strategy_on_date(eff_bundle, strategy_id, scan_params, latest_td, limit=48) if latest_td else []
+    if is_resonance:
+        eff_params: dict[str, Any] = {
+            "min_hit_strategies": 2,
+            "eligible_strategies": eligible_cnt,
+            "excluded_strategies": excluded_cnt,
+        }
+        stage_blocked = eligible_cnt == 0
+        picks = resonance_items
+        selected_strategy_payload = {
+            "strategy_id": "resonance",
+            "name": "多策略共振精选",
+            "short_name": "多策略共振",
+            "tagline": "汇聚全市场主战策略双重以上信号共振，自动过滤观察位与空仓保护策略",
+            "best_stages": ["start", "ferment", "diverge", "climax"],
+            "quadrant": {
+                "x_label": "综合共振分",
+                "y_label": "当日涨幅（%）",
+                "sweet_x": [76.0, 99.0],
+                "sweet_y": [-2.0, 9.5],
+                "sweet_label": "高共振强势未过热甜区",
+            },
+            "guide": get_strategy_guide("resonance", eff_params),
+        }
+    else:
+        sel_ver = active_versions.get(strategy_id)
+        eff_params = dict((sel_ver or {}).get("params") or STRATEGY_BY_ID[strategy_id]["default_params"])
+        stage_blocked = stage_key in set(eff_params.get("blocked_stages") or [])
+        if override_params:
+            eff_params.update({k: v for k, v in override_params.items() if v is not None})
+            scan_params = dict(eff_params)
+            scan_params["blocked_stages"] = []
+            scan_params["max_market_break_rate"] = 100.0
+            picks = evaluate_strategy_on_date(eff_bundle, strategy_id, scan_params, latest_td, limit=48) if latest_td else []
+        else:
+            picks = picks_by_sid.get(strategy_id, [])
+        base_spec = dict(STRATEGY_BY_ID[strategy_id])
+        base_spec["guide"] = get_strategy_guide(strategy_id, eff_params)
+        selected_strategy_payload = base_spec
 
     pending_proposals = int(
         db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals WHERE status = 'PROPOSED'") or 0
@@ -161,8 +375,10 @@ def get_strategy_arena_payload(
         "live_status": live_status,
         "broken_alerts": broken_alerts,
         "pending_proposals": pending_proposals,
-        "selected_strategy": STRATEGY_BY_ID[strategy_id],
+        "selected_strategy": selected_strategy_payload,
         "active_params": eff_params,
+        "categories": STRATEGY_CATEGORIES,
+        "resonance_summary": resonance_summary,
         "strategies": strategies_summary,
         "items": picks,
     }

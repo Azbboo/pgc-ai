@@ -15,12 +15,15 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 
-import certifi
-import httpx
-
 from app.config import Settings
-from app.domains.admin.ai_usage_service import record_ai_usage_event
 from app.domains.audit.logger import write_audit_log
+from app.domains.copilot.llm_gateway import (
+    call_openai_chat_metered,
+    pop_last_llm_usage,
+    reset_last_llm_usage,
+    stream_openai_chat_metered,
+)
+from app.domains.copilot.metering import finalize_ai_usage, is_current_request_llm_allowed
 from app.domains.trading_agent.copilot_bridge import (
     build_unified_daily_review_prompt,
     build_unified_sentinel_prompt,
@@ -238,32 +241,23 @@ async def _call_openai_compat_llm(
     history_messages: list[dict[str, str]] | None = None,
 ) -> str | None:
     """Call OpenAI-compatible Chat Completions endpoint cleanly; returns None on unavailability."""
+    if not is_current_request_llm_allowed():
+        return None
     base_url, model, api_key = _resolve_llm_effective(settings, db=db)
-    if not api_key:
-        return None
-    url = f"{base_url}/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    payload = {
-        "model": model,
-        "temperature": 0.4,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            *(history_messages or []),
-            {"role": "user", "content": user_prompt},
-        ],
-    }
-    try:
-        async with httpx.AsyncClient(timeout=28.0, verify=certifi.where()) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            if resp.status_code != 200:
-                return None
-            data = resp.json()
-            choices = data.get("choices") or []
-            if choices:
-                return str(choices[0].get("message", {}).get("content") or "").strip() or None
-    except Exception:
-        return None
-    return None
+    messages = [
+        {"role": "system", "content": system_prompt},
+        *(history_messages or []),
+        {"role": "user", "content": user_prompt},
+    ]
+    text, _p_tok, _c_tok = await call_openai_chat_metered(
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+        messages=messages,
+        temperature=0.4,
+        timeout=28.0,
+    )
+    return text
 
 
 async def _stream_openai_compat_llm(
@@ -278,50 +272,36 @@ async def _stream_openai_compat_llm(
 ) -> AsyncIterator[str]:
     """Stream tokens from OpenAI-compatible LLM, or stream chunked quant fallback seamlessly."""
     base_url, model, api_key = _resolve_llm_effective(settings, db=db)
-    if api_key:
-        url = f"{base_url}/chat/completions"
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-        payload = {
-            "model": model,
-            "stream": True,
-            "temperature": 0.4,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                *(history_messages or []),
-                {"role": "user", "content": user_prompt},
-            ],
-        }
-        try:
-            yielded = False
-            async with httpx.AsyncClient(timeout=35.0, verify=certifi.where()) as client:
-                async with client.stream("POST", url, headers=headers, json=payload) as resp:
-                    if resp.status_code == 200:
-                        async for line in resp.aiter_lines():
-                            if not line.startswith("data:"):
-                                continue
-                            chunk = line[5:].strip()
-                            if chunk == "[DONE]":
-                                break
-                            try:
-                                obj = json.loads(chunk)
-                                delta = obj.get("choices", [{}])[0].get("delta", {}).get("content")
-                                if delta:
-                                    yielded = True
-                                    yield str(delta)
-                            except Exception:
-                                continue
-            if yielded:
-                if stream_meta is not None:
-                    stream_meta["engine"] = "大模型"
-                    stream_meta["model"] = model
-                return
-        except Exception:
-            pass
+    messages = [
+        {"role": "system", "content": system_prompt},
+        *(history_messages or []),
+        {"role": "user", "content": user_prompt},
+    ]
+    usage_out: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "used_llm": False}
+    async for delta in stream_openai_chat_metered(
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+        messages=messages,
+        temperature=0.4,
+        timeout=35.0,
+        usage_out=usage_out,
+    ):
+        yield delta
+
+    if usage_out.get("used_llm"):
+        if stream_meta is not None:
+            stream_meta["engine"] = "大模型"
+            stream_meta["model"] = model
+            stream_meta["prompt_tokens"] = int(usage_out.get("prompt_tokens") or 0)
+            stream_meta["completion_tokens"] = int(usage_out.get("completion_tokens") or 0)
+        return
 
     if stream_meta is not None:
         stream_meta["engine"] = "量化规则视图"
         stream_meta["model"] = ""
-    # Seamless quant-engine fallback chunked streaming
+        stream_meta["prompt_tokens"] = 0
+        stream_meta["completion_tokens"] = 0
     step = 18
     for i in range(0, len(fallback_text), step):
         yield fallback_text[i : i + step]
@@ -336,10 +316,17 @@ SYSTEM_TRADER_PROMPT = (
 
 
 def _record_agent_usage(
-    db: DuckDBClient, user_id: str, role: str, symbol: str, engine: str, status: str, t0: float, settings: Settings | None
+    db: DuckDBClient, user_id: str, role: str, symbol: str, engine: str, status: str, t0: float, settings: Settings | None,
+    *, prompt_tokens: int = 0, completion_tokens: int = 0,
 ) -> None:
-    model_name = _resolve_llm_effective(settings, db=db)[1] if engine == "大模型" else ""
-    record_ai_usage_event(db, user_id=user_id or None, agent_role=role, symbol=symbol, engine_mode=engine, model_name=model_name, status=status, latency_ms=int((time.perf_counter() - t0) * 1000))
+    llm_used = engine == "大模型"
+    model_name = _resolve_llm_effective(settings, db=db)[1] if llm_used else ""
+    finalize_ai_usage(
+        db, agent_role=role, user_id=user_id or None, symbol=symbol, llm_used=llm_used,
+        model_name=model_name, engine_mode=engine, prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens, status_str=status,
+        latency_ms=int((time.perf_counter() - t0) * 1000), settings=settings,
+    )
 
 
 async def run_stock_analyst(db: DuckDBClient, user_id: str, symbol: str, question: str, settings: Settings | None = None) -> dict[str, Any]:
@@ -349,15 +336,15 @@ async def run_stock_analyst(db: DuckDBClient, user_id: str, symbol: str, questio
         ctx = _build_stock_grounding_context(db, sym)
         fallback = _quant_diagnose_fallback(ctx, question)
         history_msgs = load_recent_agent_history(db, user_id, "analyst", sym, limit=6)
-        sys_prompt, user_prompt = build_unified_stock_diagnosis(
-            db, user_id, ctx, question, base_system_prompt=SYSTEM_TRADER_PROMPT
-        )
+        sys_prompt, user_prompt = build_unified_stock_diagnosis(db, user_id, ctx, question, base_system_prompt=SYSTEM_TRADER_PROMPT)
+        reset_last_llm_usage()
         llm_reply = await _call_openai_compat_llm(sys_prompt, user_prompt, settings, db=db, history_messages=history_msgs)
+        p_tok, c_tok = pop_last_llm_usage(prompt_chars=len(sys_prompt) + len(user_prompt), completion_chars=len(llm_reply)) if llm_reply else (0, 0)
         content = llm_reply or fallback
         engine = "大模型" if llm_reply else "量化规则视图"
         _save_agent_pair(db, user_id, "analyst", sym, question, content)
         write_audit_log(db, category="user_action", action="ai_diagnose", actor_user_id=user_id or None, resource_type="stock", resource_id=sym, latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": engine, "stream": False})
-        _record_agent_usage(db, user_id, "analyst", sym, engine, "OK", t0, settings)
+        _record_agent_usage(db, user_id, "analyst", sym, engine, "OK", t0, settings, prompt_tokens=p_tok, completion_tokens=c_tok)
         return {"agent": "个股诊股助手", "symbol": sym, "name": ctx["name"], "engine": engine, "content": content}
     except Exception:
         _record_agent_usage(db, user_id, "analyst", sym, "量化规则视图", "ERROR", t0, settings)
@@ -367,19 +354,15 @@ async def run_stock_analyst(db: DuckDBClient, user_id: str, symbol: str, questio
 async def stream_stock_analyst(db: DuckDBClient, user_id: str, symbol: str, question: str, settings: Settings | None = None) -> AsyncIterator[str]:
     t0 = time.perf_counter()
     sym = normalize_symbol(symbol)
-    stream_meta: dict[str, Any] = {"engine": "量化规则视图", "model": ""}
+    stream_meta: dict[str, Any] = {"engine": "量化规则视图", "model": "", "prompt_tokens": 0, "completion_tokens": 0}
     status_val = "ERROR"
     try:
         ctx = _build_stock_grounding_context(db, sym)
         fallback = _quant_diagnose_fallback(ctx, question)
         history_msgs = load_recent_agent_history(db, user_id, "analyst", sym, limit=6)
-        sys_prompt, user_prompt = build_unified_stock_diagnosis(
-            db, user_id, ctx, question, base_system_prompt=SYSTEM_TRADER_PROMPT
-        )
+        sys_prompt, user_prompt = build_unified_stock_diagnosis(db, user_id, ctx, question, base_system_prompt=SYSTEM_TRADER_PROMPT)
         full: list[str] = []
-        async for chunk in _stream_openai_compat_llm(
-            sys_prompt, user_prompt, fallback, settings, db=db, history_messages=history_msgs, stream_meta=stream_meta
-        ):
+        async for chunk in _stream_openai_compat_llm(sys_prompt, user_prompt, fallback, settings, db=db, history_messages=history_msgs, stream_meta=stream_meta):
             full.append(chunk)
             yield f"data: {json.dumps({'delta': chunk}, ensure_ascii=False)}\n\n"
         _save_agent_pair(db, user_id, "analyst", sym, question, "".join(full))
@@ -388,7 +371,10 @@ async def stream_stock_analyst(db: DuckDBClient, user_id: str, symbol: str, ques
         yield f"data: {json.dumps({'meta': {'engine_mode': stream_meta['engine']}}, ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"
     finally:
-        _record_agent_usage(db, user_id, "analyst", sym, str(stream_meta["engine"]), status_val, t0, settings)
+        _record_agent_usage(
+            db, user_id, "analyst", sym, str(stream_meta["engine"]), status_val, t0, settings,
+            prompt_tokens=int(stream_meta.get("prompt_tokens") or 0), completion_tokens=int(stream_meta.get("completion_tokens") or 0),
+        )
 
 
 async def run_sentinel_brief(db: DuckDBClient, user_id: str, symbol: str | None, event_text: str, settings: Settings | None = None) -> dict[str, Any]:
@@ -397,15 +383,15 @@ async def run_sentinel_brief(db: DuckDBClient, user_id: str, symbol: str | None,
     try:
         fallback = _quant_sentinel_fallback(db, sym or None, event_text)
         stock_ctx = _build_stock_grounding_context(db, sym) if sym else None
-        sys_prompt, user_prompt = build_unified_sentinel_prompt(
-            db, sym or None, event_text, stock_ctx, base_system_prompt=SYSTEM_TRADER_PROMPT
-        )
+        sys_prompt, user_prompt = build_unified_sentinel_prompt(db, sym or None, event_text, stock_ctx, base_system_prompt=SYSTEM_TRADER_PROMPT)
+        reset_last_llm_usage()
         llm_reply = await _call_openai_compat_llm(sys_prompt, user_prompt, settings, db=db)
+        p_tok, c_tok = pop_last_llm_usage(prompt_chars=len(sys_prompt) + len(user_prompt), completion_chars=len(llm_reply)) if llm_reply else (0, 0)
         content = llm_reply or fallback
         engine = "大模型" if llm_reply else "量化规则视图"
         _save_agent_msg(db, user_id, "sentinel", sym, "assistant", content)
         write_audit_log(db, category="user_action", action="ai_sentinel", actor_user_id=user_id or None, resource_type="stock", resource_id=sym, latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": engine})
-        _record_agent_usage(db, user_id, "sentinel", sym, engine, "OK", t0, settings)
+        _record_agent_usage(db, user_id, "sentinel", sym, engine, "OK", t0, settings, prompt_tokens=p_tok, completion_tokens=c_tok)
         return {"agent": "盘中盯盘哨兵", "symbol": sym, "engine": engine, "content": content}
     except Exception:
         _record_agent_usage(db, user_id, "sentinel", sym, "量化规则视图", "ERROR", t0, settings)
@@ -417,15 +403,15 @@ async def run_daily_reviewer(db: DuckDBClient, user_id: str, trade_date: str | N
     try:
         fallback = _quant_daily_review_fallback(db, trade_date=trade_date)
         history_msgs = load_recent_agent_history(db, user_id, "reviewer", "", limit=4)
-        sys_prompt, user_prompt = build_unified_daily_review_prompt(
-            db, user_id, trade_date, base_system_prompt=SYSTEM_TRADER_PROMPT
-        )
+        sys_prompt, user_prompt = build_unified_daily_review_prompt(db, user_id, trade_date, base_system_prompt=SYSTEM_TRADER_PROMPT)
+        reset_last_llm_usage()
         llm_reply = await _call_openai_compat_llm(sys_prompt, user_prompt, settings, db=db, history_messages=history_msgs)
+        p_tok, c_tok = pop_last_llm_usage(prompt_chars=len(sys_prompt) + len(user_prompt), completion_chars=len(llm_reply)) if llm_reply else (0, 0)
         content = llm_reply or fallback
         engine = "大模型" if llm_reply else "量化规则视图"
         _save_agent_pair(db, user_id, "reviewer", "", f"生成 {trade_date or '当日'} 游资盘后复盘与明日剧本", content)
         write_audit_log(db, category="user_action", action="ai_daily_review", actor_user_id=user_id or None, resource_type="daily_review", resource_id=trade_date or "latest", latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": engine})
-        _record_agent_usage(db, user_id, "reviewer", "", engine, "OK", t0, settings)
+        _record_agent_usage(db, user_id, "reviewer", "", engine, "OK", t0, settings, prompt_tokens=p_tok, completion_tokens=c_tok)
         return {"agent": "盘后复盘助理", "engine": engine, "content": content}
     except Exception:
         _record_agent_usage(db, user_id, "reviewer", "", "量化规则视图", "ERROR", t0, settings)

@@ -122,6 +122,24 @@ class DuckDBClient:
         with self._lock:
             self._conn.execute(ddl)
             self._migrate_legacy_user_watchlists_pk()
+            self._migrate_ai_usage_events_metering_cols()
+
+    def _migrate_ai_usage_events_metering_cols(self) -> None:
+        """Idempotently add token, credits & cost metering columns to existing DuckDB databases."""
+        if self.read_only:
+            return
+        stmts = (
+            "ALTER TABLE ai_usage_events ADD COLUMN IF NOT EXISTS prompt_tokens INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ai_usage_events ADD COLUMN IF NOT EXISTS completion_tokens INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ai_usage_events ADD COLUMN IF NOT EXISTS total_tokens INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ai_usage_events ADD COLUMN IF NOT EXISTS credits_charged INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ai_usage_events ADD COLUMN IF NOT EXISTS est_cost_cny DOUBLE PRECISION NOT NULL DEFAULT 0.0",
+        )
+        for stmt in stmts:
+            try:
+                self._conn.execute(stmt)
+            except Exception:
+                pass
 
     def _migrate_legacy_user_watchlists_pk(self) -> None:
         """Migrate legacy 0001 DuckDB user_watchlists PK (user_id, symbol) -> (user_id, market, symbol)."""
