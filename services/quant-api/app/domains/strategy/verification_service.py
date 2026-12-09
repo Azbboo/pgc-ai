@@ -212,7 +212,19 @@ def _ensure_arena_ready(db: DuckDBClient) -> MarketHistoryBundle:
         return bundle
     pick_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_daily_picks") or 0)
     prop_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals") or 0)
-    if pick_cnt == 0 or prop_cnt == 0:
+    missing_active = int(
+        db.fetch_scalar(
+            """
+            SELECT COUNT(*) FROM strategy_versions v
+            WHERE v.status = 'ACTIVE'
+              AND NOT EXISTS (
+                  SELECT 1 FROM strategy_daily_picks p WHERE p.version_id = v.version_id
+              )
+            """
+        )
+        or 0
+    )
+    if pick_cnt == 0 or prop_cnt == 0 or missing_active > 0:
         sync_and_verify_strategy_arena(db, days=45, run_evolution=True, force_rescan=False, hydrate_remote=False)
     return bundle
 

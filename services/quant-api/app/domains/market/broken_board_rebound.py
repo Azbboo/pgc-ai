@@ -42,11 +42,11 @@ def build_postmarket_broken_watch(
         cls_p = round(safe_float(yf.get("close_pct"), 0.0), 2)
         is_brk = bool(yf.get("is_break"))
         if is_brk and cls_p >= 0:
-            tier, shape_tag, rule = "S", f"昨{pre_b}板·炸板红盘", "明早红开 +2%~+8.5% 且竞价放量优先盯反包"
+            tier, shape_tag, rule = "S", f"昨{pre_b}板·炸板红盘", "明早温和红开 +1.5%~+4.5% 且竞价放量优先盯反包"
         elif cls_p >= 0:
-            tier, shape_tag, rule = "S", f"昨{pre_b}板·红盘断板", "高辨识度温和断板，明早红开 +1.5%~+8.5% 易弱转强"
+            tier, shape_tag, rule = "S", f"昨{pre_b}板·红盘断板", "高辨识度温和断板，明早红开 +1.2%~+5.5% 易弱转强"
         elif cls_p >= -3.0:
-            tier, shape_tag, rule = "A", f"昨{pre_b}板·小阴断板", "明早需高开 +2% 以上化解分歧，低开放弃"
+            tier, shape_tag, rule = "A", f"昨{pre_b}板·小阴断板", "明早需温和红开 +1.5%~+4.5% 化解分歧，低开及一致大高开放弃"
         else:
             tier, shape_tag, rule = "B", f"昨{pre_b}板·大阴断板", "套牢盘偏重，明早若无强红开爆量严防核按钮"
         by_sym[sym] = {
@@ -72,7 +72,7 @@ def build_postmarket_broken_watch(
             by_sym[sym]["was_zhban"] = True
             continue
         if cls_p >= 0:
-            tier, shape_tag, rule = "A", "炸板红盘断板", "今日摸板收红承接强，明早红开 +2%~+8.5% 看弱转强反包"
+            tier, shape_tag, rule = "A", "炸板红盘断板", "今日摸板收红承接强，明早温和红开 +1.5%~+4.5% 看弱转强反包"
         elif cls_p >= -3.0:
             tier, shape_tag, rule = "B", "炸板小阴分歧", "明早需红开 +2% 以上且放量才看反包，低开回避"
         else:
@@ -110,7 +110,7 @@ def build_postmarket_broken_watch(
                 "was_zhban": is_brk,
                 "watch_grade": tier,
                 "shape_tag": shape_tag,
-                "trigger_rule": "明早红开 +2%~+8.5% 且竞价放量重点跟踪反包",
+                "trigger_rule": "明早温和红开 +1.5%~+4.5% 且竞价放量重点跟踪反包",
                 "risk_flag": "断板大阴警示" if cls_p < -3.0 else "",
             }
 
@@ -322,55 +322,59 @@ def get_broken_board_auction_scan(
         auc_pv = auc.get("aucPrevVolPct")
 
         is_one_word_trap = auc_pct > 8.5
+        is_overheat_open = 5.5 < auc_pct <= 8.5
         is_deep_yin_warn = brk_pct < -3.0
         vol_confirmed = (auc_pv is not None and safe_float(auc_pv, 0.0) >= 2.5) or auc_vr >= 1.8
 
         risk_flags: list[str] = []
         if is_one_word_trap:
             risk_flags.append("一字/高开防炸")
+        elif is_overheat_open:
+            risk_flags.append("高开一致防砸")
         if is_deep_yin_warn:
             risk_flags.append("断板大阴警示")
 
-        # Empirical scoring aligned with 279-day backtest
+        # Empirical scoring aligned with 279-day anti-consensus backtest (sweet spot +1.5%~+4.5%)
         score = 48.0
-        if pre_b >= 3:
+        if pre_b == 2:
             score += 18.0
-        elif pre_b == 2:
-            score += 13.0
+        elif pre_b >= 3:
+            score += 14.0
         else:
-            score += 4.0
+            score += 5.0
 
         if was_zhban and brk_pct >= 0:
-            score += 15.0
+            score += 12.0
         elif brk_pct >= 0:
-            score += 9.0
+            score += 8.0
         elif brk_pct >= -3.0:
             score += 2.0
         else:
             score -= 12.0
 
-        if 5.0 <= auc_pct <= 8.5:
+        if 1.5 <= auc_pct <= 4.5:
             score += 16.0
-        elif 2.0 <= auc_pct < 5.0:
-            score += 11.0
-        elif 0.0 < auc_pct < 2.0:
+        elif (1.2 <= auc_pct < 1.5) or (4.5 < auc_pct <= 5.5):
+            score += 9.0
+        elif 0.0 < auc_pct < 1.2:
             score += 3.0
+        elif is_overheat_open:
+            score -= 6.0  # >5.5% consensus high-open risk
         else:
             score -= 14.0  # >8.5% one-word trap penalty
 
-        if vol_confirmed and not is_one_word_trap:
+        if vol_confirmed and not is_one_word_trap and not is_overheat_open:
             score += 8.0
         score = round(clamp(score, 20.0, 99.0), 1)
 
-        if not is_one_word_trap and not is_deep_yin_warn and (
-            (pre_b >= 2 and auc_pct >= 2.0)
-            or (was_zhban and brk_pct >= 0 and auc_pct >= 2.0 and vol_confirmed)
-            or (auc_pct >= 5.0 and brk_pct >= 0)
+        if not is_one_word_trap and not is_overheat_open and not is_deep_yin_warn and (
+            (pre_b >= 2 and 1.5 <= auc_pct <= 4.5)
+            or (was_zhban and brk_pct >= 0 and 1.5 <= auc_pct <= 4.5 and vol_confirmed)
         ):
             grade = "S"
         elif not is_one_word_trap and not is_deep_yin_warn and (
-            (pre_b >= 2 and auc_pct > 0)
-            or (brk_pct >= 0 and auc_pct >= 1.5)
+            (pre_b >= 2 and 1.0 <= auc_pct <= 5.5)
+            or (brk_pct >= 0 and 1.2 <= auc_pct <= 5.5)
         ):
             grade = "A"
         else:

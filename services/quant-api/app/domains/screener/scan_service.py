@@ -124,11 +124,12 @@ def scan_first_boards(
     *,
     before_time: str = "15:00",
     zero_break_only: bool = False,
+    exclude_yizi: bool = True,
     min_fd_yi: float = 0.0,
     min_amount_yi: float = 1.0,
     limit: int = 80,
 ) -> dict[str, Any]:
-    """Screen today's REAL first-board limit-up stocks (今日首板精选)."""
+    """Screen today's REAL buyable first-board limit-up stocks (今日首板精选)."""
     ensure_starter_directory(db)
     ensure_screener_window(db, days=8)
 
@@ -167,8 +168,10 @@ def scan_first_boards(
         f"""
         SELECT lp.symbol, lp.name, lp.fd_amount_yi, lp.first_time, lp.open_times,
                lp.close, lp.pct_chg, lp.amount_yi,
+               s.open AS bar_open, s.low AS bar_low, s.prev_close AS bar_prev_close,
                COALESCE(d.industry, 'A股') AS industry
         FROM limit_pool_history lp
+        LEFT JOIN screener_daily_snapshot s ON UPPER(s.symbol) = UPPER(lp.symbol) AND s.trade_date = lp.trade_date
         LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(lp.symbol)
         WHERE lp.trade_date = ?
           AND lp.limit_type = 'u'
@@ -194,19 +197,39 @@ def scan_first_boards(
         sec_zt = ind_zt_map.get(ind, 1)
         open_t = int(r.get("open_times") or 0)
         fd = safe_float(r.get("fd_amount_yi"), 0.0)
+        close_p = safe_float(r.get("close"), 0.0)
+        bar_open = r.get("bar_open")
+        bar_low = r.get("bar_low")
+        bar_prev = safe_float(r.get("bar_prev_close"), 0.0)
+
+        if exclude_yizi:
+            if close_p > 0 and bar_low is not None and bar_open is not None:
+                is_yizi = (safe_float(bar_low, close_p) >= close_p * 0.995) or (
+                    safe_float(bar_open, close_p) >= close_p * 0.995 and ftime <= "09:26"
+                )
+            else:
+                is_yizi = ftime <= "09:26" and open_t == 0
+            if is_yizi:
+                continue
+
+        open_pct_txt = (
+            f"高开 {safe_pct_change(safe_float(bar_open), bar_prev, 0.0):+.1f}%，"
+            if (bar_open is not None and bar_prev > 0)
+            else ""
+        )
 
         if ftime <= "10:15" and open_t == 0 and sec_zt >= 3:
-            quality = "S级早盘硬首板"
-            brief = f"{ftime} 早盘先手零炸板封死，封单 {fd:.2f} 亿，所属「{ind}」板块共 {sec_zt} 家涨停助攻，属于先手强逻辑首板。"
+            quality = "S级早盘换手硬首板"
+            brief = f"{ftime} 早盘先手真实换手封死（{open_pct_txt}0炸板），封单 {fd:.2f} 亿，所属「{ind}」板块共 {sec_zt} 家涨停助攻，属于先手强逻辑首板。"
         elif ftime <= "11:30" and sec_zt >= 2:
-            quality = "A级上午先手板"
-            brief = f"上午 {ftime} 封板（炸板 {open_t} 次），封单 {fd:.2f} 亿，板块「{ind}」有 {sec_zt} 家涨停配合，具备次日溢价基础。"
+            quality = "A级上午先手换手板"
+            brief = f"上午 {ftime} 换手封板（{open_pct_txt}炸板 {open_t} 次），封单 {fd:.2f} 亿，板块「{ind}」有 {sec_zt} 家涨停配合，具备次日溢价基础。"
         elif ftime >= "14:00":
             quality = "午后跟风需谨慎"
             brief = f"尾盘 {ftime} 才上板，情绪高潮期被动补涨特征偏重，次日高开分化风险较大，切忌无脑追接力。"
         else:
             quality = "B级盘中换手板"
-            brief = f"{ftime} 封板，成交 {safe_float(r.get('amount_yi')):.1f} 亿，观察次日集合竞价承接再定强弱。"
+            brief = f"{ftime} 换手封板（{open_pct_txt}成交 {safe_float(r.get('amount_yi')):.1f} 亿），观察次日集合竞价承接再定强弱。"
 
         items.append(
             {
@@ -238,11 +261,13 @@ def scan_first_board_pullback(
     db: DuckDBClient,
     *,
     lookback_days: int = 8,
+    min_shrink_ratio: float = 0.0,
     max_shrink_ratio: float = 0.85,
+    exclude_yizi_fb: bool = True,
     above_ma10_only: bool = True,
     limit: int = 60,
 ) -> dict[str, Any]:
-    """Screen REAL stocks that hit a First Board in the last 3-10 trading days and are now pulling back smoothly (近期首板后缩量调整)."""
+    """Screen REAL stocks that hit a First Board in the last 2-8 trading days and are now pulling back smoothly (近期首板后缩量调整)."""
     ensure_starter_directory(db)
     ensure_screener_window(db, days=max(10, lookback_days + 2))
 
@@ -287,8 +312,8 @@ def scan_first_board_pullback(
             GROUP BY symbol
         )
         SELECT c.symbol, c.name, c.fb_date,
-               fb.open AS fb_open, fb.close AS fb_close, fb.vol AS fb_vol, fb.amount_yi AS fb_amt,
-               td.close AS cur_close, td.pct_chg AS cur_pct, td.vol AS cur_vol, td.amount_yi AS cur_amt,
+               fb.open AS fb_open, fb.low AS fb_low, fb.close AS fb_close, fb.vol AS fb_vol, fb.amount_yi AS fb_amt,
+               td.open AS cur_open, td.low AS cur_low, td.close AS cur_close, td.pct_chg AS cur_pct, td.vol AS cur_vol, td.amount_yi AS cur_amt,
                m.ma5, m.ma10,
                COALESCE(d.industry, 'A股') AS industry
         FROM fb_candidates c
@@ -311,32 +336,50 @@ def scan_first_board_pullback(
         days_since = date_rank_map.get(fb_iso, 2)
         fb_open = safe_float(r["fb_open"])
         fb_close = safe_float(r["fb_close"])
+        fb_low = safe_float(r.get("fb_low"), fb_close)
+        if exclude_yizi_fb and fb_close > 0 and fb_low >= fb_close * 0.995:
+            continue
         fb_half = round((fb_open + fb_close) / 2.0, 2)
         cur_close = safe_float(r["cur_close"])
+        cur_open = safe_float(r.get("cur_open"), cur_close)
+        cur_low = safe_float(r.get("cur_low"), cur_close)
+        cur_amt = safe_float(r["cur_amt"])
+        lower_sh = round(safe_pct_change(min(cur_open, cur_close), cur_low, 0.0), 2) if cur_low > 0 else 0.0
         ma5 = round(safe_float(r.get("ma5"), cur_close), 2)
         ma10 = round(safe_float(r.get("ma10"), cur_close), 2)
         shrink_ratio = round(safe_div(safe_float(r["cur_vol"]), safe_float(r["fb_vol"]), 1.0), 2)
         pullback_pct = safe_pct_change(cur_close, fb_close, 0.0)
 
-        above_ma10 = cur_close >= ma10 * 0.985
+        above_ma10 = cur_close >= ma10 * 0.99
         above_fb_open = cur_close >= fb_open * 0.99
-        if shrink_ratio > max_shrink_ratio:
+        if shrink_ratio < min_shrink_ratio or shrink_ratio > max_shrink_ratio:
             continue
         if above_ma10_only and not (above_ma10 and above_fb_open):
             continue
 
-        # Score pullback quality (best = 45%~75% shrink + holding MA5/MA10 + holding first-board half-body)
-        score = 50
-        if 0.40 <= shrink_ratio <= 0.75:
-            score += 25
-        elif shrink_ratio <= 0.85:
-            score += 12
-        if cur_close >= ma5 * 0.985:
-            score += 15
-        elif above_ma10:
-            score += 8
-        if cur_close >= fb_half:
+        # Monotonic v2.0 pullback scoring (tight 35%~55% shrink + day 2~3 + liquidity + calm lower shadow)
+        score = 52
+        if 0.35 <= shrink_ratio <= 0.55:
+            score += 18
+        elif 0.30 <= shrink_ratio <= 0.65:
+            score += 9
+        else:
+            score += 3
+        if cur_amt >= 6.0:
             score += 10
+        elif cur_amt >= 3.0:
+            score += 4
+        else:
+            score += 2
+        score += 8 if days_since in (2, 3) else 2
+        if cur_close >= ma5 * 0.985:
+            score += 8
+        elif above_ma10:
+            score += 3
+        if cur_close >= fb_half:
+            score += 6
+        if lower_sh <= 1.2:
+            score += 5
 
         support_txt = (
             "守稳5日线与首板实体半分位"
@@ -345,7 +388,7 @@ def scan_first_board_pullback(
         )
         vol_txt = (
             f"黄金缩量至首板日 {int(shrink_ratio * 100)}%"
-            if 0.40 <= shrink_ratio <= 0.75
+            if 0.35 <= shrink_ratio <= 0.55
             else f"量能萎缩至首板日 {int(shrink_ratio * 100)}%"
         )
 

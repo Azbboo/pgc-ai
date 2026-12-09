@@ -54,23 +54,28 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
         "strategy_id": "first_board",
         "name": "今日首板精选",
         "short_name": "首板精选",
-        "tagline": "早盘先手硬首板 + 少炸板 + 板块梯队助攻",
+        "tagline": "剔除买不到的一字板 · 低位站稳20日线 + 早盘换手硬首板 + 板块助攻",
         "best_stages": ["start", "ferment"],
         "quadrant": {
             "x_label": "首封时间（越左越早）",
             "y_label": "板块涨停助攻（家）",
             "sweet_x": [0.0, 1.5],  # hours after 09:30 -> 09:30..11:00
             "sweet_y": [2.0, 15.0],
-            "sweet_label": "早盘强助攻首板甜区",
+            "sweet_label": "早盘可买换手强首板甜区",
         },
         "default_params": {
-            "before_time": "15:00",
+            "before_time": "13:30",
             "zero_break_only": False,
+            "max_open_times": 1,
+            "exclude_yizi": True,
+            "max_open_pct": 6.5,
+            "require_above_ma20": True,
+            "max_pre_10d_pct": 20.0,
             "min_fd_yi": 0.0,
-            "min_amount_yi": 1.0,
-            "min_sector_zt": 1,
-            "max_meta_pct": 65,
-            "blocked_stages": [],
+            "min_amount_yi": 3.0,
+            "min_sector_zt": 2,
+            "max_meta_pct": 60,
+            "blocked_stages": ["ebb"],
             "max_daily_picks": 3,
         },
     },
@@ -78,22 +83,32 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
         "strategy_id": "first_board_pullback",
         "name": "首板后缩量调整",
         "short_name": "首板回头",
-        "tagline": "近 3~8 日首板留痕 + 缩量回调守稳均线与半分位",
-        "best_stages": ["ferment", "diverge", "climax"],
+        "tagline": "低位换手首板后 2~3 日极致缩量浅调 + 守稳均线与起涨位",
+        "best_stages": ["start", "ferment", "climax"],
         "quadrant": {
             "x_label": "较首板日缩量比（%）",
             "y_label": "较首板收盘涨跌（%）",
-            "sweet_x": [40.0, 75.0],
-            "sweet_y": [-5.0, 4.0],
-            "sweet_label": "黄金缩量浅调甜区",
+            "sweet_x": [35.0, 55.0],
+            "sweet_y": [-4.0, 2.5],
+            "sweet_label": "黄金极致缩量浅调甜区",
         },
         "default_params": {
-            "lookback_days": 8,
-            "max_shrink_ratio": 0.85,
+            "min_days_since_fb": 2,
+            "lookback_days": 3,
+            "min_shrink_ratio": 0.30,
+            "max_shrink_ratio": 0.60,
+            "min_pct_chg": -3.5,
+            "max_pct_chg": 0.5,
+            "min_pullback_pct": -4.0,
+            "max_pullback_pct": 2.5,
+            "max_lower_shadow_pct": 2.0,
+            "max_pre_fb_10d_pct": 15.0,
+            "exclude_yizi_fb": True,
+            "require_above_ma20": True,
             "above_ma10_only": True,
-            "min_amount_yi": 1.2,
-            "max_meta_pct": 65,
-            "blocked_stages": [],
+            "min_amount_yi": 1.5,
+            "max_meta_pct": 60,
+            "blocked_stages": ["ebb", "diverge"],
             "max_daily_picks": 3,
         },
     },
@@ -172,29 +187,100 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
         "strategy_id": "broken_board_rebound",
         "name": "断板红开反包",
         "short_name": "断板红开",
-        "tagline": "昨断板/炸板红盘 + 今竞价红开 +1.5%~+8.5% 避开一字坑",
-        "best_stages": ["start", "ferment", "diverge"],
+        "tagline": "2板+或强主线断板 + 次日温和红开 +1.2%~+5.5% 避高开一致与异动红线",
+        "best_stages": ["start", "ferment"],
         "quadrant": {
             "x_label": "次日开盘红开幅度（%）",
             "y_label": "断板日收盘涨跌（%）",
-            "sweet_x": [2.0, 8.2],
-            "sweet_y": [0.0, 8.0],
-            "sweet_label": "黄金红开弱转强甜区",
+            "sweet_x": [1.5, 4.5],
+            "sweet_y": [-2.0, 6.0],
+            "sweet_label": "温和红开弱转强甜区",
         },
         "default_params": {
-            "min_open_pct": 1.5,
-            "max_open_pct": 8.5,
-            "min_break_day_pct": -3.0,
+            "min_open_pct": 1.2,
+            "max_open_pct": 5.5,
+            "min_break_day_pct": -4.0,
             "min_pre_boards": 1,
+            "min_1b_sector_zt": 2,
+            "min_1b_amount_yi": 4.0,
+            "max_gain_10d_pct": 75.0,
             "min_amount_yi": 1.8,
-            "max_meta_pct": 65,
-            "blocked_stages": [],
+            "max_meta_pct": 60,
+            "blocked_stages": ["ebb", "ice", "diverge"],
             "max_daily_picks": 3,
         },
     },
 ]
 
 STRATEGY_BY_ID: dict[str, dict[str, Any]] = {s["strategy_id"]: s for s in STRATEGY_CATALOG}
+
+LEGACY_V1_PARAMS: dict[str, dict[str, Any]] = {
+    "first_board": {
+        "before_time": "15:00",
+        "zero_break_only": False,
+        "max_open_times": 99,
+        "exclude_yizi": False,
+        "max_open_pct": 25.0,
+        "require_above_ma20": False,
+        "max_pre_10d_pct": 999.0,
+        "min_fd_yi": 0.0,
+        "min_amount_yi": 1.0,
+        "min_sector_zt": 1,
+        "max_meta_pct": 65,
+        "blocked_stages": [],
+        "max_daily_picks": 3,
+    },
+    "first_board_pullback": {
+        "min_days_since_fb": 1,
+        "lookback_days": 8,
+        "min_shrink_ratio": 0.0,
+        "max_shrink_ratio": 0.85,
+        "min_pct_chg": -25.0,
+        "max_pct_chg": 25.0,
+        "min_pullback_pct": -30.0,
+        "max_pullback_pct": 30.0,
+        "max_lower_shadow_pct": 99.0,
+        "max_pre_fb_10d_pct": 999.0,
+        "exclude_yizi_fb": False,
+        "require_above_ma20": False,
+        "above_ma10_only": True,
+        "min_amount_yi": 1.2,
+        "max_meta_pct": 65,
+        "blocked_stages": [],
+        "max_daily_picks": 3,
+    },
+    "broken_board_rebound": {
+        "min_open_pct": 1.5,
+        "max_open_pct": 8.5,
+        "min_break_day_pct": -3.0,
+        "min_pre_boards": 1,
+        "min_1b_sector_zt": 0,
+        "min_1b_amount_yi": 0.0,
+        "max_gain_10d_pct": 999.0,
+        "min_amount_yi": 1.8,
+        "max_meta_pct": 65,
+        "blocked_stages": [],
+        "max_daily_picks": 3,
+    },
+}
+
+BUILTIN_UPGRADES: dict[str, dict[str, Any]] = {
+    "first_board": {
+        "version_tag": "v2.0",
+        "change_note": "剔除买不到的一字板，要求站稳20日线、启动前10日涨幅不超20%、真实换手及板块助攻",
+        "legacy_v1_params": LEGACY_V1_PARAMS["first_board"],
+    },
+    "first_board_pullback": {
+        "version_tag": "v2.0",
+        "change_note": "收敛为低位换手首板后2~3日极致缩量(30%~60%)浅调，修正评分倒挂并隔离退潮/分歧期",
+        "legacy_v1_params": LEGACY_V1_PARAMS["first_board_pullback"],
+    },
+    "broken_board_rebound": {
+        "version_tag": "v2.0",
+        "change_note": "校准红开甜区为+1.2%~+5.5%避开一致高开砸盘坑，叠加10日异动红线与1板强助攻门槛",
+        "legacy_v1_params": LEGACY_V1_PARAMS["broken_board_rebound"],
+    },
+}
 
 
 @dataclass
@@ -261,6 +347,18 @@ def _hhmm_to_hours_after_open(hhmm: str) -> float:
     return round(2.0 + min(120, mins - 13 * 60) / 60.0, 2)
 
 
+def _compute_pre_10d_pct(prev_bars: list[dict[str, Any]], fallback: float = 0.0) -> float:
+    """Compute strictly prior 10-day gain ending at the latest bar in `prev_bars`."""
+    if len(prev_bars) < 2:
+        return fallback
+    c_prev = safe_float(prev_bars[-1].get("close"))
+    base_bar = prev_bars[-10] if len(prev_bars) >= 10 else prev_bars[0]
+    c_base = safe_float(base_bar.get("close"))
+    if c_prev <= 0 or c_base <= 0:
+        return fallback
+    return round(safe_pct_change(c_prev, c_base, fallback), 2)
+
+
 def _compute_symbol_rolling_stats(
     bundle: MarketHistoryBundle,
     symbol: str,
@@ -296,6 +394,7 @@ def _compute_symbol_rolling_stats(
     c_now = safe_float(cur["close"])
     c_5ago = safe_float(prev_bars[-5]["close"]) if len(prev_bars) >= 5 else (safe_float(prev_bars[0]["close"]) if prev_bars else c_now)
     trend_5d_pct = round(safe_pct_change(c_now, c_5ago, 0.0), 2)
+    pre_10d_pct = _compute_pre_10d_pct(prev_bars, 0.0)
 
     return {
         "trade_date": cur_td,
@@ -308,6 +407,7 @@ def _compute_symbol_rolling_stats(
         "ma20": ma20,
         "vol_mult_5d": vol_mult_5d,
         "trend_5d_pct": trend_5d_pct,
+        "pre_10d_pct": pre_10d_pct,
         "bar_depth": len(hist),
     }
 

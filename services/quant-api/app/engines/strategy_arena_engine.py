@@ -12,9 +12,11 @@ from app.engines.strategy_arena.evolution import (
     build_attribution_and_proposal,
 )
 from app.engines.strategy_arena.models import (
+    BUILTIN_UPGRADES,
     EMOTION_CAP_MAP,
     EMOTION_LABEL_MAP,
     EMOTION_STAGES,
+    LEGACY_V1_PARAMS,
     STRATEGY_BY_ID,
     STRATEGY_CATALOG,
     EvalContext,
@@ -24,10 +26,12 @@ from app.engines.strategy_arena.models import (
 from app.engines.strategy_arena.registry import STRATEGY_EVALUATORS, evaluate_strategy_on_date
 
 __all__ = [
+    "BUILTIN_UPGRADES",
     "EMOTION_CAP_MAP",
     "EMOTION_LABEL_MAP",
     "EMOTION_STAGES",
     "EvalContext",
+    "LEGACY_V1_PARAMS",
     "MarketHistoryBundle",
     "STRATEGY_BY_ID",
     "STRATEGY_CATALOG",

@@ -6,10 +6,11 @@ import json
 import logging
 import threading
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from app.engines.strategy_arena_engine import (
+    BUILTIN_UPGRADES,
     STRATEGY_CATALOG,
     MarketHistoryBundle,
     compute_pick_outcome,
@@ -39,34 +40,109 @@ def _parse_json(raw: Any, default: Any) -> Any:
 
 
 def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
-    """Idempotently seed v1.0 ACTIVE versions for all 6 strategies."""
+    """Idempotently seed v1.0 and migrate built-in v2.0 ACTIVE versions without overwriting user rollbacks."""
+    if getattr(db, "read_only", False):
+        return list_strategy_versions(db)
+
     now = datetime.now(UTC).replace(tzinfo=None)
-    existing = {
-        str(r["strategy_id"])
-        for r in db.fetchall_dicts("SELECT DISTINCT strategy_id FROM strategy_versions")
-    }
-    rows = []
+    v1_ts = now - timedelta(seconds=1)
+    existing_rows = db.fetchall_dicts(
+        "SELECT version_id, strategy_id, status FROM strategy_versions"
+    )
+    by_sid: dict[str, list[dict[str, str]]] = {}
+    existing_vids: set[str] = set()
+    for r in existing_rows:
+        vid = str(r["version_id"])
+        sid = str(r["strategy_id"])
+        existing_vids.add(vid)
+        by_sid.setdefault(sid, []).append({"version_id": vid, "status": str(r["status"])})
+
+    insert_rows: list[tuple[Any, ...]] = []
+    archive_vids: list[str] = []
+
     for spec in STRATEGY_CATALOG:
         sid = spec["strategy_id"]
-        if sid in existing:
-            continue
-        vid = f"{sid}@v1.0"
-        rows.append(
-            (
-                vid,
-                sid,
-                spec["name"],
-                "v1.0",
-                "",
-                "ACTIVE",
-                json.dumps(spec["default_params"], ensure_ascii=False),
-                json.dumps({}, ensure_ascii=False),
-                "初始标准实盘规则版本",
-                now,
-                now,
-            )
-        )
-    if rows:
+        upgrade = BUILTIN_UPGRADES.get(sid)
+        v1_vid = f"{sid}@v1.0"
+
+        if sid not in by_sid:
+            if upgrade:
+                v2_tag = str(upgrade["version_tag"])
+                v2_vid = f"{sid}@{v2_tag}"
+                insert_rows.append(
+                    (
+                        v1_vid,
+                        sid,
+                        spec["name"],
+                        "v1.0",
+                        "",
+                        "ARCHIVED",
+                        json.dumps(upgrade["legacy_v1_params"], ensure_ascii=False),
+                        json.dumps({}, ensure_ascii=False),
+                        "初始标准实盘规则版本",
+                        v1_ts,
+                        v1_ts,
+                    )
+                )
+                insert_rows.append(
+                    (
+                        v2_vid,
+                        sid,
+                        spec["name"],
+                        v2_tag,
+                        v1_vid,
+                        "ACTIVE",
+                        json.dumps(spec["default_params"], ensure_ascii=False),
+                        json.dumps({}, ensure_ascii=False),
+                        str(upgrade["change_note"]),
+                        now,
+                        now,
+                    )
+                )
+            else:
+                insert_rows.append(
+                    (
+                        v1_vid,
+                        sid,
+                        spec["name"],
+                        "v1.0",
+                        "",
+                        "ACTIVE",
+                        json.dumps(spec["default_params"], ensure_ascii=False),
+                        json.dumps({}, ensure_ascii=False),
+                        "初始标准实盘规则版本",
+                        now,
+                        now,
+                    )
+                )
+        elif upgrade:
+            v2_tag = str(upgrade["version_tag"])
+            v2_vid = f"{sid}@{v2_tag}"
+            if v2_vid not in existing_vids:
+                active_vids = {v["version_id"] for v in by_sid[sid] if v["status"] == "ACTIVE"}
+                promote_v2 = active_vids == {v1_vid} or not active_vids
+                if promote_v2 and v1_vid in active_vids:
+                    archive_vids.append(v1_vid)
+                insert_rows.append(
+                    (
+                        v2_vid,
+                        sid,
+                        spec["name"],
+                        v2_tag,
+                        v1_vid,
+                        "ACTIVE" if promote_v2 else "ARCHIVED",
+                        json.dumps(spec["default_params"], ensure_ascii=False),
+                        json.dumps({}, ensure_ascii=False),
+                        str(upgrade["change_note"]),
+                        now,
+                        now if promote_v2 else None,
+                    )
+                )
+
+    for vid in archive_vids:
+        db.execute("UPDATE strategy_versions SET status = 'ARCHIVED' WHERE version_id = ?", [vid])
+
+    if insert_rows:
         db.executemany(
             """
             INSERT OR IGNORE INTO strategy_versions
@@ -74,7 +150,7 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
              status, params_json, summary_json, change_note, created_at, promoted_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            rows,
+            insert_rows,
         )
     return list_strategy_versions(db)
 

@@ -355,6 +355,9 @@ def eval_broken_board_rebound(ctx: EvalContext) -> list[dict[str, Any]]:
     max_open_pct = safe_float(params.get("max_open_pct"), 8.5)
     min_break_pct = safe_float(params.get("min_break_day_pct"), -3.0)
     min_pre_boards = int(params.get("min_pre_boards", 1))
+    min_1b_sector_zt = int(params.get("min_1b_sector_zt", 0))
+    min_1b_amount_yi = safe_float(params.get("min_1b_amount_yi"), 0.0)
+    max_gain_10d = safe_float(params.get("max_gain_10d_pct"), 999.0)
     min_amt = safe_float(params.get("min_amount_yi"), 1.8)
 
     prev_td = bundle.dates[date_idx - 1]
@@ -407,9 +410,16 @@ def eval_broken_board_rebound(ctx: EvalContext) -> list[dict[str, Any]]:
         if not (min_open_pct <= open_pct <= max_open_pct):
             continue
 
+        gain_10d = safe_float(st.get("pre_10d_pct"), 0.0)
+        if gain_10d > max_gain_10d:
+            continue
+
         vm = safe_float(st.get("vol_mult_5d"), 1.0)
         ind = bundle.industry_map.get(sym, "A股")
         sec_zt = ind_zt_map.get(ind, 0)
+        if pre_boards == 1 and (sec_zt < min_1b_sector_zt or amt < min_1b_amount_yi):
+            continue
+
         drv = attribute_stock_drivers(
             symbol=sym,
             name=name,
@@ -419,37 +429,38 @@ def eval_broken_board_rebound(ctx: EvalContext) -> list[dict[str, Any]]:
         if drv.meta_pct > max_meta_pct:
             continue
 
-        # Score aligned with 279-day empirical findings
+        # Score aligned with 279-day anti-consensus empirical curve (sweet spot +1.5%~+4.5%)
         score = 54.0
-        if pre_boards >= 3:
+        if pre_boards == 2:
             score += 18.0
-        elif pre_boards == 2:
-            score += 13.0
+        elif pre_boards >= 3:
+            score += 14.0
         else:
-            score += 4.0
+            score += 5.0
+
+        if 1.5 <= open_pct <= 4.5:
+            score += 14.0
+        elif (1.2 <= open_pct < 1.5) or (4.5 < open_pct <= 5.5):
+            score += 7.0
+        else:
+            score -= 6.0
+
+        if c > o:
+            score += 8.0
+        else:
+            score -= 4.0
 
         if was_zhban_prev and break_day_pct >= 0.0:
-            score += 15.0
-        elif break_day_pct >= 0.0:
-            score += 9.0
-        else:
-            score += 2.0
-
-        if 5.0 <= open_pct <= 8.5:
-            score += 14.0
-        elif 2.0 <= open_pct < 5.0:
-            score += 10.0
-        else:
-            score += 4.0
-
-        if 1.2 <= vm <= 3.0:
             score += 6.0
-        score += min(6.0, sec_zt * 2.0)
+        elif break_day_pct >= 0.0:
+            score += 3.0
+
+        score += min(8.0, sec_zt * 2.5)
         if drv.meta_pct >= 50:
             score -= 10.0
         score = round(clamp(score, 40.0, 98.0), 1)
-        grade = "S" if score >= 82 else ("A" if score >= 68 else "B")
-        sweet = (2.0 <= open_pct <= 8.2) and (break_day_pct >= 0.0)
+        grade = "S" if score >= 80 else ("A" if score >= 68 else "B")
+        sweet = (1.5 <= open_pct <= 4.5) and (pre_boards >= 2 or sec_zt >= 2)
 
         ma5 = safe_float(st.get("ma5"), c)
         ma10 = safe_float(st.get("ma10"), c)
@@ -471,13 +482,14 @@ def eval_broken_board_rebound(ctx: EvalContext) -> list[dict[str, Any]]:
                 "emotion_temp": temp,
                 "sector_zt_count": sec_zt,
                 "signal_tag": f"{shape_lbl} · 红开{open_pct:+.1f}%",
-                "reason_brief": f"{shape_lbl}后今日竞价红开 {open_pct:+.2f}%（避开 >8.5% 一字坑，量比 {vm:.2f} 倍），属高胜率断板弱转强反包结构。",
+                "reason_brief": f"{shape_lbl}后今日温和红开 {open_pct:+.2f}%（避开 >5.5% 一致高开与10日异动红线，量比 {vm:.2f} 倍），属高胜率断板弱转强反包结构。",
                 "quadrant": {"x": open_pct, "y": break_day_pct, "size": round(amt, 2), "sweet": sweet},
                 "factors": {
                     "open_pct": open_pct,
                     "break_day_pct": break_day_pct,
                     "pre_boards": pre_boards,
                     "was_zhban": was_zhban_prev,
+                    "gain_10d_pct": gain_10d,
                     "vol_mult": vm,
                     "sector_zt": sec_zt,
                     "meta_pct": drv.meta_pct,

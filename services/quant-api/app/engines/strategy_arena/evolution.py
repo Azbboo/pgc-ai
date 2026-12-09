@@ -81,48 +81,68 @@ def _candidate_mutations_for_strategy(
         p1 = copy.deepcopy(base_params)
         p1["before_time"] = "11:00"
         p1["zero_break_only"] = True
-        p1["min_sector_zt"] = max(2, int(base_params.get("min_sector_zt", 1)))
+        p1["max_open_times"] = 0
+        p1["min_amount_yi"] = max(4.0, safe_float(base_params.get("min_amount_yi"), 3.0))
+        p1["min_sector_zt"] = max(2, int(base_params.get("min_sector_zt", 2)))
         p1["blocked_stages"] = sorted(cur_blocked | {"ebb"})
         cands.append(
             (
-                "剔除午后跟风偷袭板 + 锁定早盘零炸板硬首板",
+                "锁定 11:00 前零炸板换手硬首板 + 流动性抬升至 4 亿",
                 p1,
                 [
-                    {"field": "最晚首封时间", "old": str(base_params.get("before_time", "15:00")), "new": "11:00前（斩断尾盘跟风）"},
-                    {"field": "炸板容忍", "old": "允许盘中炸板" if not base_params.get("zero_break_only") else "0炸板", "new": "全天 0 炸板"},
-                    {"field": "板块涨停助攻", "old": f"≥{int(base_params.get('min_sector_zt', 1))}家", "new": "≥2家同板块涨停"},
+                    {"field": "最晚首封时间", "old": str(base_params.get("before_time", "13:30")), "new": "11:00前（聚焦早盘先手）"},
+                    {"field": "炸板容忍", "old": f"≤{int(base_params.get('max_open_times', 1))}次" if not base_params.get("zero_break_only") else "0炸板", "new": "全天 0 炸板"},
+                    {"field": "最低成交额", "old": f"{safe_float(base_params.get('min_amount_yi'), 3.0):.1f}亿", "new": f"{p1['min_amount_yi']:.1f}亿"},
                 ],
             )
         )
 
         p2 = copy.deepcopy(base_params)
         p2["before_time"] = "10:30"
-        p2["min_fd_yi"] = max(0.8, safe_float(base_params.get("min_fd_yi"), 0.0))
+        p2["max_open_pct"] = min(5.0, safe_float(base_params.get("max_open_pct"), 6.5))
+        p2["max_pre_10d_pct"] = min(15.0, safe_float(base_params.get("max_pre_10d_pct"), 20.0))
         cands.append(
             (
-                "聚焦 10:30 前大封单先手龙头首板",
+                "聚焦 10:30 前低位（前10日≤15%）+ 温和开盘换手首板",
                 p2,
                 [
-                    {"field": "最晚首封时间", "old": str(base_params.get("before_time", "15:00")), "new": "10:30前"},
-                    {"field": "最低封单额", "old": f"{safe_float(base_params.get('min_fd_yi'), 0.0):.1f}亿", "new": f"{p2['min_fd_yi']:.1f}亿"},
+                    {"field": "最晚首封时间", "old": str(base_params.get("before_time", "13:30")), "new": "10:30前"},
+                    {"field": "开盘涨幅上限", "old": f"+{safe_float(base_params.get('max_open_pct'), 6.5):.1f}%", "new": f"+{p2['max_open_pct']:.1f}%"},
+                    {"field": "启动前10日上限", "old": f"+{safe_float(base_params.get('max_pre_10d_pct'), 20.0):.0f}%", "new": f"+{p2['max_pre_10d_pct']:.0f}%"},
                 ],
             )
         )
 
     elif strategy_id == "first_board_pullback":
         p1 = copy.deepcopy(base_params)
-        p1["max_shrink_ratio"] = 0.72
-        p1["lookback_days"] = 6
-        p1["max_meta_pct"] = 45
-        p1["blocked_stages"] = sorted(cur_blocked | {"ebb"})
+        p1["max_shrink_ratio"] = min(0.55, safe_float(base_params.get("max_shrink_ratio"), 0.60))
+        p1["min_amount_yi"] = max(3.0, safe_float(base_params.get("min_amount_yi"), 1.5))
+        p1["max_meta_pct"] = min(45, int(base_params.get("max_meta_pct", 60)))
+        p1["blocked_stages"] = sorted(cur_blocked | {"ebb", "diverge"})
         cands.append(
             (
-                "收紧缩量至黄金 72% 甜区 + 缩短回调周期至 6 日内",
+                "收紧缩量至 55% 极致洗盘甜区 + 抬高承接成交额至 3 亿",
                 p1,
                 [
-                    {"field": "回调缩量上限", "old": f"{int(safe_float(base_params.get('max_shrink_ratio'), 0.85) * 100)}%", "new": "72%（极致缩量洗盘）"},
-                    {"field": "首板回溯窗口", "old": f"近{int(base_params.get('lookback_days', 8))}日", "new": "近6日（防资金记忆淡化）"},
-                    {"field": "玄学情绪过滤", "old": f"≤{int(base_params.get('max_meta_pct', 65))}%", "new": "≤45%"},
+                    {"field": "回调缩量上限", "old": f"{int(safe_float(base_params.get('max_shrink_ratio'), 0.60) * 100)}%", "new": f"{int(p1['max_shrink_ratio'] * 100)}%（极致缩量洗盘）"},
+                    {"field": "最低成交额", "old": f"{safe_float(base_params.get('min_amount_yi'), 1.5):.1f}亿", "new": f"{p1['min_amount_yi']:.1f}亿"},
+                    {"field": "玄学情绪过滤", "old": f"≤{int(base_params.get('max_meta_pct', 60))}%", "new": f"≤{p1['max_meta_pct']}%"},
+                ],
+            )
+        )
+
+        p2 = copy.deepcopy(base_params)
+        p2["min_days_since_fb"] = 2
+        p2["lookback_days"] = 3
+        p2["max_lower_shadow_pct"] = min(1.5, safe_float(base_params.get("max_lower_shadow_pct"), 2.0))
+        p2["max_pre_fb_10d_pct"] = min(12.0, safe_float(base_params.get('max_pre_fb_10d_pct'), 15.0))
+        cands.append(
+            (
+                "锁定第 2~3 日低振幅（下影≤1.5%）低位首板浅调",
+                p2,
+                [
+                    {"field": "日内下影上限", "old": f"{safe_float(base_params.get('max_lower_shadow_pct'), 2.0):.1f}%", "new": f"{p2['max_lower_shadow_pct']:.1f}%"},
+                    {"field": "首板前10日上限", "old": f"+{safe_float(base_params.get('max_pre_fb_10d_pct'), 15.0):.0f}%", "new": f"+{p2['max_pre_fb_10d_pct']:.0f}%"},
                 ],
             )
         )
@@ -182,18 +202,34 @@ def _candidate_mutations_for_strategy(
 
     elif strategy_id == "broken_board_rebound":
         p1 = copy.deepcopy(base_params)
-        p1["min_open_pct"] = 2.5
-        p1["max_open_pct"] = 8.0
-        p1["min_break_day_pct"] = 0.0
-        p1["blocked_stages"] = sorted(cur_blocked | {"ebb"})
+        p1["min_open_pct"] = 1.5
+        p1["max_open_pct"] = 4.5
+        p1["min_pre_boards"] = max(2, int(base_params.get("min_pre_boards", 1)))
+        p1["blocked_stages"] = sorted(cur_blocked | {"ebb", "ice", "diverge"})
         cands.append(
             (
-                "聚焦断板日收红 + 次日红开 +2.5%~+8.0% 黄金窗口 + 避开退潮",
+                "聚焦 2 板+高辨识度断板 + 锁定 +1.5%~+4.5% 黄金红开甜区",
                 p1,
                 [
-                    {"field": "红开区间", "old": f"+{safe_float(base_params.get('min_open_pct'), 1.5):.1f}%~+{safe_float(base_params.get('max_open_pct'), 8.5):.1f}%", "new": "+2.5%~+8.0%"},
-                    {"field": "断板日最低涨跌", "old": f"{safe_float(base_params.get('min_break_day_pct'), -3.0):+.1f}%", "new": "≥0.0%（仅留红盘断板）"},
-                    {"field": "情绪保护", "old": "未过滤", "new": "退潮期停用"},
+                    {"field": "断板前连板门槛", "old": f"≥{int(base_params.get('min_pre_boards', 1))}板", "new": "≥2板（聚焦高辨识度核心）"},
+                    {"field": "红开区间", "old": f"+{safe_float(base_params.get('min_open_pct'), 1.2):.1f}%~+{safe_float(base_params.get('max_open_pct'), 5.5):.1f}%", "new": "+1.5%~+4.5%"},
+                    {"field": "情绪保护", "old": "退潮/冰点/分歧停用" if cur_blocked else "未过滤", "new": "仅在启动/发酵期出击"},
+                ],
+            )
+        )
+
+        p2 = copy.deepcopy(base_params)
+        p2["min_open_pct"] = 1.5
+        p2["max_open_pct"] = 4.8
+        p2["min_1b_sector_zt"] = max(3, int(base_params.get("min_1b_sector_zt", 2)))
+        p2["max_gain_10d_pct"] = min(60.0, safe_float(base_params.get("max_gain_10d_pct"), 75.0))
+        cands.append(
+            (
+                "收严 10 日异动红线至 60% + 提高主线板块助攻门槛",
+                p2,
+                [
+                    {"field": "10日涨幅红线", "old": f"≤{safe_float(base_params.get('max_gain_10d_pct'), 75.0):.0f}%", "new": f"≤{p2['max_gain_10d_pct']:.0f}%"},
+                    {"field": "1板板块助攻", "old": f"≥{int(base_params.get('min_1b_sector_zt', 2))}家", "new": f"≥{p2['min_1b_sector_zt']}家"},
                 ],
             )
         )

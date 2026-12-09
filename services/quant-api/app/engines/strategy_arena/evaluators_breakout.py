@@ -114,6 +114,7 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
 def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = ctx.bundle
     params = ctx.params
+    trade_date = ctx.trade_date
     date_idx = ctx.date_idx
     stage_key = ctx.stage_key
     temp = ctx.temp
@@ -123,6 +124,11 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
     picks: list[dict[str, Any]] = []
     before_time = str(params.get("before_time") or "15:00")
     zero_brk = bool(params.get("zero_break_only", False))
+    max_open_times = int(params.get("max_open_times", 99))
+    exclude_yizi = bool(params.get("exclude_yizi", False))
+    max_open_pct = safe_float(params.get("max_open_pct"), 25.0)
+    require_above_ma20 = bool(params.get("require_above_ma20", False))
+    max_pre_10d_pct = safe_float(params.get("max_pre_10d_pct"), 999.0)
     min_fd = safe_float(params.get("min_fd_yi"), 0.0)
     min_amt = safe_float(params.get("min_amount_yi"), 1.0)
     min_sec_zt = int(params.get("min_sector_zt", 1))
@@ -139,9 +145,31 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
         open_t = int(lp.get("open_times") or 0)
         if zero_brk and open_t > 0:
             continue
+        if open_t > max_open_times:
+            continue
         fd_yi = safe_float(lp.get("fd_amount_yi"), 0.0)
         amt = safe_float(lp.get("amount_yi"), 0.0)
         if fd_yi < min_fd or amt < min_amt:
+            continue
+
+        bar = bundle.bars_by_sym.get(sym, {}).get(trade_date)
+        c = safe_float(lp.get("close"), safe_float((bar or {}).get("close"), 0.0))
+        if exclude_yizi:
+            if bar and c > 0:
+                is_yizi = (safe_float(bar.get("low"), c) >= c * 0.995) or (
+                    safe_float(bar.get("open"), c) >= c * 0.995 and ftime <= "09:26"
+                )
+            else:
+                is_yizi = ftime <= "09:26" and open_t == 0
+            if is_yizi:
+                continue
+
+        open_pct = (
+            round(safe_pct_change(safe_float(bar.get("open")), safe_float(bar.get("prev_close")), 0.0), 2)
+            if (bar and safe_float(bar.get("prev_close")) > 0)
+            else 0.0
+        )
+        if open_pct > max_open_pct:
             continue
 
         ind = bundle.industry_map.get(sym, "A股")
@@ -149,38 +177,54 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
         if sec_zt < min_sec_zt:
             continue
 
+        st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
+        ma5 = safe_float(st.get("ma5"), c * 0.94)
+        ma10 = safe_float(st.get("ma10"), c * 0.91)
+        ma20 = safe_float(st.get("ma20"), ma10)
+        vm = safe_float(st.get("vol_mult_5d"), 1.0)
+        pre_10d_pct = safe_float(st.get("pre_10d_pct"), 0.0)
+        above_ma20 = True if st.get("bar_depth", 0) < 3 else (c >= ma20 * 0.995)
+        if require_above_ma20 and not above_ma20:
+            continue
+        if pre_10d_pct > max_pre_10d_pct:
+            continue
+
         drv = attribute_stock_drivers(symbol=sym, name=name, has_hard_tech_orders=(sec_zt >= 3 or amt >= 6.0), consec_boards=1)
         if drv.meta_pct > max_meta_pct:
             continue
 
-        c = safe_float(lp.get("close"), 0.0)
         pct = safe_float(lp.get("pct_chg"), 10.0)
-        st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
-        ma5 = safe_float(st.get("ma5"), c * 0.94)
-        ma10 = safe_float(st.get("ma10"), c * 0.91)
-
         score = 52.0
-        if ftime <= "10:00":
-            score += 22.0
-        elif ftime <= "10:30":
-            score += 16.0
+        if ftime <= "10:15":
+            score += 15.0
+        elif ftime <= "10:45":
+            score += 11.0
         elif ftime <= "11:30":
-            score += 9.0
+            score += 6.0
         elif ftime >= "14:00":
-            score -= 14.0
+            score -= 12.0
         if open_t == 0:
-            score += 10.0
+            score += 6.0
         elif open_t >= 2:
             score -= 10.0
-        score += min(14.0, sec_zt * 3.5)
-        score += min(8.0, fd_yi * 3.0)
+        score += min(14.0, sec_zt * 3.0)
+        if amt >= 8.0:
+            score += 10.0
+        elif amt >= 4.0:
+            score += 6.0
+        else:
+            score += 2.0
+        if pre_10d_pct <= 10.0:
+            score += 6.0
+        if fd_yi >= 0.5:
+            score += min(5.0, fd_yi * 2.5)
         if drv.meta_pct >= 50:
             score -= 14.0
         score = round(clamp(score, 32.0, 99.0), 1)
         grade = "S" if score >= 82 else ("A" if score >= 68 else "B")
 
-        tag = "S级早盘硬首板" if (ftime <= "10:15" and open_t == 0 and sec_zt >= 2) else (
-            "A级上午先手板" if ftime <= "11:30" else ("午后跟风需谨慎" if ftime >= "14:00" else "B级换手首板")
+        tag = "S级早盘换手硬首板" if (ftime <= "10:15" and open_t == 0 and sec_zt >= 2) else (
+            "A级上午先手换手板" if ftime <= "11:30" else ("午后跟风需谨慎" if ftime >= "14:00" else "B级换手首板")
         )
         hours_after = _hhmm_to_hours_after_open(ftime)
         sweet = hours_after <= 1.5 and sec_zt >= 2 and open_t == 0
@@ -201,13 +245,23 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
                 "emotion_temp": temp,
                 "sector_zt_count": sec_zt,
                 "signal_tag": tag,
-                "reason_brief": f"{ftime} 首封（炸板 {open_t} 次），封单 {fd_yi:.2f} 亿，所属「{ind}」板块共 {sec_zt} 家涨停助攻。",
+                "reason_brief": f"{ftime} 真实换手首封（高开 {open_pct:+.1f}%，炸板 {open_t} 次），站稳20日线且启动前10日仅 {pre_10d_pct:+.1f}%，所属「{ind}」{sec_zt} 家涨停助攻。",
                 "quadrant": {"x": hours_after, "y": float(sec_zt), "size": round(max(fd_yi * 4.0, amt), 2), "sweet": sweet},
-                "factors": {"first_time": ftime, "hours_after_open": hours_after, "open_times": open_t, "fd_yi": fd_yi, "sector_zt": sec_zt, "meta_pct": drv.meta_pct},
+                "factors": {
+                    "first_time": ftime,
+                    "hours_after_open": hours_after,
+                    "open_times": open_t,
+                    "open_pct": open_pct,
+                    "pre_10d_pct": pre_10d_pct,
+                    "vol_mult": vm,
+                    "above_ma20": above_ma20,
+                    "fd_yi": fd_yi,
+                    "sector_zt": sec_zt,
+                    "meta_pct": drv.meta_pct,
+                },
                 "levels": levels,
             }
         )
-
 
     return picks
 
@@ -223,8 +277,18 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
     ind_zt_map = ctx.ind_zt_map
     max_meta_pct = ctx.max_meta_pct
     picks: list[dict[str, Any]] = []
+    min_days = int(params.get("min_days_since_fb", 1))
     lookback = int(params.get("lookback_days", 8))
+    min_shrink = safe_float(params.get("min_shrink_ratio"), 0.0)
     max_shrink = safe_float(params.get("max_shrink_ratio"), 0.85)
+    min_pct_chg = safe_float(params.get("min_pct_chg"), -25.0)
+    max_pct_chg = safe_float(params.get("max_pct_chg"), 25.0)
+    min_pb_pct = safe_float(params.get("min_pullback_pct"), -30.0)
+    max_pb_pct = safe_float(params.get("max_pullback_pct"), 30.0)
+    max_lower_sh = safe_float(params.get("max_lower_shadow_pct"), 99.0)
+    max_pre_fb_10d = safe_float(params.get("max_pre_fb_10d_pct"), 999.0)
+    exclude_yizi_fb = bool(params.get("exclude_yizi_fb", False))
+    require_above_ma20 = bool(params.get("require_above_ma20", False))
     above_ma10_only = bool(params.get("above_ma10_only", True))
     min_amt = safe_float(params.get("min_amount_yi"), 1.2)
 
@@ -237,6 +301,8 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
                 fb_latest[sym] = (td_past, date_idx - i)
 
     for sym, (fb_td, days_since) in fb_latest.items():
+        if days_since < min_days or days_since > lookback:
+            continue
         # Skip if limit-up today
         today_lp = lims_today.get(sym)
         if today_lp and today_lp.get("limit_type") == "u" and not today_lp.get("is_break"):
@@ -253,21 +319,48 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
         if amt < min_amt or fb_vol <= 0:
             continue
 
+        fb_open = safe_float(fb_bar["open"])
+        fb_close = safe_float(fb_bar["close"])
+        if exclude_yizi_fb and fb_close > 0 and safe_float(fb_bar.get("low"), fb_close) >= fb_close * 0.995:
+            continue
+
         shrink = round(safe_div(safe_float(cur["vol"]), fb_vol, 1.0), 2)
-        if shrink > max_shrink:
+        if not (min_shrink <= shrink <= max_shrink):
+            continue
+
+        pct = round(safe_float(cur["pct_chg"]), 2)
+        if not (min_pct_chg <= pct <= max_pct_chg):
+            continue
+
+        c = safe_float(cur["close"])
+        o = safe_float(cur.get("open"), c)
+        l_p = safe_float(cur.get("low"), c)
+        lower_sh = round(safe_pct_change(min(o, c), l_p, 0.0), 2) if l_p > 0 else 0.0
+        if lower_sh > max_lower_sh:
+            continue
+
+        pb_pct = round(safe_pct_change(c, fb_close, 0.0), 2)
+        if not (min_pb_pct <= pb_pct <= max_pb_pct):
             continue
 
         st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
-        c = safe_float(cur["close"])
         ma5 = safe_float(st.get("ma5"), c)
         ma10 = safe_float(st.get("ma10"), c)
-        fb_open = safe_float(fb_bar["open"], c)
-        fb_close = safe_float(fb_bar["close"], c)
+        ma20 = safe_float(st.get("ma20"), ma10)
         fb_half = round((fb_open + fb_close) / 2.0, 2)
 
-        above_ma10 = c >= ma10 * 0.985
+        if require_above_ma20 and st.get("bar_depth", 0) >= 3 and c < ma20 * 0.995:
+            continue
+
+        above_ma10 = c >= ma10 * 0.99
         above_fb_open = c >= fb_open * 0.99
         if above_ma10_only and not (above_ma10 and above_fb_open):
+            continue
+
+        fb_idx = bundle.date_to_idx.get(fb_td)
+        fb_st = _compute_symbol_rolling_stats(bundle, sym, fb_idx) if fb_idx is not None else {}
+        pre_fb_10d = safe_float(fb_st.get("pre_10d_pct"), 0.0)
+        if pre_fb_10d > max_pre_fb_10d:
             continue
 
         ind = bundle.industry_map.get(sym, "A股")
@@ -277,23 +370,33 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
             continue
 
         score = 52.0
-        if 0.40 <= shrink <= 0.75:
-            score += 24.0
-        elif shrink <= 0.85:
-            score += 12.0
-        if c >= ma5 * 0.985:
-            score += 14.0
-        elif above_ma10:
-            score += 7.0
-        if c >= fb_half:
+        if 0.35 <= shrink <= 0.55:
+            score += 18.0
+        elif 0.30 <= shrink <= 0.65:
             score += 9.0
-        score += min(6.0, sec_zt * 2.0)
+        else:
+            score += 3.0
+        if amt >= 6.0:
+            score += 10.0
+        elif amt >= 3.0:
+            score += 4.0
+        else:
+            score += 2.0
+        score += 8.0 if days_since in (2, 3) else 2.0
+        if c >= ma5 * 0.985:
+            score += 8.0
+        elif above_ma10:
+            score += 3.0
+        if c >= fb_half:
+            score += 6.0
+        if lower_sh <= 1.2:
+            score += 5.0
+        score += min(4.0, sec_zt * 1.5)
         if drv.meta_pct >= 50:
             score -= 14.0
-        score = round(clamp(score, 35.0, 99.0), 1)
-        grade = "S" if score >= 82 else ("A" if score >= 68 else "B")
-        pb_pct = round(safe_pct_change(c, fb_close, 0.0), 2)
-        sweet = (0.40 <= shrink <= 0.75) and (-5.5 <= pb_pct <= 4.5) and (score >= 75.0)
+        score = round(clamp(score, 35.0, 98.0), 1)
+        grade = "S" if score >= 82 else ("A" if score >= 70 else "B")
+        sweet = (0.35 <= shrink <= 0.55) and (-4.0 <= pb_pct <= 2.5) and (days_since in (2, 3)) and (score >= 76.0)
         levels = _make_trade_levels(c, ma5, ma10)
 
         picks.append(
@@ -303,20 +406,30 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
                 "name": name,
                 "industry": ind,
                 "price": round(c, 2),
-                "pct_chg": round(safe_float(cur["pct_chg"]), 2),
+                "pct_chg": pct,
                 "amount_yi": round(amt, 2),
                 "score": score,
                 "grade": grade,
                 "emotion_stage": stage_key,
                 "emotion_temp": temp,
                 "sector_zt_count": sec_zt,
-                "signal_tag": f"{days_since}天前首板 · 缩量{int(shrink * 100)}%",
-                "reason_brief": f"{fb_td} 首板后调整 {days_since} 天，量能缩至首板日 {int(shrink * 100)}%，较首板 {pb_pct:+.1f}%，守稳均线与起涨位 {fb_open:.2f}。",
+                "signal_tag": f"{days_since}天前低位首板 · 缩量{int(shrink * 100)}%",
+                "reason_brief": f"{fb_td} 低位首板（前10日 {pre_fb_10d:+.1f}%）后温和缩量至 {int(shrink * 100)}% 浅调第 {days_since} 天，较首板 {pb_pct:+.1f}%，守稳20日线({ma20:.2f})与起涨位 {fb_open:.2f}。",
                 "quadrant": {"x": round(shrink * 100.0, 1), "y": pb_pct, "size": round(amt, 2), "sweet": sweet},
-                "factors": {"shrink_ratio": shrink, "days_since_fb": days_since, "pullback_pct": pb_pct, "ma5": ma5, "ma10": ma10, "fb_half": fb_half, "meta_pct": drv.meta_pct},
+                "factors": {
+                    "shrink_ratio": shrink,
+                    "days_since_fb": days_since,
+                    "pullback_pct": pb_pct,
+                    "lower_shadow_pct": lower_sh,
+                    "pre_fb_10d_pct": pre_fb_10d,
+                    "ma5": ma5,
+                    "ma10": ma10,
+                    "ma20": ma20,
+                    "fb_half": fb_half,
+                    "meta_pct": drv.meta_pct,
+                },
                 "levels": levels,
             }
         )
-
 
     return picks
