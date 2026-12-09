@@ -1113,3 +1113,20 @@ CREATE TABLE IF NOT EXISTS lhb_seat_aliases (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_lhb_seat_aliases_norm ON lhb_seat_aliases (normalized_pattern);
 CREATE INDEX IF NOT EXISTS ix_lhb_seat_aliases_trader ON lhb_seat_aliases (trader_name, is_active);
+
+-- ==============================================================================
+-- PGC-AI User Intel Follows & Alerts (Mirrors Alembic 0007)
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS user_intel_follows (
+    follow_id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    target_type VARCHAR(16) NOT NULL,
+    target_key VARCHAR(128) NOT NULL,
+    target_name VARCHAR(128) NOT NULL,
+    note VARCHAR(240) DEFAULT '',
+    last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_user_intel_follows_key ON user_intel_follows (user_id, target_type, target_key);
+CREATE INDEX IF NOT EXISTS ix_user_intel_follows_user ON user_intel_follows (user_id, target_type, created_at);

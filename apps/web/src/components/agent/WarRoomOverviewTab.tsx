@@ -12,6 +12,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
+import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type {
   AgentCatalystItem,
   AgentDailyBriefItem,
@@ -41,6 +42,7 @@ interface WarRoomOverviewTabProps {
   ) => void;
   onDirectAddPool: (symbol: string) => void;
   onDirectAddWatchlist: (symbol: string) => void;
+  onInspectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onJumpWatchChart: (symbol: string) => void;
   onAskFocusedStock: (symbol: string, name: string) => void;
   onAskPrompt: (prompt: string) => void;
@@ -64,6 +66,7 @@ export function WarRoomOverviewTab({
   onPickAction,
   onDirectAddPool,
   onDirectAddWatchlist,
+  onInspectStock,
   onJumpWatchChart,
   onAskFocusedStock,
   onAskPrompt,
@@ -89,6 +92,18 @@ export function WarRoomOverviewTab({
     }
     return map;
   }, [picks]);
+
+  const picksQueue = useMemo<QuickViewQueueContext>(
+    () => ({
+      title: "今日精选标的",
+      items: visiblePicks.map((p) => ({
+        symbol: p.symbol,
+        name: p.name,
+        tag: gradeTitle(p.grade),
+      })),
+    }),
+    [visiblePicks]
+  );
 
   const latestBrief = briefs[0] ?? null;
   const isRiskTight = gate ? !gate.allow_new_buy || gate.position_cap_pct <= 30 : false;
@@ -288,11 +303,18 @@ export function WarRoomOverviewTab({
                 const pct = safeNum(p.quant_facts.pct_chg, 0);
                 const rr = safeNum(p.rr_ratio, 0);
                 return (
-                  <button
+                  <div
                     key={p.pick_id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onSelectPick(p)}
-                    className={`w-full rounded-xl border p-3 text-left transition-colors ${
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onSelectPick(p);
+                      }
+                    }}
+                    className={`w-full cursor-pointer rounded-xl border p-3 text-left transition-colors ${
                       isSelected
                         ? "border-optic bg-panel shadow-sm ring-1 ring-optic/25"
                         : "border-hairline bg-panel/75 hover:border-optic/50 hover:bg-panel"
@@ -307,7 +329,18 @@ export function WarRoomOverviewTab({
                         >
                           {gradeTitle(p.grade)}
                         </span>
-                        <span className="truncate text-[13px] font-bold text-ink1">{p.name}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectPick(p);
+                            onInspectStock(p.symbol, picksQueue);
+                          }}
+                          title="点击原地查看个股K线与情报详情"
+                          className="truncate text-[13px] font-bold text-ink1 hover:text-optic hover:underline"
+                        >
+                          {p.name}
+                        </button>
                         <span className="font-mono-num shrink-0 text-[11px] text-ink2">
                           {shortCode(p.symbol)}
                         </span>
@@ -339,7 +372,7 @@ export function WarRoomOverviewTab({
                         </span>
                       )}
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -353,9 +386,11 @@ export function WarRoomOverviewTab({
           focusedSymbol={focusedSymbol}
           focusedName={focusedName}
           actingKey={actingKey}
+          picksQueue={picksQueue}
           onPickAction={onPickAction}
           onDirectAddPool={onDirectAddPool}
           onDirectAddWatchlist={onDirectAddWatchlist}
+          onInspectStock={onInspectStock}
           onJumpWatchChart={onJumpWatchChart}
           onAskFocusedStock={onAskFocusedStock}
         />

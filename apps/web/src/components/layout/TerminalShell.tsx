@@ -8,6 +8,7 @@ import { MobileBottomNav, PrimaryNavRail } from "@/components/layout/PrimaryNavR
 import { ToastViewport } from "@/components/layout/ToastViewport";
 import { TopWorkstationBar } from "@/components/layout/TopWorkstationBar";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
+import { useIntelFollowAlertPoller } from "@/hooks/useIntelFollows";
 import { useIntradaySocket } from "@/hooks/useIntradaySocket";
 import { useUsOptionsSocket } from "@/hooks/useUsOptionsSocket";
 import { useRollingDaysQuery, useUserSessionBundleQuery } from "@/hooks/useMarketQueries";
@@ -109,6 +110,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
     !didInitRouteRef.current || pathname !== prevPathRef.current ? routeMarket : marketMode;
 
   useGlobalShortcuts();
+  useIntelFollowAlertPoller();
   useIntradaySocket(effectiveMarketMode === "CN_A");
   useUsOptionsSocket(effectiveMarketMode === "US");
 

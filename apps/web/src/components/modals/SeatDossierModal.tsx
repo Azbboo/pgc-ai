@@ -12,6 +12,7 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
+import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { PanelCardSkeleton, TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { reviewApi } from "@/lib/reviewApi";
 import { fmtPct } from "@/lib/formatters";
@@ -132,6 +133,14 @@ export function SeatDossierModal() {
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
+              <FollowToggleButton
+                targetType="SEAT"
+                targetKey={trader}
+                targetName={trader}
+                size="xs"
+                followedLabel="已关注"
+                unfollowedLabel="关注席位"
+              />
               <div className="flex items-center rounded border border-hairline bg-subtle p-0.5 text-[10px]">
                 {([10, 30, 60] as const).map((d) => (
                   <button

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Award,
+  BellRing,
   Flame,
   MessageSquare,
   RefreshCw,
@@ -15,8 +16,10 @@ import {
 import { KolLeaderboardPanel } from "@/components/kol/KolLeaderboardPanel";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useIntelFollows } from "@/hooks/useIntelFollows";
 import { api } from "@/lib/api";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
+import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type {
   AgentBriefingsBundle,
@@ -30,6 +33,7 @@ import type {
   StockAgentVerdictPayload,
   UserTradingProfile,
 } from "@/types/tradingAgent";
+import { IntelFollowsDrawer } from "./IntelFollowsDrawer";
 import { useWarRoomAdvisor } from "./useWarRoomAdvisor";
 import { WarRoomAdvisorDrawer } from "./WarRoomAdvisorDrawer";
 import { WarRoomDrawerModal, type WarRoomDrawerTab } from "./WarRoomDrawerModal";
@@ -45,11 +49,15 @@ export function AgentWarRoomWorkspace() {
   const accessToken = useAuthStore((s) => s.accessToken);
   const authUser = useAuthStore((s) => s.authUser);
   const selectStock = useTerminalStore((s) => s.selectStock);
+  const openQuickView = useTerminalStore((s) => s.openQuickView);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
+  const { follows, unreadCount } = useIntelFollows();
+
+  const [followsOpen, setFollowsOpen] = useState(false);
 
   const [activeTab, setActiveTab] = useState<IntelHubTab>(() => resolveIntelHubTab(urlMode));
   const [bundle, setBundle] = useState<AgentBriefingsBundle | null>(null);
@@ -351,6 +359,13 @@ export function AgentWarRoomWorkspace() {
     setActiveView("watch");
   };
 
+  const handleInspectStock = useCallback(
+    (sym: string, queueCtx?: QuickViewQueueContext) => {
+      openQuickView(sym, queueCtx);
+    },
+    [openQuickView]
+  );
+
   const topTabs: UnderlineTabItem<IntelHubTab>[] = [
     {
       key: "overview",
@@ -398,6 +413,31 @@ export function AgentWarRoomWorkspace() {
                 待确认 ({proposals.length})
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setFollowsOpen(true)}
+              title="查看我的关注与新动态提醒"
+              className={`relative inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                unreadCount > 0
+                  ? "border-gold/60 bg-gold/15 text-gold hover:bg-gold/25"
+                  : "border-hairline bg-subtle text-ink1 hover:border-optic"
+              }`}
+            >
+              <BellRing className="h-3.5 w-3.5" />
+              我的关注
+              {unreadCount > 0 ? (
+                <span className="font-mono-num rounded-full bg-up px-1.5 py-0.2 text-[9.5px] font-bold text-white">
+                  {unreadCount}
+                </span>
+              ) : (
+                follows.length > 0 && (
+                  <span className="font-mono-num rounded bg-panel px-1 text-[10px] text-ink2">
+                    {follows.length}
+                  </span>
+                )
+              )}
+            </button>
 
             <button
               type="button"
@@ -484,6 +524,7 @@ export function AgentWarRoomWorkspace() {
           onPickAction={(p, act) => void handlePickAction(p, act)}
           onDirectAddPool={(sym) => void handleDirectAddPool(sym)}
           onDirectAddWatchlist={(sym) => void handleDirectAddWatchlist(sym)}
+          onInspectStock={handleInspectStock}
           onJumpWatchChart={handleJumpWatchChart}
           onAskFocusedStock={(sym, nm) =>
             advisor.openWithPrompt(
@@ -505,6 +546,7 @@ export function AgentWarRoomWorkspace() {
         <div className="min-h-0 flex-1 overflow-hidden">
           <KolLeaderboardPanel
             embedded
+            onInspectStock={handleInspectStock}
             onAskStock={(sym, nm) =>
               advisor.openWithPrompt(
                 `请结合最新选手热议与盘面量价，帮我诊断 ${nm || shortCode(sym)} 的低吸与风控点位`,
@@ -536,6 +578,7 @@ export function AgentWarRoomWorkspace() {
             )
           }
           onAskGeneralPrompt={(prompt) => advisor.openWithPrompt(prompt, "")}
+          onInspectStock={handleInspectStock}
           onJumpWatchChart={handleJumpWatchChart}
         />
       )}
@@ -588,6 +631,13 @@ export function AgentWarRoomWorkspace() {
         onChangeProfile={setProfile}
         onSaveProfile={() => void handleSaveProfile()}
         onResolveProposal={(pid, dec) => void handleResolveProposal(pid, dec)}
+      />
+
+      {/* Followed Stocks / Seats / KOL Alerts Drawer */}
+      <IntelFollowsDrawer
+        open={followsOpen}
+        onOpenChange={setFollowsOpen}
+        onInspectKolAuthor={() => setActiveTab("kol")}
       />
     </div>
   );

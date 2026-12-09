@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Award, LineChart, Search, ShieldCheck, Sparkles, Tag } from "lucide-react";
+import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { fmtPct } from "@/lib/formatters";
 import { reviewApi } from "@/lib/reviewApi";
+import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type {
   EmergingSeatItem,
@@ -23,13 +25,17 @@ function fmtWan(wan: number): string {
 
 export function SeatLeaderboardPanel({
   onSelectStock,
+  onInspectStock,
   embedded = false,
 }: {
   onSelectStock: (symbol: string) => void;
+  onInspectStock?: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   embedded?: boolean;
 }) {
   const authUser = useAuthStore((s) => s.authUser);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
+  const openQuickView = useTerminalStore((s) => s.openQuickView);
+  const inspectStock = onInspectStock ?? openQuickView;
   const isAdmin = authUser?.role === "admin";
 
   const [subView, setSubView] = useState<SubView>("leaderboard");
@@ -255,19 +261,27 @@ export function SeatLeaderboardPanel({
                     )}
                   </div>
 
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPrefillPattern(em.normalized_pattern);
-                        setAliasOpen(true);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded border border-gold/45 bg-gold/15 px-2 py-1 text-[10.5px] font-bold text-gold hover:bg-gold/25"
-                    >
-                      <Tag className="h-3 w-3" />
-                      打标纳管
-                    </button>
-                  )}
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <FollowToggleButton
+                      targetType="SEAT"
+                      targetKey={em.seat_name}
+                      targetName={em.seat_name}
+                      size="xs"
+                    />
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPrefillPattern(em.normalized_pattern);
+                          setAliasOpen(true);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded border border-gold/45 bg-gold/15 px-2 py-1 text-[10.5px] font-bold text-gold hover:bg-gold/25"
+                      >
+                        <Tag className="h-3 w-3" />
+                        打标纳管
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -380,13 +394,23 @@ export function SeatLeaderboardPanel({
                     </div>
                     <p className="mt-0.5 text-[10.5px] text-ink2">{detail.style_verdict}</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openSeatDossier(detail.trader_name)}
-                    className="rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] font-semibold text-gold hover:bg-gold/20"
-                  >
-                    弹出完整档案
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <FollowToggleButton
+                      targetType="SEAT"
+                      targetKey={selectedKey || detail.trader_name}
+                      targetName={detail.trader_name}
+                      size="xs"
+                      followedLabel="已关注"
+                      unfollowedLabel="关注席位"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => openSeatDossier(detail.trader_name)}
+                      className="rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] font-semibold text-gold hover:bg-gold/20"
+                    >
+                      弹出完整档案
+                    </button>
+                  </div>
                 </div>
 
                 {/* Metrics Grid */}
@@ -459,8 +483,20 @@ export function SeatLeaderboardPanel({
                         </span>
                         <button
                           type="button"
-                          onClick={() => onSelectStock(tr.symbol)}
-                          className="inline-flex items-center gap-1 font-bold text-ink1 hover:text-optic"
+                          onClick={() =>
+                            inspectStock
+                              ? inspectStock(tr.symbol, {
+                                  title: `${detail.trader_name} 近期上榜标的`,
+                                  items: detail.recent_trades.map((x) => ({
+                                    symbol: x.symbol,
+                                    name: x.name,
+                                    tag: `${x.trade_date.slice(5)} ${x.side === "BUY" ? "买" : "卖"}`,
+                                  })),
+                                })
+                              : onSelectStock(tr.symbol)
+                          }
+                          title="点击原地查看个股K线与情报详情"
+                          className="inline-flex items-center gap-1 font-bold text-ink1 hover:text-optic hover:underline"
                         >
                           {tr.name}
                           <LineChart className="h-3 w-3 text-optic" />

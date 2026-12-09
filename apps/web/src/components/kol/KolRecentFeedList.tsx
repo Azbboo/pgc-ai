@@ -12,8 +12,10 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { api } from "@/lib/api";
 import { fmtPct } from "@/lib/formatters";
+import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { KolReviewItem, KolReviewStance, KolStanceCounts } from "@/types/terminal";
 import {
@@ -78,16 +80,20 @@ export function KolRecentFeedList({
   reviews,
   loading,
   onSelectStock,
+  onInspectStock,
   onInspectAuthor,
   onAskStock,
 }: {
   reviews: KolReviewItem[];
   loading: boolean;
   onSelectStock: (symbol: string) => void;
+  onInspectStock?: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onInspectAuthor?: (authorId: string) => void;
   onAskStock?: (symbol: string, stockName: string) => void;
 }) {
   const accessToken = useAuthStore((s) => s.accessToken);
+  const openQuickView = useTerminalStore((s) => s.openQuickView);
+  const inspectStock = onInspectStock ?? openQuickView;
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
   const pushToast = useTerminalStore((s) => s.pushToast);
@@ -127,6 +133,18 @@ export function KolRecentFeedList({
 
   const totalHumanReviews = useMemo(
     () => visibleGroups.reduce((acc, g) => acc + g.reviews.length, 0),
+    [visibleGroups]
+  );
+
+  const feedStockQueue = useMemo<QuickViewQueueContext>(
+    () => ({
+      title: "最新实盘热议个股",
+      items: visibleGroups.map((g) => ({
+        symbol: g.symbol,
+        name: g.stockName,
+        tag: `${g.uniqueAuthors.length}人谈`,
+      })),
+    }),
     [visibleGroups]
   );
 
@@ -299,7 +317,14 @@ export function KolRecentFeedList({
                 <div className="shrink-0 space-y-2 border-b border-hairline pb-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-bold text-ink1">{activeGroup.stockName}</h3>
+                      <button
+                        type="button"
+                        onClick={() => inspectStock(activeGroup.symbol, feedStockQueue)}
+                        title="点击原地查看个股K线与情报详情"
+                        className="text-base font-bold text-ink1 hover:text-optic hover:underline"
+                      >
+                        {activeGroup.stockName}
+                      </button>
                       <span className="font-mono-num text-xs text-ink2">{activeGroup.symbol}</span>
                       <span className="font-mono-num rounded bg-subtle px-2 py-0.5 text-[10.5px] text-ink1">
                         {activeGroup.uniqueAuthors.length} 位真人选手 · {activeGroup.reviews.length} 条点评
@@ -315,14 +340,29 @@ export function KolRecentFeedList({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => inspectStock(activeGroup.symbol, feedStockQueue)}
+                        className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                        title="原地查看个股K线、筹码与情报"
+                      >
+                        <CandlestickChart className="h-3.5 w-3.5" />
+                        个股详情
+                      </button>
+                      <FollowToggleButton
+                        targetType="STOCK"
+                        targetKey={activeGroup.symbol}
+                        targetName={activeGroup.stockName}
+                        size="xs"
+                      />
                       <button
                         type="button"
                         onClick={() => onSelectStock(activeGroup.symbol)}
-                        className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                        className="hidden items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] font-semibold text-ink2 hover:border-optic hover:text-ink1 xl:inline-flex"
+                        title="跳转全屏实盘看盘"
                       >
-                        <CandlestickChart className="h-3.5 w-3.5" />
-                        看实盘K线
+                        看K线
                       </button>
                       <button
                         type="button"
@@ -385,6 +425,13 @@ export function KolRecentFeedList({
                             <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${sb.cls}`}>
                               {sb.label}
                             </span>
+                            <FollowToggleButton
+                              targetType="KOL"
+                              targetKey={rev.author_id || rev.author_name}
+                              targetName={rev.author_name}
+                              size="xs"
+                              className="!py-0.5 !px-1.5 !text-[10px]"
+                            />
                             {sc && sc.verified_calls > 0 && (
                               <span
                                 className={`font-mono-num rounded border px-1.5 py-0.5 text-[10px] font-semibold ${reliabilityStyle(

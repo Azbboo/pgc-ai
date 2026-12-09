@@ -31,6 +31,7 @@ import type {
 } from "@/types/terminal";
 import { KlineMarkerCard } from "@/components/workstation/KlineMarkerCard";
 import { ProKlineChart } from "@/components/workstation/ProKlineChart";
+import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
 import { StockIntelTab } from "@/components/workstation/StockIntelTab";
 
@@ -412,6 +413,15 @@ export function StockQuickViewModal() {
                 {inWatch ? "已自选" : "自选"}
                 <span className="pgc-kbd ml-0.5 hidden sm:inline-flex">W</span>
               </button>
+
+              <FollowToggleButton
+                targetType="STOCK"
+                targetKey={sym}
+                targetName={kdata?.name || currentQueueItem?.name || sym}
+                size="xs"
+                followedLabel="已提醒"
+                unfollowedLabel="关注提醒"
+              />
 
               <button
                 type="button"

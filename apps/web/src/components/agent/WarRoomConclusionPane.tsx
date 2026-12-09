@@ -11,8 +11,10 @@ import {
   MessageSquare,
   Star,
 } from "lucide-react";
+import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
+import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type {
   AgentCatalystItem,
   AgentPickItem,
@@ -27,12 +29,14 @@ interface WarRoomConclusionPaneProps {
   focusedSymbol: string;
   focusedName: string;
   actingKey: string;
+  picksQueue?: QuickViewQueueContext;
   onPickAction: (
     pick: AgentPickItem,
     action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "DISMISS"
   ) => void;
   onDirectAddPool: (symbol: string) => void;
   onDirectAddWatchlist: (symbol: string) => void;
+  onInspectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onJumpWatchChart: (symbol: string) => void;
   onAskFocusedStock: (symbol: string, name: string) => void;
 }
@@ -44,9 +48,11 @@ export function WarRoomConclusionPane({
   focusedSymbol,
   focusedName,
   actingKey,
+  picksQueue,
   onPickAction,
   onDirectAddPool,
   onDirectAddWatchlist,
+  onInspectStock,
   onJumpWatchChart,
   onAskFocusedStock,
 }: WarRoomConclusionPaneProps) {
@@ -77,7 +83,14 @@ export function WarRoomConclusionPane({
           <div className="space-y-4 rounded-2xl border border-hairline bg-panel p-5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-base font-bold text-ink1">{displayName}</span>
+                <button
+                  type="button"
+                  onClick={() => onInspectStock(displaySymbol, picksQueue)}
+                  title="点击查看K线、筹码与多空情报详情"
+                  className="text-base font-bold text-ink1 hover:text-optic hover:underline"
+                >
+                  {displayName}
+                </button>
                 <span className="font-mono-num text-xs text-ink2">{shortCode(displaySymbol)}</span>
               </div>
               <span className="rounded-md border border-hairline bg-subtle px-2 py-0.5 text-[11px] text-ink2">
@@ -114,11 +127,25 @@ export function WarRoomConclusionPane({
               </button>
               <button
                 type="button"
+                onClick={() => onInspectStock(displaySymbol, picksQueue)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic hover:bg-optic hover:text-slate-950"
+              >
+                <LineChart className="h-3.5 w-3.5" />
+                个股详情
+              </button>
+              <FollowToggleButton
+                targetType="STOCK"
+                targetKey={displaySymbol}
+                targetName={displayName}
+                size="sm"
+              />
+              <button
+                type="button"
                 onClick={() => onJumpWatchChart(displaySymbol)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 hover:border-optic"
               >
-                <LineChart className="h-3.5 w-3.5 text-optic" />
-                看实盘K线
+                <ExternalLink className="h-3.5 w-3.5 text-optic" />
+                全屏盯盘
               </button>
             </div>
           </div>
@@ -151,10 +178,21 @@ export function WarRoomConclusionPane({
                 >
                   {gradeTitle(effectivePick.grade)}
                 </span>
-                <h2 className="text-base font-bold text-ink1">{effectivePick.name}</h2>
-                <span className="font-mono-num text-xs text-ink2">
+                <button
+                  type="button"
+                  onClick={() => onInspectStock(effectivePick.symbol, picksQueue)}
+                  title="点击查看K线、筹码与多空情报详情"
+                  className="text-base font-bold text-ink1 hover:text-optic hover:underline"
+                >
+                  {effectivePick.name}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onInspectStock(effectivePick.symbol, picksQueue)}
+                  className="font-mono-num text-xs text-ink2 hover:text-optic"
+                >
                   {shortCode(effectivePick.symbol)}
-                </span>
+                </button>
                 <span className="rounded bg-subtle px-2 py-0.5 text-[11px] text-ink2">
                   {effectivePick.industry || "A股"}
                 </span>
@@ -193,11 +231,25 @@ export function WarRoomConclusionPane({
             </button>
             <button
               type="button"
+              onClick={() => onInspectStock(effectivePick.symbol, picksQueue)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic transition-colors hover:bg-optic hover:text-slate-950"
+            >
+              <LineChart className="h-3.5 w-3.5" />
+              个股详情
+            </button>
+            <FollowToggleButton
+              targetType="STOCK"
+              targetKey={effectivePick.symbol}
+              targetName={effectivePick.name}
+              size="sm"
+            />
+            <button
+              type="button"
               onClick={() => onJumpWatchChart(effectivePick.symbol)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 transition-colors hover:border-optic"
             >
-              <LineChart className="h-3.5 w-3.5 text-optic" />
-              看实盘K线
+              <ExternalLink className="h-3.5 w-3.5 text-optic" />
+              全屏盯盘
             </button>
             <button
               type="button"

@@ -11,6 +11,13 @@ from pydantic import BaseModel, Field
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
 from app.domains.audit.logger import extract_client_context, write_audit_log
+from app.domains.intel.follow_service import (
+    delete_follow,
+    get_follows_feed,
+    list_follows,
+    mark_follows_read,
+    upsert_follow,
+)
 from app.domains.membership.entitlement import (
     enforce_monthly_quota,
     get_monthly_clips_count,
@@ -48,6 +55,17 @@ class ClipParseRequest(BaseModel):
 class IntelRefreshRequest(BaseModel):
     mode: Literal["intraday", "postmarket", "all"] = "all"
     trade_date: str | None = Field(default=None, max_length=12)
+
+
+class FollowCreateRequest(BaseModel):
+    target_type: Literal["STOCK", "SEAT", "KOL"]
+    target_key: str = Field(..., min_length=1, max_length=128)
+    target_name: str = Field(default="", max_length=128)
+    note: str = Field(default="", max_length=240)
+
+
+class FollowMarkReadRequest(BaseModel):
+    follow_id: str | None = Field(default=None, max_length=36)
 
 
 @router.get("/hot-ranks")
@@ -196,3 +214,84 @@ def intel_author_scorecard(
     if user is None:
         return []
     return get_author_scorecard(db, user_id=user.user_id)
+
+
+@router.get("/follows")
+def intel_list_follows(
+    target_type: Literal["STOCK", "SEAT", "KOL"] | None = Query(default=None),
+    user: AuthUser = Depends(get_current_user),
+    db: DuckDBClient = Depends(get_db),
+) -> list[dict[str, Any]]:
+    return list_follows(db, user_id=user.user_id, target_type=target_type)
+
+
+@router.post("/follows")
+def intel_create_follow(
+    body: FollowCreateRequest,
+    user: AuthUser = Depends(get_current_user),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    try:
+        return upsert_follow(
+            db,
+            user_id=user.user_id,
+            target_type=body.target_type,
+            target_key=body.target_key,
+            target_name=body.target_name,
+            note=body.note,
+            settings=settings,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/follows/{follow_id}")
+def intel_delete_follow(
+    follow_id: str,
+    user: AuthUser = Depends(get_current_user),
+    db: DuckDBClient = Depends(get_db),
+) -> dict[str, Any]:
+    ok = delete_follow(db, user_id=user.user_id, follow_id=follow_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="未找到该关注记录")
+    return {"deleted": True, "follow_id": follow_id}
+
+
+@router.get("/follows/feed")
+def intel_follows_feed(
+    days: int = Query(default=7, ge=1, le=30),
+    limit: int = Query(default=60, ge=5, le=150),
+    target_type: Literal["STOCK", "SEAT", "KOL"] | None = Query(default=None),
+    unread_only: bool = Query(default=False),
+    user: AuthUser = Depends(get_current_user),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    return get_follows_feed(
+        db,
+        user_id=user.user_id,
+        days=days,
+        limit=limit,
+        target_type=target_type,
+        unread_only=unread_only,
+        settings=settings,
+    )
+
+
+@router.post("/follows/mark-read")
+def intel_mark_follows_read(
+    body: FollowMarkReadRequest,
+    user: AuthUser = Depends(get_current_user),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    res = mark_follows_read(
+        db,
+        user_id=user.user_id,
+        follow_id=body.follow_id,
+        settings=settings,
+    )
+    if body.follow_id and not res.get("updated"):
+        raise HTTPException(status_code=404, detail="未找到该关注记录")
+    return res

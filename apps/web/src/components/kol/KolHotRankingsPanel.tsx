@@ -16,9 +16,11 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
+import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { kolApi } from "@/lib/kolApi";
+import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type {
   KolHotDirectionItem,
@@ -30,6 +32,7 @@ import type {
 
 interface KolHotRankingsPanelProps {
   onInspectAuthor: (authorId: string) => void;
+  onInspectStock?: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
 }
 
 function stanceMeta(stance: KolReviewStance) {
@@ -74,11 +77,16 @@ function StanceDistributionBar({ counts }: { counts: KolStanceCounts }) {
   );
 }
 
-export function KolHotRankingsPanel({ onInspectAuthor }: KolHotRankingsPanelProps) {
+export function KolHotRankingsPanel({
+  onInspectAuthor,
+  onInspectStock,
+}: KolHotRankingsPanelProps) {
   const router = useRouter();
   const accessToken = useAuthStore((s) => s.accessToken);
+  const openQuickView = useTerminalStore((s) => s.openQuickView);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
+  const inspectStock = onInspectStock ?? openQuickView;
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
   const pushToast = useTerminalStore((s) => s.pushToast);
@@ -143,6 +151,18 @@ export function KolHotRankingsPanel({ onInspectAuthor }: KolHotRankingsPanelProp
       );
     });
   }, [payload, selectedDirection, search]);
+
+  const stocksQueue = useMemo<QuickViewQueueContext>(
+    () => ({
+      title: selectedDirection ? `${selectedDirection} · 热议个股` : "热议个股共识榜",
+      items: filteredStocks.map((st) => ({
+        symbol: st.symbol,
+        name: st.stock_name,
+        tag: st.primary_direction || undefined,
+      })),
+    }),
+    [filteredStocks, selectedDirection]
+  );
 
   const handleOpenWatch = (symbol: string) => {
     selectStock(symbol);
@@ -254,15 +274,24 @@ export function KolHotRankingsPanel({ onInspectAuthor }: KolHotRankingsPanelProp
               filteredDirections.map((d) => {
                 const active = selectedDirection === d.direction_name;
                 return (
-                  <button
+                  <div
                     key={d.direction_name}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() =>
                       setSelectedDirection((prev) =>
                         prev === d.direction_name ? null : d.direction_name
                       )
                     }
-                    className={`w-full rounded-lg border p-2.5 text-left transition-colors ${
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedDirection((prev) =>
+                          prev === d.direction_name ? null : d.direction_name
+                        );
+                      }
+                    }}
+                    className={`w-full cursor-pointer rounded-lg border p-2.5 text-left transition-colors ${
                       active
                         ? "border-optic/60 bg-optic/10"
                         : "border-hairline bg-subtle/40 hover:border-hairline/80 hover:bg-subtle/80"
@@ -316,19 +345,31 @@ export function KolHotRankingsPanel({ onInspectAuthor }: KolHotRankingsPanelProp
                     {d.leading_stocks.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1">
                         {d.leading_stocks.map((ls) => (
-                          <span
+                          <button
                             key={ls.symbol}
-                            className="font-mono-num rounded border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-ink1"
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              inspectStock(ls.symbol, {
+                                title: `${d.direction_name} · 核心龙头`,
+                                items: d.leading_stocks.map((x) => ({
+                                  symbol: x.symbol,
+                                  name: x.stock_name,
+                                })),
+                              });
+                            }}
+                            title="点击查看个股K线与情报详情"
+                            className="font-mono-num rounded border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-ink1 hover:border-optic hover:text-optic"
                           >
                             {ls.stock_name}{" "}
                             <span className={ls.pct_chg >= 0 ? "text-up" : "text-down"}>
                               {fmtPct(ls.pct_chg)}
                             </span>
-                          </span>
+                          </button>
                         ))}
                       </div>
                     )}
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -367,7 +408,14 @@ export function KolHotRankingsPanel({ onInspectAuthor }: KolHotRankingsPanelProp
                           <span className="font-mono-num inline-flex h-5 w-5 items-center justify-center rounded bg-panel text-[10.5px] font-bold text-ink1">
                             {st.rank}
                           </span>
-                          <span className="text-[13px] font-bold text-ink1">{st.stock_name}</span>
+                          <button
+                            type="button"
+                            onClick={() => inspectStock(st.symbol, stocksQueue)}
+                            title="点击原地查看个股K线与情报详情"
+                            className="text-[13px] font-bold text-ink1 hover:text-optic hover:underline"
+                          >
+                            {st.stock_name}
+                          </button>
                           <span className="font-mono-num text-[10.5px] text-ink2">{st.symbol}</span>
                           {st.latest_close > 0 && (
                             <span className="font-mono-num text-[11px] text-ink1">
@@ -410,10 +458,25 @@ export function KolHotRankingsPanel({ onInspectAuthor }: KolHotRankingsPanelProp
                       <div className="flex shrink-0 items-center gap-1.5 text-[11px]">
                         <button
                           type="button"
-                          onClick={() => handleOpenWatch(st.symbol)}
+                          onClick={() => inspectStock(st.symbol, stocksQueue)}
                           className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/12 px-2 py-1 font-semibold text-optic hover:bg-optic/20"
+                          title="查看K线与个股详情（支持一键切全屏看盘）"
                         >
                           <CandlestickChart className="h-3 w-3" />
+                          详情
+                        </button>
+                        <FollowToggleButton
+                          targetType="STOCK"
+                          targetKey={st.symbol}
+                          targetName={st.stock_name}
+                          size="xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleOpenWatch(st.symbol)}
+                          className="hidden items-center gap-1 rounded border border-hairline bg-panel px-2 py-1 text-ink2 hover:border-optic/60 hover:text-ink1 xl:inline-flex"
+                          title="跳转全屏实盘看盘"
+                        >
                           看盘
                         </button>
                         <button

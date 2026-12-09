@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Award, ExternalLink, Search, ShieldCheck, Trophy } from "lucide-react";
 import { SeatLeaderboardPanel } from "@/components/deduction/SeatLeaderboardPanel";
+import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { kolApi } from "@/lib/kolApi";
 import { fmtPct } from "@/lib/formatters";
+import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type {
   KolAuthorDetailPayload,
@@ -46,15 +48,19 @@ export function KolLeaderboardPanel({
   onBack,
   embedded = false,
   onAskStock,
+  onInspectStock,
 }: {
   onBack?: () => void;
   embedded?: boolean;
   onAskStock?: (symbol: string, stockName: string) => void;
+  onInspectStock?: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
 }) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const authUser = useAuthStore((s) => s.authUser);
+  const openQuickView = useTerminalStore((s) => s.openQuickView);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
+  const inspectStock = onInspectStock ?? openQuickView;
 
   const isAdmin = authUser?.role === "admin";
   const [subMode, setSubMode] = useState<SubMode>("rankings");
@@ -306,6 +312,7 @@ export function KolLeaderboardPanel({
         <KolAdminPanel authors={authors} onChanged={() => void loadAuthors()} />
       ) : subMode === "rankings" ? (
         <KolHotRankingsPanel
+          onInspectStock={inspectStock}
           onInspectAuthor={(aid) => {
             setSelectedId(aid);
             setLeaderboardSource("kol");
@@ -316,6 +323,7 @@ export function KolLeaderboardPanel({
         <KolRecentFeedList
           reviews={recentReviews}
           loading={loadingRecent}
+          onInspectStock={inspectStock}
           onSelectStock={(sym) => {
             selectStock(sym);
             setActiveView("watch");
@@ -367,6 +375,7 @@ export function KolLeaderboardPanel({
           {leaderboardSource === "seats" ? (
             <SeatLeaderboardPanel
               embedded
+              onInspectStock={inspectStock}
               onSelectStock={(sym) => {
                 selectStock(sym);
                 setActiveView("watch");
@@ -502,13 +511,23 @@ export function KolLeaderboardPanel({
                         {activeAuthor.tier}级 · {activeAuthor.school_tag || "短线派"}
                       </span>
                     </div>
-                    <span
-                      className={`rounded border px-2 py-0.5 text-[10.5px] font-bold ${reliabilityStyle(
-                        activeScorecard?.reliability_tag || "样本积累中"
-                      )}`}
-                    >
-                      {activeScorecard?.reliability_tag || "样本积累中"}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <FollowToggleButton
+                        targetType="KOL"
+                        targetKey={activeAuthor.author_id}
+                        targetName={activeAuthor.display_name}
+                        size="xs"
+                        followedLabel="已关注选手"
+                        unfollowedLabel="关注选手"
+                      />
+                      <span
+                        className={`rounded border px-2 py-0.5 text-[10.5px] font-bold ${reliabilityStyle(
+                          activeScorecard?.reliability_tag || "样本积累中"
+                        )}`}
+                      >
+                        {activeScorecard?.reliability_tag || "样本积累中"}
+                      </span>
+                    </div>
                   </div>
                   <p className="text-[11px] leading-relaxed text-ink2">
                     {activeAuthor.bio || "长期跟踪的高辨识度实战选手。"}
@@ -576,10 +595,16 @@ export function KolLeaderboardPanel({
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  selectStock(rev.symbol);
-                                  setActiveView("watch");
-                                }}
+                                onClick={() =>
+                                  inspectStock(rev.symbol, {
+                                    title: `${activeAuthor.display_name} 近期点评标的`,
+                                    items: (detail?.recent_reviews ?? []).map((item) => ({
+                                      symbol: item.symbol,
+                                      name: item.stock_name || item.symbol,
+                                    })),
+                                  })
+                                }
+                                title="点击原地查看个股K线与情报详情"
                                 className="font-bold text-optic hover:underline"
                               >
                                 {rev.stock_name || rev.symbol}

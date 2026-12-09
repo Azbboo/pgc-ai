@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Compass, Flame, MessageSquare, Search, Sparkles, X } from "lucide-react";
+import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { AgentCatalystItem, AgentRawIntelItem } from "@/types/tradingAgent";
 import { catalystStrengthMeta, formatFeedTime, shortCode } from "./warRoomFormat";
 
@@ -23,6 +24,7 @@ interface WarRoomFeedTabProps {
   onAskAboutFeedItem: (item: AgentRawIntelItem) => void;
   onAskAboutCatalyst: (cat: AgentCatalystItem) => void;
   onAskGeneralPrompt: (prompt: string) => void;
+  onInspectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onJumpWatchChart: (symbol: string) => void;
 }
 
@@ -35,7 +37,8 @@ export function WarRoomFeedTab({
   onAskAboutFeedItem,
   onAskAboutCatalyst,
   onAskGeneralPrompt,
-  onJumpWatchChart,
+  onInspectStock,
+  onJumpWatchChart: _onJumpWatchChart,
 }: WarRoomFeedTabProps) {
   const [keyword, setKeyword] = useState("");
 
@@ -167,9 +170,14 @@ export function WarRoomFeedTab({
                             <button
                               key={sym}
                               type="button"
-                              onClick={() => onJumpWatchChart(sym)}
+                              onClick={() =>
+                                onInspectStock(sym, {
+                                  title: `${item.source_name || "催化快讯"} 关联股`,
+                                  items: item.symbols.map((s) => ({ symbol: s, name: shortCode(s) })),
+                                })
+                              }
                               className="font-mono-num rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink1 hover:border-optic hover:text-optic"
-                              title="跳转实盘看盘 K 线"
+                              title="点击原地查看个股K线与情报详情"
                             >
                               {shortCode(sym)}
                             </button>
