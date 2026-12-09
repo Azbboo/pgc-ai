@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { ArrowLeft, Award, ExternalLink, Search, ShieldCheck, Trophy } from "lucide-react";
+import { SeatLeaderboardPanel } from "@/components/deduction/SeatLeaderboardPanel";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { kolApi } from "@/lib/kolApi";
 import { fmtPct } from "@/lib/formatters";
@@ -19,6 +19,7 @@ import { KolRecentFeedList } from "./KolRecentFeedList";
 import { isSystemHotReview } from "./kolFeedHelpers";
 
 type SubMode = "rankings" | "recent" | "leaderboard" | "admin";
+type LeaderboardSource = "seats" | "kol";
 type SortMode = "win_rate" | "avg_pct" | "calls";
 type ReliabilityFilter = "ALL" | "实盘强手" | "稳健观察" | "反向明灯";
 
@@ -54,10 +55,10 @@ export function KolLeaderboardPanel({
   const authUser = useAuthStore((s) => s.authUser);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
-  const setReviewLeftTab = useTerminalStore((s) => s.setReviewLeftTab);
 
   const isAdmin = authUser?.role === "admin";
   const [subMode, setSubMode] = useState<SubMode>("rankings");
+  const [leaderboardSource, setLeaderboardSource] = useState<LeaderboardSource>("seats");
   const [authors, setAuthors] = useState<KolAuthorItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string>("");
@@ -190,7 +191,6 @@ export function KolLeaderboardPanel({
     {
       key: "leaderboard",
       label: "选手胜率榜",
-      badge: activeLeaderboardAuthors.length > 0 ? activeLeaderboardAuthors.length : null,
       tone: "gold",
     },
     ...(isAdmin
@@ -222,18 +222,9 @@ export function KolLeaderboardPanel({
           onChange={setSubMode}
           className="shrink-0 bg-panel/70 px-4"
           rightSlot={
-            <div className="flex items-center gap-2 text-[11px]">
-              <span className="font-mono-num text-ink2">
-                活跃 {activeLeaderboardAuthors.length} 位选手
-              </span>
-              <Link
-                href="/review"
-                onClick={() => setReviewLeftTab("seats")}
-                className="rounded border border-gold/45 bg-gold/10 px-2 py-0.5 text-[10.5px] font-semibold text-gold hover:bg-gold/20"
-              >
-                游资席位胜率榜 →
-              </Link>
-            </div>
+            <span className="font-mono-num text-[11px] text-ink2">
+              活跃博主 {activeLeaderboardAuthors.length} 位 · 龙虎榜游资实时联动
+            </span>
           }
         />
       ) : (
@@ -251,18 +242,11 @@ export function KolLeaderboardPanel({
             )}
             <div className="flex items-center gap-1.5 font-bold text-ink1">
               <Trophy className="h-4 w-4 text-gold" />
-              知名选手胜率榜与实战踪迹
+              选手胜率榜与实战踪迹
             </div>
             <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
-              共 {authors.length} 位跟踪选手
+              活跃博主 {activeLeaderboardAuthors.length} 位
             </span>
-            <Link
-              href="/review"
-              onClick={() => setReviewLeftTab("seats")}
-              className="rounded border border-gold/45 bg-gold/10 px-2 py-0.5 text-[10.5px] font-semibold text-gold hover:bg-gold/20"
-            >
-              游资席位胜率榜 →
-            </Link>
           </div>
 
           <div className="flex flex-wrap items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">
@@ -324,6 +308,7 @@ export function KolLeaderboardPanel({
         <KolHotRankingsPanel
           onInspectAuthor={(aid) => {
             setSelectedId(aid);
+            setLeaderboardSource("kol");
             setSubMode("leaderboard");
           }}
         />
@@ -337,11 +322,57 @@ export function KolLeaderboardPanel({
           }}
           onInspectAuthor={(aid) => {
             setSelectedId(aid);
+            setLeaderboardSource("kol");
             setSubMode("leaderboard");
           }}
           onAskStock={onAskStock}
         />
       ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
+          {/* Dual-track Source Switcher: Dragon-Tiger Seats vs Live Forum Bloggers */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-panel px-3 py-1.5">
+            <div className="flex items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setLeaderboardSource("seats")}
+                className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-semibold transition-colors ${
+                  leaderboardSource === "seats"
+                    ? "bg-panel text-gold shadow-sm"
+                    : "text-ink2 hover:text-ink1"
+                }`}
+              >
+                <Award className="h-3.5 w-3.5" />
+                龙虎榜游资 / 席位
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeaderboardSource("kol")}
+                className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-semibold transition-colors ${
+                  leaderboardSource === "kol"
+                    ? "bg-panel text-optic shadow-sm"
+                    : "text-ink2 hover:text-ink1"
+                }`}
+              >
+                <Trophy className="h-3.5 w-3.5" />
+                公开实盘博主 ({activeLeaderboardAuthors.length})
+              </button>
+            </div>
+            <span className="text-[11px] text-ink2">
+              {leaderboardSource === "seats"
+                ? "按 10/30/60 日真实龙虎榜买方成交统计游资与营业部次日溢价、大面率及新晋猛席"
+                : "按近 30 日公开实盘/复盘点评回填次日涨跌幅与胜率口碑"}
+            </span>
+          </div>
+
+          {leaderboardSource === "seats" ? (
+            <SeatLeaderboardPanel
+              embedded
+              onSelectStock={(sym) => {
+                selectStock(sym);
+                setActiveView("watch");
+              }}
+            />
+          ) : (
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
           {/* Left: Author leaderboard list */}
           <div className="panel-card flex min-h-0 flex-col gap-2 p-3 lg:col-span-5">
@@ -597,6 +628,8 @@ export function KolLeaderboardPanel({
               </>
             )}
           </div>
+        </div>
+          )}
         </div>
       )}
       </div>

@@ -23,8 +23,10 @@ function fmtWan(wan: number): string {
 
 export function SeatLeaderboardPanel({
   onSelectStock,
+  embedded = false,
 }: {
   onSelectStock: (symbol: string) => void;
+  embedded?: boolean;
 }) {
   const authUser = useAuthStore((s) => s.authUser);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
@@ -98,7 +100,13 @@ export function SeatLeaderboardPanel({
   }, [selectedKey, days, verifiedOnly, subView]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden bg-app p-3 text-xs">
+    <div
+      className={
+        embedded
+          ? "flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden text-xs"
+          : "flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden bg-app p-3 text-xs"
+      }
+    >
       {/* Toolbar */}
       <div className="panel-card flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
