@@ -59,65 +59,80 @@ class TaogubaForumAdapter(BasePublicForumAdapter):
         self._cache_lock = threading.Lock()
         self._cached_essence: tuple[float, list[KolRawPost]] = (0.0, [])
 
-    def fetch_essence_feed(self, *, limit: int = 12) -> list[KolRawPost]:
+    def fetch_essence_feed(self, *, limit: int = 24) -> list[KolRawPost]:
         with self._cache_lock:
             ts, cached = self._cached_essence
             if cached and (time.time() - ts) < 300.0:
                 return cached[:limit]
 
-        html_text = self._get_text(self.ESSENCE_PAGE_URL)
-        if not html_text:
-            return []
-
+        target_cap = max(limit, 24)
+        page_urls = (
+            self.ESSENCE_PAGE_URL,
+            f"{self.ESSENCE_PAGE_URL}?pageNo=2",
+        )
         posts: list[KolRawPost] = []
+        seen_urls: set[str] = set()
         detail_fetches = 0
-        for m in _TGB_LIST_BLOCK_RE.finditer(html_text):
-            block = m.group(1)
-            link_m = re.search(r'href="(/(?:a|Article)/[^"]+)"[^>]*title="([^"]+)"', block)
-            if not link_m:
-                continue
-            href, raw_title = link_m.group(1), link_m.group(2)
-            title = clean_forum_text(raw_title, 120)
-            if not title:
-                continue
 
-            talk_m = re.search(r"middle-list-talk[^>]*>(\d+)\s*/\s*(\d+)", block)
-            replies = int(talk_m.group(1)) if talk_m else 0
-            views = int(talk_m.group(2)) if talk_m else 0
-
-            time_m = re.search(r"middle-list-reply[^>]*>([^<]+)<", block)
-            pub_ts = format_ts_cn(time_m.group(1).strip() if time_m else "")
-
-            user_m = re.search(r'middle-list-user.*?href="/blog/(\d+)"[^>]*>(.*?)</a>', block, re.S)
-            uid = user_m.group(1).strip() if user_m else ""
-            author = clean_forum_text(user_m.group(2) if user_m else "", 48) or "淘股吧精华作者"
-
-            full_url = f"https://www.tgb.cn{href}" if href.startswith("/") else href
-            content = title
-            if detail_fetches < 6 and "/a/" in href:
-                art_html = self._get_text(full_url)
-                if art_html:
-                    body = _extract_tgb_article_body(art_html)
-                    if len(body) >= 24:
-                        content = body
-                detail_fetches += 1
-
-            posts.append(
-                KolRawPost(
-                    source_platform=self.source_platform,
-                    author_name=author,
-                    author_handle=uid or author,
-                    title=title,
-                    content=content,
-                    source_url=full_url,
-                    published_at=pub_ts,
-                    likes=max(replies, min(views // 120, 250)),
-                    replies=replies,
-                    is_essence=True,
-                )
-            )
-            if len(posts) >= max(limit, 14):
+        for page_idx, page_url in enumerate(page_urls):
+            if page_idx > 0 and len(posts) >= target_cap:
                 break
+            html_text = self._get_text(page_url)
+            if not html_text:
+                if page_idx == 0:
+                    return []
+                break
+
+            for m in _TGB_LIST_BLOCK_RE.finditer(html_text):
+                block = m.group(1)
+                link_m = re.search(r'href="(/(?:a|Article)/[^"]+)"[^>]*title="([^"]+)"', block)
+                if not link_m:
+                    continue
+                href, raw_title = link_m.group(1), link_m.group(2)
+                full_url = f"https://www.tgb.cn{href}" if href.startswith("/") else href
+                if full_url in seen_urls:
+                    continue
+                title = clean_forum_text(raw_title, 120)
+                if not title:
+                    continue
+                seen_urls.add(full_url)
+
+                talk_m = re.search(r"middle-list-talk[^>]*>(\d+)\s*/\s*(\d+)", block)
+                replies = int(talk_m.group(1)) if talk_m else 0
+                views = int(talk_m.group(2)) if talk_m else 0
+
+                time_m = re.search(r"middle-list-reply[^>]*>([^<]+)<", block)
+                pub_ts = format_ts_cn(time_m.group(1).strip() if time_m else "")
+
+                user_m = re.search(r'middle-list-user.*?href="/blog/(\d+)"[^>]*>(.*?)</a>', block, re.S)
+                uid = user_m.group(1).strip() if user_m else ""
+                author = clean_forum_text(user_m.group(2) if user_m else "", 48) or "淘股吧精华作者"
+
+                content = title
+                if detail_fetches < 14 and "/a/" in href:
+                    art_html = self._get_text(full_url)
+                    if art_html:
+                        body = _extract_tgb_article_body(art_html)
+                        if len(body) >= 24:
+                            content = body
+                    detail_fetches += 1
+
+                posts.append(
+                    KolRawPost(
+                        source_platform=self.source_platform,
+                        author_name=author,
+                        author_handle=uid or author,
+                        title=title,
+                        content=content,
+                        source_url=full_url,
+                        published_at=pub_ts,
+                        likes=max(replies, min(views // 120, 250)),
+                        replies=replies,
+                        is_essence=True,
+                    )
+                )
+                if len(posts) >= target_cap:
+                    break
 
         with self._cache_lock:
             if posts:

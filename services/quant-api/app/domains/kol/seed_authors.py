@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 from app.domains.kol.repository import count_authors, upsert_author
+
+SYSTEM_AGGREGATOR_AUTHORS: frozenset[str] = frozenset(
+    {
+        "淘股吧人气热榜",
+        "股吧高赞帖",
+        "淘股吧精华作者",
+        "社区精华",
+        "公社研选",
+    }
+)
 
 DEFAULT_SEED_KOL_AUTHORS: tuple[dict[str, Any], ...] = (
     {
@@ -88,6 +99,28 @@ DEFAULT_SEED_KOL_AUTHORS: tuple[dict[str, Any], ...] = (
         "bio": "百亿容量核心格局选手，聚焦大成交主线中军趋势延续与分歧低吸承接。",
     },
 )
+
+
+LEGACY_SEED_AUTHOR_IDS: frozenset[str] = frozenset(
+    str(item["author_id"]) for item in DEFAULT_SEED_KOL_AUTHORS
+)
+
+
+def is_system_aggregator_author(author_name: str) -> bool:
+    """Return True for non-human system ranking / fallback aggregator names."""
+    clean = str(author_name or "").strip()
+    if not clean:
+        return True
+    if clean in SYSTEM_AGGREGATOR_AUTHORS:
+        return True
+    return any(tok in clean for tok in ("人气热榜", "高赞帖", "AI推演"))
+
+
+def make_live_author_id(author_name: str) -> str:
+    """Build deterministic author_id for auto-enrolled live forum bloggers."""
+    clean = str(author_name or "").strip()
+    digest = hashlib.sha1(clean.encode("utf-8")).hexdigest()[:12]
+    return f"kol-live-{digest}"
 
 
 def ensure_seed_kol_authors(db: Any) -> int:

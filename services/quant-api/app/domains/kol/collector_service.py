@@ -24,10 +24,17 @@ from app.domains.intel.clip_parser import (
 from app.domains.intel.dossier_service import get_stock_intel_dossier
 from app.domains.kol.repository import (
     compute_review_content_hash,
+    find_author_by_name_or_handle,
     insert_review_if_new,
     list_authors,
+    update_author_tier_and_active,
+    upsert_author,
 )
-from app.domains.kol.seed_authors import ensure_seed_kol_authors
+from app.domains.kol.seed_authors import (
+    ensure_seed_kol_authors,
+    is_system_aggregator_author,
+    make_live_author_id,
+)
 from app.engines.intel_crosscheck import CrowdingVerdict, evaluate_clip_mention
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
@@ -138,7 +145,7 @@ def ingest_kol_posts(
 ) -> dict[str, int]:
     """Filter, map stock mentions, cross-verify against live market state, and persist new reviews."""
     ensure_seed_kol_authors(db)
-    authors = list_authors(db, active_only=True)
+    authors = list_authors(db, active_only=False)
     td_iso = (trade_date_iso or _latest_db_trade_date(db) or datetime.now(CN_TZ).date().isoformat())[:10]
 
     stats = {"fetched_posts": len(posts), "saved_reviews": 0, "skipped_noise": 0, "deduped": 0}
@@ -174,9 +181,40 @@ def ingest_kol_posts(
             stats["skipped_noise"] += 1
             continue
 
+        raw_author_name = str(post.author_name or "社区精华").strip()
+        if matched_author is None and not is_system_aggregator_author(raw_author_name):
+            matched_author = find_author_by_name_or_handle(
+                db,
+                raw_author_name,
+                platform=post.source_platform,
+                handle=post.author_handle,
+            )
+            if matched_author is None:
+                plat = str(post.source_platform or "公开社区").strip() or "公开社区"
+                matched_author = upsert_author(
+                    db,
+                    author_id=make_live_author_id(raw_author_name),
+                    display_name=raw_author_name,
+                    tier="B",
+                    school_tag=f"{plat}实战博主",
+                    platform_handles={plat: raw_author_name},
+                    bio=(
+                        f"活跃于{plat}的公开实盘复盘博主，"
+                        "系统持续跟踪其近30日个股观点与盘后次日验真表现。"
+                    ),
+                    is_active=True,
+                )
+            elif not bool(matched_author.get("is_active", True)):
+                update_author_tier_and_active(db, str(matched_author["author_id"]), is_active=True)
+                matched_author["is_active"] = True
+            authors.append(matched_author)
+
         author_id = str(matched_author["author_id"]) if matched_author else None
-        author_name = str(matched_author["display_name"]) if matched_author else str(post.author_name or "社区精华")
+        author_name = str(matched_author["display_name"]) if matched_author else raw_author_name
         author_tier = str(matched_author["tier"]) if matched_author else "B"
+
+        pub_ts = str(post.published_at or "").strip()
+        pub_day = pub_ts[:10] if len(pub_ts) >= 10 else td_iso
 
         for m in mentions[:8]:
             sym = normalize_symbol(str(m["symbol"]))
@@ -194,7 +232,9 @@ def ingest_kol_posts(
                     dossier_cache[sym] = {}
             dossier = dossier_cache[sym]
 
-            price = safe_float(dossier.get("price"), 0.0) or _lookup_stock_price_on_or_near(db, sym, td_iso)
+            price = _lookup_stock_price_on_or_near(db, sym, pub_day)
+            if price <= 0 and pub_day == td_iso:
+                price = safe_float(dossier.get("price"), 0.0)
             pct = safe_float(dossier.get("pct_chg"), 0.0)
             boards = int(dossier.get("boards") or 0)
             lhb_latest = (dossier.get("lhb") or {}).get("latest") or {}
@@ -212,8 +252,6 @@ def ingest_kol_posts(
                 meta_pct=0,
             )
 
-            pub_ts = str(post.published_at or "").strip()
-            pub_day = pub_ts[:10] if len(pub_ts) >= 10 else td_iso
             c_hash = compute_review_content_hash(
                 source_platform=post.source_platform,
                 author_name=author_name,
@@ -312,10 +350,12 @@ def _collect_hot_target_stocks(db: DuckDBClient, *, max_symbols: int = 25) -> li
 def sync_kol_public_reviews(
     db: DuckDBClient,
     *,
-    max_symbols: int = 25,
+    max_symbols: int = 35,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Scheduled batch crawl across KOL author feeds + priority hot/watchlist stock pools."""
+    from app.domains.kol.scorecard_service import backfill_kol_outcomes_and_scorecards
+
     ensure_seed_kol_authors(db)
     authors = list_authors(db, active_only=True)
     td_iso = _latest_db_trade_date(db, settings) or datetime.now(CN_TZ).date().isoformat()
@@ -326,7 +366,7 @@ def sync_kol_public_reviews(
     total_deduped = 0
 
     # A. Author feeds first (1 post can cover many stocks)
-    author_posts = fetch_public_author_feed(authors, limit_per_source=12)
+    author_posts = fetch_public_author_feed(authors, limit_per_source=24)
     if author_posts:
         st = ingest_kol_posts(db, author_posts, trade_date_iso=td_iso)
         total_fetched += st["fetched_posts"]
@@ -337,7 +377,7 @@ def sync_kol_public_reviews(
     # B. Target stock pool pre-crawl
     targets = _collect_hot_target_stocks(db, max_symbols=max_symbols)
     for sym, name in targets:
-        stock_posts = fetch_public_stock_posts(sym, name, limit_per_source=5)
+        stock_posts = fetch_public_stock_posts(sym, name, limit_per_source=6)
         if not stock_posts:
             continue
         st = ingest_kol_posts(
@@ -352,6 +392,8 @@ def sync_kol_public_reviews(
         total_noise += st["skipped_noise"]
         total_deduped += st["deduped"]
 
+    backfill_summary = backfill_kol_outcomes_and_scorecards(db)
+
     return {
         "trade_date": td_iso,
         "target_symbols": len(targets),
@@ -359,6 +401,7 @@ def sync_kol_public_reviews(
         "saved_reviews": total_saved,
         "skipped_noise": total_noise,
         "deduped": total_deduped,
+        "backfill": backfill_summary,
     }
 
 

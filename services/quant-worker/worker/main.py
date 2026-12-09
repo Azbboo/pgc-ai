@@ -87,9 +87,13 @@ def _handle_worker_command(
                 settings=api_settings,
             )
         elif action == "kol_sync":
-            run_kol_sync_once(db, api_settings, max_symbols=int(cmd.get("max_symbols") or 25))
+            run_kol_sync_once(db, api_settings, max_symbols=int(cmd.get("max_symbols") or 35))
         elif action == "kol_backfill":
-            run_kol_backfill_once(db, window_days=int(cmd.get("window_days") or 30))
+            run_kol_backfill_once(
+                db,
+                window_days=int(cmd.get("window_days") or 30),
+                recompute_all=bool(cmd.get("recompute_all", False)),
+            )
         elif action == "lhb_seat_backfill":
             backfill_lhb_seat_history(
                 db, settings=api_settings, target_days=int(cmd.get("days") or 60), max_fetch_per_run=30

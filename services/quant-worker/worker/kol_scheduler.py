@@ -34,8 +34,11 @@ def run_kol_backfill_once(
     db: DuckDBClient,
     *,
     window_days: int = 30,
+    recompute_all: bool = False,
 ) -> dict[str, Any]:
-    return backfill_kol_outcomes_and_scorecards(db, window_days=window_days)
+    return backfill_kol_outcomes_and_scorecards(
+        db, window_days=window_days, recompute_all=recompute_all
+    )
 
 
 class KolReviewScheduler:

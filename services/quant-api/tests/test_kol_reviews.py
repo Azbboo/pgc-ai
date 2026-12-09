@@ -643,6 +643,147 @@ def test_kol_hot_directions_and_stocks_rankings_and_route(kol_client: tuple[Test
     assert len(r_filtered.json()["stocks"]) == 1
 
 
+def test_auto_enroll_live_authors_skips_system_and_repairs_t1_anomalies(
+    kol_client: tuple[TestClient, DuckDBClient],
+) -> None:
+    client, db = kol_client
+    sym_row = db.fetchone_dict("SELECT symbol, name FROM stock_directory LIMIT 1")
+    assert sym_row is not None
+    sym = str(sym_row["symbol"])
+    name = str(sym_row["name"])
+
+    # Create rising closes across 12-01..12-09 for sym, plus an isolated synthetic symbol with a >7d gap
+    days_prices = [
+        ("2026-12-01", 10.0),
+        ("2026-12-02", 10.5),
+        ("2026-12-03", 11.0),
+        ("2026-12-04", 11.6),
+        ("2026-12-07", 12.2),
+        ("2026-12-08", 12.8),
+        ("2026-12-09", 14.0),
+    ]
+    for td, cl in days_prices:
+        db.execute(
+            "INSERT OR REPLACE INTO screener_daily_snapshot "
+            "(trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5.0, 120000.0, 6.0)",
+            [td, sym, name, cl, cl, cl, cl, max(0.1, cl - 0.5)],
+        )
+    gap_sym = "688998.SH"
+    for td, cl in [("2026-11-10", 8.0), ("2026-12-01", 10.0)]:
+        db.execute(
+            "INSERT OR REPLACE INTO screener_daily_snapshot "
+            "(trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi) "
+            "VALUES (?, ?, '断层测试股', ?, ?, ?, ?, ?, 5.0, 120000.0, 6.0)",
+            [td, gap_sym, cl, cl, cl, cl, max(0.1, cl - 0.5)],
+        )
+
+    # 1. Insert unlinked human reviews including a 12-08 review with contaminated 12-09 price (14.0)
+    for idx, (td, entry_override) in enumerate(
+        [
+            ("2026-12-01", None),
+            ("2026-12-02", None),
+            ("2026-12-03", None),
+            ("2026-12-04", None),
+            ("2026-12-08", 14.0),
+        ]
+    ):
+        db.execute(
+            """
+            INSERT INTO stock_kol_reviews (
+                review_id, trade_date, symbol, stock_name, author_id, author_name,
+                author_tier, source_platform, content_hash, published_at, stance,
+                summary_text, is_ai_simulated, entry_close, t1_close_pct, outcome_status
+            ) VALUES (?, ?, ?, ?, NULL, '淘股吧实盘手', 'B', '淘股吧', ?, ?, 'BULL',
+                      '主线换手承接', FALSE, ?, ?, 'PARTIAL')
+            """,
+            [
+                f"live-r-{idx}",
+                td,
+                sym,
+                name,
+                f"live-h-{idx}",
+                f"{td} 10:00:00",
+                entry_override,
+                0.0 if entry_override == 14.0 else None,
+            ],
+        )
+
+    # 2. Insert a system aggregator review (MUST NOT enroll into kol_authors)
+    db.execute(
+        """
+        INSERT INTO stock_kol_reviews (
+            review_id, trade_date, symbol, stock_name, author_id, author_name,
+            author_tier, source_platform, content_hash, published_at, stance,
+            summary_text, is_ai_simulated, outcome_status
+        ) VALUES ('sys-hot-1', '2026-12-09', ?, ?, NULL, '淘股吧人气热榜', 'B', '淘股吧',
+                  'sys-h-1', '2026-12-09 11:00:00', 'DIVERGE', '人气第1名', FALSE, 'PENDING')
+        """,
+        [sym, name],
+    )
+
+    # 3. Insert an isolated 11-10 review (>7d gap to 12-01) -> must stay PENDING
+    db.execute(
+        """
+        INSERT INTO stock_kol_reviews (
+            review_id, trade_date, symbol, stock_name, author_id, author_name,
+            author_tier, source_platform, content_hash, published_at, stance,
+            summary_text, is_ai_simulated, outcome_status
+        ) VALUES ('gap-r-1', '2026-11-10', ?, '断层测试股', NULL, '断层老帖', 'B', '东财股吧',
+                  'gap-h-1', '2026-11-10 14:00:00', 'BULL', '断层测试', FALSE, 'PENDING')
+        """,
+        [gap_sym],
+    )
+
+    res = backfill_kol_outcomes_and_scorecards(db, window_days=30, recompute_all=True)
+    assert res["enrolled_authors"] >= 2
+    assert res["skipped_system"] >= 1
+    assert res["deactivated_legacy"] >= 1
+
+    # System aggregator MUST NOT be in kol_authors
+    assert (
+        db.fetch_scalar("SELECT COUNT(*) FROM kol_authors WHERE display_name = '淘股吧人气热榜'")
+        == 0
+    )
+
+    # Contaminated 12-08 row repaired from 14.0/0.0% -> 12.8/+9.38%
+    repaired_row = db.fetchone_dict(
+        "SELECT author_id, entry_close, t1_close_pct FROM stock_kol_reviews WHERE review_id = 'live-r-4'"
+    )
+    assert repaired_row is not None
+    assert repaired_row["author_id"] and str(repaired_row["author_id"]).startswith("kol-live-")
+    assert repaired_row["entry_close"] == 12.8
+    assert repaired_row["t1_close_pct"] is not None and repaired_row["t1_close_pct"] > 5.0
+
+    # Gap row stays PENDING
+    gap_row = db.fetchone_dict(
+        "SELECT t1_close_pct, outcome_status FROM stock_kol_reviews WHERE review_id = 'gap-r-1'"
+    )
+    assert gap_row is not None
+    assert gap_row["t1_close_pct"] is None
+    assert gap_row["outcome_status"] == "PENDING"
+
+    # Legacy 0-post seed deactivated; /authors?has_reviews_only=true returns only live authors
+    authors_resp = client.get("/api/v1/kol/authors?active_only=true&has_reviews_only=true")
+    assert authors_resp.status_code == 200
+    a_names = {a["display_name"]: a for a in authors_resp.json()["authors"]}
+    assert "淘股吧实盘手" in a_names
+    assert "炒股养家" not in a_names
+    assert a_names["淘股吧实盘手"]["scorecard"]["verified_calls"] >= 5
+    assert a_names["淘股吧实盘手"]["scorecard"]["reliability_tag"] == "实盘强手"
+
+    # /reviews/recent attaches scorecard & is_system_hot flag
+    recent_resp = client.get("/api/v1/kol/reviews/recent?limit=20")
+    assert recent_resp.status_code == 200
+    rec_rows = recent_resp.json()["reviews"]
+    sys_item = next(r for r in rec_rows if r["review_id"] == "sys-hot-1")
+    live_item = next(r for r in rec_rows if r["review_id"] == "live-r-4")
+    assert sys_item["is_system_hot"] is True
+    assert live_item["is_system_hot"] is False
+    assert live_item["scorecard"] is not None
+    assert live_item["scorecard"]["reliability_tag"] == "实盘强手"
+
+
 def test_pure_trader_chinese_terminology_redline() -> None:
     ui_paths = (
         REPO_ROOT / "apps" / "web" / "src" / "components" / "workstation" / "StockKolReviewsCard.tsx",

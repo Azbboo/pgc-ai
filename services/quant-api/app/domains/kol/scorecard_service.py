@@ -1,25 +1,48 @@
-"""Post-market T+1 / T+3 KOL outcome backfill & rolling 30-day scorecard aggregation."""
+"""Post-market T+1 / T+3 KOL outcome backfill, live-author enrollment & 30-day scorecards."""
 
 from __future__ import annotations
 
 import math
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.domains.intel.baseline_seed import _latest_db_trade_date
 from app.domains.kol.repository import (
-    list_pending_outcome_reviews,
+    bind_reviews_to_author,
+    find_author_by_name_or_handle,
+    list_active_review_counts_by_author,
+    list_authors,
     list_real_reviews_for_scorecard,
+    list_reviews_for_outcome_backfill,
+    list_unlinked_real_review_authors,
+    update_author_tier_and_active,
     update_review_outcome,
+    update_reviews_tier_for_author,
+    upsert_author,
     upsert_scorecard,
 )
-from app.domains.kol.seed_authors import ensure_seed_kol_authors
+from app.domains.kol.seed_authors import (
+    LEGACY_SEED_AUTHOR_IDS,
+    ensure_seed_kol_authors,
+    is_system_aggregator_author,
+    make_live_author_id,
+)
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
 
 CN_TZ = ZoneInfo("Asia/Shanghai")
+
+
+def _parse_iso_date(val: Any) -> date | None:
+    raw = str(val or "").strip()[:10]
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        return None
 
 
 def _lookup_entry_and_future_closes(
@@ -29,6 +52,7 @@ def _lookup_entry_and_future_closes(
 ) -> tuple[float | None, list[float]]:
     """Read entry close and up to 3 subsequent trading days' closes from OLAP DuckDB tables."""
     sym = normalize_symbol(symbol)
+    review_dt = _parse_iso_date(trade_date_iso)
     entry_close: float | None = None
     future_closes: list[float] = []
 
@@ -37,32 +61,49 @@ def _lookup_entry_and_future_closes(
         ("daily_quotes", ""),
         ("kline_cache", " AND period = 'day'"),
     ):
-        if entry_close is None:
-            val = db.fetch_scalar(
-                f"SELECT close FROM {tbl} WHERE UPPER(symbol) = ? AND trade_date <= ?{extra_where} "
-                "ORDER BY trade_date DESC LIMIT 1",
-                [sym, trade_date_iso],
-            )
-            num = safe_float(val, 0.0)
-            if num > 0 and math.isfinite(num):
-                entry_close = round(num, 2)
+        tbl_entry: float | None = None
+        tbl_futures: list[float] = []
 
-        if not future_closes:
-            rows = db.fetchall_dicts(
-                f"SELECT trade_date, close FROM {tbl} WHERE UPPER(symbol) = ? AND trade_date > ?{extra_where} "
-                "ORDER BY trade_date ASC LIMIT 3",
-                [sym, trade_date_iso],
-            )
-            cleaned = [
-                round(safe_float(r.get("close"), 0.0), 2)
-                for r in rows
-                if safe_float(r.get("close"), 0.0) > 0 and math.isfinite(safe_float(r.get("close"), 0.0))
-            ]
-            if cleaned:
-                future_closes = cleaned
+        entry_row = db.fetchone_dict(
+            f"SELECT trade_date, close FROM {tbl} WHERE UPPER(symbol) = ? AND trade_date <= ?{extra_where} "
+            "ORDER BY trade_date DESC LIMIT 1",
+            [sym, trade_date_iso],
+        )
+        if entry_row:
+            num = safe_float(entry_row.get("close"), 0.0)
+            e_dt = _parse_iso_date(entry_row.get("trade_date"))
+            gap_ok = review_dt is None or e_dt is None or 0 <= (review_dt - e_dt).days <= 5
+            if num > 0 and math.isfinite(num) and gap_ok:
+                tbl_entry = round(num, 2)
 
-        if entry_close is not None and future_closes:
-            break
+        rows = db.fetchall_dicts(
+            f"SELECT trade_date, close FROM {tbl} WHERE UPPER(symbol) = ? AND trade_date > ?{extra_where} "
+            "ORDER BY trade_date ASC LIMIT 5",
+            [sym, trade_date_iso],
+        )
+        valid_pairs: list[tuple[date | None, float]] = []
+        for r in rows:
+            num = safe_float(r.get("close"), 0.0)
+            f_dt = _parse_iso_date(r.get("trade_date"))
+            if num <= 0 or not math.isfinite(num):
+                continue
+            if review_dt is not None and f_dt is not None:
+                delta_days = (f_dt - review_dt).days
+                if delta_days < 1 or delta_days > 14:
+                    continue
+            valid_pairs.append((f_dt, round(num, 2)))
+
+        if valid_pairs:
+            first_dt = valid_pairs[0][0]
+            if review_dt is None or first_dt is None or (first_dt - review_dt).days <= 7:
+                tbl_futures = [p[1] for p in valid_pairs[:3]]
+
+        if tbl_entry is not None and tbl_futures:
+            return tbl_entry, tbl_futures
+        if entry_close is None and tbl_entry is not None:
+            entry_close = tbl_entry
+        if not future_closes and tbl_futures:
+            future_closes = tbl_futures
 
     return entry_close, future_closes
 
@@ -92,25 +133,130 @@ def _classify_reliability_tag(
     return "谨慎参考"
 
 
+def _dynamic_live_tier(reliability_tag: str, total_calls: int) -> str:
+    if reliability_tag == "实盘强手":
+        return "S"
+    if reliability_tag == "稳健观察" or total_calls >= 5:
+        return "A"
+    return "B"
+
+
+def auto_enroll_active_review_authors(db: DuckDBClient) -> dict[str, int]:
+    """Auto-enroll active real forum bloggers into `kol_authors` & deactivate zero-post legacy seeds."""
+    ensure_seed_kol_authors(db)
+    unlinked = list_unlinked_real_review_authors(db)
+
+    enrolled = 0
+    rebound_reviews = 0
+    skipped_system = 0
+
+    for row in unlinked:
+        name = str(row.get("author_name") or "").strip()
+        platform = str(row.get("source_platform") or "").strip() or "公开社区"
+        if is_system_aggregator_author(name):
+            skipped_system += 1
+            continue
+
+        existing = find_author_by_name_or_handle(db, name, platform=platform)
+        if existing is None:
+            aid = make_live_author_id(name)
+            tier = "A" if int(row.get("review_count") or 0) >= 5 else "B"
+            created = upsert_author(
+                db,
+                author_id=aid,
+                display_name=name,
+                tier=tier,
+                school_tag=f"{platform}实战博主",
+                platform_handles={platform: name},
+                bio=(
+                    f"活跃于{platform}的公开实盘复盘博主，"
+                    "系统持续跟踪其近30日个股观点与盘后次日验真表现。"
+                ),
+                is_active=True,
+            )
+            aid = str(created["author_id"])
+            enrolled += 1
+        else:
+            aid = str(existing["author_id"])
+            tier = str(existing.get("tier") or "A")
+            if not bool(existing.get("is_active", True)):
+                update_author_tier_and_active(db, aid, is_active=True)
+
+        rebound_reviews += bind_reviews_to_author(db, name, aid, author_tier=tier)
+
+    # Deactivate legacy opaque seed authors that have zero real posts (keep records intact if pasted later)
+    counts_by_id = list_active_review_counts_by_author(db)
+    deactivated_legacy = 0
+    for author in list_authors(db, active_only=False):
+        aid = str(author.get("author_id") or "")
+        if aid in LEGACY_SEED_AUTHOR_IDS:
+            has_posts = counts_by_id.get(aid, 0) > 0
+            is_act = bool(author.get("is_active", True))
+            if not has_posts and is_act:
+                update_author_tier_and_active(db, aid, is_active=False)
+                deactivated_legacy += 1
+            elif has_posts and not is_act:
+                update_author_tier_and_active(db, aid, is_active=True)
+
+    return {
+        "enrolled_authors": enrolled,
+        "rebound_reviews": rebound_reviews,
+        "skipped_system": skipped_system,
+        "deactivated_legacy": deactivated_legacy,
+    }
+
+
 def backfill_kol_outcomes_and_scorecards(
     db: DuckDBClient,
     *,
     window_days: int = 30,
+    recompute_all: bool = False,
 ) -> dict[str, Any]:
-    """Backfill T+1/T+3 realized returns on KOL calls and recompute 30-day scorecards."""
-    ensure_seed_kol_authors(db)
-    pending = list_pending_outcome_reviews(db, limit=400)
+    """Enroll active authors, backfill T+1/T+3 realized returns, and recompute 30d scorecards."""
+    enroll_stats = auto_enroll_active_review_authors(db)
+
+    latest_td = _latest_db_trade_date(db) or datetime.now(CN_TZ).date().isoformat()
+    try:
+        base_dt = datetime.fromisoformat(latest_td[:10]).date()
+    except ValueError:
+        base_dt = datetime.now(CN_TZ).date()
+    since_td = (base_dt - timedelta(days=max(1, window_days))).isoformat()
+
+    pending = list_reviews_for_outcome_backfill(
+        db,
+        since_trade_date=since_td,
+        recompute_all=recompute_all,
+        limit=600,
+    )
     updated_reviews = 0
 
     for item in pending:
         sym = str(item["symbol"])
         td = str(item["trade_date"])[:10]
         looked_entry, future_closes = _lookup_entry_and_future_closes(db, sym, td)
-        entry_close = safe_float(item.get("entry_close"), 0.0)
+        stored_entry = safe_float(item.get("entry_close"), 0.0)
+
+        entry_close = stored_entry
         if entry_close <= 0 and looked_entry and looked_entry > 0:
             entry_close = looked_entry
+        elif future_closes and looked_entry and looked_entry > 0:
+            # Repair intraday-contaminated entry_close or recompute mode using true trade_date close
+            if recompute_all or (
+                abs(stored_entry - future_closes[0]) < 1e-4
+                and abs(looked_entry - future_closes[0]) >= 1e-4
+            ):
+                entry_close = looked_entry
 
         if entry_close <= 0 or not future_closes:
+            if recompute_all and item.get("outcome_status") != "PENDING":
+                update_review_outcome(
+                    db,
+                    str(item["review_id"]),
+                    entry_close=round(entry_close, 2) if entry_close > 0 else None,
+                    t1_close_pct=None,
+                    t3_close_pct=None,
+                    outcome_status="PENDING",
+                )
             continue
 
         t1_pct = round(safe_pct_change(future_closes[0], entry_close, 0.0), 2)
@@ -129,13 +275,6 @@ def backfill_kol_outcomes_and_scorecards(
             outcome_status=status,
         )
         updated_reviews += 1
-
-    latest_td = _latest_db_trade_date(db) or datetime.now(CN_TZ).date().isoformat()
-    try:
-        base_dt = datetime.fromisoformat(latest_td[:10]).date()
-    except ValueError:
-        base_dt = datetime.now(CN_TZ).date()
-    since_td = (base_dt - timedelta(days=max(1, window_days))).isoformat()
 
     recent_rows = list_real_reviews_for_scorecard(db, since_trade_date=since_td)
     by_author: dict[str, list[dict[str, Any]]] = {}
@@ -194,10 +333,15 @@ def backfill_kol_outcomes_and_scorecards(
                 "reliability_tag": tag,
             },
         )
+        if aid.startswith("kol-live-"):
+            dyn_tier = _dynamic_live_tier(tag, total_calls)
+            update_author_tier_and_active(db, aid, tier=dyn_tier, is_active=True)
+            update_reviews_tier_for_author(db, aid, dyn_tier)
         updated_cards += 1
 
     return {
         "updated_reviews": updated_reviews,
         "updated_scorecards": updated_cards,
         "window_days": window_days,
+        **enroll_stats,
     }

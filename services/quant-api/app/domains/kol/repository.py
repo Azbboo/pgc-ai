@@ -135,6 +135,187 @@ def upsert_author(
     return get_author(db, aid) or {"author_id": aid, "display_name": display_name}
 
 
+def find_author_by_name_or_handle(
+    db: DuckDBClient,
+    author_name: str,
+    *,
+    platform: str = "",
+    handle: str = "",
+) -> dict[str, Any] | None:
+    clean_name = str(author_name or "").strip()
+    clean_handle = str(handle or "").strip()
+    clean_plat = str(platform or "").strip()
+    if not clean_name and not clean_handle:
+        return None
+    for a in list_authors(db, active_only=False):
+        disp = str(a.get("display_name") or "").strip()
+        if disp and (disp == clean_name or (clean_handle and disp == clean_handle)):
+            return a
+        handles = a.get("platform_handles") or {}
+        if isinstance(handles, dict):
+            if clean_plat:
+                bound = str(handles.get(clean_plat) or "").strip()
+                if bound and (bound == clean_name or (clean_handle and bound == clean_handle)):
+                    return a
+            for val in handles.values():
+                v = str(val or "").strip()
+                if v and (v == clean_name or (clean_handle and v == clean_handle)):
+                    return a
+    return None
+
+
+def update_author_tier_and_active(
+    db: DuckDBClient,
+    author_id: str,
+    *,
+    tier: str | None = None,
+    is_active: bool | None = None,
+) -> None:
+    sets: list[str] = []
+    params: list[Any] = []
+    if tier is not None:
+        clean_tier = tier.strip().upper()
+        if clean_tier in ("S", "A", "B"):
+            sets.append("tier = ?")
+            params.append(clean_tier)
+    if is_active is not None:
+        sets.append("is_active = ?")
+        params.append(bool(is_active))
+    if not sets:
+        return
+    sets.append("updated_at = ?")
+    params.append(datetime.now(UTC).replace(tzinfo=None))
+    params.append(author_id)
+    db.execute(
+        f"UPDATE kol_authors SET {', '.join(sets)} WHERE author_id = ?",
+        params,
+    )
+
+
+def bind_reviews_to_author(
+    db: DuckDBClient,
+    author_name: str,
+    author_id: str,
+    *,
+    author_tier: str | None = None,
+) -> int:
+    clean_name = str(author_name or "").strip()
+    if not clean_name or not author_id:
+        return 0
+    cnt = int(
+        db.fetch_scalar(
+            """
+            SELECT COUNT(*) FROM stock_kol_reviews
+            WHERE author_name = ? AND (author_id IS NULL OR author_id = '') AND is_ai_simulated = FALSE
+            """,
+            [clean_name],
+        )
+        or 0
+    )
+    if cnt == 0:
+        return 0
+    if author_tier and author_tier.strip().upper() in ("S", "A", "B"):
+        db.execute(
+            """
+            UPDATE stock_kol_reviews
+            SET author_id = ?, author_tier = ?
+            WHERE author_name = ? AND (author_id IS NULL OR author_id = '') AND is_ai_simulated = FALSE
+            """,
+            [author_id, author_tier.strip().upper(), clean_name],
+        )
+    else:
+        db.execute(
+            """
+            UPDATE stock_kol_reviews
+            SET author_id = ?
+            WHERE author_name = ? AND (author_id IS NULL OR author_id = '') AND is_ai_simulated = FALSE
+            """,
+            [author_id, clean_name],
+        )
+    return cnt
+
+
+def update_reviews_tier_for_author(
+    db: DuckDBClient,
+    author_id: str,
+    author_tier: str,
+) -> None:
+    clean_tier = str(author_tier or "").strip().upper()
+    if not author_id or clean_tier not in ("S", "A", "B"):
+        return
+    db.execute(
+        "UPDATE stock_kol_reviews SET author_tier = ? WHERE author_id = ? AND is_ai_simulated = FALSE",
+        [clean_tier, author_id],
+    )
+
+
+def list_unlinked_real_review_authors(db: DuckDBClient) -> list[dict[str, Any]]:
+    return db.fetchall_dicts(
+        """
+        SELECT author_name,
+               MAX(source_platform) AS source_platform,
+               COUNT(*) AS review_count
+        FROM stock_kol_reviews
+        WHERE is_ai_simulated = FALSE
+          AND (author_id IS NULL OR author_id = '')
+          AND author_name IS NOT NULL
+          AND author_name <> ''
+        GROUP BY author_name
+        ORDER BY COUNT(*) DESC, author_name ASC
+        """
+    )
+
+
+def list_active_review_counts_by_author(db: DuckDBClient) -> dict[str, int]:
+    rows = db.fetchall_dicts(
+        """
+        SELECT author_id, COUNT(*) AS cnt
+        FROM stock_kol_reviews
+        WHERE is_ai_simulated = FALSE
+          AND author_id IS NOT NULL
+          AND author_id <> ''
+        GROUP BY author_id
+        """
+    )
+    return {str(r["author_id"]): int(r["cnt"] or 0) for r in rows if r.get("author_id")}
+
+
+def list_reviews_for_outcome_backfill(
+    db: DuckDBClient,
+    *,
+    since_trade_date: str | None = None,
+    recompute_all: bool = False,
+    limit: int = 500,
+) -> list[dict[str, Any]]:
+    if recompute_all and since_trade_date:
+        rows = db.fetchall_dicts(
+            """
+            SELECT review_id, trade_date, symbol, author_id, author_name, stance,
+                   entry_close, t1_close_pct, t3_close_pct, outcome_status
+            FROM stock_kol_reviews
+            WHERE is_ai_simulated = FALSE AND trade_date >= ?
+            ORDER BY trade_date ASC
+            LIMIT ?
+            """,
+            [str(since_trade_date)[:10], max(1, limit)],
+        )
+    else:
+        rows = db.fetchall_dicts(
+            """
+            SELECT review_id, trade_date, symbol, author_id, author_name, stance,
+                   entry_close, t1_close_pct, t3_close_pct, outcome_status
+            FROM stock_kol_reviews
+            WHERE is_ai_simulated = FALSE AND outcome_status IN ('PENDING', 'PARTIAL')
+            ORDER BY trade_date ASC
+            LIMIT ?
+            """,
+            [max(1, limit)],
+        )
+    for r in rows:
+        r["trade_date"] = str(r.get("trade_date") or "")[:10]
+    return rows
+
+
 def delete_author(db: DuckDBClient, author_id: str) -> bool:
     existing = get_author(db, author_id)
     if not existing:

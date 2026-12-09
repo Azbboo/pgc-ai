@@ -15,12 +15,24 @@ from app.domains.kol.repository import (
     list_author_reviews,
     list_recent_reviews,
 )
-from app.domains.kol.seed_authors import ensure_seed_kol_authors
+from app.domains.kol.seed_authors import ensure_seed_kol_authors, is_system_aggregator_author
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
 CN_TZ = ZoneInfo("Asia/Shanghai")
+
+
+def _normalize_scorecard(card: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not card:
+        return None
+    return {
+        **card,
+        "t1_win_rate": safe_float(card.get("t1_win_rate"), 0.0),
+        "t1_avg_pct": safe_float(card.get("t1_avg_pct"), 0.0),
+        "t3_avg_pct": safe_float(card.get("t3_avg_pct"), 0.0),
+        "noodle_rate": safe_float(card.get("noodle_rate"), 0.0),
+    }
 
 
 def get_kol_author_detail(
@@ -34,15 +46,7 @@ def get_kol_author_detail(
     author = get_author(db, author_id)
     if not author:
         return None
-    scorecard = get_scorecards_map(db).get(author_id)
-    if scorecard:
-        scorecard = {
-            **scorecard,
-            "t1_win_rate": safe_float(scorecard.get("t1_win_rate"), 0.0),
-            "t1_avg_pct": safe_float(scorecard.get("t1_avg_pct"), 0.0),
-            "t3_avg_pct": safe_float(scorecard.get("t3_avg_pct"), 0.0),
-            "noodle_rate": safe_float(scorecard.get("noodle_rate"), 0.0),
-        }
+    scorecard = _normalize_scorecard(get_scorecards_map(db).get(author_id))
     reviews = list_author_reviews(db, author_id, limit=limit)
     return {
         "author": author,
@@ -67,10 +71,15 @@ def get_batch_kol_badges(
 def get_recent_kol_reviews(
     db: DuckDBClient,
     *,
-    limit: int = 30,
+    limit: int = 60,
     include_ai: bool = False,
 ) -> dict[str, Any]:
-    """Return most recent persisted KOL/essence reviews across all stocks."""
+    """Return most recent persisted KOL/essence reviews with author scorecards & system-hot flag."""
     ensure_seed_kol_authors(db)
     rows = list_recent_reviews(db, limit=limit, include_ai=include_ai)
+    cards = get_scorecards_map(db)
+    for r in rows:
+        aid = str(r.get("author_id") or "").strip()
+        r["scorecard"] = _normalize_scorecard(cards.get(aid)) if aid else None
+        r["is_system_hot"] = is_system_aggregator_author(str(r.get("author_name") or ""))
     return {"reviews": rows, "total": len(rows)}

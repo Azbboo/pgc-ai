@@ -503,7 +503,16 @@ export function AgentWarRoomWorkspace() {
 
       {activeTab === "kol" && (
         <div className="min-h-0 flex-1 overflow-hidden">
-          <KolLeaderboardPanel embedded />
+          <KolLeaderboardPanel
+            embedded
+            onAskStock={(sym, nm) =>
+              advisor.openWithPrompt(
+                `请结合最新选手热议与盘面量价，帮我诊断 ${nm || shortCode(sym)} 的低吸与风控点位`,
+                sym,
+                nm
+              )
+            }
+          />
         </div>
       )}
 

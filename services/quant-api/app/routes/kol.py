@@ -22,6 +22,7 @@ from app.domains.kol.repository import (
     delete_author,
     get_author,
     get_scorecards_map,
+    list_active_review_counts_by_author,
     list_authors,
     upsert_author,
 )
@@ -102,6 +103,7 @@ async def refresh_kol_reviews_for_stock(
 @router.get("/authors")
 def get_kol_authors(
     active_only: bool = Query(default=True),
+    has_reviews_only: bool = Query(default=False),
     _user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
@@ -109,9 +111,16 @@ def get_kol_authors(
     ensure_seed_kol_authors(db)
     authors = list_authors(db, active_only=active_only)
     cards = get_scorecards_map(db)
+    review_counts = list_active_review_counts_by_author(db)
+    enriched: list[dict[str, Any]] = []
     for a in authors:
-        a["scorecard"] = cards.get(str(a["author_id"]))
-    return {"authors": authors, "total": len(authors)}
+        aid = str(a["author_id"])
+        a["scorecard"] = cards.get(aid)
+        a["review_count"] = review_counts.get(aid, 0)
+        if has_reviews_only and a["review_count"] <= 0 and a["scorecard"] is None:
+            continue
+        enriched.append(a)
+    return {"authors": enriched, "total": len(enriched)}
 
 
 @router.get("/authors/{author_id}")
@@ -142,7 +151,7 @@ def get_kol_batch_stock_badges(
 
 @router.get("/reviews/recent")
 def get_recent_reviews_feed(
-    limit: int = Query(default=30, ge=1, le=100),
+    limit: int = Query(default=60, ge=1, le=150),
     include_ai: bool = Query(default=False),
     _user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
@@ -350,6 +359,7 @@ def trigger_kol_sync(
 def trigger_kol_scorecard_backfill(
     request: Request,
     window_days: int = Query(default=30, ge=7, le=90),
+    recompute_all: bool = Query(default=False),
     admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -358,11 +368,13 @@ def trigger_kol_scorecard_backfill(
     ctx = extract_client_context(request, settings=settings)
     if getattr(db, "read_only", False):
         cmd = get_redis_runtime(settings).enqueue_worker_command(
-            "kol_backfill", {"window_days": window_days}
+            "kol_backfill", {"window_days": window_days, "recompute_all": recompute_all}
         )
         res: dict[str, Any] = {"synced": True, "queued": True, "action": "kol_backfill", "command": cmd}
     else:
-        res = backfill_kol_outcomes_and_scorecards(db, window_days=window_days)
+        res = backfill_kol_outcomes_and_scorecards(
+            db, window_days=window_days, recompute_all=recompute_all
+        )
     write_audit_log(
         db,
         category="admin_action",

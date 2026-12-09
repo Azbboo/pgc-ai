@@ -361,6 +361,7 @@ export interface KolReviewItem {
   t1_close_pct: number | null;
   t3_close_pct: number | null;
   outcome_status: string;
+  is_system_hot?: boolean;
   scorecard: KolAuthorScorecardSummary | null;
 }
 
@@ -396,6 +397,7 @@ export interface KolAuthorItem {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  review_count?: number;
   scorecard: (KolAuthorScorecardSummary & {
     window_days?: number;
     total_calls?: number;

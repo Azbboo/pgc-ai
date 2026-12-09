@@ -16,9 +16,11 @@ import type {
 import { KolAdminPanel } from "./KolAdminPanel";
 import { KolHotRankingsPanel } from "./KolHotRankingsPanel";
 import { KolRecentFeedList } from "./KolRecentFeedList";
+import { isSystemHotReview } from "./kolFeedHelpers";
 
 type SubMode = "rankings" | "recent" | "leaderboard" | "admin";
 type SortMode = "win_rate" | "avg_pct" | "calls";
+type ReliabilityFilter = "ALL" | "实盘强手" | "稳健观察" | "反向明灯";
 
 function stanceBadge(stance: KolReviewStance) {
   if (stance === "BULL") return { label: "看多", cls: "border-up/50 bg-up/15 text-up" };
@@ -42,9 +44,11 @@ function safeHttpUrl(url: string): string | null {
 export function KolLeaderboardPanel({
   onBack,
   embedded = false,
+  onAskStock,
 }: {
   onBack?: () => void;
   embedded?: boolean;
+  onAskStock?: (symbol: string, stockName: string) => void;
 }) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const authUser = useAuthStore((s) => s.authUser);
@@ -60,7 +64,7 @@ export function KolLeaderboardPanel({
   const [detail, setDetail] = useState<KolAuthorDetailPayload | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const [tierFilter, setTierFilter] = useState<"ALL" | "S" | "A">("ALL");
+  const [reliabilityFilter, setReliabilityFilter] = useState<ReliabilityFilter>("ALL");
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortMode>("win_rate");
   const [recentReviews, setRecentReviews] = useState<KolReviewItem[]>([]);
@@ -71,12 +75,11 @@ export function KolLeaderboardPanel({
     setLoadingRecent(true);
     try {
       const [authRes, recRes] = await Promise.all([
-        kolApi.listAuthors(!isAdmin, accessToken),
-        kolApi.listRecentReviews(40, false, accessToken).catch(() => ({ reviews: [], total: 0 })),
+        kolApi.listAuthors(!isAdmin, accessToken, !isAdmin),
+        kolApi.listRecentReviews(80, false, accessToken).catch(() => ({ reviews: [], total: 0 })),
       ]);
       setAuthors(authRes.authors);
       setRecentReviews(recRes.reviews);
-      setSelectedId((prev) => prev || authRes.authors[0]?.author_id || "");
     } catch {
       // Keep empty list safely
     } finally {
@@ -112,10 +115,22 @@ export function KolLeaderboardPanel({
     };
   }, [selectedId, accessToken]);
 
+  const activeLeaderboardAuthors = useMemo(
+    () =>
+      authors.filter(
+        (a) =>
+          (a.review_count ?? 0) > 0 ||
+          (a.scorecard?.total_calls ?? 0) > 0 ||
+          (a.scorecard?.verified_calls ?? 0) > 0
+      ),
+    [authors]
+  );
+
   const filteredAuthors = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = authors.filter((a) => {
-      if (tierFilter !== "ALL" && a.tier !== tierFilter) return false;
+    const list = activeLeaderboardAuthors.filter((a) => {
+      const tag = a.scorecard?.reliability_tag || "样本积累中";
+      if (reliabilityFilter !== "ALL" && tag !== reliabilityFilter) return false;
       if (
         q &&
         !a.display_name.toLowerCase().includes(q) &&
@@ -128,18 +143,38 @@ export function KolLeaderboardPanel({
     list.sort((a, b) => {
       const sa = a.scorecard;
       const sb = b.scorecard;
+      const hasA = (sa?.verified_calls ?? 0) > 0 ? 1 : 0;
+      const hasB = (sb?.verified_calls ?? 0) > 0 ? 1 : 0;
+      if (hasB !== hasA) return hasB - hasA;
+
       if (sortBy === "avg_pct") {
-        return (sb?.t1_avg_pct ?? -999) - (sa?.t1_avg_pct ?? -999);
+        const avgDiff = (sb?.t1_avg_pct ?? -999) - (sa?.t1_avg_pct ?? -999);
+        if (avgDiff !== 0) return avgDiff;
+      } else if (sortBy === "calls") {
+        const callDiff = (sb?.verified_calls ?? 0) - (sa?.verified_calls ?? 0);
+        if (callDiff !== 0) return callDiff;
+      } else {
+        const winDiff = (sb?.t1_win_rate ?? -1) - (sa?.t1_win_rate ?? -1);
+        if (winDiff !== 0) return winDiff;
       }
-      if (sortBy === "calls") {
-        return (sb?.verified_calls ?? 0) - (sa?.verified_calls ?? 0);
-      }
-      const winDiff = (sb?.t1_win_rate ?? -1) - (sa?.t1_win_rate ?? -1);
-      if (winDiff !== 0) return winDiff;
-      return (a.tier === "S" ? 1 : 2) - (b.tier === "S" ? 1 : 2);
+      const totalDiff = (b.review_count ?? sb?.total_calls ?? 0) - (a.review_count ?? sa?.total_calls ?? 0);
+      if (totalDiff !== 0) return totalDiff;
+      return (a.tier === "S" ? 1 : a.tier === "A" ? 2 : 3) - (b.tier === "S" ? 1 : b.tier === "A" ? 2 : 3);
     });
     return list;
-  }, [authors, tierFilter, search, sortBy]);
+  }, [activeLeaderboardAuthors, reliabilityFilter, search, sortBy]);
+
+  useEffect(() => {
+    if (filteredAuthors.length === 0) return;
+    if (!selectedId || !filteredAuthors.some((a) => a.author_id === selectedId)) {
+      setSelectedId(filteredAuthors[0].author_id);
+    }
+  }, [filteredAuthors, selectedId]);
+
+  const humanReviewsCount = useMemo(
+    () => recentReviews.filter((r) => !isSystemHotReview(r)).length,
+    [recentReviews]
+  );
 
   const activeAuthor = detail?.author ?? authors.find((a) => a.author_id === selectedId) ?? null;
   const activeScorecard = detail?.scorecard ?? activeAuthor?.scorecard ?? null;
@@ -149,10 +184,15 @@ export function KolLeaderboardPanel({
     {
       key: "recent",
       label: "最新实盘点评",
-      badge: recentReviews.length > 0 ? recentReviews.length : null,
+      badge: humanReviewsCount > 0 ? humanReviewsCount : null,
       tone: "optic",
     },
-    { key: "leaderboard", label: "选手胜率榜", tone: "gold" },
+    {
+      key: "leaderboard",
+      label: "选手胜率榜",
+      badge: activeLeaderboardAuthors.length > 0 ? activeLeaderboardAuthors.length : null,
+      tone: "gold",
+    },
     ...(isAdmin
       ? [
           {
@@ -183,7 +223,9 @@ export function KolLeaderboardPanel({
           className="shrink-0 bg-panel/70 px-4"
           rightSlot={
             <div className="flex items-center gap-2 text-[11px]">
-              <span className="font-mono-num text-ink2">共 {authors.length} 位选手</span>
+              <span className="font-mono-num text-ink2">
+                活跃 {activeLeaderboardAuthors.length} 位选手
+              </span>
               <Link
                 href="/review"
                 onClick={() => setReviewLeftTab("seats")}
@@ -267,7 +309,15 @@ export function KolLeaderboardPanel({
         </div>
       )}
 
-      <div className={embedded ? "flex min-h-0 flex-1 flex-col overflow-y-auto p-3" : "flex min-h-0 flex-1 flex-col"}>
+      <div
+        className={
+          embedded
+            ? `flex min-h-0 flex-1 flex-col p-3 ${
+                subMode === "admin" ? "overflow-y-auto" : "overflow-hidden"
+              }`
+            : "flex min-h-0 flex-1 flex-col"
+        }
+      >
       {subMode === "admin" && isAdmin ? (
         <KolAdminPanel authors={authors} onChanged={() => void loadAuthors()} />
       ) : subMode === "rankings" ? (
@@ -285,24 +335,29 @@ export function KolLeaderboardPanel({
             selectStock(sym);
             setActiveView("watch");
           }}
+          onInspectAuthor={(aid) => {
+            setSelectedId(aid);
+            setSubMode("leaderboard");
+          }}
+          onAskStock={onAskStock}
         />
       ) : (
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
           {/* Left: Author leaderboard list */}
-          <div className="panel-card flex flex-col gap-2 p-3 lg:col-span-5">
+          <div className="panel-card flex min-h-0 flex-col gap-2 p-3 lg:col-span-5">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(["ALL", "S", "A"] as const).map((tf) => (
+              {(["ALL", "实盘强手", "稳健观察", "反向明灯"] as const).map((rf) => (
                 <button
-                  key={tf}
+                  key={rf}
                   type="button"
-                  onClick={() => setTierFilter(tf)}
+                  onClick={() => setReliabilityFilter(rf)}
                   className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                    tierFilter === tf
+                    reliabilityFilter === rf
                       ? "border-optic/50 bg-optic/15 text-optic"
                       : "border-hairline bg-subtle text-ink2 hover:text-ink1"
                   }`}
                 >
-                  {tf === "ALL" ? "全部" : `${tf}级`}
+                  {rf === "ALL" ? "全部活跃" : rf}
                 </button>
               ))}
               <div className="relative min-w-[120px] flex-1">
@@ -330,7 +385,7 @@ export function KolLeaderboardPanel({
             ) : filteredAuthors.length === 0 ? (
               <div className="py-10 text-center text-ink2">未找到符合条件的跟踪选手</div>
             ) : (
-              <div className="max-h-[620px] space-y-1.5 overflow-y-auto pr-1">
+              <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
                 {filteredAuthors.map((a) => {
                   const sc = a.scorecard;
                   const active = a.author_id === selectedId;
@@ -388,7 +443,10 @@ export function KolLeaderboardPanel({
                           </b>
                         </span>
                         <span>
-                          大面率 <b className="text-ink1">{sc ? `${sc.noodle_rate.toFixed(0)}%` : "--"}</b>
+                          点评{" "}
+                          <b className="text-ink1">
+                            {a.review_count ?? sc?.total_calls ?? 0} 条
+                          </b>
                         </span>
                       </div>
                     </button>
@@ -399,7 +457,7 @@ export function KolLeaderboardPanel({
           </div>
 
           {/* Right: Author profile & recent calls */}
-          <div className="panel-card flex flex-col gap-3 p-3 lg:col-span-7">
+          <div className="panel-card flex min-h-0 flex-col gap-3 overflow-hidden p-3 lg:col-span-7">
             {!activeAuthor ? (
               <div className="py-12 text-center text-ink2">请在左侧选择一位知名选手查看档案与历史言论</div>
             ) : (
@@ -474,7 +532,7 @@ export function KolLeaderboardPanel({
                     暂未收录该选手近期公开个股发言（盘中/盘后定时采集或私域摘录入库后将自动归档于此）
                   </div>
                 ) : (
-                  <div className="max-h-[430px] space-y-2 overflow-y-auto pr-1">
+                  <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
                     {detail.recent_reviews.map((rev: KolReviewItem) => {
                       const sb = stanceBadge(rev.stance);
                       const extUrl = safeHttpUrl(rev.source_url);

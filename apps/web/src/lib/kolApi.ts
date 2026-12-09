@@ -21,9 +21,11 @@ export const kolApi = {
       { method: "POST", token }
     ),
 
-  listAuthors: (activeOnly = true, token?: string | null) =>
+  listAuthors: (activeOnly = true, token?: string | null, hasReviewsOnly = false) =>
     request<{ authors: KolAuthorItem[]; total: number }>(
-      `/kol/authors?active_only=${activeOnly ? "true" : "false"}`,
+      `/kol/authors?active_only=${activeOnly ? "true" : "false"}&has_reviews_only=${
+        hasReviewsOnly ? "true" : "false"
+      }`,
       { token }
     ),
 
@@ -40,7 +42,7 @@ export const kolApi = {
       body: JSON.stringify({ symbols: symbols.slice(0, 100), days }),
     }),
 
-  listRecentReviews: (limit = 30, includeAi = false, token?: string | null) =>
+  listRecentReviews: (limit = 80, includeAi = false, token?: string | null) =>
     request<{ reviews: KolReviewItem[]; total: number }>(
       `/kol/reviews/recent?limit=${limit}&include_ai=${includeAi ? "true" : "false"}`,
       { token }
