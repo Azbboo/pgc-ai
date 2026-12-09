@@ -17,6 +17,7 @@ from typing import Any
 from worker.agent_scheduler import UnifiedAgentScheduler, run_agent_slot_sync
 from worker.config import WorkerSettings, ensure_quant_api_importable
 from worker.intel_scheduler import build_intel_scheduler, run_intel_sync_once
+from worker.kol_scheduler import KolReviewScheduler, run_kol_backfill_once, run_kol_sync_once
 from worker.market_ingestor import run_market_ingest_once
 from worker.rule_evaluator import evaluate_all_active_rules_from_latest_snapshot
 from worker.strategy_scheduler import build_strategy_scheduler, run_strategy_verify_once
@@ -81,6 +82,10 @@ def _handle_worker_command(
                 hydrate_remote=bool(cmd.get("hydrate_remote", True)),
                 settings=api_settings,
             )
+        elif action == "kol_sync":
+            run_kol_sync_once(db, api_settings, max_symbols=int(cmd.get("max_symbols") or 25))
+        elif action == "kol_backfill":
+            run_kol_backfill_once(db, window_days=int(cmd.get("window_days") or 30))
         else:
             logger.warning("Unknown worker command ignored: %s", action)
             return
@@ -119,6 +124,8 @@ def run_once(
         summary["agent_settlement"] = run_agent_slot_sync(
             db, api_settings, slot_kind="POSTMARKET_1525", offline_only=not api_settings.has_meoz_api_key()
         )
+    if worker_settings.enable_kol_scheduler:
+        summary["kol_backfill"] = run_kol_backfill_once(db)
     if publish_path:
         summary["snapshot_published"] = publish_duckdb_snapshot(db, publish_path)
     return summary
@@ -143,6 +150,7 @@ def run_daemon(
     intel_sched = None
     strategy_sched = None
     agent_sched = None
+    kol_sched = None
     try:
         repaired = repair_misclassified_bse_symbols(db)
         if any(v > 0 for v in repaired.values() if isinstance(v, int)):
@@ -169,6 +177,9 @@ def run_daemon(
         if worker_settings.enable_agent_scheduler:
             agent_sched = UnifiedAgentScheduler(db, api_settings)
             agent_sched.start()
+        if worker_settings.enable_kol_scheduler:
+            kol_sched = KolReviewScheduler(db, api_settings)
+            kol_sched.start()
 
         rt = get_redis_runtime(api_settings)
         logger.info("PGC-AI quant-worker started (poll=%ss, publish=%s).", worker_settings.market_poll_seconds, publish_path or "disabled")
@@ -207,6 +218,8 @@ def run_daemon(
             strategy_sched.stop()
         if agent_sched is not None:
             agent_sched.stop()
+        if kol_sched is not None:
+            kol_sched.stop()
         logger.info("PGC-AI quant-worker stopped cleanly.")
 
 

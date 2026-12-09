@@ -1031,3 +1031,62 @@ CREATE TABLE IF NOT EXISTS agent_episodic_memories (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS ix_agent_memories_lookup ON agent_episodic_memories (scope, user_id, market, emotion_stage, is_active);
+
+-- ==============================================================================
+-- PGC-AI Notable Trader / KOL Stock Reviews & Scorecards (Mirrors Alembic 0005)
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS kol_authors (
+    author_id VARCHAR(36) PRIMARY KEY,
+    display_name VARCHAR(64) NOT NULL,
+    tier VARCHAR(8) DEFAULT 'A',
+    school_tag VARCHAR(48) DEFAULT '',
+    platform_handles_json VARCHAR DEFAULT '{}',
+    bio VARCHAR(400) DEFAULT '',
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_kol_authors_active_tier ON kol_authors (is_active, tier);
+
+CREATE TABLE IF NOT EXISTS stock_kol_reviews (
+    review_id VARCHAR(36) PRIMARY KEY,
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(32) NOT NULL,
+    stock_name VARCHAR(32) DEFAULT '',
+    author_id VARCHAR(36),
+    author_name VARCHAR(64) NOT NULL,
+    author_tier VARCHAR(8) DEFAULT 'B',
+    source_platform VARCHAR(32) DEFAULT '',
+    source_url VARCHAR(512) DEFAULT '',
+    content_hash VARCHAR(64) NOT NULL,
+    published_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    stance VARCHAR(16) DEFAULT 'DIVERGE',
+    summary_text VARCHAR(600) DEFAULT '',
+    key_levels_text VARCHAR(240) DEFAULT '',
+    raw_excerpt VARCHAR(1200) DEFAULT '',
+    is_ai_simulated BOOLEAN DEFAULT FALSE,
+    crosscheck_grade VARCHAR(24) DEFAULT '',
+    crosscheck_note VARCHAR(300) DEFAULT '',
+    entry_close DOUBLE,
+    t1_close_pct DOUBLE,
+    t3_close_pct DOUBLE,
+    outcome_status VARCHAR(16) DEFAULT 'PENDING',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_stock_kol_reviews_content_hash ON stock_kol_reviews (content_hash);
+CREATE INDEX IF NOT EXISTS ix_stock_kol_reviews_symbol_date ON stock_kol_reviews (symbol, trade_date, published_at);
+CREATE INDEX IF NOT EXISTS ix_stock_kol_reviews_author_outcome ON stock_kol_reviews (author_id, outcome_status, trade_date);
+
+CREATE TABLE IF NOT EXISTS kol_scorecards (
+    author_id VARCHAR(36) PRIMARY KEY,
+    window_days INTEGER DEFAULT 30,
+    total_calls INTEGER DEFAULT 0,
+    verified_calls INTEGER DEFAULT 0,
+    t1_win_rate DOUBLE DEFAULT 0.0,
+    t1_avg_pct DOUBLE DEFAULT 0.0,
+    t3_avg_pct DOUBLE DEFAULT 0.0,
+    noodle_rate DOUBLE DEFAULT 0.0,
+    reliability_tag VARCHAR(24) DEFAULT '样本积累中',
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);

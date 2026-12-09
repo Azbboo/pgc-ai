@@ -14,6 +14,7 @@ from app.routes import (
     deduction,
     echelon,
     intel,
+    kol,
     market,
     monitor,
     overview,
@@ -47,6 +48,7 @@ API_V1_ROUTERS = (
     monitor.router,
     agents.router,
     intel.router,
+    kol.router,
     trading_agent.router,
     us_options.router,
 )

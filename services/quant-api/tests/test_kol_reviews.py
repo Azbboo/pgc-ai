@@ -1,0 +1,465 @@
+"""Phase 1 Tests: Notable Trader / KOL Stock Reviews, Adapters, Quotas, Scorecards & Worker."""
+
+from __future__ import annotations
+
+from contextlib import redirect_stdout
+from datetime import datetime
+from io import StringIO
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import duckdb
+import httpx
+import pytest
+from alembic import command
+from alembic.config import Config as AlembicConfig
+from fastapi.testclient import TestClient
+
+from app.config import DEFAULT_SCHEMA_PATH
+from app.connectors.kol_forum_sources import (
+    EastmoneyGubaAdapter,
+    JiuyanPublicAdapter,
+    KolRawPost,
+    TaogubaForumAdapter,
+    XueqiuPublicAdapter,
+    reset_kol_source_breakers,
+)
+from app.domains.kol.collector_service import ingest_kol_posts, passes_kol_quality_filter
+from app.domains.kol.scorecard_service import backfill_kol_outcomes_and_scorecards
+from app.infra.oltp_store import OLTP_TABLES, classify_sql_layer, translate_duckdb_sql_to_postgres
+from app.main import create_app
+from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
+from app.storage.seed_loader import seed_database_if_empty
+
+QUANT_API_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = QUANT_API_ROOT.parents[1]
+CN_TZ = ZoneInfo("Asia/Shanghai")
+
+
+@pytest.fixture()
+def kol_client(tmp_path: Path):
+    reset_kol_source_breakers()
+    db = DuckDBClient(tmp_path / "kol_test.duckdb", DEFAULT_SCHEMA_PATH)
+    reset_db_singleton(db)
+    seed_database_if_empty(db, force=True)
+    app = create_app()
+    with TestClient(app) as client:
+        yield client, db
+    reset_db_singleton(None)
+    reset_kol_source_breakers()
+
+
+def _register_and_login(client: TestClient, username: str, *, db: DuckDBClient | None = None, role: str = "user") -> dict[str, str]:
+    reg = client.post("/api/v1/auth/register", json={"username": username, "password": "password123"})
+    assert reg.status_code == 200
+    token = reg.json()["access_token"]
+    if role == "admin" and db is not None:
+        uid = reg.json()["user"]["user_id"]
+        db.execute("UPDATE users SET role = 'admin' WHERE user_id = ?", [uid])
+        from app.infra.redis_client import get_redis_runtime
+        from app.infra.redis_keys import user_auth_cache_key
+
+        get_redis_runtime().delete_key(user_auth_cache_key(uid))
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_alembic_0005_offline_sql_and_oltp_registration(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://pgc:pgc@localhost:5432/pgc_ai")
+
+    buf_up = StringIO()
+    cfg_up = AlembicConfig(str(QUANT_API_ROOT / "alembic.ini"))
+    cfg_up.set_main_option("script_location", str(QUANT_API_ROOT / "migrations"))
+    cfg_up.set_main_option("sqlalchemy.url", "postgresql+psycopg://pgc:pgc@localhost:5432/pgc_ai")
+    with redirect_stdout(buf_up):
+        command.upgrade(cfg_up, "head", sql=True)
+    up_sql = buf_up.getvalue()
+
+    for tbl in ("kol_authors", "stock_kol_reviews", "kol_scorecards"):
+        assert f"CREATE TABLE IF NOT EXISTS {tbl}" in up_sql
+        assert tbl in OLTP_TABLES
+        assert classify_sql_layer(f"SELECT * FROM {tbl}") == "oltp"
+
+    buf_down = StringIO()
+    cfg_down = AlembicConfig(str(QUANT_API_ROOT / "alembic.ini"))
+    cfg_down.set_main_option("script_location", str(QUANT_API_ROOT / "migrations"))
+    cfg_down.set_main_option("sqlalchemy.url", "postgresql+psycopg://pgc:pgc@localhost:5432/pgc_ai")
+    with redirect_stdout(buf_down):
+        command.downgrade(cfg_down, "0005_kol_reviews:0004_unified_trading_intel_agent", sql=True)
+    down_sql = buf_down.getvalue()
+    assert "DROP TABLE IF EXISTS kol_scorecards" in down_sql
+    assert "DROP TABLE IF EXISTS stock_kol_reviews" in down_sql
+    assert "DROP TABLE IF EXISTS kol_authors" in down_sql
+
+    pg_sql, binds = translate_duckdb_sql_to_postgres(
+        "INSERT OR REPLACE INTO kol_scorecards (author_id, window_days, total_calls, verified_calls) VALUES (?, ?, ?, ?)",
+        ["a1", 30, 5, 4],
+    )
+    assert "ON CONFLICT (author_id) DO UPDATE SET" in pg_sql
+    assert binds["p0"] == "a1"
+
+    # Also validate schema.sql applies idempotently in DuckDB
+    conn = duckdb.connect(":memory:")
+    schema_sql = DEFAULT_SCHEMA_PATH.read_text(encoding="utf-8")
+    conn.execute(schema_sql)
+    conn.execute(schema_sql)
+    tables = {r[0] for r in conn.execute("SHOW TABLES").fetchall()}
+    assert {"kol_authors", "stock_kol_reviews", "kol_scorecards"}.issubset(tables)
+    conn.close()
+
+
+def test_public_adapters_mocked_and_circuit_breaker(monkeypatch: pytest.MonkeyPatch) -> None:
+    reset_kol_source_breakers()
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "tgb.cn" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "dto": [
+                        {
+                            "topicID": "1001",
+                            "userName": "炒股养家",
+                            "userID": "yangjia-1",
+                            "subject": "华胜天成二板强承接",
+                            "content": "华胜天成今日放量换手封板，留意次日竞价+1%~+4%温和承接。",
+                            "likeNum": 120,
+                            "replyNum": 35,
+                        }
+                    ]
+                },
+            )
+        if "jiuyangongshe" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "article_id": "jy-99",
+                            "author": "呼家楼",
+                            "title": "算力容量中军逻辑拆解",
+                            "content": "华胜天成回踩5日线放量承接，趋势逻辑未破。",
+                            "like_count": 48,
+                        }
+                    ]
+                },
+            )
+        if "eastmoney" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "re": [
+                        {
+                            "post_id": "em-7",
+                            "user_nickname": "热心散户",
+                            "post_title": "水帖",
+                            "post_content": "加微信领牛股明天一字",
+                            "post_like_count": 1,
+                        }
+                    ]
+                },
+            )
+        # Xueqiu returns 403 -> triggers immediate breaker open without throwing
+        return httpx.Response(403, text="blocked")
+
+    transport = httpx.MockTransport(_mock_handler)
+    real_client = httpx.Client
+
+    def _patched_client(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = transport
+        return real_client(**kwargs)
+
+    monkeypatch.setattr(httpx, "Client", _patched_client)
+
+    tgb_posts = TaogubaForumAdapter().fetch_stock_posts("600410.SH", "华胜天成")
+    jy_posts = JiuyanPublicAdapter().fetch_stock_posts("600410.SH", "华胜天成")
+    em_posts = EastmoneyGubaAdapter().fetch_stock_posts("600410.SH", "华胜天成")
+    xq = XueqiuPublicAdapter()
+    xq_posts = xq.fetch_stock_posts("600410.SH", "华胜天成")
+
+    assert len(tgb_posts) == 1 and tgb_posts[0].author_name == "炒股养家"
+    assert len(jy_posts) == 1 and jy_posts[0].source_platform == "韭研公社"
+    assert len(em_posts) == 1
+    assert xq_posts == []
+    assert xq.resilience.is_open() is True
+
+    # While breaker is open, second call immediately degrades to []
+    assert xq.fetch_stock_posts("600410.SH", "华胜天成") == []
+
+
+def test_noise_filter_multistock_mapping_and_dedup(kol_client: tuple[TestClient, DuckDBClient]) -> None:
+    _client, db = kol_client
+    dir_rows = db.fetchall_dicts("SELECT symbol, name FROM stock_directory LIMIT 2")
+    assert len(dir_rows) >= 2
+    s1, n1 = str(dir_rows[0]["symbol"]), str(dir_rows[0]["name"])
+    s2, n2 = str(dir_rows[1]["symbol"]), str(dir_rows[1]["name"])
+
+    authors = [{"author_id": "kol-seed-yangjia", "display_name": "炒股养家", "tier": "S", "platform_handles": {"淘股吧": "炒股养家"}}]
+    spam_post = KolRawPost(
+        source_platform="东财股吧",
+        author_name="推销号",
+        author_handle="spam-1",
+        title="明天必涨停",
+        content=f"{n1}加微信领牛股内部消息明天一字",
+        source_url="",
+        published_at="2026-12-08 20:00:00",
+        likes=500,
+    )
+    ok_spam, _, reason_spam = passes_kol_quality_filter(spam_post, authors)
+    assert ok_spam is False and reason_spam == "spam_keyword"
+
+    short_noise = KolRawPost(
+        source_platform="东财股吧",
+        author_name="路人甲",
+        author_handle="u1",
+        title="看看",
+        content=f"{n1}冲啊",
+        source_url="",
+        published_at="2026-12-08 20:00:00",
+        likes=2,
+    )
+    ok_noise, _, _ = passes_kol_quality_filter(short_noise, authors)
+    assert ok_noise is False
+
+    multi_post = KolRawPost(
+        source_platform="淘股吧",
+        author_name="炒股养家",
+        author_handle="炒股养家",
+        title="明日核心聚焦与低吸计划",
+        content=f"主线龙头继续看多进攻 {n1}，明日回踩5日线低吸承接；同时 {n2} 分歧偏大注意回避兑现风险。",
+        source_url="https://www.tgb.cn/Article/1001/1",
+        published_at="2026-12-08 20:30:00",
+        likes=180,
+        replies=40,
+        is_essence=True,
+    )
+    st1 = ingest_kol_posts(db, [spam_post, short_noise, multi_post])
+    assert st1["saved_reviews"] == 2
+    assert st1["skipped_noise"] == 2
+
+    # Re-ingesting identical multi_post MUST deduplicate by per-stock content_hash
+    st2 = ingest_kol_posts(db, [multi_post])
+    assert st2["saved_reviews"] == 0
+    assert st2["deduped"] == 2
+
+    rows1 = db.fetchall_dicts("SELECT * FROM stock_kol_reviews WHERE symbol = ?", [s1])
+    rows2 = db.fetchall_dicts("SELECT * FROM stock_kol_reviews WHERE symbol = ?", [s2])
+    assert len(rows1) == 1 and rows1[0]["author_tier"] == "S" and rows1[0]["crosscheck_grade"]
+    assert len(rows2) == 1 and rows2[0]["author_tier"] == "S"
+
+
+def test_guest_readonly_ondemand_shared_cache_and_ai_fallback(
+    kol_client: tuple[TestClient, DuckDBClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _db = kol_client
+    sym = "600410.SH"
+
+    # 1. Guest can read reviews (even if empty)
+    guest_get = client.get(f"/api/v1/kol/stocks/{sym}/reviews")
+    assert guest_get.status_code == 200
+    body = guest_get.json()
+    assert body["symbol"] == sym
+    assert "不构成任何投资建议" in body["disclaimer"]
+
+    # 2. Guest CANNOT trigger on-demand live fetch / AI synthesis
+    guest_post = client.post(f"/api/v1/kol/stocks/{sym}/refresh")
+    assert guest_post.status_code == 401
+
+    # 3. Logged-in user triggers on-demand refresh (public sources return []) -> falls back to explicit AI school views
+    monkeypatch.setattr("app.domains.kol.review_service.fetch_public_stock_posts", lambda *a, **kw: [])
+    u1_hdr = _register_and_login(client, "kol_user_1")
+    r1 = client.post(f"/api/v1/kol/stocks/{sym}/refresh", headers=u1_hdr)
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["cache_hit"] is False
+    assert d1["quota_consumed"] is True
+    assert d1["consensus"]["real_count"] == 0
+    assert d1["consensus"]["ai_count"] >= 2
+    for rev in d1["reviews"]:
+        assert rev["is_ai_simulated"] is True
+        assert rev["author_tier"] == "AI"
+        assert "AI推演" in rev["author_name"]
+
+    # 4. Second logged-in user hits 2-hour shared cache without consuming quota or duplicating rows
+    u2_hdr = _register_and_login(client, "kol_user_2")
+    r2 = client.post(f"/api/v1/kol/stocks/{sym}/refresh", headers=u2_hdr)
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["cache_hit"] is True
+    assert d2["quota_consumed"] is False
+    assert len(d2["reviews"]) == len(d1["reviews"])
+
+
+def test_admin_rbac_whitelist_and_public_clip_bridge(kol_client: tuple[TestClient, DuckDBClient]) -> None:
+    client, db = kol_client
+    trader_hdr = _register_and_login(client, "kol_normal_trader")
+    admin_hdr = _register_and_login(client, "kol_admin_user", db=db, role="admin")
+
+    # Normal user blocked with 403 on all admin mutations
+    assert client.post("/api/v1/kol/authors", headers=trader_hdr, json={"display_name": "测试大V"}).status_code == 403
+    assert client.patch("/api/v1/kol/authors/kol-seed-yangjia", headers=trader_hdr, json={"tier": "A"}).status_code == 403
+    assert client.delete("/api/v1/kol/authors/kol-seed-yangjia", headers=trader_hdr).status_code == 403
+    assert (
+        client.post(
+            "/api/v1/kol/clips/public",
+            headers=trader_hdr,
+            json={"author_name": "VIP博主", "raw_text": "华胜天成 600410 看好"},
+        ).status_code
+        == 403
+    )
+    assert client.post("/api/v1/kol/sync", headers=trader_hdr).status_code == 403
+    assert client.post("/api/v1/kol/backfill-scorecards", headers=trader_hdr).status_code == 403
+
+    # Admin can create, update, list, delete author & publish public clip
+    created = client.post(
+        "/api/v1/kol/authors",
+        headers=admin_hdr,
+        json={
+            "display_name": "私域特邀选手",
+            "tier": "S",
+            "school_tag": "龙头接力与复利派",
+            "platform_handles": {"淘股吧": "特邀ID88"},
+        },
+    )
+    assert created.status_code == 200
+    aid = created.json()["author_id"]
+
+    patched = client.patch(f"/api/v1/kol/authors/{aid}", headers=admin_hdr, json={"tier": "A"})
+    assert patched.status_code == 200 and patched.json()["tier"] == "A"
+
+    dir_row = db.fetchone_dict("SELECT symbol, name FROM stock_directory LIMIT 1")
+    assert dir_row is not None
+    clip_res = client.post(
+        "/api/v1/kol/clips/public",
+        headers=admin_hdr,
+        json={
+            "source_platform": "知识星球摘录",
+            "author_name": "私域特邀选手",
+            "title": "盘后精选点拨",
+            "raw_text": f"明日重点跟踪 {dir_row['name']}，若早盘回踩5日线企稳可低吸。",
+        },
+    )
+    assert clip_res.status_code == 200
+    assert clip_res.json()["saved_reviews"] >= 1
+
+    reviews = client.get(f"/api/v1/kol/stocks/{dir_row['symbol']}/reviews").json()["reviews"]
+    assert any(r["author_name"] == "私域特邀选手" and r["is_ai_simulated"] is False for r in reviews)
+
+    deleted = client.delete(f"/api/v1/kol/authors/{aid}", headers=admin_hdr)
+    assert deleted.status_code == 200 and deleted.json()["deleted"] is True
+
+
+def test_postmarket_backfill_and_scorecards_including_inverse_beacon(tmp_path: Path) -> None:
+    db = DuckDBClient(tmp_path / "kol_scorecard.duckdb", DEFAULT_SCHEMA_PATH)
+    seed_database_if_empty(db, force=True)
+
+    sym_row = db.fetchone_dict("SELECT symbol, name FROM stock_directory LIMIT 1")
+    sym = str(sym_row["symbol"]) if sym_row else "600410.SH"
+    name = str(sym_row["name"]) if sym_row else "华胜天成"
+
+    # Create two authors: strong winner & inverse beacon ("反向明灯")
+    db.execute(
+        "INSERT OR REPLACE INTO kol_authors (author_id, display_name, tier, school_tag) VALUES (?, ?, 'S', '情绪周期派')",
+        ["a-strong", "稳赢选手"],
+    )
+    db.execute(
+        "INSERT OR REPLACE INTO kol_authors (author_id, display_name, tier, school_tag) VALUES (?, ?, 'A', '反向指标')",
+        ["a-beacon", "大面选手"],
+    )
+
+    # Insert deterministic future trading days so latest_db_trade_date & T+1/T+3 backfill work cleanly
+    test_days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]
+    for i, td in enumerate(test_days):
+        cl = 10.0 + i * 0.5
+        db.execute(
+            "INSERT OR REPLACE INTO screener_daily_snapshot "
+            "(trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 8.0, 100000.0, 5.0)",
+            [td, sym, name, cl, cl, cl, cl, max(0.1, cl - 0.5)],
+        )
+
+    from app.domains.kol.collector_service import _collect_hot_target_stocks
+
+    assert len(_collect_hot_target_stocks(db, max_symbols=5)) >= 1
+
+    # Strong author: BULL before rising closes (5 wins)
+    for i in range(5):
+        db.execute(
+            """
+            INSERT INTO stock_kol_reviews (
+                review_id, trade_date, symbol, stock_name, author_id, author_name,
+                author_tier, source_platform, content_hash, stance, summary_text,
+                is_ai_simulated, entry_close, outcome_status
+            ) VALUES (?, ?, ?, ?, 'a-strong', '稳赢选手', 'S', '淘股吧', ?, 'BULL', '看多主线', FALSE, NULL, 'PENDING')
+            """,
+            [f"r-strong-{i}", test_days[i], sym, name, f"h-strong-{i}"],
+        )
+
+    # Inverse beacon author: BULL at inflated entry_close so T+1 drops >5% every time (5 big noodles)
+    for i in range(5):
+        db.execute(
+            """
+            INSERT INTO stock_kol_reviews (
+                review_id, trade_date, symbol, stock_name, author_id, author_name,
+                author_tier, source_platform, content_hash, stance, summary_text,
+                is_ai_simulated, entry_close, outcome_status
+            ) VALUES (?, ?, ?, ?, 'a-beacon', '大面选手', 'A', '东财股吧', ?, 'BULL', '盲目追高', FALSE, 15.0, 'PENDING')
+            """,
+            [f"r-beacon-{i}", test_days[i], sym, name, f"h-beacon-{i}"],
+        )
+
+    summary = backfill_kol_outcomes_and_scorecards(db, window_days=90)
+    assert summary["updated_reviews"] == 10
+    assert summary["updated_scorecards"] >= 2
+
+    strong_card = db.fetchone_dict("SELECT * FROM kol_scorecards WHERE author_id = 'a-strong'")
+    beacon_card = db.fetchone_dict("SELECT * FROM kol_scorecards WHERE author_id = 'a-beacon'")
+    assert strong_card is not None and strong_card["t1_win_rate"] == 100.0
+    assert strong_card["reliability_tag"] == "实盘强手"
+    assert beacon_card is not None and beacon_card["t1_win_rate"] == 0.0
+    assert beacon_card["noodle_rate"] == 100.0
+    assert beacon_card["reliability_tag"] == "反向明灯"
+
+
+def test_worker_kol_scheduler_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    worker_root = str(REPO_ROOT / "services" / "quant-worker")
+    if worker_root not in sys.path:
+        sys.path.insert(0, worker_root)
+
+    from worker.kol_scheduler import KolReviewScheduler
+
+    from app.config import Settings
+
+    db = DuckDBClient(tmp_path / "kol_worker.duckdb", DEFAULT_SCHEMA_PATH)
+    sched = KolReviewScheduler(db, Settings())
+
+    calls: list[str] = []
+    monkeypatch.setattr("worker.kol_scheduler.run_kol_sync_once", lambda *a, **kw: calls.append("sync") or {})
+    monkeypatch.setattr("worker.kol_scheduler.run_kol_backfill_once", lambda *a, **kw: calls.append("backfill") or {})
+
+    # Weekend -> triggers nothing
+    sat = datetime(2026, 12, 5, 8, 45, tzinfo=CN_TZ)
+    assert sched.tick_once(sat) == []
+
+    # Weekday 4 golden crawl slots + 15:35 backfill
+    assert sched.tick_once(datetime(2026, 12, 7, 8, 45, tzinfo=CN_TZ)) == ["KOL_0845"]
+    assert sched.tick_once(datetime(2026, 12, 7, 12, 0, tzinfo=CN_TZ)) == ["KOL_1200"]
+    assert sched.tick_once(datetime(2026, 12, 7, 15, 35, tzinfo=CN_TZ)) == ["KOL_BACKFILL_1535"]
+    assert sched.tick_once(datetime(2026, 12, 7, 16, 0, tzinfo=CN_TZ)) == ["KOL_1600"]
+    assert sched.tick_once(datetime(2026, 12, 7, 20, 30, tzinfo=CN_TZ)) == ["KOL_2030"]
+    # Second tick same day in same slot is idempotent
+    assert sched.tick_once(datetime(2026, 12, 7, 20, 35, tzinfo=CN_TZ)) == []
+    assert calls == ["sync", "sync", "backfill", "sync", "sync"]
+
+
+def test_pure_trader_chinese_terminology_redline() -> None:
+    card_src = (REPO_ROOT / "apps" / "web" / "src" / "components" / "workstation" / "StockKolReviewsCard.tsx").read_text(
+        encoding="utf-8"
+    )
+    forbidden = ("DuckDB", "PostgreSQL", "Redis", "Alembic", "JSON", "WebSocket", "Polygon", "Massive", "OPRA", "MeoZ", "VWAP", "VBP", "爬虫")
+    for bad in forbidden:
+        assert bad not in card_src, f"Forbidden jargon '{bad}' found in StockKolReviewsCard.tsx"

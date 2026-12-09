@@ -14,6 +14,7 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
+import { StockKolReviewsCard } from "@/components/workstation/StockKolReviewsCard";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { IntelLhbSeat, IntelStockDossier, StockAgentVerdictPayload } from "@/types/terminal";
 
@@ -203,6 +204,9 @@ export function StockIntelTab({
           )}
         </div>
       )}
+
+      {/* Notable Trader / KOL Stock Reviews Main Card */}
+      <StockKolReviewsCard symbol={activeSymbol} stockName={dossier.name} />
 
       {/* Card 1: Popularity Crowding & Cross-Check Verdict */}
       <div className="panel-card p-2.5">

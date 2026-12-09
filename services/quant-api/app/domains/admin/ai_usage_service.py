@@ -22,6 +22,7 @@ _ROLE_LABELS: dict[str, str] = {
     "us_options_draft": "期权策略草案",
     "strategy_evolution": "策略进化润色",
     "clip_parser": "复盘剪报拆解",
+    "kol_review": "选手点评研判",
     "copilot": "AI副驾驶",
 }
 

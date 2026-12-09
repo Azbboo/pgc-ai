@@ -254,3 +254,61 @@ export interface SeatDossierPayload {
   preferred_industries: Array<{ industry: string; count: number; net_wan: number }>;
   recent_trades: SeatDossierTradeItem[];
 }
+
+export type KolReviewStance = "BULL" | "PULLBACK" | "DIVERGE" | "BEAR";
+export type KolAuthorTier = "S" | "A" | "B" | "AI";
+
+export interface KolAuthorScorecardSummary {
+  verified_calls: number;
+  t1_win_rate: number;
+  t1_avg_pct: number;
+  noodle_rate: number;
+  reliability_tag: string;
+}
+
+export interface KolReviewItem {
+  review_id: string;
+  trade_date: string;
+  symbol: string;
+  stock_name: string;
+  author_id: string | null;
+  author_name: string;
+  author_tier: KolAuthorTier;
+  school_tag: string;
+  source_platform: string;
+  source_url: string;
+  published_at: string;
+  stance: KolReviewStance;
+  summary_text: string;
+  key_levels_text: string;
+  is_ai_simulated: boolean;
+  crosscheck_grade: string;
+  crosscheck_note: string;
+  entry_close: number | null;
+  t1_close_pct: number | null;
+  t3_close_pct: number | null;
+  outcome_status: string;
+  scorecard: KolAuthorScorecardSummary | null;
+}
+
+export interface KolConsensusSummary {
+  bull: number;
+  pullback: number;
+  diverge: number;
+  bear: number;
+  real_count: number;
+  ai_count: number;
+  total: number;
+  summary_label: string;
+}
+
+export interface StockKolReviewsPayload {
+  symbol: string;
+  stock_name: string;
+  consensus: KolConsensusSummary;
+  reviews: KolReviewItem[];
+  ondemand_cached: boolean;
+  cache_hit?: boolean;
+  quota_consumed?: boolean;
+  disclaimer: string;
+}
