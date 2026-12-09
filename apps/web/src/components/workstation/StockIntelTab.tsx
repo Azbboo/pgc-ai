@@ -56,6 +56,7 @@ export function StockIntelTab({
   const pushToast = useTerminalStore((s) => s.pushToast);
   const setEchelonMode = useTerminalStore((s) => s.setEchelonMode);
   const setSafetySpaceFocusSymbol = useTerminalStore((s) => s.setSafetySpaceFocusSymbol);
+  const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
 
   const [dossier, setDossier] = useState<IntelStockDossier | null>(null);
   const [agentVerdict, setAgentVerdict] = useState<StockAgentVerdictPayload | null>(null);
@@ -352,9 +353,12 @@ export function StockIntelTab({
               <div className="space-y-1">
                 <div className="text-[10px] font-semibold text-up">买入前五席位</div>
                 {dossier.lhb.buy_seats.map((s) => (
-                  <div
+                  <button
                     key={`b-${s.seat_idx}`}
-                    className="flex items-center justify-between gap-1.5 rounded bg-subtle/60 px-2 py-1 text-[10.5px]"
+                    type="button"
+                    onClick={() => openSeatDossier(s.hot_money_tag || s.seat_name)}
+                    title={`点击查看「${s.hot_money_tag || s.seat_name}」近60日胜率与历史交易`}
+                    className="flex w-full items-center justify-between gap-1.5 rounded bg-subtle/60 px-2 py-1 text-left text-[10.5px] transition-colors hover:bg-subtle hover:ring-1 hover:ring-optic/40"
                   >
                     <div className="flex min-w-0 items-center gap-1">
                       {s.hot_money_tag && (
@@ -362,14 +366,14 @@ export function StockIntelTab({
                           {s.hot_money_tag}
                         </span>
                       )}
-                      <span className="truncate text-ink1" title={s.seat_name}>
+                      <span className="truncate text-ink1 hover:text-optic" title={s.seat_name}>
                         {s.seat_name.replace("证券股份有限公司", "").replace("有限责任公司", "")}
                       </span>
                     </div>
                     <span className="font-mono-num shrink-0 font-semibold text-up">
                       +{s.buy_yi.toFixed(2)}亿
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
@@ -378,9 +382,12 @@ export function StockIntelTab({
               <div className="space-y-1">
                 <div className="text-[10px] font-semibold text-down">卖出前五席位</div>
                 {dossier.lhb.sell_seats.map((s) => (
-                  <div
+                  <button
                     key={`s-${s.seat_idx}`}
-                    className="flex items-center justify-between gap-1.5 rounded bg-subtle/60 px-2 py-1 text-[10.5px]"
+                    type="button"
+                    onClick={() => openSeatDossier(s.hot_money_tag || s.seat_name)}
+                    title={`点击查看「${s.hot_money_tag || s.seat_name}」近60日胜率与历史交易`}
+                    className="flex w-full items-center justify-between gap-1.5 rounded bg-subtle/60 px-2 py-1 text-left text-[10.5px] transition-colors hover:bg-subtle hover:ring-1 hover:ring-optic/40"
                   >
                     <div className="flex min-w-0 items-center gap-1">
                       {s.hot_money_tag && (
@@ -388,14 +395,14 @@ export function StockIntelTab({
                           {s.hot_money_tag}
                         </span>
                       )}
-                      <span className="truncate text-ink1" title={s.seat_name}>
+                      <span className="truncate text-ink1 hover:text-optic" title={s.seat_name}>
                         {s.seat_name.replace("证券股份有限公司", "").replace("有限责任公司", "")}
                       </span>
                     </div>
                     <span className="font-mono-num shrink-0 font-semibold text-down">
                       -{s.sell_yi.toFixed(2)}亿
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}

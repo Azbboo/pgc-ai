@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
+  Award,
   ChevronDown,
   Crown,
   GitBranch,
@@ -15,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 
-export type ReviewLeftTabKey = "mainline" | "diffusion" | "flow" | "lhb" | "noodle";
+export type ReviewLeftTabKey = "mainline" | "diffusion" | "flow" | "lhb" | "seats" | "noodle";
 
 export interface ReviewNavBadges {
   maxBoard: number;
@@ -106,6 +107,15 @@ export function ReviewNavRail({
       badgeText:
         badges.lhbHighConf > 0 ? `${badges.lhbHighConf}真/${badges.lhbActive}` : null,
       badgeClass: "bg-optic/15 text-optic",
+    },
+    {
+      key: "seats",
+      label: "游资席位榜",
+      shortLabel: "席位",
+      icon: Award,
+      activeClass: "border-l-gold bg-gold/12 text-gold",
+      badgeText: "胜率",
+      badgeClass: "bg-gold/15 text-gold",
     },
     {
       key: "noodle",

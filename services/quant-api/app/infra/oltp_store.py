@@ -59,6 +59,7 @@ OLTP_TABLES: frozenset[str] = frozenset(
         "kol_authors",
         "stock_kol_reviews",
         "kol_scorecards",
+        "lhb_seat_aliases",
     }
 )
 
@@ -110,6 +111,7 @@ _OLTP_CONFLICT_KEYS: dict[str, tuple[str, ...]] = {
     "kol_authors": ("author_id",),
     "stock_kol_reviews": ("review_id",),
     "kol_scorecards": ("author_id",),
+    "lhb_seat_aliases": ("alias_id",),
 }
 
 _INSERT_OR_REPLACE_RE = re.compile(

@@ -28,79 +28,36 @@ import httpx
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.domains.review.seat_registry import resolve_seat_identity
 from app.services.market_data_service import normalize_symbol
 from app.utils.math_safe import safe_float
 
 logger = logging.getLogger("pgc_ai.intel_sources")
 
-# Well-known A-share seat classification heuristics (zero config out-of-the-box)
-_RETAIL_QUANT_KEYWORDS = (
-    "拉萨",
-    "东方财富证券股份",
-    "量化",
-    "中金上海分公司",
-    "华鑫上海分公司",
-    "瑞银证券上海",
-    "高盛",
-)
-
-_NORTHBOUND_KEYWORDS = (
-    "沪股通专用",
-    "深股通专用",
-    "陆股通",
-)
-
-_INSTITUTION_KEYWORDS = (
-    "机构专用",
-)
-
-_KNOWN_HOT_MONEY_SEATS: list[tuple[str, str]] = [
-    ("大连黄河路", "陈小群"),
-    ("宁波桑田路", "桑田路"),
-    ("北京呼家楼", "呼家楼"),
-    ("深圳益田路", "欢乐海岸系"),
-    ("深圳福华一路", "六一中路"),
-    ("上海溧阳路", "孙哥"),
-    ("杭州庆春路", "章盟主"),
-    ("上海江苏路", "章盟主"),
-    ("西安朱雀大街", "方新侠"),
-    ("南京太平南路", "作手新一"),
-    ("成都南北一环", "成都系"),
-    ("佛山季华六路", "佛山系"),
-    ("余哥", "余哥"),
-    ("消闲派", "消闲派"),
-    ("炒股养家", "炒股养家"),
-    ("上海宛平南路", "炒股养家"),
-    ("上海漕溪北路", "炒股养家"),
-    ("北京中关村大街", "中关村系"),
-    ("上塘路", "上塘路"),
-    ("杭州上塘路", "上塘路"),
-    ("宁波解放南路", "解放南路"),
-    ("上海武定路", "武定路"),
-]
-
 
 def classify_lhb_seat(seat_name: str, api_hot_tag: str = "") -> tuple[str, str]:
-    """Classify an LHB brokerage seat into (seat_category, display_tag) in pure trader Chinese."""
+    """Classify an LHB brokerage seat via the unified 4-layer seat registry."""
     name = str(seat_name or "").strip()
     tag = str(api_hot_tag or "").strip()
-
-    if any(k in name for k in _INSTITUTION_KEYWORDS):
-        return "INSTITUTION", tag or "机构专用"
-    if any(k in name for k in _NORTHBOUND_KEYWORDS):
-        return "NORTHBOUND", tag or "北向通道"
-    if any(k in name for k in _RETAIL_QUANT_KEYWORDS):
-        if "拉萨" in name or "东方财富" in name:
-            return "RETAIL_QUANT", tag or "拉萨散户席位"
-        return "RETAIL_QUANT", tag or "量化/一日游席位"
-
+    role_type, trader_label, _desc, _meta = resolve_seat_identity(name)
+    cat_map = {
+        "INST": "INSTITUTION",
+        "NORTH": "NORTHBOUND",
+        "LASA": "RETAIL_QUANT",
+        "QUANT": "RETAIL_QUANT",
+        "HOT": "HOT_MONEY",
+    }
+    if role_type in cat_map:
+        cat = cat_map[role_type]
+        if role_type == "LASA":
+            return cat, "拉萨散户席位"
+        if role_type == "QUANT":
+            return cat, trader_label or "量化/混居席位"
+        if role_type == "HOT":
+            return cat, trader_label
+        return cat, tag or trader_label
     if tag and tag not in ("-", "—", "无", "普通营业部"):
         return "HOT_MONEY", tag
-
-    for keyword, alias in _KNOWN_HOT_MONEY_SEATS:
-        if keyword in name:
-            return "HOT_MONEY", alias
-
     return "NORMAL", ""
 
 
@@ -112,11 +69,9 @@ def _pick_first(row: dict[str, Any], keys: tuple[str, ...], default: Any = None)
 
 
 def _to_yi(raw_val: Any) -> float:
-    """Convert raw RMB amount (either yuan or wan) safely to 亿元."""
+    """Convert raw RMB amount in yuan from MeoZ LHB endpoints safely to 亿元."""
     val = safe_float(raw_val, 0.0)
-    if abs(val) >= 1e5:
-        return round(val / 1e8, 3)
-    return round(val, 3)
+    return round(val / 1e8, 4)
 
 
 def _extract_6digit_code(raw: str) -> str:

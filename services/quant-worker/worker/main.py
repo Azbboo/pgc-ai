@@ -30,6 +30,10 @@ from app.domains.market.directory_service import (  # noqa: E402
     repair_misclassified_bse_symbols,
     sync_full_ashare_directory,
 )
+from app.domains.review.seat_analytics_service import (  # noqa: E402
+    backfill_lhb_seat_history,
+    repair_and_retag_local_lhb_seats,
+)
 from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime  # noqa: E402
 from app.services.intel_service import sync_intraday_intel, sync_postmarket_intel  # noqa: E402
 from app.services.strategy_evolution_service import sync_and_verify_strategy_arena  # noqa: E402
@@ -86,6 +90,10 @@ def _handle_worker_command(
             run_kol_sync_once(db, api_settings, max_symbols=int(cmd.get("max_symbols") or 25))
         elif action == "kol_backfill":
             run_kol_backfill_once(db, window_days=int(cmd.get("window_days") or 30))
+        elif action == "lhb_seat_backfill":
+            backfill_lhb_seat_history(
+                db, settings=api_settings, target_days=int(cmd.get("days") or 60), max_fetch_per_run=30
+            )
         else:
             logger.warning("Unknown worker command ignored: %s", action)
             return
@@ -126,6 +134,7 @@ def run_once(
         )
     if worker_settings.enable_kol_scheduler:
         summary["kol_backfill"] = run_kol_backfill_once(db)
+    summary["lhb_seat_repair"] = repair_and_retag_local_lhb_seats(db, api_settings)
     if publish_path:
         summary["snapshot_published"] = publish_duckdb_snapshot(db, publish_path)
     return summary
@@ -155,6 +164,17 @@ def run_daemon(
         repaired = repair_misclassified_bse_symbols(db)
         if any(v > 0 for v in repaired.values() if isinstance(v, int)):
             logger.info("Repaired historical BSE/B-share symbol suffixes: %s", repaired)
+        lhb_rep = repair_and_retag_local_lhb_seats(db, api_settings)
+        if lhb_rep.get("repaired_amounts") or lhb_rep.get("retagged_rows"):
+            logger.info("Repaired/retagged LHB seat rows: %s", lhb_rep)
+        if api_settings.has_meoz_api_key():
+            try:
+                lhb_days = int(db.fetch_scalar("SELECT COUNT(DISTINCT trade_date) FROM intel_lhb_seats") or 0)
+                if lhb_days < 20:
+                    bf = backfill_lhb_seat_history(db, api_settings, target_days=60, max_fetch_per_run=20)
+                    logger.info("Startup LHB 60D backfill summary: %s", bf)
+            except Exception as exc:
+                logger.warning("Startup LHB backfill skipped: %s", exc)
         if publish_path:
             publish_duckdb_snapshot(db, publish_path)
 

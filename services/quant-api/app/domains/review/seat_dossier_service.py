@@ -7,6 +7,8 @@ from typing import Any
 from app.config import Settings, get_settings
 from app.domains.market.lhb_cache import _collect_recent_lhb_rows
 from app.domains.review.panoramic.helpers import _norm_seat_name
+from app.domains.review.seat_analytics_service import _build_forward_perf_map
+from app.domains.review.seat_registry import ensure_seed_seat_aliases, list_seat_aliases
 from app.engines.seat_authenticity import (
     DEFAULT_HOT_PROFILE,
     TRADER_PROFILES,
@@ -92,29 +94,35 @@ def get_seat_dossier(
     trader_name: str,
     trade_date: str | None = None,
     settings: Settings | None = None,
+    *,
+    days: int = 30,
+    verified_only: bool = False,
 ) -> dict[str, Any]:
-    """Build real multi-day Hot-Money Seat Dossier with next-day open/close premium & win rate."""
+    """Build real multi-day Hot-Money Seat Dossier with T+1/T+3 returns, branches & win rate."""
     cfg = settings or get_settings()
     ensure_starter_directory(db)
+    ensure_seed_seat_aliases(db)
     target = trader_name.strip()
     if not target:
         target = "游资席位"
 
-    all_rows, scanned_days = _collect_recent_lhb_rows(db, cfg, days=12)
+    all_rows, scanned_days = _collect_recent_lhb_rows(db, cfg, days=max(5, min(90, days)))
 
     # Stock directory map for industry attribution
     dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, name, industry FROM stock_directory")
     dir_map = {str(r["symbol"]): r for r in dir_rows}
 
-    # Match target trader (by exact trader_name, partial alias, or normalized seat name)
+    # Match target trader (by trader_name, alias, partial match, or raw/normalized brokerage branch name)
     target_norm = _norm_seat_name(target)
     matched: list[dict[str, Any]] = []
     for row in all_rows:
         t_lbl = str(row.get("trader_name") or "").strip()
+        s_raw = str(row.get("seat_name") or "").strip()
         s_norm = str(row.get("norm_seat_name") or "")
         if (
             t_lbl == target
-            or (len(target) >= 2 and target in t_lbl)
+            or s_raw == target
+            or (len(target) >= 2 and (target in t_lbl or target in s_raw))
             or (len(target_norm) >= 4 and target_norm in s_norm)
         ):
             matched.append(row)
@@ -158,10 +166,15 @@ def get_seat_dossier(
         reverse=True,
     )
 
-    # Authenticate each event & look up real next-day open/close performance
+    # Batch lookup real T+1 open/close and T+3 close performance first (fast zero-N+1)
+    min_td = min((ev["trade_date"] for ev in events), default="")
+    perf_map = _build_forward_perf_map(db, [ev["symbol"] for ev in events[:36]], min_td) if min_td else {}
+
+    # Authenticate each event & look up real next-day + T+3 performance
     enriched: list[dict[str, Any]] = []
-    remote_budget = 8
-    for ev in events[:24]:
+    remote_budget = 6
+    branch_counts: dict[str, int] = {}
+    for ev in events[:36]:
         is_buy = ev["net_wan"] >= 0 or ev["buy_wan"] >= ev["sell_wan"]
         auth = verify_seat_authenticity(
             role_type=ev["role_type"],
@@ -178,21 +191,29 @@ def get_seat_dossier(
             stock_pct_chg=ev["stock_pct_chg"],
             stock_turnover_rate=ev["stock_turnover_rate"],
         )
+        if verified_only and is_buy and auth["auth_grade"] != "HIGH" and ev["role_type"] != "NORMAL":
+            continue
 
+        branch_counts[ev["seat_name"]] = branch_counts.get(ev["seat_name"], 0) + 1
         next_open: float | None = None
         next_close: float | None = None
+        t3_close: float | None = None
         if is_buy:
-            allow_rem = remote_budget > 0
-            next_open, next_close = _lookup_next_day_perf(
-                db,
-                ev["symbol"],
-                ev["trade_date"],
-                ev["stock_close"],
-                cfg,
-                allow_remote=allow_rem,
-            )
-            if allow_rem:
-                remote_budget -= 1
+            cached_perf = perf_map.get((ev["symbol"], ev["trade_date"]))
+            if cached_perf:
+                next_open, next_close, t3_close = cached_perf
+            if next_close is None:
+                allow_rem = remote_budget > 0
+                next_open, next_close = _lookup_next_day_perf(
+                    db,
+                    ev["symbol"],
+                    ev["trade_date"],
+                    ev["stock_close"],
+                    cfg,
+                    allow_remote=allow_rem,
+                )
+                if allow_rem:
+                    remote_budget -= 1
 
         next_verdict = "待次日验证"
         if not is_buy:
@@ -225,6 +246,7 @@ def get_seat_dossier(
                 "event_pct_chg": ev["stock_pct_chg"],
                 "next_open_pct": next_open,
                 "next_close_pct": next_close,
+                "t3_close_pct": t3_close,
                 "next_verdict": next_verdict,
             }
         )
@@ -232,16 +254,21 @@ def get_seat_dossier(
     total_cnt = len(enriched)
     buy_events = [x for x in enriched if x["side"] == "BUY"]
     high_cnt = sum(1 for x in enriched if x["auth_grade"] == "HIGH")
+    verified_buy_cnt = sum(1 for x in buy_events if x["auth_grade"] == "HIGH")
     high_ratio = round(safe_div(high_cnt, total_cnt, 0.0) * 100.0, 1)
     avg_buy_wan = round(safe_div(sum(x["buy_wan"] for x in buy_events), len(buy_events), 0.0), 1)
     total_net_yi = round(sum(x["net_wan"] for x in enriched) / 10000.0, 2)
 
     tracked_open = [x["next_open_pct"] for x in buy_events if x["next_open_pct"] is not None]
     tracked_close = [x["next_close_pct"] for x in buy_events if x["next_close_pct"] is not None]
+    tracked_t3 = [x["t3_close_pct"] for x in buy_events if x["t3_close_pct"] is not None]
     next_open_avg = round(safe_div(sum(tracked_open), len(tracked_open), 0.0), 2) if tracked_open else None
     next_close_avg = round(safe_div(sum(tracked_close), len(tracked_close), 0.0), 2) if tracked_close else None
+    t3_close_avg = round(safe_div(sum(tracked_t3), len(tracked_t3), 0.0), 2) if tracked_t3 else None
     win_cnt = sum(1 for v in tracked_close if v > 0)
+    noodle_cnt = sum(1 for v in tracked_close if v <= -4.0)
     win_rate = round(safe_div(win_cnt, len(tracked_close), 0.0) * 100.0, 1) if tracked_close else None
+    noodle_rate = round(safe_div(noodle_cnt, len(tracked_close), 0.0) * 100.0, 1) if tracked_close else None
 
     # Preferred industries
     ind_agg: dict[str, dict[str, Any]] = {}
@@ -255,8 +282,13 @@ def get_seat_dossier(
         key=lambda x: (-x["count"], -abs(x["net_wan"])),
     )[:5]
 
+    alias_match = next(
+        (a for a in list_seat_aliases(db, active_only=True) if a.get("trader_name") == target),
+        None,
+    )
     profile = TRADER_PROFILES.get(target, DEFAULT_HOT_PROFILE)
-    shared_risk = profile.shared_branch_risk or any(
+    profile_hint = str((alias_match or {}).get("note") or profile.style_hint)
+    shared_risk = bool((alias_match or {}).get("shared_branch_risk", profile.shared_branch_risk)) or any(
         is_shared_quant_branch(_norm_seat_name(x["seat_name"])) for x in enriched
     )
 
@@ -317,14 +349,19 @@ def get_seat_dossier(
         "trader_name": target,
         "trade_date": trade_date or "",
         "scan_days": max(scanned_days, 1),
-        "profile_hint": profile.style_hint,
+        "profile_hint": profile_hint,
         "shared_branch_risk": shared_risk,
         "style_tag": style_tag,
         "style_tone": style_tone,
         "style_verdict": style_verdict,
+        "branches": [
+            {"seat_name": k, "count": v}
+            for k, v in sorted(branch_counts.items(), key=lambda kv: -kv[1])
+        ],
         "stats": {
             "total_appearances": total_cnt,
             "buy_appearances": len(buy_events),
+            "verified_buy_count": verified_buy_cnt,
             "high_conf_count": high_cnt,
             "high_conf_ratio_pct": high_ratio,
             "avg_buy_wan": avg_buy_wan,
@@ -332,10 +369,12 @@ def get_seat_dossier(
             "tracked_next_count": len(tracked_close),
             "next_open_avg_pct": next_open_avg,
             "next_close_avg_pct": next_close_avg,
+            "t3_close_avg_pct": t3_close_avg,
             "next_win_rate_pct": win_rate,
+            "noodle_rate_pct": noodle_rate,
         },
         "preferred_industries": preferred_industries,
-        "recent_trades": enriched[:16],
+        "recent_trades": enriched[:30],
     }
 
 

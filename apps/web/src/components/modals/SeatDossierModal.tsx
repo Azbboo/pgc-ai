@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { PanelCardSkeleton, TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
-import { api } from "@/lib/api";
+import { reviewApi } from "@/lib/reviewApi";
 import { fmtPct } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { SeatDossierPayload } from "@/types/terminal";
@@ -55,6 +55,7 @@ export function SeatDossierModal() {
 
   const [data, setData] = useState<SeatDossierPayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [windowDays, setWindowDays] = useState<10 | 30 | 60>(30);
 
   const tradeDate = rollingDays[dayIdx]?.iso || undefined;
 
@@ -65,8 +66,8 @@ export function SeatDossierModal() {
     }
     let alive = true;
     setLoading(true);
-    api
-      .seatDossier(trader, tradeDate)
+    reviewApi
+      .seatDossier(trader, tradeDate, windowDays, false)
       .then((res) => {
         if (alive) setData(res);
       })
@@ -79,7 +80,7 @@ export function SeatDossierModal() {
     return () => {
       alive = false;
     };
-  }, [trader, tradeDate]);
+  }, [trader, tradeDate, windowDays]);
 
   if (!trader) return null;
 
@@ -130,13 +131,29 @@ export function SeatDossierModal() {
                 {data?.profile_hint || "基于近期真实龙虎榜与次日开盘/收盘行情自动回溯统计"}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={close}
-              className="rounded-md border border-hairline p-1.5 text-ink2 hover:bg-subtle hover:text-ink1"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex items-center rounded border border-hairline bg-subtle p-0.5 text-[10px]">
+                {([10, 30, 60] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setWindowDays(d)}
+                    className={`rounded px-1.5 py-0.5 font-semibold ${
+                      windowDays === d ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
+                    }`}
+                  >
+                    {d}日
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={close}
+                className="rounded-md border border-hairline p-1.5 text-ink2 hover:bg-subtle hover:text-ink1"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           {/* Body */}
@@ -220,22 +237,24 @@ export function SeatDossierModal() {
                       均收{" "}
                       {st?.next_close_avg_pct !== null && st?.next_close_avg_pct !== undefined
                         ? fmtPct(st.next_close_avg_pct)
+                        : "—"}{" "}
+                      · 3日{" "}
+                      {st?.t3_close_avg_pct !== null && st?.t3_close_avg_pct !== undefined
+                        ? fmtPct(st.t3_close_avg_pct)
                         : "—"}
                     </div>
                   </div>
 
                   <div className="panel-card p-2.5">
-                    <div className="text-[10px] text-ink2">均笔买额 / 净流量</div>
+                    <div className="text-[10px] text-ink2">均笔买额 / 大面率</div>
                     <div className="font-mono-num mt-1 text-base font-extrabold text-gold">
                       {Math.round(st?.avg_buy_wan ?? 0)}万
                     </div>
-                    <div
-                      className={`font-mono-num mt-0.5 text-[10px] ${
-                        (st?.total_net_yi ?? 0) >= 0 ? "text-up" : "text-down"
-                      }`}
-                    >
-                      累计 {(st?.total_net_yi ?? 0) >= 0 ? "+" : ""}
-                      {(st?.total_net_yi ?? 0).toFixed(2)}亿
+                    <div className="font-mono-num mt-0.5 text-[10px] text-purpleWarn">
+                      大面率{" "}
+                      {st?.noodle_rate_pct !== null && st?.noodle_rate_pct !== undefined
+                        ? `${st.noodle_rate_pct.toFixed(0)}%`
+                        : "—"}
                     </div>
                   </div>
                 </div>
@@ -364,6 +383,14 @@ export function SeatDossierModal() {
                                   )}
                                   <b className={tr.next_close_pct >= 0 ? "text-up" : "text-down"}>
                                     {fmtPct(tr.next_close_pct)}
+                                  </b>
+                                </span>
+                              )}
+                              {tr.t3_close_pct !== null && tr.t3_close_pct !== undefined && (
+                                <span className="text-ink2">
+                                  3日{" "}
+                                  <b className={tr.t3_close_pct >= 0 ? "text-up" : "text-down"}>
+                                    {fmtPct(tr.t3_close_pct)}
                                   </b>
                                 </span>
                               )}

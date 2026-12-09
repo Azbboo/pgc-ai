@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { ArrowLeft, Award, ExternalLink, Search, ShieldCheck, Trophy } from "lucide-react";
 import { kolApi } from "@/lib/kolApi";
 import { fmtPct } from "@/lib/formatters";
@@ -41,6 +42,7 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
   const authUser = useAuthStore((s) => s.authUser);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
+  const setReviewLeftTab = useTerminalStore((s) => s.setReviewLeftTab);
 
   const isAdmin = authUser?.role === "admin";
   const [subMode, setSubMode] = useState<SubMode>("leaderboard");
@@ -159,6 +161,13 @@ export function KolLeaderboardPanel({ onBack }: { onBack: () => void }) {
           <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
             共 {authors.length} 位跟踪选手
           </span>
+          <Link
+            href="/review"
+            onClick={() => setReviewLeftTab("seats")}
+            className="rounded border border-gold/45 bg-gold/10 px-2 py-0.5 text-[10.5px] font-semibold text-gold hover:bg-gold/20"
+          >
+            游资席位胜率榜 →
+          </Link>
         </div>
 
         <div className="flex items-center gap-1 rounded border border-hairline bg-subtle p-0.5 text-[11px]">

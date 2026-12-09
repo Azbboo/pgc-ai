@@ -227,6 +227,7 @@ export interface SeatDossierTradeItem {
   event_pct_chg: number;
   next_open_pct: number | null;
   next_close_pct: number | null;
+  t3_close_pct?: number | null;
   next_verdict: string;
 }
 
@@ -239,9 +240,11 @@ export interface SeatDossierPayload {
   style_tag: string;
   style_tone: "up" | "down" | "gold" | "optic" | "purple";
   style_verdict: string;
+  branches?: Array<{ seat_name: string; count: number }>;
   stats: {
     total_appearances: number;
     buy_appearances: number;
+    verified_buy_count?: number;
     high_conf_count: number;
     high_conf_ratio_pct: number;
     avg_buy_wan: number;
@@ -249,10 +252,80 @@ export interface SeatDossierPayload {
     tracked_next_count: number;
     next_open_avg_pct: number | null;
     next_close_avg_pct: number | null;
+    t3_close_avg_pct?: number | null;
     next_win_rate_pct: number | null;
+    noodle_rate_pct?: number | null;
   };
   preferred_industries: Array<{ industry: string; count: number; net_wan: number }>;
   recent_trades: SeatDossierTradeItem[];
+}
+
+export interface SeatLeaderboardItem {
+  key: string;
+  display_name: string;
+  role_type: string;
+  tier: string;
+  style_tag: string;
+  branches: Array<{ seat_name: string; count: number; buy_yi: number }>;
+  appearances: number;
+  buy_count: number;
+  verified_buy_count: number;
+  total_buy_yi: number;
+  total_net_yi: number;
+  avg_buy_wan: number;
+  t1_open_avg_pct: number | null;
+  t1_close_avg_pct: number | null;
+  t1_win_rate: number | null;
+  t3_close_avg_pct: number | null;
+  noodle_rate: number | null;
+  tracked_calls: number;
+  top_industries: string[];
+  latest_trade_date: string;
+  latest_stock: string;
+  latest_symbol: string;
+  is_custom_alias?: boolean;
+}
+
+export interface SeatLeaderboardPayload {
+  days: number;
+  actual_days: number;
+  group_by: "trader" | "branch";
+  verified_only: boolean;
+  alias_count?: number;
+  items: SeatLeaderboardItem[];
+  total: number;
+}
+
+export interface EmergingSeatItem {
+  seat_name: string;
+  normalized_pattern: string;
+  appearances: number;
+  buy_count: number;
+  total_buy_yi: number;
+  total_net_yi: number;
+  t1_win_rate: number | null;
+  t1_open_avg_pct: number | null;
+  t1_close_avg_pct: number | null;
+  t3_close_avg_pct: number | null;
+  top_stocks: string[];
+  latest_trade_date: string;
+}
+
+export interface SeatAliasItem {
+  alias_id: string;
+  seat_pattern: string;
+  normalized_pattern: string;
+  trader_name: string;
+  tier: "S" | "A" | "B";
+  style_tag: string;
+  min_wan: number;
+  typical_wan: number;
+  shared_branch_risk: boolean;
+  is_active: boolean;
+  source: string;
+  note: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export type KolReviewStance = "BULL" | "PULLBACK" | "DIVERGE" | "BEAR";

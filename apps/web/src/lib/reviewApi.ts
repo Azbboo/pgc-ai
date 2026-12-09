@@ -3,12 +3,15 @@ import type {
   AuctionLiveFactorsPayload,
   BrokenBoardAuctionPayload,
   DiffusionDeepDiveResponse,
+  EmergingSeatItem,
   HardwareAnatomyPayload,
   HotmoneyReviewPayload,
   PanoramicTrackDraft,
   PanoramicTrackGenerateResponse,
   PanoramicTrackSaveResponse,
+  SeatAliasItem,
   SeatDossierPayload,
+  SeatLeaderboardPayload,
 } from "@/types/terminal";
 
 /** Post-market review, mainline diffusion map, 09:25 broken-board auction & dynamic panoramic track endpoints. */
@@ -39,11 +42,91 @@ export const reviewApi = {
     request<HotmoneyReviewPayload>(
       `/review/hotmoney-panoramic${tradeDate ? `?trade_date=${encodeURIComponent(tradeDate)}` : ""}`
     ),
-  seatDossier: (trader: string, tradeDate?: string) => {
-    const qs = new URLSearchParams({ trader });
+  seatDossier: (
+    trader: string,
+    tradeDate?: string,
+    days = 30,
+    verifiedOnly = false
+  ) => {
+    const qs = new URLSearchParams({
+      trader,
+      days: String(days),
+      verified_only: verifiedOnly ? "true" : "false",
+    });
     if (tradeDate) qs.set("trade_date", tradeDate);
     return request<SeatDossierPayload>(`/review/seat-dossier?${qs.toString()}`);
   },
+  seatLeaderboard: (params?: {
+    days?: number;
+    groupBy?: "trader" | "branch";
+    verifiedOnly?: boolean;
+    sortBy?: string;
+    search?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    qs.set("days", String(params?.days ?? 30));
+    qs.set("group_by", params?.groupBy ?? "trader");
+    qs.set("verified_only", (params?.verifiedOnly ?? true) ? "true" : "false");
+    qs.set("sort_by", params?.sortBy ?? "win_rate");
+    if (params?.search) qs.set("search", params.search);
+    qs.set("limit", String(params?.limit ?? 60));
+    return request<SeatLeaderboardPayload>(`/review/seats/leaderboard?${qs.toString()}`);
+  },
+  emergingSeats: (days = 30, limit = 30) =>
+    request<{ days: number; actual_days: number; items: EmergingSeatItem[]; total: number }>(
+      `/review/seats/emerging?days=${days}&limit=${limit}`
+    ),
+  listSeatAliases: (activeOnly = false) =>
+    request<{ aliases: SeatAliasItem[]; total: number }>(
+      `/review/seats/aliases?active_only=${activeOnly ? "true" : "false"}`
+    ),
+  createSeatAlias: (
+    token: string,
+    payload: {
+      seat_pattern: string;
+      trader_name: string;
+      tier?: "S" | "A" | "B";
+      style_tag?: string;
+      min_wan?: number;
+      typical_wan?: number;
+      shared_branch_risk?: boolean;
+      note?: string;
+    }
+  ) =>
+    request<SeatAliasItem>("/review/seats/aliases", {
+      method: "POST",
+      token,
+      body: JSON.stringify(payload),
+    }),
+  updateSeatAlias: (
+    token: string,
+    aliasId: string,
+    payload: Partial<{
+      seat_pattern: string;
+      trader_name: string;
+      tier: "S" | "A" | "B";
+      style_tag: string;
+      shared_branch_risk: boolean;
+      is_active: boolean;
+      note: string;
+    }>
+  ) =>
+    request<SeatAliasItem>(`/review/seats/aliases/${encodeURIComponent(aliasId)}`, {
+      method: "PATCH",
+      token,
+      body: JSON.stringify(payload),
+    }),
+  deleteSeatAlias: (token: string, aliasId: string) =>
+    request<{ deleted: boolean; alias_id: string }>(
+      `/review/seats/aliases/${encodeURIComponent(aliasId)}`,
+      { method: "DELETE", token }
+    ),
+  triggerSeatBackfill: (token: string, days = 60) =>
+    request<Record<string, unknown>>(`/review/seats/backfill?days=${days}`, {
+      method: "POST",
+      token,
+    }),
   hardwareAnatomy: (params: {
     track?: string | null;
     theme?: string | null;

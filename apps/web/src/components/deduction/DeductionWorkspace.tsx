@@ -28,6 +28,7 @@ import { ForumClipWorkspace } from "./ForumClipWorkspace";
 import { HotmoneyFlowMapPanel } from "./HotmoneyFlowMapPanel";
 import { MainlineHeightPanel } from "./MainlineHeightPanel";
 import { NoodleWarningPanel } from "./NoodleWarningPanel";
+import { SeatLeaderboardPanel } from "./SeatLeaderboardPanel";
 import { PositionSlotTracker } from "./PositionSlotTracker";
 import { ReviewNavRail } from "./ReviewNavRail";
 import { SOPWizard } from "./SOPWizard";
@@ -362,6 +363,15 @@ export function DeductionWorkspace() {
                   })
                 }
                 onAddToPlan={handleAddToPlan}
+              />
+            ) : leftTab === "seats" ? (
+              <SeatLeaderboardPanel
+                onSelectStock={(sym) =>
+                  selectStock(sym, true, {
+                    title: "游资席位重仓标的",
+                    items: [{ symbol: sym, name: sym }],
+                  })
+                }
               />
             ) : (
               <NoodleWarningPanel

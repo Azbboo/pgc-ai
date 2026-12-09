@@ -1090,3 +1090,26 @@ CREATE TABLE IF NOT EXISTS kol_scorecards (
     reliability_tag VARCHAR(24) DEFAULT '样本积累中',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- ==============================================================================
+-- PGC-AI Dragon-Tiger Seat Aliases (Mirrors Alembic 0006)
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS lhb_seat_aliases (
+    alias_id VARCHAR(36) PRIMARY KEY,
+    seat_pattern VARCHAR(128) NOT NULL,
+    normalized_pattern VARCHAR(128) NOT NULL,
+    trader_name VARCHAR(64) NOT NULL,
+    tier VARCHAR(8) DEFAULT 'A',
+    style_tag VARCHAR(48) DEFAULT '',
+    min_wan DOUBLE DEFAULT 1000.0,
+    typical_wan DOUBLE DEFAULT 2500.0,
+    shared_branch_risk BOOLEAN DEFAULT FALSE,
+    is_active BOOLEAN DEFAULT TRUE,
+    source VARCHAR(16) DEFAULT 'BUILTIN',
+    note VARCHAR(300) DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_lhb_seat_aliases_norm ON lhb_seat_aliases (normalized_pattern);
+CREATE INDEX IF NOT EXISTS ix_lhb_seat_aliases_trader ON lhb_seat_aliases (trader_name, is_active);

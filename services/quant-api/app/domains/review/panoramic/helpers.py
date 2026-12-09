@@ -19,9 +19,7 @@ from typing import Any
 
 from app.config import Settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
-from app.engines.seat_authenticity import (
-    is_shared_quant_branch,
-)
+from app.domains.review.seat_registry import normalize_seat_pattern, resolve_seat_identity
 from app.utils.math_safe import clamp, safe_div, safe_float
 
 _panoramic_cache_lock = threading.Lock()
@@ -54,18 +52,7 @@ def _iso_from_compact(raw: str) -> str:
 
 
 def _norm_seat_name(raw: str) -> str:
-    s = str(raw or "").strip()
-    for tok in (
-        "股份有限公司",
-        "有限责任公司",
-        "证券营业部",
-        "营业部",
-        "证券",
-        "有限",
-        "股份",
-    ):
-        s = s.replace(tok, "")
-    return s.strip()
+    return normalize_seat_pattern(raw)
 
 
 def _load_hotmoney_seat_dict(settings: Settings) -> list[tuple[str, str, str]]:
@@ -113,27 +100,13 @@ def _load_hotmoney_seat_dict(settings: Settings) -> list[tuple[str, str, str]]:
 def _classify_seat(
     seat_name: str,
     hm_entries: list[tuple[str, str, str]],
+    alias_rows: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str, str]:
-    """Return (role_type, trader_label, trader_desc) for a Dragon-Tiger seat."""
-    sn = str(seat_name or "").strip()
-    if "机构专用" in sn:
-        return "INST", "机构专用", "机构席位调仓或趋势配置"
-    if any(k in sn for k in _NORTH_KEYWORDS):
-        return "NORTH", "北向席位", "沪深股通外资通道"
-    if "东方财富" in sn and any(k in sn for k in _LASA_KEYWORDS):
-        return "LASA", "拉萨天团", "东方财富拉萨散户席位，高位多现接盘承接"
-
-    ns = _norm_seat_name(sn)
-    if is_shared_quant_branch(ns):
-        return "QUANT", "混居量化席", "多路资金/量化高频混居大营业部"
-    for key, hname, desc in hm_entries:
-        if key in ns or (len(ns) >= 5 and ns in key):
-            if "拉萨" in hname or hname == "T王":
-                return "LASA", "拉萨天团" if "拉萨" in hname else "拉萨做T", desc
-            if "量化" in hname:
-                return "QUANT", hname, desc or "量化席位高频扫板或做T，次日竞价易兑现"
-            return "HOT", hname, desc
-    return "NORMAL", "", ""
+    """Return (role_type, trader_label, trader_desc) via unified 4-layer seat registry."""
+    role_type, trader_label, desc, _meta = resolve_seat_identity(
+        seat_name, alias_rows=alias_rows, hm_entries=hm_entries
+    )
+    return role_type, trader_label, desc
 
 
 def _fetch_theme_window_10d(
