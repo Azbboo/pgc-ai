@@ -40,7 +40,10 @@ export function UsCopilotPane({ underlying }: UsCopilotPaneProps) {
       const res = await usApi.copilotAnalyze(accessToken, underlying, q);
       setAnalysisText(res.analysis || res.summary);
       setAnalysisMeta({
-        engine: res.engine_mode || "内置量化推演",
+        engine:
+          res.engine_mode && res.engine_mode.includes("大模型")
+            ? res.engine_mode
+            : "量化规则视图",
         isDelayed: Boolean(res.is_delayed),
       });
     } catch (err) {
@@ -277,7 +280,7 @@ export function UsCopilotPane({ underlying }: UsCopilotPaneProps) {
           <div className="flex items-center justify-between text-[10.5px] text-ink2">
             <span className="font-semibold text-ink1">结构诊断结论</span>
             <span>
-              {analysisMeta?.engine || "内置量化推演"}
+              {analysisMeta?.engine || "量化规则视图"}
               {analysisMeta?.isDelayed ? " · 15分钟延迟" : ""}
             </span>
           </div>

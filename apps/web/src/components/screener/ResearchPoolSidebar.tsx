@@ -79,7 +79,7 @@ export function ResearchPoolSidebar({
             <span>共 {researchPool.length} 只</span>
             <span className="text-up">S级 {sCount}</span>
             <span className="text-optic">A级 {aCount}</span>
-            {pendingAiCount > 0 && <span className="text-gold">AI待审 {pendingAiCount}</span>}
+            {pendingAiCount > 0 && <span className="text-gold">待审计划 {pendingAiCount}</span>}
             <span className={totalPlannedPct > positionCapPct ? "font-bold text-gold" : ""}>
               计划总仓 {totalPlannedPct}%
             </span>
@@ -162,7 +162,7 @@ export function ResearchPoolSidebar({
                       {item.plan_status === "AI_PENDING" && (
                         <>
                           <span className="rounded border border-gold/50 bg-gold/15 px-1.5 py-0.5 font-semibold text-gold">
-                            AI待审
+                            待审计划
                           </span>
                           {item.agent_pick_id && (
                             <button

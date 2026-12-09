@@ -23,6 +23,7 @@ from app.domains.market.radar_service import get_market_auction_map
 from app.domains.trading_agent.collector_service import collect_multilayer_intel
 from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
 from app.domains.trading_agent.ledger_memory_service import (
+    enrich_postmarket_memories_with_llm,
     extract_episodic_memories_from_settled,
     record_decision_ledger_entry,
     settle_pending_ledger_entries,
@@ -350,7 +351,7 @@ async def run_scheduled_slot(
                 slot_kind=slot_kind,
                 run_id=run_id,
                 market_gate=market_gate,
-                engine_mode="竞价规则核验引擎",
+                engine_mode="量化规则视图",
                 title=title,
                 summary_md=summary_md,
                 structured={"auction": auc_res, "gate": market_gate},
@@ -361,8 +362,8 @@ async def run_scheduled_slot(
                 trade_date=td_iso,
                 run_kind="SCHEDULED_AUCTION",
                 style_mode=style_mode,
-                engine_mode="竞价规则核验引擎",
-                model_tier="FAST",
+                engine_mode="量化规则视图",
+                model_tier="ENGINE_B",
                 brief_title=title,
                 brief_summary=summary_md[:600],
                 market_gate=market_gate,
@@ -508,6 +509,9 @@ async def run_scheduled_slot(
         if slot_kind == "POSTMARKET_1730":
             # Extract anti-drift episodic memories + execute S-grade silent auto-sync to active users
             memory_summary = extract_episodic_memories_from_settled(db)
+            if not offline_only:
+                enrich_res = await enrich_postmarket_memories_with_llm(db, settings=settings)
+                memory_summary = {**memory_summary, **enrich_res}
             sync_summary = sync_active_users_after_postmarket(db, run_id=run_id, trade_date=td_iso)
         elif slot_kind == "INTRADAY_ALERT" and picks:
             top_p = picks[0]

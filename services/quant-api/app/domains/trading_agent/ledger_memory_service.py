@@ -8,12 +8,19 @@ Anti-Drift Hard Invariants:
 
 from __future__ import annotations
 
+import json
+import time
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
+import certifi
+import httpx
 from fastapi import HTTPException
 
+from app.config import Settings
+from app.domains.admin.ai_usage_service import record_ai_usage_event
+from app.services.llm_config_service import resolve_llm_for_tier
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 
@@ -222,7 +229,7 @@ def extract_episodic_memories_from_settled(db: DuckDBClient) -> dict[str, Any]:
             ltype = "VETO_WIN"
             title = f"成功避坑案例：{nm}({sym}) 拦住大面 {t1c:+.1f}%"
             lesson = (
-                f"风控规则 {r.get('arbitration_rule_id') or '硬风控'} 成功否决 {nm}，次日验证收跌 {t1c:+.1f}%。"
+                f"盘面硬风控纪律成功否决 {nm}，次日验证收跌 {t1c:+.1f}%。"
                 "继续坚持高拥挤/异动红线/退潮期管住手纪律。"
             )
             weight = 1.15
@@ -385,3 +392,85 @@ def update_episodic_memory_status(
         "is_active": bool(updated["is_active"]),
         "weight": safe_float(updated["weight"], 1.0),
     }
+
+
+async def enrich_postmarket_memories_with_llm(
+    db: DuckDBClient,
+    *,
+    settings: Settings | None = None,
+    limit: int = 3,
+) -> dict[str, Any]:
+    """Use reasoning model to turn real settled T+1 loss outcomes into concrete lesson cards."""
+    base_url, model, api_key = resolve_llm_for_tier("reasoning", settings=settings, db=db)
+    if not api_key:
+        return {"enriched": 0, "engine": "量化规则视图"}
+
+    rows = db.fetchall_dicts(
+        """
+        SELECT m.memory_id, m.title, m.emotion_stage, m.trade_date, m.lesson_text,
+               l.symbol, l.name, l.t1_open_pct, l.t1_high_pct, l.t1_close_pct, l.t3_close_pct, l.action_verdict
+        FROM agent_episodic_memories m
+        JOIN agent_decision_ledger l ON l.decision_id = m.source_decision_id
+        WHERE m.is_active = TRUE AND m.lesson_type = 'MISTAKE'
+        ORDER BY m.created_at DESC
+        LIMIT ?
+        """,
+        [max(1, min(6, limit))],
+    )
+    if not rows:
+        return {"enriched": 0, "engine": "量化规则视图"}
+
+    t0 = time.perf_counter()
+    enriched = 0
+    async with httpx.AsyncClient(timeout=20.0, verify=certifi.where()) as client:
+        for r in rows:
+            sym = str(r.get("symbol") or "").upper()
+            td_iso = str(r.get("trade_date") or "")[:10]
+            bar = db.fetchone_dict(
+                "SELECT pct_chg, amount_yi FROM screener_daily_snapshot WHERE trade_date = ? AND UPPER(symbol) = ?",
+                [td_iso, sym],
+            ) or {}
+            emo = db.fetchone_dict(
+                "SELECT emotion_stage, emotion_score, break_rate, dt_cnt FROM market_emotion_daily WHERE trade_date = ?",
+                [td_iso],
+            ) or {}
+            facts = {
+                "symbol": sym,
+                "name": r.get("name"),
+                "trade_date": td_iso,
+                "day0_pct": bar.get("pct_chg"),
+                "day0_amount_yi": bar.get("amount_yi"),
+                "t1_open_pct": r.get("t1_open_pct"),
+                "t1_high_pct": r.get("t1_high_pct"),
+                "t1_close_pct": r.get("t1_close_pct"),
+                "emotion": emo,
+                "verdict": r.get("action_verdict"),
+            }
+            prompt = (
+                "你是A股短线错题复盘教练。严格基于以下真实盈亏与情绪数据，写出不超过140字的硬核错题教训"
+                "（必须说明：触发亏损的具体盘面特征 + 下次同样场景的明确失效止损条件，严禁空话）：\n"
+                f"{json.dumps(facts, ensure_ascii=False)}"
+            )
+            try:
+                resp = await client.post(
+                    f"{base_url.rstrip('/')}/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                    json={"model": model, "temperature": 0.2, "max_tokens": 220, "messages": [{"role": "user", "content": prompt}]},
+                )
+                if resp.status_code != 200:
+                    continue
+                txt = str((((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
+                if txt:
+                    db.execute(
+                        "UPDATE agent_episodic_memories SET lesson_text = ? WHERE memory_id = ?",
+                        [txt[:480], r["memory_id"]],
+                    )
+                    enriched += 1
+            except Exception:
+                continue
+
+    if enriched > 0:
+        record_ai_usage_event(
+            db, user_id=None, agent_role="memory_attribution", engine_mode=f"大模型({model})", model_name=model, status="OK", latency_ms=int((time.perf_counter() - t0) * 1000)
+        )
+    return {"enriched": enriched, "engine": f"大模型({model})" if enriched else "量化规则视图"}

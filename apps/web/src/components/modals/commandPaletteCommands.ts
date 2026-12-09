@@ -181,7 +181,7 @@ export function buildCnPaletteCommands(ctx: {
     {
       id: "go-screener",
       title: "选股入池 · 放量 / 首板 / 缩量回头草",
-      subtitle: "三套实战选股模型 + 批量入池 AI 评级",
+      subtitle: "十一套实战选股模型 + 批量入池量化风控评级",
       keywords: "xuangu ruchi shouban huitoucao 选股 入池 首板 回头草 2",
       shortcut: "2",
       icon: "screener",

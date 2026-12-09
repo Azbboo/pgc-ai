@@ -155,6 +155,15 @@ export function WarRoomOverviewTab({
               <span className="shrink-0 font-semibold text-optic">
                 {formatBriefSlotLabel(latestBrief.slot_kind)}
               </span>
+              <span
+                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                  latestBrief.engine_mode?.includes("大模型")
+                    ? "bg-optic/15 text-optic"
+                    : "bg-panel text-ink2"
+                }`}
+              >
+                {latestBrief.engine_mode?.includes("大模型") ? "大模型研判" : "量化规则视图"}
+              </span>
               <span className="max-w-[240px] truncate text-ink2">{latestBrief.title}</span>
               <span className="font-mono-num shrink-0 rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
                 {briefs.length} 份

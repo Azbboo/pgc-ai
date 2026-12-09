@@ -33,7 +33,7 @@ from app.domains.kol.repository import (
 from app.domains.kol.seed_authors import ensure_seed_kol_authors
 from app.engines.intel_crosscheck import evaluate_clip_mention
 from app.infra.redis_client import get_redis_runtime
-from app.services.agent_service import _resolve_llm_effective
+from app.services.agent_service import _build_stock_grounding_context, _resolve_llm_effective
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -299,19 +299,59 @@ async def _try_llm_ai_school_views(
     dossier: dict[str, Any],
     personas: list[dict[str, Any]],
     settings: Settings,
-) -> tuple[list[dict[str, str]] | None, str]:
-    base_url, model, api_key = _resolve_llm_effective(settings)
+    *,
+    db: DuckDBClient | None = None,
+    tech_ctx: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, str]] | None, str, str]:
+    base_url, model, api_key = _resolve_llm_effective(settings, db=db)
     if not api_key:
-        return None, "内置规则流派推演"
+        return None, "内置规则流派推演", ""
 
+    tctx = tech_ctx or {}
+    anom = dossier.get("anomaly") or {}
+    crowd = dossier.get("crowding") or {}
+    lhb = dossier.get("lhb") or {}
+    lhb_latest = lhb.get("latest") or {}
+    pop = dossier.get("popularity") or {}
+    cats = [str(c.get("title") or "") for c in (dossier.get("catalysts") or [])[:3] if isinstance(c, dict)]
+    fact_obj = {
+        "symbol": sym,
+        "name": stock_name,
+        "industry": dossier.get("industry") or tctx.get("industry") or "A股",
+        "price": dossier.get("price"),
+        "pct_chg": dossier.get("pct_chg"),
+        "boards": dossier.get("boards"),
+        "ma": {
+            "ma5": tctx.get("ma5"),
+            "ma10": tctx.get("ma10"),
+            "ma20": tctx.get("ma20"),
+            "trend": tctx.get("ma_trend"),
+            "vol_mult": tctx.get("volMult"),
+            "macd_state": tctx.get("macd_state"),
+            "peak_chip_price": tctx.get("peak_chip_price"),
+        },
+        "popularity": {"best_rank": pop.get("best_rank"), "rank_change": pop.get("rank_change")},
+        "crowding": {"label": crowd.get("signal_label"), "score": crowd.get("crowd_score"), "note": crowd.get("verdict_text")},
+        "anomaly": {
+            "risk_level": anom.get("risk_level") or "SAFE",
+            "dev_10d_pct": anom.get("dev_10d_pct"),
+            "dev_30d_pct": anom.get("dev_30d_pct"),
+            "room_to_trigger_pct": anom.get("room_to_trigger_pct"),
+            "t1_safe_cap_price": anom.get("t1_safe_cap_price"),
+        },
+        "lhb": {
+            "seat_profile": lhb_latest.get("seat_profile") or "暂无",
+            "net_yi": lhb_latest.get("net_yi"),
+            "buy_seats": lhb.get("buy_seats") or [],
+            "sell_seats": lhb.get("sell_seats") or [],
+        },
+        "catalysts": cats,
+    }
     prompt = (
-        "你是A股多流派推演助手。请基于以下标的客观盘面数据，生成3条不同交易流派的简短复盘观点，"
+        "你是A股多流派推演助手。请基于以下标的完整盘面、均线筹码、龙虎榜席位与异动安全空间事实，生成3条不同交易流派的实战推演观点（每条必须给出明确立场、量化价位条件与反方风险），"
         "严格只返回JSON对象 {\"views\":[{\"author_name\":\"流派名（AI推演）\",\"stance\":\"BULL|PULLBACK|DIVERGE|BEAR\","
-        "\"summary_text\":\"120字以内纯股民中文\",\"key_levels_text\":\"关键位或观察点40字内\"}]}。\n"
-        f"标的：{stock_name}({sym})，收盘={dossier.get('price')}，涨跌幅={dossier.get('pct_chg')}%，"
-        f"连板={dossier.get('boards')}板，拥挤度={((dossier.get('crowding') or {}).get('signal_label'))}，"
-        f"异动风险={((dossier.get('anomaly') or {}).get('risk_level') or 'SAFE')}，"
-        f"龙虎榜={((dossier.get('lhb') or {}).get('latest') or {}).get('seat_profile') or '暂无'}。\n"
+        "\"summary_text\":\"140字以内纯股民中文\",\"key_levels_text\":\"关键位或观察点45字内\"}]}。\n"
+        f"标的实盘事实：{json.dumps(fact_obj, ensure_ascii=False)}\n"
         f"参考流派：{[p.get('display_name') for p in personas[:4]]}"
     )
     try:
@@ -326,14 +366,14 @@ async def _try_llm_ai_school_views(
                 },
             )
             if resp.status_code != 200:
-                return None, "内置规则流派推演"
+                return None, "内置规则流派推演", ""
             choices = (resp.json().get("choices") or [])
             if not choices:
-                return None, "内置规则流派推演"
+                return None, "内置规则流派推演", ""
             parsed = _extract_json_block(str(choices[0].get("message", {}).get("content") or ""))
             raw_views = parsed.get("views") if isinstance(parsed, dict) else None
             if not isinstance(raw_views, list) or not raw_views:
-                return None, "内置规则流派推演"
+                return None, "内置规则流派推演", ""
             cleaned: list[dict[str, str]] = []
             for v in raw_views[:3]:
                 if not isinstance(v, dict):
@@ -355,10 +395,10 @@ async def _try_llm_ai_school_views(
                         }
                     )
             if cleaned:
-                return cleaned, f"大模型推演({model})"
+                return cleaned, f"大模型推演({model})", model
     except Exception:
         pass
-    return None, "内置规则流派推演"
+    return None, "内置规则流派推演", ""
 
 
 async def refresh_or_analyze_stock_kol(
@@ -389,6 +429,7 @@ async def refresh_or_analyze_stock_kol(
     lock_key = rt.resolve_sf_lock_key(cache_key)
     acquired = rt.acquire_single_flight(lock_key, ttl_seconds=30.0)
     engine_mode = "公开社区直采"
+    model_used = ""
     try:
         if not acquired:
             payload = get_stock_kol_reviews(db, sym, settings=settings)
@@ -397,6 +438,7 @@ async def refresh_or_analyze_stock_kol(
             return payload
 
         dossier = get_stock_intel_dossier(db, sym, user_id=user.user_id)
+        tech_ctx = _build_stock_grounding_context(db, sym)
         stock_name = str(dossier.get("name") or sym.split(".")[0])
         td_iso = (_latest_db_trade_date(db, settings) or datetime.now(CN_TZ).date().isoformat())[:10]
 
@@ -412,14 +454,18 @@ async def refresh_or_analyze_stock_kol(
         real_today = count_real_reviews_for_date(db, sym, td_iso)
         if real_today == 0 and ingest_stats.get("saved_reviews", 0) == 0:
             personas = _load_school_personas()
-            ai_views, engine_mode = await _try_llm_ai_school_views(sym, stock_name, dossier, personas, settings)
+            ai_views, engine_mode, model_used = await _try_llm_ai_school_views(
+                sym, stock_name, dossier, personas, settings, db=db, tech_ctx=tech_ctx
+            )
             if not ai_views:
                 ai_views = _synthesize_ai_school_offline(sym, stock_name, dossier, personas)
                 engine_mode = "内置规则流派推演"
+                model_used = ""
 
             price = safe_float(dossier.get("price"), 0.0)
             pct = safe_float(dossier.get("pct_chg"), 0.0)
             boards = int(dossier.get("boards") or 0)
+            real_vm = safe_float(tech_ctx.get("volMult"), 1.0)
             lhb_profile = str(((dossier.get("lhb") or {}).get("latest") or {}).get("seat_profile") or "")
             anom_risk = str((dossier.get("anomaly") or {}).get("risk_level") or "SAFE")
             c_obj = _build_crowding_obj(dossier)
@@ -429,7 +475,7 @@ async def refresh_or_analyze_stock_kol(
                     stance="WATCH" if view["stance"] == "DIVERGE" else view["stance"],
                     pct_chg=pct,
                     boards=boards,
-                    vol_mult=1.4,
+                    vol_mult=real_vm,
                     crowding=c_obj,
                     lhb_profile=lhb_profile,
                     anomaly_risk=anom_risk,
@@ -478,6 +524,7 @@ async def refresh_or_analyze_stock_kol(
             agent_role="kol_review",
             symbol=sym,
             engine_mode=engine_mode,
+            model_name=model_used,
             status="OK",
             latency_ms=int((time.perf_counter() - t0) * 1000),
         )

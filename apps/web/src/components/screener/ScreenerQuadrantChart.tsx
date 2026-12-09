@@ -112,7 +112,7 @@ export function ScreenerQuadrantChart({
   if (items.length === 0) {
     return (
       <div className="flex h-56 items-center justify-center rounded-xl border border-dashed border-hairline bg-panel text-xs text-ink2">
-        当前策略在今日行情下暂无命中标的，可切换其他策略或进入「战绩验真与 AI 进化」查看历史回测。
+        当前策略在今日行情下暂无命中标的，可切换其他策略或进入「战绩验真与策略进化」查看历史回测。
       </div>
     );
   }

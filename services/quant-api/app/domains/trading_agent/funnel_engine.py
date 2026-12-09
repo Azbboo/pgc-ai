@@ -595,11 +595,11 @@ async def _optional_llm_refine_picks(
     tier: str = "reasoning",
     user_id: str | None = None,
     settings: Settings | None = None,
-) -> tuple[str, str]:
-    """Stage 4: Optional LLM evidence-chain polish & adversarial check (never overrides hard vetoes)."""
+) -> tuple[str, str, str | None, str | None]:
+    """Stage 4: Structured fact-grounded LLM reasoning (honest fallback, never overrides hard vetoes)."""
     base_url, model, api_key = resolve_llm_for_tier(tier, settings=settings, db=db)
     if not api_key or not picks:
-        return "内置量化与风控引擎", "ENGINE_B"
+        return "量化规则视图", "ENGINE_B", None, None
 
     compact_picks = [
         {
@@ -608,25 +608,31 @@ async def _optional_llm_refine_picks(
             "grade": p["grade"],
             "has_hard_veto": p["_has_hard_veto"],
             "facts": p["quant_facts"],
-            "bull": [b["label"] for b in p["bull_points"]],
-            "risk": p["risk_counterpoints"],
+            "levels": {
+                "strike_low": p.get("strike_low"),
+                "strike_high": p.get("strike_high"),
+                "stop_price": p.get("stop_price"),
+                "target_price": p.get("target_price"),
+            },
+            "risk_triggers": p["risk_counterpoints"][:2],
         }
         for p in picks[:6]
     ]
     compact_cats = [{"title": c["title"], "type": c["event_type"], "strength": c["strength"]} for c in catalysts[:4]]
 
     sys_prompt = (
-        "你是A股实战情报研判与风控主裁。必须严格基于提供的真实量价、龙虎榜、拥挤度与异动红线事实，"
-        "用纯股民中文润色每只标的的核心研判摘要并补充一条犀利反方证伪提醒。严禁编造任何价格或股票代码，"
-        "严禁把 has_hard_veto=true 的标的改判为 S 或 A。只输出 JSON："
+        "你是A股实战情报研判与风控主裁。必须严格基于提供的结构化行情/龙虎榜/拥挤度/异动红线事实直接推理，"
+        "用纯股民中文写出各标的明确结论（必须含做多理由/触发价位区间/失效止损条件/反方唱空理由），严禁空话套话，"
+        "严禁编造价格或代码，严禁把 has_hard_veto=true 的标的改判为 S 或 A。只输出 JSON："
         '{"brief_title":"...","brief_summary":"...","refinements":[{"symbol":"...","summary":"...","extra_risk":"..."}]}'
     )
     user_prompt = json.dumps(
         {
             "market_gate": {
                 "emotion_stage": market_gate["emotion_stage"],
+                "index_regime": market_gate["index_regime"],
                 "position_cap_pct": market_gate["position_cap_pct"],
-                "decision": market_gate["arbitration_decision"],
+                "hard_vetoes": market_gate.get("hard_vetoes") or [],
             },
             "catalysts": compact_cats,
             "picks": compact_picks,
@@ -651,31 +657,29 @@ async def _optional_llm_refine_picks(
                 },
             )
             if resp.status_code != 200:
-                return "内置量化与风控引擎", "ENGINE_B"
+                return "量化规则视图", "ENGINE_B", None, None
             raw_text = str((((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content")) or "")
     except Exception:
-        return "内置量化与风控引擎", "ENGINE_B"
+        return "量化规则视图", "ENGINE_B", None, None
 
-    record_ai_usage_event(
-        db,
-        user_id=user_id,
-        agent_role="intel_funnel",
-        engine_mode=f"大模型({tier})",
-        model_name=model,
-        status="OK",
-        latency_ms=int((time.perf_counter() - t0) * 1000),
-    )
-
+    latency_ms = int((time.perf_counter() - t0) * 1000)
     clean = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip())
     m = re.search(r"\{[\s\S]*\}", clean)
     if not m:
-        return f"大模型研判({model})", tier.upper()
+        record_ai_usage_event(
+            db, user_id=user_id, agent_role="intel_funnel", engine_mode="量化规则视图", model_name="", status="FALLBACK", latency_ms=latency_ms
+        )
+        return "量化规则视图", "ENGINE_B", None, None
     try:
         parsed = json.loads(m.group(0))
     except Exception:
-        return f"大模型研判({model})", tier.upper()
+        record_ai_usage_event(
+            db, user_id=user_id, agent_role="intel_funnel", engine_mode="量化规则视图", model_name="", status="FALLBACK", latency_ms=latency_ms
+        )
+        return "量化规则视图", "ENGINE_B", None, None
 
     by_sym = {p["symbol"]: p for p in picks}
+    applied_cnt = 0
     for ref in parsed.get("refinements") or []:
         if not isinstance(ref, dict):
             continue
@@ -686,11 +690,30 @@ async def _optional_llm_refine_picks(
         new_sum = str(ref.get("summary") or "").strip()
         if new_sum:
             target["conviction_summary"] = new_sum[:580]
+            applied_cnt += 1
         extra_risk = str(ref.get("extra_risk") or "").strip()
         if extra_risk and extra_risk not in target["risk_counterpoints"]:
             target["risk_counterpoints"].insert(0, extra_risk[:200])
+            applied_cnt += 1
 
-    return f"大模型证据链研判({model})", tier.upper()
+    llm_title = str(parsed.get("brief_title") or "").strip()[:120] or None
+    llm_summary = str(parsed.get("brief_summary") or "").strip()[:600] or None
+    if applied_cnt == 0 and not llm_summary:
+        record_ai_usage_event(
+            db, user_id=user_id, agent_role="intel_funnel", engine_mode="量化规则视图", model_name="", status="FALLBACK", latency_ms=latency_ms
+        )
+        return "量化规则视图", "ENGINE_B", None, None
+
+    record_ai_usage_event(
+        db,
+        user_id=user_id,
+        agent_role="intel_funnel",
+        engine_mode=f"大模型({tier})",
+        model_name=model,
+        status="OK",
+        latency_ms=latency_ms,
+    )
+    return f"大模型证据链研判({model})", tier.upper(), llm_title, llm_summary
 
 
 async def run_hybrid_funnel(
@@ -748,7 +771,7 @@ async def run_hybrid_funnel(
     picks.sort(key=lambda p: (grade_order.get(p["grade"], 9), -float(p["composite_score"])))
     picks = picks[:max_picks]
 
-    engine_mode, resolved_tier = await _optional_llm_refine_picks(
+    engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
         db,
         picks,
         catalysts,
@@ -847,8 +870,8 @@ async def run_hybrid_funnel(
     a_cnt = sum(1 for p in picks if p["grade"] == "A")
     avoid_cnt = sum(1 for p in picks if p["grade"] == "AVOID")
     top_cat = catalysts[0]["title"] if catalysts else "全市场主线跟踪"
-    brief_title = f"{trade_date} 情报研判 · {top_cat[:28]}"
-    brief_summary = (
+    brief_title = llm_title or f"{trade_date} 情报研判 · {top_cat[:28]}"
+    brief_summary = llm_summary or (
         f"当日天时定调「{market_gate['emotion_stage']}」（{market_gate['index_regime']}，仓位硬顶 {market_gate['position_cap_pct']}%）。"
         f"共提炼 {len(catalysts)} 条主线催化，核验输出 S级 {s_cnt} 只、A级 {a_cnt} 只、排雷回避 {avoid_cnt} 只。"
     )

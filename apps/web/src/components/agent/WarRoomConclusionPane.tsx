@@ -123,7 +123,7 @@ export function WarRoomConclusionPane({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold hover:text-slate-950"
               >
                 <Star className="h-3.5 w-3.5" />
-                加AI精选自选
+                加精选自选
               </button>
               <button
                 type="button"
@@ -196,6 +196,15 @@ export function WarRoomConclusionPane({
                 <span className="rounded bg-subtle px-2 py-0.5 text-[11px] text-ink2">
                   {effectivePick.industry || "A股"}
                 </span>
+                <span
+                  className={`rounded px-2 py-0.5 text-[10.5px] font-medium ${
+                    stockVerdict?.engine_mode?.includes("大模型")
+                      ? "bg-optic/15 text-optic"
+                      : "bg-subtle text-ink2"
+                  }`}
+                >
+                  {stockVerdict?.engine_mode?.includes("大模型") ? "大模型研判" : "量化规则视图"}
+                </span>
               </div>
               <p className="text-xs leading-relaxed text-ink1">{effectivePick.conviction_summary}</p>
             </div>
@@ -227,7 +236,7 @@ export function WarRoomConclusionPane({
               className="inline-flex items-center gap-1.5 rounded-lg border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold transition-colors hover:bg-gold hover:text-slate-950 disabled:opacity-50"
             >
               <Star className="h-3.5 w-3.5" />
-              加AI精选自选
+              加精选自选
             </button>
             <button
               type="button"

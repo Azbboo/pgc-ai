@@ -38,6 +38,13 @@ const KIND_LABELS: Record<string, { text: string; cls: string }> = {
 };
 
 /** Clean renderer for Agent replies — turns ### headings & **bold** into crisp UI elements (zero raw Markdown markers). */
+function copilotSourceLabel(engine?: string): { text: string; isLlm: boolean } {
+  const clean = (engine || "").trim();
+  if (!clean) return { text: "量化规则视图", isLlm: false };
+  if (clean.includes("大模型")) return { text: "大模型双视角", isLlm: true };
+  return { text: "量化规则视图", isLlm: false };
+}
+
 function FormattedAgentText({ text }: { text: string }) {
   const lines = text.split("\n");
   const renderInline = (line: string) => {
@@ -126,7 +133,14 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
   const [ruleNote, setRuleNote] = useState("");
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
   const tradeDate = rollingDays[dayIdx]?.iso || "2026-11-27";
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+    };
+  }, []);
   const activeStockName =
     watchlistItems.find((w) => w.symbol === activeSymbol)?.name || activeSymbol.split(".")[0];
 
@@ -183,12 +197,16 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
     });
 
     try {
+      streamAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      streamAbortRef.current = ctrl;
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (accessToken) headers["Authorization"] = `Bearer ${accessToken}`;
       const resp = await fetch(`${API_BASE}/agents/diagnose/stream`, {
         method: "POST",
         headers,
         credentials: "include",
+        signal: ctrl.signal,
         body: JSON.stringify({ symbol: activeSymbol, question: q }),
       });
 
@@ -200,13 +218,13 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
         } catch {
           // ignore
         }
-        updateAgentMessage(replyId, detail);
+        updateAgentMessage(replyId, detail, "量化规则视图");
         return;
       }
 
       if (!resp.ok || !resp.body) {
         const res = await api.diagnoseStock(accessToken, activeSymbol, q);
-        updateAgentMessage(replyId, res.content);
+        updateAgentMessage(replyId, res.content, res.engine);
         return;
       }
 
@@ -214,6 +232,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
       const decoder = new TextDecoder("utf-8");
       let acc = "";
       let buf = "";
+      let streamEngine = "";
 
       while (true) {
         const { done, value } = await reader.read();
@@ -227,18 +246,25 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
           if (payload === "[DONE]") break;
           try {
             const parsed = JSON.parse(payload);
+            if (parsed.meta?.engine_mode) {
+              streamEngine = String(parsed.meta.engine_mode);
+              updateAgentMessage(replyId, acc || "...", streamEngine);
+            }
             if (parsed.delta) {
               acc += String(parsed.delta);
-              updateAgentMessage(replyId, acc);
+              updateAgentMessage(replyId, acc, streamEngine || undefined);
             }
           } catch {
             // ignore
           }
         }
       }
-    } catch {
-      updateAgentMessage(replyId, "诊股请求暂时中断，请稍后重试。");
+    } catch (err) {
+      if ((err as Error)?.name !== "AbortError") {
+        updateAgentMessage(replyId, "诊股请求暂时中断，请稍后重试。", "量化规则视图");
+      }
     } finally {
+      streamAbortRef.current = null;
       setStreaming(false);
     }
   };
@@ -267,6 +293,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
         agent: res.agent,
         role: "assistant",
         content: res.content,
+        engineMode: res.engine,
         ts,
       });
     } catch {
@@ -289,6 +316,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
         symbol: res.symbol,
         title: `${res.agent} · 异动快评`,
         content: res.content,
+        engineMode: res.engine,
         ts: new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }),
       });
     } catch {
@@ -402,7 +430,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
         <div className="flex min-h-0 flex-1 flex-col">
           {/* Lightweight War Room Deep-Link Strip */}
           <div className="flex items-center justify-between gap-2 border-b border-hairline bg-subtle/60 px-2.5 py-1.5 text-[10.5px]">
-            <span className="truncate text-ink2">多流派会诊 / 情报选股 / 待审批提案</span>
+            <span className="truncate text-ink2">双视角研判 / 情报选股 / 待审批提案</span>
             <Link
               href={`/agent?mode=advisor${activeSymbol ? `&symbol=${encodeURIComponent(activeSymbol)}` : ""}`}
               className="shrink-0 rounded border border-optic/40 bg-optic/10 px-2 py-0.5 font-semibold text-optic hover:bg-optic hover:text-slate-950"
@@ -414,12 +442,23 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
           {/* Pinned Live Sentinel Card */}
           {sentinelPushes.length > 0 && (
             <div className="border-b border-hairline bg-gold/8 p-2.5 text-[11px]">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-1.5">
                 <span className="flex items-center gap-1 font-semibold text-gold">
                   <Sparkles className="h-3 w-3" />
                   {sentinelPushes[0].title}
                 </span>
-                <span className="font-mono-num text-[10px] text-ink2">{sentinelPushes[0].ts}</span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[9.5px] font-medium ${
+                      copilotSourceLabel(sentinelPushes[0].engineMode).isLlm
+                        ? "bg-optic/15 text-optic"
+                        : "bg-panel text-ink2"
+                    }`}
+                  >
+                    {copilotSourceLabel(sentinelPushes[0].engineMode).text}
+                  </span>
+                  <span className="font-mono-num text-[10px] text-ink2">{sentinelPushes[0].ts}</span>
+                </div>
               </div>
               <p className="mt-1 whitespace-pre-line leading-relaxed text-ink1">
                 {sentinelPushes[0].content}
@@ -451,10 +490,23 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
                   }`}
                 >
                   <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] text-ink2">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-optic">
-                      {!isUser && <span className="h-1.5 w-1.5 rounded-full bg-optic" />}
-                      {msg.agent}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-optic">
+                        {!isUser && <span className="h-1.5 w-1.5 rounded-full bg-optic" />}
+                        {msg.agent}
+                      </span>
+                      {!isUser && msg.id !== "welcome-agent" && !msg.id.startsWith("welcome-agent-") && (
+                        <span
+                          className={`rounded px-1 py-0.5 text-[9px] font-medium ${
+                            copilotSourceLabel(msg.engineMode).isLlm
+                              ? "bg-optic/15 text-optic"
+                              : "bg-subtle text-ink2"
+                          }`}
+                        >
+                          {copilotSourceLabel(msg.engineMode).text}
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1.5">
                       {!isUser && msg.content.trim().length > 0 && (
                         <button

@@ -111,7 +111,7 @@ async def diagnose_stock(
 ) -> dict[str, Any]:
     enforce_copilot_quota(request, user, settings, db=db, agent_role="analyst", symbol=body.symbol)
     uid = user.user_id if user else ""
-    return await run_stock_analyst(db, uid, body.symbol, body.question)
+    return await run_stock_analyst(db, uid, body.symbol, body.question, settings=settings)
 
 
 @router.post("/diagnose/stream")
@@ -125,7 +125,7 @@ async def diagnose_stock_stream(
     enforce_copilot_quota(request, user, settings, db=db, agent_role="analyst", symbol=body.symbol)
     uid = user.user_id if user else ""
     return StreamingResponse(
-        stream_stock_analyst(db, uid, body.symbol, body.question),
+        stream_stock_analyst(db, uid, body.symbol, body.question, settings=settings),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -141,7 +141,7 @@ async def sentinel_brief(
 ) -> dict[str, Any]:
     enforce_copilot_quota(request, user, settings, db=db, agent_role="sentinel", symbol=body.symbol or "")
     uid = user.user_id if user else ""
-    return await run_sentinel_brief(db, uid, body.symbol, body.event_text)
+    return await run_sentinel_brief(db, uid, body.symbol, body.event_text, settings=settings)
 
 
 @router.post("/daily-review")
@@ -154,7 +154,7 @@ async def daily_review(
 ) -> dict[str, Any]:
     enforce_copilot_quota(request, user, settings, db=db, agent_role="reviewer", symbol="")
     uid = user.user_id if user else ""
-    return await run_daily_reviewer(db, uid, trade_date=trade_date)
+    return await run_daily_reviewer(db, uid, trade_date=trade_date, settings=settings)
 
 
 @router.get("/history")

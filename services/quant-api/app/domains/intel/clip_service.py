@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import time
 import uuid
 from datetime import UTC, date, datetime
@@ -56,7 +57,8 @@ async def parse_and_save_clip(
         td_obj = date.fromisoformat(td_iso)
 
     t0 = time.perf_counter()
-    llm_parsed, vision_note = await _call_multimodal_llm(clean_text, clean_img, settings)
+    llm_kwargs = {"db": db} if "db" in inspect.signature(_call_multimodal_llm).parameters else {}
+    llm_parsed, vision_note = await _call_multimodal_llm(clean_text, clean_img, settings, **llm_kwargs)
 
     mentions_map: dict[str, dict[str, Any]] = {}
     parse_engine = "视觉大模型" if (llm_parsed and clean_img) else ("大模型拆解" if llm_parsed else "本地量化词典引擎")

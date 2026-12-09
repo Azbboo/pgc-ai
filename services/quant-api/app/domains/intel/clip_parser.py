@@ -89,9 +89,11 @@ async def _call_multimodal_llm(
     raw_text: str,
     image_base64: str | None,
     settings: Settings | None = None,
+    *,
+    db: DuckDBClient | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
     """Call OpenAI-compatible LLM (text or vision). Returns (parsed_dict, status_note)."""
-    base_url, model, api_key = _resolve_llm_effective(settings)
+    base_url, model, api_key = _resolve_llm_effective(settings, db=db)
     if not api_key:
         if image_base64:
             return None, "当前未配置大模型密钥，无法直接识图；请在右上角「设置」中填入支持看图的大模型配置，或同时粘贴文字内容。"

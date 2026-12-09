@@ -203,7 +203,7 @@ export function StockQuickViewModal() {
     try {
       const pool = await api.addResearchPool(accessToken, [sym], `${backLabel}快览加入`);
       setResearchPool(pool);
-      pushToast({ title: `已加入研究池并 AI 评级：${kdata?.name || sym}`, tone: "success" });
+      pushToast({ title: `已加入研究池并完成量化风控评级：${kdata?.name || sym}`, tone: "success" });
     } catch (err) {
       pushToast({ title: "入池失败", description: String(err), tone: "danger" });
     } finally {

@@ -47,7 +47,7 @@ export function StrategyEvolutionLabSection({
         <div className="flex flex-wrap items-center gap-2">
           <Sparkles className="h-4 w-4 text-gold" />
           <span className="font-bold text-ink1">
-            AI 选股进化实验室（历史 A/B 实测提案 · 影子赛马 · 版本记录）
+            策略进化实验室（历史 A/B 实测提案 · 影子赛马 · 版本记录）
           </span>
           {pendingProposals.length > 0 && (
             <span className="font-mono-num rounded bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up">

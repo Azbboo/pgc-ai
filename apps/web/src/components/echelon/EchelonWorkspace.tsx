@@ -51,7 +51,7 @@ export function EchelonWorkspace() {
       if (!sopPicks.includes(clean)) {
         setSopFields({ sopPicks: [...sopPicks, clean] });
       }
-      pushToast({ title: `已加入「明日作战池」并完成 AI 评级：${name}`, tone: "success" });
+      pushToast({ title: `已加入「明日作战池」并完成量化风控评级：${name}`, tone: "success" });
     } catch (err) {
       pushToast({ title: "入池失败", description: String(err), tone: "danger" });
     }

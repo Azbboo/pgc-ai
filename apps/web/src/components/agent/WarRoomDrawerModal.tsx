@@ -388,7 +388,7 @@ export function WarRoomDrawerModal({
                       }
                       className="accent-optic"
                     />
-                    自动写入选股作战池「AI待审」区
+                    自动写入选股作战池「待审计划」区
                   </label>
                   <label className="flex items-center gap-2 pl-5 text-xs text-ink2">
                     <input

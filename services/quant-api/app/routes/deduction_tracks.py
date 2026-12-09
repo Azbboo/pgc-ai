@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
+from app.config import Settings, get_settings
+from app.domains.copilot.service import enforce_copilot_quota
 from app.domains.review.panoramic.ai_track_factory import generate_dynamic_track_draft
 from app.domains.review.panoramic.anatomy_service import build_hardware_anatomy_payload
 from app.domains.review.panoramic.custom_tracks_store import (
@@ -53,10 +55,13 @@ def get_review_hardware_anatomy(
 @router.post("/review/panoramic-tracks/generate")
 async def generate_panoramic_track(
     body: PanoramicTrackGenerateRequest,
+    request: Request,
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """AI + Live-Verified A-Share Concept Track Factory (with deterministic offline quant fallback)."""
+    enforce_copilot_quota(request, user, settings, db=db, agent_role="atlas_factory", symbol=body.concept_name)
     return await generate_dynamic_track_draft(
         db,
         user.user_id,
@@ -64,6 +69,7 @@ async def generate_panoramic_track(
         catalyst_note=body.catalyst_note,
         preferred_kind=body.preferred_kind,
         trade_date=body.trade_date,
+        settings=settings,
     )
 
 

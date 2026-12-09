@@ -159,7 +159,7 @@ export function WarRoomChatPane({
 
         <div className="flex items-center gap-2">
           <label
-            title="开启后同时从情绪周期、龙头接力与趋势风控多角度拆解分歧"
+            title="开启后同时从多头进攻赔率与冷血风控排雷双视角深度拆解分歧"
             className="inline-flex cursor-pointer items-center gap-1 text-[10.5px] text-ink2 hover:text-ink1"
           >
             <input
@@ -168,7 +168,7 @@ export function WarRoomChatPane({
               onChange={(e) => onToggleDeepConsult(e.target.checked)}
               className="accent-optic"
             />
-            多派会诊
+            双视角研判
           </label>
           {turns.length > 0 && !streaming && (
             <button
@@ -248,7 +248,7 @@ export function WarRoomChatPane({
                         <span className="truncate font-medium text-ink1">
                           {turn.isStreaming
                             ? turn.statusLabel || "正在核验实时量价与盘面风控..."
-                            : `已完成 ${toolCount} 项盘面核验${personaCount > 0 ? ` · ${personaCount} 派观点会诊` : ""}`}
+                            : `已完成 ${toolCount} 项盘面核验${personaCount > 0 ? " · 多空双视角核验" : ""}`}
                         </span>
                       </span>
                       {hasEvidence && (
@@ -308,6 +308,38 @@ export function WarRoomChatPane({
                   </div>
                 ) : (
                   <div className="text-[11px] text-ink2">已中断本次生成。</div>
+                )}
+
+                {/* 4-Element Dual-Perspective Verdict Card */}
+                {!turn.isStreaming && turn.verdictCard && (
+                  <div className="grid grid-cols-1 gap-1.5 rounded-lg border border-hairline bg-subtle/45 p-2.5 text-[11px] sm:grid-cols-2">
+                    <div>
+                      <span className="font-semibold text-ink2">立场判定：</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          turn.verdictCard.stance === "做"
+                            ? "bg-up/15 text-up"
+                            : turn.verdictCard.stance === "回避"
+                            ? "bg-down/15 text-down"
+                            : "bg-gold/15 text-gold"
+                        }`}
+                      >
+                        {turn.verdictCard.stance}
+                      </span>
+                    </div>
+                    <div className="text-ink1">
+                      <span className="font-semibold text-optic">触发价位：</span>
+                      {turn.verdictCard.trigger_zone}
+                    </div>
+                    <div className="text-ink1">
+                      <span className="font-semibold text-down">失效证伪：</span>
+                      {turn.verdictCard.invalidation_rule}
+                    </div>
+                    <div className="text-ink2">
+                      <span className="font-semibold text-purpleWarn">反方风险：</span>
+                      {turn.verdictCard.bear_risk}
+                    </div>
+                  </div>
                 )}
 
                 {turn.stopped && (
@@ -429,7 +461,15 @@ export function WarRoomChatPane({
                 {/* Footer Actions (Copy) */}
                 {!turn.isStreaming && turn.text && (
                   <div className="flex items-center justify-between border-t border-hairline/50 pt-1.5 text-[10px] text-ink2">
-                    <span>{turn.engineMode ? `来源：${turn.engineMode}` : "实时盘面核验结论"}</span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-medium ${
+                        turn.engineMode?.includes("大模型")
+                          ? "bg-optic/12 text-optic"
+                          : "bg-subtle text-ink2"
+                      }`}
+                    >
+                      {turn.engineMode?.includes("大模型") ? "来源：大模型双视角" : "来源：量化规则视图"}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {

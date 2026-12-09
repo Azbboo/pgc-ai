@@ -16,6 +16,13 @@ export interface ChatToolStep {
   ok: boolean;
 }
 
+export interface StructuredVerdictCard {
+  stance: string;
+  trigger_zone: string;
+  invalidation_rule: string;
+  bear_risk: string;
+}
+
 export interface WarRoomChatTurn {
   id: string;
   role: "user" | "advisor";
@@ -24,6 +31,7 @@ export interface WarRoomChatTurn {
   stopped?: boolean;
   statusLabel?: string;
   engineMode?: string;
+  verdictCard?: StructuredVerdictCard;
   tools?: ChatToolStep[];
   personas?: PersonaViewCard[];
   picks?: AgentPickItem[];

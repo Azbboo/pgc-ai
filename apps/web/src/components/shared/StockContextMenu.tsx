@@ -111,7 +111,7 @@ export function StockContextMenu() {
       if (!sopPicks.includes(sym)) {
         setSopFields({ sopPicks: [...sopPicks, sym] });
       }
-      pushToast({ title: `已加入统一明日作战池并完成 AI 评级：${name}`, tone: "success" });
+      pushToast({ title: `已加入统一明日作战池并完成量化风控评级：${name}`, tone: "success" });
     } catch (err) {
       pushToast({ title: "入池失败", description: String(err), tone: "danger" });
     }
@@ -207,7 +207,7 @@ export function StockContextMenu() {
           className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink1 hover:bg-subtle"
         >
           <FolderPlus className="h-3.5 w-3.5 text-optic" />
-          加入研究池并 AI 评级
+          加入研究池并量化风控评级
         </button>
         <button
           type="button"

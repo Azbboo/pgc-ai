@@ -145,9 +145,19 @@ export function useWarRoomAdvisor({
               onNewProposal(prop);
             } else if (pkt.event === "done") {
               const engine = String(pkt.data.engine_mode ?? "");
+              const rawCard = pkt.data.verdict_card as Record<string, unknown> | undefined;
+              const verdictCard =
+                rawCard && typeof rawCard === "object"
+                  ? {
+                      stance: String(rawCard.stance ?? "观望"),
+                      trigger_zone: String(rawCard.trigger_zone ?? ""),
+                      invalidation_rule: String(rawCard.invalidation_rule ?? ""),
+                      bear_risk: String(rawCard.bear_risk ?? ""),
+                    }
+                  : undefined;
               setTurns((prev) =>
                 prev.map((t) =>
-                  t.id === advId ? { ...t, isStreaming: false, engineMode: engine } : t
+                  t.id === advId ? { ...t, isStreaming: false, engineMode: engine, verdictCard } : t
                 )
               );
             }

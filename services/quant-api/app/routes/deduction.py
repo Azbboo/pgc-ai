@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
 from app.domains.audit.logger import extract_client_context, write_audit_log
+from app.domains.copilot.service import enforce_copilot_quota
 from app.domains.review.auction_service import (
     compute_live_auction_factors,
     evaluate_auction_scenario,
@@ -79,16 +80,20 @@ class DiffusionDeepDiveRequest(BaseModel):
 @router.post("/review/diffusion-ai-deepdive")
 async def review_diffusion_ai_deepdive(
     body: DiffusionDeepDiveRequest,
+    request: Request,
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Optional AI deep-dive explaining mainline -> sub-segment diffusion & low-position ambush rules."""
+    enforce_copilot_quota(request, user, settings, db=db, agent_role="reviewer", symbol=body.theme_name)
     return await run_diffusion_ai_deepdive(
         db,
         user.user_id,
         theme_name=body.theme_name,
         trade_date=body.trade_date,
         lens=body.lens,
+        settings=settings,
     )
 
 

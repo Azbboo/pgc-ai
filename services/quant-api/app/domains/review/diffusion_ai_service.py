@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.domains.audit.logger import write_audit_log
+from app.domains.market.emotion_service import get_latest_market_emotion
 from app.services.agent_service import (
     SYSTEM_TRADER_PROMPT,
     _call_openai_compat_llm,
@@ -104,16 +106,50 @@ async def run_diffusion_ai_deepdive(
             stocks_by_branch.setdefault(lnk["branch_id"], []).append(stk)
 
     fallback = _build_quant_deepdive_fallback(target_parent, p_branches, stocks_by_branch)
+    emo = get_latest_market_emotion(db, trade_date=panoramic.get("trade_date") or None)
+    facts_payload = {
+        "trade_date": panoramic.get("trade_date", ""),
+        "emotion": {
+            "stage": emo.get("stage_label") or emo.get("emotion_stage") or "",
+            "temp": emo.get("emotion_score", 50),
+            "regime": emo.get("index_regime", "NEUTRAL"),
+        },
+        "parent_theme": {
+            "label": target_parent.get("label"),
+            "tier": target_parent.get("tier_tag"),
+            "cum_5d_pct": target_parent.get("cum_5d_pct"),
+            "catalyst": target_parent.get("catalyst_reason") or "",
+        },
+        "branches": [
+            {
+                "label": b.get("label"),
+                "stage_key": b.get("stage_key"),
+                "cum_5d_pct": b.get("cum_5d_pct"),
+                "stocks": [
+                    {
+                        "name": s.get("label"),
+                        "symbol": s.get("symbol"),
+                        "pct_chg": s.get("pct_chg"),
+                        "cum_5d_pct": s.get("cum_5d_pct"),
+                        "role": s.get("role_label"),
+                    }
+                    for s in (stocks_by_branch.get(b["id"]) or [])[:4]
+                ],
+            }
+            for b in p_branches[:8]
+        ],
+    }
     user_prompt = (
-        "请你以实战派游资产业链研究口吻，基于以下真实主线扩散数据，提炼一份精炼的《细分扩散与低位埋伏路线》：\n"
-        "要求：1) 指出为什么资金会从母主线外溢到这些细分；2) 明确给出明日 09:25 观察锚标和埋伏低吸条件；3) 严禁编造数据外不存在的股票代码；4) 全文控制在 350 字以内。\n\n"
-        f"{fallback}"
+        "请你以实战派游资产业链研究口吻，直接基于以下结构化客观盘面事实 JSON 推理输出《细分扩散与低位埋伏路线》（禁止套话，控制 380 字以内）。\n"
+        "必须包含 4 个硬核要素：1) 明确立场（做 / 观望 / 回避）与扩散主因；2) 量化锚定观察锚标与 09:25 竞价/回踩触发价位条件；"
+        "3) 失效证伪条件；4) 反方高潮/退潮风险理由。严禁编造数据外不存在的股票代码：\n"
+        f"{json.dumps(facts_payload, ensure_ascii=False)}"
     )
 
     try:
-        llm_reply = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, cfg)
+        llm_reply = await _call_openai_compat_llm(SYSTEM_TRADER_PROMPT, user_prompt, cfg, db=db)
         content = llm_reply or fallback
-        engine = "大模型" if llm_reply else "游资量化引擎"
+        engine = "大模型" if llm_reply else "量化规则视图"
         write_audit_log(
             db,
             category="user_action",
@@ -132,5 +168,5 @@ async def run_diffusion_ai_deepdive(
             "content": content,
         }
     except Exception:
-        _record_agent_usage(db, user_id, "reviewer", target_parent["label"], "游资量化引擎", "ERROR", t0, cfg)
+        _record_agent_usage(db, user_id, "reviewer", target_parent["label"], "量化规则视图", "ERROR", t0, cfg)
         raise

@@ -16,7 +16,11 @@ from fastapi import HTTPException
 from app.config import Settings, get_settings
 from app.domains.admin.ai_usage_service import record_ai_usage_event
 from app.domains.audit.logger import write_audit_log
-from app.domains.copilot.us_options_context import build_us_options_context
+from app.domains.copilot.us_options_context import (
+    build_us_options_context,
+    format_us_analyze_prompt_context,
+    format_us_draft_prompt_context,
+)
 from app.domains.us_options.market_service import get_us_option_chain
 from app.domains.us_options.schemas import OptionStrategyDraft, OptionStrategyLegDraft
 from app.engines.us_options.flow_detector import parse_occ_symbol
@@ -27,7 +31,7 @@ from app.storage.duckdb_client import DuckDBClient
 from app.storage.us_duckdb_client import UsDuckDBClient
 from app.utils.math_safe import safe_float
 
-_FORBIDDEN_WORDS = ("duckdb", "redis", "jwt", "api", "json", "websocket", "polygon", "massive", "opra", "工程")
+_FORBIDDEN_ASCII_RE = re.compile(r"\b(?:duckdb|redis|jwt|api|json|websocket|polygon|massive|opra)\b", re.IGNORECASE)
 _SYSTEM_US_OPTIONS_PROMPT = (
     "你是专业的中文美股期权量化交易副驾驶，精通 GEX 伽马结构、Zero Gamma 翻转位、Max Pain、IVR 波动率分位与期权组合风控。"
     "请全部使用中文交易员自然语言与通用期权简称（Call/Put、IV/IVR、Delta/Gamma/Theta/Vega、OI、GEX、0DTE、Max Pain、ITM/ATM/OTM），"
@@ -37,8 +41,7 @@ _BUDGET_RE = re.compile(r"(?:<=|不超过|最多|小于)\s*\$?\s*(\d+(?:\.\d+)?)
 
 
 def _contains_forbidden_terms(text: str) -> bool:
-    low = text.lower()
-    return any(w in low for w in _FORBIDDEN_WORDS)
+    return bool(_FORBIDDEN_ASCII_RE.search(text) or ("工程" in text))
 
 
 def _draft_has_forbidden_terms(candidate: OptionStrategyDraft) -> bool:
@@ -73,9 +76,11 @@ async def _call_llm_json(
     system_prompt: str,
     user_prompt: str,
     settings: Settings | None = None,
+    *,
+    db: DuckDBClient | None = None,
 ) -> str | None:
     """Call OpenAI-compatible Chat Completions endpoint cleanly; returns raw string or None."""
-    base_url, model, api_key = _resolve_llm_effective(settings)
+    base_url, model, api_key = _resolve_llm_effective(settings, db=db)
     if not api_key:
         return None
     url = f"{base_url}/chat/completions"
@@ -330,13 +335,11 @@ async def run_us_copilot_analyze(
 
         user_prompt = (
             f"当前标的上下文（仅作客观锚定）：\n"
-            f"- 标的：{sym}（现价 {ctx['spot_price']:.2f}，涨跌幅 {ctx['pct_chg']:+.2f}%）\n"
-            f"- 252日 IVR：{ctx['ivr']:.1f}%\n"
-            f"- GEX 结构：Call Wall={ctx['call_wall']}, Put Wall={ctx['put_wall']}, Zero Gamma={ctx['zero_gamma_flip']}, Max Pain={ctx['max_pain']}\n"
+            f"{format_us_analyze_prompt_context(ctx)}\n"
             f"用户提问：{question}\n"
-            f"请输出结构清晰、简洁实战的中文期权结构分析与风控提醒："
+            f"请输出结构清晰、简洁实战的中文期权结构分析（明确立场/执行区间/失效条件/GEX与隐波风险）："
         )
-        llm_reply = await _call_llm_json(_SYSTEM_US_OPTIONS_PROMPT, user_prompt, cfg)
+        llm_reply = await _call_llm_json(_SYSTEM_US_OPTIONS_PROMPT, user_prompt, cfg, db=db)
         if llm_reply and not _contains_forbidden_terms(llm_reply):
             analysis = llm_reply
             engine_mode = "大模型"
@@ -404,18 +407,16 @@ async def run_us_copilot_strategy_draft(
         draft: OptionStrategyDraft | None = None
         engine_mode = "内置量化策略引擎"
 
-        sample_calls = [str(c["occ_symbol"]) for c in (chain.get("calls") or [])[:3]]
-        sample_puts = [str(p["occ_symbol"]) for p in (chain.get("puts") or [])[:3]]
         draft_prompt = (
             f"请为 {sym}（现价 {ctx['spot_price']}，到期日 {chain['expiration']}）根据需求「{prompt}」"
             f"仅输出一个严格合法的 OptionStrategyDraft 结构对象（不要 Markdown 围栏），必填字段："
             f"draft_id, underlying, underlying_symbol, spot_price, strategy_name, strategy_type, market_view, "
             f"max_loss_usd, max_loss_estimate, max_profit_usd, breakevens, rationale, risk_warnings(字符串数组), "
             f"legs(至少1腿，含 occ_symbol, option_symbol, underlying, option_type(call/put), side(BUY/SELL), "
-            f"strike, expiration, dte, quantity, contracts, entry_price, ref_price, iv)。"
-            f"参考合约：Call={sample_calls}，Put={sample_puts}。"
+            f"strike, expiration, dte, quantity, contracts, entry_price, ref_price, iv)。\n"
+            f"{format_us_draft_prompt_context(ctx, chain, budget)}"
         )
-        raw_llm = await _call_llm_json(_SYSTEM_US_OPTIONS_PROMPT, draft_prompt, cfg)
+        raw_llm = await _call_llm_json(_SYSTEM_US_OPTIONS_PROMPT, draft_prompt, cfg, db=db)
         if raw_llm:
             try:
                 parsed = json.loads(_strip_code_fence(raw_llm))

@@ -117,3 +117,58 @@ def build_us_options_context(
         "delay_minutes": int(quote.get("delay_minutes", 15)),
         "source_mode": str(quote.get("source_mode") or "starter_delayed"),
     }
+
+
+def format_us_analyze_prompt_context(ctx: dict[str, Any]) -> str:
+    """Format full US options GEX walls, total_net_gex, expirations & 30m flow for copilot prompts."""
+    sym = ctx["underlying"]
+    exps = ", ".join(f"{e.get('expiration')}({e.get('dte')}DTE)" for e in (ctx.get("expirations") or [])[:3]) or "无"
+    flows = ctx.get("recent_flow_30m") or []
+    flow_lines = (
+        "; ".join(
+            f"{str(f.get('option_type', '')).upper()} ${f.get('strike')}({f.get('expiration')}) "
+            f"名义${safe_float(f.get('notional_usd'), 0.0) / 1e3:.1f}k [{f.get('side_sentiment')}/{f.get('flow_tag')}]"
+            for f in flows[:6]
+        )
+        or "近30分钟无大额异动"
+    )
+    return (
+        f"- 标的：{sym}（现价 {ctx['spot_price']:.2f}，涨跌幅 {ctx['pct_chg']:+.2f}%）\n"
+        f"- 252日 IVR：{ctx['ivr']:.1f}% · 最近到期：{exps}\n"
+        f"- GEX 结构：Call Wall={ctx.get('call_wall')}, Put Wall={ctx.get('put_wall')}, "
+        f"Zero Gamma={ctx.get('zero_gamma_flip')}, Max Pain={ctx.get('max_pain')}, Total Net GEX={ctx.get('total_net_gex')}\n"
+        f"- 近30分钟异动流水：{flow_lines}"
+    )
+
+
+def format_us_draft_prompt_context(ctx: dict[str, Any], chain: dict[str, Any], budget: float | None) -> str:
+    """Format ATM-proximate calls/puts with full pricing/IV/Greeks/OI & GEX context for draft prompt."""
+    spot = safe_float(ctx.get("spot_price"), 0.0)
+    budget_txt = f"${budget:.0f}" if budget is not None else "自适应控仓"
+
+    def _pick_atm(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        ordered = sorted(rows, key=lambda r: abs(safe_float(r.get("strike"), 0.0) - spot))
+        return [
+            {
+                "occ_symbol": str(r.get("occ_symbol") or ""),
+                "strike": r.get("strike"),
+                "bid": r.get("bid"),
+                "ask": r.get("ask"),
+                "mid": r.get("mid"),
+                "iv": r.get("implied_volatility") or r.get("iv"),
+                "delta": r.get("delta"),
+                "gamma": r.get("gamma"),
+                "theta": r.get("theta"),
+                "vega": r.get("vega"),
+                "volume": r.get("volume"),
+                "open_interest": r.get("open_interest"),
+            }
+            for r in ordered[:5]
+        ]
+
+    return (
+        f"风险预算上限={budget_txt}；252日IVR={ctx.get('ivr', 0.0):.1f}%；"
+        f"Call Wall={ctx.get('call_wall')}，Put Wall={ctx.get('put_wall')}，Zero Gamma={ctx.get('zero_gamma_flip')}，Total Net GEX={ctx.get('total_net_gex')}。\n"
+        f"近平值看涨合约明细：{ _pick_atm(chain.get('calls') or []) }\n"
+        f"近平值看跌合约明细：{ _pick_atm(chain.get('puts') or []) }"
+    )

@@ -318,7 +318,7 @@ export function AuthHeroColumn() {
           </div>
           <div className="rounded-lg border border-hairline bg-panel/75 p-3">
             <Sparkles className="mb-1.5 h-4 w-4 text-optic" />
-            <div className="text-xs font-bold text-ink1">首板选股与 AI 分级</div>
+            <div className="text-xs font-bold text-ink1">首板选股与风控分级</div>
             <p className="mt-1 text-[11px] leading-snug text-ink2">
               放量启动、早盘首板、缩量回踩自动筛查，大白话讲清值不值得盯
             </p>

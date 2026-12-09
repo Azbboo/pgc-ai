@@ -256,7 +256,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
       setResearchPool(pool);
       const hit = pool.find((x) => x.symbol === symKey);
       pushToast({
-        title: `已入池并完成 AI 评级：${kdata?.name || symKey}`,
+        title: `已入池并完成量化风控评级：${kdata?.name || symKey}`,
         description: hit ? `${hit.ai_summary.grade_label} · ${hit.pattern_label}` : "可在「选股入池」页查看详解",
         tone: "success",
       });

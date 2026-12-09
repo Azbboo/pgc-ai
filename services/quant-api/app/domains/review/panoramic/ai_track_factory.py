@@ -26,7 +26,11 @@ from app.domains.review.panoramic.custom_tracks_store import (
 from app.domains.review.panoramic.diffusion_taxonomy import is_noise_sub_theme
 from app.domains.review.panoramic.helpers import _panoramic_cache, _panoramic_cache_lock
 from app.infra.redis_client import get_redis_runtime
-from app.services.agent_service import _call_openai_compat_llm, _record_agent_usage
+from app.services.agent_service import (
+    _call_openai_compat_llm,
+    _record_agent_usage,
+    _resolve_llm_effective,
+)
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -473,8 +477,9 @@ async def generate_dynamic_track_draft(
     engine = "本地量化引擎"
     discarded_names: list[str] = []
     draft: dict[str, Any] | None = None
+    _base_url, resolved_model, resolved_key = _resolve_llm_effective(cfg, db=db)
 
-    if cfg.llm_api_key.get_secret_value().strip():
+    if resolved_key:
         gt_lines = [
             f"- {r['name']}({r['symbol']}) 行业:{r.get('industry') or 'A股'} 今日:{safe_float(r.get('pct_chg')):+.2f}% 成交:{safe_float(r.get('amount_yi')):.1f}亿"
             for r in ground_truth[:28]
@@ -497,7 +502,7 @@ async def generate_dynamic_track_draft(
                 else "请挑选你高度确信的真实 A 股上市标的（准确填写简称与代码），系统将逐只向实盘标的库反查验真。"
             )
         )
-        raw_reply = await _call_openai_compat_llm(_FACTORY_SYSTEM_PROMPT, user_prompt, cfg)
+        raw_reply = await _call_openai_compat_llm(_FACTORY_SYSTEM_PROMPT, user_prompt, cfg, db=db)
         if raw_reply:
             parsed = _extract_json_object(raw_reply)
             if parsed and isinstance(parsed.get("parts"), list) and parsed["parts"]:
@@ -513,13 +518,13 @@ async def generate_dynamic_track_draft(
                 if total_verified >= 3:
                     draft = cleaned
                     discarded_names = disc
-                    engine = f"大模型 ({cfg.llm_model})"
+                    engine = f"大模型 ({resolved_model})"
                     _record_agent_usage(
                         db,
                         user_id,
                         "atlas_factory",
                         clean_concept,
-                        engine,
+                        "大模型",
                         "OK",
                         t0,
                         cfg,

@@ -439,7 +439,7 @@ async def publish_admin_public_clip(
         raise ValueError("剪报正文过短，请先粘贴有效的观点内容。")
 
     td_iso = (trade_date or _latest_db_trade_date(db, settings) or datetime.now(CN_TZ).date().isoformat())[:10]
-    llm_parsed, _ = await _call_multimodal_llm(clean_text, None, settings)
+    llm_parsed, _ = await _call_multimodal_llm(clean_text, None, settings, db=db)
     mentions: list[dict[str, Any]] = []
 
     if llm_parsed and isinstance(llm_parsed.get("mentions"), list):

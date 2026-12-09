@@ -196,6 +196,7 @@ export interface SentinelPushItem {
   symbol: string;
   title: string;
   content: string;
+  engineMode?: string;
   ts: string;
 }
 
@@ -217,6 +218,7 @@ export interface AgentChatMessage {
   role: "user" | "assistant";
   symbol?: string;
   content: string;
+  engineMode?: string;
   ts: string;
 }
 

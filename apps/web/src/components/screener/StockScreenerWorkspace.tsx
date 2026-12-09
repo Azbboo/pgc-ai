@@ -202,7 +202,7 @@ export function StockScreenerWorkspace() {
       setSopFields({ sopPicks: merged });
       setSelectedSyms([]);
       pushToast({
-        title: `已加入「明日作战池」并完成 AI 分级 (${symbols.length} 只)`,
+        title: `已加入「明日作战池」并完成量化风控评级 (${symbols.length} 只)`,
         description: "已同步至盘后明日计划，点「同步盯盘」可一键挂低吸与止损提醒",
         tone: "success",
       });
@@ -381,7 +381,7 @@ export function StockScreenerWorkspace() {
             },
             {
               key: "evolution",
-              label: "战绩验真与 AI 进化",
+              label: "战绩验真与策略进化",
               icon: <Trophy className="h-3.5 w-3.5 text-gold" />,
               badge: (arena?.pending_proposals ?? 0) > 0 ? arena!.pending_proposals : null,
               tone: "gold",
@@ -565,7 +565,7 @@ export function StockScreenerWorkspace() {
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       {analyzing
-                        ? "AI 分级中..."
+                        ? "规则分级中..."
                         : selectedSyms.length > 0
                         ? `批量加入明日作战 (${selectedSyms.length})`
                         : "勾选加入明日作战"}

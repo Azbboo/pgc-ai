@@ -105,7 +105,7 @@ export function StrategyEvolutionPanel({
       await loadAll();
       onEvolutionChanged?.();
       pushToast({
-        title: "选股次日验真与 AI 进化复盘已完成",
+        title: "选股次日验真与策略进化复盘已完成",
         description: `已刷新 ${res.evolution.history_days} 日历史账本，生成 ${res.evolution.pending_count} 项可验证进化提案`,
         tone: "success",
       });

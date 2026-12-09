@@ -23,10 +23,8 @@ from app.domains.admin.ai_usage_service import record_ai_usage_event
 from app.domains.intel.baseline_seed import _latest_db_trade_date
 from app.domains.trading_agent.collector_service import collect_multilayer_intel
 from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
-from app.domains.trading_agent.personas_loader import (
-    evaluate_hard_risk_gate,
-    get_persona_map,
-)
+from app.domains.trading_agent.personas_loader import evaluate_hard_risk_gate
+from app.domains.trading_agent.playbook_loader import format_playbooks_prompt_block
 from app.domains.trading_agent.tool_registry import (
     TOOL_DISPLAY_LABELS,
     create_validated_proposal,
@@ -103,61 +101,156 @@ def _build_persona_debate_views(
     *,
     deep_consult: bool = False,
 ) -> list[dict[str, Any]]:
-    """Build Layer-3 conditional multi-persona consultation cards."""
-    pmap = get_persona_map()
-    primary_ids = [
-        str(pid).split("(")[0]
-        for pid in (market_gate.get("primary_personas") or ["emotion_cycle", "catalyst_logic"])
-    ]
-    chosen_ids = list(dict.fromkeys(primary_ids))
-    if deep_consult or len(chosen_ids) < 2:
-        for extra in ("emotion_cycle", "leader_relay", "dip_anti_nuke", "capacity_trend", "catalyst_logic"):
-            if extra not in chosen_ids:
-                chosen_ids.append(extra)
-            if len(chosen_ids) >= (3 if deep_consult else 2):
-                break
+    """Build grounded Dual-Perspective Hard-Core Debate Views (Attack vs Cold-Blooded Risk)."""
+    stage = str(market_gate.get("emotion_stage") or "混沌")
+    cap = int(market_gate.get("position_cap_pct") or 30)
+    allow_buy = bool(market_gate.get("allow_new_buy", True))
+    vetoes = list(market_gate.get("hard_vetoes") or [])
 
-    views: list[dict[str, Any]] = []
-    stage = market_gate.get("emotion_stage", "混沌")
-    cap = market_gate.get("position_cap_pct", 30)
-    sym_label = (
-        f"{stock_dossier.get('name', '')}({stock_dossier.get('symbol', '').split('.')[0]})"
-        if stock_dossier and stock_dossier.get("name")
-        else "当前盘面"
-    )
-
-    for pid in chosen_ids[:3]:
-        p = pmap.get(pid)
-        if not p:
-            continue
-        stance = "防守控仓" if not market_gate.get("allow_new_buy") else "聚焦核心"
-        if pid == "emotion_cycle":
-            view_txt = f"当前处于「{stage}」周期，总仓位建议控制在 {cap}% 以内；坚持买在分歧、卖在一致，防范盲目高开追涨。"
-        elif pid == "leader_relay":
-            view_txt = (
-                f"针对 {sym_label}：重点核验是否具备主线板块梯队带动且10日涨幅未逼近异动红线；次日早盘不及预期果断兑现，单票不超25%。"
-            )
-        elif pid == "dip_anti_nuke":
-            view_txt = (
-                "当前处于退潮或破位防守阶段，严禁水下反核与左侧盲目接飞刀。"
-                if stage in ("退潮", "混沌")
-                else f"针对 {sym_label}：低吸须等待缩量回踩5日/10日均线或分时放量承接确认，拒绝左侧盲抄。"
-            )
-        elif pid == "capacity_trend":
-            view_txt = f"观察 {sym_label} 的日成交额容量与20日均线多头斜率，大资金只做缩量回踩承接，拒绝放量大阳线追高。"
-        else:
-            view_txt = f"核验 {sym_label} 的催化产业纵深与人气拥挤度，远离全网过热一致明牌与减持/异动排雷标的。"
-
-        views.append(
-            {
-                "persona_id": pid,
-                "display_name": str(p.get("display_name") or pid),
-                "archetype_label": str(p.get("archetype_label") or ""),
-                "stance": stance,
-                "view": view_txt,
-            }
+    if stock_dossier and not stock_dossier.get("error"):
+        nm = str(stock_dossier.get("name") or "")
+        code = str(stock_dossier.get("symbol") or "").split(".")[0]
+        px = safe_float(stock_dossier.get("price"), 0.0)
+        chg = safe_float(stock_dossier.get("pct_chg"), 0.0)
+        ma5 = safe_float(stock_dossier.get("ma5"), px)
+        ma10 = safe_float(stock_dossier.get("ma10"), px)
+        ret10 = safe_float(stock_dossier.get("ret_10d"), 0.0)
+        crowd = str(stock_dossier.get("crowd_label") or "常态关注")
+        lhb = str(stock_dossier.get("lhb_profile") or "暂无最新龙虎榜")
+        anom_risk = str(stock_dossier.get("anomaly_risk") or "SAFE")
+        sym_lbl = f"{nm}({code})"
+        auc = stock_dossier.get("auction_snapshot") or {}
+        auc_txt = (
+            f"，早盘竞价 {safe_float(auc.get('auc_pct_chg')):+.2f}% / 量比 {safe_float(auc.get('auc_vol_ratio')):.1f}倍"
+            if auc
+            else ""
         )
+        bull_view = (
+            f"{sym_lbl} 现价 {px:.2f}（{chg:+.2f}%）{auc_txt}。"
+            + (
+                f"若次日早盘温和承接并站稳 5 日线 {ma5:.2f} 上方，可控制总仓 {cap}% 内分批低吸博弈。"
+                if allow_buy
+                else f"当前「{stage}」周期仓位上限 {cap}%，仅作为核心主线承接观察样本，不重仓盲目出手。"
+            )
+        )
+        bear_risk = (
+            f"10日涨幅 {ret10:+.1f}% · 异动风险 {anom_risk} · 舆情「{crowd}」 · 龙虎榜「{lhb}」。"
+            + (f"触发硬风控：{'；'.join(vetoes[:2])}。" if vetoes else f"一旦有效跌破 10 日线 {ma10:.2f} 或竞价高开超 6% 乏力，严禁接飞刀。")
+        )
+    else:
+        bull_view = f"当前处于「{stage}」周期（总仓上限 {cap}%），" + (
+            "聚焦主线核心前排与竞价 +1%~+4.5% 温和放量弱转强承接。"
+            if allow_buy
+            else "以防守控仓为主，仅观察高辨识度活口分歧承接，严禁追高。"
+        )
+        bear_risk = (
+            f"警惕风险：{'；'.join(vetoes[:2])}"
+            if vetoes
+            else "防范后排无带动性杂毛冲高回落与高位一致高开砸盘，严格执行单票 <= 25% 与破位止损。"
+        )
+
+    views = [
+        {
+            "persona_id": "bull_attack",
+            "display_name": "多头进攻视角（主线与赔率）",
+            "archetype_label": "量化触发 · 温和承接",
+            "stance": "聚焦试错" if allow_buy else "谨慎观察",
+            "view": bull_view,
+        },
+        {
+            "persona_id": "bear_defense",
+            "display_name": "冷血风控视角（反方排雷与证伪）",
+            "archetype_label": "异动红线 · 对手盘证伪",
+            "stance": "坚决回避" if vetoes or not allow_buy else "严控止损",
+            "view": bear_risk,
+        },
+    ]
+    if deep_consult:
+        views[0]["stance"] = "主线精选" if allow_buy else "防守控仓"
     return views
+
+
+def _build_structured_verdict_card(
+    market_gate: dict[str, Any],
+    stock_dossier: dict[str, Any] | None,
+    matched_picks: list[dict[str, Any]],
+) -> dict[str, str]:
+    """Return structured 4-element verdict card (`stance/trigger_zone/invalidation_rule/bear_risk`)."""
+    allow_buy = bool(market_gate.get("allow_new_buy", True))
+    vetoes = list(market_gate.get("hard_vetoes") or [])
+    stage = str(market_gate.get("emotion_stage") or "混沌")
+
+    if vetoes or not allow_buy:
+        stance = "回避" if vetoes else "观望"
+    elif stock_dossier and not stock_dossier.get("error"):
+        px = safe_float(stock_dossier.get("price"), 0.0)
+        ma10 = safe_float(stock_dossier.get("ma10"), px)
+        stance = "做" if px >= ma10 > 0 else "观望"
+    elif matched_picks:
+        stance = "做" if matched_picks[0].get("grade") in ("S", "A") else "观望"
+    else:
+        stance = "观望"
+
+    if stock_dossier and not stock_dossier.get("error"):
+        px = safe_float(stock_dossier.get("price"), 0.0)
+        ma5 = safe_float(stock_dossier.get("ma5"), px)
+        ma10 = safe_float(stock_dossier.get("ma10"), px)
+        lo = round(min(ma5, ma10) * 0.99, 2) if px > 0 else 0.0
+        hi = round(max(ma5, px * 1.01), 2) if px > 0 else 0.0
+        trigger_zone = f"低吸区间 {lo:.2f}~{hi:.2f} / 次日竞价 +1.0%~+4.5% 放量承接" if lo > 0 else "次日竞价温和放量承接确认"
+        invalidation_rule = f"有效跌破 {round(ma10 * 0.97, 2):.2f} 或早盘高开>6%放量砸破分时均价线" if ma10 > 0 else "跌破分时均价线且30分钟无法收回"
+        bear_risk = (
+            "；".join(vetoes[:2])
+            if vetoes
+            else f"当前舆情「{stock_dossier.get('crowd_label') or '常态'}」，10日累计 {safe_float(stock_dossier.get('ret_10d')):+.1f}%，严防一致性兑现砸盘。"
+        )
+    elif matched_picks:
+        p0 = matched_picks[0]
+        trigger_zone = f"{p0.get('name', '')} 低吸区间 {safe_float(p0.get('strike_low')):.2f}~{safe_float(p0.get('strike_high')):.2f}"
+        invalidation_rule = f"跌破止损线 {safe_float(p0.get('stop_price')):.2f} 无条件离场"
+        bear_risk = str((p0.get("risk_counterpoints") or ["注意板块持续性与次日承接强度"])[0])
+    else:
+        trigger_zone = f"等待「{stage}」周期确认且主线核心温和放量转强"
+        invalidation_rule = "主线前排炸板率飙升或跌破10日均线"
+        bear_risk = "；".join(vetoes[:2]) if vetoes else "无板块带动度的孤立脉冲极易次日低开埋人"
+
+    return {
+        "stance": stance,
+        "trigger_zone": trigger_zone,
+        "invalidation_rule": invalidation_rule,
+        "bear_risk": bear_risk,
+    }
+
+
+def _load_session_history_messages(
+    db: DuckDBClient,
+    *,
+    session_id: str,
+    user_id: str,
+    limit: int = 6,
+) -> list[dict[str, str]]:
+    """Load recent completed multi-turn Q&A pairs for `session_id` to prevent amnesia."""
+    if not session_id or not user_id:
+        return []
+    rows = db.fetchall_dicts(
+        """
+        SELECT query_text, brief_summary
+        FROM agent_runs
+        WHERE session_id = ? AND owner_user_id = ? AND status = 'COMPLETED'
+          AND TRIM(COALESCE(query_text, '')) != '' AND TRIM(COALESCE(brief_summary, '')) != ''
+        ORDER BY started_at DESC
+        LIMIT ?
+        """,
+        [session_id, user_id, max(1, min(10, limit))],
+    )
+    msgs: list[dict[str, str]] = []
+    for r in reversed(rows):
+        q = str(r.get("query_text") or "").strip()[:400]
+        a = str(r.get("brief_summary") or "").strip()[:900]
+        if q and a:
+            msgs.append({"role": "user", "content": q})
+            msgs.append({"role": "assistant", "content": a})
+    return msgs
 
 
 def _build_engine_b_four_section_reply(
@@ -511,18 +604,19 @@ async def stream_trading_advisor_chat(
         yield _sse_pack("persona_view", pv)
     await asyncio.sleep(0)
 
-    # Layer 2: True Token-by-Token Streaming OpenAI-compatible ReAct Loop (with Engine B progressive fallback)
+    # Layer 2: True Token-by-Token Streaming OpenAI-compatible ReAct Loop (with Quant Rule View progressive fallback)
     tier = "reasoning" if need_debate else "fast"
     base_url, model, api_key = resolve_llm_for_tier(tier, settings=settings, db=db)
     final_reply = ""
     streamed_any_delta = False
-    engine_mode = "内置量化与多流派仲裁引擎"
+    engine_mode = "量化规则视图"
     model_tier_used = "ENGINE_B"
 
     if api_key:
         yield _sse_pack("status", {"phase": "llm", "label": "参谋正在实时推演并输出会诊结论..."})
         await asyncio.sleep(0)
         clean_gate = _format_gate_for_llm(market_gate)
+        playbook_block = format_playbooks_prompt_block(str(market_gate.get("emotion_stage") or ""), "stock")
         picks_brief = [
             {
                 "代码": p["symbol"],
@@ -536,13 +630,14 @@ async def stream_trading_advisor_chat(
             for p in matched_picks[:4]
         ]
         system_prompt = (
-            "你是 PGC-AI 实盘交易作战室的资深 A 股交易参谋（融合情绪周期、龙头接力、分歧低吸、容量趋势、题材风控五大流派）。"
+            "你是 PGC-AI 实盘交易作战室的资深 A 股交易参谋（双视角硬核结构化范式：多头进攻赔率 × 冷血风控排雷）。"
             "必须严格遵守当前盘面仓位上限与排雷警示，绝对不可编造股票代码或虚假价格。"
             "全程使用地道纯股民中文（如5日线、分时均价线、筹码密集峰、缩量回踩、弱转强、封单承接），"
-            "严禁出现任何英文研发代号、规则编号或技术缩写词。"
-            "回复必须清晰包含四个小节标题：### 【天时定调】、### 【主派研判】、### 【流派分歧】、### 【风控红线】。"
-            f"\n当前风控快照：{json.dumps(clean_gate, ensure_ascii=False)}"
-            f"\n历史复盘前车之鉴（仅供参考，不得突破硬风控上限）：{json.dumps(memories[:3], ensure_ascii=False)}"
+            "严禁出现任何英文研发代号、规则编号或技术缩写词。\n"
+            f"{playbook_block}\n"
+            "回复必须清晰包含四个小节标题：### 【天时定调】、### 【主派研判】、### 【流派分歧】、### 【风控红线】。\n"
+            f"当前风控快照：{json.dumps(clean_gate, ensure_ascii=False)}\n"
+            f"历史复盘前车之鉴（仅供参考，不得突破硬风控上限）：{json.dumps(memories[:3], ensure_ascii=False)}"
         )
         user_ctx_parts = [
             f"锁定个股数据：{json.dumps(stock_dossier, ensure_ascii=False)}" if stock_dossier else "当前未单独锁定单只个股",
@@ -551,8 +646,10 @@ async def stream_trading_advisor_chat(
             user_ctx_parts.append(f"站内已核验候选股池：{json.dumps(picks_brief, ensure_ascii=False)}")
         user_ctx_parts.append(f"用户提问：{message}")
 
+        history_msgs = _load_session_history_messages(db, session_id=sid, user_id=user_id, limit=6)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
+            *history_msgs,
             {"role": "user", "content": "\n".join(user_ctx_parts)},
         ]
         tools = get_openai_tool_schemas(market)
@@ -678,7 +775,11 @@ async def stream_trading_advisor_chat(
                 payload={
                     "symbol": target_prop_sym,
                     "rule_type": "STOP_LOSS",
-                    "threshold": safe_float((stock_dossier or {}).get("ma10"), 10.0) * 0.96,
+                    "threshold": (
+                        safe_float((stock_dossier or {}).get("ma10"), 0.0) * 0.96
+                        if safe_float((stock_dossier or {}).get("ma10"), 0.0) > 0
+                        else safe_float(matched_picks[0].get("stop_price") if matched_picks else 0.0, 9.6)
+                    ),
                 },
                 market_gate=market_gate,
             )
@@ -753,6 +854,7 @@ async def stream_trading_advisor_chat(
         latency_ms=latency_ms,
     )
 
+    verdict_card = _build_structured_verdict_card(market_gate, stock_dossier, matched_picks)
     yield _sse_pack(
         "done",
         {
@@ -764,6 +866,7 @@ async def stream_trading_advisor_chat(
             "latency_ms": latency_ms,
             "proposals": proposals_created,
             "picks": matched_picks,
+            "verdict_card": verdict_card,
             "reply": final_reply,
         },
     )
