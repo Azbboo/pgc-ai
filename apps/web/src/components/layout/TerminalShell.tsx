@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { MiniTickerDock } from "@/components/layout/MiniTickerDock";
+import { MobileBottomNav, PrimaryNavRail } from "@/components/layout/PrimaryNavRail";
 import { ToastViewport } from "@/components/layout/ToastViewport";
 import { TopWorkstationBar } from "@/components/layout/TopWorkstationBar";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
@@ -52,6 +53,7 @@ const StockContextMenu = dynamic(
 
 const VALID_VIEWS: ReadonlySet<string> = new Set([
   "watch",
+  "agent",
   "screener",
   "theme",
   "echelon",
@@ -266,9 +268,13 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <main key={pathname} className="pgc-view-enter min-h-0 min-w-0 flex-1 lg:overflow-y-auto">
-        {children}
-      </main>
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row lg:overflow-hidden">
+        <PrimaryNavRail />
+        <main key={pathname} className="pgc-view-enter min-h-0 min-w-0 flex-1 lg:overflow-y-auto">
+          {children}
+        </main>
+        <MobileBottomNav />
+      </div>
 
       {marketMode === "CN_A" && <MiniTickerDock />}
       {quickViewSymbol && <StockQuickViewModal />}

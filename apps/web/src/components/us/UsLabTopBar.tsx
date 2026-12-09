@@ -75,22 +75,18 @@ export function UsLabTopBar({
           {quoteDelayed ? `${quoteDelayMins}分钟延迟` : "实时行情"}
         </span>
 
-        <div className="hidden items-center gap-1 rounded border border-hairline bg-subtle/60 p-0.5 xl:flex">
+        <select
+          aria-label="策略组合预设"
+          value={preset}
+          onChange={(e) => onSelectPreset(e.target.value as UsStrategyPresetId)}
+          className="rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"
+        >
           {US_STRATEGY_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => onSelectPreset(p.id)}
-              className={`rounded px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
-                preset === p.id
-                  ? "bg-panel font-semibold text-optic shadow-sm"
-                  : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              {p.label}
-            </button>
+            <option key={p.id} value={p.id}>
+              预设：{p.label}
+            </option>
           ))}
-        </div>
+        </select>
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">

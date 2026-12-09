@@ -12,6 +12,14 @@ import { SafetySpaceMatrix } from "./SafetySpaceMatrix";
 import { SectorTreemapChart } from "./SectorTreemapChart";
 import { ChartSkeleton, PanelCardSkeleton } from "@/components/shared/SkeletonLoader";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
+import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
+
+const ECHELON_TABS: UnderlineTabItem<"FUNNEL" | "TODAY" | "EVO" | "SAFETY">[] = [
+  { key: "FUNNEL", label: "晋级漏斗图谱", tone: "up" },
+  { key: "TODAY", label: "卡片明细墙", tone: "optic" },
+  { key: "EVO", label: "近 5 日晋级演化", tone: "optic" },
+  { key: "SAFETY", label: "十日安全空间", tone: "gold" },
+];
 
 function drvBadgeStyle(drvClass: string) {
   if (drvClass === "hard") return "border-up/40 bg-up/15 text-up";
@@ -72,56 +80,24 @@ export function EchelonWorkspace() {
   }, [tradeDate]);
 
   return (
-    <div className="mx-auto max-w-[1680px] space-y-3 p-3">
-      {/* Compact Top Header with Institution-Grade Trading Calendar Picker */}
-      <section className="panel-card flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 text-xs font-semibold text-ink1">
-            <GitBranch className="h-4 w-4 text-gold" />
-            <span>连板梯队与主力资金流向（点击任意股票看 K 线）</span>
-          </div>
-          <TradingCalendarPicker align="left" />
-        </div>
+    <div className="flex flex-col">
+      <div className="bg-panel px-4">
+        <UnderlineTabs
+          ariaLabel="连板梯队视角切换"
+          items={ECHELON_TABS}
+          activeKey={echelonMode}
+          onChange={setEchelonMode}
+          leftSlot={
+            <div className="flex items-center gap-2 text-xs font-semibold text-ink1">
+              <GitBranch className="h-4 w-4 text-gold" />
+              <span>连板梯队</span>
+            </div>
+          }
+          rightSlot={<TradingCalendarPicker align="right" />}
+        />
+      </div>
 
-        <div className="flex items-center gap-1 rounded-md bg-subtle p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setEchelonMode("FUNNEL")}
-            className={`rounded px-2.5 py-1 font-medium ${
-              echelonMode === "FUNNEL" ? "bg-panel font-bold text-up" : "text-ink2 hover:text-ink1"
-            }`}
-          >
-            晋级漏斗图谱
-          </button>
-          <button
-            type="button"
-            onClick={() => setEchelonMode("TODAY")}
-            className={`rounded px-2.5 py-1 font-medium ${
-              echelonMode === "TODAY" ? "bg-panel text-ink1" : "text-ink2 hover:text-ink1"
-            }`}
-          >
-            卡片明细墙
-          </button>
-          <button
-            type="button"
-            onClick={() => setEchelonMode("EVO")}
-            className={`rounded px-2.5 py-1 font-medium ${
-              echelonMode === "EVO" ? "bg-panel text-ink1" : "text-ink2 hover:text-ink1"
-            }`}
-          >
-            近 5 日晋级演化
-          </button>
-          <button
-            type="button"
-            onClick={() => setEchelonMode("SAFETY")}
-            className={`rounded px-2.5 py-1 font-medium ${
-              echelonMode === "SAFETY" ? "bg-panel font-bold text-gold" : "text-ink2 hover:text-ink1"
-            }`}
-          >
-            十日安全空间
-          </button>
-        </div>
-      </section>
+      <div className="mx-auto w-full max-w-[1680px] space-y-3 p-3">
 
       {echelonMode === "SAFETY" ? (
         <SafetySpaceMatrix tradeDate={tradeDate} />
@@ -340,6 +316,7 @@ export function EchelonWorkspace() {
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 }

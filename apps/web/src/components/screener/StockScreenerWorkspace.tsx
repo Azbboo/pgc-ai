@@ -15,6 +15,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { ChartSkeleton, TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
+import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
 import { kolApi } from "@/lib/kolApi";
@@ -342,114 +343,111 @@ export function StockScreenerWorkspace() {
   return (
     <div className="flex flex-col bg-app lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-0.5 rounded-lg border border-hairline bg-subtle p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setMode("radar")}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition-colors ${
-                  mode === "radar" ? "bg-panel text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                <Target className="h-3.5 w-3.5 text-optic" />
-                今日选股雷达（7策略）
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("evolution")}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition-colors ${
-                  mode === "evolution" ? "bg-panel text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                <Trophy className="h-3.5 w-3.5 text-gold" />
-                战绩验真与 AI 进化
-                {(arena?.pending_proposals ?? 0) > 0 && (
-                  <span className="font-mono-num rounded-full bg-up px-1.5 py-0.5 text-[9.5px] font-bold text-white">
-                    {arena!.pending_proposals}
+        <UnderlineTabs
+          className="bg-panel px-4"
+          ariaLabel="选股工作台模式"
+          activeKey={mode}
+          onChange={setMode}
+          items={[
+            {
+              key: "radar",
+              label: "今日选股雷达（7策略）",
+              icon: <Target className="h-3.5 w-3.5 text-optic" />,
+              tone: "optic",
+            },
+            {
+              key: "evolution",
+              label: "战绩验真与 AI 进化",
+              icon: <Trophy className="h-3.5 w-3.5 text-gold" />,
+              badge: (arena?.pending_proposals ?? 0) > 0 ? arena!.pending_proposals : null,
+              tone: "gold",
+            },
+          ]}
+          rightSlot={
+            <div className="flex flex-wrap items-center gap-2 py-1 text-xs">
+              {arena && (
+                <span
+                  title={arena.emotion.today_banner}
+                  className="hidden items-center gap-1.5 rounded-md border border-gold/40 bg-gold/10 px-2 py-0.5 text-[11px] font-semibold text-gold xl:inline-flex"
+                >
+                  <span>
+                    {arena.emotion.stage_label} {arena.emotion.temp}°
                   </span>
+                  <span className="font-mono-num text-ink2">· 仓≤{arena.emotion.position_cap_pct}%</span>
+                </span>
+              )}
+
+              {mode === "radar" && (
+                <div className="flex items-center gap-2 border-r border-hairline pr-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setDisplayMode("split")}
+                    className={`flex items-center gap-1 border-b-2 pb-0.5 transition-colors ${
+                      displayMode === "split"
+                        ? "border-optic font-semibold text-optic"
+                        : "border-transparent text-ink2 hover:text-ink1"
+                    }`}
+                  >
+                    <LayoutGrid className="h-3 w-3" />
+                    图+表
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDisplayMode("chart")}
+                    className={`flex items-center gap-1 border-b-2 pb-0.5 transition-colors ${
+                      displayMode === "chart"
+                        ? "border-optic font-semibold text-optic"
+                        : "border-transparent text-ink2 hover:text-ink1"
+                    }`}
+                  >
+                    <Activity className="h-3 w-3" />
+                    战略象限图
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDisplayMode("table")}
+                    className={`flex items-center gap-1 border-b-2 pb-0.5 transition-colors ${
+                      displayMode === "table"
+                        ? "border-optic font-semibold text-optic"
+                        : "border-transparent text-ink2 hover:text-ink1"
+                    }`}
+                  >
+                    <Table2 className="h-3 w-3" />
+                    明细表
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={loading || refreshing}
+                onClick={() => fetchArena({ silent: true, refresh: true })}
+                className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic/60"
+              >
+                <RefreshCw className={`h-3 w-3 ${loading || refreshing ? "animate-spin" : ""}`} />
+                刷新
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPoolCollapsed((c) => !c)}
+                className="hidden items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink2 hover:border-optic/60 hover:text-ink1 lg:flex"
+              >
+                {poolCollapsed ? (
+                  <>
+                    <PanelRightOpen className="h-3.5 w-3.5 text-optic" />
+                    作战池({researchPool.length})
+                  </>
+                ) : (
+                  <>
+                    <PanelRightClose className="h-3.5 w-3.5" />
+                    收起作战池
+                  </>
                 )}
               </button>
             </div>
-
-            {arena && (
-              <span
-                title={arena.emotion.today_banner}
-                className="hidden items-center gap-1.5 rounded-md border border-gold/40 bg-gold/10 px-2 py-0.5 text-[11px] font-semibold text-gold lg:inline-flex"
-              >
-                <span>
-                  {arena.emotion.stage_label} {arena.emotion.temp}°
-                </span>
-                <span className="font-mono-num text-ink2">· 仓≤{arena.emotion.position_cap_pct}%</span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 text-xs">
-            {mode === "radar" && (
-              <div className="flex items-center gap-0.5 rounded border border-hairline bg-subtle p-0.5 text-[10.5px]">
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode("split")}
-                  className={`flex items-center gap-1 rounded px-2 py-0.5 ${
-                    displayMode === "split" ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
-                  }`}
-                >
-                  <LayoutGrid className="h-3 w-3" />
-                  图+表
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode("chart")}
-                  className={`flex items-center gap-1 rounded px-2 py-0.5 ${
-                    displayMode === "chart" ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
-                  }`}
-                >
-                  <Activity className="h-3 w-3" />
-                  战略象限图
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode("table")}
-                  className={`flex items-center gap-1 rounded px-2 py-0.5 ${
-                    displayMode === "table" ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
-                  }`}
-                >
-                  <Table2 className="h-3 w-3" />
-                  明细表
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={loading || refreshing}
-              onClick={() => fetchArena({ silent: true, refresh: true })}
-              className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic/60"
-            >
-              <RefreshCw className={`h-3 w-3 ${loading || refreshing ? "animate-spin" : ""}`} />
-              刷新
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPoolCollapsed((c) => !c)}
-              className="hidden items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink2 hover:border-optic/60 hover:text-ink1 lg:flex"
-            >
-              {poolCollapsed ? (
-                <>
-                  <PanelRightOpen className="h-3.5 w-3.5 text-optic" />
-                  作战池({researchPool.length})
-                </>
-              ) : (
-                <>
-                  <PanelRightClose className="h-3.5 w-3.5" />
-                  收起作战池
-                </>
-              )}
-            </button>
-          </div>
-        </div>
+          }
+        />
 
         {mode === "evolution" ? (
           <StrategyEvolutionPanel
@@ -462,7 +460,7 @@ export function StockScreenerWorkspace() {
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="shrink-0 space-y-2 border-b border-hairline bg-rail px-3.5 py-2">
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 2xl:grid-cols-7">
+              <div className="grid grid-cols-2 divide-y divide-hairline border-b border-hairline sm:grid-cols-4 sm:divide-x sm:divide-y-0 2xl:grid-cols-7">
                 {(arena?.strategies ?? []).map((st) => {
                   const active = st.strategy_id === strategyId;
                   return (
@@ -470,10 +468,10 @@ export function StockScreenerWorkspace() {
                       key={st.strategy_id}
                       type="button"
                       onClick={() => setStrategyId(st.strategy_id)}
-                      className={`flex flex-col justify-between rounded-lg border px-2.5 py-1.5 text-left transition-all ${
+                      className={`-mb-px flex flex-col justify-between border-b-2 px-2.5 py-1.5 text-left transition-colors ${
                         active
-                          ? "border-optic bg-optic/12 ring-1 ring-optic/40"
-                          : "border-hairline bg-panel hover:border-optic/45"
+                          ? "border-b-optic bg-optic/8"
+                          : "border-b-transparent hover:bg-subtle/60"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
