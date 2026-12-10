@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from app.domains.screener.service import (
     audit_research_pool,
     reanalyze_research_pool,
     remove_research_pool_entry,
+    transition_research_pool_item,
 )
 from app.infra.redis_client import get_redis_runtime
 from app.services.research_pool_service import (
@@ -44,6 +45,21 @@ class BattlePlanMetaUpdateRequest(BaseModel):
     plan_status: str | None = Field(default=None, max_length=16)
     planned_pct: int | None = Field(default=None, ge=0, le=100)
     alerts_mounted: bool | None = None
+
+
+class ResearchPoolTransitionRequest(BaseModel):
+    action: Literal[
+        "CONFIRM_ENTRY",
+        "MARK_EXITED",
+        "ELIMINATE",
+        "RESET_WATCH",
+        "SET_ENTRY_MODE",
+        "EVALUATE_V3",
+    ]
+    entry_price: float | None = Field(default=None, gt=0)
+    entry_mode: Literal["RIGHT_DIP", "BREAKOUT_RETEST", "AUC_CONFIRM"] | None = None
+    exit_reason: str = Field(default="", max_length=120)
+    mount_defense_alert: bool = False
 
 
 @router.get("/screener/volume")
@@ -198,6 +214,26 @@ def post_research_pool_reanalyze(
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
     return reanalyze_research_pool(db, user.user_id)
+
+
+@router.post("/research-pool/{pool_id}/transition")
+def post_research_pool_transition(
+    pool_id: str,
+    body: ResearchPoolTransitionRequest,
+    user: AuthUser = Depends(get_current_user),
+    db: DuckDBClient = Depends(get_db),
+) -> list[dict[str, Any]]:
+    return transition_research_pool_item(
+        db,
+        user.user_id,
+        pool_id,
+        body.action,
+        entry_price=body.entry_price,
+        entry_mode=body.entry_mode,
+        exit_reason=body.exit_reason,
+        mount_defense_alert=body.mount_defense_alert,
+        role=user.role,
+    )
 
 
 @router.delete("/research-pool/{pool_id}")

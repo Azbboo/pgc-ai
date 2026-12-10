@@ -809,6 +809,13 @@ export interface components {
       source_tag?: string;
       symbols: string[];
     };
+    ResearchPoolTransitionRequest: {
+      action: "CONFIRM_ENTRY" | "MARK_EXITED" | "ELIMINATE" | "RESET_WATCH" | "SET_ENTRY_MODE" | "EVALUATE_V3";
+      entry_mode?: "RIGHT_DIP" | "BREAKOUT_RETEST" | "AUC_CONFIRM" | null;
+      entry_price?: number | null;
+      exit_reason?: string;
+      mount_defense_alert?: boolean;
+    };
     ResetPasswordRequest: {
       new_password?: string | null;
     };
@@ -1979,6 +1986,12 @@ export interface paths {
       response: Record<string, unknown>[];
     };
   };
+  "/api/v1/research-pool/{pool_id}/transition": {
+    post: {
+      requestBody: components["schemas"]["ResearchPoolTransitionRequest"];
+      response: Record<string, unknown>[];
+    };
+  };
   "/api/v1/research-pool/{symbol}/meta": {
     patch: {
       requestBody: components["schemas"]["BattlePlanMetaUpdateRequest"];
@@ -2581,6 +2594,7 @@ export type ApiQuotaOverrideItem = components["schemas"]["QuotaOverrideItem"];
 export type ApiQuotaOverridesRequest = components["schemas"]["QuotaOverridesRequest"];
 export type ApiRegisterRequest = components["schemas"]["RegisterRequest"];
 export type ApiResearchPoolAddRequest = components["schemas"]["ResearchPoolAddRequest"];
+export type ApiResearchPoolTransitionRequest = components["schemas"]["ResearchPoolTransitionRequest"];
 export type ApiResetPasswordRequest = components["schemas"]["ResetPasswordRequest"];
 export type ApiResetPasswordResponse = components["schemas"]["ResetPasswordResponse"];
 export type ApiRiskBookPayload = components["schemas"]["RiskBookPayload"];

@@ -16,6 +16,12 @@ from app.domains.membership.entitlement import (
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.pullback_validator import compute_odds_and_position
 from app.engines.unified_selection import evaluate_unified_stock
+from app.engines.v3_buy_lifecycle import (
+    ENTRY_MODE_LABELS_CN,
+    LIFECYCLE_LABELS_CN,
+    compute_v3_defense_levels,
+    infer_default_entry_mode,
+)
 from app.services.market_data_service import fmt_hhmm, get_universal_kline, normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
@@ -272,6 +278,14 @@ def list_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
         SELECT p.pool_id, p.symbol, p.name, p.source_tag, p.ai_grade, p.pattern_label,
                p.ai_summary_json, p.strike_low, p.strike_high, p.stop_price, p.target_price,
                p.rr_ratio, p.added_at, p.analyzed_at,
+               COALESCE(p.lifecycle_stage, 'WATCHING') AS lifecycle_stage,
+               COALESCE(p.entry_mode, 'RIGHT_DIP') AS entry_mode,
+               p.entry_price, CAST(p.entry_date AS VARCHAR) AS entry_date,
+               COALESCE(p.tp1_price, 0.0) AS tp1_price,
+               COALESCE(p.trailing_stop, 0.0) AS trailing_stop,
+               COALESCE(p.watch_days, 0) AS watch_days,
+               COALESCE(p.exit_reason, '') AS exit_reason,
+               p.stage_updated_at,
                m.plan_status, m.planned_pct, m.source_strategy,
                COALESCE(m.origin_type, 'MANUAL') AS origin_type,
                COALESCE(m.agent_pick_id, '') AS agent_pick_id,
@@ -350,6 +364,17 @@ def list_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
                 "auc_signal": str(auc["signal"]) if auc else None,
                 "auc_amt_yi": auc["aucAmtYi"] if auc else None,
                 "auc_vol_ratio": auc["aucVolRatio"] if auc else None,
+                "lifecycle_stage": str(r.get("lifecycle_stage") or "WATCHING"),
+                "lifecycle_label": LIFECYCLE_LABELS_CN.get(str(r.get("lifecycle_stage") or "WATCHING"), "观察等买点"),
+                "entry_mode": str(r.get("entry_mode") or "RIGHT_DIP"),
+                "entry_mode_label": ENTRY_MODE_LABELS_CN.get(str(r.get("entry_mode") or "RIGHT_DIP"), "缩量右侧回踩确认"),
+                "entry_price": round(safe_float(r["entry_price"]), 2) if r.get("entry_price") is not None else None,
+                "entry_date": str(r["entry_date"])[:10] if r.get("entry_date") else None,
+                "tp1_price": round(safe_float(r.get("tp1_price"), 0.0), 2),
+                "trailing_stop": round(safe_float(r.get("trailing_stop"), 0.0), 2),
+                "watch_days": int(r.get("watch_days") or 0),
+                "exit_reason": str(r.get("exit_reason") or ""),
+                "stage_updated_at": str(r["stage_updated_at"]) if r.get("stage_updated_at") else None,
             }
         )
     return out
@@ -398,18 +423,47 @@ def add_and_analyze_pool(
             added_symbols.append(sym)
             analysis = analyze_pool_stock(db, sym, source_tag=source_tag)
             existing = db.fetchone_dict(
-                "SELECT pool_id, added_at FROM user_research_pool WHERE user_id = ? AND UPPER(symbol) = ?",
+                """
+                SELECT pool_id, added_at, lifecycle_stage, entry_mode, entry_price, entry_date,
+                       watch_days, exit_reason, stage_updated_at
+                FROM user_research_pool WHERE user_id = ? AND UPPER(symbol) = ?
+                """,
                 [user_id, sym],
             )
             pid = str(existing["pool_id"]) if existing else f"pool-{uuid.uuid4().hex[:10]}"
             added_at = existing["added_at"] if (existing is not None and existing.get("added_at") is not None) else now
+            cur_stage = str((existing or {}).get("lifecycle_stage") or "WATCHING")
+            cur_mode = str(
+                (existing or {}).get("entry_mode")
+                or infer_default_entry_mode(
+                    source_tag=source_strategy or source_tag,
+                    pattern_label=analysis["pattern_label"],
+                    has_today_zt=("首板" in analysis["pattern_label"] or "连板" in analysis["pattern_label"]),
+                )
+            )
+            ep_anchor = safe_float(
+                (existing or {}).get("entry_price") or analysis["ai_summary"].get("price"),
+                analysis["strike_high"] or 1.0,
+            )
+            defense = compute_v3_defense_levels(
+                entry_price=ep_anchor,
+                struct_low=analysis["strike_low"],
+                entry_mode=cur_mode,
+                ma5=analysis["ma5"],
+                ma10=analysis["ma10"],
+            )
+            summary_obj = dict(analysis["ai_summary"])
+            summary_obj["v3_action_hint"] = defense["defense_note"]
+            summary_obj["hard_stop_price"] = defense["hard_stop_price"]
             db.execute(
                 """
                 INSERT OR REPLACE INTO user_research_pool
                 (pool_id, user_id, symbol, name, source_tag, ai_grade, pattern_label,
                  ai_summary_json, strike_low, strike_high, stop_price, target_price,
-                 rr_ratio, added_at, analyzed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 rr_ratio, lifecycle_stage, entry_mode, entry_price, entry_date,
+                 tp1_price, trailing_stop, watch_days, exit_reason, stage_updated_at,
+                 added_at, analyzed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     pid,
@@ -419,12 +473,21 @@ def add_and_analyze_pool(
                     analysis["source_tag"],
                     analysis["ai_grade"],
                     analysis["pattern_label"],
-                    json.dumps(analysis["ai_summary"], ensure_ascii=False),
+                    json.dumps(summary_obj, ensure_ascii=False),
                     analysis["strike_low"],
                     analysis["strike_high"],
                     analysis["stop_price"],
                     analysis["target_price"],
                     analysis["rr_ratio"],
+                    cur_stage,
+                    cur_mode,
+                    (existing or {}).get("entry_price"),
+                    (existing or {}).get("entry_date"),
+                    defense["tp1_price"],
+                    defense["trailing_stop"],
+                    int((existing or {}).get("watch_days") or 0),
+                    str((existing or {}).get("exit_reason") or ""),
+                    (existing or {}).get("stage_updated_at") or now,
                     added_at,
                     now,
                 ],

@@ -265,6 +265,37 @@ export function StockScreenerWorkspace() {
     }
   };
 
+  const handleTransitionPool = async (
+    item: ResearchPoolItem,
+    action: "CONFIRM_ENTRY" | "MARK_EXITED" | "ELIMINATE" | "RESET_WATCH"
+  ) => {
+    if (!accessToken) {
+      redirectToLogin("登录后可记录研选池入场、持仓防守与淘汰状态");
+      return;
+    }
+    try {
+      const updated = await api.transitionResearchPool(accessToken, item.pool_id, {
+        action,
+        entry_price: action === "CONFIRM_ENTRY" ? item.ai_summary.price || undefined : undefined,
+        mount_defense_alert: action === "CONFIRM_ENTRY",
+      });
+      setResearchPool(updated);
+      const actionMsg: Record<typeof action, string> = {
+        CONFIRM_ENTRY: `${item.name} 已转入持仓防守并挂载结构防守预警`,
+        MARK_EXITED: `${item.name} 已标记止盈/止损了结`,
+        ELIMINATE: `${item.name} 已转入观察淘汰`,
+        RESET_WATCH: `${item.name} 已恢复观察等待买点`,
+      };
+      pushToast({ title: actionMsg[action], tone: action === "CONFIRM_ENTRY" ? "success" : "info" });
+    } catch (err) {
+      pushToast({
+        title: "状态更新失败",
+        description: err instanceof Error ? err.message : undefined,
+        tone: "danger",
+      });
+    }
+  };
+
   const handleSyncWatchAndAlerts = async (item: ResearchPoolItem) => {
     if (!accessToken) {
       redirectToLogin("登录后可一键推入看盘「今日作战」分组并挂载低吸+止损提醒");
@@ -596,6 +627,7 @@ export function StockScreenerWorkspace() {
           onInspectStock={handleInspectBattleStock}
           onUpdatePlannedPct={(item, pct) => void handleUpdatePlannedPct(item, pct)}
           onSyncWatchAndAlerts={(item) => void handleSyncWatchAndAlerts(item)}
+          onTransitionPool={(item, act) => void handleTransitionPool(item, act)}
           onDeletePool={(id, nm) => void handleDeletePool(id, nm)}
           onOpenContextMenu={openStockContextMenu}
         />

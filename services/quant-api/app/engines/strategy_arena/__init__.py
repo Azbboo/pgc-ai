@@ -11,6 +11,12 @@ from app.engines.strategy_arena.evolution import (
     _candidate_mutations_for_strategy,
     build_attribution_and_proposal,
 )
+from app.engines.strategy_arena.exit_simulator import (
+    ExitProfile,
+    get_exit_profile,
+    simulate_multiday_slot_portfolio,
+    simulate_trade_exit_on_bundle,
+)
 from app.engines.strategy_arena.guides import (
     STRATEGY_CATEGORIES,
     format_active_params_thresholds,
@@ -37,6 +43,7 @@ __all__ = [
     "EMOTION_LABEL_MAP",
     "EMOTION_STAGES",
     "EvalContext",
+    "ExitProfile",
     "LEGACY_V1_PARAMS",
     "MarketHistoryBundle",
     "STRATEGY_BY_ID",
@@ -50,7 +57,10 @@ __all__ = [
     "derive_emotion_stage_from_pulse",
     "evaluate_strategy_on_date",
     "format_active_params_thresholds",
+    "get_exit_profile",
     "get_strategy_category",
     "get_strategy_guide",
     "simulate_dual_track_metrics",
+    "simulate_multiday_slot_portfolio",
+    "simulate_trade_exit_on_bundle",
 ]

@@ -123,6 +123,7 @@ class DuckDBClient:
             self._conn.execute(ddl)
             self._migrate_legacy_user_watchlists_pk()
             self._migrate_ai_usage_events_metering_cols()
+            self._migrate_research_pool_lifecycle_cols()
 
     def _migrate_ai_usage_events_metering_cols(self) -> None:
         """Idempotently add token, credits & cost metering columns to existing DuckDB databases."""
@@ -140,6 +141,28 @@ class DuckDBClient:
                 self._conn.execute(stmt)
             except Exception:
                 pass
+
+    def _migrate_research_pool_lifecycle_cols(self) -> None:
+        """Idempotently add V3 buy-point & defense lifecycle columns to existing DuckDB databases."""
+        if self.read_only:
+            return
+        # DuckDB rejects NOT NULL on ALTER TABLE ADD COLUMN; use DEFAULT without NOT NULL
+        stmts = (
+            "ALTER TABLE user_research_pool ADD COLUMN IF NOT EXISTS lifecycle_stage VARCHAR(16) DEFAULT 'WATCHING'",
+            "ALTER TABLE user_research_pool ADD COLUMN IF NOT EXISTS entry_mode VARCHAR(24) DEFAULT 'RIGHT_DIP'",
+            "ALTER TABLE user_research_pool ADD COLUMN IF NOT EXISTS entry_price DOUBLE PRECISION",
+            "ALTER TABLE user_research_pool ADD COLUMN IF NOT EXISTS entry_date DATE",
+            "ALTER TABLE user_research_pool ADD COLUMN IF NOT EXISTS tp1_price DOUBLE PRECISION DEFAULT 0.0",
+            "ALTER TABLE user_research_pool ADD COLUMN IF NOT EXISTS trailing_stop DOUBLE PRECISION DEFAULT 0.0",
+            "ALTER TABLE user_research_pool ADD COLUMN IF NOT EXISTS watch_days INTEGER DEFAULT 0",
+            "ALTER TABLE user_research_pool ADD COLUMN IF NOT EXISTS exit_reason VARCHAR(128) DEFAULT ''",
+            "ALTER TABLE user_research_pool ADD COLUMN IF NOT EXISTS stage_updated_at TIMESTAMP",
+        )
+        for stmt in stmts:
+            try:
+                self._conn.execute(stmt)
+            except Exception as exc:
+                logger.warning("DuckDB user_research_pool column migration skipped (%s): %s", stmt, exc)
 
     def _migrate_legacy_user_watchlists_pk(self) -> None:
         """Migrate legacy 0001 DuckDB user_watchlists PK (user_id, symbol) -> (user_id, market, symbol)."""

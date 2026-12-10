@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.engines.strategy_arena.exit_simulator import (
+    get_exit_profile,
+    simulate_multiday_slot_portfolio,
+    simulate_trade_exit_on_bundle,
+)
 from app.engines.strategy_arena.models import (
     EMOTION_CAP_MAP,
     EMOTION_LABEL_MAP,
@@ -82,8 +87,10 @@ def simulate_dual_track_metrics(
     *,
     max_daily_picks: int = 3,
     cost_pct: float = 0.20,
+    strategy_id: str = "",
 ) -> dict[str, Any]:
-    """Compute both Track A (pure signal stats + 6-emotion breakdown) and Track B (100万 disciplined portfolio vs unconstrained & benchmarks)."""
+    """Compute Track A (signal stats + 6-emotion breakdown) & Track B (100w portfolio; split-TP multi-day for trend strategies)."""
+    profile = get_exit_profile(strategy_id)
     verified = [p for p in picks_with_outcomes if p.get("next_close_pct") is not None]
     total_picks = len(picks_with_outcomes)
     v_cnt = len(verified)
@@ -118,6 +125,11 @@ def simulate_dual_track_metrics(
             "portfolio_max_dd_pct": 0.0,
             "unconstrained_return_pct": 0.0,
             "saved_dd_pct": 0.0,
+            "exit_mode": profile.mode,
+            "exit_mode_label": profile.label,
+            "avg_hold_days": 1.0,
+            "tp1_hit_rate": 0.0,
+            "escape_3d_rate": 0.0,
             "stage_matrix": empty_stages,
             "equity_curve": [],
         }
@@ -128,9 +140,52 @@ def simulate_dual_track_metrics(
     t3s = [safe_float(p["t3_close_pct"]) for p in verified if p.get("t3_close_pct") is not None]
     t5s = [safe_float(p["t5_close_pct"]) for p in verified if p.get("t5_close_pct") is not None]
 
-    wins = [c for c in closes if c > 0]
-    losses = [abs(c) for c in closes if c < 0]
-    win_rate = round(safe_div(len(wins), v_cnt, 0.0) * 100.0, 1)
+    # For trend/pullback strategies, compute realistic multi-day split-TP + structural stop exits
+    use_multiday = profile.mode == "split_trail"
+    multiday_rets: list[float] = []
+    hold_days_list: list[int] = []
+    tp1_hits = 0
+    escape_3d_hits = 0
+    enriched_verified: list[dict[str, Any]] = []
+    if use_multiday:
+        for p in verified:
+            sym = str(p.get("symbol") or "").upper()
+            td = str(p.get("trade_date") or "")[:10]
+            ep = safe_float(p.get("entry_close") or p.get("price"), 0.0)
+            if ep <= 0:
+                b0 = bundle.bars_by_sym.get(sym, {}).get(td) or {}
+                ep = safe_float(b0.get("close"), 0.0)
+            ex = simulate_trade_exit_on_bundle(bundle, sym, td, ep, profile) if ep > 0 else None
+            if ex is not None:
+                multiday_rets.append(ex["net_ret_pct"])
+                hold_days_list.append(int(ex["hold_days"]))
+                if ex["tp1_hit"]:
+                    tp1_hits += 1
+                if ex["escape_3d"]:
+                    escape_3d_hits += 1
+                enriched_verified.append(
+                    {
+                        **p,
+                        "entry_close": ep,
+                        "exit_trade_date": ex["exit_trade_date"],
+                        "exit_net_ret_pct": ex["net_ret_pct"],
+                        "exit_reason": ex["exit_reason"],
+                        "hold_days": ex["hold_days"],
+                        "tp1_hit": ex["tp1_hit"],
+                    }
+                )
+            else:
+                fallback_ret = safe_float(p["next_close_pct"]) - cost_pct
+                multiday_rets.append(fallback_ret)
+                hold_days_list.append(1)
+                enriched_verified.append({**p, "entry_close": ep, "exit_trade_date": td, "exit_net_ret_pct": fallback_ret})
+    else:
+        enriched_verified = verified
+
+    eval_rets = multiday_rets if (use_multiday and multiday_rets) else closes
+    wins = [c for c in eval_rets if c > 0]
+    losses = [abs(c) for c in eval_rets if c < 0]
+    win_rate = round(safe_div(len(wins), len(eval_rets), 0.0) * 100.0, 1)
     meat_rate = round(safe_div(sum(1 for h in highs if h >= 2.0), v_cnt, 0.0) * 100.0, 1)
     noodles = sum(1 for p in verified if bool(p.get("is_big_noodle")))
     noodle_rate = round(safe_div(noodles, v_cnt, 0.0) * 100.0, 1)
@@ -141,91 +196,100 @@ def simulate_dual_track_metrics(
 
     # Group by trade_date for Track B: 100万 disciplined portfolio vs unconstrained full-position
     by_date: dict[str, list[dict[str, Any]]] = {}
-    for p in verified:
+    for p in enriched_verified:
         by_date.setdefault(str(p["trade_date"]), []).append(p)
 
-    # Timeline covers all dates with pulse data from earliest pick date to latest date with next_close
     sorted_pick_dates = sorted(by_date.keys())
     min_td = sorted_pick_dates[0]
     max_td = sorted_pick_dates[-1]
     timeline = [d for d in bundle.dates if min_td <= d <= max_td]
 
-    eq_disc = 100.0
-    peak_disc = 100.0
-    max_dd_disc = 0.0
-
-    eq_raw = 100.0
-    peak_raw = 100.0
-    max_dd_raw = 0.0
-
-    sh_eq = 100.0
-    cy_eq = 100.0
-
-    equity_curve: list[dict[str, Any]] = []
-    for td in timeline:
-        day_picks = sorted(by_date.get(td, []), key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score"))))
-        pulse = bundle.pulse_by_date.get(td)
-        d_idx = bundle.date_to_idx.get(td, 0)
-        prev_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx - 1]) if d_idx > 0 else None
-        stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
-
-        # Next day's benchmark move aligns with T+1 holding return
-        nxt_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx + 1]) if (d_idx + 1) < len(bundle.dates) else None
-        sh_chg = safe_float((nxt_pulse or {}).get("sh_pct"), 0.0)
-        cy_chg = safe_float((nxt_pulse or {}).get("cy_pct"), 0.0)
-        sh_eq *= max(0.5, 1.0 + sh_chg / 100.0)
-        cy_eq *= max(0.5, 1.0 + cy_chg / 100.0)
-
-        day_signal_avg = 0.0
-        day_disc_ret = 0.0
-        day_raw_ret = 0.0
-        pos_cap = EMOTION_CAP_MAP.get(stage_key, 40)
-
-        if day_picks:
-            # Prefer S/A picks up to max_daily_picks
-            sa_picks = [x for x in day_picks if x.get("grade") in ("S", "A")][:max_daily_picks]
-            chosen = sa_picks if sa_picks else day_picks[:max_daily_picks]
-            day_signal_avg = safe_div(sum(safe_float(x["next_close_pct"]) for x in chosen), len(chosen), 0.0)
-
-            # Disciplined: emotion-capped position sizing + 0.2% round-trip cost
-            if pos_cap > 0:
-                weight = pos_cap / 100.0
-                day_disc_ret = weight * (day_signal_avg - cost_pct)
-            eq_disc *= max(0.3, 1.0 + day_disc_ret / 100.0)
-            peak_disc = max(peak_disc, eq_disc)
-            dd_disc = safe_div(peak_disc - eq_disc, peak_disc, 0.0) * 100.0
-            max_dd_disc = max(max_dd_disc, dd_disc)
-
-            # Unconstrained: 100% full position regardless of emotion stage + 0.2% cost
-            day_raw_ret = day_signal_avg - cost_pct
-            eq_raw *= max(0.3, 1.0 + day_raw_ret / 100.0)
-            peak_raw = max(peak_raw, eq_raw)
-            dd_raw = safe_div(peak_raw - eq_raw, peak_raw, 0.0) * 100.0
-            max_dd_raw = max(max_dd_raw, dd_raw)
-
-        equity_curve.append(
-            {
-                "trade_date": td,
-                "mmdd": td[5:],
-                "stage_key": stage_key,
-                "stage_label": EMOTION_LABEL_MAP.get(stage_key, "启动"),
-                "temp": temp,
-                "pos_cap_pct": pos_cap,
-                "picks_count": len(day_picks),
-                "day_signal_pct": round(day_signal_avg, 2),
-                "disc_return_pct": round(eq_disc - 100.0, 2),
-                "disc_equity_wan": round(eq_disc, 2),
-                "raw_return_pct": round(eq_raw - 100.0, 2),
-                "sh_return_pct": round(sh_eq - 100.0, 2),
-                "cy_return_pct": round(cy_eq - 100.0, 2),
-            }
+    if use_multiday and timeline:
+        port_res = simulate_multiday_slot_portfolio(
+            bundle,
+            timeline,
+            by_date,
+            max_slots=max_daily_picks,
+            max_per_industry=1,
         )
+        eq_disc = port_res["eq_disc"]
+        max_dd_disc = port_res["max_dd_disc"]
+        eq_raw = port_res["eq_raw"]
+        max_dd_raw = port_res["max_dd_raw"]
+        equity_curve = port_res["equity_curve"]
+    else:
+        eq_disc = 100.0
+        peak_disc = 100.0
+        max_dd_disc = 0.0
+
+        eq_raw = 100.0
+        peak_raw = 100.0
+        max_dd_raw = 0.0
+
+        sh_eq = 100.0
+        cy_eq = 100.0
+
+        equity_curve = []
+        for td in timeline:
+            day_picks = sorted(by_date.get(td, []), key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score"))))
+            pulse = bundle.pulse_by_date.get(td)
+            d_idx = bundle.date_to_idx.get(td, 0)
+            prev_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx - 1]) if d_idx > 0 else None
+            stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
+
+            nxt_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx + 1]) if (d_idx + 1) < len(bundle.dates) else None
+            sh_chg = safe_float((nxt_pulse or {}).get("sh_pct"), 0.0)
+            cy_chg = safe_float((nxt_pulse or {}).get("cy_pct"), 0.0)
+            sh_eq *= max(0.5, 1.0 + sh_chg / 100.0)
+            cy_eq *= max(0.5, 1.0 + cy_chg / 100.0)
+
+            day_signal_avg = 0.0
+            day_disc_ret = 0.0
+            day_raw_ret = 0.0
+            pos_cap = EMOTION_CAP_MAP.get(stage_key, 40)
+
+            if day_picks:
+                sa_picks = [x for x in day_picks if x.get("grade") in ("S", "A")][:max_daily_picks]
+                chosen = sa_picks if sa_picks else day_picks[:max_daily_picks]
+                day_signal_avg = safe_div(sum(safe_float(x["next_close_pct"]) for x in chosen), len(chosen), 0.0)
+
+                if pos_cap > 0:
+                    weight = pos_cap / 100.0
+                    day_disc_ret = weight * (day_signal_avg - cost_pct)
+                eq_disc *= max(0.3, 1.0 + day_disc_ret / 100.0)
+                peak_disc = max(peak_disc, eq_disc)
+                dd_disc = safe_div(peak_disc - eq_disc, peak_disc, 0.0) * 100.0
+                max_dd_disc = max(max_dd_disc, dd_disc)
+
+                day_raw_ret = day_signal_avg - cost_pct
+                eq_raw *= max(0.3, 1.0 + day_raw_ret / 100.0)
+                peak_raw = max(peak_raw, eq_raw)
+                dd_raw = safe_div(peak_raw - eq_raw, peak_raw, 0.0) * 100.0
+                max_dd_raw = max(max_dd_raw, dd_raw)
+
+            equity_curve.append(
+                {
+                    "trade_date": td,
+                    "mmdd": td[5:],
+                    "stage_key": stage_key,
+                    "stage_label": EMOTION_LABEL_MAP.get(stage_key, "启动"),
+                    "temp": temp,
+                    "pos_cap_pct": pos_cap,
+                    "picks_count": len(day_picks),
+                    "day_signal_pct": round(day_signal_avg, 2),
+                    "disc_return_pct": round(eq_disc - 100.0, 2),
+                    "disc_equity_wan": round(eq_disc, 2),
+                    "raw_return_pct": round(eq_raw - 100.0, 2),
+                    "sh_return_pct": round(sh_eq - 100.0, 2),
+                    "cy_return_pct": round(cy_eq - 100.0, 2),
+                }
+            )
 
     # 6-emotion-stage breakdown
     stage_matrix: list[dict[str, Any]] = []
     for st in EMOTION_STAGES:
         sk = st["key"]
-        sub = [p for p in verified if str(p.get("emotion_stage") or "start") == sk]
+        sub = [p for p in enriched_verified if str(p.get("emotion_stage") or "start") == sk]
         cnt = len(sub)
         if cnt == 0:
             stage_matrix.append(
@@ -240,7 +304,10 @@ def simulate_dual_track_metrics(
                 }
             )
             continue
-        sub_c = [safe_float(p["next_close_pct"]) for p in sub]
+        sub_c = [
+            safe_float(p["exit_net_ret_pct"]) if (use_multiday and p.get("exit_net_ret_pct") is not None) else safe_float(p["next_close_pct"])
+            for p in sub
+        ]
         sw = round(safe_div(sum(1 for c in sub_c if c > 0), cnt, 0.0) * 100.0, 1)
         sa = round(safe_div(sum(sub_c), cnt, 0.0), 2)
         sn = round(safe_div(sum(1 for p in sub if bool(p.get("is_big_noodle"))), cnt, 0.0) * 100.0, 1)
@@ -271,7 +338,7 @@ def simulate_dual_track_metrics(
         "meat_rate": meat_rate,
         "avg_open_pct": round(safe_div(sum(opens), v_cnt, 0.0), 2),
         "avg_high_pct": round(safe_div(sum(highs), v_cnt, 0.0), 2),
-        "avg_close_pct": round(safe_div(sum(closes), v_cnt, 0.0), 2),
+        "avg_close_pct": round(safe_div(sum(eval_rets), len(eval_rets), 0.0), 2),
         "avg_t3_pct": round(safe_div(sum(t3s), len(t3s), 0.0), 2) if t3s else 0.0,
         "avg_t5_pct": round(safe_div(sum(t5s), len(t5s), 0.0), 2) if t5s else 0.0,
         "profit_loss_ratio": pl_ratio,
@@ -281,6 +348,11 @@ def simulate_dual_track_metrics(
         "portfolio_max_dd_pct": round(max_dd_disc, 2),
         "unconstrained_return_pct": round(eq_raw - 100.0, 2),
         "saved_dd_pct": round(max(0.0, max_dd_raw - max_dd_disc), 2),
+        "exit_mode": profile.mode,
+        "exit_mode_label": profile.label,
+        "avg_hold_days": round(safe_div(sum(hold_days_list), len(hold_days_list), 1.0), 1) if hold_days_list else 1.0,
+        "tp1_hit_rate": round(safe_div(tp1_hits, v_cnt, 0.0) * 100.0, 1) if use_multiday else 0.0,
+        "escape_3d_rate": round(safe_div(escape_3d_hits, v_cnt, 0.0) * 100.0, 1) if use_multiday else meat_rate,
         "stage_matrix": stage_matrix,
         "equity_curve": equity_curve,
     }
@@ -310,6 +382,7 @@ def backtest_strategy_params(
         bundle,
         all_rows,
         max_daily_picks=int(params.get("max_daily_picks", 3)),
+        strategy_id=strategy_id,
     )
     return all_rows, metrics
 

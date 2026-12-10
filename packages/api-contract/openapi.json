@@ -5201,6 +5201,66 @@
         "title": "ResearchPoolAddRequest",
         "type": "object"
       },
+      "ResearchPoolTransitionRequest": {
+        "properties": {
+          "action": {
+            "enum": [
+              "CONFIRM_ENTRY",
+              "MARK_EXITED",
+              "ELIMINATE",
+              "RESET_WATCH",
+              "SET_ENTRY_MODE",
+              "EVALUATE_V3"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "entry_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "RIGHT_DIP",
+                  "BREAKOUT_RETEST",
+                  "AUC_CONFIRM"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Mode"
+          },
+          "entry_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Price"
+          },
+          "exit_reason": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Exit Reason",
+            "type": "string"
+          },
+          "mount_defense_alert": {
+            "default": false,
+            "title": "Mount Defense Alert",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ResearchPoolTransitionRequest",
+        "type": "object"
+      },
       "ResetPasswordRequest": {
         "properties": {
           "new_password": {
@@ -14833,6 +14893,68 @@
           }
         ],
         "summary": "Delete Research Pool Item",
+        "tags": [
+          "screener"
+        ]
+      }
+    },
+    "/api/v1/research-pool/{pool_id}/transition": {
+      "post": {
+        "operationId": "post_research_pool_transition_api_v1_research_pool__pool_id__transition_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pool_id",
+            "required": true,
+            "schema": {
+              "title": "Pool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchPoolTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Post Research Pool Transition Api V1 Research Pool  Pool Id  Transition Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Research Pool Transition",
         "tags": [
           "screener"
         ]

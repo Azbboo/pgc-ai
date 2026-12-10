@@ -89,6 +89,13 @@ export interface ResearchPoolItem {
     why_watch: string;
     key_points: ResearchPoolKeyPoint[];
     action_rule: string;
+    v3_action_hint?: string;
+    hard_stop_price?: number;
+    tp1_hit?: boolean;
+    v3_gate?: {
+      passed: boolean;
+      checks: Array<{ ok: boolean; label: string; detail: string }>;
+    };
   };
   strike_low: number;
   strike_high: number;
@@ -116,6 +123,17 @@ export interface ResearchPoolItem {
   auc_signal?: string | null;
   auc_amt_yi?: number | null;
   auc_vol_ratio?: number | null;
+  lifecycle_stage?: "WATCHING" | "TRIGGERED" | "HOLDING" | "EXITED" | "ELIMINATED" | string;
+  lifecycle_label?: string;
+  entry_mode?: "RIGHT_DIP" | "BREAKOUT_RETEST" | "AUC_CONFIRM" | string;
+  entry_mode_label?: string;
+  entry_price?: number | null;
+  entry_date?: string | null;
+  tp1_price?: number;
+  trailing_stop?: number;
+  watch_days?: number;
+  exit_reason?: string;
+  stage_updated_at?: string | null;
 }
 
 
@@ -338,6 +356,11 @@ export interface StrategyLeaderboardRow {
   profit_loss_ratio: number;
   big_noodle_rate: number;
   portfolio_return_pct: number;
+  exit_mode?: "split_trail" | "t1_close" | string;
+  exit_mode_label?: string;
+  avg_hold_days?: number;
+  tp1_hit_rate?: number;
+  escape_3d_rate?: number;
   portfolio_final_wan: number;
   portfolio_max_dd_pct: number;
   unconstrained_return_pct: number;

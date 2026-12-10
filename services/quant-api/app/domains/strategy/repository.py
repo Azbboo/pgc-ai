@@ -586,6 +586,7 @@ def _persist_version_picks_and_outcomes(
         bundle,
         combined_for_sim,
         max_daily_picks=int(params.get("max_daily_picks", 3)),
+        strategy_id=sid,
     )
     compact_summary = {k: v for k, v in metrics.items() if k != "equity_curve"}
     db.execute(

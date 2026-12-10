@@ -329,6 +329,15 @@ CREATE TABLE IF NOT EXISTS user_research_pool (
     stop_price DOUBLE DEFAULT 0.0,
     target_price DOUBLE DEFAULT 0.0,
     rr_ratio DOUBLE DEFAULT 0.0,
+    lifecycle_stage VARCHAR(16) NOT NULL DEFAULT 'WATCHING',
+    entry_mode VARCHAR(24) NOT NULL DEFAULT 'RIGHT_DIP',
+    entry_price DOUBLE,
+    entry_date DATE,
+    tp1_price DOUBLE NOT NULL DEFAULT 0.0,
+    trailing_stop DOUBLE NOT NULL DEFAULT 0.0,
+    watch_days INTEGER NOT NULL DEFAULT 0,
+    exit_reason VARCHAR(128) NOT NULL DEFAULT '',
+    stage_updated_at TIMESTAMP,
     added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     analyzed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

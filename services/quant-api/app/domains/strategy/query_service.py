@@ -411,8 +411,8 @@ def get_strategy_performance_payload(
             continue
         rows = db.fetchall_dicts(
             """
-            SELECT CAST(p.trade_date AS VARCHAR) AS trade_date, p.symbol, p.name, p.rank_idx,
-                   p.score, p.grade, p.emotion_stage, p.emotion_temp, p.amount_yi, p.sector_zt_count,
+            SELECT CAST(p.trade_date AS VARCHAR) AS trade_date, p.symbol, p.name, p.industry, p.rank_idx,
+                   p.score, p.grade, p.entry_close, p.emotion_stage, p.emotion_temp, p.amount_yi, p.sector_zt_count,
                    o.next_open_pct, o.next_high_pct, o.next_close_pct,
                    o.t3_max_pct, o.t3_close_pct, o.t5_max_pct, o.t5_close_pct, o.is_big_noodle
             FROM strategy_daily_picks p
@@ -430,6 +430,7 @@ def get_strategy_performance_payload(
             bundle,
             rows,
             max_daily_picks=int((v.get("params") or {}).get("max_daily_picks", 3)),
+            strategy_id=sid,
         )
         spec = STRATEGY_BY_ID.get(sid, {"name": v["strategy_name"], "short_name": v["strategy_name"]})
         is_shadow = v["status"] == "SHADOW"
@@ -453,6 +454,11 @@ def get_strategy_performance_payload(
                 "profit_loss_ratio": metrics["profit_loss_ratio"],
                 "big_noodle_rate": metrics["big_noodle_rate"],
                 "portfolio_return_pct": metrics["portfolio_return_pct"],
+                "exit_mode": metrics.get("exit_mode", "t1_close"),
+                "exit_mode_label": metrics.get("exit_mode_label", "次日收盘兑现"),
+                "avg_hold_days": metrics.get("avg_hold_days", 1.0),
+                "tp1_hit_rate": metrics.get("tp1_hit_rate", 0.0),
+                "escape_3d_rate": metrics.get("escape_3d_rate", metrics["meat_rate"]),
                 "portfolio_final_wan": metrics["portfolio_final_wan"],
                 "portfolio_max_dd_pct": metrics["portfolio_max_dd_pct"],
                 "unconstrained_return_pct": metrics["unconstrained_return_pct"],

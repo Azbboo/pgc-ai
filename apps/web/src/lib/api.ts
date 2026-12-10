@@ -5,6 +5,7 @@ import type {
 import { accountApi } from "./accountApi";
 import { API_BASE, ApiError, WS_BASE, request } from "./httpClient";
 import { echelonApi } from "./echelonApi";
+import { researchPoolApi } from "./researchPoolApi";
 import { reviewApi } from "./reviewApi";
 import type {
   AuctionScanItem,
@@ -27,7 +28,6 @@ import type {
   MonitorRule,
   PositionSlot,
   PullbackScreenerItem,
-  ResearchPoolItem,
   RiskBookResponse,
   RollingDayPulse,
   ScreenerResponse,
@@ -131,46 +131,7 @@ export const api = {
   screenerRefresh: (token?: string | null) =>
     request<Record<string, unknown>>("/screener/refresh", { method: "POST", token }),
 
-  getResearchPool: (token?: string | null) =>
-    request<ResearchPoolItem[]>("/research-pool", { token }),
-  addResearchPool: (
-    token: string | null,
-    symbols: string[],
-    source_tag: string,
-    opts?: { source_strategy?: string; planned_pct?: number }
-  ) =>
-    request<ResearchPoolItem[]>("/research-pool/add", {
-      method: "POST",
-      token,
-      body: JSON.stringify({
-        symbols,
-        source_tag,
-        source_strategy: opts?.source_strategy ?? "",
-        planned_pct: opts?.planned_pct,
-      }),
-    }),
-  updateBattlePlanMeta: (
-    token: string | null,
-    symbol: string,
-    payload: { plan_status?: string; planned_pct?: number; alerts_mounted?: boolean }
-  ) =>
-    request<ResearchPoolItem[]>(`/research-pool/${encodeURIComponent(symbol)}/meta`, {
-      method: "PATCH",
-      token,
-      body: JSON.stringify(payload),
-    }),
-  auditBattlePlan: (token?: string | null) =>
-    request<{ audited: number; items: ResearchPoolItem[] }>("/research-pool/audit", {
-      method: "POST",
-      token,
-    }),
-  reanalyzeResearchPool: (token?: string | null) =>
-    request<ResearchPoolItem[]>("/research-pool/reanalyze", { method: "POST", token }),
-  deleteResearchPool: (token: string | null, poolId: string) =>
-    request<ResearchPoolItem[]>(`/research-pool/${encodeURIComponent(poolId)}`, {
-      method: "DELETE",
-      token,
-    }),
+  ...researchPoolApi,
 
   // v4.0 3-Pane Real Theme Radar
   themeRadarBoard: (sortBy: "strength" | "pct_chg" | "chg_speed" | "main_net" = "strength", q = "") =>

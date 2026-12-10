@@ -104,6 +104,7 @@ export const API_CONTRACT_PATHS = [
   "/api/v1/research-pool/audit",
   "/api/v1/research-pool/reanalyze",
   "/api/v1/research-pool/{pool_id}",
+  "/api/v1/research-pool/{pool_id}/transition",
   "/api/v1/research-pool/{symbol}/meta",
   "/api/v1/review/daily-summary",
   "/api/v1/review/diffusion-ai-deepdive",
