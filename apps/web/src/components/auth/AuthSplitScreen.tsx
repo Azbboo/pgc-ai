@@ -6,11 +6,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
+  BookOpen,
   Moon,
   ShieldAlert,
   Sparkles,
   Sun,
-  Zap,
 } from "lucide-react";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { api, ApiError } from "@/lib/api";
@@ -18,6 +18,27 @@ import { sanitizeNextUrl } from "@/lib/authRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { AuthFormFields } from "./AuthFormFields";
 import { AuthHeroColumn, evaluatePasswordStrength } from "./AuthHeroShowcase";
+
+const REMEMBERED_USERNAME_KEY = "pgc_remembered_username";
+
+function readRememberedUsername(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(REMEMBERED_USERNAME_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeRememberedUsername(val: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (val) window.localStorage.setItem(REMEMBERED_USERNAME_KEY, val);
+    else window.localStorage.removeItem(REMEMBERED_USERNAME_KEY);
+  } catch {
+    // Ignore storage errors in private browsing mode
+  }
+}
 
 export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login" | "register" }) {
   const router = useRouter();
@@ -42,12 +63,11 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
     tabParam === "register" ? "register" : tabParam === "login" ? "login" : defaultTab
   );
 
-  // Dynamic registration mode from backend /auth/public-config
   const [registrationMode, setRegistrationMode] = useState<"open" | "invite_only" | "closed">("open");
   const [inviteRequired, setInviteRequired] = useState(false);
 
-  // Form states
   const [username, setUsername] = useState("");
+  const [rememberUsername, setRememberUsername] = useState(true);
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [inviteCode, setInviteCode] = useState("");
@@ -56,11 +76,18 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
   const [formError, setFormError] = useState<string | null>(null);
   const [cooldownSec, setCooldownSec] = useState(0);
 
-  // Real-time username availability state (Register mode)
   const [unameStatus, setUnameStatus] = useState<
     "idle" | "checking" | "available" | "taken" | "invalid"
   >("idle");
   const [unameHint, setUnameHint] = useState("");
+
+  useEffect(() => {
+    const saved = readRememberedUsername();
+    if (saved) {
+      setUsername(saved);
+      setRememberUsername(true);
+    }
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -169,9 +196,14 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
     setFormError(null);
     setBusy(true);
     try {
+      const cleanU = u.trim();
       const res = isRegister
-        ? await api.register(u.trim(), p, dn?.trim() || undefined, inv?.trim() || undefined)
-        : await api.login(u.trim(), p);
+        ? await api.register(cleanU, p, dn?.trim() || undefined, inv?.trim() || undefined)
+        : await api.login(cleanU, p);
+
+      if (rememberUsername) writeRememberedUsername(cleanU);
+      else writeRememberedUsername(null);
+
       setAuth(res.user, res.access_token);
 
       const [rb, wl, rules, pool] = await Promise.allSettled([
@@ -197,7 +229,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
 
       pushToast({
         title: isRegister ? "账号创建成功" : "欢迎回来",
-        description: `${res.user.display_name}，专属自选、盯盘提醒与复盘计划已同步`,
+        description: `${res.user.display_name}，专属自选、盯盘提醒与作战池已同步`,
         tone: "success",
       });
       router.replace(nextUrl);
@@ -261,15 +293,25 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
     <div className="flex min-h-screen w-full flex-col bg-app text-ink1 lg:flex-row">
       <AuthHeroColumn />
 
-      <section className="flex flex-1 flex-col justify-between bg-app p-5 sm:p-8 lg:w-[45%] xl:p-12">
-        <div className="flex items-center justify-between">
-          <Link
-            href={nextUrl}
-            className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-panel px-2.5 py-1.5 text-xs font-medium text-ink2 transition-colors hover:border-optic/60 hover:text-ink1"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回看盘（游客浏览）
-          </Link>
+      <section className="relative flex flex-1 flex-col justify-between bg-app p-5 sm:p-8 lg:w-[42%] xl:p-11">
+        {/* Top Utility Navigation */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Link
+              href={nextUrl}
+              className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-panel px-2.5 py-1.5 text-xs font-medium text-ink2 transition-colors hover:border-optic/60 hover:text-ink1"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              游客看盘
+            </Link>
+            <Link
+              href="/about"
+              className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-panel px-2.5 py-1.5 text-xs font-medium text-ink2 transition-colors hover:border-optic/60 hover:text-optic"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              了解产品
+            </Link>
+          </div>
 
           <button
             type="button"
@@ -281,164 +323,169 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
           </button>
         </div>
 
-        <div className="mx-auto my-8 w-full max-w-[420px]">
-          <div className="mb-5 flex items-center gap-2 lg:hidden">
-            <PgcBrandBadge size="md" />
-            <span className="text-base font-bold text-ink1">PGC看盘</span>
-            <span className="text-xs text-ink2">· A股实盘工作台</span>
+        {/* Center Clean Auth Card */}
+        <div className="mx-auto my-8 w-full max-w-[416px]">
+          <div className="mb-5 flex items-center justify-between lg:hidden">
+            <Link href="/" className="flex items-center gap-2">
+              <PgcBrandBadge size="md" />
+              <span className="text-base font-bold text-ink1">PGC看盘</span>
+            </Link>
+            <span className="text-[11px] text-ink2">A股实战工作台</span>
           </div>
 
-          <div className="mb-5">
-            <h2 className="text-2xl font-bold tracking-tight text-ink1">
-              {mode === "login" ? "欢迎回到实盘工作台" : "创建你的个人交易账户"}
-            </h2>
-            <p className="mt-1 text-xs text-ink2">
-              {mode === "login"
-                ? "登录后同步自选股分组、实时盯盘规则、AI 副驾驶与复盘计划"
-                : "30 秒开通专属看盘空间，保存你的选股研究池、提醒规则与复盘账本"}
-            </p>
-          </div>
-
-          {reasonText && (
-            <div className="mb-4 flex items-start gap-2 rounded-lg border border-optic/40 bg-optic/10 px-3 py-2.5 text-xs text-ink1">
-              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-optic" />
-              <div>
-                <div className="font-semibold text-optic">{reasonText}</div>
-                <div className="mt-0.5 text-[11px] text-ink2">完成登录后将自动返回你刚才浏览的页面</div>
+          <div className="panel-card p-6 sm:p-7">
+            <div className="mb-5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-mono-num text-[10.5px] font-semibold tracking-wider text-optic">
+                  {mode === "login" ? "账户认证" : showInviteInput ? "受邀开通" : "账户注册"}
+                </span>
+                {showInviteInput && (
+                  <span className="rounded border border-gold/45 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold">
+                    邀请制内测
+                  </span>
+                )}
               </div>
+              <h2 className="text-xl font-bold tracking-tight text-ink1 sm:text-2xl">
+                {mode === "login" ? "欢迎回到实盘工作台" : "创建专属交易账户"}
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-ink2">
+                {mode === "login"
+                  ? "登录后同步个人自选、盘中盯盘预警、研选作战池与交易参谋记忆"
+                  : "快速建立独立交易空间，开启自选分组、结构防守预警与盘后复盘账本"}
+              </p>
             </div>
-          )}
 
-          {authUser && (
-            <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-down/40 bg-down/10 px-3 py-2 text-xs">
-              <span className="text-ink1">
-                当前已登录 <b>{authUser.display_name}</b>
-              </span>
-              <Link href={nextUrl} className="font-semibold text-optic hover:underline">
-                直接进入工作台 →
-              </Link>
-            </div>
-          )}
-
-          <div className="mb-5 grid grid-cols-2 gap-1 rounded-lg border border-hairline bg-subtle p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => switchMode("login")}
-              className={`rounded-md py-2 font-semibold transition-all ${
-                mode === "login" ? "bg-panel text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              账号登录
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode("register")}
-              className={`rounded-md py-2 font-semibold transition-all ${
-                mode === "register" ? "bg-panel text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              新用户注册
-            </button>
-          </div>
-
-          {registrationClosed && (
-            <div className="mb-4 flex items-start gap-2 rounded-lg border border-gold/50 bg-gold/10 px-3 py-2.5 text-xs text-gold">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <div className="font-semibold">公开注册已关闭</div>
-                <div className="mt-0.5 text-[11px] text-ink2">
-                  当前仅限管理员邀请开通账号，已有账户可直接切换至「账号登录」。
+            {reasonText && (
+              <div className="mb-4 flex items-start gap-2 rounded-lg border border-optic/40 bg-optic/10 px-3 py-2.5 text-xs text-ink1">
+                <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-optic" />
+                <div>
+                  <div className="font-semibold text-optic">{reasonText}</div>
+                  <div className="mt-0.5 text-[11px] text-ink2">完成登录后将自动返回你刚才浏览的页面</div>
                 </div>
               </div>
-            </div>
-          )}
-
-          {formError && (
-            <div
-              role="alert"
-              className="mb-4 flex items-start gap-2 rounded-lg border border-up/50 bg-up/10 px-3 py-2.5 text-xs text-up"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{formError}</span>
-            </div>
-          )}
-
-          <AuthFormFields
-            mode={mode}
-            registrationClosed={registrationClosed}
-            showInviteInput={showInviteInput}
-            busy={busy}
-            cooldownSec={cooldownSec}
-            username={username}
-            displayName={displayName}
-            password={password}
-            inviteCode={inviteCode}
-            showPwd={showPwd}
-            unameStatus={unameStatus}
-            unameHint={unameHint}
-            pwdStrength={pwdStrength}
-            onUsernameChange={(v) => {
-              setUsername(v);
-              if (formError) setFormError(null);
-            }}
-            onDisplayNameChange={setDisplayName}
-            onPasswordChange={(v) => {
-              setPassword(v);
-              if (formError) setFormError(null);
-            }}
-            onInviteCodeChange={(v) => {
-              setInviteCode(v);
-              if (formError) setFormError(null);
-            }}
-            onToggleShowPwd={() => setShowPwd((v) => !v)}
-            onSubmit={handleSubmit}
-          />
-
-          <div className="my-5 flex items-center gap-3 text-[11px] text-ink2">
-            <span className="h-px flex-1 bg-hairline" />
-            <span>快速体验</span>
-            <span className="h-px flex-1 bg-hairline" />
-          </div>
-
-          <button
-            type="button"
-            disabled={busy || cooldownSec > 0}
-            onClick={() => void finishAuth("trader", "pgc2026", false)}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-gold/50 bg-gold/10 text-xs font-semibold text-gold transition-colors hover:bg-gold/20 disabled:opacity-50"
-          >
-            <Zap className="h-4 w-4" />
-            一键体验演示账号（内置自选、盯盘提醒与复盘账本）
-          </button>
-
-          <div className="mt-5 text-center text-xs text-ink2">
-            {mode === "login" ? (
-              <>
-                还没有专属看盘账户？{" "}
-                <button
-                  type="button"
-                  onClick={() => switchMode("register")}
-                  className="font-semibold text-optic hover:underline"
-                >
-                  立即免费注册
-                </button>
-              </>
-            ) : (
-              <>
-                已经有交易账户了？{" "}
-                <button
-                  type="button"
-                  onClick={() => switchMode("login")}
-                  className="font-semibold text-optic hover:underline"
-                >
-                  直接账号登录
-                </button>
-              </>
             )}
+
+            {authUser && (
+              <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-down/40 bg-down/10 px-3 py-2 text-xs">
+                <span className="text-ink1">
+                  当前已登录 <b>{authUser.display_name}</b>
+                </span>
+                <Link href={nextUrl} className="font-semibold text-optic hover:underline">
+                  直接进入 →
+                </Link>
+              </div>
+            )}
+
+            <div className="mb-5 grid grid-cols-2 gap-1 rounded-lg border border-hairline bg-subtle p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => switchMode("login")}
+                className={`rounded-md py-2 font-semibold transition-all ${
+                  mode === "login" ? "bg-panel text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
+                }`}
+              >
+                账号登录
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("register")}
+                className={`rounded-md py-2 font-semibold transition-all ${
+                  mode === "register" ? "bg-panel text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
+                }`}
+              >
+                新用户注册
+              </button>
+            </div>
+
+            {registrationClosed && (
+              <div className="mb-4 flex items-start gap-2 rounded-lg border border-gold/50 bg-gold/10 px-3 py-2.5 text-xs text-gold">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <div className="font-semibold">公开注册已关闭</div>
+                  <div className="mt-0.5 text-[11px] text-ink2">
+                    当前仅限管理员邀请开通账号，已有账户可直接切换至「账号登录」。
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {formError && (
+              <div
+                role="alert"
+                className="mb-4 flex items-start gap-2 rounded-lg border border-up/50 bg-up/10 px-3 py-2.5 text-xs text-up"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            <AuthFormFields
+              mode={mode}
+              registrationClosed={registrationClosed}
+              showInviteInput={showInviteInput}
+              busy={busy}
+              cooldownSec={cooldownSec}
+              username={username}
+              displayName={displayName}
+              password={password}
+              inviteCode={inviteCode}
+              rememberUsername={rememberUsername}
+              showPwd={showPwd}
+              unameStatus={unameStatus}
+              unameHint={unameHint}
+              pwdStrength={pwdStrength}
+              onUsernameChange={(v) => {
+                setUsername(v);
+                if (formError) setFormError(null);
+              }}
+              onDisplayNameChange={setDisplayName}
+              onPasswordChange={(v) => {
+                setPassword(v);
+                if (formError) setFormError(null);
+              }}
+              onInviteCodeChange={(v) => {
+                setInviteCode(v);
+                if (formError) setFormError(null);
+              }}
+              onRememberUsernameChange={(checked) => {
+                setRememberUsername(checked);
+                if (!checked) writeRememberedUsername(null);
+              }}
+              onToggleShowPwd={() => setShowPwd((v) => !v)}
+              onSubmit={handleSubmit}
+            />
+
+            <div className="mt-5 border-t border-hairline pt-4 text-center text-xs text-ink2">
+              {mode === "login" ? (
+                <>
+                  还没有专属看盘账户？{" "}
+                  <button
+                    type="button"
+                    onClick={() => switchMode("register")}
+                    className="font-semibold text-optic hover:underline"
+                  >
+                    {showInviteInput ? "凭邀请码注册" : "立即创建账户"}
+                  </button>
+                </>
+              ) : (
+                <>
+                  已经有交易账户了？{" "}
+                  <button
+                    type="button"
+                    onClick={() => switchMode("login")}
+                    className="font-semibold text-optic hover:underline"
+                  >
+                    直接账号登录
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="text-center text-[11px] text-ink2/80">
-          不登录亦可自由浏览全市场真实行情与个股 K 线，登录后开启个人自选、提醒与 AI 副驾驶同步
+        {/* Bottom Restrained Hint */}
+        <div className="text-center text-[11px] leading-relaxed text-ink2/80">
+          不登录亦可先以游客身份浏览实时盘面与个股 K 线，登录后开启专属自选、盯盘预警与作战池同步
         </div>
       </section>
     </div>

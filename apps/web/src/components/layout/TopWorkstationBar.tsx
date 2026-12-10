@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
+  BookOpen,
   ChevronDown,
   Layers,
   LogOut,
@@ -246,6 +247,16 @@ export function TopWorkstationBar() {
             {opticTheme === "midnight" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
 
+          {!authUser && (
+            <Link
+              href="/about"
+              className="hidden h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-ink2 transition-colors hover:bg-subtle/80 hover:text-optic md:inline-flex"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>了解产品</span>
+            </Link>
+          )}
+
           <div ref={menuBoxRef} className="relative">
             <button
               type="button"
@@ -293,6 +304,15 @@ export function TopWorkstationBar() {
                     {visualStyle === "precision" ? "光学暗房" : "极简磨砂"}
                   </span>
                 </button>
+
+                <Link
+                  href="/about"
+                  onClick={() => setMenuOpen(false)}
+                  className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-ink1 hover:bg-subtle"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-optic" />
+                  产品介绍
+                </Link>
 
                 {authUser ? (
                   <>
@@ -352,7 +372,7 @@ export function TopWorkstationBar() {
                       className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left font-medium text-optic hover:bg-subtle"
                     >
                       <UserCircle2 className="h-3.5 w-3.5" />
-                      账号登录（含一键演示）
+                      账号登录
                     </button>
                     <button
                       type="button"

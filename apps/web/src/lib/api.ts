@@ -55,6 +55,7 @@ export type HealthContractResponse = ApiSchemas["HealthResponse"];
 export { API_BASE, ApiError, WS_BASE };
 
 export const api = {
+  health: () => request<HealthContractResponse>("/health"),
   rolling20d: (days = 120) => request<RollingDayPulse[]>(`/overview/rolling20d?days=${days}`),
 
   dailyReviewSummary: (tradeDate: string, token?: string | null) =>

@@ -79,3 +79,8 @@ export function isAdminPath(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
   return pathname === "/admin" || pathname.startsWith("/admin/");
 }
+
+export function isAboutPath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return pathname === "/about" || pathname.startsWith("/about/");
+}

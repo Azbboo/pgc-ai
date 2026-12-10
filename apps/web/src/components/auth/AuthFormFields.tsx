@@ -24,6 +24,7 @@ export interface AuthFormFieldsProps {
   displayName: string;
   password: string;
   inviteCode: string;
+  rememberUsername: boolean;
   showPwd: boolean;
   unameStatus: "idle" | "checking" | "available" | "taken" | "invalid";
   unameHint: string;
@@ -32,6 +33,7 @@ export interface AuthFormFieldsProps {
   onDisplayNameChange: (v: string) => void;
   onPasswordChange: (v: string) => void;
   onInviteCodeChange: (v: string) => void;
+  onRememberUsernameChange: (checked: boolean) => void;
   onToggleShowPwd: () => void;
   onSubmit: (e: React.FormEvent) => void;
 }
@@ -52,13 +54,13 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             disabled={p.registrationClosed}
             value={p.username}
             onChange={(e) => p.onUsernameChange(e.target.value)}
-            placeholder={p.mode === "login" ? "请输入用户名（如 trader）" : "3~32 位字母、数字或下划线"}
-            className={`h-10 w-full rounded-lg border bg-panel pl-9 pr-9 text-sm text-ink1 outline-none transition-colors placeholder:text-ink2/60 disabled:opacity-50 ${
+            placeholder={p.mode === "login" ? "请输入登录用户名" : "3~32 位字母、数字或下划线"}
+            className={`h-10 w-full rounded-lg border bg-app/70 pl-9 pr-9 text-sm text-ink1 outline-none transition-all placeholder:text-ink2/55 focus:ring-2 disabled:opacity-50 ${
               p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid")
-                ? "border-up focus:border-up"
+                ? "border-up focus:border-up focus:ring-up/20"
                 : p.mode === "register" && p.unameStatus === "available"
-                ? "border-down/70 focus:border-down"
-                : "border-hairline focus:border-optic"
+                ? "border-down/70 focus:border-down focus:ring-down/20"
+                : "border-hairline focus:border-optic focus:ring-optic/20"
             }`}
           />
           {p.mode === "register" && p.unameStatus !== "idle" && (
@@ -99,7 +101,7 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             onChange={(e) => p.onDisplayNameChange(e.target.value)}
             placeholder="例如：主线龙头猎手"
             maxLength={32}
-            className="h-10 w-full rounded-lg border border-hairline bg-panel px-3 text-sm text-ink1 outline-none transition-colors placeholder:text-ink2/60 focus:border-optic disabled:opacity-50"
+            className="h-10 w-full rounded-lg border border-hairline bg-app/70 px-3 text-sm text-ink1 outline-none transition-all placeholder:text-ink2/55 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
           />
         </div>
       )}
@@ -118,14 +120,14 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             disabled={p.registrationClosed}
             value={p.password}
             onChange={(e) => p.onPasswordChange(e.target.value)}
-            placeholder={p.mode === "login" ? "请输入密码" : "至少 6 位，建议字母+数字组合"}
-            className="h-10 w-full rounded-lg border border-hairline bg-panel pl-9 pr-10 text-sm text-ink1 outline-none transition-colors placeholder:text-ink2/60 focus:border-optic disabled:opacity-50"
+            placeholder={p.mode === "login" ? "请输入登录密码" : "至少 6 位，建议字母+数字组合"}
+            className="h-10 w-full rounded-lg border border-hairline bg-app/70 pl-9 pr-10 text-sm text-ink1 outline-none transition-all placeholder:text-ink2/55 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
           />
           <button
             type="button"
             onClick={p.onToggleShowPwd}
             aria-label={p.showPwd ? "隐藏密码" : "显示密码"}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-ink2 hover:text-ink1"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-ink2 transition-colors hover:text-ink1"
           >
             {p.showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>
@@ -151,6 +153,21 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
         )}
       </div>
 
+      {p.mode === "login" && (
+        <div className="flex items-center justify-between text-[11.5px]">
+          <label className="inline-flex cursor-pointer select-none items-center gap-2 text-ink2 hover:text-ink1">
+            <input
+              type="checkbox"
+              checked={p.rememberUsername}
+              onChange={(e) => p.onRememberUsernameChange(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-hairline accent-optic"
+            />
+            <span>记住用户名</span>
+          </label>
+          <span className="text-[11px] text-ink2/80">仅记录账号名，绝不保存密码</span>
+        </div>
+      )}
+
       {p.showInviteInput && (
         <div>
           <label htmlFor="pgc-auth-invite" className="mb-1.5 block text-xs font-medium text-ink1">
@@ -164,9 +181,9 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
               disabled={p.registrationClosed}
               value={p.inviteCode}
               onChange={(e) => p.onInviteCodeChange(e.target.value)}
-              placeholder="请输入注册邀请码"
+              placeholder="请输入内测邀请码"
               maxLength={64}
-              className="font-mono-num h-10 w-full rounded-lg border border-hairline bg-panel pl-9 pr-3 text-sm text-ink1 outline-none transition-colors placeholder:text-ink2/60 focus:border-optic disabled:opacity-50"
+              className="font-mono-num h-10 w-full rounded-lg border border-hairline bg-app/70 pl-9 pr-3 text-sm text-ink1 outline-none transition-all placeholder:text-ink2/55 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
             />
           </div>
         </div>
@@ -180,7 +197,7 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
           (p.mode === "login" && p.cooldownSec > 0) ||
           (p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid"))
         }
-        className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-optic text-sm font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-45"
+        className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-optic text-sm font-bold text-slate-950 shadow-sm transition-all hover:brightness-105 disabled:opacity-45"
       >
         {p.busy ? (
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -199,8 +216,8 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             : p.registrationClosed
             ? "当前已关闭公开注册"
             : p.mode === "login"
-            ? "登录并进入工作台"
-            : "创建账号并进入工作台"}
+            ? "登录进入工作台"
+            : "创建账户并进入工作台"}
         </span>
       </button>
     </form>
