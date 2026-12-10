@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
 import { MiniTickerDock } from "@/components/layout/MiniTickerDock";
 import { MobileBottomNav, PrimaryNavRail } from "@/components/layout/PrimaryNavRail";
 import { ToastViewport } from "@/components/layout/ToastViewport";
@@ -13,6 +14,7 @@ import { useIntradaySocket } from "@/hooks/useIntradaySocket";
 import { useUsOptionsSocket } from "@/hooks/useUsOptionsSocket";
 import { useRollingDaysQuery, useUserSessionBundleQuery } from "@/hooks/useMarketQueries";
 import { api } from "@/lib/api";
+import { ApiError } from "@/lib/httpClient";
 import { marketModeForView, pathToView, viewToPath } from "@/lib/routes";
 import {
   hasSessionHint,
@@ -45,6 +47,17 @@ const ShortcutsHelpModal = dynamic(
 );
 const SettingsModal = dynamic(
   () => import("@/components/modals/SettingsModal").then((m) => m.SettingsModal),
+  { ssr: false }
+);
+const GuestLoginGateModal = dynamic(
+  () => import("@/components/modals/GuestLoginGateModal").then((m) => m.GuestLoginGateModal),
+  { ssr: false }
+);
+const UnifiedNotificationDrawer = dynamic(
+  () =>
+    import("@/components/layout/UnifiedNotificationDrawer").then(
+      (m) => m.UnifiedNotificationDrawer
+    ),
   { ssr: false }
 );
 const StockContextMenu = dynamic(
@@ -93,6 +106,8 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const commandPaletteOpen = useTerminalStore((s) => s.commandPaletteOpen);
   const shortcutsHelpOpen = useTerminalStore((s) => s.shortcutsHelpOpen);
   const settingsModalOpen = useTerminalStore((s) => s.settingsModalOpen);
+  const guestAuthGate = useTerminalStore((s) => s.guestAuthGate);
+  const notificationDrawerOpen = useTerminalStore((s) => s.notificationDrawerOpen);
   const stockContextMenu = useTerminalStore((s) => s.stockContextMenu);
 
   const accessToken = useAuthStore((s) => s.accessToken);
@@ -250,10 +265,16 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   ]);
 
   useEffect(() => {
-    if (accessToken && bundleQuery.isError) {
+    if (!accessToken || !bundleQuery.isError) return;
+    const err = bundleQuery.error;
+    if (err instanceof ApiError && err.status === 401) {
       performLocalLogout();
     }
-  }, [accessToken, bundleQuery.isError]);
+  }, [accessToken, bundleQuery.isError, bundleQuery.error]);
+
+  const bundleTransientError =
+    Boolean(accessToken && bundleQuery.isError) &&
+    !(bundleQuery.error instanceof ApiError && bundleQuery.error.status === 401);
 
   const bootError =
     marketMode === "CN_A" && rollingQuery.isError
@@ -265,14 +286,32 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
       <TopWorkstationBar />
 
       {bootError && (
-        <div className="border-b border-up/40 bg-up/10 px-4 py-1.5 text-center text-xs text-up">
+        <div className="border-b border-statusDanger/40 bg-statusDanger/10 px-4 py-1.5 text-center text-xs text-statusDanger">
           {bootError}
         </div>
       )}
 
+      {bundleTransientError && (
+        <div className="flex items-center justify-center gap-2 border-b border-statusDanger/40 bg-statusDanger/10 px-4 py-1.5 text-xs text-statusDanger">
+          <span>个人自选与作战数据同步暂时异常，你的登录状态已保留</span>
+          <button
+            type="button"
+            onClick={() => void bundleQuery.refetch()}
+            className="rounded border border-statusDanger/50 px-2 py-0.5 font-semibold hover:bg-statusDanger hover:text-white"
+          >
+            重新同步
+          </button>
+        </div>
+      )}
+
+      <BetaOnboardingBanner />
+
       <div className="flex min-h-0 flex-1 flex-col md:flex-row lg:overflow-hidden">
         <PrimaryNavRail />
-        <main key={pathname} className="pgc-view-enter min-h-0 min-w-0 flex-1 lg:overflow-y-auto">
+        <main
+          key={pathname}
+          className="pgc-view-enter min-h-0 min-w-0 flex-1 pb-14 md:pb-0 lg:overflow-y-auto"
+        >
           {children}
         </main>
         <MobileBottomNav />
@@ -286,6 +325,8 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
       {shortcutsHelpOpen && <ShortcutsHelpModal />}
       {stockContextMenu && <StockContextMenu />}
       {settingsModalOpen && <SettingsModal />}
+      {guestAuthGate && <GuestLoginGateModal />}
+      {notificationDrawerOpen && <UnifiedNotificationDrawer />}
       <ToastViewport />
     </div>
   );

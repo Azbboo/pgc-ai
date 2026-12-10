@@ -57,18 +57,18 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             placeholder={p.mode === "login" ? "请输入登录用户名" : "3~32 位字母、数字或下划线"}
             className={`h-10 w-full rounded-lg border bg-app/70 pl-9 pr-9 text-sm text-ink1 outline-none transition-all placeholder:text-ink2/55 focus:ring-2 disabled:opacity-50 ${
               p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid")
-                ? "border-up focus:border-up focus:ring-up/20"
+                ? "border-statusDanger focus:border-statusDanger focus:ring-statusDanger/20"
                 : p.mode === "register" && p.unameStatus === "available"
-                ? "border-down/70 focus:border-down focus:ring-down/20"
+                ? "border-statusSuccess/70 focus:border-statusSuccess focus:ring-statusSuccess/20"
                 : "border-hairline focus:border-optic focus:ring-optic/20"
             }`}
           />
           {p.mode === "register" && p.unameStatus !== "idle" && (
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">
               {p.unameStatus === "checking" && <Loader2 className="h-4 w-4 animate-spin text-ink2" />}
-              {p.unameStatus === "available" && <CheckCircle2 className="h-4 w-4 text-down" />}
+              {p.unameStatus === "available" && <CheckCircle2 className="h-4 w-4 text-statusSuccess" />}
               {(p.unameStatus === "taken" || p.unameStatus === "invalid") && (
-                <AlertCircle className="h-4 w-4 text-up" />
+                <AlertCircle className="h-4 w-4 text-statusDanger" />
               )}
             </span>
           )}
@@ -77,9 +77,9 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
           <p
             className={`mt-1 text-[11px] ${
               p.unameStatus === "available"
-                ? "text-down"
+                ? "text-statusSuccess"
                 : p.unameStatus === "taken" || p.unameStatus === "invalid"
-                ? "text-up"
+                ? "text-statusDanger"
                 : "text-ink2"
             }`}
           >

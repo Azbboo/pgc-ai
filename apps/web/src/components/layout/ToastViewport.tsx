@@ -33,9 +33,9 @@ function ToastItemCard({
   const toneConfig =
     toast.tone === "danger"
       ? {
-          border: "border-up/45",
-          iconBg: "bg-up/15 text-up",
-          bar: "bg-up",
+          border: "border-statusDanger/45",
+          iconBg: "bg-statusDanger/15 text-statusDanger",
+          bar: "bg-statusDanger",
           Icon: ShieldX,
         }
       : toast.tone === "warn"
@@ -47,9 +47,9 @@ function ToastItemCard({
         }
       : toast.tone === "success"
       ? {
-          border: "border-down/45",
-          iconBg: "bg-down/15 text-down",
-          bar: "bg-down",
+          border: "border-statusSuccess/45",
+          iconBg: "bg-statusSuccess/15 text-statusSuccess",
+          bar: "bg-statusSuccess",
           Icon: CheckCircle2,
         }
       : {
@@ -103,7 +103,7 @@ export function ToastViewport() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed bottom-12 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+    <div className="pointer-events-none fixed bottom-16 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 md:bottom-12">
       {toasts.map((t) => (
         <ToastItemCard key={t.id} toast={t} onDismiss={dismissToast} />
       ))}

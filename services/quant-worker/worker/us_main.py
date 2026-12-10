@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Any
 
 from worker.config import WorkerSettings, ensure_quant_api_importable
+from worker.us_archive import archive_us_eod_snapshot
 from worker.us_session import UsSessionStatus, get_us_market_session
 
 ensure_quant_api_importable()
@@ -134,43 +135,6 @@ def build_default_us_hooks(
     )
 
 
-_US_UNDERLYING_DAILY_COLUMNS: tuple[str, ...] = (
-    "trade_date",
-    "symbol",
-    "open",
-    "high",
-    "low",
-    "close",
-    "prev_close",
-    "pct_chg",
-    "volume",
-    "vwap",
-    "transactions",
-)
-
-_US_OPTION_CHAIN_EOD_COLUMNS: tuple[str, ...] = (
-    "trade_date",
-    "underlying",
-    "expiration",
-    "occ_symbol",
-    "contract_type",
-    "strike",
-    "bid",
-    "ask",
-    "mid",
-    "last",
-    "volume",
-    "open_interest",
-    "implied_volatility",
-    "delta",
-    "gamma",
-    "theta",
-    "vega",
-    "spot_price",
-    "is_delayed",
-)
-
-
 def _archive_eod_snapshot(
     us_db: UsDuckDBClient | None,
     trade_date: str,
@@ -178,101 +142,17 @@ def _archive_eod_snapshot(
     chains: list[UsOptionChainSnapshot],
     *,
     api_settings: Settings | None = None,
+    adapter: USMarketAdapter | None = None,
 ) -> dict[str, int]:
-    """Persist daily underlying + EOD option chain snapshots to US DuckDB & monthly Parquet."""
-    daily_rows: list[tuple[Any, ...]] = []
-    for q in quotes:
-        if q.price <= 0:
-            continue
-        open_px = q.prev_close if q.prev_close > 0 else q.price
-        high_px = max(q.price, open_px)
-        low_px = min(q.price, open_px)
-        daily_rows.append(
-            (
-                trade_date,
-                q.symbol,
-                open_px,
-                high_px,
-                low_px,
-                q.price,
-                q.prev_close,
-                q.pct_chg,
-                q.volume,
-                q.price,
-                0,
-            )
-        )
-
-    chain_rows: list[tuple[Any, ...]] = []
-    for ch in chains:
-        for c in (*ch.calls, *ch.puts):
-            chain_rows.append(
-                (
-                    trade_date,
-                    ch.underlying,
-                    c.expiration,
-                    c.occ_symbol,
-                    c.contract_type,
-                    c.strike,
-                    c.bid,
-                    c.ask,
-                    c.mid,
-                    c.last,
-                    c.volume,
-                    c.open_interest,
-                    c.implied_volatility,
-                    c.delta,
-                    c.gamma,
-                    c.theta,
-                    c.vega,
-                    ch.spot_price,
-                    c.is_delayed,
-                )
-            )
-
-    owns_db = False
-    target_db = us_db
-    if target_db is None:
-        if api_settings is None:
-            raise ValueError("api_settings is required when us_db is None")
-        target_db = UsDuckDBClient(
-            db_path=api_settings.resolved_us_duckdb_path(),
-            parquet_dir=api_settings.resolved_us_parquet_dir(),
-            read_only=False,
-        )
-        owns_db = True
-
-    try:
-        if daily_rows:
-            target_db.bulk_upsert_rows(
-                "us_underlying_daily",
-                _US_UNDERLYING_DAILY_COLUMNS,
-                daily_rows,
-            )
-
-        if chain_rows:
-            target_db.bulk_upsert_rows(
-                "us_option_chain_eod",
-                _US_OPTION_CHAIN_EOD_COLUMNS,
-                chain_rows,
-            )
-
-        month_ym = trade_date[:7]
-        if daily_rows:
-            target_db.export_month_parquet("us_underlying_daily", month_ym)
-        if chain_rows:
-            target_db.export_month_parquet("us_option_chain_eod", month_ym)
-
-        publish_path = WorkerSettings().us_duckdb_publish_path.strip()
-        if publish_path:
-            from app.storage.snapshot_publisher import publish_duckdb_snapshot
-
-            publish_duckdb_snapshot(target_db, publish_path)
-
-        return {"daily_rows": len(daily_rows), "chain_rows": len(chain_rows)}
-    finally:
-        if owns_db:
-            target_db.close()
+    """Delegate EOD daily/chain/IV/GEX archiving to `worker.us_archive`."""
+    return archive_us_eod_snapshot(
+        us_db,
+        trade_date,
+        quotes,
+        chains,
+        api_settings=api_settings,
+        adapter=adapter,
+    )
 
 
 def run_us_once(
@@ -346,17 +226,19 @@ def run_us_once(
             structure: dict[str, Any] | None = None
 
             if upcoming:
-                nearest_exp = upcoming[0].expiration
-                chain = client.get_option_chain(sym, nearest_exp)
-                if chain.spot_price <= 0 and quote.price > 0:
-                    chain = chain.model_copy(update={"spot_price": quote.price})
-                chains.append(chain)
-                rt.set_json(us_chain_key(sym, nearest_exp), chain.model_dump(), ttl_seconds=180.0)
-
-                if active_hooks.on_chain_snapshot is not None:
-                    structure = active_hooks.on_chain_snapshot(chain, session)
-                    if isinstance(structure, dict):
-                        rt.set_json(us_structure_key(sym), structure, ttl_seconds=180.0)
+                for exp_idx, exp_meta in enumerate(upcoming[:3]):
+                    target_exp = exp_meta.expiration
+                    exp_chain = client.get_option_chain(sym, target_exp)
+                    if exp_chain.spot_price <= 0 and quote.price > 0:
+                        exp_chain = exp_chain.model_copy(update={"spot_price": quote.price})
+                    chains.append(exp_chain)
+                    rt.set_json(us_chain_key(sym, target_exp), exp_chain.model_dump(), ttl_seconds=180.0)
+                    if exp_idx == 0:
+                        chain = exp_chain
+                        if active_hooks.on_chain_snapshot is not None:
+                            structure = active_hooks.on_chain_snapshot(exp_chain, session)
+                            if isinstance(structure, dict):
+                                rt.set_json(us_structure_key(sym), structure, ttl_seconds=180.0)
 
             if active_hooks.on_evaluate_rules is not None:
                 rules_triggered += int(active_hooks.on_evaluate_rules(quote, chain, structure) or 0)
@@ -382,6 +264,7 @@ def run_us_once(
             quotes,
             chains,
             api_settings=api_settings,
+            adapter=client,
         )
         eod_archived = True
 
@@ -419,13 +302,20 @@ def run_us_daemon(
     signal.signal(signal.SIGTERM, _handle_stop)
 
     archived_trade_date: str | None = None
+    warmed_once = False
     interval = max(5, int(poll_seconds))
+    idle_interval = min(300, max(interval * 6, 120))
 
     try:
-        logger.info("PGC-AI quant-worker-us started (poll=%ss).", interval)
+        logger.info("PGC-AI quant-worker-us started (poll=%ss, closed_idle=%ss).", interval, idle_interval)
         while True:
             session = get_us_market_session()
             should_archive = session.is_eod_archive_window and archived_trade_date != session.trade_date
+            # Avoid burning Massive REST quota 24/7 on weekends/holidays/overnight CLOSED sessions
+            if session.session == "CLOSED" and warmed_once and not should_archive:
+                if stop_event.wait(timeout=idle_interval):
+                    break
+                continue
             try:
                 summary = run_us_once(
                     db,
@@ -435,6 +325,7 @@ def run_us_daemon(
                     hooks=hooks,
                     force_eod_archive=should_archive,
                 )
+                warmed_once = True
             except Exception as exc:
                 logger.warning(
                     "US worker tick failed (will retry next cycle; archived_trade_date=%s): %s",
@@ -445,7 +336,8 @@ def run_us_daemon(
             if summary.get("eod_archived"):
                 archived_trade_date = str(summary.get("trade_date") or session.trade_date)
 
-            if stop_event.wait(timeout=interval):
+            wait_sec = idle_interval if session.session == "CLOSED" else interval
+            if stop_event.wait(timeout=wait_sec):
                 break
     finally:
         close_shared_massive_adapter()

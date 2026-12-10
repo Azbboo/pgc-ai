@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { FolderPlus, GitBranch, Layers, Network, TrendingUp } from "lucide-react";
 import { api } from "@/lib/api";
+import { persistSopPicks } from "@/lib/sopSync";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { fmtPct } from "@/lib/formatters";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { EchelonResponse } from "@/types/terminal";
@@ -39,17 +41,21 @@ export function EchelonWorkspace() {
   const accessToken = useAuthStore((s) => s.accessToken);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const setSopFields = useTerminalStore((s) => s.setSopFields);
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const openGuestAuthGate = useGuestAuthGate();
 
   const handleQuickPool = async (e: React.MouseEvent, symbol: string, name: string) => {
     e.stopPropagation();
+    if (!accessToken) {
+      openGuestAuthGate("登录后可将连板梯队标的加入研选作战池并云端同步");
+      return;
+    }
     try {
       const updated = await api.addResearchPool(accessToken, [symbol], "连板梯队加入");
       setResearchPool(updated);
       const clean = symbol.toUpperCase();
       if (!sopPicks.includes(clean)) {
-        setSopFields({ sopPicks: [...sopPicks, clean] });
+        await persistSopPicks(accessToken, [...sopPicks, clean]);
       }
       pushToast({ title: `已加入「明日作战池」并完成量化风控评级：${name}`, tone: "success" });
     } catch (err) {
@@ -58,6 +64,8 @@ export function EchelonWorkspace() {
   };
 
   const [data, setData] = useState<EchelonResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadSeq, setReloadSeq] = useState(0);
   const tradeDate = rollingDays[dayIdx]?.iso || "2026-11-27";
 
   useEffect(() => {
@@ -70,14 +78,22 @@ export function EchelonWorkspace() {
 
   useEffect(() => {
     let active = true;
+    setLoadError(null);
     api
       .echelonBoardLadder(tradeDate)
-      .then((res) => active && setData(res))
-      .catch(() => {});
+      .then((res) => {
+        if (!active) return;
+        setData(res);
+        setLoadError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err instanceof Error && err.message ? err.message : "连板梯队数据加载失败，请点击重试");
+      });
     return () => {
       active = false;
     };
-  }, [tradeDate]);
+  }, [tradeDate, reloadSeq]);
 
   return (
     <div className="flex flex-col">
@@ -102,13 +118,26 @@ export function EchelonWorkspace() {
       {echelonMode === "SAFETY" ? (
         <SafetySpaceMatrix tradeDate={tradeDate} />
       ) : !data ? (
-        <div className="space-y-3">
-          <PanelCardSkeleton cards={3} label="正在加载连板梯队与晋级图谱" />
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <ChartSkeleton heightClass="h-[310px]" label="正在构建主力资金流向图" />
-            <ChartSkeleton heightClass="h-[310px]" label="正在构建板块强弱热力图" />
+        loadError ? (
+          <div className="mx-auto max-w-md rounded-xl border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
+            <div className="font-semibold">{loadError}</div>
+            <button
+              type="button"
+              onClick={() => setReloadSeq((n) => n + 1)}
+              className="mt-3 rounded-lg border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+            >
+              重新加载
+            </button>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-3">
+            <PanelCardSkeleton cards={3} label="正在加载连板梯队与晋级图谱" />
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              <ChartSkeleton heightClass="h-[310px]" label="正在构建主力资金流向图" />
+              <ChartSkeleton heightClass="h-[310px]" label="正在构建板块强弱热力图" />
+            </div>
+          </div>
+        )
       ) : echelonMode === "FUNNEL" ? (
         <LadderFunnelMap
           data={data}

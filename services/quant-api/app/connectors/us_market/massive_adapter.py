@@ -513,7 +513,7 @@ class MassiveAdapter(USMarketAdapter):
 
         counts: dict[str, int] = {}
         pages = 0
-        while url and pages < 5:
+        while url and pages < 12:
             pages += 1
             body = self._request_json(url, params=params, operation="get_option_expirations")
             params = None
@@ -560,7 +560,7 @@ class MassiveAdapter(USMarketAdapter):
 
         raw_results: list[dict[str, Any]] = []
         pages = 0
-        while url and pages < 8:
+        while url and pages < 20:
             pages += 1
             body = self._request_json(url, params=params, operation="get_option_chain")
             params = None

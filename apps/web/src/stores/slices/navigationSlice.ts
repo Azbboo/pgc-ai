@@ -176,6 +176,7 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
     const st = get();
     const clean = (symbol || st.activeSymbol).trim().toUpperCase();
     const origin = st.activeView !== "watch" ? st.activeView : st.previousView;
+    const needsRightPane = Boolean(opts?.rightTab || opts?.question);
     set({
       activeSymbol: clean,
       activeView: "watch",
@@ -185,6 +186,8 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
       pickMode: null,
       chartLayoutMode: opts?.layoutMode ?? st.chartLayoutMode,
       rightTab: opts?.rightTab ?? st.rightTab,
+      rightPaneCollapsed: needsRightPane ? false : st.rightPaneCollapsed,
+      focusMode: needsRightPane ? false : st.focusMode,
       pendingAgentQuestion: opts?.question ?? st.pendingAgentQuestion,
       recentSymbols: upsertRecent(st.recentSymbols, clean),
     });

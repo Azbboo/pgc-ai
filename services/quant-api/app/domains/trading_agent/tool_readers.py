@@ -11,8 +11,15 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
 
+def _bar_close(bar: Any) -> float:
+    if not isinstance(bar, dict):
+        return 0.0
+    raw = bar.get("c") if bar.get("c") is not None else bar.get("close")
+    return safe_float(raw, 0.0)
+
+
 def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[str, Any]:
-    k = get_universal_kline(db, sym, period="day", range_key="3m")
+    k = get_universal_kline(db, sym, period="day", range_key="6m")
     q = k.get("quote") or {}
     bars = k.get("bars") or []
     chip_bins = k.get("chip_bins") or []
@@ -22,16 +29,10 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
         else q.get("price")
     )
     c_now = safe_float(q.get("price"), 0.0)
-    ret_5d = (
-        round(((c_now / safe_float(bars[-6]["close"], 1.0)) - 1.0) * 100.0, 2)
-        if len(bars) >= 6 and safe_float(bars[-6].get("close")) > 0
-        else 0.0
-    )
-    ret_10d = (
-        round(((c_now / safe_float(bars[-11]["close"], 1.0)) - 1.0) * 100.0, 2)
-        if len(bars) >= 11 and safe_float(bars[-11].get("close")) > 0
-        else 0.0
-    )
+    c_5d = _bar_close(bars[-6]) if len(bars) >= 6 else 0.0
+    c_10d = _bar_close(bars[-11]) if len(bars) >= 11 else 0.0
+    ret_5d = round(((c_now / c_5d) - 1.0) * 100.0, 2) if c_now > 0 and c_5d > 0 else 0.0
+    ret_10d = round(((c_now / c_10d) - 1.0) * 100.0, 2) if c_now > 0 and c_10d > 0 else 0.0
 
     dossier = get_stock_intel_dossier(db, sym, user_id=user_id)
     lhb_full = dossier.get("lhb") or {}

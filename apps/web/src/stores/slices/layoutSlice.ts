@@ -13,6 +13,13 @@ import type {
 import type { TerminalStore } from "../useTerminalStore";
 import { DEFAULT_QUAD_SYMBOLS, deriveMoodFromDay } from "./helpers";
 
+export type NotificationDrawerTab = "alerts" | "follows" | "announcements";
+
+export interface GuestAuthGateState {
+  reason: string;
+  tab: "login" | "register";
+}
+
 export interface LayoutSlice {
   marketMode: MarketMode;
   colorScheme: ColorScheme;
@@ -37,6 +44,10 @@ export interface LayoutSlice {
   commandPaletteOpen: boolean;
   shortcutsHelpOpen: boolean;
   settingsModalOpen: boolean;
+  guestAuthGate: GuestAuthGateState | null;
+  notificationDrawerOpen: boolean;
+  notificationDrawerTab: NotificationDrawerTab;
+  onboardingDismissed: boolean;
   stockContextMenu: StockContextMenuState | null;
   showKlineMarkers: boolean;
   showRiskSandbox: boolean;
@@ -79,6 +90,12 @@ export interface LayoutSlice {
   setCommandPaletteOpen: (open: boolean) => void;
   setShortcutsHelpOpen: (open: boolean) => void;
   setSettingsModalOpen: (open: boolean) => void;
+  openGuestAuthGate: (reason: string, tab?: "login" | "register") => void;
+  closeGuestAuthGate: () => void;
+  openNotificationDrawer: (tab?: NotificationDrawerTab) => void;
+  closeNotificationDrawer: () => void;
+  setNotificationDrawerTab: (tab: NotificationDrawerTab) => void;
+  dismissOnboarding: () => void;
   openStockContextMenu: (ctx: StockContextMenuState) => void;
   closeStockContextMenu: () => void;
   toggleKlineMarkers: () => void;
@@ -119,6 +136,10 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   commandPaletteOpen: false,
   shortcutsHelpOpen: false,
   settingsModalOpen: false,
+  guestAuthGate: null,
+  notificationDrawerOpen: false,
+  notificationDrawerTab: "alerts",
+  onboardingDismissed: false,
   stockContextMenu: null,
   showKlineMarkers: true,
   showRiskSandbox: false,
@@ -273,6 +294,21 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open, stockContextMenu: null }),
   setShortcutsHelpOpen: (open) => set({ shortcutsHelpOpen: open, stockContextMenu: null }),
   setSettingsModalOpen: (open) => set({ settingsModalOpen: open }),
+  openGuestAuthGate: (reason, tab = "login") =>
+    set({
+      guestAuthGate: { reason: reason.trim() || "登录后即可同步个人自选、作战池与盯盘提醒", tab },
+      stockContextMenu: null,
+    }),
+  closeGuestAuthGate: () => set({ guestAuthGate: null }),
+  openNotificationDrawer: (tab) =>
+    set((st) => ({
+      notificationDrawerOpen: true,
+      notificationDrawerTab: tab ?? st.notificationDrawerTab,
+      stockContextMenu: null,
+    })),
+  closeNotificationDrawer: () => set({ notificationDrawerOpen: false }),
+  setNotificationDrawerTab: (tab) => set({ notificationDrawerTab: tab }),
+  dismissOnboarding: () => set({ onboardingDismissed: true }),
   openStockContextMenu: (ctx) => set({ stockContextMenu: ctx }),
   closeStockContextMenu: () => set({ stockContextMenu: null }),
   toggleKlineMarkers: () => set((st) => ({ showKlineMarkers: !st.showKlineMarkers })),
@@ -311,6 +347,8 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
       commandPaletteOpen: false,
       shortcutsHelpOpen: false,
       settingsModalOpen: false,
+      guestAuthGate: null,
+      notificationDrawerOpen: false,
       drillModalOpen: false,
       seatDossierTrader: null,
       quickViewSymbol: null,

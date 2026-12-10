@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useIntelFollows } from "@/hooks/useIntelFollows";
 import { accountApi } from "@/lib/accountApi";
 import { api } from "@/lib/api";
 import { VIEW_LABELS } from "@/lib/routes";
@@ -38,9 +39,10 @@ export function TopWorkstationBar() {
   const setMarketMode = useTerminalStore((s) => s.setMarketMode);
   const activeView = useTerminalStore((s) => s.activeView);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
-  const setUsRightTab = useTerminalStore((s) => s.setUsRightTab);
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const dayIdx = useTerminalStore((s) => s.dayIdx);
+  const setDayIdx = useTerminalStore((s) => s.setDayIdx);
+  const openNotificationDrawer = useTerminalStore((s) => s.openNotificationDrawer);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
@@ -51,7 +53,6 @@ export function TopWorkstationBar() {
   const sessionLabel = useRealtimeTickStore((s) => s.sessionLabel);
   const ruleAlerts = useRealtimeTickStore((s) => s.ruleAlerts);
   const usRuleAlerts = useRealtimeTickStore((s) => s.usRuleAlerts);
-  const setRightTab = useTerminalStore((s) => s.setRightTab);
   const setCommandPaletteOpen = useTerminalStore((s) => s.setCommandPaletteOpen);
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
@@ -65,6 +66,7 @@ export function TopWorkstationBar() {
     enabled: Boolean(authUser && accessToken),
     staleTime: 60_000,
   });
+  const { unreadCount: followUnread } = useIntelFollows();
   const unreadAnnouncements = unreadData?.unread_count ?? 0;
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -72,6 +74,9 @@ export function TopWorkstationBar() {
 
   const isUs = marketMode === "US";
   const alertCount = isUs ? usRuleAlerts.length : ruleAlerts.length;
+  const totalUnreadCount = alertCount + followUnread + unreadAnnouncements;
+  const latestDayIdx = Math.max(0, rollingDays.length - 1);
+  const isHistoricalDate = !isUs && rollingDays.length > 1 && dayIdx < latestDayIdx;
   const curDay = rollingDays[dayIdx] ?? rollingDays[rollingDays.length - 1];
   const currentViewLabel = VIEW_LABELS[activeView] || (isUs ? "期权看盘" : "实盘看盘");
 
@@ -175,6 +180,17 @@ export function TopWorkstationBar() {
                 <span className="whitespace-nowrap text-ink2">
                   额 <b className="font-mono-num text-ink1">{curDay.amt}</b>
                 </span>
+                {isHistoricalDate && (
+                  <button
+                    type="button"
+                    onClick={() => setDayIdx(latestDayIdx)}
+                    title="当前正在查看历史复盘日期，点击一键返回最新交易日"
+                    className="font-mono-num inline-flex items-center gap-1 whitespace-nowrap rounded border border-gold/50 bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold transition-colors hover:bg-gold hover:text-slate-950"
+                  >
+                    <span>回溯 {curDay.iso.slice(5)}</span>
+                    <span>· 回最新</span>
+                  </button>
+                )}
               </div>
             )
           )}
@@ -217,23 +233,25 @@ export function TopWorkstationBar() {
           <button
             type="button"
             onClick={() => {
-              if (isUs) {
-                setActiveView("us_options");
-                setUsRightTab("rules");
-              } else {
-                setActiveView("watch");
-                setRightTab("rules");
-              }
+              const targetTab =
+                alertCount > 0
+                  ? "alerts"
+                  : followUnread > 0
+                  ? "follows"
+                  : unreadAnnouncements > 0
+                  ? "announcements"
+                  : "alerts";
+              openNotificationDrawer(targetTab);
             }}
-            title={isUs ? "查看美股期权盯盘告警" : "查看盯盘提醒记录"}
+            title="打开消息中心（盯盘提醒 / 关注动态 / 平台公告）"
             className={`relative flex h-7 w-7 items-center justify-center rounded-md border border-hairline bg-subtle/80 transition-colors ${
-              alertCount > 0 ? "border-gold/60 text-gold" : "text-ink2 hover:text-ink1"
+              totalUnreadCount > 0 ? "border-gold/60 text-gold" : "text-ink2 hover:text-ink1"
             }`}
           >
             <Bell className="h-3.5 w-3.5" />
-            {alertCount > 0 && (
-              <span className="font-mono-num absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-up px-0.5 text-[9px] font-bold text-white">
-                {alertCount}
+            {totalUnreadCount > 0 && (
+              <span className="font-mono-num absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-statusDanger px-0.5 text-[9px] font-bold text-white">
+                {totalUnreadCount > 99 ? "99+" : totalUnreadCount}
               </span>
             )}
           </button>
@@ -326,11 +344,11 @@ export function TopWorkstationBar() {
                         个人中心
                       </span>
                       {authUser.must_change_password ? (
-                        <span className="rounded bg-up/15 px-1.5 py-0.5 text-[10px] font-semibold text-up">
+                        <span className="rounded bg-statusDanger/15 px-1.5 py-0.5 text-[10px] font-semibold text-statusDanger">
                           改密
                         </span>
                       ) : unreadAnnouncements > 0 ? (
-                        <span className="font-mono-num rounded-full bg-up px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        <span className="font-mono-num rounded-full bg-statusDanger px-1.5 py-0.5 text-[10px] font-bold text-white">
                           {unreadAnnouncements}
                         </span>
                       ) : null}
@@ -355,7 +373,7 @@ export function TopWorkstationBar() {
                         setMenuOpen(false);
                         pushToast({ title: "已退出当前账号", tone: "info" });
                       }}
-                      className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-hairline px-2 pt-2 pb-1.5 text-left text-up hover:bg-subtle"
+                      className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-hairline px-2 pt-2 pb-1.5 text-left text-statusDanger hover:bg-subtle"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       退出登录 ({authUser.username})

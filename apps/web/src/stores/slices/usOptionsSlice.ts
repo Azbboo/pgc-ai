@@ -92,6 +92,8 @@ export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptions
     set({
       usPrefillRuleSymbol: symbol.trim().toUpperCase(),
       usRightTab: "rules",
+      rightPaneCollapsed: false,
+      focusMode: false,
     }),
   clearUsPrefillRuleSymbol: () => set({ usPrefillRuleSymbol: null }),
   loadUsLabDraft: (draft) =>

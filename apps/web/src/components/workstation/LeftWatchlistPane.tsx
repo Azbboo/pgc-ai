@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Flame, Gavel, RefreshCw, Star, Target, TrendingUp, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { callAuctionApi } from "@/lib/callAuctionApi";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type {
   AuctionMatrixPayload,
@@ -39,7 +39,8 @@ export function LeftWatchlistPane() {
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
+  const openGuestAuthGate = useGuestAuthGate();
+  const setCommandPaletteOpen = useTerminalStore((s) => s.setCommandPaletteOpen);
 
   const [selectedGroup, setSelectedGroup] = useState("全部");
   const [watchSortByAuc, setWatchSortByAuc] = useState(false);
@@ -47,12 +48,34 @@ export function LeftWatchlistPane() {
   const [auctionSubMode, setAuctionSubMode] = useState<"matrix" | "all_strong" | "broken_rebound">("matrix");
   const [brokenFilterMode, setBrokenFilterMode] = useState<"selected" | "all">("selected");
   const [strongList, setStrongList] = useState<LimitRadarItem[]>([]);
+  const [strongLoading, setStrongLoading] = useState(false);
   const [matrixPayload, setMatrixPayload] = useState<AuctionMatrixPayload | null>(null);
   const [auctionList, setAuctionList] = useState<AuctionScanItem[]>([]);
   const [brokenPayload, setBrokenPayload] = useState<BrokenBoardAuctionPayload | null>(null);
   const [hotBoard, setHotBoard] = useState<IntelHotRankBoard | null>(null);
+  const [hotLoading, setHotLoading] = useState(false);
   const [hotSource, setHotSource] = useState("ALL");
   const [hotRefreshing, setHotRefreshing] = useState(false);
+  const guestTabInitializedRef = useRef(false);
+
+  // Guest cold-start: land on real live "主线强势" leaderboard instead of a blank watchlist
+  useEffect(() => {
+    if (!accessToken && !guestTabInitializedRef.current) {
+      guestTabInitializedRef.current = true;
+      if (leftTab === "watchlist" && watchlistItems.length === 0) {
+        setLeftTab("strong");
+      }
+    } else if (accessToken) {
+      guestTabInitializedRef.current = true;
+    }
+  }, [accessToken, leftTab, watchlistItems.length, setLeftTab]);
+
+  // Reset stranded group selection if a custom group becomes empty
+  useEffect(() => {
+    if (selectedGroup !== "全部" && !watchlistGroups.includes(selectedGroup)) {
+      setSelectedGroup("全部");
+    }
+  }, [selectedGroup, watchlistGroups]);
 
   const refreshAuctionData = useCallback(() => {
     if (auctionSubMode === "matrix") {
@@ -86,17 +109,21 @@ export function LeftWatchlistPane() {
 
   useEffect(() => {
     if (leftTab === "strong") {
+      setStrongLoading(true);
       api
         .limitRadar()
         .then(setStrongList)
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => setStrongLoading(false));
     } else if (leftTab === "auction") {
       refreshAuctionData();
     } else if (leftTab === "hot") {
+      setHotLoading(true);
       api
         .intelHotRanks(hotSource, 30)
         .then(setHotBoard)
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => setHotLoading(false));
     }
   }, [leftTab, hotSource, refreshAuctionData]);
 
@@ -151,7 +178,7 @@ export function LeftWatchlistPane() {
   const handleRemove = async (e: React.MouseEvent, sym: string, name: string) => {
     e.stopPropagation();
     if (!accessToken) {
-      redirectToLogin("登录后可编辑和管理个人自选股列表");
+      openGuestAuthGate("登录后可编辑和管理个人自选股列表");
       return;
     }
     try {
@@ -168,6 +195,8 @@ export function LeftWatchlistPane() {
       trig: Number(((item.strike_low + item.strike_high) / 2).toFixed(2)),
       stop: item.stop_price,
       target: item.target_price,
+      symbol: item.symbol,
+      pinned: true,
     });
     selectStock(item.symbol, false);
   };
@@ -525,7 +554,47 @@ export function LeftWatchlistPane() {
           ))}
 
         {leftTab === "watchlist" &&
-          filteredWatch.map((item) => {
+          (filteredWatch.length === 0 ? (
+            <div className="m-2.5 space-y-2.5 rounded-xl border border-dashed border-hairline bg-subtle/40 p-4 text-center text-[11px] text-ink2">
+              {!accessToken ? (
+                <>
+                  <div className="font-semibold text-ink1">登录后同步你的专属自选股</div>
+                  <p className="leading-relaxed">
+                    游客可直接浏览「强势」「竞价」「人气」实时全市场榜单，登录后可跨设备同步个人分组与盘中提醒。
+                  </p>
+                  <div className="flex items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openGuestAuthGate("登录后可创建并云端同步个人自选分组")}
+                      className="rounded-md bg-optic px-2.5 py-1 font-bold text-slate-950"
+                    >
+                      立即登录
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLeftTab("strong")}
+                      className="rounded-md border border-hairline bg-panel px-2.5 py-1 font-medium text-ink1 hover:border-optic/50"
+                    >
+                      看主线强势
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="font-semibold text-ink1">当前自选分组暂无标的</div>
+                  <p className="leading-relaxed">按 ⌘K 搜代码/拼音，或右键任意榜单股票即可一键加入自选。</p>
+                  <button
+                    type="button"
+                    onClick={() => setCommandPaletteOpen(true)}
+                    className="rounded-md border border-optic/45 bg-optic/10 px-2.5 py-1 font-semibold text-optic"
+                  >
+                    搜股加入自选 (⌘K)
+                  </button>
+                </>
+              )}
+            </div>
+          ) : (
+            filteredWatch.map((item) => {
             const sym = item.symbol.toUpperCase();
             const active = sym === activeSymbol.toUpperCase();
             const tick = liveTicks[sym];
@@ -597,17 +666,23 @@ export function LeftWatchlistPane() {
                     type="button"
                     onClick={(e) => handleRemove(e, item.symbol, item.name)}
                     title="移出自选"
-                    className="hidden rounded p-0.5 text-ink2 hover:text-up group-hover:inline-flex"
+                    className="hidden rounded p-0.5 text-ink2 hover:text-statusDanger group-hover:inline-flex"
                   >
                     <X className="h-3 w-3" />
                   </button>
                 </div>
               </div>
             );
-          })}
+          })
+          ))}
 
         {leftTab === "strong" &&
-          strongList.map((item) => {
+          (strongList.length === 0 ? (
+            <div className="m-2.5 rounded-xl border border-dashed border-hairline bg-subtle/35 p-4 text-center text-[11px] text-ink2">
+              {strongLoading ? "正在载入今日主线强势涨停与趋势标的..." : "暂无最新主线强势数据，请稍后刷新"}
+            </div>
+          ) : (
+            strongList.map((item) => {
             const active = item.symbol.toUpperCase() === activeSymbol.toUpperCase();
             return (
               <div
@@ -651,7 +726,8 @@ export function LeftWatchlistPane() {
                 </div>
               </div>
             );
-          })}
+          })
+          ))}
 
         {leftTab === "auction" && (
           <LeftAuctionList
@@ -670,7 +746,12 @@ export function LeftWatchlistPane() {
         )}
 
         {leftTab === "hot" &&
-          (hotBoard?.items ?? []).map((item) => {
+          ((hotBoard?.items ?? []).length === 0 ? (
+            <div className="m-2.5 rounded-xl border border-dashed border-hairline bg-subtle/35 p-4 text-center text-[11px] text-ink2">
+              {hotLoading ? "正在同步全网与社区人气榜..." : "当前筛选下暂无人气上榜标的，可点击上方刷新"}
+            </div>
+          ) : (
+            (hotBoard?.items ?? []).map((item) => {
             const active = item.symbol.toUpperCase() === activeSymbol.toUpperCase();
             const badgeCls =
               item.signal_tone === "warn"
@@ -756,7 +837,8 @@ export function LeftWatchlistPane() {
                 </div>
               </div>
             );
-          })}
+          })
+          ))}
       </div>
 
       {/* Footer Hint */}

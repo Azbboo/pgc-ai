@@ -15,11 +15,12 @@ import {
 } from "lucide-react";
 import { ChartSkeleton, TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
 import { fmtPrice } from "@/lib/formatters";
 import { isAshareIntradayWindow } from "@/lib/klineHelpers";
 import { kolApi } from "@/lib/kolApi";
+import { persistSopPicks } from "@/lib/sopSync";
 import {
   useAuthStore,
   useTerminalStore,
@@ -71,10 +72,9 @@ export function StockScreenerWorkspace() {
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
   const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const setSopFields = useTerminalStore((s) => s.setSopFields);
   const setCustomPrices = useTerminalStore((s) => s.setCustomPrices);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
+  const openGuestAuthGate = useGuestAuthGate();
 
   const [mode, setMode] = useState<ScreenerWorkspaceMode>(() =>
     isMorningAuctionFocusWindow() ? "auction" : "radar"
@@ -87,6 +87,7 @@ export function StockScreenerWorkspace() {
 
   const [selectionId, setSelectionId] = useState<StrategyArenaSelectionId>("r08_weak_to_strong");
   const [arena, setArena] = useState<StrategyArenaPayload | null>(null);
+  const [arenaError, setArenaError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const reqSeqRef = useRef(0);
@@ -124,12 +125,20 @@ export function StockScreenerWorkspace() {
         setLoading(true);
         setSelectedSyms([]);
       }
+      setArenaError(null);
       api
         .strategyArena(selectionId, undefined, { refresh: opts?.refresh })
         .then((res) => {
-          if (seq === reqSeqRef.current) setArena(res);
+          if (seq === reqSeqRef.current) {
+            setArena(res);
+            setArenaError(null);
+          }
         })
-        .catch(() => {})
+        .catch((err) => {
+          if (seq === reqSeqRef.current) {
+            setArenaError(err instanceof Error && err.message ? err.message : "选股赛马数据加载失败，请点击刷新重试");
+          }
+        })
         .finally(() => {
           if (seq === reqSeqRef.current) {
             setLoading(false);
@@ -188,6 +197,10 @@ export function StockScreenerWorkspace() {
     customStrategyId?: string
   ) => {
     if (symbols.length === 0) return;
+    if (!accessToken) {
+      openGuestAuthGate("登录后可将策略筛选标的加入研选作战池并自动测算低吸与止损位");
+      return;
+    }
     setAnalyzing(true);
     try {
       const stratName = customLabel || arena?.selected_strategy.name || "选股策略";
@@ -198,7 +211,7 @@ export function StockScreenerWorkspace() {
       const merged = Array.from(
         new Set([...sopPicks, ...symbols.map((s) => s.toUpperCase())])
       ).slice(0, 15);
-      setSopFields({ sopPicks: merged });
+      await persistSopPicks(accessToken, merged);
       setSelectedSyms([]);
       pushToast({
         title: `已加入「明日作战池」并完成量化风控评级 (${symbols.length} 只)`,
@@ -213,6 +226,10 @@ export function StockScreenerWorkspace() {
   };
 
   const handleReanalyze = async () => {
+    if (!accessToken) {
+      openGuestAuthGate("登录后可按最新行情重评作战池标的");
+      return;
+    }
     setReanalyzing(true);
     try {
       const updated = await api.reanalyzeResearchPool(accessToken);
@@ -226,6 +243,10 @@ export function StockScreenerWorkspace() {
   };
 
   const handleAuditPool = async () => {
+    if (!accessToken) {
+      openGuestAuthGate("登录后可对个人作战池标的执行次日实盘验真");
+      return;
+    }
     setAuditingPool(true);
     try {
       const res = await api.auditBattlePlan(accessToken);
@@ -245,6 +266,10 @@ export function StockScreenerWorkspace() {
   };
 
   const handleUpdatePlannedPct = async (item: ResearchPoolItem, pct: number) => {
+    if (!accessToken) {
+      openGuestAuthGate("登录后可调整作战池单票计划仓位");
+      return;
+    }
     try {
       const updated = await api.updateBattlePlanMeta(accessToken, item.symbol, {
         planned_pct: pct,
@@ -256,6 +281,10 @@ export function StockScreenerWorkspace() {
   };
 
   const handleDeletePool = async (poolId: string, name: string) => {
+    if (!accessToken) {
+      openGuestAuthGate("登录后可管理研选作战池标的");
+      return;
+    }
     try {
       const updated = await api.deleteResearchPool(accessToken, poolId);
       setResearchPool(updated);
@@ -270,7 +299,7 @@ export function StockScreenerWorkspace() {
     action: "CONFIRM_ENTRY" | "MARK_EXITED" | "ELIMINATE" | "RESET_WATCH"
   ) => {
     if (!accessToken) {
-      redirectToLogin("登录后可记录研选池入场、持仓防守与淘汰状态");
+      openGuestAuthGate("登录后可记录研选池入场、持仓防守与淘汰状态");
       return;
     }
     try {
@@ -298,7 +327,7 @@ export function StockScreenerWorkspace() {
 
   const handleSyncWatchAndAlerts = async (item: ResearchPoolItem) => {
     if (!accessToken) {
-      redirectToLogin("登录后可一键推入看盘「今日作战」分组并挂载低吸+止损提醒");
+      openGuestAuthGate("登录后可一键推入看盘「今日作战」分组并挂载低吸+止损提醒");
       return;
     }
     try {
@@ -342,6 +371,8 @@ export function StockScreenerWorkspace() {
       trig: Number(((item.strike_low + item.strike_high) / 2).toFixed(2)),
       stop: item.stop_price,
       target: item.target_price,
+      symbol: item.symbol,
+      pinned: true,
     });
     selectStock(item.symbol, true, queue);
   };
@@ -474,15 +505,17 @@ export function StockScreenerWorkspace() {
                 </div>
               )}
 
-              <button
-                type="button"
-                disabled={loading || refreshing}
-                onClick={() => fetchArena({ silent: true, refresh: true })}
-                className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic/60"
-              >
-                <RefreshCw className={`h-3 w-3 ${loading || refreshing ? "animate-spin" : ""}`} />
-                刷新
-              </button>
+              {mode === "radar" && (
+                <button
+                  type="button"
+                  disabled={loading || refreshing}
+                  onClick={() => fetchArena({ silent: true, refresh: true })}
+                  className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic/60"
+                >
+                  <RefreshCw className={`h-3 w-3 ${loading || refreshing ? "animate-spin" : ""}`} />
+                  刷新
+                </button>
+              )}
 
               <button
                 type="button"
@@ -566,7 +599,18 @@ export function StockScreenerWorkspace() {
               )}
 
               <div className="flex-1 space-y-3 overflow-y-auto p-3">
-                {loading && !arena ? (
+                {arenaError && !arena ? (
+                  <div className="mx-auto max-w-md rounded-xl border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
+                    <div className="font-semibold">{arenaError}</div>
+                    <button
+                      type="button"
+                      onClick={() => fetchArena({ refresh: true })}
+                      className="mt-3 rounded-lg border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+                    >
+                      重新加载
+                    </button>
+                  </div>
+                ) : loading && !arena ? (
                   <div className="space-y-3">
                     <ChartSkeleton
                       heightClass="h-[260px]"

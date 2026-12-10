@@ -39,6 +39,16 @@ def _ensure_default_watchlist(db: DuckDBClient, user_id: str) -> None:
     )
     if cnt > 0:
         return
+    # Do NOT resurrect starter stocks if the user has already customized/emptied their watchlist
+    prior_history = int(
+        db.fetch_scalar(
+            "SELECT COUNT(*) FROM audit_logs WHERE actor_user_id = ? AND resource_type = 'watchlist'",
+            [user_id],
+        )
+        or 0
+    )
+    if prior_history > 0:
+        return
     now = datetime.now(UTC).replace(tzinfo=None)
     rows = [(user_id, "CN_A", "EQUITY", sym, grp, idx, now) for idx, (sym, grp) in enumerate(DEFAULT_WATCHLIST_ITEMS)]
     db.executemany(

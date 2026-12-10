@@ -110,6 +110,7 @@ export const useTerminalStore = create<TerminalStore>()(
         rightPaneWidth: s.rightPaneWidth,
         reviewRightWidth: s.reviewRightWidth,
         navRailExpanded: s.navRailExpanded,
+        onboardingDismissed: s.onboardingDismissed,
         quadSymbols: s.quadSymbols,
         compareSymbol: s.compareSymbol,
         recentSymbols: s.recentSymbols,

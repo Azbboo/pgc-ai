@@ -7,7 +7,12 @@ import { Activity, ArrowRight, Moon, ShieldCheck, Sun } from "lucide-react";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { TerminalPreviewSlices } from "@/components/showcase/TerminalPreviewSlices";
 import { api } from "@/lib/api";
-import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import {
+  hasSessionHint,
+  setSessionHint,
+  useAuthStore,
+  useTerminalStore,
+} from "@/stores/useTerminalStore";
 import {
   AnimatedMetricValue,
   RevealBlock,
@@ -36,9 +41,30 @@ export function AboutLandingPage() {
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const authUser = useAuthStore((s) => s.authUser);
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const setAuth = useAuthStore((s) => s.setAuth);
 
   const [heartbeat, setHeartbeat] = useState<LiveHeartbeat | null>(null);
   const [activeMood, setActiveMood] = useState<MoodStageKey>("start");
+
+  // Hydrate authenticated session silently when opening /about in a fresh tab
+  useEffect(() => {
+    if (accessToken || !hasSessionHint()) return;
+    let alive = true;
+    api
+      .refreshSession()
+      .then((res) => {
+        if (alive && res.access_token) {
+          setAuth(res.user, res.access_token);
+        }
+      })
+      .catch(() => {
+        if (alive) setSessionHint(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [accessToken, setAuth]);
 
   useEffect(() => {
     const root = document.documentElement;

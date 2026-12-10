@@ -18,37 +18,44 @@ from app.storage.us_duckdb_client import UsDuckDBClient, get_us_duckdb
 from app.utils.math_safe import safe_div, safe_float
 
 
-def _compute_252d_ivr(us_db: UsDuckDBClient | None, underlying: str) -> float:
-    """Compute 252-day Implied Volatility Rank (0..100) from US historical IV table."""
+def _compute_252d_ivr(us_db: UsDuckDBClient | None, underlying: str) -> tuple[float, int]:
+    """Compute 252-day Implied Volatility Rank (0..100) and history depth from US IV table."""
     if us_db is None:
-        return 50.0
+        return 50.0, 0
     try:
         stats = us_db.fetchone_dict(
             """
-            SELECT MIN(atm_iv_30d) AS iv_low,
+            SELECT COUNT(*) AS sample_days,
+                   MIN(atm_iv_30d) AS iv_low,
                    MAX(atm_iv_30d) AS iv_high,
                    (SELECT atm_iv_30d FROM us_iv_history_daily
                     WHERE underlying = ? ORDER BY trade_date DESC LIMIT 1) AS iv_cur,
                    (SELECT iv_rank_252d FROM us_iv_history_daily
                     WHERE underlying = ? ORDER BY trade_date DESC LIMIT 1) AS stored_ivr
-            FROM us_iv_history_daily
-            WHERE underlying = ?
+            FROM (
+                SELECT atm_iv_30d FROM us_iv_history_daily
+                WHERE underlying = ?
+                ORDER BY trade_date DESC
+                LIMIT 252
+            ) recent
             """,
             [underlying, underlying, underlying],
         )
         if not stats:
-            return 50.0
+            return 50.0, 0
+        sample_days = int(safe_float(stats.get("sample_days"), 0.0))
         iv_low = safe_float(stats.get("iv_low"), -1.0)
         iv_high = safe_float(stats.get("iv_high"), -1.0)
         iv_cur = safe_float(stats.get("iv_cur"), -1.0)
         if iv_cur >= 0.0 and iv_high > iv_low and iv_low >= 0.0:
             ivr = 100.0 * safe_div(iv_cur - iv_low, iv_high - iv_low, 0.5)
-            return round(max(0.0, min(100.0, ivr)), 2)
+            return round(max(0.0, min(100.0, ivr)), 2), sample_days
         if stats.get("stored_ivr") is not None:
-            return round(max(0.0, min(100.0, safe_float(stats["stored_ivr"], 50.0))), 2)
+            return round(max(0.0, min(100.0, safe_float(stats["stored_ivr"], 50.0))), 2), sample_days
+        return 50.0, sample_days
     except Exception:
         pass
-    return 50.0
+    return 50.0, 0
 
 
 def build_us_options_context(
@@ -89,7 +96,7 @@ def build_us_options_context(
 
     spot = round(safe_float(quote.get("price"), 0.0), 4)
     pct_chg = round(safe_float(quote.get("pct_chg"), 0.0), 2)
-    ivr = _compute_252d_ivr(olap, sym)
+    ivr, ivr_sample_days = _compute_252d_ivr(olap, sym)
 
     return {
         "underlying": sym,
@@ -99,6 +106,7 @@ def build_us_options_context(
         "pct_chg": pct_chg,
         "ivr": ivr,
         "iv_rank_252d": ivr,
+        "ivr_sample_days": ivr_sample_days,
         "expirations": [
             {
                 "expiration": str(e["expiration"]),

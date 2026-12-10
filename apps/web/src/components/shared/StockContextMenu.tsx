@@ -13,7 +13,8 @@ import {
   Star,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { persistSopPicks } from "@/lib/sopSync";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 
 /**
@@ -33,10 +34,9 @@ export function StockContextMenu() {
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const setSopFields = useTerminalStore((s) => s.setSopFields);
   const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
+  const openGuestAuthGate = useGuestAuthGate();
 
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -75,7 +75,7 @@ export function StockContextMenu() {
   const handleToggleWatch = async () => {
     close();
     if (!accessToken) {
-      redirectToLogin("登录后可同步和管理你的专属自选股");
+      openGuestAuthGate("登录后可同步和管理你的专属自选股");
       return;
     }
     try {
@@ -92,26 +92,34 @@ export function StockContextMenu() {
     }
   };
 
-  const handleTogglePlan = () => {
+  const handleTogglePlan = async () => {
     close();
+    if (!accessToken) {
+      openGuestAuthGate("登录后可保存并同步《明日博弈计划》观察标的");
+      return;
+    }
     if (inPlan) {
-      setSopFields({ sopPicks: sopPicks.filter((s) => s !== sym) });
+      await persistSopPicks(
+        accessToken,
+        sopPicks.filter((s) => s !== sym)
+      );
       pushToast({ title: `已从明日计划移出：${name}`, tone: "info" });
     } else {
-      setSopFields({ sopPicks: [...sopPicks, sym] });
-      pushToast({ title: `已加入《明日博弈计划》：${name}`, tone: "success" });
+      await persistSopPicks(accessToken, [...sopPicks, sym]);
+      pushToast({ title: `已加入并保存《明日博弈计划》：${name}`, tone: "success" });
     }
   };
 
   const handleAddPool = async () => {
     close();
+    if (!accessToken) {
+      openGuestAuthGate("登录后可将标的加入研选作战池并自动测算低吸与止损位");
+      return;
+    }
     try {
       const pool = await api.addResearchPool(accessToken, [sym], "右键加入作战");
       setResearchPool(pool);
-      if (!sopPicks.includes(sym)) {
-        setSopFields({ sopPicks: [...sopPicks, sym] });
-      }
-      pushToast({ title: `已加入统一明日作战池并完成量化风控评级：${name}`, tone: "success" });
+      pushToast({ title: `已加入研选作战池并完成量化风控评级：${name}`, tone: "success" });
     } catch (err) {
       pushToast({ title: "入池失败", description: String(err), tone: "danger" });
     }
@@ -141,7 +149,7 @@ export function StockContextMenu() {
           className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink1 hover:bg-optic/15 hover:text-optic"
         >
           <LineChart className="h-3.5 w-3.5 text-optic" />
-          原位查看分时与 K 线
+          原位查看 K 线与筹码
         </button>
         <button
           type="button"

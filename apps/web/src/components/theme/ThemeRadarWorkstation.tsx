@@ -14,9 +14,11 @@ import {
 } from "chart.js";
 import { ArrowLeft, Compass, Flame, LineChart, RefreshCw } from "lucide-react";
 import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
 import { fmtPct } from "@/lib/formatters";
 import { VIEW_LABELS } from "@/lib/routes";
+import { persistSopPicks } from "@/lib/sopSync";
 import { getThemeColors } from "@/lib/themeColors";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type {
@@ -54,12 +56,13 @@ export function ThemeRadarWorkstation() {
   const consumeTargetThemeQuery = useTerminalStore((s) => s.consumeTargetThemeQuery);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const setSopFields = useTerminalStore((s) => s.setSopFields);
   const pushToast = useTerminalStore((s) => s.pushToast);
+  const openGuestAuthGate = useGuestAuthGate();
 
   const [sortBy, setSortBy] = useState<ThemeSortKey>("strength");
   const [searchQ, setSearchQ] = useState("");
   const [board, setBoard] = useState<ThemeRadarBoardPayload | null>(null);
+  const [boardError, setBoardError] = useState<string | null>(null);
   const [selectedSym, setSelectedSym] = useState<string>("");
   const [detail, setDetail] = useState<ThemeRadarDetailPayload | null>(null);
   const [centerChartMode, setCenterChartMode] = useState<"quadrant" | "intraday">("quadrant");
@@ -102,16 +105,20 @@ export function ThemeRadarWorkstation() {
 
   const loadBoard = useCallback(() => {
     setLoadingBoard(true);
+    setBoardError(null);
     api
       .themeRadarBoard(sortBy, searchQ)
       .then((res) => {
         setBoard(res);
+        setBoardError(null);
         setSelectedSym((prev) => {
           if (prev && res.themes.some((t) => t.theme_symbol === prev)) return prev;
           return res.themes[0]?.theme_symbol || "";
         });
       })
-      .catch(() => {})
+      .catch((err) => {
+        setBoardError(err instanceof Error && err.message ? err.message : "题材榜单加载失败，请点击刷新重试");
+      })
       .finally(() => setLoadingBoard(false));
   }, [sortBy, searchQ]);
 
@@ -230,6 +237,10 @@ export function ThemeRadarWorkstation() {
   }, [detail, opticTheme, colorScheme, centerChartMode]);
 
   const handleQuickPool = async (symbol: string, name: string) => {
+    if (!accessToken) {
+      openGuestAuthGate("登录后可将题材风口核心标的加入研选作战池并云端同步");
+      return;
+    }
     try {
       const updated = await api.addResearchPool(
         accessToken,
@@ -239,7 +250,7 @@ export function ThemeRadarWorkstation() {
       setResearchPool(updated);
       const clean = symbol.toUpperCase();
       if (!sopPicks.includes(clean)) {
-        setSopFields({ sopPicks: [...sopPicks, clean] });
+        await persistSopPicks(accessToken, [...sopPicks, clean]);
       }
       pushToast({ title: `已加入「明日作战池」并完成量化风控评级：${name}`, tone: "success" });
     } catch (err) {
@@ -252,6 +263,18 @@ export function ThemeRadarWorkstation() {
   return (
     <div className="flex flex-col bg-app lg:h-full lg:min-h-0 lg:overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-2 text-xs">
+        {boardError && (
+          <div className="flex w-full items-center justify-between rounded-lg border border-statusDanger/35 bg-statusDanger/10 px-3 py-1.5 text-[11px] text-statusDanger">
+            <span>{boardError}</span>
+            <button
+              type="button"
+              onClick={loadBoard}
+              className="rounded border border-statusDanger/50 px-2 py-0.5 font-semibold hover:bg-statusDanger hover:text-white"
+            >
+              重试
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           {previousView && previousView !== "theme" && (
             <button

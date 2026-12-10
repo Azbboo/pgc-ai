@@ -17,8 +17,10 @@ import {
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
 import { AnatomyStockDrawer } from "@/components/deduction/AnatomyStockDrawer";
 import { safeNum } from "@/components/deduction/DiffusionCards";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
 import { fmtPct } from "@/lib/formatters";
+import { persistSopPicks } from "@/lib/sopSync";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type {
@@ -51,12 +53,12 @@ export function AtlasWorkspace() {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const setSopFields = useTerminalStore((s) => s.setSopFields);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const accessToken = useAuthStore((s) => s.accessToken);
   const authUser = useAuthStore((s) => s.authUser);
+  const openGuestAuthGate = useGuestAuthGate();
 
   const curDay = rollingDays[dayIdx] ?? rollingDays[rollingDays.length - 1];
   const tradeDate = curDay?.iso || undefined;
@@ -64,6 +66,7 @@ export function AtlasWorkspace() {
   const [selectedTrack, setSelectedTrack] = useState<AnatomyTrackKey>(initialUrlTrack || "humanoid_robot");
   const [payload, setPayload] = useState<HardwareAnatomyPayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
   const [hoverPartId, setHoverPartId] = useState<string | null>(null);
   const [colorMode, setColorMode] = useState<AtlasColorMode>("today_pct");
@@ -94,17 +97,22 @@ export function AtlasWorkspace() {
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setLoadError(null);
     api
       .hardwareAnatomy({ track: selectedTrack, tradeDate, token: accessToken })
       .then((res) => {
         if (!alive) return;
         setPayload(res);
+        setLoadError(null);
         setSelectedPartId((cur) => {
           if (cur && res.active_track.parts.some((p) => p.part_id === cur)) return cur;
           return res.active_track.parts[0]?.part_id ?? null;
         });
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!alive) return;
+        setLoadError(err instanceof Error && err.message ? err.message : "产业全景数据加载失败，请点击重试");
+      })
       .finally(() => {
         if (alive) setLoading(false);
       });
@@ -132,22 +140,32 @@ export function AtlasWorkspace() {
     setMobileMenuOpen(false);
   };
 
-  const handleAddToPlan = (sym: string, name: string) => {
+  const handleAddToPlan = async (sym: string, name: string) => {
     const clean = sym.toUpperCase();
-    api
-      .addResearchPool(accessToken, [clean], "产业全景加入")
-      .then((pool) => setResearchPool(pool))
-      .catch(() => {});
-    if (sopPicks.includes(clean)) {
-      pushToast({ title: `${name} 已在明日作战池与复盘计划中`, tone: "info" });
+    if (!accessToken) {
+      openGuestAuthGate("登录后可将产业全景标的加入明日作战池与复盘计划");
       return;
     }
-    setSopFields({ sopPicks: [...sopPicks, clean] });
-    pushToast({
-      title: `已加入「明日作战池」：${name}`,
-      description: "已同步至实盘看盘「作战」页签与盘后复盘明日计划",
-      tone: "success",
-    });
+    try {
+      const pool = await api.addResearchPool(accessToken, [clean], "产业全景加入");
+      setResearchPool(pool);
+      if (sopPicks.includes(clean)) {
+        pushToast({ title: `${name} 已在明日作战池与复盘计划中`, tone: "info" });
+        return;
+      }
+      await persistSopPicks(accessToken, [...sopPicks, clean]);
+      pushToast({
+        title: `已加入「明日作战池」：${name}`,
+        description: "已同步保存至实盘看盘「作战」页签与盘后复盘明日计划",
+        tone: "success",
+      });
+    } catch (err) {
+      pushToast({
+        title: "加入作战池失败",
+        description: err instanceof Error ? err.message : undefined,
+        tone: "danger",
+      });
+    }
   };
 
   const trackKind = activeTrack?.kind ?? "hardware_3d";
@@ -165,7 +183,7 @@ export function AtlasWorkspace() {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-app text-xs">
+    <div className="flex min-h-full min-h-0 flex-col bg-app text-xs lg:h-full lg:overflow-hidden">
       {/* ZONE 1: Single Compact Panoramic Command Bar */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-3.5 py-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -323,8 +341,21 @@ export function AtlasWorkspace() {
 
         {/* Center Panoramic Viewport + Right Stock Drawer */}
         {!activeTrack ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-ink2">
-            正在载入 20 条产业全景拆解与实时热力数据…
+          <div className="flex flex-1 items-center justify-center p-4 text-xs text-ink2">
+            {loadError ? (
+              <div className="max-w-md rounded-xl border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-statusDanger">
+                <div className="font-semibold">{loadError}</div>
+                <button
+                  type="button"
+                  onClick={() => setRefreshTick((t) => t + 1)}
+                  className="mt-3 rounded-lg border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+                >
+                  重新加载
+                </button>
+              </div>
+            ) : (
+              "正在载入 20 条产业全景拆解与实时热力数据…"
+            )}
           </div>
         ) : (
           <div

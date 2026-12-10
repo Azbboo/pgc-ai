@@ -15,7 +15,7 @@ import { Plus, Scale, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, safeDiv } from "@/lib/formatters";
 import { getThemeColors } from "@/lib/themeColors";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { TradeMirrorEntry } from "@/types/terminal";
 
@@ -34,13 +34,13 @@ export function TradeMirrorLedger() {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
+  const openGuestAuthGate = useGuestAuthGate();
 
-  const [symbol, setSymbol] = useState("600410.SH");
-  const [name, setName] = useState("华胜天成");
+  const [symbol, setSymbol] = useState("");
+  const [name, setName] = useState("");
   const [mode, setMode] = useState<"A_CORE_PULLBACK" | "B_CHASE_LAGGARD">("A_CORE_PULLBACK");
-  const [entryPrice, setEntryPrice] = useState("11.45");
-  const [exitPrice, setExitPrice] = useState("12.60");
+  const [entryPrice, setEntryPrice] = useState("");
+  const [exitPrice, setExitPrice] = useState("");
   const [note, setNote] = useState("");
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -143,12 +143,13 @@ export function TradeMirrorLedger() {
     };
   }, [analytics, opticTheme, colorScheme]);
 
-  const persistLogs = async (nextLogs: TradeMirrorEntry[]) => {
-    setTradeLogsLocal(nextLogs);
+  const persistLogs = async (nextLogs: TradeMirrorEntry[]): Promise<boolean> => {
     if (!accessToken) {
-      redirectToLogin("登录后可永久保存你的个人交割纠偏账本");
-      return;
+      openGuestAuthGate("登录后可永久保存你的个人交割纠偏账本");
+      return false;
     }
+    const prevLogs = tradeLogs;
+    setTradeLogsLocal(nextLogs);
     try {
       const updated = await api.saveRiskBook(accessToken, {
         sop_regime: sopRegime,
@@ -158,13 +159,24 @@ export function TradeMirrorLedger() {
         trade_logs: nextLogs,
       });
       applyRiskBook(updated);
+      return true;
     } catch (err) {
+      setTradeLogsLocal(prevLogs);
       pushToast({ title: "保存交割日志失败", description: String(err), tone: "danger" });
+      return false;
     }
   };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!accessToken) {
+      openGuestAuthGate("登录后可录入并保存个人交割纠偏账本");
+      return;
+    }
+    if (!symbol.trim()) {
+      pushToast({ title: "请输入股票代码（如 600410.SH）", tone: "warn" });
+      return;
+    }
     const en = Number(entryPrice);
     const ex = Number(exitPrice);
     if (!Number.isFinite(en) || !Number.isFinite(ex) || en <= 0 || ex <= 0) {
@@ -183,14 +195,22 @@ export function TradeMirrorLedger() {
       pnl_pct: pnl,
       note: note.trim() || (mode === "A_CORE_PULLBACK" ? "击球带回踩低吸" : "情绪高潮追买后排"),
     };
-    await persistLogs([...tradeLogs, entry]);
-    setNote("");
-    pushToast({ title: "已录入交割记录并重算净值剪刀差", tone: "success" });
+    const ok = await persistLogs([...tradeLogs, entry]);
+    if (ok) {
+      setSymbol("");
+      setName("");
+      setEntryPrice("");
+      setExitPrice("");
+      setNote("");
+      pushToast({ title: "已录入交割记录并重算净值剪刀差", tone: "success" });
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await persistLogs(tradeLogs.filter((x) => x.id !== id));
-    pushToast({ title: "已删除该条交割记录", tone: "info" });
+    const ok = await persistLogs(tradeLogs.filter((x) => x.id !== id));
+    if (ok) {
+      pushToast({ title: "已删除该条交割记录", tone: "info" });
+    }
   };
 
   return (

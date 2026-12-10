@@ -54,6 +54,62 @@ _BASELINE_QUOTES: dict[str, tuple[float, float, int, float]] = {
 }
 
 
+def _observed_us_holiday(d: date) -> date:
+    if d.weekday() == 5:
+        return d - timedelta(days=1)
+    if d.weekday() == 6:
+        return d + timedelta(days=1)
+    return d
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    first = date(year, month, 1)
+    offset = (weekday - first.weekday()) % 7
+    return first + timedelta(days=offset + (n - 1) * 7)
+
+
+def _last_weekday(year: int, month: int, weekday: int) -> date:
+    last_day = date(year, 12, 31) if month == 12 else date(year, month + 1, 1) - timedelta(days=1)
+    offset = (last_day.weekday() - weekday) % 7
+    return last_day - timedelta(days=offset)
+
+
+def _easter_sunday(year: int) -> date:
+    a = year % 19
+    b, c = divmod(year, 100)
+    d, e = divmod(b, 4)
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    ell = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * ell) // 451
+    month = (h + ell - 7 * m + 114) // 31
+    day = ((h + ell - 7 * m + 114) % 31) + 1
+    return date(year, month, day)
+
+
+def _is_us_market_holiday(d: date) -> bool:
+    year = d.year
+    holidays: set[date] = {
+        _observed_us_holiday(date(year, 1, 1)),
+        _nth_weekday(year, 1, 0, 3),
+        _nth_weekday(year, 2, 0, 3),
+        _easter_sunday(year) - timedelta(days=2),
+        _last_weekday(year, 5, 0),
+        _observed_us_holiday(date(year, 7, 4)),
+        _nth_weekday(year, 9, 0, 1),
+        _nth_weekday(year, 11, 3, 4),
+        _observed_us_holiday(date(year, 12, 25)),
+    }
+    if year >= 2022:
+        holidays.add(_observed_us_holiday(date(year, 6, 19)))
+    next_ny = _observed_us_holiday(date(year + 1, 1, 1))
+    if next_ny.year == year:
+        holidays.add(next_ny)
+    return d in holidays
+
+
 def get_ny_session_dict(now_utc: datetime | None = None) -> dict[str, Any]:
     """Compute DST-aware NY/BJT market session metadata for API and WebSocket frames."""
     aware = (now_utc or datetime.now(UTC)).astimezone(UTC)
@@ -62,7 +118,7 @@ def get_ny_session_dict(now_utc: datetime | None = None) -> dict[str, Any]:
     ny_t = now_ny.time()
     is_dst = bool(now_ny.dst())
     tz_abbr = "EDT" if is_dst else "EST"
-    is_trading = now_ny.weekday() < 5
+    is_trading = now_ny.weekday() < 5 and not _is_us_market_holiday(now_ny.date())
     if not is_trading:
         sess, label = "CLOSED", "休市"
     elif time(4, 0) <= ny_t < time(9, 30):

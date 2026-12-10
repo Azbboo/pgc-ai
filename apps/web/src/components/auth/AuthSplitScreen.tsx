@@ -412,7 +412,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
             {formError && (
               <div
                 role="alert"
-                className="mb-4 flex items-start gap-2 rounded-lg border border-up/50 bg-up/10 px-3 py-2.5 text-xs text-up"
+                className="mb-4 flex items-start gap-2 rounded-lg border border-statusDanger/50 bg-statusDanger/10 px-3 py-2.5 text-xs text-statusDanger"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{formError}</span>

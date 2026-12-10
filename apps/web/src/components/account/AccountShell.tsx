@@ -20,6 +20,7 @@ import {
 import { AnnouncementBanner } from "@/components/layout/AnnouncementBanner";
 import { ToastViewport } from "@/components/layout/ToastViewport";
 import { SettingsModal } from "@/components/modals/SettingsModal";
+import { ShortcutsHelpModal } from "@/components/modals/ShortcutsHelpModal";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
 import { accountApi } from "@/lib/accountApi";
@@ -57,6 +58,8 @@ export function AccountShell() {
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const settingsModalOpen = useTerminalStore((s) => s.settingsModalOpen);
   const setSettingsModalOpen = useTerminalStore((s) => s.setSettingsModalOpen);
+  const shortcutsHelpOpen = useTerminalStore((s) => s.shortcutsHelpOpen);
+  const marketMode = useTerminalStore((s) => s.marketMode);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const authUser = useAuthStore((s) => s.authUser);
@@ -167,13 +170,14 @@ export function AccountShell() {
   const planName = membershipQuery.data?.plan_name || PLAN_LABELS[planCode] || "免费版";
   const unreadCount = announcementsQuery.data?.unread_count ?? 0;
   const mustChangePwd = Boolean(authUser.must_change_password);
+  const backTerminalHref = marketMode === "US" ? "/us/options" : "/";
 
   return (
     <div className="flex min-h-screen flex-col bg-app text-ink1">
       <header className="terminal-topbar sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-hairline px-4">
         <div className="flex items-center gap-3">
           <Link
-            href="/"
+            href={backTerminalHref}
             className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-subtle/80 px-2.5 py-1 text-xs font-medium text-ink1 transition-colors hover:border-optic/60"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -215,7 +219,7 @@ export function AccountShell() {
             type="button"
             disabled={loggingOut}
             onClick={() => void handleLogout()}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-up/40 bg-up/10 px-2.5 font-medium text-up transition-colors hover:bg-up hover:text-white disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1 rounded-md border border-statusDanger/40 bg-statusDanger/10 px-2.5 font-medium text-statusDanger transition-colors hover:bg-statusDanger hover:text-white disabled:opacity-50"
           >
             {loggingOut ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -231,8 +235,8 @@ export function AccountShell() {
 
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 px-4 py-6">
         {mustChangePwd && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-up/50 bg-up/10 px-4 py-2.5 text-xs">
-            <div className="flex items-center gap-2 text-up">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-statusDanger/50 bg-statusDanger/10 px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2 text-statusDanger">
               <ShieldAlert className="h-4 w-4 shrink-0" />
               <span className="font-semibold">
                 当前登录密码为临时密码，请尽快前往「账号安全与登录设备」完成修改。
@@ -242,7 +246,7 @@ export function AccountShell() {
               <button
                 type="button"
                 onClick={() => switchTab("security")}
-                className="rounded bg-up px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                className="rounded bg-statusDanger px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
               >
                 立即改密
               </button>
@@ -291,7 +295,7 @@ export function AccountShell() {
                     <span className="truncate">{label}</span>
                   </span>
                   {id === "notifications" && unreadCount > 0 && (
-                    <span className="font-mono-num shrink-0 rounded-full bg-up px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    <span className="font-mono-num shrink-0 rounded-full bg-statusDanger px-1.5 py-0.5 text-[10px] font-bold text-white">
                       {unreadCount}
                     </span>
                   )}
@@ -319,6 +323,7 @@ export function AccountShell() {
       </main>
 
       {settingsModalOpen && <SettingsModal />}
+      {shortcutsHelpOpen && <ShortcutsHelpModal />}
       <ToastViewport />
     </div>
   );

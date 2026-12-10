@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   ClipboardList,
@@ -18,8 +18,9 @@ import {
 import { PanelCardSkeleton } from "@/components/shared/SkeletonLoader";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
+import { persistSopPicks } from "@/lib/sopSync";
 import { exportDailyReviewPoster } from "@/lib/reviewPosterExport";
 import type { QuickViewQueueContext, ReviewLeftTab } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -53,7 +54,6 @@ export function DeductionWorkspace() {
   const accessToken = useAuthStore((s) => s.accessToken);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const setSopFields = useTerminalStore((s) => s.setSopFields);
   const slots = useTerminalStore((s) => s.slots);
   const tradeLogs = useTerminalStore((s) => s.tradeLogs);
   const openQuickView = useTerminalStore((s) => s.openQuickView);
@@ -64,14 +64,25 @@ export function DeductionWorkspace() {
   const setLeftTab = useTerminalStore((s) => s.setReviewLeftTab);
   const rightTab = useTerminalStore((s) => s.reviewRightTab);
   const setRightTab = useTerminalStore((s) => s.setReviewRightTab);
+  const reviewRightCollapsed = useTerminalStore((s) => s.reviewRightCollapsed);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
+  const openGuestAuthGate = useGuestAuthGate();
 
   const [overrideIso, setOverrideIso] = useState<string | null>(null);
   const [panoramic, setPanoramic] = useState<HotmoneyReviewPayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadSeq, setReloadSeq] = useState(0);
   const [diffusionFocusTheme, setDiffusionFocusTheme] = useState<string | null>(null);
   const [cockpitOpen, setCockpitOpen] = useState(false);
+  const prevCollapsedRef = useRef(reviewRightCollapsed);
+
+  useEffect(() => {
+    if (prevCollapsedRef.current !== reviewRightCollapsed) {
+      prevCollapsedRef.current = reviewRightCollapsed;
+      setCockpitOpen((o) => !o);
+    }
+  }, [reviewRightCollapsed]);
 
   const curDay = rollingDays[dayIdx] ?? rollingDays[rollingDays.length - 1];
   const storeDate = curDay?.iso || "2026-11-27";
@@ -84,21 +95,26 @@ export function DeductionWorkspace() {
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setLoadError(null);
     api
       .hotmoneyReview(tradeDate)
       .then((res) => {
         if (!alive) return;
         setPanoramic(res);
+        setLoadError(null);
         setMarketMoodStage(res.emotion_header.stage_key);
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!alive) return;
+        setLoadError(err instanceof Error && err.message ? err.message : "复盘数据加载失败，请稍后重试");
+      })
       .finally(() => {
         if (alive) setLoading(false);
       });
     return () => {
       alive = false;
     };
-  }, [tradeDate, setMarketMoodStage]);
+  }, [tradeDate, reloadSeq, setMarketMoodStage]);
 
   const handleSelectDateFromCycle = (iso: string) => {
     const idx = rollingDays.findIndex((d) => d.iso === iso);
@@ -110,22 +126,32 @@ export function DeductionWorkspace() {
     }
   };
 
-  const handleAddToPlan = (sym: string, name: string) => {
+  const handleAddToPlan = async (sym: string, name: string) => {
     const clean = sym.toUpperCase();
-    api
-      .addResearchPool(accessToken, [clean], "盘后复盘加入")
-      .then((pool) => setResearchPool(pool))
-      .catch(() => {});
-    if (sopPicks.includes(clean)) {
-      pushToast({ title: `${name} 已在明日计划与作战池中`, tone: "info" });
+    if (!accessToken) {
+      openGuestAuthGate("登录后可将复盘标的加入明日计划与研选作战池并云端同步");
       return;
     }
-    setSopFields({ sopPicks: [...sopPicks, clean] });
-    pushToast({
-      title: `已加入「明日计划」：${name}`,
-      description: "右上角「明日计划」徽标已同步，可继续浏览复盘或随时点开调仓位",
-      tone: "success",
-    });
+    try {
+      const pool = await api.addResearchPool(accessToken, [clean], "盘后复盘加入");
+      setResearchPool(pool);
+      if (sopPicks.includes(clean)) {
+        pushToast({ title: `${name} 已在明日计划与作战池中`, tone: "info" });
+        return;
+      }
+      await persistSopPicks(accessToken, [...sopPicks, clean]);
+      pushToast({
+        title: `已加入「明日计划」与作战池：${name}`,
+        description: "已同步保存至你的交易账本，随时点右上角调仓位",
+        tone: "success",
+      });
+    } catch (err) {
+      pushToast({
+        title: "加入明日计划失败",
+        description: err instanceof Error ? err.message : undefined,
+        tone: "danger",
+      });
+    }
   };
 
   const openCockpit = (tab: ReviewCockpitTab) => {
@@ -186,7 +212,7 @@ export function DeductionWorkspace() {
   };
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-app">
+    <div className="flex min-h-full min-h-0 w-full flex-col bg-app lg:h-full lg:overflow-hidden">
       {/* Minimalist Top Bar: 3 Primary Perspectives + On-Demand Plan/Toolbox Triggers */}
       <UnderlineTabs
         ariaLabel="游资复盘主视角切换"
@@ -258,7 +284,7 @@ export function DeductionWorkspace() {
             {!authUser && (
               <button
                 type="button"
-                onClick={() => redirectToLogin("登录后可永久保存明日计划与交易账本")}
+                onClick={() => openGuestAuthGate("登录后可永久保存明日计划与交易账本")}
                 className="inline-flex items-center gap-1 rounded-lg border border-optic/50 bg-optic/10 px-2 py-1 text-[11px] font-semibold text-optic hover:bg-optic/20"
               >
                 <LockKeyhole className="h-3 w-3" />
@@ -318,7 +344,20 @@ export function DeductionWorkspace() {
 
           {!panoramic ? (
             <div className="flex-1 overflow-y-auto p-4">
-              <PanelCardSkeleton cards={3} label="正在汇总情绪脉搏、真主线与最高标梯度..." />
+              {loadError ? (
+                <div className="mx-auto max-w-md rounded-xl border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
+                  <div className="font-semibold">{loadError}</div>
+                  <button
+                    type="button"
+                    onClick={() => setReloadSeq((n) => n + 1)}
+                    className="mt-3 rounded-lg border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+                  >
+                    重新加载
+                  </button>
+                </div>
+              ) : (
+                <PanelCardSkeleton cards={3} label="正在汇总情绪脉搏、真主线与最高标梯度..." />
+              )}
             </div>
           ) : overviewSub === "mainline" ? (
             <MainlineHeightPanel

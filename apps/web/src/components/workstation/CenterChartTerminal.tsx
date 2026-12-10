@@ -27,7 +27,7 @@ import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, fmtRatio } from "@/lib/formatters";
 import { formatKlineStatusBadge, isAshareIntradayWindow } from "@/lib/klineHelpers";
 import { VIEW_LABELS } from "@/lib/routes";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type {
   ChartLayoutMode,
@@ -118,7 +118,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);
   const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
+  const openGuestAuthGate = useGuestAuthGate();
 
   const [kdata, setKdata] = useState<UniversalKlineResponse | null>(null);
   const [markerData, setMarkerData] = useState<KlineMarkersPayload | null>(null);
@@ -144,11 +144,18 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
         if (!alive || seq !== reqSeqRef.current) return;
         setKdata(res);
         setLoadError(null);
-        setCustomPrices({
-          trig: Number((res.quote.ma5 * 0.99).toFixed(2)),
-          stop: Number((res.quote.ma10 * 0.96).toFixed(2)),
-          target: Number((res.quote.price * 1.15).toFixed(2)),
-        });
+        const st = useTerminalStore.getState();
+        const keepPinned =
+          st.customPricesPinned && st.customPricesSymbol === activeSymbol.toUpperCase();
+        if (!keepPinned) {
+          setCustomPrices({
+            trig: Number((res.quote.ma5 * 0.99).toFixed(2)),
+            stop: Number((res.quote.ma10 * 0.96).toFixed(2)),
+            target: Number((res.quote.price * 1.15).toFixed(2)),
+            symbol: activeSymbol,
+            pinned: false,
+          });
+        }
       })
       .catch((err) => {
         if (!alive || seq !== reqSeqRef.current) return;
@@ -193,11 +200,18 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
       const res = await api.kline(activeSymbol, effectivePeriod, klineRange, { refresh: true });
       if (seq !== reqSeqRef.current) return;
       setKdata(res);
-      setCustomPrices({
-        trig: Number((res.quote.ma5 * 0.99).toFixed(2)),
-        stop: Number((res.quote.ma10 * 0.96).toFixed(2)),
-        target: Number((res.quote.price * 1.15).toFixed(2)),
-      });
+      const st = useTerminalStore.getState();
+      const keepPinned =
+        st.customPricesPinned && st.customPricesSymbol === activeSymbol.toUpperCase();
+      if (!keepPinned) {
+        setCustomPrices({
+          trig: Number((res.quote.ma5 * 0.99).toFixed(2)),
+          stop: Number((res.quote.ma10 * 0.96).toFixed(2)),
+          target: Number((res.quote.price * 1.15).toFixed(2)),
+          symbol: activeSymbol,
+          pinned: false,
+        });
+      }
     } catch (err) {
       if (seq !== reqSeqRef.current) return;
       setLoadError(err instanceof Error && err.message ? err.message : "刷新失败，请稍后重试");
@@ -232,7 +246,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
 
   const toggleWatchlist = async () => {
     if (!accessToken) {
-      redirectToLogin("登录后可同步和管理你的专属自选股");
+      openGuestAuthGate("登录后可同步和管理你的专属自选股");
       return;
     }
     try {
@@ -250,6 +264,10 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   };
 
   const handleQuickPool = async () => {
+    if (!accessToken) {
+      openGuestAuthGate("登录后可将标的加入研选作战池并自动测算低吸与结构防守位");
+      return;
+    }
     setPooling(true);
     try {
       const pool = await api.addResearchPool(accessToken, [symKey], "看盘加入");
@@ -268,8 +286,8 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   };
 
   const handlePickPrice = async (mode: "trig" | "stop", px: number) => {
-    if (mode === "trig") setCustomPrices({ trig: px });
-    else setCustomPrices({ stop: px });
+    if (mode === "trig") setCustomPrices({ trig: px, symbol: symKey, pinned: true });
+    else setCustomPrices({ stop: px, symbol: symKey, pinned: true });
     setPickMode(null);
 
     if (accessToken && kdata) {
@@ -444,7 +462,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
             type="button"
             onClick={() => {
               if (!accessToken) {
-                redirectToLogin("登录后即可开启个股 AI 诊股与盘后复盘副驾驶");
+                openGuestAuthGate("登录后即可开启个股 AI 诊股与盘后复盘副驾驶");
                 return;
               }
               if (rightPaneCollapsed) toggleRightPane();
@@ -654,12 +672,12 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                   时光机练盘
                 </button>
 
-                <span className="mx-1 hidden h-3 w-px bg-hairline 2xl:inline-block" />
+                <span className="mx-1 hidden h-3 w-px bg-hairline xl:inline-block" />
 
                 <button
                   type="button"
                   onClick={() => setPickMode(pickMode === "trig" ? null : "trig")}
-                  className={`hidden items-center gap-1 rounded px-2 py-0.5 2xl:flex ${
+                  className={`hidden items-center gap-1 rounded px-2 py-0.5 xl:flex ${
                     pickMode === "trig"
                       ? "bg-gold font-semibold text-slate-950"
                       : "text-gold hover:bg-gold/10"
@@ -671,7 +689,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                 <button
                   type="button"
                   onClick={() => setPickMode(pickMode === "stop" ? null : "stop")}
-                  className={`hidden items-center gap-1 rounded px-2 py-0.5 2xl:flex ${
+                  className={`hidden items-center gap-1 rounded px-2 py-0.5 xl:flex ${
                     pickMode === "stop"
                       ? "bg-down font-semibold text-white"
                       : "text-down hover:bg-down/10"

@@ -20,7 +20,8 @@ import { api } from "@/lib/api";
 import { fmtPct, fmtPrice, fmtRatio } from "@/lib/formatters";
 import { formatKlineStatusBadge, isAshareIntradayWindow } from "@/lib/klineHelpers";
 import { VIEW_LABELS } from "@/lib/routes";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { persistSopPicks } from "@/lib/sopSync";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type {
   KlineMarkerItem,
@@ -82,12 +83,16 @@ export function StockQuickViewModal() {
   const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
+  const researchPool = useTerminalStore((s) => s.researchPool);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
+  const customTrigPrice = useTerminalStore((s) => s.customTrigPrice);
+  const customStopPrice = useTerminalStore((s) => s.customStopPrice);
+  const customPricesSymbol = useTerminalStore((s) => s.customPricesSymbol);
+  const customPricesPinned = useTerminalStore((s) => s.customPricesPinned);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const setSopFields = useTerminalStore((s) => s.setSopFields);
   const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
+  const openGuestAuthGate = useGuestAuthGate();
 
   const effectivePeriod: KlinePeriod = klinePeriod === "intraday" ? "day" : klinePeriod;
 
@@ -179,8 +184,7 @@ export function StockQuickViewModal() {
   const handleToggleWatch = useCallback(async () => {
     if (!sym) return;
     if (!accessToken) {
-      closeQuickView();
-      redirectToLogin("登录后可同步和管理你的专属自选股");
+      openGuestAuthGate("登录后可同步和管理你的专属自选股");
       return;
     }
     try {
@@ -195,10 +199,14 @@ export function StockQuickViewModal() {
     } catch (err) {
       pushToast({ title: "自选操作失败", description: String(err), tone: "danger" });
     }
-  }, [accessToken, closeQuickView, inWatch, kdata?.name, pushToast, redirectToLogin, setWatchlist, sym]);
+  }, [accessToken, inWatch, kdata?.name, openGuestAuthGate, pushToast, setWatchlist, sym]);
 
   const handleQuickPool = useCallback(async () => {
     if (!sym || pooling) return;
+    if (!accessToken) {
+      openGuestAuthGate("登录后可将标的加入研选作战池并自动测算低吸与结构止损");
+      return;
+    }
     setPooling(true);
     try {
       const pool = await api.addResearchPool(accessToken, [sym], `${backLabel}快览加入`);
@@ -209,19 +217,26 @@ export function StockQuickViewModal() {
     } finally {
       setPooling(false);
     }
-  }, [accessToken, backLabel, kdata?.name, pooling, pushToast, setResearchPool, sym]);
+  }, [accessToken, backLabel, kdata?.name, openGuestAuthGate, pooling, pushToast, setResearchPool, sym]);
 
-  const handleTogglePlan = useCallback(() => {
+  const handleTogglePlan = useCallback(async () => {
     if (!sym) return;
+    if (!accessToken) {
+      openGuestAuthGate("登录后可保存并同步《明日博弈计划》观察标的");
+      return;
+    }
     const nm = kdata?.name || sym;
     if (inPlan) {
-      setSopFields({ sopPicks: sopPicks.filter((x) => x !== sym) });
+      await persistSopPicks(
+        accessToken,
+        sopPicks.filter((x) => x !== sym)
+      );
       pushToast({ title: `已移出明日计划：${nm}`, tone: "info" });
       return;
     }
-    setSopFields({ sopPicks: [...sopPicks, sym] });
-    pushToast({ title: `已加入明日计划：${nm}`, tone: "success" });
-  }, [inPlan, kdata?.name, pushToast, setSopFields, sopPicks, sym]);
+    await persistSopPicks(accessToken, [...sopPicks, sym]);
+    pushToast({ title: `已加入并保存明日计划：${nm}`, tone: "success" });
+  }, [accessToken, inPlan, kdata?.name, openGuestAuthGate, pushToast, sopPicks, sym]);
 
   // Rapid Scanner Hotkeys inside Quick-View Modal
   useEffect(() => {
@@ -297,8 +312,24 @@ export function StockQuickViewModal() {
   const statusBadge = formatKlineStatusBadge(kdata, bgRefreshFailed);
   const livePrice = tick?.price ?? kdata?.quote.price ?? 0;
   const livePct = tick?.pct_chg ?? kdata?.quote.pctChg ?? 0;
-  const trigPx = kdata ? Number((kdata.quote.ma5 * 0.99).toFixed(2)) : 0;
-  const stopPx = kdata ? Number((kdata.quote.ma10 * 0.96).toFixed(2)) : 0;
+  const matchedPool = researchPool.find((p) => p.symbol.toUpperCase() === sym);
+  const usePinned = customPricesPinned && customPricesSymbol === sym;
+  const trigPx =
+    matchedPool && matchedPool.strike_low > 0
+      ? Number(((matchedPool.strike_low + matchedPool.strike_high) / 2).toFixed(2))
+      : usePinned && customTrigPrice > 0
+      ? customTrigPrice
+      : kdata
+      ? Number((kdata.quote.ma5 * 0.99).toFixed(2))
+      : 0;
+  const stopPx =
+    matchedPool && matchedPool.stop_price > 0
+      ? matchedPool.stop_price
+      : usePinned && customStopPrice > 0
+      ? customStopPrice
+      : kdata
+      ? Number((kdata.quote.ma10 * 0.96).toFixed(2))
+      : 0;
 
   return (
     <Dialog.Root

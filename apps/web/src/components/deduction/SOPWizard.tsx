@@ -17,7 +17,8 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import { copyTextSafe, fmtPct, fmtPrice } from "@/lib/formatters";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { persistSopPicks } from "@/lib/sopSync";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { AgentPickItem, PlayScriptData } from "@/types/terminal";
 
@@ -49,7 +50,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
+  const openGuestAuthGate = useGuestAuthGate();
 
   const [aiDraft, setAiDraft] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -115,6 +116,10 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   };
 
   const handleAiGenerate = async () => {
+    if (!accessToken) {
+      openGuestAuthGate("登录后可调用专属智能参谋生成盘后复盘与明日剧本");
+      return;
+    }
     setGenerating(true);
     try {
       const res = await api.dailyReview(accessToken, tradeDate);
@@ -140,7 +145,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
 
   const handleSave = async () => {
     if (!accessToken) {
-      redirectToLogin("登录后可永久保存你的盘后复盘与明日交易计划");
+      openGuestAuthGate("登录后可永久保存你的盘后复盘与明日交易计划");
       return;
     }
     try {
@@ -158,18 +163,29 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
     }
   };
 
-  const addPick = (sym: string, name: string) => {
+  const addPick = async (sym: string, name: string) => {
     const clean = sym.toUpperCase();
+    if (!accessToken) {
+      openGuestAuthGate("登录后可保存并同步《明日博弈计划》关注标的");
+      return;
+    }
     if (sopPicks.includes(clean)) {
       pushToast({ title: `${name} 已在明日关注池`, tone: "info" });
       return;
     }
-    setSopFields({ sopPicks: [...sopPicks, clean] });
-    pushToast({ title: `已加入明日关注：${name}`, tone: "success" });
+    await persistSopPicks(accessToken, [...sopPicks, clean]);
+    pushToast({ title: `已加入并保存明日关注：${name}`, tone: "success" });
   };
 
-  const removePick = (sym: string) => {
-    setSopFields({ sopPicks: sopPicks.filter((x) => x !== sym) });
+  const removePick = async (sym: string) => {
+    if (!accessToken) {
+      setSopFields({ sopPicks: sopPicks.filter((x) => x !== sym) });
+      return;
+    }
+    await persistSopPicks(
+      accessToken,
+      sopPicks.filter((x) => x !== sym)
+    );
   };
 
   return (

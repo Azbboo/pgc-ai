@@ -32,9 +32,25 @@ const SHORTCUT_GROUPS: Array<{
   {
     title: "实盘看盘与鼠标联动",
     items: [
-      { keys: ["↑", "↓"], desc: "在实盘看盘页快速上下翻阅自选股列表" },
+      { keys: ["↑", "↓"], desc: "在实盘看盘页快速上下翻阅当前列表标的" },
       { keys: ["右键股票"], desc: "任意页面右键弹出游资快捷菜单（装四宫格 / 对比 / 诊股）" },
-      { keys: ["鼠标后退"], desc: "浏览器或鼠标侧键后退，自动关闭浮窗或返回上一视图" },
+      { keys: ["ESC"], desc: "逐层关闭当前弹窗、消息中心或退出专注模式" },
+    ],
+  },
+];
+
+const US_SHORTCUT_GROUPS: Array<{
+  title: string;
+  items: Array<{ keys: string[]; desc: string }>;
+}> = [
+  {
+    title: "美股期权极速导航",
+    items: [
+      { keys: ["⌘K", "/"], desc: "呼出「美股期权精灵」（速切核心标的 / 切回 A 股）" },
+      { keys: ["1", "2", "3"], desc: "一键切换：期权看盘 / 异动大单雷达 / 多腿盈亏沙盘" },
+      { keys: ["["], desc: "展开 / 收起左侧主导航栏" },
+      { keys: ["F"], desc: "进入 / 退出「专注看图模式」（或点击顶栏侧栏开关还原）" },
+      { keys: ["ESC"], desc: "关闭当前弹窗或退出专注模式" },
     ],
   },
 ];
@@ -42,6 +58,8 @@ const SHORTCUT_GROUPS: Array<{
 export function ShortcutsHelpModal() {
   const open = useTerminalStore((s) => s.shortcutsHelpOpen);
   const setOpen = useTerminalStore((s) => s.setShortcutsHelpOpen);
+  const marketMode = useTerminalStore((s) => s.marketMode);
+  const groups = marketMode === "US" ? US_SHORTCUT_GROUPS : SHORTCUT_GROUPS;
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -66,7 +84,7 @@ export function ShortcutsHelpModal() {
           </div>
 
           <div className="space-y-4 p-4 text-xs">
-            {SHORTCUT_GROUPS.map((grp) => (
+            {groups.map((grp) => (
               <div key={grp.title}>
                 <div className="mb-1.5 text-[11px] font-bold text-optic">{grp.title}</div>
                 <div className="divide-y divide-hairline rounded-lg border border-hairline bg-subtle/40">

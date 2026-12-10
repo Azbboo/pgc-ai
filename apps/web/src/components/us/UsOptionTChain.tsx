@@ -33,15 +33,27 @@ export function UsOptionTChain({ expirations, chain, loading }: UsOptionTChainPr
   const loadUsLabDraft = useTerminalStore((s) => s.loadUsLabDraft);
   const prefillUsRuleSymbol = useTerminalStore((s) => s.prefillUsRuleSymbol);
 
-  const filteredExps = useMemo(() => {
-    if (usCycleFilter === "ALL") return expirations;
+  const { filteredExps, cycleFallbackNotice } = useMemo(() => {
+    if (usCycleFilter === "ALL") return { filteredExps: expirations, cycleFallbackNotice: null as string | null };
     const matched = expirations.filter((e) => {
       if (usCycleFilter === "0DTE") return Boolean(e.is_0dte || e.cycle_type === "0DTE");
       if (usCycleFilter === "WEEKLY") return Boolean(e.is_weekly || e.cycle_type === "WEEKLY");
       if (usCycleFilter === "MONTHLY") return Boolean(e.is_monthly || e.cycle_type === "MONTHLY");
       return true;
     });
-    return matched.length > 0 ? matched : expirations;
+    if (matched.length > 0) {
+      return { filteredExps: matched, cycleFallbackNotice: null as string | null };
+    }
+    const labelMap: Record<UsCycleFilter, string> = {
+      ALL: "全部",
+      "0DTE": "当日到期(0DTE)",
+      WEEKLY: "周度",
+      MONTHLY: "月度",
+    };
+    return {
+      filteredExps: expirations,
+      cycleFallbackNotice: `该标的暂无${labelMap[usCycleFilter]}合约，已展示最近全部到期日`,
+    };
   }, [expirations, usCycleFilter]);
 
   const spotPrice = chain?.spot_price ?? 0;
@@ -157,6 +169,11 @@ export function UsOptionTChain({ expirations, chain, loading }: UsOptionTChainPr
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-hairline bg-panel">
       {/* Cycle Tabs & Expiration Date Pills */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline bg-rail px-2.5 py-1.5 text-[11px]">
+        {cycleFallbackNotice && (
+          <div className="w-full rounded border border-gold/35 bg-gold/10 px-2 py-0.5 text-[10.5px] text-gold">
+            {cycleFallbackNotice}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-1">
           {(
             [

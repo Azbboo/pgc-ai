@@ -33,6 +33,8 @@ export interface WorkstationSlice {
   customTrigPrice: number;
   customStopPrice: number;
   customTargetPrice: number;
+  customPricesSymbol: string | null;
+  customPricesPinned: boolean;
 
   watchlistGroups: string[];
   watchlistItems: WatchlistItem[];
@@ -61,7 +63,13 @@ export interface WorkstationSlice {
   toggleChip: () => void;
   toggleBoll: () => void;
   setPickMode: (m: "trig" | "stop" | null) => void;
-  setCustomPrices: (p: { trig?: number; stop?: number; target?: number }) => void;
+  setCustomPrices: (p: {
+    trig?: number;
+    stop?: number;
+    target?: number;
+    symbol?: string;
+    pinned?: boolean;
+  }) => void;
 
   setWatchlist: (groups: string[], items: WatchlistItem[]) => void;
   setResearchPool: (pool: ResearchPoolItem[]) => void;
@@ -103,6 +111,8 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   customTrigPrice: 13.93,
   customStopPrice: 11.98,
   customTargetPrice: 18.1,
+  customPricesSymbol: null,
+  customPricesPinned: false,
 
   watchlistGroups: ["全部"],
   watchlistItems: [],
@@ -115,7 +125,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
       agent: "个股诊股助手",
       role: "assistant",
       content:
-        "你好！点击左侧任意自选股或按 ⌘K 呼出游资键盘精灵，我会自动读取它的日/周/月 K 线、均线、MACD、筹码分布与板块强弱，随时为你诊断买卖点或生成盘后复盘计划。",
+        "你好！点击左侧主线强势/自选股或按 ⌘K 呼出键盘精灵，我会自动读取日/周/月 K 线、均线、MACD、筹码分布与板块强弱，随时为你诊断买卖点或生成盘后复盘计划。",
       ts: "就绪",
     },
   ],
@@ -124,9 +134,9 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   activeThemeId: "CHIP",
   echelonMode: "FUNNEL",
   safetySpaceFocusSymbol: null,
-  sopRegime: "主升强分歧·去弱留强（控仓<=50%，严禁追午后后排）",
-  sopTheme: "芯片半导体 + 华为智算 + 光模块算力",
-  sopPicks: ["600410.SH", "300502.SZ", "688256.SH"],
+  sopRegime: "",
+  sopTheme: "",
+  sopPicks: [],
   activeScenario: "base",
   slots: EMPTY_SLOTS,
   tradeLogs: [],
@@ -157,7 +167,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   toggleChip: () => set((st) => ({ showChip: !st.showChip })),
   toggleBoll: () => set((st) => ({ showBoll: !st.showBoll })),
   setPickMode: (m) => set({ pickMode: m }),
-  setCustomPrices: ({ trig, stop, target }) =>
+  setCustomPrices: ({ trig, stop, target, symbol, pinned }) =>
     set((st) => ({
       customTrigPrice:
         trig !== undefined && Number.isFinite(trig) ? Number(trig.toFixed(2)) : st.customTrigPrice,
@@ -167,6 +177,8 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
         target !== undefined && Number.isFinite(target)
           ? Number(target.toFixed(2))
           : st.customTargetPrice,
+      customPricesSymbol: symbol !== undefined ? symbol.trim().toUpperCase() : st.customPricesSymbol,
+      customPricesPinned: pinned !== undefined ? pinned : st.customPricesPinned,
     })),
 
   setWatchlist: (groups, items) => set({ watchlistGroups: groups, watchlistItems: items }),
@@ -218,6 +230,8 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
         target !== undefined && Number.isFinite(target) && target > 0
           ? Number(target.toFixed(2))
           : st.customTargetPrice,
+      customPricesSymbol: clean,
+      customPricesPinned: true,
     });
     get().pushToast({
       title: `已同步至中栏风控沙盒：${name || clean}`,
@@ -249,9 +263,26 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   setTradeLogsLocal: (logs) => set({ tradeLogs: logs }),
   resetUserPortfolio: () =>
     set({
+      watchlistGroups: ["全部"],
+      watchlistItems: [],
+      sopRegime: "",
+      sopTheme: "",
+      sopPicks: [],
       slots: EMPTY_SLOTS,
       tradeLogs: [],
       researchPool: [],
       monitorRules: [],
+      customPricesSymbol: null,
+      customPricesPinned: false,
+      agentMessages: [
+        {
+          id: `welcome-agent-${Date.now()}`,
+          agent: "个股诊股助手",
+          role: "assistant",
+          content:
+            "你好！点击左侧主线强势/自选股或按 ⌘K 呼出键盘精灵，我会自动读取日/周/月 K 线、均线、MACD、筹码分布与板块强弱，随时为你诊断买卖点或生成盘后复盘计划。",
+          ts: "就绪",
+        },
+      ],
     }),
 });

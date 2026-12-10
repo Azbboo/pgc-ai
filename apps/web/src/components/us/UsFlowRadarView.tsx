@@ -24,7 +24,17 @@ function fmtEventTime(ts: string): string {
   if (!ts) return "--";
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return ts.slice(11, 19) || ts.slice(0, 16);
-  return d.toISOString().slice(11, 19);
+  try {
+    return `${d.toLocaleTimeString("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    })} BJT`;
+  } catch {
+    return d.toISOString().slice(11, 19);
+  }
 }
 
 function sentimentLabel(sentiment: string): { text: string; cls: string } {
@@ -288,9 +298,9 @@ export function UsFlowRadarView() {
             </div>
             <div className="mt-1 text-[11px] text-ink2">
               {restMeta.unavailableReason === "missing_api_key"
-                ? "请先在服务端配置美股行情数据源后刷新重试。"
+                ? "美股期权异动通道暂未开通，当前可先浏览 A 股实盘看盘或切换其他标的分析。"
                 : flowUnavailable
-                  ? "当前美股实时异动数据源暂不可用，请稍后刷新重试。"
+                  ? "当前美股实时异动行情暂不可用，请稍后刷新重试。"
                   : "可放宽权利金门槛、剩余天数或切换“全部标的”查看更多异动记录。"}
             </div>
           </div>

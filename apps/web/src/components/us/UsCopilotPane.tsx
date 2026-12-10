@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bot, Play, Send, Sparkles, TriangleAlert } from "lucide-react";
 import type { ApiOptionStrategyDraft } from "@pgc-ai/api-contract";
 import { fmtPrice } from "@/lib/formatters";
@@ -31,6 +31,14 @@ export function UsCopilotPane({ underlying }: UsCopilotPaneProps) {
   const [analysisMeta, setAnalysisMeta] = useState<{ engine: string; isDelayed: boolean } | null>(null);
   const [draft, setDraft] = useState<ApiOptionStrategyDraft | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Reset stale AI analysis & strategy draft immediately when switching underlying symbol
+  useEffect(() => {
+    setAnalysisText(null);
+    setAnalysisMeta(null);
+    setDraft(null);
+    setErrorMsg(null);
+  }, [underlying]);
 
   const handleAnalyze = async (customPrompt?: string) => {
     const q = (customPrompt ?? prompt).trim() || `请分析 ${underlying} 当前期权结构与 GEX 关键位`;

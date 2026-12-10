@@ -16,6 +16,8 @@ const config: Config = {
         gold: "rgb(var(--gold-rgb) / <alpha-value>)",
         optic: "rgb(var(--optic-rgb) / <alpha-value>)",
         purpleWarn: "rgb(var(--purple-rgb) / <alpha-value>)",
+        statusDanger: "rgb(var(--status-danger-rgb) / <alpha-value>)",
+        statusSuccess: "rgb(var(--status-success-rgb) / <alpha-value>)",
       },
       fontFamily: {
         sans: [

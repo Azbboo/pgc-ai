@@ -108,7 +108,7 @@ export function CommandPaletteUsView({
       {
         id: "switch-cn",
         title: "切换回 A 股实盘工作台",
-        subtitle: "返回 A 股五视图全景看盘与游资复盘",
+        subtitle: "返回 A 股七视图全景看盘与游资复盘",
         keywords: "agu cn china 切换 A股 返回",
         icon: "cn",
         run: () => {

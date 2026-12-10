@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { API_BASE, api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type { FlashFilter, MonitorRule } from "@/types/terminal";
 import { StockIntelTab } from "./StockIntelTab";
@@ -42,6 +42,9 @@ function copilotSourceLabel(engine?: string): { text: string; isLlm: boolean } {
   const clean = (engine || "").trim();
   if (!clean) return { text: "量化规则视图", isLlm: false };
   if (clean.includes("大模型")) return { text: "大模型双视角", isLlm: true };
+  if (clean.includes("提示") || clean.includes("中断") || clean.includes("限流")) {
+    return { text: clean, isLlm: false };
+  }
   return { text: "量化规则视图", isLlm: false };
 }
 
@@ -107,8 +110,10 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
   const accessToken = useAuthStore((s) => s.accessToken);
   const customTrigPrice = useTerminalStore((s) => s.customTrigPrice);
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
+  const researchPool = useTerminalStore((s) => s.researchPool);
+  const recentSymbols = useTerminalStore((s) => s.recentSymbols);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
+  const openGuestAuthGate = useGuestAuthGate();
 
   const [radarFilter, setRadarFilter] = useState<FlashFilter>("ALL");
   const [staticFlashes, setStaticFlashes] = useState<typeof liveFlashes>([]);
@@ -141,8 +146,12 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
       streamAbortRef.current?.abort();
     };
   }, []);
+  const activeSymUpper = activeSymbol.toUpperCase();
   const activeStockName =
-    watchlistItems.find((w) => w.symbol === activeSymbol)?.name || activeSymbol.split(".")[0];
+    watchlistItems.find((w) => w.symbol.toUpperCase() === activeSymUpper)?.name ||
+    researchPool.find((p) => p.symbol.toUpperCase() === activeSymUpper)?.name ||
+    recentSymbols.find((r) => r.symbol.toUpperCase() === activeSymUpper)?.name ||
+    activeSymbol.split(".")[0];
 
   useEffect(() => {
     setThreshold(customTrigPrice > 0 ? String(customTrigPrice) : "");
@@ -170,7 +179,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
     const q = question.trim();
     if (!q || streaming) return;
     if (!accessToken) {
-      redirectToLogin("登录后即可使用专属 AI 副驾驶实时诊股");
+      openGuestAuthGate("登录后即可使用专属 AI 副驾驶实时诊股");
       return;
     }
     setInputQ("");
@@ -218,7 +227,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
         } catch {
           // ignore
         }
-        updateAgentMessage(replyId, detail, "量化规则视图");
+        updateAgentMessage(replyId, detail, "额度限流提示");
         return;
       }
 
@@ -261,7 +270,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
       }
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") {
-        updateAgentMessage(replyId, "诊股请求暂时中断，请稍后重试。", "量化规则视图");
+        updateAgentMessage(replyId, "诊股请求暂时中断，请稍后重试。", "连接中断提示");
       }
     } finally {
       streamAbortRef.current = null;
@@ -281,7 +290,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
   const handleGenerateDailyReview = async () => {
     if (streaming) return;
     if (!accessToken) {
-      redirectToLogin("登录后即可使用 AI 副驾驶生成专属盘后复盘");
+      openGuestAuthGate("登录后即可使用 AI 副驾驶生成专属盘后复盘");
       return;
     }
     setStreaming(true);
@@ -305,7 +314,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
 
   const handleSentinelAnalyze = async (symbol: string | null | undefined, headline: string) => {
     if (!accessToken) {
-      redirectToLogin("登录后即可调用盯盘哨兵 AI 异动快评");
+      openGuestAuthGate("登录后即可调用盯盘哨兵 AI 异动快评");
       return;
     }
     setRightTab("copilot");
@@ -327,7 +336,7 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
   const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!accessToken) {
-      redirectToLogin("登录后可保存个人盘中价格与止损监控规则");
+      openGuestAuthGate("登录后可保存个人盘中价格与止损监控规则");
       return;
     }
     const val = Number(threshold);
@@ -634,7 +643,13 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
           </div>
 
           <div className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
-            {allRadar.map((ev) => {
+            {allRadar.length === 0 ? (
+              <div className="m-3 rounded-xl border border-dashed border-hairline bg-subtle/35 p-5 text-center text-xs text-ink2">
+                <div className="font-semibold text-ink1">当前筛选下暂无盘面异动信号</div>
+                <p className="mt-1 text-[11px]">开盘后将自动推送早盘点火、资金抽血与午后跟风异动。</p>
+              </div>
+            ) : (
+              allRadar.map((ev) => {
               const badge = KIND_LABELS[ev.anomaly_kind] || KIND_LABELS.ROTATION;
               return (
                 <div
@@ -686,7 +701,8 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         </div>
       )}
@@ -771,7 +787,28 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
               </div>
             )}
 
-            {monitorRules.map((rule) => (
+            {monitorRules.length === 0 ? (
+              <div className="m-3 space-y-2 rounded-xl border border-dashed border-hairline bg-subtle/35 p-5 text-center text-xs text-ink2">
+                <div className="font-semibold text-ink1">
+                  {accessToken ? "暂未配置盘中盯盘规则" : "登录后开启专属到价与放量盯盘"}
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  {accessToken
+                    ? "在上方输入目标价或量比倍数即可创建提醒，也可在 K 线上点击低吸线/止损线一键挂载。"
+                    : "支持到价低吸、纪律止损与 240 分钟归一量比突增提醒，触发时顶栏消息中心即时弹窗。"}
+                </p>
+                {!accessToken && (
+                  <button
+                    type="button"
+                    onClick={() => openGuestAuthGate("登录后可配置并同步个人盘中到价、止损与放量盯盘规则")}
+                    className="mt-1 inline-flex rounded-md bg-optic px-3 py-1 text-[11px] font-bold text-slate-950"
+                  >
+                    立即登录
+                  </button>
+                )}
+              </div>
+            ) : (
+              monitorRules.map((rule) => (
               <div
                 key={rule.rule_id}
                 onClick={() => selectStock(rule.symbol, false)}
@@ -835,11 +872,15 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
                       onClick={async (e) => {
                         e.stopPropagation();
                         if (!accessToken) {
-                          redirectToLogin("登录后可启停或管理个人盯盘提醒规则");
+                          openGuestAuthGate("登录后可启停或管理个人盯盘提醒规则");
                           return;
                         }
-                        const updated = await api.toggleMonitorRule(accessToken, rule.rule_id, !rule.enabled);
-                        setMonitorRules(updated);
+                        try {
+                          const updated = await api.toggleMonitorRule(accessToken, rule.rule_id, !rule.enabled);
+                          setMonitorRules(updated);
+                        } catch (err) {
+                          pushToast({ title: "更新规则状态失败", description: String(err), tone: "danger" });
+                        }
                       }}
                       className={`rounded px-1.5 py-0.5 text-[10px] ${
                         rule.enabled ? "bg-optic/15 text-optic" : "bg-subtle text-ink2"
@@ -853,19 +894,25 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
                     onClick={async (e) => {
                       e.stopPropagation();
                       if (!accessToken) {
-                        redirectToLogin("登录后可删除或管理个人盯盘提醒规则");
+                        openGuestAuthGate("登录后可删除或管理个人盯盘提醒规则");
                         return;
                       }
-                      const updated = await api.deleteMonitorRule(accessToken, rule.rule_id);
-                      setMonitorRules(updated);
+                      try {
+                        const updated = await api.deleteMonitorRule(accessToken, rule.rule_id);
+                        setMonitorRules(updated);
+                        pushToast({ title: `已删除盯盘规则：${rule.name}`, tone: "info" });
+                      } catch (err) {
+                        pushToast({ title: "删除规则失败", description: String(err), tone: "danger" });
+                      }
                     }}
-                    className="rounded p-1 text-ink2 hover:text-up"
+                    className="rounded p-1 text-ink2 hover:text-statusDanger"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
                 </div>
               </div>
-            ))}
+            ))
+            )}
           </div>
         </div>
       )}

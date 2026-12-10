@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
+import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import type {
   ApiUsExpirationItem,
   ApiUsGexStructureResponse,
@@ -40,6 +41,8 @@ export function UsOptionsWorkbench() {
   const setUsUniverse = useTerminalStore((s) => s.setUsUniverse);
   const leftPaneCollapsed = useTerminalStore((s) => s.leftPaneCollapsed);
   const rightPaneCollapsed = useTerminalStore((s) => s.rightPaneCollapsed);
+  const toggleLeftPane = useTerminalStore((s) => s.toggleLeftPane);
+  const toggleRightPane = useTerminalStore((s) => s.toggleRightPane);
   const leftPaneWidth = useTerminalStore((s) => s.leftPaneWidth);
   const rightPaneWidth = useTerminalStore((s) => s.rightPaneWidth);
   const setLeftPaneWidth = useTerminalStore((s) => s.setLeftPaneWidth);
@@ -263,12 +266,40 @@ export function UsOptionsWorkbench() {
                 </span>
               </div>
             )}
+
+            {/* Sidebar Expand/Collapse Controls (prevents trapped collapsed panes) */}
+            <div className="hidden items-center gap-1 lg:flex">
+              <button
+                type="button"
+                onClick={toggleLeftPane}
+                title={leftPaneCollapsed ? "展开左侧核心标的池" : "收起左侧核心标的池"}
+                className={`rounded border px-1.5 py-0.5 transition-colors ${
+                  leftPaneCollapsed
+                    ? "border-optic/60 bg-optic/15 text-optic"
+                    : "border-hairline bg-subtle text-ink2 hover:text-ink1"
+                }`}
+              >
+                {leftPaneCollapsed ? <PanelLeftOpen className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={toggleRightPane}
+                title={rightPaneCollapsed ? "展开右侧副驾驶与期权规则栏" : "收起右侧副驾驶与期权规则栏"}
+                className={`rounded border px-1.5 py-0.5 transition-colors ${
+                  rightPaneCollapsed
+                    ? "border-optic/60 bg-optic/15 text-optic"
+                    : "border-hairline bg-subtle text-ink2 hover:text-ink1"
+                }`}
+              >
+                {rightPaneCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" /> : <PanelRightClose className="h-3.5 w-3.5" />}
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Simultaneous K-Line Canvas + D3 GEX Profile SVG */}
-        <div className="grid h-[195px] shrink-0 grid-cols-1 gap-2 lg:h-[29vh] lg:min-h-[190px] lg:max-h-[250px] lg:grid-cols-12">
-          <div className="min-h-0 lg:col-span-8">
+        <div className="grid shrink-0 grid-cols-1 gap-2 lg:h-[29vh] lg:min-h-[190px] lg:max-h-[250px] lg:grid-cols-12">
+          <div className="h-[210px] min-h-0 lg:col-span-8 lg:h-full">
             <UsUnderlyingKlineChart
               symbol={usSelectedSymbol}
               period={usKlinePeriod}
@@ -279,7 +310,7 @@ export function UsOptionsWorkbench() {
               unavailableReason={quoteBundle?.unavailable_reason}
             />
           </div>
-          <div className="min-h-0 lg:col-span-4">
+          <div className="h-[185px] min-h-0 lg:col-span-4 lg:h-full">
             <UsGexProfileChart structure={structure} />
           </div>
         </div>

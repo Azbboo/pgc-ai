@@ -16,9 +16,9 @@ const THREE_QUESTIONS = [
 ];
 
 function signalMeta(signal: string) {
-  if (signal === "STOP_BREACHED") return { label: "跌破止损", cls: "border-up/60 bg-up/15 text-up" };
+  if (signal === "STOP_BREACHED") return { label: "跌破止损", cls: "border-statusDanger/60 bg-statusDanger/15 text-statusDanger" };
   if (signal === "IN_STRIKE") return { label: "进入低吸带", cls: "border-gold/60 bg-gold/15 text-gold" };
-  if (signal === "TARGET_HIT") return { label: "触及目标", cls: "border-down/60 bg-down/15 text-down" };
+  if (signal === "TARGET_HIT") return { label: "触及目标", cls: "border-statusSuccess/60 bg-statusSuccess/15 text-statusSuccess" };
   if (signal === "WAITING") return { label: "盯盘守候", cls: "border-optic/40 bg-optic/10 text-optic" };
   return { label: "空闲", cls: "border-hairline bg-subtle text-ink2" };
 }

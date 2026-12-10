@@ -454,12 +454,24 @@ async def run_scheduled_slot(
             return {"slot_kind": slot_kind, "run_id": run_id, "brief_id": brief_id, "auction": auc_res}
 
         # PREMARKET_0845 | INTRADAY_ALERT | POSTMARKET_1730 -> Multi-layer collect + Hybrid Funnel
+        use_web_search = False
+        if not offline_only and slot_kind in ("PREMARKET_0845", "POSTMARKET_1730"):
+            try:
+                from app.connectors.research_sources.web_search import resolve_search_credentials
+
+                creds = resolve_search_credentials(db, settings=settings)
+                use_web_search = bool(
+                    creds.get("enabled") and (creds.get("bocha_api_key") or creds.get("tavily_api_key"))
+                )
+            except Exception:
+                use_web_search = False
+
         raw_items, source_stats = await collect_multilayer_intel(
             db,
             settings=settings,
             trade_date=td_iso,
             include_public_feeds=True,
-            include_web_search=False,
+            include_web_search=use_web_search,
             include_personal_clips=False,  # Strict shared-run isolation: NEVER read private user clips
             offline_only=offline_only,
         )

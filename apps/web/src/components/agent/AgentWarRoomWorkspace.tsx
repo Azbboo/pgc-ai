@@ -15,7 +15,8 @@ import {
 } from "lucide-react";
 import { KolLeaderboardPanel } from "@/components/kol/KolLeaderboardPanel";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useQueryClient } from "@tanstack/react-query";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useIntelFollows } from "@/hooks/useIntelFollows";
 import { api } from "@/lib/api";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
@@ -48,13 +49,15 @@ export function AgentWarRoomWorkspace() {
 
   const accessToken = useAuthStore((s) => s.accessToken);
   const authUser = useAuthStore((s) => s.authUser);
-  const selectStock = useTerminalStore((s) => s.selectStock);
   const openQuickView = useTerminalStore((s) => s.openQuickView);
-  const setActiveView = useTerminalStore((s) => s.setActiveView);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const setWatchlist = useTerminalStore((s) => s.setWatchlist);
+  const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);
+  const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
+  const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const redirectToLogin = useAuthRedirect();
+  const openGuestAuthGate = useGuestAuthGate();
+  const queryClient = useQueryClient();
   const { follows, unreadCount } = useIntelFollows();
 
   const [followsOpen, setFollowsOpen] = useState(false);
@@ -234,19 +237,45 @@ export function AgentWarRoomWorkspace() {
     authenticated: Boolean(authUser),
     accessToken,
     focusedSymbol,
-    onRequireLogin: redirectToLogin,
+    onRequireLogin: openGuestAuthGate,
     onSyncFocusSymbol: syncFocusSymbol,
     onDiscoverPicks: handleDiscoverPicks,
     onNewProposal: handleNewProposal,
     onErrorToast: handleAdvisorError,
   });
 
+  const { setAdvisorOpen } = advisor;
+  useEffect(() => {
+    if (urlMode === "advisor") {
+      setAdvisorOpen(true);
+    }
+  }, [urlMode, setAdvisorOpen]);
+
+  const syncGlobalUserStores = useCallback(async () => {
+    if (!accessToken) return;
+    await queryClient.invalidateQueries({ queryKey: ["user", "session-bundle"] });
+    try {
+      const [wl, pool, rules, rb] = await Promise.all([
+        api.getWatchlist(accessToken),
+        api.getResearchPool(accessToken),
+        api.getMonitorRules(accessToken),
+        api.getRiskBook(accessToken),
+      ]);
+      setWatchlist(wl.groups, wl.items);
+      setResearchPool(pool);
+      setMonitorRules(rules);
+      applyRiskBook(rb);
+    } catch {
+      // ignore transient sync lag; query invalidation will retry
+    }
+  }, [accessToken, queryClient, setWatchlist, setResearchPool, setMonitorRules, applyRiskBook]);
+
   const handlePickAction = async (
     pick: AgentPickItem,
     action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "DISMISS"
   ) => {
-    if (!authUser) {
-      redirectToLogin("登录后可一键加入明日作战池或自选分组");
+    if (!authUser || !accessToken) {
+      openGuestAuthGate("登录后可一键加入明日作战池或自选分组");
       return;
     }
     const key = `${pick.pick_id}:${action}`;
@@ -259,7 +288,11 @@ export function AgentWarRoomWorkspace() {
         DISMISS: `已忽略 ${pick.name}`,
       };
       pushToast({ title: labelMap[action], tone: "success" });
-      if (action === "DISMISS") void loadBundle();
+      if (action === "ADD_RESEARCH_POOL" || action === "ADD_WATCHLIST") {
+        void syncGlobalUserStores();
+      } else if (action === "DISMISS") {
+        void loadBundle();
+      }
     } catch (err) {
       pushToast({
         title: "操作失败",
@@ -273,12 +306,13 @@ export function AgentWarRoomWorkspace() {
 
   const handleDirectAddPool = async (symbol: string) => {
     if (!authUser || !accessToken) {
-      redirectToLogin("登录后可一键加入明日作战池");
+      openGuestAuthGate("登录后可一键加入明日作战池");
       return;
     }
     try {
       const updated = await api.addResearchPool(accessToken, [symbol], "情报作战室");
       setResearchPool(updated);
+      void queryClient.invalidateQueries({ queryKey: ["user", "session-bundle"] });
       pushToast({ title: `已将 ${shortCode(symbol)} 加入明日作战池`, tone: "success" });
     } catch (err) {
       pushToast({ title: "加入作战池失败", description: String(err), tone: "danger" });
@@ -287,12 +321,13 @@ export function AgentWarRoomWorkspace() {
 
   const handleDirectAddWatchlist = async (symbol: string) => {
     if (!authUser || !accessToken) {
-      redirectToLogin("登录后可一键加入「AI精选」自选");
+      openGuestAuthGate("登录后可一键加入「AI精选」自选");
       return;
     }
     try {
       const wl = await api.addWatchlist(accessToken, symbol, "AI精选");
       setWatchlist(wl.groups, wl.items);
+      void queryClient.invalidateQueries({ queryKey: ["user", "session-bundle"] });
       pushToast({ title: `已将 ${shortCode(symbol)} 加入「AI精选」自选`, tone: "success" });
     } catch (err) {
       pushToast({ title: "加入自选失败", description: String(err), tone: "danger" });
@@ -304,8 +339,8 @@ export function AgentWarRoomWorkspace() {
     decision: "ACCEPT" | "MODIFY_ACCEPT" | "REJECT",
     payloadOverride?: Record<string, unknown>
   ) => {
-    if (!authUser) {
-      redirectToLogin("登录后可审批并写回作战提案");
+    if (!authUser || !accessToken) {
+      openGuestAuthGate("登录后可审批并写回作战提案");
       return;
     }
     try {
@@ -319,6 +354,9 @@ export function AgentWarRoomWorkspace() {
         ...prev,
         [proposalId]: decision === "REJECT" ? "REJECT" : "ACCEPT",
       }));
+      if (decision !== "REJECT") {
+        void syncGlobalUserStores();
+      }
       pushToast({
         title:
           decision === "MODIFY_ACCEPT"
@@ -341,8 +379,8 @@ export function AgentWarRoomWorkspace() {
     memoryId: string,
     patch: { is_active?: boolean; weight?: number }
   ) => {
-    if (!authUser) {
-      redirectToLogin("登录后可调整错题记忆启停与权重");
+    if (!authUser || !accessToken) {
+      openGuestAuthGate("登录后可调整错题记忆启停与权重");
       return;
     }
     try {
@@ -374,7 +412,7 @@ export function AgentWarRoomWorkspace() {
 
   const handleSaveProfile = async () => {
     if (!authUser || !profile) {
-      redirectToLogin("登录后可保存个人风控与自动同步规则");
+      openGuestAuthGate("登录后可保存个人风控与自动同步规则");
       return;
     }
     setSavingProfile(true);
@@ -406,8 +444,7 @@ export function AgentWarRoomWorkspace() {
   };
 
   const handleJumpWatchChart = (sym: string) => {
-    selectStock(sym);
-    setActiveView("watch");
+    openFullWatch(sym);
   };
 
   const handleInspectStock = useCallback(
@@ -441,7 +478,7 @@ export function AgentWarRoomWorkspace() {
   ];
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-canvas">
+    <div className="flex min-h-full w-full flex-col bg-canvas lg:h-full lg:overflow-hidden">
       {/* Minimalist Top Bar: 3 Primary Perspectives + On-Demand Actions */}
       <UnderlineTabs
         ariaLabel="情报主视图切换"
@@ -654,7 +691,7 @@ export function AgentWarRoomWorkspace() {
         onStopStreaming={advisor.stopStreaming}
         onClearTurns={advisor.clearTurns}
         onRequireLogin={() =>
-          redirectToLogin("登录后即可与交易参谋实时对话、自动核验并一键入池")
+          openGuestAuthGate("登录后即可与交易参谋实时对话、自动核验并一键入池")
         }
         onSelectPick={(p) => syncFocusSymbol(p.symbol, p.name)}
         onPickAction={(p, act) => void handlePickAction(p, act)}

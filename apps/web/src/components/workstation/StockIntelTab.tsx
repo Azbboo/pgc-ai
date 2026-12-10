@@ -62,6 +62,7 @@ export function StockIntelTab({
   const pushToast = useTerminalStore((s) => s.pushToast);
   const setEchelonMode = useTerminalStore((s) => s.setEchelonMode);
   const setSafetySpaceFocusSymbol = useTerminalStore((s) => s.setSafetySpaceFocusSymbol);
+  const closeQuickView = useTerminalStore((s) => s.closeQuickView);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
 
   const [dossier, setDossier] = useState<IntelStockDossier | null>(null);
@@ -312,6 +313,7 @@ export function StockIntelTab({
               onClick={() => {
                 setEchelonMode("SAFETY");
                 setSafetySpaceFocusSymbol(dossier.symbol);
+                closeQuickView();
               }}
               className="shrink-0 rounded border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold/20"
             >

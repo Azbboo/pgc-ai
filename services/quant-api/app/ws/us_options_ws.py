@@ -40,7 +40,11 @@ def _resolve_delay_meta(settings: Settings) -> tuple[bool, int, str]:
         summary = get_massive_adapter(settings).status_summary()
         delayed = bool(summary.get("is_delayed", True))
         delay_mins = int(summary.get("delay_minutes", 15 if delayed else 0))
-        mode = str(summary.get("source_mode") or ("starter_delayed" if delayed else "advanced_live"))
+        mode = str(
+            summary.get("effective_source_mode")
+            or summary.get("source_mode")
+            or ("starter_delayed" if delayed else "advanced_live")
+        )
         return delayed, delay_mins, mode
     except Exception:
         return True, 15, "starter_delayed"

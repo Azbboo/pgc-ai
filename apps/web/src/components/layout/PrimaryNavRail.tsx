@@ -63,7 +63,7 @@ export function PrimaryNavRail() {
   return (
     <aside
       aria-label="主视图导航栏"
-      className={`hidden shrink-0 flex-col justify-between border-r border-hairline bg-rail transition-[width] duration-150 md:flex ${
+      className={`hidden shrink-0 flex-col justify-between border-r border-hairline bg-rail transition-[width] duration-150 md:sticky md:top-11 md:flex md:h-[calc(100vh-44px)] lg:static lg:h-auto ${
         navRailExpanded ? "w-[168px]" : "w-[54px]"
       }`}
     >
@@ -179,7 +179,7 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="移动端主视图导航"
-      className="flex shrink-0 items-center justify-around overflow-x-auto border-t border-hairline bg-rail px-1 py-1 md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 flex shrink-0 items-center justify-around overflow-x-auto border-t border-hairline bg-rail/95 px-1 py-1 backdrop-blur-md md:hidden"
     >
       {items.map((item) => {
         const active = activeView === item.id;

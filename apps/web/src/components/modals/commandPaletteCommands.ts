@@ -28,11 +28,13 @@ export interface PaletteCommand {
 export function buildCnPaletteCommands(ctx: {
   opticTheme: "midnight" | "daylight";
   visualStyle: "precision" | "frosted";
+  setMarketMode: (m: "CN_A" | "US") => void;
   setActiveView: (v: WorkstationView) => void;
   setReviewLeftTab: (
     t: "mainline" | "diffusion" | "holdings" | "flow" | "lhb" | "seats" | "noodle"
   ) => void;
   setReviewRightTab: (t: "plan" | "clip" | "auction" | "slots" | "ledger") => void;
+  toggleReviewRight: () => void;
   setChartLayoutMode: (m: "single" | "dual" | "quad") => void;
   setShowRiskSandbox: (on: boolean) => void;
   openDrillModal: (opts?: { symbol?: string | null; mode?: "random" | "target" }) => void;
@@ -45,9 +47,11 @@ export function buildCnPaletteCommands(ctx: {
   const {
     opticTheme,
     visualStyle,
+    setMarketMode,
     setActiveView,
     setReviewLeftTab,
     setReviewRightTab,
+    toggleReviewRight,
     setChartLayoutMode,
     setShowRiskSandbox,
     openDrillModal,
@@ -62,11 +66,20 @@ export function buildCnPaletteCommands(ctx: {
     {
       id: "go-watch",
       title: "实盘看盘主屏",
-      subtitle: "三栏看盘工作台 · 分时/日周月K线与 AI 副驾驶",
-      keywords: "shipan kanpan 实盘 看盘 k线 分时 1",
+      subtitle: "三栏看盘工作台 · 日周月K线、筹码峰与 AI 副驾驶",
+      keywords: "shipan kanpan 实盘 看盘 k线 1",
       shortcut: "1",
       icon: "watch",
       run: () => setActiveView("watch"),
+    },
+    {
+      id: "go-agent",
+      title: "情报作战室 · 催化快讯 / 选手热议 / 参谋对辩",
+      subtitle: "全市场主线定调、实盘选手共识与双视角交易参谋",
+      keywords: "qingbao zuozhanshi agent kol 情报 作战室 参谋 选手 热议 2",
+      shortcut: "2",
+      icon: "flow",
+      run: () => setActiveView("agent"),
     },
     {
       id: "open-drill",
@@ -137,8 +150,8 @@ export function buildCnPaletteCommands(ctx: {
       id: "go-review",
       title: "游资盘后复盘 · 主线与最高标",
       subtitle: "情绪周期坐标、多日真主线拆解与空间龙高度战",
-      keywords: "fupan zhuxian 复盘 主线 最高标 情绪周期 5",
-      shortcut: "5",
+      keywords: "fupan zhuxian 复盘 主线 最高标 情绪周期 6",
+      shortcut: "6",
       icon: "review",
       run: () => {
         setActiveView("review");
@@ -176,14 +189,15 @@ export function buildCnPaletteCommands(ctx: {
       run: () => {
         setActiveView("review");
         setReviewRightTab("plan");
+        toggleReviewRight();
       },
     },
     {
       id: "go-screener",
-      title: "选股入池 · 放量 / 首板 / 缩量回头草",
+      title: "选股入池 · 竞价 / 首板 / 缩量回头草",
       subtitle: "十一套实战选股模型 + 批量入池量化风控评级",
-      keywords: "xuangu ruchi shouban huitoucao 选股 入池 首板 回头草 2",
-      shortcut: "2",
+      keywords: "xuangu ruchi shouban huitoucao 选股 入池 首板 回头草 3",
+      shortcut: "3",
       icon: "screener",
       run: () => setActiveView("screener"),
     },
@@ -191,19 +205,39 @@ export function buildCnPaletteCommands(ctx: {
       id: "go-theme",
       title: "题材异动雷达",
       subtitle: "板块强度排序、5分钟涨速与日内领涨分时对照",
-      keywords: "ticai yidong bankuai 题材 异动 板块 轮动 3",
-      shortcut: "3",
+      keywords: "ticai yidong bankuai 题材 异动 板块 轮动 4",
+      shortcut: "4",
       icon: "theme",
       run: () => setActiveView("theme"),
     },
     {
       id: "go-echelon",
-      title: "连板梯队与资金流向",
-      subtitle: "今日连板高度分布与近 5 日晋级演化",
-      keywords: "lianban tidui 连板 梯队 晋级 高度 4",
-      shortcut: "4",
+      title: "连板梯队与未来十日异动空间",
+      subtitle: "今日连板高度分布、近 5 日晋级演化与严重异动推演",
+      keywords: "lianban tidui yidong 连板 梯队 晋级 高度 异动 5",
+      shortcut: "5",
       icon: "echelon",
       run: () => setActiveView("echelon"),
+    },
+    {
+      id: "go-atlas",
+      title: "产业全景 · 20 条硬核产业链与地缘映射",
+      subtitle: "2.5D 产业链拆解、地缘事件地图与 5 日领涨成分股",
+      keywords: "chanye quanjing atlas 产业 全景 拆解 供应链 7",
+      shortcut: "7",
+      icon: "theme",
+      run: () => setActiveView("atlas"),
+    },
+    {
+      id: "switch-us",
+      title: "切换至美股期权工作台",
+      subtitle: "独立美股期权 T 型链、GEX 墙位、异动大单与盈亏沙盘",
+      keywords: "meigu us options qiquan 美股 期权 gex 0dte 切换",
+      icon: "watch",
+      run: () => {
+        setMarketMode("US");
+        setActiveView("us_options");
+      },
     },
     {
       id: "toggle-skin",

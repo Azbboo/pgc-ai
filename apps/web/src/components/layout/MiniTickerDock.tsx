@@ -146,7 +146,7 @@ export function MiniTickerDock() {
         type="button"
         onClick={() => setMiniDockOverride("expanded")}
         title="展开底部迷你盯盘条（查看明日计划与自选核心实时跳动）"
-        className="glass-surface fixed bottom-3 right-3 z-30 flex items-center gap-1.5 rounded-full border border-line-strong px-3 py-1.5 text-[11px] font-semibold text-ink1 shadow-xl transition-all hover:border-optic/60"
+        className="glass-surface fixed bottom-14 right-3 z-30 flex items-center gap-1.5 rounded-full border border-line-strong px-3 py-1.5 text-[11px] font-semibold text-ink1 shadow-xl transition-all hover:border-optic/60 md:bottom-3"
       >
         <Radio className="h-3 w-3 animate-pulse text-up" />
         <span>盯盘条</span>

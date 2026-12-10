@@ -12,6 +12,8 @@
   --optic-rgb: 56 189 248;
   --purple-rgb: 192 132 252;
   --mood-rgb: 245 158 11;
+  --status-danger-rgb: 239 68 68;
+  --status-success-rgb: 16 185 129;
 
   --bg-app: #070a0f;
   --bg-rail: #090d14;
@@ -49,6 +51,8 @@
   --optic-rgb: 2 132 199;
   --purple-rgb: 147 51 234;
   --mood-rgb: 217 119 6;
+  --status-danger-rgb: 220 38 38;
+  --status-success-rgb: 5 150 105;
 
   --bg-app: #f4f6fa;
   --bg-rail: #ffffff;

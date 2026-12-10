@@ -37,8 +37,14 @@ _HEADERS = {
 }
 
 _OVERSEAS_RSS_URLS: tuple[tuple[str, str], ...] = (
-    ("海外科技RSS", "https://feeds.reuters.com/reuters/technologyNews"),
-    ("海外产业RSS", "https://techcrunch.com/feed/"),
+    ("海外科技RSS", "https://techcrunch.com/feed/"),
+    ("海外财经RSS", "https://feeds.marketwatch.com/marketwatch/topstories/"),
+    ("海外宏观RSS", "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
+)
+
+_CNINFO_RISK_OR_CATALYST_RE = re.compile(
+    r"业绩预告|业绩快报|业绩修正|减持|解禁|限售股|风险提示|异常波动|问询函|关注函|监管函|立案|"
+    r"停牌|复牌|退市|ST|重大资产重组|并购|收购|回购|增持|中标|重大合同|股权激励|定增"
 )
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
@@ -121,45 +127,77 @@ def fetch_eastmoney_public_flash(trade_date: str, timeout: float = 5.0) -> list[
     return records
 
 
+def _resolve_cn_symbol_suffix(sec_code: str) -> str:
+    if sec_code.startswith(("4", "8", "92")):
+        return ".BJ"
+    if sec_code.startswith(("6", "9")):
+        return ".SH"
+    return ".SZ"
+
+
 def fetch_cninfo_public_announcements(trade_date: str, timeout: float = 5.5) -> list[RawIntelRecord]:
-    """Fetch public A-share material announcements (orders/earnings/buybacks/reductions)."""
+    """Fetch public A-share material & risk announcements across SSE/SZSE/STAR/BSE via HTTPS CNINFO."""
     source_key = "cninfo_announcements"
     if is_source_in_cooldown(source_key):
         return []
-    url = "http://www.cninfo.com.cn/new/hisAnnouncement/query"
-    form_data = {
-        "pageNum": 1,
-        "pageSize": 25,
-        "column": "szse",
-        "tabName": "fulltext",
-        "plate": "",
-        "stock": "",
-        "searchkey": "",
-        "secid": "",
-        "category": "category_yjygjxz_szsh;category_rcjy_szsh;category_gqjl_szsh",
-        "trade": "",
-        "seDate": f"{trade_date}~{trade_date}",
-        "sortName": "",
-        "sortType": "",
-        "isHLtitle": "false",
-    }
+    url = "https://www.cninfo.com.cn/new/hisAnnouncement/query"
+    queries: tuple[tuple[str, str, int], ...] = (
+        ("szse", "sh;sz", 3),  # Covers SSE (incl. STAR) + SZSE (incl. ChiNext)
+        ("third", "bj", 1),  # Covers BSE (北交所 4/8/920)
+    )
+    all_rows: list[dict[str, Any]] = []
+    any_ok = False
     try:
-        with httpx.Client(timeout=timeout, headers=_HEADERS) as client:
-            resp = client.post(url, data=form_data)
-            if resp.status_code != 200:
-                mark_source_failure(source_key)
-                return []
-            payload = resp.json()
+        with httpx.Client(timeout=timeout, verify=certifi.where(), headers=_HEADERS) as client:
+            for column, plate, max_pages in queries:
+                for page_num in range(1, max_pages + 1):
+                    form_data = {
+                        "pageNum": page_num,
+                        "pageSize": 30,
+                        "column": column,
+                        "tabName": "fulltext",
+                        "plate": plate,
+                        "stock": "",
+                        "searchkey": "",
+                        "secid": "",
+                        "category": "",
+                        "trade": "",
+                        "seDate": f"{trade_date}~{trade_date}",
+                        "sortName": "",
+                        "sortType": "",
+                        "isHLtitle": "false",
+                    }
+                    resp = client.post(url, data=form_data)
+                    if resp.status_code != 200:
+                        continue
+                    payload = resp.json()
+                    if not isinstance(payload, dict):
+                        continue
+                    any_ok = True
+                    batch = payload.get("announcements") or []
+                    if not isinstance(batch, list) or not batch:
+                        break
+                    all_rows.extend(r for r in batch if isinstance(r, dict))
+                    if len(batch) < 30:
+                        break
     except Exception as exc:
         logger.debug("CNINFO public announcements unavailable: %s", exc)
+        if not any_ok:
+            mark_source_failure(source_key)
+            return []
+
+    if not any_ok:
         mark_source_failure(source_key)
         return []
 
-    rows = (payload.get("announcements") or []) if isinstance(payload, dict) else []
+    # Prioritize high-signal risk/catalyst announcements (减持/解禁/问询/立案/ST/停复牌/业绩/并购/回购)
+    priority_rows = [
+        r for r in all_rows if _CNINFO_RISK_OR_CATALYST_RE.search(_strip_html(str(r.get("announcementTitle") or "")))
+    ]
+    selected_rows = priority_rows[:80] if priority_rows else all_rows[:40]
+    seen_hashes: set[str] = set()
     records: list[RawIntelRecord] = []
-    for row in rows[:25]:
-        if not isinstance(row, dict):
-            continue
+    for row in selected_rows:
         sec_code = str(row.get("secCode") or "").strip()
         sec_name = str(row.get("secName") or "").strip()
         raw_title = _strip_html(str(row.get("announcementTitle") or ""))
@@ -167,12 +205,14 @@ def fetch_cninfo_public_announcements(trade_date: str, timeout: float = 5.5) -> 
             continue
         title = f"{sec_name}：{raw_title}" if sec_name and sec_name not in raw_title else raw_title
         adj_url = str(row.get("adjunctUrl") or "").lstrip("/")
-        link = f"http://static.cninfo.com.cn/{adj_url}" if adj_url else ""
+        link = f"https://static.cninfo.com.cn/{adj_url}" if adj_url else ""
         ch = compute_content_hash(title, "交易所公告", link)
+        if ch in seen_hashes:
+            continue
+        seen_hashes.add(ch)
         syms: list[str] = []
         if len(sec_code) == 6 and sec_code.isdigit():
-            suffix = ".SH" if sec_code.startswith(("6", "9")) else (".BJ" if sec_code.startswith(("4", "8")) else ".SZ")
-            syms.append(f"{sec_code}{suffix}")
+            syms.append(f"{sec_code}{_resolve_cn_symbol_suffix(sec_code)}")
         records.append(
             RawIntelRecord(
                 item_id=make_item_id(ch),

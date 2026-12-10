@@ -32,9 +32,11 @@ export function CommandPaletteModal() {
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const loadIntoQuad = useTerminalStore((s) => s.loadIntoQuad);
+  const setMarketMode = useTerminalStore((s) => s.setMarketMode);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
   const setReviewLeftTab = useTerminalStore((s) => s.setReviewLeftTab);
   const setReviewRightTab = useTerminalStore((s) => s.setReviewRightTab);
+  const toggleReviewRight = useTerminalStore((s) => s.toggleReviewRight);
   const setChartLayoutMode = useTerminalStore((s) => s.setChartLayoutMode);
   const toggleFocusMode = useTerminalStore((s) => s.toggleFocusMode);
   const toggleVisualStyle = useTerminalStore((s) => s.toggleVisualStyle);
@@ -63,9 +65,11 @@ export function CommandPaletteModal() {
       buildCnPaletteCommands({
         opticTheme,
         visualStyle,
+        setMarketMode,
         setActiveView,
         setReviewLeftTab,
         setReviewRightTab,
+        toggleReviewRight,
         setChartLayoutMode,
         setShowRiskSandbox,
         openDrillModal,
@@ -78,9 +82,11 @@ export function CommandPaletteModal() {
     [
       opticTheme,
       visualStyle,
+      setMarketMode,
       setActiveView,
       setReviewLeftTab,
       setReviewRightTab,
+      toggleReviewRight,
       setChartLayoutMode,
       setShowRiskSandbox,
       openDrillModal,
@@ -439,7 +445,7 @@ export function CommandPaletteModal() {
                 <span className="pgc-kbd">↵</span> 直达
               </span>
               <span className="flex items-center gap-1">
-                <span className="pgc-kbd">{isUs ? "1-3" : "1-5"}</span> 切页
+                <span className="pgc-kbd">{isUs ? "1-3" : "1-7"}</span> 切页
               </span>
               <span className="flex items-center gap-1">
                 <span className="pgc-kbd">F</span> 专注看图
