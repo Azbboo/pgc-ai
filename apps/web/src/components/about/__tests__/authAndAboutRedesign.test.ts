@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { evaluatePasswordStrength } from "@/components/auth/AuthHeroShowcase";
+import { MOOD_PROFILES } from "@/components/about/EmotionMoodPlayground";
 import { isAboutPath } from "@/lib/routes";
 
 const WEB_SRC = path.resolve(__dirname, "../../..");
@@ -52,8 +53,12 @@ describe("Auth redesign & standalone /about introduction page", () => {
     const files = [
       "app/about/page.tsx",
       "components/about/AboutLandingPage.tsx",
+      "components/about/AboutMotionPrimitives.tsx",
+      "components/about/EmotionMoodPlayground.tsx",
+      "components/about/AboutBentoWidgets.tsx",
       "components/about/AboutSections.tsx",
       "components/showcase/TerminalPreviewSlices.tsx",
+      "components/showcase/DefenseMicroTheater.tsx",
       "components/auth/AuthHeroShowcase.tsx",
       "components/auth/AuthFormFields.tsx",
       "components/auth/AuthSplitScreen.tsx",
@@ -106,5 +111,27 @@ describe("Auth redesign & standalone /about introduction page", () => {
     expect(sections).toContain("09:25");
     expect(sections).toContain("15:25");
     expect(sections).toContain("不构成任何投资建议");
+  });
+
+  it("wires interactive emotion mood sandbox, reduced-motion accessibility, and auth focus safety", () => {
+    expect(MOOD_PROFILES.map((m) => m.key)).toEqual([
+      "ice",
+      "start",
+      "ferment",
+      "climax",
+      "ebb",
+    ]);
+    const ebb = MOOD_PROFILES.find((m) => m.key === "ebb");
+    expect(ebb?.capPct).toBe(0);
+    expect(ebb?.allowNewBuy).toBe(false);
+
+    const aboutLanding = readSrc("components/about/AboutLandingPage.tsx");
+    expect(aboutLanding).toContain('<MotionConfig reducedMotion="user">');
+    expect(aboutLanding).toContain("ScrollProgressBeam");
+    expect(aboutLanding).toContain("EmotionMoodPlayground");
+    expect(aboutLanding).toContain("autoPlay");
+
+    const authHero = readSrc("components/auth/AuthHeroShowcase.tsx");
+    expect(authHero).toContain("autoPlay={false}");
   });
 });

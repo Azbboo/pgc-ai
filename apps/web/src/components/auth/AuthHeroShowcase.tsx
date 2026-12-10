@@ -142,7 +142,12 @@ export function AuthHeroColumn() {
           </p>
         </div>
 
-        <TerminalPreviewSlices slices={["auction", "defense", "advisor"]} compact />
+        <TerminalPreviewSlices
+          slices={["auction", "defense", "advisor"]}
+          compact
+          autoPlay={false}
+          instanceId="auth-hero"
+        />
 
         <div className="grid grid-cols-3 gap-2.5">
           {AUTH_PILLARS.map((item) => {
