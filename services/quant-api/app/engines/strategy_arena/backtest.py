@@ -46,7 +46,11 @@ def compute_pick_outcome(
     next_open_pct = round(safe_pct_change(safe_float(b1["open"]), entry_close, 0.0), 2)
     next_high_pct = round(safe_pct_change(safe_float(b1["high"]), entry_close, 0.0), 2)
     next_close_pct = round(safe_pct_change(safe_float(b1["close"]), entry_close, 0.0), 2)
-    is_big_noodle = bool(next_close_pct <= -5.0 or (next_high_pct - next_close_pct >= 7.0 and next_close_pct < 0.0))
+    is_big_noodle = bool(
+        next_close_pct <= -5.0
+        or (next_high_pct - next_close_pct >= 7.0 and next_close_pct < 0.0)
+        or (t0_o2c_pct is not None and t0_o2c_pct <= -5.0 and next_close_pct < 0.0)
+    )
 
     t3_slice = future_bars[:3]
     t3_max_pct = round(max(safe_pct_change(safe_float(b["high"]), entry_close, 0.0) for _, b in t3_slice), 2) if len(t3_slice) >= 2 else None

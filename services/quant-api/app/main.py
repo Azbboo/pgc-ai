@@ -49,7 +49,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings.validate_security_posture()
     db = init_db_for_settings(settings)
     ensure_default_plans_seeded(db)
-    load_persisted_llm_config(db)
+    load_persisted_llm_config(db, settings=settings)
     ensure_bootstrap_admin(db, settings)
     if settings.pgc_env == "development":
         demo_user = ensure_demo_user(db)

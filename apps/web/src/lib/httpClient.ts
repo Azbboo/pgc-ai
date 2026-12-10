@@ -71,11 +71,54 @@ function parseRetryAfterSeconds(res: Response, detail: string): number | undefin
   return undefined;
 }
 
+export function formatApiErrorDetail(rawDetail: unknown, status: number): string {
+  const fallback = `操作失败 (${status})`;
+  if (typeof rawDetail === "string") {
+    const clean = rawDetail.trim();
+    return clean || fallback;
+  }
+  if (Array.isArray(rawDetail)) {
+    const parts = rawDetail
+      .map((item) => {
+        if (typeof item === "string") return item.trim();
+        if (item && typeof item === "object") {
+          const rec = item as { loc?: unknown; msg?: unknown };
+          const rawMsg = typeof rec.msg === "string" ? rec.msg.replace(/^Value error,\s*/i, "").trim() : "";
+          const locArr = Array.isArray(rec.loc)
+            ? rec.loc.filter((seg) => seg !== "body" && seg !== "query" && seg !== "path")
+            : [];
+          const field = locArr.length > 0 ? String(locArr[locArr.length - 1]) : "";
+          if (rawMsg && field) return `${field}: ${rawMsg}`;
+          if (rawMsg) return rawMsg;
+        }
+        return "";
+      })
+      .filter(Boolean);
+    if (parts.length > 0) {
+      return status === 422 ? `参数校验未通过：${parts.slice(0, 3).join("；")}` : parts.slice(0, 3).join("；");
+    }
+    return fallback;
+  }
+  if (rawDetail && typeof rawDetail === "object") {
+    const rec = rawDetail as { message?: unknown; msg?: unknown; detail?: unknown };
+    const nested = rec.message ?? rec.msg ?? rec.detail;
+    if (typeof nested === "string" && nested.trim()) return nested.trim();
+    try {
+      return JSON.stringify(rawDetail);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
 async function parseErrorResponse(res: Response): Promise<ApiError> {
   let detail = `操作失败 (${res.status})`;
   try {
     const errBody = await res.json();
-    if (errBody?.detail) detail = String(errBody.detail);
+    if (errBody?.detail !== undefined && errBody?.detail !== null) {
+      detail = formatApiErrorDetail(errBody.detail, res.status);
+    }
   } catch {
     // ignore non-JSON error body
   }

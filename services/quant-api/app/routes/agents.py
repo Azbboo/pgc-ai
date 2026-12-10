@@ -81,9 +81,7 @@ def update_agent_config(
         settings=settings,
     )
     after_audit = dict(res)
-    if isinstance(eff_key, str) and eff_key.strip():
-        after_audit["api_key"] = eff_key
-    elif res.get("llm_configured"):
+    if (isinstance(eff_key, str) and eff_key.strip()) or res.get("llm_configured"):
         after_audit["api_key"] = REDACTED_VALUE
     write_audit_log(
         db,

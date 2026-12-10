@@ -102,14 +102,16 @@ def _to_arena_pick(
 ) -> dict[str, Any]:
     sym = str(item["symbol"]).upper()
     bar = day_bar_map.get(sym, {})
-    price = round(safe_float(bar.get("close") or item.get("m_price"), 0.0), 2)
-    open_p = round(safe_float(item.get("m_price") or bar.get("open") or price, price), 2)
+    open_p = round(safe_float(item.get("m_price") or bar.get("open"), 0.0), 2)
+    close_p = round(safe_float(bar.get("close") or open_p, 0.0), 2)
+    entry_price = open_p if open_p > 0 else close_p
     pct_chg = round(safe_float(bar.get("pct_chg"), item.get("auc_pct_chg", 0.0)), 2)
     amt_yi = round(safe_float(bar.get("amount_yi"), item.get("auc_amt_yi", 0.0)), 2)
-    st = _compute_symbol_rolling_stats(ctx.bundle, sym, ctx.date_idx)
-    ma5 = safe_float(st.get("ma5"), open_p)
-    ma10 = safe_float(st.get("ma10"), open_p)
-    levels = _make_trade_levels(open_p or price, ma5, ma10)
+    # Strictly causal: at 09:25 only t-1 closing MA5/MA10 are known (zero T+0 close lookahead)
+    st = _compute_symbol_rolling_stats(ctx.bundle, sym, max(0, ctx.date_idx - 1))
+    ma5 = safe_float(st.get("ma5"), entry_price)
+    ma10 = safe_float(st.get("ma10"), entry_price)
+    levels = _make_trade_levels(entry_price, ma5, ma10)
     ind = str(item.get("sector_name") or ctx.bundle.industry_map.get(sym, "A股"))
     score = round(safe_float(item.get("score") or item.get("hunter_score"), 65.0), 1)
     grade = str(item.get("hunter_grade") or ("S" if score >= 85 else ("A" if score >= 70 else "B")))
@@ -119,7 +121,7 @@ def _to_arena_pick(
         "code": sym.split(".")[0],
         "name": str(item.get("name") or bar.get("name") or sym),
         "industry": ind,
-        "price": price,
+        "price": entry_price,
         "pct_chg": pct_chg,
         "amount_yi": amt_yi,
         "score": score,
@@ -136,6 +138,9 @@ def _to_arena_pick(
             "sweet": sweet,
         },
         "factors": {
+            "entry_mode": "AUCTION_OPEN",
+            "entry_price": entry_price,
+            "close_price": close_p,
             "auc_pct_chg": round(safe_float(item.get("auc_pct_chg"), 0.0), 2),
             "auc_vol_ratio": round(safe_float(item.get("auc_vol_ratio"), 0.0), 2),
             "auc_to_pre_vol_pct": round(safe_float(item.get("auc_to_pre_vol_pct"), 0.0), 2),

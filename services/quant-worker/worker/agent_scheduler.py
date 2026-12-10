@@ -105,7 +105,7 @@ class UnifiedAgentScheduler:
 
         if policy.get("enable_premarket", True) and "08:30" <= hhmm <= "09:15" and not self._is_done(day_str, "PREMARKET_0845"):
             _fire("PREMARKET_0845")
-        if policy.get("enable_auction", True) and "09:25" <= hhmm <= "09:32" and not self._is_done(day_str, "AUCTION_0926"):
+        if policy.get("enable_auction", True) and "09:26" <= hhmm <= "09:32" and not self._is_done(day_str, "AUCTION_0926"):
             _fire("AUCTION_0926")
         if policy.get("enable_intraday", True) and (("09:35" <= hhmm <= "11:30") or ("13:05" <= hhmm <= "14:55")):
             poll_sec = max(300, int(policy.get("intraday_poll_minutes", 20)) * 60)

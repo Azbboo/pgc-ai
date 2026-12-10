@@ -254,23 +254,64 @@ def resolve_proposal(
         target_ref = f"slot_{empty_idx}"
 
     elif ptype == "STRATEGY_EVOLUTION":
-        # Strictly create a SHADOW strategy evolution proposal — never mutate ACTIVE version directly
+        # Strictly create a SHADOW/PROPOSED evolution proposal — never mutate ACTIVE version directly
         ev_id = f"sevp_{uuid.uuid4().hex[:12]}"
-        strat_id = str(payload.get("strategy_id") or "first_board_pullback")
+        strat_id = str(payload.get("strategy_id") or "first_board_pullback").strip()[:32]
+        active_ver = db.fetchone_dict(
+            """
+            SELECT version_id, strategy_name, version_tag, summary_json
+            FROM strategy_versions
+            WHERE strategy_id = ? AND status = 'ACTIVE'
+            ORDER BY created_at DESC LIMIT 1
+            """,
+            [strat_id],
+        )
+        base_vid = str(payload.get("base_version_id") or (active_ver or {}).get("version_id") or f"{strat_id}@v1")[:48]
+        strat_name = str(payload.get("strategy_name") or (active_ver or {}).get("strategy_name") or strat_id)[:64]
+        raw_td = str(payload.get("trade_date") or "").strip()[:10]
+        try:
+            td_obj = date.fromisoformat(raw_td) if raw_td else date.today()
+        except ValueError:
+            td_obj = date.today()
+        proposed_tag = str(payload.get("proposed_version_tag") or "v-agent")[:24]
+        ev_title = str(payload.get("title") or row.get("title") or f"{strat_name} 影子进化提案")[:160]
+        diag_text = str(
+            payload.get("diagnosis_text") or row.get("rationale") or "交易参谋账本归因建议影子试跑"
+        )[:2000]
+        diff_items = payload.get("diff_items") if isinstance(payload.get("diff_items"), list) else []
+        base_metrics = payload.get("baseline_metrics")
+        if not isinstance(base_metrics, dict):
+            base_metrics = _decode_json((active_ver or {}).get("summary_json"), {})
+        prop_metrics = payload.get("proposed_metrics") or payload.get("expected_gain") or {}
+        if not isinstance(prop_metrics, dict):
+            prop_metrics = {}
+        attribution = payload.get("attribution")
+        if not isinstance(attribution, dict):
+            attribution = {"source": "trading_agent_proposal", "proposal_id": proposal_id}
+
         db.execute(
             """
             INSERT OR REPLACE INTO strategy_evolution_proposals (
-                proposal_id, strategy_id, base_version_id, proposed_params_json,
-                rationale, expected_gain_json, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)
+                proposal_id, trade_date, strategy_id, strategy_name, base_version_id,
+                proposed_version_tag, title, diagnosis_text, diff_items_json,
+                proposed_params_json, baseline_metrics_json, proposed_metrics_json,
+                attribution_json, status, shadow_version_id, engine_mode, created_at, resolved_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', '', '交易参谋提案', ?, NULL)
             """,
             [
                 ev_id,
+                td_obj,
                 strat_id,
-                str(payload.get("base_version_id") or "v1"),
+                strat_name,
+                base_vid,
+                proposed_tag,
+                ev_title,
+                diag_text,
+                json.dumps(diff_items, ensure_ascii=False),
                 json.dumps(payload.get("proposed_params") or {}, ensure_ascii=False),
-                str(row.get("rationale") or "交易参谋账本归因建议影子试跑")[:500],
-                json.dumps(payload.get("expected_gain") or {}, ensure_ascii=False),
+                json.dumps(base_metrics, ensure_ascii=False),
+                json.dumps(prop_metrics, ensure_ascii=False),
+                json.dumps(attribution, ensure_ascii=False),
                 now,
             ],
         )

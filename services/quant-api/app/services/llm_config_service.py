@@ -7,13 +7,14 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.domains.admin.settings_store import KEY_LLM_CONFIG, get_setting, set_setting
+from app.infra.secret_crypto import decrypt_secret, encrypt_secret
 from app.storage.duckdb_client import DuckDBClient
 
 _runtime_llm_lock = threading.Lock()
 _runtime_llm_cfg: dict[str, str] = {}
 
 
-def _apply_dict_to_runtime(raw: Any) -> dict[str, str]:
+def _apply_dict_to_runtime(raw: Any, *, settings: Settings | None = None) -> dict[str, str]:
     _runtime_llm_cfg.clear()
     if isinstance(raw, dict):
         base_url = str(raw.get("base_url") or "").strip().rstrip("/")
@@ -22,7 +23,7 @@ def _apply_dict_to_runtime(raw: Any) -> dict[str, str]:
         reasoning_model = str(raw.get("reasoning_model") or "").strip()
         pro_model = str(raw.get("pro_model") or "").strip()
         risk_model = str(raw.get("risk_model") or "").strip()
-        api_key = str(raw.get("api_key") or "").strip()
+        api_key = decrypt_secret(raw.get("api_key"), settings=settings)
         if base_url:
             _runtime_llm_cfg["base_url"] = base_url
         if model:
@@ -40,8 +41,12 @@ def _apply_dict_to_runtime(raw: Any) -> dict[str, str]:
     return dict(_runtime_llm_cfg)
 
 
-def load_persisted_llm_config(db: DuckDBClient | None) -> dict[str, str]:
-    """Load `llm_config` from `platform_settings` on startup/reset (safe when key missing)."""
+def load_persisted_llm_config(
+    db: DuckDBClient | None,
+    *,
+    settings: Settings | None = None,
+) -> dict[str, str]:
+    """Load `llm_config` from `platform_settings` on startup/reset (decrypting any `enc:v1:` secrets)."""
     raw: Any = None
     if db is not None:
         try:
@@ -49,7 +54,7 @@ def load_persisted_llm_config(db: DuckDBClient | None) -> dict[str, str]:
         except Exception:
             raw = None
     with _runtime_llm_lock:
-        return _apply_dict_to_runtime(raw)
+        return _apply_dict_to_runtime(raw, settings=settings)
 
 
 def set_runtime_llm_config(
@@ -90,7 +95,10 @@ def set_runtime_llm_config(
         snapshot = dict(_runtime_llm_cfg)
 
     if db is not None:
-        set_setting(db, KEY_LLM_CONFIG, snapshot, updated_by=updated_by)
+        persisted = dict(snapshot)
+        if persisted.get("api_key"):
+            persisted["api_key"] = encrypt_secret(persisted["api_key"], settings=settings)
+        set_setting(db, KEY_LLM_CONFIG, persisted, updated_by=updated_by)
 
     return get_redacted_llm_status(settings=settings, db=db)
 
@@ -130,7 +138,7 @@ def _resolve_llm_effective(
             try:
                 raw = get_setting(db, KEY_LLM_CONFIG, None)
                 if isinstance(raw, dict):
-                    _apply_dict_to_runtime(raw)
+                    _apply_dict_to_runtime(raw, settings=cfg)
             except Exception:
                 pass
         base_url = _runtime_llm_cfg.get("base_url") or cfg.llm_base_url.rstrip("/")

@@ -23,7 +23,10 @@ from app.domains.audit.presence import record_user_activity
 from app.domains.market.directory_service import normalize_symbol
 from app.infra.redis_client import CONTROL_EVENTS_CHANNEL, INTRADAY_EVENTS_CHANNEL, get_redis_runtime
 from app.services.agent_service import _quant_sentinel_fallback
-from app.services.monitor_service import evaluate_rules_for_ticks
+from app.services.monitor_service import (
+    compute_snapshot_vol_mult_map,
+    evaluate_rules_for_ticks,
+)
 from app.storage.duckdb_client import get_db
 from app.utils.math_safe import safe_float
 
@@ -82,13 +85,15 @@ def _build_tick_items(quotes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]
         sym = str(q["symbol"]).upper()
         real_close = round(px, 2)
         real_pct = round(safe_float(q.get("pct_chg"), 0.0), 2)
-        tick_obj = {
+        tick_obj: dict[str, Any] = {
             "symbol": sym,
             "price": real_close,
             "pct_chg": real_pct,
             "vwap": real_close,
             "is_snapshot": True,
         }
+        if q.get("vol_mult") is not None:
+            tick_obj["vol_mult"] = round(safe_float(q.get("vol_mult"), 0.0), 2)
         ticks.append(tick_obj)
         tick_map[sym] = tick_obj
     return ticks, tick_map
@@ -138,6 +143,13 @@ def _load_real_snapshot_feed(
                 """,
                 [snap_str],
             )
+        vol_map = compute_snapshot_vol_mult_map(
+            db, snap_str, [str(q["symbol"]) for q in quotes if q.get("symbol")]
+        )
+        for q in quotes:
+            vm = vol_map.get(str(q.get("symbol") or "").upper())
+            if vm is not None:
+                q["vol_mult"] = vm
 
         lp_flashes = db.fetchall_dicts(
             """
@@ -184,7 +196,7 @@ def _load_real_snapshot_feed(
         [latest_td],
     )
     quotes = db.fetchall_dicts(
-        "SELECT symbol, name, close, prev_close, pct_chg FROM daily_quotes WHERE trade_date = ? LIMIT 40",
+        "SELECT symbol, name, close, prev_close, pct_chg, vol_mult_5d AS vol_mult FROM daily_quotes WHERE trade_date = ? LIMIT 40",
         [latest_td],
     )
     return quotes, flashes

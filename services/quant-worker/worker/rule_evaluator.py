@@ -9,7 +9,10 @@ from worker.config import ensure_quant_api_importable
 ensure_quant_api_importable()
 
 from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime  # noqa: E402
-from app.services.monitor_service import evaluate_rules_for_ticks  # noqa: E402
+from app.services.monitor_service import (  # noqa: E402
+    compute_snapshot_vol_mult_map,
+    evaluate_rules_for_ticks,
+)
 from app.storage.duckdb_client import DuckDBClient  # noqa: E402
 from app.utils.math_safe import safe_float  # noqa: E402
 
@@ -33,6 +36,10 @@ def evaluate_all_active_rules_from_latest_snapshot(db: DuckDBClient) -> dict[str
             "price": round(px, 2),
             "pct_chg": round(safe_float(r.get("pct_chg"), 0.0), 2),
         }
+    vol_map = compute_snapshot_vol_mult_map(db, str(snap_td), list(tick_map.keys()))
+    for sym, vm in vol_map.items():
+        if sym in tick_map:
+            tick_map[sym]["vol_mult"] = vm
     user_rows = db.fetchall_dicts("SELECT DISTINCT user_id FROM monitor_rules WHERE enabled = TRUE")
     rt = get_redis_runtime()
     total_alerts = 0

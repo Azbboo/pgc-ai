@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     auto_seed_fallback: bool = Field(default=True, alias="AUTO_SEED_FALLBACK")
     enable_embedded_schedulers: bool = Field(default=True, alias="ENABLE_EMBEDDED_SCHEDULERS")
 
+    # --- Optional Encrypted Config Master Key (falls back to HKDF from JWT_SECRET_KEY) ---
+    pgc_config_enc_key: SecretStr | None = Field(default=None, alias="PGC_CONFIG_ENC_KEY")
+
     # --- Optional OpenAI-Compatible LLM Configuration & Platform Quota ---
     llm_base_url: str = Field(default="https://api.deepseek.com/v1", alias="LLM_BASE_URL")
     llm_api_key: SecretStr | None = Field(default=None, alias="LLM_API_KEY")
@@ -123,6 +126,18 @@ class Settings(BaseSettings):
         if self.cookie_secure is not None:
             return bool(self.cookie_secure)
         return self.pgc_env in ("staging", "production")
+
+    def resolve_config_encryption_secret(self) -> str:
+        """Resolve server-side master secret for encrypting persisted credentials (never log)."""
+        if self.pgc_config_enc_key is not None:
+            val = self.pgc_config_enc_key.get_secret_value().strip()
+            if val and not val.lower().startswith(("your_", "changeme", "change-me")):
+                return val
+        env_val = os.environ.get("PGC_CONFIG_ENC_KEY", "").strip()
+        if env_val and not env_val.lower().startswith(("your_", "changeme", "change-me")):
+            return env_val
+        jwt_val = self.jwt_secret_key.get_secret_value().strip()
+        return jwt_val or DEV_DEFAULT_JWT_SECRET
 
     def resolve_llm_api_key(self) -> str | None:
         if self.llm_api_key is not None:
@@ -228,6 +243,12 @@ class Settings(BaseSettings):
             raise RuntimeError(
                 "PGC_ENV is staging/production, but JWT_SECRET_KEY is unset, default, or shorter than 32 chars."
             )
+        if self.pgc_config_enc_key is not None:
+            enc_val = self.pgc_config_enc_key.get_secret_value().strip()
+            if enc_val and (enc_val.lower().startswith(("your_", "changeme", "change-me")) or len(enc_val) < 16):
+                raise RuntimeError(
+                    "PGC_ENV is staging/production, but PGC_CONFIG_ENC_KEY is placeholder or shorter than 16 chars."
+                )
 
 
 @lru_cache

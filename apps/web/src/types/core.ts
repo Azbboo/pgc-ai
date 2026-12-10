@@ -187,6 +187,7 @@ export interface MonitorRule {
   over_limit_paused?: boolean;
   live_price: number | null;
   live_pct: number | null;
+  live_vol?: number | null;
   dist_pct: number | null;
   last_triggered_at: string | null;
 }

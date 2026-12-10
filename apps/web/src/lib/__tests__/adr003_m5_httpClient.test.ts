@@ -19,7 +19,7 @@ if (typeof globalThis.localStorage === "undefined") {
   });
 }
 
-import { ApiError, registerSessionHandlers, request } from "../httpClient";
+import { ApiError, formatApiErrorDetail, registerSessionHandlers, request } from "../httpClient";
 import { hasSessionHint, useAuthStore } from "@/stores/useAuthStore";
 
 describe("httpClient ADR-003 silent refresh & 429 Retry-After", () => {
@@ -266,5 +266,33 @@ describe("httpClient ADR-003 silent refresh & 429 Retry-After", () => {
         expect((r.reason as ApiError).status).toBe(401);
       }
     }
+  });
+
+  it("formats FastAPI 422 validation error arrays and objects cleanly without [object Object]", async () => {
+    globalThis.fetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          detail: [
+            { loc: ["body", "threshold"], msg: "Input should be greater than 0", type: "greater_than" },
+            { loc: ["body", "symbol"], msg: "String should have at least 1 character", type: "string_too_short" },
+          ],
+        }),
+        { status: 422, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    try {
+      await request("/monitor/rules", { method: "POST" });
+      expect.unreachable("should throw");
+    } catch (err) {
+      expect(err).toBeInstanceOf(ApiError);
+      const msg = (err as ApiError).message;
+      expect(msg).not.toContain("[object Object]");
+      expect(msg).toContain("参数校验未通过");
+      expect(msg).toContain("threshold");
+    }
+
+    expect(formatApiErrorDetail({ msg: "自定义错误说明" }, 400)).toBe("自定义错误说明");
+    expect(formatApiErrorDetail({ unknown: 1 }, 400)).not.toContain("[object Object]");
   });
 });

@@ -805,8 +805,12 @@ export function RightCopilotPane({ externalQuestion, onConsumedQuestion }: { ext
                       {rule.threshold}
                       {rule.rule_type === "PCT_SURGE" ? "%" : rule.rule_type === "VOL_SPIKE" ? "倍" : "元"}
                     </b>
-                    {rule.live_price !== null && (
-                      <span className="ml-2">现价 {fmtPrice(rule.live_price)}</span>
+                    {rule.rule_type === "VOL_SPIKE" && rule.live_vol != null ? (
+                      <span className="ml-2">现量比 {rule.live_vol.toFixed(2)}倍</span>
+                    ) : (
+                      rule.live_price !== null && (
+                        <span className="ml-2">现价 {fmtPrice(rule.live_price)}</span>
+                      )
                     )}
                     {rule.dist_pct !== null && (
                       <span className="ml-1.5 text-gold">距 {fmtPct(rule.dist_pct)}</span>

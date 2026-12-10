@@ -185,13 +185,94 @@ def evaluate_auction_verdicts(
     trade_date: str,
     market_gate: dict[str, Any],
 ) -> dict[str, Any]:
-    """09:26 Auction Verification distinguishing R08 (+1%~+4.5%) vs >=+6% over-consensus trap."""
+    """09:26 Auction Verification consuming frozen 09:25 call-auction matrix first, with fallback heuristics."""
+    confirmed: list[dict[str, Any]] = []
+    aborted: list[dict[str, Any]] = []
+
+    td_clean = str(trade_date)[:10]
+    frozen_rows = db.fetchall_dicts(
+        """
+        SELECT symbol, name, hunter_score, sector_name, sector_score,
+               dual_ai_prob, dual_veto, verdict_tier
+        FROM auction_candidates_daily
+        WHERE trade_date = ? AND is_frozen = TRUE
+        ORDER BY dual_ai_prob DESC, hunter_score DESC
+        LIMIT 24
+        """,
+        [td_clean],
+    )
+    if frozen_rows:
+        # Strict OLTP/OLAP separation: fetch real 09:25 m_price & auc_pct_chg from OLAP daily_auction
+        auc_olap_map = {
+            str(r["symbol"]).upper(): r
+            for r in db.fetchall_dicts(
+                "SELECT UPPER(symbol) AS symbol, m_price, auc_pct_chg FROM daily_auction WHERE trade_date = ?",
+                [td_clean],
+            )
+        }
+        for fr in frozen_rows:
+            tier = str(fr.get("verdict_tier") or "WATCH").upper()
+            if tier == "LOCKED_LIMIT":
+                continue
+            sym = str(fr["symbol"]).upper()
+            nm = str(fr.get("name") or sym)
+            olap = auc_olap_map.get(sym) or {}
+            auc_pct = round(safe_float(olap.get("auc_pct_chg"), 0.0), 2)
+            ref_px = safe_float(olap.get("m_price"), 0.0)
+            prob = round(safe_float(fr.get("dual_ai_prob"), 0.0), 1)
+            sec_nm = str(fr.get("sector_name") or "主线")
+            is_veto = bool(fr.get("dual_veto")) or tier == "HIGH_RISK" or auc_pct >= 6.0
+
+            if is_veto:
+                item = {
+                    "symbol": sym,
+                    "name": nm,
+                    "auc_pct": auc_pct,
+                    "verdict": "AUCTION_ABORT",
+                    "note": f"09:25定格高危否决（{sec_nm}，综合胜率 {prob:.0f}%，防高开一致兑现）",
+                }
+                aborted.append(item)
+                record_decision_ledger_entry(
+                    db,
+                    run_id=run_id,
+                    trade_date=trade_date,
+                    symbol=sym,
+                    name=nm,
+                    action_verdict="AUCTION_ABORT",
+                    primary_persona="emotion_cycle",
+                    arbitration_rule_id="ARB_02_CLIMAX_SELL_CONSENSUS",
+                    emotion_stage=str(market_gate.get("emotion_stage") or ""),
+                    ref_price=ref_px,
+                )
+            elif tier == "CORE_MEAT" and market_gate.get("allow_new_buy", True):
+                item = {
+                    "symbol": sym,
+                    "name": nm,
+                    "auc_pct": auc_pct,
+                    "verdict": "AUCTION_CONFIRM",
+                    "note": f"09:25定格核心优选（{sec_nm}，综合胜率 {prob:.0f}%，温和承接确认）",
+                }
+                confirmed.append(item)
+                record_decision_ledger_entry(
+                    db,
+                    run_id=run_id,
+                    trade_date=trade_date,
+                    symbol=sym,
+                    name=nm,
+                    action_verdict="AUCTION_CONFIRM",
+                    primary_persona="emotion_cycle",
+                    arbitration_rule_id=str(market_gate.get("arbitration_rule_id") or ""),
+                    emotion_stage=str(market_gate.get("emotion_stage") or ""),
+                    ref_price=ref_px,
+                )
+        return {"confirmed": confirmed[:5], "aborted": aborted[:5], "source": "frozen_0925_matrix"}
+
     try:
         auc_map = get_market_auction_map(db)
     except Exception:
         auc_map = {}
 
-    # Inspect latest strong stocks / yesterday's limit-up or broken-board candidates
+    # Fallback when 09:25 frozen matrix is unavailable (e.g., cold offline run)
     rows = db.fetchall_dicts(
         """
         SELECT lp.symbol, COALESCE(d.name, lp.symbol) AS name, lp.close, lp.is_break, lp.limit_times
@@ -204,8 +285,6 @@ def evaluate_auction_verdicts(
         """
     )
 
-    confirmed: list[dict[str, Any]] = []
-    aborted: list[dict[str, Any]] = []
     for r in rows:
         sym = str(r["symbol"]).upper()
         nm = str(r["name"])

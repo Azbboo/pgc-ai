@@ -23,6 +23,7 @@ from app.connectors.research_sources.base import (
 )
 from app.domains.admin.settings_store import KEY_INTEL_SEARCH_CONFIG, get_setting, set_setting
 from app.domains.audit.redaction import REDACTED_VALUE
+from app.infra.secret_crypto import decrypt_secret, encrypt_secret
 from app.storage.duckdb_client import DuckDBClient
 
 logger = logging.getLogger("pgc_ai.research_web_search")
@@ -31,14 +32,18 @@ _SEARCH_CFG_LOCK = threading.Lock()
 _RUNTIME_SEARCH_CFG: dict[str, Any] = {}
 
 
-def _load_search_cfg_dict(db: DuckDBClient | None) -> dict[str, Any]:
+def _load_search_cfg_dict(db: DuckDBClient | None, *, settings: Settings | None = None) -> dict[str, Any]:
     with _SEARCH_CFG_LOCK:
         if db is not None:
             try:
                 raw = get_setting(db, KEY_INTEL_SEARCH_CONFIG, None)
                 if isinstance(raw, dict):
+                    decoded = dict(raw)
+                    for key_field in ("bocha_api_key", "tavily_api_key"):
+                        if key_field in decoded and decoded[key_field]:
+                            decoded[key_field] = decrypt_secret(decoded[key_field], settings=settings)
                     _RUNTIME_SEARCH_CFG.clear()
-                    _RUNTIME_SEARCH_CFG.update(raw)
+                    _RUNTIME_SEARCH_CFG.update(decoded)
             except Exception:
                 pass
         return dict(_RUNTIME_SEARCH_CFG)
@@ -50,7 +55,7 @@ def resolve_search_credentials(
 ) -> dict[str, Any]:
     """Internal-only resolver for Bocha/Tavily keys. Never expose raw output to HTTP responses."""
     cfg = settings or get_settings()
-    persisted = _load_search_cfg_dict(db)
+    persisted = _load_search_cfg_dict(db, settings=cfg)
     bocha_key = str(persisted.get("bocha_api_key") or "").strip() or (cfg.resolve_bocha_api_key() or "")
     tavily_key = str(persisted.get("tavily_api_key") or "").strip() or (cfg.resolve_tavily_api_key() or "")
     enabled = bool(persisted.get("enabled", True))
@@ -97,8 +102,8 @@ def set_search_config(
     updated_by: str | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Persist search adapter settings into `platform_settings` without echoing keys."""
-    cur = _load_search_cfg_dict(db)
+    """Persist search adapter settings into `platform_settings` with encrypted API keys."""
+    cur = _load_search_cfg_dict(db, settings=settings)
     if enabled is not None:
         cur["enabled"] = bool(enabled)
     if bocha_api_key is not None and bocha_api_key != REDACTED_VALUE:
@@ -121,7 +126,11 @@ def set_search_config(
     with _SEARCH_CFG_LOCK:
         _RUNTIME_SEARCH_CFG.clear()
         _RUNTIME_SEARCH_CFG.update(cur)
-    set_setting(db, KEY_INTEL_SEARCH_CONFIG, cur, updated_by=updated_by)
+    persisted = dict(cur)
+    for key_field in ("bocha_api_key", "tavily_api_key"):
+        if persisted.get(key_field):
+            persisted[key_field] = encrypt_secret(persisted[key_field], settings=settings)
+    set_setting(db, KEY_INTEL_SEARCH_CONFIG, persisted, updated_by=updated_by)
     return get_redacted_search_config(db=db, settings=settings)
 
 

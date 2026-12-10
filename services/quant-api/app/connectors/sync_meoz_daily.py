@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
@@ -32,7 +33,47 @@ from app.engines.funnel_screener import run_daily_selection_funnel
 from app.engines.pullback_validator import evaluate_pullback_4d
 from app.storage.duckdb_client import DuckDBClient, get_db
 from app.storage.seed_loader import seed_database_if_empty
-from app.utils.math_safe import clamp, safe_float
+from app.utils.math_safe import clamp, safe_float, safe_pct_change
+
+
+def _compute_daily_quote_indicators(
+    hist_closes: list[float],
+    close: float,
+    pct_chg: float,
+) -> dict[str, float]:
+    """Compute real MA5/MA10/MA20, Bollinger bands & 10d/30d deviations from trailing close history."""
+    c = safe_float(close, 1.0)
+    pct = safe_float(pct_chg, 0.0)
+    series = [x for x in hist_closes[-30:] if safe_float(x, 0.0) > 0]
+    series.append(c)
+
+    w5 = series[-5:]
+    w10 = series[-10:]
+    w20 = series[-20:]
+    ma5 = round(sum(w5) / max(1, len(w5)), 2)
+    ma10 = round(sum(w10) / max(1, len(w10)), 2)
+    ma20 = round(sum(w20) / max(1, len(w20)), 2)
+    std20 = math.sqrt(sum((x - ma20) ** 2 for x in w20) / max(1, len(w20)))
+    boll_up = round(ma20 + 2.0 * std20, 2)
+    boll_low = round(max(0.0, ma20 - 2.0 * std20), 2)
+
+    if len(series) >= 11:
+        dev_10d = round(safe_pct_change(c, series[-11], pct), 2)
+    elif len(series) >= 2:
+        dev_10d = round(safe_pct_change(c, series[0], pct), 2)
+    else:
+        dev_10d = round(pct, 2)
+    dev_30d = round(safe_pct_change(c, series[0], pct), 2) if len(series) >= 2 else round(pct, 2)
+
+    return {
+        "ma5": ma5,
+        "ma10": ma10,
+        "ma20": ma20,
+        "boll_up": boll_up,
+        "boll_low": boll_low,
+        "dev_10d_pct": dev_10d,
+        "dev_30d_pct": dev_30d,
+    }
 
 logger = logging.getLogger("pgc_ai.sync_meoz")
 
@@ -278,11 +319,35 @@ def sync_rolling_20d_from_meoz(
             df_q["tier_bucket"] = df_q["consec_boards"].apply(lambda b: "LEADER" if b >= 2 else "CORE")
             df_q["net_buy_yi"] = df_q["symbol"].map(lhb_net_map).fillna(0.0)
 
-            # Persist top active quotes into DuckDB
+            # Persist top active quotes into DuckDB with real trailing MA / Bollinger / Deviation metrics
             top_q = df_q.sort_values(by=["consec_boards", "turnover_yi"], ascending=[False, False]).head(200)
+            top_syms = [str(r["symbol"]).upper() for r in top_q.to_dict(orient="records") if r.get("symbol")]
+            hist_closes_by_sym: dict[str, list[float]] = {}
+            if top_syms:
+                sym_ph = ",".join(["?"] * len(top_syms))
+                hist_rows = db.fetchall_dicts(
+                    f"""
+                    SELECT UPPER(symbol) AS sym, close
+                    FROM screener_daily_snapshot
+                    WHERE trade_date < ? AND UPPER(symbol) IN ({sym_ph})
+                    ORDER BY trade_date ASC
+                    """,
+                    [latest_td, *top_syms],
+                )
+                for hr in hist_rows:
+                    c_val = safe_float(hr.get("close"), 0.0)
+                    if c_val > 0:
+                        hist_closes_by_sym.setdefault(str(hr["sym"]), []).append(c_val)
+
+            ind_by_sym: dict[str, dict[str, float]] = {}
             q_batch = []
             for row in top_q.to_dict(orient="records"):
                 c = safe_float(row["close"], 1.0)
+                pct_v = safe_float(row["pct_chg"], 0.0)
+                sym_u = str(row["symbol"]).upper()
+                ind = _compute_daily_quote_indicators(hist_closes_by_sym.get(sym_u, []), c, pct_v)
+                ind_by_sym[sym_u] = ind
+
                 raw_name = row.get("name")
                 clean_name = (
                     str(raw_name).strip()
@@ -298,17 +363,17 @@ def sync_rolling_20d_from_meoz(
                     safe_float(row["low"], c),
                     c,
                     safe_float(row["prev_close"], c),
-                    safe_float(row["pct_chg"], 0.0),
+                    pct_v,
                     safe_float(row["turnover_yi"], 0.0),
                     safe_float(row["turnover_rate"], 0.0),
                     safe_float(row["vol_mult_5d"], 1.0),
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
+                    ind["ma5"],
+                    ind["ma10"],
+                    ind["ma20"],
+                    ind["boll_up"],
+                    ind["boll_low"],
+                    ind["dev_10d_pct"],
+                    ind["dev_30d_pct"],
                     int(row["consec_boards"]),
                 ))
             db.executemany(
@@ -328,14 +393,17 @@ def sync_rolling_20d_from_meoz(
             funnel = run_daily_selection_funnel(top_q, sec_df)
             for pick in funnel.picks[:10]:
                 c = safe_float(pick.get("close"), 1.0)
+                sym_ind = ind_by_sym.get(str(pick.get("symbol") or "").upper(), {})
                 pb = evaluate_pullback_4d(
                     close=c,
-                    ma5=round(c * 0.97, 2),
-                    ma10=round(c * 0.94, 2),
+                    ma5=safe_float(sym_ind.get("ma5"), round(c * 0.985, 2)),
+                    ma10=safe_float(sym_ind.get("ma10"), round(c * 0.96, 2)),
                     vol_mult_5d=safe_float(pick.get("vol_mult_5d"), 1.8),
                     turnover_rate=safe_float(pick.get("turnover_rate"), 6.0),
                     pct_chg=safe_float(pick.get("pct_chg"), 0.0),
                     sector_zt_count=max(3, len(limit_rows)),
+                    dev_10d_pct=safe_float(sym_ind.get("dev_10d_pct"), 0.0),
+                    dev_30d_pct=safe_float(sym_ind.get("dev_30d_pct"), 0.0),
                 )
                 attr = attribute_stock_drivers(
                     symbol=pick["symbol"],

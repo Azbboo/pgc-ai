@@ -12,7 +12,9 @@ import logging
 import signal
 import threading
 import time
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from worker.agent_scheduler import UnifiedAgentScheduler, run_agent_slot_sync
 from worker.auction_scheduler import CallAuctionScheduler
@@ -52,6 +54,23 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("pgc.worker.main")
+_CN_TZ = ZoneInfo("Asia/Shanghai")
+
+
+def _effective_poll_seconds(
+    worker_settings: WorkerSettings,
+    *,
+    now_cn: datetime | None = None,
+) -> int:
+    """Use faster intraday polling (`60s`) during weekday 09:25-15:15 CST so quotes & rules stay fresh."""
+    cn = now_cn.astimezone(_CN_TZ) if (now_cn is not None and now_cn.tzinfo is not None) else (
+        now_cn.replace(tzinfo=_CN_TZ) if now_cn is not None else datetime.now(_CN_TZ)
+    )
+    if cn.weekday() < 5:
+        hhmm = cn.hour * 60 + cn.minute
+        if (9 * 60 + 25) <= hhmm <= (15 * 60 + 15):
+            return min(worker_settings.intraday_poll_seconds, worker_settings.market_poll_seconds)
+    return worker_settings.market_poll_seconds
 
 
 def _handle_worker_command(
@@ -229,7 +248,12 @@ def run_daemon(
         auction_sched.start()
 
         rt = get_redis_runtime(api_settings)
-        logger.info("PGC-AI quant-worker started (poll=%ss, publish=%s).", worker_settings.market_poll_seconds, publish_path or "disabled")
+        logger.info(
+            "PGC-AI quant-worker started (intraday_poll=%ss, offhours_poll=%ss, publish=%s).",
+            worker_settings.intraday_poll_seconds,
+            worker_settings.market_poll_seconds,
+            publish_path or "disabled",
+        )
         last_poll_ts = time.monotonic()
         last_pub_ts = time.monotonic()
         while not stop_event.is_set():
@@ -243,7 +267,7 @@ def run_daemon(
                 break
 
             now_m = time.monotonic()
-            if (now_m - last_poll_ts) >= worker_settings.market_poll_seconds:
+            if (now_m - last_poll_ts) >= _effective_poll_seconds(worker_settings):
                 last_poll_ts = now_m
                 if worker_settings.enable_market_ingestor:
                     run_market_ingest_once(

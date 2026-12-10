@@ -6,7 +6,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from worker.agent_scheduler import UnifiedAgentScheduler
-from worker.config import ensure_quant_api_importable
+from worker.config import WorkerSettings, ensure_quant_api_importable
+from worker.main import _effective_poll_seconds
 
 ensure_quant_api_importable()
 
@@ -40,3 +41,27 @@ def test_agent_scheduler_skips_weekend_and_triggers_settlement(monkeypatch) -> N
     assert first == ["POSTMARKET_1525"]
     assert second == []
     assert called == ["POSTMARKET_1525"]
+
+
+def test_auction_0926_waits_for_0925_freeze_and_intraday_poll_is_60s(monkeypatch) -> None:
+    db = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
+    seed_database_if_empty(db, force=True)
+    sched = UnifiedAgentScheduler(db, Settings())
+    called: list[str] = []
+    monkeypatch.setattr(
+        "worker.agent_scheduler.run_agent_slot_sync",
+        lambda _db, _settings, *, slot_kind="POSTMARKET_1730", offline_only=False: called.append(slot_kind) or {"ok": True},
+    )
+
+    # 09:25:30 must NOT jump ahead of CallAuctionScheduler (09:25:15 freeze)
+    assert sched.tick_once(datetime(2026, 12, 8, 9, 25, 30, tzinfo=CN_TZ)) == []
+    # 09:26:05 fires AUCTION_0926 cleanly once
+    assert sched.tick_once(datetime(2026, 12, 8, 9, 26, 5, tzinfo=CN_TZ)) == ["AUCTION_0926"]
+    assert sched.tick_once(datetime(2026, 12, 8, 9, 27, 0, tzinfo=CN_TZ)) == []
+    assert called == ["AUCTION_0926"]
+
+    ws = WorkerSettings(market_poll_seconds=300, intraday_poll_seconds=60)
+    assert _effective_poll_seconds(ws, now_cn=datetime(2026, 12, 8, 10, 0, tzinfo=CN_TZ)) == 60
+    assert _effective_poll_seconds(ws, now_cn=datetime(2026, 12, 8, 15, 10, tzinfo=CN_TZ)) == 60
+    assert _effective_poll_seconds(ws, now_cn=datetime(2026, 12, 8, 20, 0, tzinfo=CN_TZ)) == 300
+    assert _effective_poll_seconds(ws, now_cn=datetime(2026, 12, 12, 10, 0, tzinfo=CN_TZ)) == 300

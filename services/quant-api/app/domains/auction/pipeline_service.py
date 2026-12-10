@@ -119,17 +119,35 @@ def _load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, di
             ind = ind_map.get(sym, "A股")
             sec_zt_cnt[ind] = sec_zt_cnt.get(ind, 0) + 1
 
-    hist_bars = db.fetchall_dicts(
-        "SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, close FROM screener_daily_snapshot WHERE trade_date <= ? ORDER BY trade_date DESC LIMIT 120000",
+    win21_rows = db.fetchall_dicts(
+        "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM screener_daily_snapshot WHERE trade_date <= ? ORDER BY trade_date DESC LIMIT 21",
         [prev_td],
+    )
+    win21_dates = [str(r["td"])[:10] for r in win21_rows if r.get("td")]
+    min_21d_td = win21_dates[-1] if win21_dates else prev_td
+    min_20d_td = win21_dates[min(19, len(win21_dates) - 1)] if win21_dates else prev_td
+
+    hist_bars = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, close
+        FROM screener_daily_snapshot
+        WHERE trade_date >= ? AND trade_date <= ?
+        ORDER BY trade_date DESC
+        """,
+        [min_21d_td, prev_td],
     )
     by_sym_closes: dict[str, list[float]] = {}
     for hr in hist_bars:
         by_sym_closes.setdefault(str(hr["symbol"]), []).append(safe_float(hr.get("close"), 0.0))
 
     zt20_rows = db.fetchall_dicts(
-        "SELECT UPPER(symbol) AS symbol, COUNT(*) AS zt_cnt, MAX(limit_times) AS max_b FROM limit_pool_history WHERE trade_date <= ? AND limit_type = 'u' AND is_break = FALSE GROUP BY UPPER(symbol)",
-        [prev_td],
+        """
+        SELECT UPPER(symbol) AS symbol, COUNT(*) AS zt_cnt, MAX(limit_times) AS max_b
+        FROM limit_pool_history
+        WHERE trade_date >= ? AND trade_date <= ? AND limit_type = 'u' AND is_break = FALSE
+        GROUP BY UPPER(symbol)
+        """,
+        [min_20d_td, prev_td],
     )
     zt20_map = {str(r["symbol"]): r for r in zt20_rows}
 

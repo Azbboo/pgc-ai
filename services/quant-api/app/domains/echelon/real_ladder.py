@@ -204,6 +204,39 @@ def _build_real_flow_and_treemap(
         [target_td],
     )
 
+    zt_amt_by_ind = {
+        str(r["ind"]): safe_float(r.get("zt_amt"), 0.0)
+        for r in db.fetchall_dicts(
+            """
+            SELECT COALESCE(d.industry, '其他') AS ind,
+                   COALESCE(SUM(s.amount_yi), 0.0) AS zt_amt
+            FROM screener_daily_snapshot s
+            JOIN stock_directory d ON UPPER(d.symbol) = UPPER(s.symbol)
+            JOIN limit_pool_history lp
+              ON lp.trade_date = s.trade_date AND UPPER(lp.symbol) = UPPER(s.symbol)
+            WHERE s.trade_date = ? AND lp.limit_type = 'u' AND lp.is_break = FALSE
+              AND UPPER(s.name) NOT LIKE '%ST%'
+            GROUP BY ind
+            """,
+            [target_td],
+        )
+    }
+    core_amt_by_ind = {
+        str(r["ind"]): safe_float(r.get("core_amt"), 0.0)
+        for r in db.fetchall_dicts(
+            """
+            SELECT COALESCE(d.industry, '其他') AS ind,
+                   COALESCE(SUM(s.amount_yi), 0.0) AS core_amt
+            FROM screener_daily_snapshot s
+            JOIN stock_directory d ON UPPER(d.symbol) = UPPER(s.symbol)
+            WHERE s.trade_date = ? AND s.amount_yi >= 8.0 AND s.pct_chg > 0
+              AND UPPER(s.name) NOT LIKE '%ST%'
+            GROUP BY ind
+            """,
+            [target_td],
+        )
+    }
+
     treemap_children: list[dict[str, Any]] = []
     sankey_nodes: list[dict[str, Any]] = [
         {"id": "src_main", "label": "大资金主线配置", "col": 0, "tone": "optic"},
@@ -258,9 +291,28 @@ def _build_real_flow_and_treemap(
                     "tone": "up" if avg_pct >= 0 else "gold",
                 }
             )
-            sankey_links.append({"source": "src_main", "target": tid, "value": max(10, int(total_amt * 0.55))})
-            sankey_links.append({"source": "src_hot", "target": tid, "value": max(6, int(total_amt * 0.30))})
-            sankey_links.append({"source": "src_rot", "target": tid, "value": max(4, int(total_amt * 0.15))})
+            hot_raw = min(total_amt, max(0.0, zt_amt_by_ind.get(ind_name, 0.0)))
+            core_raw = max(0.0, core_amt_by_ind.get(ind_name, 0.0) - hot_raw * 0.5)
+            main_raw = min(max(0.0, total_amt - hot_raw), core_raw)
+            rot_raw = max(0.0, total_amt - hot_raw - main_raw)
+            bucket_total = max(1, int(round(total_amt)))
+            denom = main_raw + hot_raw + rot_raw
+            if denom <= 0:
+                main_v, hot_v, rot_v = bucket_total, 0, 0
+            else:
+                main_v = int(round(bucket_total * (main_raw / denom)))
+                hot_v = int(round(bucket_total * (hot_raw / denom)))
+                rot_v = max(0, bucket_total - main_v - hot_v)
+                if main_v + hot_v > bucket_total:
+                    overflow = main_v + hot_v - bucket_total
+                    if main_v >= overflow:
+                        main_v -= overflow
+                    else:
+                        hot_v = max(0, hot_v - (overflow - main_v))
+                        main_v = 0
+            for src_id, link_val in (("src_main", main_v), ("src_hot", hot_v), ("src_rot", rot_v)):
+                if link_val > 0:
+                    sankey_links.append({"source": src_id, "target": tid, "value": link_val})
 
             for st in top_stks[:2]:
                 sid = f"stk_{str(st['symbol']).split('.')[0]}"

@@ -82,9 +82,7 @@ def _audit_settings_snapshot(
     snap = copy.deepcopy(state)
     llm = snap.get("llm_config")
     if isinstance(llm, dict):
-        if supplied_api_key is not None and supplied_api_key.strip():
-            llm["api_key"] = supplied_api_key
-        elif llm.get("llm_configured"):
+        if (supplied_api_key is not None and supplied_api_key.strip()) or llm.get("llm_configured"):
             llm["api_key"] = REDACTED_VALUE
     return snap
 
