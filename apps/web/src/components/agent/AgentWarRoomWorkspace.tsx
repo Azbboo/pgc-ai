@@ -299,22 +299,73 @@ export function AgentWarRoomWorkspace() {
     }
   };
 
-  const handleResolveProposal = async (proposalId: string, decision: "ACCEPT" | "REJECT") => {
+  const handleResolveProposal = async (
+    proposalId: string,
+    decision: "ACCEPT" | "MODIFY_ACCEPT" | "REJECT",
+    payloadOverride?: Record<string, unknown>
+  ) => {
     if (!authUser) {
       redirectToLogin("登录后可审批并写回作战提案");
       return;
     }
     try {
-      await tradingAgentApi.resolveProposal(proposalId, { decision }, accessToken);
+      await tradingAgentApi.resolveProposal(
+        proposalId,
+        { decision, payload_override: payloadOverride },
+        accessToken
+      );
       setProposals((prev) => prev.filter((p) => p.proposal_id !== proposalId));
-      setResolvedProposalIds((prev) => ({ ...prev, [proposalId]: decision }));
+      setResolvedProposalIds((prev) => ({
+        ...prev,
+        [proposalId]: decision === "REJECT" ? "REJECT" : "ACCEPT",
+      }));
       pushToast({
-        title: decision === "ACCEPT" ? "已一键采纳并写回系统" : "已忽略该提案",
-        tone: decision === "ACCEPT" ? "success" : "info",
+        title:
+          decision === "MODIFY_ACCEPT"
+            ? "已按修改后参数采纳并写回系统"
+            : decision === "ACCEPT"
+            ? "已一键采纳并写回系统"
+            : "已忽略该提案",
+        tone: decision === "REJECT" ? "info" : "success",
       });
     } catch (err) {
       pushToast({
         title: "审批提案失败",
+        description: err instanceof Error ? err.message : undefined,
+        tone: "danger",
+      });
+    }
+  };
+
+  const handleUpdateMemory = async (
+    memoryId: string,
+    patch: { is_active?: boolean; weight?: number }
+  ) => {
+    if (!authUser) {
+      redirectToLogin("登录后可调整错题记忆启停与权重");
+      return;
+    }
+    try {
+      const updated = await tradingAgentApi.updateMemory(memoryId, patch, accessToken);
+      setMemories((prev) =>
+        prev.map((m) =>
+          m.memory_id === memoryId
+            ? { ...m, is_active: updated.is_active, weight: updated.weight }
+            : m
+        )
+      );
+      pushToast({
+        title:
+          patch.is_active !== undefined
+            ? updated.is_active
+              ? "已重新启用该复盘错题记忆"
+              : "已停用该复盘错题记忆"
+            : `已更新复盘记忆权重为 ${updated.weight}`,
+        tone: "success",
+      });
+    } catch (err) {
+      pushToast({
+        title: "更新复盘错题记忆失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });
@@ -626,11 +677,14 @@ export function AgentWarRoomWorkspace() {
         memories={memories}
         profile={profile}
         savingProfile={savingProfile}
+        authenticated={Boolean(authUser)}
+        isAdmin={authUser?.role === "admin"}
         onOpenChange={setDrawerOpen}
         onChangeTab={setDrawerTab}
         onChangeProfile={setProfile}
         onSaveProfile={() => void handleSaveProfile()}
-        onResolveProposal={(pid, dec) => void handleResolveProposal(pid, dec)}
+        onResolveProposal={(pid, dec, ov) => void handleResolveProposal(pid, dec, ov)}
+        onUpdateMemory={(mid, patch) => void handleUpdateMemory(mid, patch)}
       />
 
       {/* Followed Stocks / Seats / KOL Alerts Drawer */}

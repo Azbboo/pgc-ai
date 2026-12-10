@@ -6,6 +6,10 @@ import copy
 from typing import Any
 
 from app.engines.strategy_arena.backtest import backtest_strategy_params
+from app.engines.strategy_arena.feedback_bridge import (
+    build_feedback_driven_mutations,
+    summarize_feedback_attribution,
+)
 from app.engines.strategy_arena.models import (
     EMOTION_LABEL_MAP,
     STRATEGY_BY_ID,
@@ -305,6 +309,8 @@ def build_attribution_and_proposal(
     base_params: dict[str, Any],
     base_picks: list[dict[str, Any]],
     base_metrics: dict[str, Any],
+    *,
+    feedback_ctx: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Deterministically dissect winner vs big-noodle traits and find the best verified A/B rule upgrade."""
     meta = STRATEGY_BY_ID.get(strategy_id)
@@ -347,8 +353,13 @@ def build_attribution_and_proposal(
     if not loss_traits:
         loss_traits.append("当前风控结构较稳健，仍建议在退潮与冰点期严守情绪空仓闸门防突然吃面")
 
-    # Search candidate mutations and A/B backtest each on the exact same historical bundle
+    fb_attr = summarize_feedback_attribution(strategy_id, feedback_ctx)
+    win_traits.extend(fb_attr["extra_win_traits"])
+    loss_traits.extend(fb_attr["extra_loss_traits"])
+
+    # Search candidate mutations (built-in + 3-island calibration/ledger driven) and A/B backtest each
     candidates = _candidate_mutations_for_strategy(strategy_id, base_params, base_metrics)
+    candidates.extend(build_feedback_driven_mutations(strategy_id, base_params, feedback_ctx))
     best_cand: dict[str, Any] | None = None
     min_required_samples = max(3, min(12, int(len(verified) * 0.3)))
 
@@ -412,15 +423,17 @@ def build_attribution_and_proposal(
     d_nd = round(cm["big_noodle_rate"] - base_metrics["big_noodle_rate"], 1)
     d_eq = round(cm["portfolio_return_pct"] - base_metrics["portfolio_return_pct"], 2)
 
+    fb_note_lines = [x for x in (fb_attr["auction_calibration_note"], fb_attr["ledger_mistake_note"]) if x]
+    fb_diag = f"\n• 三岛校准联动：{'；'.join(fb_note_lines)}。" if fb_note_lines else ""
     diagnosis = (
         f"【{meta['name']} · 实证复盘】近周期共验真 {base_metrics['verified_picks']} 笔信号，"
         f"次日收盘胜率 {base_metrics['win_rate']:.1f}%、均益 {base_metrics['avg_close_pct']:+.2f}%、大面率 {base_metrics['big_noodle_rate']:.1f}%。\n"
         f"• 吃肉规律：{win_traits[0]}。\n"
-        f"• 吃面归因：{loss_traits[0]}。\n"
+        f"• 吃面归因：{loss_traits[0]}。{fb_diag}\n"
         f"• A/B 实测对比（{base_version_tag} ➔ {next_tag}）：应用「{best_cand['title']}」后，"
         f"胜率 {d_win:+.1f}%（至 {cm['win_rate']:.1f}%），次日均益 {d_avg:+.2f}%（至 {cm['avg_close_pct']:+.2f}%），"
         f"大面率 {d_nd:+.1f}%（至 {cm['big_noodle_rate']:.1f}%），100万模拟仓收益 {d_eq:+.2f}%（至 {cm['portfolio_return_pct']:+.2f}%）。"
-        "建议先放入影子池跟测或一键升级生效。"
+        "建议先放入影子池跟测，经人工确认后再升级生效。"
     )
 
     return {
@@ -451,6 +464,11 @@ def build_attribution_and_proposal(
         "attribution": {
             "win_traits": win_traits,
             "loss_traits": loss_traits,
+            "feedback_signals": {
+                "auction_calibration_note": fb_attr["auction_calibration_note"],
+                "ledger_mistake_note": fb_attr["ledger_mistake_note"],
+                "evidence_counts": fb_attr["evidence_counts"],
+            },
             "top_winners": [
                 {"trade_date": x["trade_date"], "symbol": x["symbol"], "name": x["name"], "next_close_pct": x["next_close_pct"]}
                 for x in top_winners

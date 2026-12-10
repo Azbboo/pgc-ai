@@ -17,6 +17,11 @@ from app.engines.strategy_arena.exit_simulator import (
     simulate_multiday_slot_portfolio,
     simulate_trade_exit_on_bundle,
 )
+from app.engines.strategy_arena.feedback_bridge import (
+    build_feedback_driven_mutations,
+    load_evolution_feedback_context,
+    summarize_feedback_attribution,
+)
 from app.engines.strategy_arena.guides import (
     STRATEGY_CATEGORIES,
     format_active_params_thresholds,
@@ -53,6 +58,7 @@ __all__ = [
     "_candidate_mutations_for_strategy",
     "backtest_strategy_params",
     "build_attribution_and_proposal",
+    "build_feedback_driven_mutations",
     "compute_pick_outcome",
     "derive_emotion_stage_from_pulse",
     "evaluate_strategy_on_date",
@@ -60,7 +66,9 @@ __all__ = [
     "get_exit_profile",
     "get_strategy_category",
     "get_strategy_guide",
+    "load_evolution_feedback_context",
     "simulate_dual_track_metrics",
     "simulate_multiday_slot_portfolio",
     "simulate_trade_exit_on_bundle",
+    "summarize_feedback_attribution",
 ]

@@ -4,7 +4,6 @@ import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   BookOpen,
-  Check,
   Clock,
   Scale,
   ShieldCheck,
@@ -22,7 +21,15 @@ import type {
   AgentProposalItem,
   UserTradingProfile,
 } from "@/types/tradingAgent";
-import { formatBriefSlotLabel, FormattedWarRoomText, shortCode } from "./warRoomFormat";
+import {
+  formatActionVerdictLabel,
+  formatBriefSlotLabel,
+  formatMemoryLessonTypeLabel,
+  formatMemoryScopeLabel,
+  FormattedWarRoomText,
+  shortCode,
+} from "./warRoomFormat";
+import { WarRoomProposalCard } from "./WarRoomProposalCard";
 
 export type WarRoomDrawerTab = "briefs" | "proposals" | "ledger" | "profile";
 
@@ -35,11 +42,18 @@ interface WarRoomDrawerModalProps {
   memories: AgentEpisodicMemory[];
   profile: UserTradingProfile | null;
   savingProfile: boolean;
+  isAdmin?: boolean;
+  authenticated?: boolean;
   onOpenChange: (open: boolean) => void;
   onChangeTab: (tab: WarRoomDrawerTab) => void;
   onChangeProfile: (next: UserTradingProfile) => void;
   onSaveProfile: () => void;
-  onResolveProposal: (proposalId: string, decision: "ACCEPT" | "REJECT") => void;
+  onResolveProposal: (
+    proposalId: string,
+    decision: "ACCEPT" | "MODIFY_ACCEPT" | "REJECT",
+    payloadOverride?: Record<string, unknown>
+  ) => void;
+  onUpdateMemory?: (memoryId: string, patch: { is_active?: boolean; weight?: number }) => void;
 }
 
 export function WarRoomDrawerModal({
@@ -51,11 +65,14 @@ export function WarRoomDrawerModal({
   memories,
   profile,
   savingProfile,
+  isAdmin = false,
+  authenticated = false,
   onOpenChange,
   onChangeTab,
   onChangeProfile,
   onSaveProfile,
   onResolveProposal,
+  onUpdateMemory,
 }: WarRoomDrawerModalProps) {
   const [selectedBriefId, setSelectedBriefId] = useState("");
   const activeBrief =
@@ -162,36 +179,11 @@ export function WarRoomDrawerModal({
                   </div>
                 ) : (
                   proposals.map((prop) => (
-                    <div
+                    <WarRoomProposalCard
                       key={prop.proposal_id}
-                      className="space-y-2 rounded-xl border border-gold/45 bg-panel p-3.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-ink1">{prop.title}</span>
-                        <span className="font-mono-num rounded bg-gold/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-gold">
-                          {shortCode(prop.symbol)}
-                        </span>
-                      </div>
-                      <p className="text-[11.5px] leading-relaxed text-ink2">{prop.rationale}</p>
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => onResolveProposal(prop.proposal_id, "ACCEPT")}
-                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-optic px-3 py-1.5 text-xs font-bold text-slate-950 hover:opacity-90"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          一键采纳写回
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onResolveProposal(prop.proposal_id, "REJECT")}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-xs text-ink2 hover:text-ink1"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          忽略
-                        </button>
-                      </div>
-                    </div>
+                      proposal={prop}
+                      onResolve={onResolveProposal}
+                    />
                   ))
                 )}
               </div>
@@ -244,7 +236,9 @@ export function WarRoomDrawerModal({
                           </span>
                         </div>
                         <div className="mt-1 flex items-center justify-between text-[10.5px]">
-                          <span className="text-optic">{item.action_verdict}</span>
+                          <span className="text-optic">
+                            {formatActionVerdictLabel(item.action_verdict)}
+                          </span>
                           <span className="font-mono-num text-ink1">
                             {item.t1_close_pct !== null
                               ? `次日 ${fmtPct(item.t1_close_pct)}`
@@ -273,20 +267,81 @@ export function WarRoomDrawerModal({
                       暂无复盘错题沉淀，大面或成功避坑案例结算后会自动记录。
                     </div>
                   ) : (
-                    memories.map((m) => (
-                      <div
-                        key={m.memory_id}
-                        className="rounded-xl border border-hairline bg-panel p-2.5 text-[11px]"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-ink1">{m.title}</span>
-                          <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
-                            {m.emotion_stage || "全周期"}
-                          </span>
+                    memories.map((m) => {
+                      const canEditMem =
+                        Boolean(onUpdateMemory) &&
+                        authenticated &&
+                        (m.scope !== "PLATFORM" || isAdmin);
+                      return (
+                        <div
+                          key={m.memory_id}
+                          className={`rounded-xl border border-hairline bg-panel p-2.5 text-[11px] transition-opacity ${
+                            m.is_active ? "" : "opacity-60"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-ink1">{m.title}</div>
+                              <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
+                                <span className="rounded bg-optic/10 px-1.5 py-0.5 font-medium text-optic">
+                                  {formatMemoryLessonTypeLabel(m.lesson_type)}
+                                </span>
+                                <span className="rounded bg-subtle px-1.5 py-0.5 text-ink2">
+                                  {formatMemoryScopeLabel(m.scope)}
+                                </span>
+                                <span className="rounded bg-subtle px-1.5 py-0.5 text-ink2">
+                                  {m.emotion_stage || "全周期"}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {canEditMem ? (
+                                <>
+                                  <select
+                                    aria-label="错题权重"
+                                    value={String(m.weight ?? 1)}
+                                    onChange={(e) =>
+                                      onUpdateMemory?.(m.memory_id, {
+                                        weight: Number(e.target.value),
+                                      })
+                                    }
+                                    className="font-mono-num rounded border border-hairline bg-subtle px-1 py-0.5 text-[10px] text-ink1"
+                                  >
+                                    {Array.from(
+                                      new Set([0.5, 1, 1.1, 1.15, 1.3, 1.6, Number(m.weight ?? 1)])
+                                    )
+                                      .sort((a, b) => a - b)
+                                      .map((w) => (
+                                        <option key={w} value={String(w)}>
+                                          权重 {w}
+                                        </option>
+                                      ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onUpdateMemory?.(m.memory_id, { is_active: !m.is_active })
+                                    }
+                                    className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      m.is_active
+                                        ? "border-up/45 bg-up/15 text-up"
+                                        : "border-hairline bg-subtle text-ink2"
+                                    }`}
+                                  >
+                                    {m.is_active ? "启用中" : "已停用"}
+                                  </button>
+                                </>
+                              ) : (
+                                <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+                                  {m.is_active ? `权重 ${m.weight}` : "已停用"}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <p className="mt-1.5 leading-relaxed text-ink2">{m.lesson_text}</p>
                         </div>
-                        <p className="mt-1 leading-relaxed text-ink2">{m.lesson_text}</p>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>

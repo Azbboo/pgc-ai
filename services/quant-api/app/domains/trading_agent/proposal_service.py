@@ -226,6 +226,11 @@ def resolve_proposal(
             target_ref = str(created.get("rule_id") or "")
 
     elif ptype == "RISK_BOOK_PLAN":
+        if not sym:
+            raise HTTPException(status_code=400, detail="提案缺少有效股票代码")
+        risk_chk = _decode_json(row.get("risk_check_json"), {})
+        cap_pct = int(risk_chk.get("position_cap_pct") or 25)
+        clamped_pct = max(5.0, min(safe_float(payload.get("planned_pct"), 15.0), float(cap_pct)))
         rb = db.fetchone_dict("SELECT slots_json FROM user_risk_book WHERE user_id = ?", [user_id])
         slots = _decode_json(rb["slots_json"], []) if rb else []
         while len(slots) < 5:
@@ -242,15 +247,24 @@ def resolve_proposal(
             "trig": safe_float(payload.get("strike_low"), 0.0),
             "stop": safe_float(payload.get("stop_price"), 0.0),
             "target": safe_float(payload.get("target_price"), 0.0),
-            "planned_pct": safe_float(payload.get("planned_pct"), 15.0),
+            "planned_pct": clamped_pct,
             "note": str(row.get("rationale") or "")[:140],
             "status": "WAITING",
             "locked_at": None,
         }
-        db.execute(
-            "UPDATE user_risk_book SET slots_json = ?, updated_at = ? WHERE user_id = ?",
-            [json.dumps(slots, ensure_ascii=False), now, user_id],
-        )
+        if rb is None:
+            db.execute(
+                """
+                INSERT INTO user_risk_book (user_id, sop_regime, sop_theme, sop_picks_json, slots_json, trade_logs_json, updated_at)
+                VALUES (?, '', '', '[]', ?, '[]', ?)
+                """,
+                [user_id, json.dumps(slots, ensure_ascii=False), now],
+            )
+        else:
+            db.execute(
+                "UPDATE user_risk_book SET slots_json = ?, updated_at = ? WHERE user_id = ?",
+                [json.dumps(slots, ensure_ascii=False), now, user_id],
+            )
         target_ref = f"slot_{empty_idx}"
 
     elif ptype == "STRATEGY_EVOLUTION":

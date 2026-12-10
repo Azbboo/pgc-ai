@@ -79,6 +79,47 @@ export function formatBriefSlotLabel(slotKind: string): string {
   return BRIEF_SLOT_LABELS[clean] ?? clean;
 }
 
+const ACTION_VERDICT_LABELS: Record<string, string> = {
+  BUY_PLAN: "低吸计划",
+  AUCTION_CONFIRM: "竞价确认出手",
+  AUCTION_ABORT: "竞价放弃回避",
+  HARD_VETO: "风控硬否决",
+  TAKE_PROFIT: "止盈兑现",
+};
+
+export function formatActionVerdictLabel(verdict: string): string {
+  const key = (verdict || "").trim().toUpperCase();
+  if (!key) return "观察记录";
+  return ACTION_VERDICT_LABELS[key] ?? "实盘研判";
+}
+
+const PROPOSAL_TYPE_LABELS: Record<string, string> = {
+  BATTLE_PLAN_UPSERT: "明日作战计划",
+  MONITOR_RULE_CREATE: "盘中盯盘预警",
+  RISK_BOOK_PLAN: "风控分仓槽位",
+  STRATEGY_EVOLUTION: "策略影子进化",
+};
+
+export function formatProposalTypeLabel(proposalType: string): string {
+  const key = (proposalType || "").trim().toUpperCase();
+  return PROPOSAL_TYPE_LABELS[key] ?? "待确认提案";
+}
+
+const MEMORY_LESSON_LABELS: Record<string, string> = {
+  MISTAKE: "吃面复盘",
+  VETO_WIN: "避坑印证",
+  PLAYBOOK_WIN: "战法印证",
+};
+
+export function formatMemoryLessonTypeLabel(lessonType: string): string {
+  const key = (lessonType || "").trim().toUpperCase();
+  return MEMORY_LESSON_LABELS[key] ?? "复盘案例";
+}
+
+export function formatMemoryScopeLabel(scope: string): string {
+  return (scope || "").trim().toUpperCase() === "PLATFORM" ? "平台公共" : "个人沉淀";
+}
+
 export function formatFeedTime(publishedAt: string, tradeDate?: string): string {
   const raw = (publishedAt || "").trim();
   if (raw) {

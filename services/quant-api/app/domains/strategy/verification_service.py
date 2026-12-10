@@ -22,6 +22,7 @@ from app.engines.strategy_arena import (
     MarketHistoryBundle,
     build_attribution_and_proposal,
     compute_pick_outcome,
+    load_evolution_feedback_context,
 )
 from app.services.screener_service import ensure_screener_window
 from app.storage.duckdb_client import DuckDBClient
@@ -152,6 +153,7 @@ def sync_and_verify_strategy_arena(
                     "SELECT strategy_id, proposal_id FROM strategy_evolution_proposals WHERE status = 'PROPOSED'"
                 )
             }
+            feedback_ctx = load_evolution_feedback_context(db)
             for sid, pack in active_results.items():
                 v = pack["version"]
                 prop = build_attribution_and_proposal(
@@ -162,6 +164,7 @@ def sync_and_verify_strategy_arena(
                     base_params=v["params"],
                     base_picks=pack["picks"],
                     base_metrics=pack["metrics"],
+                    feedback_ctx=feedback_ctx,
                 )
                 if not prop:
                     continue
