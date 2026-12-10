@@ -15,6 +15,7 @@ export type WorkstationView =
   | "us_review";
 export type KlinePeriod = "intraday" | "day" | "week" | "month";
 export type KlineRange = "6m" | "1y" | "3y" | "all";
+export type KlineAdjustMode = "qfq" | "none";
 export type SubIndicator = "vol" | "macd";
 export type LeftPaneTab = "watchlist" | "plan" | "strong" | "auction" | "hot";
 export type RightPaneTab = "copilot" | "intel" | "radar" | "rules";

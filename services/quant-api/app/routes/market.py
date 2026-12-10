@@ -9,9 +9,19 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from app.auth.security import AuthUser, require_admin
 from app.config import Settings, get_settings
+from app.connectors.meoz_flagship import (
+    fetch_auction_tick_evolution,
+    fetch_intraday_5m_fund_flow,
+    fetch_minute_emotion_curve,
+    fetch_stock_risk_and_fundamentals,
+)
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.market.broken_board_rebound import get_broken_board_auction_scan
-from app.domains.market.directory_service import get_stock_directory_count
+from app.domains.market.directory_service import (
+    get_latest_real_trade_date,
+    get_stock_directory_count,
+    normalize_symbol,
+)
 from app.infra.redis_client import get_redis_runtime
 from app.services.creative_analytics_service import (
     get_drill_pack,
@@ -83,11 +93,51 @@ def market_kline(
     symbol: str,
     period: str = Query(default="day", pattern="^(intraday|day|week|month)$"),
     range: str = Query(default="1y", pattern="^(6m|1y|3y|all)$"),
+    adjust: str = Query(default="qfq", pattern="^(qfq|none)$"),
     refresh: bool = Query(default=False),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     """Return multi-year daily / weekly / monthly K-line + MA5/10/20/60 + MACD + Chip Distribution for ANY stock or index."""
-    return get_universal_kline(db, symbol=symbol, period=period, range_key=range, force_refresh=refresh)
+    return get_universal_kline(
+        db,
+        symbol=symbol,
+        period=period,
+        range_key=range,
+        force_refresh=refresh,
+        adjust=adjust,
+    )
+
+
+@router.get("/fundamentals/{symbol}")
+def market_stock_fundamentals(
+    symbol: str,
+    trade_date: str | None = Query(default=None),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Return ST/suspend/pricelimit risk flags, core financial metrics, 5m main fund flow, and 09:15-09:25 auction ticks."""
+    sym = normalize_symbol(symbol)
+    td = trade_date or get_latest_real_trade_date(settings, db=db)
+    risk = fetch_stock_risk_and_fundamentals(sym, td, settings=settings)
+    flow_5m = fetch_intraday_5m_fund_flow(sym, td, settings=settings)
+    auction_ticks = fetch_auction_tick_evolution(sym, td, settings=settings)
+    return {
+        **risk,
+        "flow_5m": flow_5m,
+        "auction_ticks": auction_ticks,
+    }
+
+
+@router.get("/emotion-minute")
+def market_emotion_minute(
+    trade_date: str | None = Query(default=None),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Return minute-level A-share market emotion curve from MeoZ Flagship (`emoindic_minute`)."""
+    td = trade_date or get_latest_real_trade_date(settings, db=db)
+    curve = fetch_minute_emotion_curve(td, settings=settings)
+    return {"trade_date": td, "points": curve, "count": len(curve)}
 
 
 @router.get("/index-history")

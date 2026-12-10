@@ -118,6 +118,8 @@ class Settings(BaseSettings):
     massive_ws_url: str = Field(default="wss://socket.massive.com/options", alias="MASSIVE_WS_URL")
     massive_tier: Literal["auto", "starter", "advanced"] = Field(default="auto", alias="MASSIVE_TIER")
     massive_timeout_seconds: float = Field(default=15.0, alias="MASSIVE_TIMEOUT_SECONDS")
+    fmp_api_key: SecretStr | None = Field(default=None, alias="FMP_API_KEY")
+    finnhub_api_key: SecretStr | None = Field(default=None, alias="FINNHUB_API_KEY")
     us_duckdb_path: str = Field(default="./data/pgc_us_options.duckdb", alias="US_DUCKDB_PATH")
     us_duckdb_read_only: bool = Field(default=False, alias="US_DUCKDB_READ_ONLY")
     us_parquet_dir: str = Field(default="./data/us_parquet", alias="US_PARQUET_DIR")
@@ -167,6 +169,28 @@ class Settings(BaseSettings):
             if val and not val.lower().startswith(("your_", "changeme")):
                 return val
         env_val = os.environ.get("TAVILY_API_KEY", "").strip()
+        if env_val and not env_val.lower().startswith(("your_", "changeme")):
+            return env_val
+        return None
+
+    def resolve_fmp_api_key(self) -> str | None:
+        """Resolve optional free-tier FMP_API_KEY from Settings or env. Never log or echo."""
+        if self.fmp_api_key is not None:
+            val = self.fmp_api_key.get_secret_value().strip()
+            if val and not val.lower().startswith(("your_", "changeme")):
+                return val
+        env_val = os.environ.get("FMP_API_KEY", "").strip()
+        if env_val and not env_val.lower().startswith(("your_", "changeme")):
+            return env_val
+        return None
+
+    def resolve_finnhub_api_key(self) -> str | None:
+        """Resolve optional free-tier FINNHUB_API_KEY from Settings or env. Never log or echo."""
+        if self.finnhub_api_key is not None:
+            val = self.finnhub_api_key.get_secret_value().strip()
+            if val and not val.lower().startswith(("your_", "changeme")):
+                return val
+        env_val = os.environ.get("FINNHUB_API_KEY", "").strip()
         if env_val and not env_val.lower().startswith(("your_", "changeme")):
             return env_val
         return None

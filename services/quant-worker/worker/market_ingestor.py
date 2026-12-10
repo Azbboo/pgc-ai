@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from worker.config import ensure_quant_api_importable
@@ -18,6 +19,7 @@ from app.storage.duckdb_client import DuckDBClient  # noqa: E402
 from app.storage.snapshot_publisher import publish_duckdb_snapshot  # noqa: E402
 
 logger = logging.getLogger("pgc.worker.market_ingestor")
+LIVE_SNAPSHOT_META_KEY = "pgc:market:snapshot:latest"
 
 
 def run_market_ingest_once(
@@ -27,37 +29,91 @@ def run_market_ingest_once(
     screener_days: int = 10,
     force: bool = False,
     publish_path: str = "",
+    publish_duckdb: bool = True,
 ) -> dict[str, Any]:
-    """Run one centralized market directory + rolling snapshot hydration pass."""
+    """Run one centralized market directory + rolling snapshot hydration pass.
+
+    Live Redis snapshot metadata and Pub/Sub heartbeats always publish immediately,
+    while full-file DuckDB snapshot publishing is gated by `publish_duckdb` so 60s
+    intraday ticks do not trigger heavy disk copies every minute.
+    """
     ensure_starter_directory(db)
+    published = False
     if not settings.has_meoz_api_key():
         logger.info("MEOZ_API_KEY not configured; skipping remote market ingestion.")
-        if publish_path.strip():
-            publish_duckdb_snapshot(db, publish_path.strip())
-        return {"skipped": True, "reason": "meoz_key_missing"}
+        if publish_path.strip() and publish_duckdb:
+            published = bool(publish_duckdb_snapshot(db, publish_path.strip()))
+        return {"skipped": True, "reason": "meoz_key_missing", "duckdb_published": published}
 
     dir_res = sync_directory_if_stale(db, settings=settings)
     dir_synced = bool(dir_res.get("synced", dir_res.get("source") == "meoz_live"))
 
     window_res = ensure_screener_window(db, days=screener_days, force=force, settings=settings)
-    if publish_path.strip():
-        publish_duckdb_snapshot(db, publish_path.strip())
+    if publish_path.strip() and publish_duckdb:
+        published = bool(publish_duckdb_snapshot(db, publish_path.strip()))
+
     rt = get_redis_runtime(settings)
+    meta_payload = {
+        "trade_date": window_res.get("latest_trade_date"),
+        "synced": bool(window_res.get("synced")),
+        "daily_days_fetched": int(window_res.get("daily_days_fetched") or 0),
+        "duckdb_published": published,
+        "updated_at": datetime.now(UTC).isoformat(),
+    }
+    rt.set_json(LIVE_SNAPSHOT_META_KEY, meta_payload, ttl_seconds=180.0)
+
     if window_res.get("synced"):
         rt.publish_event(
             {
                 "type": "snapshot_updated",
                 "trade_date": window_res.get("latest_trade_date"),
                 "daily_days_fetched": window_res.get("daily_days_fetched", 0),
+                "duckdb_published": published,
             },
             channel=INTRADAY_EVENTS_CHANNEL,
         )
     rt.publish_event(
-        {"type": "heartbeat", "label": "快照已同步", "window": window_res},
+        {"type": "heartbeat", "label": "快照已同步", "window": window_res, "duckdb_published": published},
         channel=INTRADAY_EVENTS_CHANNEL,
     )
     return {
         "skipped": False,
         "directory_synced": dir_synced,
+        "duckdb_published": published,
+        "window": window_res,
+    }
+
+
+def run_wide_backfill_once(
+    db: DuckDBClient,
+    settings: Settings,
+    *,
+    days: int = 120,
+    publish_path: str = "",
+) -> dict[str, Any]:
+    """Incrementally backfill 120-day wide OHLCV / screener snapshots and publish DuckDB once."""
+    ensure_starter_directory(db)
+    target_days = max(20, min(250, int(days)))
+    if not settings.has_meoz_api_key():
+        return {"skipped": True, "reason": "meoz_key_missing", "target_days": target_days}
+    window_res = ensure_screener_window(db, days=target_days, force=True, settings=settings)
+    published = False
+    if publish_path.strip():
+        published = bool(publish_duckdb_snapshot(db, publish_path.strip()))
+    rt = get_redis_runtime(settings)
+    rt.publish_event(
+        {
+            "type": "snapshot_updated",
+            "action": "backfill_120d",
+            "target_days": target_days,
+            "trade_date": window_res.get("latest_trade_date"),
+            "duckdb_published": published,
+        },
+        channel=INTRADAY_EVENTS_CHANNEL,
+    )
+    return {
+        "skipped": False,
+        "target_days": target_days,
+        "duckdb_published": published,
         "window": window_res,
     }

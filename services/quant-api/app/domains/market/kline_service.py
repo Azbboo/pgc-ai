@@ -9,6 +9,7 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.connectors.meoz_flagship import apply_qfq_adjustment, fetch_adj_factors
 from app.domains.market.directory_service import (
     RANGE_LOOKBACK_DAYS,
     ensure_starter_directory,
@@ -432,6 +433,7 @@ def get_universal_kline(
     settings: Settings | None = None,
     *,
     force_refresh: bool = False,
+    adjust: str = "qfq",
 ) -> dict[str, Any]:
     """Return 100% REAL multi-year K-line + MA5/10/20/60 + MACD + Chip Distribution without fake sine bars."""
     ensure_starter_directory(db)
@@ -440,6 +442,8 @@ def get_universal_kline(
     period_norm = period if period in ("intraday", "day", "week", "month") else "day"
     base_period = "day" if period_norm == "intraday" else period_norm
     r_key = range_key if range_key in RANGE_LOOKBACK_DAYS else "1y"
+    adjust_norm = adjust if adjust in ("qfq", "none") else "qfq"
+    adj_applied = False
 
     if base_period == "week":
         lookback_days = max(1120, RANGE_LOOKBACK_DAYS[r_key])
@@ -562,6 +566,8 @@ def get_universal_kline(
             "industry": industry,
             "period": period_norm,
             "range": r_key,
+            "adjust_mode": adjust_norm,
+            "adj_applied": False,
             "bar_count": 0,
             "data_origin": "unavailable",
             "intraday_available": False,
@@ -592,6 +598,14 @@ def get_universal_kline(
             "curated": None,
         }
 
+    if adjust_norm == "qfq" and sym not in _KNOWN_INDEX_NAMES and cfg.has_meoz_api_key():
+        try:
+            factors = fetch_adj_factors(sym, str(raw_bars[0]["iso"])[:10], settings=cfg)
+            if factors:
+                raw_bars, adj_applied = apply_qfq_adjustment(raw_bars, factors)
+        except Exception:
+            adj_applied = False
+
     bars = _enrich_ohlc_with_indicators(raw_bars)
     latest_bar = bars[-1]
     prev_close = latest_bar["prev"] if latest_bar["prev"] > 0 else latest_bar["o"]
@@ -621,6 +635,8 @@ def get_universal_kline(
         "industry": industry,
         "period": period_norm,
         "range": r_key,
+        "adjust_mode": adjust_norm,
+        "adj_applied": adj_applied,
         "bar_count": len(bars),
         "data_origin": data_origin,
         "intraday_available": False,

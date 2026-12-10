@@ -276,7 +276,12 @@ class DualLayerStorageClient:
         return bool(getattr(self.olap, "read_only", False))
 
     def _target(self, sql: str) -> Any:
-        return self.oltp if classify_sql_layer(sql) == "oltp" else self.olap
+        layer = classify_sql_layer(sql)
+        if layer == "hybrid":
+            raise RuntimeError(
+                "Hybrid OLTP+OLAP SQL is forbidden in DualLayerStorageClient; split into explicit PG and DuckDB queries."
+            )
+        return self.oltp if layer == "oltp" else self.olap
 
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> None:
         self._target(sql).execute(sql, params)

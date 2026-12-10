@@ -99,6 +99,7 @@ export const useTerminalStore = create<TerminalStore>()(
         visualStyle: s.visualStyle,
         klinePeriod: s.klinePeriod,
         klineRange: s.klineRange,
+        klineAdjustMode: s.klineAdjustMode,
         subIndicator: s.subIndicator,
         showMA: s.showMA,
         showChip: s.showChip,

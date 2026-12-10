@@ -73,11 +73,19 @@ class TradingProfileUpdateRequest(BaseModel):
     watchlist_retention_days: int | None = Field(default=None, ge=1, le=7)
 
 
+class LlmTierRoutePatch(BaseModel):
+    base_url: str | None = Field(default=None, max_length=200)
+    model: str | None = Field(default=None, max_length=80)
+    api_key: str | None = Field(default=None, max_length=256)
+    enabled: bool | None = None
+
+
 class AdminAgentConfigUpdateRequest(BaseModel):
     fast_model: str | None = Field(default=None, max_length=80)
     reasoning_model: str | None = Field(default=None, max_length=80)
     pro_model: str | None = Field(default=None, max_length=80)
     risk_model: str | None = Field(default=None, max_length=80)
+    tier_routes: dict[str, LlmTierRoutePatch | None] | None = None
     search_enabled: bool | None = None
     bocha_api_key: str | None = Field(default=None, max_length=256)
     tavily_api_key: str | None = Field(default=None, max_length=256)

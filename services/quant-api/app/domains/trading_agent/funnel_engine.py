@@ -38,7 +38,7 @@ from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.unified_selection import evaluate_unified_stock
 from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
 from app.services.intel_service import get_stock_intel_dossier
-from app.services.llm_config_service import resolve_llm_for_tier
+from app.services.llm_config_service import resolve_llm_route_chain
 from app.services.market_data_service import get_universal_kline, normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
@@ -600,7 +600,8 @@ async def _optional_llm_refine_picks(
     settings: Settings | None = None,
 ) -> tuple[str, str, str | None, str | None]:
     """Stage 4: Structured fact-grounded LLM reasoning (honest fallback, never overrides hard vetoes)."""
-    base_url, model, api_key = resolve_llm_for_tier(tier, settings=settings, db=db)
+    chain = resolve_llm_route_chain(tier, settings=settings, db=db)
+    base_url, model, api_key = chain[0]
     if not api_key or not picks:
         return "量化规则视图", "ENGINE_B", None, None
 
@@ -664,6 +665,7 @@ async def _optional_llm_refine_picks(
         temperature=0.25,
         timeout=20.0,
         bypass_request_guard=(user_id is None),
+        fallback_routes=chain[1:],
     )
     if not raw_text:
         return "量化规则视图", "ENGINE_B", None, None

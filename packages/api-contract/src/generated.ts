@@ -108,6 +108,7 @@ export interface components {
       risk_model?: string | null;
       search_enabled?: boolean | null;
       tavily_api_key?: string | null;
+      tier_routes?: Record<string, components["schemas"]["LlmTierRoutePatch"] | null> | null;
     };
     AdminAgentTriggerRequest: {
       offline_only?: boolean;
@@ -369,6 +370,7 @@ export interface components {
       engine_mode: string;
       llm_configured: boolean;
       model: string;
+      tier_routes?: Record<string, Record<string, unknown>>;
     };
     AiDailyBudgetStatus: {
       daily_budget_cny?: number;
@@ -656,6 +658,19 @@ export interface components {
     LlmConfigUpdateRequest: {
       api_key?: string | null;
       base_url?: string | null;
+      model?: string | null;
+      tier_routes?: Record<string, components["schemas"]["LlmTierRouteRequest"] | null> | null;
+    };
+    LlmTierRoutePatch: {
+      api_key?: string | null;
+      base_url?: string | null;
+      enabled?: boolean | null;
+      model?: string | null;
+    };
+    LlmTierRouteRequest: {
+      api_key?: string | null;
+      base_url?: string | null;
+      enabled?: boolean | null;
       model?: string | null;
     };
     LoginRequest: {
@@ -1894,6 +1909,18 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/market/emotion-minute": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/market/fundamentals/{symbol}": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
   "/api/v1/market/index-history": {
     get: {
       requestBody: never;
@@ -2340,6 +2367,12 @@ export interface paths {
       response: components["schemas"]["OptionStrategyDraft"];
     };
   };
+  "/api/v1/us/events/{symbol}": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
   "/api/v1/us/flow": {
     get: {
       requestBody: never;
@@ -2573,6 +2606,8 @@ export type ApiKolAuthorUpdateRequest = components["schemas"]["KolAuthorUpdateRe
 export type ApiKolBatchBadgesRequest = components["schemas"]["KolBatchBadgesRequest"];
 export type ApiKolPublicClipRequest = components["schemas"]["KolPublicClipRequest"];
 export type ApiLlmConfigUpdateRequest = components["schemas"]["LlmConfigUpdateRequest"];
+export type ApiLlmTierRoutePatch = components["schemas"]["LlmTierRoutePatch"];
+export type ApiLlmTierRouteRequest = components["schemas"]["LlmTierRouteRequest"];
 export type ApiLoginRequest = components["schemas"]["LoginRequest"];
 export type ApiLogoutResponse = components["schemas"]["LogoutResponse"];
 export type ApiMembershipGrantRequest = components["schemas"]["MembershipGrantRequest"];

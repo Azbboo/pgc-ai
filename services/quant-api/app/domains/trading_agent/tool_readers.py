@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.connectors.meoz_flagship import fetch_stock_risk_and_fundamentals
 from app.engines.strategy_arena import get_exit_profile
 from app.services.intel_service import get_stock_intel_dossier
 from app.services.market_data_service import get_universal_kline, normalize_symbol
@@ -66,6 +67,21 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
         """,
         [sym.upper()],
     )
+    risk_meta: dict[str, Any] = {}
+    try:
+        rf = fetch_stock_risk_and_fundamentals(sym, str(k.get("latest_trade_date") or ""))
+        risk_meta = {
+            "is_st": bool(rf.get("is_st")),
+            "is_suspended": bool(rf.get("is_suspended")),
+            "pe_ttm": rf.get("pe_ttm"),
+            "pb": rf.get("pb"),
+            "roe": rf.get("roe"),
+            "net_profit_yoy": rf.get("net_profit_yoy"),
+            "latest_forecast": rf.get("latest_forecast"),
+            "risk_alerts": (rf.get("risk_alerts") or [])[:5],
+        }
+    except Exception:
+        risk_meta = {}
     return {
         "symbol": sym,
         "name": k.get("name"),
@@ -98,6 +114,7 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
         "dev_30d_pct": anom.get("dev_30d_pct"),
         "theme_flow": theme_flow,
         "auction_snapshot": auc_row or {},
+        "risk_and_fundamentals": risk_meta,
     }
 
 

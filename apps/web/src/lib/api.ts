@@ -20,6 +20,7 @@ import type {
   IntelHotRankBoard,
   IntelLhbDailyBoard,
   IntelStockDossier,
+  KlineAdjustMode,
   KlineMarkersPayload,
   KlinePeriod,
   KlineRange,
@@ -81,12 +82,12 @@ export const api = {
     symbol: string,
     period: KlinePeriod = "day",
     range: KlineRange = "1y",
-    opts?: { refresh?: boolean }
+    opts?: { refresh?: boolean; adjust?: KlineAdjustMode }
   ) =>
     request<UniversalKlineResponse>(
-      `/market/kline/${encodeURIComponent(symbol)}?period=${encodeURIComponent(period)}&range=${encodeURIComponent(range)}${
-        opts?.refresh ? "&refresh=true" : ""
-      }`
+      `/market/kline/${encodeURIComponent(symbol)}?period=${encodeURIComponent(period)}&range=${encodeURIComponent(range)}&adjust=${encodeURIComponent(
+        opts?.adjust ?? "qfq"
+      )}${opts?.refresh ? "&refresh=true" : ""}`
     ),
 
   indexHistory: (days = 60) => request<IndexHistoryPoint[]>(`/market/index-history?days=${days}`),

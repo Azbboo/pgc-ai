@@ -314,8 +314,13 @@ def admin_put_agent_ops_config(
 
     if any(
         v is not None
-        for v in (body.fast_model, body.reasoning_model, body.pro_model, body.risk_model)
+        for v in (body.fast_model, body.reasoning_model, body.pro_model, body.risk_model, body.tier_routes)
     ):
+        routes_payload = (
+            {k: (v.model_dump(exclude_unset=True) if v is not None else None) for k, v in body.tier_routes.items()}
+            if body.tier_routes is not None
+            else None
+        )
         set_runtime_llm_config(
             None,
             None,
@@ -324,6 +329,7 @@ def admin_put_agent_ops_config(
             reasoning_model=body.reasoning_model,
             pro_model=body.pro_model,
             risk_model=body.risk_model,
+            tier_routes=routes_payload,
             db=db,
             updated_by=admin.user_id,
             settings=settings,

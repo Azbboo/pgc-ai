@@ -1,4 +1,4 @@
-import type { KlinePeriod, KlineRange } from "./core";
+import type { KlineAdjustMode, KlinePeriod, KlineRange } from "./core";
 
 export interface MarketSearchHit {
   symbol: string;
@@ -48,6 +48,8 @@ export interface UniversalKlineResponse {
   industry: string;
   period: KlinePeriod;
   range?: KlineRange;
+  adjust_mode?: KlineAdjustMode;
+  adj_applied?: boolean;
   bar_count?: number;
   data_origin: string;
   intraday_available?: boolean;

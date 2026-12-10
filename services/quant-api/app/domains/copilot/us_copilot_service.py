@@ -26,6 +26,7 @@ from app.engines.us_options.flow_detector import parse_occ_symbol
 from app.engines.us_options.pricing_bsm import StrategyLegInput, simulate_strategy_payoff
 from app.infra.redis_client import RedisRuntime
 from app.services.agent_service import _resolve_llm_effective, _save_agent_pair
+from app.services.llm_config_service import resolve_llm_route_chain
 from app.storage.duckdb_client import DuckDBClient
 from app.storage.us_duckdb_client import UsDuckDBClient
 from app.utils.math_safe import safe_float
@@ -79,7 +80,8 @@ async def _call_llm_json(
     db: DuckDBClient | None = None,
 ) -> str | None:
     """Call OpenAI-compatible Chat Completions endpoint cleanly; returns raw string or None."""
-    base_url, model, api_key = _resolve_llm_effective(settings, db=db)
+    chain = resolve_llm_route_chain("reasoning", settings=settings, db=db)
+    base_url, model, api_key = chain[0]
     text, _p, _c = await call_openai_chat_metered(
         base_url=base_url,
         model=model,
@@ -90,6 +92,7 @@ async def _call_llm_json(
         ],
         temperature=0.3,
         timeout=28.0,
+        fallback_routes=chain[1:],
     )
     return text
 

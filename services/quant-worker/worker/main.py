@@ -21,7 +21,7 @@ from worker.auction_scheduler import CallAuctionScheduler
 from worker.config import WorkerSettings, ensure_quant_api_importable
 from worker.intel_scheduler import build_intel_scheduler, run_intel_sync_once
 from worker.kol_scheduler import KolReviewScheduler, run_kol_backfill_once, run_kol_sync_once
-from worker.market_ingestor import run_market_ingest_once
+from worker.market_ingestor import run_market_ingest_once, run_wide_backfill_once
 from worker.rule_evaluator import evaluate_all_active_rules_from_latest_snapshot
 from worker.strategy_scheduler import build_strategy_scheduler, run_strategy_verify_once
 
@@ -71,6 +71,15 @@ def _effective_poll_seconds(
         if (9 * 60 + 25) <= hhmm <= (15 * 60 + 15):
             return min(worker_settings.intraday_poll_seconds, worker_settings.market_poll_seconds)
     return worker_settings.market_poll_seconds
+
+
+def should_publish_duckdb_snapshot(
+    now_ts: float,
+    last_pub_ts: float,
+    worker_settings: WorkerSettings,
+) -> bool:
+    """Throttle heavy full-file DuckDB snapshot publishing (default 300s vs 60s intraday Redis ticks)."""
+    return (now_ts - last_pub_ts) >= float(worker_settings.duckdb_publish_interval_seconds)
 
 
 def _handle_worker_command(
@@ -137,6 +146,15 @@ def _handle_worker_command(
             backfill_cold_start_outcomes(db, max_days=int(cmd.get("days") or 120))
             settle_auction_outcomes(db)
             recompute_calibration_bands(db)
+        elif action == "backfill_120d":
+            days = int(cmd.get("days") or worker_settings.wide_backfill_days)
+            run_wide_backfill_once(
+                db,
+                api_settings,
+                days=days,
+                publish_path=publish_path,
+            )
+            return
         else:
             logger.warning("Unknown worker command ignored: %s", action)
             return
@@ -249,9 +267,10 @@ def run_daemon(
 
         rt = get_redis_runtime(api_settings)
         logger.info(
-            "PGC-AI quant-worker started (intraday_poll=%ss, offhours_poll=%ss, publish=%s).",
+            "PGC-AI quant-worker started (intraday_poll=%ss, offhours_poll=%ss, duckdb_publish=%ss, publish=%s).",
             worker_settings.intraday_poll_seconds,
             worker_settings.market_poll_seconds,
+            worker_settings.duckdb_publish_interval_seconds,
             publish_path or "disabled",
         )
         last_poll_ts = time.monotonic()
@@ -269,17 +288,22 @@ def run_daemon(
             now_m = time.monotonic()
             if (now_m - last_poll_ts) >= _effective_poll_seconds(worker_settings):
                 last_poll_ts = now_m
+                due_for_publish = bool(publish_path) and should_publish_duckdb_snapshot(
+                    now_m, last_pub_ts, worker_settings
+                )
                 if worker_settings.enable_market_ingestor:
                     run_market_ingest_once(
                         db,
                         api_settings,
                         screener_days=worker_settings.screener_window_days,
                         publish_path=publish_path,
+                        publish_duckdb=due_for_publish,
                     )
-                    last_pub_ts = time.monotonic()
+                    if due_for_publish:
+                        last_pub_ts = time.monotonic()
                 if worker_settings.enable_rule_evaluator:
                     evaluate_all_active_rules_from_latest_snapshot(db)
-            elif publish_path and (now_m - last_pub_ts) >= 60.0:
+            elif publish_path and should_publish_duckdb_snapshot(now_m, last_pub_ts, worker_settings):
                 publish_duckdb_snapshot(db, publish_path)
                 last_pub_ts = now_m
     finally:

@@ -2,6 +2,7 @@ import type { StateCreator } from "zustand";
 import type {
   AgentChatMessage,
   FlashFilter,
+  KlineAdjustMode,
   KlinePeriod,
   KlineRange,
   LeftPaneTab,
@@ -25,6 +26,7 @@ export interface WorkstationSlice {
   activeSymbol: string;
   klinePeriod: KlinePeriod;
   klineRange: KlineRange;
+  klineAdjustMode: KlineAdjustMode;
   subIndicator: SubIndicator;
   showMA: boolean;
   showChip: boolean;
@@ -58,6 +60,7 @@ export interface WorkstationSlice {
   selectStock: (symbol: string, jumpToWatch?: boolean, queueCtx?: QuickViewQueueContext) => void;
   setKlinePeriod: (p: KlinePeriod) => void;
   setKlineRange: (r: KlineRange) => void;
+  setKlineAdjustMode: (a: KlineAdjustMode) => void;
   setSubIndicator: (s: SubIndicator) => void;
   toggleMA: () => void;
   toggleChip: () => void;
@@ -103,6 +106,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   activeSymbol: "600410.SH",
   klinePeriod: "day",
   klineRange: "1y",
+  klineAdjustMode: "qfq",
   subIndicator: "vol",
   showMA: true,
   showChip: false,
@@ -162,6 +166,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   },
   setKlinePeriod: (p) => set({ klinePeriod: p === "intraday" ? "day" : p }),
   setKlineRange: (r) => set({ klineRange: r }),
+  setKlineAdjustMode: (a) => set({ klineAdjustMode: a }),
   setSubIndicator: (s) => set({ subIndicator: s }),
   toggleMA: () => set((st) => ({ showMA: !st.showMA })),
   toggleChip: () => set((st) => ({ showChip: !st.showChip })),

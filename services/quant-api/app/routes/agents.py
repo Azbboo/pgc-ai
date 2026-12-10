@@ -37,10 +37,18 @@ class SentinelRequest(BaseModel):
     event_text: str = Field(..., min_length=2, max_length=300)
 
 
+class LlmTierRouteRequest(BaseModel):
+    base_url: str | None = Field(default=None, max_length=200)
+    model: str | None = Field(default=None, max_length=80)
+    api_key: str | None = Field(default=None, max_length=256)
+    enabled: bool | None = None
+
+
 class LlmConfigUpdateRequest(BaseModel):
     base_url: str | None = Field(default=None, max_length=200)
     model: str | None = Field(default=None, max_length=80)
     api_key: str | None = Field(default=None, max_length=256)
+    tier_routes: dict[str, LlmTierRouteRequest | None] | None = None
 
 
 class AgentConfigResponse(BaseModel):
@@ -48,6 +56,7 @@ class AgentConfigResponse(BaseModel):
     base_url: str
     model: str
     engine_mode: str
+    tier_routes: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 @router.get("/config", response_model=AgentConfigResponse)
@@ -72,10 +81,16 @@ def update_agent_config(
         **({"api_key": REDACTED_VALUE} if before_status.get("llm_configured") else {}),
     }
     eff_key = None if body.api_key == REDACTED_VALUE else body.api_key
+    routes_payload = (
+        {k: (v.model_dump(exclude_unset=True) if v is not None else None) for k, v in body.tier_routes.items()}
+        if body.tier_routes is not None
+        else None
+    )
     res = set_runtime_llm_config(
         body.base_url,
         body.model,
         eff_key,
+        tier_routes=routes_payload,
         db=db,
         updated_by=admin.user_id,
         settings=settings,

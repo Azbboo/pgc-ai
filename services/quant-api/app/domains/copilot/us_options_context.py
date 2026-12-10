@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from app.config import Settings, get_settings
+from app.connectors.us_market.massive_reference import fetch_us_news
+from app.connectors.us_market.us_events_calendar import fetch_us_earnings_calendar
 from app.domains.us_options.flow_service import list_us_flow
 from app.domains.us_options.market_service import (
     get_us_expirations,
@@ -98,6 +100,17 @@ def build_us_options_context(
     pct_chg = round(safe_float(quote.get("pct_chg"), 0.0), 2)
     ivr, ivr_sample_days = _compute_252d_ivr(olap, sym)
 
+    upcoming_earnings: dict[str, Any] = {}
+    recent_news: list[dict[str, Any]] = []
+    try:
+        upcoming_earnings = fetch_us_earnings_calendar(sym, settings=cfg, rt=redis_rt)
+    except Exception:
+        upcoming_earnings = {}
+    try:
+        recent_news = fetch_us_news(sym, limit=3, settings=cfg, rt=redis_rt)
+    except Exception:
+        recent_news = []
+
     return {
         "underlying": sym,
         "name_cn": str(meta.get("name_cn") or sym),
@@ -121,6 +134,8 @@ def build_us_options_context(
         "total_net_gex": round(safe_float(structure.get("total_net_gex"), 0.0), 2),
         "max_pain": structure.get("max_pain"),
         "recent_flow_30m": recent_flow,
+        "upcoming_earnings": upcoming_earnings,
+        "recent_news": recent_news,
         "is_delayed": bool(quote.get("is_delayed", True)),
         "delay_minutes": int(quote.get("delay_minutes", 15)),
         "source_mode": str(quote.get("source_mode") or "starter_delayed"),
@@ -140,11 +155,24 @@ def format_us_analyze_prompt_context(ctx: dict[str, Any]) -> str:
         )
         or "近30分钟无大额异动"
     )
+    earnings = ctx.get("upcoming_earnings") or {}
+    next_earn = earnings.get("next_earnings") if isinstance(earnings, dict) else None
+    if isinstance(next_earn, dict) and next_earn.get("date"):
+        dte = earnings.get("days_to_earnings")
+        crush_note = "（⚠️14日内财报窗口，警惕 IV Crush 风险）" if earnings.get("iv_crush_risk") else ""
+        earn_line = f"{next_earn['date']}（距今 {dte} 天）{crush_note}"
+    else:
+        earn_line = "近期无已登记财报窗口"
+    news_titles = "; ".join(
+        str(n.get("title") or "")[:80] for n in (ctx.get("recent_news") or [])[:3] if isinstance(n, dict)
+    ) or "暂无最新公告新闻"
     return (
         f"- 标的：{sym}（现价 {ctx['spot_price']:.2f}，涨跌幅 {ctx['pct_chg']:+.2f}%）\n"
         f"- 252日 IVR：{ctx['ivr']:.1f}% · 最近到期：{exps}\n"
         f"- GEX 结构：Call Wall={ctx.get('call_wall')}, Put Wall={ctx.get('put_wall')}, "
         f"Zero Gamma={ctx.get('zero_gamma_flip')}, Max Pain={ctx.get('max_pain')}, Total Net GEX={ctx.get('total_net_gex')}\n"
+        f"- 财报窗口：{earn_line}\n"
+        f"- 最新资讯：{news_titles}\n"
         f"- 近30分钟异动流水：{flow_lines}"
     )
 

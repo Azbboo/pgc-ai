@@ -712,6 +712,27 @@
               }
             ],
             "title": "Tavily Api Key"
+          },
+          "tier_routes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LlmTierRoutePatch"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier Routes"
           }
         },
         "title": "AdminAgentConfigUpdateRequest",
@@ -2370,6 +2391,14 @@
           "model": {
             "title": "Model",
             "type": "string"
+          },
+          "tier_routes": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tier Routes",
+            "type": "object"
           }
         },
         "required": [
@@ -4169,9 +4198,136 @@
               }
             ],
             "title": "Model"
+          },
+          "tier_routes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LlmTierRouteRequest"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier Routes"
           }
         },
         "title": "LlmConfigUpdateRequest",
+        "type": "object"
+      },
+      "LlmTierRoutePatch": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "title": "LlmTierRoutePatch",
+        "type": "object"
+      },
+      "LlmTierRouteRequest": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "title": "LlmTierRouteRequest",
         "type": "object"
       },
       "LoginRequest": {
@@ -14167,6 +14323,119 @@
         ]
       }
     },
+    "/api/v1/market/emotion-minute": {
+      "get": {
+        "description": "Return minute-level A-share market emotion curve from MeoZ Flagship (`emoindic_minute`).",
+        "operationId": "market_emotion_minute_api_v1_market_emotion_minute_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Market Emotion Minute Api V1 Market Emotion Minute Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Market Emotion Minute",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/fundamentals/{symbol}": {
+      "get": {
+        "description": "Return ST/suspend/pricelimit risk flags, core financial metrics, 5m main fund flow, and 09:15-09:25 auction ticks.",
+        "operationId": "market_stock_fundamentals_api_v1_market_fundamentals__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Market Stock Fundamentals Api V1 Market Fundamentals  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Market Stock Fundamentals",
+        "tags": [
+          "market"
+        ]
+      }
+    },
     "/api/v1/market/index-history": {
       "get": {
         "description": "Return 20 / 60 / 120+ trading days of real A-share major index history (上证 / 创业板 / 科创50).",
@@ -14307,6 +14576,17 @@
               "default": "1y",
               "pattern": "^(6m|1y|3y|all)$",
               "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "adjust",
+            "required": false,
+            "schema": {
+              "default": "qfq",
+              "pattern": "^(qfq|none)$",
+              "title": "Adjust",
               "type": "string"
             }
           },
@@ -18414,6 +18694,51 @@
           }
         ],
         "summary": "Post Copilot Strategy Draft",
+        "tags": [
+          "us-options"
+        ]
+      }
+    },
+    "/api/v1/us/events/{symbol}": {
+      "get": {
+        "description": "Return US earnings calendar, macro catalysts, Massive news, corporate actions, SEC financials & market status.",
+        "operationId": "get_us_events_api_v1_us_events__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Us Events Api V1 Us Events  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Us Events",
         "tags": [
           "us-options"
         ]

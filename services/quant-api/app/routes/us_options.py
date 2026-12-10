@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
+from app.connectors.us_market.us_events_calendar import get_us_symbol_events_bundle
 from app.domains.admin.ops_service import get_us_universe_symbol_snapshot
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.copilot.service import enforce_copilot_quota
@@ -27,6 +28,7 @@ from app.domains.us_options.market_service import (
     get_us_gex_structure,
     get_us_option_chain,
     get_us_quote_and_bars,
+    validate_pool_symbol,
 )
 from app.domains.us_options.positions_service import (
     close_us_position,
@@ -389,6 +391,17 @@ def delete_us_rule(
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     return delete_us_monitor_rule(db, user.user_id, rule_id)
+
+
+@router.get("/events/{symbol}")
+def get_us_events(
+    symbol: str,
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Return US earnings calendar, macro catalysts, Massive news, corporate actions, SEC financials & market status."""
+    sym, _ = validate_pool_symbol(db, symbol)
+    return get_us_symbol_events_bundle(sym, settings=settings)
 
 
 # --- 7. US AI Options Copilot ---

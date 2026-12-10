@@ -37,6 +37,7 @@ from app.services.llm_config_service import (
     _runtime_llm_lock,
     get_redacted_llm_status,
     load_persisted_llm_config,
+    resolve_llm_route_chain,
     set_runtime_llm_config,
 )
 from app.services.market_data_service import get_universal_kline, normalize_symbol
@@ -243,7 +244,8 @@ async def _call_openai_compat_llm(
     """Call OpenAI-compatible Chat Completions endpoint cleanly; returns None on unavailability."""
     if not is_current_request_llm_allowed():
         return None
-    base_url, model, api_key = _resolve_llm_effective(settings, db=db)
+    chain = resolve_llm_route_chain("default", settings=settings, db=db)
+    base_url, model, api_key = chain[0]
     messages = [
         {"role": "system", "content": system_prompt},
         *(history_messages or []),
@@ -256,6 +258,7 @@ async def _call_openai_compat_llm(
         messages=messages,
         temperature=0.4,
         timeout=28.0,
+        fallback_routes=chain[1:],
     )
     return text
 
@@ -271,7 +274,8 @@ async def _stream_openai_compat_llm(
     stream_meta: dict[str, Any] | None = None,
 ) -> AsyncIterator[str]:
     """Stream tokens from OpenAI-compatible LLM, or stream chunked quant fallback seamlessly."""
-    base_url, model, api_key = _resolve_llm_effective(settings, db=db)
+    chain = resolve_llm_route_chain("default", settings=settings, db=db)
+    base_url, model, api_key = chain[0]
     messages = [
         {"role": "system", "content": system_prompt},
         *(history_messages or []),
@@ -286,13 +290,14 @@ async def _stream_openai_compat_llm(
         temperature=0.4,
         timeout=35.0,
         usage_out=usage_out,
+        fallback_routes=chain[1:],
     ):
         yield delta
 
     if usage_out.get("used_llm"):
         if stream_meta is not None:
             stream_meta["engine"] = "大模型"
-            stream_meta["model"] = model
+            stream_meta["model"] = str(usage_out.get("model") or model)
             stream_meta["prompt_tokens"] = int(usage_out.get("prompt_tokens") or 0)
             stream_meta["completion_tokens"] = int(usage_out.get("completion_tokens") or 0)
         return

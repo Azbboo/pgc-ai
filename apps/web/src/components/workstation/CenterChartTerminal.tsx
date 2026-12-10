@@ -87,6 +87,8 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const setKlinePeriod = useTerminalStore((s) => s.setKlinePeriod);
   const klineRange = useTerminalStore((s) => s.klineRange);
   const setKlineRange = useTerminalStore((s) => s.setKlineRange);
+  const klineAdjustMode = useTerminalStore((s) => s.klineAdjustMode);
+  const setKlineAdjustMode = useTerminalStore((s) => s.setKlineAdjustMode);
   const subIndicator = useTerminalStore((s) => s.subIndicator);
   const setSubIndicator = useTerminalStore((s) => s.setSubIndicator);
   const showMA = useTerminalStore((s) => s.showMA);
@@ -139,7 +141,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
     setKdata(null);
     setSelectedMarker(null);
     api
-      .kline(activeSymbol, effectivePeriod, klineRange)
+      .kline(activeSymbol, effectivePeriod, klineRange, { adjust: klineAdjustMode })
       .then((res) => {
         if (!alive || seq !== reqSeqRef.current) return;
         setKdata(res);
@@ -168,7 +170,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
     return () => {
       alive = false;
     };
-  }, [activeSymbol, effectivePeriod, klineRange, setCustomPrices]);
+  }, [activeSymbol, effectivePeriod, klineRange, klineAdjustMode, setCustomPrices]);
 
   // Silent 30s refresh during CST trading hours (09:15~15:05) to update the last K-line candle
   useEffect(() => {
@@ -178,7 +180,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
       if (!isAshareIntradayWindow()) return;
       const seq = reqSeqRef.current;
       api
-        .kline(activeSymbol, effectivePeriod, klineRange)
+        .kline(activeSymbol, effectivePeriod, klineRange, { adjust: klineAdjustMode })
         .then((res) => {
           if (!alive || seq !== reqSeqRef.current) return;
           setKdata(res);
@@ -190,14 +192,17 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
       alive = false;
       window.clearInterval(timer);
     };
-  }, [activeSymbol, effectivePeriod, klineRange]);
+  }, [activeSymbol, effectivePeriod, klineRange, klineAdjustMode]);
 
   const handleManualRefresh = useCallback(async () => {
     const seq = ++reqSeqRef.current;
     setRefreshing(true);
     setLoadError(null);
     try {
-      const res = await api.kline(activeSymbol, effectivePeriod, klineRange, { refresh: true });
+      const res = await api.kline(activeSymbol, effectivePeriod, klineRange, {
+        refresh: true,
+        adjust: klineAdjustMode,
+      });
       if (seq !== reqSeqRef.current) return;
       setKdata(res);
       const st = useTerminalStore.getState();
@@ -218,7 +223,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
     } finally {
       if (seq === reqSeqRef.current) setRefreshing(false);
     }
-  }, [activeSymbol, effectivePeriod, klineRange, setCustomPrices]);
+  }, [activeSymbol, effectivePeriod, klineRange, klineAdjustMode, setCustomPrices]);
 
   // Fetch K-Line DNA & Hot-Money Footprint Markers on daily K-line
   useEffect(() => {
@@ -545,6 +550,23 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
               </span>
             ) : null}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setKlineAdjustMode(klineAdjustMode === "qfq" ? "none" : "qfq")}
+            title={
+              klineAdjustMode === "qfq"
+                ? "当前为前复权视图，消除除权除息缺口；点击切换不复权"
+                : "当前为不复权视图；点击切换前复权"
+            }
+            className={`ml-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+              klineAdjustMode === "qfq"
+                ? "border-gold/40 bg-gold/10 text-gold"
+                : "border-hairline bg-subtle text-ink2 hover:text-ink1"
+            }`}
+          >
+            {klineAdjustMode === "qfq" ? "前复权" : "不复权"}
+          </button>
 
           {statusBadge && (
             <span

@@ -36,6 +36,10 @@ class WorkerSettings(BaseSettings):
     enable_kol_scheduler: bool = Field(default=True, alias="WORKER_ENABLE_KOL_SCHEDULER")
     market_poll_seconds: int = Field(default=300, ge=30, le=3600, alias="WORKER_MARKET_POLL_SECONDS")
     intraday_poll_seconds: int = Field(default=60, ge=15, le=300, alias="WORKER_INTRADAY_POLL_SECONDS")
+    duckdb_publish_interval_seconds: int = Field(
+        default=300, ge=30, le=1800, alias="WORKER_DUCKDB_PUBLISH_INTERVAL_SECONDS"
+    )
     screener_window_days: int = Field(default=10, ge=5, le=180, alias="WORKER_SCREENER_WINDOW_DAYS")
+    wide_backfill_days: int = Field(default=120, ge=20, le=250, alias="WORKER_WIDE_BACKFILL_DAYS")
     duckdb_publish_path: str = Field(default="", alias="DUCKDB_PUBLISH_PATH")
     us_duckdb_publish_path: str = Field(default="", alias="US_DUCKDB_PUBLISH_PATH")
