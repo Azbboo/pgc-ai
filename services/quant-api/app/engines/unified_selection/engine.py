@@ -8,6 +8,7 @@ from typing import Any
 from app.config import Settings
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.domains.review.seat_analytics_service import get_cached_trader_winrate_map
+from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.unified_selection.gate import evaluate_layer1_gate
 from app.engines.unified_selection.models import UnifiedSelectionVerdict
 from app.engines.unified_selection.scorer import build_layer3_overlay, compute_layer2_objective
@@ -180,6 +181,24 @@ def evaluate_unified_batch(
             [td],
         ):
             theme_flow_map[str(tf["theme_code"])] = tf
+            nk = normalize_theme_key(str(tf.get("theme_name") or ""))
+            if nk:
+                theme_flow_map.setdefault(f"NAME:{nk}", tf)
+
+        seen_sym_themes: dict[str, set[tuple[str, str]]] = {}
+        for smr in db.fetchall_dicts(
+            """
+            SELECT UPPER(symbol) AS symbol, sector_code, sector_name
+            FROM sector_member_map
+            WHERE trade_date = ? AND level IN ('CONCEPT', 'INDUSTRY')
+            """,
+            [td],
+        ):
+            s_key = str(smr["symbol"])
+            pair = (str(smr["sector_code"]), str(smr.get("sector_name") or smr["sector_code"]))
+            if pair not in seen_sym_themes.setdefault(s_key, set()):
+                seen_sym_themes[s_key].add(pair)
+                sym_themes_map.setdefault(s_key, []).append(pair)
 
         kpl_rows = db.fetchall_dicts(
             "SELECT UPPER(symbol) AS symbol, theme_code, theme_name FROM theme_kpl_members WHERE trade_date = ?",
@@ -187,10 +206,12 @@ def evaluate_unified_batch(
         )
         if kpl_rows:
             for kr in kpl_rows:
-                sym_themes_map.setdefault(str(kr["symbol"]), []).append(
-                    (str(kr["theme_code"]), str(kr.get("theme_name") or kr["theme_code"]))
-                )
-        else:
+                s_key = str(kr["symbol"])
+                pair = (str(kr["theme_code"]), str(kr.get("theme_name") or kr["theme_code"]))
+                if pair not in seen_sym_themes.setdefault(s_key, set()):
+                    seen_sym_themes[s_key].add(pair)
+                    sym_themes_map.setdefault(s_key, []).append(pair)
+        elif not sym_themes_map:
             mem_rows = db.fetchall_dicts(
                 "SELECT theme_symbol, symbols_json FROM theme_members_cache WHERE trade_date = ?",
                 [td],

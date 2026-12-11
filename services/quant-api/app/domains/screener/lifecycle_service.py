@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from app.domains.audit.logger import write_audit_log
 from app.domains.monitor.service import create_user_monitor_rule
+from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.v3_buy_lifecycle import (
     ENTRY_MODE_LABELS_CN,
     LIFECYCLE_LABELS_CN,
@@ -46,25 +47,49 @@ def _load_v3_market_and_theme_ctx(
 
     try:
         tf_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_daily_flow")
-        km_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_kpl_members")
-        if tf_td and km_td:
+        if tf_td:
             ph = ",".join(["?"] * len(clean_syms))
-            m_rows = db.fetchall_dicts(
-                f"""
-                SELECT UPPER(symbol) AS sym, theme_code
-                FROM theme_kpl_members
-                WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
-                """,
-                [str(km_td), *clean_syms],
-            )
+            sm_td = db.fetch_scalar("SELECT MAX(trade_date) FROM sector_member_map")
+            km_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_kpl_members")
+            m_rows: list[dict[str, Any]] = []
+            if sm_td:
+                m_rows.extend(
+                    db.fetchall_dicts(
+                        f"""
+                        SELECT UPPER(symbol) AS sym, sector_code AS theme_code, sector_name AS theme_name
+                        FROM sector_member_map
+                        WHERE trade_date = ? AND level IN ('CONCEPT', 'INDUSTRY') AND UPPER(symbol) IN ({ph})
+                        """,
+                        [str(sm_td), *clean_syms],
+                    )
+                )
+            if km_td:
+                m_rows.extend(
+                    db.fetchall_dicts(
+                        f"""
+                        SELECT UPPER(symbol) AS sym, theme_code, theme_name
+                        FROM theme_kpl_members
+                        WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
+                        """,
+                        [str(km_td), *clean_syms],
+                    )
+                )
             tf_rows = db.fetchall_dicts(
-                "SELECT theme_code, above_ma10, mf_net_yi FROM theme_daily_flow WHERE trade_date = ?",
+                "SELECT theme_code, theme_name, above_ma10, mf_net_yi FROM theme_daily_flow WHERE trade_date = ?",
                 [str(tf_td)],
             )
-            tf_map = {str(r["theme_code"]): r for r in tf_rows}
+            tf_map: dict[str, dict[str, Any]] = {}
+            for r in tf_rows:
+                tf_map[str(r["theme_code"])] = r
+                nk = normalize_theme_key(str(r.get("theme_name") or ""))
+                if nk:
+                    tf_map.setdefault(f"NAME:{nk}", r)
             for mr in m_rows:
                 sym = str(mr["sym"])
-                tf = tf_map.get(str(mr["theme_code"]))
+                tcode = str(mr["theme_code"])
+                raw_code = tcode.removeprefix("KPL:").removeprefix("IND:")
+                nk = normalize_theme_key(str(mr.get("theme_name") or ""))
+                tf = tf_map.get(tcode) or tf_map.get(raw_code) or (tf_map.get(f"NAME:{nk}") if nk else None)
                 if not tf:
                     continue
                 abv = bool(tf.get("above_ma10"))

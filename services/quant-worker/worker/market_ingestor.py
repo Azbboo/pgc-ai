@@ -91,9 +91,10 @@ def run_wide_backfill_once(
     days: int = 120,
     publish_path: str = "",
 ) -> dict[str, Any]:
-    """Incrementally backfill 120-day wide OHLCV / screener snapshots and publish DuckDB once."""
+    """Incrementally backfill up to 250-day wide OHLCV / QFQ / screener snapshots and publish DuckDB once."""
     ensure_starter_directory(db)
     target_days = max(20, min(250, int(days)))
+    action_label = "backfill_250d" if target_days >= 200 else "backfill_120d"
     if not settings.has_meoz_api_key():
         return {"skipped": True, "reason": "meoz_key_missing", "target_days": target_days}
     window_res = ensure_screener_window(db, days=target_days, force=True, settings=settings)
@@ -104,7 +105,7 @@ def run_wide_backfill_once(
     rt.publish_event(
         {
             "type": "snapshot_updated",
-            "action": "backfill_120d",
+            "action": action_label,
             "target_days": target_days,
             "trade_date": window_res.get("latest_trade_date"),
             "duckdb_published": published,
@@ -113,6 +114,7 @@ def run_wide_backfill_once(
     )
     return {
         "skipped": False,
+        "action": action_label,
         "target_days": target_days,
         "duckdb_published": published,
         "window": window_res,

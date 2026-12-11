@@ -15,6 +15,7 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
+from app.domains.screener.dual_engine_hydrator import hydrate_dual_engine_wide_tables
 from app.domains.screener.wide_table_hydrator import (
     hydrate_daily_auction,
     hydrate_daily_valuation,
@@ -88,7 +89,7 @@ def ensure_screener_window(
         return {"synced": False, "reason": "offline"}
 
     with _sync_lock:
-        target_days = max(8, min(130, int(days)))
+        target_days = max(8, min(250, int(days)))
         trade_dates = get_recent_real_trade_dates(days=target_days, settings=cfg)
         if not trade_dates:
             return {"synced": False, "reason": "no_trade_dates"}
@@ -291,6 +292,14 @@ def ensure_screener_window(
             if missing_tflow:
                 hydrate_theme_daily_flow(db, ad_wide, missing_tflow, trade_dates)
             hydrate_theme_kpl_members(db, ad_wide, latest_td)
+            dual_summary = hydrate_dual_engine_wide_tables(
+                db,
+                ad_wide,
+                trade_dates,
+                latest_td=latest_td,
+                full_history=(target_days >= 60),
+                settings=cfg,
+            )
         finally:
             ad_wide.close()
 
@@ -313,6 +322,7 @@ def ensure_screener_window(
             "daily_days_fetched": len(missing_daily),
             "limit_days_fetched": len(missing_limit),
             "pulse_days_backfilled": len(missing_emo),
+            "dual_engine_wide": dual_summary,
         }
 
 

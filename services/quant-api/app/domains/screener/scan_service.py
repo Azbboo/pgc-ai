@@ -82,38 +82,48 @@ def scan_volume_breakout(
     rows = db.fetchall_dicts(
         f"""
         WITH ranked AS (
-            SELECT trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi,
-                   ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_date DESC) AS rn
-            FROM screener_daily_snapshot
+            SELECT s.trade_date, s.symbol, s.name, s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.vol, s.amount_yi,
+                   COALESCE(NULLIF(a.adj_factor, 0), NULLIF(s.adj_factor, 0), 1.0) AS adj_f,
+                   ROW_NUMBER() OVER (PARTITION BY s.symbol ORDER BY s.trade_date DESC) AS rn
+            FROM screener_daily_snapshot s
+            LEFT JOIN stock_adj_factors a ON a.trade_date = s.trade_date AND UPPER(a.symbol) = UPPER(s.symbol)
         ),
         today_bar AS (
             SELECT * FROM ranked WHERE rn = 1 AND trade_date = ?
         ),
         prev5 AS (
-            SELECT symbol,
-                   AVG(vol) AS avg_vol5,
-                   AVG(close) AS ma5_prev,
-                   AVG(CASE WHEN rn <= 10 THEN close END) AS ma10_prev
-            FROM ranked
-            WHERE rn BETWEEN 2 AND 6
-            GROUP BY symbol
-            HAVING COUNT(*) >= 3 AND AVG(vol) > 0
+            SELECT r.symbol,
+                   AVG(r.vol) AS avg_vol5,
+                   AVG(r.close * (r.adj_f / NULLIF(t.adj_f, 0))) AS ma5_prev,
+                   AVG(CASE WHEN r.rn <= 10 THEN r.close * (r.adj_f / NULLIF(t.adj_f, 0)) END) AS ma10_prev
+            FROM ranked r
+            JOIN today_bar t ON t.symbol = r.symbol
+            WHERE r.rn BETWEEN 2 AND 6
+            GROUP BY r.symbol
+            HAVING COUNT(*) >= 3 AND AVG(r.vol) > 0
         )
         SELECT t.symbol, t.name, t.open, t.high, t.low, t.close, t.pct_chg, t.amount_yi,
                ROUND(t.vol / p.avg_vol5, 2) AS vol_mult_5d,
                ROUND((t.close + p.ma5_prev * 4.0) / 5.0, 2) AS ma5,
                COALESCE(d.industry, 'A股') AS industry,
                COALESCE(lp.limit_times, 0) AS boards,
-               lp.first_time
+               lp.first_time,
+               COALESCE(v.circ_mv_yi, 0.0) AS circ_mv_yi,
+               COALESCE(v.turnover_rate_f, v.turnover_rate, 0.0) AS turnover_rate,
+               COALESCE(v.pe_ttm, 0.0) AS pe_ttm,
+               COALESCE(v.pb, 0.0) AS pb,
+               COALESCE(v.dv_ratio, 0.0) AS dv_ratio
         FROM today_bar t
         JOIN prev5 p ON t.symbol = p.symbol
         LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(t.symbol)
+        LEFT JOIN daily_valuation v ON v.trade_date = t.trade_date AND UPPER(v.symbol) = UPPER(t.symbol)
         LEFT JOIN limit_pool_history lp ON lp.symbol = t.symbol AND lp.trade_date = t.trade_date AND lp.limit_type = 'u' AND lp.is_break = FALSE
         WHERE UPPER(t.name) NOT LIKE '%ST%'
           AND t.name NOT LIKE '%退%'
           AND (t.vol / p.avg_vol5) BETWEEN ? AND ?
           AND t.pct_chg BETWEEN ? AND ?
           AND t.amount_yi >= ?
+          AND t.close >= ((t.close + p.ma5_prev * 4.0) / 5.0) * 0.99
           {bull_cond}
         ORDER BY t.amount_yi DESC, (t.vol / p.avg_vol5) DESC
         LIMIT ?
@@ -142,6 +152,11 @@ def scan_volume_breakout(
                 "volMult": round(vm, 2),
                 "amountYi": round(safe_float(r["amount_yi"]), 2),
                 "ma5": round(safe_float(r["ma5"]), 2),
+                "circMvYi": round(safe_float(r.get("circ_mv_yi")), 2),
+                "turnoverRate": round(safe_float(r.get("turnover_rate")), 2),
+                "peTtm": round(safe_float(r.get("pe_ttm")), 2),
+                "pb": round(safe_float(r.get("pb")), 2),
+                "dvRatio": round(safe_float(r.get("dv_ratio")), 2),
                 "boards": boards,
                 "firstTime": str(r.get("first_time") or ""),
                 "signalTag": tag,

@@ -9,6 +9,11 @@ import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from app.domains.strategy.bundle_loader import (
+    apply_dynamic_qfq_to_bars,
+    index_theme_flow_with_name_aliases,
+    load_adr007_bundle_extras,
+)
 from app.engines.strategy_arena_engine import (
     BUILTIN_UPGRADES,
     STRATEGY_CATALOG,
@@ -25,7 +30,7 @@ from app.utils.math_safe import safe_float
 logger = logging.getLogger("pgc_ai.strategy_evolution")
 
 _evo_lock = threading.Lock()
-_last_bundle_cache: tuple[float, tuple[int, int, int, float], MarketHistoryBundle] | None = None
+_last_bundle_cache: tuple[float, tuple[Any, ...], MarketHistoryBundle] | None = None
 
 
 def clear_bundle_cache() -> None:
@@ -207,11 +212,16 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
         "COALESCE(SUM(fd_amount_yi), 0.0) AS fd_sum "
         "FROM limit_pool_history"
     ) or {}
+    val_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM daily_valuation") or 0)
+    adj_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_adj_factors") or 0)
     cache_sig = (
+        int(max_days),
         snap_cnt,
         int(lim_sig.get("cnt") or 0),
         int(lim_sig.get("brk_cnt") or 0),
         round(safe_float(lim_sig.get("fd_sum"), 0.0), 2),
+        val_cnt,
+        adj_cnt,
     )
     now = time.time()
     if use_cache and _last_bundle_cache is not None:
@@ -239,14 +249,16 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
     dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, COALESCE(industry, 'A股') AS industry FROM stock_directory")
     industry_map = {str(r["symbol"]): str(r["industry"] or "A股") for r in dir_rows}
 
-    # 2. Daily bars
+    # 2. Daily bars (with exact QFQ adj_factor lookup & dynamic scaling)
     bar_rows = db.fetchall_dicts(
         """
-        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
-               open, high, low, close, prev_close, pct_chg, vol, amount_yi
-        FROM screener_daily_snapshot
-        WHERE trade_date >= ?
-        ORDER BY trade_date ASC
+        SELECT CAST(s.trade_date AS VARCHAR) AS td, UPPER(s.symbol) AS symbol, s.name,
+               s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.vol, s.amount_yi,
+               COALESCE(NULLIF(a.adj_factor, 0), NULLIF(s.adj_factor, 0), 1.0) AS adj_factor
+        FROM screener_daily_snapshot s
+        LEFT JOIN stock_adj_factors a ON a.trade_date = s.trade_date AND UPPER(a.symbol) = UPPER(s.symbol)
+        WHERE s.trade_date >= ?
+        ORDER BY s.trade_date ASC
         """,
         [min_td],
     )
@@ -257,6 +269,7 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
         if td not in date_to_idx:
             continue
         sym = str(r["symbol"]).upper()
+        c_raw = safe_float(r["close"])
         item = {
             "trade_date": td,
             "symbol": sym,
@@ -264,14 +277,17 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
             "open": safe_float(r["open"]),
             "high": safe_float(r["high"]),
             "low": safe_float(r["low"]),
-            "close": safe_float(r["close"]),
+            "close": c_raw,
+            "raw_close": c_raw,
             "prev_close": safe_float(r["prev_close"]),
             "pct_chg": safe_float(r["pct_chg"]),
             "vol": safe_float(r["vol"]),
             "amount_yi": safe_float(r["amount_yi"]),
+            "adj_factor": safe_float(r.get("adj_factor"), 1.0),
         }
         bars_by_date[td].append(item)
         bars_by_sym.setdefault(sym, {})[td] = item
+    apply_dynamic_qfq_to_bars(bars_by_sym, dates)
 
     # 3. Limit pool history
     lim_rows = db.fetchall_dicts(
@@ -360,7 +376,8 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
     val_rows = db.fetchall_dicts(
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
-               circ_mv_yi, free_mv_yi, turnover_rate, volume_ratio
+               circ_mv_yi, free_mv_yi, total_mv_yi, turnover_rate, turnover_rate_f,
+               volume_ratio, pe_ttm, pb, ps_ttm, dv_ratio
         FROM daily_valuation
         WHERE trade_date >= ?
         """,
@@ -373,17 +390,25 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
     tf_rows = db.fetchall_dicts(
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, theme_code, theme_name,
-               mf_net_yi, above_ma10, cum_5d_pct
+               close_idx, mf_net_yi, above_ma10, cum_5d_pct
         FROM theme_daily_flow
         WHERE trade_date >= ?
         """,
         [min_td],
     )
-    theme_flow_by_date: dict[str, dict[str, dict[str, Any]]] = {}
-    for r in tf_rows:
-        theme_flow_by_date.setdefault(str(r["td"])[:10], {})[str(r["theme_code"])] = r
+    theme_flow_by_date = index_theme_flow_with_name_aliases(tf_rows)
 
+    extras = load_adr007_bundle_extras(db, min_td, dates[-1])
     symbol_themes_by_date: dict[str, dict[str, list[tuple[str, str]]]] = {}
+    seen_sym_th: dict[tuple[str, str], set[tuple[str, str]]] = {}
+    for td, sym_map in extras["symbol_sectors_by_date"].items():
+        for sym, sec_list in sym_map.items():
+            for sec in sec_list:
+                if sec.get("level") in ("CONCEPT", "INDUSTRY"):
+                    pair = (str(sec["sector_code"]), str(sec.get("sector_name") or sec["sector_code"]))
+                    if pair not in seen_sym_th.setdefault((td, sym), set()):
+                        seen_sym_th[(td, sym)].add(pair)
+                        symbol_themes_by_date.setdefault(td, {}).setdefault(sym, []).append(pair)
     kpl_rows = db.fetchall_dicts(
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
@@ -394,9 +419,12 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
         [min_td],
     )
     for r in kpl_rows:
-        symbol_themes_by_date.setdefault(str(r["td"])[:10], {}).setdefault(str(r["symbol"]).upper(), []).append(
-            (str(r["theme_code"]), str(r.get("theme_name") or r["theme_code"]))
-        )
+        td = str(r["td"])[:10]
+        sym = str(r["symbol"]).upper()
+        pair = (str(r["theme_code"]), str(r.get("theme_name") or r["theme_code"]))
+        if pair not in seen_sym_th.setdefault((td, sym), set()):
+            seen_sym_th[(td, sym)].add(pair)
+            symbol_themes_by_date.setdefault(td, {}).setdefault(sym, []).append(pair)
 
     auc_rows = db.fetchall_dicts(
         """
@@ -451,6 +479,12 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
         auction_by_date=auction_by_date,
         fd_frames_by_date=fd_frames_by_date,
         seat_winrate_map=seat_winrate_map,
+        benchmark_by_date=extras["benchmark_by_date"],
+        etf_flow_by_date=extras["etf_flow_by_date"],
+        capital_flow_by_date=extras["capital_flow_by_date"],
+        fundamental_risk_by_sym=extras["fundamental_risk_by_sym"],
+        sector_universe_by_date=extras["sector_universe_by_date"],
+        symbol_sectors_by_date=extras["symbol_sectors_by_date"],
     )
     _last_bundle_cache = (now, cache_sig, bundle)
     return bundle

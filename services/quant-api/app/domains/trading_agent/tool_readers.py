@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.connectors.meoz_flagship import fetch_stock_risk_and_fundamentals
+from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.strategy_arena import get_exit_profile
 from app.services.intel_service import get_stock_intel_dossier
 from app.services.market_data_service import get_universal_kline, normalize_symbol
@@ -45,17 +46,64 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
         for c in (dossier.get("catalysts") or [])[:3]
         if isinstance(c, dict)
     ]
-    theme_flow = db.fetchall_dicts(
-        """
-        SELECT f.theme_name, f.pct_chg, f.mf_net_yi, f.cum_5d_pct, f.zt_cnt
-        FROM theme_kpl_members m
-        JOIN theme_daily_flow f ON f.trade_date = m.trade_date AND f.theme_code = m.theme_code
-        WHERE UPPER(m.symbol) = ?
-        ORDER BY f.trade_date DESC, f.mf_net_yi DESC
-        LIMIT 3
-        """,
-        [sym.upper()],
-    )
+    theme_flow: list[dict[str, Any]] = []
+    latest_tf_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_daily_flow")
+    if latest_tf_td:
+        tf_all = db.fetchall_dicts(
+            """
+            SELECT theme_code, theme_name, pct_chg, mf_net_yi, cum_5d_pct, zt_cnt
+            FROM theme_daily_flow
+            WHERE trade_date = ?
+            """,
+            [str(latest_tf_td)],
+        )
+        tf_by_code = {str(r["theme_code"]): r for r in tf_all}
+        tf_by_name = {
+            normalize_theme_key(str(r.get("theme_name") or "")): r
+            for r in tf_all
+            if normalize_theme_key(str(r.get("theme_name") or ""))
+        }
+        mem_pairs: list[tuple[str, str]] = [
+            (str(r["sector_code"]), str(r.get("sector_name") or r["sector_code"]))
+            for r in db.fetchall_dicts(
+                """
+                SELECT sector_code, sector_name
+                FROM sector_member_map
+                WHERE UPPER(symbol) = ? AND level IN ('CONCEPT', 'INDUSTRY')
+                ORDER BY trade_date DESC
+                LIMIT 20
+                """,
+                [sym.upper()],
+            )
+        ]
+        if not mem_pairs:
+            mem_pairs = [
+                (str(r["theme_code"]), str(r.get("theme_name") or r["theme_code"]))
+                for r in db.fetchall_dicts(
+                    """
+                    SELECT theme_code, theme_name
+                    FROM theme_kpl_members
+                    WHERE UPPER(symbol) = ?
+                    ORDER BY trade_date DESC
+                    LIMIT 20
+                    """,
+                    [sym.upper()],
+                )
+            ]
+        matched_tf: dict[str, dict[str, Any]] = {}
+        for tcode, tname in mem_pairs:
+            raw_code = tcode.removeprefix("KPL:").removeprefix("IND:")
+            nk = normalize_theme_key(tname)
+            hit = tf_by_code.get(tcode) or tf_by_code.get(raw_code) or (tf_by_name.get(nk) if nk else None)
+            if hit:
+                matched_tf[str(hit["theme_code"])] = {
+                    "theme_name": hit["theme_name"],
+                    "pct_chg": hit["pct_chg"],
+                    "mf_net_yi": hit["mf_net_yi"],
+                    "cum_5d_pct": hit["cum_5d_pct"],
+                    "zt_cnt": hit["zt_cnt"],
+                }
+        theme_flow = sorted(matched_tf.values(), key=lambda x: -float(x.get("mf_net_yi") or 0.0))[:3]
     auc_row = db.fetchone_dict(
         """
         SELECT a.auc_pct_chg, a.auc_amt, a.auc_vol_ratio, a.auc_to_pre_vol_pct, a.auc_net, a.kp_nuke_flag,

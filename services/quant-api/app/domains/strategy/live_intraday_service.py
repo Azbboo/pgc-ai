@@ -274,6 +274,19 @@ def overlay_live_intraday_data(
                 pulse_by_date=pulse_by_date,
                 lhb_by_date=bundle.lhb_by_date,
                 hot_by_date=bundle.hot_by_date,
+                emotion_by_date=bundle.emotion_by_date,
+                valuation_by_date=bundle.valuation_by_date,
+                theme_flow_by_date=bundle.theme_flow_by_date,
+                symbol_themes_by_date=bundle.symbol_themes_by_date,
+                auction_by_date=bundle.auction_by_date,
+                fd_frames_by_date=bundle.fd_frames_by_date,
+                seat_winrate_map=bundle.seat_winrate_map,
+                benchmark_by_date=bundle.benchmark_by_date,
+                etf_flow_by_date=bundle.etf_flow_by_date,
+                capital_flow_by_date=bundle.capital_flow_by_date,
+                fundamental_risk_by_sym=bundle.fundamental_risk_by_sym,
+                sector_universe_by_date=bundle.sector_universe_by_date,
+                symbol_sectors_by_date=bundle.symbol_sectors_by_date,
             )
             is_live = True
             updated_at = str(live_lp.get("fetched_at") or cn_now.strftime("%H:%M:%S"))

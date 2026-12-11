@@ -289,6 +289,7 @@ CREATE TABLE IF NOT EXISTS screener_daily_snapshot (
     pct_chg DOUBLE NOT NULL,
     vol DOUBLE DEFAULT 0.0,
     amount_yi DOUBLE DEFAULT 0.0,
+    adj_factor DOUBLE DEFAULT 1.0,
     PRIMARY KEY (trade_date, symbol)
 );
 
@@ -460,6 +461,7 @@ CREATE TABLE IF NOT EXISTS strategy_versions (
     version_tag VARCHAR(24) NOT NULL,          -- v1.0 | v1.1 | shadow-...
     parent_version_id VARCHAR(48) DEFAULT '',
     status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE', -- ACTIVE | SHADOW | ARCHIVED
+    strategy_track VARCHAR(16) NOT NULL DEFAULT 'SHORT_TERM', -- SHORT_TERM | TREND_ROTATION
     params_json JSON NOT NULL,
     summary_json JSON NOT NULL,
     change_note VARCHAR(512) DEFAULT '',
@@ -501,6 +503,13 @@ CREATE TABLE IF NOT EXISTS strategy_pick_outcomes (
     t3_close_pct DOUBLE,
     t5_max_pct DOUBLE,
     t5_close_pct DOUBLE,
+    t10_max_pct DOUBLE,
+    t10_close_pct DOUBLE,
+    t20_max_pct DOUBLE,
+    t20_close_pct DOUBLE,
+    max_dd_20d_pct DOUBLE,
+    split_trail_ret_pct DOUBLE,
+    exit_reason VARCHAR(32) DEFAULT '',
     is_big_noodle BOOLEAN DEFAULT FALSE,
     outcome_status VARCHAR(16) DEFAULT 'PENDING', -- PENDING | PARTIAL | COMPLETE
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -512,6 +521,8 @@ CREATE TABLE IF NOT EXISTS strategy_evolution_proposals (
     trade_date DATE NOT NULL,
     strategy_id VARCHAR(32) NOT NULL,
     strategy_name VARCHAR(64) NOT NULL,
+    strategy_track VARCHAR(16) NOT NULL DEFAULT 'SHORT_TERM',
+    eval_horizon VARCHAR(16) NOT NULL DEFAULT 'T1_T3',
     base_version_id VARCHAR(48) NOT NULL,
     proposed_version_tag VARCHAR(24) NOT NULL,
     title VARCHAR(160) NOT NULL,
@@ -1179,9 +1190,14 @@ CREATE TABLE IF NOT EXISTS daily_valuation (
     symbol VARCHAR(16) NOT NULL,
     circ_mv_yi DOUBLE DEFAULT 0.0,
     free_mv_yi DOUBLE DEFAULT 0.0,
+    total_mv_yi DOUBLE DEFAULT 0.0,
     turnover_rate DOUBLE DEFAULT 0.0,
     turnover_rate_f DOUBLE DEFAULT 0.0,
     volume_ratio DOUBLE DEFAULT 0.0,
+    pe_ttm DOUBLE DEFAULT 0.0,
+    pb DOUBLE DEFAULT 0.0,
+    ps_ttm DOUBLE DEFAULT 0.0,
+    dv_ratio DOUBLE DEFAULT 0.0,
     PRIMARY KEY (trade_date, symbol)
 );
 CREATE INDEX IF NOT EXISTS ix_daily_valuation_sym ON daily_valuation (symbol, trade_date);
@@ -1345,3 +1361,127 @@ CREATE TABLE IF NOT EXISTS auction_calibration_bands (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_auction_calib_date_band ON auction_calibration_bands (as_of_date, band_key);
+
+-- ==============================================================================
+-- PGC-AI ADR-007 Dual-Engine Sector Discovery & 250-Day QFQ Selection OLAP Tables
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS stock_adj_factors (
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    adj_factor DOUBLE NOT NULL DEFAULT 1.0,
+    PRIMARY KEY (trade_date, symbol)
+);
+CREATE INDEX IF NOT EXISTS ix_stock_adj_factors_sym ON stock_adj_factors (symbol, trade_date);
+
+CREATE TABLE IF NOT EXISTS index_benchmark_daily (
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    name VARCHAR(32) DEFAULT '',
+    close DOUBLE DEFAULT 0.0,
+    pct_chg DOUBLE DEFAULT 0.0,
+    amount_yi DOUBLE DEFAULT 0.0,
+    ma10 DOUBLE DEFAULT 0.0,
+    ma20 DOUBLE DEFAULT 0.0,
+    ma60 DOUBLE DEFAULT 0.0,
+    PRIMARY KEY (trade_date, symbol)
+);
+
+CREATE TABLE IF NOT EXISTS etf_daily_flow (
+    trade_date DATE NOT NULL,
+    etf_symbol VARCHAR(16) NOT NULL,
+    etf_name VARCHAR(64) DEFAULT '',
+    super_sector_id VARCHAR(32) DEFAULT '',
+    sub_sector_name VARCHAR(64) DEFAULT '',
+    close DOUBLE DEFAULT 0.0,
+    pct_chg DOUBLE DEFAULT 0.0,
+    amount_yi DOUBLE DEFAULT 0.0,
+    share_wan DOUBLE DEFAULT 0.0,
+    share_chg_wan DOUBLE DEFAULT 0.0,
+    est_net_inflow_yi DOUBLE DEFAULT 0.0,
+    PRIMARY KEY (trade_date, etf_symbol)
+);
+CREATE INDEX IF NOT EXISTS ix_etf_daily_flow_sector ON etf_daily_flow (super_sector_id, trade_date);
+
+CREATE TABLE IF NOT EXISTS stock_capital_flow_daily (
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    main_net_yi DOUBLE DEFAULT 0.0,
+    super_large_net_yi DOUBLE DEFAULT 0.0,
+    large_net_yi DOUBLE DEFAULT 0.0,
+    main_net_pct DOUBLE DEFAULT 0.0,
+    northbound_hold_yi DOUBLE DEFAULT 0.0,
+    northbound_net_yi DOUBLE DEFAULT 0.0,
+    margin_balance_yi DOUBLE DEFAULT 0.0,
+    margin_net_buy_yi DOUBLE DEFAULT 0.0,
+    source_flags VARCHAR(64) DEFAULT '',
+    PRIMARY KEY (trade_date, symbol)
+);
+CREATE INDEX IF NOT EXISTS ix_stock_capflow_sym ON stock_capital_flow_daily (symbol, trade_date);
+
+CREATE TABLE IF NOT EXISTS stock_fundamental_risk (
+    as_of_date DATE NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    report_period VARCHAR(16) DEFAULT '',
+    roe_pct DOUBLE,
+    rev_yoy_pct DOUBLE,
+    net_profit_yoy_pct DOUBLE,
+    forecast_type VARCHAR(32) DEFAULT '',
+    forecast_profit_min_pct DOUBLE,
+    forecast_profit_max_pct DOUBLE,
+    next_disclosure_date DATE,
+    holder_num INTEGER,
+    holder_num_chg_pct DOUBLE,
+    is_st_official BOOLEAN DEFAULT FALSE,
+    is_suspended BOOLEAN DEFAULT FALSE,
+    major_risk_flag BOOLEAN DEFAULT FALSE,
+    risk_tags_json VARCHAR DEFAULT '[]',
+    PRIMARY KEY (as_of_date, symbol)
+);
+CREATE INDEX IF NOT EXISTS ix_stock_fund_risk_sym ON stock_fundamental_risk (symbol, as_of_date);
+
+CREATE TABLE IF NOT EXISTS sector_member_map (
+    trade_date DATE NOT NULL,
+    level VARCHAR(16) NOT NULL,
+    sector_code VARCHAR(64) NOT NULL,
+    sector_name VARCHAR(128) DEFAULT '',
+    parent_sector_id VARCHAR(32) DEFAULT '',
+    symbol VARCHAR(16) NOT NULL,
+    source VARCHAR(24) DEFAULT '',
+    PRIMARY KEY (trade_date, level, sector_code, symbol)
+);
+CREATE INDEX IF NOT EXISTS ix_sector_member_sym ON sector_member_map (trade_date, symbol, level);
+
+CREATE TABLE IF NOT EXISTS sector_universe_daily (
+    trade_date DATE NOT NULL,
+    level VARCHAR(16) NOT NULL,
+    sector_code VARCHAR(64) NOT NULL,
+    sector_name VARCHAR(128) DEFAULT '',
+    parent_sector_id VARCHAR(32) DEFAULT '',
+    member_count INTEGER DEFAULT 0,
+    adv_count INTEGER DEFAULT 0,
+    red_ratio_pct DOUBLE DEFAULT 0.0,
+    avg_pct DOUBLE DEFAULT 0.0,
+    median_pct DOUBLE DEFAULT 0.0,
+    rs_1d_pct DOUBLE DEFAULT 0.0,
+    rs_5d_pct DOUBLE DEFAULT 0.0,
+    rs_20d_pct DOUBLE DEFAULT 0.0,
+    amount_yi DOUBLE DEFAULT 0.0,
+    vol_ratio_5d DOUBLE DEFAULT 1.0,
+    mkt_amt_share_pct DOUBLE DEFAULT 0.0,
+    mf_net_yi DOUBLE DEFAULT 0.0,
+    mf_net_5d_yi DOUBLE DEFAULT 0.0,
+    etf_net_5d_yi DOUBLE DEFAULT 0.0,
+    zt_cnt INTEGER DEFAULT 0,
+    zt_sub_industries INTEGER DEFAULT 0,
+    catalyst_cnt_72h INTEGER DEFAULT 0,
+    close_idx DOUBLE DEFAULT 1000.0,
+    above_ma10 BOOLEAN DEFAULT FALSE,
+    above_ma20 BOOLEAN DEFAULT FALSE,
+    rank_today INTEGER DEFAULT 999,
+    rank_delta_3d INTEGER DEFAULT 0,
+    resonance_score DOUBLE DEFAULT 0.0,
+    lifecycle_stage VARCHAR(24) DEFAULT 'NEUTRAL',
+    PRIMARY KEY (trade_date, level, sector_code)
+);
+CREATE INDEX IF NOT EXISTS ix_sector_universe_rank ON sector_universe_daily (trade_date, level, resonance_score);

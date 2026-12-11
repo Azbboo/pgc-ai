@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.strategy_arena.evaluators_auction import (
     eval_auction_hunter,
     eval_r03_leader_relay,
@@ -115,8 +116,14 @@ def evaluate_strategy_on_date(
         for p in picks:
             sym = str(p.get("symbol") or "").upper()
             bonus = 0.0
-            for tcode, _tname in sym_themes_today.get(sym, []):
-                tf = tflow_today.get(tcode)
+            for tcode, tname in sym_themes_today.get(sym, []):
+                raw_code = str(tcode).removeprefix("KPL:").removeprefix("IND:")
+                nk = normalize_theme_key(tname)
+                tf = (
+                    tflow_today.get(tcode)
+                    or tflow_today.get(raw_code)
+                    or (tflow_today.get(f"NAME:{nk}") if nk else None)
+                )
                 if tf and bool(tf.get("above_ma10")) and safe_float(tf.get("mf_net_yi"), 0.0) > 0:
                     bonus = max(bonus, 4.0 if safe_float(tf.get("mf_net_yi"), 0.0) >= 5.0 else 2.5)
             if bonus > 0:

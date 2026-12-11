@@ -165,8 +165,9 @@ def _handle_worker_command(
             backfill_cold_start_outcomes(db, max_days=int(cmd.get("days") or 120))
             settle_auction_outcomes(db)
             recompute_calibration_bands(db)
-        elif action == "backfill_120d":
-            days = int(cmd.get("days") or worker_settings.wide_backfill_days)
+        elif action in ("backfill_120d", "backfill_250d"):
+            default_days = 250 if action == "backfill_250d" else worker_settings.wide_backfill_days
+            days = int(cmd.get("days") or default_days)
             run_wide_backfill_once(
                 db,
                 api_settings,

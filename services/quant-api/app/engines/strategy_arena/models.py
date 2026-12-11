@@ -386,6 +386,13 @@ class MarketHistoryBundle:
     auction_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
     fd_frames_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
     seat_winrate_map: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # ADR-007 dual-engine wide-table context (250d QFQ, benchmarks, ETF, capital flow, fundamental risk, unified sectors)
+    benchmark_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    etf_flow_by_date: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    capital_flow_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    fundamental_risk_by_sym: dict[str, dict[str, Any]] = field(default_factory=dict)
+    sector_universe_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    symbol_sectors_by_date: dict[str, dict[str, list[dict[str, Any]]]] = field(default_factory=dict)
 
 
 def derive_emotion_stage_from_pulse(pulse: dict[str, Any] | None, prev_pulse: dict[str, Any] | None = None) -> tuple[str, int]:
@@ -454,12 +461,12 @@ def _compute_symbol_rolling_stats(
     symbol: str,
     date_idx: int,
 ) -> dict[str, Any]:
-    """Compute strictly lookback-only rolling MA5/MA10/MA20/avg_vol5/prev_bar/5d_trend at `date_idx`."""
+    """Compute strictly lookback-only rolling MA5..MA120 / vol / trend / ATR stats at `date_idx`."""
     sym_bars = bundle.bars_by_sym.get(symbol)
     if not sym_bars:
         return {}
-    # Gather up to 21 bars ending at date_idx
-    start = max(0, date_idx - 20)
+    # Gather up to 121 bars ending at date_idx (zero future leakage)
+    start = max(0, date_idx - 120)
     hist: list[tuple[str, dict[str, Any]]] = []
     for i in range(start, date_idx + 1):
         td = bundle.dates[i]
@@ -475,16 +482,36 @@ def _compute_symbol_rolling_stats(
     ma5 = round(sum(closes[-5:]) / max(1, len(closes[-5:])), 2) if closes else safe_float(cur["close"])
     ma10 = round(sum(closes[-10:]) / max(1, len(closes[-10:])), 2) if closes else ma5
     ma20 = round(sum(closes[-20:]) / max(1, len(closes[-20:])), 2) if closes else ma10
+    ma60 = round(sum(closes[-60:]) / max(1, len(closes[-60:])), 2) if len(closes) >= 20 else ma20
+    ma120 = round(sum(closes[-120:]) / max(1, len(closes[-120:])), 2) if len(closes) >= 60 else ma60
 
     prev5_vols = [safe_float(b["vol"]) for b in prev_bars[-5:] if safe_float(b["vol"]) > 0]
     avg_vol5 = sum(prev5_vols) / len(prev5_vols) if len(prev5_vols) >= 2 else 0.0
+    prev20_vols = [safe_float(b["vol"]) for b in prev_bars[-20:] if safe_float(b["vol"]) > 0]
+    avg_vol20 = sum(prev20_vols) / len(prev20_vols) if len(prev20_vols) >= 5 else avg_vol5
     vol_mult_5d = round(safe_div(safe_float(cur["vol"]), avg_vol5, 1.0), 2) if avg_vol5 > 0 else 1.0
 
     prev_bar = prev_bars[-1] if prev_bars else None
     c_now = safe_float(cur["close"])
     c_5ago = safe_float(prev_bars[-5]["close"]) if len(prev_bars) >= 5 else (safe_float(prev_bars[0]["close"]) if prev_bars else c_now)
+    c_20ago = safe_float(prev_bars[-20]["close"]) if len(prev_bars) >= 20 else (safe_float(prev_bars[0]["close"]) if prev_bars else c_now)
+    c_60ago = safe_float(prev_bars[-60]["close"]) if len(prev_bars) >= 60 else (safe_float(prev_bars[0]["close"]) if prev_bars else c_now)
     trend_5d_pct = round(safe_pct_change(c_now, c_5ago, 0.0), 2)
+    ret_20d_pct = round(safe_pct_change(c_now, c_20ago, 0.0), 2)
+    ret_60d_pct = round(safe_pct_change(c_now, c_60ago, 0.0), 2)
     pre_10d_pct = _compute_pre_10d_pct(prev_bars, 0.0)
+    highs_60 = [safe_float(b.get("high"), safe_float(b.get("close"), 0.0)) for _, b in hist[-60:]]
+    high_60d = round(max(highs_60), 2) if highs_60 else round(c_now, 2)
+
+    tr_pcts: list[float] = []
+    for _, b in hist[-14:]:
+        pc = safe_float(b.get("prev_close"), safe_float(b.get("close"), 0.0))
+        hi = safe_float(b.get("high"), pc)
+        lo = safe_float(b.get("low"), pc)
+        if pc > 0:
+            tr = max(hi - lo, abs(hi - pc), abs(lo - pc))
+            tr_pcts.append((tr / pc) * 100.0)
+    atr_14_pct = round(sum(tr_pcts) / len(tr_pcts), 2) if tr_pcts else 0.0
 
     return {
         "trade_date": cur_td,
@@ -495,8 +522,15 @@ def _compute_symbol_rolling_stats(
         "ma5": ma5,
         "ma10": ma10,
         "ma20": ma20,
+        "ma60": ma60,
+        "ma120": ma120,
+        "avg_vol20": round(avg_vol20, 2),
         "vol_mult_5d": vol_mult_5d,
         "trend_5d_pct": trend_5d_pct,
+        "ret_20d_pct": ret_20d_pct,
+        "ret_60d_pct": ret_60d_pct,
+        "high_60d": high_60d,
+        "atr_14_pct": atr_14_pct,
         "pre_10d_pct": pre_10d_pct,
         "bar_depth": len(hist),
     }

@@ -332,17 +332,24 @@ def hydrate_daily_valuation(db: DuckDBClient, adapter: MeoZAdapter, missing_date
                     sym,
                     _mv_to_yi(r.get("circ_mv")),
                     _mv_to_yi(r.get("free_mv")),
+                    _mv_to_yi(r.get("total_mv")),
                     round(safe_float(r.get("turnover_rate"), 0.0), 3),
                     round(safe_float(r.get("turnover_rate_f"), 0.0), 3),
                     round(safe_float(r.get("volume_ratio"), 0.0), 3),
+                    round(safe_float(r.get("pe_ttm") or r.get("pe"), 0.0), 3),
+                    round(safe_float(r.get("pb"), 0.0), 3),
+                    round(safe_float(r.get("ps_ttm") or r.get("ps"), 0.0), 3),
+                    round(safe_float(r.get("dv_ratio") or r.get("dv_ttm"), 0.0), 3),
                 )
             )
         if batch:
             db.executemany(
                 """
                 INSERT OR REPLACE INTO daily_valuation
-                (trade_date, symbol, circ_mv_yi, free_mv_yi, turnover_rate, turnover_rate_f, volume_ratio)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                (trade_date, symbol, circ_mv_yi, free_mv_yi, total_mv_yi,
+                 turnover_rate, turnover_rate_f, volume_ratio,
+                 pe_ttm, pb, ps_ttm, dv_ratio)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 batch,
             )
@@ -490,43 +497,68 @@ def hydrate_theme_daily_flow(
             )
             written += len(batch)
 
-    # Recompute real rolling above_ma10 and real 5D cumulative return from theme_daily_flow history
+    # Recompute synthetic close_idx (when upstream omits `close`), real rolling above_ma10 & 5D cumulative return
     if written > 0 and all_trade_dates:
-        hist_rows = db.fetchall_dicts(
-            """
-            SELECT trade_date, theme_code, close_idx, pct_chg
-            FROM theme_daily_flow
-            ORDER BY theme_code ASC, trade_date ASC
-            """
-        )
-        by_code: dict[str, list[dict[str, Any]]] = {}
-        for hr in hist_rows:
-            by_code.setdefault(str(hr["theme_code"]), []).append(hr)
-        updates: list[tuple[bool, float, Any, str]] = []
-        target_set = set(missing_dates)
-        for tcode, series in by_code.items():
-            for idx, cur in enumerate(series):
-                td_str = str(cur["trade_date"])
-                if td_str not in target_set:
-                    continue
-                window10 = [safe_float(x.get("close_idx"), 0.0) for x in series[max(0, idx - 9) : idx + 1] if safe_float(x.get("close_idx"), 0.0) > 0]
-                cur_c = safe_float(cur.get("close_idx"), 0.0)
-                if cur_c > 0 and len(window10) >= 2:
-                    above_ma10 = cur_c >= (sum(window10) / len(window10))
-                else:
-                    above_ma10 = safe_float(cur.get("pct_chg"), 0.0) >= 0.0
-                win5 = series[max(0, idx - 4) : idx + 1]
-                comp = 1.0
-                for item in win5:
-                    comp *= 1.0 + safe_float(item.get("pct_chg"), 0.0) / 100.0
-                cum_5d = round((comp - 1.0) * 100.0, 2)
-                updates.append((above_ma10, cum_5d, date.fromisoformat(td_str), tcode))
-        if updates:
-            db.executemany(
-                "UPDATE theme_daily_flow SET above_ma10 = ?, cum_5d_pct = ? WHERE trade_date = ? AND theme_code = ?",
-                updates,
-            )
+        recompute_theme_daily_flow_indicators(db, target_dates=missing_dates)
     return written
+
+
+def recompute_theme_daily_flow_indicators(
+    db: DuckDBClient,
+    *,
+    target_dates: list[str] | None = None,
+) -> int:
+    """Synthesize compounded `close_idx` (base=1000) when upstream omits `close`, and recompute true `above_ma10` & `cum_5d_pct`."""
+    if getattr(db, "read_only", False):
+        return 0
+    hist_rows = db.fetchall_dicts(
+        """
+        SELECT trade_date, theme_code, close_idx, pct_chg
+        FROM theme_daily_flow
+        ORDER BY theme_code ASC, trade_date ASC
+        """
+    )
+    if not hist_rows:
+        return 0
+    by_code: dict[str, list[dict[str, Any]]] = {}
+    for hr in hist_rows:
+        by_code.setdefault(str(hr["theme_code"]), []).append(hr)
+    updates: list[tuple[float, bool, float, Any, str]] = []
+    target_set = set(target_dates) if target_dates else None
+    for tcode, series in by_code.items():
+        synth_series: list[float] = []
+        running_idx = 1000.0
+        for item in series:
+            raw_c = safe_float(item.get("close_idx"), 0.0)
+            pct_v = safe_float(item.get("pct_chg"), 0.0)
+            if raw_c > 0.0:
+                running_idx = raw_c
+            else:
+                running_idx = round(max(1.0, running_idx * (1.0 + pct_v / 100.0)), 4)
+            synth_series.append(running_idx)
+
+        for idx, cur in enumerate(series):
+            td_str = str(cur["trade_date"])[:10]
+            if target_set is not None and td_str not in target_set and safe_float(cur.get("close_idx"), 0.0) > 0.0:
+                continue
+            cur_c = synth_series[idx]
+            window10 = synth_series[max(0, idx - 9) : idx + 1]
+            if len(window10) >= 2:
+                above_ma10 = cur_c >= (sum(window10) / len(window10))
+            else:
+                above_ma10 = safe_float(cur.get("pct_chg"), 0.0) >= 0.0
+            win5 = series[max(0, idx - 4) : idx + 1]
+            comp = 1.0
+            for item in win5:
+                comp *= 1.0 + safe_float(item.get("pct_chg"), 0.0) / 100.0
+            cum_5d = round((comp - 1.0) * 100.0, 2)
+            updates.append((cur_c, above_ma10, cum_5d, date.fromisoformat(td_str), tcode))
+    if updates:
+        db.executemany(
+            "UPDATE theme_daily_flow SET close_idx = ?, above_ma10 = ?, cum_5d_pct = ? WHERE trade_date = ? AND theme_code = ?",
+            updates,
+        )
+    return len(updates)
 
 
 def hydrate_theme_kpl_members(db: DuckDBClient, adapter: MeoZAdapter, latest_td: str) -> int:

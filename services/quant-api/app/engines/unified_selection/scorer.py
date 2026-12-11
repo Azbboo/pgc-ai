@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.unified_selection.models import Layer2ObjectiveBreakdown, Layer3OverlaySummary
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -40,11 +41,29 @@ def compute_layer2_objective(
         if sym_themes_map is not None:
             t_pairs = sym_themes_map.get(sym, [])
         else:
+            t_pairs = []
+            seen_t: set[tuple[str, str]] = set()
+            for mr in db.fetchall_dicts(
+                """
+                SELECT sector_code, sector_name
+                FROM sector_member_map
+                WHERE trade_date = ? AND UPPER(symbol) = ? AND level IN ('CONCEPT', 'INDUSTRY')
+                """,
+                [trade_date, sym],
+            ):
+                pair = (str(mr["sector_code"]), str(mr.get("sector_name") or mr["sector_code"]))
+                if pair not in seen_t:
+                    seen_t.add(pair)
+                    t_pairs.append(pair)
             kpl_rows = db.fetchall_dicts(
                 "SELECT theme_code, theme_name FROM theme_kpl_members WHERE trade_date = ? AND UPPER(symbol) = ?",
                 [trade_date, sym],
             )
-            t_pairs = [(str(r["theme_code"]), str(r.get("theme_name") or r["theme_code"])) for r in kpl_rows]
+            for r in kpl_rows:
+                pair = (str(r["theme_code"]), str(r.get("theme_name") or r["theme_code"]))
+                if pair not in seen_t:
+                    seen_t.add(pair)
+                    t_pairs.append(pair)
             if not t_pairs:
                 mem_rows = db.fetchall_dicts(
                     "SELECT theme_symbol, symbols_json FROM theme_members_cache WHERE trade_date = ?",
@@ -62,14 +81,26 @@ def compute_layer2_objective(
                 "SELECT theme_code, theme_name, above_ma10, mf_net_yi FROM theme_daily_flow WHERE trade_date = ?",
                 [trade_date],
             )
-            tf_map = {str(r["theme_code"]): r for r in tf_rows}
+            tf_map: dict[str, dict[str, Any]] = {}
+            for r in tf_rows:
+                tf_map[str(r["theme_code"])] = r
+                nk = normalize_theme_key(str(r.get("theme_name") or ""))
+                if nk:
+                    tf_map.setdefault(f"NAME:{nk}", r)
         else:
-            tf_map = theme_flow_map or {}
+            tf_map = dict(theme_flow_map or {})
+            for r in list(tf_map.values()):
+                if isinstance(r, dict):
+                    nk = normalize_theme_key(str(r.get("theme_name") or ""))
+                    if nk:
+                        tf_map.setdefault(f"NAME:{nk}", r)
 
         best_bonus = 0.0
         has_weak_only = False
         for tcode, tname in t_pairs:
-            tf = tf_map.get(tcode)
+            raw_code = tcode.removeprefix("KPL:").removeprefix("IND:")
+            nk = normalize_theme_key(tname)
+            tf = tf_map.get(tcode) or tf_map.get(raw_code) or (tf_map.get(f"NAME:{nk}") if nk else None)
             if not tf:
                 continue
             above_ma10 = bool(tf.get("above_ma10"))

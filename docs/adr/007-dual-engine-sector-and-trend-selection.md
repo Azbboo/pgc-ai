@@ -1,6 +1,6 @@
 # ADR-007 · 双引擎板块发现（短线情绪 + 趋势轮动）与 250 日复权选股数据底座架构决策
 
-- **状态**：已定稿（完成 `/grill-me` 9 项设计树拍板）· **待审批 Phase 1 Schema DDL 后开工**
+- **状态**：Phase 1 已在 `feat/dual-engine` 完成编码与全门禁验证 · 待启动 Phase 2（双引擎板块发现与前端透出）
 - **日期**：2026-12-11
 - **适用范围**：`services/quant-api`、`services/quant-worker`、`apps/web`、`packages/api-contract`、`sql/schema.sql`（**美股 `/us/*` 与 `pgc_us_options.duckdb` 保持零侵入物理隔离**）
 - **前置依赖**：

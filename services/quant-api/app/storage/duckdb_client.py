@@ -124,6 +124,35 @@ class DuckDBClient:
             self._migrate_legacy_user_watchlists_pk()
             self._migrate_ai_usage_events_metering_cols()
             self._migrate_research_pool_lifecycle_cols()
+            self._migrate_adr007_dual_engine_cols()
+
+    def _migrate_adr007_dual_engine_cols(self) -> None:
+        """Idempotently add ADR-007 QFQ, complete valuation, horizon & dual-track columns on existing DuckDB files."""
+        if self.read_only:
+            return
+        stmts = (
+            "ALTER TABLE screener_daily_snapshot ADD COLUMN IF NOT EXISTS adj_factor DOUBLE DEFAULT 1.0",
+            "ALTER TABLE daily_valuation ADD COLUMN IF NOT EXISTS total_mv_yi DOUBLE DEFAULT 0.0",
+            "ALTER TABLE daily_valuation ADD COLUMN IF NOT EXISTS pe_ttm DOUBLE DEFAULT 0.0",
+            "ALTER TABLE daily_valuation ADD COLUMN IF NOT EXISTS pb DOUBLE DEFAULT 0.0",
+            "ALTER TABLE daily_valuation ADD COLUMN IF NOT EXISTS ps_ttm DOUBLE DEFAULT 0.0",
+            "ALTER TABLE daily_valuation ADD COLUMN IF NOT EXISTS dv_ratio DOUBLE DEFAULT 0.0",
+            "ALTER TABLE strategy_pick_outcomes ADD COLUMN IF NOT EXISTS t10_max_pct DOUBLE",
+            "ALTER TABLE strategy_pick_outcomes ADD COLUMN IF NOT EXISTS t10_close_pct DOUBLE",
+            "ALTER TABLE strategy_pick_outcomes ADD COLUMN IF NOT EXISTS t20_max_pct DOUBLE",
+            "ALTER TABLE strategy_pick_outcomes ADD COLUMN IF NOT EXISTS t20_close_pct DOUBLE",
+            "ALTER TABLE strategy_pick_outcomes ADD COLUMN IF NOT EXISTS max_dd_20d_pct DOUBLE",
+            "ALTER TABLE strategy_pick_outcomes ADD COLUMN IF NOT EXISTS split_trail_ret_pct DOUBLE",
+            "ALTER TABLE strategy_pick_outcomes ADD COLUMN IF NOT EXISTS exit_reason VARCHAR(32) DEFAULT ''",
+            "ALTER TABLE strategy_versions ADD COLUMN IF NOT EXISTS strategy_track VARCHAR(16) DEFAULT 'SHORT_TERM'",
+            "ALTER TABLE strategy_evolution_proposals ADD COLUMN IF NOT EXISTS strategy_track VARCHAR(16) DEFAULT 'SHORT_TERM'",
+            "ALTER TABLE strategy_evolution_proposals ADD COLUMN IF NOT EXISTS eval_horizon VARCHAR(16) DEFAULT 'T1_T3'",
+        )
+        for stmt in stmts:
+            try:
+                self._conn.execute(stmt)
+            except Exception as exc:
+                logger.warning("DuckDB ADR-007 column migration skipped (%s): %s", stmt, exc)
 
     def _migrate_ai_usage_events_metering_cols(self) -> None:
         """Idempotently add token, credits & cost metering columns to existing DuckDB databases."""
