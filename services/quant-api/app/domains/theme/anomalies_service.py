@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.domains.sector.radar_service import get_dual_engine_sector_board
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -69,39 +70,61 @@ def get_theme_anomalies_payload(
             series_map[tid] = {"theme_id": tid, "theme_name": str(r["theme_name"]), "points": []}
         series_map[tid]["points"].append(round(safe_float(r["gain_pct"], 0.0), 2))
 
-    if kind == "ALL":
-        ev_rows = db.fetchall_dicts(
+    # Prefer real four-dimensional sector resonance pulses when `screener_daily_snapshot` has real data
+    live_snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
+    real_pulses: list[dict[str, Any]] = []
+    if live_snap_td:
+        target_pulse_td = (trade_date or "").strip() or str(live_snap_td)[:10]
+        try:
+            super_board = get_dual_engine_sector_board(db, level="SUPER", trade_date=target_pulse_td, limit=12)
+            ind_board = get_dual_engine_sector_board(db, level="INDUSTRY", trade_date=target_pulse_td, limit=8)
+            combined = list(super_board.get("sector_pulses") or []) + list(ind_board.get("sector_pulses") or [])[:4]
+            if combined:
+                real_pulses = combined
+                resolved_td = str(super_board.get("trade_date") or target_pulse_td)
+        except Exception:
+            real_pulses = []
+
+    if real_pulses:
+        kpi_counts: dict[str, int] = {}
+        for p in real_pulses:
+            k = str(p.get("anomaly_kind") or "ROTATION")
+            kpi_counts[k] = kpi_counts.get(k, 0) + 1
+        ev_rows = real_pulses if kind == "ALL" else [p for p in real_pulses if p.get("anomaly_kind") == kind]
+    else:
+        if kind == "ALL":
+            ev_rows = db.fetchall_dicts(
+                """
+                SELECT event_id, event_time, theme_id, sector_name, anomaly_kind,
+                       sector_gain_pct, zt_count, igniter_symbol, headline, detail_note, source_url
+                FROM sector_anomalies
+                WHERE trade_date = ?
+                ORDER BY event_time DESC, event_id DESC
+                """,
+                [resolved_td],
+            )
+        else:
+            ev_rows = db.fetchall_dicts(
+                """
+                SELECT event_id, event_time, theme_id, sector_name, anomaly_kind,
+                       sector_gain_pct, zt_count, igniter_symbol, headline, detail_note, source_url
+                FROM sector_anomalies
+                WHERE trade_date = ? AND anomaly_kind = ?
+                ORDER BY event_time DESC, event_id DESC
+                """,
+                [resolved_td, kind],
+            )
+
+        all_ev_counts = db.fetchall_dicts(
             """
-            SELECT event_id, event_time, theme_id, sector_name, anomaly_kind,
-                   sector_gain_pct, zt_count, igniter_symbol, headline, detail_note, source_url
+            SELECT anomaly_kind, COUNT(*) AS cnt
             FROM sector_anomalies
             WHERE trade_date = ?
-            ORDER BY event_time DESC, event_id DESC
+            GROUP BY anomaly_kind
             """,
             [resolved_td],
         )
-    else:
-        ev_rows = db.fetchall_dicts(
-            """
-            SELECT event_id, event_time, theme_id, sector_name, anomaly_kind,
-                   sector_gain_pct, zt_count, igniter_symbol, headline, detail_note, source_url
-            FROM sector_anomalies
-            WHERE trade_date = ? AND anomaly_kind = ?
-            ORDER BY event_time DESC, event_id DESC
-            """,
-            [resolved_td, kind],
-        )
-
-    all_ev_counts = db.fetchall_dicts(
-        """
-        SELECT anomaly_kind, COUNT(*) AS cnt
-        FROM sector_anomalies
-        WHERE trade_date = ?
-        GROUP BY anomaly_kind
-        """,
-        [resolved_td],
-    )
-    kpi_counts = {str(r["anomaly_kind"]): int(r["cnt"]) for r in all_ev_counts}
+        kpi_counts = {str(r["anomaly_kind"]): int(r["cnt"]) for r in all_ev_counts}
 
     anatomy_rows = db.fetchall_dicts(
         """
@@ -194,13 +217,14 @@ def get_theme_anomalies_payload(
             )
 
     top_inflow = max(themes_anatomy, key=lambda x: x["net_inflow_yi"]) if themes_anatomy else None
+    fallback_top_theme = str(real_pulses[0]["sector_name"]) if real_pulses else "市场轮动"
     return {
         "trade_date": resolved_td,
         "summary_kpis": {
             "ignite_count": kpi_counts.get("IGNITE", 0),
             "bleed_count": kpi_counts.get("BLEED", 0),
             "laggard_count": kpi_counts.get("LAGGARD", 0),
-            "top_inflow_theme": top_inflow["theme_name"] if top_inflow else "芯片半导体",
+            "top_inflow_theme": top_inflow["theme_name"] if top_inflow else fallback_top_theme,
             "top_inflow_yi": top_inflow["net_inflow_yi"] if top_inflow else 0.0,
         },
         "intraday_series": {

@@ -60,6 +60,13 @@ def apply_dynamic_qfq_to_bars(
     return adjusted_syms
 
 
+def _safe_fetchall(db: DuckDBClient, sql: str, params: list[Any]) -> list[dict[str, Any]]:
+    try:
+        return db.fetchall_dicts(sql, params)
+    except Exception:
+        return []
+
+
 def load_adr007_bundle_extras(
     db: DuckDBClient,
     min_td: str,
@@ -67,7 +74,8 @@ def load_adr007_bundle_extras(
 ) -> dict[str, Any]:
     """Load ADR-007 wide tables (benchmarks, ETF flow, capital flow, fundamental risk, unified sectors)."""
     benchmark_by_date: dict[str, dict[str, dict[str, Any]]] = {}
-    for r in db.fetchall_dicts(
+    for r in _safe_fetchall(
+        db,
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
                close, pct_chg, amount_yi, ma10, ma20, ma60
@@ -79,7 +87,8 @@ def load_adr007_bundle_extras(
         benchmark_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
 
     etf_flow_by_date: dict[str, list[dict[str, Any]]] = {}
-    for r in db.fetchall_dicts(
+    for r in _safe_fetchall(
+        db,
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(etf_symbol) AS etf_symbol,
                etf_name, super_sector_id, sub_sector_name,
@@ -92,7 +101,8 @@ def load_adr007_bundle_extras(
         etf_flow_by_date.setdefault(str(r["td"])[:10], []).append(r)
 
     capital_flow_by_date: dict[str, dict[str, dict[str, Any]]] = {}
-    for r in db.fetchall_dicts(
+    for r in _safe_fetchall(
+        db,
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
                main_net_yi, super_large_net_yi, large_net_yi, main_net_pct,
@@ -106,7 +116,8 @@ def load_adr007_bundle_extras(
         capital_flow_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
 
     fundamental_risk_by_sym: dict[str, dict[str, Any]] = {}
-    for r in db.fetchall_dicts(
+    for r in _safe_fetchall(
+        db,
         """
         SELECT UPPER(symbol) AS symbol, report_period, roe_pct, rev_yoy_pct, net_profit_yoy_pct,
                forecast_type, forecast_profit_min_pct, forecast_profit_max_pct,
@@ -131,7 +142,8 @@ def load_adr007_bundle_extras(
         fundamental_risk_by_sym[str(r["symbol"]).upper()] = item
 
     sector_universe_by_date: dict[str, dict[str, dict[str, Any]]] = {}
-    for r in db.fetchall_dicts(
+    for r in _safe_fetchall(
+        db,
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, level, sector_code, sector_name,
                parent_sector_id, member_count, adv_count, red_ratio_pct, avg_pct,
@@ -151,7 +163,8 @@ def load_adr007_bundle_extras(
         bucket.setdefault(str(r["sector_code"]), r)
 
     symbol_sectors_by_date: dict[str, dict[str, list[dict[str, Any]]]] = {}
-    for r in db.fetchall_dicts(
+    for r in _safe_fetchall(
+        db,
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, level, sector_code, sector_name,
                parent_sector_id, UPPER(symbol) AS symbol, source

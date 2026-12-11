@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Flame, Gavel, RefreshCw, Star, Target, TrendingUp, X } from "lucide-react";
+import { Compass, Flame, Gavel, RefreshCw, Star, Target, TrendingUp, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { callAuctionApi } from "@/lib/callAuctionApi";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
@@ -21,6 +21,7 @@ import {
   isCnAuctionWindow,
   LeftAuctionList,
 } from "./LeftAuctionList";
+import { LeftMainlineTab } from "./LeftMainlineTab";
 
 export function LeftWatchlistPane() {
   const leftTab = useTerminalStore((s) => s.leftTab);
@@ -203,8 +204,8 @@ export function LeftWatchlistPane() {
 
   return (
     <aside className="flex h-full w-full shrink-0 flex-col border-b border-hairline bg-rail lg:border-b-0 lg:border-r">
-      {/* Compact 5-Tab Header (自选 / 作战 / 强势 / 竞价 / 人气) */}
-      <div className="grid grid-cols-5 border-b border-hairline text-[11px]">
+      {/* Compact 6-Tab Header (自选 / 作战 / 主线 / 强势 / 竞价 / 人气) */}
+      <div className="grid grid-cols-6 border-b border-hairline text-[10.5px]">
         <button
           type="button"
           onClick={() => setLeftTab("watchlist")}
@@ -214,7 +215,7 @@ export function LeftWatchlistPane() {
               : "text-ink2 hover:text-ink1"
           }`}
         >
-          <Star className="h-3 w-3 text-gold" />
+          <Star className="h-2.5 w-2.5 text-gold" />
           自选
         </button>
         <button
@@ -226,13 +227,25 @@ export function LeftWatchlistPane() {
               : "text-ink2 hover:text-ink1"
           }`}
         >
-          <Target className="h-3 w-3 text-gold" />
+          <Target className="h-2.5 w-2.5 text-gold" />
           作战
           {researchPool.length > 0 && (
-            <span className="font-mono-num rounded-full bg-gold/20 px-1 text-[8.5px] font-bold text-gold">
+            <span className="font-mono-num rounded-full bg-gold/20 px-1 text-[8px] font-bold text-gold">
               {researchPool.length}
             </span>
           )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setLeftTab("mainline")}
+          className={`flex items-center justify-center gap-0.5 py-2 font-medium transition-colors ${
+            leftTab === "mainline"
+              ? "border-b-2 border-up text-ink1 font-bold"
+              : "text-ink2 hover:text-ink1"
+          }`}
+        >
+          <Compass className="h-2.5 w-2.5 text-up" />
+          主线
         </button>
         <button
           type="button"
@@ -271,6 +284,8 @@ export function LeftWatchlistPane() {
           人气
         </button>
       </div>
+
+      {leftTab === "mainline" && <LeftMainlineTab />}
 
       {/* Hot Rank Source Filter Pills */}
       {leftTab === "hot" && (
@@ -436,8 +451,10 @@ export function LeftWatchlistPane() {
         </div>
       )}
 
-      {/* Column Header */}
-      <div className="grid grid-cols-12 border-b border-hairline px-2.5 py-1 text-[10px] text-ink2">
+      {leftTab !== "mainline" && (
+        <>
+          {/* Column Header */}
+          <div className="grid grid-cols-12 border-b border-hairline px-2.5 py-1 text-[10px] text-ink2">
         <span className={leftTab === "hot" ? "col-span-7" : "col-span-5"}>
           {leftTab === "hot"
             ? "排名 / 人气标的"
@@ -840,6 +857,8 @@ export function LeftWatchlistPane() {
           })
           ))}
       </div>
+        </>
+      )}
 
       {/* Footer Hint */}
       <div className="border-t border-hairline px-2.5 py-1.5 text-[10px] text-ink2">

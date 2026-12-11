@@ -11,8 +11,10 @@ import type {
 
 /** Board ladder, 5-day evolution & 10-day regulatory anomaly safety space endpoints. */
 export const echelonApi = {
-  echelonBoardLadder: (tradeDate: string) =>
-    request<EchelonResponse>(`/echelon/board-ladder?trade_date=${encodeURIComponent(tradeDate)}`),
+  echelonBoardLadder: (tradeDate: string, sectorSort: "turnover" | "resonance" = "turnover") =>
+    request<EchelonResponse>(
+      `/echelon/board-ladder?trade_date=${encodeURIComponent(tradeDate)}&sector_sort=${encodeURIComponent(sectorSort)}`
+    ),
   echelonSafetySpace: (
     params: {
       trade_date?: string;

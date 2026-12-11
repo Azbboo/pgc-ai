@@ -70,6 +70,8 @@ def screener_volume(
     max_pct: float = Query(default=20.5, ge=-10.0, le=30.5),
     min_amount_yi: float = Query(default=2.0, ge=0.0, le=200.0),
     bullish_only: bool = Query(default=True),
+    sector_code: str = Query(default="", max_length=64),
+    sector_level: str = Query(default="SUPER", pattern="^(SUPER|INDUSTRY|CONCEPT)$"),
     limit: int = Query(default=60, ge=5, le=120),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
@@ -81,6 +83,8 @@ def screener_volume(
         max_pct=max_pct,
         min_amount_yi=min_amount_yi,
         bullish_only=bullish_only,
+        sector_code=sector_code,
+        sector_level=sector_level,
         limit=limit,
     )
 

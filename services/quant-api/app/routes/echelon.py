@@ -29,9 +29,10 @@ class SafetySimulateRequest(BaseModel):
 @router.get("/board-ladder")
 def get_board_ladder(
     trade_date: str = Query(..., description="ISO date YYYY-MM-DD"),
+    sector_sort: Literal["turnover", "resonance"] = Query(default="turnover"),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return get_board_ladder_payload(db, trade_date)
+    return get_board_ladder_payload(db, trade_date, sector_sort=sector_sort)
 
 
 @router.get("/safety-space")

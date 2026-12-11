@@ -7,6 +7,7 @@ from typing import Any
 from app.domains.screener.snapshot_service import (
     ensure_screener_window,
 )
+from app.domains.sector.radar_service import get_sector_constituents
 from app.engines.unified_selection import evaluate_unified_batch
 from app.services.market_data_service import ensure_starter_directory, fmt_hhmm
 from app.storage.duckdb_client import DuckDBClient
@@ -59,6 +60,8 @@ def scan_volume_breakout(
     max_pct: float = 20.5,
     min_amount_yi: float = 2.0,
     bullish_only: bool = True,
+    sector_code: str = "",
+    sector_level: str = "SUPER",
     limit: int = 60,
 ) -> dict[str, Any]:
     """Screen full A-share market for mild-volume breakout stocks (真实全市场温和放量启动)."""
@@ -165,10 +168,17 @@ def scan_volume_breakout(
         )
 
     items = _enrich_items_with_unified(db, items, trade_date=latest_str, default_score=68.0)
+    clean_sec = str(sector_code or "").strip()
+    if clean_sec:
+        sec_info = get_sector_constituents(db, clean_sec, level=sector_level, trade_date=latest_str, limit=100)
+        allowed_syms = {str(x["symbol"]).upper() for x in (sec_info.get("items") or [])}
+        if allowed_syms:
+            items = [it for it in items if str(it.get("symbol") or "").upper() in allowed_syms]
     return {
         "trade_date": latest_str,
         "total_scanned": total_scanned,
         "matched": len(items),
+        "sector_code": clean_sec,
         "items": items,
     }
 

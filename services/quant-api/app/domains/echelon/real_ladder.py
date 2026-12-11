@@ -4,13 +4,19 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.domains.sector.radar_service import get_dual_engine_sector_board
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.services.market_data_service import fmt_hhmm
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
 
-def build_real_board_ladder(db: DuckDBClient, req_date: str) -> dict[str, Any]:
+def build_real_board_ladder(
+    db: DuckDBClient,
+    req_date: str,
+    *,
+    sector_sort: str = "turnover",
+) -> dict[str, Any]:
     """Build board ladder, 5-day evolution, capital flow & sector map from limit_pool_history + screener_daily_snapshot."""
     avail_dates = [
         str(r["trade_date"])
@@ -107,15 +113,17 @@ def build_real_board_ladder(db: DuckDBClient, req_date: str) -> dict[str, Any]:
     ladder_tiers = [{"tier_label": k, "stocks": v} for k, v in tiers_map.items()]
     evo_dates = sorted([d for d in avail_dates if d <= target_td])[-5:]
     evo_matrix = _build_real_evo_matrix(db, evo_dates)
-    sankey, treemap_children = _build_real_flow_and_treemap(db, target_td)
+    sankey, treemap_children = _build_real_flow_and_treemap(db, target_td, sector_sort=sector_sort)
+    treemap_title = "全市场板块共振热力版图" if sector_sort == "resonance" else "全市场热门行业成交版图"
 
     return {
         "trade_date": target_td,
+        "sector_sort": sector_sort,
         "ladder_tiers": ladder_tiers,
         "evo_dates": [{"iso": d, "mmdd": d[5:]} for d in evo_dates],
         "evo_matrix": evo_matrix,
         "sankey": sankey,
-        "treemap": {"name": "全市场热门行业成交版图", "children": treemap_children},
+        "treemap": {"name": treemap_title, "children": treemap_children},
     }
 
 
@@ -184,25 +192,43 @@ def _build_real_evo_matrix(db: DuckDBClient, evo_dates: list[str]) -> list[dict[
 def _build_real_flow_and_treemap(
     db: DuckDBClient,
     target_td: str,
+    *,
+    sector_sort: str = "turnover",
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    ind_rows = db.fetchall_dicts(
-        """
-        SELECT COALESCE(d.industry, '其他') AS ind,
-               COUNT(*) AS stock_cnt,
-               SUM(s.amount_yi) AS total_amt,
-               AVG(s.pct_chg) AS avg_pct
-        FROM screener_daily_snapshot s
-        LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(s.symbol)
-        WHERE s.trade_date = ?
-          AND d.industry IS NOT NULL AND d.industry != ''
-          AND UPPER(s.name) NOT LIKE '%ST%'
-        GROUP BY ind
-        HAVING COUNT(*) >= 5
-        ORDER BY total_amt DESC
-        LIMIT 8
-        """,
-        [target_td],
-    )
+    ind_rows: list[dict[str, Any]] = []
+    if sector_sort == "resonance":
+        try:
+            res_board = get_dual_engine_sector_board(db, level="INDUSTRY", trade_date=target_td, sort_by="resonance", limit=8)
+            for s in res_board.get("sectors") or []:
+                ind_rows.append(
+                    {
+                        "ind": str(s["sector_name"]),
+                        "stock_cnt": int(s.get("member_count") or 0),
+                        "total_amt": safe_float(s.get("amount_yi"), 10.0),
+                        "avg_pct": safe_float(s.get("avg_pct"), 0.0),
+                    }
+                )
+        except Exception:
+            ind_rows = []
+    if not ind_rows:
+        ind_rows = db.fetchall_dicts(
+            """
+            SELECT COALESCE(d.industry, '其他') AS ind,
+                   COUNT(*) AS stock_cnt,
+                   SUM(s.amount_yi) AS total_amt,
+                   AVG(s.pct_chg) AS avg_pct
+            FROM screener_daily_snapshot s
+            LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(s.symbol)
+            WHERE s.trade_date = ?
+              AND d.industry IS NOT NULL AND d.industry != ''
+              AND UPPER(s.name) NOT LIKE '%ST%'
+            GROUP BY ind
+            HAVING COUNT(*) >= 5
+            ORDER BY total_amt DESC
+            LIMIT 8
+            """,
+            [target_td],
+        )
 
     zt_amt_by_ind = {
         str(r["ind"]): safe_float(r.get("zt_amt"), 0.0)

@@ -29,6 +29,7 @@ import { ThemeConstituentsTable } from "./ThemeConstituentsTable";
 import { ThemeQuadrantChart } from "./ThemeQuadrantChart";
 import { ThemeRadarListPane, type ThemeSortKey } from "./ThemeRadarListPane";
 import { ThemeRadarRightPane } from "./ThemeRadarRightPane";
+import { TrendRotationRadarView } from "./TrendRotationRadarView";
 
 Chart.register(
   LineController,
@@ -59,6 +60,7 @@ export function ThemeRadarWorkstation() {
   const pushToast = useTerminalStore((s) => s.pushToast);
   const openGuestAuthGate = useGuestAuthGate();
 
+  const [radarEngineMode, setRadarEngineMode] = useState<"trend" | "short">("trend");
   const [sortBy, setSortBy] = useState<ThemeSortKey>("strength");
   const [searchQ, setSearchQ] = useState("");
   const [board, setBoard] = useState<ThemeRadarBoardPayload | null>(null);
@@ -288,8 +290,32 @@ export function ThemeRadarWorkstation() {
           )}
           <span className="flex items-center gap-1.5 font-bold text-ink1">
             <Flame className="h-4 w-4 text-up" />
-            全市场题材风口实盘监控
+            全市场主线与题材雷达
           </span>
+          <div className="flex items-center gap-0.5 rounded bg-subtle p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setRadarEngineMode("trend")}
+              className={`rounded px-2 py-0.5 font-semibold transition-colors ${
+                radarEngineMode === "trend"
+                  ? "bg-panel text-up shadow-sm"
+                  : "text-ink2 hover:text-ink1"
+              }`}
+            >
+              趋势轮动·大类主线
+            </button>
+            <button
+              type="button"
+              onClick={() => setRadarEngineMode("short")}
+              className={`rounded px-2 py-0.5 font-semibold transition-colors ${
+                radarEngineMode === "short"
+                  ? "bg-panel text-optic shadow-sm"
+                  : "text-ink2 hover:text-ink1"
+              }`}
+            >
+              短线风口·盘中强弱
+            </button>
+          </div>
           {board?.trade_date && (
             <span className="font-mono-num text-[11px] text-ink2">{board.trade_date}</span>
           )}
@@ -332,6 +358,9 @@ export function ThemeRadarWorkstation() {
         </button>
       </div>
 
+      {radarEngineMode === "trend" ? (
+        <TrendRotationRadarView onQuickPool={handleQuickPool} />
+      ) : (
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
         <ThemeRadarListPane
           themes={board?.themes ?? []}
@@ -447,6 +476,7 @@ export function ThemeRadarWorkstation() {
           onQuickPool={(sym, nm) => void handleQuickPool(sym, nm)}
         />
       </div>
+      )}
     </div>
   );
 }

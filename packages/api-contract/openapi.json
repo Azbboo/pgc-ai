@@ -12376,6 +12376,20 @@
               "title": "Trade Date",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "sector_sort",
+            "required": false,
+            "schema": {
+              "default": "turnover",
+              "enum": [
+                "turnover",
+                "resonance"
+              ],
+              "title": "Sector Sort",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -16948,6 +16962,28 @@
           },
           {
             "in": "query",
+            "name": "sector_code",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Sector Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sector_level",
+            "required": false,
+            "schema": {
+              "default": "SUPER",
+              "pattern": "^(SUPER|INDUSTRY|CONCEPT)$",
+              "title": "Sector Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -17750,6 +17786,200 @@
           }
         },
         "summary": "Get Theme Anomalies",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/v1/themes/resonance": {
+      "get": {
+        "operationId": "get_theme_resonance_board_api_v1_themes_resonance_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "default": "SUPER",
+              "pattern": "^(SUPER|INDUSTRY|CONCEPT)$",
+              "title": "Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "resonance",
+              "pattern": "^(resonance|rs_5d|red_ratio|vol_ratio|amount)$",
+              "title": "Sort By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stage",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "pattern": "^(ALL|EMERGING|FERMENTING|CROWDED|NEUTRAL)$",
+              "title": "Stage",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date YYYY-MM-DD",
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date YYYY-MM-DD",
+              "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 80,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Theme Resonance Board Api V1 Themes Resonance Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Theme Resonance Board",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
+    "/api/v1/themes/resonance/{sector_code}/members": {
+      "get": {
+        "operationId": "get_theme_resonance_members_api_v1_themes_resonance__sector_code__members_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sector_code",
+            "required": true,
+            "schema": {
+              "title": "Sector Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "default": "SUPER",
+              "pattern": "^(SUPER|INDUSTRY|CONCEPT)$",
+              "title": "Level",
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date YYYY-MM-DD",
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date YYYY-MM-DD",
+              "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 40,
+              "maximum": 100,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Theme Resonance Members Api V1 Themes Resonance  Sector Code  Members Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Theme Resonance Members",
         "tags": [
           "themes"
         ]

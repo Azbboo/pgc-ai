@@ -2261,6 +2261,18 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/themes/resonance": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/themes/resonance/{sector_code}/members": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
   "/api/v1/trading-agent/atlas-overlays": {
     get: {
       requestBody: never;

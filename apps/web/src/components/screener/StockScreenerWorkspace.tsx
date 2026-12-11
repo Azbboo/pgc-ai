@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Activity,
   LayoutGrid,
@@ -21,6 +22,11 @@ import { api } from "@/lib/api";
 import { fmtPrice } from "@/lib/formatters";
 import { isAshareIntradayWindow } from "@/lib/klineHelpers";
 import { kolApi } from "@/lib/kolApi";
+import {
+  sectorResonanceApi,
+  type SectorConstituentsPayload,
+  type SectorLevelKey,
+} from "@/lib/sectorResonanceApi";
 import { persistSopPicks } from "@/lib/sopSync";
 import {
   useAuthStore,
@@ -39,6 +45,7 @@ import { FirstBoardLiveStrip } from "./FirstBoardLiveStrip";
 import { ResearchPoolSidebar } from "./ResearchPoolSidebar";
 import { ScreenerQuadrantChart } from "./ScreenerQuadrantChart";
 import { ScreenerResultsTable, type ScreenerSortCol } from "./ScreenerResultsTable";
+import { SectorDrilldownBar } from "./SectorDrilldownBar";
 import { StrategyBriefBar } from "./StrategyBriefBar";
 import { StrategyNavSidebar } from "./StrategyNavSidebar";
 import { StrategyPlaybookDrawer } from "./StrategyPlaybookDrawer";
@@ -62,6 +69,7 @@ function isMorningAuctionFocusWindow(): boolean {
 }
 
 export function StockScreenerWorkspace() {
+  const router = useRouter();
   const accessToken = useAuthStore((s) => s.accessToken);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const selectStock = useTerminalStore((s) => s.selectStock);
@@ -116,6 +124,52 @@ export function StockScreenerWorkspace() {
   const [auditingPool, setAuditingPool] = useState(false);
   const [sortCol, setSortCol] = useState<ScreenerSortCol>("score");
   const [sortAsc, setSortAsc] = useState(false);
+
+  const [drillSector, setDrillSector] = useState<{ code: string; level: SectorLevelKey } | null>(null);
+  const [drillPayload, setDrillPayload] = useState<SectorConstituentsPayload | null>(null);
+  const [drillLoading, setDrillLoading] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const sec = sp.get("sector")?.trim();
+    const lv = (sp.get("level")?.trim().toUpperCase() || "SUPER") as SectorLevelKey;
+    if (sec) {
+      const validLevel: SectorLevelKey =
+        lv === "INDUSTRY" || lv === "CONCEPT" || lv === "SUPER" ? lv : "SUPER";
+      setDrillSector({ code: sec, level: validLevel });
+      setMode("radar");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!drillSector) {
+      setDrillPayload(null);
+      return;
+    }
+    let cancelled = false;
+    setDrillLoading(true);
+    sectorResonanceApi
+      .getMembers(drillSector.code, { level: drillSector.level, limit: 100 })
+      .then((res) => {
+        if (!cancelled) setDrillPayload(res);
+      })
+      .catch(() => {
+        if (!cancelled) setDrillPayload(null);
+      })
+      .finally(() => {
+        if (!cancelled) setDrillLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drillSector]);
+
+  const handleClearDrillSector = useCallback(() => {
+    setDrillSector(null);
+    setDrillPayload(null);
+    router.replace("/screener");
+  }, [router]);
 
   const toggleSortCol = (col: ScreenerSortCol) => {
     if (sortCol === col) {
@@ -397,16 +451,24 @@ export function StockScreenerWorkspace() {
 
   const inPoolSet = new Set(researchPool.map((p) => p.symbol));
 
+  const drillSymbolSet = useMemo(() => {
+    if (!drillPayload || drillPayload.items.length === 0) return null;
+    return new Set(drillPayload.items.map((x) => x.symbol.toUpperCase()));
+  }, [drillPayload]);
+
   const items = useMemo(() => {
     const raw = arena?.items ?? [];
-    const copy = [...raw];
+    const filtered = drillSymbolSet
+      ? raw.filter((x) => drillSymbolSet.has(x.symbol.toUpperCase()))
+      : raw;
+    const copy = [...filtered];
     copy.sort((a, b) => {
       const va = a[sortCol] ?? 0;
       const vb = b[sortCol] ?? 0;
       return sortAsc ? va - vb : vb - va;
     });
     return copy;
-  }, [arena?.items, sortCol, sortAsc]);
+  }, [arena?.items, drillSymbolSet, sortCol, sortAsc]);
 
   const arenaQueue: QuickViewQueueContext = {
     title: arena?.selected_strategy.name || "策略选股",
@@ -616,6 +678,21 @@ export function StockScreenerWorkspace() {
                     onSelectStock={(sym) => selectStock(sym, true, arenaQueue)}
                   />
                 </div>
+              )}
+
+              {drillSector && (
+                <SectorDrilldownBar
+                  payload={drillPayload}
+                  loading={drillLoading}
+                  strategyMatchCount={items.length}
+                  inPoolSet={inPoolSet}
+                  analyzing={analyzing}
+                  onClear={handleClearDrillSector}
+                  onSelectStock={(sym, q) => selectStock(sym, true, q)}
+                  onAddBattlePlan={(syms, label) =>
+                    void handleAddToBattlePlan(syms, label, `sector:${drillSector.code}`)
+                  }
+                />
               )}
 
               {arena && arena.emotion.stage_blocked && selectionId !== "resonance" && (

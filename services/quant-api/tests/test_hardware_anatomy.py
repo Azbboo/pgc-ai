@@ -39,13 +39,15 @@ def test_resolve_track_key_matches_all_twenty_panoramic_tracks() -> None:
     assert resolve_track_key("稳定币") == "stablecoin_crossborder_pay"
     assert resolve_track_key("抗量子密码") == "post_quantum_crypto"
     assert resolve_track_key("密码学") == "post_quantum_crypto"
+    assert resolve_track_key("大消费") == "domestic_consumer"
+    assert resolve_track_key("红利防御") == "dividend_defensive"
     assert resolve_track_key("ai_compute_rack") == "ai_compute_rack"
-    assert len(ANATOMY_TRACK_SPECS) == 21
+    assert len(ANATOMY_TRACK_SPECS) == 23
     kinds = {t.kind for t in ANATOMY_TRACK_SPECS}
     assert kinds == {"hardware_3d", "geo_map", "macro_flow"}
     assert sum(1 for t in ANATOMY_TRACK_SPECS if t.kind == "hardware_3d") == 11
     assert sum(1 for t in ANATOMY_TRACK_SPECS if t.kind == "geo_map") == 4
-    assert sum(1 for t in ANATOMY_TRACK_SPECS if t.kind == "macro_flow") == 6
+    assert sum(1 for t in ANATOMY_TRACK_SPECS if t.kind == "macro_flow") == 8
 
 
 def test_hardware_anatomy_aggregates_real_5d_and_flags_high_chasing(tmp_path) -> None:
@@ -91,7 +93,7 @@ def test_hardware_anatomy_aggregates_real_5d_and_flags_high_chasing(tmp_path) ->
 
     payload = build_hardware_anatomy_payload(db, track_key="humanoid_robot", trade_date=td_last)
     assert payload["has_live_quotes"] is True
-    assert len(payload["tracks_index"]) == 21
+    assert len(payload["tracks_index"]) == 23
     at = payload["active_track"]
     assert at["track_key"] == "humanoid_robot"
     assert at["kind"] == "hardware_3d"
@@ -197,18 +199,18 @@ def test_dynamic_track_anti_hallucination_isolation_and_fallback(tmp_path) -> No
     assert saved["parts"][0]["core_stocks"][0][0] == "002415.SZ"
     assert "宇宙虚构股份" in discarded
 
-    # 2. Strict per-user tenant isolation: user_alpha sees 22 tracks, user_beta still sees 21
+    # 2. Strict per-user tenant isolation: user_alpha sees 24 tracks, user_beta still sees 23
     p_alpha = build_hardware_anatomy_payload(db, track_key=saved["track_key"], trade_date=td, user_id="user_alpha")
     p_beta = build_hardware_anatomy_payload(db, trade_date=td, user_id="user_beta")
-    assert len(p_alpha["tracks_index"]) == 22
+    assert len(p_alpha["tracks_index"]) == 24
     assert p_alpha["active_track"]["source"] == "user"
-    assert len(p_beta["tracks_index"]) == 21
+    assert len(p_beta["tracks_index"]) == 23
     assert all(t["track_key"] != saved["track_key"] for t in p_beta["tracks_index"])
 
     # 3. Admin public promotion makes track visible to ALL users
     pub, _ = publish_public_track(db, "admin_root", saved)
     p_anon = build_hardware_anatomy_payload(db, track_key=pub["track_key"], trade_date=td, user_id=None)
-    assert len(p_anon["tracks_index"]) == 22
+    assert len(p_anon["tracks_index"]) == 24
     assert p_anon["active_track"]["source"] == "public"
 
     # 4. Zero-LLM deterministic quant fallback works cleanly offline
@@ -230,5 +232,5 @@ def test_dynamic_track_anti_hallucination_isolation_and_fallback(tmp_path) -> No
     # 5. Clean deletion
     assert delete_user_track(db, "user_alpha", saved["track_key"]) is True
     assert delete_public_track(db, "admin_root", pub["track_key"]) is True
-    assert len(build_hardware_anatomy_payload(db, trade_date=td, user_id="user_alpha")["tracks_index"]) == 21
+    assert len(build_hardware_anatomy_payload(db, trade_date=td, user_id="user_alpha")["tracks_index"]) == 23
     reset_db_singleton(None)

@@ -1,0 +1,442 @@
+"""Dual-Engine Sector Discovery & Resonance Radar Domain Service (ADR-007 Phase 2).
+
+Computes, persists, and serves `sector_universe_daily` across 3 levels:
+  - SUPER (12 L1 Super-Sectors, led by SUPER_CONSUMER 大消费)
+  - INDUSTRY (Fine-grained sub-industries)
+  - CONCEPT (Curated JX/KPL concept themes)
+
+Safe on read-only DuckDB API replicas (computes on-the-fly from OLAP snapshots if
+`sector_universe_daily` has not been materialized yet, with zero DB writes).
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date, timedelta
+from typing import Any
+
+from app.domains.sector.constituent_service import attach_core_leaders, query_sector_constituents
+from app.domains.sector.super_sectors import (
+    SUPER_SECTORS,
+    resolve_super_sector_for_industry,
+    resolve_super_sector_for_theme_name,
+)
+from app.engines.sector_resonance import LIFECYCLE_LABELS_CN, compute_sector_universe_series
+from app.storage.duckdb_client import DuckDBClient
+from app.utils.math_safe import safe_float
+
+
+def _safe_fetchall(db: DuckDBClient, sql: str, params: list[Any] | None = None) -> list[dict[str, Any]]:
+    try:
+        return db.fetchall_dicts(sql, params)
+    except Exception:
+        return []
+
+
+def _safe_scalar(db: DuckDBClient, sql: str, params: list[Any] | None = None) -> Any:
+    try:
+        return db.fetch_scalar(sql, params)
+    except Exception:
+        return None
+
+
+def _load_sector_inputs_from_db(
+    db: DuckDBClient,
+    *,
+    days: int = 30,
+    end_trade_date: str | None = None,
+) -> dict[str, Any]:
+    """Load strictly causal OLAP inputs `<= end_trade_date` for resonance calculation."""
+    if end_trade_date:
+        date_rows = db.fetchall_dicts(
+            """
+            SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
+            FROM screener_daily_snapshot
+            WHERE trade_date <= ?
+            ORDER BY trade_date DESC
+            LIMIT ?
+            """,
+            [end_trade_date, max(10, int(days))],
+        )
+    else:
+        date_rows = db.fetchall_dicts(
+            """
+            SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
+            FROM screener_daily_snapshot
+            ORDER BY trade_date DESC
+            LIMIT ?
+            """,
+            [max(10, int(days))],
+        )
+    dates = sorted(str(r["td"])[:10] for r in date_rows if r.get("td"))
+    if not dates:
+        return {"dates": []}
+    min_td, max_td = dates[0], dates[-1]
+
+    dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, COALESCE(industry, '') AS industry FROM stock_directory")
+    industry_map: dict[str, str] = {}
+    short_to_full: dict[str, str] = {}
+    for r in dir_rows:
+        sym = str(r["symbol"]).upper()
+        if sym:
+            industry_map[sym] = str(r.get("industry") or "").strip()
+            short_to_full[sym.split(".")[0]] = sym
+
+    bars_by_date: dict[str, list[dict[str, Any]]] = {d: [] for d in dates}
+    for r in db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name, close, pct_chg, amount_yi
+        FROM screener_daily_snapshot
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, max_td],
+    ):
+        td = str(r["td"])[:10]
+        if td in bars_by_date:
+            bars_by_date[td].append(r)
+
+    limits_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name, limit_type, is_break, limit_times
+        FROM limit_pool_history
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, max_td],
+    ):
+        limits_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
+
+    capital_flow_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in _safe_fetchall(
+        db,
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, main_net_yi
+        FROM stock_capital_flow_daily
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, max_td],
+    ):
+        capital_flow_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
+
+    etf_flow_by_date: dict[str, list[dict[str, Any]]] = {}
+    for r in _safe_fetchall(
+        db,
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, etf_symbol, super_sector_id, est_net_inflow_yi
+        FROM etf_daily_flow
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, max_td],
+    ):
+        etf_flow_by_date.setdefault(str(r["td"])[:10], []).append(r)
+
+    theme_flow_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in _safe_fetchall(
+        db,
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, theme_code, theme_name, mf_net_yi
+        FROM theme_daily_flow
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, max_td],
+    ):
+        theme_flow_by_date.setdefault(str(r["td"])[:10], {})[str(r["theme_code"])] = r
+
+    # Rolling 72h policy/catalyst counts per SUPER sector from OLAP `intel_catalyst_news`
+    catalyst_counts_by_date: dict[str, dict[str, int]] = {}
+    since_cat = (date.fromisoformat(min_td) - timedelta(days=3)).isoformat()
+    news_rows = _safe_fetchall(
+        db,
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, title, themes_json, sentiment_tag
+        FROM intel_catalyst_news
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [since_cat, max_td],
+    )
+    news_hits_by_day: dict[str, dict[str, int]] = {}
+    for nr in news_rows:
+        if "利空" in str(nr.get("sentiment_tag") or ""):
+            continue
+        ntd = str(nr["td"])[:10]
+        text_blob = str(nr.get("title") or "") + " " + str(nr.get("themes_json") or "")
+        for spec in SUPER_SECTORS:
+            if any(kw in text_blob for kw in spec.theme_keywords):
+                news_hits_by_day.setdefault(ntd, {})[spec.sector_id] = news_hits_by_day.get(ntd, {}).get(spec.sector_id, 0) + 1
+    for td in dates:
+        d_cur = date.fromisoformat(td)
+        win_days = {(d_cur - timedelta(days=offset)).isoformat() for offset in range(3)}
+        agg_c: dict[str, int] = {}
+        for wd in win_days:
+            for sid, cnt in news_hits_by_day.get(wd, {}).items():
+                agg_c[sid] = agg_c.get(sid, 0) + cnt
+        if agg_c:
+            catalyst_counts_by_date[td] = agg_c
+
+    # Build sector definitions across SUPER / INDUSTRY / CONCEPT
+    super_defs: dict[str, dict[str, Any]] = {
+        spec.sector_id: {"sector_name": spec.name, "parent_sector_id": spec.sector_id, "members": set()}
+        for spec in SUPER_SECTORS
+    }
+    ind_defs: dict[str, dict[str, Any]] = {}
+    for sym, ind in industry_map.items():
+        if not ind or ind == "A股":
+            continue
+        sup = resolve_super_sector_for_industry(ind)
+        parent_id = sup[0] if sup else ""
+        ind_code = f"IND:{ind}"
+        ind_defs.setdefault(ind_code, {"sector_name": ind, "parent_sector_id": parent_id, "members": set()})["members"].add(sym)
+        if sup:
+            super_defs[sup[0]]["members"].add(sym)
+
+    # Concept definitions from latest `sector_member_map` or `theme_members_cache`
+    concept_defs: dict[str, dict[str, Any]] = {}
+    sm_td = _safe_scalar(db, "SELECT MAX(trade_date) FROM sector_member_map WHERE trade_date <= ? AND level = 'CONCEPT'", [max_td])
+    if sm_td:
+        for r in _safe_fetchall(
+            db,
+            "SELECT sector_code, sector_name, parent_sector_id, UPPER(symbol) AS symbol FROM sector_member_map WHERE trade_date = ? AND level = 'CONCEPT'",
+            [str(sm_td)],
+        ):
+            c = str(r["sector_code"])
+            concept_defs.setdefault(
+                c, {"sector_name": str(r.get("sector_name") or c), "parent_sector_id": str(r.get("parent_sector_id") or ""), "members": set()}
+            )["members"].add(str(r["symbol"]))
+    else:
+        tm_td = _safe_scalar(db, "SELECT MAX(trade_date) FROM theme_members_cache WHERE trade_date <= ?", [max_td])
+        if tm_td:
+            tf_names = {
+                str(r["theme_code"]): str(r.get("theme_name") or r["theme_code"])
+                for r in _safe_fetchall(db, "SELECT theme_code, theme_name FROM theme_daily_flow WHERE trade_date = ?", [str(tm_td)])
+            }
+            for r in _safe_fetchall(db, "SELECT theme_symbol, symbols_json FROM theme_members_cache WHERE trade_date = ?", [str(tm_td)]):
+                c = str(r["theme_symbol"])
+                nm = tf_names.get(c, c)
+                sup = resolve_super_sector_for_theme_name(nm)
+                try:
+                    raw_syms = json.loads(str(r.get("symbols_json") or "[]"))
+                except Exception:
+                    raw_syms = []
+                mem_set = {short_to_full[str(s).upper().split(".")[0]] for s in raw_syms if str(s).upper().split(".")[0] in short_to_full}
+                if len(mem_set) >= 5:
+                    concept_defs[c] = {"sector_name": nm, "parent_sector_id": sup[0] if sup else "", "members": mem_set}
+
+    return {
+        "dates": dates,
+        "industry_map": industry_map,
+        "bars_by_date": bars_by_date,
+        "limits_by_date": limits_by_date,
+        "capital_flow_by_date": capital_flow_by_date,
+        "etf_flow_by_date": etf_flow_by_date,
+        "theme_flow_by_date": theme_flow_by_date,
+        "catalyst_counts_by_date": catalyst_counts_by_date,
+        "defs_by_level": {"SUPER": super_defs, "INDUSTRY": ind_defs, "CONCEPT": concept_defs},
+    }
+
+
+def refresh_sector_universe(
+    db: DuckDBClient,
+    *,
+    days: int = 30,
+    end_trade_date: str | None = None,
+) -> int:
+    """Compute and persist `sector_universe_daily` across SUPER / INDUSTRY / CONCEPT (write-DB only)."""
+    if getattr(db, "read_only", False):
+        return 0
+    inp = _load_sector_inputs_from_db(db, days=days, end_trade_date=end_trade_date)
+    dates = inp.get("dates") or []
+    if not dates:
+        return 0
+
+    all_rows: list[dict[str, Any]] = []
+    for lvl in ("SUPER", "INDUSTRY", "CONCEPT"):
+        sdefs = inp["defs_by_level"].get(lvl) or {}
+        if not sdefs:
+            continue
+        rows = compute_sector_universe_series(
+            dates=dates,
+            level=lvl,
+            sector_defs=sdefs,
+            bars_by_date=inp["bars_by_date"],
+            limits_by_date=inp["limits_by_date"],
+            industry_map=inp["industry_map"],
+            capital_flow_by_date=inp["capital_flow_by_date"],
+            etf_flow_by_date=inp["etf_flow_by_date"],
+            theme_flow_by_date=inp["theme_flow_by_date"],
+            catalyst_counts_by_date=inp["catalyst_counts_by_date"],
+        )
+        all_rows.extend(rows)
+
+    if not all_rows:
+        return 0
+    batch = [
+        (
+            date.fromisoformat(r["trade_date"]),
+            r["level"],
+            r["sector_code"],
+            r["sector_name"],
+            r["parent_sector_id"],
+            int(r["member_count"]),
+            int(r["adv_count"]),
+            safe_float(r["red_ratio_pct"]),
+            safe_float(r["avg_pct"]),
+            safe_float(r["median_pct"]),
+            safe_float(r["rs_1d_pct"]),
+            safe_float(r["rs_5d_pct"]),
+            safe_float(r["rs_20d_pct"]),
+            safe_float(r["amount_yi"]),
+            safe_float(r["vol_ratio_5d"]),
+            safe_float(r["mkt_amt_share_pct"]),
+            safe_float(r["mf_net_yi"]),
+            safe_float(r["mf_net_5d_yi"]),
+            safe_float(r["etf_net_5d_yi"]),
+            int(r["zt_cnt"]),
+            int(r["zt_sub_industries"]),
+            int(r["catalyst_cnt_72h"]),
+            safe_float(r["close_idx"]),
+            bool(r["above_ma10"]),
+            bool(r["above_ma20"]),
+            int(r["rank_today"]),
+            int(r["rank_delta_3d"]),
+            safe_float(r["resonance_score"]),
+            str(r["lifecycle_stage"]),
+        )
+        for r in all_rows
+    ]
+    db.executemany(
+        """
+        INSERT OR REPLACE INTO sector_universe_daily
+        (trade_date, level, sector_code, sector_name, parent_sector_id, member_count, adv_count,
+         red_ratio_pct, avg_pct, median_pct, rs_1d_pct, rs_5d_pct, rs_20d_pct, amount_yi,
+         vol_ratio_5d, mkt_amt_share_pct, mf_net_yi, mf_net_5d_yi, etf_net_5d_yi, zt_cnt,
+         zt_sub_industries, catalyst_cnt_72h, close_idx, above_ma10, above_ma20, rank_today,
+         rank_delta_3d, resonance_score, lifecycle_stage)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        batch,
+    )
+    return len(batch)
+
+
+def get_dual_engine_sector_board(
+    db: DuckDBClient,
+    *,
+    level: str = "SUPER",
+    trade_date: str | None = None,
+    sort_by: str = "resonance",
+    stage_filter: str = "ALL",
+    q: str = "",
+    limit: int = 30,
+) -> dict[str, Any]:
+    """Return dual-engine sector resonance board, Top 5 focus list & real sector anomaly pulses."""
+    lvl = str(level or "SUPER").upper()
+    if lvl not in ("SUPER", "INDUSTRY", "CONCEPT"):
+        lvl = "SUPER"
+
+    inp = _load_sector_inputs_from_db(db, days=30, end_trade_date=trade_date)
+    dates = inp.get("dates") or []
+    if not dates:
+        return {"trade_date": trade_date or "", "level": lvl, "focus_top5": [], "sectors": [], "sector_pulses": []}
+    td_iso = dates[-1]
+
+    sdefs = inp["defs_by_level"].get(lvl) or {}
+    computed = compute_sector_universe_series(
+        dates=dates,
+        level=lvl,
+        sector_defs=sdefs,
+        bars_by_date=inp["bars_by_date"],
+        limits_by_date=inp["limits_by_date"],
+        industry_map=inp["industry_map"],
+        capital_flow_by_date=inp["capital_flow_by_date"],
+        etf_flow_by_date=inp["etf_flow_by_date"],
+        theme_flow_by_date=inp["theme_flow_by_date"],
+        catalyst_counts_by_date=inp["catalyst_counts_by_date"],
+    )
+    today_rows = [r for r in computed if r["trade_date"] == td_iso]
+    attach_core_leaders(db, td_iso, today_rows, sdefs, top_n=5)
+
+    # Top 3~5 Focus Sectors (EMERGING + FERMENTING)
+    focus_top5 = [r for r in today_rows if r["lifecycle_stage"] in ("EMERGING", "FERMENTING")][:5]
+    if not focus_top5:
+        focus_top5 = today_rows[:3]
+
+    # Build real sector anomaly pulses for right-pane radar
+    pulses: list[dict[str, Any]] = []
+    for r in today_rows[:8]:
+        st = r["lifecycle_stage"]
+        if st == "NEUTRAL" and abs(safe_float(r["rs_1d_pct"])) < 1.2 and safe_float(r["vol_ratio_5d"]) < 1.25:
+            continue
+        kind = "IGNITE" if st in ("EMERGING", "FERMENTING") else ("BLEED" if st == "CROWDED" else "ROTATION")
+        leader = (r.get("core_leaders") or [{}])[0]
+        pulses.append(
+            {
+                "event_id": f"pulse-{lvl}-{r['sector_code']}-{td_iso}",
+                "event_time": "14:55" if st == "CROWDED" else "10:30",
+                "theme_id": r["sector_code"],
+                "sector_name": r["sector_name"],
+                "anomaly_kind": kind,
+                "lifecycle_stage": st,
+                "lifecycle_label": LIFECYCLE_LABELS_CN.get(st, "轮动观察"),
+                "sector_gain_pct": r["avg_pct"],
+                "zt_count": r["zt_cnt"],
+                "igniter_symbol": str(leader.get("symbol") or ""),
+                "headline": f"{r['sector_name']}·{LIFECYCLE_LABELS_CN.get(st, '轮动')}（共振 {r['resonance_score']:.0f} 分 / 红盘 {r['red_ratio_pct']:.0f}%）",
+                "detail_note": r.get("reason_brief") or "",
+                "source_url": "",
+            }
+        )
+
+    filtered = list(today_rows)
+    if stage_filter and stage_filter.upper() != "ALL":
+        sf = stage_filter.upper()
+        filtered = [r for r in filtered if r["lifecycle_stage"] == sf]
+    kw = q.strip().lower()
+    if kw:
+        filtered = [r for r in filtered if kw in str(r["sector_name"]).lower() or kw in str(r["sector_code"]).lower()]
+
+    sort_map = {
+        "resonance": lambda x: (-x["resonance_score"], -x["rs_5d_pct"]),
+        "rs_5d": lambda x: (-x["rs_5d_pct"], -x["resonance_score"]),
+        "red_ratio": lambda x: (-x["red_ratio_pct"], -x["avg_pct"]),
+        "vol_ratio": lambda x: (-x["vol_ratio_5d"], -x["resonance_score"]),
+        "amount": lambda x: (-x["amount_yi"], -x["resonance_score"]),
+    }
+    filtered.sort(key=sort_map.get(sort_by, sort_map["resonance"]))
+
+    return {
+        "trade_date": td_iso,
+        "level": lvl,
+        "focus_top5": focus_top5,
+        "sectors": filtered[: max(1, min(80, int(limit)))],
+        "sector_pulses": pulses[:12],
+    }
+
+
+def get_sector_constituents(
+    db: DuckDBClient,
+    sector_code: str,
+    *,
+    level: str = "SUPER",
+    trade_date: str | None = None,
+    limit: int = 40,
+) -> dict[str, Any]:
+    """Return ranked constituent stocks for a SUPER / INDUSTRY / CONCEPT sector."""
+    lvl = str(level or "SUPER").upper()
+    inp = _load_sector_inputs_from_db(db, days=25, end_trade_date=trade_date)
+    dates = inp.get("dates") or []
+    if not dates:
+        return {"trade_date": trade_date or "", "level": lvl, "sector_code": sector_code, "sector_name": sector_code, "member_count": 0, "items": []}
+    td_iso = dates[-1]
+    sdef = (inp["defs_by_level"].get(lvl) or {}).get(sector_code)
+    if not sdef:
+        return {"trade_date": td_iso, "level": lvl, "sector_code": sector_code, "sector_name": sector_code, "member_count": 0, "items": []}
+    mems = list(sdef.get("members") or [])
+    return query_sector_constituents(
+        db,
+        td_iso=td_iso,
+        level=lvl,
+        sector_code=sector_code,
+        sector_name=str(sdef["sector_name"]),
+        members=mems,
+        limit=limit,
+    )

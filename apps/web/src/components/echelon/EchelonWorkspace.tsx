@@ -64,6 +64,7 @@ export function EchelonWorkspace() {
   };
 
   const [data, setData] = useState<EchelonResponse | null>(null);
+  const [sectorSort, setSectorSort] = useState<"resonance" | "turnover">("resonance");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadSeq, setReloadSeq] = useState(0);
   const tradeDate = rollingDays[dayIdx]?.iso || "2026-11-27";
@@ -80,7 +81,7 @@ export function EchelonWorkspace() {
     let active = true;
     setLoadError(null);
     api
-      .echelonBoardLadder(tradeDate)
+      .echelonBoardLadder(tradeDate, sectorSort)
       .then((res) => {
         if (!active) return;
         setData(res);
@@ -93,7 +94,7 @@ export function EchelonWorkspace() {
     return () => {
       active = false;
     };
-  }, [tradeDate, reloadSeq]);
+  }, [tradeDate, sectorSort, reloadSeq]);
 
   return (
     <div className="flex flex-col">
@@ -333,9 +334,31 @@ export function EchelonWorkspace() {
           </div>
 
           <div className="panel-card p-3.5 lg:col-span-6">
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink1">
-              <TrendingUp className="h-3.5 w-3.5 text-up" />
-              板块成交额 × 涨跌强弱热力图
+            <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-ink1">
+              <div className="flex items-center gap-1.5">
+                <TrendingUp className="h-3.5 w-3.5 text-up" />
+                {sectorSort === "resonance" ? "板块共振强弱热力图" : "板块成交额 × 涨跌强弱热力图"}
+              </div>
+              <div className="flex items-center gap-0.5 rounded bg-subtle p-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setSectorSort("resonance")}
+                  className={`rounded px-1.5 py-0.5 font-medium ${
+                    sectorSort === "resonance" ? "bg-panel font-bold text-up" : "text-ink2 hover:text-ink1"
+                  }`}
+                >
+                  按共振强度
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSectorSort("turnover")}
+                  className={`rounded px-1.5 py-0.5 font-medium ${
+                    sectorSort === "turnover" ? "bg-panel font-bold text-optic" : "text-ink2 hover:text-ink1"
+                  }`}
+                >
+                  按成交规模
+                </button>
+              </div>
             </div>
             <SectorTreemapChart
               treemap={data.treemap}

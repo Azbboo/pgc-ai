@@ -146,6 +146,8 @@ export const API_CONTRACT_PATHS = [
   "/api/v1/theme-radar/board",
   "/api/v1/theme-radar/{theme_symbol}/detail",
   "/api/v1/themes/anomalies",
+  "/api/v1/themes/resonance",
+  "/api/v1/themes/resonance/{sector_code}/members",
   "/api/v1/trading-agent/atlas-overlays",
   "/api/v1/trading-agent/briefings/latest",
   "/api/v1/trading-agent/chat/stream",

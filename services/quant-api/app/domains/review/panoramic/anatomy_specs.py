@@ -10,6 +10,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.domains.review.panoramic.anatomy_consumer_ext import (
+    build_consumer_and_defensive_tracks as _build_cons_ext,
+)
 from app.domains.review.panoramic.anatomy_hardware_ext import build_extra_hardware_tracks as _build_hw_ext
 from app.domains.review.panoramic.anatomy_macro_ext import build_extra_macro_tracks as _build_np_ext
 from app.domains.review.panoramic.anatomy_macro_specs import build_non_physical_tracks as _build_np
@@ -743,6 +746,7 @@ ANATOMY_TRACK_SPECS = (
     *_build_hw_ext(AnatomyTrackSpec, AnatomyPartSpec),
     *_build_np(AnatomyTrackSpec, AnatomyPartSpec),
     *_build_np_ext(AnatomyTrackSpec, AnatomyPartSpec),
+    *_build_cons_ext(AnatomyTrackSpec, AnatomyPartSpec),
 )
 
 TRACK_BY_KEY: dict[str, AnatomyTrackSpec] = {t.track_key: t for t in ANATOMY_TRACK_SPECS}
