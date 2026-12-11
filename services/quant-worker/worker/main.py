@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import gc
 import logging
 import signal
 import threading
@@ -45,6 +46,7 @@ from app.domains.review.seat_analytics_service import (  # noqa: E402
     backfill_lhb_seat_history,
     repair_and_retag_local_lhb_seats,
 )
+from app.domains.strategy.repository import clear_bundle_cache  # noqa: E402
 from app.domains.strategy.service import polish_top_pending_proposal_with_llm  # noqa: E402
 from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime  # noqa: E402
 from app.services.intel_service import sync_intraday_intel, sync_postmarket_intel  # noqa: E402
@@ -119,28 +121,36 @@ def _handle_worker_command(
         elif action == "full_sync":
             sync_rolling_20d_from_meoz(db=db, settings=api_settings)
         elif action == "strategy_evolution":
-            evo_res = sync_and_verify_strategy_arena(
-                db,
-                days=int(cmd.get("days") or 45),
-                run_evolution=True,
-                force_rescan=bool(cmd.get("force_rescan", False)),
-                hydrate_remote=bool(cmd.get("hydrate_remote", True)),
-                settings=api_settings,
-            )
-            if bool(cmd.get("polish_with_llm", True)) and evo_res.get("ok"):
-                try:
-                    asyncio.run(polish_top_pending_proposal_with_llm(db, max_proposals=3))
-                except Exception as llm_exc:
-                    logger.warning("LLM evolution review skipped: %s", llm_exc)
+            try:
+                evo_res = sync_and_verify_strategy_arena(
+                    db,
+                    days=int(cmd.get("days") or 45),
+                    run_evolution=True,
+                    force_rescan=bool(cmd.get("force_rescan", False)),
+                    hydrate_remote=bool(cmd.get("hydrate_remote", True)),
+                    settings=api_settings,
+                )
+                if bool(cmd.get("polish_with_llm", True)) and evo_res.get("ok"):
+                    try:
+                        asyncio.run(polish_top_pending_proposal_with_llm(db, max_proposals=3))
+                    except Exception as llm_exc:
+                        logger.warning("LLM evolution review skipped: %s", llm_exc)
+            finally:
+                clear_bundle_cache()
+                gc.collect()
         elif action == "rescan_strategy_version":
             vid = str(cmd.get("version_id") or "").strip()
             if vid:
-                rescan_single_strategy_version(
-                    db,
-                    vid,
-                    force_rescan=bool(cmd.get("force_rescan", True)),
-                    settings=api_settings,
-                )
+                try:
+                    rescan_single_strategy_version(
+                        db,
+                        vid,
+                        force_rescan=bool(cmd.get("force_rescan", True)),
+                        settings=api_settings,
+                    )
+                finally:
+                    clear_bundle_cache()
+                    gc.collect()
         elif action == "kol_sync":
             run_kol_sync_once(db, api_settings, max_symbols=int(cmd.get("max_symbols") or 55))
         elif action == "kol_backfill":

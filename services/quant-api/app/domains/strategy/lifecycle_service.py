@@ -15,7 +15,7 @@ from app.domains.strategy.repository import (
     load_market_history_bundle,
 )
 from app.domains.strategy.verification_service import (
-    _ensure_arena_ready,
+    _ensure_arena_bootstrapped,
     compute_shadow_forward_eval,
 )
 from app.engines.strategy_arena import get_strategy_track
@@ -26,8 +26,8 @@ from app.utils.math_safe import safe_float
 
 def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
     """Return Agent daily summary brief, pending/resolved proposals with A/B metrics, shadow race & version tree."""
-    bundle = _ensure_arena_ready(db)
-    latest_td = bundle.dates[-1] if bundle.dates else ""
+    dates = _ensure_arena_bootstrapped(db)
+    latest_td = dates[-1] if dates else ""
 
     prop_rows = db.fetchall_dicts(
         """
@@ -88,7 +88,7 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
         bs = best_v.get("summary") or {}
         ws = (worst_v or {}).get("summary") or {}
         overall_brief = (
-            f"截至 {latest_td}（回溯 {len(bundle.dates)} 个交易日），{len(active_versions)} 套选股策略中「{best_v['strategy_name']}({best_v['version_tag']})」领跑，"
+            f"截至 {latest_td}（回溯 {len(dates)} 个交易日），{len(active_versions)} 套选股策略中「{best_v['strategy_name']}({best_v['version_tag']})」领跑，"
             f"100万纪律模拟仓收益 {safe_float(bs.get('portfolio_return_pct')):+.2f}%（次日胜率 {safe_float(bs.get('win_rate')):.1f}%，大面率 {safe_float(bs.get('big_noodle_rate')):.1f}%）。"
             + (
                 f" 相对偏弱的是「{worst_v['strategy_name']}」（模拟收益 {safe_float(ws.get('portfolio_return_pct')):+.2f}%，大面率 {safe_float(ws.get('big_noodle_rate')):.1f}%），"
@@ -102,7 +102,7 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
 
     return {
         "latest_trade_date": latest_td,
-        "history_days": len(bundle.dates),
+        "history_days": len(dates),
         "overall_brief": overall_brief,
         "pending_count": pending_cnt,
         "proposals": proposals,

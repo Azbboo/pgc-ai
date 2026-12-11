@@ -10,9 +10,13 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from typing import Any
 
 from app.domains.sector.super_sectors import normalize_theme_key
+from app.engines.strategy_arena import MarketHistoryBundle
+from app.services.market_data_service import ensure_starter_directory
+from app.services.screener_service import ensure_offline_screener_baseline
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
 
@@ -67,12 +71,182 @@ def _safe_fetchall(db: DuckDBClient, sql: str, params: list[Any]) -> list[dict[s
         return []
 
 
+def _safe_fetchall_tuples(db: DuckDBClient, sql: str, params: list[Any]) -> list[tuple[Any, ...]]:
+    try:
+        return db.fetchall_tuples(sql, params)
+    except Exception:
+        return []
+
+
+def load_recent_trade_dates(db: DuckDBClient, max_days: int = 60) -> list[str]:
+    """Return up to `max_days` sorted recent trade dates from DuckDB without loading wide-table rows."""
+    rows = db.fetchall_tuples(
+        """
+        SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
+        FROM screener_daily_snapshot
+        ORDER BY trade_date DESC
+        LIMIT ?
+        """,
+        [max_days],
+    )
+    if not rows and not getattr(db, "read_only", False):
+        ensure_starter_directory(db)
+        ensure_offline_screener_baseline(db)
+        rows = db.fetchall_tuples(
+            """
+            SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
+            FROM screener_daily_snapshot
+            ORDER BY trade_date DESC
+            LIMIT ?
+            """,
+            [max_days],
+        )
+    return sorted([str(r[0])[:10] for r in rows if r and r[0]])
+
+
+def load_performance_bundle(
+    db: DuckDBClient,
+    *,
+    dates: list[str],
+    symbols: set[str],
+) -> MarketHistoryBundle:
+    """Build a minimal MarketHistoryBundle for performance/equity simulation (~10MB vs ~1.3GB full bundle).
+
+    Loads `pulse_by_date` across `dates`, plus QFQ daily bars, limit flags, and industry labels
+    strictly scoped to `symbols` required by multi-day (`split_trail`) exit simulation.
+    """
+    if not dates:
+        return MarketHistoryBundle([], {}, {}, {}, {}, {}, {}, {}, {})
+
+    str_pool: dict[str, str] = {}
+
+    def intern(val: str) -> str:
+        return str_pool.setdefault(val, val)
+    clean_dates = [intern(str(d)[:10]) for d in dates]
+    min_td = clean_dates[0]
+    date_to_idx = {d: i for i, d in enumerate(clean_dates)}
+
+    pulse_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, sh_close, sh_pct, cy_pct, kc50_pct,
+               turnover_yi, limit_up_cnt, limit_down_cnt, seal_rate, max_board,
+               consec_board_total, promotion_rate, sentiment_temp, regime_label
+        FROM market_pulse_daily
+        WHERE trade_date >= ?
+        """,
+        [min_td],
+    )
+    pulse_by_date = {intern(str(r["td"])[:10]): r for r in pulse_rows}
+    del pulse_rows
+
+    bars_by_date: dict[str, list[dict[str, Any]]] = {d: [] for d in clean_dates}
+    bars_by_sym: dict[str, dict[str, dict[str, Any]]] = {}
+    limits_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    industry_map: dict[str, str] = {}
+
+    clean_syms = sorted({str(s).strip().upper() for s in symbols if str(s).strip()})
+    chunk_size = 400
+    for idx in range(0, len(clean_syms), chunk_size):
+        chunk = clean_syms[idx : idx + chunk_size]
+        ph = ",".join(["?"] * len(chunk))
+
+        dir_rows = db.fetchall_tuples(
+            f"SELECT UPPER(symbol), COALESCE(industry, 'A股') FROM stock_directory WHERE UPPER(symbol) IN ({ph})",
+            chunk,
+        )
+        for sym_raw, ind_raw in dir_rows:
+            industry_map[intern(str(sym_raw).upper())] = intern(str(ind_raw or "A股"))
+        del dir_rows
+
+        bar_rows = db.fetchall_tuples(
+            f"""
+            SELECT CAST(s.trade_date AS VARCHAR) AS td, UPPER(s.symbol) AS symbol, s.name,
+                   s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.vol, s.amount_yi,
+                   COALESCE(NULLIF(a.adj_factor, 0), NULLIF(s.adj_factor, 0), 1.0) AS adj_factor
+            FROM screener_daily_snapshot s
+            LEFT JOIN stock_adj_factors a ON a.trade_date = s.trade_date AND UPPER(a.symbol) = UPPER(s.symbol)
+            WHERE s.trade_date >= ? AND UPPER(s.symbol) IN ({ph})
+            ORDER BY s.trade_date ASC
+            """,
+            [min_td, *chunk],
+        )
+        for td_raw, sym_raw, name_raw, o_v, h_v, l_v, c_v, pc_v, pct_v, vol_v, amt_v, adj_v in bar_rows:
+            td = intern(str(td_raw)[:10])
+            if td not in date_to_idx:
+                continue
+            sym = intern(str(sym_raw).upper())
+            c_raw = safe_float(c_v)
+            item = {
+                "trade_date": td,
+                "symbol": sym,
+                "name": intern(str(name_raw)),
+                "open": safe_float(o_v),
+                "high": safe_float(h_v),
+                "low": safe_float(l_v),
+                "close": c_raw,
+                "raw_close": c_raw,
+                "prev_close": safe_float(pc_v),
+                "pct_chg": safe_float(pct_v),
+                "vol": safe_float(vol_v),
+                "amount_yi": safe_float(amt_v),
+                "adj_factor": safe_float(adj_v, 1.0),
+            }
+            bars_by_date[td].append(item)
+            bars_by_sym.setdefault(sym, {})[td] = item
+        del bar_rows
+
+        lim_rows = db.fetchall_tuples(
+            f"""
+            SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
+                   limit_type, is_break, limit_times, fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi
+            FROM limit_pool_history
+            WHERE trade_date >= ? AND UPPER(symbol) IN ({ph})
+            """,
+            [min_td, *chunk],
+        )
+        for td_raw, sym_raw, name_raw, lt_raw, brk_raw, ltimes_raw, fd_raw, ft_raw, ot_raw, c_v, pct_v, amt_v in lim_rows:
+            td = intern(str(td_raw)[:10])
+            sym = intern(str(sym_raw).upper())
+            limits_by_date.setdefault(td, {})[sym] = {
+                "symbol": sym,
+                "name": intern(str(name_raw)),
+                "limit_type": intern(str(lt_raw or "u")),
+                "is_break": bool(brk_raw),
+                "limit_times": int(ltimes_raw or 1),
+                "fd_amount_yi": safe_float(fd_raw),
+                "first_time": intern(str(ft_raw or "15:00")),
+                "open_times": int(ot_raw or 0),
+                "close": safe_float(c_v),
+                "pct_chg": safe_float(pct_v),
+                "amount_yi": safe_float(amt_v),
+            }
+        del lim_rows
+
+    if bars_by_sym:
+        apply_dynamic_qfq_to_bars(bars_by_sym, clean_dates)
+
+    return MarketHistoryBundle(
+        dates=clean_dates,
+        date_to_idx=date_to_idx,
+        bars_by_date=bars_by_date,
+        bars_by_sym=bars_by_sym,
+        limits_by_date=limits_by_date,
+        industry_map=industry_map,
+        pulse_by_date=pulse_by_date,
+        lhb_by_date={},
+        hot_by_date={},
+    )
+
+
 def load_adr007_bundle_extras(
     db: DuckDBClient,
     min_td: str,
     max_td: str,
+    *,
+    intern: Callable[[str], str] | None = None,
 ) -> dict[str, Any]:
     """Load ADR-007 wide tables (benchmarks, ETF flow, capital flow, fundamental risk, unified sectors)."""
+    _intern = intern or (lambda s: s)
     benchmark_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in _safe_fetchall(
         db,
@@ -84,7 +258,7 @@ def load_adr007_bundle_extras(
         """,
         [min_td],
     ):
-        benchmark_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
+        benchmark_by_date.setdefault(_intern(str(r["td"])[:10]), {})[_intern(str(r["symbol"]).upper())] = r
 
     etf_flow_by_date: dict[str, list[dict[str, Any]]] = {}
     for r in _safe_fetchall(
@@ -98,10 +272,10 @@ def load_adr007_bundle_extras(
         """,
         [min_td],
     ):
-        etf_flow_by_date.setdefault(str(r["td"])[:10], []).append(r)
+        etf_flow_by_date.setdefault(_intern(str(r["td"])[:10]), []).append(r)
 
     capital_flow_by_date: dict[str, dict[str, dict[str, Any]]] = {}
-    for r in _safe_fetchall(
+    cap_rows = _safe_fetchall_tuples(
         db,
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
@@ -112,8 +286,36 @@ def load_adr007_bundle_extras(
         WHERE trade_date >= ?
         """,
         [min_td],
-    ):
-        capital_flow_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
+    )
+    for (
+        td_raw,
+        sym_raw,
+        main_net_yi,
+        super_large_net_yi,
+        large_net_yi,
+        main_net_pct,
+        northbound_hold_yi,
+        northbound_net_yi,
+        margin_balance_yi,
+        margin_net_buy_yi,
+        source_flags,
+    ) in cap_rows:
+        td = _intern(str(td_raw)[:10])
+        sym = _intern(str(sym_raw).upper())
+        capital_flow_by_date.setdefault(td, {})[sym] = {
+            "td": td,
+            "symbol": sym,
+            "main_net_yi": main_net_yi,
+            "super_large_net_yi": super_large_net_yi,
+            "large_net_yi": large_net_yi,
+            "main_net_pct": main_net_pct,
+            "northbound_hold_yi": northbound_hold_yi,
+            "northbound_net_yi": northbound_net_yi,
+            "margin_balance_yi": margin_balance_yi,
+            "margin_net_buy_yi": margin_net_buy_yi,
+            "source_flags": _intern(str(source_flags)) if source_flags is not None else None,
+        }
+    del cap_rows
 
     fundamental_risk_by_sym: dict[str, dict[str, Any]] = {}
     for r in _safe_fetchall(
@@ -139,7 +341,7 @@ def load_adr007_bundle_extras(
             item["risk_tags"] = tags if isinstance(tags, list) else []
         except Exception:
             item["risk_tags"] = []
-        fundamental_risk_by_sym[str(r["symbol"]).upper()] = item
+        fundamental_risk_by_sym[_intern(str(r["symbol"]).upper())] = item
 
     sector_universe_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in _safe_fetchall(
@@ -157,13 +359,13 @@ def load_adr007_bundle_extras(
         """,
         [min_td],
     ):
-        td = str(r["td"])[:10]
+        td = _intern(str(r["td"])[:10])
         bucket = sector_universe_by_date.setdefault(td, {})
         bucket[f"{r['level']}:{r['sector_code']}"] = r
-        bucket.setdefault(str(r["sector_code"]), r)
+        bucket.setdefault(_intern(str(r["sector_code"])), r)
 
     symbol_sectors_by_date: dict[str, dict[str, list[dict[str, Any]]]] = {}
-    for r in _safe_fetchall(
+    sec_rows = _safe_fetchall_tuples(
         db,
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, level, sector_code, sector_name,
@@ -172,8 +374,22 @@ def load_adr007_bundle_extras(
         WHERE trade_date >= ?
         """,
         [min_td],
-    ):
-        symbol_sectors_by_date.setdefault(str(r["td"])[:10], {}).setdefault(str(r["symbol"]).upper(), []).append(r)
+    )
+    for td_raw, level_raw, sc_raw, sn_raw, ps_raw, sym_raw, src_raw in sec_rows:
+        td = _intern(str(td_raw)[:10])
+        sym = _intern(str(sym_raw).upper())
+        symbol_sectors_by_date.setdefault(td, {}).setdefault(sym, []).append(
+            {
+                "td": td,
+                "level": _intern(str(level_raw)),
+                "sector_code": _intern(str(sc_raw)),
+                "sector_name": _intern(str(sn_raw or "")),
+                "parent_sector_id": _intern(str(ps_raw)) if ps_raw is not None else None,
+                "symbol": sym,
+                "source": _intern(str(src_raw)) if src_raw is not None else None,
+            }
+        )
+    del sec_rows
 
     return {
         "benchmark_by_date": benchmark_by_date,

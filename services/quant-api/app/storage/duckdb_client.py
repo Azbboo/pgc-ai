@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import re
 import threading
 import time
 from collections.abc import Sequence
@@ -16,6 +18,40 @@ from app.infra.oltp_store import DualLayerStorageClient, PostgresOLTPStore
 
 logger = logging.getLogger("pgc_ai.duckdb_client")
 _RO_STAT_POLL_SECONDS = 1.0
+_DUCKDB_MEM_LIMIT_RE = re.compile(r"^\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)$", re.IGNORECASE)
+
+
+def _normalize_memory_limit(raw: str | None) -> str:
+    val = (raw or os.getenv("DUCKDB_MEMORY_LIMIT") or "512MB").strip()
+    if _DUCKDB_MEM_LIMIT_RE.match(val):
+        return val
+    return "512MB"
+
+
+def _normalize_threads(raw: int | None) -> int:
+    if raw is not None:
+        return max(1, min(16, int(raw)))
+    try:
+        return max(1, min(16, int(os.getenv("DUCKDB_THREADS") or "2")))
+    except ValueError:
+        return 2
+
+
+def configure_duckdb_connection(
+    conn: duckdb.DuckDBPyConnection,
+    *,
+    memory_limit: str | None = None,
+    threads: int | None = None,
+) -> duckdb.DuckDBPyConnection:
+    """Apply explicit DuckDB memory_limit and thread caps so Docker containers never OOM."""
+    lim = _normalize_memory_limit(memory_limit)
+    th = _normalize_threads(threads)
+    try:
+        conn.execute(f"SET memory_limit = '{lim}'")
+        conn.execute(f"SET threads = {th}")
+    except Exception as exc:
+        logger.debug("DuckDB resource limit setup skipped: %s", exc)
+    return conn
 
 
 class DuckDBClient:
@@ -27,9 +63,13 @@ class DuckDBClient:
         schema_sql_path: str | Path,
         *,
         read_only: bool = False,
+        memory_limit: str | None = None,
+        threads: int | None = None,
     ) -> None:
         self.db_path = Path(db_path)
         self.read_only = read_only
+        self._memory_limit = _normalize_memory_limit(memory_limit)
+        self._threads = _normalize_threads(threads)
         self._is_memory = str(db_path) == ":memory:"
         if not self._is_memory and not read_only:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -40,13 +80,21 @@ class DuckDBClient:
         self._is_memory_placeholder = False
 
         if self._is_memory:
-            self._conn = duckdb.connect(":memory:")
+            self._conn = configure_duckdb_connection(
+                duckdb.connect(":memory:"),
+                memory_limit=self._memory_limit,
+                threads=self._threads,
+            )
             if not read_only:
                 self.init_schema()
         elif read_only:
             self._conn = self._open_ro_or_placeholder()
         else:
-            self._conn = duckdb.connect(str(self.db_path), read_only=False)
+            self._conn = configure_duckdb_connection(
+                duckdb.connect(str(self.db_path), read_only=False),
+                memory_limit=self._memory_limit,
+                threads=self._threads,
+            )
             self.init_schema()
 
     def _current_snapshot_sig(self) -> tuple[int, int, int] | None:
@@ -73,7 +121,11 @@ class DuckDBClient:
         wal_path = Path(f"{self.db_path}.wal")
         if sig is not None and not (wal_path.exists() and wal_path.stat().st_size > 0):
             try:
-                conn = duckdb.connect(str(self.db_path), read_only=True)
+                conn = configure_duckdb_connection(
+                    duckdb.connect(str(self.db_path), read_only=True),
+                    memory_limit=self._memory_limit,
+                    threads=self._threads,
+                )
                 self._snapshot_sig = sig
                 self._is_memory_placeholder = False
                 return conn
@@ -105,7 +157,11 @@ class DuckDBClient:
         except Exception:
             pass
         try:
-            self._conn = duckdb.connect(str(self.db_path), read_only=True)
+            self._conn = configure_duckdb_connection(
+                duckdb.connect(str(self.db_path), read_only=True),
+                memory_limit=self._memory_limit,
+                threads=self._threads,
+            )
             self._snapshot_sig = sig
             self._is_memory_placeholder = False
         except (duckdb.Error, OSError) as exc:
@@ -289,6 +345,12 @@ class DuckDBClient:
             rows = cursor.fetchall()
             return [dict(zip(cols, row, strict=False)) for row in rows]
 
+    def fetchall_tuples(self, sql: str, params: Sequence[Any] | None = None) -> list[tuple[Any, ...]]:
+        with self._lock:
+            self._maybe_reload_ro()
+            cursor = self._conn.execute(sql, list(params)) if params is not None else self._conn.execute(sql)
+            return list(cursor.fetchall())
+
     def fetchone_dict(self, sql: str, params: Sequence[Any] | None = None) -> dict[str, Any] | None:
         rows = self.fetchall_dicts(sql, params)
         return rows[0] if rows else None
@@ -326,6 +388,8 @@ def _build_storage_client(settings: Settings) -> Any:
         db_path=settings.resolved_duckdb_path(),
         schema_sql_path=settings.schema_sql_path,
         read_only=settings.duckdb_read_only,
+        memory_limit=settings.duckdb_memory_limit,
+        threads=settings.duckdb_threads,
     )
     if settings.database_url.strip():
         oltp = PostgresOLTPStore(settings.database_url.strip())

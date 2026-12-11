@@ -19,6 +19,7 @@ import duckdb
 import pandas as pd
 
 from app.config import Settings, get_settings
+from app.storage.duckdb_client import configure_duckdb_connection
 
 US_OLAP_TABLES: frozenset[str] = frozenset(
     {
@@ -161,10 +162,10 @@ def _is_lock_conflict(exc: BaseException) -> bool:
 
 def _connect_with_retry(db_path: Path | str, *, read_only: bool) -> duckdb.DuckDBPyConnection:
     if str(db_path) == ":memory:":
-        return duckdb.connect(":memory:")
+        return configure_duckdb_connection(duckdb.connect(":memory:"))
     for idx, delay in enumerate((*_LOCK_RETRY_DELAYS, 0.0)):
         try:
-            return duckdb.connect(str(db_path), read_only=read_only)
+            return configure_duckdb_connection(duckdb.connect(str(db_path), read_only=read_only))
         except duckdb.IOException as exc:
             if _is_lock_conflict(exc) and idx < len(_LOCK_RETRY_DELAYS):
                 time.sleep(delay)

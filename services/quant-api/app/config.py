@@ -65,6 +65,8 @@ class Settings(BaseSettings):
 
     duckdb_path: str = Field(default="./data/pgc_ai_20d.duckdb", alias="DUCKDB_PATH")
     duckdb_read_only: bool = Field(default=False, alias="DUCKDB_READ_ONLY")
+    duckdb_memory_limit: str = Field(default="512MB", alias="DUCKDB_MEMORY_LIMIT")
+    duckdb_threads: int = Field(default=2, ge=1, le=16, alias="DUCKDB_THREADS")
     schema_sql_path: str = Field(default=str(DEFAULT_SCHEMA_PATH), alias="SCHEMA_SQL_PATH")
     database_url: str = Field(default="", alias="DATABASE_URL")
     redis_url: str = Field(default="", alias="REDIS_URL")

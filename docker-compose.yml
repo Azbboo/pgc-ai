@@ -2,6 +2,7 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: pgc-ai-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-pgc_ai}
       POSTGRES_USER: ${POSTGRES_USER:-pgc}
@@ -17,6 +18,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: pgc-ai-redis
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - pgc_ai_redis:/data
@@ -31,6 +33,7 @@ services:
       context: .
       dockerfile: services/quant-api/Dockerfile
     container_name: pgc-ai-quant-api
+    restart: unless-stopped
     command:
       - /bin/sh
       - -c
@@ -46,6 +49,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       DUCKDB_PATH: /app/data/pgc_ai_20d.duckdb
       DUCKDB_READ_ONLY: "true"
+      DUCKDB_MEMORY_LIMIT: ${DUCKDB_API_MEMORY_LIMIT:-512MB}
+      DUCKDB_THREADS: ${DUCKDB_API_THREADS:-2}
       US_DUCKDB_PATH: /app/data/pgc_us_options.duckdb
       US_DUCKDB_READ_ONLY: "true"
       US_PARQUET_DIR: /app/data/us_parquet
@@ -70,6 +75,7 @@ services:
       context: .
       dockerfile: services/quant-worker/Dockerfile
     container_name: pgc-ai-quant-worker
+    restart: unless-stopped
     env_file:
       - path: ./services/quant-api/.env
         required: false
@@ -79,6 +85,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       DUCKDB_PATH: /app/data/pgc_worker_20d.duckdb
       DUCKDB_PUBLISH_PATH: /app/data/pgc_ai_20d.duckdb
+      DUCKDB_MEMORY_LIMIT: ${DUCKDB_WORKER_MEMORY_LIMIT:-1GB}
+      DUCKDB_THREADS: ${DUCKDB_WORKER_THREADS:-2}
     volumes:
       - pgc_ai_data:/app/data
       - ${HOME}/.meoz:/root/.meoz:ro
@@ -95,6 +103,7 @@ services:
       context: .
       dockerfile: services/quant-worker/Dockerfile
     container_name: pgc-ai-quant-worker-us
+    restart: unless-stopped
     command: ["/app/services/quant-api/.venv/bin/python", "-m", "worker.us_main"]
     env_file:
       - path: ./services/quant-api/.env
@@ -109,6 +118,8 @@ services:
       US_DUCKDB_PUBLISH_PATH: /app/data/pgc_us_options.duckdb
       US_DUCKDB_READ_ONLY: "false"
       US_PARQUET_DIR: /app/data/us_parquet
+      DUCKDB_MEMORY_LIMIT: ${DUCKDB_US_MEMORY_LIMIT:-512MB}
+      DUCKDB_THREADS: ${DUCKDB_US_THREADS:-2}
       MASSIVE_API_KEY: ${MASSIVE_API_KEY:-}
       MASSIVE_TIER: ${MASSIVE_TIER:-auto}
     volumes:
@@ -129,6 +140,7 @@ services:
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
         NEXT_PUBLIC_WS_BASE_URL: ${NEXT_PUBLIC_WS_BASE_URL:-ws://localhost:8000/ws/v1}
     container_name: pgc-ai-web
+    restart: unless-stopped
     ports:
       - "${WEB_PORT:-3000}:3000"
     environment:

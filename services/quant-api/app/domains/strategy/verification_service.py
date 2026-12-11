@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import threading
 import uuid
@@ -10,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
+from app.domains.strategy.bundle_loader import load_recent_trade_dates
 from app.domains.strategy.repository import (
     _evo_lock,
     _persist_version_picks_and_outcomes,
@@ -357,6 +359,31 @@ def sync_and_verify_strategy_arena(
         }
 
 
+def _ensure_arena_bootstrapped(db: DuckDBClient, max_days: int = 60) -> list[str]:
+    """Lightweight readiness check returning sorted recent trade dates without loading the full 1.3GB bundle."""
+    ensure_default_strategy_versions(db)
+    dates = load_recent_trade_dates(db, max_days=max_days)
+    if not dates or getattr(db, "read_only", False):
+        return dates
+    pick_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_daily_picks") or 0)
+    prop_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals") or 0)
+    active_vids = {
+        str(v["version_id"])
+        for v in list_strategy_versions(db, status_filter="ACTIVE")
+        if v.get("version_id")
+    }
+    picked_vids = {
+        str(r["version_id"])
+        for r in db.fetchall_dicts("SELECT DISTINCT version_id FROM strategy_daily_picks")
+        if r.get("version_id")
+    }
+    missing_active = len(active_vids - picked_vids)
+    if pick_cnt == 0 or prop_cnt == 0 or missing_active > 0:
+        sync_and_verify_strategy_arena(db, days=45, run_evolution=True, force_rescan=False, hydrate_remote=False)
+        dates = load_recent_trade_dates(db, max_days=max_days)
+    return dates
+
+
 def _ensure_arena_ready(db: DuckDBClient) -> MarketHistoryBundle:
     ensure_default_strategy_versions(db)
     bundle = load_market_history_bundle(db)
@@ -428,6 +455,9 @@ class StrategyEvolutionScheduler:
                 asyncio.run(polish_top_pending_proposal_with_llm(self.db, max_proposals=3))
         except Exception as exc:
             logger.debug("Strategy startup hydration skipped: %s", exc)
+        finally:
+            clear_bundle_cache()
+            gc.collect()
 
         # Step 2: Check every 60s for daily 15:25 CST (UTC+8) post-market run
         while not self._stop_event.is_set():
@@ -437,19 +467,23 @@ class StrategyEvolutionScheduler:
                 is_weekday = cst_now.weekday() < 5
                 after_1525 = (cst_now.hour > 15) or (cst_now.hour == 15 and cst_now.minute >= 25)
                 if is_weekday and after_1525 and self._last_run_date != today_iso:
-                    res_daily = sync_and_verify_strategy_arena(
-                        self.db,
-                        days=45,
-                        run_evolution=True,
-                        force_rescan=False,
-                        hydrate_remote=self.settings.has_meoz_api_key(),
-                        settings=self.settings,
-                    )
-                    if res_daily.get("ok") and int(res_daily.get("proposals_generated") or 0) > 0:
-                        from app.domains.strategy.service import polish_top_pending_proposal_with_llm
+                    try:
+                        res_daily = sync_and_verify_strategy_arena(
+                            self.db,
+                            days=45,
+                            run_evolution=True,
+                            force_rescan=False,
+                            hydrate_remote=self.settings.has_meoz_api_key(),
+                            settings=self.settings,
+                        )
+                        if res_daily.get("ok") and int(res_daily.get("proposals_generated") or 0) > 0:
+                            from app.domains.strategy.service import polish_top_pending_proposal_with_llm
 
-                        asyncio.run(polish_top_pending_proposal_with_llm(self.db, max_proposals=3))
-                    self._last_run_date = today_iso
+                            asyncio.run(polish_top_pending_proposal_with_llm(self.db, max_proposals=3))
+                        self._last_run_date = today_iso
+                    finally:
+                        clear_bundle_cache()
+                        gc.collect()
             except Exception as exc:
                 logger.debug("Strategy daily scheduler tick error: %s", exc)
             self._stop_event.wait(60.0)

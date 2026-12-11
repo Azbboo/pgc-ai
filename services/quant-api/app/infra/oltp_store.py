@@ -237,6 +237,12 @@ class PostgresOLTPStore:
             result = conn.execute(text(pg_sql), binds)
             return [dict(r._mapping) for r in result.fetchall()]
 
+    def fetchall_tuples(self, sql: str, params: Sequence[Any] | None = None) -> list[tuple[Any, ...]]:
+        pg_sql, binds = translate_duckdb_sql_to_postgres(sql, params)
+        with self._engine.connect() as conn:
+            result = conn.execute(text(pg_sql), binds)
+            return [tuple(r) for r in result.fetchall()]
+
     def fetchone_dict(self, sql: str, params: Sequence[Any] | None = None) -> dict[str, Any] | None:
         rows = self.fetchall_dicts(sql, params)
         return rows[0] if rows else None
@@ -291,6 +297,9 @@ class DualLayerStorageClient:
 
     def fetchall_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
         return self._target(sql).fetchall_dicts(sql, params)
+
+    def fetchall_tuples(self, sql: str, params: Sequence[Any] | None = None) -> list[tuple[Any, ...]]:
+        return self._target(sql).fetchall_tuples(sql, params)
 
     def fetchone_dict(self, sql: str, params: Sequence[Any] | None = None) -> dict[str, Any] | None:
         return self._target(sql).fetchone_dict(sql, params)

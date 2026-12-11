@@ -9,11 +9,12 @@ import time
 from typing import Any
 
 from app.config import Settings
+from app.domains.strategy.bundle_loader import load_performance_bundle
 from app.domains.strategy.live_intraday_service import overlay_live_intraday_data
 from app.domains.strategy.repository import (
     list_strategy_versions,
 )
-from app.domains.strategy.verification_service import _ensure_arena_ready
+from app.domains.strategy.verification_service import _ensure_arena_bootstrapped, _ensure_arena_ready
 from app.engines.strategy_arena import (
     EMOTION_CAP_MAP,
     EMOTION_LABEL_MAP,
@@ -23,6 +24,7 @@ from app.engines.strategy_arena import (
     STRATEGY_CATEGORIES,
     derive_emotion_stage_from_pulse,
     evaluate_strategy_on_date,
+    get_exit_profile,
     get_strategy_category,
     get_strategy_guide,
     get_strategy_track,
@@ -445,19 +447,16 @@ def get_strategy_performance_payload(
     strategy_id: str | None = None,
 ) -> dict[str, Any]:
     """Dual-track equity race (100万 disciplined portfolio vs unconstrained vs SH/CY) + 6x6 Emotion-Strategy heatmap."""
-    bundle = _ensure_arena_ready(db)
-    if not bundle.dates:
+    dates = _ensure_arena_bootstrapped(db, max_days=max(60, window_days))
+    if not dates:
         return {"window_days": 0, "dates": [], "leaderboard": [], "equity_series": [], "heatmap": []}
 
-    win_dates = bundle.dates[-min(len(bundle.dates), max(10, window_days)) :]
+    win_dates = dates[-min(len(dates), max(10, window_days)) :]
     min_td = win_dates[0]
 
     versions = [v for v in list_strategy_versions(db) if v["status"] in ("ACTIVE", "SHADOW")]
-    leaderboard: list[dict[str, Any]] = []
-    equity_series: list[dict[str, Any]] = []
-    heatmap_rows: list[dict[str, Any]] = []
-    benchmark_curve: list[dict[str, Any]] = []
-
+    eligible_versions: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    needed_symbols: set[str] = set()
     for v in versions:
         vid = v["version_id"]
         sid = v["strategy_id"]
@@ -481,7 +480,22 @@ def get_strategy_performance_payload(
         )
         for r in rows:
             r["trade_date"] = str(r["trade_date"])[:10]
+        if get_exit_profile(sid).mode == "split_trail":
+            for r in rows:
+                sym = str(r.get("symbol") or "").upper()
+                if sym:
+                    needed_symbols.add(sym)
+        eligible_versions.append((v, rows))
 
+    bundle = load_performance_bundle(db, dates=dates, symbols=needed_symbols)
+    leaderboard: list[dict[str, Any]] = []
+    equity_series: list[dict[str, Any]] = []
+    heatmap_rows: list[dict[str, Any]] = []
+    benchmark_curve: list[dict[str, Any]] = []
+
+    for v, rows in eligible_versions:
+        vid = v["version_id"]
+        sid = v["strategy_id"]
         metrics = simulate_dual_track_metrics(
             bundle,
             rows,
@@ -572,11 +586,11 @@ def get_strategy_history_payload(
     limit: int = 120,
 ) -> dict[str, Any]:
     """Return daily pick records joined with T+1 / T+3 / T+5 real outcomes."""
-    bundle = _ensure_arena_ready(db)
-    if not bundle.dates:
+    dates = _ensure_arena_bootstrapped(db, max_days=max(60, days))
+    if not dates:
         return {"total": 0, "items": []}
 
-    min_td = bundle.dates[-min(len(bundle.dates), max(5, days))]
+    min_td = dates[-min(len(dates), max(5, days))]
     active_ids = [v["version_id"] for v in list_strategy_versions(db, status_filter="ACTIVE")]
     if not active_ids:
         return {"total": 0, "items": []}
