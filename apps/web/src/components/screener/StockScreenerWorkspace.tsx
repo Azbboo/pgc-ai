@@ -14,6 +14,7 @@ import {
   Table2,
   Target,
   Trophy,
+  X,
 } from "lucide-react";
 import { ChartSkeleton, TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
@@ -22,11 +23,7 @@ import { api } from "@/lib/api";
 import { fmtPrice } from "@/lib/formatters";
 import { isAshareIntradayWindow } from "@/lib/klineHelpers";
 import { kolApi } from "@/lib/kolApi";
-import {
-  sectorResonanceApi,
-  type SectorConstituentsPayload,
-  type SectorLevelKey,
-} from "@/lib/sectorResonanceApi";
+import type { SectorLevelKey } from "@/lib/sectorResonanceApi";
 import { persistSopPicks } from "@/lib/sopSync";
 import {
   useAuthStore,
@@ -45,7 +42,6 @@ import { FirstBoardLiveStrip } from "./FirstBoardLiveStrip";
 import { ResearchPoolSidebar } from "./ResearchPoolSidebar";
 import { ScreenerQuadrantChart } from "./ScreenerQuadrantChart";
 import { ScreenerResultsTable, type ScreenerSortCol } from "./ScreenerResultsTable";
-import { SectorDrilldownBar } from "./SectorDrilldownBar";
 import { StrategyBriefBar } from "./StrategyBriefBar";
 import { StrategyNavSidebar } from "./StrategyNavSidebar";
 import { StrategyPlaybookDrawer } from "./StrategyPlaybookDrawer";
@@ -129,50 +125,25 @@ export function StockScreenerWorkspace() {
   const [sortCol, setSortCol] = useState<ScreenerSortCol>("score");
   const [sortAsc, setSortAsc] = useState(false);
 
-  const [drillSector, setDrillSector] = useState<{ code: string; level: SectorLevelKey } | null>(null);
-  const [drillPayload, setDrillPayload] = useState<SectorConstituentsPayload | null>(null);
-  const [drillLoading, setDrillLoading] = useState(false);
+  const [drillSector, setDrillSector] = useState<{ code: string; level: SectorLevelKey; name?: string } | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const sp = new URLSearchParams(window.location.search);
     const sec = sp.get("sector")?.trim();
-    const lv = (sp.get("level")?.trim().toUpperCase() || "SUPER") as SectorLevelKey;
+    const lv = (sp.get("level")?.trim().toUpperCase() || "CONCEPT") as SectorLevelKey;
+    const nm = sp.get("name")?.trim() || undefined;
     if (sec) {
       const validLevel: SectorLevelKey =
-        lv === "INDUSTRY" || lv === "CONCEPT" || lv === "SUPER" ? lv : "SUPER";
-      setDrillSector({ code: sec, level: validLevel });
+        lv === "INDUSTRY" || lv === "CONCEPT" || lv === "SUPER" ? lv : "CONCEPT";
+      setDrillSector({ code: sec, level: validLevel, name: nm });
       setSelectionId("sector_resonance_trend");
       setMode("radar");
     }
   }, []);
 
-  useEffect(() => {
-    if (!drillSector) {
-      setDrillPayload(null);
-      return;
-    }
-    let cancelled = false;
-    setDrillLoading(true);
-    sectorResonanceApi
-      .getMembers(drillSector.code, { level: drillSector.level, limit: 100 })
-      .then((res) => {
-        if (!cancelled) setDrillPayload(res);
-      })
-      .catch(() => {
-        if (!cancelled) setDrillPayload(null);
-      })
-      .finally(() => {
-        if (!cancelled) setDrillLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [drillSector]);
-
   const handleClearDrillSector = useCallback(() => {
     setDrillSector(null);
-    setDrillPayload(null);
     router.replace("/screener");
   }, [router]);
 
@@ -204,7 +175,11 @@ export function StockScreenerWorkspace() {
       }
       setArenaError(null);
       api
-        .strategyArena(selectionId, undefined, { refresh: opts?.refresh })
+        .strategyArena(selectionId, undefined, {
+          refresh: opts?.refresh,
+          sector_code: drillSector?.code,
+          sector_level: drillSector?.level,
+        })
         .then((res) => {
           if (seq === reqSeqRef.current) {
             setArena(res);
@@ -223,7 +198,7 @@ export function StockScreenerWorkspace() {
           }
         });
     },
-    [selectionId]
+    [selectionId, drillSector?.code, drillSector?.level]
   );
 
   useEffect(() => {
@@ -242,7 +217,10 @@ export function StockScreenerWorkspace() {
       if (!isAshareIntradayWindow()) return;
       const seq = reqSeqRef.current;
       api
-        .strategyArena(selectionId)
+        .strategyArena(selectionId, undefined, {
+          sector_code: drillSector?.code,
+          sector_level: drillSector?.level,
+        })
         .then((res) => {
           if (alive && seq === reqSeqRef.current) setArena(res);
         })
@@ -252,7 +230,7 @@ export function StockScreenerWorkspace() {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [mode, selectionId]);
+  }, [mode, selectionId, drillSector?.code, drillSector?.level]);
 
   const toggleSelect = (sym: string) => {
     setSelectedSyms((prev) =>
@@ -456,24 +434,15 @@ export function StockScreenerWorkspace() {
 
   const inPoolSet = new Set(researchPool.map((p) => p.symbol));
 
-  const drillSymbolSet = useMemo(() => {
-    if (!drillPayload || drillPayload.items.length === 0) return null;
-    return new Set(drillPayload.items.map((x) => x.symbol.toUpperCase()));
-  }, [drillPayload]);
-
   const items = useMemo(() => {
-    const raw = arena?.items ?? [];
-    const filtered = drillSymbolSet
-      ? raw.filter((x) => drillSymbolSet.has(x.symbol.toUpperCase()))
-      : raw;
-    const copy = [...filtered];
+    const copy = [...(arena?.items ?? [])];
     copy.sort((a, b) => {
       const va = a[sortCol] ?? 0;
       const vb = b[sortCol] ?? 0;
       return sortAsc ? va - vb : vb - va;
     });
     return copy;
-  }, [arena?.items, drillSymbolSet, sortCol, sortAsc]);
+  }, [arena?.items, sortCol, sortAsc]);
 
   const arenaQueue: QuickViewQueueContext = {
     title: arena?.selected_strategy.name || "策略选股",
@@ -686,18 +655,30 @@ export function StockScreenerWorkspace() {
               )}
 
               {drillSector && (
-                <SectorDrilldownBar
-                  payload={drillPayload}
-                  loading={drillLoading}
-                  strategyMatchCount={items.length}
-                  inPoolSet={inPoolSet}
-                  analyzing={analyzing}
-                  onClear={handleClearDrillSector}
-                  onSelectStock={(sym, q) => selectStock(sym, true, q)}
-                  onAddBattlePlan={(syms, label) =>
-                    void handleAddToBattlePlan(syms, label, `sector:${drillSector.code}`)
-                  }
-                />
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-optic/35 bg-optic/10 px-3.5 py-1.5 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-optic px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                      限定板块
+                    </span>
+                    <span className="font-bold text-ink1">
+                      {arena?.sector_scope?.sector_name || drillSector.name || drillSector.code}
+                    </span>
+                    {arena?.sector_scope && (
+                      <span className="font-mono-num text-[10.5px] text-ink2">
+                        策略命中 <b className="text-up">{arena.sector_scope.strategy_matched_count}</b> 只 · 板块全量打分展示{" "}
+                        <b className="text-ink1">{arena.sector_scope.total_returned}</b> / {arena.sector_scope.member_count} 只
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleClearDrillSector}
+                    className="inline-flex items-center gap-1 rounded border border-optic/40 bg-panel px-2 py-0.5 text-[10.5px] font-medium text-optic hover:bg-optic hover:text-slate-950"
+                  >
+                    清除板块限定
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
               )}
 
               {arena && arena.emotion.stage_blocked && selectionId !== "resonance" && (

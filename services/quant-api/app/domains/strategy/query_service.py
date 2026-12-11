@@ -16,6 +16,7 @@ from app.domains.strategy.repository import (
 )
 from app.domains.strategy.verification_service import _ensure_arena_bootstrapped, _ensure_arena_ready
 from app.engines.strategy_arena import (
+    AUCTION_STRATEGY_IDS,
     EMOTION_CAP_MAP,
     EMOTION_LABEL_MAP,
     EMOTION_STAGES,
@@ -32,7 +33,7 @@ from app.engines.strategy_arena import (
 )
 from app.engines.unified_selection import evaluate_unified_batch
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_float
+from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 
 _ARENA_SCAN_CACHE_TTL = 20.0
 _ARENA_SCAN_LOCK = threading.Lock()
@@ -198,6 +199,8 @@ def get_strategy_arena_payload(
     trade_date: str | None = None,
     override_params: dict[str, Any] | None = None,
     *,
+    sector_code: str | None = None,
+    sector_level: str = "CONCEPT",
     refresh: bool = False,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
@@ -411,6 +414,88 @@ def get_strategy_arena_payload(
         except Exception:
             pass
 
+    # Optional sector-scoped full-constituent scoring (replaces sparse client-side intersection)
+    sector_scope_meta: dict[str, Any] | None = None
+    if sector_code and sector_code.strip():
+        try:
+            from app.domains.sector.radar_service import get_sector_constituents
+
+            sec_res = get_sector_constituents(
+                db,
+                sector_code.strip(),
+                level=sector_level or "CONCEPT",
+                trade_date=latest_td or None,
+                limit=100,
+            )
+            sec_items = sec_res.get("items") or []
+            sec_syms = {str(it["symbol"]).upper() for it in sec_items}
+            matched_picks = [p for p in picks if str(p.get("symbol") or "").upper() in sec_syms]
+            seen_syms = {str(p.get("symbol") or "").upper() for p in matched_picks}
+            supplemented: list[dict[str, Any]] = []
+            for idx_s, it in enumerate(sec_items[:40], start=1):
+                sym = str(it["symbol"]).upper()
+                if sym in seen_syms:
+                    continue
+                px = safe_float(it.get("price"), 0.0)
+                pct = safe_float(it.get("pct_chg"), 0.0)
+                amt = safe_float(it.get("amount_yi"), 0.0)
+                vr = safe_float(it.get("vol_ratio_5d"), 1.0)
+                ret5 = safe_float(it.get("ret_5d_pct"), 0.0)
+                boards = int(it.get("boards") or 0)
+                sc = round(max(45.0, min(92.0, 58.0 + boards * 8.0 + pct * 1.4 + min(8.0, amt * 0.4) + (4.0 if it.get("is_lhb") else 0.0))), 1)
+                supplemented.append(
+                    {
+                        "symbol": sym,
+                        "code": str(it.get("code") or sym.split(".")[0]),
+                        "name": str(it.get("name") or sym),
+                        "industry": str(it.get("industry") or sec_res.get("sector_name") or "A股"),
+                        "price": px,
+                        "pct_chg": pct,
+                        "amount_yi": amt,
+                        "score": sc,
+                        "grade": "S" if sc >= 82 else ("A" if sc >= 68 else "B"),
+                        "rank_idx": len(matched_picks) + idx_s,
+                        "emotion_stage": stage_key,
+                        "emotion_temp": temp,
+                        "sector_zt_count": sum(1 for x in sec_items if int(x.get("boards") or 0) > 0),
+                        "signal_tag": str(it.get("role_tag") or "板块成员"),
+                        "reason_brief": str(it.get("note") or f"{sec_res.get('sector_name')} 板块成分"),
+                        "quadrant": {
+                            "x": round(vr, 2),
+                            "y": round(pct, 2),
+                            "size": round(max(6.0, min(26.0, amt * 1.2)), 1),
+                            "sweet": bool(pct >= 2.0 and vr >= 1.3),
+                        },
+                        "factors": {
+                            "vol_mult": vr,
+                            "ret_5d_pct": ret5,
+                            "mf_net_yi": safe_float(it.get("mf_net_yi"), 0.0),
+                            "is_sector_member": True,
+                            "tier_tags": list(it.get("tier_tags") or []),
+                        },
+                        "levels": {
+                            "buy_low": round(px * 0.985, 2),
+                            "buy_high": round(px * 1.01, 2),
+                            "stop_loss": round(px * 0.94, 2),
+                            "target_1": round(px * 1.08, 2),
+                            "target_2": round(px * 1.15, 2),
+                        },
+                    }
+                )
+            picks = matched_picks + supplemented
+            for r_idx, p in enumerate(picks, start=1):
+                p["rank_idx"] = r_idx
+            sector_scope_meta = {
+                "sector_code": str(sec_res.get("sector_code") or sector_code),
+                "sector_name": str(sec_res.get("sector_name") or sector_code),
+                "level": str(sec_res.get("level") or sector_level),
+                "member_count": int(sec_res.get("member_count") or len(sec_items)),
+                "strategy_matched_count": len(matched_picks),
+                "total_returned": len(picks),
+            }
+        except Exception:
+            sector_scope_meta = None
+
     pending_proposals = int(
         db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals WHERE status = 'PROPOSED'") or 0
     )
@@ -419,6 +504,7 @@ def get_strategy_arena_payload(
         "trade_date": latest_td,
         "history_days": len(eff_bundle.dates),
         "total_scanned": len(eff_bundle.bars_by_date.get(latest_td, [])) if latest_td else 0,
+        "sector_scope": sector_scope_meta,
         "emotion": {
             "stage_key": stage_key,
             "stage_label": stage_label,
@@ -466,10 +552,11 @@ def get_strategy_performance_payload(
             """
             SELECT CAST(p.trade_date AS VARCHAR) AS trade_date, p.symbol, p.name, p.industry, p.rank_idx,
                    p.score, p.grade, p.entry_close, p.emotion_stage, p.emotion_temp, p.amount_yi, p.sector_zt_count,
+                   p.factors_json,
                    o.next_open_pct, o.next_high_pct, o.next_close_pct,
                    o.t3_max_pct, o.t3_close_pct, o.t5_max_pct, o.t5_close_pct,
                    o.t10_max_pct, o.t10_close_pct, o.t20_max_pct, o.t20_close_pct,
-                   o.max_dd_20d_pct, o.is_big_noodle
+                   o.max_dd_20d_pct, o.split_trail_ret_pct, o.is_big_noodle
             FROM strategy_daily_picks p
             LEFT JOIN strategy_pick_outcomes o
               ON o.trade_date = p.trade_date AND o.version_id = p.version_id AND o.symbol = p.symbol
@@ -480,6 +567,15 @@ def get_strategy_performance_payload(
         )
         for r in rows:
             r["trade_date"] = str(r["trade_date"])[:10]
+            if sid in AUCTION_STRATEGY_IDS:
+                try:
+                    fj = json.loads(str(r.get("factors_json") or "{}"))
+                    ep = safe_float(fj.get("entry_price") or r.get("entry_close"), 0.0)
+                    cp = safe_float(fj.get("close_price"), 0.0)
+                    if ep > 0 and cp > 0:
+                        r["t0_o2c_pct"] = round(safe_pct_change(cp, ep, 0.0), 2)
+                except Exception:
+                    pass
         if get_exit_profile(sid).mode == "split_trail":
             for r in rows:
                 sym = str(r.get("symbol") or "").upper()
@@ -521,6 +617,11 @@ def get_strategy_performance_payload(
                 "avg_open_pct": metrics["avg_open_pct"],
                 "avg_high_pct": metrics["avg_high_pct"],
                 "avg_close_pct": metrics["avg_close_pct"],
+                "avg_t1_close_pct": metrics.get("avg_t1_close_pct", metrics["avg_close_pct"]),
+                "avg_t0_o2c_pct": metrics.get("avg_t0_o2c_pct", 0.0),
+                "is_auction_strategy": bool(metrics.get("is_auction_strategy", sid in AUCTION_STRATEGY_IDS)),
+                "primary_metric_label": str(metrics.get("primary_metric_label") or "次日收盘均益"),
+                "primary_win_label": str(metrics.get("primary_win_label") or "次日收盘胜率"),
                 "avg_t3_pct": metrics["avg_t3_pct"],
                 "avg_t5_pct": metrics["avg_t5_pct"],
                 "avg_t10_pct": metrics.get("avg_t10_pct", 0.0),
@@ -556,6 +657,8 @@ def get_strategy_performance_payload(
                     "strategy_id": sid,
                     "strategy_name": spec["short_name"],
                     "version_tag": v["version_tag"],
+                    "exit_mode": metrics.get("exit_mode", "t1_close"),
+                    "primary_metric_label": str(metrics.get("primary_metric_label") or "次日收盘均益"),
                     "cells": metrics["stage_matrix"],
                 }
             )
@@ -612,25 +715,59 @@ def get_strategy_history_payload(
     elif outcome_filter == "NOODLE":
         conds.append("(o.is_big_noodle = TRUE OR o.next_close_pct <= -4.0)")
 
-    params.append(limit)
+    where_sql = " AND ".join(conds)
+    is_focused_split = bool(strategy_id and strategy_id != "ALL" and get_exit_profile(strategy_id).mode == "split_trail")
+    is_focused_auction = bool(strategy_id and strategy_id != "ALL" and strategy_id in AUCTION_STRATEGY_IDS)
+    primary_ret_expr = "COALESCE(o.split_trail_ret_pct, o.next_close_pct)" if is_focused_split else "o.next_close_pct"
+    agg_row = db.fetchall_dicts(
+        f"""
+        SELECT COUNT(*) AS total_cnt,
+               COUNT(o.next_close_pct) AS verified_cnt,
+               SUM(CASE WHEN {primary_ret_expr} > 0 THEN 1 ELSE 0 END) AS win_cnt,
+               AVG(o.next_close_pct) AS avg_t1_pct,
+               AVG({primary_ret_expr}) AS avg_primary_pct,
+               SUM(CASE WHEN o.is_big_noodle = TRUE THEN 1 ELSE 0 END) AS noodle_cnt
+        FROM strategy_daily_picks p
+        LEFT JOIN strategy_pick_outcomes o
+          ON o.trade_date = p.trade_date AND o.version_id = p.version_id AND o.symbol = p.symbol
+        WHERE {where_sql}
+        """,
+        params,
+    )
+    agg = agg_row[0] if agg_row else {}
+    total_all = int(agg.get("total_cnt") or 0)
+    verified_all = int(agg.get("verified_cnt") or 0)
+    win_all = int(agg.get("win_cnt") or 0)
+    summary = {
+        "total": total_all,
+        "verified": verified_all,
+        "win_rate": round(safe_div(win_all, verified_all, 0.0) * 100.0, 1) if verified_all > 0 else 0.0,
+        "avg_close_pct": round(safe_float(agg.get("avg_t1_pct"), 0.0), 2) if verified_all > 0 else 0.0,
+        "avg_primary_pct": round(safe_float(agg.get("avg_primary_pct"), 0.0), 2) if verified_all > 0 else 0.0,
+        "noodles": int(agg.get("noodle_cnt") or 0),
+        "is_split_trail": is_focused_split,
+        "is_auction": is_focused_auction,
+    }
+
     rows = db.fetchall_dicts(
         f"""
         SELECT CAST(p.trade_date AS VARCHAR) AS trade_date, p.version_id, p.strategy_id,
                p.symbol, p.name, p.industry, p.rank_idx, p.score, p.grade,
                p.entry_close, p.pct_chg, p.amount_yi, p.emotion_stage, p.emotion_temp,
-               p.sector_zt_count, p.reason_brief,
+               p.sector_zt_count, p.factors_json, p.reason_brief,
                CAST(o.next_trade_date AS VARCHAR) AS next_trade_date,
                o.next_open_pct, o.next_high_pct, o.next_close_pct,
                o.t3_max_pct, o.t3_close_pct, o.t5_max_pct, o.t5_close_pct,
+               o.split_trail_ret_pct, o.exit_reason,
                o.is_big_noodle, COALESCE(o.outcome_status, 'PENDING') AS outcome_status
         FROM strategy_daily_picks p
         LEFT JOIN strategy_pick_outcomes o
           ON o.trade_date = p.trade_date AND o.version_id = p.version_id AND o.symbol = p.symbol
-        WHERE {' AND '.join(conds)}
+        WHERE {where_sql}
         ORDER BY p.trade_date DESC, p.rank_idx ASC, p.score DESC
         LIMIT ?
         """,
-        params,
+        [*params, limit],
     )
 
     items = []
@@ -638,6 +775,19 @@ def get_strategy_history_payload(
         sid = str(r["strategy_id"])
         spec = STRATEGY_BY_ID.get(sid, {"short_name": sid})
         sk = str(r.get("emotion_stage") or "start")
+        is_auc = sid in AUCTION_STRATEGY_IDS
+        entry_mode = "AUCTION_OPEN" if is_auc else "CLOSE"
+        t0_o2c_pct: float | None = None
+        try:
+            fj = json.loads(str(r.get("factors_json") or "{}"))
+            if fj.get("entry_mode"):
+                entry_mode = str(fj["entry_mode"])
+            ep = safe_float(fj.get("entry_price") or r.get("entry_close"), 0.0)
+            cp = safe_float(fj.get("close_price"), 0.0)
+            if is_auc and ep > 0 and cp > 0:
+                t0_o2c_pct = round(safe_pct_change(cp, ep, 0.0), 2)
+        except Exception:
+            pass
         items.append(
             {
                 "trade_date": str(r["trade_date"])[:10],
@@ -651,6 +801,9 @@ def get_strategy_history_payload(
                 "score": round(safe_float(r.get("score")), 1),
                 "grade": str(r.get("grade") or "A"),
                 "entry_close": round(safe_float(r.get("entry_close")), 2),
+                "entry_mode": entry_mode,
+                "is_auction": is_auc,
+                "t0_o2c_pct": t0_o2c_pct,
                 "pct_chg": round(safe_float(r.get("pct_chg")), 2),
                 "amount_yi": round(safe_float(r.get("amount_yi")), 2),
                 "emotion_stage": sk,
@@ -666,10 +819,12 @@ def get_strategy_history_payload(
                 "t3_close_pct": r.get("t3_close_pct"),
                 "t5_max_pct": r.get("t5_max_pct"),
                 "t5_close_pct": r.get("t5_close_pct"),
+                "split_trail_ret_pct": r.get("split_trail_ret_pct"),
+                "exit_reason": str(r.get("exit_reason") or ""),
                 "is_big_noodle": bool(r.get("is_big_noodle")),
                 "outcome_status": str(r.get("outcome_status") or "PENDING"),
             }
         )
-    return {"total": len(items), "items": items}
+    return {"total": total_all, "summary": summary, "items": items}
 
 

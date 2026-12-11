@@ -10,8 +10,11 @@ const WEB_ROOT = resolve(__dirname, "../../..");
 
 const PHASE2_UI_FILES = [
   "components/workstation/LeftMainlineTab.tsx",
-  "components/theme/TrendRotationRadarView.tsx",
-  "components/screener/SectorDrilldownBar.tsx",
+  "components/theme/ThemeRadarWorkstation.tsx",
+  "components/theme/ThemeSectorSidebar.tsx",
+  "components/theme/ThemeTrendCapitalCharts.tsx",
+  "components/theme/ThemeMainlineCompareChart.tsx",
+  "components/theme/ThemeConstituentsPanel.tsx",
 ];
 
 // Technical / supplier jargon strictly forbidden in A-share user-facing copy (AGENTS.md Rule 2)
@@ -53,14 +56,32 @@ describe("ADR-007 Phase 2 Dual-Engine Sector UI Guardrails", () => {
     }
   });
 
-  it("wires dual-engine toggle in ThemeRadarWorkstation and resonance sort in EchelonWorkspace", () => {
+  it("unifies theme radar without hardcoded 12 mainlines or split short-term wind mode", () => {
     const themeSrc = readFileSync(
       resolve(WEB_ROOT, "components/theme/ThemeRadarWorkstation.tsx"),
       "utf-8"
     );
-    expect(themeSrc).toContain("趋势轮动·大类主线");
-    expect(themeSrc).toContain("短线风口·盘中强弱");
-    expect(themeSrc).toContain("TrendRotationRadarView");
+    expect(themeSrc).toContain("实战题材");
+    expect(themeSrc).toContain("标准行业");
+    expect(themeSrc).toContain("多主线轮动对比");
+    expect(themeSrc).toContain("ThemeTrendCapitalCharts");
+    expect(themeSrc).toContain("ThemeConstituentsPanel");
+    expect(themeSrc).not.toContain("12大主线");
+    expect(themeSrc).not.toContain("短线风口·盘中强弱");
+
+    const leftMainlineSrc = readFileSync(
+      resolve(WEB_ROOT, "components/workstation/LeftMainlineTab.tsx"),
+      "utf-8"
+    );
+    expect(leftMainlineSrc).toContain("实战题材");
+    expect(leftMainlineSrc).toContain("标准行业");
+    expect(leftMainlineSrc).not.toContain("超级主线");
+
+    const screenerSrc = readFileSync(
+      resolve(WEB_ROOT, "components/screener/StockScreenerWorkspace.tsx"),
+      "utf-8"
+    );
+    expect(screenerSrc).not.toContain("SectorDrilldownBar");
 
     const echelonSrc = readFileSync(
       resolve(WEB_ROOT, "components/echelon/EchelonWorkspace.tsx"),

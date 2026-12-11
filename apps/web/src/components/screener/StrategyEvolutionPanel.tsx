@@ -18,6 +18,7 @@ import type {
   StrategyArenaSummaryItem,
   StrategyEvolutionPayload,
   StrategyHistoryItem,
+  StrategyHistorySummary,
   StrategyId,
   StrategyPerformancePayload,
 } from "@/types/terminal";
@@ -72,6 +73,7 @@ export function StrategyEvolutionPanel({
   const [perf, setPerf] = useState<StrategyPerformancePayload | null>(null);
   const [evo, setEvo] = useState<StrategyEvolutionPayload | null>(null);
   const [history, setHistory] = useState<StrategyHistoryItem[]>([]);
+  const [historySummary, setHistorySummary] = useState<StrategyHistorySummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [runningEvo, setRunningEvo] = useState(false);
@@ -101,6 +103,7 @@ export function StrategyEvolutionPanel({
       setPerf(pRes);
       setEvo(eRes);
       setHistory(hRes.items);
+      setHistorySummary(hRes.summary ?? null);
     } catch (err) {
       setLoadError(err instanceof Error && err.message ? err.message : "策略验真数据加载失败，请点击重试");
     } finally {
@@ -405,6 +408,7 @@ export function StrategyEvolutionPanel({
 
               <StrategyHistoryTable
                 history={history}
+                historySummary={historySummary}
                 perf={perf}
                 focusedStrategy={focusedStrategy}
                 stageFilter={stageFilter}

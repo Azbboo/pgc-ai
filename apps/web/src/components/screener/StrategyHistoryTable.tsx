@@ -4,7 +4,11 @@ import { useMemo } from "react";
 import { History, ShieldAlert, X } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/useTerminalStore";
-import type { StrategyHistoryItem, StrategyPerformancePayload } from "@/types/terminal";
+import type {
+  StrategyHistoryItem,
+  StrategyHistorySummary,
+  StrategyPerformancePayload,
+} from "@/types/terminal";
 import { pctTone } from "./strategyEvolutionUtils";
 
 function fmtOptPct(val: number | null | undefined) {
@@ -14,6 +18,7 @@ function fmtOptPct(val: number | null | undefined) {
 
 interface StrategyHistoryTableProps {
   history: StrategyHistoryItem[];
+  historySummary?: StrategyHistorySummary | null;
   perf: StrategyPerformancePayload | null;
   focusedStrategy: string;
   stageFilter: string;
@@ -37,6 +42,7 @@ const OUTCOME_FILTERS: Array<{
 
 export function StrategyHistoryTable({
   history,
+  historySummary,
   perf,
   focusedStrategy,
   stageFilter,
@@ -47,22 +53,56 @@ export function StrategyHistoryTable({
   onSelectStock,
   onContextMenu,
 }: StrategyHistoryTableProps) {
+  const focusedMeta = useMemo(
+    () =>
+      focusedStrategy !== "ALL"
+        ? perf?.leaderboard.find((x) => x.strategy_id === focusedStrategy && x.status === "ACTIVE") ??
+          perf?.leaderboard.find((x) => x.strategy_id === focusedStrategy) ??
+          null
+        : null,
+    [focusedStrategy, perf?.leaderboard]
+  );
+  const isSplitTrail = Boolean(historySummary?.is_split_trail || focusedMeta?.exit_mode === "split_trail");
+  const showAuctionCols = Boolean(historySummary?.is_auction || focusedMeta?.is_auction_strategy);
+  const showSplitCol = Boolean(
+    isSplitTrail || history.some((x) => x.split_trail_ret_pct !== null && x.split_trail_ret_pct !== undefined)
+  );
+
   const stats = useMemo(() => {
+    if (historySummary && historySummary.total >= history.length) {
+      return {
+        total: historySummary.total,
+        shown: history.length,
+        verified: historySummary.verified,
+        winRate: historySummary.win_rate,
+        avgNext: historySummary.avg_close_pct,
+        avgPrimary: historySummary.avg_primary_pct,
+        noodles: historySummary.noodles,
+      };
+    }
     const verified = history.filter(
       (x) => x.next_close_pct !== null && x.next_close_pct !== undefined && Number.isFinite(x.next_close_pct)
     );
     const n = verified.length;
-    const wins = verified.filter((x) => (x.next_close_pct ?? 0) > 0).length;
+    const primaryVals = verified.map((x) =>
+      isSplitTrail && x.split_trail_ret_pct !== null && x.split_trail_ret_pct !== undefined
+        ? x.split_trail_ret_pct
+        : (x.next_close_pct ?? 0)
+    );
+    const wins = primaryVals.filter((v) => v > 0).length;
     const noodles = verified.filter((x) => x.is_big_noodle).length;
     const avgNext = n > 0 ? verified.reduce((s, x) => s + (x.next_close_pct ?? 0), 0) / n : 0;
+    const avgPrimary = n > 0 ? primaryVals.reduce((s, v) => s + v, 0) / n : 0;
     return {
       total: history.length,
+      shown: history.length,
       verified: n,
       winRate: n > 0 ? (wins / n) * 100 : 0,
       avgNext,
+      avgPrimary,
       noodles,
     };
-  }, [history]);
+  }, [history, historySummary, isSplitTrail]);
 
   const focusedLabel =
     focusedStrategy !== "ALL"
@@ -95,10 +135,17 @@ export function StrategyHistoryTable({
           </span>
           <span className="font-mono-num text-[10.5px] text-ink2">
             共 <b className="text-ink1">{stats.total}</b> 笔
+            {stats.total > stats.shown && <span>（展示近 {stats.shown} 笔）</span>}
             {stats.verified > 0 && (
               <>
-                {" · "}次日胜率 <b className="text-ink1">{stats.winRate.toFixed(0)}%</b>
-                {" · "}均益 <b className={pctTone(stats.avgNext)}>{fmtPct(stats.avgNext)}</b>
+                {" · "}
+                {isSplitTrail ? "策略平仓胜率" : showAuctionCols ? "次日兑现胜率" : "次日胜率"}{" "}
+                <b className="text-ink1">{stats.winRate.toFixed(0)}%</b>
+                {" · "}
+                {isSplitTrail ? "平仓均益" : showAuctionCols ? "次日兑现均益" : "次日均益"}{" "}
+                <b className={pctTone(isSplitTrail ? stats.avgPrimary : stats.avgNext)}>
+                  {fmtPct(isSplitTrail ? stats.avgPrimary : stats.avgNext)}
+                </b>
                 {stats.noodles > 0 && (
                   <>
                     {" · "}大面 <b className="text-down">{stats.noodles}</b> 笔
@@ -156,10 +203,16 @@ export function StrategyHistoryTable({
             <tr>
               <th className="px-2.5 py-2 font-medium">入选日 / 情绪</th>
               {focusedStrategy === "ALL" && <th className="px-2.5 py-2 font-medium">策略 / 等级</th>}
-              <th className="px-2.5 py-2 font-medium">标的 / 入选价</th>
+              <th className="px-2.5 py-2 font-medium">
+                {showAuctionCols ? "标的 / 09:25 竞价价" : "标的 / 入选价"}
+              </th>
+              {showAuctionCols && <th className="px-2.5 py-2 text-right font-medium">当日溢价</th>}
               <th className="px-2.5 py-2 text-right font-medium">次日开盘</th>
               <th className="px-2.5 py-2 text-right font-medium">次日冲高</th>
-              <th className="px-2.5 py-2 text-right font-medium">次日收盘</th>
+              <th className="px-2.5 py-2 text-right font-medium">
+                {showAuctionCols ? "次日兑现" : "次日收盘"}
+              </th>
+              {showSplitCol && <th className="px-2.5 py-2 text-right font-medium">策略平仓</th>}
               <th className="px-2.5 py-2 text-right font-medium">3日收盘</th>
               <th className="px-2.5 py-2 text-right font-medium">5日收盘</th>
               <th className="px-2.5 py-2 font-medium">入选简评</th>
@@ -168,7 +221,10 @@ export function StrategyHistoryTable({
           <tbody className="divide-y divide-hairline/70">
             {history.length === 0 ? (
               <tr>
-                <td colSpan={focusedStrategy === "ALL" ? 9 : 8} className="py-10 text-center text-ink2">
+                <td
+                  colSpan={8 + (focusedStrategy === "ALL" ? 1 : 0) + (showAuctionCols ? 1 : 0) + (showSplitCol ? 1 : 0)}
+                  className="py-10 text-center text-ink2"
+                >
                   当前筛选条件下暂无选股历史记录。
                 </td>
               </tr>
@@ -207,13 +263,26 @@ export function StrategyHistoryTable({
                     <span className="font-mono-num ml-1.5 text-[10px] text-ink2">
                       {fmtPrice(it.entry_close)}
                     </span>
+                    {(it.is_auction || it.entry_mode === "AUCTION_OPEN") && (
+                      <span
+                        title="按当日 09:25 集合竞价成交价计入成本"
+                        className="ml-1 rounded bg-optic/15 px-1 py-0.5 text-[9px] font-semibold text-optic"
+                      >
+                        竞价买
+                      </span>
+                    )}
                     {focusedStrategy !== "ALL" && (
-                      <span className="ml-1 rounded bg-gold/15 px-1 text-[9px] font-bold text-gold">
+                      <span className="ml-1 rounded bg-gold/15 px-1 text-[9.5px] font-bold text-gold">
                         {it.grade}
                       </span>
                     )}
                     {it.is_big_noodle && <ShieldAlert className="ml-1 inline h-3 w-3 text-down" />}
                   </td>
+                  {showAuctionCols && (
+                    <td className={`font-mono-num px-2.5 py-1.5 text-right ${pctTone(it.t0_o2c_pct)}`}>
+                      {it.t0_o2c_pct !== null && it.t0_o2c_pct !== undefined ? fmtPct(it.t0_o2c_pct) : "--"}
+                    </td>
+                  )}
                   <td className={`font-mono-num px-2.5 py-1.5 text-right ${pctTone(it.next_open_pct)}`}>
                     {fmtOptPct(it.next_open_pct)}
                   </td>
@@ -231,6 +300,18 @@ export function StrategyHistoryTable({
                   >
                     {fmtOptPct(it.next_close_pct)}
                   </td>
+                  {showSplitCol && (
+                    <td
+                      className={`font-mono-num px-2.5 py-1.5 text-right font-bold ${pctTone(
+                        it.split_trail_ret_pct
+                      )}`}
+                      title={it.exit_reason || "波段分批止盈平仓收益"}
+                    >
+                      {it.split_trail_ret_pct !== null && it.split_trail_ret_pct !== undefined
+                        ? fmtPct(it.split_trail_ret_pct)
+                        : "--"}
+                    </td>
+                  )}
                   <td className={`font-mono-num px-2.5 py-1.5 text-right ${pctTone(it.t3_close_pct)}`}>
                     {fmtOptPct(it.t3_close_pct)}
                   </td>

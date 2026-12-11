@@ -297,7 +297,7 @@ def ensure_screener_window(
                 ad_wide,
                 trade_dates,
                 latest_td=latest_td,
-                full_history=(target_days >= 60),
+                full_history=(target_days >= 30),
                 settings=cfg,
             )
         finally:

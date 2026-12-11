@@ -400,9 +400,10 @@ def hydrate_dual_engine_wide_tables(
         return {"adj": 0, "benchmarks": 0, "etf": 0, "capital_flow": 0, "fundamental": 0, "sector_map": 0}
     cfg = settings or get_settings()
     target_dates = sorted(set(trade_dates)) if full_history else sorted(set(trade_dates[-10:]))
+    adj_dates = sorted(set(trade_dates))
 
     existing_adj = {str(r["trade_date"])[:10] for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM stock_adj_factors")}
-    missing_adj = [d for d in target_dates if d not in existing_adj]
+    missing_adj = [d for d in adj_dates if d not in existing_adj]
 
     existing_bench = {str(r["trade_date"])[:10] for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM index_benchmark_daily")}
     missing_bench = [d for d in target_dates if d not in existing_bench]

@@ -15,7 +15,12 @@ from app.domains.strategy.bundle_loader import (
     index_theme_flow_with_name_aliases,
     load_adr007_bundle_extras,
 )
-from app.engines.strategy_arena import get_exit_profile, get_strategy_track, simulate_trade_exit_on_bundle
+from app.engines.strategy_arena import (
+    get_exit_profile,
+    get_strategy_track,
+    resolve_canonical_entry_price,
+    simulate_trade_exit_on_bundle,
+)
 from app.engines.strategy_arena_engine import (
     BUILTIN_UPGRADES,
     STRATEGY_CATALOG,
@@ -293,7 +298,11 @@ def _load_market_history_bundle_unlocked(
         """
         SELECT CAST(s.trade_date AS VARCHAR) AS td, UPPER(s.symbol) AS symbol, s.name,
                s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.vol, s.amount_yi,
-               COALESCE(NULLIF(a.adj_factor, 0), NULLIF(s.adj_factor, 0), 1.0) AS adj_factor
+               COALESCE(
+                   NULLIF(a.adj_factor, 0),
+                   CASE WHEN s.adj_factor IS NOT NULL AND s.adj_factor > 0 AND ABS(s.adj_factor - 1.0) > 1e-6
+                        THEN s.adj_factor ELSE NULL END
+               ) AS adj_factor
         FROM screener_daily_snapshot s
         LEFT JOIN stock_adj_factors a ON a.trade_date = s.trade_date AND UPPER(a.symbol) = UPPER(s.symbol)
         WHERE s.trade_date >= ?
@@ -322,7 +331,7 @@ def _load_market_history_bundle_unlocked(
             "pct_chg": safe_float(pct_v),
             "vol": safe_float(vol_v),
             "amount_yi": safe_float(amt_v),
-            "adj_factor": safe_float(adj_v, 1.0),
+            "adj_factor": safe_float(adj_v, 0.0),
         }
         bars_by_date[td].append(item)
         bars_by_sym.setdefault(sym, {})[td] = item
@@ -598,6 +607,21 @@ def _persist_version_picks_and_outcomes(
     sid = version["strategy_id"]
     params = version["params"]
 
+    if not force_rescan:
+        # Auto-heal if any persisted outcome has impossible >100% scale-corrupted next-day return
+        bad_cnt = int(
+            db.fetch_scalar(
+                """
+                SELECT COUNT(*) FROM strategy_pick_outcomes
+                WHERE version_id = ? AND (ABS(COALESCE(next_close_pct, 0)) > 100.0 OR ABS(COALESCE(next_high_pct, 0)) > 120.0)
+                """,
+                [vid],
+            )
+            or 0
+        )
+        if bad_cnt > 0:
+            force_rescan = True
+
     if force_rescan:
         db.execute("DELETE FROM strategy_daily_picks WHERE version_id = ?", [vid])
         db.execute("DELETE FROM strategy_pick_outcomes WHERE version_id = ?", [vid])
@@ -670,12 +694,25 @@ def _persist_version_picks_and_outcomes(
     now = datetime.now(UTC).replace(tzinfo=None)
     profile = get_exit_profile(sid)
     outcome_batch = []
+    entry_fix_batch: list[tuple[float, date, str, str]] = []
     combined_for_sim: list[dict[str, Any]] = []
     for sp in saved_picks:
         td = str(sp["trade_date"])[:10]
         sym = str(sp["symbol"])
-        entry_c = safe_float(sp["entry_close"])
-        out = compute_pick_outcome(bundle, sym, td, entry_c)
+        stored_entry = safe_float(sp["entry_close"])
+        entry_mode = ""
+        try:
+            f_obj = json.loads(str(sp.get("factors_json") or "{}"))
+            entry_mode = str(f_obj.get("entry_mode") or "")
+        except Exception:
+            entry_mode = ""
+        entry_c = resolve_canonical_entry_price(
+            bundle, sym, td, stored_entry, strategy_id=sid, entry_mode=entry_mode
+        )
+        if entry_c > 0 and stored_entry > 0 and abs(entry_c - stored_entry) / max(stored_entry, 0.01) > 0.02:
+            entry_fix_batch.append((round(entry_c, 2), date.fromisoformat(td), vid, sym))
+            sp["entry_close"] = round(entry_c, 2)
+        out = compute_pick_outcome(bundle, sym, td, entry_c, strategy_id=sid, entry_mode=entry_mode)
         nxt_d = date.fromisoformat(out["next_trade_date"]) if out.get("next_trade_date") else None
         split_ret: float | None = None
         exit_rsn = ""
@@ -720,6 +757,11 @@ def _persist_version_picks_and_outcomes(
             }
         )
 
+    if entry_fix_batch:
+        db.executemany(
+            "UPDATE strategy_daily_picks SET entry_close = ? WHERE trade_date = ? AND version_id = ? AND symbol = ?",
+            entry_fix_batch,
+        )
     if outcome_batch:
         db.executemany(
             """

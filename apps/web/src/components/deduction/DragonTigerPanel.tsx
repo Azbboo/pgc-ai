@@ -125,8 +125,8 @@ export function DragonTigerPanel({
             { id: "all" as const, label: `全部 (${data.listed_stocks.length})`, icon: Flame },
             { id: "hotmoney" as const, label: `高可信游资 (${stats.hotmoney_buy_stocks})`, icon: ShieldCheck },
             { id: "inst" as const, label: `机构合力 (${stats.inst_buy_stocks})`, icon: Building2 },
-            { id: "suspect" as const, label: `蹭席/套壳预警 (${stats.suspect_warn_stocks})`, icon: AlertTriangle },
-            { id: "lasa" as const, label: `拉萨接盘 (${stats.lasa_warn_stocks})`, icon: ShieldAlert },
+            { id: "suspect" as const, label: `疑似假席位预警 (${stats.suspect_warn_stocks})`, icon: AlertTriangle },
+            { id: "lasa" as const, label: `散户扎堆席位 (${stats.lasa_warn_stocks})`, icon: ShieldAlert },
           ].map((item) => {
             const Icon = item.icon;
             const active = filter === item.id;
@@ -152,7 +152,7 @@ export function DragonTigerPanel({
           })}
         </div>
         <span className="font-mono-num text-[10px] text-ink2">
-          高可信真席 {stats.high_conf_traders_count}/{stats.active_traders_count} 路 · 已自动排查蹭席/对倒做T
+          高可信席位 {stats.high_conf_traders_count}/{stats.active_traders_count} 路 · 已自动排查疑似假席与对倒
         </span>
       </div>
 
@@ -164,9 +164,9 @@ export function DragonTigerPanel({
             <div className="mb-1.5 flex items-center justify-between text-[11px]">
               <span className="flex items-center gap-1.5 font-bold text-ink1">
                 <Users className="h-3.5 w-3.5 text-optic" />
-                今日活跃知名席位动向（已做体量/对倒/混居/套壳四维验真）
+                今日活跃知名席位动向（已做真实性核验）
               </span>
-              <span className="text-[10px] text-ink2">标「疑似蹭席/警惕套壳」勿盲目信真名</span>
+              <span className="text-[10px] text-ink2">标「疑似假席/量化混用」需谨慎参考</span>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
               {data.active_traders.slice(0, 8).map((tr) => (

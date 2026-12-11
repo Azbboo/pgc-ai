@@ -216,15 +216,26 @@ export function HotmoneyHoldingsPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={scope}
-            onChange={(e) => setScope(e.target.value as HoldingsScope)}
-            className="rounded border border-hairline bg-subtle px-2 py-1 text-[11px] font-semibold text-ink1 outline-none focus:border-optic"
-          >
-            <option value="hotmoney">仅高可信游资</option>
-            <option value="hotmoney_inst">游资 + 机构/北向</option>
-            <option value="all_active">全部非拉萨席位</option>
-          </select>
+          <div className="inline-flex items-center rounded-md border border-hairline bg-subtle p-0.5 text-[10.5px]">
+            {(
+              [
+                ["hotmoney", "高可信游资"],
+                ["hotmoney_inst", "游资+机构"],
+                ["all_active", "全部活跃席位"],
+              ] as Array<[HoldingsScope, string]>
+            ).map(([k, lb]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setScope(k)}
+                className={`rounded px-2 py-0.5 font-semibold transition-colors ${
+                  scope === k ? "bg-panel text-optic shadow-sm" : "text-ink2 hover:text-ink1"
+                }`}
+              >
+                {lb}
+              </button>
+            ))}
+          </div>
 
           <label className="flex cursor-pointer items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[10.5px] text-ink1">
             <input

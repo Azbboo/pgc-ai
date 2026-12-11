@@ -10,7 +10,6 @@ import {
   Plus,
   Sparkles,
   Trash2,
-  Users,
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -19,10 +18,9 @@ import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type {
   IntelAuthorScorecardItem,
   IntelClipItem,
-  IntelLhbDailyBoard,
 } from "@/types/terminal";
 
-type SubTab = "clip" | "lhb" | "authors";
+type SubTab = "clip" | "authors";
 
 const PLATFORMS = ["淘股吧", "复盘啦", "雪球/其他"];
 
@@ -104,7 +102,6 @@ export function ForumClipWorkspace({
   const [visionHint, setVisionHint] = useState("");
 
   const [clips, setClips] = useState<IntelClipItem[]>([]);
-  const [lhbBoard, setLhbBoard] = useState<IntelLhbDailyBoard | null>(null);
   const [scorecard, setScorecard] = useState<IntelAuthorScorecardItem[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -123,15 +120,6 @@ export function ForumClipWorkspace({
   useEffect(() => {
     loadClipsAndAuthors();
   }, [loadClipsAndAuthors]);
-
-  useEffect(() => {
-    if (subTab === "lhb") {
-      api
-        .intelLhbDaily(tradeDate, 20)
-        .then(setLhbBoard)
-        .catch(() => {});
-    }
-  }, [subTab, tradeDate]);
 
   const handleImageFile = async (file: File | null | undefined) => {
     if (!file || !file.type.startsWith("image/")) return;
@@ -222,8 +210,8 @@ export function ForumClipWorkspace({
 
   return (
     <div className="space-y-3 text-xs">
-      {/* Sub-tab Switcher */}
-      <div className="grid grid-cols-3 gap-1 panel-card p-1 text-[11px]">
+      {/* Sub-tab Switcher (2 clean tabs; duplicate LHB removed) */}
+      <div className="grid grid-cols-2 gap-1 panel-card p-1 text-[11px]">
         <button
           type="button"
           onClick={() => setSubTab("clip")}
@@ -233,16 +221,6 @@ export function ForumClipWorkspace({
         >
           <ClipboardPaste className="h-3.5 w-3.5" />
           粘贴拆解
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("lhb")}
-          className={`flex items-center justify-center gap-1 rounded py-1.5 font-semibold transition-colors ${
-            subTab === "lhb" ? "bg-gold/15 text-gold" : "text-ink2 hover:text-ink1"
-          }`}
-        >
-          <Users className="h-3.5 w-3.5" />
-          当日龙虎榜
         </button>
         <button
           type="button"
@@ -471,73 +449,7 @@ export function ForumClipWorkspace({
         </div>
       )}
 
-      {/* SUB-TAB 2: Daily Hot-Money LHB Comparison */}
-      {subTab === "lhb" && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px] text-ink2">
-            <span>游资龙虎榜筹码对照</span>
-            <span className="font-mono-num">{lhbBoard?.trade_date || tradeDate}</span>
-          </div>
-          {(lhbBoard?.items ?? []).length === 0 ? (
-            <div className="panel-card py-8 text-center text-[11px] text-ink2">
-              暂无该交易日龙虎榜归档记录
-            </div>
-          ) : (
-            lhbBoard!.items.map((item) => (
-              <div key={item.symbol} className="space-y-1.5 panel-card p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => selectStock(item.symbol, true)}
-                      className="truncate font-bold text-ink1 hover:text-optic"
-                    >
-                      {item.name}
-                    </button>
-                    <span className="font-mono-num text-[10px] text-ink2">{item.code}</span>
-                    <span
-                      className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${
-                        item.seat_profile.includes("拉萨") || item.seat_profile.includes("兑现")
-                          ? "border-purpleWarn/50 bg-purpleWarn/15 text-purpleWarn"
-                          : item.net_yi >= 0
-                          ? "border-up/40 bg-up/15 text-up"
-                          : "border-down/40 bg-down/15 text-down"
-                      }`}
-                    >
-                      {item.seat_profile}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <span className={`font-mono-num font-bold ${item.net_yi >= 0 ? "text-up" : "text-down"}`}>
-                      净{item.net_yi >= 0 ? "+" : ""}
-                      {item.net_yi.toFixed(2)}亿
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onAddToPlan(item.symbol, item.name)}
-                      className="rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
-                    >
-                      +计划
-                    </button>
-                  </div>
-                </div>
-                {item.top_buy_tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {item.top_buy_tags.map((t) => (
-                      <span key={t} className="rounded bg-subtle px-1.5 py-0.5 text-[9.5px] text-gold">
-                        买榜: {t}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <p className="text-[10.5px] leading-relaxed text-ink2">{item.profile_note}</p>
-              </div>
-            ))
-          )}
-        </div>
-      )}
-
-      {/* SUB-TAB 3: Blogger Hindsight Scorecard */}
+      {/* SUB-TAB 2: Blogger Hindsight Scorecard */}
       {subTab === "authors" && (
         <div className="space-y-2">
           <div className="panel-card px-2.5 py-2 text-[10.5px] text-ink2">

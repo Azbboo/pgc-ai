@@ -102,7 +102,9 @@ def _to_arena_pick(
 ) -> dict[str, Any]:
     sym = str(item["symbol"]).upper()
     bar = day_bar_map.get(sym, {})
-    open_p = round(safe_float(item.get("m_price") or bar.get("open"), 0.0), 2)
+    qfq_ratio = safe_float(bar.get("qfq_ratio"), 1.0)
+    raw_mp = safe_float(item.get("m_price"), 0.0)
+    open_p = round(raw_mp * qfq_ratio, 2) if raw_mp > 0 else round(safe_float(bar.get("open"), 0.0), 2)
     close_p = round(safe_float(bar.get("close") or open_p, 0.0), 2)
     entry_price = open_p if open_p > 0 else close_p
     pct_chg = round(safe_float(bar.get("pct_chg"), item.get("auc_pct_chg", 0.0)), 2)

@@ -310,6 +310,14 @@ export interface StrategyArenaPayload {
   trade_date: string;
   history_days: number;
   total_scanned: number;
+  sector_scope?: {
+    sector_code: string;
+    sector_name: string;
+    level: string;
+    member_count: number;
+    strategy_matched_count: number;
+    total_returned: number;
+  } | null;
   emotion: {
     stage_key: EmotionStageKey;
     stage_label: string;
@@ -369,6 +377,11 @@ export interface StrategyLeaderboardRow {
   avg_open_pct: number;
   avg_high_pct: number;
   avg_close_pct: number;
+  avg_t1_close_pct?: number;
+  avg_t0_o2c_pct?: number;
+  is_auction_strategy?: boolean;
+  primary_metric_label?: string;
+  primary_win_label?: string;
   avg_t3_pct: number;
   avg_t5_pct: number;
   avg_t10_pct?: number;
@@ -417,8 +430,21 @@ export interface StrategyPerformancePayload {
     strategy_id: StrategyId;
     strategy_name: string;
     version_tag: string;
+    exit_mode?: "split_trail" | "t1_close" | string;
+    primary_metric_label?: string;
     cells: StrategyStageCell[];
   }>;
+}
+
+export interface StrategyHistorySummary {
+  total: number;
+  verified: number;
+  win_rate: number;
+  avg_close_pct: number;
+  avg_primary_pct: number;
+  noodles: number;
+  is_split_trail: boolean;
+  is_auction: boolean;
 }
 
 export interface StrategyHistoryItem {
@@ -433,6 +459,9 @@ export interface StrategyHistoryItem {
   score: number;
   grade: string;
   entry_close: number;
+  entry_mode?: "CLOSE" | "AUCTION_OPEN" | string;
+  is_auction?: boolean;
+  t0_o2c_pct?: number | null;
   pct_chg: number;
   amount_yi: number;
   emotion_stage: EmotionStageKey;
@@ -448,6 +477,8 @@ export interface StrategyHistoryItem {
   t3_close_pct: number | null;
   t5_max_pct: number | null;
   t5_close_pct: number | null;
+  split_trail_ret_pct?: number | null;
+  exit_reason?: string;
   is_big_noodle: boolean;
   outcome_status: "PENDING" | "PARTIAL" | "COMPLETE";
 }

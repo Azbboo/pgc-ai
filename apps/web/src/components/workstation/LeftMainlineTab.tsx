@@ -22,9 +22,10 @@ export function LeftMainlineTab() {
   const activeSymbol = useTerminalStore((s) => s.activeSymbol);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
+  const jumpToThemeSector = useTerminalStore((s) => s.jumpToThemeSector);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
 
-  const [level, setLevel] = useState<SectorLevelKey>("SUPER");
+  const [level, setLevel] = useState<SectorLevelKey>("CONCEPT");
   const [board, setBoard] = useState<SectorResonanceBoardPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [expandedCode, setExpandedCode] = useState<string>("");
@@ -64,14 +65,14 @@ export function LeftMainlineTab() {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setLevel("SUPER")}
+            onClick={() => setLevel("CONCEPT")}
             className={`rounded px-1.5 py-0.5 text-[10px] transition-colors ${
-              level === "SUPER"
+              level === "CONCEPT"
                 ? "bg-up/15 font-semibold text-up"
                 : "text-ink2 hover:bg-subtle hover:text-ink1"
             }`}
           >
-            超级主线
+            实战题材
           </button>
           <button
             type="button"
@@ -82,7 +83,7 @@ export function LeftMainlineTab() {
                 : "text-ink2 hover:bg-subtle hover:text-ink1"
             }`}
           >
-            细分行业
+            标准行业
           </button>
         </div>
         <div className="flex items-center gap-1">
@@ -181,10 +182,10 @@ export function LeftMainlineTab() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setActiveView("theme")}
+                      onClick={() => jumpToThemeSector(sec.sector_name)}
                       className="text-optic hover:underline"
                     >
-                      全部成分
+                      走势与全部成分 →
                     </button>
                   </div>
                   {leaders.map((stk) => {

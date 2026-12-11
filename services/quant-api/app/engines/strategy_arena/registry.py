@@ -38,6 +38,7 @@ from app.engines.strategy_arena.models import (
     _industry_zt_counts_on_date,
     derive_emotion_stage_from_pulse,
     get_strategy_track,
+    is_excluded_new_or_st_stock,
 )
 from app.utils.math_safe import safe_div, safe_float
 
@@ -124,7 +125,7 @@ def evaluate_strategy_on_date(
         ind_break_map=_industry_break_counts_on_date(bundle, trade_date),
         market_break_rate=live_brk,
     )
-    picks = evaluator(ctx)
+    picks = [p for p in evaluator(ctx) if not is_excluded_new_or_st_stock(str(p.get("name") or ""))]
 
     # Layer-2 objective theme-flow, capital-flow & four-dim sector resonance feedback
     tflow_today = bundle.theme_flow_by_date.get(trade_date, {})

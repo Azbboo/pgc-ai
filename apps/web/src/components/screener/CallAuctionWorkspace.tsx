@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Calendar, Play, RefreshCw, RotateCcw, Sunrise } from "lucide-react";
+import { Play, RefreshCw, Sunrise } from "lucide-react";
 import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { callAuctionApi } from "@/lib/callAuctionApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { AuctionDateItem, AuctionMatrixPayload, AuctionOutcomesSummary, AuctionSectorHistoryPayload, AuctionStrategyFilter } from "@/types/callAuction";
 import { AuctionCandidateCards } from "./AuctionCandidateCards";
+import { AuctionDatePicker } from "./AuctionDatePicker";
 import { AuctionSectorBoard } from "./AuctionSectorBoard";
 import { AuctionSectorDiagnosisBar } from "./AuctionSectorDiagnosisBar";
 import { AuctionWindVaneStrip } from "./AuctionWindVaneStrip";
@@ -178,42 +179,15 @@ export function CallAuctionWorkspace({
           <Sunrise className="h-4 w-4 text-gold" />
           <span className="font-bold text-ink1">09:25 早盘竞价战法矩阵</span>
 
-          <div className="flex items-center gap-1 rounded border border-hairline bg-panel px-2 py-0.5">
-            <Calendar className="h-3 w-3 text-optic" />
-            <select
-              aria-label="历史竞价日期回放"
-              value={selectedDate || matrix?.trade_date || ""}
-              onChange={(e) => {
-                const v = e.target.value;
-                setAllMarketCount(0);
-                setSelectedDate(v === latestDate ? "" : v);
-              }}
-              className="font-mono-num bg-transparent text-[11px] font-semibold text-ink1 focus:outline-none"
-            >
-              {availableDates.length === 0 ? (
-                <option value={matrix?.trade_date || ""}>{matrix?.trade_date || "最新交易日"}</option>
-              ) : (
-                availableDates.map((d) => (
-                  <option key={d.trade_date} value={d.trade_date} className="bg-panel text-ink1">
-                    {d.trade_date}
-                    {d.emotion_label ? ` · ${d.emotion_label}` : ""}
-                    {d.top_sector_name ? ` · ${d.top_sector_name}` : ""}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-
-          {isReplay && (
-            <button
-              type="button"
-              onClick={() => setSelectedDate("")}
-              className="flex items-center gap-1 rounded border border-optic/50 bg-optic/15 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
-            >
-              <RotateCcw className="h-3 w-3" />
-              回到最新
-            </button>
-          )}
+          <AuctionDatePicker
+            availableDates={availableDates}
+            selectedDate={selectedDate}
+            fallbackDate={matrix?.trade_date || latestDate}
+            onSelectDate={(nextDate) => {
+              setAllMarketCount(0);
+              setSelectedDate(nextDate);
+            }}
+          />
 
           <span
             className={`rounded border px-2 py-0.5 text-[10.5px] font-semibold ${

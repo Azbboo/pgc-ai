@@ -76,12 +76,19 @@ def get_theme_anomalies_payload(
     if live_snap_td:
         target_pulse_td = (trade_date or "").strip() or str(live_snap_td)[:10]
         try:
-            super_board = get_dual_engine_sector_board(db, level="SUPER", trade_date=target_pulse_td, limit=12)
-            ind_board = get_dual_engine_sector_board(db, level="INDUSTRY", trade_date=target_pulse_td, limit=8)
-            combined = list(super_board.get("sector_pulses") or []) + list(ind_board.get("sector_pulses") or [])[:4]
+            concept_board = get_dual_engine_sector_board(db, level="CONCEPT", trade_date=target_pulse_td, limit=12)
+            combined: list[dict[str, Any]] = list(concept_board.get("sector_pulses") or [])
+            seen_ids = {str(p.get("event_id") or "") for p in combined}
+            if str(concept_board.get("level") or "").upper() != "INDUSTRY":
+                ind_board = get_dual_engine_sector_board(db, level="INDUSTRY", trade_date=target_pulse_td, limit=8)
+                for p in (ind_board.get("sector_pulses") or [])[:4]:
+                    eid = str(p.get("event_id") or "")
+                    if eid and eid not in seen_ids:
+                        combined.append(p)
+                        seen_ids.add(eid)
             if combined:
                 real_pulses = combined
-                resolved_td = str(super_board.get("trade_date") or target_pulse_td)
+                resolved_td = str(concept_board.get("trade_date") or target_pulse_td)
         except Exception:
             real_pulses = []
 

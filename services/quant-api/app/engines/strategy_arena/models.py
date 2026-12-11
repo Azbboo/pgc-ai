@@ -23,6 +23,22 @@ EMOTION_STAGES: list[dict[str, Any]] = [
 EMOTION_LABEL_MAP: dict[str, str] = {s["key"]: s["label"] for s in EMOTION_STAGES}
 EMOTION_CAP_MAP: dict[str, int] = {s["key"]: int(s["cap_pct"]) for s in EMOTION_STAGES}
 
+AUCTION_STRATEGY_IDS: frozenset[str] = frozenset(
+    {"r08_weak_to_strong", "auction_hunter", "r03_leader_relay", "r09_anti_nuke"}
+)
+
+
+def is_excluded_new_or_st_stock(name: str) -> bool:
+    """Exclude ST/delisting names and first-5-day unlimited IPO names (Nxxx / Cxxx)."""
+    s = str(name or "").strip()
+    if not s:
+        return False
+    u = s.upper()
+    if "ST" in u or "退" in s:
+        return True
+    # A-share IPO naming convention: Day-1 prefix 'N' + CJK, Days 2-5 prefix 'C' + CJK
+    return len(s) >= 2 and u[0] in ("N", "C") and "\u4e00" <= s[1] <= "\u9fff"
+
 # 6 competing full-market strategies (existing 3 upgraded + 3 complementary veteran strategies)
 STRATEGY_CATALOG: list[dict[str, Any]] = [
     {

@@ -21,7 +21,8 @@ const FORBIDDEN_DEV_JARGON = [
 
 const FILES_TO_CHECK = [
   "../../components/deduction/HotmoneyHoldingsPanel.tsx",
-  "../../components/deduction/ReviewCockpitDrawer.tsx",
+  "../../components/deduction/ReviewOverviewFlow.tsx",
+  "../../components/deduction/ReviewSimpleEmotionChart.tsx",
   "../../components/deduction/DeductionWorkspace.tsx",
   "../../components/workstation/StockIntelTab.tsx",
   "../../components/modals/SeatDossierModal.tsx",
@@ -87,8 +88,17 @@ describe("Hot-money holdings endpoints, minimalist /review redesign & jargon com
       "utf-8"
     );
     expect(wsSrc).toContain("UnderlineTabs");
+    expect(wsSrc).toContain("ReviewOverviewFlow");
     expect(wsSrc).toContain("HotmoneyHoldingsPanel");
-    expect(wsSrc).toContain("ReviewCockpitDrawer");
+    expect(wsSrc).not.toContain("ReviewCockpitDrawer");
+    expect(wsSrc).not.toContain("DiffusionMapPanel");
+    expect(wsSrc).not.toContain("HotmoneyFlowMapPanel");
     expect(wsSrc).not.toContain("ReviewNavRail");
+
+    const holdingsSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../components/deduction/HotmoneyHoldingsPanel.tsx"),
+      "utf-8"
+    );
+    expect(holdingsSrc).not.toContain("<select");
   });
 });

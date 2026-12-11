@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.engines.strategy_arena.backtest import (
     backtest_strategy_params,
     compute_pick_outcome,
+    resolve_canonical_entry_price,
     simulate_dual_track_metrics,
 )
 from app.engines.strategy_arena.evolution import (
@@ -31,6 +32,7 @@ from app.engines.strategy_arena.guides import (
     get_strategy_guide,
 )
 from app.engines.strategy_arena.models import (
+    AUCTION_STRATEGY_IDS,
     BUILTIN_UPGRADES,
     EMOTION_CAP_MAP,
     EMOTION_LABEL_MAP,
@@ -42,6 +44,7 @@ from app.engines.strategy_arena.models import (
     MarketHistoryBundle,
     derive_emotion_stage_from_pulse,
     get_strategy_track,
+    is_excluded_new_or_st_stock,
 )
 from app.engines.strategy_arena.mutation_space import (
     MAX_BLOCKED_STAGES,
@@ -51,6 +54,7 @@ from app.engines.strategy_arena.mutation_space import (
 from app.engines.strategy_arena.registry import STRATEGY_EVALUATORS, evaluate_strategy_on_date
 
 __all__ = [
+    "AUCTION_STRATEGY_IDS",
     "BUILTIN_UPGRADES",
     "EMOTION_CAP_MAP",
     "EMOTION_LABEL_MAP",
@@ -80,7 +84,9 @@ __all__ = [
     "get_strategy_category",
     "get_strategy_guide",
     "get_strategy_track",
+    "is_excluded_new_or_st_stock",
     "load_evolution_feedback_context",
+    "resolve_canonical_entry_price",
     "simulate_dual_track_metrics",
     "simulate_multiday_slot_portfolio",
     "simulate_trade_exit_on_bundle",

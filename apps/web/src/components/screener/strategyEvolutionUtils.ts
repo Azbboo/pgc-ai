@@ -110,6 +110,13 @@ export interface EvolutionKpiSummary {
   activeCount: number;
   shadowCount: number;
   isOverview: boolean;
+  isSplitTrail: boolean;
+  isAuction: boolean;
+  primaryWinLabel: string;
+  primaryMetricLabel: string;
+  avgT0O2cPct: number;
+  avgHoldDays: number;
+  exitModeLabel: string;
 }
 
 export function computeEvolutionKpis(
@@ -125,6 +132,8 @@ export function computeEvolutionKpis(
       rows.find((r) => r.strategy_id === focusedStrategyId && r.status === "ACTIVE") ??
       rows.find((r) => r.strategy_id === focusedStrategyId);
     if (hit) {
+      const isSplit = hit.exit_mode === "split_trail";
+      const isAuction = Boolean(hit.is_auction_strategy);
       return {
         scopeTitle: hit.strategy_name,
         scopeBadge: hit.version_tag,
@@ -140,6 +149,15 @@ export function computeEvolutionKpis(
         activeCount: activeRows.length,
         shadowCount,
         isOverview: false,
+        isSplitTrail: isSplit,
+        isAuction,
+        primaryWinLabel:
+          hit.primary_win_label || (isSplit ? "策略平仓胜率" : isAuction ? "次日兑现胜率" : "次日收盘胜率"),
+        primaryMetricLabel:
+          hit.primary_metric_label || (isSplit ? "策略平仓均益" : isAuction ? "次日兑现均益" : "次日平均收盘收益"),
+        avgT0O2cPct: safeNum(hit.avg_t0_o2c_pct),
+        avgHoldDays: safeNum(hit.avg_hold_days, 1),
+        exitModeLabel: hit.exit_mode_label || (isSplit ? "分批止盈波段" : isAuction ? "09:25竞价→次日收盘" : "次日收盘兑现"),
       };
     }
   }
@@ -160,21 +178,31 @@ export function computeEvolutionKpis(
       activeCount: 0,
       shadowCount,
       isOverview: true,
+      isSplitTrail: false,
+      isAuction: false,
+      primaryWinLabel: "全池平均胜率",
+      primaryMetricLabel: "全池策略均益",
+      avgT0O2cPct: 0,
+      avgHoldDays: 1,
+      exitModeLabel: "分策略实盘口径",
     };
   }
 
-  const leader = [...pool].sort((a, b) => safeNum(b.portfolio_return_pct) - safeNum(a.portfolio_return_pct))[0];
-  const n = pool.length;
-  const avgWin = pool.reduce((s, r) => s + safeNum(r.win_rate), 0) / n;
-  const avgMeat = pool.reduce((s, r) => s + safeNum(r.meat_rate), 0) / n;
-  const avgClose = pool.reduce((s, r) => s + safeNum(r.avg_close_pct), 0) / n;
-  const avgNoodle = pool.reduce((s, r) => s + safeNum(r.big_noodle_rate), 0) / n;
-  const avgSavedDd = pool.reduce((s, r) => s + safeNum(r.saved_dd_pct), 0) / n;
-  const totalPicks = pool.reduce((s, r) => s + safeNum(r.verified_picks), 0);
+  // Exclude 0-sample strategies so empty strategies do not dilute global averages
+  const sampled = pool.filter((r) => safeNum(r.verified_picks) > 0);
+  const avgPool = sampled.length > 0 ? sampled : pool;
+  const leader = [...avgPool].sort((a, b) => safeNum(b.portfolio_return_pct) - safeNum(a.portfolio_return_pct))[0];
+  const n = avgPool.length;
+  const avgWin = avgPool.reduce((s, r) => s + safeNum(r.win_rate), 0) / n;
+  const avgMeat = avgPool.reduce((s, r) => s + safeNum(r.meat_rate), 0) / n;
+  const avgClose = avgPool.reduce((s, r) => s + safeNum(r.avg_close_pct), 0) / n;
+  const avgNoodle = avgPool.reduce((s, r) => s + safeNum(r.big_noodle_rate), 0) / n;
+  const avgSavedDd = avgPool.reduce((s, r) => s + safeNum(r.saved_dd_pct), 0) / n;
+  const totalPicks = avgPool.reduce((s, r) => s + safeNum(r.verified_picks), 0);
 
   return {
     scopeTitle: "全部策略总览",
-    scopeBadge: `${pool.length}套主策略`,
+    scopeBadge: `${sampled.length}/${pool.length}套有样本`,
     returnPct: safeNum(leader.portfolio_return_pct),
     finalWan: safeNum(leader.portfolio_final_wan, 100),
     maxDdPct: safeNum(leader.portfolio_max_dd_pct),
@@ -187,6 +215,13 @@ export function computeEvolutionKpis(
     activeCount: pool.length,
     shadowCount,
     isOverview: true,
+    isSplitTrail: false,
+    isAuction: false,
+    primaryWinLabel: "全池平均胜率",
+    primaryMetricLabel: "全池策略均益",
+    avgT0O2cPct: 0,
+    avgHoldDays: 1,
+    exitModeLabel: "已剔除0样本策略",
   };
 }
 

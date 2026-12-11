@@ -86,20 +86,38 @@ def scan_volume_breakout(
         f"""
         WITH ranked AS (
             SELECT s.trade_date, s.symbol, s.name, s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.vol, s.amount_yi,
-                   COALESCE(NULLIF(a.adj_factor, 0), NULLIF(s.adj_factor, 0), 1.0) AS adj_f,
-                   ROW_NUMBER() OVER (PARTITION BY s.symbol ORDER BY s.trade_date DESC) AS rn
+                   ROW_NUMBER() OVER (PARTITION BY s.symbol ORDER BY s.trade_date DESC) AS rn,
+                   LEAD(s.prev_close) OVER (PARTITION BY s.symbol ORDER BY s.trade_date ASC) AS next_prev_close
             FROM screener_daily_snapshot s
-            LEFT JOIN stock_adj_factors a ON a.trade_date = s.trade_date AND UPPER(a.symbol) = UPPER(s.symbol)
+        ),
+        step_ratios AS (
+            SELECT *,
+                   CASE
+                       WHEN next_prev_close > 0 AND close > 0
+                            AND (next_prev_close / close) BETWEEN 0.05 AND 5.0
+                            AND ABS((next_prev_close / close) - 1.0) > 0.0005
+                       THEN next_prev_close / close
+                       ELSE 1.0
+                   END AS step_r
+            FROM ranked
+        ),
+        qfq_bars AS (
+            SELECT *,
+                   EXP(SUM(LN(step_r)) OVER (
+                       PARTITION BY symbol ORDER BY trade_date DESC
+                       ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                   )) AS qfq_mult
+            FROM step_ratios
         ),
         today_bar AS (
-            SELECT * FROM ranked WHERE rn = 1 AND trade_date = ?
+            SELECT * FROM qfq_bars WHERE rn = 1 AND trade_date = ?
         ),
         prev5 AS (
             SELECT r.symbol,
                    AVG(r.vol) AS avg_vol5,
-                   AVG(r.close * (r.adj_f / NULLIF(t.adj_f, 0))) AS ma5_prev,
-                   AVG(CASE WHEN r.rn <= 10 THEN r.close * (r.adj_f / NULLIF(t.adj_f, 0)) END) AS ma10_prev
-            FROM ranked r
+                   AVG(r.close * r.qfq_mult) AS ma5_prev,
+                   AVG(CASE WHEN r.rn <= 10 THEN r.close * r.qfq_mult END) AS ma10_prev
+            FROM qfq_bars r
             JOIN today_bar t ON t.symbol = r.symbol
             WHERE r.rn BETWEEN 2 AND 6
             GROUP BY r.symbol

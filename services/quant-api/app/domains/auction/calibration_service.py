@@ -80,7 +80,7 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
     min_td = min(str(r["td"])[:10] for r in cand_rows)
     bar_rows = db.fetchall_dicts(
         """
-        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, open, high, close
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, open, high, close, prev_close
         FROM screener_daily_snapshot
         WHERE trade_date >= ?
         """,
@@ -125,12 +125,15 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
                 o1 = safe_float(b1.get("open"), 0.0)
                 h1 = safe_float(b1.get("high"), 0.0)
                 c1 = safe_float(b1.get("close"), 0.0)
+                # On T+1, exchange-published prev_close is exact split/ex-dividend adjusted c0
+                pc1 = safe_float(b1.get("prev_close"), 0.0)
+                t1_base = pc1 if pc1 > 0 else c0
                 if o1 > 0:
-                    t1_open = round(safe_pct_change(o1, c0), 2)
+                    t1_open = round(safe_pct_change(o1, t1_base), 2)
                 if h1 > 0:
-                    t1_high = round(safe_pct_change(h1, c0), 2)
+                    t1_high = round(safe_pct_change(h1, t1_base), 2)
                 if c1 > 0:
-                    t1_close = round(safe_pct_change(c1, c0), 2)
+                    t1_close = round(safe_pct_change(c1, t1_base), 2)
 
         is_big_meat = bool(is_t0_zt or (t1_high is not None and t1_high >= 5.0) or (t1_close is not None and t1_close >= 4.0))
         try:
@@ -317,7 +320,7 @@ def backfill_cold_start_outcomes(db: DuckDBClient, *, max_days: int = 120) -> in
         }
         b1_map = {
             str(r["symbol"]).upper(): r
-            for r in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, open, high, close FROM screener_daily_snapshot WHERE trade_date = ?", [next_td])
+            for r in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, open, high, close, prev_close FROM screener_daily_snapshot WHERE trade_date = ?", [next_td])
         }
         zt_set = {
             str(r["symbol"]).upper()
@@ -334,12 +337,14 @@ def backfill_cold_start_outcomes(db: DuckDBClient, *, max_days: int = 120) -> in
                 continue
             o0, c0 = safe_float(b0.get("open")), safe_float(b0.get("close"))
             o1, h1, c1 = safe_float(b1.get("open")), safe_float(b1.get("high")), safe_float(b1.get("close"))
+            pc1 = safe_float(b1.get("prev_close"), 0.0)
+            t1_base = pc1 if pc1 > 0 else c0
             if o0 <= 0 or c0 <= 0:
                 continue
             t0_o2c = round(safe_pct_change(c0, o0), 2)
-            t1_open = round(safe_pct_change(o1, c0), 2) if o1 > 0 else 0.0
-            t1_high = round(safe_pct_change(h1, c0), 2) if h1 > 0 else 0.0
-            t1_close = round(safe_pct_change(c1, c0), 2) if c1 > 0 else 0.0
+            t1_open = round(safe_pct_change(o1, t1_base), 2) if o1 > 0 else 0.0
+            t1_high = round(safe_pct_change(h1, t1_base), 2) if h1 > 0 else 0.0
+            t1_close = round(safe_pct_change(c1, t1_base), 2) if c1 > 0 else 0.0
             is_zt = sym in zt_set
             is_meat = bool(is_zt or t1_high >= 5.0 or t1_close >= 4.0)
             fv = {

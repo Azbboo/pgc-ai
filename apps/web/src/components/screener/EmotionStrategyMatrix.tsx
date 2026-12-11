@@ -28,8 +28,8 @@ interface HoveredCellInfo {
 }
 
 const METRIC_OPTIONS: Array<{ id: MatrixMetricKey; label: string }> = [
-  { id: "avg_close_pct", label: "次日均益" },
-  { id: "win_rate", label: "次日胜率" },
+  { id: "avg_close_pct", label: "策略均益" },
+  { id: "win_rate", label: "策略胜率" },
   { id: "noodle_rate", label: "大面率" },
 ];
 
@@ -145,7 +145,7 @@ export function EmotionStrategyMatrix({
                 </strong>
               </span>
               <span className="text-ink2">
-                次日均益{" "}
+                {data.heatmap.find((r) => r.strategy_id === hovered.strategyId)?.primary_metric_label || "策略均益"}{" "}
                 <strong className={hovered.cell.avg_close_pct >= 0 ? "text-up" : "text-down"}>
                   {hovered.cell.avg_close_pct >= 0 ? "+" : ""}
                   {hovered.cell.avg_close_pct.toFixed(2)}%

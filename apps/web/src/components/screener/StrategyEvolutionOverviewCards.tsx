@@ -20,26 +20,27 @@ export function EvolutionKpiStrip({ kpis }: { kpis: EvolutionKpiSummary }) {
       </div>
 
       <div className="panel-card px-3 py-2.5">
-        <div className="text-[10px] text-ink2">
-          {kpis.isOverview ? "全池平均胜率" : "次日收盘胜率"}
-        </div>
+        <div className="text-[10px] text-ink2">{kpis.primaryWinLabel}</div>
         <div className="font-mono-num mt-1 text-base font-bold text-ink1">
           {kpis.winRate.toFixed(1)}%
         </div>
         <div className="font-mono-num mt-0.5 text-[10px] text-ink2">
-          冲高给肉率 <b className="text-gold">{kpis.meatRate.toFixed(0)}%</b>
+          {kpis.isSplitTrail
+            ? `均持股 ${kpis.avgHoldDays.toFixed(1)} 日 · ${kpis.exitModeLabel}`
+            : kpis.isAuction
+              ? `09:25买入当日溢价 ${fmtPct(kpis.avgT0O2cPct)}`
+              : `冲高给肉率 ${kpis.meatRate.toFixed(0)}%`}
         </div>
       </div>
 
       <div className="panel-card px-3 py-2.5">
-        <div className="text-[10px] text-ink2">
-          {kpis.isOverview ? "全池次日均益" : "次日平均收盘收益"}
-        </div>
+        <div className="text-[10px] text-ink2">{kpis.primaryMetricLabel}</div>
         <div className={`font-mono-num mt-1 text-base font-bold ${pctTone(kpis.avgClosePct)}`}>
           {fmtPct(kpis.avgClosePct)}
         </div>
         <div className="font-mono-num mt-0.5 text-[10px] text-ink2">
           已验真样本 {kpis.verifiedPicks} 笔
+          {kpis.isOverview ? "（已剔除0样本）" : ""}
         </div>
       </div>
 

@@ -44,6 +44,8 @@ class ProposalActionRequest(BaseModel):
 def strategy_arena(
     strategy_id: str = Query(default="r08_weak_to_strong", max_length=32),
     trade_date: str | None = Query(default=None, max_length=12),
+    sector_code: str | None = Query(default=None, max_length=64),
+    sector_level: str = Query(default="CONCEPT", pattern="^(SUPER|INDUSTRY|CONCEPT)$"),
     refresh: bool = Query(default=False),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -52,6 +54,8 @@ def strategy_arena(
         db,
         strategy_id=strategy_id,
         trade_date=trade_date,
+        sector_code=sector_code,
+        sector_level=sector_level,
         refresh=refresh,
         settings=settings,
     )

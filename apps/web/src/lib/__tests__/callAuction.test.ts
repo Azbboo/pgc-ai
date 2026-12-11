@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  emotionBadgeTone,
+  getAuctionWeekdayCn,
+} from "@/components/screener/AuctionDatePicker";
+import {
   filterAndSortSectors,
   resolveSectorStrengthScore,
   sectorGradeMeta,
@@ -49,6 +53,7 @@ describe("ADR-006 Phase 2 Call-Auction helpers & pure-Chinese redline", () => {
     const files = [
       "components/screener/AuctionSectorBoard.tsx",
       "components/screener/AuctionCandidateCards.tsx",
+      "components/screener/AuctionDatePicker.tsx",
       "components/screener/CallAuctionWorkspace.tsx",
       "components/screener/AuctionWindVaneStrip.tsx",
       "components/screener/AuctionSectorDiagnosisBar.tsx",
@@ -196,5 +201,11 @@ describe("ADR-006 Phase 2 Call-Auction helpers & pure-Chinese redline", () => {
     expect(filterAndSortSectors(list, "", "auc_net").map((x) => x.theme_code)).toEqual(["T2", "T1", "T3"]);
     expect(filterAndSortSectors(list, "", "after_auc_premium").map((x) => x.theme_code)).toEqual(["T2", "T1", "T3"]);
     expect(filterAndSortSectors(list, "ai", "strength").map((x) => x.theme_code)).toEqual(["T2"]);
+
+    // Verify custom AuctionDatePicker helpers & zero native <select> in CallAuctionWorkspace
+    expect(getAuctionWeekdayCn("2026-12-11")).toBe("周五");
+    expect(emotionBadgeTone("发酵").cellText).toBe("text-up");
+    expect(emotionBadgeTone("退潮").cellText).toBe("text-down");
+    expect(readSrc("components/screener/CallAuctionWorkspace.tsx")).not.toContain("<select");
   });
 });

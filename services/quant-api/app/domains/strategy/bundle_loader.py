@@ -18,47 +18,104 @@ from app.engines.strategy_arena import MarketHistoryBundle
 from app.services.market_data_service import ensure_starter_directory
 from app.services.screener_service import ensure_offline_screener_baseline
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_div, safe_float
+from app.utils.math_safe import safe_float
+
+
+def _derive_step_split_ratio(
+    prev_bar: dict[str, Any],
+    cur_bar: dict[str, Any],
+) -> float:
+    """Compute exact single-step split/ex-dividend multiplier mapping `prev_bar` onto `cur_bar`'s scale.
+
+    Uses exchange-published `cur_bar.prev_close / prev_bar.raw_close` first (which is immune to
+    missing `stock_adj_factors`, default `1.0` placeholders, and BSE `920xxx` adj_factor cliffs).
+    Falls back to `adj_factor` ratio only when `prev_close` is unavailable AND `adj_factor` is
+    present on both bars and cross-checks cleanly against `cur_bar.pct_chg`.
+    """
+    prev_c = safe_float(prev_bar.get("raw_close"), safe_float(prev_bar.get("close"), 0.0))
+    cur_c = safe_float(cur_bar.get("raw_close"), safe_float(cur_bar.get("close"), 0.0))
+    cur_pc = safe_float(cur_bar.get("raw_prev_close"), safe_float(cur_bar.get("prev_close"), 0.0))
+    cur_pct = safe_float(cur_bar.get("pct_chg"), 0.0)
+
+    if prev_c > 0.0 and cur_pc > 0.0:
+        ratio = cur_pc / prev_c
+        if 0.05 <= ratio <= 5.0 and math.isfinite(ratio):
+            # Cross-verify `cur_pc` is genuinely today's ex-rights reference price via `pct_chg`
+            if cur_c > 0.0 and cur_pct != 0.0:
+                implied_pct = ((cur_c - cur_pc) / cur_pc) * 100.0
+                if abs(implied_pct - cur_pct) <= 2.5:
+                    return 1.0 if abs(ratio - 1.0) <= 1e-4 else ratio
+            elif abs(ratio - 1.0) <= 0.65:
+                return 1.0 if abs(ratio - 1.0) <= 1e-4 else ratio
+
+    # Fallback: use explicit `stock_adj_factors` only if both days have non-missing positive factors
+    # and the resulting return matches `cur_bar.pct_chg` (rejects BSE 920xxx cliff resets).
+    f_prev = safe_float(prev_bar.get("adj_factor"), 0.0)
+    f_cur = safe_float(cur_bar.get("adj_factor"), 0.0)
+    if f_prev > 0.0 and f_cur > 0.0 and prev_c > 0.0 and cur_c > 0.0:
+        ratio = f_prev / f_cur
+        if 0.05 <= ratio <= 5.0 and math.isfinite(ratio) and abs(ratio - 1.0) > 1e-4:
+            implied_pct = ((cur_c - prev_c * ratio) / (prev_c * ratio)) * 100.0
+            if abs(implied_pct - cur_pct) <= 2.5:
+                return ratio
+
+    return 1.0
 
 
 def apply_dynamic_qfq_to_bars(
     bars_by_sym: dict[str, dict[str, dict[str, Any]]],
     dates: list[str],
 ) -> int:
-    """Apply exact forward-adjusted (QFQ) scaling in-place across loaded symbol bars.
+    """Apply exact, cliff-proof forward-adjusted (QFQ) scaling in-place across loaded symbol bars.
 
-    Each bar keeps `raw_close` & `adj_factor`, while `open/high/low/close/prev_close`
-    are scaled by `adj_t / adj_latest` so ex-dividend/split events never break MAs,
-    pullback supports, or multi-day backtest returns.
+    Chains exchange `prev_close_t / raw_close_{t-1}` backward from the latest bar so every bar
+    shares the exact scale of the latest trading date while preserving `raw_close` and `qfq_ratio`.
+    Immune to partial `stock_adj_factors` windows, SQL `1.0` defaults, and `920xxx` factor resets.
     """
     adjusted_syms = 0
     for _sym, td_map in bars_by_sym.items():
         ordered_tds = [td for td in dates if td in td_map]
+        if not ordered_tds:
+            continue
+
+        for td in ordered_tds:
+            bar = td_map[td]
+            bar["raw_open"] = safe_float(bar.get("raw_open"), safe_float(bar.get("open"), 0.0))
+            bar["raw_high"] = safe_float(bar.get("raw_high"), safe_float(bar.get("high"), 0.0))
+            bar["raw_low"] = safe_float(bar.get("raw_low"), safe_float(bar.get("low"), 0.0))
+            bar["raw_close"] = safe_float(bar.get("raw_close"), safe_float(bar.get("close"), 0.0))
+            bar["raw_prev_close"] = safe_float(bar.get("raw_prev_close"), safe_float(bar.get("prev_close"), 0.0))
+            bar["qfq_ratio"] = 1.0
+
         if len(ordered_tds) < 2:
             continue
-        factors: list[float] = []
-        last_valid = 1.0
-        for td in ordered_tds:
-            f = safe_float(td_map[td].get("adj_factor"), 0.0)
-            if f > 0.0 and math.isfinite(f):
-                last_valid = f
-            factors.append(last_valid)
-        latest_f = factors[-1]
-        if latest_f <= 0.0:
+
+        n = len(ordered_tds)
+        qfq_mults = [1.0] * n
+        for i in range(n - 2, -1, -1):
+            step_r = _derive_step_split_ratio(td_map[ordered_tds[i]], td_map[ordered_tds[i + 1]])
+            m = qfq_mults[i + 1] * step_r
+            if not math.isfinite(m) or m <= 0.0:
+                m = qfq_mults[i + 1]
+            qfq_mults[i] = m
+
+        if all(abs(m - 1.0) <= 1e-6 for m in qfq_mults):
             continue
-        if all(abs(f - latest_f) <= 1e-6 for f in factors):
-            continue
+
         adjusted_syms += 1
-        for td, f in zip(ordered_tds, factors, strict=False):
-            ratio = safe_div(f, latest_f, 1.0)
-            if ratio <= 0.0 or not math.isfinite(ratio):
-                ratio = 1.0
+        for td, ratio in zip(ordered_tds, qfq_mults, strict=False):
             bar = td_map[td]
-            bar["raw_close"] = safe_float(bar.get("raw_close"), safe_float(bar.get("close"), 0.0))
+            bar["qfq_ratio"] = round(ratio, 8)
             if abs(ratio - 1.0) <= 1e-6:
                 continue
-            for col in ("open", "high", "low", "close", "prev_close"):
-                v = safe_float(bar.get(col), 0.0)
+            for col, raw_col in (
+                ("open", "raw_open"),
+                ("high", "raw_high"),
+                ("low", "raw_low"),
+                ("close", "raw_close"),
+                ("prev_close", "raw_prev_close"),
+            ):
+                v = safe_float(bar.get(raw_col), 0.0)
                 if v > 0.0:
                     bar[col] = round(v * ratio, 4)
     return adjusted_syms
@@ -162,7 +219,11 @@ def load_performance_bundle(
             f"""
             SELECT CAST(s.trade_date AS VARCHAR) AS td, UPPER(s.symbol) AS symbol, s.name,
                    s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.vol, s.amount_yi,
-                   COALESCE(NULLIF(a.adj_factor, 0), NULLIF(s.adj_factor, 0), 1.0) AS adj_factor
+                   COALESCE(
+                       NULLIF(a.adj_factor, 0),
+                       CASE WHEN s.adj_factor IS NOT NULL AND s.adj_factor > 0 AND ABS(s.adj_factor - 1.0) > 1e-6
+                            THEN s.adj_factor ELSE NULL END
+                   ) AS adj_factor
             FROM screener_daily_snapshot s
             LEFT JOIN stock_adj_factors a ON a.trade_date = s.trade_date AND UPPER(a.symbol) = UPPER(s.symbol)
             WHERE s.trade_date >= ? AND UPPER(s.symbol) IN ({ph})
@@ -189,7 +250,7 @@ def load_performance_bundle(
                 "pct_chg": safe_float(pct_v),
                 "vol": safe_float(vol_v),
                 "amount_yi": safe_float(amt_v),
-                "adj_factor": safe_float(adj_v, 1.0),
+                "adj_factor": safe_float(adj_v, 0.0),
             }
             bars_by_date[td].append(item)
             bars_by_sym.setdefault(sym, {})[td] = item

@@ -17272,6 +17272,34 @@
           },
           {
             "in": "query",
+            "name": "sector_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sector Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sector_level",
+            "required": false,
+            "schema": {
+              "default": "CONCEPT",
+              "pattern": "^(SUPER|INDUSTRY|CONCEPT)$",
+              "title": "Sector Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "refresh",
             "required": false,
             "schema": {
@@ -18004,6 +18032,94 @@
         ]
       }
     },
+    "/api/v1/themes/mainlines/compare": {
+      "get": {
+        "operationId": "get_theme_mainlines_compare_api_v1_themes_mainlines_compare_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "default": "CONCEPT",
+              "pattern": "^(CONCEPT|INDUSTRY)$",
+              "title": "Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 60,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "top_n",
+            "required": false,
+            "schema": {
+              "default": 6,
+              "maximum": 8,
+              "minimum": 3,
+              "title": "Top N",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "ISO date YYYY-MM-DD",
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date YYYY-MM-DD",
+              "title": "Trade Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Theme Mainlines Compare Api V1 Themes Mainlines Compare Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Theme Mainlines Compare",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
     "/api/v1/themes/resonance": {
       "get": {
         "operationId": "get_theme_resonance_board_api_v1_themes_resonance_get",
@@ -18013,7 +18129,7 @@
             "name": "level",
             "required": false,
             "schema": {
-              "default": "SUPER",
+              "default": "CONCEPT",
               "pattern": "^(SUPER|INDUSTRY|CONCEPT)$",
               "title": "Level",
               "type": "string"
@@ -18025,7 +18141,7 @@
             "required": false,
             "schema": {
               "default": "resonance",
-              "pattern": "^(resonance|rs_5d|red_ratio|vol_ratio|amount)$",
+              "pattern": "^(resonance|pct_1d|rs_5d|rs_20d|mf_net|intraday|red_ratio|vol_ratio|amount)$",
               "title": "Sort By",
               "type": "string"
             }
@@ -18075,8 +18191,8 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 30,
-              "maximum": 80,
+              "default": 40,
+              "maximum": 120,
               "minimum": 5,
               "title": "Limit",
               "type": "integer"
@@ -18113,6 +18229,91 @@
         ]
       }
     },
+    "/api/v1/themes/resonance/{sector_code}/history": {
+      "get": {
+        "operationId": "get_theme_resonance_history_api_v1_themes_resonance__sector_code__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sector_code",
+            "required": true,
+            "schema": {
+              "title": "Sector Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "default": "CONCEPT",
+              "pattern": "^(SUPER|INDUSTRY|CONCEPT)$",
+              "title": "Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 90,
+              "minimum": 5,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "ISO date YYYY-MM-DD",
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date YYYY-MM-DD",
+              "title": "Trade Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Theme Resonance History Api V1 Themes Resonance  Sector Code  History Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Theme Resonance History",
+        "tags": [
+          "themes"
+        ]
+      }
+    },
     "/api/v1/themes/resonance/{sector_code}/members": {
       "get": {
         "operationId": "get_theme_resonance_members_api_v1_themes_resonance__sector_code__members_get",
@@ -18131,7 +18332,7 @@
             "name": "level",
             "required": false,
             "schema": {
-              "default": "SUPER",
+              "default": "CONCEPT",
               "pattern": "^(SUPER|INDUSTRY|CONCEPT)$",
               "title": "Level",
               "type": "string"
@@ -18160,8 +18361,8 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 40,
-              "maximum": 100,
+              "default": 60,
+              "maximum": 120,
               "minimum": 5,
               "title": "Limit",
               "type": "integer"

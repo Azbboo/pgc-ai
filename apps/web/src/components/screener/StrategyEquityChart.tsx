@@ -134,13 +134,20 @@ export function StrategyEquityChart({
     if (isSingleFocus && focusedSeries && singleMode === "daily_bar") {
       const pMap = new Map(focusedSeries.points.map((p) => [p.trade_date, p]));
       const vals = timeline.map((td) => pMap.get(td)?.day_signal_pct ?? 0);
+      const lbMeta = data.leaderboard.find((r) => r.strategy_id === focusedSeries.strategy_id && r.status === "ACTIVE");
+      const barMetricTitle =
+        lbMeta?.exit_mode === "split_trail"
+          ? "每日精选策略平仓收益(%)"
+          : lbMeta?.is_auction_strategy
+            ? "每日09:25买入次日兑现(%)"
+            : "每日精选次日收盘收益(%)";
       chartRef.current = new Chart(canvas, {
         type: "bar",
         data: {
           labels,
           datasets: [
             {
-              label: `${focusedSeries.label} · 每日精选次日收益(%)`,
+              label: `${focusedSeries.label} · ${barMetricTitle}`,
               data: vals,
               backgroundColor: vals.map((v) => (v >= 0 ? pal.upRgba(0.78) : pal.downRgba(0.78))),
               borderRadius: 3,

@@ -200,7 +200,7 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
             continue
 
         bar = bundle.bars_by_sym.get(sym, {}).get(trade_date)
-        c = safe_float(lp.get("close"), safe_float((bar or {}).get("close"), 0.0))
+        c = safe_float((bar or {}).get("close"), safe_float(lp.get("close"), 0.0))
         if exclude_yizi:
             if bar and c > 0:
                 is_yizi = (safe_float(bar.get("low"), c) >= c * 0.995) or (

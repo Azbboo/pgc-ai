@@ -2279,7 +2279,19 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/themes/mainlines/compare": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
   "/api/v1/themes/resonance": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/themes/resonance/{sector_code}/history": {
     get: {
       requestBody: never;
       response: Record<string, unknown>;

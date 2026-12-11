@@ -36,6 +36,7 @@ import type {
   StrategyArenaSelectionId,
   StrategyEvolutionPayload,
   StrategyHistoryItem,
+  StrategyHistorySummary,
   StrategyPerformancePayload,
   ThemeRadarBoardPayload,
   ThemeRadarDetailPayload,
@@ -386,11 +387,13 @@ export const api = {
   strategyArena: (
     strategyId: StrategyArenaSelectionId = "r08_weak_to_strong",
     tradeDate?: string,
-    opts?: { refresh?: boolean }
+    opts?: { refresh?: boolean; sector_code?: string; sector_level?: string }
   ) => {
     const qs = new URLSearchParams({ strategy_id: strategyId });
     if (tradeDate) qs.set("trade_date", tradeDate);
     if (opts?.refresh) qs.set("refresh", "true");
+    if (opts?.sector_code) qs.set("sector_code", opts.sector_code);
+    if (opts?.sector_level) qs.set("sector_level", opts.sector_level);
     return request<StrategyArenaPayload>(`/strategy/arena?${qs.toString()}`);
   },
   strategyPerformance: (windowDays = 45, strategyId?: string) => {
@@ -411,7 +414,7 @@ export const api = {
     if (params?.outcome_filter) qs.set("outcome_filter", params.outcome_filter);
     if (params?.days) qs.set("days", String(params.days));
     if (params?.limit) qs.set("limit", String(params.limit));
-    return request<{ total: number; items: StrategyHistoryItem[] }>(
+    return request<{ total: number; summary?: StrategyHistorySummary; items: StrategyHistoryItem[] }>(
       `/strategy/history?${qs.toString()}`
     );
   },

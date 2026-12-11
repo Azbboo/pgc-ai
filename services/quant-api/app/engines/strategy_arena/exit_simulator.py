@@ -154,6 +154,8 @@ def simulate_trade_exit_on_bundle(
 
     sym_bars = bundle.bars_by_sym.get(sym, {})
     b0 = sym_bars.get(entry_td) or {}
+    if safe_float(b0.get("close"), 0.0) > 0:
+        buy_px = safe_float(b0.get("close"), buy_px)
     if struct_low is None or struct_low <= 0:
         ma10_0 = _trailing_ma(bundle, sym, d_idx, "ma10", buy_px * 0.96)
         b0_low = safe_float(b0.get("low"), buy_px * 0.97)
@@ -293,17 +295,17 @@ def simulate_multiday_slot_portfolio(
             b = bundle.bars_by_sym.get(sym, {}).get(td)
             if b is not None and safe_float(b.get("close"), 0.0) > 0:
                 pos["last_px"] = safe_float(b["close"], pos["last_px"])
-            pv += pos["alloc"] * safe_div(pos["last_px"], pos["entry_px"], 1.0)
+            pv += pos["alloc"] * max(0.2, min(3.0, safe_div(pos["last_px"], pos["entry_px"], 1.0)))
         return cash + pv
 
     for td in timeline:
         # 1. Settle positions exiting on or before td
         for sym in [s for s, p in pos_disc.items() if p["exit_td"] <= td]:
             p = pos_disc.pop(sym)
-            cash_disc += p["alloc"] * max(0.2, 1.0 + p["net_ret_pct"] / 100.0)
+            cash_disc += p["alloc"] * max(0.2, min(2.5, 1.0 + p["net_ret_pct"] / 100.0))
         for sym in [s for s, p in pos_raw.items() if p["exit_td"] <= td]:
             p = pos_raw.pop(sym)
-            cash_raw += p["alloc"] * max(0.2, 1.0 + p["net_ret_pct"] / 100.0)
+            cash_raw += p["alloc"] * max(0.2, min(2.5, 1.0 + p["net_ret_pct"] / 100.0))
 
         day_picks = sorted(
             by_date.get(td, []),
