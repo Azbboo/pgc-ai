@@ -57,7 +57,7 @@ def _to_yi(raw: Any, *, already_wan: bool = False) -> float:
         return 0.0
     if already_wan:
         return round(v / 1e4, 4)
-    return round(v / 1e8, 4) if abs(v) >= 1e5 else round(v, 4)
+    return round(v / 1e8, 4)
 
 
 def _cap_block_key(apiname: str) -> str:

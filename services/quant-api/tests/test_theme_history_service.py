@@ -140,3 +140,47 @@ def test_unified_concept_board_history_lhb_and_compare() -> None:
         assert len(cmp_res["dates"]) == len(cmp_res["benchmark_series"]) == 15
     finally:
         db.close()
+
+
+def test_concept_dedup_and_rmb_capital_flow_sanitization() -> None:
+    """Duplicate KPL:803041k + 803041k must collapse into 1 entry and undivided RMB flows must heal to yi."""
+    from app.domains.screener.dual_engine_hydrator import _to_yi
+
+    assert _to_yi(14160) == 0.0001
+    assert _to_yi(-99987) == -0.001
+    assert _to_yi(252200000) == 2.522
+
+    db = _seed_theme_db()
+    try:
+        last_d = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
+        # Duplicate KPL-prefixed concept rows with identical Chinese name `光通信`
+        for sym in ("300308.SZ", "300502.SZ", "603083.SH", "300394.SZ", "002281.SZ"):
+            db.execute(
+                "INSERT INTO sector_member_map (trade_date, level, sector_code, sector_name, parent_sector_id, symbol) VALUES (?, 'CONCEPT', 'KPL:803041k', '光通信', 'SUPER_AI_COMPUTE', ?)",
+                [last_d, sym],
+            )
+        # Inject corrupted legacy undivided RMB flow (-99987 yuan stored as -99987 yi)
+        db.execute(
+            "UPDATE stock_capital_flow_daily SET main_net_yi = -99987.0 WHERE trade_date = ? AND symbol = '300502.SZ'",
+            [last_d],
+        )
+
+        board = get_dual_engine_sector_board(db, level="CONCEPT", limit=15)
+        names = [s["sector_name"] for s in board["sectors"]]
+        assert names.count("光通信") == 1
+        assert [s["sector_name"] for s in board["focus_top5"]].count("光通信") == 1
+
+        cmp_res = get_mainlines_compare_payload(db, level="CONCEPT", days=15, top_n=5)
+        cmp_names = [m["sector_name"] for m in cmp_res["mainlines"]]
+        assert cmp_names.count("光通信") == 1
+
+        # Legacy `KPL:803041k` URL still resolves cleanly and heals RMB flow
+        hist = get_sector_history_payload(db, "KPL:803041k", level="CONCEPT", days=15)
+        assert hist["sector_name"] == "光通信"
+        assert abs(hist["capital_summary"]["mf_1d_yi"]) < 25.0
+
+        mems = get_sector_constituents(db, "KPL:803041k", level="CONCEPT", limit=20)
+        corrupted = next(i for i in mems["items"] if i["symbol"] == "300502.SZ")
+        assert abs(corrupted["mf_net_yi"]) < 1.0
+    finally:
+        db.close()

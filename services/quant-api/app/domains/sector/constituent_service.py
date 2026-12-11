@@ -288,6 +288,12 @@ def query_sector_constituents(
     for r in rows:
         sym = str(r["symbol"]).upper()
         lhb_info = lhb_map.get(sym)
+        amt_yi = round(safe_float(r.get("amount_yi")), 2)
+        raw_mf = mf_map.get(sym, 0.0)
+        if amt_yi > 0 and abs(raw_mf) > amt_yi * 1.05:
+            raw_mf = round(raw_mf / 1e8, 4)
+        elif amt_yi <= 0 and abs(raw_mf) > 50.0:
+            raw_mf = round(raw_mf / 1e8, 4)
         base_item: dict[str, Any] = {
             "symbol": sym,
             "code": sym.split(".")[0],
@@ -297,8 +303,8 @@ def query_sector_constituents(
             "pct_chg": round(safe_float(r.get("pct_chg")), 2),
             "ret_5d_pct": round(safe_float(r.get("ret_5d_pct")), 2),
             "vol_ratio_5d": round(safe_float(r.get("vol_ratio_5d"), 1.0), 2),
-            "amount_yi": round(safe_float(r.get("amount_yi")), 2),
-            "mf_net_yi": mf_map.get(sym, 0.0),
+            "amount_yi": amt_yi,
+            "mf_net_yi": round(raw_mf, 2),
             "boards": int(r.get("boards") or 0),
             "circ_mv_yi": round(safe_float(r.get("circ_mv_yi")), 1),
             "pe_ttm": round(safe_float(r.get("pe_ttm")), 1),

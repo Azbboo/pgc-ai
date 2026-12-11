@@ -280,10 +280,13 @@ def _resolve_sector_def(
     target_lvl = str(level or "CONCEPT").upper()
     order = [target_lvl] + [lv for lv in ("CONCEPT", "INDUSTRY", "SUPER") if lv != target_lvl]
     norm_q = normalize_theme_key(sector_code)
+    bare_code = sector_code[4:] if sector_code.upper().startswith("KPL:") else sector_code
     for lv in order:
         sdefs = defs_by_level.get(lv) or {}
         if sector_code in sdefs:
             return lv, sector_code, sdefs[sector_code]
+        if bare_code in sdefs:
+            return lv, bare_code, sdefs[bare_code]
         if f"IND:{sector_code}" in sdefs:
             return lv, f"IND:{sector_code}", sdefs[f"IND:{sector_code}"]
         for code, sd in sdefs.items():

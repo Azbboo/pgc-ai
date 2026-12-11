@@ -468,7 +468,7 @@ def hydrate_theme_daily_flow(
                 tcode = str(fr.get("theme_symbol") or fr.get("theme_code") or fr.get("symbol") or "").strip()
                 if tcode:
                     raw_net = safe_float(fr.get("main_net_amount") or fr.get("mf_net") or fr.get("net_amount"), 0.0)
-                    flow_map[tcode] = round(raw_net / 1e8, 3) if abs(raw_net) > 1e5 else round(raw_net, 3)
+                    flow_map[tcode] = round(raw_net / 1e8, 4)
         except MeoZError:
             pass
         d_obj = date.fromisoformat(td_iso)
@@ -481,9 +481,9 @@ def hydrate_theme_daily_flow(
             close_idx = safe_float(tr.get("close") or tr.get("index_val") or tr.get("idx"), 0.0)
             pct = round(safe_float(tr.get("pct_chg"), 0.0), 3)
             raw_mf = safe_float(tr.get("main_net_amount") or tr.get("mf_net"), 0.0)
-            mf_yi = flow_map.get(tcode, round(raw_mf / 1e8, 3) if abs(raw_mf) > 1e5 else round(raw_mf, 3))
+            mf_yi = flow_map.get(tcode, round(raw_mf / 1e8, 4))
             raw_amt = safe_float(tr.get("amount"), 0.0)
-            amt_yi = round(raw_amt / 1e8, 3) if raw_amt > 1e5 else round(raw_amt, 3)
+            amt_yi = round(raw_amt / 1e8, 3) if raw_amt > 1e4 else round(raw_amt, 3)
             zt_cnt = int(safe_float(tr.get("zt_cnt") or tr.get("limit_up_cnt") or tr.get("up_num"), 0))
             batch.append((d_obj, tcode, tname[:120], close_idx, pct, mf_yi, amt_yi, False, zt_cnt, pct))
         if batch:

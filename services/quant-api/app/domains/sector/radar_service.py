@@ -86,6 +86,7 @@ def _load_sector_inputs_from_db(
             short_to_full[sym.split(".")[0]] = sym
 
     bars_by_date: dict[str, list[dict[str, Any]]] = {d: [] for d in dates}
+    bar_amt_by_td_sym: dict[tuple[str, str], float] = {}
     for r in db.fetchall_dicts(
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name, close, pct_chg, amount_yi
@@ -97,6 +98,15 @@ def _load_sector_inputs_from_db(
         td = str(r["td"])[:10]
         if td in bars_by_date:
             bars_by_date[td].append(r)
+            bar_amt_by_td_sym[(td, str(r["symbol"]).upper())] = safe_float(r.get("amount_yi"), 0.0)
+
+    def _sanitize_mf_yi(raw_yi: float, amt_yi: float, *, fallback_cap_yi: float = 50.0) -> float:
+        """Self-heal historical undivided RMB flows (<1e5 yuan) stored directly into *_yi columns."""
+        if amt_yi > 0 and abs(raw_yi) > amt_yi * 1.05:
+            return round(raw_yi / 1e8, 4)
+        if amt_yi <= 0 and abs(raw_yi) > fallback_cap_yi:
+            return round(raw_yi / 1e8, 4)
+        return round(raw_yi, 4)
 
     limits_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in db.fetchall_dicts(
@@ -119,7 +129,11 @@ def _load_sector_inputs_from_db(
         """,
         [min_td, max_td],
     ):
-        capital_flow_by_date.setdefault(str(r["td"])[:10], {})[str(r["symbol"]).upper()] = r
+        td_s = str(r["td"])[:10]
+        sym_u = str(r["symbol"]).upper()
+        amt_u = bar_amt_by_td_sym.get((td_s, sym_u), 0.0)
+        r["main_net_yi"] = _sanitize_mf_yi(safe_float(r.get("main_net_yi"), 0.0), amt_u, fallback_cap_yi=50.0)
+        capital_flow_by_date.setdefault(td_s, {})[sym_u] = r
 
     etf_flow_by_date: dict[str, list[dict[str, Any]]] = {}
     for r in _safe_fetchall(
@@ -137,12 +151,17 @@ def _load_sector_inputs_from_db(
     for r in _safe_fetchall(
         db,
         """
-        SELECT CAST(trade_date AS VARCHAR) AS td, theme_code, theme_name, mf_net_yi
+        SELECT CAST(trade_date AS VARCHAR) AS td, theme_code, theme_name, mf_net_yi, amount_yi
         FROM theme_daily_flow
         WHERE trade_date BETWEEN ? AND ?
         """,
         [min_td, max_td],
     ):
+        r["mf_net_yi"] = _sanitize_mf_yi(
+            safe_float(r.get("mf_net_yi"), 0.0),
+            safe_float(r.get("amount_yi"), 0.0),
+            fallback_cap_yi=500.0,
+        )
         theme_flow_by_date.setdefault(str(r["td"])[:10], {})[str(r["theme_code"])] = r
 
     # Rolling 72h policy/catalyst counts per SUPER sector from OLAP `intel_catalyst_news`
@@ -204,18 +223,37 @@ def _load_sector_inputs_from_db(
     concept_defs: dict[str, dict[str, Any]] = {}
     sm_td = _safe_scalar(db, "SELECT MAX(trade_date) FROM sector_member_map WHERE trade_date <= ? AND level = 'CONCEPT'", [max_td])
     if sm_td:
+        raw_concepts: dict[str, dict[str, Any]] = {}
         for r in _safe_fetchall(
             db,
             "SELECT sector_code, sector_name, parent_sector_id, UPPER(symbol) AS symbol FROM sector_member_map WHERE trade_date = ? AND level = 'CONCEPT'",
             [str(sm_td)],
         ):
-            nm = str(r.get("sector_name") or r["sector_code"])
+            nm = str(r.get("sector_name") or r["sector_code"]).strip()
             if _is_noise(nm):
                 continue
-            c = str(r["sector_code"])
-            concept_defs.setdefault(
+            c = str(r["sector_code"]).strip()
+            raw_concepts.setdefault(
                 c, {"sector_name": nm, "parent_sector_id": str(r.get("parent_sector_id") or ""), "members": set()}
             )["members"].add(str(r["symbol"]))
+
+        # Deduplicate duplicate namespace codes (e.g. `801676k` and `KPL:801676k` both named `地产链`)
+        by_norm_name: dict[str, str] = {}
+        ordered_codes = sorted(
+            raw_concepts.keys(),
+            key=lambda code: (1 if code.upper().startswith("KPL:") else 0, -len(raw_concepts[code]["members"]), code),
+        )
+        for c in ordered_codes:
+            entry = raw_concepts[c]
+            norm_nm = normalize_theme_key(entry["sector_name"]) or entry["sector_name"]
+            if norm_nm in by_norm_name:
+                canon_code = by_norm_name[norm_nm]
+                concept_defs[canon_code]["members"].update(entry["members"])
+                if not concept_defs[canon_code]["parent_sector_id"] and entry["parent_sector_id"]:
+                    concept_defs[canon_code]["parent_sector_id"] = entry["parent_sector_id"]
+            else:
+                by_norm_name[norm_nm] = c
+                concept_defs[c] = entry
     else:
         tm_td = _safe_scalar(db, "SELECT MAX(trade_date) FROM theme_members_cache WHERE trade_date <= ?", [max_td])
         if tm_td:
@@ -510,10 +548,14 @@ def get_sector_constituents(
     resolved_code = sector_code
     resolved_lvl = lvl
     norm_q = normalize_theme_key(sector_code)
+    bare_code = sector_code[4:] if sector_code.upper().startswith("KPL:") else sector_code
     for try_lvl in [lvl] + [lv for lv in ("CONCEPT", "INDUSTRY", "SUPER") if lv != lvl]:
         level_map = inp["defs_by_level"].get(try_lvl) or {}
         if sector_code in level_map:
             resolved_lvl, resolved_code, sdef = try_lvl, sector_code, level_map[sector_code]
+            break
+        if bare_code in level_map:
+            resolved_lvl, resolved_code, sdef = try_lvl, bare_code, level_map[bare_code]
             break
         if f"IND:{sector_code}" in level_map:
             resolved_lvl, resolved_code, sdef = try_lvl, f"IND:{sector_code}", level_map[f"IND:{sector_code}"]
