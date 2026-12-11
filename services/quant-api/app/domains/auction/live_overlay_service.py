@@ -8,7 +8,12 @@ from app.config import Settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
 from app.domains.auction.sector_members_helper import load_theme_members_for_date
 from app.domains.market.directory_service import normalize_symbol
-from app.engines.call_auction import evaluate_seal_state, is_20cm_symbol
+from app.engines.call_auction import (
+    enrich_sector_strength_100,
+    evaluate_seal_state,
+    fallback_strength_from_legacy_score,
+    is_20cm_symbol,
+)
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
@@ -232,12 +237,40 @@ def enrich_live_intraday_overlay(
 
     members = load_theme_members_for_date(db, td)
     theme_to_syms: dict[str, set[str]] = {}
+    sym_to_themes: dict[str, set[str]] = {}
     name_to_code: dict[str, str] = {}
     for m in members:
         tc, tn, sym = m["theme_code"], m["theme_name"], m["symbol"]
         theme_to_syms.setdefault(tc, set()).add(sym)
+        sym_to_themes.setdefault(sym, set()).add(tc)
         if tn and tn not in name_to_code:
             name_to_code[tn] = tc
+
+    # Count per-theme strategy candidates & locked-limit bellwethers before sector filtering
+    cand_cnt_by_code: dict[str, int] = {}
+    cand_cnt_by_name: dict[str, int] = {}
+    for c in candidates:
+        csym = str(c.get("symbol") or "").upper()
+        cname = str(c.get("sector_name") or "").strip()
+        matched_codes = set(sym_to_themes.get(csym, ()))
+        if cname and cname in name_to_code:
+            matched_codes.add(name_to_code[cname])
+        for tc in matched_codes:
+            cand_cnt_by_code[tc] = cand_cnt_by_code.get(tc, 0) + 1
+        if cname:
+            cand_cnt_by_name[cname] = cand_cnt_by_name.get(cname, 0) + 1
+
+    bell_cnt_by_key: dict[str, int] = {}
+    for b in bellwethers:
+        bsym = str(b.get("symbol") or "").upper()
+        bname = str(b.get("sector_name") or "").strip()
+        matched_codes = set(sym_to_themes.get(bsym, ()))
+        if bname and bname in name_to_code:
+            matched_codes.add(name_to_code[bname])
+        for tc in matched_codes:
+            bell_cnt_by_key[tc] = bell_cnt_by_key.get(tc, 0) + 1
+        if bname:
+            bell_cnt_by_key[bname] = bell_cnt_by_key.get(bname, 0) + 1
 
     working_cands = [dict(c, is_sector_supplement=bool(c.get("is_sector_supplement", False))) for c in candidates]
     if sector_filter and sector_filter.strip():
@@ -274,33 +307,12 @@ def enrich_live_intraday_overlay(
     all_disp_syms = [str(x["symbol"]).upper() for x in (working_cands + bellwethers) if x.get("symbol")]
     spark_map = _load_5d_sparklines(db, td, all_disp_syms)
 
-    def _decorate(item: dict[str, Any]) -> dict[str, Any]:
-        sym = str(item.get("symbol") or "").upper()
-        mp = safe_float(item.get("m_price"), 0.0)
-        q = snap_map.get(sym) if not pre_open else None
-        cp = safe_float(q.get("close"), 0.0) if q else 0.0
-        hp = safe_float(q.get("high"), 0.0) if q else 0.0
-        lp = safe_float(q.get("low"), 0.0) if q else 0.0
-        t1_c = t1_close_map.get(sym, 0.0)
-        return {
-            **item,
-            "cur_price": round(cp, 2) if cp > 0 else None,
-            "cur_pct_chg": round(safe_float(q.get("pct_chg"), 0.0), 2) if (q and cp > 0) else None,
-            "after_auc_pct": round(safe_pct_change(cp, mp), 2) if (cp > 0 and mp > 0) else None,
-            "high_from_auc_pct": round(safe_pct_change(hp, mp), 2) if (hp > 0 and mp > 0) else None,
-            "low_from_auc_pct": round(safe_pct_change(lp, mp), 2) if (lp > 0 and mp > 0) else None,
-            "t1_close_pct": round(safe_pct_change(t1_c, mp), 2) if (t1_c > 0 and mp > 0) else None,
-            "quote_status": quote_status,
-            "spark_5d": spark_map.get(sym, []),
-        }
-
-    out_cands = [_decorate(c) for c in working_cands]
-    out_bells = [_decorate(b) for b in bellwethers]
-
-    out_sectors: list[dict[str, Any]] = []
+    out_sectors_raw: list[dict[str, Any]] = []
     for sec in sectors:
         s_copy = dict(sec)
-        syms = theme_to_syms.get(str(s_copy.get("theme_code") or ""), set())
+        tcode = str(s_copy.get("theme_code") or "")
+        tname = str(s_copy.get("theme_name") or "")
+        syms = theme_to_syms.get(tcode, set())
         if not pre_open and syms and snap_map:
             live_chgs = [snap_map[s]["pct_chg"] for s in syms if s in snap_map and snap_map[s]["close"] > 0]
             if live_chgs:
@@ -323,6 +335,51 @@ def enrich_live_intraday_overlay(
             s_copy["live_strong_cnt"] = 0
         s_copy.setdefault("is_burst_anomaly", False)
         s_copy.setdefault("burst_ratio", 0.0)
-        out_sectors.append(s_copy)
+        s_copy["candidate_cnt"] = int(cand_cnt_by_code.get(tcode, cand_cnt_by_name.get(tname, 0)))
+        out_sectors_raw.append(s_copy)
+
+    out_sectors = enrich_sector_strength_100(
+        out_sectors_raw,
+        bellwether_counts=bell_cnt_by_key,
+        sort_output=True,
+    )
+    sec_strength_by_name: dict[str, tuple[int, str]] = {}
+    for sec in out_sectors:
+        tn = str(sec.get("theme_name") or "").strip()
+        if tn and tn not in sec_strength_by_name:
+            sec_strength_by_name[tn] = (
+                int(sec.get("strength_score") or 50),
+                str(sec.get("strength_grade") or "B"),
+            )
+
+    def _decorate(item: dict[str, Any]) -> dict[str, Any]:
+        sym = str(item.get("symbol") or "").upper()
+        mp = safe_float(item.get("m_price"), 0.0)
+        q = snap_map.get(sym) if not pre_open else None
+        cp = safe_float(q.get("close"), 0.0) if q else 0.0
+        hp = safe_float(q.get("high"), 0.0) if q else 0.0
+        lp = safe_float(q.get("low"), 0.0) if q else 0.0
+        t1_c = t1_close_map.get(sym, 0.0)
+        sec_nm = str(item.get("sector_name") or "").strip()
+        if sec_nm in sec_strength_by_name:
+            s100, sgrade = sec_strength_by_name[sec_nm]
+        else:
+            s100, sgrade, _slbl = fallback_strength_from_legacy_score(int(item.get("sector_score") or 10))
+        return {
+            **item,
+            "sector_strength_score": s100,
+            "sector_strength_grade": sgrade,
+            "cur_price": round(cp, 2) if cp > 0 else None,
+            "cur_pct_chg": round(safe_float(q.get("pct_chg"), 0.0), 2) if (q and cp > 0) else None,
+            "after_auc_pct": round(safe_pct_change(cp, mp), 2) if (cp > 0 and mp > 0) else None,
+            "high_from_auc_pct": round(safe_pct_change(hp, mp), 2) if (hp > 0 and mp > 0) else None,
+            "low_from_auc_pct": round(safe_pct_change(lp, mp), 2) if (lp > 0 and mp > 0) else None,
+            "t1_close_pct": round(safe_pct_change(t1_c, mp), 2) if (t1_c > 0 and mp > 0) else None,
+            "quote_status": quote_status,
+            "spark_5d": spark_map.get(sym, []),
+        }
+
+    out_cands = [_decorate(c) for c in working_cands]
+    out_bells = [_decorate(b) for b in bellwethers]
 
     return out_cands, out_sectors, out_bells

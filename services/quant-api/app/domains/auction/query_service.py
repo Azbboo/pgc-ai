@@ -92,7 +92,7 @@ def _format_matrix_response(
         "active_sector_filter": active_sector_filter or "",
         "engine_mode": engine_mode,
         "emotion": emo,
-        "sector_board": themes[:15],
+        "sector_board": themes[:30],
         "nuclear_warnings": [
             {
                 "symbol": str(r["symbol"]),

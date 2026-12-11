@@ -22,7 +22,11 @@ from app.domains.auction.sector_members_helper import (
     extract_fd_minute_timeline,
     parse_fd_seal_amounts,
 )
-from app.engines.call_auction import compute_sector_strength_v3
+from app.engines.call_auction import (
+    classify_sector_strength_grade,
+    compute_sector_strength_v3,
+    enrich_sector_strength_100,
+)
 from app.infra.redis_client import RedisRuntime, reset_redis_runtime
 from app.main import create_app
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
@@ -96,6 +100,175 @@ def test_sector_strength_without_net_data_and_burst_anomaly_boost() -> None:
     assert hot["sector_score"] >= 18
     assert hot["is_burst_anomaly"] is True
     assert hot["burst_ratio"] == 4.2
+    assert hot["strength_score"] > cold["strength_score"]
+    assert hot["strength_score"] >= 80 and hot["strength_grade"] == "S"
+    assert hot["strength_breakdown"]["has_net_data"] is False
+    assert hot["strength_breakdown"]["breadth_max"] == 50
+    assert hot["strength_breakdown"]["momentum_max"] == 40
+
+
+def test_sector_strength_100_grades_guardrails_and_zero_lookahead() -> None:
+    sample_themes = [
+        {
+            "theme_code": "T_MAIN",
+            "theme_name": "商业航天",
+            "stock_count": 26,
+            "strong_cnt": 9,
+            "strong_ratio": 9 / 26,
+            "auc_net": 2.1e8,
+            "auc_buy": 2.8e8,
+            "auc_sell": 7.0e7,
+            "bs_ratio": 4.0,
+            "out_ratio": 0.18,
+            "avg_vr": 3.4,
+            "avg_chg": 3.4,
+            "has_net_data": True,
+            "sector_score": 20,
+            "is_emerging_small": False,
+            "is_fake_strong": False,
+            "is_burst_anomaly": True,
+            "burst_ratio": 4.1,
+            "avg_live_chg": 6.5,
+            "after_auc_premium": 3.1,
+        },
+        {
+            "theme_code": "T_FERMENT",
+            "theme_name": "算力应用",
+            "stock_count": 38,
+            "strong_cnt": 5,
+            "strong_ratio": 5 / 38,
+            "auc_net": 9.5e7,
+            "auc_buy": 1.6e8,
+            "auc_sell": 6.5e7,
+            "bs_ratio": 1.75,
+            "out_ratio": 0.34,
+            "avg_vr": 2.2,
+            "avg_chg": 1.85,
+            "has_net_data": True,
+            "sector_score": 18,
+            "is_emerging_small": False,
+            "is_fake_strong": False,
+            "is_burst_anomaly": False,
+            "burst_ratio": 0.0,
+        },
+        {
+            "theme_code": "T_ROTATE",
+            "theme_name": "消费电子",
+            "stock_count": 40,
+            "strong_cnt": 3,
+            "strong_ratio": 3 / 40,
+            "auc_net": 3.2e7,
+            "auc_buy": 8.0e7,
+            "auc_sell": 4.8e7,
+            "bs_ratio": 1.35,
+            "out_ratio": 0.42,
+            "avg_vr": 1.6,
+            "avg_chg": 0.95,
+            "has_net_data": True,
+            "sector_score": 16,
+            "is_emerging_small": False,
+            "is_fake_strong": False,
+            "is_burst_anomaly": False,
+            "burst_ratio": 0.0,
+        },
+        {
+            "theme_code": "T_SMALL",
+            "theme_name": "微型题材",
+            "stock_count": 7,
+            "strong_cnt": 3,
+            "strong_ratio": 3 / 7,
+            "auc_net": 6.5e7,
+            "auc_buy": 8.5e7,
+            "auc_sell": 2.0e7,
+            "bs_ratio": 2.4,
+            "out_ratio": 0.25,
+            "avg_vr": 2.8,
+            "avg_chg": 3.1,
+            "has_net_data": True,
+            "sector_score": 17,
+            "is_emerging_small": True,
+            "is_fake_strong": False,
+            "is_burst_anomaly": False,
+            "burst_ratio": 0.0,
+        },
+        {
+            "theme_code": "T_FAKE",
+            "theme_name": "分歧虚强",
+            "stock_count": 30,
+            "strong_cnt": 4,
+            "strong_ratio": 4 / 30,
+            "auc_net": 5.5e7,
+            "auc_buy": 1.2e8,
+            "auc_sell": 6.5e7,
+            "bs_ratio": 1.85,
+            "out_ratio": 0.62,
+            "avg_vr": 2.5,
+            "avg_chg": 1.9,
+            "has_net_data": True,
+            "sector_score": 14,
+            "is_emerging_small": False,
+            "is_fake_strong": True,
+            "is_burst_anomaly": False,
+            "burst_ratio": 0.0,
+        },
+        {
+            "theme_code": "T_WEAK",
+            "theme_name": "弱势回落",
+            "stock_count": 32,
+            "strong_cnt": 0,
+            "strong_ratio": 0.0,
+            "auc_net": -3.0e7,
+            "auc_buy": 2.0e7,
+            "auc_sell": 5.0e7,
+            "bs_ratio": 0.4,
+            "out_ratio": 0.68,
+            "avg_vr": 0.9,
+            "avg_chg": -0.7,
+            "has_net_data": True,
+            "sector_score": 10,
+            "is_emerging_small": False,
+            "is_fake_strong": False,
+            "is_burst_anomaly": False,
+            "burst_ratio": 0.0,
+        },
+    ]
+
+    out = enrich_sector_strength_100(sample_themes, bellwether_counts={"T_MAIN": 2}, sort_output=True)
+    by_code = {x["theme_code"]: x for x in out}
+
+    # Mainline S-grade with 2 bellwethers & burst ranks #1
+    assert out[0]["theme_code"] == "T_MAIN"
+    assert by_code["T_MAIN"]["strength_score"] >= 85
+    assert by_code["T_MAIN"]["strength_grade"] == "S"
+    assert by_code["T_MAIN"]["strength_label"] == "绝对主线"
+    assert by_code["T_MAIN"]["strength_breakdown"]["bellwether_cnt"] == 2
+    assert by_code["T_MAIN"]["sector_score"] == 20  # legacy 10~20 untouched
+
+    # Fermenting theme lands in A/S band cleanly separated from mainline & rotation
+    assert by_code["T_MAIN"]["strength_score"] > by_code["T_FERMENT"]["strength_score"] > by_code["T_ROTATE"]["strength_score"]
+    assert 65 <= by_code["T_FERMENT"]["strength_score"] < 85
+
+    # Emerging small-sample capped at <= 86 so micro theme does not outscore monster mainline
+    assert by_code["T_SMALL"]["strength_score"] <= 86
+
+    # Fake-strong guardrail caps at <= 58 (cannot enter A/S) with explicit note
+    assert by_code["T_FAKE"]["strength_score"] <= 58
+    assert by_code["T_FAKE"]["strength_grade"] in {"B", "C"}
+    assert by_code["T_FAKE"]["strength_breakdown"]["risk_cap_note"] == "谨防虚强出货封顶"
+
+    # Zero strong stocks / net outflow capped strictly in C grade <= 42
+    assert by_code["T_WEAK"]["strength_score"] <= 42
+    assert by_code["T_WEAK"]["strength_grade"] == "C"
+
+    # Zero lookahead invariant: altering post-09:30 live change/premium must not change 09:25 score
+    altered = [dict(t) for t in sample_themes]
+    altered[0]["avg_live_chg"] = -8.0
+    altered[0]["after_auc_premium"] = -11.4
+    out_altered = enrich_sector_strength_100(altered, bellwether_counts={"T_MAIN": 2}, sort_output=True)
+    assert out_altered[0]["strength_score"] == out[0]["strength_score"]
+    assert out_altered[0]["strength_breakdown"] == out[0]["strength_breakdown"]
+    assert classify_sector_strength_grade(80) == ("S", "绝对主线")
+    assert classify_sector_strength_grade(49) == ("C", "偏弱观察")
 
 
 def _seed_5d_auction_fixture(db: DuckDBClient) -> tuple[list[str], list[str]]:
@@ -218,6 +391,11 @@ def test_backfill_live_overlay_and_sector_supplement(tmp_path: Path) -> None:
         assert len(supplements) == 10
         assert s_out[0]["avg_live_chg"] is not None
         assert s_out[0]["after_auc_premium"] is not None
+        assert 0 <= s_out[0]["strength_score"] <= 100
+        assert s_out[0]["strength_grade"] in {"S", "A", "B", "C"}
+        assert s_out[0]["candidate_cnt"] == 1
+        assert c_out[0]["sector_strength_score"] == s_out[0]["strength_score"]
+        assert c_out[0]["sector_strength_grade"] == s_out[0]["strength_grade"]
 
         # 2. Pre-open honesty check: never fabricate live prices before 09:25 open
         c_pre, s_pre, _ = enrich_live_intraday_overlay(
@@ -248,6 +426,8 @@ def test_backfill_live_overlay_and_sector_supplement(tmp_path: Path) -> None:
         assert sec_hist["theme_name"] == "商业航天"
         assert len(sec_hist["series"]) == 5
         assert all(p["after_auc_premium"] is not None for p in sec_hist["series"])
+        assert all(0 <= p["strength_score"] <= 100 for p in sec_hist["series"])
+        assert all(p["strength_grade"] in {"S", "A", "B", "C"} for p in sec_hist["series"])
     finally:
         reset_redis_runtime(None)
         db.close()

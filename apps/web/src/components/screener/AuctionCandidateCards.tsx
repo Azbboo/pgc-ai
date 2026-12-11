@@ -4,20 +4,10 @@ import { Fragment, useMemo, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { callAuctionApi } from "@/lib/callAuctionApi";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import type {
-  AuctionCandidateItem,
-  AuctionStockHistoryPayload,
-  AuctionStrategyFilter,
-} from "@/types/callAuction";
+import type { AuctionCandidateItem, AuctionStockHistoryPayload, AuctionStrategyFilter } from "@/types/callAuction";
 import { MiniAuctionSpark } from "./AuctionCharts";
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
-import {
-  SEAL_LABELS,
-  STRATEGY_PILLS,
-  sortAuctionCandidates,
-  verdictBadge,
-  type AuctionSortKey,
-} from "./auctionTableHelpers";
+import { SEAL_LABELS, STRATEGY_PILLS, resolveSectorStrengthScore, sectorGradeMeta, sortAuctionCandidates, verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
 
 interface AuctionCandidateCardsProps {
   strategyFilter: AuctionStrategyFilter;
@@ -99,8 +89,8 @@ export function AuctionCandidateCards({
     ) : null;
 
   return (
-    <div className="space-y-2.5 rounded-lg border border-hairline bg-panel p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
+    <div className="flex min-h-0 flex-1 flex-col bg-panel">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {STRATEGY_PILLS.map((pill) => {
             const active = strategyFilter === pill.key;
@@ -110,7 +100,7 @@ export function AuctionCandidateCards({
                 key={pill.key}
                 type="button"
                 onClick={() => onChangeStrategyFilter(pill.key)}
-                className={`flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] transition-colors ${
+                className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition-colors ${
                   active
                     ? "border-optic/60 bg-optic/15 font-bold text-optic"
                     : "border-hairline bg-subtle/50 text-ink2 hover:text-ink1"
@@ -127,26 +117,27 @@ export function AuctionCandidateCards({
             <button
               type="button"
               onClick={onClearSector}
-              className="flex items-center gap-1 rounded-md border border-gold/50 bg-gold/15 px-2 py-1 text-[11px] font-semibold text-gold"
+              title="点击清除板块筛选"
+              className="flex items-center gap-1 rounded-md border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] font-semibold text-gold hover:border-gold"
             >
-              <span>板块：{selectedSectorName}（含领涨补充）</span>
+              <span>含领涨补充</span>
               <X className="h-3 w-3" />
             </button>
           )}
         </div>
         <span className="font-mono-num text-[11px] text-ink2">
-          共 <b className="text-ink1">{sortedCandidates.length}</b> 只 · 点击行展开 09:15–09:25 竞价分时与近 10 日走势
+          共 <b className="text-ink1">{sortedCandidates.length}</b> 只 · 点击行展开分时与 10 日轨迹
         </span>
       </div>
 
       {sortedCandidates.length === 0 ? (
-        <div className="rounded border border-dashed border-hairline px-4 py-10 text-center text-xs text-ink2">
+        <div className="m-3 rounded border border-dashed border-hairline px-4 py-12 text-center text-xs text-ink2">
           该战法窗口暂无满足量价与题材门槛的竞价候选股
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] border-collapse text-left text-[11px]">
-            <thead>
+        <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
+          <table className="w-full min-w-[780px] border-collapse text-left text-[11px]">
+            <thead className="sticky top-0 z-10 bg-panel">
               <tr className="border-b border-hairline text-[10.5px] text-ink2">
                 <th className="py-2 pr-2 font-medium">标的 / 策略 / 板块 / 封单</th>
                 <th className="cursor-pointer px-2 py-2 text-right font-medium hover:text-ink1" onClick={() => toggleSort("auc_pct_chg")}>
@@ -177,6 +168,11 @@ export function AuctionCandidateCards({
                 const afterPct = item.after_auc_pct;
                 const curPct = item.cur_pct_chg;
                 const scoreVal = item.dual_ai_prob > 0 ? item.dual_ai_prob : item.hunter_score;
+                const secScore100 = resolveSectorStrengthScore({
+                  strength_score: item.sector_strength_score,
+                  sector_score: item.sector_score,
+                });
+                const secMeta = sectorGradeMeta(secScore100, item.sector_strength_grade);
 
                 return (
                   <Fragment key={item.symbol}>
@@ -207,8 +203,10 @@ export function AuctionCandidateCards({
                                 {item.name}
                               </button>
                               <span className="font-mono-num text-[10px] text-ink2">{item.code}</span>
-                              <span className="rounded bg-rail px-1.5 py-0.5 text-[9.5px] text-gold">
-                                {item.sector_name || "A股"} · 强{item.sector_score}
+                              <span
+                                className={`font-mono-num rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${secMeta.badgeCls}`}
+                              >
+                                {item.sector_name || "A股"} · {secMeta.grade} {secScore100}分
                               </span>
                               {item.seal_state !== "none" && (
                                 <span className={`rounded px-1 py-0.5 text-[9.5px] font-semibold ${seal.cls}`}>

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.engines.call_auction.seal_state_machine import is_20cm_symbol
-from app.utils.math_safe import safe_float
+from app.utils.math_safe import clamp, safe_float
 
 
 def _strict_percentile(vals: list[float], x: float) -> float:
@@ -13,6 +13,216 @@ def _strict_percentile(vals: list[float], x: float) -> float:
         return 0.5
     less = sum(1 for v in vals if v < x)
     return less / float(len(vals))
+
+
+def _mid_percentile(vals: list[float], x: float) -> float | None:
+    """Mid-rank cross-sectional percentile in [0, 1]; returns None when sample < 5."""
+    n = len(vals)
+    if n < 5:
+        return None
+    less = 0
+    equal = 0
+    for v in vals:
+        if v < x:
+            less += 1
+        elif v == x:
+            equal += 1
+    return (less + 0.5 * equal) / float(n)
+
+
+def _sat(val: float, lo: float, hi: float) -> float:
+    if hi <= lo:
+        return 0.0
+    return clamp((val - lo) / (hi - lo), 0.0, 1.0)
+
+
+def _concave(ratio: float, power: float = 0.72) -> float:
+    r = clamp(ratio, 0.0, 1.0)
+    return r**power if r > 0.0 else 0.0
+
+
+def _blend(abs_ratio: float, rel_pct: float | None) -> float:
+    if rel_pct is None:
+        return abs_ratio
+    return 0.70 * abs_ratio + 0.30 * rel_pct
+
+
+def classify_sector_strength_grade(score: int) -> tuple[str, str]:
+    """Map 0~100 auction sector strength score to trader grade & Chinese label."""
+    if score >= 80:
+        return "S", "绝对主线"
+    if score >= 65:
+        return "A", "强势发酵"
+    if score >= 50:
+        return "B", "活跃轮动"
+    return "C", "偏弱观察"
+
+
+def fallback_strength_from_legacy_score(sector_score: int) -> tuple[int, str, str]:
+    """Graceful 0~100 fallback when only legacy 10~20 sector_score is available."""
+    sc = int(clamp(round(32.0 + max(0, int(sector_score) - 10) * 6.0), 20.0, 92.0))
+    grade, label = classify_sector_strength_grade(sc)
+    return sc, grade, label
+
+
+def _row_has_full_net_data(row: dict[str, Any]) -> bool:
+    """True only when real buy/sell or bs_ratio capital flow data exists (not burst main_net alone)."""
+    has_flow_sides = (
+        safe_float(row.get("auc_buy"), 0.0) > 0.0
+        or safe_float(row.get("auc_sell"), 0.0) > 0.0
+        or safe_float(row.get("bs_ratio"), 0.0) > 0.0
+    )
+    if has_flow_sides:
+        return True
+    return bool(row.get("has_net_data")) and abs(safe_float(row.get("auc_net"), 0.0)) > 0.0
+
+
+def enrich_sector_strength_100(
+    themes: list[dict[str, Any]],
+    *,
+    bellwether_counts: dict[str, int] | None = None,
+    sort_output: bool = True,
+) -> list[dict[str, Any]]:
+    """Attach pure 09:25 0~100 sector strength score, S/A/B/C grade & 4-dim breakdown.
+
+    Strictly causal (never reads post-09:30 live prices or premiums) and keeps legacy
+    `sector_score` (10~20) completely untouched for strategy/backtest compatibility.
+    """
+    if not themes:
+        return []
+
+    bell_map = bellwether_counts or {}
+    working: list[dict[str, Any]] = [dict(t) for t in themes]
+    main_pool = [t for t in working if int(t.get("stock_count") or 0) >= 15]
+    ref_pool = main_pool if len(main_pool) >= 5 else working
+    full_net_cnt = sum(1 for t in ref_pool if _row_has_full_net_data(t))
+    pool_has_net = full_net_cnt >= (2 if len(ref_pool) >= 5 else 1)
+
+    net_vals = [safe_float(t.get("auc_net"), 0.0) for t in ref_pool]
+    bs_vals = [safe_float(t.get("bs_ratio"), 0.0) for t in ref_pool]
+    s5_vals = [float(int(t.get("strong_cnt") or 0)) for t in ref_pool]
+    s5r_vals = [safe_float(t.get("strong_ratio"), 0.0) for t in ref_pool]
+    chg_vals = [safe_float(t.get("avg_chg"), 0.0) for t in ref_pool]
+    vr_vals = [safe_float(t.get("avg_vr"), 0.0) for t in ref_pool]
+
+    for rec in working:
+        n = max(1, int(rec.get("stock_count") or 1))
+        s5 = max(0, int(rec.get("strong_cnt") or 0))
+        s5_ratio = safe_float(rec.get("strong_ratio"), s5 / float(n))
+        net = safe_float(rec.get("auc_net"), 0.0)
+        bs = safe_float(rec.get("bs_ratio"), 0.0)
+        out_ratio = safe_float(rec.get("out_ratio"), 0.5)
+        avg_chg = safe_float(rec.get("avg_chg"), 0.0)
+        avg_vr = safe_float(rec.get("avg_vr"), 0.0)
+        has_full_net = _row_has_full_net_data(rec)
+        rec["has_net_data"] = has_full_net
+
+        is_small = bool(rec.get("is_emerging_small"))
+        is_fake = bool(rec.get("is_fake_strong"))
+        is_burst = bool(rec.get("is_burst_anomaly"))
+        burst_ratio = safe_float(rec.get("burst_ratio"), 0.0)
+        tcode = str(rec.get("theme_code") or "")
+        tname = str(rec.get("theme_name") or "")
+        bell_cnt = max(0, int(bell_map.get(tcode, bell_map.get(tname, 0))))
+
+        use_net_mode = pool_has_net and has_full_net
+        capital_max = 35 if use_net_mode else 0
+        breadth_max = 30 if use_net_mode else 50
+        momentum_max = 25 if use_net_mode else 40
+
+        if use_net_mode:
+            net_wan = net / 1e4
+            size_scale = max(0.35, min(1.0, n / 15.0)) if n < 15 else 1.0
+            if net_wan <= 0.0:
+                abs_net = 0.15 * _sat(net_wan, -5000.0 * size_scale, 0.0)
+            else:
+                abs_net = 0.22 + 0.78 * _concave(_sat(net_wan, 0.0, 12000.0 * size_scale), 0.70)
+            abs_bs = _concave(_sat(bs, 0.6, 2.2), 0.78)
+            out_factor = 1.0 - 0.55 * _sat(out_ratio, 0.42, 0.75)
+            net_part = 22.0 * _blend(abs_net, _mid_percentile(net_vals, net))
+            bs_part = 13.0 * _blend(abs_bs, _mid_percentile(bs_vals, bs))
+            capital_score = round(clamp((net_part + bs_part) * out_factor, 0.0, float(capital_max)), 1)
+        else:
+            capital_score = 0.0
+
+        cnt_hi = max(2.5, n * 0.35) if n < 15 else 6.0
+        abs_cnt = _concave(_sat(float(s5), 0.0, cnt_hi), 0.72)
+        abs_ratio = _concave(_sat(s5_ratio, 0.0, 0.22), 0.72)
+        if s5 == 0:
+            raw_b = 0.0
+        else:
+            raw_b = 0.55 * _blend(abs_cnt, _mid_percentile(s5_vals, float(s5))) + 0.45 * _blend(
+                abs_ratio, _mid_percentile(s5r_vals, s5_ratio)
+            )
+        breadth_score = round(clamp(raw_b * float(breadth_max), 0.0, float(breadth_max)), 1)
+
+        abs_chg = _concave(_sat(avg_chg, -0.8, 2.8), 0.78)
+        abs_vr = _concave(_sat(avg_vr, 0.6, 3.0), 0.75)
+        raw_m = 0.60 * _blend(abs_chg, _mid_percentile(chg_vals, avg_chg)) + 0.40 * _blend(
+            abs_vr, _mid_percentile(vr_vals, avg_vr)
+        )
+        momentum_score = round(clamp(raw_m * float(momentum_max), 0.0, float(momentum_max)), 1)
+
+        burst_pts = (6.0 if burst_ratio >= 3.0 else (4.0 if burst_ratio >= 2.0 else 2.0)) if is_burst else 0.0
+        bell_pts = min(4.0, float(bell_cnt) * 2.0)
+        small_pts = 3.0 if is_small else 0.0
+        catalyst_bonus = min(10.0, burst_pts + bell_pts + small_pts)
+
+        base_sum = capital_score + breadth_score + momentum_score
+        uncapped_total = base_sum + catalyst_bonus
+        capped_total = uncapped_total
+        risk_cap_note: str | None = None
+
+        if n < 15 and not is_small:
+            capped_total = min(capped_total, 48.0)
+            risk_cap_note = "小样本未达突围门槛"
+        elif n < 15 and is_small:
+            if capped_total > 86.0:
+                capped_total = 86.0
+                risk_cap_note = "小容量封顶86分"
+
+        if s5 == 0:
+            capped_total = min(capped_total, 42.0)
+            risk_cap_note = "无5%以上抢筹强股"
+        elif has_full_net and net < 0.0 and out_ratio >= 0.45:
+            capped_total = min(capped_total, 45.0)
+            risk_cap_note = "净流出且大面积派发"
+        elif is_fake:
+            capped_total = min(capped_total, 58.0)
+            risk_cap_note = "谨防虚强出货封顶"
+
+        cap_penalty = max(0.0, uncapped_total - capped_total)
+        final_score = int(round(clamp(capped_total, 0.0, 100.0)))
+        effective_adj = round(catalyst_bonus - cap_penalty, 1)
+        grade, label = classify_sector_strength_grade(final_score)
+
+        rec["strength_score"] = final_score
+        rec["strength_grade"] = grade
+        rec["strength_label"] = label
+        rec["strength_breakdown"] = {
+            "capital_score": capital_score,
+            "capital_max": capital_max,
+            "breadth_score": breadth_score,
+            "breadth_max": breadth_max,
+            "momentum_score": momentum_score,
+            "momentum_max": momentum_max,
+            "catalyst_adj": effective_adj,
+            "bellwether_cnt": bell_cnt,
+            "has_net_data": use_net_mode,
+            "risk_cap_note": risk_cap_note,
+        }
+
+    if sort_output:
+        working.sort(
+            key=lambda x: (
+                -int(x.get("strength_score") or 0),
+                -int(x.get("sector_score") or 10),
+                -int(bool(x.get("is_burst_anomaly"))),
+                -safe_float(x.get("auc_net"), 0.0),
+                -int(x.get("strong_cnt") or 0),
+            )
+        )
+    return working
 
 
 def compute_sector_strength_v3(
@@ -229,13 +439,11 @@ def compute_sector_strength_v3(
 
         theme_scores[rec["theme_code"]] = rec
 
-    ranked_themes = sorted(
-        theme_scores.values(),
-        key=lambda x: (-int(x["sector_score"]), -int(bool(x.get("is_burst_anomaly"))), -float(x["auc_net"]), -int(x["strong_cnt"])),
-    )
+    ranked_themes = enrich_sector_strength_100(list(theme_scores.values()), sort_output=True)
+    enriched_map = {str(t["theme_code"]): t for t in ranked_themes}
     return {
         "themes": ranked_themes,
-        "theme_scores": theme_scores,
+        "theme_scores": enriched_map,
         "sym_themes": sym_themes,
         "theme_peer_ranks": theme_peer_ranks,
     }

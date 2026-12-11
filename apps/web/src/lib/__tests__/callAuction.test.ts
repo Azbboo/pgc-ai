@@ -2,6 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  filterAndSortSectors,
+  resolveSectorStrengthScore,
+  sectorGradeMeta,
   sortAuctionCandidates,
   verdictBadge,
 } from "@/components/screener/auctionTableHelpers";
@@ -10,7 +13,7 @@ import {
   buildAuctionTooltip,
   isCnAuctionWindow,
 } from "@/components/workstation/LeftAuctionList";
-import type { AuctionCandidateItem } from "@/types/callAuction";
+import type { AuctionCandidateItem, AuctionSectorBoardItem } from "@/types/callAuction";
 
 const WEB_SRC = path.resolve(__dirname, "../..");
 
@@ -47,6 +50,8 @@ describe("ADR-006 Phase 2 Call-Auction helpers & pure-Chinese redline", () => {
       "components/screener/AuctionSectorBoard.tsx",
       "components/screener/AuctionCandidateCards.tsx",
       "components/screener/CallAuctionWorkspace.tsx",
+      "components/screener/AuctionWindVaneStrip.tsx",
+      "components/screener/AuctionSectorDiagnosisBar.tsx",
       "components/workstation/LeftAuctionList.tsx",
     ];
     const forbidden = [
@@ -143,5 +148,53 @@ describe("ADR-006 Phase 2 Call-Auction helpers & pure-Chinese redline", () => {
     // Relative post-auction gain sort puts +5.6% above +1.2%
     const byAfter = sortAuctionCandidates([base, sup], "after_auc_pct", false);
     expect(byAfter[0].symbol).toBe("600002.SH");
+  });
+
+  it("grades 0~100 sector strength safely and filters/sorts sector sidebar items", () => {
+    expect(resolveSectorStrengthScore({ strength_score: 88.4, sector_score: 18 })).toBe(88);
+    expect(resolveSectorStrengthScore({ sector_score: 18 })).toBe(80);
+    expect(resolveSectorStrengthScore({ strength_score: Number.NaN, sector_score: 10 })).toBe(32);
+
+    expect(sectorGradeMeta(85).grade).toBe("S");
+    expect(sectorGradeMeta(85).label).toBe("绝对主线");
+    expect(sectorGradeMeta(72).grade).toBe("A");
+    expect(sectorGradeMeta(56).grade).toBe("B");
+    expect(sectorGradeMeta(40).grade).toBe("C");
+    expect(sectorGradeMeta(Number.NaN).grade).toBe("C");
+
+    const mk = (overrides: Partial<AuctionSectorBoardItem>): AuctionSectorBoardItem => ({
+      theme_code: "T1",
+      theme_name: "商业航天",
+      stock_count: 20,
+      strong_cnt: 6,
+      strong_ratio: 0.3,
+      auc_net: 1.5e8,
+      auc_buy: 2.0e8,
+      auc_sell: 5.0e7,
+      bs_ratio: 2.5,
+      out_ratio: 0.2,
+      avg_vr: 3.1,
+      avg_chg: 2.8,
+      has_net_data: true,
+      sector_score: 19,
+      strength_score: 89,
+      strength_grade: "S",
+      is_emerging_small: false,
+      is_fake_strong: false,
+      after_auc_premium: 1.2,
+      ...overrides,
+    });
+
+    const list = [
+      mk({ theme_code: "T1", theme_name: "商业航天", strength_score: 89, avg_chg: 2.8, auc_net: 1.5e8, after_auc_premium: 1.2 }),
+      mk({ theme_code: "T2", theme_name: "AI应用", strength_score: 74, avg_chg: 3.6, auc_net: 2.2e8, after_auc_premium: 2.5 }),
+      mk({ theme_code: "T3", theme_name: "机器人", strength_score: 58, avg_chg: 1.1, auc_net: 3.0e7, after_auc_premium: null }),
+    ];
+
+    expect(filterAndSortSectors(list, "", "strength").map((x) => x.theme_code)).toEqual(["T1", "T2", "T3"]);
+    expect(filterAndSortSectors(list, "", "avg_chg").map((x) => x.theme_code)).toEqual(["T2", "T1", "T3"]);
+    expect(filterAndSortSectors(list, "", "auc_net").map((x) => x.theme_code)).toEqual(["T2", "T1", "T3"]);
+    expect(filterAndSortSectors(list, "", "after_auc_premium").map((x) => x.theme_code)).toEqual(["T2", "T1", "T3"]);
+    expect(filterAndSortSectors(list, "ai", "strength").map((x) => x.theme_code)).toEqual(["T2"]);
   });
 });

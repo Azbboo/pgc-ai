@@ -1,4 +1,9 @@
-import type { AuctionCandidateItem, AuctionStrategyFilter } from "@/types/callAuction";
+import type {
+  AuctionCandidateItem,
+  AuctionSectorBoardItem,
+  AuctionSectorGrade,
+  AuctionStrategyFilter,
+} from "@/types/callAuction";
 
 export type AuctionSortKey =
   | "after_auc_pct"
@@ -7,6 +12,19 @@ export type AuctionSortKey =
   | "score"
   | "auc_amt_yi"
   | "auc_to_pre_vol_pct";
+
+export type AuctionSectorSortKey =
+  | "strength"
+  | "avg_chg"
+  | "auc_net"
+  | "after_auc_premium";
+
+export const SECTOR_SORT_OPTIONS: Array<{ key: AuctionSectorSortKey; label: string }> = [
+  { key: "strength", label: "强度" },
+  { key: "avg_chg", label: "涨幅" },
+  { key: "auc_net", label: "净额" },
+  { key: "after_auc_premium", label: "溢价" },
+];
 
 export const STRATEGY_PILLS: Array<{ key: AuctionStrategyFilter; label: string }> = [
   { key: "all", label: "全部精选" },
@@ -26,6 +44,109 @@ export const SEAL_LABELS: Record<string, { label: string; cls: string }> = {
   gone: { label: "最后撤单", cls: "bg-down/15 text-down" },
   none: { label: "常规竞价", cls: "bg-subtle text-ink2" },
 };
+
+export function resolveSectorStrengthScore(input: {
+  strength_score?: number | null;
+  sector_score?: number | null;
+}): number {
+  if (typeof input.strength_score === "number" && Number.isFinite(input.strength_score)) {
+    return Math.max(0, Math.min(100, Math.round(input.strength_score)));
+  }
+  const legacy =
+    typeof input.sector_score === "number" && Number.isFinite(input.sector_score)
+      ? input.sector_score
+      : 10;
+  return Math.max(20, Math.min(92, Math.round(32 + Math.max(0, legacy - 10) * 6)));
+}
+
+export function sectorGradeMeta(
+  score: number,
+  explicitGrade?: string | null,
+): {
+  grade: AuctionSectorGrade;
+  label: string;
+  badgeCls: string;
+  barCls: string;
+  textCls: string;
+} {
+  const safeScore = Number.isFinite(score) ? score : 0;
+  const g: AuctionSectorGrade =
+    explicitGrade === "S" || explicitGrade === "A" || explicitGrade === "B" || explicitGrade === "C"
+      ? explicitGrade
+      : safeScore >= 80
+        ? "S"
+        : safeScore >= 65
+          ? "A"
+          : safeScore >= 50
+            ? "B"
+            : "C";
+
+  if (g === "S") {
+    return {
+      grade: "S",
+      label: "绝对主线",
+      badgeCls: "border-up/50 bg-up/15 text-up",
+      barCls: "bg-up",
+      textCls: "text-up",
+    };
+  }
+  if (g === "A") {
+    return {
+      grade: "A",
+      label: "强势发酵",
+      badgeCls: "border-gold/50 bg-gold/15 text-gold",
+      barCls: "bg-gold",
+      textCls: "text-gold",
+    };
+  }
+  if (g === "B") {
+    return {
+      grade: "B",
+      label: "活跃轮动",
+      badgeCls: "border-optic/45 bg-optic/15 text-optic",
+      barCls: "bg-optic",
+      textCls: "text-optic",
+    };
+  }
+  return {
+    grade: "C",
+    label: "偏弱观察",
+    badgeCls: "border-hairline bg-subtle text-ink2",
+    barCls: "bg-ink2/45",
+    textCls: "text-ink2",
+  };
+}
+
+export function filterAndSortSectors(
+  sectors: AuctionSectorBoardItem[],
+  query: string,
+  sortKey: AuctionSectorSortKey,
+): AuctionSectorBoardItem[] {
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? sectors.filter(
+        (s) =>
+          s.theme_name.toLowerCase().includes(q) || s.theme_code.toLowerCase().includes(q),
+      )
+    : sectors;
+
+  const valOf = (s: AuctionSectorBoardItem): number => {
+    if (sortKey === "avg_chg") return Number.isFinite(s.avg_chg) ? s.avg_chg : -999;
+    if (sortKey === "auc_net") return Number.isFinite(s.auc_net) ? s.auc_net : -1e15;
+    if (sortKey === "after_auc_premium") {
+      return typeof s.after_auc_premium === "number" && Number.isFinite(s.after_auc_premium)
+        ? s.after_auc_premium
+        : -999;
+    }
+    return resolveSectorStrengthScore(s);
+  };
+
+  return [...filtered].sort((a, b) => {
+    const diff = valOf(b) - valOf(a);
+    if (diff !== 0) return diff;
+    return resolveSectorStrengthScore(b) - resolveSectorStrengthScore(a);
+  });
+}
 
 export function verdictBadge(item: AuctionCandidateItem): { label: string; cls: string } {
   if (item.is_sector_supplement) return { label: "板块领涨", cls: "border-optic/45 bg-optic/10 text-optic" };

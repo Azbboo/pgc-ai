@@ -35,6 +35,21 @@ export interface AuctionSparkPoint {
   after_auc_pct?: number | null;
 }
 
+export type AuctionSectorGrade = "S" | "A" | "B" | "C";
+
+export interface AuctionSectorBreakdown {
+  capital_score: number;
+  capital_max: number;
+  breadth_score: number;
+  breadth_max: number;
+  momentum_score: number;
+  momentum_max: number;
+  catalyst_adj: number;
+  bellwether_cnt: number;
+  has_net_data: boolean;
+  risk_cap_note?: string | null;
+}
+
 export interface AuctionSectorBoardItem {
   theme_code: string;
   theme_name: string;
@@ -50,6 +65,11 @@ export interface AuctionSectorBoardItem {
   avg_chg: number;
   has_net_data: boolean;
   sector_score: number;
+  strength_score?: number;
+  strength_grade?: AuctionSectorGrade | string;
+  strength_label?: string;
+  strength_breakdown?: AuctionSectorBreakdown;
+  candidate_cnt?: number;
   is_emerging_small: boolean;
   is_fake_strong: boolean;
   is_burst_anomaly?: boolean;
@@ -76,6 +96,8 @@ export interface AuctionCandidateItem {
   hunter_grade: "S" | "A" | "B" | string;
   sector_name: string;
   sector_score: number;
+  sector_strength_score?: number;
+  sector_strength_grade?: AuctionSectorGrade | string;
   peer_rank: number;
   seal_state: AuctionSealState | string;
   chg_risk_flag: boolean;
@@ -204,6 +226,8 @@ export interface AuctionSectorHistoryPoint {
   trade_date: string;
   mmdd: string;
   sector_score: number;
+  strength_score?: number;
+  strength_grade?: AuctionSectorGrade | string;
   strong_cnt: number;
   stock_count: number;
   auc_net_wan: number;

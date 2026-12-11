@@ -13,7 +13,11 @@ from app.domains.auction.sector_members_helper import (
     load_theme_members_for_date,
 )
 from app.domains.market.directory_service import normalize_symbol
-from app.engines.call_auction import compute_sector_strength_v3
+from app.engines.call_auction import (
+    compute_sector_strength_v3,
+    enrich_sector_strength_100,
+    fallback_strength_from_legacy_score,
+)
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
@@ -229,7 +233,8 @@ def get_sector_auction_history_payload(
     rows = db.fetchall_dicts(
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, theme_code, theme_name, stock_count,
-               strong_cnt, auc_net, avg_chg, avg_vr, sector_score
+               strong_cnt, strong_ratio, auc_net, auc_buy, auc_sell, bs_ratio, out_ratio,
+               avg_chg, avg_vr, sector_score, is_emerging_small, is_fake_strong
         FROM theme_auction_daily
         WHERE (theme_code = ? OR theme_name = ?) AND (? = '' OR trade_date <= ?)
         ORDER BY trade_date DESC
@@ -277,16 +282,55 @@ def get_sector_auction_history_payload(
         )
         live_avg_by_day = {str(r["td"])[:10]: round(safe_float(r.get("avg_live"), 0.0), 2) for r in s_rows}
 
+    # Cross-sectionally enrich historical rows with 0~100 strength score per trade_date
+    strength_by_day: dict[str, tuple[int, str]] = {}
+    dates_needing_score = [str(r["td"])[:10] for r in rows if "strength_score" not in r]
+    if dates_needing_score:
+        ph_d = ",".join("?" for _ in dates_needing_score)
+        day_all_rows = db.fetchall_dicts(
+            f"""
+            SELECT CAST(trade_date AS VARCHAR) AS td, theme_code, theme_name, stock_count,
+                   strong_cnt, strong_ratio, auc_net, auc_buy, auc_sell, bs_ratio, out_ratio,
+                   avg_chg, avg_vr, sector_score, is_emerging_small, is_fake_strong
+            FROM theme_auction_daily
+            WHERE trade_date IN ({ph_d})
+            """,
+            dates_needing_score,
+        )
+        by_day: dict[str, list[dict[str, Any]]] = {}
+        for dr in day_all_rows:
+            by_day.setdefault(str(dr["td"])[:10], []).append(dr)
+        for d_key, d_list in by_day.items():
+            enriched = enrich_sector_strength_100(d_list, sort_output=False)
+            hit = next(
+                (x for x in enriched if x.get("theme_code") == resolved_code or x.get("theme_name") == resolved_name),
+                None,
+            )
+            if hit:
+                strength_by_day[d_key] = (
+                    int(hit.get("strength_score") or 50),
+                    str(hit.get("strength_grade") or "B"),
+                )
+
     series = []
     for r in rows:
         d = str(r["td"])[:10]
         avg_auc = round(safe_float(r.get("avg_chg"), 0.0), 2)
         avg_live = live_avg_by_day.get(d)
+        if "strength_score" in r and r.get("strength_score") is not None:
+            s100 = int(r["strength_score"])
+            sgrade = str(r.get("strength_grade") or "B")
+        elif d in strength_by_day:
+            s100, sgrade = strength_by_day[d]
+        else:
+            s100, sgrade, _ = fallback_strength_from_legacy_score(int(r.get("sector_score") or 10))
         series.append(
             {
                 "trade_date": d,
                 "mmdd": d[5:],
                 "sector_score": int(r.get("sector_score") or 10),
+                "strength_score": s100,
+                "strength_grade": sgrade,
                 "strong_cnt": int(r.get("strong_cnt") or 0),
                 "stock_count": int(r.get("stock_count") or 0),
                 "auc_net_wan": round(safe_float(r.get("auc_net"), 0.0) / 1e4, 1),

@@ -5,15 +5,11 @@ import { Calendar, Play, RefreshCw, RotateCcw, Sunrise } from "lucide-react";
 import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { callAuctionApi } from "@/lib/callAuctionApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import type {
-  AuctionDateItem,
-  AuctionMatrixPayload,
-  AuctionOutcomesSummary,
-  AuctionSectorHistoryPayload,
-  AuctionStrategyFilter,
-} from "@/types/callAuction";
+import type { AuctionDateItem, AuctionMatrixPayload, AuctionOutcomesSummary, AuctionSectorHistoryPayload, AuctionStrategyFilter } from "@/types/callAuction";
 import { AuctionCandidateCards } from "./AuctionCandidateCards";
 import { AuctionSectorBoard } from "./AuctionSectorBoard";
+import { AuctionSectorDiagnosisBar } from "./AuctionSectorDiagnosisBar";
+import { AuctionWindVaneStrip } from "./AuctionWindVaneStrip";
 
 interface CallAuctionWorkspaceProps {
   onSelectStock: (symbol: string) => void;
@@ -34,6 +30,7 @@ export function CallAuctionWorkspace({
   const [latestDate, setLatestDate] = useState<string>("");
 
   const [matrix, setMatrix] = useState<AuctionMatrixPayload | null>(null);
+  const [allMarketCount, setAllMarketCount] = useState<number>(0);
   const [outcomes, setOutcomes] = useState<AuctionOutcomesSummary | null>(null);
   const [sectorHistory, setSectorHistory] = useState<AuctionSectorHistoryPayload | null>(null);
   const [sectorHistoryLoading, setSectorHistoryLoading] = useState(false);
@@ -51,24 +48,17 @@ export function CallAuctionWorkspace({
   }, []);
 
   const fetchMatrix = useCallback(
-    async (
-      strat: AuctionStrategyFilter,
-      td: string,
-      sec: string | null,
-      silent = false,
-    ) => {
+    async (strat: AuctionStrategyFilter, td: string, sec: string | null, silent = false) => {
       if (!silent) setLoading(true);
       try {
         const [mtx, out] = await Promise.all([
-          callAuctionApi.getAuctionMatrix({
-            trade_date: td || undefined,
-            strategy: strat,
-            sector: sec,
-            include_preview: !td,
-          }),
+          callAuctionApi.getAuctionMatrix({ trade_date: td || undefined, strategy: strat, sector: sec, include_preview: !td }),
           silent && outcomes ? Promise.resolve(outcomes) : callAuctionApi.getAuctionOutcomes(30),
         ]);
         setMatrix(mtx);
+        if (!sec) {
+          setAllMarketCount(mtx.strategy_counts?.all ?? mtx.candidates.length);
+        }
         setOutcomes(out);
       } catch (err) {
         if (!silent) {
@@ -106,7 +96,12 @@ export function CallAuctionWorkspace({
           include_preview: true,
         })
         .then((res) => {
-          if (alive) setMatrix(res);
+          if (alive) {
+            setMatrix(res);
+            if (!selectedSector) {
+              setAllMarketCount(res.strategy_counts?.all ?? res.candidates.length);
+            }
+          }
         })
         .catch(() => {});
     }, intervalMs);
@@ -160,20 +155,25 @@ export function CallAuctionWorkspace({
     }
   };
 
-  const isReplay = Boolean(selectedDate && latestDate && selectedDate !== latestDate) || Boolean(matrix?.is_historical_replay);
-  const activeSectorName = selectedSector
+  const isReplay =
+    Boolean(selectedDate && latestDate && selectedDate !== latestDate) ||
+    Boolean(matrix?.is_historical_replay);
+  const activeSectorObj = selectedSector
     ? (matrix?.sector_board ?? []).find(
         (s) => s.theme_code === selectedSector || s.theme_name === selectedSector,
-      )?.theme_name || sectorHistory?.theme_name || selectedSector
+      ) ?? null
+    : null;
+  const activeSectorName = selectedSector
+    ? activeSectorObj?.theme_name || sectorHistory?.theme_name || selectedSector
     : null;
 
-  const avgO2c = Number.isFinite(outcomes?.avg_t0_o2c) ? Number(outcomes?.avg_t0_o2c) : 0;
+  const avgDayGain = Number.isFinite(outcomes?.avg_t0_o2c) ? Number(outcomes?.avg_t0_o2c) : 0;
   const avgT1 = Number.isFinite(outcomes?.avg_t1_close) ? Number(outcomes?.avg_t1_close) : 0;
   const meatRate = Number.isFinite(outcomes?.big_meat_rate) ? Number(outcomes?.big_meat_rate) : 0;
 
   return (
-    <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-rail px-3.5 py-2.5">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-app">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline bg-rail px-3 py-2">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Sunrise className="h-4 w-4 text-gold" />
           <span className="font-bold text-ink1">09:25 早盘竞价战法矩阵</span>
@@ -185,6 +185,7 @@ export function CallAuctionWorkspace({
               value={selectedDate || matrix?.trade_date || ""}
               onChange={(e) => {
                 const v = e.target.value;
+                setAllMarketCount(0);
                 setSelectedDate(v === latestDate ? "" : v);
               }}
               className="font-mono-num bg-transparent text-[11px] font-semibold text-ink1 focus:outline-none"
@@ -210,7 +211,7 @@ export function CallAuctionWorkspace({
               className="flex items-center gap-1 rounded border border-optic/50 bg-optic/15 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
             >
               <RotateCcw className="h-3 w-3" />
-              回到最新交易日
+              回到最新
             </button>
           )}
 
@@ -230,7 +231,7 @@ export function CallAuctionWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <div className="font-mono-num hidden items-center gap-2.5 rounded border border-hairline bg-panel px-2.5 py-1 xl:flex">
+          <div className="font-mono-num hidden items-center gap-2.5 rounded border border-hairline bg-panel px-2.5 py-0.5 xl:flex">
             <span className="text-ink2">
               近30日 <b className="text-ink1">{outcomes?.total ?? 0}</b> 笔
             </span>
@@ -238,14 +239,14 @@ export function CallAuctionWorkspace({
               大肉率 <b className="text-gold">{meatRate.toFixed(1)}%</b>
             </span>
             <span className="text-ink2">
-              开盘至收盘{" "}
-              <b className={avgO2c >= 0 ? "text-up" : "text-down"}>
-                {avgO2c >= 0 ? "+" : ""}
-                {avgO2c.toFixed(2)}%
+              开收{" "}
+              <b className={avgDayGain >= 0 ? "text-up" : "text-down"}>
+                {avgDayGain >= 0 ? "+" : ""}
+                {avgDayGain.toFixed(2)}%
               </b>
             </span>
             <span className="text-ink2">
-              次日收盘{" "}
+              次日{" "}
               <b className={avgT1 >= 0 ? "text-up" : "text-down"}>
                 {avgT1 >= 0 ? "+" : ""}
                 {avgT1.toFixed(2)}%
@@ -257,7 +258,7 @@ export function CallAuctionWorkspace({
             type="button"
             disabled={loading}
             onClick={() => void fetchMatrix(strategyFilter, selectedDate, selectedSector)}
-            className="flex items-center gap-1 rounded border border-hairline bg-panel px-2.5 py-1 text-ink1 hover:border-optic/60"
+            className="flex items-center gap-1 rounded border border-hairline bg-panel px-2 py-1 text-ink1 hover:border-optic/60"
           >
             <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
             刷新
@@ -268,7 +269,7 @@ export function CallAuctionWorkspace({
               type="button"
               disabled={runningManual}
               onClick={() => void handleManualRun()}
-              className="flex items-center gap-1 rounded bg-gold px-2.5 py-1 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+              className="flex items-center gap-1 rounded bg-gold px-2 py-1 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
             >
               <Play className="h-3 w-3" />
               {runningManual ? "重算中..." : "手动定格"}
@@ -278,32 +279,51 @@ export function CallAuctionWorkspace({
       </div>
 
       {loading && !matrix ? (
-        <TableRowsSkeleton rows={8} cols={6} />
+        <div className="p-4">
+          <TableRowsSkeleton rows={8} cols={6} />
+        </div>
       ) : (
         <>
-          <AuctionSectorBoard
-            sectors={matrix?.sector_board ?? []}
-            selectedSector={selectedSector}
-            sectorHistory={sectorHistory}
-            sectorHistoryLoading={sectorHistoryLoading}
-            onSelectSector={setSelectedSector}
+          <AuctionWindVaneStrip
+            bellwethers={matrix?.locked_limit_bellwethers ?? []}
             nuclearWarnings={matrix?.nuclear_warnings ?? []}
             overheatWarnings={matrix?.overheat_warnings ?? []}
-            bellwethers={matrix?.locked_limit_bellwethers ?? []}
             onSelectStock={onSelectStock}
           />
-          <AuctionCandidateCards
-            strategyFilter={strategyFilter}
-            onChangeStrategyFilter={setStrategyFilter}
-            selectedSectorName={activeSectorName}
-            onClearSector={() => setSelectedSector(null)}
-            strategyCounts={matrix?.strategy_counts ?? {}}
-            candidates={matrix?.candidates ?? []}
-            tradeDate={matrix?.trade_date ?? ""}
-            isHistoricalReplay={isReplay}
-            onSelectStock={onSelectStock}
-            onAddToPool={onAddToPool}
-          />
+
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+            <AuctionSectorBoard
+              sectors={matrix?.sector_board ?? []}
+              selectedSector={selectedSector}
+              allCandidateCount={allMarketCount || (matrix?.strategy_counts?.all ?? 0)}
+              onSelectSector={setSelectedSector}
+            />
+
+            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app">
+              {selectedSector && (
+                <AuctionSectorDiagnosisBar
+                  key={selectedSector}
+                  sector={activeSectorObj}
+                  fallbackName={activeSectorName || selectedSector}
+                  sectorHistory={sectorHistory}
+                  sectorHistoryLoading={sectorHistoryLoading}
+                  onClearSector={() => setSelectedSector(null)}
+                />
+              )}
+              <AuctionCandidateCards
+                strategyFilter={strategyFilter}
+                onChangeStrategyFilter={setStrategyFilter}
+                selectedSectorName={activeSectorName}
+                onClearSector={() => setSelectedSector(null)}
+                strategyCounts={matrix?.strategy_counts ?? {}}
+                candidates={matrix?.candidates ?? []}
+                tradeDate={matrix?.trade_date ?? ""}
+                isHistoricalReplay={isReplay}
+                onSelectStock={onSelectStock}
+                onAddToPool={onAddToPool}
+              />
+            </section>
+          </div>
         </>
       )}
     </div>

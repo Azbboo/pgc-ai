@@ -91,19 +91,23 @@ export function StockScreenerWorkspace() {
   const [displayMode, setDisplayMode] = useState<RadarDisplayMode>("split");
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [poolCollapsed, setPoolCollapsed] = useState(false);
-  const preEvoPoolCollapsedRef = useRef<boolean | null>(null);
+  const [poolCollapsed, setPoolCollapsed] = useState(() => isMorningAuctionFocusWindow());
+  const preWidePoolCollapsedRef = useRef<boolean | null>(
+    isMorningAuctionFocusWindow() ? false : null
+  );
   const [playbookOpen, setPlaybookOpen] = useState(false);
 
   const handleModeChange = useCallback(
     (nextMode: ScreenerWorkspaceMode) => {
-      if (nextMode === "evolution" && mode !== "evolution") {
-        preEvoPoolCollapsedRef.current = poolCollapsed;
+      const curIsWide = mode === "evolution" || mode === "auction";
+      const nextIsWide = nextMode === "evolution" || nextMode === "auction";
+      if (nextIsWide && !curIsWide) {
+        preWidePoolCollapsedRef.current = poolCollapsed;
         setPoolCollapsed(true);
-      } else if (mode === "evolution" && nextMode !== "evolution") {
-        if (preEvoPoolCollapsedRef.current !== null) {
-          setPoolCollapsed(preEvoPoolCollapsedRef.current);
-          preEvoPoolCollapsedRef.current = null;
+      } else if (!nextIsWide && curIsWide) {
+        if (preWidePoolCollapsedRef.current !== null) {
+          setPoolCollapsed(preWidePoolCollapsedRef.current);
+          preWidePoolCollapsedRef.current = null;
         }
       }
       setMode(nextMode);

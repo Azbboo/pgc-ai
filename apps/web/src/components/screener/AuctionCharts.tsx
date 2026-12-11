@@ -270,6 +270,16 @@ export function AuctionSectorTrendChart({ series }: { series: AuctionSectorHisto
     const el = canvasRef.current;
     if (!el || series.length === 0) return;
     const pal = getThemeColors(opticTheme, colorScheme);
+    const has100 = series.some(
+      (d) => typeof d.strength_score === "number" && Number.isFinite(d.strength_score),
+    );
+    const scoreData = series.map((d) =>
+      has100
+        ? typeof d.strength_score === "number" && Number.isFinite(d.strength_score)
+          ? d.strength_score
+          : Math.max(20, Math.min(92, Math.round(32 + Math.max(0, d.sector_score - 10) * 6)))
+        : d.sector_score,
+    );
     const chart = new Chart(el, {
       type: "bar",
       data: {
@@ -277,8 +287,8 @@ export function AuctionSectorTrendChart({ series }: { series: AuctionSectorHisto
         datasets: [
           {
             type: "line",
-            label: "竞价强度(10~20分)",
-            data: series.map((d) => d.sector_score),
+            label: has100 ? "板块强度分(0~100)" : "竞价强度(10~20分)",
+            data: scoreData,
             yAxisID: "yScore",
             borderColor: pal.up,
             backgroundColor: pal.upRgba(0.12),
@@ -321,8 +331,8 @@ export function AuctionSectorTrendChart({ series }: { series: AuctionSectorHisto
           x: { ticks: { color: pal.axisText, font: { size: 9.5 } }, grid: { display: false } },
           yScore: {
             position: "left",
-            min: 9,
-            max: 21,
+            min: has100 ? 0 : 9,
+            max: has100 ? 100 : 21,
             ticks: { color: pal.axisText, font: { size: 9.5 } },
             grid: { color: pal.grid },
           },
