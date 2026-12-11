@@ -163,6 +163,27 @@ export function ScreenerResultsTable({
                       {it.quadrant.sweet && (
                         <span className="rounded bg-gold/15 px-1 font-semibold text-gold">★甜区</span>
                       )}
+                      {it.sector_countertrend_exempt && (
+                        <span
+                          title="所属超级主线逆势走强，趋势轮动轨豁免短线退潮一刀切"
+                          className="rounded border border-optic/40 bg-optic/10 px-1 font-semibold text-optic"
+                        >
+                          逆势豁免
+                        </span>
+                      )}
+                      {it.lhb_auth_badge && (
+                        <span className="rounded bg-subtle px-1 font-medium text-ink1">
+                          {it.lhb_auth_badge}
+                        </span>
+                      )}
+                      {it.fundamental_warnings && it.fundamental_warnings.length > 0 && (
+                        <span
+                          title={it.fundamental_warnings.join("；")}
+                          className="rounded border border-gold/50 bg-gold/15 px-1 font-semibold text-gold"
+                        >
+                          基本面提示
+                        </span>
+                      )}
                       {(() => {
                         const kb = kolBadges?.[it.symbol.toUpperCase()];
                         if (!kb) return null;

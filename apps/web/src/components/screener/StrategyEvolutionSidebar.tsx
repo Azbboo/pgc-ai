@@ -26,8 +26,9 @@ interface StrategyEvolutionSidebarProps {
 
 const GROUP_TABS: Array<{ id: EvolutionGroupFilter; label: string }> = [
   { id: "all", label: "全部" },
-  { id: "auction", label: "09:25竞价" },
-  { id: "intraday", label: "盘中形态" },
+  { id: "auction", label: "竞价" },
+  { id: "intraday", label: "短线" },
+  { id: "trend", label: "趋势" },
 ];
 
 const SORT_TABS: Array<{ id: EvolutionSortKey; label: string }> = [
@@ -78,7 +79,7 @@ export function StrategyEvolutionSidebar({
       </div>
 
       <div className="space-y-1.5 border-b border-hairline px-2.5 py-2">
-        <div className="grid grid-cols-3 gap-1 rounded-md bg-subtle p-0.5 text-[10.5px]">
+        <div className="grid grid-cols-4 gap-1 rounded-md bg-subtle p-0.5 text-[10.5px]">
           {GROUP_TABS.map((g) => (
             <button
               key={g.id}

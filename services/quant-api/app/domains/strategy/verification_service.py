@@ -320,8 +320,9 @@ def sync_and_verify_strategy_arena(
                     (proposal_id, trade_date, strategy_id, strategy_name, base_version_id,
                      proposed_version_tag, title, diagnosis_text, diff_items_json,
                      proposed_params_json, baseline_metrics_json, proposed_metrics_json,
-                     attribution_json, status, shadow_version_id, engine_mode, created_at, resolved_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', '', '量化归因引擎', ?, NULL)
+                     attribution_json, status, shadow_version_id, engine_mode, created_at, resolved_at,
+                     strategy_track, eval_horizon)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', '', '量化归因引擎', ?, NULL, ?, ?)
                     """,
                     [
                         pid,
@@ -338,6 +339,8 @@ def sync_and_verify_strategy_arena(
                         json.dumps(prop["proposed_metrics"], ensure_ascii=False),
                         json.dumps(prop["attribution"], ensure_ascii=False),
                         now,
+                        str(prop.get("strategy_track") or "SHORT_TERM"),
+                        str(prop.get("eval_horizon") or "T1_T3"),
                     ],
                 )
                 proposals_created += 1

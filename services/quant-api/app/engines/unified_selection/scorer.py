@@ -26,14 +26,19 @@ def compute_layer2_objective(
     symbol: str,
     *,
     trade_date: str,
+    strategy_track: str = "SHORT_TERM",
     sym_themes_map: dict[str, list[tuple[str, str]]] | None = None,
     theme_flow_map: dict[str, dict[str, Any]] | None = None,
     lhb_seats_rows: list[dict[str, Any]] | None = None,
     lhb_summary_row: dict[str, Any] | None = None,
     seat_winrate_map: dict[str, dict[str, Any]] | None = None,
+    capital_flow_row: dict[str, Any] | None = None,
+    etf_net_5d_yi: float | None = None,
+    sector_row: dict[str, Any] | None = None,
 ) -> Layer2ObjectiveBreakdown:
-    """Compute strictly backtestable Layer-2 bonuses from theme money-flow & verified LHB win-rates."""
+    """Compute strictly backtestable Layer-2 bonuses: theme flow, LHB (hotmoney+inst+northbound), capital/ETF & sector resonance."""
     sym = str(symbol or "").upper()
+    is_trend = str(strategy_track or "").upper() == "TREND_ROTATION"
     theme_bonus = 0.0
     matched_themes: list[str] = []
 
@@ -117,9 +122,12 @@ def compute_layer2_objective(
         elif has_weak_only:
             theme_bonus = -4.0
 
-    # LHB verified 30D hot-money win-rate bonus
+    # LHB verified 30D hot-money win-rate + Institutional / Northbound seat bonus
     lhb_bonus = 0.0
+    inst_nb_bonus = 0.0
     matched_traders: list[str] = []
+    inst_buy_cnt = 0
+    nb_buy_cnt = 0
     seats = lhb_seats_rows
     if seats is None and trade_date:
         seats = db.fetchall_dicts(
@@ -137,7 +145,14 @@ def compute_layer2_objective(
     for sr in seats or []:
         if str(sr.get("side") or "").upper() != "BUY":
             continue
-        if str(sr.get("seat_category") or "") != "HOT_MONEY":
+        cat = str(sr.get("seat_category") or "").upper()
+        if cat == "INSTITUTION":
+            inst_buy_cnt += 1
+            continue
+        if cat == "NORTHBOUND":
+            nb_buy_cnt += 1
+            continue
+        if cat != "HOT_MONEY":
             continue
         trader = str(sr.get("hot_money_tag") or "").strip()
         if not trader:
@@ -151,15 +166,82 @@ def compute_layer2_objective(
             matched_traders.append(trader)
             lhb_bonus = max(lhb_bonus, 6.0 if win_rate >= 65.0 else 4.0)
 
+    if inst_buy_cnt >= 2:
+        inst_nb_bonus += 6.0 if is_trend else 4.5
+        matched_traders.append(f"机构席位({inst_buy_cnt}家)")
+    elif inst_buy_cnt == 1:
+        inst_nb_bonus += 3.5 if is_trend else 2.5
+        matched_traders.append("机构席位")
+    if nb_buy_cnt >= 1:
+        inst_nb_bonus += 3.5 if is_trend else 2.5
+        matched_traders.append("北向资金")
+    inst_nb_bonus = min(8.0, inst_nb_bonus)
+
+    # Capital flow & sector ETF share-flow bonus
+    cap_etf_bonus = 0.0
+    cf = capital_flow_row
+    if cf is None and trade_date:
+        try:
+            cf = db.fetchone_dict(
+                """
+                SELECT main_net_yi, northbound_net_yi, margin_net_buy_yi
+                FROM stock_capital_flow_daily
+                WHERE trade_date = ? AND UPPER(symbol) = ?
+                """,
+                [trade_date, sym],
+            )
+        except Exception:
+            cf = None
+    if cf:
+        mn = safe_float(cf.get("main_net_yi"), 0.0)
+        nb = safe_float(cf.get("northbound_net_yi"), 0.0)
+        mg = safe_float(cf.get("margin_net_buy_yi"), 0.0)
+        if mn >= 0.5:
+            cap_etf_bonus += 3.0
+        elif mn >= 0.15:
+            cap_etf_bonus += 1.5
+        elif mn <= -1.0:
+            cap_etf_bonus -= 2.0
+        if nb >= 0.3:
+            cap_etf_bonus += 2.0
+        if mg >= 0.2:
+            cap_etf_bonus += 1.0
+    if etf_net_5d_yi is not None:
+        if safe_float(etf_net_5d_yi) >= 1.5:
+            cap_etf_bonus += 2.5
+        elif safe_float(etf_net_5d_yi) >= 0.3:
+            cap_etf_bonus += 1.5
+    cap_etf_bonus = max(-3.0, min(6.0, cap_etf_bonus))
+
+    # Four-dimensional sector resonance bonus
+    sec_res_bonus = 0.0
+    matched_super_sector = ""
+    if sector_row:
+        matched_super_sector = str(sector_row.get("sector_name") or sector_row.get("sector_code") or "")
+        st = str(sector_row.get("lifecycle_stage") or "NEUTRAL").upper()
+        rscore = safe_float(sector_row.get("resonance_score"), 0.0)
+        if st == "EMERGING":
+            sec_res_bonus = 6.0 if is_trend else 4.0
+        elif st == "FERMENTING":
+            sec_res_bonus = 5.0 if is_trend else 3.5
+        elif st == "CROWDED":
+            sec_res_bonus = -4.0
+        elif rscore >= 65.0:
+            sec_res_bonus = 3.0
+
     badge = str((lhb_summary_row or {}).get("seat_profile") or "")
     if matched_traders and not badge:
-        badge = f"高胜率游资({matched_traders[0]})"
+        badge = matched_traders[0] if any(k in matched_traders[0] for k in ("机构", "北向")) else f"高胜率游资({matched_traders[0]})"
 
     return Layer2ObjectiveBreakdown(
         theme_flow_bonus=round(theme_bonus, 1),
         lhb_winrate_bonus=round(lhb_bonus, 1),
+        inst_northbound_bonus=round(inst_nb_bonus, 1),
+        capital_etf_bonus=round(cap_etf_bonus, 1),
+        sector_resonance_bonus=round(sec_res_bonus, 1),
+        matched_super_sector=matched_super_sector,
         matched_theme_names=list(dict.fromkeys(matched_themes))[:4],
-        matched_traders=list(dict.fromkeys(matched_traders))[:3],
+        matched_traders=list(dict.fromkeys(matched_traders))[:4],
         lhb_auth_badge=badge,
     )
 

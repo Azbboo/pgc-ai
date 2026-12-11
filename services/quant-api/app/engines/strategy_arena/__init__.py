@@ -13,6 +13,7 @@ from app.engines.strategy_arena.evolution import (
     evaluate_is_oos_gate,
 )
 from app.engines.strategy_arena.exit_simulator import (
+    TREND_ROTATION_PROFILE,
     ExitProfile,
     get_exit_profile,
     simulate_multiday_slot_portfolio,
@@ -40,6 +41,7 @@ from app.engines.strategy_arena.models import (
     EvalContext,
     MarketHistoryBundle,
     derive_emotion_stage_from_pulse,
+    get_strategy_track,
 )
 from app.engines.strategy_arena.mutation_space import (
     MAX_BLOCKED_STAGES,
@@ -62,6 +64,7 @@ __all__ = [
     "STRATEGY_CATALOG",
     "STRATEGY_CATEGORIES",
     "STRATEGY_EVALUATORS",
+    "TREND_ROTATION_PROFILE",
     "_candidate_mutations_for_strategy",
     "backtest_strategy_params",
     "build_attribution_and_proposal",
@@ -76,6 +79,7 @@ __all__ = [
     "get_exit_profile",
     "get_strategy_category",
     "get_strategy_guide",
+    "get_strategy_track",
     "load_evolution_feedback_context",
     "simulate_dual_track_metrics",
     "simulate_multiday_slot_portfolio",

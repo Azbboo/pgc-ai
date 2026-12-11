@@ -138,6 +138,7 @@ export function StockScreenerWorkspace() {
       const validLevel: SectorLevelKey =
         lv === "INDUSTRY" || lv === "CONCEPT" || lv === "SUPER" ? lv : "SUPER";
       setDrillSector({ code: sec, level: validLevel });
+      setSelectionId("sector_resonance_trend");
       setMode("radar");
     }
   }, []);
@@ -499,7 +500,7 @@ export function StockScreenerWorkspace() {
     };
   }, [itemSymbolsKey, accessToken]);
 
-  const strategyCountLabel = arena?.strategies.length ?? 11;
+  const strategyCountLabel = arena?.strategies.length ?? 15;
 
   return (
     <div className="flex flex-col bg-app lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">

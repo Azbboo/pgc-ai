@@ -20,6 +20,9 @@ class Layer1GateResult:
     room_to_trigger_pct: float
     lhb_profile: str
     veto_reasons: list[str] = field(default_factory=list)
+    strategy_track: str = "SHORT_TERM"
+    fundamental_warnings: list[str] = field(default_factory=list)
+    sector_countertrend_exempt: bool = False
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,10 @@ class Layer2ObjectiveBreakdown:
 
     theme_flow_bonus: float = 0.0
     lhb_winrate_bonus: float = 0.0
+    inst_northbound_bonus: float = 0.0
+    capital_etf_bonus: float = 0.0
+    sector_resonance_bonus: float = 0.0
+    matched_super_sector: str = ""
     matched_theme_names: list[str] = field(default_factory=list)
     matched_traders: list[str] = field(default_factory=list)
     lhb_auth_badge: str = ""
@@ -59,3 +66,5 @@ class UnifiedSelectionVerdict:
     layer2: Layer2ObjectiveBreakdown = field(default_factory=Layer2ObjectiveBreakdown)
     layer3: Layer3OverlaySummary = field(default_factory=Layer3OverlaySummary)
     warnings: list[str] = field(default_factory=list)
+    strategy_track: str = "SHORT_TERM"
+    fundamental_warnings: list[str] = field(default_factory=list)

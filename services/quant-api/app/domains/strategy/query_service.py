@@ -25,8 +25,10 @@ from app.engines.strategy_arena import (
     evaluate_strategy_on_date,
     get_strategy_category,
     get_strategy_guide,
+    get_strategy_track,
     simulate_dual_track_metrics,
 )
+from app.engines.unified_selection import evaluate_unified_batch
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -234,6 +236,7 @@ def get_strategy_arena_payload(
     strategies_summary: list[dict[str, Any]] = []
     for spec in STRATEGY_CATALOG:
         sid = spec["strategy_id"]
+        track = get_strategy_track(sid)
         ver = active_versions.get(sid)
         summary = (ver or {}).get("summary") or {}
         stage_mat = summary.get("stage_matrix") or []
@@ -241,7 +244,9 @@ def get_strategy_arena_payload(
         blocked = set(((ver or {}).get("params") or spec["default_params"]).get("blocked_stages") or [])
         cat_meta = get_strategy_category(spec)
 
-        if stage_key == "ebb" or stage_key in blocked:
+        # Trend-rotation track exempts short-term `ebb` blanket veto (high-to-low switches survive)
+        is_blocked_stage = (stage_key in (blocked - {"ebb", "ice"})) if track == "TREND_ROTATION" else (stage_key == "ebb" or stage_key in blocked)
+        if is_blocked_stage:
             suitability = "建议空仓"
             suit_tone = "down"
         elif stage_row and stage_row.get("count", 0) >= 2:
@@ -264,6 +269,8 @@ def get_strategy_arena_payload(
         strategies_summary.append(
             {
                 "strategy_id": sid,
+                "strategy_track": track,
+                "eval_horizon": "T10_T20" if track == "TREND_ROTATION" else "T1_T3",
                 "name": spec["name"],
                 "short_name": spec["short_name"],
                 "tagline": spec["tagline"],
@@ -271,7 +278,7 @@ def get_strategy_arena_payload(
                 "category_label": cat_meta["category_label"],
                 "category_order": cat_meta["category_order"],
                 "today_hit_count": len(picks_by_sid.get(sid, [])),
-                "stage_blocked": bool(stage_key == "ebb" or stage_key in blocked),
+                "stage_blocked": bool(is_blocked_stage),
                 "version_id": (ver or {}).get("version_id", f"{sid}@v1.0"),
                 "version_tag": (ver or {}).get("version_tag", "v1.0"),
                 "suitability": suitability,
@@ -279,6 +286,8 @@ def get_strategy_arena_payload(
                 "win_rate": safe_float(summary.get("win_rate"), 0.0),
                 "meat_rate": safe_float(summary.get("meat_rate"), 0.0),
                 "avg_close_pct": safe_float(summary.get("avg_close_pct"), 0.0),
+                "avg_t10_pct": safe_float(summary.get("avg_t10_pct"), 0.0),
+                "avg_t20_pct": safe_float(summary.get("avg_t20_pct"), 0.0),
                 "big_noodle_rate": safe_float(summary.get("big_noodle_rate"), 0.0),
                 "portfolio_return_pct": safe_float(summary.get("portfolio_return_pct"), 0.0),
                 "is_observation_demoted": bool(spec.get("is_observation_demoted", False)),
@@ -343,9 +352,14 @@ def get_strategy_arena_payload(
         }
     else:
         sel_ver = active_versions.get(strategy_id)
+        sel_track = get_strategy_track(strategy_id)
         eff_params = dict((sel_ver or {}).get("params") or STRATEGY_BY_ID[strategy_id]["default_params"])
         raw_blocked = [str(x) for x in (eff_params.get("blocked_stages") or []) if str(x) in EMOTION_LABEL_MAP]
-        stage_blocked = stage_key in set(raw_blocked)
+        stage_blocked = (
+            stage_key in (set(raw_blocked) - {"ebb", "ice"})
+            if sel_track == "TREND_ROTATION"
+            else (stage_key in set(raw_blocked))
+        )
         blocked_stage_labels = [EMOTION_LABEL_MAP.get(x, x) for x in raw_blocked]
         if override_params:
             eff_params.update({k: v for k, v in override_params.items() if v is not None})
@@ -356,8 +370,44 @@ def get_strategy_arena_payload(
         else:
             picks = picks_by_sid.get(strategy_id, [])
         base_spec = dict(STRATEGY_BY_ID[strategy_id])
+        base_spec["strategy_track"] = sel_track
+        base_spec["eval_horizon"] = "T10_T20" if sel_track == "TREND_ROTATION" else "T1_T3"
         base_spec["guide"] = get_strategy_guide(strategy_id, eff_params)
         selected_strategy_payload = base_spec
+
+    # Wire arena picks through UnifiedSelectionEngine (Layer-1 dual-track gate + Layer-2 inst/NB/resonance)
+    if picks and latest_td:
+        sel_track_for_unified = "SHORT_TERM" if is_resonance else get_strategy_track(strategy_id)
+        try:
+            verdicts = evaluate_unified_batch(
+                db,
+                picks,
+                trade_date=latest_td,
+                strategy_track=sel_track_for_unified,
+                settings=settings,
+            )
+            enriched_picks: list[dict[str, Any]] = []
+            for p in picks:
+                sym = str(p.get("symbol") or "").upper()
+                v = verdicts.get(sym)
+                if not v:
+                    enriched_picks.append(p)
+                    continue
+                # Hard-filter fundamental/gate vetoes on TREND_ROTATION track
+                if sel_track_for_unified == "TREND_ROTATION" and not v.gate_passed:
+                    continue
+                item = copy.deepcopy(p)
+                item["unified_grade"] = v.final_grade
+                item["strategy_track"] = v.strategy_track
+                item["fundamental_warnings"] = list(v.fundamental_warnings)
+                if v.layer2.lhb_auth_badge:
+                    item["lhb_auth_badge"] = v.layer2.lhb_auth_badge
+                if v.layer1 and v.layer1.sector_countertrend_exempt:
+                    item["sector_countertrend_exempt"] = True
+                enriched_picks.append(item)
+            picks = enriched_picks
+        except Exception:
+            pass
 
     pending_proposals = int(
         db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals WHERE status = 'PROPOSED'") or 0
@@ -418,7 +468,9 @@ def get_strategy_performance_payload(
             SELECT CAST(p.trade_date AS VARCHAR) AS trade_date, p.symbol, p.name, p.industry, p.rank_idx,
                    p.score, p.grade, p.entry_close, p.emotion_stage, p.emotion_temp, p.amount_yi, p.sector_zt_count,
                    o.next_open_pct, o.next_high_pct, o.next_close_pct,
-                   o.t3_max_pct, o.t3_close_pct, o.t5_max_pct, o.t5_close_pct, o.is_big_noodle
+                   o.t3_max_pct, o.t3_close_pct, o.t5_max_pct, o.t5_close_pct,
+                   o.t10_max_pct, o.t10_close_pct, o.t20_max_pct, o.t20_close_pct,
+                   o.max_dd_20d_pct, o.is_big_noodle
             FROM strategy_daily_picks p
             LEFT JOIN strategy_pick_outcomes o
               ON o.trade_date = p.trade_date AND o.version_id = p.version_id AND o.symbol = p.symbol
@@ -443,6 +495,8 @@ def get_strategy_performance_payload(
             {
                 "version_id": vid,
                 "strategy_id": sid,
+                "strategy_track": get_strategy_track(sid),
+                "eval_horizon": metrics.get("eval_horizon", "T1_T3"),
                 "strategy_name": f"{spec['name']}（影子{v['version_tag']}）" if is_shadow else spec["name"],
                 "short_name": f"{spec['short_name']}·影" if is_shadow else spec["short_name"],
                 "version_tag": v["version_tag"],
@@ -455,6 +509,10 @@ def get_strategy_performance_payload(
                 "avg_close_pct": metrics["avg_close_pct"],
                 "avg_t3_pct": metrics["avg_t3_pct"],
                 "avg_t5_pct": metrics["avg_t5_pct"],
+                "avg_t10_pct": metrics.get("avg_t10_pct", 0.0),
+                "avg_t20_pct": metrics.get("avg_t20_pct", 0.0),
+                "avg_max_dd_20d_pct": metrics.get("avg_max_dd_20d_pct", 0.0),
+                "sharpe_proxy": metrics.get("sharpe_proxy", 0.0),
                 "profit_loss_ratio": metrics["profit_loss_ratio"],
                 "big_noodle_rate": metrics["big_noodle_rate"],
                 "portfolio_return_pct": metrics["portfolio_return_pct"],

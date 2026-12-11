@@ -23,12 +23,21 @@ from app.engines.strategy_arena.evaluators_momentum import (
     eval_mainline_leader_dip,
     eval_weak_to_strong,
 )
+from app.engines.strategy_arena.evaluators_trend import (
+    eval_inst_vcp_breakout,
+    eval_sector_resonance_trend,
+)
+from app.engines.strategy_arena.evaluators_trend_defensive import (
+    eval_consumer_dividend_rotation,
+    eval_trend_core_dip_v2,
+)
 from app.engines.strategy_arena.models import (
     EvalContext,
     MarketHistoryBundle,
     _industry_break_counts_on_date,
     _industry_zt_counts_on_date,
     derive_emotion_stage_from_pulse,
+    get_strategy_track,
 )
 from app.utils.math_safe import safe_div, safe_float
 
@@ -44,6 +53,10 @@ STRATEGY_EVALUATORS: dict[str, Callable[[EvalContext], list[dict[str, Any]]]] = 
     "auction_hunter": eval_auction_hunter,
     "r03_leader_relay": eval_r03_leader_relay,
     "r09_anti_nuke": eval_r09_anti_nuke,
+    "sector_resonance_trend": eval_sector_resonance_trend,
+    "inst_vcp_breakout": eval_inst_vcp_breakout,
+    "trend_core_dip_v2": eval_trend_core_dip_v2,
+    "consumer_dividend_rotation": eval_consumer_dividend_rotation,
 }
 
 
@@ -73,8 +86,12 @@ def evaluate_strategy_on_date(
     else:
         stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
 
+    track = get_strategy_track(strategy_id)
     blocked_stages = set(params.get("blocked_stages") or [])
-    if stage_key in blocked_stages:
+    # Trend-rotation track exempts short-term `ebb` blanket veto so high-to-low switches survive
+    if track != "TREND_ROTATION" and stage_key in blocked_stages:
+        return []
+    if track == "TREND_ROTATION" and stage_key in (blocked_stages - {"ebb", "ice"}):
         return []
 
     evaluator = STRATEGY_EVALUATORS.get(strategy_id)
@@ -109,13 +126,17 @@ def evaluate_strategy_on_date(
     )
     picks = evaluator(ctx)
 
-    # Layer-2 objective theme-flow feedback when wide-table theme flow is present
+    # Layer-2 objective theme-flow, capital-flow & four-dim sector resonance feedback
     tflow_today = bundle.theme_flow_by_date.get(trade_date, {})
     sym_themes_today = bundle.symbol_themes_by_date.get(trade_date, {})
-    if tflow_today and sym_themes_today:
-        for p in picks:
-            sym = str(p.get("symbol") or "").upper()
-            bonus = 0.0
+    su_today = bundle.sector_universe_by_date.get(trade_date, {})
+    sym_secs_today = bundle.symbol_sectors_by_date.get(trade_date, {})
+    cf_today = bundle.capital_flow_by_date.get(trade_date, {})
+    for p in picks:
+        p.setdefault("strategy_track", track)
+        sym = str(p.get("symbol") or "").upper()
+        bonus = 0.0
+        if tflow_today and sym_themes_today:
             for tcode, tname in sym_themes_today.get(sym, []):
                 raw_code = str(tcode).removeprefix("KPL:").removeprefix("IND:")
                 nk = normalize_theme_key(tname)
@@ -126,9 +147,25 @@ def evaluate_strategy_on_date(
                 )
                 if tf and bool(tf.get("above_ma10")) and safe_float(tf.get("mf_net_yi"), 0.0) > 0:
                     bonus = max(bonus, 4.0 if safe_float(tf.get("mf_net_yi"), 0.0) >= 5.0 else 2.5)
-            if bonus > 0:
-                p["score"] = round(min(99.0, safe_float(p.get("score"), 60.0) + bonus), 1)
-                p["grade"] = "S" if p["score"] >= 82 else ("A" if p["score"] >= 68 else "B")
+        if su_today and sym_secs_today:
+            for sitem in sym_secs_today.get(sym, []):
+                if str(sitem.get("level") or "").upper() == "SUPER":
+                    srow = su_today.get(f"SUPER:{sitem.get('sector_code')}")
+                    if srow:
+                        st = str(srow.get("lifecycle_stage") or "").upper()
+                        if st == "EMERGING":
+                            bonus += 3.5 if track == "TREND_ROTATION" else 2.0
+                        elif st == "FERMENTING":
+                            bonus += 2.5 if track == "TREND_ROTATION" else 1.5
+                        elif st == "CROWDED":
+                            bonus -= 3.0
+                    break
+        cf_row = cf_today.get(sym)
+        if cf_row and safe_float(cf_row.get("main_net_yi"), 0.0) >= 0.4:
+            bonus += 2.0
+        if bonus != 0.0:
+            p["score"] = round(max(35.0, min(99.0, safe_float(p.get("score"), 60.0) + bonus)), 1)
+            p["grade"] = "S" if p["score"] >= 82 else ("A" if p["score"] >= 68 else "B")
 
     picks.sort(key=lambda x: (-x["score"], -x["amount_yi"]))
     for idx, p in enumerate(picks[:limit], start=1):

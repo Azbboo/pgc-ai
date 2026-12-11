@@ -18,6 +18,7 @@ from app.domains.strategy.verification_service import (
     _ensure_arena_ready,
     compute_shadow_forward_eval,
 )
+from app.engines.strategy_arena import get_strategy_track
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -43,12 +44,16 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
     )
     proposals = []
     for r in prop_rows:
+        sid = str(r["strategy_id"])
+        track = get_strategy_track(sid)
         proposals.append(
             {
                 "proposal_id": str(r["proposal_id"]),
                 "trade_date": str(r["trade_date"])[:10],
-                "strategy_id": str(r["strategy_id"]),
+                "strategy_id": sid,
                 "strategy_name": str(r["strategy_name"]),
+                "strategy_track": track,
+                "eval_horizon": "T10_T20" if track == "TREND_ROTATION" else "T1_T3",
                 "base_version_id": str(r["base_version_id"]),
                 "proposed_version_tag": str(r["proposed_version_tag"]),
                 "title": str(r["title"]),
@@ -195,13 +200,14 @@ def act_on_proposal(
             "UPDATE strategy_versions SET status = 'ARCHIVED' WHERE strategy_id = ? AND status = 'ACTIVE'",
             [sid],
         )
+        track = get_strategy_track(sid)
         new_vid = f"{sid}@{new_tag}-{uuid.uuid4().hex[:4]}"
         db.execute(
             """
             INSERT INTO strategy_versions
             (version_id, strategy_id, strategy_name, version_tag, parent_version_id,
-             status, params_json, summary_json, change_note, created_at, promoted_at)
-            VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)
+             status, params_json, summary_json, change_note, created_at, promoted_at, strategy_track)
+            VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)
             """,
             [
                 new_vid,
@@ -214,6 +220,7 @@ def act_on_proposal(
                 f"采纳进化提案：{title}",
                 now,
                 now,
+                track,
             ],
         )
         queued = _rescan_or_enqueue_version(db, new_vid, force_rescan=True, settings=settings)
@@ -246,12 +253,13 @@ def act_on_proposal(
                     "verdict_label": "前瞻观察中（0/5日 · 0笔）",
                 },
             }
+        track = get_strategy_track(sid)
         db.execute(
             """
             INSERT INTO strategy_versions
             (version_id, strategy_id, strategy_name, version_tag, parent_version_id,
-             status, params_json, summary_json, change_note, created_at, promoted_at)
-            VALUES (?, ?, ?, ?, ?, 'SHADOW', ?, ?, ?, ?, NULL)
+             status, params_json, summary_json, change_note, created_at, promoted_at, strategy_track)
+            VALUES (?, ?, ?, ?, ?, 'SHADOW', ?, ?, ?, ?, NULL, ?)
             """,
             [
                 shadow_vid,
@@ -263,6 +271,7 @@ def act_on_proposal(
                 json.dumps(init_summary, ensure_ascii=False),
                 f"影子赛马跟测：{title}",
                 now,
+                track,
             ],
         )
         queued = _rescan_or_enqueue_version(db, shadow_vid, force_rescan=True, settings=settings)

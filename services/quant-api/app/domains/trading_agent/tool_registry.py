@@ -16,6 +16,7 @@ from typing import Any
 from app.domains.trading_agent.tool_readers import (
     exec_auction_snapshot,
     exec_sector_echelon,
+    exec_sector_resonance_radar,
     exec_stock_full_dossier,
     exec_strategy_arena_signals,
     exec_user_clips_and_memories,
@@ -248,6 +249,12 @@ def execute_tool_call(
 
     if tool_name == "get_sector_echelon_and_anomalies":
         return exec_sector_echelon(db, arguments), None
+
+    if tool_name == "get_sector_resonance_radar":
+        try:
+            return exec_sector_resonance_radar(db, arguments), None
+        except Exception as exc:
+            return {"error": f"双引擎板块共振读取失败: {exc}"}, None
 
     if tool_name == "get_strategy_arena_signals":
         try:

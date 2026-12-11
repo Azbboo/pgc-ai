@@ -14,6 +14,7 @@ from app.domains.strategy.bundle_loader import (
     index_theme_flow_with_name_aliases,
     load_adr007_bundle_extras,
 )
+from app.engines.strategy_arena import get_exit_profile, get_strategy_track, simulate_trade_exit_on_bundle
 from app.engines.strategy_arena_engine import (
     BUILTIN_UPGRADES,
     STRATEGY_CATALOG,
@@ -73,6 +74,7 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
 
     for spec in STRATEGY_CATALOG:
         sid = spec["strategy_id"]
+        track = get_strategy_track(sid)
         upgrade = BUILTIN_UPGRADES.get(sid)
         v1_vid = f"{sid}@v1.0"
 
@@ -93,6 +95,7 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
                         "初始标准实盘规则版本",
                         v1_ts,
                         v1_ts,
+                        track,
                     )
                 )
                 insert_rows.append(
@@ -108,6 +111,7 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
                         str(upgrade["change_note"]),
                         now,
                         now,
+                        track,
                     )
                 )
             else:
@@ -124,6 +128,7 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
                         "初始标准实盘规则版本",
                         now,
                         now,
+                        track,
                     )
                 )
         elif upgrade:
@@ -147,6 +152,7 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
                         str(upgrade["change_note"]),
                         now,
                         now if promote_v2 else None,
+                        track,
                     )
                 )
 
@@ -158,8 +164,8 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
             """
             INSERT OR IGNORE INTO strategy_versions
             (version_id, strategy_id, strategy_name, version_tag, parent_version_id,
-             status, params_json, summary_json, change_note, created_at, promoted_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             status, params_json, summary_json, change_note, created_at, promoted_at, strategy_track)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             insert_rows,
         )
@@ -186,6 +192,7 @@ def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -
                 "version_id": str(r["version_id"]),
                 "strategy_id": str(r["strategy_id"]),
                 "strategy_name": str(r["strategy_name"]),
+                "strategy_track": get_strategy_track(str(r["strategy_id"])),
                 "version_tag": str(r["version_tag"]),
                 "parent_version_id": str(r.get("parent_version_id") or ""),
                 "status": str(r["status"]),
@@ -575,6 +582,7 @@ def _persist_version_picks_and_outcomes(
         [vid],
     )
     now = datetime.now(UTC).replace(tzinfo=None)
+    profile = get_exit_profile(sid)
     outcome_batch = []
     combined_for_sim: list[dict[str, Any]] = []
     for sp in saved_picks:
@@ -583,6 +591,13 @@ def _persist_version_picks_and_outcomes(
         entry_c = safe_float(sp["entry_close"])
         out = compute_pick_outcome(bundle, sym, td, entry_c)
         nxt_d = date.fromisoformat(out["next_trade_date"]) if out.get("next_trade_date") else None
+        split_ret: float | None = None
+        exit_rsn = ""
+        if profile.mode == "split_trail" and entry_c > 0:
+            ex = simulate_trade_exit_on_bundle(bundle, sym, td, entry_c, profile)
+            if ex is not None:
+                split_ret = safe_float(ex.get("net_ret_pct"), 0.0)
+                exit_rsn = str(ex.get("exit_reason") or "")
         outcome_batch.append(
             (
                 date.fromisoformat(td),
@@ -597,12 +612,27 @@ def _persist_version_picks_and_outcomes(
                 out.get("t3_close_pct"),
                 out.get("t5_max_pct"),
                 out.get("t5_close_pct"),
+                out.get("t10_max_pct"),
+                out.get("t10_close_pct"),
+                out.get("t20_max_pct"),
+                out.get("t20_close_pct"),
+                out.get("max_dd_20d_pct"),
+                split_ret,
+                exit_rsn,
                 bool(out.get("is_big_noodle", False)),
                 str(out.get("outcome_status") or "PENDING"),
                 now,
             )
         )
-        combined_for_sim.append({**sp, "trade_date": td, **out})
+        combined_for_sim.append(
+            {
+                **sp,
+                "trade_date": td,
+                **out,
+                "split_trail_ret_pct": split_ret,
+                "exit_reason": exit_rsn,
+            }
+        )
 
     if outcome_batch:
         db.executemany(
@@ -610,8 +640,9 @@ def _persist_version_picks_and_outcomes(
             INSERT OR REPLACE INTO strategy_pick_outcomes
             (trade_date, version_id, strategy_id, symbol, next_trade_date,
              next_open_pct, next_high_pct, next_close_pct, t3_max_pct, t3_close_pct,
-             t5_max_pct, t5_close_pct, is_big_noodle, outcome_status, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             t5_max_pct, t5_close_pct, t10_max_pct, t10_close_pct, t20_max_pct, t20_close_pct,
+             max_dd_20d_pct, split_trail_ret_pct, exit_reason, is_big_noodle, outcome_status, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             outcome_batch,
         )

@@ -16,7 +16,7 @@ from app.engines.strategy_arena.feedback_bridge import (
     build_feedback_driven_mutations,
     summarize_feedback_attribution,
 )
-from app.engines.strategy_arena.models import STRATEGY_BY_ID, MarketHistoryBundle
+from app.engines.strategy_arena.models import STRATEGY_BY_ID, MarketHistoryBundle, get_strategy_track
 from app.engines.strategy_arena.mutation_space import (
     MAX_BLOCKED_STAGES,
     generate_bounded_mutations,
@@ -37,7 +37,19 @@ def _candidate_mutations_for_strategy(
     return generate_bounded_mutations(strategy_id, base_params, baseline_metrics)
 
 
-def _objective_score(m: dict[str, Any]) -> float:
+def _objective_score(m: dict[str, Any], strategy_track: str = "SHORT_TERM") -> float:
+    """Track-differentiated evolution objective: T+1/T+3 for SHORT_TERM vs T+10/T+20 + Sharpe/DD for TREND_ROTATION."""
+    if str(strategy_track or "").upper() == "TREND_ROTATION":
+        t10_20_blend = 0.5 * safe_float(m.get("avg_t10_pct")) + 0.5 * safe_float(m.get("avg_t20_pct"))
+        return (
+            safe_float(m.get("avg_close_pct")) * 1.8
+            + t10_20_blend * 1.1
+            + safe_float(m.get("sharpe_proxy")) * 2.5
+            + safe_float(m.get("portfolio_return_pct")) * 0.22
+            + safe_float(m.get("win_rate")) * 0.05
+            - safe_float(m.get("portfolio_max_dd_pct")) * 0.45
+            - safe_float(m.get("avg_max_dd_20d_pct")) * 0.25
+        )
     return (
         safe_float(m.get("avg_close_pct")) * 2.4
         + safe_float(m.get("win_rate")) * 0.08
@@ -52,6 +64,10 @@ def _compact_segment_metrics(m: dict[str, Any]) -> dict[str, Any]:
         "verified_picks": int(m.get("verified_picks") or 0),
         "win_rate": round(safe_float(m.get("win_rate")), 1),
         "avg_close_pct": round(safe_float(m.get("avg_close_pct")), 2),
+        "avg_t10_pct": round(safe_float(m.get("avg_t10_pct")), 2),
+        "avg_t20_pct": round(safe_float(m.get("avg_t20_pct")), 2),
+        "avg_max_dd_20d_pct": round(safe_float(m.get("avg_max_dd_20d_pct")), 2),
+        "sharpe_proxy": round(safe_float(m.get("sharpe_proxy")), 2),
         "big_noodle_rate": round(safe_float(m.get("big_noodle_rate")), 1),
         "portfolio_return_pct": round(safe_float(m.get("portfolio_return_pct")), 2),
         "portfolio_max_dd_pct": round(safe_float(m.get("portfolio_max_dd_pct")), 2),
@@ -86,6 +102,7 @@ def evaluate_is_oos_gate(
     cand_is: dict[str, Any],
     cand_oos: dict[str, Any],
     cand_params: dict[str, Any],
+    strategy_track: str = "SHORT_TERM",
     min_total_samples: int = MIN_TOTAL_VERIFIED_SAMPLES,
     min_oos_samples: int = MIN_OOS_VERIFIED_SAMPLES,
 ) -> tuple[bool, float, dict[str, float]]:
@@ -99,9 +116,9 @@ def evaluate_is_oos_gate(
     if int(cand_oos.get("verified_picks") or 0) < min_oos_samples:
         return False, -999.0, {}
 
-    is_delta = _objective_score(cand_is) - _objective_score(base_is)
-    oos_delta = _objective_score(cand_oos) - _objective_score(base_oos)
-    full_delta = _objective_score(cand_full) - _objective_score(base_full)
+    is_delta = _objective_score(cand_is, strategy_track) - _objective_score(base_is, strategy_track)
+    oos_delta = _objective_score(cand_oos, strategy_track) - _objective_score(base_oos, strategy_track)
+    full_delta = _objective_score(cand_full, strategy_track) - _objective_score(base_full, strategy_track)
 
     # Strict anti-overfit gate:
     # 1) Never allow OOS degradation (oos_delta < 0) or OOS catastrophe.
@@ -145,6 +162,8 @@ def build_attribution_and_proposal(
     meta = STRATEGY_BY_ID.get(strategy_id)
     if not meta or len(bundle.dates) < 10:
         return None
+    track = get_strategy_track(strategy_id)
+    eval_horizon = "T10_T20" if track == "TREND_ROTATION" else "T1_T3"
 
     verified = [p for p in base_picks if p.get("next_close_pct") is not None]
     if len(verified) < MIN_TOTAL_VERIFIED_SAMPLES:
@@ -230,6 +249,7 @@ def build_attribution_and_proposal(
             cand_is=c_is,
             cand_oos=c_oos,
             cand_params=cand_params,
+            strategy_track=track,
         )
         if not passed:
             continue
@@ -283,6 +303,8 @@ def build_attribution_and_proposal(
     return {
         "strategy_id": strategy_id,
         "strategy_name": meta["name"],
+        "strategy_track": track,
+        "eval_horizon": eval_horizon,
         "base_version_id": base_version_id,
         "proposed_version_tag": next_tag,
         "title": best_cand["title"],

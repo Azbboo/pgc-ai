@@ -21,6 +21,7 @@ from app.domains.admin.settings_store import KEY_AGENT_POLICY, get_setting, set_
 from app.domains.copilot.metering import record_background_llm_usage
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.market.radar_service import get_market_auction_map
+from app.domains.sector.radar_service import get_dual_engine_sector_board
 from app.domains.trading_agent.collector_service import collect_multilayer_intel
 from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
 from app.domains.trading_agent.ledger_memory_service import (
@@ -69,6 +70,40 @@ def set_agent_policy(
     cur["intraday_poll_minutes"] = max(5, min(60, int(cur["intraday_poll_minutes"])))
     set_setting(db, KEY_AGENT_POLICY, cur, updated_by=updated_by)
     return cur
+
+
+def _build_dual_engine_sector_spotlight(db: DuckDBClient, td_iso: str) -> dict[str, Any]:
+    """Compute Top 3~5 dual-engine resonance sectors & crowded warnings for morning/evening briefs."""
+    try:
+        super_board = get_dual_engine_sector_board(db, level="SUPER", trade_date=td_iso, limit=12)
+        ind_board = get_dual_engine_sector_board(db, level="INDUSTRY", trade_date=td_iso, limit=8)
+        focus_top5 = [
+            {
+                "sector_code": s.get("sector_code", ""),
+                "sector_name": s.get("sector_name", ""),
+                "lifecycle_stage": s.get("lifecycle_stage", "NEUTRAL"),
+                "lifecycle_label": s.get("lifecycle_label", "轮动观察"),
+                "resonance_score": s.get("resonance_score", 0.0),
+                "red_ratio_pct": s.get("red_ratio_pct", 0.0),
+                "rs_5d_pct": s.get("rs_5d_pct", 0.0),
+                "vol_ratio_5d": s.get("vol_ratio_5d", 1.0),
+                "zt_cnt": s.get("zt_cnt", 0),
+                "core_leaders": [c.get("name") for c in (s.get("core_leaders") or [])[:3]],
+            }
+            for s in (super_board.get("focus_top5") or [])[:5]
+        ]
+        crowded = [
+            str(s.get("sector_name") or "")
+            for s in (super_board.get("sectors") or [])
+            if str(s.get("lifecycle_stage") or "").upper() == "CROWDED"
+        ][:3]
+        top_industries = [
+            f"{s.get('sector_name')}({s.get('lifecycle_label')}·{safe_float(s.get('resonance_score')):.0f}分)"
+            for s in (ind_board.get("focus_top5") or [])[:4]
+        ]
+        return {"focus_top5": focus_top5, "crowded": crowded, "top_industries": top_industries}
+    except Exception:
+        return {"focus_top5": [], "crowded": [], "top_industries": []}
 
 
 def _persist_daily_brief(
@@ -575,12 +610,25 @@ async def run_scheduled_slot(
             latency_ms=latency_ms,
         )
 
+        sector_spotlight = _build_dual_engine_sector_spotlight(db, td_iso)
         brief_lines = [
             f"### 【天时定调】{gate['emotion_stage']} · {gate['index_regime']}（仓位硬顶 {gate['position_cap_pct']}%）",
             f"- {gate['arbitration_decision']}",
             "",
-            "### 【主线催化与产业映射】",
         ]
+        if sector_spotlight["focus_top5"]:
+            brief_lines.append("### 【双引擎板块共振 · 今日重点主线 Top 5】")
+            for s in sector_spotlight["focus_top5"]:
+                leaders_txt = "、".join(s["core_leaders"]) if s["core_leaders"] else "板块普涨"
+                brief_lines.append(
+                    f"- **[{s['lifecycle_label']}] {s['sector_name']}**（共振 {safe_float(s['resonance_score']):.0f} 分 / 红盘 {safe_float(s['red_ratio_pct']):.0f}% / 5日超额 {safe_float(s['rs_5d_pct']):+.1f}% / 核心：{leaders_txt}）"
+                )
+            if sector_spotlight["top_industries"]:
+                brief_lines.append(f"- 细分先手分支：{' · '.join(sector_spotlight['top_industries'])}")
+            if sector_spotlight["crowded"]:
+                brief_lines.append(f"- 拥挤过热防追高：{'、'.join(sector_spotlight['crowded'])}")
+            brief_lines.append("")
+        brief_lines.append("### 【主线催化与产业映射】")
         for c in catalysts[:4]:
             brief_lines.append(f"- **[{c['event_type']}·{c['strength']}]** {c['title']}")
         brief_lines.append("")
@@ -603,6 +651,7 @@ async def run_scheduled_slot(
                 "picks_count": len(picks),
                 "s_count": sum(1 for p in picks if p["grade"] == "S"),
                 "avoid_count": sum(1 for p in picks if p["grade"] == "AVOID"),
+                "dual_engine_sectors": sector_spotlight,
                 "gate": gate,
             },
         )

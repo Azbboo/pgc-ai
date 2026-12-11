@@ -6,7 +6,7 @@ import type {
   StrategyVersionRecord,
 } from "@/types/terminal";
 
-export type EvolutionGroupFilter = "all" | "auction" | "intraday";
+export type EvolutionGroupFilter = "all" | "auction" | "intraday" | "trend";
 export type EvolutionSortKey = "return" | "win_rate" | "low_noodle";
 export type EvolutionSubTab = "overview" | "matrix" | "evolution";
 
@@ -15,6 +15,13 @@ const DEFAULT_AUCTION_IDS = new Set<string>([
   "auction_hunter",
   "r03_leader_relay",
   "r09_anti_nuke",
+]);
+
+const DEFAULT_TREND_IDS = new Set<string>([
+  "sector_resonance_trend",
+  "inst_vcp_breakout",
+  "trend_core_dip_v2",
+  "consumer_dividend_rotation",
 ]);
 
 export function safeNum(val: number | null | undefined, fallback = 0): number {
@@ -50,6 +57,17 @@ export function isAuctionStrategy(
   return DEFAULT_AUCTION_IDS.has(strategyId);
 }
 
+export function isTrendStrategy(
+  strategyId: string,
+  categoryMap?: Map<string, string>,
+  strategyTrack?: string
+): boolean {
+  if (strategyTrack === "TREND_ROTATION") return true;
+  const mapped = categoryMap?.get(strategyId);
+  if (mapped) return mapped === "trend_rotation";
+  return DEFAULT_TREND_IDS.has(strategyId);
+}
+
 export function filterAndSortLeaderboard(
   rows: StrategyLeaderboardRow[],
   opts: {
@@ -60,8 +78,10 @@ export function filterAndSortLeaderboard(
 ): StrategyLeaderboardRow[] {
   const filtered = rows.filter((r) => {
     if (opts.group === "all") return true;
+    const tr = isTrendStrategy(r.strategy_id, opts.categoryMap, r.strategy_track);
+    if (opts.group === "trend") return tr;
     const auc = isAuctionStrategy(r.strategy_id, opts.categoryMap);
-    return opts.group === "auction" ? auc : !auc;
+    return opts.group === "auction" ? auc : !auc && !tr;
   });
 
   return [...filtered].sort((a, b) => {

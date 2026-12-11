@@ -17,6 +17,7 @@ TOOL_DISPLAY_LABELS: dict[str, str] = {
     "get_stock_full_dossier": "调取个股量价、筹码峰与龙虎榜席位",
     "get_auction_snapshot": "调取09:25集合竞价强度、封单变化与题材热度",
     "get_sector_echelon_and_anomalies": "扫描板块涨停梯队与盘面异动",
+    "get_sector_resonance_radar": "扫描双引擎四维板块共振（大类主线/细分行业潜伏起势与拥挤过热）",
     "get_strategy_arena_signals": "调取策略赛马实时共振信号与历史战绩",
     "get_user_portfolio_and_plan": "核对个人自选与明日作战池持仓",
     "search_user_clips_and_memories": "检索历史同周期复盘得失教训",
@@ -83,6 +84,24 @@ def get_openai_tool_schemas(market: str = "CN_A") -> list[dict[str, Any]]:
                 "parameters": {
                     "type": "object",
                     "properties": {"industry": {"type": "string", "description": "可选板块或行业关键字"}},
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_sector_resonance_radar",
+                "description": "获取双引擎四维板块共振排行（广度红盘率/相对大盘超额/5日量比/基金流/72h催化），返回当日潜伏起势与主线发酵 Top 5 板块、拥挤过热警示与领涨核心股",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "level": {
+                            "type": "string",
+                            "enum": ["SUPER", "INDUSTRY", "CONCEPT"],
+                            "description": "板块层级：SUPER(12大超级主线，默认) | INDUSTRY(细分行业) | CONCEPT(题材概念)",
+                        },
+                        "limit": {"type": "integer", "description": "返回前 N 个板块（默认 8，最大 15）"},
+                    },
                 },
             },
         },

@@ -33,7 +33,7 @@ def test_arena_returns_categories_guides_hit_counts_and_pure_chinese(screener_cl
 
     # Categories & summary enrichment
     cat_keys = [c["key"] for c in body["categories"]]
-    assert cat_keys == ["auction", "breakout", "pullback", "flow", "observation"]
+    assert cat_keys == ["auction", "breakout", "pullback", "trend_rotation", "flow", "observation"]
 
     obs_items = [s for s in body["strategies"] if s.get("is_observation_demoted")]
     assert len(obs_items) == 1

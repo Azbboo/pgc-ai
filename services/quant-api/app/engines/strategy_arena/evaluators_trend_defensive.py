@@ -1,0 +1,261 @@
+"""Defensive & Large-Cap Trend-Rotation Evaluators (`trend_core_dip_v2` & `consumer_dividend_rotation`)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.engines.strategy_arena.evaluators_trend import (
+    _DEFENSIVE_SUPER_SECTORS,
+    _POSITIVE_FORECASTS,
+    _etf_inflow_for_super,
+    _make_trend_levels,
+    _market_median_pct,
+    _resolve_symbol_sector_info,
+    is_trend_fundamental_mine,
+)
+from app.engines.strategy_arena.models import EvalContext, _compute_symbol_rolling_stats
+from app.utils.math_safe import clamp, safe_float, safe_pct_change
+
+
+def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
+    """Strategy 14: 趋势中军·均线低吸 2.0 — large-cap QFQ bull trend shrinking pullback to MA10/MA20."""
+    bundle = ctx.bundle
+    params = ctx.params
+    td = ctx.trade_date
+    date_idx = ctx.date_idx
+    min_mv = safe_float(params.get("min_circ_mv_yi"), 80.0)
+    min_amt = safe_float(params.get("min_amount_yi"), 5.0)
+    max_vm = safe_float(params.get("max_vol_mult"), 1.35)
+    max_ma20_dev = safe_float(params.get("max_ma20_dev_pct"), 4.5)
+
+    val_today = bundle.valuation_by_date.get(td) or {}
+    cf_today = bundle.capital_flow_by_date.get(td) or {}
+    picks: list[dict[str, Any]] = []
+
+    for bar in ctx.day_bars:
+        name = str(bar.get("name") or "")
+        if "ST" in name.upper() or "退" in name:
+            continue
+        sym = str(bar["symbol"]).upper()
+        if is_trend_fundamental_mine(bundle, sym):
+            continue
+        amt = safe_float(bar.get("amount_yi"))
+        c = safe_float(bar.get("close"))
+        pct = safe_float(bar.get("pct_chg"))
+        if c <= 0 or pct >= 7.5 or pct <= -6.5:
+            continue
+
+        val = val_today.get(sym) or {}
+        circ_mv = safe_float(val.get("circ_mv_yi"), 0.0)
+        if circ_mv > 0:
+            if circ_mv < min_mv and amt < min_amt * 1.4:
+                continue
+        elif amt < min_amt:
+            continue
+
+        ind = bundle.industry_map.get(sym, "A股")
+        _super_code, sec_row = _resolve_symbol_sector_info(bundle, sym, td, ind)
+        if str(sec_row.get("lifecycle_stage") or "").upper() == "CROWDED":
+            continue
+
+        st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
+        if st.get("bar_depth", 0) < 8:
+            continue
+        ma10 = safe_float(st["ma10"], c)
+        ma20 = safe_float(st["ma20"], ma10)
+        ma60 = safe_float(st["ma60"], ma20)
+        if not (ma10 >= ma20 * 0.992 and ma20 >= ma60 * 0.982):
+            continue
+
+        ma20_dev = round(safe_pct_change(c, ma20, 0.0), 2)
+        ma10_dev = round(safe_pct_change(c, ma10, 0.0), 2)
+        if not (-2.5 <= ma20_dev <= max_ma20_dev):
+            continue
+        if ma10_dev > 3.5:
+            continue
+
+        vm = safe_float(st["vol_mult_5d"], 1.0)
+        if vm > max_vm:
+            continue
+
+        ret_20d = safe_float(st.get("ret_20d_pct"), safe_float(st.get("trend_5d_pct"), 0.0))
+        if ret_20d < 1.5 or ret_20d > 42.0:
+            continue
+
+        cf = cf_today.get(sym) or {}
+        mf_net = safe_float(cf.get("main_net_yi"), 0.0)
+        fr = bundle.fundamental_risk_by_sym.get(sym) or {}
+        roe = safe_float(fr.get("roe_pct"), 0.0)
+
+        score = 62.0
+        if -1.5 <= ma10_dev <= 1.5 or -1.5 <= ma20_dev <= 2.0:
+            score += 12.0
+        if vm <= 0.95:
+            score += 8.0
+        elif vm <= 1.15:
+            score += 4.0
+        if mf_net > 0:
+            score += 5.0
+        if roe >= 8.0:
+            score += 4.0
+        if str(sec_row.get("lifecycle_stage") or "").upper() in ("EMERGING", "FERMENTING"):
+            score += 5.0
+        score = round(clamp(score, 45.0, 96.0), 1)
+        grade = "S" if score >= 82 else ("A" if score >= 70 else "B")
+        sweet = (-1.5 <= ma20_dev <= 2.5) and (vm <= 1.05) and (ret_20d >= 4.0)
+
+        picks.append(
+            {
+                "symbol": sym,
+                "code": sym.split(".")[0],
+                "name": name,
+                "industry": ind,
+                "price": round(c, 2),
+                "pct_chg": round(pct, 2),
+                "amount_yi": round(amt, 2),
+                "score": score,
+                "grade": grade,
+                "emotion_stage": ctx.stage_key,
+                "emotion_temp": ctx.temp,
+                "sector_zt_count": ctx.ind_zt_map.get(ind, 0),
+                "strategy_track": "TREND_ROTATION",
+                "signal_tag": f"趋势中军回踩 · 距20日线{ma20_dev:+.1f}%",
+                "reason_brief": f"10/20/60日均线多头排列，近20日稳步走强 +{ret_20d:.1f}%，今日缩量（量比 {vm:.2f} 倍）回踩20日线({ma20:.2f})支撑带。",
+                "quadrant": {"x": ma20_dev, "y": ret_20d, "size": round(amt, 2), "sweet": sweet},
+                "factors": {
+                    "ma10_dev_pct": ma10_dev,
+                    "ma20_dev_pct": ma20_dev,
+                    "ret_20d_pct": ret_20d,
+                    "vol_mult": vm,
+                    "circ_mv_yi": round(circ_mv, 1),
+                    "roe_pct": round(roe, 1),
+                },
+                "levels": _make_trend_levels(c, ma10, ma20),
+            }
+        )
+    return picks
+
+
+def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
+    """Strategy 15: 消费红利·景气防御轮动 — consumer/dividend counter-trend RS + value/yield/forecast anchor."""
+    bundle = ctx.bundle
+    params = ctx.params
+    td = ctx.trade_date
+    date_idx = ctx.date_idx
+    min_amt = safe_float(params.get("min_amount_yi"), 1.5)
+    min_rs_1d = safe_float(params.get("min_rs_1d"), 0.8)
+    min_dv_ratio = safe_float(params.get("min_dv_ratio"), 2.0)
+    max_pe_ttm = safe_float(params.get("max_pe_ttm"), 35.0)
+
+    med_pct = _market_median_pct(ctx.day_bars)
+    val_today = bundle.valuation_by_date.get(td) or {}
+    cf_today = bundle.capital_flow_by_date.get(td) or {}
+    picks: list[dict[str, Any]] = []
+
+    for bar in ctx.day_bars:
+        name = str(bar.get("name") or "")
+        if "ST" in name.upper() or "退" in name:
+            continue
+        sym = str(bar["symbol"]).upper()
+        if is_trend_fundamental_mine(bundle, sym):
+            continue
+        amt = safe_float(bar.get("amount_yi"))
+        c = safe_float(bar.get("close"))
+        pct = safe_float(bar.get("pct_chg"))
+        if amt < min_amt or c <= 0 or pct < -1.5:
+            continue
+
+        ind = bundle.industry_map.get(sym, "A股")
+        super_code, sec_row = _resolve_symbol_sector_info(bundle, sym, td, ind)
+        if super_code not in _DEFENSIVE_SUPER_SECTORS:
+            continue
+        sec_stage = str(sec_row.get("lifecycle_stage") or "NEUTRAL").upper()
+        if sec_stage == "CROWDED":
+            continue
+
+        rs_1d = round(pct - med_pct, 2)
+        st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
+        if st.get("bar_depth", 0) < 4:
+            continue
+        ma10 = safe_float(st["ma10"], c)
+        ma20 = safe_float(st["ma20"], ma10)
+        tr5 = safe_float(st["trend_5d_pct"], 0.0)
+        vm = safe_float(st["vol_mult_5d"], 1.0)
+        if c < ma10 * 0.982:
+            continue
+        if rs_1d < min_rs_1d and tr5 < 3.0:
+            continue
+
+        val = val_today.get(sym) or {}
+        dv = safe_float(val.get("dv_ratio"), 0.0)
+        pe = safe_float(val.get("pe_ttm"), 0.0)
+        fr = bundle.fundamental_risk_by_sym.get(sym) or {}
+        roe = safe_float(fr.get("roe_pct"), 0.0)
+        ft = str(fr.get("forecast_type") or "").strip()
+
+        has_value_anchor = (
+            dv >= min_dv_ratio
+            or (0.0 < pe <= max_pe_ttm)
+            or roe >= 8.0
+            or ft in _POSITIVE_FORECASTS
+            or sec_stage in ("EMERGING", "FERMENTING")
+        )
+        if not has_value_anchor:
+            continue
+
+        cf = cf_today.get(sym) or {}
+        mf_net = safe_float(cf.get("main_net_yi"), 0.0)
+        etf_5d = safe_float(sec_row.get("etf_net_5d_yi"), _etf_inflow_for_super(bundle, date_idx, super_code))
+        sec_name = str(sec_row.get("sector_name") or ("大消费" if super_code == "SUPER_CONSUMER" else "红利防御"))
+
+        score = 60.0
+        if sec_stage in ("EMERGING", "FERMENTING"):
+            score += 10.0
+        if med_pct < 0 and pct > 0:
+            score += 8.0
+        score += min(10.0, max(0.0, rs_1d * 1.6))
+        if dv >= 3.0:
+            score += 6.0
+        elif dv >= min_dv_ratio:
+            score += 3.5
+        if ft in _POSITIVE_FORECASTS or roe >= 10.0:
+            score += 4.0
+        if mf_net > 0.1 or etf_5d > 0.3:
+            score += 5.0
+        score = round(clamp(score, 45.0, 97.0), 1)
+        grade = "S" if score >= 82 else ("A" if score >= 70 else "B")
+        sweet = (rs_1d >= 1.5) and (vm >= 1.1) and (sec_stage in ("EMERGING", "FERMENTING") or dv >= 2.5)
+        anchor_note = f"股息率 {dv:.1f}%" if dv >= min_dv_ratio else (f"市盈率 {pe:.1f}倍" if 0 < pe <= max_pe_ttm else f"{sec_name}共振")
+
+        picks.append(
+            {
+                "symbol": sym,
+                "code": sym.split(".")[0],
+                "name": name,
+                "industry": ind,
+                "price": round(c, 2),
+                "pct_chg": round(pct, 2),
+                "amount_yi": round(amt, 2),
+                "score": score,
+                "grade": grade,
+                "emotion_stage": ctx.stage_key,
+                "emotion_temp": ctx.temp,
+                "sector_zt_count": ctx.ind_zt_map.get(ind, 0),
+                "strategy_track": "TREND_ROTATION",
+                "signal_tag": f"{sec_name}轮动 · 逆势超额{rs_1d:+.1f}%",
+                "reason_brief": f"隶属「{sec_name}」（{anchor_note}），当日相对全市场超额 {rs_1d:+.1f}%、近5日 {tr5:+.1f}%，站稳10日线承接良好，契合高低切换防御轮动。",
+                "quadrant": {"x": rs_1d, "y": tr5, "size": round(amt, 2), "sweet": sweet},
+                "factors": {
+                    "super_sector": super_code,
+                    "sector_name": sec_name,
+                    "rs_1d_pct": rs_1d,
+                    "trend_5d_pct": tr5,
+                    "dv_ratio": round(dv, 2),
+                    "pe_ttm": round(pe, 1),
+                    "vol_mult": vm,
+                    "etf_net_5d_yi": round(etf_5d, 2),
+                },
+                "levels": _make_trend_levels(c, ma10, ma20),
+            }
+        )
+    return picks

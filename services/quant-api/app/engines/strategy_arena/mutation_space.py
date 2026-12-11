@@ -12,7 +12,7 @@ import copy
 from dataclasses import dataclass
 from typing import Any
 
-from app.engines.strategy_arena.models import EMOTION_LABEL_MAP
+from app.engines.strategy_arena.models import EMOTION_LABEL_MAP, get_strategy_track
 from app.utils.math_safe import safe_float
 
 MAX_BLOCKED_STAGES = 2
@@ -107,6 +107,27 @@ PARAM_KNOBS_BY_STRATEGY: dict[str, tuple[KnobSpec, ...]] = {
         NumericKnob("min_pv_pct", "竞价占昨量比", 1.0, 4.0, 0.5, 1.5, "%", 1, higher_is_tighter=True),
         NumericKnob("min_auc_amt_yi", "竞价成交额下限", 0.10, 0.50, 0.10, 0.20, "亿", 2, higher_is_tighter=True),
     ),
+    # ADR-007 Trend-Rotation track bounded knobs
+    "sector_resonance_trend": (
+        NumericKnob("min_rs_20d", "20日相对超额下限", 0.0, 8.0, 2.0, 2.0, "%", 1, higher_is_tighter=True),
+        NumericKnob("min_vol_mult", "启动量比下限", 1.0, 1.8, 0.2, 1.2, "倍", 1, higher_is_tighter=True),
+        NumericKnob("min_amount_yi", "最低成交额", 1.5, 5.5, 1.0, 2.0, "亿", 1, higher_is_tighter=True),
+    ),
+    "inst_vcp_breakout": (
+        NumericKnob("min_high60_ratio", "距60日高点比例", 0.82, 0.94, 0.03, 0.88, "%(ratio)", 2, higher_is_tighter=True),
+        NumericKnob("min_close_pos", "阳线实体收盘位", 0.55, 0.80, 0.05, 0.65, "%(ratio)", 2, higher_is_tighter=True),
+        NumericKnob("min_vol_mult", "突破量比下限", 1.1, 2.1, 0.2, 1.3, "倍", 1, higher_is_tighter=True),
+    ),
+    "trend_core_dip_v2": (
+        NumericKnob("min_circ_mv_yi", "中军流通市值锚", 50.0, 140.0, 20.0, 80.0, "亿", 0, higher_is_tighter=True),
+        NumericKnob("max_vol_mult", "回踩量比上限", 1.0, 1.75, 0.15, 1.35, "倍", 2, higher_is_tighter=False),
+        NumericKnob("max_ma20_dev_pct", "距20日线乖离上限", 2.5, 6.5, 1.0, 4.5, "%", 1, higher_is_tighter=False),
+    ),
+    "consumer_dividend_rotation": (
+        NumericKnob("min_rs_1d", "当日逆势超额下限", 0.2, 2.6, 0.4, 0.8, "%", 1, higher_is_tighter=True),
+        NumericKnob("min_dv_ratio", "股息率门槛", 1.0, 3.5, 0.5, 2.0, "%", 1, higher_is_tighter=True),
+        NumericKnob("min_amount_yi", "最低成交额", 1.0, 4.0, 0.5, 1.5, "亿", 1, higher_is_tighter=True),
+    ),
 }
 
 
@@ -197,8 +218,11 @@ def generate_bounded_mutations(
     cur_blocked = [str(x) for x in (base_params.get("blocked_stages") or []) if str(x) in EMOTION_LABEL_MAP]
     cur_blocked_set = set(cur_blocked)
 
-    # 1. Emotion cycle guard (strictly capped at <= MAX_BLOCKED_STAGES = 2; also heals over-blocked >2 strategies)
-    if len(cur_blocked_set) > MAX_BLOCKED_STAGES:
+    # 1. Emotion cycle guard (SHORT_TERM only; TREND_ROTATION uses broad-index + counter-trend RS instead of short-term ebb veto)
+    track = get_strategy_track(strategy_id)
+    if track == "TREND_ROTATION":
+        pass
+    elif len(cur_blocked_set) > MAX_BLOCKED_STAGES:
         healed = cap_blocked_stages(cur_blocked_set, stage_matrix=stage_matrix, max_stages=MAX_BLOCKED_STAGES)
         p_heal = copy.deepcopy(base_params)
         p_heal["blocked_stages"] = healed

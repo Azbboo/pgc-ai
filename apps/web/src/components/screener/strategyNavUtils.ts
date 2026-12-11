@@ -4,8 +4,9 @@ export const DEFAULT_STRATEGY_CATEGORIES: StrategyCategoryMeta[] = [
   { key: "auction", label: "早盘竞价", order: 1, default_collapsed: false },
   { key: "breakout", label: "盘中突破打板", order: 2, default_collapsed: false },
   { key: "pullback", label: "分歧反包低吸", order: 3, default_collapsed: false },
-  { key: "flow", label: "资金共振", order: 4, default_collapsed: false },
-  { key: "observation", label: "观察位策略", order: 5, default_collapsed: true },
+  { key: "trend_rotation", label: "趋势轮动（波段）", order: 4, default_collapsed: false },
+  { key: "flow", label: "资金共振", order: 5, default_collapsed: false },
+  { key: "observation", label: "观察位策略", order: 6, default_collapsed: true },
 ];
 
 export interface StrategyCategoryGroup {

@@ -239,6 +239,51 @@ def exec_sector_echelon(db: DuckDBClient, arguments: dict[str, Any]) -> dict[str
     return {"trade_date": str(latest_td or ""), "top_sectors": rows, "top_theme_flows": theme_flows}
 
 
+def exec_sector_resonance_radar(db: DuckDBClient, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Return dual-engine 4D sector resonance Top 5 focus sectors, crowded warnings & core leaders."""
+    from app.domains.sector.radar_service import get_dual_engine_sector_board
+
+    lvl = str(arguments.get("level") or "SUPER").upper()
+    if lvl not in ("SUPER", "INDUSTRY", "CONCEPT"):
+        lvl = "SUPER"
+    lim = max(3, min(15, int(safe_float(arguments.get("limit"), 8))))
+    board = get_dual_engine_sector_board(db, level=lvl, limit=lim)
+
+    def _compact(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "sector_code": row.get("sector_code", ""),
+            "sector_name": row.get("sector_name", ""),
+            "lifecycle_label": row.get("lifecycle_label", "轮动观察"),
+            "resonance_score": row.get("resonance_score", 0.0),
+            "red_ratio_pct": row.get("red_ratio_pct", 0.0),
+            "rs_1d_pct": row.get("rs_1d_pct", 0.0),
+            "rs_5d_pct": row.get("rs_5d_pct", 0.0),
+            "vol_ratio_5d": row.get("vol_ratio_5d", 1.0),
+            "zt_cnt": row.get("zt_cnt", 0),
+            "etf_net_5d_yi": row.get("etf_net_5d_yi", 0.0),
+            "reason_brief": row.get("reason_brief", ""),
+            "core_leaders": [
+                {
+                    "symbol": c.get("symbol", ""),
+                    "name": c.get("name", ""),
+                    "pct_chg": c.get("pct_chg", 0.0),
+                    "boards": c.get("boards", 0),
+                }
+                for c in (row.get("core_leaders") or [])[:4]
+            ],
+        }
+
+    sectors = board.get("sectors") or []
+    crowded = [_compact(s) for s in sectors if str(s.get("lifecycle_stage") or "").upper() == "CROWDED"][:3]
+    return {
+        "trade_date": board.get("trade_date", ""),
+        "level": lvl,
+        "focus_top5": [_compact(s) for s in (board.get("focus_top5") or [])[:5]],
+        "crowded_warnings": crowded,
+        "sectors": [_compact(s) for s in sectors[:lim]],
+    }
+
+
 def exec_strategy_arena_signals(db: DuckDBClient, arguments: dict[str, Any]) -> dict[str, Any]:
     from app.domains.strategy.query_service import get_strategy_arena_payload
 
@@ -248,16 +293,20 @@ def exec_strategy_arena_signals(db: DuckDBClient, arguments: dict[str, Any]) -> 
     strategies_brief = [
         {
             "strategy_id": s["strategy_id"],
+            "strategy_track": s.get("strategy_track", "SHORT_TERM"),
+            "eval_horizon": s.get("eval_horizon", "T1_T3"),
             "name": s["name"],
             "suitability": s["suitability"],
             "exit_mode_label": get_exit_profile(s["strategy_id"]).label,
             "today_hit_count": s.get("today_hit_count", 0),
             "win_rate": s["win_rate"],
             "avg_close_pct": s["avg_close_pct"],
+            "avg_t10_pct": s.get("avg_t10_pct", 0.0),
+            "avg_t20_pct": s.get("avg_t20_pct", 0.0),
             "big_noodle_rate": s["big_noodle_rate"],
             "portfolio_return_pct": s["portfolio_return_pct"],
         }
-        for s in (payload.get("strategies") or [])[:8]
+        for s in (payload.get("strategies") or [])[:15]
     ]
     picks_brief = [
         {

@@ -5,13 +5,41 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.domains.sector.radar_service import get_dual_engine_sector_board
+from app.domains.sector.super_sectors import resolve_super_sector_for_industry
 from app.domains.trading_agent.funnel_engine import get_current_market_gate
 from app.domains.trading_agent.personas_loader import evaluate_hard_risk_gate
 from app.domains.trading_agent.playbook_loader import format_playbooks_prompt_block
 from app.domains.trading_agent.tool_registry import humanize_arb_rule_id
+from app.engines.unified_selection import evaluate_unified_stock
 from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
+
+
+def _load_sector_resonance_summary(db: DuckDBClient, trade_date: str | None = None) -> dict[str, Any]:
+    """Safely load Top 5 emerging/fermenting super-sectors + crowded warnings for AI grounding."""
+    try:
+        board = get_dual_engine_sector_board(db, level="SUPER", trade_date=trade_date, limit=12)
+        focus = [
+            {
+                "板块": s.get("sector_name"),
+                "阶段": s.get("lifecycle_label"),
+                "共振分": s.get("resonance_score"),
+                "红盘率": f"{safe_float(s.get('red_ratio_pct')):.0f}%",
+                "5日超额": f"{safe_float(s.get('rs_5d_pct')):+.2f}%",
+                "领涨核心": [c.get("name") for c in (s.get("core_leaders") or [])[:3]],
+            }
+            for s in (board.get("focus_top5") or [])[:5]
+        ]
+        crowded = [
+            f"{s.get('sector_name')}（共振过热警示，防高位追涨）"
+            for s in (board.get("sectors") or [])
+            if str(s.get("lifecycle_stage") or "").upper() == "CROWDED"
+        ][:3]
+        return {"focus_top5": focus, "crowded_warnings": crowded, "all_rows": board.get("sectors") or []}
+    except Exception:
+        return {"focus_top5": [], "crowded_warnings": [], "all_rows": []}
 
 
 def load_recent_agent_history(
@@ -139,6 +167,40 @@ def build_unified_stock_diagnosis(
     memories = _load_top_memories(db, str(stock_gate.get("emotion_stage") or ""), user_id)
     playbook_block = format_playbooks_prompt_block(str(stock_gate.get("emotion_stage") or ""), "stock")
 
+    # ADR-007 Dual-Engine Sector Resonance + Trend-Track Gate & Fundamental Risk Grounding
+    sec_summary = _load_sector_resonance_summary(db)
+    stock_ind = str(ctx.get("industry") or "")
+    sup = resolve_super_sector_for_industry(stock_ind)
+    super_id = sup[0] if sup else ""
+    matched_sec_row = next(
+        (r for r in sec_summary.get("all_rows", []) if str(r.get("sector_code") or "") == super_id),
+        None,
+    )
+    trend_verdict_fact: dict[str, Any] = {}
+    if sym:
+        try:
+            tv = evaluate_unified_stock(
+                db,
+                sym,
+                base_score=70.0,
+                user_id=user_id,
+                strategy_track="TREND_ROTATION",
+                preloaded_ctx={"sector_ctx": matched_sec_row} if matched_sec_row else None,
+            )
+            trend_verdict_fact = {
+                "趋势轨评级": tv.final_grade,
+                "允许新开仓": tv.allow_new_buy,
+                "高低切换逆势豁免": bool(tv.layer1 and tv.layer1.sector_countertrend_exempt),
+                "基本面排雷提示": tv.fundamental_warnings,
+                "趋势轨拦截原因": tv.veto_reasons,
+                "机构北向与共振加分": round(
+                    tv.layer2.inst_northbound_bonus + tv.layer2.capital_etf_bonus + tv.layer2.sector_resonance_bonus,
+                    1,
+                ),
+            }
+        except Exception:
+            trend_verdict_fact = {}
+
     system_prompt = f"{base_system_prompt}\n{playbook_block}"
     facts = {
         "market_gate": {
@@ -147,6 +209,22 @@ def build_unified_stock_diagnosis(
             "风控纪律": humanize_arb_rule_id(str(stock_gate.get("arbitration_rule_id") or "")),
             "总仓上限": f"{stock_gate.get('position_cap_pct', 30)}%",
             "硬性排雷": stock_gate.get("hard_vetoes") or [],
+        },
+        "dual_engine_sector_context": {
+            "所属超级主线": (
+                {
+                    "主线": matched_sec_row.get("sector_name"),
+                    "阶段": matched_sec_row.get("lifecycle_label"),
+                    "四维共振分": matched_sec_row.get("resonance_score"),
+                    "5日超额": f"{safe_float(matched_sec_row.get('rs_5d_pct')):+.2f}%",
+                    "摘要": matched_sec_row.get("reason_brief"),
+                }
+                if matched_sec_row
+                else "未归属强势超级主线"
+            ),
+            "当日共振主线Top5": sec_summary["focus_top5"],
+            "拥挤过热警示": sec_summary["crowded_warnings"],
+            "趋势轮动轨核验": trend_verdict_fact,
         },
         "stock": {
             "代码": sym,
@@ -235,6 +313,7 @@ def build_unified_daily_review_prompt(
         """
     )
     memories = _load_top_memories(db, str(gate.get("emotion_stage") or ""), user_id)
+    sec_summary = _load_sector_resonance_summary(db, trade_date=td_iso or None)
     playbook_block = format_playbooks_prompt_block(str(gate.get("emotion_stage") or ""), "auction")
 
     system_prompt = f"{base_system_prompt}\n{playbook_block}"
@@ -249,6 +328,10 @@ def build_unified_daily_review_prompt(
             "dt_cnt": pulse.get("limit_down_cnt"),
             "seal_rate": pulse.get("seal_rate"),
             "max_board": pulse.get("max_board"),
+        },
+        "dual_engine_sector_focus": {
+            "潜伏起势与主线发酵Top5": sec_summary["focus_top5"],
+            "拥挤过热警示": sec_summary["crowded_warnings"],
         },
         "top_themes": [
             {

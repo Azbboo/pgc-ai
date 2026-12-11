@@ -1,6 +1,6 @@
 # ADR-007 · 双引擎板块发现（短线情绪 + 趋势轮动）与 250 日复权选股数据底座架构决策
 
-- **状态**：Phase 1 & Phase 2 已在 `feat/dual-engine` 完成编码、历史实证回放与全栈门禁验收 · 待启动 Phase 3（4 套趋势战法、双轨差异化风控、T+10/T+20 进化与 AI 协同）
+- **状态**：Phase 1、Phase 2 & Phase 3 均已在 `feat/dual-engine` 完成编码、历史回放、AI 评测试验与全栈门禁验收 · 待用户拍板合入 `main` 与重建本地 Docker 预览部署
 - **日期**：2026-12-11
 - **适用范围**：`services/quant-api`、`services/quant-worker`、`apps/web`、`packages/api-contract`、`sql/schema.sql`（**美股 `/us/*` 与 `pgc_us_options.duckdb` 保持零侵入物理隔离**）
 - **前置依赖**：

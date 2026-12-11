@@ -141,6 +141,8 @@ export interface ResearchPoolItem {
 // PGC-AI v7.0 7-Strategy Arena, Multi-Horizon Verification & Self-Evolving Agent
 // ============================================================================
 
+export type StrategyTrackKey = "SHORT_TERM" | "TREND_ROTATION";
+
 export type StrategyId =
   | "vol_breakout"
   | "first_board"
@@ -152,7 +154,11 @@ export type StrategyId =
   | "r08_weak_to_strong"
   | "auction_hunter"
   | "r03_leader_relay"
-  | "r09_anti_nuke";
+  | "r09_anti_nuke"
+  | "sector_resonance_trend"
+  | "inst_vcp_breakout"
+  | "trend_core_dip_v2"
+  | "consumer_dividend_rotation";
 
 export type StrategyArenaSelectionId = StrategyId | "resonance";
 
@@ -204,6 +210,8 @@ export interface StrategyQuadrantSpec {
 
 export interface StrategyArenaSummaryItem {
   strategy_id: StrategyId;
+  strategy_track?: StrategyTrackKey;
+  eval_horizon?: "T1_T3" | "T10_T20" | string;
   name: string;
   short_name: string;
   tagline: string;
@@ -219,6 +227,8 @@ export interface StrategyArenaSummaryItem {
   win_rate: number;
   meat_rate: number;
   avg_close_pct: number;
+  avg_t10_pct?: number;
+  avg_t20_pct?: number;
   big_noodle_rate: number;
   portfolio_return_pct: number;
   verified_picks: number;
@@ -244,6 +254,11 @@ export interface StrategyArenaPickItem {
   sector_zt_count: number;
   signal_tag: string;
   reason_brief: string;
+  strategy_track?: StrategyTrackKey;
+  unified_grade?: string;
+  fundamental_warnings?: string[];
+  lhb_auth_badge?: string;
+  sector_countertrend_exempt?: boolean;
   hit_strategy_count?: number;
   matched_strategies?: MatchedStrategyBadge[];
   quadrant: {
@@ -342,6 +357,8 @@ export interface StrategyEquityPoint {
 export interface StrategyLeaderboardRow {
   version_id: string;
   strategy_id: StrategyId;
+  strategy_track?: StrategyTrackKey;
+  eval_horizon?: "T1_T3" | "T10_T20" | string;
   strategy_name: string;
   short_name: string;
   version_tag: string;
@@ -354,6 +371,10 @@ export interface StrategyLeaderboardRow {
   avg_close_pct: number;
   avg_t3_pct: number;
   avg_t5_pct: number;
+  avg_t10_pct?: number;
+  avg_t20_pct?: number;
+  avg_max_dd_20d_pct?: number;
+  sharpe_proxy?: number;
   profit_loss_ratio: number;
   big_noodle_rate: number;
   portfolio_return_pct: number;

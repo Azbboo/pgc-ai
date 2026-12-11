@@ -40,25 +40,29 @@ def test_v7_six_strategy_arena_and_dual_track_performance(v7_client) -> None:
         "auction_hunter",
         "r03_leader_relay",
         "r09_anti_nuke",
+        "sector_resonance_trend",
+        "inst_vcp_breakout",
+        "trend_core_dip_v2",
+        "consumer_dividend_rotation",
     ]
     for sid in strategy_ids:
         res = client.get("/api/v1/strategy/arena", params={"strategy_id": sid})
         assert res.status_code == 200
         body = res.json()
         assert body["selected_strategy"]["strategy_id"] == sid
-        assert len(body["strategies"]) == 11
+        assert len(body["strategies"]) == 15
         assert body["emotion"]["stage_key"] in ("ice", "start", "ferment", "climax", "diverge", "ebb")
         assert body["history_days"] >= 15
         for item in body["items"]:
             assert "quadrant" in item and "x" in item["quadrant"] and "y" in item["quadrant"]
             assert "levels" in item and item["levels"]["stop_price"] > 0
 
-    # 2. Dual-track performance (100万 disciplined portfolio vs benchmarks + 7x6 emotion heatmap)
+    # 2. Dual-track performance (100万 disciplined portfolio vs benchmarks + 15x6 emotion heatmap)
     perf_res = client.get("/api/v1/strategy/performance", params={"window_days": 45})
     assert perf_res.status_code == 200
     perf = perf_res.json()
-    assert len(perf["leaderboard"]) >= 11
-    assert len(perf["heatmap"]) == 11
+    assert len(perf["leaderboard"]) >= 15
+    assert len(perf["heatmap"]) == 15
     for row in perf["heatmap"]:
         assert len(row["cells"]) == 6
     for lb in perf["leaderboard"]:

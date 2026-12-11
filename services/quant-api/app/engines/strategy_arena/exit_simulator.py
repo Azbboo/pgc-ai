@@ -71,10 +71,26 @@ TREND_CORE_PROFILE = ExitProfile(
     max_hold=18,
 )
 
+TREND_ROTATION_PROFILE = ExitProfile(
+    mode="split_trail",
+    label="分批止盈+20日波段防守",
+    hard_stop_pct=0.08,
+    use_close_struct_stop=True,
+    tp1_pct=0.12,
+    tp1_fraction=0.50,
+    trail_ma="ma20",
+    trail_dd_pct=0.09,
+    max_hold=25,
+)
+
 STRATEGY_EXIT_PROFILES: dict[str, ExitProfile] = {
     "first_board_pullback": BURST_PULLBACK_PROFILE,
     "mainline_leader_dip": TREND_CORE_PROFILE,
     "vol_breakout": TREND_CORE_PROFILE,
+    "sector_resonance_trend": TREND_ROTATION_PROFILE,
+    "inst_vcp_breakout": TREND_ROTATION_PROFILE,
+    "trend_core_dip_v2": TREND_ROTATION_PROFILE,
+    "consumer_dividend_rotation": TREND_ROTATION_PROFILE,
 }
 
 

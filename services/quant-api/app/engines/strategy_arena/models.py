@@ -291,9 +291,112 @@ STRATEGY_CATALOG: list[dict[str, Any]] = [
             "max_daily_picks": 3,
         },
     },
+    # ADR-007 Trend-Rotation Track (4 swing/rotation strategies, exempt from short-term ebb blanket veto)
+    {
+        "strategy_id": "sector_resonance_trend",
+        "strategy_track": "TREND_ROTATION",
+        "name": "板块共振·趋势启动",
+        "short_name": "板块趋势",
+        "tagline": "潜伏起势/主线发酵板块 + 站稳20/60日均线 + 20日超额与温和放量启动",
+        "best_stages": ["start", "ferment", "diverge", "ebb", "ice"],
+        "quadrant": {
+            "x_label": "5日量比（倍）",
+            "y_label": "20日相对超额（%）",
+            "sweet_x": [1.3, 2.6],
+            "sweet_y": [4.0, 28.0],
+            "sweet_label": "主线共振温和放量启动区",
+        },
+        "default_params": {
+            "min_amount_yi": 2.0,
+            "min_vol_mult": 1.2,
+            "max_vol_mult": 3.2,
+            "min_rs_20d": 2.0,
+            "max_turnover_pct": 18.0,
+            "blocked_stages": [],
+            "max_daily_picks": 3,
+        },
+    },
+    {
+        "strategy_id": "inst_vcp_breakout",
+        "strategy_track": "TREND_ROTATION",
+        "name": "机构吸筹·缩量收敛突破",
+        "short_name": "收敛突破",
+        "tagline": "近5日振幅较前期逐级收敛贴近60日箱体上沿 + 实体放量阳线有效突破",
+        "best_stages": ["start", "ferment", "diverge", "climax"],
+        "quadrant": {
+            "x_label": "突破量比（倍）",
+            "y_label": "阳线实体收盘位（%）",
+            "sweet_x": [1.3, 3.0],
+            "sweet_y": [75.0, 100.0],
+            "sweet_label": "缩量收敛真突破甜区",
+        },
+        "default_params": {
+            "min_amount_yi": 3.0,
+            "min_vol_mult": 1.3,
+            "min_high60_ratio": 0.88,
+            "min_close_pos": 0.65,
+            "max_atr_pct": 6.5,
+            "blocked_stages": [],
+            "max_daily_picks": 3,
+        },
+    },
+    {
+        "strategy_id": "trend_core_dip_v2",
+        "strategy_track": "TREND_ROTATION",
+        "name": "趋势中军·均线低吸",
+        "short_name": "趋势低吸",
+        "tagline": "大市值或高容量多头趋势中军 + 缩量回踩10/20日均线支撑带低吸",
+        "best_stages": ["start", "ferment", "diverge", "ebb"],
+        "quadrant": {
+            "x_label": "距20日线偏离（%）",
+            "y_label": "近20日趋势涨幅（%）",
+            "sweet_x": [-1.5, 2.5],
+            "sweet_y": [4.0, 26.0],
+            "sweet_label": "中军回踩均线低吸甜区",
+        },
+        "default_params": {
+            "min_circ_mv_yi": 80.0,
+            "min_amount_yi": 5.0,
+            "max_vol_mult": 1.35,
+            "max_ma20_dev_pct": 4.5,
+            "blocked_stages": [],
+            "max_daily_picks": 3,
+        },
+    },
+    {
+        "strategy_id": "consumer_dividend_rotation",
+        "strategy_track": "TREND_ROTATION",
+        "name": "消费红利·景气防御轮动",
+        "short_name": "消费红利",
+        "tagline": "大消费与红利防御主线 + 低估值/高股息/景气锚 + 弱市分歧日逆势超额轮动",
+        "best_stages": ["ebb", "ice", "diverge", "start", "ferment"],
+        "quadrant": {
+            "x_label": "当日逆势超额（%）",
+            "y_label": "近5日趋势涨幅（%）",
+            "sweet_x": [1.5, 8.0],
+            "sweet_y": [2.0, 18.0],
+            "sweet_label": "高低切换逆势抗跌轮动区",
+        },
+        "default_params": {
+            "min_amount_yi": 1.5,
+            "min_rs_1d": 0.8,
+            "min_dv_ratio": 2.0,
+            "max_pe_ttm": 35.0,
+            "blocked_stages": [],
+            "max_daily_picks": 3,
+        },
+    },
 ]
 
 STRATEGY_BY_ID: dict[str, dict[str, Any]] = {s["strategy_id"]: s for s in STRATEGY_CATALOG}
+
+
+def get_strategy_track(strategy_id: str | None) -> str:
+    """Return 'TREND_ROTATION' or 'SHORT_TERM' for a registered strategy ID."""
+    spec = STRATEGY_BY_ID.get(str(strategy_id or "").strip())
+    if not spec:
+        return "SHORT_TERM"
+    return "TREND_ROTATION" if str(spec.get("strategy_track") or "").upper() == "TREND_ROTATION" else "SHORT_TERM"
 
 LEGACY_V1_PARAMS: dict[str, dict[str, Any]] = {
     "first_board": {

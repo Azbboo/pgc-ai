@@ -15,6 +15,7 @@ from app.engines.strategy_arena.models import (
     EMOTION_STAGES,
     MarketHistoryBundle,
     derive_emotion_stage_from_pulse,
+    get_strategy_track,
 )
 from app.engines.strategy_arena.registry import evaluate_strategy_on_date
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
@@ -38,7 +39,7 @@ def compute_pick_outcome(
         t0_o2c_pct = round(safe_pct_change(safe_float(b0["close"]), safe_float(b0["open"]), 0.0), 2)
 
     future_bars: list[tuple[str, dict[str, Any]]] = []
-    for i in range(d_idx + 1, min(len(bundle.dates), d_idx + 6)):
+    for i in range(d_idx + 1, min(len(bundle.dates), d_idx + 21)):
         td = bundle.dates[i]
         b = sym_bars.get(td)
         if b is not None and safe_float(b.get("close")) > 0:
@@ -65,6 +66,26 @@ def compute_pick_outcome(
     t5_max_pct = round(max(safe_pct_change(safe_float(b["high"]), entry_close, 0.0) for _, b in t5_slice), 2) if len(t5_slice) >= 4 else None
     t5_close_pct = round(safe_pct_change(safe_float(t5_slice[-1][1]["close"]), entry_close, 0.0), 2) if len(t5_slice) >= 5 else None
 
+    # ADR-007 T+10 / T+20 swing horizon & 20D max drawdown from entry
+    t10_slice = future_bars[:10]
+    t10_max_pct = round(max(safe_pct_change(safe_float(b["high"]), entry_close, 0.0) for _, b in t10_slice), 2) if len(t10_slice) >= 8 else None
+    t10_close_pct = round(safe_pct_change(safe_float(t10_slice[-1][1]["close"]), entry_close, 0.0), 2) if len(t10_slice) >= 10 else None
+
+    t20_slice = future_bars[:20]
+    t20_max_pct = round(max(safe_pct_change(safe_float(b["high"]), entry_close, 0.0) for _, b in t20_slice), 2) if len(t20_slice) >= 15 else None
+    t20_close_pct = round(safe_pct_change(safe_float(t20_slice[-1][1]["close"]), entry_close, 0.0), 2) if len(t20_slice) >= 20 else None
+
+    peak_20 = entry_close
+    max_dd_20 = 0.0
+    for _, fb in t20_slice:
+        hi = safe_float(fb.get("high"), entry_close)
+        lo = safe_float(fb.get("low"), entry_close)
+        peak_20 = max(peak_20, hi)
+        if peak_20 > 0 and lo > 0:
+            dd = max(0.0, (1.0 - lo / peak_20) * 100.0)
+            max_dd_20 = max(max_dd_20, dd)
+    max_dd_20d_pct = round(max_dd_20, 2) if len(t20_slice) >= 3 else None
+
     status = "COMPLETE" if len(future_bars) >= 5 else "PARTIAL"
     return {
         "next_trade_date": nxt_td,
@@ -76,6 +97,11 @@ def compute_pick_outcome(
         "t3_close_pct": t3_close_pct,
         "t5_max_pct": t5_max_pct,
         "t5_close_pct": t5_close_pct,
+        "t10_max_pct": t10_max_pct,
+        "t10_close_pct": t10_close_pct,
+        "t20_max_pct": t20_max_pct,
+        "t20_close_pct": t20_close_pct,
+        "max_dd_20d_pct": max_dd_20d_pct,
         "is_big_noodle": is_big_noodle,
         "outcome_status": status,
     }
@@ -91,6 +117,8 @@ def simulate_dual_track_metrics(
 ) -> dict[str, Any]:
     """Compute Track A (signal stats + 6-emotion breakdown) & Track B (100w portfolio; split-TP multi-day for trend strategies)."""
     profile = get_exit_profile(strategy_id)
+    track = get_strategy_track(strategy_id)
+    eval_horizon = "T10_T20" if track == "TREND_ROTATION" else "T1_T3"
     verified = [p for p in picks_with_outcomes if p.get("next_close_pct") is not None]
     total_picks = len(picks_with_outcomes)
     v_cnt = len(verified)
@@ -118,6 +146,12 @@ def simulate_dual_track_metrics(
             "avg_close_pct": 0.0,
             "avg_t3_pct": 0.0,
             "avg_t5_pct": 0.0,
+            "avg_t10_pct": 0.0,
+            "avg_t20_pct": 0.0,
+            "avg_max_dd_20d_pct": 0.0,
+            "sharpe_proxy": 0.0,
+            "strategy_track": track,
+            "eval_horizon": eval_horizon,
             "profit_loss_ratio": 0.0,
             "big_noodle_rate": 0.0,
             "portfolio_return_pct": 0.0,
@@ -139,6 +173,9 @@ def simulate_dual_track_metrics(
     closes = [safe_float(p["next_close_pct"]) for p in verified]
     t3s = [safe_float(p["t3_close_pct"]) for p in verified if p.get("t3_close_pct") is not None]
     t5s = [safe_float(p["t5_close_pct"]) for p in verified if p.get("t5_close_pct") is not None]
+    t10s = [safe_float(p["t10_close_pct"]) for p in verified if p.get("t10_close_pct") is not None]
+    t20s = [safe_float(p["t20_close_pct"]) for p in verified if p.get("t20_close_pct") is not None]
+    dd20s = [safe_float(p["max_dd_20d_pct"]) for p in verified if p.get("max_dd_20d_pct") is not None]
 
     # For trend/pullback strategies, compute realistic multi-day split-TP + structural stop exits
     use_multiday = profile.mode == "split_trail"
@@ -331,6 +368,14 @@ def simulate_dual_track_metrics(
             }
         )
 
+    avg_eval_ret = safe_div(sum(eval_rets), len(eval_rets), 0.0)
+    if len(eval_rets) >= 2:
+        var_eval = sum((x - avg_eval_ret) ** 2 for x in eval_rets) / len(eval_rets)
+        std_eval = var_eval ** 0.5
+        sharpe_proxy = round(safe_div(avg_eval_ret, max(std_eval, 0.5), 0.0), 2)
+    else:
+        sharpe_proxy = 0.0
+
     return {
         "total_picks": total_picks,
         "verified_picks": v_cnt,
@@ -338,9 +383,15 @@ def simulate_dual_track_metrics(
         "meat_rate": meat_rate,
         "avg_open_pct": round(safe_div(sum(opens), v_cnt, 0.0), 2),
         "avg_high_pct": round(safe_div(sum(highs), v_cnt, 0.0), 2),
-        "avg_close_pct": round(safe_div(sum(eval_rets), len(eval_rets), 0.0), 2),
+        "avg_close_pct": round(avg_eval_ret, 2),
         "avg_t3_pct": round(safe_div(sum(t3s), len(t3s), 0.0), 2) if t3s else 0.0,
         "avg_t5_pct": round(safe_div(sum(t5s), len(t5s), 0.0), 2) if t5s else 0.0,
+        "avg_t10_pct": round(safe_div(sum(t10s), len(t10s), 0.0), 2) if t10s else 0.0,
+        "avg_t20_pct": round(safe_div(sum(t20s), len(t20s), 0.0), 2) if t20s else 0.0,
+        "avg_max_dd_20d_pct": round(safe_div(sum(dd20s), len(dd20s), 0.0), 2) if dd20s else 0.0,
+        "sharpe_proxy": sharpe_proxy,
+        "strategy_track": track,
+        "eval_horizon": eval_horizon,
         "profit_loss_ratio": pl_ratio,
         "big_noodle_rate": noodle_rate,
         "portfolio_return_pct": round(eq_disc - 100.0, 2),

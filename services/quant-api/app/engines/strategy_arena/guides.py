@@ -11,8 +11,9 @@ STRATEGY_CATEGORIES: list[dict[str, Any]] = [
     {"key": "auction", "label": "早盘竞价", "order": 1, "default_collapsed": False},
     {"key": "breakout", "label": "盘中突破打板", "order": 2, "default_collapsed": False},
     {"key": "pullback", "label": "分歧反包低吸", "order": 3, "default_collapsed": False},
-    {"key": "flow", "label": "资金共振", "order": 4, "default_collapsed": False},
-    {"key": "observation", "label": "观察位策略", "order": 5, "default_collapsed": True},
+    {"key": "trend_rotation", "label": "趋势轮动（波段）", "order": 4, "default_collapsed": False},
+    {"key": "flow", "label": "资金共振", "order": 5, "default_collapsed": False},
+    {"key": "observation", "label": "观察位策略", "order": 6, "default_collapsed": True},
 ]
 
 CATEGORY_BY_KEY: dict[str, dict[str, Any]] = {c["key"]: c for c in STRATEGY_CATEGORIES}
@@ -27,6 +28,10 @@ _STRATEGY_CATEGORY_MAP: dict[str, str] = {
     "weak_to_strong": "pullback",
     "broken_board_rebound": "pullback",
     "mainline_leader_dip": "pullback",
+    "sector_resonance_trend": "trend_rotation",
+    "inst_vcp_breakout": "trend_rotation",
+    "trend_core_dip_v2": "trend_rotation",
+    "consumer_dividend_rotation": "trend_rotation",
     "hotmoney_resonance": "flow",
     "first_board_pullback": "observation",
 }
@@ -186,6 +191,62 @@ STRATEGY_GUIDES: dict[str, dict[str, Any]] = {
         ],
         "exit_discipline": "观察位策略严控试错上限，跌破首板起涨位或 10 日线立即止损。",
     },
+    "sector_resonance_trend": {
+        "core_logic": (
+            "锁定四维共振处于「潜伏起势」或「主线发酵」的活跃板块，筛选前复权股价站稳 20/60 日均线、"
+            "近 20 日相对大盘显著走强且温和放量、换手健康的趋势启动核心标的，捕捉波段主升第一程。"
+        ),
+        "best_stage_note": "短线退潮期若所属超级主线逆势走强（如高低切换切入大消费或红利）依然适用；仅在宽基双破20日线且板块同步熄火时降仓。",
+        "entry_discipline": "量比落在 1.3~2.6 倍且板块未达拥挤过热阶段时，于尾盘或次日回踩 10/20 日线承接介入。",
+        "risk_warnings": [
+            "已自动硬拦截官方ST、停牌、业绩预亏或大减及重大减持公告雷区。",
+            "当所属板块四维共振进入「拥挤过热」阶段时，切勿在巨量高潮日追高接棒。",
+            "若跌破 20 日均线且收盘 2 日无法收回，说明波段趋势破坏需按纪律止损。",
+        ],
+        "exit_discipline": "采用波段分批止盈机制：盈利达 +12% 锁定半仓并将防守位上移保本，余仓沿 20 日均线持有，硬止损 -8%。",
+    },
+    "inst_vcp_breakout": {
+        "core_logic": (
+            "追踪股价在 60 日箱体上沿下方反复缩量洗盘、近 5 日振幅较前期显著收敛（浮筹出清），"
+            "伴随主力/北向吸筹或筹码集中后，以实体饱满的放量阳线有效突破前高的中线波段买点。"
+        ),
+        "best_stage_note": "主升、发酵与结构性轮动市均表现稳健；需避开大盘系统性放量破位日。",
+        "entry_discipline": "要求突破当日实体阳线收盘位 ≥ 65%（过滤长上影诱多）且量比放大 ≥ 1.3 倍，回踩突破颈线不破可加仓。",
+        "risk_warnings": [
+            "若突破次日缩量阴跌迅速回到箱体内部，说明假突破，须果断退出。",
+            "单日暴涨拉出长上影线且换手过高时，往往是借突破出货而非真吸筹。",
+            "波段持仓需给予 10~20 交易日兑现窗口，切忌按超短次日溢价频繁止损。",
+        ],
+        "exit_discipline": "盈利 +12% 先锁半仓，余仓以 20 日线与高点回撤 9% 联合跟踪止盈，硬止损 -8%。",
+    },
+    "trend_core_dip_v2": {
+        "core_logic": (
+            "精选流通市值 ≥ 80 亿或日成交高容量的趋势多头中军，要求 10/20/60 日均线呈健康多头排列，"
+            "在所属板块未退潮的前提下等待缩量回踩 10/20 日均线支撑带低吸，避开追高滑点。"
+        ),
+        "best_stage_note": "适合震荡轮动、发酵与短线分歧期机构资金抱团切换；大盘全线破位时减半仓位。",
+        "entry_discipline": "回调当日量比 ≤ 1.15 倍且股价贴近 10/20 日均线（偏离 -1.5%~+2.5%）时分批低吸。",
+        "risk_warnings": [
+            "若中军放巨量跌破 20 日均线，说明机构资金阶段性兑现，不可盲目抄底摊平。",
+            "板块整体处于拥挤过热阶段时，即便中军缩量回踩也容易随板块补跌。",
+            "已对业绩预亏、ST 与重大减持雷区执行硬拦截，实盘仍须留意财报披露窗口。",
+        ],
+        "exit_discipline": "以 20 日线下方 3.5% 作为收盘结构止损线，波段 +12% 分批止盈后余仓沿 20 日线跟踪。",
+    },
+    "consumer_dividend_rotation": {
+        "core_logic": (
+            "聚焦大消费、红利防御、医药与顺周期主线，结合股息率、低估值或稳健盈利景气锚，"
+            "专门捕捉高位科技股退潮分歧时资金高低切换、板块逆势走强放量的防御轮动波段机会。"
+        ),
+        "best_stage_note": "高位短线退潮与市场分歧日反而最具高低切换超额优势；科技极度狂热单边逼空期弹性相对温和。",
+        "entry_discipline": "优先挑选当日逆势超额 ≥ +1.5%、站稳 10 日线且所属大消费/红利板块处于「潜伏起势」的前排或高息中军。",
+        "risk_warnings": [
+            "高低切换行情若板块快速脉冲后出现单日天量冲高回落（触发拥挤过热），需及时兑现。",
+            "高股息与消费波段节奏较慢，需以 10~20 交易日维度评估，勿与短线连板比单日爆发力。",
+            "已硬拦截ST、停牌与业绩大幅预减标的，留意基本面分红除权节奏。",
+        ],
+        "exit_discipline": "沿 20 日线波段持有，+12% 锁定半仓，跌破 20 日结构支撑或板块转弱及时落袋。",
+    },
 }
 
 RESONANCE_GUIDE: dict[str, Any] = {
@@ -304,6 +365,18 @@ def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) ->
                 "value": f"{_fmt_num(p['min_ma5_dev_pct'])}% ~ +{_fmt_num(p['max_ma5_dev_pct'])}%",
             }
         )
+    if "max_ma20_dev_pct" in p:
+        rows.append({"label": "距20日线偏离上限", "value": f"≤ +{_fmt_num(p['max_ma20_dev_pct'])}%"})
+    if "min_rs_20d" in p:
+        rows.append({"label": "20日相对超额下限", "value": f"≥ +{_fmt_num(p['min_rs_20d'])}%"})
+    if "min_rs_1d" in p:
+        rows.append({"label": "当日逆势超额下限", "value": f"≥ +{_fmt_num(p['min_rs_1d'])}%"})
+    if "min_dv_ratio" in p:
+        rows.append({"label": "参考股息率门槛", "value": f"≥ {_fmt_num(p['min_dv_ratio'])}%（或低估值/主线共振）"})
+    if "min_circ_mv_yi" in p:
+        rows.append({"label": "中军流通市值锚", "value": f"≥ {_fmt_num(p['min_circ_mv_yi'], 0)} 亿"})
+    if "min_close_pos" in p:
+        rows.append({"label": "突破实体收盘位", "value": f"≥ {_fmt_num(safe_float(p['min_close_pos']) * 100, 0)}%"})
 
     if "min_shrink_ratio" in p or "max_shrink_ratio" in p:
         lo = _fmt_num(safe_float(p.get("min_shrink_ratio", 0.3)) * 100, 0)
