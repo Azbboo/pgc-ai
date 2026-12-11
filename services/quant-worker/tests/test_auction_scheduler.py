@@ -57,3 +57,23 @@ def test_call_auction_scheduler_time_windows_and_idempotency(tmp_path, monkeypat
     res3 = sched.tick_once(datetime(2026, 12, 8, 15, 35, 5))
     assert "SETTLE_1535" in res3["actions"]
     assert calls == ["FD_0920", "FREEZE_0925", "SETTLE", "CALIB"]
+
+
+def test_worker_auction_backfill_command_runs_theme_auction_backfill(tmp_path, monkeypatch) -> None:
+    from worker import main as worker_main
+    from worker.config import WorkerSettings
+
+    db = DuckDBClient(tmp_path / "bf.duckdb", DEFAULT_SCHEMA_PATH)
+    try:
+        cfg = Settings()
+        ws = WorkerSettings(DUCKDB_PUBLISH_PATH="")  # type: ignore[call-arg]
+        calls: list[str] = []
+        monkeypatch.setattr(worker_main, "backfill_theme_auction_daily", lambda *_a, **_k: calls.append("theme_bf") or {"backfilled_days": 5})
+        monkeypatch.setattr(worker_main, "backfill_cold_start_outcomes", lambda *_a, **_k: calls.append("cold_bf") or {})
+        monkeypatch.setattr(worker_main, "settle_auction_outcomes", lambda *_a, **_k: calls.append("settle") or {})
+        monkeypatch.setattr(worker_main, "recompute_calibration_bands", lambda *_a, **_k: calls.append("calib") or [])
+
+        worker_main._handle_worker_command({"action": "auction_backfill", "days": 60}, db, cfg, ws)
+        assert calls == ["theme_bf", "cold_bf", "settle", "calib"]
+    finally:
+        db.close()

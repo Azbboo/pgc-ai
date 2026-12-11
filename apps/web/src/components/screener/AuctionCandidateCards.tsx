@@ -1,44 +1,33 @@
 "use client";
 
-import { useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, Plus, ShieldCheck } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { callAuctionApi } from "@/lib/callAuctionApi";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import type { AuctionCandidateItem, AuctionStrategyFilter } from "@/types/callAuction";
-
-const STRATEGY_PILLS: Array<{ key: AuctionStrategyFilter; label: string }> = [
-  { key: "all", label: "全部精选" },
-  { key: "r08_weak_to_strong", label: "主线分歧弱转强" },
-  { key: "auction_hunter", label: "竞价猎手抢筹" },
-  { key: "r03_leader_relay", label: "主线龙头温和接力" },
-  { key: "r09_anti_nuke", label: "断板低开防核反抽" },
-];
-
-const SEAL_LABELS: Record<string, { label: string; cls: string }> = {
-  new_seal: { label: "新封涨停", cls: "bg-up/15 text-up" },
-  add: { label: "加单封强", cls: "bg-up/15 text-up" },
-  expanded: { label: "封单递增", cls: "bg-up/15 text-up" },
-  stable: { label: "封单稳固", cls: "bg-gold/15 text-gold" },
-  reduce: { label: "撤单缩水", cls: "bg-purpleWarn/15 text-purpleWarn" },
-  shrunk: { label: "封单缩水", cls: "bg-purpleWarn/15 text-purpleWarn" },
-  gone: { label: "最后撤单", cls: "bg-down/15 text-down" },
-  none: { label: "常规竞价", cls: "bg-subtle text-ink2" },
-};
-
-function verdictBadge(tier: string): { label: string; cls: string } {
-  if (tier === "CORE_MEAT" || tier === "S_PICK") return { label: "核心抢筹", cls: "border-up/50 bg-up/15 text-up" };
-  if (tier === "A_PICK") return { label: "A级精选", cls: "border-gold/50 bg-gold/15 text-gold" };
-  if (tier === "LOCKED_LIMIT") return { label: "一字封死", cls: "border-gold/40 bg-gold/10 text-gold" };
-  if (tier === "HIGH_RISK" || tier === "REJECT") return { label: "风控规避", cls: "border-down/45 bg-down/10 text-down" };
-  return { label: "盘口观察", cls: "border-hairline bg-subtle text-ink2" };
-}
+import type {
+  AuctionCandidateItem,
+  AuctionStockHistoryPayload,
+  AuctionStrategyFilter,
+} from "@/types/callAuction";
+import { MiniAuctionSpark } from "./AuctionCharts";
+import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
+import {
+  SEAL_LABELS,
+  STRATEGY_PILLS,
+  sortAuctionCandidates,
+  verdictBadge,
+  type AuctionSortKey,
+} from "./auctionTableHelpers";
 
 interface AuctionCandidateCardsProps {
   strategyFilter: AuctionStrategyFilter;
   onChangeStrategyFilter: (next: AuctionStrategyFilter) => void;
+  selectedSectorName: string | null;
+  onClearSector: () => void;
   strategyCounts: Record<string, number>;
   candidates: AuctionCandidateItem[];
   tradeDate: string;
+  isHistoricalReplay: boolean;
   onSelectStock: (symbol: string) => void;
   onAddToPool: (symbol: string, stratLabel: string) => void;
 }
@@ -46,38 +35,72 @@ interface AuctionCandidateCardsProps {
 export function AuctionCandidateCards({
   strategyFilter,
   onChangeStrategyFilter,
+  selectedSectorName,
+  onClearSector,
   strategyCounts,
   candidates,
   tradeDate,
+  isHistoricalReplay,
   onSelectStock,
   onAddToPool,
 }: AuctionCandidateCardsProps) {
+  const [sortKey, setSortKey] = useState<AuctionSortKey>("score");
+  const [sortAsc, setSortAsc] = useState(false);
   const [expandedSym, setExpandedSym] = useState<string | null>(null);
-  const [traceData, setTraceData] = useState<Record<string, Record<string, unknown>>>({});
-  const [traceLoading, setTraceLoading] = useState<string | null>(null);
+  const [historyMap, setHistoryMap] = useState<Record<string, AuctionStockHistoryPayload>>({});
+  const [traceMap, setTraceMap] = useState<Record<string, Record<string, unknown>>>({});
+  const [detailLoading, setDetailLoading] = useState<string | null>(null);
 
-  const toggleDetail = async (symbol: string) => {
+  const toggleSort = (key: AuctionSortKey) => {
+    if (sortKey === key) {
+      setSortAsc((v) => !v);
+    } else {
+      setSortKey(key);
+      setSortAsc(false);
+    }
+  };
+
+  const sortedCandidates = useMemo(
+    () => sortAuctionCandidates(candidates, sortKey, sortAsc),
+    [candidates, sortKey, sortAsc],
+  );
+
+  const toggleExpand = async (symbol: string) => {
     if (expandedSym === symbol) {
       setExpandedSym(null);
       return;
     }
     setExpandedSym(symbol);
-    if (!traceData[symbol]) {
-      setTraceLoading(symbol);
+    const cacheKey = `${tradeDate}:${symbol}`;
+    if (!historyMap[cacheKey]) {
+      setDetailLoading(cacheKey);
       try {
-        const res = await callAuctionApi.getAuctionTraceDetail(symbol, tradeDate);
-        setTraceData((prev) => ({ ...prev, [symbol]: res }));
+        const [histRes, traceRes] = await Promise.all([
+          callAuctionApi.getStockAuctionHistory(symbol, { trade_date: tradeDate, days: 10 }),
+          callAuctionApi.getAuctionTraceDetail(symbol, tradeDate).catch(() => null),
+        ]);
+        setHistoryMap((prev) => ({ ...prev, [cacheKey]: histRes }));
+        if (traceRes) setTraceMap((prev) => ({ ...prev, [cacheKey]: traceRes }));
       } catch {
-        // Inline fallback relies on candidate brief when trace requires login or is absent
+        // Empty fallback renders gracefully inside detail panel
       } finally {
-        setTraceLoading(null);
+        setDetailLoading(null);
       }
     }
   };
 
+  const renderSortIcon = (key: AuctionSortKey) =>
+    sortKey === key ? (
+      sortAsc ? (
+        <ArrowUp className="inline h-3 w-3 text-optic" />
+      ) : (
+        <ArrowDown className="inline h-3 w-3 text-optic" />
+      )
+    ) : null;
+
   return (
-    <div className="space-y-3 rounded-lg border border-hairline bg-panel p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5">
+    <div className="space-y-2.5 rounded-lg border border-hairline bg-panel p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {STRATEGY_PILLS.map((pill) => {
             const active = strategyFilter === pill.key;
@@ -100,169 +123,214 @@ export function AuctionCandidateCards({
               </button>
             );
           })}
+          {selectedSectorName && (
+            <button
+              type="button"
+              onClick={onClearSector}
+              className="flex items-center gap-1 rounded-md border border-gold/50 bg-gold/15 px-2 py-1 text-[11px] font-semibold text-gold"
+            >
+              <span>板块：{selectedSectorName}（含领涨补充）</span>
+              <X className="h-3 w-3" />
+            </button>
+          )}
         </div>
         <span className="font-mono-num text-[11px] text-ink2">
-          当前命中 <b className="text-ink1">{candidates.length}</b> 只可交易候选
+          共 <b className="text-ink1">{sortedCandidates.length}</b> 只 · 点击行展开 09:15–09:25 竞价分时与近 10 日走势
         </span>
       </div>
 
-      {candidates.length === 0 ? (
+      {sortedCandidates.length === 0 ? (
         <div className="rounded border border-dashed border-hairline px-4 py-10 text-center text-xs text-ink2">
           该战法窗口暂无满足量价与题材门槛的竞价候选股
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
-          {candidates.map((item) => {
-            const badge = verdictBadge(item.verdict_tier);
-            const seal = SEAL_LABELS[item.seal_state] ?? SEAL_LABELS.none;
-            const isOpen = expandedSym === item.symbol;
-            const safeProb = Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : 0;
-            const safeHunter = Number.isFinite(item.hunter_score) ? item.hunter_score : 0;
-            const safeK3 = Number.isFinite(item.k3_risk) ? item.k3_risk : 0;
-            const brief = item.brief || {};
-            const trc = traceData[item.symbol];
-            const modeText = item.engine_mode === "大模型双通道" ? "双视角研判" : "量化规则视图";
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[860px] border-collapse text-left text-[11px]">
+            <thead>
+              <tr className="border-b border-hairline text-[10.5px] text-ink2">
+                <th className="py-2 pr-2 font-medium">标的 / 策略 / 板块 / 封单</th>
+                <th className="cursor-pointer px-2 py-2 text-right font-medium hover:text-ink1" onClick={() => toggleSort("auc_pct_chg")}>
+                  09:25竞价 {renderSortIcon("auc_pct_chg")}
+                </th>
+                <th className="cursor-pointer px-2 py-2 text-right font-medium hover:text-ink1" onClick={() => toggleSort("cur_pct_chg")}>
+                  {isHistoricalReplay ? "当日收盘" : "盘中实时"} {renderSortIcon("cur_pct_chg")}
+                </th>
+                <th className="cursor-pointer px-2 py-2 text-right font-medium hover:text-ink1" onClick={() => toggleSort("after_auc_pct")}>
+                  相对竞价涨幅 {renderSortIcon("after_auc_pct")}
+                </th>
+                <th className="cursor-pointer px-2 py-2 text-right font-medium hover:text-ink1" onClick={() => toggleSort("auc_amt_yi")}>
+                  竞价额 / 占昨量 {renderSortIcon("auc_amt_yi")}
+                </th>
+                <th className="px-2 py-2 text-center font-medium">近5日竞价</th>
+                <th className="cursor-pointer px-2 py-2 text-right font-medium hover:text-ink1" onClick={() => toggleSort("score")}>
+                  综合评估 {renderSortIcon("score")}
+                </th>
+                <th className="py-2 pl-2 text-right font-medium">操作</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-hairline/60">
+              {sortedCandidates.map((item) => {
+                const badge = verdictBadge(item);
+                const seal = SEAL_LABELS[item.seal_state] ?? SEAL_LABELS.none;
+                const isOpen = expandedSym === item.symbol;
+                const cacheKey = `${tradeDate}:${item.symbol}`;
+                const afterPct = item.after_auc_pct;
+                const curPct = item.cur_pct_chg;
+                const scoreVal = item.dual_ai_prob > 0 ? item.dual_ai_prob : item.hunter_score;
 
-            return (
-              <div
-                key={item.symbol}
-                className="rounded-lg border border-hairline bg-subtle/35 p-3 transition-colors hover:border-optic/45"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${badge.cls}`}>
-                        {badge.label}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onSelectStock(item.symbol)}
-                        className="text-left text-xs font-bold text-ink1 hover:text-optic"
-                      >
-                        {item.name}
-                      </button>
-                      <span className="font-mono-num text-[10.5px] text-ink2">{item.code}</span>
-                      <span className="rounded bg-panel px-1.5 py-0.5 text-[10px] text-gold">
-                        {item.sector_name || "A股"} · 强{item.sector_score}
-                      </span>
-                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${seal.cls}`}>
-                        {seal.label}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                      {(item.strategy_labels || []).map((lbl) => (
-                        <span
-                          key={lbl}
-                          className="rounded border border-optic/30 bg-optic/10 px-1.5 py-0.5 text-[10px] text-optic"
-                        >
-                          {lbl}
-                        </span>
-                      ))}
-                      <span className="rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
-                        {modeText}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    <div className="font-mono-num text-sm font-bold text-ink1">
-                      {fmtPrice(item.m_price)}
-                    </div>
-                    <div
-                      className={`font-mono-num text-xs font-bold ${
-                        item.auc_pct_chg >= 0 ? "text-up" : "text-down"
+                return (
+                  <Fragment key={item.symbol}>
+                    <tr
+                      onClick={() => void toggleExpand(item.symbol)}
+                      className={`cursor-pointer transition-colors hover:bg-subtle/50 ${
+                        isOpen ? "bg-optic/10" : item.is_sector_supplement ? "bg-subtle/20" : ""
                       }`}
                     >
-                      {fmtPct(item.auc_pct_chg)}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="font-mono-num mt-2.5 grid grid-cols-5 gap-1.5 rounded border border-hairline bg-panel px-2 py-1.5 text-[10.5px]">
-                  <div>
-                    <div className="text-[9.5px] text-ink2">胜率评估</div>
-                    <div className="font-bold text-up">{safeProb.toFixed(0)}分</div>
-                  </div>
-                  <div>
-                    <div className="text-[9.5px] text-ink2">猎手规则</div>
-                    <div className="font-bold text-gold">{safeHunter.toFixed(0)}分</div>
-                  </div>
-                  <div>
-                    <div className="text-[9.5px] text-ink2">风控扣分</div>
-                    <div className={safeK3 >= 45 ? "font-bold text-down" : "text-ink1"}>
-                      {safeK3.toFixed(0)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[9.5px] text-ink2">竞价额</div>
-                    <div className="text-ink1">{item.auc_amt_yi.toFixed(2)}亿</div>
-                  </div>
-                  <div>
-                    <div className="text-[9.5px] text-ink2">占昨量</div>
-                    <div className="text-ink1">{item.auc_to_pre_vol_pct.toFixed(1)}%</div>
-                  </div>
-                </div>
-
-                {(item.veto_reasons.length > 0 || item.chg_risk_flag) && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1 text-[10px] text-down">
-                    <AlertTriangle className="h-3 w-3 shrink-0" />
-                    {item.chg_risk_flag && <span>高开追高风险</span>}
-                    {item.veto_reasons.map((r) => (
-                      <span key={r} className="rounded bg-down/10 px-1.5 py-0.5">
-                        {r}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="mt-2.5 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void toggleDetail(item.symbol)}
-                    className="flex items-center gap-1 text-[11px] text-ink2 hover:text-ink1"
-                  >
-                    {isOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                    <span>查看八维盘口拆解</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onAddToPool(item.symbol, item.strategy_labels[0] || "早盘竞价精选")}
-                    className="flex items-center gap-1 rounded bg-optic px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:opacity-90"
-                  >
-                    <Plus className="h-3 w-3" />
-                    加入作战池
-                  </button>
-                </div>
-
-                {isOpen && (
-                  <div className="mt-2.5 space-y-1.5 rounded border border-hairline bg-panel p-2.5 text-[11px] text-ink2">
-                    {traceLoading === item.symbol ? (
-                      <div>正在加载完整评分依据...</div>
-                    ) : (
-                      <>
-                        <div className="flex items-center gap-1 font-semibold text-ink1">
-                          <ShieldCheck className="h-3.5 w-3.5 text-optic" />
-                          <span>八维结构化依据（竞价净额 {item.auc_net_wan.toFixed(0)} 万 · 板块第 {item.peer_rank} 名）</span>
+                      <td className="py-2 pr-2">
+                        <div className="flex items-start gap-1.5">
+                          <span className="mt-0.5 text-ink2">
+                            {isOpen ? <ChevronDown className="h-3.5 w-3.5 text-optic" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${badge.cls}`}>
+                                {badge.label}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectStock(item.symbol);
+                                }}
+                                className="text-xs font-bold text-ink1 hover:text-optic"
+                              >
+                                {item.name}
+                              </button>
+                              <span className="font-mono-num text-[10px] text-ink2">{item.code}</span>
+                              <span className="rounded bg-rail px-1.5 py-0.5 text-[9.5px] text-gold">
+                                {item.sector_name || "A股"} · 强{item.sector_score}
+                              </span>
+                              {item.seal_state !== "none" && (
+                                <span className={`rounded px-1 py-0.5 text-[9.5px] font-semibold ${seal.cls}`}>
+                                  {seal.label}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              {(item.strategy_labels || []).slice(0, 2).map((lbl) => (
+                                <span key={lbl} className="rounded bg-optic/10 px-1 py-0.5 text-[9.5px] text-optic">
+                                  {lbl}
+                                </span>
+                              ))}
+                              {(item.chg_risk_flag || item.veto_reasons.length > 0) && (
+                                <span className="inline-flex items-center gap-0.5 text-[9.5px] text-down">
+                                  <AlertTriangle className="h-3 w-3" />
+                                  {item.veto_reasons[0] || "高开防追风险"}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-1 text-[10.5px]">
-                          <span>十日涨幅：{String(brief.ret_10d ?? "--")}%</span>
-                          <span>昨日连板：{String(brief.prev_boards ?? 0)} 板</span>
-                          <span>流通市值：{String(brief.circ_mv_yi ?? "--")} 亿</span>
-                          <span>竞价量比：{item.auc_vol_ratio.toFixed(1)} 倍</span>
+                      </td>
+
+                      <td className="font-mono-num px-2 py-2 text-right">
+                        <div className="font-semibold text-ink1">{fmtPrice(item.m_price)}</div>
+                        <div className={`text-[10.5px] font-bold ${item.auc_pct_chg >= 0 ? "text-up" : "text-down"}`}>
+                          {fmtPct(item.auc_pct_chg)}
                         </div>
-                        {trc && typeof trc.rationale === "string" && trc.rationale && (
-                          <div className="rounded bg-subtle/60 px-2 py-1 text-ink1">
-                            {trc.rationale}
+                      </td>
+
+                      <td className="font-mono-num px-2 py-2 text-right">
+                        {item.quote_status === "PRE_OPEN" || item.cur_price == null || curPct == null ? (
+                          <span className="text-[10px] text-ink2">待开盘</span>
+                        ) : (
+                          <>
+                            <div className="font-semibold text-ink1">{fmtPrice(item.cur_price)}</div>
+                            <div className={`text-[10.5px] font-bold ${curPct >= 0 ? "text-up" : "text-down"}`}>
+                              {fmtPct(curPct)}
+                            </div>
+                          </>
+                        )}
+                      </td>
+
+                      <td className="font-mono-num px-2 py-2 text-right">
+                        {afterPct == null ? (
+                          <span className="text-[10px] text-ink2">--</span>
+                        ) : (
+                          <div>
+                            <span
+                              className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-bold ${
+                                afterPct >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
+                              }`}
+                            >
+                              {fmtPct(afterPct)}
+                            </span>
+                            {item.high_from_auc_pct != null && item.low_from_auc_pct != null && (
+                              <div className="mt-0.5 text-[9.5px] text-ink2">
+                                高{fmtPct(item.high_from_auc_pct)} / 低{fmtPct(item.low_from_auc_pct)}
+                              </div>
+                            )}
+                            {isHistoricalReplay && item.t1_close_pct != null && (
+                              <div className={`text-[9.5px] ${item.t1_close_pct >= 0 ? "text-up" : "text-down"}`}>
+                                次日 {fmtPct(item.t1_close_pct)}
+                              </div>
+                            )}
                           </div>
                         )}
-                      </>
+                      </td>
+
+                      <td className="font-mono-num px-2 py-2 text-right">
+                        <div className="text-ink1">{item.auc_amt_yi.toFixed(2)}亿</div>
+                        <div className="text-[10px] text-ink2">占昨 {item.auc_to_pre_vol_pct.toFixed(1)}%</div>
+                      </td>
+
+                      <td className="px-2 py-2 text-center">
+                        <MiniAuctionSpark points={item.spark_5d} />
+                      </td>
+
+                      <td className="font-mono-num px-2 py-2 text-right">
+                        {item.is_sector_supplement ? (
+                          <span className="text-[10px] text-ink2">第{item.peer_rank}名</span>
+                        ) : (
+                          <>
+                            <div className="font-bold text-up">{scoreVal.toFixed(0)}分</div>
+                            <div className="text-[9.5px] text-ink2">猎手 {item.hunter_score.toFixed(0)}</div>
+                          </>
+                        )}
+                      </td>
+
+                      <td className="py-2 pl-2 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onAddToPool(item.symbol, item.strategy_labels[0] || "早盘竞价精选");
+                          }}
+                          className="inline-flex items-center gap-0.5 rounded bg-optic px-2 py-1 text-[10.5px] font-semibold text-slate-950 hover:opacity-90"
+                        >
+                          <Plus className="h-3 w-3" />
+                          作战池
+                        </button>
+                      </td>
+                    </tr>
+
+                    {isOpen && (
+                      <tr>
+                        <td colSpan={8} className="p-0">
+                          <AuctionStockDetailPanel
+                            item={item}
+                            history={historyMap[cacheKey] ?? null}
+                            trace={traceMap[cacheKey] ?? null}
+                            loading={detailLoading === cacheKey}
+                          />
+                        </td>
+                      </tr>
                     )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

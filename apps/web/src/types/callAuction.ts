@@ -20,6 +20,7 @@ export type AuctionVerdictTier =
   | "S_PICK"
   | "A_PICK"
   | "REJECT";
+
 export type AuctionSealState =
   | "new_seal"
   | "add"
@@ -27,6 +28,12 @@ export type AuctionSealState =
   | "reduce"
   | "gone"
   | "none";
+
+export interface AuctionSparkPoint {
+  td: string;
+  auc_pct: number;
+  after_auc_pct?: number | null;
+}
 
 export interface AuctionSectorBoardItem {
   theme_code: string;
@@ -45,6 +52,11 @@ export interface AuctionSectorBoardItem {
   sector_score: number;
   is_emerging_small: boolean;
   is_fake_strong: boolean;
+  is_burst_anomaly?: boolean;
+  burst_ratio?: number;
+  avg_live_chg?: number | null;
+  after_auc_premium?: number | null;
+  live_strong_cnt?: number;
 }
 
 export interface AuctionWarningItem {
@@ -82,6 +94,15 @@ export interface AuctionCandidateItem {
   auc_vol_ratio: number;
   auc_to_pre_vol_pct: number;
   auc_net_wan: number;
+  cur_price?: number | null;
+  cur_pct_chg?: number | null;
+  after_auc_pct?: number | null;
+  high_from_auc_pct?: number | null;
+  low_from_auc_pct?: number | null;
+  t1_close_pct?: number | null;
+  quote_status?: "PRE_OPEN" | "LIVE" | "CLOSED" | string;
+  spark_5d?: AuctionSparkPoint[];
+  is_sector_supplement?: boolean;
   brief: Record<string, unknown>;
 }
 
@@ -97,6 +118,8 @@ export interface AuctionMatrixPayload {
   phase: AuctionPhase | string;
   phase_label: string;
   is_frozen: boolean;
+  is_historical_replay?: boolean;
+  active_sector_filter?: string;
   engine_mode: string;
   emotion: Record<string, unknown>;
   sector_board: AuctionSectorBoardItem[];
@@ -116,4 +139,82 @@ export interface AuctionOutcomesSummary {
   avg_t1_close: number;
   items: Array<Record<string, unknown>>;
   bands: AuctionCalibrationBand[];
+}
+
+export interface AuctionDateItem {
+  trade_date: string;
+  stock_count: number;
+  is_frozen: boolean;
+  top_sector_name: string;
+  top_sector_score: number;
+  emotion_label: string;
+}
+
+export interface AuctionDatesPayload {
+  dates: AuctionDateItem[];
+  latest_date: string;
+}
+
+export interface AuctionTickPoint {
+  time: string;
+  price: number;
+  m_price?: number;
+  auc_pct_chg: number;
+  vol: number;
+  auc_amt_wan?: number;
+  unmatched_vol: number;
+  um_side: "b" | "s" | "" | string;
+  auc_to_pre_vol_pct?: number;
+}
+
+export interface AuctionSealFrame {
+  time: string;
+  seal_wan: number;
+}
+
+export interface AuctionDailyHistoryPoint {
+  trade_date: string;
+  mmdd: string;
+  m_price: number;
+  auc_pct_chg: number;
+  auc_amt_yi: number;
+  auc_vol_ratio: number;
+  auc_to_pre_vol_pct: number;
+  auc_net_wan: number;
+  close_price: number | null;
+  day_pct_chg: number | null;
+  after_auc_pct: number | null;
+  high_from_auc_pct: number | null;
+  low_from_auc_pct: number | null;
+  t1_close_pct: number | null;
+}
+
+export interface AuctionStockHistoryPayload {
+  symbol: string;
+  name: string;
+  trade_date: string;
+  ticks: AuctionTickPoint[];
+  pattern_tag: string;
+  pattern_tone: "up" | "down" | "gold" | "neutral" | string;
+  seal_timeline: AuctionSealFrame[];
+  daily_series: AuctionDailyHistoryPoint[];
+}
+
+export interface AuctionSectorHistoryPoint {
+  trade_date: string;
+  mmdd: string;
+  sector_score: number;
+  strong_cnt: number;
+  stock_count: number;
+  auc_net_wan: number;
+  avg_auc_chg: number;
+  avg_live_chg: number | null;
+  after_auc_premium: number | null;
+}
+
+export interface AuctionSectorHistoryPayload {
+  theme_code: string;
+  theme_name: string;
+  days: number;
+  series: AuctionSectorHistoryPoint[];
 }

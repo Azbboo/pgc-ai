@@ -1635,6 +1635,12 @@ export interface paths {
       response: components["schemas"]["AnnouncementReadResponse"];
     };
   };
+  "/api/v1/auction/dates": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
   "/api/v1/auction/matrix": {
     get: {
       requestBody: never;
@@ -1650,6 +1656,18 @@ export interface paths {
   "/api/v1/auction/run": {
     post: {
       requestBody: components["schemas"]["AuctionRunRequest"];
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/auction/sector-history/{theme_code}": {
+    get: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/auction/stock-history/{symbol}": {
+    get: {
+      requestBody: never;
       response: Record<string, unknown>;
     };
   };

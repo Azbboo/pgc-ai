@@ -261,7 +261,7 @@ def fetch_auction_tick_evolution(
     sym = symbol.strip().upper()
     code6 = sym.split(".")[0]
     td = _compact_td(trade_date)
-    cache_key = f"pgc:meoz:aucdetail:{sym}:{td}"
+    cache_key = f"pgc:meoz:aucdetail:v2:{sym}:{td}"
     rt = get_redis_runtime(cfg)
     cached = rt.get_json(cache_key)
     if isinstance(cached, list):
@@ -275,13 +275,29 @@ def fetch_auction_tick_evolution(
     )
     ticks: list[dict[str, Any]] = []
     if ok and rows:
-        for r in rows[:120]:
+        for r in rows[:150]:
+            t_str = str(r.get("time") or r.get("trade_time") or "")[-8:]
+            if not t_str:
+                continue
+            price_val = round(safe_float(r.get("m_price") or r.get("price") or r.get("match_price"), 0.0), 3)
+            pct_val = round(safe_float(r.get("auc_pct_chg") or r.get("pct_chg"), 0.0), 2)
+            vol_val = int(safe_float(r.get("auc_vol") or r.get("vol") or r.get("volume") or r.get("match_vol"), 0))
+            amt_val = round(safe_float(r.get("auc_amt") or r.get("amount"), 0.0), 1)
+            um_vol = int(safe_float(r.get("um_vol") or r.get("unmatched_vol") or r.get("bid_vol") or 0, 0))
+            um_side = str(r.get("um_side") or "").strip().lower()
+            if um_side not in ("b", "s"):
+                um_side = "b" if um_vol > 0 else ""
             ticks.append(
                 {
-                    "time": str(r.get("time") or r.get("trade_time") or "")[-8:],
-                    "price": round(safe_float(r.get("price") or r.get("match_price"), 0.0), 3),
-                    "vol": int(safe_float(r.get("vol") or r.get("volume") or r.get("match_vol"), 0)),
-                    "unmatched_vol": int(safe_float(r.get("unmatched_vol") or r.get("bid_vol") or 0, 0)),
+                    "time": t_str,
+                    "price": price_val,
+                    "m_price": price_val,
+                    "auc_pct_chg": pct_val,
+                    "vol": vol_val,
+                    "auc_amt_wan": round(amt_val / 1e4, 1),
+                    "unmatched_vol": um_vol,
+                    "um_side": um_side,
+                    "auc_to_pre_vol_pct": round(safe_float(r.get("auc_to_pre_vol_pct"), 0.0), 2),
                 }
             )
     if ticks:

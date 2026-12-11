@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -562,48 +563,120 @@ def recompute_theme_daily_flow_indicators(
 
 
 def hydrate_theme_kpl_members(db: DuckDBClient, adapter: MeoZAdapter, latest_td: str) -> int:
-    """Snapshot KPL theme -> member symbols for latest_td (history-immutable)."""
+    """Snapshot theme -> member symbols for latest_td (history-immutable).
+
+    Prioritizes `theme_members_cache` x `theme_daily_flow` (280+ concept themes already synced)
+    and falls back to `thememembers_jx` / parameter-free `theme_lib_kp` so MeoZ 422 on
+    `theme_lib_kp(tradedate=...)` never leaves `theme_kpl_members` empty.
+    """
     if getattr(db, "read_only", False) or not latest_td:
         return 0
     existing = int(db.fetch_scalar("SELECT COUNT(*) FROM theme_kpl_members WHERE trade_date = ?", [latest_td]) or 0)
     if existing > 0:
         return existing
-    try:
-        lib_rows = adapter.fetch_theme_lib_kp(latest_td, task_id="wide-kpl-lib")
-    except MeoZError:
-        lib_rows = []
-    if not lib_rows:
-        return 0
+
     d_obj = date.fromisoformat(latest_td)
     batch: list[tuple[Any, ...]] = []
-    # Check if theme_lib_kp already embeds symbols/stocks, otherwise fetch top themes' detail
-    themes_needing_detail: list[tuple[str, str]] = []
-    for lr in lib_rows:
-        tcode = str(lr.get("theme_code") or lr.get("code") or lr.get("id") or "").strip()
-        tname = str(lr.get("theme_name") or lr.get("name") or tcode).strip()
-        if not tcode:
-            continue
-        embedded = lr.get("symbols") or lr.get("stocks") or []
-        if isinstance(embedded, list) and embedded:
-            for item in embedded:
-                raw_sym = item.get("symbol") if isinstance(item, dict) else item
-                sym = normalize_symbol(str(raw_sym or ""))
-                if sym:
-                    batch.append((d_obj, tcode, sym, tname[:120], "kpl"))
-        else:
-            themes_needing_detail.append((tcode, tname))
-    if not batch and themes_needing_detail:
+    seen: set[tuple[str, str]] = set()
+
+    # Build symbol suffix map from stock_directory for exact 920/SH/SZ normalization
+    dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS symbol FROM stock_directory")
+    code_to_sym = {str(r["symbol"]).split(".")[0]: str(r["symbol"]) for r in dir_rows if r.get("symbol")}
+    name_rows = db.fetchall_dicts(
+        "SELECT theme_code, theme_name FROM theme_daily_flow WHERE theme_name IS NOT NULL AND theme_name != '' ORDER BY trade_date DESC"
+    )
+    theme_name_map: dict[str, str] = {}
+    for nr in name_rows:
+        tc = str(nr.get("theme_code") or "").strip()
+        if tc and tc not in theme_name_map:
+            theme_name_map[tc] = str(nr["theme_name"]).strip()
+
+    # Source 1: local theme_members_cache (latest <= latest_td, strictly zero-lookahead)
+    cache_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_members_cache WHERE trade_date <= ?", [latest_td])
+    if cache_td:
+        tmc_rows = db.fetchall_dicts(
+            "SELECT theme_symbol, symbols_json FROM theme_members_cache WHERE trade_date = ?",
+            [str(cache_td)[:10]],
+        )
+        for tr in tmc_rows:
+            tcode = str(tr.get("theme_symbol") or "").strip()
+            tname = theme_name_map.get(tcode, "")
+            if not tcode or not tname:
+                continue
+            try:
+                raw_syms = json.loads(str(tr.get("symbols_json") or "[]"))
+            except Exception:
+                raw_syms = []
+            for raw_sym in raw_syms:
+                code6 = str(raw_sym or "").strip().upper().split(".")[0]
+                sym = code_to_sym.get(code6) or normalize_symbol(str(raw_sym or ""))
+                if sym and (tcode, sym) not in seen:
+                    seen.add((tcode, sym))
+                    batch.append((d_obj, tcode, sym, tname[:120], "jx_cache"))
+
+    # Source 2: live thememembers_jx fallback (try latest_td then prev trading day)
+    if not batch:
+        prev_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot WHERE trade_date < ?", [latest_td])
+        for cand_td in [latest_td, str(prev_td)[:10] if prev_td else ""]:
+            if not cand_td:
+                continue
+            try:
+                jx_rows = adapter.fetch_thememembers_jx(cand_td, task_id="wide-jx-members")
+            except MeoZError:
+                jx_rows = []
+            if not jx_rows:
+                continue
+            for jr in jx_rows:
+                tcode = str(jr.get("theme_symbol") or jr.get("theme_code") or "").strip()
+                tname = str(jr.get("theme_name") or theme_name_map.get(tcode) or tcode).strip()
+                if not tcode:
+                    continue
+                for raw_sym in jr.get("symbols") or jr.get("stocks") or []:
+                    s_raw = raw_sym.get("symbol") if isinstance(raw_sym, dict) else raw_sym
+                    code6 = str(s_raw or "").strip().upper().split(".")[0]
+                    sym = code_to_sym.get(code6) or normalize_symbol(str(s_raw or ""))
+                    if sym and (tcode, sym) not in seen:
+                        seen.add((tcode, sym))
+                        batch.append((d_obj, tcode, sym, tname[:120], "jx"))
+            if batch:
+                break
+
+    # Source 3: parameter-free theme_lib_kp fallback (for offline/mocked KPL environments)
+    if not batch:
         try:
-            detail_rows = adapter.fetch_theme_lib_detail_kp(trade_date=latest_td, task_id="wide-kpl-detail")
-            name_by_code = dict(themes_needing_detail)
-            for dr in detail_rows:
-                tcode = str(dr.get("theme_code") or dr.get("code") or dr.get("plate_code") or "").strip()
-                sym = normalize_symbol(str(dr.get("symbol") or dr.get("stock_code") or ""))
-                if tcode and sym:
-                    tname = str(dr.get("theme_name") or name_by_code.get(tcode) or tcode).strip()
-                    batch.append((d_obj, tcode, sym, tname[:120], "kpl"))
+            lib_rows = adapter.fetch_theme_lib_kp(None, task_id="wide-kpl-lib")
         except MeoZError:
-            pass
+            lib_rows = []
+        themes_needing_detail: list[tuple[str, str]] = []
+        for lr in lib_rows:
+            tcode = str(lr.get("theme_code") or lr.get("theme_id") or lr.get("code") or lr.get("id") or "").strip()
+            tname = str(lr.get("theme_name") or lr.get("name") or tcode).strip()
+            if not tcode:
+                continue
+            embedded = lr.get("symbols") or lr.get("stocks") or []
+            if isinstance(embedded, list) and embedded:
+                for item in embedded:
+                    raw_sym = item.get("symbol") if isinstance(item, dict) else item
+                    sym = normalize_symbol(str(raw_sym or ""))
+                    if sym and (tcode, sym) not in seen:
+                        seen.add((tcode, sym))
+                        batch.append((d_obj, tcode, sym, tname[:120], "kpl"))
+            else:
+                themes_needing_detail.append((tcode, tname))
+        if not batch and themes_needing_detail:
+            try:
+                detail_rows = adapter.fetch_theme_lib_detail_kp(trade_date=latest_td, task_id="wide-kpl-detail")
+                name_by_code = dict(themes_needing_detail)
+                for dr in detail_rows:
+                    tcode = str(dr.get("theme_code") or dr.get("code") or dr.get("plate_code") or "").strip()
+                    sym = normalize_symbol(str(dr.get("symbol") or dr.get("stock_code") or ""))
+                    if tcode and sym and (tcode, sym) not in seen:
+                        seen.add((tcode, sym))
+                        tname = str(dr.get("theme_name") or name_by_code.get(tcode) or tcode).strip()
+                        batch.append((d_obj, tcode, sym, tname[:120], "kpl"))
+            except MeoZError:
+                pass
+
     if batch:
         db.executemany(
             """

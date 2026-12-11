@@ -32,6 +32,7 @@ from app.config import Settings, get_settings  # noqa: E402
 from app.connectors.sync_meoz_daily import sync_rolling_20d_from_meoz  # noqa: E402
 from app.domains.auction import (  # noqa: E402
     backfill_cold_start_outcomes,
+    backfill_theme_auction_daily,
     recompute_calibration_bands,
     run_0925_auction_pipeline,
     settle_auction_outcomes,
@@ -162,6 +163,7 @@ def _handle_worker_command(
                 samples=int(cmd.get("samples") or 3),
             )
         elif action == "auction_backfill":
+            backfill_theme_auction_daily(db, max_days=int(cmd.get("days") or 60))
             backfill_cold_start_outcomes(db, max_days=int(cmd.get("days") or 120))
             settle_auction_outcomes(db)
             recompute_calibration_bands(db)

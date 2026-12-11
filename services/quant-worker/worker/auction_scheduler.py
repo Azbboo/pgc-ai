@@ -10,6 +10,7 @@ from typing import Any
 from app.config import Settings, get_settings
 from app.domains.auction import (
     backfill_cold_start_outcomes,
+    backfill_theme_auction_daily,
     capture_0920_fd_frame,
     recompute_calibration_bands,
     run_0925_auction_pipeline,
@@ -120,11 +121,46 @@ class CallAuctionScheduler:
         return {"trade_date": td_iso, "hhmmss": hhmmss, "actions": actions}
 
     def _loop(self) -> None:
-        # Cold-start case backfill on worker startup (safe & idempotent)
+        # Cold-start case & 60d historical sector auction strength backfill (safe & idempotent)
+        try:
+            sec_bf = backfill_theme_auction_daily(self.db, max_days=60)
+            if int(sec_bf.get("backfilled_days") or 0) > 0 and self.publish_path:
+                publish_duckdb_snapshot(self.db, self.publish_path)
+                logger.info("Backfilled historical theme_auction_daily: %s", sec_bf)
+        except Exception as exc:
+            logger.warning("Historical theme_auction_daily backfill skipped: %s", exc)
         try:
             backfill_cold_start_outcomes(self.db, max_days=120)
         except Exception as exc:
             logger.warning("Cold-start auction outcome backfill skipped: %s", exc)
+        # Catch up today's 09:25 freeze if worker restarted after 09:25:15 and today has 0 frozen rows
+        try:
+            now0 = _cst_now()
+            if now0.weekday() < 5 and now0.strftime("%H:%M:%S") >= "09:25:15":
+                td_iso = now0.date().isoformat()
+                cnt = int(
+                    self.db.fetch_scalar(
+                        "SELECT COUNT(*) FROM auction_candidates_daily WHERE trade_date = ? AND is_frozen = TRUE",
+                        [td_iso],
+                    )
+                    or 0
+                )
+                if cnt == 0:
+                    self._done_by_day.setdefault(td_iso, set()).add("FREEZE_0925")
+                    self._run_with_lock(
+                        "FREEZE_0925",
+                        td_iso,
+                        lambda: run_0925_auction_pipeline(
+                            self.db,
+                            self.settings,
+                            trade_date=td_iso,
+                            is_frozen=True,
+                            run_dual_ai=True,
+                            samples=3,
+                        ),
+                    )
+        except Exception as exc:
+            logger.warning("Startup 09:25 auction catch-up skipped: %s", exc)
         while not self._stop.is_set():
             now = _cst_now()
             try:

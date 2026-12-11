@@ -21,6 +21,7 @@ def compute_sector_strength_v3(
     *,
     is_live_today: bool = False,
     live_fallback_members: list[dict[str, Any]] | None = None,
+    burst_themes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compute KPL sector strength v3 (10~20) + per-theme peer ranks.
 
@@ -144,17 +145,30 @@ def compute_sector_strength_v3(
             "sector_score": 10,
             "is_emerging_small": False,
             "is_fake_strong": False,
+            "is_burst_anomaly": False,
+            "burst_ratio": 0.0,
         }
         pre_list.append(rec)
         if n >= 15:
             main_rank_pool.append(rec)
 
+    pool_has_net = any(x["has_net_data"] for x in main_rank_pool)
     net_vals = [x["auc_net"] for x in main_rank_pool]
     bs_vals = [x["bs_ratio"] for x in main_rank_pool]
     s5r_vals = [x["strong_ratio"] for x in main_rank_pool]
     s5_vals = [float(x["strong_cnt"]) for x in main_rank_pool]
     vr_vals = [x["avg_vr"] for x in main_rank_pool]
     chg_vals = [x["avg_chg"] for x in main_rank_pool]
+
+    burst_by_key: dict[str, dict[str, Any]] = {}
+    for bt in burst_themes or []:
+        bcode = str(bt.get("theme_symbol") or bt.get("theme_code") or "").strip()
+        bname = str(bt.get("theme_name") or "").strip()
+        if bcode:
+            burst_by_key[bcode] = bt
+            burst_by_key[f"{bcode}k"] = bt
+        if bname:
+            burst_by_key[bname] = bt
 
     theme_scores: dict[str, dict[str, Any]] = {}
     for rec in pre_list:
@@ -166,21 +180,32 @@ def compute_sector_strength_v3(
 
         if n < 15:
             # Emerging small-sample fast-track: 5 <= n < 15
-            if s5 >= 2 and s5_ratio >= 0.25 and net > 0 and out_ratio < 0.45:
-                raw_small = round(10.0 + min(4.0, s5_ratio * 10.0) + min(4.0, net / 5e7))
+            net_ok = (net > 0 and out_ratio < 0.45) if rec["has_net_data"] else (rec["avg_chg"] >= 1.8)
+            if s5 >= 2 and s5_ratio >= 0.25 and net_ok:
+                net_bonus = min(4.0, net / 5e7) if rec["has_net_data"] else min(3.0, max(0.0, rec["avg_chg"] * 0.6))
+                raw_small = round(10.0 + min(4.0, s5_ratio * 10.0) + net_bonus)
                 rec["sector_score"] = max(12, min(18, int(raw_small)))
                 rec["is_emerging_small"] = True
             else:
                 rec["sector_score"] = 10
         else:
-            pct_score = (
-                0.30 * _strict_percentile(net_vals, net)
-                + 0.20 * _strict_percentile(bs_vals, rec["bs_ratio"])
-                + 0.15 * _strict_percentile(s5r_vals, s5_ratio)
-                + 0.15 * _strict_percentile(s5_vals, float(s5))
-                + 0.10 * _strict_percentile(vr_vals, rec["avg_vr"])
-                + 0.10 * _strict_percentile(chg_vals, rec["avg_chg"])
-            )
+            if pool_has_net:
+                pct_score = (
+                    0.30 * _strict_percentile(net_vals, net)
+                    + 0.20 * _strict_percentile(bs_vals, rec["bs_ratio"])
+                    + 0.15 * _strict_percentile(s5r_vals, s5_ratio)
+                    + 0.15 * _strict_percentile(s5_vals, float(s5))
+                    + 0.10 * _strict_percentile(vr_vals, rec["avg_vr"])
+                    + 0.10 * _strict_percentile(chg_vals, rec["avg_chg"])
+                )
+            else:
+                # Historical days without auc_net: renormalize across breadth, surge & volume ratio
+                pct_score = (
+                    0.30 * _strict_percentile(s5r_vals, s5_ratio)
+                    + 0.30 * _strict_percentile(s5_vals, float(s5))
+                    + 0.20 * _strict_percentile(vr_vals, rec["avg_vr"])
+                    + 0.20 * _strict_percentile(chg_vals, rec["avg_chg"])
+                )
             score = max(10, min(20, round(pct_score * 20.0)))
             if s5 == 0:
                 score = 10
@@ -191,11 +216,22 @@ def compute_sector_strength_v3(
                 rec["is_fake_strong"] = True
             rec["sector_score"] = int(score)
 
+        bt = burst_by_key.get(rec["theme_code"]) or burst_by_key.get(rec["theme_name"])
+        if bt:
+            burst_val = round(safe_float(bt.get("bid_volume_burst"), 0.0), 2)
+            rec["is_burst_anomaly"] = True
+            rec["burst_ratio"] = burst_val
+            if not rec["has_net_data"] and safe_float(bt.get("main_net_amount"), 0.0) != 0.0:
+                rec["auc_net"] = round(safe_float(bt.get("main_net_amount"), 0.0), 2)
+            if not rec["is_fake_strong"]:
+                boost = 2 if burst_val >= 3.0 else 1
+                rec["sector_score"] = min(20, max(14, int(rec["sector_score"]) + boost))
+
         theme_scores[rec["theme_code"]] = rec
 
     ranked_themes = sorted(
         theme_scores.values(),
-        key=lambda x: (-int(x["sector_score"]), -float(x["auc_net"]), -int(x["strong_cnt"])),
+        key=lambda x: (-int(x["sector_score"]), -int(bool(x.get("is_burst_anomaly"))), -float(x["auc_net"]), -int(x["strong_cnt"])),
     )
     return {
         "themes": ranked_themes,

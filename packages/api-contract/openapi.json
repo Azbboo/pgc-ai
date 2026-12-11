@@ -11794,9 +11794,57 @@
         ]
       }
     },
+    "/api/v1/auction/dates": {
+      "get": {
+        "description": "Available historical 09:25 call-auction trading dates for replay calendar.",
+        "operationId": "auction_dates_api_v1_auction_dates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 120,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Auction Dates Api V1 Auction Dates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auction Dates",
+        "tags": [
+          "auction"
+        ]
+      }
+    },
     "/api/v1/auction/matrix": {
       "get": {
-        "description": "Unified 09:25 call-auction sector board, 4-strategy matrix & dual-channel scores.",
+        "description": "Unified 09:25 call-auction sector board, 4-strategy matrix, live gain overlay & sector leads.",
         "operationId": "auction_matrix_api_v1_auction_matrix_get",
         "parameters": [
           {
@@ -11825,6 +11873,23 @@
               "maxLength": 32,
               "title": "Strategy",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sector",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sector"
             }
           },
           {
@@ -11918,7 +11983,7 @@
     },
     "/api/v1/auction/run": {
       "post": {
-        "description": "Admin RBAC: Manually trigger 09:25 call-auction pipeline & dual-channel scoring.",
+        "description": "Admin RBAC: Manually trigger 09:25 call-auction pipeline (offloads to worker when read-only).",
         "operationId": "admin_run_auction_pipeline_api_v1_auction_run_post",
         "requestBody": {
           "content": {
@@ -11960,6 +12025,154 @@
           }
         ],
         "summary": "Admin Run Auction Pipeline",
+        "tags": [
+          "auction"
+        ]
+      }
+    },
+    "/api/v1/auction/sector-history/{theme_code}": {
+      "get": {
+        "description": "N-day concept sector auction strength, strong count, net amount & post-auction premium.",
+        "operationId": "auction_sector_history_api_v1_auction_sector_history__theme_code__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "theme_code",
+            "required": true,
+            "schema": {
+              "title": "Theme Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 30,
+              "minimum": 3,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Auction Sector History Api V1 Auction Sector History  Theme Code  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auction Sector History",
+        "tags": [
+          "auction"
+        ]
+      }
+    },
+    "/api/v1/auction/stock-history/{symbol}": {
+      "get": {
+        "description": "Dual-dimension stock auction history: micro 09:15-09:25 ticks + macro N-day evolution.",
+        "operationId": "auction_stock_history_api_v1_auction_stock_history__symbol__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 30,
+              "minimum": 3,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Auction Stock History Api V1 Auction Stock History  Symbol  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auction Stock History",
         "tags": [
           "auction"
         ]

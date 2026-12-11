@@ -7,13 +7,16 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.domains.auction.calibration_service import get_latest_calibration_map
+from app.domains.auction.live_overlay_service import enrich_live_intraday_overlay
 from app.domains.auction.pipeline_service import (
     _cst_now,
     _resolve_target_trade_date,
     run_matrix_computation,
 )
+from app.domains.auction.sector_members_helper import load_theme_members_for_date
 from app.domains.market.directory_service import normalize_symbol
 from app.domains.market.emotion_service import get_latest_market_emotion
+from app.engines.call_auction import compute_sector_strength_v3
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -48,6 +51,8 @@ def _format_matrix_response(
     phase: str,
     phase_label: str,
     is_frozen: bool,
+    is_historical_replay: bool,
+    active_sector_filter: str | None,
     emo: dict[str, Any],
     themes: list[dict[str, Any]],
     candidates: list[dict[str, Any]],
@@ -59,11 +64,14 @@ def _format_matrix_response(
     for sid in _STRATEGY_META:
         counts[sid] = sum(1 for c in candidates if sid in (c.get("strategy_tags") or []))
 
-    filtered = (
-        [c for c in candidates if strategy in (c.get("strategy_tags") or [])]
-        if (strategy and strategy != "all")
-        else candidates
-    )
+    if strategy and strategy != "all":
+        filtered = [
+            c
+            for c in candidates
+            if strategy in (c.get("strategy_tags") or []) or bool(c.get("is_sector_supplement"))
+        ]
+    else:
+        filtered = candidates
 
     nuke_rows = db.fetchall_dicts(
         "SELECT UPPER(symbol) AS symbol, name, auc_pct_chg, auc_amt FROM daily_auction WHERE trade_date = ? AND kp_nuke_flag = TRUE ORDER BY auc_pct_chg ASC LIMIT 8",
@@ -80,9 +88,11 @@ def _format_matrix_response(
         "phase": phase,
         "phase_label": phase_label,
         "is_frozen": is_frozen,
+        "is_historical_replay": is_historical_replay,
+        "active_sector_filter": active_sector_filter or "",
         "engine_mode": engine_mode,
         "emotion": emo,
-        "sector_board": themes[:12],
+        "sector_board": themes[:15],
         "nuclear_warnings": [
             {
                 "symbol": str(r["symbol"]),
@@ -119,14 +129,18 @@ def get_auction_matrix_payload(
     *,
     trade_date: str | None = None,
     strategy: str = "all",
+    sector: str | None = None,
     include_preview: bool = True,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Serve unified 09:25 call-auction matrix (frozen DB first, 15s live preview during 09:20~09:25)."""
+    """Serve unified 09:25 call-auction matrix with live post-auction gain overlay & fast Redis cache."""
     cfg = settings or get_settings()
     td = _resolve_target_trade_date(db, cfg, trade_date)
-    phase, phase_label = _current_auction_phase()
+    today_iso = _cst_now().date().isoformat()
+    is_live_today = td == today_iso
+    phase, phase_label = _current_auction_phase() if is_live_today else ("AFTER_MARKET", f"历史复盘 · {td} 竞价与当日兑现")
     emo = get_latest_market_emotion(db, trade_date=td)
+    rt = get_redis_runtime(cfg)
 
     cand_rows = db.fetchall_dicts(
         "SELECT * FROM auction_candidates_daily WHERE trade_date = ? ORDER BY dual_ai_prob DESC, hunter_score DESC",
@@ -134,23 +148,36 @@ def get_auction_matrix_payload(
     )
     is_frozen = any(bool(r.get("is_frozen")) for r in cand_rows)
 
-    if not is_frozen and include_preview and phase == "PREVIEW_0920_0925" and cfg.has_meoz_api_key():
-        preview = get_redis_runtime(cfg).single_flight(
+    if is_live_today and not is_frozen and include_preview and phase == "PREVIEW_0920_0925" and cfg.has_meoz_api_key():
+        preview = rt.single_flight(
             f"pgc:auction:preview:{td}",
-            lambda: run_matrix_computation(db, cfg, td, is_frozen=False, run_dual_ai=False, samples=1),
+            lambda: run_matrix_computation(db, cfg, td, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=True),
             ttl_seconds=15.0,
-            cache_predicate=lambda v: bool(isinstance(v, dict) and v.get("candidates")),
+            cache_predicate=lambda v: bool(isinstance(v, dict) and (v.get("candidates") or v.get("themes"))),
         )
-        if isinstance(preview, dict) and preview.get("candidates"):
+        if isinstance(preview, dict) and (preview.get("candidates") or preview.get("themes")):
+            c_out, s_out, b_out = enrich_live_intraday_overlay(
+                db,
+                cfg,
+                td,
+                candidates=preview.get("candidates") or [],
+                sectors=preview.get("themes") or [],
+                bellwethers=preview.get("bellwethers") or [],
+                is_live_today=True,
+                phase=phase,
+                sector_filter=sector,
+            )
             return _format_matrix_response(
                 td=td,
                 phase=phase,
                 phase_label=phase_label,
                 is_frozen=False,
+                is_historical_replay=False,
+                active_sector_filter=sector,
                 emo=emo,
-                themes=preview.get("themes") or [],
-                candidates=preview.get("candidates") or [],
-                bellwethers=preview.get("bellwethers") or [],
+                themes=s_out,
+                candidates=c_out,
+                bellwethers=b_out,
                 strategy=strategy,
                 db=db,
             )
@@ -163,19 +190,44 @@ def get_auction_matrix_payload(
     trace_map = {str(r["symbol"]).upper(): r for r in db.fetchall_dicts("SELECT * FROM auction_ai_score_traces WHERE trade_date = ?", [td])}
 
     if not cand_rows and auc_map:
-        computed = run_matrix_computation(db, cfg, td, is_frozen=False, run_dual_ai=False, samples=1)
+        # Pure local DuckDB fast computation (zero remote network roundtrips) cached in Redis
+        computed = rt.single_flight(
+            f"pgc:auction:localmtx:v2:{td}",
+            lambda: run_matrix_computation(db, cfg, td, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=False),
+            ttl_seconds=60.0 if is_live_today else 600.0,
+            cache_predicate=lambda v: bool(isinstance(v, dict) and (v.get("candidates") or v.get("themes"))),
+        )
+        comp_dict = computed if isinstance(computed, dict) else {}
+        c_out, s_out, b_out = enrich_live_intraday_overlay(
+            db,
+            cfg,
+            td,
+            candidates=comp_dict.get("candidates") or [],
+            sectors=(comp_dict.get("themes") or themes),
+            bellwethers=comp_dict.get("bellwethers") or [],
+            is_live_today=is_live_today,
+            phase=phase,
+            sector_filter=sector,
+        )
         return _format_matrix_response(
             td=td,
             phase=phase,
             phase_label=phase_label,
             is_frozen=False,
+            is_historical_replay=not is_live_today,
+            active_sector_filter=sector,
             emo=emo,
-            themes=computed.get("themes") or themes,
-            candidates=computed.get("candidates") or [],
-            bellwethers=computed.get("bellwethers") or [],
+            themes=s_out,
+            candidates=c_out,
+            bellwethers=b_out,
             strategy=strategy,
             db=db,
         )
+
+    if not themes and auc_map:
+        members = load_theme_members_for_date(db, td)
+        if members:
+            themes = compute_sector_strength_v3(list(auc_map.values()), members, is_live_today=False).get("themes") or []
 
     candidates: list[dict[str, Any]] = []
     bellwethers: list[dict[str, Any]] = []
@@ -235,15 +287,28 @@ def get_auction_matrix_payload(
         else:
             candidates.append(row_out)
 
+    c_out, s_out, b_out = enrich_live_intraday_overlay(
+        db,
+        cfg,
+        td,
+        candidates=candidates,
+        sectors=themes,
+        bellwethers=bellwethers,
+        is_live_today=is_live_today,
+        phase=phase,
+        sector_filter=sector,
+    )
     return _format_matrix_response(
         td=td,
         phase=phase,
         phase_label=phase_label,
         is_frozen=is_frozen,
+        is_historical_replay=not is_live_today,
+        active_sector_filter=sector,
         emo=emo,
-        themes=themes,
-        candidates=candidates,
-        bellwethers=bellwethers,
+        themes=s_out,
+        candidates=c_out,
+        bellwethers=b_out,
         strategy=strategy,
         db=db,
     )
