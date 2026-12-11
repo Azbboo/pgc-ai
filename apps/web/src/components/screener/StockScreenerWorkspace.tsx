@@ -83,7 +83,24 @@ export function StockScreenerWorkspace() {
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [poolCollapsed, setPoolCollapsed] = useState(false);
+  const preEvoPoolCollapsedRef = useRef<boolean | null>(null);
   const [playbookOpen, setPlaybookOpen] = useState(false);
+
+  const handleModeChange = useCallback(
+    (nextMode: ScreenerWorkspaceMode) => {
+      if (nextMode === "evolution" && mode !== "evolution") {
+        preEvoPoolCollapsedRef.current = poolCollapsed;
+        setPoolCollapsed(true);
+      } else if (mode === "evolution" && nextMode !== "evolution") {
+        if (preEvoPoolCollapsedRef.current !== null) {
+          setPoolCollapsed(preEvoPoolCollapsedRef.current);
+          preEvoPoolCollapsedRef.current = null;
+        }
+      }
+      setMode(nextMode);
+    },
+    [mode, poolCollapsed]
+  );
 
   const [selectionId, setSelectionId] = useState<StrategyArenaSelectionId>("r08_weak_to_strong");
   const [arena, setArena] = useState<StrategyArenaPayload | null>(null);
@@ -428,7 +445,7 @@ export function StockScreenerWorkspace() {
           className="bg-panel px-4"
           ariaLabel="选股工作台模式"
           activeKey={mode}
-          onChange={setMode}
+          onChange={handleModeChange}
           items={[
             {
               key: "auction",
@@ -548,6 +565,8 @@ export function StockScreenerWorkspace() {
         ) : mode === "evolution" ? (
           <StrategyEvolutionPanel
             initialFocusStrategy={evolutionFocusStrategy}
+            currentEmotionStage={arena?.emotion?.stage_key ?? null}
+            arenaStrategies={arena?.strategies}
             onEvolutionChanged={() => {
               fetchArena();
               fetchPool();
@@ -581,7 +600,7 @@ export function StockScreenerWorkspace() {
                   onExpandNav={() => setNavCollapsed(false)}
                   onOpenMobileNav={() => setMobileNavOpen(true)}
                   onOpenPlaybook={() => setPlaybookOpen(true)}
-                  onGoEvolution={() => setMode("evolution")}
+                  onGoEvolution={() => handleModeChange("evolution")}
                   onBatchAdd={() => void handleAddToBattlePlan(selectedSyms)}
                 />
               )}
@@ -683,7 +702,7 @@ export function StockScreenerWorkspace() {
           arena={arena}
           activeSummary={activeStrategySummary}
           onClose={() => setPlaybookOpen(false)}
-          onGoEvolution={() => setMode("evolution")}
+          onGoEvolution={() => handleModeChange("evolution")}
         />
       )}
     </div>

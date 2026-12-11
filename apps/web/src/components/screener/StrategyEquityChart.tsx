@@ -17,6 +17,13 @@ import {
 import { getThemeColors } from "@/lib/themeColors";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { OpticTheme, StrategyPerformancePayload } from "@/types/terminal";
+import { selectCleanRaceSeries } from "./strategyEvolutionUtils";
+
+interface StrategyEquityChartProps {
+  data: StrategyPerformancePayload;
+  opticTheme: OpticTheme;
+  focusedStrategyId?: string | null;
+}
 
 Chart.register(
   CategoryScale,
@@ -31,18 +38,25 @@ Chart.register(
   Filler
 );
 
-interface StrategyEquityChartProps {
-  data: StrategyPerformancePayload;
-  opticTheme: OpticTheme;
-  focusedStrategyId?: string | null;
-}
+type SingleViewMode = "raw_vs_disc" | "daily_bar";
 
-/** One-Chart #1-B: Dual-Track 100万 Disciplined Portfolio Equity Race vs Unconstrained & Market Benchmarks. */
-export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: StrategyEquityChartProps) {
+/** Clean Dual-Track 100万 Disciplined Portfolio Equity Chart (Top 3 Race in Overview, 3-Line Focus in Single Strategy). */
+export function StrategyEquityChart({
+  data,
+  opticTheme,
+  focusedStrategyId,
+}: StrategyEquityChartProps) {
   const colorScheme = useTerminalStore((s) => s.colorScheme);
-  const [mode, setMode] = useState<"disc" | "raw_vs_disc" | "daily_bar">("disc");
+  const [singleMode, setSingleMode] = useState<SingleViewMode>("raw_vs_disc");
+  const [showAllRace, setShowAllRace] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
+
+  const isSingleFocus = Boolean(focusedStrategyId);
+  const activeStrategyTotal = useMemo(
+    () => data.equity_series.filter((s) => s.status === "ACTIVE").length,
+    [data.equity_series]
+  );
 
   const timeline = useMemo(() => {
     const dates = Array.from(
@@ -52,12 +66,24 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
   }, [data.equity_series]);
 
   const focusedSeries = useMemo(() => {
-    if (focusedStrategyId) {
-      const hit = data.equity_series.find((s) => s.strategy_id === focusedStrategyId && s.status === "ACTIVE");
-      if (hit) return hit;
-    }
-    return data.equity_series.find((s) => s.status === "ACTIVE") ?? data.equity_series[0] ?? null;
+    if (!focusedStrategyId) return null;
+    return (
+      data.equity_series.find(
+        (s) => s.strategy_id === focusedStrategyId && s.status === "ACTIVE"
+      ) ??
+      data.equity_series.find((s) => s.strategy_id === focusedStrategyId) ??
+      null
+    );
   }, [data.equity_series, focusedStrategyId]);
+
+  const raceSeries = useMemo(
+    () =>
+      selectCleanRaceSeries(data.equity_series, data.leaderboard, {
+        topN: 3,
+        showAll: showAllRace,
+      }),
+    [data.equity_series, data.leaderboard, showAllRace]
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -66,8 +92,16 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
     chartRef.current = null;
 
     const pal = getThemeColors(opticTheme, colorScheme);
-    const palette = [pal.up, pal.gold, pal.optic, pal.purple, pal.down, pal.upLight, "#a78bfa", pal.downLight];
-    const isLight = pal.isLight;
+    const palette = [
+      pal.up,
+      pal.gold,
+      pal.optic,
+      pal.purple,
+      pal.down,
+      pal.upLight,
+      "#a78bfa",
+      pal.downLight,
+    ];
     const gridCol = pal.grid;
     const textCol = pal.axisText;
     const tooltipStyle = {
@@ -87,18 +121,17 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
     const ctx2d = canvas.getContext("2d");
     const discGrad = ctx2d
       ? (() => {
-          const g = ctx2d.createLinearGradient(0, 0, 0, 220);
-          g.addColorStop(0, pal.upRgba(0.26));
-          g.addColorStop(0.75, pal.upRgba(0.04));
+          const g = ctx2d.createLinearGradient(0, 0, 0, 240);
+          g.addColorStop(0, pal.upRgba(0.22));
+          g.addColorStop(0.75, pal.upRgba(0.03));
           g.addColorStop(1, pal.upRgba(0.0));
           return g;
         })()
       : pal.upRgba(0.1);
     const labels = timeline.map((d) => d.slice(5));
-
     const benchMap = new Map(data.benchmark_curve.map((b) => [b.trade_date, b]));
 
-    if (mode === "daily_bar" && focusedSeries) {
+    if (isSingleFocus && focusedSeries && singleMode === "daily_bar") {
       const pMap = new Map(focusedSeries.points.map((p) => [p.trade_date, p]));
       const vals = timeline.map((td) => pMap.get(td)?.day_signal_pct ?? 0);
       chartRef.current = new Chart(canvas, {
@@ -107,7 +140,7 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
           labels,
           datasets: [
             {
-              label: `${focusedSeries.label} 每日精选次日收益(%)`,
+              label: `${focusedSeries.label} · 每日精选次日收益(%)`,
               data: vals,
               backgroundColor: vals.map((v) => (v >= 0 ? pal.upRgba(0.78) : pal.downRgba(0.78))),
               borderRadius: 3,
@@ -119,24 +152,32 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
           maintainAspectRatio: false,
           animation: false,
           plugins: {
-            legend: { labels: { color: textCol, font: { size: 10.5 } } },
+            legend: { position: "top", align: "start", labels: { color: textCol, boxWidth: 10, font: { size: 10.5 } } },
             tooltip: {
               ...tooltipStyle,
               callbacks: {
-                label: (ctx) => ` ${ctx.dataset.label}: ${Number(ctx.parsed.y ?? 0) >= 0 ? "+" : ""}${Number(ctx.parsed.y ?? 0).toFixed(2)}%`,
+                label: (ctx) =>
+                  ` ${ctx.dataset.label}: ${Number(ctx.parsed.y ?? 0) >= 0 ? "+" : ""}${Number(ctx.parsed.y ?? 0).toFixed(2)}%`,
               },
             },
           },
           scales: {
-            x: { grid: { display: false }, ticks: { color: textCol, maxTicksLimit: 10, font: { size: 9.5, family: "'JetBrains Mono', monospace" } } },
+            x: {
+              grid: { display: false },
+              ticks: { color: textCol, maxTicksLimit: 10, font: { size: 9.5, family: "'JetBrains Mono', monospace" } },
+            },
             y: {
               grid: { color: gridCol },
-              ticks: { color: textCol, font: { size: 9.5, family: "'JetBrains Mono', monospace" }, callback: (v) => `${v}%` },
+              ticks: {
+                color: textCol,
+                font: { size: 9.5, family: "'JetBrains Mono', monospace" },
+                callback: (v) => `${v}%`,
+              },
             },
           },
         },
       });
-    } else if (mode === "raw_vs_disc" && focusedSeries) {
+    } else if (isSingleFocus && focusedSeries) {
       const pMap = new Map(focusedSeries.points.map((p) => [p.trade_date, p]));
       let lastDisc = 0;
       let lastRaw = 0;
@@ -163,31 +204,31 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
           labels,
           datasets: [
             {
-              label: `${focusedSeries.label} · 100万情绪控仓版(%)`,
+              label: `${focusedSeries.label} · 情绪控仓版(%)`,
               data: discArr,
               borderColor: pal.up,
               backgroundColor: discGrad,
-              borderWidth: 2.4,
+              borderWidth: 2.3,
               fill: true,
               pointRadius: 0,
               pointHoverRadius: 4.5,
-              tension: 0.26,
+              tension: 0.25,
             },
             {
               label: `${focusedSeries.label} · 无风控满仓版(%)`,
               data: rawArr,
               borderColor: pal.gold,
-              borderWidth: 1.8,
+              borderWidth: 1.7,
               borderDash: [4, 3],
               pointRadius: 0,
               pointHoverRadius: 4,
-              tension: 0.25,
+              tension: 0.24,
             },
             {
               label: "上证基准(%)",
               data: shArr,
-              borderColor: "#94a3b8",
-              borderWidth: 1.4,
+              borderColor: pal.isLight ? "#64748b" : "#94a3b8",
+              borderWidth: 1.3,
               borderDash: [2, 2],
               pointRadius: 0,
               tension: 0.2,
@@ -200,26 +241,33 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
           animation: false,
           interaction: { mode: "index", intersect: false },
           plugins: {
-            legend: { position: "top", align: "start", labels: { color: textCol, boxWidth: 12, font: { size: 10.5 } } },
+            legend: { position: "top", align: "start", labels: { color: textCol, boxWidth: 10, font: { size: 10.5 } } },
             tooltip: {
               ...tooltipStyle,
               callbacks: {
-                label: (ctx) => ` ${ctx.dataset.label}: ${Number(ctx.parsed.y ?? 0) >= 0 ? "+" : ""}${Number(ctx.parsed.y ?? 0).toFixed(2)}%`,
+                label: (ctx) =>
+                  ` ${ctx.dataset.label}: ${Number(ctx.parsed.y ?? 0) >= 0 ? "+" : ""}${Number(ctx.parsed.y ?? 0).toFixed(2)}%`,
               },
             },
           },
           scales: {
-            x: { grid: { display: false }, ticks: { color: textCol, maxTicksLimit: 10, font: { size: 9.5, family: "'JetBrains Mono', monospace" } } },
+            x: {
+              grid: { display: false },
+              ticks: { color: textCol, maxTicksLimit: 10, font: { size: 9.5, family: "'JetBrains Mono', monospace" } },
+            },
             y: {
               grid: { color: gridCol },
-              ticks: { color: textCol, font: { size: 9.5, family: "'JetBrains Mono', monospace" }, callback: (v) => `${v}%` },
+              ticks: {
+                color: textCol,
+                font: { size: 9.5, family: "'JetBrains Mono', monospace" },
+                callback: (v) => `${v}%`,
+              },
             },
           },
         },
       });
     } else {
-      // Multi-strategy race: all ACTIVE + SHADOW strategies vs SH benchmark
-      const datasets = data.equity_series.map((ser, idx) => {
+      const datasets = raceSeries.map((ser, idx) => {
         const pMap = new Map(ser.points.map((p) => [p.trade_date, p]));
         let lastVal = 0;
         const vals = timeline.map((td) => {
@@ -227,13 +275,12 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
           if (hit) lastVal = hit.disc_return_pct;
           return lastVal;
         });
-        const isFocused = focusedStrategyId && ser.strategy_id === focusedStrategyId;
         const isShadow = ser.status === "SHADOW";
         return {
-          label: ser.label,
+          label: isShadow ? `${ser.label} (影子)` : ser.label,
           data: vals,
           borderColor: palette[idx % palette.length],
-          borderWidth: isFocused ? 2.8 : isShadow ? 1.8 : 1.7,
+          borderWidth: idx === 0 && !isShadow ? 2.4 : isShadow ? 1.7 : 1.8,
           borderDash: isShadow ? [5, 3] : [],
           pointRadius: 0,
           pointHoverRadius: 4,
@@ -250,8 +297,8 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
       datasets.push({
         label: "上证基准",
         data: shVals,
-        borderColor: isLight ? "#64748b" : "#94a3b8",
-        borderWidth: 1.4,
+        borderColor: pal.isLight ? "#64748b" : "#94a3b8",
+        borderWidth: 1.3,
         borderDash: [3, 3],
         pointRadius: 0,
         pointHoverRadius: 3.5,
@@ -267,19 +314,27 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
           animation: false,
           interaction: { mode: "index", intersect: false },
           plugins: {
-            legend: { position: "top", align: "start", labels: { color: textCol, boxWidth: 10, font: { size: 10 } } },
+            legend: { position: "top", align: "start", labels: { color: textCol, boxWidth: 10, font: { size: 10.5 } } },
             tooltip: {
               ...tooltipStyle,
               callbacks: {
-                label: (ctx) => ` ${ctx.dataset.label}: ${Number(ctx.parsed.y ?? 0) >= 0 ? "+" : ""}${Number(ctx.parsed.y ?? 0).toFixed(2)}%`,
+                label: (ctx) =>
+                  ` ${ctx.dataset.label}: ${Number(ctx.parsed.y ?? 0) >= 0 ? "+" : ""}${Number(ctx.parsed.y ?? 0).toFixed(2)}%`,
               },
             },
           },
           scales: {
-            x: { grid: { display: false }, ticks: { color: textCol, maxTicksLimit: 10, font: { size: 9.5, family: "'JetBrains Mono', monospace" } } },
+            x: {
+              grid: { display: false },
+              ticks: { color: textCol, maxTicksLimit: 10, font: { size: 9.5, family: "'JetBrains Mono', monospace" } },
+            },
             y: {
               grid: { color: gridCol },
-              ticks: { color: textCol, font: { size: 9.5, family: "'JetBrains Mono', monospace" }, callback: (v) => `${v}%` },
+              ticks: {
+                color: textCol,
+                font: { size: 9.5, family: "'JetBrains Mono', monospace" },
+                callback: (v) => `${v}%`,
+              },
             },
           },
         },
@@ -290,45 +345,70 @@ export function StrategyEquityChart({ data, opticTheme, focusedStrategyId }: Str
       chartRef.current?.destroy();
       chartRef.current = null;
     };
-  }, [data, timeline, mode, focusedStrategyId, focusedSeries, opticTheme, colorScheme]);
+  }, [data, timeline, isSingleFocus, focusedSeries, singleMode, raceSeries, opticTheme, colorScheme]);
 
   return (
     <div className="panel-card flex flex-col p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <div className="text-xs font-bold text-ink1">
-            双轨净值赛马图（100万纪律模拟仓 · 含情绪控仓与千二交易成本）
+            {isSingleFocus && focusedSeries
+              ? `${focusedSeries.label} · 100万模拟仓净值曲线`
+              : showAllRace
+                ? `全策略（${activeStrategyTotal}套）净值赛马`
+                : "Top 3 领跑策略净值赛马（100万情绪控仓模拟仓）"}
           </div>
           <div className="font-mono-num text-[10px] text-ink2">
-            实测区间：{data.start_date || "—"} 至 {data.end_date || "—"}（{data.window_days} 个交易日，虚线为影子策略 / 基准）
+            区间 {data.start_date || "—"} 至 {data.end_date || "—"} · 近 {data.window_days} 个交易日（含千二成本）
           </div>
         </div>
-        <div className="flex items-center gap-1 rounded-md bg-subtle p-0.5 text-[10.5px]">
-          <button
-            type="button"
-            onClick={() => setMode("disc")}
-            className={`rounded px-2 py-0.5 font-medium ${mode === "disc" ? "bg-panel text-ink1 font-semibold" : "text-ink2 hover:text-ink1"}`}
-          >
-            7策略赛马
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("raw_vs_disc")}
-            className={`rounded px-2 py-0.5 font-medium ${mode === "raw_vs_disc" ? "bg-panel text-ink1 font-semibold" : "text-ink2 hover:text-ink1"}`}
-          >
-            控仓vs满仓
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("daily_bar")}
-            className={`rounded px-2 py-0.5 font-medium ${mode === "daily_bar" ? "bg-panel text-ink1 font-semibold" : "text-ink2 hover:text-ink1"}`}
-          >
-            每日收益柱
-          </button>
-        </div>
+
+        {isSingleFocus ? (
+          <div className="flex items-center gap-0.5 rounded-md bg-subtle p-0.5 text-[10.5px]">
+            <button
+              type="button"
+              onClick={() => setSingleMode("raw_vs_disc")}
+              className={`rounded px-2 py-0.5 font-medium ${
+                singleMode === "raw_vs_disc" ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
+              }`}
+            >
+              控仓 vs 满仓
+            </button>
+            <button
+              type="button"
+              onClick={() => setSingleMode("daily_bar")}
+              className={`rounded px-2 py-0.5 font-medium ${
+                singleMode === "daily_bar" ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
+              }`}
+            >
+              每日收益柱
+            </button>
+          </div>
+        ) : activeStrategyTotal > 3 ? (
+          <div className="flex items-center gap-0.5 rounded-md bg-subtle p-0.5 text-[10.5px]">
+            <button
+              type="button"
+              onClick={() => setShowAllRace(false)}
+              className={`rounded px-2 py-0.5 font-medium ${
+                !showAllRace ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
+              }`}
+            >
+              领跑 Top 3
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAllRace(true)}
+              className={`rounded px-2 py-0.5 font-medium ${
+                showAllRace ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
+              }`}
+            >
+              全部 {activeStrategyTotal} 套
+            </button>
+          </div>
+        ) : null}
       </div>
 
-      <div className="relative h-[220px] w-full">
+      <div className="relative h-[220px] w-full sm:h-[250px]">
         {timeline.length > 0 ? (
           <canvas ref={canvasRef} />
         ) : (
