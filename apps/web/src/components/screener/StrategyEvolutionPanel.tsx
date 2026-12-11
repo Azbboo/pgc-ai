@@ -204,6 +204,22 @@ export function StrategyEvolutionPanel({
     }
   };
 
+  const handleRetireShadow = async (versionId: string) => {
+    if (!isAdmin) return;
+    setActingId(versionId);
+    try {
+      const res = await api.retireStrategyVersion(versionId, accessToken);
+      setEvo(res.evolution);
+      await loadAll();
+      onEvolutionChanged?.();
+      pushToast({ title: res.message, tone: "info" });
+    } catch (err) {
+      pushToast({ title: "淘汰影子版本失败", description: String(err), tone: "danger" });
+    } finally {
+      setActingId(null);
+    }
+  };
+
   const handleSelectStrategy = (sid: string) => {
     setFocusedStrategy(sid);
     if (sid === "ALL") {
@@ -425,6 +441,7 @@ export function StrategyEvolutionPanel({
                 onClearFocus={() => setFocusedStrategy("ALL")}
                 onProposalAction={handleProposalAction}
                 onRollback={handleRollback}
+                onRetireShadow={handleRetireShadow}
               />
             )
           )}

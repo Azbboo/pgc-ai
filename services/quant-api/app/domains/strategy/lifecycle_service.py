@@ -7,13 +7,18 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from app.config import Settings, get_settings
 from app.domains.strategy.repository import (
     _parse_json,
     _persist_version_picks_and_outcomes,
     list_strategy_versions,
     load_market_history_bundle,
 )
-from app.domains.strategy.verification_service import _ensure_arena_ready
+from app.domains.strategy.verification_service import (
+    _ensure_arena_ready,
+    compute_shadow_forward_eval,
+)
+from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -88,7 +93,7 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
             + f"选股进化助手已完成吃肉/吃面归因并生成 {pending_cnt} 项经历史 A/B 实测的升级提案，支持一键升级或先放进影子池跟测。"
         )
     else:
-        overall_brief = "暂未积累足够历史行情，请先点击「立即同步验真与进化」生成 6 策略验真账本。"
+        overall_brief = "暂未积累足够历史行情，请先点击「立即验真进化」生成全市场策略验真账本。"
 
     return {
         "latest_trade_date": latest_td,
@@ -119,7 +124,56 @@ def get_version_snapshot(db: DuckDBClient, version_id: str) -> dict[str, Any]:
     return dict(row) if row else {}
 
 
-def act_on_proposal(db: DuckDBClient, proposal_id: str, action: str) -> dict[str, Any]:
+def _rescan_or_enqueue_version(
+    db: DuckDBClient,
+    version_id: str,
+    *,
+    force_rescan: bool,
+    settings: Settings | None = None,
+) -> bool:
+    """Persist DuckDB picks synchronously if writable, or enqueue worker rescan in read-only mode.
+
+    Returns `True` when deferred to `quant-worker`.
+    """
+    if getattr(db, "read_only", False):
+        cfg = settings or get_settings()
+        get_redis_runtime(cfg).enqueue_worker_command(
+            "rescan_strategy_version",
+            {"version_id": version_id, "force_rescan": force_rescan},
+        )
+        return True
+    bundle = load_market_history_bundle(db)
+    versions = list_strategy_versions(db)
+    ver_obj = next((v for v in versions if v["version_id"] == version_id), None)
+    if ver_obj and bundle.dates:
+        res = _persist_version_picks_and_outcomes(db, bundle, ver_obj, force_rescan=force_rescan)
+        if ver_obj["status"] == "SHADOW":
+            act_obj = next(
+                (v for v in versions if v["strategy_id"] == ver_obj["strategy_id"] and v["status"] == "ACTIVE"),
+                None,
+            )
+            act_picks = (
+                _persist_version_picks_and_outcomes(db, bundle, act_obj, force_rescan=False)["picks"]
+                if act_obj
+                else []
+            )
+            fwd = compute_shadow_forward_eval(bundle, ver_obj, res["picks"], act_picks)
+            compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
+            compact["shadow_forward"] = fwd
+            db.execute(
+                "UPDATE strategy_versions SET summary_json = ? WHERE version_id = ?",
+                [json.dumps(compact, ensure_ascii=False), version_id],
+            )
+    return False
+
+
+def act_on_proposal(
+    db: DuckDBClient,
+    proposal_id: str,
+    action: str,
+    *,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
     """Handle user decision on an Agent proposal: adopt (promote active) | shadow (spawn shadow test) | dismiss."""
     row = db.fetchone_dict(
         "SELECT * FROM strategy_evolution_proposals WHERE proposal_id = ?",
@@ -135,10 +189,8 @@ def act_on_proposal(db: DuckDBClient, proposal_id: str, action: str) -> dict[str
     new_params = _parse_json(row.get("proposed_params_json"), {})
     title = str(row["title"])
     now = datetime.now(UTC).replace(tzinfo=None)
-    bundle = load_market_history_bundle(db)
 
     if action == "adopt":
-        # Archive current ACTIVE version for this strategy
         db.execute(
             "UPDATE strategy_versions SET status = 'ARCHIVED' WHERE strategy_id = ? AND status = 'ACTIVE'",
             [sid],
@@ -164,18 +216,36 @@ def act_on_proposal(db: DuckDBClient, proposal_id: str, action: str) -> dict[str
                 now,
             ],
         )
-        ver_obj = next((v for v in list_strategy_versions(db) if v["version_id"] == new_vid), None)
-        if ver_obj and bundle.dates:
-            _persist_version_picks_and_outcomes(db, bundle, ver_obj, force_rescan=True)
+        queued = _rescan_or_enqueue_version(db, new_vid, force_rescan=True, settings=settings)
         db.execute(
             "UPDATE strategy_evolution_proposals SET status = 'ADOPTED', resolved_at = ? WHERE proposal_id = ?",
             [now, proposal_id],
         )
-        return {"ok": True, "action": "adopt", "version_id": new_vid, "message": f"「{sname}」已升级至 {new_tag} 并生效"}
+        return {
+            "ok": True,
+            "action": "adopt",
+            "version_id": new_vid,
+            "queued_rescan": queued,
+            "message": f"「{sname}」已升级至 {new_tag} 并生效"
+            + ("（已通知后台重算历史净值）" if queued else ""),
+        }
 
     if action == "shadow":
         shadow_tag = f"{new_tag}-影"
         shadow_vid = f"{sid}@shadow-{uuid.uuid4().hex[:6]}"
+        init_summary = _parse_json(row.get("proposed_metrics_json"), {})
+        if isinstance(init_summary, dict):
+            init_summary = {
+                **init_summary,
+                "shadow_forward": {
+                    "started_at": now.date().isoformat(),
+                    "forward_days": 0,
+                    "target_days": 5,
+                    "forward_picks": 0,
+                    "verdict": "COLLECTING",
+                    "verdict_label": "前瞻观察中（0/5日 · 0笔）",
+                },
+            }
         db.execute(
             """
             INSERT INTO strategy_versions
@@ -190,19 +260,23 @@ def act_on_proposal(db: DuckDBClient, proposal_id: str, action: str) -> dict[str
                 shadow_tag,
                 base_vid,
                 json.dumps(new_params, ensure_ascii=False),
-                json.dumps(_parse_json(row.get("proposed_metrics_json"), {}), ensure_ascii=False),
+                json.dumps(init_summary, ensure_ascii=False),
                 f"影子赛马跟测：{title}",
                 now,
             ],
         )
-        ver_obj = next((v for v in list_strategy_versions(db) if v["version_id"] == shadow_vid), None)
-        if ver_obj and bundle.dates:
-            _persist_version_picks_and_outcomes(db, bundle, ver_obj, force_rescan=True)
+        queued = _rescan_or_enqueue_version(db, shadow_vid, force_rescan=True, settings=settings)
         db.execute(
             "UPDATE strategy_evolution_proposals SET status = 'SHADOW', shadow_version_id = ?, resolved_at = ? WHERE proposal_id = ?",
             [shadow_vid, now, proposal_id],
         )
-        return {"ok": True, "action": "shadow", "version_id": shadow_vid, "message": f"「{sname}」已加入影子赛马池持续跟测"}
+        return {
+            "ok": True,
+            "action": "shadow",
+            "version_id": shadow_vid,
+            "queued_rescan": queued,
+            "message": f"「{sname}」已加入影子赛马池持续跟测（满 5 日产出转正/淘汰结论）",
+        }
 
     if action == "dismiss":
         db.execute(
@@ -214,7 +288,12 @@ def act_on_proposal(db: DuckDBClient, proposal_id: str, action: str) -> dict[str
     raise ValueError("不支持的操作类型")
 
 
-def rollback_strategy_version(db: DuckDBClient, version_id: str) -> dict[str, Any]:
+def rollback_strategy_version(
+    db: DuckDBClient,
+    version_id: str,
+    *,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
     """Promote any archived or shadow version to become the active strategy version."""
     target = db.fetchone_dict("SELECT * FROM strategy_versions WHERE version_id = ?", [version_id])
     if not target:
@@ -233,10 +312,41 @@ def rollback_strategy_version(db: DuckDBClient, version_id: str) -> dict[str, An
         "UPDATE strategy_versions SET status = 'ACTIVE', promoted_at = ? WHERE version_id = ?",
         [now, version_id],
     )
-    bundle = load_market_history_bundle(db)
-    ver_obj = next((v for v in list_strategy_versions(db) if v["version_id"] == version_id), None)
-    if ver_obj and bundle.dates:
-        _persist_version_picks_and_outcomes(db, bundle, ver_obj, force_rescan=False)
-    return {"ok": True, "version_id": version_id, "message": f"「{sname}」已切换/回滚至版本 {vtag}"}
+    queued = _rescan_or_enqueue_version(db, version_id, force_rescan=False, settings=settings)
+    return {
+        "ok": True,
+        "version_id": version_id,
+        "queued_rescan": queued,
+        "message": f"「{sname}」已切换/回滚至版本 {vtag}",
+    }
+
+
+def retire_strategy_version(
+    db: DuckDBClient,
+    version_id: str,
+) -> dict[str, Any]:
+    """Retire and archive a SHADOW strategy version cleanly without affecting ACTIVE."""
+    target = db.fetchone_dict("SELECT * FROM strategy_versions WHERE version_id = ?", [version_id])
+    if not target:
+        raise ValueError("未找到目标策略版本")
+    if str(target.get("status") or "") != "SHADOW":
+        raise ValueError("仅支持淘汰处于影子跟测中的版本")
+
+    sname = str(target["strategy_name"])
+    vtag = str(target["version_tag"])
+    now = datetime.now(UTC).replace(tzinfo=None)
+    db.execute(
+        "UPDATE strategy_versions SET status = 'ARCHIVED' WHERE version_id = ?",
+        [version_id],
+    )
+    db.execute(
+        "UPDATE strategy_evolution_proposals SET status = 'DISMISSED', resolved_at = ? WHERE shadow_version_id = ? AND status = 'SHADOW'",
+        [now, version_id],
+    )
+    return {
+        "ok": True,
+        "version_id": version_id,
+        "message": f"「{sname}」影子版本 {vtag} 已淘汰归档",
+    }
 
 

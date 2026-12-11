@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.domains.strategy.lifecycle_service import (
     act_on_proposal,
     get_strategy_evolution_payload,
+    retire_strategy_version,
     rollback_strategy_version,
 )
 from app.domains.strategy.query_service import (
@@ -20,6 +21,7 @@ from app.domains.strategy.repository import (
 from app.domains.strategy.verification_service import (
     StrategyEvolutionScheduler,
     audit_user_battle_plan,
+    rescan_single_strategy_version,
     sync_and_verify_strategy_arena,
 )
 
@@ -34,6 +36,8 @@ __all__ = [
     "get_strategy_performance_payload",
     "list_strategy_versions",
     "load_market_history_bundle",
+    "rescan_single_strategy_version",
+    "retire_strategy_version",
     "rollback_strategy_version",
     "sync_and_verify_strategy_arena",
 ]

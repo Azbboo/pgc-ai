@@ -1,11 +1,28 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, GitBranch, History, RotateCcw, Sparkles } from "lucide-react";
+import {
+  ArchiveX,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  GitBranch,
+  History,
+  RotateCcw,
+  Sparkles,
+} from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
-import type { StrategyEvolutionPayload } from "@/types/terminal";
+import type { ShadowForwardEval, StrategyEvolutionPayload } from "@/types/terminal";
 import { EvolutionProposalCard } from "./EvolutionProposalCard";
 import { groupVersionsByStrategy, pctTone } from "./strategyEvolutionUtils";
+
+function parseShadowForward(summary: Record<string, unknown>): ShadowForwardEval | null {
+  const raw = summary?.shadow_forward;
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Partial<ShadowForwardEval>;
+  if (typeof obj.verdict_label !== "string") return null;
+  return obj as ShadowForwardEval;
+}
 
 interface StrategyEvolutionLabSectionProps {
   evo: StrategyEvolutionPayload;
@@ -15,6 +32,7 @@ interface StrategyEvolutionLabSectionProps {
   onClearFocus: () => void;
   onProposalAction: (proposalId: string, action: "adopt" | "shadow" | "dismiss") => void;
   onRollback: (versionId: string) => void;
+  onRetireShadow: (versionId: string) => void;
 }
 
 export function StrategyEvolutionLabSection({
@@ -25,6 +43,7 @@ export function StrategyEvolutionLabSection({
   onClearFocus,
   onProposalAction,
   onRollback,
+  onRetireShadow,
 }: StrategyEvolutionLabSectionProps) {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [showResolved, setShowResolved] = useState(false);
@@ -168,7 +187,16 @@ export function StrategyEvolutionLabSection({
                     <div className="border-t border-hairline/70 bg-panel/70 px-3 py-2">
                       <ol className="relative space-y-2 border-l border-hairline pl-4">
                         {grp.versions.map((v) => {
-                          const summ = v.summary as Record<string, number>;
+                          const summ = v.summary as Record<string, unknown>;
+                          const portRet = Number(summ?.portfolio_return_pct);
+                          const winRate = Number(summ?.win_rate ?? 0);
+                          const shadowFwd = v.status === "SHADOW" ? parseShadowForward(summ) : null;
+                          const shadowTone =
+                            shadowFwd?.verdict === "READY_TO_PROMOTE"
+                              ? "border-up/40 bg-up/15 text-up"
+                              : shadowFwd?.verdict === "RECOMMEND_RETIRE"
+                                ? "border-down/40 bg-down/15 text-down"
+                                : "border-purpleWarn/40 bg-purpleWarn/15 text-purpleWarn";
                           const dotCls =
                             v.status === "ACTIVE"
                               ? "border-up bg-up"
@@ -203,22 +231,62 @@ export function StrategyEvolutionLabSection({
                                         ? "影子跟测"
                                         : "已归档"}
                                   </span>
-                                  {Number.isFinite(summ?.portfolio_return_pct) && (
+                                  {Number.isFinite(portRet) && (
                                     <span className="font-mono-num text-[10px] text-ink2">
                                       模拟{" "}
-                                      <b className={pctTone(summ.portfolio_return_pct)}>
-                                        {fmtPct(summ.portfolio_return_pct)}
+                                      <b className={pctTone(portRet)}>
+                                        {fmtPct(portRet)}
                                       </b>
-                                      {" · "}胜率 {Number(summ.win_rate ?? 0).toFixed(1)}%
+                                      {" · "}胜率 {Number.isFinite(winRate) ? winRate.toFixed(1) : "0.0"}%
                                     </span>
                                   )}
                                 </div>
                                 <div className="mt-0.5 text-[10.5px] text-ink2">
                                   {v.change_note || "基线默认规则版本"}
                                 </div>
+                                {shadowFwd && (
+                                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={`rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${shadowTone}`}
+                                    >
+                                      {shadowFwd.verdict_label}
+                                    </span>
+                                    {shadowFwd.forward_picks > 0 && (
+                                      <span className="font-mono-num text-[9.5px] text-ink2">
+                                        前瞻胜率 {Number(shadowFwd.shadow_win_rate ?? 0).toFixed(1)}% ·
+                                        均益 {fmtPct(Number(shadowFwd.shadow_avg_close_pct ?? 0))} ·
+                                        超额 {Number(shadowFwd.excess_avg_close_pct ?? 0) >= 0 ? "+" : ""}
+                                        {Number(shadowFwd.excess_avg_close_pct ?? 0).toFixed(2)}%
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
                               </div>
 
-                              {isAdmin && v.status !== "ACTIVE" && (
+                              {isAdmin && v.status === "SHADOW" && (
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={actingId === v.version_id}
+                                    onClick={() => onRollback(v.version_id)}
+                                    className="flex items-center gap-1 rounded bg-up px-2 py-1 text-[10px] font-bold text-white hover:opacity-90 disabled:opacity-40"
+                                  >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    转正启用
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={actingId === v.version_id}
+                                    onClick={() => onRetireShadow(v.version_id)}
+                                    className="flex items-center gap-1 rounded border border-down/50 bg-down/10 px-2 py-1 text-[10px] font-semibold text-down hover:bg-down hover:text-white disabled:opacity-40"
+                                  >
+                                    <ArchiveX className="h-3 w-3" />
+                                    淘汰归档
+                                  </button>
+                                </div>
+                              )}
+
+                              {isAdmin && v.status === "ARCHIVED" && (
                                 <button
                                   type="button"
                                   disabled={actingId === v.version_id}
@@ -226,7 +294,7 @@ export function StrategyEvolutionLabSection({
                                   className="flex shrink-0 items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2 py-1 text-[10px] font-semibold text-optic hover:bg-optic hover:text-slate-950 disabled:opacity-40"
                                 >
                                   <RotateCcw className="h-3 w-3" />
-                                  启用 / 回滚
+                                  回滚启用
                                 </button>
                               )}
                             </li>

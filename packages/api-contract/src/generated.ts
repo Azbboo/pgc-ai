@@ -2207,6 +2207,12 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/strategy/versions/{version_id}/retire": {
+    post: {
+      requestBody: never;
+      response: Record<string, unknown>;
+    };
+  };
   "/api/v1/strategy/versions/{version_id}/rollback": {
     post: {
       requestBody: never;

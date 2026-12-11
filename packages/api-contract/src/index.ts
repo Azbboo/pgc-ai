@@ -137,6 +137,7 @@ export const API_CONTRACT_PATHS = [
   "/api/v1/strategy/evolution/run",
   "/api/v1/strategy/history",
   "/api/v1/strategy/performance",
+  "/api/v1/strategy/versions/{version_id}/retire",
   "/api/v1/strategy/versions/{version_id}/rollback",
   "/api/v1/system/import-snapshot",
   "/api/v1/system/reseed",

@@ -302,6 +302,7 @@ export interface StrategyArenaPayload {
     position_cap_pct: number;
     today_banner: string;
     stage_blocked: boolean;
+    blocked_stage_labels?: string[];
   };
   live_status?: StrategyArenaLiveStatus;
   broken_alerts?: FirstBoardBrokenAlertItem[];
@@ -444,6 +445,33 @@ export interface StrategyVersionRecord {
   promoted_at: string;
 }
 
+export interface ShadowForwardEval {
+  started_at: string;
+  forward_days: number;
+  target_days: number;
+  forward_picks: number;
+  shadow_win_rate: number;
+  shadow_avg_close_pct: number;
+  shadow_noodle_rate: number;
+  shadow_return_pct: number;
+  active_win_rate?: number;
+  active_avg_close_pct: number;
+  active_return_pct?: number;
+  excess_avg_close_pct: number;
+  excess_return_pct: number;
+  verdict: "COLLECTING" | "READY_TO_PROMOTE" | "RECOMMEND_RETIRE" | "HOLD_OBSERVE" | string;
+  verdict_label: string;
+}
+
+export interface StrategySegmentMetrics {
+  verified_picks: number;
+  win_rate: number;
+  avg_close_pct: number;
+  big_noodle_rate: number;
+  portfolio_return_pct: number;
+  portfolio_max_dd_pct: number;
+}
+
 export interface StrategyEvolutionProposal {
   proposal_id: string;
   trade_date: string;
@@ -455,21 +483,14 @@ export interface StrategyEvolutionProposal {
   diagnosis_text: string;
   diff_items: Array<{ field: string; old: string; new: string }>;
   proposed_params: Record<string, unknown>;
-  baseline_metrics: {
-    verified_picks: number;
-    win_rate: number;
-    avg_close_pct: number;
-    big_noodle_rate: number;
-    portfolio_return_pct: number;
-    portfolio_max_dd_pct: number;
+  baseline_metrics: StrategySegmentMetrics & {
+    is_metrics?: StrategySegmentMetrics;
+    oos_metrics?: StrategySegmentMetrics;
   };
-  proposed_metrics: {
-    verified_picks: number;
-    win_rate: number;
-    avg_close_pct: number;
-    big_noodle_rate: number;
-    portfolio_return_pct: number;
-    portfolio_max_dd_pct: number;
+  proposed_metrics: StrategySegmentMetrics & {
+    is_metrics?: StrategySegmentMetrics;
+    oos_metrics?: StrategySegmentMetrics;
+    split_date?: string;
   };
   attribution: {
     win_traits: string[];

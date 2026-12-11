@@ -454,4 +454,12 @@ export const api = {
         token,
       }
     ),
+  retireStrategyVersion: (versionId: string, token?: string | null) =>
+    request<{ ok: boolean; message: string; evolution: StrategyEvolutionPayload }>(
+      `/strategy/versions/${encodeURIComponent(versionId)}/retire`,
+      {
+        method: "POST",
+        token,
+      }
+    ),
 };

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 import uuid
@@ -23,6 +24,7 @@ from app.engines.strategy_arena import (
     build_attribution_and_proposal,
     compute_pick_outcome,
     load_evolution_feedback_context,
+    simulate_dual_track_metrics,
 )
 from app.services.screener_service import ensure_screener_window
 from app.storage.duckdb_client import DuckDBClient
@@ -104,6 +106,114 @@ def audit_user_battle_plan(
     return updated
 
 
+SHADOW_GRADUATION_MIN_DAYS = 5
+SHADOW_GRADUATION_MIN_PICKS = 3
+
+
+def compute_shadow_forward_eval(
+    bundle: MarketHistoryBundle,
+    shadow_version: dict[str, Any],
+    shadow_picks: list[dict[str, Any]],
+    active_picks: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Evaluate strictly forward out-of-sample live performance of a SHADOW version since its creation date."""
+    created_raw = str(shadow_version.get("created_at") or "").strip()
+    start_date = created_raw[:10] if len(created_raw) >= 10 else (bundle.dates[-1] if bundle.dates else "")
+    fwd_dates = [d for d in bundle.dates if start_date and d >= start_date]
+    # Only dates that already have a next trading day can settle T+1 forward outcomes
+    settled_fwd_days = max(0, len(fwd_dates) - 1) if len(fwd_dates) > 0 else 0
+
+    sh_fwd = [
+        p
+        for p in shadow_picks
+        if str(p.get("trade_date") or "")[:10] >= start_date and p.get("next_close_pct") is not None
+    ]
+    act_fwd = [
+        p
+        for p in active_picks
+        if str(p.get("trade_date") or "")[:10] >= start_date and p.get("next_close_pct") is not None
+    ]
+    sid = str(shadow_version.get("strategy_id") or "")
+    max_dp = int((shadow_version.get("params") or {}).get("max_daily_picks", 3))
+    sh_m = simulate_dual_track_metrics(bundle, sh_fwd, max_daily_picks=max_dp, strategy_id=sid)
+    act_m = simulate_dual_track_metrics(bundle, act_fwd, max_daily_picks=max_dp, strategy_id=sid)
+
+    sh_picks_cnt = int(sh_m.get("verified_picks") or 0)
+    excess_avg = round(safe_float(sh_m.get("avg_close_pct")) - safe_float(act_m.get("avg_close_pct")), 2)
+    excess_ret = round(safe_float(sh_m.get("portfolio_return_pct")) - safe_float(act_m.get("portfolio_return_pct")), 2)
+    sh_nd = safe_float(sh_m.get("big_noodle_rate"))
+    act_nd = safe_float(act_m.get("big_noodle_rate"))
+
+    if settled_fwd_days < SHADOW_GRADUATION_MIN_DAYS or sh_picks_cnt < SHADOW_GRADUATION_MIN_PICKS:
+        verdict = "COLLECTING"
+        verdict_label = f"前瞻观察中（{settled_fwd_days}/{SHADOW_GRADUATION_MIN_DAYS}日 · {sh_picks_cnt}笔）"
+    elif excess_avg >= 0.2 and sh_nd <= act_nd + 3.0:
+        verdict = "READY_TO_PROMOTE"
+        verdict_label = f"前瞻 {settled_fwd_days} 日跑赢现役（均益 {excess_avg:+.2f}%）· 建议转正"
+    elif excess_avg <= -0.3 or sh_nd >= act_nd + 8.0:
+        verdict = "RECOMMEND_RETIRE"
+        verdict_label = f"前瞻 {settled_fwd_days} 日跑输现役（均益 {excess_avg:+.2f}%）· 建议淘汰"
+    else:
+        verdict = "HOLD_OBSERVE"
+        verdict_label = f"前瞻 {settled_fwd_days} 日与现役持平 · 继续观察"
+
+    return {
+        "started_at": start_date,
+        "forward_days": settled_fwd_days,
+        "target_days": SHADOW_GRADUATION_MIN_DAYS,
+        "forward_picks": sh_picks_cnt,
+        "shadow_win_rate": round(safe_float(sh_m.get("win_rate")), 1),
+        "shadow_avg_close_pct": round(safe_float(sh_m.get("avg_close_pct")), 2),
+        "shadow_noodle_rate": round(sh_nd, 1),
+        "shadow_return_pct": round(safe_float(sh_m.get("portfolio_return_pct")), 2),
+        "active_win_rate": round(safe_float(act_m.get("win_rate")), 1),
+        "active_avg_close_pct": round(safe_float(act_m.get("avg_close_pct")), 2),
+        "active_return_pct": round(safe_float(act_m.get("portfolio_return_pct")), 2),
+        "excess_avg_close_pct": excess_avg,
+        "excess_return_pct": excess_ret,
+        "verdict": verdict,
+        "verdict_label": verdict_label,
+    }
+
+
+def rescan_single_strategy_version(
+    db: DuckDBClient,
+    version_id: str,
+    *,
+    force_rescan: bool = True,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Recompute DuckDB picks/outcomes & summary_json for one strategy version (used by worker queue)."""
+    if getattr(db, "read_only", False):
+        return {"ok": False, "reason": "read_only_olap", "version_id": version_id}
+    with _evo_lock:
+        versions = list_strategy_versions(db)
+        target = next((v for v in versions if v["version_id"] == version_id), None)
+        if not target:
+            return {"ok": False, "reason": "version_not_found", "version_id": version_id}
+        bundle = load_market_history_bundle(db, max_days=60, use_cache=False)
+        if not bundle.dates:
+            return {"ok": False, "reason": "no_market_data", "version_id": version_id}
+        res = _persist_version_picks_and_outcomes(db, bundle, target, force_rescan=force_rescan)
+        if target["status"] == "SHADOW":
+            active_ver = next(
+                (v for v in versions if v["strategy_id"] == target["strategy_id"] and v["status"] == "ACTIVE"),
+                None,
+            )
+            active_picks: list[dict[str, Any]] = []
+            if active_ver:
+                act_res = _persist_version_picks_and_outcomes(db, bundle, active_ver, force_rescan=False)
+                active_picks = act_res["picks"]
+            fwd = compute_shadow_forward_eval(bundle, target, res["picks"], active_picks)
+            compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
+            compact["shadow_forward"] = fwd
+            db.execute(
+                "UPDATE strategy_versions SET summary_json = ? WHERE version_id = ?",
+                [json.dumps(compact, ensure_ascii=False), version_id],
+            )
+        return {"ok": True, "version_id": version_id, "picks_count": len(res["picks"])}
+
+
 def sync_and_verify_strategy_arena(
     db: DuckDBClient,
     *,
@@ -137,22 +247,42 @@ def sync_and_verify_strategy_arena(
         active_and_shadow = [v for v in versions if v["status"] in ("ACTIVE", "SHADOW")]
 
         active_results: dict[str, dict[str, Any]] = {}
+        shadow_results: list[tuple[dict[str, Any], dict[str, Any]]] = []
         for v in active_and_shadow:
             res = _persist_version_picks_and_outcomes(db, bundle, v, force_rescan=force_rescan)
             if v["status"] == "ACTIVE":
                 active_results[v["strategy_id"]] = {"version": v, **res}
+            elif v["status"] == "SHADOW":
+                shadow_results.append((v, res))
+
+        # Attach real forward out-of-sample graduation verdict to every SHADOW version
+        for sv, sres in shadow_results:
+            act_pack = active_results.get(sv["strategy_id"])
+            fwd = compute_shadow_forward_eval(
+                bundle,
+                sv,
+                sres["picks"],
+                act_pack["picks"] if act_pack else [],
+            )
+            compact = {k: v for k, v in sres["metrics"].items() if k != "equity_curve"}
+            compact["shadow_forward"] = fwd
+            db.execute(
+                "UPDATE strategy_versions SET summary_json = ? WHERE version_id = ?",
+                [json.dumps(compact, ensure_ascii=False), sv["version_id"]],
+            )
 
         audited_plan_cnt = audit_user_battle_plan(db, bundle)
 
         proposals_created = 0
+        proposals_dismissed = 0
         if run_evolution:
             now = datetime.now(UTC).replace(tzinfo=None)
-            existing_open = {
-                str(r["strategy_id"]): str(r["proposal_id"])
-                for r in db.fetchall_dicts(
-                    "SELECT strategy_id, proposal_id FROM strategy_evolution_proposals WHERE status = 'PROPOSED'"
-                )
-            }
+            existing_open_rows = db.fetchall_dicts(
+                "SELECT strategy_id, proposal_id FROM strategy_evolution_proposals WHERE status = 'PROPOSED'"
+            )
+            existing_open: dict[str, list[str]] = {}
+            for r in existing_open_rows:
+                existing_open.setdefault(str(r["strategy_id"]), []).append(str(r["proposal_id"]))
             feedback_ctx = load_evolution_feedback_context(db)
             for sid, pack in active_results.items():
                 v = pack["version"]
@@ -167,8 +297,23 @@ def sync_and_verify_strategy_arena(
                     feedback_ctx=feedback_ctx,
                 )
                 if not prop:
+                    # Cleanly auto-dismiss stale PROPOSED rows that no longer pass strict IS+OOS gate
+                    for stale_pid in existing_open.get(sid, []):
+                        db.execute(
+                            "UPDATE strategy_evolution_proposals SET status = 'DISMISSED', resolved_at = ? WHERE proposal_id = ? AND status = 'PROPOSED'",
+                            [now, stale_pid],
+                        )
+                        proposals_dismissed += 1
                     continue
-                pid = existing_open.get(sid) or f"prop-{sid[:6]}-{uuid.uuid4().hex[:8]}"
+                open_ids = existing_open.get(sid, [])
+                pid = open_ids[0] if open_ids else f"prop-{sid[:6]}-{uuid.uuid4().hex[:8]}"
+                # Dismiss duplicate extra pending rows for the same strategy if any
+                for dup_pid in open_ids[1:]:
+                    db.execute(
+                        "UPDATE strategy_evolution_proposals SET status = 'DISMISSED', resolved_at = ? WHERE proposal_id = ? AND status = 'PROPOSED'",
+                        [now, dup_pid],
+                    )
+                    proposals_dismissed += 1
                 db.execute(
                     """
                     INSERT OR REPLACE INTO strategy_evolution_proposals
@@ -204,6 +349,7 @@ def sync_and_verify_strategy_arena(
             "strategies_verified": len(active_and_shadow),
             "battle_plan_audited": audited_plan_cnt,
             "proposals_generated": proposals_created,
+            "proposals_dismissed": proposals_dismissed,
             "sync_info": sync_info,
         }
 
@@ -265,7 +411,7 @@ class StrategyEvolutionScheduler:
             self._stop_event.wait(3.0)
             if self._stop_event.is_set():
                 return
-            sync_and_verify_strategy_arena(
+            res_init = sync_and_verify_strategy_arena(
                 self.db,
                 days=45,
                 run_evolution=True,
@@ -273,6 +419,10 @@ class StrategyEvolutionScheduler:
                 hydrate_remote=self.settings.has_meoz_api_key(),
                 settings=self.settings,
             )
+            if res_init.get("ok") and int(res_init.get("proposals_generated") or 0) > 0:
+                from app.domains.strategy.service import polish_top_pending_proposal_with_llm
+
+                asyncio.run(polish_top_pending_proposal_with_llm(self.db, max_proposals=3))
         except Exception as exc:
             logger.debug("Strategy startup hydration skipped: %s", exc)
 
@@ -284,7 +434,7 @@ class StrategyEvolutionScheduler:
                 is_weekday = cst_now.weekday() < 5
                 after_1525 = (cst_now.hour > 15) or (cst_now.hour == 15 and cst_now.minute >= 25)
                 if is_weekday and after_1525 and self._last_run_date != today_iso:
-                    sync_and_verify_strategy_arena(
+                    res_daily = sync_and_verify_strategy_arena(
                         self.db,
                         days=45,
                         run_evolution=True,
@@ -292,6 +442,10 @@ class StrategyEvolutionScheduler:
                         hydrate_remote=self.settings.has_meoz_api_key(),
                         settings=self.settings,
                     )
+                    if res_daily.get("ok") and int(res_daily.get("proposals_generated") or 0) > 0:
+                        from app.domains.strategy.service import polish_top_pending_proposal_with_llm
+
+                        asyncio.run(polish_top_pending_proposal_with_llm(self.db, max_proposals=3))
                     self._last_run_date = today_iso
             except Exception as exc:
                 logger.debug("Strategy daily scheduler tick error: %s", exc)

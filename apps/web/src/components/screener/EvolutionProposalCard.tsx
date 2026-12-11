@@ -61,6 +61,9 @@ export function EvolutionProposalCard({
   const dAvg = safeNum(pm.avg_close_pct) - safeNum(bm.avg_close_pct);
   const dNoodle = safeNum(pm.big_noodle_rate) - safeNum(bm.big_noodle_rate);
   const dEq = safeNum(pm.portfolio_return_pct) - safeNum(bm.portfolio_return_pct);
+  const oosNew = pm.oos_metrics;
+  const oosOld = bm.oos_metrics;
+  const dOosAvg = oosNew && oosOld ? safeNum(oosNew.avg_close_pct) - safeNum(oosOld.avg_close_pct) : null;
   const baseTag = prop.base_version_id.split("@")[1]?.slice(0, 6) || "v1.0";
   const hasLongDiagnosis = (prop.diagnosis_text?.length ?? 0) > 90;
   const winTraits = prop.attribution?.win_traits ?? [];
@@ -180,6 +183,32 @@ export function EvolutionProposalCard({
                 formatDelta={(d) => `${d >= 0 ? "+" : ""}${d.toFixed(1)}%`}
               />
             </div>
+
+            {oosNew && (
+              <div className="mt-2 rounded border border-optic/30 bg-optic/10 px-2 py-1.5 text-[10px]">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="font-semibold text-optic">
+                    样本外盲测通过（后30% · {oosNew.verified_picks}笔）
+                  </span>
+                  {pm.split_date && (
+                    <span className="font-mono-num text-[9.5px] text-ink2">
+                      切分 {pm.split_date}
+                    </span>
+                  )}
+                </div>
+                <div className="font-mono-num mt-0.5 flex flex-wrap items-center gap-x-2 text-ink1">
+                  <span>胜率 {safeNum(oosNew.win_rate).toFixed(1)}%</span>
+                  <span>均益 {fmtPct(safeNum(oosNew.avg_close_pct))}</span>
+                  {dOosAvg !== null && (
+                    <span className={dOosAvg >= 0 ? "font-bold text-up" : "font-bold text-down"}>
+                      ({dOosAvg >= 0 ? "+" : ""}
+                      {dOosAvg.toFixed(2)}%)
+                    </span>
+                  )}
+                  <span>大面 {safeNum(oosNew.big_noodle_rate).toFixed(1)}%</span>
+                </div>
+              </div>
+            )}
           </div>
 
           {isAdmin && (

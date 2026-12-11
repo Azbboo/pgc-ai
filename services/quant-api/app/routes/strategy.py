@@ -20,6 +20,7 @@ from app.services.strategy_evolution_service import (
     get_strategy_evolution_payload,
     get_strategy_history_payload,
     get_strategy_performance_payload,
+    retire_strategy_version,
     rollback_strategy_version,
     sync_and_verify_strategy_arena,
 )
@@ -102,7 +103,12 @@ async def run_strategy_evolution(
     if getattr(db, "read_only", False):
         cmd = get_redis_runtime(settings).enqueue_worker_command(
             "strategy_evolution",
-            {"days": body.days, "force_rescan": body.force_rescan, "hydrate_remote": body.hydrate_remote},
+            {
+                "days": body.days,
+                "force_rescan": body.force_rescan,
+                "hydrate_remote": body.hydrate_remote,
+                "polish_with_llm": body.polish_with_llm,
+            },
         )
         evo = get_strategy_evolution_payload(db)
         res: dict[str, Any] = {
@@ -153,7 +159,7 @@ def proposal_action(
     ctx = extract_client_context(request, settings=settings)
     before = get_proposal_snapshot(db, proposal_id)
     try:
-        res = act_on_proposal(db, proposal_id, body.action)
+        res = act_on_proposal(db, proposal_id, body.action, settings=settings)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     after = get_proposal_snapshot(db, proposal_id)
@@ -185,7 +191,7 @@ def version_rollback(
     ctx = extract_client_context(request, settings=settings)
     before = get_version_snapshot(db, version_id)
     try:
-        res = rollback_strategy_version(db, version_id)
+        res = rollback_strategy_version(db, version_id, settings=settings)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     after = get_version_snapshot(db, version_id)
@@ -193,6 +199,39 @@ def version_rollback(
         db,
         category="admin_action",
         action="strategy_rollback",
+        actor_user_id=admin.user_id,
+        actor_username=admin.username,
+        resource_type="strategy_version",
+        resource_id=version_id,
+        ip_address=ctx["ip_address"],
+        latency_ms=int((time.perf_counter() - t0) * 1000),
+        before=before,
+        after=after,
+    )
+    return {**res, "evolution": get_strategy_evolution_payload(db)}
+
+
+@router.post("/versions/{version_id}/retire")
+def version_retire(
+    version_id: str,
+    request: Request,
+    admin: AuthUser = Depends(require_admin),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Retire and archive a SHADOW strategy version cleanly without mutating ACTIVE."""
+    t0 = time.perf_counter()
+    ctx = extract_client_context(request, settings=settings)
+    before = get_version_snapshot(db, version_id)
+    try:
+        res = retire_strategy_version(db, version_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    after = get_version_snapshot(db, version_id)
+    write_audit_log(
+        db,
+        category="admin_action",
+        action="strategy_shadow_retire",
         actor_user_id=admin.user_id,
         actor_username=admin.username,
         resource_type="strategy_version",

@@ -9,6 +9,10 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.domains.auction.active_params import (
+    filter_auction_candidates_by_params,
+    load_active_auction_params,
+)
 from app.domains.auction.calibration_service import get_latest_calibration_map
 from app.domains.market.directory_service import get_latest_real_trade_date, normalize_symbol
 from app.domains.market.emotion_service import get_latest_market_emotion
@@ -365,10 +369,12 @@ def run_matrix_computation(
         )
 
     val_map = {str(v["symbol"]): v for v in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, circ_mv_yi FROM daily_valuation WHERE trade_date = ?", [prev_td or td])}
-    hunter_buyable, bellwethers = score_auction_hunter_candidates(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map)
-    r08 = eval_r08_weak_to_strong_auction(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage)
-    r03 = eval_r03_leader_relay_auction(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage)
-    r09 = eval_r09_anti_nuke_auction(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage, index_regime=idx_regime)
+    active_auc_params = load_active_auction_params(db)
+    hunter_raw, bellwethers = score_auction_hunter_candidates(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map)
+    hunter_buyable = filter_auction_candidates_by_params("auction_hunter", hunter_raw, active_auc_params.get("auction_hunter", {}), emotion_stage=stage)
+    r08 = filter_auction_candidates_by_params("r08_weak_to_strong", eval_r08_weak_to_strong_auction(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage), active_auc_params.get("r08_weak_to_strong", {}), emotion_stage=stage)
+    r03 = filter_auction_candidates_by_params("r03_leader_relay", eval_r03_leader_relay_auction(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage), active_auc_params.get("r03_leader_relay", {}), emotion_stage=stage)
+    r09 = filter_auction_candidates_by_params("r09_anti_nuke", eval_r09_anti_nuke_auction(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage, index_regime=idx_regime), active_auc_params.get("r09_anti_nuke", {}), emotion_stage=stage)
 
     merged: dict[str, dict[str, Any]] = {}
     for row in r08 + r03 + hunter_buyable + r09:

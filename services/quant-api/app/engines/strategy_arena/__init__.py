@@ -10,6 +10,7 @@ from app.engines.strategy_arena.backtest import (
 from app.engines.strategy_arena.evolution import (
     _candidate_mutations_for_strategy,
     build_attribution_and_proposal,
+    evaluate_is_oos_gate,
 )
 from app.engines.strategy_arena.exit_simulator import (
     ExitProfile,
@@ -40,6 +41,11 @@ from app.engines.strategy_arena.models import (
     MarketHistoryBundle,
     derive_emotion_stage_from_pulse,
 )
+from app.engines.strategy_arena.mutation_space import (
+    MAX_BLOCKED_STAGES,
+    cap_blocked_stages,
+    generate_bounded_mutations,
+)
 from app.engines.strategy_arena.registry import STRATEGY_EVALUATORS, evaluate_strategy_on_date
 
 __all__ = [
@@ -50,6 +56,7 @@ __all__ = [
     "EvalContext",
     "ExitProfile",
     "LEGACY_V1_PARAMS",
+    "MAX_BLOCKED_STAGES",
     "MarketHistoryBundle",
     "STRATEGY_BY_ID",
     "STRATEGY_CATALOG",
@@ -59,10 +66,13 @@ __all__ = [
     "backtest_strategy_params",
     "build_attribution_and_proposal",
     "build_feedback_driven_mutations",
+    "cap_blocked_stages",
     "compute_pick_outcome",
     "derive_emotion_stage_from_pulse",
+    "evaluate_is_oos_gate",
     "evaluate_strategy_on_date",
     "format_active_params_thresholds",
+    "generate_bounded_mutations",
     "get_exit_profile",
     "get_strategy_category",
     "get_strategy_guide",

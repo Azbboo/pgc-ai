@@ -8,6 +8,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RefreshCw,
+  ShieldAlert,
   Sunrise,
   Table2,
   Target,
@@ -614,6 +615,22 @@ export function StockScreenerWorkspace() {
                     brokenAlerts={arena.broken_alerts}
                     onSelectStock={(sym) => selectStock(sym, true, arenaQueue)}
                   />
+                </div>
+              )}
+
+              {arena && arena.emotion.stage_blocked && selectionId !== "resonance" && (
+                <div className="flex shrink-0 items-center gap-2 border-b border-gold/40 bg-gold/10 px-3.5 py-2 text-[11px] text-gold">
+                  <ShieldAlert className="h-4 w-4 shrink-0" />
+                  <div className="min-w-0 leading-snug">
+                    <span className="font-bold">情绪空仓保护期 · 仅作盘面观摩：</span>
+                    <span>
+                      当前处于「{arena.emotion.stage_label}期」，已触发本策略情绪空仓护栏
+                      {arena.emotion.blocked_stage_labels && arena.emotion.blocked_stage_labels.length > 0
+                        ? `（屏蔽：${arena.emotion.blocked_stage_labels.join(" / ")}）`
+                        : ""}
+                      ，以下标的仅供复盘观察，不建议实盘出手。
+                    </span>
+                  </div>
                 </div>
               )}
 

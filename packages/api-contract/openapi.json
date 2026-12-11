@@ -17362,6 +17362,56 @@
         ]
       }
     },
+    "/api/v1/strategy/versions/{version_id}/retire": {
+      "post": {
+        "description": "Retire and archive a SHADOW strategy version cleanly without mutating ACTIVE.",
+        "operationId": "version_retire_api_v1_strategy_versions__version_id__retire_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Version Retire Api V1 Strategy Versions  Version Id  Retire Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Version Retire",
+        "tags": [
+          "strategy"
+        ]
+      }
+    },
     "/api/v1/strategy/versions/{version_id}/rollback": {
       "post": {
         "operationId": "version_rollback_api_v1_strategy_versions__version_id__rollback_post",

@@ -324,6 +324,7 @@ def get_strategy_arena_payload(
             "excluded_strategies": excluded_cnt,
         }
         stage_blocked = eligible_cnt == 0
+        blocked_stage_labels: list[str] = []
         picks = resonance_items
         selected_strategy_payload = {
             "strategy_id": "resonance",
@@ -343,7 +344,9 @@ def get_strategy_arena_payload(
     else:
         sel_ver = active_versions.get(strategy_id)
         eff_params = dict((sel_ver or {}).get("params") or STRATEGY_BY_ID[strategy_id]["default_params"])
-        stage_blocked = stage_key in set(eff_params.get("blocked_stages") or [])
+        raw_blocked = [str(x) for x in (eff_params.get("blocked_stages") or []) if str(x) in EMOTION_LABEL_MAP]
+        stage_blocked = stage_key in set(raw_blocked)
+        blocked_stage_labels = [EMOTION_LABEL_MAP.get(x, x) for x in raw_blocked]
         if override_params:
             eff_params.update({k: v for k, v in override_params.items() if v is not None})
             scan_params = dict(eff_params)
@@ -371,6 +374,7 @@ def get_strategy_arena_payload(
             "position_cap_pct": pos_cap,
             "today_banner": today_banner,
             "stage_blocked": stage_blocked,
+            "blocked_stage_labels": blocked_stage_labels,
         },
         "live_status": live_status,
         "broken_alerts": broken_alerts,
