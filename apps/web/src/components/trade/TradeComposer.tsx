@@ -131,25 +131,31 @@ export function TradeComposer({
         void submit();
       }}
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between border-b border-hairline pb-2.5">
         <h2
           ref={checkTitle}
           tabIndex={-1}
           className="flex items-center gap-2 text-sm font-semibold outline-none"
         >
-          <ReceiptText className="text-optic" size={16} />
+          <ReceiptText className="text-[rgb(var(--book-color))]" size={16} />
           {confirming ? "核对成交" : "记一笔"}
         </h2>
-        <span className={account === "paper" ? "text-gold" : "text-ink2"}>{labels[account]}</span>
+        <span
+          className={`rounded-[4px] border px-1.5 py-0.5 text-[11px] font-medium ${
+            account === "paper" ? "border-gold/40 bg-gold/10 text-gold" : "border-optic/35 bg-optic/10 text-optic"
+          }`}
+        >
+          {labels[account]}
+        </span>
       </div>
       {hidden ? (
         <p className="py-6 text-center text-ink2">已隐藏账户信息，关闭隐私模式后可记账。</p>
       ) : (
         <>
           {confirming && seed ? (
-            <div className="space-y-3 rounded-xl bg-subtle p-4">
+            <div className="space-y-3 rounded-[var(--subtle-radius)] border border-hairline bg-rail p-4">
               <b className="text-sm">
-                {seed.name} · {isBuy ? "买入" : "卖出"}
+                {seed.name} · <span className={isBuy ? "text-up" : "text-down"}>{isBuy ? "买入" : "卖出"}</span>
               </b>
               {account === "actual" && <BookCaption market="CN_A" id={book} />}
               <div className="font-mono-num text-ink2">
@@ -159,7 +165,7 @@ export function TradeComposer({
                 {price} 元 × {qty} 股
               </div>
               <p>
-                费用 {fee || "未填写"}
+                费用 <span className="font-mono-num">{fee || "未填写"}</span>
                 {fee ? " 元" : ""}
               </p>
               <p>关联计划　{selected?.source ?? (plan ? "原计划已失效" : "未关联")}</p>
@@ -310,7 +316,7 @@ export function TradeComposer({
           )}
           <div className={css.estimate}>
             <span>{isBuy ? "预计支出" : "预计收回"}</span>
-            <b className="font-mono-num text-sm text-ink1">
+            <b className="font-mono-num text-base font-semibold text-ink1">
               {readyForDetails && price && quantity && Number.isFinite(total) ? amount(total) + " 元" : "—"}
             </b>
           </div>

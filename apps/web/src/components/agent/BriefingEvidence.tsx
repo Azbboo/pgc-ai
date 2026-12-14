@@ -30,7 +30,7 @@ function samples(report?: HotmoneyReviewPayload) {
     name: item.name,
     change: item.change,
     stocks: item.leaders,
-    note: item.rise + " / " + item.total + " 家上涨",
+    note: amount(item.rise) + " / " + amount(item.total) + " 家上涨",
   }));
   return { sectors: (themes.length ? themes : industry).slice(0, 4), fromTheme: themes.length > 0 };
 }
@@ -52,6 +52,8 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
   const report = day && data?.trade_date === day ? data : undefined;
   const header = report?.emotion_header;
   const m = header?.pulse_metrics;
+  const ratio = m?.red_ratio_pct;
+  const showRatio = ratio != null && Number.isFinite(ratio) && ratio >= 0 && ratio <= 100;
   const { sectors, fromTheme } = samples(report);
   const prompt = day
     ? "以 " +
@@ -59,7 +61,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
       " 的盘面为起点，检查后续有哪些可以核对的板块和事件证据。逐条标明日期，没有可靠消息的标的请留空。"
     : "目前有哪些可以核对的市场事件？请标明日期、依据与尚未验证的影响。";
   return (
-    <div className="space-y-4 px-4 py-4 text-xs leading-relaxed text-ink2">
+    <div className="space-y-3 p-3 text-xs leading-relaxed text-ink2">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span>
           {context ? "核对入选当天的盘面" : feed ? "暂缺已核验事件，可先核对盘面" : "暂无通过核验的精选股"}
@@ -72,13 +74,18 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
         <div className="space-y-3 motion-safe:animate-pulse" role="status">
           <span className="sr-only">正在读取同日复盘</span>
           {[0, 1, 2].map((n) => (
-            <div key={n} className="h-16 rounded-2xl bg-subtle" />
+            <div key={n} className="h-16 rounded-[var(--subtle-radius)] border border-hairline bg-subtle" />
           ))}
         </div>
       ) : (
         <>
           {header && m && (
-            <section className="space-y-3 rounded-2xl bg-rail p-4">
+            <section
+              data-mood={header.stage_key}
+              className={`space-y-3 rounded-[var(--subtle-radius)] border border-l-[3px] border-line-strong bg-rail p-3.5 ${
+                !header.stage_key || header.stage_key === "unknown" ? "border-l-gold" : "border-l-[rgb(var(--mood-rgb))]"
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <h3 className="text-base font-semibold text-ink1">{m.feel_tag}</h3>
                 <span className="font-mono-num">{day} · 收盘观察</span>
@@ -89,10 +96,10 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
                     <span className="font-mono-num text-up">涨 {amount(m.up_count)}</span>
                     <span className="font-mono-num text-down">跌 {amount(m.down_count)}</span>
                   </div>
-                  {m.red_ratio_pct != null && (
-                    <div className="mt-1.5 flex h-1.5 gap-1 overflow-hidden rounded-full" aria-hidden>
-                      <div className="rounded-full bg-up" style={{ flex: m.red_ratio_pct }} />
-                      <div className="rounded-full bg-down" style={{ flex: 100 - m.red_ratio_pct }} />
+                  {showRatio && (
+                    <div className="mt-1.5 flex h-1 overflow-hidden rounded-[2px]" aria-hidden>
+                      <div className="bg-up" style={{ flex: ratio }} />
+                      <div className="bg-down" style={{ flex: 100 - ratio }} />
                     </div>
                   )}
                 </div>
@@ -127,7 +134,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
                 return (
                   <div
                     key={group.name}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-subtle/60 px-3 py-2"
+                    className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[5px] border border-[color:color-mix(in_srgb,var(--line)_70%,transparent)] bg-subtle/45 px-3 py-2"
                   >
                     <div className="min-w-28 flex-1">
                       <div className="flex items-center gap-2">
@@ -151,7 +158,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
                           data-preview-symbol={stock.symbol}
                           data-stock-name={stock.name}
                           data-preview-target
-                          className="flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 font-medium text-ink1 hover:bg-panel"
+                          className="flex min-h-9 items-center gap-1.5 rounded-[5px] px-1.5 font-medium text-ink1 hover:bg-panel"
                           onClick={() => onInspect(stock.symbol, queue)}
                         >
                           {stock.name}
@@ -165,7 +172,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
             </section>
           )}
           {!report && (
-            <div className="rounded-2xl bg-subtle p-4">
+            <div className="rounded-[var(--subtle-radius)] border border-hairline bg-subtle p-3">
               {isError ? "同日复盘未能读取。" : "暂时没有可用的同日复盘，未推断板块强弱。"}
               {day && (
                 <button className="desk-button" onClick={() => void refetch()}>

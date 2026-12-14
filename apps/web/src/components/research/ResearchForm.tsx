@@ -9,9 +9,9 @@ import { draftKey } from "./notebookModel";
 import { EventSource } from "./ThesisVersions";
 
 const field =
-  "mt-1.5 block w-full rounded-md border border-line-strong bg-rail px-3 py-2 text-[13px] text-ink1 placeholder:text-ink2/70 focus:border-optic focus:outline-none";
+  "mt-1.5 block w-full rounded-[5px] border border-line-strong bg-app/75 px-3 py-2 text-[13px] text-ink1 placeholder:text-ink2/70 focus:border-optic focus:outline-none [[data-optic=daylight]_&]:bg-rail";
 export const researchPrimary =
-  "inline-flex min-h-9 items-center justify-center gap-2 rounded-md bg-[#2864d9] px-3 text-xs font-semibold text-white hover:bg-[#3574ec] disabled:opacity-50";
+  "inline-flex min-h-9 items-center justify-center gap-2 rounded-[5px] bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105 disabled:opacity-50";
 
 export function ResearchForm({
   symbol,
@@ -54,7 +54,7 @@ export function ResearchForm({
     <form onFocusCapture={keepPeriod} onSubmit={onSubmit}>
       <fieldset disabled={busy} className="min-w-0 space-y-3.5">
         {sourceEvidence && (
-          <div className="rounded-lg bg-subtle p-3 text-ink2">
+          <div className="rounded-[5px] bg-subtle p-3 text-ink2">
             <p className="break-words leading-5">{sourceEvidence}</p>
             <button
               className="mt-1 text-optic disabled:text-ink2"
@@ -91,30 +91,33 @@ export function ResearchForm({
             placeholder="写下逻辑、预期和待验证的问题"
           />
         </label>
-        <label className="block font-medium">
-          已知反证
-          <textarea
-            name="opposing"
-            value={draft.opposing ?? ""}
-            onChange={(e) => update(key, { opposing: e.target.value })}
-            rows={2}
-            maxLength={2000}
-            className={field}
-            placeholder="与判断矛盾的事实或数据"
-          />
-        </label>
-        <label className="block font-medium">
-          什么情况会推翻判断
-          <textarea
-            name="counter"
-            value={draft.counter}
-            onChange={(e) => update(key, { counter: e.target.value })}
-            rows={2}
-            maxLength={2000}
-            className={field}
-            placeholder="可观察的反例或失效条件"
-          />
-        </label>
+        <div className="space-y-3 rounded-[var(--subtle-radius)] border border-l-2 border-gold/25 border-l-gold bg-gold/[0.035] p-3">
+          <p className="text-xs font-semibold text-gold">证伪校验 · 先写反证与失效条件</p>
+          <label className="block font-medium">
+            已知反证
+            <textarea
+              name="opposing"
+              value={draft.opposing ?? ""}
+              onChange={(e) => update(key, { opposing: e.target.value })}
+              rows={2}
+              maxLength={2000}
+              className={field}
+              placeholder="与判断矛盾的事实或数据"
+            />
+          </label>
+          <label className="block font-medium">
+            什么情况会推翻判断
+            <textarea
+              name="counter"
+              value={draft.counter}
+              onChange={(e) => update(key, { counter: e.target.value })}
+              rows={2}
+              maxLength={2000}
+              className={field}
+              placeholder="可观察的反例或失效条件"
+            />
+          </label>
+        </div>
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="mr-auto font-medium" htmlFor="research-evidence">

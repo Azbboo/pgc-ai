@@ -20,8 +20,8 @@ export function WarRoomPickList({
   onInspect: (pick: AgentPickItem) => void;
 }) {
   return (
-    <div className="space-y-1.5 px-2 pb-2">
-      <div className={`${columns} sticky top-0 z-[1] bg-panel py-2 pr-10 text-right text-[11px] text-ink2`}>
+    <div>
+      <div className={`${columns} sticky top-0 z-[1] border-b border-hairline bg-rail/60 py-2 pr-10 text-right text-[11px] text-ink2 backdrop-blur-md`}>
         <span className="text-left">名称 / 行业</span>
         <span>入选价</span>
         <span>当日涨跌</span>
@@ -31,19 +31,25 @@ export function WarRoomPickList({
         const px = safeNum(pick.quant_facts.price);
         const pct = safeNum(pick.quant_facts.pct_chg, NaN);
         const rr = safeNum(pick.rr_ratio);
+        const strike = safeNum(pick.strike_low);
+        const stop = safeNum(pick.stop_price);
         return (
           <div
             key={pick.pick_id}
-            className={`flex items-stretch overflow-hidden rounded-2xl transition-colors ${active ? "bg-optic/15 text-optic" : "bg-subtle/45 hover:bg-subtle"}`}
+            className={`relative flex items-stretch border-b border-[color:color-mix(in_srgb,var(--line)_80%,transparent)] transition-colors ${
+              active
+                ? "bg-optic/10 before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:w-[2.5px] before:bg-optic"
+                : "hover:bg-subtle"
+            }`}
           >
             <button
               type="button"
               onClick={() => onSelect(pick)}
               aria-pressed={active}
-              className={`${columns} min-w-0 flex-1 gap-y-1.5 py-3 text-right text-[13px]`}
+              className={`${columns} min-w-0 flex-1 gap-y-1 py-2 text-right text-[13px]`}
             >
               <span className="flex min-w-0 items-center gap-1.5 text-left">
-                <strong className="truncate text-sm text-ink1">{pick.name}</strong>
+                <strong className={`truncate text-sm font-semibold ${active ? "text-optic" : "text-ink1"}`}>{pick.name}</strong>
                 <span className="font-mono-num text-[11px] text-ink2">{shortCode(pick.symbol)}</span>
               </span>
               <span className="font-mono-num font-semibold">{px > 0 ? fmtPrice(px) : "—"}</span>
@@ -59,14 +65,14 @@ export function WarRoomPickList({
                 <span className="max-w-[28%] truncate">{pick.industry}</span>
                 <span className="ml-auto shrink-0">
                   低吸{" "}
-                  <span className="font-mono-num text-gold">
-                    {pick.strike_low > 0 ? fmtPrice(pick.strike_low) : "—"}
+                  <span className={`font-mono-num ${strike > 0 ? "text-gold" : "text-ink2"}`}>
+                    {strike > 0 ? fmtPrice(strike) : "—"}
                   </span>
                 </span>
                 <span className="shrink-0">
                   止损{" "}
-                  <span className="font-mono-num text-down">
-                    {pick.stop_price > 0 ? fmtPrice(pick.stop_price) : "—"}
+                  <span className={`font-mono-num ${stop > 0 ? "text-down" : "text-ink2"}`}>
+                    {stop > 0 ? fmtPrice(stop) : "—"}
                   </span>
                 </span>
                 {rr > 0 && (

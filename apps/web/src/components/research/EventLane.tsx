@@ -90,7 +90,7 @@ export function EventLane({
       data-research-symbols={symbol}
       data-research-day={selected == null ? day : rows[selected].time}
     >
-      <div className="flex flex-wrap items-center gap-x-1 py-1">
+      <div className="flex flex-wrap items-center gap-x-1 border-b border-hairline py-1">
         {Object.entries(filters).map(([key, title]) => (
           <button
             className="desk-button"
@@ -108,7 +108,7 @@ export function EventLane({
           {selected !== null ? (
             <button className="desk-button !text-gold" title="恢复全部可见日期" onClick={() => select(null)}>
               <RotateCcw size={12} />
-              截至 {rows[selected].time} 收盘
+              截至 <time className="font-mono-num">{rows[selected].time}</time> 收盘
             </button>
           ) : (
             <span className="px-1 text-ink2">未复权 · 北京时间</span>
@@ -126,11 +126,11 @@ export function EventLane({
       </div>
       <p className="my-2 flex flex-wrap items-center gap-x-3 text-ink2">
         <span className="flex items-center gap-1">
-          <i className="size-1.5 rounded-full bg-sky-400" />
+          <i className="size-1.5 rounded-full bg-optic" />
           公开与选股
         </span>
         <span className="flex items-center gap-1">
-          <i className="size-1.5 rounded-full bg-purple-400" />
+          <i className="size-1.5 rounded-full bg-purpleWarn" />
           个人记录
         </span>
         <span>

@@ -28,7 +28,8 @@ export function JournalTotals({ data }: { data: Journal }) {
   return (
     <div className={styles.totals}>
       <dl>
-        {items.map(([label, value], i) => {
+        {items.map(([label, raw], i) => {
+          const value = Number.isFinite(raw) ? raw : null;
           const full = amount(value);
           return (
             <div key={label}>
@@ -48,19 +49,21 @@ export function JournalTotals({ data }: { data: Journal }) {
         <p>
           {data.as_of ? (
             <>
-              浮动盈亏按 <time>{data.as_of}</time> 收盘参考价核对
+              浮动盈亏按 <time className="font-mono-num">{data.as_of}</time> 收盘参考价核对
             </>
           ) : (
             "缺少有效收盘参考价"
           )}
-          {data.unrealized == null ? "，部分持仓待核。" : "。"}
+          {!Number.isFinite(data.unrealized) ? "，部分持仓待核。" : "。"}
           {!sold && "当前组合尚未记录卖出。"}
         </p>
       )}
       {data.positions.some((p) => p.factor_day) && (
         <p>持有期间复权因子有变化。盈亏按已录股数和成本计算，请在持仓中核对送转和分红。</p>
       )}
-      {!!data.fees_missing && <p>{data.fees_missing} 笔费用未填，相关盈亏按费用为零估算。</p>}
+      {Number.isFinite(data.fees_missing) && data.fees_missing > 0 && (
+        <p><span className="font-mono-num">{data.fees_missing}</span> 笔费用未填，相关盈亏按费用为零估算。</p>
+      )}
     </div>
   );
 }

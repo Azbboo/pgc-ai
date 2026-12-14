@@ -17,6 +17,10 @@ import type {
 import { WarRoomConclusionPane } from "./WarRoomConclusionPane";
 import { formatBriefSlotLabel, formatIntelText, gradeTitle, indexLabel } from "./warRoomFormat";
 
+function capLabel(value: number) {
+  return Number.isFinite(value) ? value + "%" : "—";
+}
+
 interface WarRoomOverviewTabProps {
   gate: MarketGateSnapshot | null | undefined;
   briefs: AgentDailyBriefItem[];
@@ -109,10 +113,13 @@ export function WarRoomOverviewTab({
   const empty = !picks.length && !selectedPick && !stockVerdict?.pick;
   const latestBrief = briefs[0] ?? null;
   const issue = visiblePicks[0]?.trade_date || activeCatalyst?.trade_date;
+  const regime = gate?.market_known === false ? null : gate?.index_regime?.trim().toUpperCase();
+  const direction = regime === "BULL" ? "border-l-up" : regime === "BEAR" ? "border-l-down" : "border-l-gold";
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:overflow-hidden">
-      {/* Top Compact Regime & Brief Banner */}
-      <div className="flex shrink-0 items-center justify-between gap-1 rounded-b-2xl bg-panel px-3 pb-2 pt-1 text-xs">
+      <div
+        className={`flex shrink-0 items-center justify-between gap-1 rounded-b-[var(--desk-round)] border border-l-[3px] border-t-0 border-hairline bg-rail/70 px-3 py-1.5 text-xs ${direction}`}
+      >
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           {gate ? (
             <>
@@ -139,10 +146,10 @@ export function WarRoomOverviewTab({
               {gate.market_known === false ? (
                 <span className="text-gold">暂不判断仓位</span>
               ) : (
-                <span className="font-mono-num shrink-0 rounded-lg bg-subtle px-2 py-1.5 text-[11px] text-ink2">
+                <span className="font-mono-num shrink-0 rounded-[5px] border border-hairline bg-panel px-2 py-1 text-[11px] text-ink2">
                   <span className="max-sm:hidden">研究</span>上限{" "}
-                  <strong className="text-ink1">{gate.position_cap_pct}%</strong> · 单只{" "}
-                  {gate.single_pos_cap_pct}%
+                  <strong className="text-ink1">{capLabel(gate.position_cap_pct)}</strong> · 单只{" "}
+                  {capLabel(gate.single_pos_cap_pct)}
                 </span>
               )}
               {!gate.allow_new_buy && gate.market_known !== false && (
@@ -167,14 +174,14 @@ export function WarRoomOverviewTab({
           onClick={onOpenBriefsDrawer}
           aria-label="查看每日简报"
           title="查看每日简报"
-          className="inline-flex max-w-[48%] shrink-0 items-center gap-2 min-h-8 rounded-lg bg-subtle/80 px-2.5 py-1 text-[11px] text-ink1 transition-colors hover:border-optic"
+          className="inline-flex min-h-7 max-w-[48%] shrink-0 items-center gap-2 rounded-[5px] border border-hairline bg-panel px-2.5 py-1 text-[11px] text-ink1 transition-colors hover:border-optic"
         >
           <Clock className="h-3.5 w-3.5 shrink-0 text-optic" />
           <span className="contents max-md:!hidden">
             {latestBrief ? (
               <>
                 <time className="font-mono-num shrink-0">{latestBrief.trade_date.slice(5)}</time>
-                <span className="shrink-0 font-semibold text-optic">
+                <span className="font-mono-num shrink-0 font-semibold text-optic">
                   {formatBriefSlotLabel(latestBrief.slot_kind)}
                 </span>
                 <span
@@ -208,7 +215,7 @@ export function WarRoomOverviewTab({
         >
           {/* Mainline Catalyst Filter Strip */}
           {catalysts.length > 0 && (
-            <div className="shrink-0 space-y-2 bg-panel/60 px-3.5 py-3">
+            <div className="shrink-0 space-y-2 border-b border-hairline bg-panel/60 px-3 py-2">
               <div className="flex items-center justify-between text-xs text-ink2">
                 <span className="font-semibold text-ink1">主线筛选</span>
                 <span className="font-mono-num">
@@ -220,7 +227,7 @@ export function WarRoomOverviewTab({
                   type="button"
                   aria-pressed={!activeCatalyst}
                   onClick={() => setSelectedCatalystId("ALL")}
-                  className={`rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                  className={`rounded-[5px] border px-2.5 py-1 text-xs font-semibold transition-colors ${
                     !activeCatalyst
                       ? "border-optic/60 bg-optic/15 text-optic"
                       : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -242,7 +249,7 @@ export function WarRoomOverviewTab({
                         const first = picks.find((p) => p.catalyst_id === cat.catalyst_id);
                         if (first && window.matchMedia("(min-width: 1024px)").matches) onSelectPick(first);
                       }}
-                      className={`max-w-[200px] truncate rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
+                      className={`max-w-[200px] truncate rounded-[5px] border px-2.5 py-1 text-xs font-medium transition-colors ${
                         active
                           ? "border-gold/60 bg-gold/15 font-semibold text-gold"
                           : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -257,7 +264,7 @@ export function WarRoomOverviewTab({
               </div>
 
               {activeCatalyst && (
-                <div className="flex items-center justify-between gap-2 rounded-lg bg-subtle/80 px-2.5 py-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-2 rounded-[5px] bg-subtle/80 px-2.5 py-1.5 text-[11px]">
                   <span className="min-w-0 truncate text-ink2" title={activeCatalyst.summary}>
                     <strong className="text-ink1">{activeCatalyst.title}</strong>
                     {activeCatalyst.summary ? ` · ${activeCatalyst.summary}` : ""}
@@ -269,7 +276,7 @@ export function WarRoomOverviewTab({
                         `核对 ${activeCatalyst.trade_date} 主线「${activeCatalyst.title}」的关联股票和反证，资料不足请标明。`
                       )
                     }
-                    className="inline-flex shrink-0 items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-optic/45 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                   >
                     <MessageSquare className="h-3 w-3" />
                     问参谋
@@ -281,7 +288,9 @@ export function WarRoomOverviewTab({
 
           {/* Clean Picks List */}
           {issue && issue !== gate?.trade_date && (
-            <p className="px-4 pt-2 text-xs text-gold">以下为 {issue} 的研究记录，与市场参考日期不同。</p>
+            <p className="px-4 pt-2 text-xs text-gold">
+              以下为 <time className="font-mono-num">{issue}</time> 的研究记录，与市场参考日期不同。
+            </p>
           )}
           <div className="min-h-0 flex-1 lg:overflow-y-auto">
             {visiblePicks.length === 0 ? (

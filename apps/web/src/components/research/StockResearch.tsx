@@ -47,6 +47,9 @@ const TABS = [
   ["circle", "圈内分享", UsersRound],
 ] as const;
 type Mode = (typeof TABS)[number][0];
+const tabRow = "flex h-9 shrink-0 gap-0.5 overflow-x-auto border-b border-hairline px-2 [scrollbar-width:none]";
+const tabButton =
+  "relative inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2.5 text-xs text-ink2 hover:text-ink1 aria-pressed:font-semibold aria-pressed:text-ink1 aria-pressed:after:absolute aria-pressed:after:inset-x-2 aria-pressed:after:bottom-0 aria-pressed:after:h-0.5 aria-pressed:after:rounded-t-sm aria-pressed:after:bg-optic";
 
 function Evidence({ data }: { data: UniversalKlineResponse }) {
   const last = data.bars.at(-1);
@@ -55,9 +58,10 @@ function Evidence({ data }: { data: UniversalKlineResponse }) {
   const showIndustry = useTerminalStore((s) => s.jumpToThemeSector);
   const basis = data.adj_applied ? "前复权" : "未复权";
   const { momentum, gap } = dailyEvidence(bar ? data.bars : []);
+  const direction = gap == null || gap === 0 ? "before:bg-gold" : gap > 0 ? "before:bg-up" : "before:bg-down";
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
         <h1 className="text-xl font-bold">{data.name || data.code}</h1>
         <span className="font-mono-num text-sm text-ink2">{data.code}</span>
         {data.industry && (
@@ -74,26 +78,28 @@ function Evidence({ data }: { data: UniversalKlineResponse }) {
           <time className="font-mono-num">{last?.iso?.slice(0, 10) ?? "暂无日线"}</time>
         </span>
       </div>
-      <dl className="grid grid-cols-2 gap-y-3 rounded-xl bg-subtle px-2 py-2.5 min-[360px]:grid-cols-4 sm:px-3">
+      <dl
+        className={`relative grid grid-cols-2 gap-y-2 overflow-hidden divide-x divide-hairline rounded-[var(--subtle-radius)] border border-line-strong bg-rail/80 py-2.5 pl-[3px] before:absolute before:inset-y-0 before:left-0 before:w-[3px] min-[360px]:grid-cols-4 max-[359px]:[&>div:nth-child(3)]:border-l-0 ${direction}`}
+      >
         {[
           ["最新日线价", bar && bar.c > 0 ? fmtPrice(bar.c) : "—"],
           ["近五日", fmtPct(momentum)],
           ["偏离二十日线", fmtPct(gap)],
           ["成交额", turnover != null && turnover > 0 ? fmtPrice(turnover) + " 亿" : "—"],
         ].map(([key, value]) => (
-          <div key={key}>
+          <div className="min-w-0 px-1.5 sm:px-3" key={key}>
             <dt className="text-[11px] text-ink2">{key}</dt>
             <dd
-              className={`font-mono-num mt-1 text-[14px] sm:text-[17px] font-semibold ${value.startsWith("+") ? "text-up" : value.startsWith("-") && value !== "--" ? "text-down" : ""}`}
+              className={`font-mono-num mt-1 text-[13px] font-semibold [overflow-wrap:anywhere] sm:text-[17px] ${value.startsWith("+") ? "text-up" : value.startsWith("-") && value !== "--" ? "text-down" : ""}`}
             >
               {value}
             </dd>
           </div>
         ))}
       </dl>
-      <div className="my-2 space-y-1 text-xs leading-5">
-        <p>
-          <span className="mr-2 text-optic">行情证据</span>
+      <div className="my-2 space-y-1.5 text-xs leading-5">
+        <p className="border-l-2 border-optic pl-2.5">
+          <span className="mr-2 font-medium text-optic">行情证据</span>
           {last && !bar
             ? "当日成交或日线价未核实，暂不引用。"
             : gap == null
@@ -104,8 +110,8 @@ function Evidence({ data }: { data: UniversalKlineResponse }) {
                   ? "最新日线价与二十日均线持平。"
                   : "最新日线价低于二十日均线。"}
         </p>
-        <p>
-          <span className="mr-2 text-gold">交叉核验</span>
+        <p className="border-l-2 border-gold pl-2.5">
+          <span className="mr-2 font-medium text-gold">交叉核验</span>
           {momentum == null || gap == null
             ? "五日涨幅按参考昨收逐日计算。缺少成交、交易日或参考价格时，相应指标暂缺。"
             : gap * momentum < 0
@@ -273,7 +279,7 @@ export function StockResearch({
 
   return (
     <div data-research-symbols={symbol} className="pgc-workspace-frame flex min-h-0 flex-col bg-panel lg:h-full">
-      <header className="flex shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap px-2 py-1.5 [scrollbar-width:none]">
+      <header className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-hairline bg-rail/70 px-2.5 [scrollbar-width:none]">
         <button className="desk-button" onClick={() => full(symbol, { layoutMode: "single" })}>
           <ArrowLeft size={14} />
           看盘
@@ -292,7 +298,7 @@ export function StockResearch({
         </button>
         <div className="flex-1" />
         <button
-          className="desk-button !text-optic"
+          className="inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-optic/40 bg-optic/[0.12] px-2.5 py-1 text-xs font-semibold text-optic hover:bg-optic/20 disabled:opacity-50"
           disabled={busy || (!inPool && !evidence)}
           onClick={() => void addPlan()}
         >
@@ -316,12 +322,12 @@ export function StockResearch({
           档案与跟踪
         </button>
       </div>
-      <div data-research-grid className="grid min-h-0 flex-1 gap-2 overflow-visible lg:grid-cols-[minmax(0,1.45fr)_minmax(420px,1fr)] lg:overflow-hidden lg:bg-app lg:p-2">
+      <div data-research-grid className="grid min-h-0 flex-1 gap-2 overflow-visible lg:grid-cols-[minmax(0,1.45fr)_minmax(420px,1fr)] lg:overflow-hidden lg:bg-app">
         <section
           data-research-pane
-          className={`min-h-0 min-w-0 flex-col rounded-2xl bg-panel lg:flex ${pane === "evidence" ? "flex" : "hidden"}`}
+          className={`min-h-0 min-w-0 flex-col rounded-[var(--desk-round)] border border-hairline bg-panel lg:flex ${pane === "evidence" ? "flex" : "hidden"}`}
         >
-          <div className="shrink-0 px-4 pb-1 pt-2 lg:px-5">
+          <div className="shrink-0 px-2.5 pb-1 pt-2 sm:px-4">
             {stream === "decisions" ? (
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <strong>{data?.name || symbol}</strong>
@@ -345,7 +351,7 @@ export function StockResearch({
             ) : (
               <>
                 {sourceEvidence && (
-                  <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-subtle px-3 py-2 text-xs">
+                  <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[5px] bg-subtle px-3 py-2 text-xs">
                     <span className="font-medium text-optic">带入线索</span>
                     <p className="min-w-0 flex-1 basis-44 break-words leading-5">{sourceEvidence}</p>
                     {selection?.compared?.length && (
@@ -412,23 +418,15 @@ export function StockResearch({
               </>
             )}
           </div>
-          <div
-            role="group"
-            aria-label="个股研究内容"
-            className="flex shrink-0 gap-1 overflow-x-auto px-3 py-1 [scrollbar-width:none]"
-          >
-            <button
-              className="desk-button"
-              aria-pressed={stream === "events"}
-              onClick={() => toggle("events")}
-            >
+          <div role="group" aria-label="个股研究内容" className={tabRow}>
+            <button className={tabButton} aria-pressed={stream === "events"} onClick={() => toggle("events")}>
               事件与价格
             </button>
-            <button className="desk-button" aria-pressed={stream === "intel"} onClick={() => toggle("intel")}>
+            <button className={tabButton} aria-pressed={stream === "intel"} onClick={() => toggle("intel")}>
               情报与资金
             </button>
             <button
-              className="desk-button"
+              className={tabButton}
               aria-pressed={stream === "decisions"}
               onClick={() => toggle("decisions")}
             >
@@ -445,13 +443,13 @@ export function StockResearch({
         </section>
         <section
           data-research-pane
-          className={`min-h-0 min-w-0 flex-col rounded-2xl bg-panel lg:flex ${pane === "notes" ? "flex" : "hidden"}`}
+          className={`min-h-0 min-w-0 flex-col rounded-[var(--desk-round)] border border-hairline bg-panel lg:flex ${pane === "notes" ? "flex" : "hidden"}`}
         >
-          <div className="flex shrink-0 gap-0.5 overflow-x-auto px-2 pt-2 [scrollbar-width:none]">
+          <div className={tabRow}>
             {TABS.map(([key, label, Icon]) => (
               <button
                 key={key}
-                className="desk-button flex-1 whitespace-nowrap"
+                className={tabButton + " grow"}
                 aria-pressed={view === key}
                 onClick={() => setView(key)}
               >

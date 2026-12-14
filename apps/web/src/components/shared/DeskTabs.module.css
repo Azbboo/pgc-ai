@@ -8,13 +8,15 @@
 .row {
   justify-content: space-between;
   flex-shrink: 0;
-  padding: 5px 6px;
+  padding: 0 10px;
+  min-height: 38px;
+  border-bottom: 1px solid var(--line);
 }
 .group, .window { max-width: 100%; }
 .window { min-width: 0; position: relative; }
 .strip {
   display: flex;
-  gap: 3px;
+  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
   overscroll-behavior-x: contain;
@@ -28,37 +30,46 @@
     black calc(100% - var(--fade-r)), transparent calc(100% - var(--fade-r) * .6));
 }
 .tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   flex: none;
-  min-height: 34px;
-  padding: 4px 11px;
+  min-height: 37px;
+  padding: 0 11px;
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
-  border-radius: 8px;
+  border-radius: 0;
   color: var(--ink-2);
   transition: background .15s ease, color .15s ease;
 }
 .tab:focus-visible { outline-offset: -2px }
-.tab:hover { background: var(--bg-subtle); color: var(--ink-1) }
+.tab:hover { background: rgb(var(--ink-2-rgb) / 6%); color: var(--ink-1) }
 .tab[aria-selected="true"] {
-  background: rgb(var(--control-rgb) / .13);
-  color: rgb(var(--control-rgb));
+  background: transparent;
+  color: var(--ink-1);
   font-weight: 600;
 }
-.row[data-size="sm"] { padding-block: 3px }
-.row[data-size="sm"] .tab { min-height: 30px; font-size: 12px; padding-inline: 9px }
+.tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 8px 0 8px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: rgb(var(--control-rgb));
+}
+.row[data-size="sm"] { min-height: 34px; padding-inline: 8px }
+.row[data-size="sm"] .tab { min-height: 33px; font-size: 12px; padding-inline: 9px }
 .prev, .next {
   position: absolute;
   z-index: 1;
-  inset-block: 0;
+  inset-block: 4px;
   display: grid;
   place-items: center;
   width: 26px;
-  border-radius: 7px;
+  border-radius: 4px;
   color: var(--ink-1);
   background: var(--bg-subtle);
 }
@@ -66,6 +77,6 @@
 .next { right: 0 }
 .prev:hover, .next:hover { color: rgb(var(--control-rgb)) }
 @media (max-width: 767px) {
-  .tab, .row[data-size="sm"] .tab { min-height: 36px; padding-inline: 10px; font-size: 12px }
+  .tab, .row[data-size="sm"] .tab { min-height: 38px; padding-inline: 10px; font-size: 12px }
   .row { padding-inline: 5px }
 }

@@ -62,19 +62,32 @@
 .eventChart:has(>p:only-child) { flex: none; min-height: 0; }
 .stream { flex: 1 1 104px; min-height: 76px; overflow-y: auto; overscroll-behavior: contain; }
 .event {
+  position: relative;
   padding: 9px 9px 9px 3px;
   display: flex;
   align-items: flex-start;
-  border-radius: 10px;
+  border-radius: 5px;
+  border-bottom: 1px solid rgb(var(--ink-2-rgb) / 7%);
   gap: 10px;
+}
+.event:not(:last-of-type)::after {
+  content: "";
+  position: absolute;
+  inset: 26px auto -12px 12px;
+  width: 1px;
+  background: var(--line-strong);
+  pointer-events: none;
 }
 .event::before {
   content: ""; flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%;
   margin: 6px 0 0 6px;
-  background: #38bdf8;
-  box-shadow: 0 0 0 4px #38bdf81c;
+  background: var(--optic);
+  box-shadow: 0 0 0 4px rgb(var(--optic-rgb) / 14%);
 }
-.event[data-personal="true"]::before { background: #c084fc; box-shadow: 0 0 0 4px #c084fc1c; }
+.event[data-personal="true"]::before {
+  background: var(--purple);
+  box-shadow: 0 0 0 4px rgb(var(--purple-rgb) / 14%);
+}
 .event:hover { background: var(--bg-subtle); }
 .event[data-pinned="true"] { background: var(--control-selected); }
 @media (max-width: 1023px) {

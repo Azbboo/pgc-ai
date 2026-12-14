@@ -3,7 +3,7 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useRef, useEffect } from "react";
+import { Fragment, Suspense, useRef, useEffect } from "react";
 
 const Briefing = dynamic(() =>
   import("@/components/agent/AgentWarRoomWorkspace").then((m) => m.AgentWarRoomWorkspace)
@@ -40,19 +40,25 @@ function Desk() {
     <div className="pgc-workspace-frame flex min-h-0 flex-col lg:h-full">
       <nav
         aria-label="投研工作区"
-        className="relative flex shrink-0 gap-1 overflow-auto whitespace-nowrap rounded-xl bg-panel px-2 py-1"
+        className="relative flex h-[34px] shrink-0 items-center gap-0.5 overflow-x-auto whitespace-nowrap rounded-[var(--desk-round)] border border-hairline bg-rail px-2 [scrollbar-width:none]"
       >
         {links.map(([k, label, path]) => (
-          <Link
-            key={k}
-            href={path}
-            prefetch={false}
-            ref={current === k ? section : undefined}
-            aria-current={current === k ? "page" : undefined}
-            className={"desk-button !shrink-0 " + (current === k ? "bg-subtle !text-optic" : "")}
-          >
-            {label}
-          </Link>
+          <Fragment key={k}>
+            {k === "notes" && <span className="desk-separator" aria-hidden="true" />}
+            <Link
+              href={path}
+              prefetch={false}
+              ref={current === k ? section : undefined}
+              aria-current={current === k ? "page" : undefined}
+              className={`relative inline-flex h-full shrink-0 items-center px-2.5 text-xs ${
+                current === k
+                  ? "font-semibold text-ink1 after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-t-sm after:bg-optic"
+                  : "text-ink2 hover:bg-ink2/5 hover:text-ink1"
+              }`}
+            >
+              {label}
+            </Link>
+          </Fragment>
         ))}
       </nav>
       {personal ? (

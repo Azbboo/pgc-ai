@@ -21,6 +21,8 @@ import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { AgentCatalystItem, AgentPickItem, StockAgentVerdictPayload } from "@/types/tradingAgent";
 import { gradeCls, gradeTitle, shortCode, formatIntelText } from "./warRoomFormat";
 
+const metricCell = "rounded-[5px] border border-hairline bg-subtle/80 p-2 [overflow-wrap:anywhere]";
+
 interface WarRoomConclusionPaneProps {
   selectedPick: AgentPickItem | null;
   selectedCatalyst: AgentCatalystItem | null;
@@ -92,9 +94,9 @@ export function WarRoomConclusionPane({
 
   return (
     <section className="flex min-h-0 flex-col min-w-0 lg:col-span-7">
-      <div className="min-h-0 flex-1 space-y-2 rounded-2xl lg:overflow-y-auto">
+      <div className="min-h-0 flex-1 space-y-[var(--desk-gap)] lg:overflow-y-auto">
         {/* 1. Hero Header + Conclusion + Action Bar */}
-        <div className="rounded-2xl bg-panel p-4">
+        <div className="rounded-[var(--desk-round)] border border-hairline bg-panel p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -149,12 +151,12 @@ export function WarRoomConclusionPane({
           <p className="mt-3 text-[13px] leading-relaxed text-ink2">
             {formatIntelText(effectivePick.conviction_summary)}
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2 pt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
             <button
               type="button"
               disabled={actingKey === `${effectivePick.pick_id}:ADD_RESEARCH_POOL`}
               onClick={() => onPickAction(effectivePick, "ADD_RESEARCH_POOL")}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-optic px-3 py-1.5 text-xs font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-[5px] bg-optic px-3 py-1.5 text-xs font-bold text-[var(--control-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <FolderPlus className="h-3.5 w-3.5" />
               加入作战池观察
@@ -163,7 +165,7 @@ export function WarRoomConclusionPane({
               type="button"
               disabled={actingKey === `${effectivePick.pick_id}:ADD_WATCHLIST`}
               onClick={() => onPickAction(effectivePick, "ADD_WATCHLIST")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold transition-colors hover:bg-gold hover:text-slate-950 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-[5px] border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold transition-colors hover:bg-gold hover:text-[var(--control-ink)] disabled:opacity-50"
             >
               <Star className="h-3.5 w-3.5" />
               加自选
@@ -171,12 +173,13 @@ export function WarRoomConclusionPane({
             <button
               type="button"
               onClick={() => onInspectStock(effectivePick.symbol, picksQueue)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic transition-colors hover:bg-optic hover:text-slate-950"
+              className="inline-flex items-center gap-1.5 rounded-[5px] border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
             >
               <LineChart className="h-3.5 w-3.5" />
               个股详情
             </button>
             <FollowToggleButton
+              className="!rounded-[5px]"
               targetType="STOCK"
               targetKey={effectivePick.symbol}
               targetName={effectivePick.name}
@@ -185,7 +188,7 @@ export function WarRoomConclusionPane({
             <button
               type="button"
               onClick={() => onJumpWatchChart(effectivePick.symbol)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 transition-colors hover:border-optic"
+              className="inline-flex items-center gap-1.5 rounded-[5px] border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 transition-colors hover:border-optic"
             >
               <ExternalLink className="h-3.5 w-3.5 text-optic" />
               全屏盯盘
@@ -193,7 +196,7 @@ export function WarRoomConclusionPane({
             <button
               type="button"
               onClick={() => onAskFocusedStock(effectivePick.symbol, effectivePick.name)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic transition-colors hover:bg-optic hover:text-slate-950"
+              className="inline-flex items-center gap-1.5 rounded-[5px] border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
             >
               <MessageSquare className="h-3.5 w-3.5" />
               追问参谋
@@ -207,7 +210,7 @@ export function WarRoomConclusionPane({
         </div>
 
         {/* 2. Price Ruler + Compact Metric Strip + Context Links */}
-        <div className="space-y-3 rounded-2xl bg-panel p-4">
+        <div className="space-y-3 rounded-[var(--desk-round)] border border-hairline bg-panel p-4">
           <PickObservations key={effectivePick.pick_id} pick={effectivePick} verdict={stockVerdict} />
           {complete && price > 0 ? (
             <PriceRulerBar
@@ -228,31 +231,31 @@ export function WarRoomConclusionPane({
           )}
 
           <div className="font-mono-num grid grid-cols-3 gap-2 text-xs sm:grid-cols-6">
-            <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
+            <div className={metricCell}>
               <div className="text-[10px] text-ink2">5日线</div>
               <div className="mt-0.5 font-semibold text-ink1">{ma5 > 0 ? fmtPrice(ma5) : "--"}</div>
             </div>
-            <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
+            <div className={metricCell}>
               <div className="text-[10px] text-ink2">10日线</div>
               <div className="mt-0.5 font-semibold text-ink1">{ma10 > 0 ? fmtPrice(ma10) : "--"}</div>
             </div>
-            <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
+            <div className={metricCell}>
               <div className="text-[10px] text-ink2">筹码峰</div>
               <div className="mt-0.5 font-semibold text-ink1">{peakChip > 0 ? fmtPrice(peakChip) : "--"}</div>
             </div>
-            <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
+            <div className={metricCell}>
               <div className="text-[10px] text-ink2">板块涨停</div>
               <div className="mt-0.5 font-semibold text-up">
                 {Number.isFinite(secZt) ? secZt + " 家" : "—"}
               </div>
             </div>
-            <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
+            <div className={metricCell}>
               <div className="text-[10px] text-ink2">拥挤度</div>
               <div className={`mt-0.5 font-semibold ${crowdScore >= 75 ? "text-purpleWarn" : "text-ink1"}`}>
                 {Number.isFinite(crowdScore) ? crowdScore + " 分" : "—"}
               </div>
             </div>
-            <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
+            <div className={metricCell}>
               <div className="text-[10px] text-ink2">异动余量</div>
               <div className={`mt-0.5 font-semibold ${anomalyRoom <= 20 ? "text-purpleWarn" : "text-ink1"}`}>
                 {Number.isFinite(anomalyRoom) ? anomalyRoom + "%" : "—"}
@@ -279,7 +282,7 @@ export function WarRoomConclusionPane({
                         ? `&part=${encodeURIComponent(effectivePick.atlas_part_id)}`
                         : ""
                     }`}
-                    className="inline-flex items-center gap-1 rounded border border-gold/40 bg-gold/10 px-2 py-0.5 font-semibold text-gold hover:bg-gold hover:text-slate-950"
+                    className="inline-flex items-center gap-1 rounded-[5px] border border-gold/40 bg-gold/10 px-2 py-0.5 font-semibold text-gold hover:bg-gold hover:text-[var(--control-ink)]"
                   >
                     <Compass className="h-3 w-3" />
                     产业全景
@@ -287,7 +290,7 @@ export function WarRoomConclusionPane({
                 )}
                 <Link
                   href="/theme"
-                  className="inline-flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-0.5 font-semibold text-ink1 hover:border-optic"
+                  className="inline-flex items-center gap-1 rounded-[5px] border border-hairline bg-subtle px-2 py-0.5 font-semibold text-ink1 hover:border-optic"
                 >
                   <ExternalLink className="h-3 w-3" />
                   题材异动
@@ -298,8 +301,8 @@ export function WarRoomConclusionPane({
         </div>
 
         {/* 3. Side-by-Side Bullish vs Risk Counterpoints */}
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="rounded-2xl bg-panel p-4">
+        <div className="grid grid-cols-1 gap-[var(--desk-gap)] md:grid-cols-2">
+          <div className="rounded-[var(--desk-round)] border border-hairline bg-panel p-4">
             <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-up">
               <CheckCircle2 className="h-4 w-4" />
               看好理由
@@ -320,7 +323,7 @@ export function WarRoomConclusionPane({
             )}
           </div>
 
-          <div className="rounded-2xl bg-purpleWarn/10 p-4">
+          <div className="rounded-[var(--desk-round)] border border-hairline bg-purpleWarn/10 p-4">
             <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-purpleWarn">
               <AlertTriangle className="h-4 w-4" />
               风险提示

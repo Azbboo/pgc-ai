@@ -39,7 +39,7 @@ export function ResearchStart({
         (selected ? " max-lg:-order-1" : "")
       }
     >
-      <header className="flex flex-wrap items-center gap-2 px-4 pt-3 text-xs">
+      <header className="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-rail/50 px-4 py-2 text-xs">
         <h2 className="font-semibold text-ink1 max-sm:hidden">
           {selected ? "研究中的股票" : "看盘中的股票"}
         </h2>

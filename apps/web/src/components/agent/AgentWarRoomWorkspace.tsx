@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Award, BellRing, Flame, MessageSquare, RefreshCw, ShieldCheck, Sliders, Sparkles, Trophy } from "lucide-react";
+import { Award, BellRing, Flame, MessageSquare, RefreshCw, ShieldCheck, Sliders, Trophy } from "lucide-react";
+import { CopilotSpark } from "@/components/workstation/CopilotStart";
 import { KolLeaderboardPanel } from "@/components/kol/KolLeaderboardPanel";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { useQuery } from "@tanstack/react-query";
@@ -192,7 +193,7 @@ function ResearchRoom() {
     {
       key: "overview",
       label: "研究总览",
-      icon: <Sparkles className="h-3.5 w-3.5" />,
+      icon: <CopilotSpark size={14} />,
       badge: mergedPicks.length > 0 ? mergedPicks.length : null,
       tone: "optic",
     },
@@ -212,16 +213,15 @@ function ResearchRoom() {
   ];
 
   return (
-    <div className="flex min-h-full w-full flex-col bg-canvas lg:h-full lg:overflow-hidden">
-      {/* Minimalist Top Bar: 3 Primary Perspectives + On-Demand Actions */}
+    <div className="flex min-h-full w-full flex-col lg:h-full lg:overflow-hidden">
       <UnderlineTabs
         ariaLabel="情报主视图切换"
         items={topTabs}
         activeKey={activeTab}
         onChange={setActiveTab}
-        className="shrink-0 rounded-t-xl !border-0 bg-panel px-4"
+        className={`rounded-[var(--desk-round)] border border-hairline bg-panel ${activeTab === "overview" ? "!rounded-b-none" : ""}`}
         rightSlot={
-          <div className="flex items-center gap-1.5 py-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 py-1">
             {owner && (
               <button
                 type="button"
@@ -231,7 +231,8 @@ function ResearchRoom() {
                   setDrawerOpen(true);
                 }}
                 aria-label="建议记录"
-                className={"desk-button !rounded-xl " + (proposals.length ? "bg-gold/10 !text-gold" : "bg-subtle")}
+                className={"inline-flex h-7 items-center gap-1 rounded-[5px] border px-2 text-[11px] font-semibold hover:border-optic " +
+                  (proposals.length ? "border-gold/40 bg-gold/10 text-gold" : "border-hairline bg-subtle text-ink1")}
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 {proposals.length ? "待确认 " + proposals.length + (inbox.pending.hasNextPage ? "+" : "") : "建议记录"}
@@ -242,7 +243,7 @@ function ResearchRoom() {
               type="button"
               onClick={() => setFollowsOpen(true)}
               title="查看我的关注与新动态提醒"
-              className={`relative inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              className={`relative inline-flex h-7 items-center gap-1 rounded-[5px] border px-2.5 text-[11px] font-semibold transition-colors ${
                 unreadCount > 0
                   ? "border-gold/60 bg-gold/15 text-gold hover:bg-gold/25"
                   : "border-hairline bg-subtle text-ink1 hover:border-optic"
@@ -251,7 +252,7 @@ function ResearchRoom() {
               <BellRing className="h-3.5 w-3.5" />
               我的关注
               {unreadCount > 0 ? (
-                <span className="font-mono-num rounded-full bg-up px-1.5 py-0.2 text-[9.5px] font-bold text-white">
+                <span className="font-mono-num rounded bg-up/10 px-1.5 text-[10px] font-bold text-up">
                   {unreadCount}
                 </span>
               ) : (
@@ -264,15 +265,15 @@ function ResearchRoom() {
             <button
               type="button"
               onClick={() => advisor.setAdvisorOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-optic px-3 py-1 text-[11.5px] font-bold text-slate-950 transition-opacity hover:opacity-90"
+              className="inline-flex h-7 items-center gap-1.5 rounded-[5px] bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105"
             >
               <MessageSquare className="h-3.5 w-3.5" />
               问参谋
               {advisor.streaming ? (
-                <span className="h-2 w-2 animate-pulse rounded-full bg-slate-950" />
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--control-ink)]" />
               ) : (
                 advisor.turns.length > 0 && (
-                  <span className="font-mono-num rounded bg-slate-950/15 px-1 text-[10px]">
+                  <span className="font-mono-num rounded border border-current px-1 text-[10px]">
                     {Math.ceil(advisor.turns.length / 2)}
                   </span>
                 )
@@ -287,7 +288,7 @@ function ResearchRoom() {
                 setDrawerTab("ledger");
                 setDrawerOpen(true);
               }}
-              className="rounded-lg border border-hairline bg-subtle p-1.5 text-ink2 transition-colors hover:border-optic hover:text-gold"
+              className="rounded-[5px] border border-hairline bg-subtle p-1.5 text-ink2 transition-colors hover:border-optic hover:text-gold"
             >
               <Trophy className="h-3.5 w-3.5" />
             </button>
@@ -300,7 +301,7 @@ function ResearchRoom() {
                 setDrawerTab("profile");
                 setDrawerOpen(true);
               }}
-              className="relative rounded-lg border border-hairline bg-subtle p-1.5 text-ink2 transition-colors hover:border-optic hover:text-ink1"
+              className="relative rounded-[5px] border border-hairline bg-subtle p-1.5 text-ink2 transition-colors hover:border-optic hover:text-ink1"
             >
               <Sliders className="h-3.5 w-3.5" />
               {bundle?.profile?.auto_sync_enabled && (
@@ -321,7 +322,7 @@ function ResearchRoom() {
                 void loadBundle();
                 void loadSideData();
               }}
-              className="rounded-lg border border-hairline bg-subtle p-1.5 text-ink2 transition-colors hover:border-optic hover:text-ink1 disabled:opacity-50"
+              className="rounded-[5px] border border-hairline bg-subtle p-1.5 text-ink2 transition-colors hover:border-optic hover:text-ink1 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             </button>
@@ -332,7 +333,7 @@ function ResearchRoom() {
       {(isError || (activeTab === "feed" && feed.isError)) && (
         <div
           role="status"
-          className="flex items-center justify-between gap-2 rounded-xl bg-gold/10 px-4 py-1 text-xs text-gold"
+          className="flex items-center justify-between gap-2 border-x border-hairline bg-gold/10 px-4 py-1 text-xs text-gold"
         >
           {activeTab === "feed" && feed.isError
             ? "快讯暂时没有更新，仅展示已读取的同类消息。"

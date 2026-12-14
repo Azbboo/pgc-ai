@@ -140,7 +140,7 @@ export function PositionsPanel({ journal, selected, pick, watch }: Controls) {
 }
 
 function segment(index: number) {
-  return ["#639bff", "#56c9e4", "#9e89ff", "#f3b550", "#79a6c8", "#8798db"][index % 6];
+  return ["#38bdf8", "#f59e0b", "#14b8a6", "#60a5fa", "#fb7185", "#94a3b8"][index % 6];
 }
 
 export function FillsPanel({
@@ -165,7 +165,7 @@ export function FillsPanel({
   return (
     <>
       {review && (
-        <div className="mx-3 mb-1 rounded-2xl bg-subtle px-4 py-3">
+        <div className="mx-3 mb-1 rounded-[var(--subtle-radius)] border border-hairline bg-subtle px-4 py-3">
           <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold">
             <BookOpenCheck size={16} className="text-optic" />
             逐笔复盘
@@ -185,7 +185,7 @@ export function FillsPanel({
         </div>
       )}
       {items.map((fill) => (
-        <article className="mx-3 my-1 rounded-2xl bg-rail/40" key={fill.seq}>
+        <article className="mx-3 my-1 rounded-[var(--subtle-radius)] border border-hairline bg-rail/40" key={fill.seq}>
           <div className="space-y-2 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
@@ -248,7 +248,7 @@ export function FillsPanel({
             {open !== fill.seq && fill.case_ref && <CitedCase fill={fill} index={index} />}
             <FillLesson fill={fill} account={journal.account} />
             {(fill.note || fill.discipline) && (
-              <p className="break-words rounded-xl bg-optic/10 p-2.5 leading-5">
+              <p className="break-words rounded-[5px] bg-optic/10 p-2.5 leading-5">
                 {fill.discipline && <b>{disciplineLabels[fill.discipline]}　</b>}
                 {fill.note}
               </p>
@@ -307,7 +307,7 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
           : "预案在两个账户间共用，仅统计当前账户关联此版计划的成交。"}
       </p>
       {focus && (
-        <div className="mx-3 flex flex-wrap items-center gap-2 rounded-xl bg-optic/[.07] px-3 py-2">
+        <div className="mx-3 flex flex-wrap items-center gap-2 rounded-[5px] bg-optic/[.07] px-3 py-2">
           {exact ? "已定位到 " + exact.name : "原计划已变动或归档"}
           <button className="ml-auto text-optic" onClick={() => setFocus(null)}>
             查看全部计划
@@ -334,7 +334,7 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
         return (
           <article
             key={item.id}
-            className="mx-2 mb-1.5 space-y-2.5 rounded-2xl bg-subtle/40 p-3 transition-colors hover:bg-subtle/60"
+            className="mx-2 mb-1.5 space-y-2.5 rounded-[var(--subtle-radius)] border border-hairline bg-subtle/40 p-3 transition-colors hover:bg-subtle/60"
           >
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -361,7 +361,7 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
               </p>
             )}
             {book && (
-              <div className="space-y-1.5 rounded-lg bg-subtle p-3 leading-5">
+              <div className="space-y-1.5 rounded-[5px] bg-subtle p-3 leading-5">
                 <div className="flex flex-wrap gap-x-4 text-ink2">
                   <span>
                     第 {book.generation} 条确认 · {book.terms.scenarios.length} 种情景
