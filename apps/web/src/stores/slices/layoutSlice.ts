@@ -27,6 +27,7 @@ export interface GuestAuthGateState {
 }
 
 export type WatchPane = "list" | "chart" | "assistant";
+export type NavMode = "flight" | "classic";
 
 export interface LayoutSlice {
   watchPanel: "chart" | "overview";
@@ -65,6 +66,7 @@ export interface LayoutSlice {
   rightPaneWidth: number;
   reviewRightWidth: number;
   focusMode: boolean;
+  navMode: NavMode;
   navRailExpanded: boolean;
 
   quickFillOpen: boolean;
@@ -112,6 +114,8 @@ export interface LayoutSlice {
   resetPaneWidths: (target?: "left" | "right" | "review" | "all") => void;
   toggleFocusMode: () => void;
   setFocusMode: (on: boolean) => void;
+  setNavMode: (mode: NavMode) => void;
+  toggleNavMode: () => void;
   toggleNavRail: () => void;
   setNavRailExpanded: (expanded: boolean) => void;
 
@@ -178,6 +182,7 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   rightPaneWidth: 348,
   reviewRightWidth: 480,
   focusMode: false,
+  navMode: "flight",
   navRailExpanded: false,
 
   quickFillOpen: false,
@@ -360,6 +365,8 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
       leftPaneCollapsed: on,
       rightPaneCollapsed: on,
     }),
+  setNavMode: (navMode) => set({ navMode }),
+  toggleNavMode: () => set((st) => ({ navMode: st.navMode === "flight" ? "classic" : "flight" })),
   toggleNavRail: () => set((st) => ({ navRailExpanded: !st.navRailExpanded })),
   setNavRailExpanded: (expanded) => set({ navRailExpanded: expanded }),
 

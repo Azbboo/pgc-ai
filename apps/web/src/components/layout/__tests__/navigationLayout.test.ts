@@ -70,10 +70,12 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
     }
   });
 
-  it("全站只渲染一条桌面时间轨，工作标签按需出现", () => {
+  it("两种导航共用唯一的工作标签容器，标签按需出现", () => {
     const shell = readSrc("components/layout/TerminalShell.tsx");
-    expect(shell).not.toMatch(/<PrimaryNavRail|tabToolsHost|<WorkspaceTabs/);
-    expect(shell).toContain("<FlightDeckBar");
+    expect(shell.match(/<WorkspaceTabs>/g)).toHaveLength(1);
+    expect(shell).toContain("<PrimaryNavRail tabToolsRef={setTabToolsHost}");
+    expect(shell).toMatch(/<WorkspaceTabs>[\s\S]*<FlightDeckBar[\s\S]*<ClassicWorkbar[\s\S]*<\/WorkspaceTabs>/);
+    expect(shell).toContain("root.dataset.navMode = navMode");
     expect(shell).toContain("<QuickFillDrawer");
     expect(readSrc("components/layout/WorkspaceTabs.tsx")).toContain("items.length > 1");
     expect(readSrc("components/layout/PrimaryNavRail.tsx").split("\n").length).toBeLessThan(260);
@@ -113,6 +115,11 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
 
     const newFiles = [
       "components/layout/navItems.ts",
+      "components/layout/ClassicNavRail.tsx",
+      "components/layout/ClassicWorkbar.tsx",
+      "components/layout/ClassicWorkbar.module.css",
+      "components/layout/MobileNavBar.tsx",
+      "components/layout/NavModeSwitch.tsx",
       "components/layout/FlightDeckBar.tsx",
       "components/layout/FlightDeckBar.module.css",
       "components/layout/FlightDeckTools.tsx",

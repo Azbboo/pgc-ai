@@ -1,0 +1,122 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AgentPage from "@/app/(terminal)/agent/page";
+import { viewToPath } from "@/lib/routes";
+import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { captureWorkspace, tabState } from "@/stores/workspaceTabs";
+import { MobileBottomNav, PrimaryNavRail } from "../PrimaryNavRail";
+import { TerminalShell } from "../TerminalShell";
+
+const route = vi.hoisted(() => ({ path: "/", search: "" }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({}),
+  usePathname: () => route.path,
+  useSearchParams: () => new URLSearchParams(route.search),
+}));
+vi.mock("next/dynamic", () => ({ default: () => () => null }));
+
+const state = useTerminalStore.getState;
+let client: QueryClient;
+beforeEach(() => {
+  vi.stubGlobal("React", React);
+  // Read current client preferences in the server renderer instead of the initial hydration snapshot.
+  vi.spyOn(React, "useSyncExternalStore").mockImplementation((_, getSnapshot) => getSnapshot());
+  client = new QueryClient();
+  route.path = "/";
+  route.search = "";
+  useTerminalStore.setState(useTerminalStore.getInitialState());
+});
+afterEach(() => {
+  client.clear();
+  useAuthStore.getState().clearAuth();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function shell() {
+  route.path = viewToPath(state().activeView);
+  return renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <TerminalShell><div /></TerminalShell>
+    </QueryClientProvider>
+  );
+}
+
+describe("本机导航模式", () => {
+  it("默认时间轨，切到经典侧栏后持久化，退出账号及恢复标签不覆盖偏好", () => {
+    const snapshot = captureWorkspace(state());
+    expect(state().navMode).toBe("flight");
+    useAuthStore.getState().setAuth({ user_id: "1", role: "member", username: "test", display_name: "甲" }, "test");
+    state().setNavMode("classic");
+    const { partialize } = useTerminalStore.persist.getOptions();
+    expect(partialize?.(state())).toMatchObject({ navMode: "classic" });
+    useTerminalStore.setState(tabState({ id: 2, pinned: false, snapshot }));
+    expect(state().navMode).toBe("classic");
+    performLocalLogout();
+    expect(state().navMode).toBe("classic");
+    performLocalLogout();
+    expect(state().navMode).toBe("classic");
+    state().toggleNavMode();
+    expect(state().navMode).toBe("flight");
+    state().toggleNavMode();
+    expect(state().navMode).toBe("classic");
+  });
+
+  it("默认不占用侧栏，经典模式替换时间轨并保留场景、速记和布局工具", () => {
+    expect(renderToStaticMarkup(<PrimaryNavRail />)).toBe("");
+    const flight = shell();
+    expect(flight).toContain("交易日作战导航");
+    expect(flight).not.toMatch(/主视图导航栏|竞价矩阵/);
+    state().setNavMode("classic");
+    const classic = shell();
+    expect(classic).not.toMatch(/交易日作战导航|更多工具箱/);
+    expect(classic).toMatch(/今日总览.*实盘看盘.*竞价矩阵.*多股对比/);
+    expect(classic).toMatch(/连板梯队.*产业全景.*强弱回放/);
+    expect(classic).toMatch(/更多看盘工具/);
+    expect(classic).toMatch(/布局.*速记成交.*新标签.*在新窗口打开当前页面/);
+    state().toggleNavMode();
+    expect(shell()).toContain("交易日作战导航");
+  });
+
+  it.each([
+    ["CN_A", "watch", 6, "看盘市场交易投研更多"],
+    ["US", "us_options", 5, "期权异动沙盘正股更多"],
+  ] as const)("经典 %s 侧栏只显示本市场的页面和移动入口", (marketMode, activeView, count, mobile) => {
+    useTerminalStore.setState({ navMode: "classic", marketMode, activeView });
+    const rail = renderToStaticMarkup(<PrimaryNavRail />);
+    expect(rail.match(/<a /g)).toHaveLength(count);
+    expect(rail.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(rail).toContain("w-[64px]");
+    expect(rail).toContain("切换为时间轨导航");
+    state().toggleNavRail();
+    expect(renderToStaticMarkup(<PrimaryNavRail />)).toContain("w-[168px]");
+    expect(renderToStaticMarkup(<MobileBottomNav />).replace(/<[^>]*>/g, "")).toBe(mobile);
+    if (marketMode === "US") expect(shell()).not.toMatch(/速记成交|竞价矩阵|交易日作战导航/);
+  });
+
+  it("仅经典投研页展示九个原有入口，切换后保留个人页面", () => {
+    route.search = "mode=methods";
+    state().setNavMode("classic");
+    const classic = renderToStaticMarkup(<AgentPage />);
+    expect(classic).toContain('aria-label="投研工作区"');
+    expect(classic.match(/<a /g)).toHaveLength(9);
+    expect(classic).toMatch(/投研简报.*研究任务.*个股研究.*个人档案.*跟踪任务.*资料库.*个人方法.*记忆与纪律.*圈内分享/);
+    expect(classic).toMatch(/aria-current="page"[^>]*>个人方法/);
+    expect(classic).not.toContain("返回情报简报");
+    state().toggleNavMode();
+    const flight = renderToStaticMarkup(<AgentPage />);
+    expect(flight).not.toContain("投研工作区");
+    expect(flight).toContain("返回情报简报");
+  });
+
+  it("经典模式下，隐藏股票不显示标签操作或带股票的回放地址，回放不显示导航", () => {
+    useTerminalStore.setState({ navMode: "classic", hideSymbols: true });
+    expect(shell()).not.toMatch(/新标签|速记成交|replay\?focus/);
+    useTerminalStore.setState({ hideSymbols: false, privacyMode: true });
+    expect(shell()).not.toContain("速记成交");
+    state().setActiveView("replay");
+    expect(shell()).not.toMatch(/主视图导航栏|移动端主视图导航|看盘视图|工作标签/);
+  });
+});

@@ -12,13 +12,17 @@ import { watchScene, type WatchScene } from "@/stores/watchScenes";
 import { CompactWatchTools } from "./CompactWatchTools";
 import { FlightDeckTools } from "./FlightDeckTools";
 import { LayoutPresets } from "./LayoutPresets";
-import { WorkspaceTabs, type WorkspaceControls } from "./WorkspaceTabs";
+import type { WorkspaceControls } from "./WorkspaceTabs";
 import {
   CN_FLIGHT_ACTS, US_FLIGHT_ACTS, cnFlightPhase, historicalStamp, resolveCnAct, type CnLocation,
 } from "./flightDeckModel";
 import css from "./FlightDeckBar.module.css";
 
-type DeckProps = { date: ReturnType<typeof useMarketDate>; onOpenQuickFill: () => void };
+type DeckProps = {
+  controls: WorkspaceControls;
+  date: ReturnType<typeof useMarketDate>;
+  onOpenQuickFill: () => void;
+};
 type Snapshot = WorkspaceControls["current"];
 
 function UsNavigation({ view }: { view: Snapshot["activeView"] }) {
@@ -142,8 +146,8 @@ function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean 
   );
 }
 
-function Deck({ date, onOpenQuickFill, tabs }: DeckProps & { tabs: WorkspaceControls }) {
-  const { current, search } = tabs;
+export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
+  const { current, search } = controls;
   const view = current.activeView;
   const domestic = !isUsView(view);
   const { act, specialistLabel } = resolveCnAct(view, search);
@@ -203,7 +207,7 @@ function Deck({ date, onOpenQuickFill, tabs }: DeckProps & { tabs: WorkspaceCont
           </div>
         )}
         <span className="desk-separator" />
-        <FlightDeckTools key={view} {...tabs} />
+        <FlightDeckTools key={view} {...controls} />
       </div>
       {view === "watch" && (
         <div
@@ -219,8 +223,4 @@ function Deck({ date, onOpenQuickFill, tabs }: DeckProps & { tabs: WorkspaceCont
       )}
     </>
   );
-}
-
-export function FlightDeckBar(props: DeckProps) {
-  return <WorkspaceTabs>{(tabs) => <Deck {...props} tabs={tabs} />}</WorkspaceTabs>;
 }

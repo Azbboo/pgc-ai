@@ -5,7 +5,7 @@ import { InstallControl } from "@/components/layout/WorkspaceInstall";
 import { LayoutSync } from "@/components/layout/LayoutSync";
 import { WorkspacePreferences } from "@/components/layout/WorkspacePreferences";
 import * as Dialog from "@/components/shared/ControlledDialog";
-import { Check, ChevronRight, Keyboard, Layers, Moon, Settings, Sparkles, Sun, X } from "lucide-react";
+import { Check, ChevronRight, Clock, Keyboard, Layers, Moon, PanelLeft, Settings, Sparkles, Sun, X } from "lucide-react";
 import { PrivacyControls } from "@/components/layout/PrivacyControls";
 import type { ReactNode } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -59,6 +59,8 @@ export function SettingsModal() {
   const setTheme = useTerminalStore((s) => s.setOpticTheme);
   const skin = useTerminalStore((s) => s.visualStyle);
   const setSkin = useTerminalStore((s) => s.setVisualStyle);
+  const navMode = useTerminalStore((s) => s.navMode);
+  const setNavMode = useTerminalStore((s) => s.setNavMode);
   const markers = useTerminalStore((s) => s.showKlineMarkers);
   const toggleMarkers = useTerminalStore((s) => s.toggleKlineMarkers);
   const openHelp = useTerminalStore((s) => s.setShortcutsHelpOpen);
@@ -81,6 +83,23 @@ export function SettingsModal() {
             </Dialog.Close>
           </header>
           <div className="space-y-5 px-5 py-5">
+            <div>
+              <Group title="导航模式">
+                <Choice active={navMode === "flight"} onClick={() => setNavMode("flight")}>
+                  <Clock size={16} />
+                  时间轨
+                </Choice>
+                <Choice active={navMode === "classic"} onClick={() => setNavMode("classic")}>
+                  <PanelLeft size={16} />
+                  经典侧栏
+                </Choice>
+              </Group>
+              <p className="mt-2 text-xs leading-5 text-ink2">
+                {navMode === "flight"
+                  ? "顶部四幕交易日时间轨，释放全宽看盘视野，进阶工具收纳在右上角工具箱。"
+                  : "保留左侧可折叠图标导航栏与经典顶部工具条，延续原有工作台操作习惯。"}
+              </p>
+            </div>
             <Group title="界面明暗">
               <Choice active={theme === "midnight"} onClick={() => setTheme("midnight")}>
                 <Moon size={16} />

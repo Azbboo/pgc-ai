@@ -31,6 +31,7 @@ import {
   type UsSessionStatus,
 } from "./useRealtimeTickStore";
 
+export type { NavMode } from "./slices/layoutSlice";
 export type {
   QuickViewQueueContext,
   ReviewLeftTab,
@@ -112,6 +113,7 @@ export const useTerminalStore = create<TerminalStore>()(
         leftPaneWidth: s.leftPaneWidth,
         rightPaneWidth: s.rightPaneWidth,
         reviewRightWidth: s.reviewRightWidth,
+        navMode: s.navMode,
         navRailExpanded: s.navRailExpanded,
         onboardingDismissed: s.onboardingDismissed,
         quadSymbols: s.quadSymbols,
@@ -122,6 +124,7 @@ export const useTerminalStore = create<TerminalStore>()(
         usSelectedSymbol: s.usSelectedSymbol,
       }),
       onRehydrateStorage: () => (state) => {
+        if (state && state.navMode !== "classic") state.navMode = "flight";
         if (state) Object.assign(state, chainLayout(state));
         if (state && state.klinePeriod === "intraday") {
           state.setKlinePeriod("day");

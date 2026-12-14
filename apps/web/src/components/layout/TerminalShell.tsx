@@ -5,13 +5,15 @@ import { useMarketDate } from "@/hooks/useMarketDate";
 import { useEffect, useState } from "react";
 import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
 import { MiniTickerDock } from "@/components/layout/MiniTickerDock";
-import { MobileBottomNav } from "@/components/layout/PrimaryNavRail";
+import { MobileBottomNav, PrimaryNavRail } from "@/components/layout/PrimaryNavRail";
 import { ToastViewport } from "@/components/layout/ToastViewport";
 import { SelectionBubble } from "@/components/research/SelectionBubble";
 import { useMemberChanges } from "@/hooks/useMemberChanges";
 import { useWindowGroup } from "@/hooks/useWindowGroup";
 import { privacyCover, PrivacyCover } from "./PrivacyControls";
 import { FlightDeckBar } from "./FlightDeckBar";
+import { ClassicWorkbar } from "./ClassicWorkbar";
+import { WorkspaceTabs } from "./WorkspaceTabs";
 import { TopWorkstationBar } from "@/components/layout/TopWorkstationBar";
 import { useStockPreview } from "@/hooks/useStockPreview";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
@@ -89,6 +91,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const fontLevel = useTerminalStore((s) => s.fontLevel);
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
+  const navMode = useTerminalStore((s) => s.navMode);
   const marketMoodStage = useTerminalStore((s) => s.marketMoodStage);
   const setRollingDays = useTerminalStore((s) => s.setRollingDays);
   const setDayIdx = useTerminalStore((s) => s.setDayIdx);
@@ -112,6 +115,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const setAuth = useAuthStore((s) => s.setAuth);
 
   const [dockHost, setDockHost] = useState<HTMLDivElement | null>(null);
+  const [tabToolsHost, setTabToolsHost] = useState<HTMLDivElement | null>(null);
   const quickFillOpen = useTerminalStore((s) => s.quickFillOpen);
   const setQuickFillOpen = useTerminalStore((s) => s.setQuickFillOpen);
   const openQuickFill = () => setQuickFillOpen(true);
@@ -148,6 +152,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   // Keep HTML data attributes synced for dual skins, dark/light theme, color scheme & ambient mood pulse
   useEffect(() => {
     const root = document.documentElement;
+    root.dataset.navMode = navMode;
     root.dataset.density = density;
     root.dataset.fontLevel = fontLevel;
     root.dataset.privacy = String(privacyMode);
@@ -156,7 +161,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
     root.setAttribute("data-mood", marketMoodStage);
     root.setAttribute("data-color-scheme", colorScheme);
     root.setAttribute("data-terminal-ready", "1");
-  }, [opticTheme, visualStyle, marketMoodStage, colorScheme, density, fontLevel, privacyMode]);
+  }, [opticTheme, visualStyle, marketMoodStage, colorScheme, density, fontLevel, privacyMode, navMode]);
 
   // TanStack Query: rolling trading days pulse (deduplicated & cached across all routes)
   const rollingQuery = useRollingDaysQuery(120, domestic);
@@ -284,25 +289,39 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
       )}
 
       <div
-        className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${locked ? "overflow-hidden" : ""}`}
+        className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${navMode === "classic" ? "md:flex-row" : ""} ${locked ? "overflow-hidden" : ""}`}
       >
-        {/* The tab strip keeps its snapshots across replay and renders no controls there. */}
-        <FlightDeckBar date={date} onOpenQuickFill={openQuickFill} />
-        <main
-          key={pathname + "." + sheetId}
-          aria-label={VIEW_LABELS[routeView]}
-          data-workspace={routeView}
-          className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
-        >
-          {!ready ? (
-            <div aria-busy="true" className="h-full bg-app" />
-          ) : covered ? (
-            <PrivacyCover field={covered} />
-          ) : (
-            children
-          )}
-        </main>
-        {!replay && <MobileBottomNav />}
+        {!replay && <PrimaryNavRail tabToolsRef={setTabToolsHost} />}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {/* Keep open and recently closed sheets mounted, including while replay hides the controls. */}
+          <WorkspaceTabs>
+            {(controls) => navMode === "flight" ? (
+              <FlightDeckBar controls={controls} date={date} onOpenQuickFill={openQuickFill} />
+            ) : (
+              <ClassicWorkbar
+                controls={controls}
+                date={date}
+                toolsHost={tabToolsHost}
+                onOpenQuickFill={allowFill ? openQuickFill : undefined}
+              />
+            )}
+          </WorkspaceTabs>
+          <main
+            key={pathname + "." + sheetId}
+            aria-label={VIEW_LABELS[routeView]}
+            data-workspace={routeView}
+            className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
+          >
+            {!ready ? (
+              <div aria-busy="true" className="h-full bg-app" />
+            ) : covered ? (
+              <PrivacyCover field={covered} />
+            ) : (
+              children
+            )}
+          </main>
+          {!replay && <MobileBottomNav />}
+        </div>
       </div>
 
       {ready &&

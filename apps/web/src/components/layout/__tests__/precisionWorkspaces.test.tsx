@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlightDeckBar } from "../FlightDeckBar";
+import { WorkspaceTabs } from "../WorkspaceTabs";
 import AgentPage from "@/app/(terminal)/agent/page";
 import { BriefingEvidence } from "@/components/agent/BriefingEvidence";
 import { WarRoomPickList } from "@/components/agent/WarRoomPickList";
@@ -79,7 +80,11 @@ describe("工作区导航与主题", () => {
 
   it("默认四幕与回溯态共用单行导航，单个工作标签不占位", () => {
     const deck = (day: string | null) => render(
-      <FlightDeckBar date={{ day, index: 0, endReview: vi.fn() }} onOpenQuickFill={vi.fn()} />
+      <WorkspaceTabs>
+        {(controls) => (
+          <FlightDeckBar controls={controls} date={{ day, index: 0, endReview: vi.fn() }} onOpenQuickFill={vi.fn()} />
+        )}
+      </WorkspaceTabs>
     );
     const current = deck(null);
     const nav = current.match(/<nav[^>]*aria-label="交易日作战导航".*?<\/nav>/)?.[0] ?? "";
