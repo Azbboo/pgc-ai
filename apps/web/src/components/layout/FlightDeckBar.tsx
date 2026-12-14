@@ -103,9 +103,9 @@ const destinations = {
     ["agent", "早盘简报", "/agent"],
   ],
   research: [
-    ["research", "个股研究", "/research"],
-    ["screener", "选股进化", "/screener?mode=radar"],
-    ["agent", "情报简报", "/agent"],
+    ["radar", "选股雷达", "/screener?mode=radar"],
+    ["evolution", "策略进化", "/screener?mode=evolution"],
+    ["agent", "AI 作战室", "/agent"],
   ],
   review: [
     ["review", "大盘龙虎复盘", "/review"],
@@ -151,6 +151,9 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
   const view = current.activeView;
   const domestic = !isUsView(view);
   const { act, specialistLabel } = resolveCnAct(view, search);
+  const destination = view === "screener" && act === "research"
+    ? new URLSearchParams(search).get("mode") === "evolution" ? "evolution" : "radar"
+    : view;
   const hidden = useTerminalStore((s) => s.hideSymbols || s.hideResearch || s.privacyMode);
   const canFill = domestic && act === "watch" && !hidden;
   const focus = useTerminalStore((s) => s.toggleFocusMode);
@@ -173,12 +176,12 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
               </span>
             )}
             {act === "watch" ? <WatchScenes current={current} /> : (
-              <div role="group" aria-label="本幕视图" className={css.scenes}>
+              <div role="group" aria-label="本幕视图" className={css.scenes} data-act={act}>
                 {destinations[act].map(([id, label, href]) => (
                   <Link
                     key={id}
                     href={href}
-                    aria-current={id === view && !specialistLabel ? "page" : undefined}
+                    aria-current={id === destination && !specialistLabel ? "page" : undefined}
                     className={act === "auction" && id === "screener" ? "font-mono-num tabular-nums" : ""}
                   >
                     {label}

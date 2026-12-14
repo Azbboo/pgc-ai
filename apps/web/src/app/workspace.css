@@ -104,7 +104,28 @@
   border-bottom: 1px solid var(--line);
   border-radius: 0;
 }
-main[data-workspace="research"] [data-research-pane] { border: 1px solid var(--line) }
+/* Preserve the direction palette on bars. Lift small labels off tinted rows. */
+:is([data-hotmoney-desk], [data-research-quote], [data-us-copilot]) .text-up {
+  color: color-mix(in srgb, var(--up) var(--direction-tone), var(--ink-1));
+}
+:is([data-hotmoney-desk], [data-research-quote], [data-us-copilot]) .text-down {
+  color: color-mix(in srgb, var(--down) var(--direction-tone), var(--ink-1));
+}
+[data-hotmoney-desk] span.text-gold, [data-hotmoney-desk] p.text-gold {
+  color: color-mix(in srgb, var(--gold) var(--control-tone), var(--ink-1));
+}
+[data-hotmoney-desk] div.text-optic,
+[data-us-copilot] :is(span, summary).text-optic { color: rgb(var(--control-rgb)); }
+[data-us-copilot] .text-gold {
+  color: color-mix(in srgb, var(--gold) var(--control-tone), var(--ink-1));
+}
+[data-hotmoney-desk] span.text-statusSuccess {
+  color: color-mix(in srgb, rgb(var(--status-success-rgb)) var(--direction-tone), var(--ink-1));
+}
+[data-hotmoney-desk] span.text-statusDanger {
+  color: color-mix(in srgb, rgb(var(--status-danger-rgb)) var(--direction-tone), var(--ink-1));
+}
+main[data-workspace="research"] [data-research-pane] { background: var(--bg-panel) }
 
 @media (min-width: 768px) and (max-width: 1023px) {
   main[data-workspace]:not(.pgc-workbar + main):not([data-workspace="watch"],[data-workspace="replay"],[data-workspace^="us_"]) {
@@ -122,18 +143,8 @@ main[data-workspace="research"] [data-research-pane] { border: 1px solid var(--l
   main:is([data-workspace="us_lab"], [data-workspace="us_flow"]) .pgc-workspace-frame {
     overflow-y: auto;
   }
-  main[data-workspace="research"] [data-research-grid] {
-    gap: var(--desk-gap);
-    background-color: var(--bg-app);
-    padding-top: var(--desk-gap);
-  }
-  main[data-workspace="research"] [data-research-pane] {
-    border-radius: var(--desk-round);
-    overflow: hidden;
-    background-color: var(--bg-panel);
-    box-shadow: var(--panel-shadow);
-    backdrop-filter: var(--panel-blur);
-    -webkit-backdrop-filter: var(--panel-blur);
+  main[data-workspace="research"] [data-research-pane] + [data-research-pane] {
+    border-left: 1px solid var(--line);
   }
 }
 @media (max-width: 1023px) {

@@ -7,32 +7,28 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { useStudy, onChart } from "@/hooks/useStudy";
 import { useCopilotDrafts } from "@/stores/copilotDrafts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
   ArrowUpRight,
   Pin,
   PinOff,
-  Check,
   ChevronDown,
-  Copy,
   FileText,
   Lightbulb,
-  LoaderCircle,
   Radar,
   Radio,
   RotateCcw,
   Square,
 } from "lucide-react";
-import { copyTextSafe } from "@/lib/formatters";
+import { PhasePulse, useComposerInput } from "@/components/shared/CopilotPulse";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import type { AgentChatMessage, SentinelPushItem } from "@/types/terminal";
-import { extractTacticalFromText } from "./tacticalExtractor";
+import type { SentinelPushItem } from "@/types/terminal";
+import { FormattedAgentText, Reply } from "./CopilotReply";
 import { useReferencePrice } from "./useChartQuote";
-import { TacticalLaunch } from "./TacticalLaunch";
 import styles from "./CopilotConversation.module.css";
 import { RelatedStudies } from "./RelatedStudies";
-import { CopilotStart, CopilotPrompts, CopilotSpark } from "./CopilotStart";
+import { CopilotStart, FollowUpPrompts } from "./CopilotStart";
 
 interface ConversationProps {
   name: string;
@@ -46,92 +42,6 @@ interface ConversationProps {
   pending: "diagnose" | "review" | "sentinel" | null;
   sourceLabel: (engine?: string) => string;
   bulletin?: SentinelPushItem;
-}
-
-function FormattedAgentText({ text }: { text: string }) {
-  return (
-    <div className="space-y-1 text-[13px] leading-[1.75] text-ink1 [overflow-wrap:anywhere]">
-      {text.split("\n").map((raw, i) => {
-        const line = raw.trim();
-        if (!line) return <div key={i} className="h-1" />;
-        const isTitle = /^#{1,4} /.test(line);
-        const bullet = line.startsWith("- ");
-        const value = line.replace(/^(#{1,4}|-) /, "");
-        return (
-          <p key={i} className={isTitle ? "pt-1 font-semibold" : bullet ? "pl-3 -indent-3" : ""}>
-            {bullet && <span className="mr-1.5 text-optic">•</span>}
-            {value.split(/(\*\*[^*]+\*\*|[+-]?\d+(?:\.\d+)?%?)/g).map((part, j) => {
-              if (part.startsWith("**")) return <strong key={j}>{part.slice(2, -2)}</strong>;
-              if (/^[+-]?\d/.test(part))
-                return (
-                  <span key={j} className="font-mono-num">
-                    {part}
-                  </span>
-                );
-              return part;
-            })}
-          </p>
-        );
-      })}
-    </div>
-  );
-}
-
-function Reply({ msg, source, inProgress, livePrice }: {
-  msg: AgentChatMessage; source: string; inProgress: boolean; livePrice?: number | null;
-}) {
-  const [copied, setCopied] = useState(false);
-  const ready = !inProgress && msg.role === "assistant" && !!msg.symbol && !("streaming" in msg && msg.streaming);
-  const extracted = useMemo(() => ready ? extractTacticalFromText(msg.content, livePrice) : null,
-    [ready, msg.content, livePrice]);
-  const pushToast = useTerminalStore((s) => s.pushToast);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1800);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-
-  const handleCopy = async () => {
-    if (await copyTextSafe(msg.content)) setCopied(true);
-    else pushToast({ title: "复制失败，请手动选中文本", tone: "warn" });
-  };
-
-  return (
-    <article data-no-study={!msg.symbol || !canReference(msg) || inProgress ? "" : undefined}>
-      <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs text-ink2">
-        <CopilotSpark />
-        <strong className="text-ink1">{msg.agent}</strong>
-        {!msg.symbol && <span>全市场复盘</span>}
-        {msg.symbol && <span className="font-mono-num">{msg.symbol.split(".")[0]}</span>}
-        <span className="font-mono-num ml-auto">{msg.ts}</span>
-      </div>
-      <FormattedAgentText text={msg.content} />
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-xs text-ink2">
-        {inProgress ? (
-          <span role="status" className="flex items-center gap-1">
-            <LoaderCircle size={13} className="motion-safe:animate-spin" />
-            正在分析…
-          </span>
-        ) : (
-          <>
-            <span>{source}</span>
-            {extracted && msg.symbol && (
-              <TacticalLaunch symbol={msg.symbol} sourceLabel="副驾驶点位" levels={extracted} />
-            )}
-            <button
-              type="button"
-              onClick={handleCopy}
-              title="复制回答"
-              className="flex items-center gap-1 rounded px-1 py-1 hover:bg-subtle hover:text-ink1"
-            >
-              {copied ? <Check size={13} className="text-statusSuccess" /> : <Copy size={13} />}
-              {copied ? "已复制" : "复制"}
-            </button>
-          </>
-        )}
-      </div>
-    </article>
-  );
 }
 
 function Bulletin({ item, source }: { item: SentinelPushItem; source: string }) {
@@ -207,6 +117,7 @@ export function CopilotConversation({
   const isEmpty = !messages.length;
   const [showPrompts, setShowPrompts] = useState(false);
   const draft = useCopilotDrafts((s) => s.bySymbol[symbol] ?? "");
+  const input = useComposerInput(draft, active);
   const setDraft = (value: string) => useCopilotDrafts.getState().set(symbol, value);
   const study = useStudy();
   const client = useQueryClient();
@@ -273,12 +184,12 @@ export function CopilotConversation({
           }}
           className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
         >
-          <div role="log" aria-label="诊股对话" className="space-y-5 p-4">
+          <div role="log" aria-label="诊股对话" className="space-y-4 px-3 py-4">
             {messages.map((msg) =>
               msg.role === "user" ? (
                 <div
                   key={msg.id}
-                  className="ml-auto w-fit max-w-[90%] rounded-xl rounded-tr-sm bg-optic/15 px-3 py-2"
+                  className="ml-auto w-fit max-w-[90%] rounded-lg rounded-tr-sm border border-optic/20 bg-optic/10 px-3 py-2"
                 >
                   <div className="font-mono-num mb-1 flex justify-between gap-2 text-[11px] text-ink2">
                     <span>{msg.symbol?.split(".")[0]}</span>
@@ -292,23 +203,29 @@ export function CopilotConversation({
                 <Reply
                   key={msg.id}
                   msg={msg}
+                  name={name}
+                  latest={msg === last}
                   livePrice={livePrice}
                   source={sourceLabel(msg.engineMode)}
                   inProgress={pending === "diagnose" && msg === last}
                 />
               )
             )}
+            {pending === "diagnose" && last?.role === "user" && (
+              <PhasePulse>正在读取 {name} 量价、均线与主线结构…</PhasePulse>
+            )}
+            {active && showPrompts && (
+              <FollowUpPrompts key={symbol} symbol={symbol} name={name} onAsk={submit} disabled={busy} />
+            )}
           </div>
         </div>
       )}
-      {!isEmpty && showPrompts && <CopilotPrompts name={name} onAsk={submit} disabled={busy} />}
 
       <div className={styles.composer}>
         {(pending === "review" || pending === "sentinel") && (
-          <div role="status" className="mb-2 flex items-center gap-1.5 text-optic">
-            <LoaderCircle size={14} className="motion-safe:animate-spin" />
+          <PhasePulse>
             {pending === "review" ? "正在生成盘后复盘…" : "正在解读异动…"}
-          </div>
+          </PhasePulse>
         )}
         {!isEmpty && (
           <div className={styles.tools}>
@@ -362,6 +279,7 @@ export function CopilotConversation({
           className={styles.question}
         >
           <textarea
+            ref={input}
             maxLength={400}
             aria-label="向副驾驶提问"
             value={draft}
@@ -384,35 +302,24 @@ export function CopilotConversation({
               aria-label={locked ? "恢复跟随" : "锁定个股"}
             >
               {locked ? <PinOff size={13} /> : <Pin size={13} />}
-              {locked ? <span className="max-w-[76px] truncate">已锁 · {name}</span> : "锁定个股"}
+              {locked ? <span className="max-w-[76px] truncate">已锁 · {name}</span> : "锁定"}
             </button>
-            {draft.length < 360 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    follow.current = true;
-                    onReview();
-                  }}
-                  disabled={busy}
-                  title="盘后复盘"
-                  aria-label="盘后复盘"
-                >
-                  <FileText size={13} />
-                  复盘
-                </button>
-              </>
-            )}
+            <button type="button" disabled={busy} title="盘后复盘"
+              onClick={() => {
+                follow.current = true;
+                onReview();
+              }}>
+              <FileText size={13} />盘后复盘
+            </button>
             <button
               type="button"
               onClick={start}
               title="带入问题与最近对话"
-              aria-label="投研中心"
+              aria-label="深研"
               disabled={busy}
             >
               <Radar size={13} />
-              投研
-              <ArrowUpRight size={11} />
+              深研
             </button>
             {draft.length >= 360 && (
               <span className="font-mono-num ml-auto text-[11px] text-ink2">{draft.length}/400</span>

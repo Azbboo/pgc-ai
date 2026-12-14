@@ -111,8 +111,14 @@ describe("战术推演只由显式操作启动", () => {
       </QueryClientProvider>,
     );
     useTerminalStore.setState({ agentMessages: [{ ...msg, role: "assistant" }] });
-    expect(html()).toContain("落入战术带");
+    expect(html()).toMatch(/<dt>入场.*23.48.*<dt>防守.*22.00.*<dt>目标.*26.00.*落入战术带/);
     expect(html(true)).not.toContain("落入战术带");
+    expect(html(true)).toContain("正在读取 样本 量价、均线与主线结构…");
+    useTerminalStore.setState({ agentMessages: [{ ...msg, role: "assistant", engineMode: "大模型研判" }] });
+    expect(html()).toMatch(/research\?symbol=600410.SH.*存入研究档案/);
+    useTerminalStore.setState({ hideResearch: true });
+    expect(html()).not.toMatch(/落入战术带|存入研究档案|<dt>入场/);
+    useTerminalStore.setState({ hideResearch: false });
     useTerminalStore.setState({ agentMessages: [{ ...msg, role: "user" }] });
     expect(html()).not.toContain("落入战术带");
     useTerminalStore.setState({ agentMessages: [{ ...msg, role: "assistant", content: "低吸位3632，止损3500，目标3800" }] });

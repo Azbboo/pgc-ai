@@ -24,7 +24,7 @@ export function HotmoneyHoldingDetails({
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
 
   return (
-    <section className="panel-card rounded-[var(--desk-round)] flex min-h-0 flex-col overflow-hidden p-3 lg:col-span-7">
+    <section className="flex min-h-0 min-w-0 flex-col bg-panel lg:col-span-7 lg:overflow-y-auto">
       {viewMode === "stocks" ? (
         !activeStock ? (
           <div className="flex flex-1 items-center justify-center text-ink2">
@@ -32,12 +32,12 @@ export function HotmoneyHoldingDetails({
           </div>
         ) : (
           <>
-            <div className="shrink-0 space-y-2.5 border-b border-hairline pb-3">
+            <div className="shrink-0 space-y-2 border-b border-hairline px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    data-preview-symbol={activeStock.symbol}
+                    data-preview-symbol={activeStock.symbol} data-stock-name={activeStock.stock_name}
                     onClick={() => onSelectStock(activeStock.symbol, stocksQueue)}
                     className="text-base font-extrabold text-ink1 hover:text-optic hover:underline"
                   >
@@ -60,7 +60,7 @@ export function HotmoneyHoldingDetails({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    data-preview-symbol={activeStock.symbol}
+                    data-preview-symbol={activeStock.symbol} data-stock-name={activeStock.stock_name}
                     onClick={() => onSelectStock(activeStock.symbol, stocksQueue)}
                     className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                   >
@@ -89,17 +89,17 @@ export function HotmoneyHoldingDetails({
               </div>
 
               <div className="font-mono-num grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="rounded-[var(--subtle-radius)] bg-subtle px-2.5 py-1.5">
+                <div className="rounded-[4px] bg-subtle px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">估算总持仓</div>
                   <div className="font-bold text-up">{fmtYiWan(activeStock.est_holding_yi)}</div>
                 </div>
-                <div className="rounded-[var(--subtle-radius)] bg-subtle px-2.5 py-1.5">
+                <div className="rounded-[4px] bg-subtle px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">在场席位</div>
                   <div className="font-bold text-ink1">
                     {activeStock.holder_count} 路（活跃 {activeStock.active_holder_count}）
                   </div>
                 </div>
-                <div className="rounded-[var(--subtle-radius)] bg-subtle px-2.5 py-1.5">
+                <div className="rounded-[4px] bg-subtle px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">估算综合浮盈亏</div>
                   <div
                     className={`font-bold ${
@@ -109,7 +109,7 @@ export function HotmoneyHoldingDetails({
                     {fmtPct(activeStock.weighted_unrealized_pct)}
                   </div>
                 </div>
-                <div className="rounded-[var(--subtle-radius)] bg-subtle px-2.5 py-1.5">
+                <div className="rounded-[4px] bg-subtle px-2.5 py-1.5">
                   <div className="text-[10px] text-ink2">窗口累计买 / 卖</div>
                   <div className="font-bold text-ink1">
                     <span className="text-up">{fmtYiWan(activeStock.total_buy_yi)}</span> /{" "}
@@ -119,13 +119,13 @@ export function HotmoneyHoldingDetails({
               </div>
             </div>
 
-            <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+            <div className="divide-y divide-hairline">
               {activeStock.holders.map((h) => {
                 const sm = statusMeta(h.status);
                 return (
                   <div
                     key={h.holder_key}
-                    className="space-y-1.5 rounded-[var(--desk-round)] border border-hairline/80 bg-subtle/40 p-3"
+                    className="space-y-1.5 border-l-2 !border-l-optic px-3 py-2"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -185,7 +185,7 @@ export function HotmoneyHoldingDetails({
         </div>
       ) : (
         <>
-          <div className="shrink-0 space-y-2.5 border-b border-hairline pb-3">
+          <div className="shrink-0 space-y-2 border-b border-hairline px-3 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Award className="h-4 w-4 text-gold" />
@@ -217,19 +217,19 @@ export function HotmoneyHoldingDetails({
             </div>
 
             <div className="font-mono-num grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div className="rounded-[var(--subtle-radius)] bg-subtle px-2.5 py-1.5">
+              <div className="rounded-[4px] bg-subtle px-2.5 py-1.5">
                 <div className="text-[10px] text-ink2">估算总持仓</div>
                 <div className="font-bold text-up">{fmtYiWan(activeTrader.est_holding_yi)}</div>
               </div>
-              <div className="rounded-[var(--subtle-radius)] bg-subtle px-2.5 py-1.5">
+              <div className="rounded-[4px] bg-subtle px-2.5 py-1.5">
                 <div className="text-[10px] text-ink2">在场持仓股</div>
                 <div className="font-bold text-ink1">{activeTrader.stock_count} 只</div>
               </div>
-              <div className="rounded-[var(--subtle-radius)] bg-subtle px-2.5 py-1.5">
+              <div className="rounded-[4px] bg-subtle px-2.5 py-1.5">
                 <div className="text-[10px] text-ink2">高置信 / 观察</div>
                 <div className="font-bold text-optic">{activeTrader.active_stock_count} 只</div>
               </div>
-              <div className="rounded-[var(--subtle-radius)] bg-subtle px-2.5 py-1.5">
+              <div className="rounded-[4px] bg-subtle px-2.5 py-1.5">
                 <div className="text-[10px] text-ink2">组合估算浮盈亏</div>
                 <div
                   className={`font-bold ${
@@ -242,20 +242,20 @@ export function HotmoneyHoldingDetails({
             </div>
           </div>
 
-          <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+          <div className="divide-y divide-hairline">
             {activeTrader.positions.map((pos) => {
               const sm = statusMeta(pos.status);
               const inPlan = sopPicks.includes(pos.symbol);
               return (
                 <div
                   key={pos.symbol}
-                  className="space-y-1.5 rounded-[var(--desk-round)] border border-hairline/80 bg-subtle/40 p-3"
+                  className="space-y-1.5 border-l-2 !border-l-gold px-3 py-2"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        data-preview-symbol={pos.symbol}
+                        data-preview-symbol={pos.symbol} data-stock-name={pos.stock_name}
                         onClick={() => onSelectStock(pos.symbol, traderPositionsQueue)}
                         className="text-[13px] font-bold text-optic hover:underline"
                       >

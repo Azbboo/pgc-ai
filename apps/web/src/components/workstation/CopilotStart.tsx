@@ -1,85 +1,48 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Activity, ArrowUpRight, ChartSpline, Info, RefreshCw, ScanLine } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Activity, ArrowUpRight, ChartSpline, ChevronDown, Crosshair, Info, RefreshCw, ScanLine } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { useChartQuote } from "./useChartQuote";
 import { copilotReading, type Reading } from "./copilotReading";
+import { PulseOrb } from "@/components/shared/CopilotPulse";
+import { copilotPrompts, tacticalQuestion } from "./copilotPrompts";
 import styles from "./CopilotConversation.module.css";
 
-const LOCAL = ["量价怎么看", "均线走势", "区间位置"];
-const PROMPTS = [
-  [
-    ["看多风险", "有哪些证据能推翻看多判断？"],
-    ["筹码变化", "筹码分布和量价有何变化？"],
-    ["止损参考", "止损位可以参考哪里？"],
-  ],
-  [
-    ["板块强弱", "近期走势比所属板块强吗？"],
-    ["成交量", "成交量能否支撑当前走势？"],
-    ["支撑压力", "哪些价位有支撑或压力？"],
-  ],
-];
-
-export function CopilotSpark({ size = 18 }: { size?: number }) {
-  return (
-    <svg
-      aria-hidden
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-    >
-      <circle cx="12" cy="12" r="8.25" />
-      <path d="M12 1v6m0 10v6M1 12h6m10 0h6" strokeLinecap="round" />
-      <circle cx="12" cy="12" r="2.25" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
+export { CopilotSpark } from "@/components/shared/CopilotPulse";
 
 interface PromptsProps {
   name: string;
   disabled: boolean;
   onAsk: (question: string) => void;
-  onInspect?: (index: number | null) => void;
-  expanded?: number | null;
 }
 
-export function CopilotPrompts({ name, disabled, onAsk, onInspect, expanded }: PromptsProps) {
-  const [group, setGroup] = useState(0);
-  const local = !!onInspect && group === 0;
-  const questions = PROMPTS[onInspect ? Math.max(0, group - 1) : group];
+export function CopilotPrompts({ name, disabled, onAsk, reading }: PromptsProps & { reading?: Reading | null }) {
+  const [rotate, setRotate] = useState(false);
   return (
-    <div className={styles.prompts} role="group" aria-label={local ? "展开日线解读" : "向副驾驶追问"}>
-      {(local ? LOCAL : questions.map((q) => q[0])).map((title, i) => (
-        <button
-          key={title}
-          type="button"
-          disabled={disabled}
-          aria-pressed={local ? expanded === i : undefined}
-          title={local ? "展开日线解读" : "向副驾驶提问 · " + questions[i][1]}
-          onClick={() => (local ? onInspect(expanded === i ? null : i) : onAsk(name + questions[i][1]))}
-        >
-          {title}
-          <ArrowUpRight size={12} />
+    <div className={styles.prompts} role="group" aria-label="向副驾驶追问">
+      <button type="button" className={styles.tactical} disabled={disabled} onClick={() => onAsk(tacticalQuestion(name))}>
+        <Crosshair size={15} />给出入场与防守点位 · 可一键落图 ↗
+      </button>
+      <div className={styles.promptHeader}>
+        <span>问副驾驶</span>
+        <button type="button" onClick={() => setRotate(!rotate)}><RefreshCw size={12} />换一组</button>
+      </div>
+      {copilotPrompts(reading, rotate).map((question) => (
+        <button key={question} type="button" disabled={disabled} className={styles.capsule}
+          onClick={() => onAsk(name + "，" + question)}>
+          {question}<ArrowUpRight size={13} />
         </button>
       ))}
-      <button
-        type="button"
-        title="换一组"
-        aria-label="换一组"
-        onClick={() => {
-          onInspect?.(null);
-          setGroup((group + 1) % (PROMPTS.length + Number(!!onInspect)));
-        }}
-      >
-        <RefreshCw size={13} />
-      </button>
     </div>
   );
+}
+
+export function FollowUpPrompts({ symbol, ...props }: PromptsProps & { symbol: string }) {
+  const range = useTerminalStore((s) => s.klineRange);
+  const { data } = useChartQuote(symbol, "day", range);
+  return <CopilotPrompts {...props} reading={copilotReading(symbol, data)} />;
 }
 
 function finite(n: number | null | undefined): n is number {
@@ -88,7 +51,8 @@ function finite(n: number | null | undefined): n is number {
 
 function NumberText({ n, signed = false }: { n: number; signed?: boolean }) {
   if (!finite(n)) return <b>—</b>;
-  const color = !signed || n === 0 ? undefined : n > 0 ? "var(--up)" : "var(--down)";
+  const tone = n > 0 ? "var(--up)" : "var(--down)";
+  const color = !signed || n === 0 ? undefined : `color-mix(in srgb, ${tone} var(--direction-tone), var(--ink-1))`;
   return <b style={{ color }}>{signed ? fmtPct(n) : n.toFixed(2)}</b>;
 }
 
@@ -102,15 +66,7 @@ function AmountChange({ value }: { value: number }) {
 }
 
 function More({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.scrollIntoView({ block: "nearest" });
-  }, []);
-  return (
-    <div className={styles.more} ref={ref}>
-      {children}
-    </div>
-  );
+  return <div className={styles.more}>{children}</div>;
 }
 
 function rangePosition(d: Reading) {
@@ -148,25 +104,26 @@ function Telemetry({ data: d, direction }: { data: Reading; direction: number | 
 }
 
 function PriceRange({ data: d, price, position }: { data: Reading; price: string; position: number }) {
+  const [showLines, setShowLines] = useState(false);
   const marks = [
-    { days: 5, value: d.ma5, color: "var(--optic)" },
+    { days: 5, value: d.ma5, color: "rgb(var(--control-rgb))" },
     { days: 20, value: d.ma20, color: "var(--gold)" },
   ].flatMap(({ days, value, color }) => {
     if (!finite(value) || value < d.low || value > d.high || d.high <= d.low) return [];
     const left = ((value - d.low) / (d.high - d.low)) * 100;
     if (!finite(left) || left < 0 || left > 100) return [];
-    return [{ days, color, left: left + "%", title: `${days}日线 ${value.toFixed(2)}` }];
+    return [{ days, color, value, left: left + "%", title: `${days}日线 ${value.toFixed(2)}` }];
   });
+  const expanded = marks.length > 0 && showLines;
   return (
-    <div
-      className={styles.range}
-      role="meter"
-      aria-label={price + "在区间内的位置"}
-      aria-valuemin={d.low}
-      aria-valuemax={d.high}
-      aria-valuenow={d.day.c}
-    >
-      <div className={styles.rangeTrack}>
+    <div className={styles.range}>
+      <div className={styles.rangeTrack}
+        role="meter"
+        aria-label={price + "在区间内的位置"}
+        aria-valuemin={d.low}
+        aria-valuemax={d.high}
+        aria-valuenow={d.day.c}
+      >
         <span className={styles.rangeFill} style={{ width: position + "%" }} />
         {marks.map(({ days, color, left, title }) => (
           <span key={days} className={styles.rangeMark} data-days={days} style={{ left, color }} title={title} />
@@ -174,21 +131,23 @@ function PriceRange({ data: d, price, position }: { data: Reading; price: string
         <span className={styles.rangeNeedle} style={{ left: position + "%" }} />
       </div>
       <div className={`${styles.rangeScale} font-mono-num`}>
-        <span>低 {d.low.toFixed(2)}</span>
-        <span>
-          {marks.map(({ days, color, title }) => (
-            <span key={days} style={{ color }} title={title}>
-              {days}日
-            </span>
-          ))}
-        </span>
-        <span>高 {d.high.toFixed(2)}</span>
+        {!expanded && <span>低 {d.low.toFixed(2)}</span>}
+        {marks.length > 0 && (
+          <button type="button" aria-label="切换查看均线价格" aria-pressed={expanded} onClick={() => setShowLines(!expanded)}>
+            {marks.map(({ days, color, value, title }) => (
+              <span key={days} style={{ color }} title={title}>
+                {days}日{expanded && " " + value.toFixed(2)}
+              </span>
+            ))}
+          </button>
+        )}
+        {!expanded && <span>高 {d.high.toFixed(2)}</span>}
       </div>
     </div>
   );
 }
 
-function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }) {
+function Notes({ data: d }: { data: Reading }) {
   const [basis, setBasis] = useState(false);
   const price = d.closed ? "收盘价" : "快照价";
   const position = rangePosition(d);
@@ -196,7 +155,6 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
     <div className={styles.notes}>
       <section>
         <h3>
-          <span aria-hidden="true" className={styles.idx}>01</span>
           <ChartSpline aria-hidden="true" />
           走势结构
         </h3>
@@ -223,40 +181,37 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
             </>
           )}
         </p>
-        {expanded === 1 && (
-          <More>
-            {finite(d.ma5) ? (
-              <>
-                已知均线
-                {([d.ma5, d.ma10, d.ma20] as const).map(
-                  (v, i) =>
-                    finite(v) && (
-                      <span key={i}>
-                        {" "}
-                        <b>{[5, 10, 20][i]}</b> 日 <NumberText n={v} />{" "}
-                      </span>
-                    )
-                )}
-                。
-                {finite(d.ma20) &&
-                  finite(d.ma10) &&
-                  (d.ma5 > d.ma10 && d.ma10 > d.ma20
-                    ? "短均线依次高于长均线。"
-                    : d.ma5 < d.ma10 && d.ma10 < d.ma20
-                      ? "短均线依次低于长均线。"
-                      : "短中期均线交错。")}
-              </>
-            ) : (
-              <>
-                还需要 <b>{5 - d.count}</b> 根有效日线才能比较短期均价。
-              </>
-            )}
-          </More>
-        )}
+        <More>
+          {finite(d.ma5) ? (
+            <>
+              已知均线
+              {([d.ma5, d.ma10, d.ma20] as const).map(
+                (v, i) =>
+                  finite(v) && (
+                    <span key={i}>
+                      {" "}
+                      <b>{[5, 10, 20][i]}</b> 日 <NumberText n={v} />{" "}
+                    </span>
+                  )
+              )}
+              。
+              {finite(d.ma20) &&
+                finite(d.ma10) &&
+                (d.ma5 > d.ma10 && d.ma10 > d.ma20
+                  ? "短均线依次高于长均线。"
+                  : d.ma5 < d.ma10 && d.ma10 < d.ma20
+                    ? "短均线依次低于长均线。"
+                    : "短中期均线交错。")}
+            </>
+          ) : (
+            <>
+              还需要 <b>{5 - d.count}</b> 根有效日线才能比较短期均价。
+            </>
+          )}
+        </More>
       </section>
       <section>
         <h3>
-          <span aria-hidden="true" className={styles.idx}>02</span>
           <Activity aria-hidden="true" />
           量价关系
         </h3>
@@ -296,29 +251,26 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
             行情昨收 <NumberText n={d.day.prev} /> 元，与前一根日线收盘价不同。涨跌幅按行情昨收计算。
           </More>
         )}
-        {expanded === 0 && (
-          <More>
-            {!d.closed ? (
-              "这根日线尚未确认收盘，暂不与全天成交额比较。"
-            ) : finite(d.amountToMean) && finite(d.priorAmount) ? (
-              <>
-                此前 <b>5</b> 日平均成交 <NumberText n={d.priorAmount} /> 亿， 本日较均值
-                <AmountChange value={d.amountToMean} />。
-              </>
-            ) : (
-              "需要本日和此前五个交易日的有效成交额才能比较。"
-            )}
-            {finite(d.gap) && (
-              <>
-                开盘较昨收 <NumberText signed n={d.gap} />。
-              </>
-            )}
-          </More>
-        )}
+        <More>
+          {!d.closed ? (
+            "这根日线尚未确认收盘，暂不与全天成交额比较。"
+          ) : finite(d.amountToMean) && finite(d.priorAmount) ? (
+            <>
+              此前 <b>5</b> 日平均成交 <NumberText n={d.priorAmount} /> 亿， 本日较均值
+              <AmountChange value={d.amountToMean} />。
+            </>
+          ) : (
+            "需要本日和此前五个交易日的有效成交额才能比较。"
+          )}
+          {finite(d.gap) && (
+            <>
+              开盘较昨收 <NumberText signed n={d.gap} />。
+            </>
+          )}
+        </More>
       </section>
       <section>
         <h3>
-          <span aria-hidden="true" className={styles.idx}>03</span>
           <ScanLine aria-hidden="true" />
           波动区间
         </h3>
@@ -336,8 +288,7 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
             "暂缺有效的价格区间。"
           )}
         </p>
-        {position != null && <PriceRange data={d} price={price} position={position} />}
-        {expanded === 2 && (
+        {position != null && (
           <More>
             {price} <NumberText n={d.day.c} /> 元，距区间最高价 <NumberText n={d.high - d.day.c} /> 元，
             距最低价 <NumberText n={d.day.c - d.low} /> 元。
@@ -359,7 +310,8 @@ export function CopilotStart({
   const range = useTerminalStore((s) => s.klineRange);
   const { data, failed, busy, reload } = useChartQuote(symbol, "day", range);
   const reading = useMemo(() => copilotReading(symbol, data), [symbol, data]);
-  const [expanded, setExpanded] = useState<number | null>(null);
+  const position = reading ? rangePosition(reading) : null;
+  const extreme = position != null && (position >= 80 || position <= 20);
   const date = reading?.day.iso;
   const code = symbol.split(".")[0];
   const name = (data?.symbol === symbol && data?.name) || props.name;
@@ -369,20 +321,22 @@ export function CopilotStart({
     <>
       <div className={styles.summary}>
         <header className={styles.reading} data-bias={bias}>
-          <div className={styles.readingMeta}>
-            <span>{reading?.closed ? "收盘解读" : reading ? "日线快照" : "日线解读"}</span>
-            <div>
-              <span className="font-mono-num">{code}</span>
-              {name && name !== code && name !== symbol && (
-                <span className="truncate" title={name}>
-                  {name}
-                </span>
-              )}
-              {date && <time dateTime={date}>{date.replaceAll("-", ".")}</time>}
+          <div className="flex items-center gap-2.5">
+            <PulseOrb busy={busy || props.disabled} extreme={extreme} />
+            <div className="min-w-0 flex-1">
+              <div className={styles.readingMeta}>
+                <span>{reading?.closed ? "收盘解读" : reading ? "盘中观察" : "日线解读"}</span>
+                <span className="truncate" title={name}>{name !== code && name !== symbol && name}</span>
+                <span className="font-mono-num">{code}</span>
+                {date && <time className="font-mono-num ml-auto" dateTime={date}>{date.replaceAll("-", ".")}</time>}
+              </div>
+              <h2>{reading?.headline ?? (busy ? "正在读取日线…" : "暂时没有可用的日线")}</h2>
             </div>
           </div>
-          <h2>{reading?.headline ?? (busy ? "正在读取日线…" : "暂时没有可用的日线")}</h2>
           {reading && <Telemetry data={reading} direction={direction} />}
+          {reading && position != null && (
+            <PriceRange data={reading} price={reading.closed ? "收盘价" : "快照价"} position={position} />
+          )}
         </header>
         {failed && reading && (
           <p role="status" className={styles.warning}>
@@ -391,11 +345,13 @@ export function CopilotStart({
         )}
         {reading ? (
           <>
-            <Notes data={reading} expanded={expanded} />
-            {renderHistory?.(reading)}
-            <span className={styles.origin}>
-              {reading.source} · {reading.adjustment}
-            </span>
+            <details className={styles.drawer}>
+              <summary>
+                查看日线结构拆解 <ChevronDown size={13} />
+                <span className="ml-auto text-ink2">{reading.source} · {reading.adjustment}</span>
+              </summary>
+              <Notes data={reading} />
+            </details>
           </>
         ) : (
           !busy && (
@@ -407,14 +363,9 @@ export function CopilotStart({
             </div>
           )
         )}
+        <CopilotPrompts {...props} name={name || code} disabled={props.disabled || (busy && !reading)} reading={reading} />
+        {reading && renderHistory?.(reading)}
       </div>
-      <CopilotPrompts
-        key={reading ? "reading" : "pending"}
-        {...props}
-        disabled={props.disabled || (busy && !reading)}
-        onInspect={reading ? setExpanded : undefined}
-        expanded={expanded}
-      />
     </>
   );
 }

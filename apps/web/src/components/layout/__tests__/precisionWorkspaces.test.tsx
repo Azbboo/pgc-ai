@@ -90,12 +90,30 @@ describe("工作区导航与主题", () => {
     const nav = current.match(/<nav[^>]*aria-label="交易日作战导航".*?<\/nav>/)?.[0] ?? "";
     expect(nav.match(/<a /g)).toHaveLength(4);
     expect(nav.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(nav).toMatch(/08:45.*早盘竞价.*09:30.*盘中看盘.*深研策略.*15:00.*盘后复盘/);
+    expect(nav).toMatch(/08:45.*早盘竞价.*09:30.*盘中看盘.*选股策略.*15:00.*盘后复盘/);
     expect(current).toContain('aria-label="更多工具箱"');
     expect(current).toContain("盘中速记成交 (B)");
     expect(current).not.toMatch(/回溯校准|工作标签/);
     expect(deck("2026-11-20")).toMatch(/data-historical="true".*回溯校准 · 11-20.*返回今日/);
     expect(deck("日期待核")).toContain("回溯校准 · 待核");
+  });
+
+  it.each([
+    ["screener", "", "选股雷达"], ["screener", "mode=radar", "选股雷达"],
+    ["screener", "mode=evolution", "策略进化"], ["agent", "", "AI 作战室"],
+    ["agent", "mode=study", ""], ["research", "", ""],
+  ] as const)("选股策略下的 %s %s 只标记当前视图", (activeView, search, label) => {
+    const html = render(
+      <WorkspaceTabs>
+        {(controls) => <FlightDeckBar controls={{ ...controls, current: { ...controls.current, activeView }, search }}
+          date={{ day: null, index: 0, endReview: vi.fn() }} onOpenQuickFill={vi.fn()} />}
+      </WorkspaceTabs>
+    );
+    const group = html.split('aria-label="本幕视图"')[1].split("</div>")[0];
+    expect(group).toMatch(/href="\/screener\?mode=radar".*选股雷达.*href="\/screener\?mode=evolution".*策略进化.*href="\/agent".*AI 作战室/);
+    expect(group.match(/aria-current="page"/g) ?? []).toHaveLength(label ? 1 : 0);
+    if (label) expect(group).toMatch(new RegExp('aria-current="page"[^>]*>' + label));
+    if (activeView === "research") expect(html).toContain("个股研究");
   });
 
   it("研究主操作和参谋按钮在实色背景上使用主题前景色", () => {
@@ -168,6 +186,7 @@ describe("个股证据与反证", () => {
     });
     const html = render(<StockResearch />);
     const strip = html.match(/<dl .*?<\/dl>/)?.[0] ?? "";
+    expect(html).toMatch(/返回看盘.*测试股票.*加入交易计划.*AI 一键深研.*挑战我的逻辑.*强弱回放/);
     expect(strip).toContain(tone);
     expect(strip).toMatch(/最新日线价.*近五日.*偏离二十日线.*成交额/);
     expect(strip.match(/<dd class="font-mono-num/g)).toHaveLength(4);
@@ -180,8 +199,9 @@ describe("个股证据与反证", () => {
     const html = render(
       <ResearchForm symbol="600000.SH" horizon="general" keepPeriod={vi.fn()} evidence="" busy={false} onSubmit={vi.fn()} />
     );
-    const box = html.split("证伪校验 · 先写反证与失效条件")[1].split("</div>")[0];
-    expect(box).toMatch(/已知反证.*name="opposing".*什么情况会推翻判断.*name="counter"/);
+    expect(html).toMatch(/一句话核心逻辑.*name="title".*name="thesis".*必须认错的失效位.*引用依据与保存/);
+    const box = html.split("必须认错的失效位")[2].split("</section>")[0];
+    expect(box).toMatch(/name="deadline".*什么情况会推翻判断.*name="counter".*name="opposing".*已知反证/);
     expect(box).not.toContain("required");
     expect(html).toContain("保存研究档案");
   });

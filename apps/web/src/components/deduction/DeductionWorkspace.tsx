@@ -17,7 +17,6 @@ import {
   Radio,
   Scale,
   TrendingUp,
-  Users,
 } from "lucide-react";
 import { PanelCardSkeleton } from "@/components/shared/SkeletonLoader";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
@@ -30,6 +29,7 @@ import { persistSopPicks } from "@/lib/sopSync";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { HotmoneyReviewPayload } from "@/types/terminal";
+import { HotmoneyWorkbar } from "./HotmoneyWorkbar";
 import { DragonTigerPanel } from "./DragonTigerPanel";
 import { ForumClipWorkspace } from "./ForumClipWorkspace";
 import { HotmoneyHoldingsPanel } from "./HotmoneyHoldingsPanel";
@@ -277,50 +277,24 @@ export function DeductionWorkspace() {
       {/* Tab 2: Clean Hot-Money & Dragon-Tiger Board (2 views only, hairball flow removed) */}
       {primaryTab === "hotmoney" && (
         <div
+          data-hotmoney-desk=""
           data-preview-day={hotmoneySub === "lhb" ? cutoff : undefined}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <div className={css.subBar}>
-            <div className={css.subTabs}>
-              <button
-                type="button"
-                onClick={() => setHotmoneySub("lhb")}
-                className={`inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 font-semibold transition-colors ${
-                  hotmoneySub === "lhb" ? "bg-panel text-optic shadow-sm" : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                <Users className="h-3.5 w-3.5" />
-                当日龙虎榜
-              </button>
-              <button
-                type="button"
-                onClick={() => setHotmoneySub("holdings")}
-                className={`inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 font-semibold transition-colors ${
-                  hotmoneySub === "holdings" ? "bg-panel text-gold shadow-sm" : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                <TrendingUp className="h-3.5 w-3.5" />
-                游资持仓榜
-              </button>
-            </div>
-
-            <Link
-              href="/agent?mode=kol"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-optic hover:underline"
-            >
-              查看游资与博主胜率榜
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-
+          {hotmoneySub === "lhb" && !panoramic && (
+            <HotmoneyWorkbar hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub} />
+          )}
           {hotmoneySub === "holdings" ? (
             <HotmoneyHoldingsPanel
+              hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub}
               sopPicks={sopPicks}
               onSelectStock={(sym, queueCtx) => openQuickView(sym, queueCtx)}
               onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)}
             />
           ) : panoramic ? (
             <DragonTigerPanel
+              key={tradeDate} hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub}
+              historical={!!cutoff || panoramic.dragon_tiger.data_date !== tradeDate}
               data={panoramic.dragon_tiger}
               sopPicks={sopPicks}
               onSelectStock={preview}

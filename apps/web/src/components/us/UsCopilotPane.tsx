@@ -1,5 +1,7 @@
 "use client";
 
+import { PhasePulse, PulseOrb, useComposerInput } from "@/components/shared/CopilotPulse";
+import styles from "@/components/workstation/CopilotConversation.module.css";
 import { labReference } from "./labReference";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChartNoAxesCombined, ScanLine, Send, ShieldCheck, Sparkles } from "lucide-react";
@@ -12,6 +14,7 @@ import { OptionTermTooltip } from "./OptionTermTooltip";
 
 interface UsCopilotPaneProps {
   underlying: string;
+  status?: string;
 }
 
 const QUICK_PROMPTS = [
@@ -25,13 +28,13 @@ const QUICK_PROMPTS = [
   { text: "推演区间震荡策略", Icon: ChartNoAxesCombined, query: "生成温和波动区间震荡策略草案", draft: true },
 ];
 
-export function UsCopilotPane({ underlying }: UsCopilotPaneProps) {
+export function UsCopilotPane({ underlying, status }: UsCopilotPaneProps) {
   const generation = useAuthStore((s) => s.generation);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideResearch || s.hideSymbols);
   return hidden ? (
     <p className="p-4 text-xs leading-5 text-ink2">隐私模式已隐藏期权问题与草案。</p>
   ) : (
-    <Assistant key={generation + ":" + underlying} underlying={underlying} />
+    <Assistant key={generation + ":" + underlying} underlying={underlying} status={status} />
   );
 }
 
@@ -48,7 +51,7 @@ function problem(error: unknown) {
   return "暂时无法完成分析，已保留问题，请稍后重试。";
 }
 
-function Assistant({ underlying }: UsCopilotPaneProps) {
+function Assistant({ underlying, status }: UsCopilotPaneProps) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const loadUsLabDraft = useTerminalStore((s) => s.loadUsLabDraft);
   const [prompt, setPrompt] = useState("");
@@ -57,7 +60,8 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
   const [analysis, setAnalysis] = useState<{ text: string; engine: string; status: string }>();
   const [draft, setDraft] = useState<ApiOptionStrategyDraft>();
   const [expanded, setExpanded] = useState(false);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useComposerInput(prompt, !(analysis || draft) || expanded);
+  useEffect(() => { if (expanded) input.current?.focus(); }, [expanded, input]);
   const [errorMsg, setErrorMsg] = useState("");
   const request = useRef<AbortController | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -147,15 +151,25 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col text-xs">
+    <div data-us-copilot="" className="flex h-full min-h-0 flex-col text-xs">
       <div ref={scroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3.5 [overflow-wrap:anywhere]">
-        <div className="flex flex-wrap items-center gap-2">
-          <Sparkles size={18} className="text-purpleWarn" />
-          <span className="font-mono-num text-sm font-semibold">{underlying}</span>
-          <span className="text-ink2">
-            期权结构 · <OptionTermTooltip term="GEX" /> · <OptionTermTooltip term="IVR" />
-          </span>
-        </div>
+        <header className={styles.reading}>
+          <div className="flex items-center gap-2">
+            <PulseOrb busy={!!busyMode} extreme={!!errorMsg} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="font-mono-num text-sm">{underlying}</strong>
+                <span className="rounded-[4px] bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">{status || "行情待核"}</span>
+              </div>
+              <div className="mt-1 text-ink2">
+                期权结构 · <OptionTermTooltip term="GEX" /> · <OptionTermTooltip term="IVR" />
+              </div>
+            </div>
+          </div>
+          {busyMode && (
+            <PhasePulse>{busyMode === "draft" ? "正在构建多腿策略草案…" : "正在计算 GEX 墙位与期权结构…"}</PhasePulse>
+          )}
+        </header>
         <div aria-live="polite" className="empty:hidden">
           {errorMsg && (
             <p role="alert" className="rounded-md border border-gold/30 bg-gold/10 p-2.5 text-gold">
@@ -173,7 +187,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
             </section>
           )}
         </div>
-        <div className="divide-y divide-hairline overflow-hidden rounded-md border border-hairline bg-rail/50">
+        <div className={styles.prompts}>
           {QUICK_PROMPTS.map(({ text, query, Icon, draft: isDraft }) => (
             <button
               key={query}
@@ -183,7 +197,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
                 setPrompt(query);
                 void run(isDraft, query);
               }}
-              className="group flex w-full items-center gap-2 px-2.5 py-2.5 text-left text-xs hover:bg-optic/5 disabled:opacity-60"
+              className={styles.capsule + " group text-left"}
             >
               <Icon size={16} className="shrink-0 text-ink2 group-hover:text-optic" />
               {text}
@@ -198,7 +212,6 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
           className="m-2 flex min-h-10 shrink-0 items-center gap-2 rounded-[5px] bg-optic/10 px-3 text-left text-optic lg:hidden"
           onClick={() => {
             setExpanded(true);
-            requestAnimationFrame(() => input.current?.focus());
           }}
         >
           <Send size={15} />
@@ -224,7 +237,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
             className="font-mono-num h-8 w-24 rounded-[5px] border border-hairline bg-subtle px-2 text-right text-xs text-ink1 outline-none focus:border-optic"
           />
         </label>
-        <div className="rounded-[5px] border border-line-strong bg-subtle/70 p-2 focus-within:border-optic">
+        <div className={styles.question}>
           <textarea
             ref={input}
             value={prompt}

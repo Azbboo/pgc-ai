@@ -7,7 +7,7 @@ import { US_NAV_ITEMS } from "./navItems";
 export const CN_FLIGHT_ACTS = [
   { id: "auction", time: "08:45", label: "早盘竞价", shortLabel: "竞价", href: "/screener?mode=auction", keyHint: "1" },
   { id: "watch", time: "09:30", label: "盘中看盘", shortLabel: "看盘", href: "/", keyHint: "2" },
-  { id: "research", time: "深研", label: "深研策略", shortLabel: "深研", href: "/research", keyHint: "3" },
+  { id: "research", time: "策略", label: "选股策略", shortLabel: "策略", href: "/screener", keyHint: "3" },
   { id: "review", time: "15:00", label: "盘后复盘", shortLabel: "复盘", href: "/review", keyHint: "4" },
 ] as const;
 
@@ -37,7 +37,7 @@ export const TOOLBOX_GROUPS = [
   },
   {
     title: "个人投研库",
-    items: [...personal.map(({ mode, label }) => ({ label, href: "/agent?mode=" + mode })), circle],
+    items: [...personal.map(({ mode, label }) => ({ label, href: "/agent?mode=" + mode })), { label: "个股研究", href: "/research" }, circle],
   },
 ];
 
@@ -51,10 +51,11 @@ export function resolveCnAct(view: WorkstationView, search = ""): CnLocation {
   if (view === "review" || view === "trade") return { act: "review" };
   if (view === "echelon" || view === "atlas" || view === "replay")
     return { act: "watch", specialistLabel: VIEW_LABELS[view] };
-  if (view === "agent" || view === "research" || view === "screener") {
-    const specialist = view === "agent"
-      ? personal.find((item) => item.mode === params.get("mode"))
-      : view === "research" && params.get("tab") === "circle" ? circle : null;
+  if (view === "research")
+    return { act: "research", specialistLabel: params.get("tab") === "circle" ? circle.label : "个股研究" };
+  if (view === "screener") return { act: "research" };
+  if (view === "agent") {
+    const specialist = personal.find((item) => item.mode === params.get("mode"));
     return specialist ? { act: "research", specialistLabel: specialist.label } : { act: "research" };
   }
   return { act: "watch" };

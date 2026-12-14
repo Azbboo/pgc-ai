@@ -11,61 +11,96 @@
 .summary {
   min-height: 0;
   flex: 1;
-  padding: 15px 17px 12px;
+  padding: 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 .reading {
   --bias: var(--gold);
-  position: relative;
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--subtle-radius);
-  padding: 12px 13px 10px 15px;
-  background: repeating-linear-gradient(to bottom, rgb(var(--ink-2-rgb) / 4%) 0 1px, transparent 1px 4px),
-    var(--bg-subtle);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 13px 12px 10px;
+  background: radial-gradient(ellipse at 0 0, rgb(var(--control-rgb) / 9%), transparent 70%), var(--bg-rail);
 }
-.reading[data-bias="up"] { --bias: var(--up) }
-.reading[data-bias="down"] { --bias: var(--down) }
-.reading::before {
+.reading[data-bias="up"] { --bias: color-mix(in srgb, var(--up) var(--direction-tone), var(--ink-1)) }
+.reading[data-bias="down"] { --bias: color-mix(in srgb, var(--down) var(--direction-tone), var(--ink-1)) }
+.orb {
+  --pulse: var(--control-rgb);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: rgb(var(--pulse));
+  background: radial-gradient(circle, rgb(var(--pulse) / 20%), transparent 75%);
+}
+.orb[data-extreme="true"] { --pulse: var(--gold-rgb); }
+.orb::before, .orb::after {
   content: "";
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--bias);
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid rgb(var(--pulse) / 26%);
 }
+.orb::after { box-shadow: 0 0 12px rgb(var(--pulse) / 18%); }
+.orb[data-busy="true"]::before { border-color: currentColor transparent; }
+.phase {
+  position: relative;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--ink-1);
+  padding: 6px 0 9px;
+  background: linear-gradient(var(--line), var(--line)) bottom / 100% 2px no-repeat;
+}
+.phase::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--optic), transparent);
+}
+.streaming p:last-of-type::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--optic);
+}
+@keyframes breathe { 50% { opacity: .35; transform: scale(1.13); } }
+@keyframes orbit { to { transform: rotate(1turn); } }
+@keyframes sweep { from { transform: translateX(-90%); } to { transform: translateX(90%); } }
+@keyframes blink { 50% { opacity: .15 } }
 @media (prefers-reduced-motion: no-preference) {
+  .orb::after { animation: breathe 3.5s ease-in-out infinite; }
+  .orb[data-busy="true"]::before { animation: orbit 1.2s linear infinite; }
+  .phase::after { animation: sweep 1.6s ease-in-out infinite; }
+  .streaming p:last-of-type::after { animation: blink .86s ease-in-out infinite; }
+  .composeFooter .send:not(:disabled):hover { transform: translateY(-1px); }
   .more { animation: appear .18s ease-out }
   .rangeFill { transition: width .25s ease-out }
   .rangeNeedle, .rangeMark { transition: left .25s ease-out }
 }
 @keyframes appear { from { opacity: .1; transform: translateY(3px) } }
-.readingMeta, .readingMeta > *, .notes h3 {
+.readingMeta, .notes h3 {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 .readingMeta {
-  justify-content: space-between;
   color: var(--ink-2);
   font-size: 11px;
   white-space: nowrap;
 }
-.readingMeta > span { color: var(--base); font-weight: 600 }
-.readingMeta > span::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--bias);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--bias) 38%, transparent);
-}
-.readingMeta > div { min-width: 0 }
-.readingMeta time { padding-left: 6px; border-left: 1px solid var(--line-strong); line-height: 1 }
+.readingMeta > :first-child { color: var(--base); font-weight: 600; }
+.readingMeta time { padding-left: 6px; border-left: 1px solid var(--line-strong); line-height: 1; }
 .reading h2 {
-  margin-top: 7px;
-  font-size: clamp(15px, 4.9cqw, 19px);
+  margin-top: 3px;
+  font-size: clamp(14px, 4.4cqw, 18px);
   font-weight: 620;
   letter-spacing: .01em;
   line-height: 1.45;
@@ -96,14 +131,19 @@
   font-weight: 600;
   margin-bottom: 6px;
 }
-.idx {
-  font: 600 10px/15px var(--mono);
-  font-variant-numeric: tabular-nums;
-  padding-inline: 4px;
-  border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  color: var(--ink-2);
+.drawer { font-size: 11px; border-bottom: 1px solid var(--line); }
+.drawer summary {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  cursor: pointer;
+  padding: 9px 2px;
+  color: var(--base);
+  list-style: none;
 }
+.drawer summary::-webkit-details-marker { display: none; }
+.drawer[open] summary svg { transform: rotate(180deg); }
+.drawer summary:hover { color: var(--accent); }
 .notes h3 svg { width: 15px; height: 15px; stroke-width: 1.6; color: var(--accent) }
 .notes p, .more, .blank, .warning {
   color: var(--base);
@@ -133,7 +173,7 @@
   content: "";
   position: absolute;
   inset: -2px 0;
-  background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--line-strong) calc(25% - 1px) 25%);
+  background: linear-gradient(90deg, transparent calc(100% - 1px), var(--line-strong) 0) 0 0 / 25% 100%;
   clip-path: inset(0 1px 0 0);
   pointer-events: none;
 }
@@ -165,7 +205,7 @@
   border-top: 5px solid currentColor;
 }
 .rangeScale {
-  margin-top: 9px;
+  margin-top: 8px;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -174,117 +214,123 @@
   font-size: 11px;
   overflow-wrap: anywhere;
 }
-.rangeScale > span:nth-child(2) { display: flex; gap: 8px }
-.rangeScale > span:nth-child(2) > span {
+.rangeScale button { display: inline-flex; gap: 6px; }
+.rangeScale button:hover { text-decoration: underline; }
+.rangeScale button[aria-pressed="true"] { grid-column: 1 / -1; justify-content: center; }
+.rangeScale button > span {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
-.rangeScale > span:nth-child(2) > span::before {
+.rangeScale button > span::before {
   content: "";
   width: 2px;
   height: 8px;
   background: currentColor;
 }
-.rangeScale > span:last-child { text-align: right }
-.origin { display: block; color: var(--ink-2); font-size: 11px; margin: 8px 2px 0 }
-.prompts, .composeFooter, .tools {
+.rangeScale > span:last-child { grid-column: 3; text-align: right }
+.prompts {
+  display: grid;
+  gap: 7px;
+  font-size: 12px;
+  padding: 13px 0;
+}
+.promptHeader, .composeFooter, .tools {
   display: flex;
   flex: none;
   align-items: center;
   color: var(--ink-2);
   white-space: nowrap;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 11px;
 }
-.prompts { padding: 8px 16px 10px }
-.prompts button, .composeFooter button, .composeFooter a {
+.promptHeader { justify-content: space-between; margin: 5px 2px 0; }
+.promptHeader button, .composeFooter button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   transition: background-color .16s, color .16s, border-color .16s;
 }
-.prompts button {
-  min-height: 30px;
-  padding: 4px 8px;
-  border-radius: 5px;
-  background: var(--bg-subtle);
-  color: var(--base);
+.capsule, .tactical {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 35px;
+  padding: 7px 12px;
+  border-radius: 20px;
   border: 1px solid var(--line);
+  background-color: var(--bg-rail);
+  color: var(--ink-1);
+  transition: background-color .16s, border-color .16s;
 }
-.prompts button:last-child {
-  margin-left: auto;
-  border-color: transparent;
-  padding: 2px;
-  width: 24px;
-  background: transparent;
-  color: var(--ink-2);
+.capsule > svg:last-child { margin-left: auto; color: var(--ink-2); }
+.tactical {
+  justify-content: center;
+  font-weight: 600;
+  border-color: rgb(var(--control-rgb) / 38%);
+  background-color: rgb(var(--control-rgb) / 8%);
+  color: color-mix(in srgb, var(--optic), var(--ink-1) 18%);
+  box-shadow: 0 1px 10px rgb(var(--control-rgb) / 8%);
 }
-.prompts button:hover, .prompts button[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: var(--accent);
+.capsule:hover, .tactical:hover { border-color: var(--optic); background-color: var(--control-selected); }
+.capsule:hover svg, .promptHeader button:hover { color: var(--optic); }
+.prompts button:disabled { opacity: .6; }
+.composer { flex: none; padding: 0 12px 12px; font-size: 12px; }
+.tools { margin-bottom: 8px; }
+.question {
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  padding: 10px;
+  background: rgb(var(--bg-app-rgb) / 90%);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 6%);
+  transition: border-color .15s, box-shadow .15s;
+}
+:global([data-optic="daylight"]) .question { background: var(--bg-panel); }
+.question:focus-within {
+  border-color: var(--optic);
+  box-shadow: 0 0 0 3px rgb(var(--control-rgb) / 10%);
+}
+.question textarea { min-height: 44px; max-height: 120px; margin-bottom: 5px; }
+.question textarea:focus-visible { outline: none; box-shadow: none; }
+.composeFooter { flex-wrap: wrap; gap: 3px; }
+.composeFooter button:not(.send) { min-height: 28px; padding: 0 5px; border-radius: 6px; }
+.composeFooter button:not(.send):hover, .composeFooter button[aria-pressed="true"] {
+  color: var(--ink-1);
   background: var(--control-selected);
 }
-.composer { flex: none; padding: 0 16px 15px; font-size: 12px }
-.tools { margin-bottom: 8px }
-.question {
-  border-radius: 6px;
-  border: 1px solid var(--line-strong);
-  padding: 11px 12px 9px;
-  background: var(--bg-app);
-  transition: border-color .15s;
-}
-:global([data-optic="daylight"]) .question { background: var(--bg-subtle) }
-.question:focus-within { border-color: var(--optic) }
-.question textarea { height: 29px; margin-bottom: 5px }
-.question textarea:focus { height: 44px }
-.conversation .question textarea:focus-visible { outline: none; box-shadow: none }
-.composeFooter { gap: 12px; font-size: 11px }
-.composeFooter > :is(button:not(.send), a) { min-height: 28px }
-.composeFooter > :is(button:not(.send), a):hover, .composeFooter button[aria-pressed="true"] { color: var(--accent) }
 .composeFooter .send {
   margin-left: auto;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   flex: none;
-  border-radius: 5px;
+  border-radius: 8px;
   color: var(--control-ink);
   background: rgb(var(--control-rgb));
 }
-.composeFooter .send:disabled { opacity: .7 }
-.composeFooter .send:not(:disabled):hover { filter: brightness(1.08) }
-
+.composeFooter .send:disabled {
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+  border: 1px solid var(--line-strong);
+}
+.composeFooter .send:not(:disabled):hover { filter: brightness(1.06); }
 @container conversation (width < 337px) {
-  .summary { padding-inline: 13px }
-  .composer, .prompts { padding-inline: 12px }
-  .prompts { gap: 4px; font-size: 11px }
-  .prompts button { padding-inline: 6px }
-  .composeFooter { gap: 7px }
-  .reading { padding-inline: 12px }
-  .readingMeta, .readingMeta > * { gap: 4px; font-size: 10.5px }
+  .composer, .summary { padding-inline: 9px; }
+  .reading { padding-inline: 9px; }
+  .readingMeta { gap: 4px; font-size: 10.5px; flex-wrap: wrap; }
+  .composeFooter button:not(.send) { padding-inline: 3px; }
 }
 @container conversation (width < 296px) {
-  .prompts button:not(:last-child) svg { display: none }
-  .composeFooter > :not(.send) svg { display: none }
-  .composer, .prompts, .summary { padding-inline: 9px }
-  .readingMeta { flex-wrap: wrap }
-  .telemetry dd { font-size: 11.5px }
+  .composeFooter > :not(.send) svg { display: none; }
+  .telemetry dd { font-size: 11.5px; }
 }
-@container conversation (height < 680px) {
-  .summary { padding-top: 10px }
-  .reading { padding-block: 10px }
-  .reading h2 { margin-block: 5px }
-  .telemetry { margin-top: 7px; padding-top: 6px }
-  .notes section { padding-block: 9px }
-  .notes h3 { margin-bottom: 5px; font-size: 13px }
-  .notes p, .more { font-size: 12.5px; line-height: 1.7 }
-  .range { margin-top: 13px }
-  .composer { padding-bottom: 10px }
-}
-@container conversation (height < 550px) {
-  .prompts { padding-block: 5px }
-  .composer { padding-bottom: 7px }
-  .question { padding-block: 7px }
-  .question textarea { height: 20px }
+@container conversation (height < 580px) {
+  .summary { padding-top: 8px; }
+  .reading { padding-block: 9px; }
+  .telemetry { margin-top: 7px; padding-top: 6px; }
+  .range { margin-top: 13px; }
+  .composer { padding-bottom: 8px; }
+  .prompts { padding-block: 8px; gap: 4px; }
+  .capsule { min-height: 30px; padding-block: 5px; }
 }

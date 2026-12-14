@@ -27,8 +27,9 @@ const usTabs = US_FLIGHT_ACTS.slice(0, 4).map((item, index) => ({
 const domesticLinks = [
   { label: "我的交易", href: "/trade" },
   { label: "市场主线", href: "/theme" },
-  { label: "选股进化", href: "/screener?mode=radar" },
-  { label: "情报简报", href: "/agent" },
+  { label: "选股雷达", href: "/screener?mode=radar" },
+  { label: "策略进化", href: "/screener?mode=evolution" },
+  { label: "AI 作战室", href: "/agent" },
   ...TOOLBOX_GROUPS.flatMap((group) => group.items),
 ];
 

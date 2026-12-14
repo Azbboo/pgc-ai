@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Award, Search, TrendingUp, X } from "lucide-react";
+import { HotmoneyWorkbar, type HotmoneyNav } from "./HotmoneyWorkbar";
 import { fmtPct } from "@/lib/formatters";
 import { reviewApi } from "@/lib/reviewApi";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
@@ -16,7 +16,7 @@ import { HotmoneyHoldingDetails } from "./HotmoneyHoldingDetails";
 
 type HoldingsViewMode = "stocks" | "traders";
 
-interface HotmoneyHoldingsPanelProps {
+interface HotmoneyHoldingsPanelProps extends HotmoneyNav {
   onSelectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onAddToPlan: (symbol: string, name: string) => void;
   sopPicks: string[];
@@ -26,6 +26,7 @@ export function HotmoneyHoldingsPanel({
   onSelectStock,
   onAddToPlan,
   sopPicks,
+  ...nav
 }: HotmoneyHoldingsPanelProps) {
   const [viewMode, setViewMode] = useState<HoldingsViewMode>("stocks");
   const [days, setDays] = useState<10 | 20 | 30>(20);
@@ -41,7 +42,7 @@ export function HotmoneyHoldingsPanel({
   const [selectedSymbol, setSelectedSymbol] = useState("");
   const [selectedHolder, setSelectedHolder] = useState("");
 
-  const loadHoldings = useCallback(async () => {
+  const loadHoldings = useCallback(async (isCurrent: () => boolean) => {
     setLoading(true);
     try {
       const [stRes, trRes] = await Promise.all([
@@ -62,6 +63,7 @@ export function HotmoneyHoldingsPanel({
           limit: 60,
         }),
       ]);
+      if (!isCurrent()) return;
       setActualDays(stRes.actual_days || trRes.actual_days || 0);
       setStockItems(stRes.items || []);
       setTraderItems(trRes.items || []);
@@ -76,15 +78,19 @@ export function HotmoneyHoldingsPanel({
           : trRes.items[0]?.holder_key || ""
       );
     } catch {
+      if (!isCurrent()) return;
+      setActualDays(0);
       setStockItems([]);
       setTraderItems([]);
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [days, scope, mode, includeExit, search]);
 
   useEffect(() => {
-    void loadHoldings();
+    let active = true;
+    void loadHoldings(() => active);
+    return () => { active = false; };
   }, [loadHoldings]);
 
   const activeStock = useMemo(
@@ -122,138 +128,63 @@ export function HotmoneyHoldingsPanel({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden p-3 text-xs">
-      {/* Compact Filter Toolbar */}
-      <div className="panel-card rounded-[var(--desk-round)] flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-[5px] border border-hairline bg-subtle p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setViewMode("stocks")}
-              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-bold transition-colors ${
-                viewMode === "stocks" ? "bg-panel text-optic shadow-sm" : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              <TrendingUp className="h-3.5 w-3.5" />
-              个股游资持仓榜 ({stockItems.length})
+    <div className="flex min-h-0 flex-1 min-w-0 flex-col text-xs">
+      <HotmoneyWorkbar {...nav}>
+        <div className="flex shrink-0 items-center gap-1">
+          {(["stocks", "traders"] as const).map((view) => (
+            <button key={view} aria-pressed={viewMode === view} onClick={() => setViewMode(view)}
+              className="rounded-[4px] px-2 py-1 font-semibold hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">
+              {view === "stocks" ? "个股持仓" : "游资组合"}
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("traders")}
-              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-bold transition-colors ${
-                viewMode === "traders" ? "bg-panel text-gold shadow-sm" : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              <Award className="h-3.5 w-3.5" />
-              游资持仓组合 ({traderItems.length})
+          ))}
+        </div>
+        <div className="flex shrink-0 items-center rounded-[4px] border border-hairline">
+          {([10, 20, 30] as const).map((d) => (
+            <button key={d} aria-pressed={days === d} onClick={() => setDays(d)}
+              className="font-mono-num px-2 py-1 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">
+              {d}日
             </button>
-          </div>
-
-          <div className="flex items-center rounded border border-hairline bg-subtle p-0.5 text-[10.5px]">
-            {([10, 20, 30] as const).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setDays(d)}
-                className={`rounded px-2 py-0.5 font-semibold ${
-                  days === d ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                {d}日
+          ))}
+        </div>
+        <div className="flex shrink-0 rounded-[4px] border border-hairline">
+          {(["calibrated", "raw_net"] as const).map((m) => (
+            <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m}
+              className="px-2 py-1 hover:text-ink1 aria-pressed:bg-gold/5 aria-pressed:text-gold"
+              title={m === "calibrated" ? "按建仓日后收盘涨跌幅估算现值" : "统计期内龙虎榜累计买入减卖出"}>
+              {m === "calibrated" ? "估算现值" : "原始净额"}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="席位范围" className="flex shrink-0 rounded-[4px] border border-hairline">
+          {([["hotmoney", "高可信游资"], ["hotmoney_inst", "游资与机构"], ["all_active", "全部活跃席位"]] as const)
+            .map(([value, label]) => (
+              <button key={value} aria-pressed={scope === value} onClick={() => setScope(value)}
+                className="px-1.5 py-1 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">
+                {label}
               </button>
             ))}
-          </div>
-
-          <div className="flex items-center rounded border border-hairline bg-subtle p-0.5 text-[10.5px]">
-            <button
-              type="button"
-              onClick={() => setMode("calibrated")}
-              className={`rounded px-2 py-0.5 font-semibold ${
-                mode === "calibrated" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
-              }`}
-              title="按建仓日后每日真实收盘涨跌幅动态校准现值与浮盈亏"
-            >
-              估算现值
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("raw_net")}
-              className={`rounded px-2 py-0.5 font-semibold ${
-                mode === "raw_net" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
-              }`}
-              title="严格按窗口内龙虎榜累计买入减卖出净额汇总"
-            >
-              纯窗口净额
-            </button>
-          </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-[5px] border border-hairline bg-subtle p-0.5 text-[10.5px]">
-            {(
-              [
-                ["hotmoney", "高可信游资"],
-                ["hotmoney_inst", "游资+机构"],
-                ["all_active", "全部活跃席位"],
-              ] as Array<[HoldingsScope, string]>
-            ).map(([k, lb]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setScope(k)}
-                className={`rounded px-2 py-0.5 font-semibold transition-colors ${
-                  scope === k ? "bg-panel text-optic shadow-sm" : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                {lb}
-              </button>
-            ))}
-          </div>
-
-          <label className="flex cursor-pointer items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[10.5px] text-ink1">
-            <input
-              type="checkbox"
-              checked={includeExit}
-              onChange={(e) => setIncludeExit(e.target.checked)}
-              className="accent-optic"
-            />
-            含疑似离场
-          </label>
-
-          <div className="relative w-44">
-            <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-ink2" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜股票 / 代码 / 游资"
-              className="w-full rounded border border-hairline bg-subtle py-1 pl-7 pr-6 text-[11px] text-ink1 outline-none focus:border-optic"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                aria-label="清空搜索"
-                className="absolute right-1.5 top-1.5 text-ink2 hover:text-ink1"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+        <label className="flex shrink-0 items-center gap-1">
+          <input type="checkbox" checked={includeExit} onChange={(e) => setIncludeExit(e.target.checked)} className="accent-optic" />
+          含疑似离场
+        </label>
+        <input type="search" aria-label="搜股票、代码或游资" placeholder="搜股票 / 代码 / 游资" value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="h-6 w-36 shrink-0 rounded-[4px] border border-hairline bg-subtle px-2 text-ink1 focus:border-optic" />
+      </HotmoneyWorkbar>
 
       {/* Master-Detail Ranking Split */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden lg:grid-cols-12">
+      <div className="grid min-h-0 flex-1 grid-cols-1 bg-panel lg:grid-cols-12 lg:overflow-hidden">
         {/* Left 5 Cols: Ranking List */}
-        <section className="panel-card rounded-[var(--desk-round)] flex min-h-0 flex-col gap-2 p-3 lg:col-span-5">
-          <div className="flex shrink-0 items-center justify-between border-b border-hairline pb-2 text-[11px]">
+        <section className="flex max-h-[44dvh] min-h-0 min-w-0 flex-col border-hairline lg:col-span-5 lg:max-h-none lg:border-r">
+          <div className="flex shrink-0 items-center justify-between border-b border-hairline bg-rail px-3 py-2 text-[11px]">
             <span className="font-bold text-ink1">
               {viewMode === "stocks" ? "个股游资净持仓排名" : "游资活跃持仓市值榜"}
             </span>
             <span className="font-mono-num text-ink2">实盘龙虎榜样本 {actualDays} 日</span>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
+          <div className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto">
             {loading ? (
               <div className="py-12 text-center text-ink2">正在回算近 {days} 日龙虎榜游资持仓...</div>
             ) : viewMode === "stocks" ? (
@@ -269,11 +200,12 @@ export function HotmoneyHoldingsPanel({
                     <button
                       key={it.symbol}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setSelectedSymbol(it.symbol)}
-                      className={`w-full rounded-[var(--desk-round)] border p-2.5 text-left transition-colors ${
+                      className={`block w-full border-l-2 px-3 py-2 text-left transition-colors ${
                         active
-                          ? "border-optic/70 bg-optic/10 shadow-sm"
-                          : "border-hairline bg-subtle/40 hover:border-optic/40 hover:bg-subtle/80"
+                          ? "!border-l-optic bg-optic/10"
+                          : "!border-l-transparent hover:bg-subtle"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -323,11 +255,12 @@ export function HotmoneyHoldingsPanel({
                   <button
                     key={tr.holder_key}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSelectedHolder(tr.holder_key)}
-                    className={`w-full rounded-[var(--desk-round)] border p-2.5 text-left transition-colors ${
+                    className={`block w-full border-l-2 px-3 py-2 text-left transition-colors ${
                       active
-                        ? "border-gold/70 bg-gold/10 shadow-sm"
-                        : "border-hairline bg-subtle/40 hover:border-gold/40 hover:bg-subtle/80"
+                        ? "!border-l-gold bg-gold/5"
+                        : "!border-l-transparent hover:bg-subtle"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -367,7 +300,7 @@ export function HotmoneyHoldingsPanel({
             )}
           </div>
 
-          <div className="shrink-0 border-t border-hairline/70 pt-1.5 text-[10px] text-ink2">
+          <div className="shrink-0 border-t border-hairline px-3 py-1.5 text-[10px] text-ink2">
             提示：基于龙虎榜公开买卖流水与后续收盘价推算，未上榜日隐蔽出货将按换手与时间标为「疑似已离场」。
           </div>
         </section>

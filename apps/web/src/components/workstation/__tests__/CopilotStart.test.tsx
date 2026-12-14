@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextSession } from "@/lib/domesticSession";
 import * as daily from "../copilotReading";
+import { copilotPrompts } from "../copilotPrompts";
 import { CopilotStart } from "../CopilotStart";
 
 vi.mock("../useChartQuote", () => ({ useChartQuote: () => ({ data: quote, busy: false, failed: false }) }));
@@ -113,5 +114,42 @@ describe("副驾驶日线读数和价格标尺", () => {
     expect(values).toEqual([]);
     expect(html).toContain("重新读取");
     expect(html).not.toContain('role="meter"');
+  });
+});
+
+describe("副驾驶提问", () => {
+  it.each([
+    [8.5, 0, 0, "追高还是等分歧？"],
+    [0, 10, 80, "追高还是等分歧？"],
+    [-2, 2, 70, "回踩均线能接吗？"],
+    [-2, -1, 40, "跌破均线要走吗？"],
+    [0, 0, 40, "主线板块强不强？"],
+  ] as const)("涨跌 %s、偏离 %s、分位 %s 时生成三个可切换问题", (change, offset, position, first) => {
+    const signal = { change, offset, position };
+    const prompts = copilotPrompts(signal);
+    expect(prompts).toHaveLength(3);
+    expect(prompts[0]).toBe(first);
+    expect(copilotPrompts(signal, true)).not.toEqual(prompts);
+    expect(render(signal).html).toContain(first);
+  });
+
+  it("标尺在收起的拆解区外，战术和三个问题都直接发给副驾驶", () => {
+    const ask = vi.fn();
+    const spy = vi.spyOn(React, "createElement");
+    const html = renderToStaticMarkup(
+      <CopilotStart symbol={quote.symbol} name={quote.name} disabled={false} onAsk={ask} />
+    );
+    expect(html).toMatch(/role="meter".*<details class="[^"]+"><summary>查看日线结构拆解/);
+    expect(html).not.toMatch(/展开日线解读|量价怎么看/);
+    const labels = ["给出入场与防守点位", ...copilotPrompts(reading)];
+    for (const label of labels) {
+      const match = spy.mock.calls.find(([tag, , ...children]) =>
+        tag === "button" && children.some((child) => typeof child === "string" && child.includes(label)));
+      expect(match, label).toBeTruthy();
+      (match![1] as { onClick: () => void }).onClick();
+    }
+    expect(ask).toHaveBeenCalledTimes(4);
+    expect(ask.mock.calls[0][0]).toMatch(/测试股票.*入场区间.*防守位.*目标价/);
+    expect(ask.mock.calls.slice(1).map(([q]) => q)).toEqual(labels.slice(1).map((q) => quote.name + "，" + q));
   });
 });

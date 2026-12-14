@@ -57,7 +57,7 @@ describe("时间轨路由", () => {
   it("四幕链接与原有地址均可直接进入", () => {
     expect(CN_FLIGHT_ACTS.map((a) => [a.id, a.time, a.href])).toEqual([
       ["auction", "08:45", "/screener?mode=auction"], ["watch", "09:30", "/"],
-      ["research", "深研", "/research"], ["review", "15:00", "/review"],
+      ["research", "策略", "/screener"], ["review", "15:00", "/review"],
     ]);
     const views = Object.entries(VIEW_TO_PATH).filter(([, path]) => !isUsView(pathToView(path)));
     expect(Object.fromEntries(views.map(([, path]) => [path, resolveCnAct(pathToView(path)).act]))).toEqual({
@@ -69,13 +69,18 @@ describe("时间轨路由", () => {
     expect(resolveCnAct("screener", "?day=2026-11-23&mode=auction")).toEqual({ act: "auction" });
     expect(resolveCnAct("screener", "mode=radar")).toEqual({ act: "research" });
     expect(resolveCnAct("screener", "mode=evolution")).toEqual({ act: "research" });
-    for (const tab of ["mine", "tasks"]) expect(resolveCnAct("research", "tab=" + tab)).toEqual({ act: "research" });
+    expect(CN_FLIGHT_ACTS[2]).toMatchObject({ label: "选股策略", shortLabel: "策略", keyHint: "3" });
+    for (const search of ["", "tab=mine", "tab=tasks"]) {
+      expect(resolveCnAct("research", search)).toEqual({ act: "research", specialistLabel: "个股研究" });
+    }
+    expect(TOOLBOX_GROUPS.find((g) => g.title === "个人投研库")?.items)
+      .toContainEqual({ label: "个股研究", href: "/research" });
   });
   it("专项页面有明确归属，遮挡时回放链接不传股票", () => {
     const entries = TOOLBOX_GROUPS.flatMap((group) => group.items);
     expect(entries.map(({ href }) => href)).toEqual([
       "/echelon", "/atlas", "/replay", "/agent?mode=study", "/agent?mode=library",
-      "/agent?mode=methods", "/agent?mode=memory", "/research?tab=circle",
+      "/agent?mode=methods", "/agent?mode=memory", "/research", "/research?tab=circle",
     ]);
     for (const [index, item] of entries.entries()) {
       const [path, search] = item.href.split("?");

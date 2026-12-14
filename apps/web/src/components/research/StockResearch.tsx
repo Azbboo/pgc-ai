@@ -21,7 +21,9 @@ import { useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
-  BookOpenText,
+  Sparkles,
+  ShieldQuestion,
+  History,
   ChevronRight,
   FilePenLine,
   NotebookTabs,
@@ -59,27 +61,21 @@ function Evidence({ data }: { data: UniversalKlineResponse }) {
   const basis = data.adj_applied ? "前复权" : "未复权";
   const { momentum, gap } = dailyEvidence(bar ? data.bars : []);
   const direction = gap == null || gap === 0 ? "before:bg-gold" : gap > 0 ? "before:bg-up" : "before:bg-down";
+  const status = gap == null ? "均线待核" : gap > 0 ? "站上20日线" : gap < 0 ? "低于20日线" : "贴近20日线";
   return (
-    <>
-      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 className="text-xl font-bold">{data.name || data.code}</h1>
-        <span className="font-mono-num text-sm text-ink2">{data.code}</span>
+    <section data-research-quote="" aria-label="走势快照" className="mb-2">
+      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink2">
+        <strong className="text-ink1">{status}</strong>
         {data.industry && (
-          <button
-            className="flex items-center gap-1 text-xs text-optic"
-            onClick={() => showIndustry(data.industry)}
-          >
-            {data.industry}
-            <ArrowUpRight size={14} />
+          <button className="flex items-center gap-1 text-optic" onClick={() => showIndustry(data.industry)}>
+            {data.industry}<ArrowUpRight size={12} />
           </button>
         )}
-        <span className="ml-auto text-xs text-ink2">
-          {basis} · {dailyOrigin(data)} ·{" "}
-          <time className="font-mono-num">{last?.iso?.slice(0, 10) ?? "暂无日线"}</time>
-        </span>
+        <span className="ml-auto">{basis} · {dailyOrigin(data)}</span>
+        <time className="font-mono-num">{last?.iso?.slice(0, 10) ?? "暂无日线"}</time>
       </div>
       <dl
-        className={`relative grid grid-cols-2 gap-y-2 overflow-hidden divide-x divide-hairline rounded-[var(--subtle-radius)] border border-line-strong bg-rail/80 py-2.5 pl-[3px] before:absolute before:inset-y-0 before:left-0 before:w-[3px] min-[360px]:grid-cols-4 max-[359px]:[&>div:nth-child(3)]:border-l-0 ${direction}`}
+        className={`relative grid grid-cols-2 gap-y-2 overflow-hidden divide-x divide-hairline rounded-[4px] border border-hairline bg-rail/80 py-2 pl-[3px] before:absolute before:inset-y-0 before:left-0 before:w-[3px] min-[360px]:grid-cols-4 max-[359px]:[&>div:nth-child(3)]:border-l-0 ${direction}`}
       >
         {[
           ["最新日线价", bar && bar.c > 0 ? fmtPrice(bar.c) : "—"],
@@ -87,39 +83,18 @@ function Evidence({ data }: { data: UniversalKlineResponse }) {
           ["偏离二十日线", fmtPct(gap)],
           ["成交额", turnover != null && turnover > 0 ? fmtPrice(turnover) + " 亿" : "—"],
         ].map(([key, value]) => (
-          <div className="min-w-0 px-1.5 sm:px-3" key={key}>
+          <div className="min-w-0 px-1.5 sm:px-2 xl:flex xl:items-baseline xl:gap-1.5" key={key}>
             <dt className="text-[11px] text-ink2">{key}</dt>
             <dd
-              className={`font-mono-num mt-1 text-[13px] font-semibold [overflow-wrap:anywhere] sm:text-[17px] ${value.startsWith("+") ? "text-up" : value.startsWith("-") && value !== "--" ? "text-down" : ""}`}
+              className={`font-mono-num mt-0.5 text-[13px] font-semibold [overflow-wrap:anywhere] sm:text-[15px] ${value.startsWith("+") ? "text-up" : value.startsWith("-") && value !== "--" ? "text-down" : ""}`}
             >
               {value}
             </dd>
           </div>
         ))}
       </dl>
-      <div className="my-2 space-y-1.5 text-xs leading-5">
-        <p className="border-l-2 border-optic pl-2.5">
-          <span className="mr-2 font-medium text-optic">行情证据</span>
-          {last && !bar
-            ? "当日成交或日线价未核实，暂不引用。"
-            : gap == null
-              ? "样本不足，无法比较二十日线。"
-              : gap > 0
-                ? "最新日线价位于二十日均线上方。"
-                : gap === 0
-                  ? "最新日线价与二十日均线持平。"
-                  : "最新日线价低于二十日均线。"}
-        </p>
-        <p className="border-l-2 border-gold pl-2.5">
-          <span className="mr-2 font-medium text-gold">交叉核验</span>
-          {momentum == null || gap == null
-            ? "五日涨幅按参考昨收逐日计算。缺少成交、交易日或参考价格时，相应指标暂缺。"
-            : gap * momentum < 0
-              ? "近五日涨跌方向与均线位置有分歧，需核对同业及成交变化。"
-              : "涨跌幅与均线来自同一组价格，不能算作两条独立证据。"}
-        </p>
-      </div>
-    </>
+      {last && !bar && <p className="mt-1 text-xs text-gold">当日成交或价格待核，暂不引用。</p>}
+    </section>
   );
 }
 
@@ -165,14 +140,13 @@ export function StockResearch({
   const [busy, setBusy] = useState(false);
   const [pane, setPane] = useSheetField<"evidence" | "notes">(
     panelKey + "/pane",
-    initial === "compose" || focus || trail ? "evidence" : "notes"
+    (initial === "compose" && params.get("tab") !== "compose") || focus || trail ? "evidence" : "notes"
   );
   const { element: notesRef } = useScrollPlace(panelKey + "/" + view);
   const token = useAuthStore((s) => s.accessToken);
   const userId = useAuthStore((s) => s.authUser?.user_id);
   const inPool = useTerminalStore((s) => s.researchPool.find((p) => p.symbol === symbol));
   const full = useTerminalStore((s) => s.openFullWatch);
-  const go = useTerminalStore((s) => s.setActiveView);
   const push = useTerminalStore((s) => s.pushToast);
   const gate = useGuestAuthGate();
   const { data, busy: loading, failed, reload } = useChartQuote(symbol, "day", "1y");
@@ -280,21 +254,20 @@ export function StockResearch({
   return (
     <div data-research-symbols={symbol} className="pgc-workspace-frame flex min-h-0 flex-col bg-panel lg:h-full">
       <header className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-hairline bg-rail/70 px-2.5 [scrollbar-width:none]">
-        <button className="desk-button" onClick={() => full(symbol, { layoutMode: "single" })}>
-          <ArrowLeft size={14} />
-          看盘
+        <button className="desk-button shrink-0" onClick={() => full(symbol, { layoutMode: "single" })}>
+          <ArrowLeft size={14} />返回看盘
         </button>
+        <span className="mx-1 h-4 w-px shrink-0 bg-[var(--line-strong)]" />
         <button
-          className="desk-button"
-          title="搜索标的"
+          className="flex min-w-0 items-center gap-1 text-xs hover:text-optic sm:gap-2"
+          title="搜索并切换个股"
+          aria-keyshortcuts="Meta+k Control+k"
           onClick={() => useTerminalStore.getState().setCommandPaletteOpen(true)}
         >
-          <Search size={14} />
-          <span className="font-mono-num">{symbol.split(".")[0]}</span>
-        </button>
-        <button className="desk-button" onClick={() => go("agent")}>
-          <BookOpenText size={14} />
-          投研简报
+          <Search size={13} className="hidden sm:block" />
+          <b className="truncate">{data?.name}</b>
+          <span className="font-mono-num text-ink2">{symbol.split(".")[0]}</span>
+          <kbd className="rounded border border-hairline px-1 text-[10px] text-ink2">⌘K</kbd>
         </button>
         <div className="flex-1" />
         <button
@@ -322,10 +295,10 @@ export function StockResearch({
           档案与跟踪
         </button>
       </div>
-      <div data-research-grid className="grid min-h-0 flex-1 gap-2 overflow-visible lg:grid-cols-[minmax(0,1.45fr)_minmax(420px,1fr)] lg:overflow-hidden lg:bg-app">
+      <div data-research-grid className="grid min-h-0 flex-1 overflow-visible lg:grid-cols-[minmax(0,1.45fr)_minmax(420px,1fr)] lg:overflow-hidden lg:bg-app">
         <section
           data-research-pane
-          className={`min-h-0 min-w-0 flex-col rounded-[var(--desk-round)] border border-hairline bg-panel lg:flex ${pane === "evidence" ? "flex" : "hidden"}`}
+          className={`min-h-0 min-w-0 flex-col bg-panel lg:flex ${pane === "evidence" ? "flex" : "hidden"}`}
         >
           <div className="shrink-0 px-2.5 pb-1 pt-2 sm:px-4">
             {stream === "decisions" ? (
@@ -392,28 +365,19 @@ export function StockResearch({
                     行情暂缺，重新加载
                   </button>
                 )}
-                <div className="flex flex-wrap gap-1.5">
-                  <Link
-                    className="desk-button replay-entry"
-                    href={"/replay?focus=" + encodeURIComponent(symbol)}
-                  >
-                    强弱回放
+                <div className="flex flex-wrap gap-1.5 text-xs">
+                  <button className="inline-flex h-8 items-center gap-1 rounded-md border border-optic/40 bg-optic/10 px-2 font-semibold text-optic hover:bg-optic/15"
+                    title="汇总行业、资金、事件与价格，标明依据和资料缺口" onClick={() => start(false)}>
+                    <Sparkles size={14} />AI 一键深研
+                  </button>
+                  <button className="inline-flex h-8 items-center gap-1 rounded-md border border-gold/40 bg-gold/5 px-2 text-gold hover:bg-gold/10"
+                    title="从反方寻找风险和可验证的失效条件" onClick={() => start(true)}>
+                    <ShieldQuestion size={14} />挑战我的逻辑
+                  </button>
+                  <Link className="replay-entry inline-flex h-8 items-center gap-1 rounded-md border border-hairline px-2 hover:bg-subtle"
+                    href={"/replay?focus=" + encodeURIComponent(symbol)}>
+                    <History size={14} />强弱回放
                   </Link>
-                  <button className="desk-button bg-optic/10 !text-optic" onClick={() => start(false)}>
-                    深入研究
-                  </button>
-                  <button className="desk-button bg-subtle" onClick={() => start(true)}>
-                    挑战判断
-                  </button>
-                  <button
-                    className="desk-button bg-subtle"
-                    onClick={() => {
-                      setView("compose");
-                      setPane("notes");
-                    }}
-                  >
-                    记录判断
-                  </button>
                 </div>
               </>
             )}
@@ -443,7 +407,7 @@ export function StockResearch({
         </section>
         <section
           data-research-pane
-          className={`min-h-0 min-w-0 flex-col rounded-[var(--desk-round)] border border-hairline bg-panel lg:flex ${pane === "notes" ? "flex" : "hidden"}`}
+          className={`min-h-0 min-w-0 flex-col bg-panel lg:flex ${pane === "notes" ? "flex" : "hidden"}`}
         >
           <div className={tabRow}>
             {TABS.map(([key, label, Icon]) => (
@@ -458,9 +422,11 @@ export function StockResearch({
               </button>
             ))}
           </div>
-          <div ref={notesRef} className="min-h-0 flex-1 overflow-y-auto p-4 lg:p-5">
+          <div ref={notesRef} className="min-h-0 flex-1 overflow-y-auto bg-rail/50 p-2.5">
             <Notebook
               key={(userId ?? "guest") + (targetNote ?? "")}
+              stockName={data?.name || symbol.split(".")[0]}
+              onStudy={() => start(false)}
               view={view}
               onView={setView}
               period={period}

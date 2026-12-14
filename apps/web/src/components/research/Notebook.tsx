@@ -1,6 +1,7 @@
 "use client";
 
-import { ResearchForm, researchPrimary } from "./ResearchForm";
+import { NotebookEntry } from "./NotebookEntry";
+import { researchPrimary } from "./ResearchForm";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -9,11 +10,11 @@ import { stockFromLink } from "@/lib/decisionSource";
 import { PlanButton } from "@/components/trade/PlanDialog";
 import { replayHref } from "@/components/replay/model";
 import { bookmark } from "@/components/replay/journal/journal";
-import { shanghaiDay, useResearchDrafts } from "@/stores/researchDrafts";
+import { shanghaiDay } from "@/stores/researchDrafts";
 import { CircleFeed } from "./CircleFeed";
 import { MyShares, ShareEditor } from "./Sharing";
 import { CheckHistory } from "./CheckHistory";
-import { challengeBackground, draftKey, filterNotes, followUp, horizons, periods, type Filter } from "./notebookModel";
+import { challengeBackground, filterNotes, followUp, horizons, periods, type Filter } from "./notebookModel";
 import { publishMemberChange } from "@/hooks/useMemberChanges";
 import { labels, ThesisVersions } from "./ThesisVersions";
 import { useStudy } from "@/hooks/useStudy";
@@ -55,6 +56,8 @@ function ReturnToReplay({ note }: { note: ResearchNote }) {
 
 export function Notebook({
   symbol,
+  stockName,
+  onStudy,
   evidence,
   sourceEvidence,
   view,
@@ -70,6 +73,8 @@ export function Notebook({
   makeCommon?: () => void;
   sourceEvidence?: string;
   symbol: string;
+  stockName: string;
+  onStudy: () => void;
   evidence: string;
   view: View;
   onView: (view: View) => void;
@@ -128,6 +133,7 @@ export function Notebook({
     }
   };
   const own = book.data?.notes ?? [];
+  const firstNote = view === "mine" && !own.some((note) => note.symbol === symbol);
   const target = params.get("note");
   const focus =
     (view === "tasks" || view === "mine") &&
@@ -187,71 +193,8 @@ export function Notebook({
         </p>
       )}
       <div hidden={view !== "compose"}>
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <span className="mr-auto font-medium">研究周期</span>
-          {common && common === period ? (
-            <span className="text-ink2">常用</span>
-          ) : makeCommon ? (
-            <button className="text-optic" type="button" onClick={makeCommon}>
-              设为常用
-            </button>
-          ) : null}
-          <div role="group" aria-label="研究周期" className="inline-flex rounded-lg bg-app p-1">
-            {horizons.map((h) => (
-              <button
-                type="button"
-                className="desk-button"
-                key={h}
-                disabled={saving}
-                aria-pressed={h === period}
-                onClick={() => choosePeriod(h)}
-              >
-                {periods[h]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <ResearchForm
-          key={draftKey(symbol, period)}
-          symbol={symbol}
-          horizon={period}
-          keepPeriod={() => choosePeriod(period)}
-          sourceEvidence={sourceEvidence}
-          evidence={evidence}
-          busy={saving}
-          onSubmit={(e) => {
-            e.preventDefault();
-            const form = e.currentTarget;
-            const data = new FormData(form);
-            const text = (key: string) => String(data.get(key) ?? "").trim();
-            const draft = {
-              symbol,
-              horizon: period,
-              title: text("title"),
-              thesis: text("thesis"),
-              counter: text("counter"),
-              evidence: text("evidence"),
-              opposing: text("opposing"),
-              references: useResearchDrafts.getState().bySymbol[draftKey(symbol, period)]?.sources?.map((s) => s.id) ?? [],
-              deadline: text("deadline") || null,
-            };
-            const key = draftKey(symbol, period);
-            const saved = useResearchDrafts.getState().bySymbol[key];
-            void act(
-              (t) => researchNotesApi.create(t, draft),
-              "已存入个人档案",
-              () => {
-                const drafts = useResearchDrafts.getState();
-                if (drafts.bySymbol[key] !== saved) return;
-                drafts.remove(key);
-                if (useTerminalStore.getState().activeSymbol !== symbol) return;
-                reset();
-                setFilter(period === "general" ? "all" : period);
-                onView("mine");
-              }
-            );
-          }}
-        />
+        <NotebookEntry {...{ symbol, period, common, makeCommon, choosePeriod, sourceEvidence, evidence,
+          saving, act, reset, setFilter, onView }} />
       </div>
       {view !== "compose" &&
         (!token ? (
@@ -345,7 +288,17 @@ export function Notebook({
                   </p>
                 )}
                 {book.isPending && <p className="text-ink2">正在读取研究档案…</p>}
-                {!book.isError && !book.isPending && !notes.length && (
+                {!book.isError && !book.isPending && !focus && firstNote && (
+                  <section className="mb-3 space-y-3 rounded-md border border-hairline bg-panel p-4">
+                    <h3 className="font-medium">还没有为 {stockName} 建立研究档案</h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button className="desk-button !text-optic" onClick={onStudy}>AI 一键深研</button>
+                      <span className="text-ink2">或</span>
+                      <button className="desk-button" onClick={() => openStock(symbol)}>记一条核心逻辑</button>
+                    </div>
+                  </section>
+                )}
+                {!book.isError && !book.isPending && !notes.length && (!firstNote || focus) && (
                   <div className="grid justify-items-center gap-3 py-12 text-ink2">
                     <Archive size={26} />
                     {focus ? (

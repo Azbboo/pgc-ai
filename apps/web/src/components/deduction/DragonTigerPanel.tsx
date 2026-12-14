@@ -1,470 +1,153 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  Building2,
-  ChevronDown,
-  ChevronUp,
-  Flame,
-  Plus,
-  ShieldAlert,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Crosshair, LoaderCircle } from "lucide-react";
+import { useRankingTactical } from "@/components/workstation/useRankingTactical";
 import { fmtPct } from "@/lib/formatters";
+import { validTicker } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import type { DragonTigerSeatRow, DragonTigerSection, SeatAuthGrade } from "@/types/terminal";
+import type { DragonTigerSection } from "@/types/terminal";
+import { DragonTigerInspector } from "./DragonTigerInspector";
+import { HotmoneyWorkbar, type HotmoneyNav } from "./HotmoneyWorkbar";
+import {
+  boardRows, direction, fmtWan, gradeTone, keySeats, netYi, structureEdge, turnover,
+  type BoardFilter, type SortField,
+} from "./lhbHelpers";
 
-type LhbFilter = "all" | "hotmoney" | "inst" | "suspect" | "lasa";
-
-function fmtWan(wan: number): string {
-  const abs = Math.abs(wan);
-  const sign = wan >= 0 ? "+" : "-";
-  if (abs >= 10000) return `${sign}${(abs / 10000).toFixed(2)}亿`;
-  return `${sign}${abs.toFixed(0)}万`;
-}
-
-function structureToneClass(tone: string): string {
-  if (tone === "up") return "border-up/50 bg-up/15 text-up";
-  if (tone === "gold") return "border-gold/50 bg-gold/15 text-gold";
-  if (tone === "optic") return "border-optic/50 bg-optic/15 text-optic";
-  if (tone === "purple") return "border-purpleWarn/50 bg-purpleWarn/15 text-purpleWarn";
-  return "border-down/50 bg-down/15 text-down";
-}
-
-function authBadgeClass(grade: SeatAuthGrade): string {
-  if (grade === "HIGH") return "border-up/50 bg-up/15 text-up";
-  if (grade === "SPOOF_RISK") return "border-down/60 bg-down/20 text-down";
-  if (grade === "SUSPECT") return "border-gold/55 bg-gold/15 text-gold";
-  if (grade === "MIXED_QUANT") return "border-purpleWarn/55 bg-purpleWarn/15 text-purpleWarn";
-  if (grade === "LASA") return "border-down/50 bg-down/15 text-down";
-  return "border-hairline bg-subtle text-ink2";
-}
-
-function seatRolePill(role: DragonTigerSeatRow["role_type"], traderName: string) {
-  if (role === "HOT") {
-    return (
-      <span className="shrink-0 rounded bg-up/20 px-1 py-0.5 text-[9.5px] font-bold text-up">
-        {traderName || "游资"}
-      </span>
-    );
-  }
-  if (role === "INST") {
-    return (
-      <span className="shrink-0 rounded bg-optic/20 px-1 py-0.5 text-[9.5px] font-bold text-optic">
-        机构
-      </span>
-    );
-  }
-  if (role === "QUANT") {
-    return (
-      <span className="shrink-0 rounded bg-purpleWarn/20 px-1 py-0.5 text-[9.5px] font-bold text-purpleWarn">
-        {traderName || "量化"}
-      </span>
-    );
-  }
-  if (role === "LASA") {
-    return (
-      <span className="shrink-0 rounded bg-down/20 px-1 py-0.5 text-[9.5px] font-bold text-down">
-        拉萨天团
-      </span>
-    );
-  }
-  if (role === "NORTH") {
-    return (
-      <span className="shrink-0 rounded bg-optic/15 px-1 py-0.5 text-[9.5px] font-bold text-optic">
-        北向
-      </span>
-    );
-  }
-  return (
-    <span className="shrink-0 rounded bg-subtle px-1 py-0.5 text-[9.5px] text-ink2">席位</span>
-  );
-}
-
-interface DragonTigerPanelProps {
+interface DragonTigerPanelProps extends HotmoneyNav {
   data: DragonTigerSection;
+  historical: boolean;
   sopPicks: string[];
   onSelectStock: (symbol: string) => void;
   onAddToPlan: (symbol: string, name: string) => void;
 }
 
-/**
- * Left Sub-Tab: Dragon-Tiger List with 4-Dimension Seat Authenticity Verification.
- * Explicitly separates 高可信真席 vs 疑似蹭席 vs 混居量化 vs 警惕套壳 vs 拉萨天团.
- */
+const initial: BoardFilter = { trader: "", query: "", category: "all", sort: "lhb_net_yi", ascending: false };
+const fields: [SortField, string][] = [["pct_chg", "涨跌幅"], ["lhb_net_yi", "榜净额"], ["turnover_rate", "换手率"]];
+const columns = "grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_53px_64px_48px] items-center gap-1 text-right sm:grid-cols-[minmax(0,1fr)_70px_80px_64px]";
+
 export function DragonTigerPanel({
-  data,
-  sopPicks,
-  onSelectStock,
-  onAddToPlan,
+  data, historical, sopPicks, onSelectStock, onAddToPlan, ...nav
 }: DragonTigerPanelProps) {
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
-  const [filter, setFilter] = useState<LhbFilter>("all");
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-
-  const filteredStocks = useMemo(() => {
-    if (filter === "all") return data.listed_stocks;
-    return data.listed_stocks.filter((s) => s.category === filter);
-  }, [data.listed_stocks, filter]);
-
-  const toggleExpand = (sym: string) => {
-    setExpanded((prev) => ({ ...prev, [sym]: !prev[sym] }));
-  };
-
+  const { onTactical, pendingSymbol } = useRankingTactical(data.data_date, historical, "review");
+  const [filter, setFilter] = useState(initial);
+  const filteredStocks = useMemo(() => boardRows(data, filter), [data, filter]);
+  const [selected, setSelected] = useState(filteredStocks[0]?.symbol);
+  const current = filteredStocks.find((s) => s.symbol === selected) ?? filteredStocks[0];
+  if (current && current.symbol !== selected) setSelected(current.symbol);
+  const dossier = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    dossier.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [filter.trader]);
   const stats = data.summary_stats;
+  const categories = [
+    ["all", "全部", data.listed_stocks.length], ["hotmoney", "高可信游资", stats.hotmoney_buy_stocks],
+    ["inst", "机构合力", stats.inst_buy_stocks], ["suspect", "疑似假席", stats.suspect_warn_stocks],
+    ["lasa", "散户扎堆", stats.lasa_warn_stocks],
+  ] as const;
+  const toggle = (trader: string) => setFilter({ ...filter, trader: filter.trader === trader ? "" : trader });
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-app text-xs">
-      {/* Filter Bar + Authenticity Stats */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-rail px-3.5 py-2">
-        <div className="flex flex-wrap items-center gap-1">
-          {[
-            { id: "all" as const, label: `全部 (${data.listed_stocks.length})`, icon: Flame },
-            { id: "hotmoney" as const, label: `高可信游资 (${stats.hotmoney_buy_stocks})`, icon: ShieldCheck },
-            { id: "inst" as const, label: `机构合力 (${stats.inst_buy_stocks})`, icon: Building2 },
-            { id: "suspect" as const, label: `疑似假席位预警 (${stats.suspect_warn_stocks})`, icon: AlertTriangle },
-            { id: "lasa" as const, label: `散户扎堆席位 (${stats.lasa_warn_stocks})`, icon: ShieldAlert },
-          ].map((item) => {
-            const Icon = item.icon;
-            const active = filter === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setFilter(item.id)}
-                className={`flex items-center gap-1 rounded-[5px] border px-2 py-1 text-[10.5px] font-semibold transition-colors ${
-                  active
-                    ? item.id === "lasa"
-                      ? "border-down/60 bg-down/15 text-down"
-                      : item.id === "suspect"
-                      ? "border-gold/60 bg-gold/15 text-gold"
-                      : "border-optic/60 bg-optic/15 text-optic"
-                    : "border-hairline bg-panel text-ink2 hover:text-ink1"
-                }`}
-              >
-                <Icon className="h-3 w-3" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-        <span className="font-mono-num text-[10px] text-ink2">
-          高可信席位 {stats.high_conf_traders_count}/{stats.active_traders_count} 路 · 已自动排查疑似假席与对倒
-        </span>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-app text-xs">
+      <HotmoneyWorkbar {...nav}>
+        {categories.map(([category, label, count]) => (
+          <button key={category} aria-pressed={filter.category === category}
+            onClick={() => setFilter({ ...filter, category })}
+            className="shrink-0 rounded-[4px] px-2 py-1 hover:text-ink1 aria-pressed:bg-optic/10 aria-pressed:text-optic">
+            {label} <span className="font-mono-num">{count}</span>
+          </button>
+        ))}
+        <input type="search" value={filter.query} placeholder="搜索代码/名称/题材" aria-label="搜索代码/名称/题材"
+          onChange={(e) => setFilter({ ...filter, query: e.target.value })}
+          className="h-6 w-40 shrink-0 rounded-[4px] border border-hairline bg-subtle px-2 text-ink1 focus:border-optic" />
+        <span className="font-mono-num hidden xl:inline">高可信 {stats.high_conf_traders_count}/{stats.active_traders_count} 路</span>
+      </HotmoneyWorkbar>
+      <div role="group" aria-label="活跃游资" className="flex h-[34px] shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-b border-hairline bg-rail/60 px-3 text-[11px]">
+        <button aria-pressed={!filter.trader} onClick={() => toggle("")}
+          className="shrink-0 text-ink2 hover:text-ink1 aria-pressed:text-optic">全部席位</button>
+        {data.active_traders.map((tr) => (
+          <div key={tr.name} className="flex shrink-0 items-center gap-1 border-l border-hairline pl-2">
+            <button aria-pressed={filter.trader === tr.name} title={tr.auth_label + " · " + tr.action_tag}
+              onClick={() => toggle(tr.name)}
+              className="flex items-center gap-1.5 rounded-[4px] px-1 py-1 text-ink1 hover:bg-subtle aria-pressed:bg-optic/10 aria-pressed:text-optic">
+              <span aria-label={tr.auth_label} className={`size-1.5 rounded-full bg-current ${gradeTone[tr.auth_grade]}`} />
+              {tr.name}
+              <b className={`font-mono-num ${direction(tr.net_buy_wan)}`}>{fmtWan(tr.net_buy_wan)}</b>
+            </button>
+            {filter.trader === tr.name && (
+              <button ref={dossier} className="text-optic hover:underline" onClick={() => openSeatDossier(tr.name)}>查12日战绩 ↗</button>
+            )}
+          </div>
+        ))}
       </div>
-
-      {/* Main Scrollable Content */}
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5">
-        {/* Upper Strip: Active Named Hot-Money Traders with Authenticity Labels */}
-        {data.active_traders.length > 0 && (
-          <div>
-            <div className="mb-1.5 flex items-center justify-between text-[11px]">
-              <span className="flex items-center gap-1.5 font-bold text-ink1">
-                <Users className="h-3.5 w-3.5 text-optic" />
-                今日活跃知名席位动向（已做真实性核验）
-              </span>
-              <span className="text-[10px] text-ink2">标「疑似假席/量化混用」需谨慎参考</span>
-            </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              {data.active_traders.slice(0, 8).map((tr) => (
-                <div
-                  key={tr.name}
-                  className={`rounded-[var(--desk-round)] border bg-panel p-2.5 transition-colors hover:border-optic/40 ${
-                    tr.auth_grade === "SPOOF_RISK"
-                      ? "border-down/45"
-                      : tr.auth_grade === "SUSPECT" || tr.auth_grade === "MIXED_QUANT"
-                      ? "border-gold/40 border-dashed"
-                      : "border-hairline"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <button
-                      type="button"
-                      onClick={() => openSeatDossier(tr.name)}
-                      title={`点击查看「${tr.name}」近12日真席命中率与次日溢价战绩档案`}
-                      className="truncate text-left font-bold text-ink1 transition-colors hover:text-optic hover:underline"
-                    >
-                      {tr.name}
-                    </button>
-                    <span
-                      className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-bold ${authBadgeClass(
-                        tr.auth_grade
-                      )}`}
-                    >
-                      {tr.auth_label}
-                    </span>
-                  </div>
-                  <div className="font-mono-num mt-1 flex items-center justify-between text-[10.5px]">
-                    <span
-                      className={`rounded px-1 py-0.5 font-sans text-[9.5px] font-semibold ${
-                        tr.action_tag === "主买进攻"
-                          ? "bg-up/15 text-up"
-                          : tr.action_tag === "兑现砸盘"
-                          ? "bg-down/15 text-down"
-                          : "bg-gold/15 text-gold"
-                      }`}
-                    >
-                      {tr.action_tag}
-                    </span>
-                    <span className={`font-bold ${tr.net_buy_wan >= 0 ? "text-up" : "text-down"}`}>
-                      {fmtWan(tr.net_buy_wan)}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {tr.stocks.slice(0, 3).map((st) => (
-                      <button
-                        key={`${tr.name}-${st.symbol}`}
-                        type="button"
-                        title={st.auth_reason}
-                        data-preview-symbol={st.symbol} data-stock-name={st.name}
-                        onClick={() => onSelectStock(st.symbol)}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: st.symbol, name: st.name });
-                        }}
-                        className="inline-flex items-center gap-1 rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] hover:border-optic/60"
-                      >
-                        <span className="font-medium text-ink1">{st.name}</span>
-                        <span className={`font-mono-num font-semibold ${st.net_wan >= 0 ? "text-up" : "text-down"}`}>
-                          {fmtWan(st.net_wan)}
-                        </span>
-                        {st.auth_grade !== "HIGH" && (
-                          <span className="text-[9px] text-gold">
-                            {st.auth_grade === "SPOOF_RISK" ? "套" : st.auth_grade === "MIXED_QUANT" ? "T" : "疑"}
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(380px,0.95fr)] lg:overflow-hidden">
+        <section aria-label="上榜个股" className="max-h-[42dvh] min-w-0 overflow-y-auto border-hairline bg-panel lg:max-h-none lg:border-r">
+          <div className="sticky top-0 z-10 flex h-8 items-center gap-1 border-b border-hairline bg-rail px-2 text-[11px] text-ink2">
+            <div className={columns}>
+              <span className="truncate text-left">上榜 <b className="font-mono-num">{filteredStocks.length}</b> 只</span>
+              {fields.map(([sort, label]) => (
+                <button key={sort} aria-pressed={filter.sort === sort}
+                  className="text-right hover:text-ink1 aria-pressed:text-optic"
+                  onClick={() => setFilter({ ...filter, sort, ascending: filter.sort === sort && !filter.ascending })}>
+                  {label}{filter.sort === sort && (filter.ascending ? "↑" : "↓")}
+                </button>
               ))}
             </div>
+            <span className="w-16 text-right sm:w-24">操作</span>
           </div>
-        )}
-
-        {/* Lower List: Individual Stock Seat-Structure Verdicts */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-bold text-ink1">个股榜面结构定性与席位真伪明细</span>
-            <span className="text-[10px] text-ink2">共展示 {filteredStocks.length} 只上榜标的</span>
-          </div>
-
-          {filteredStocks.length === 0 ? (
-            <div className="rounded-[var(--desk-round)] border border-dashed border-hairline py-10 text-center text-xs text-ink2">
-              当前筛选条件下暂无上榜标的（可切换「全部」或换一个历史交易日查看）
-            </div>
-          ) : (
-            filteredStocks.map((st) => {
-              const isOpen = Boolean(expanded[st.symbol]);
-              const inPlan = sopPicks.includes(st.symbol);
-              return (
-                <div
-                  key={st.symbol}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: st.symbol, name: st.name });
-                  }}
-                  className="panel-card rounded-[var(--desk-round)]"
-                >
-                  <div className="p-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          data-preview-symbol={st.symbol} data-stock-name={st.name}
-                          onClick={() => onSelectStock(st.symbol)}
-                          className="text-xs font-bold text-ink1 hover:text-optic"
-                        >
-                          {st.name}
-                        </button>
-                        <span className="font-mono-num text-[10px] text-ink2">{st.code}</span>
-                        <span
-                          className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${structureToneClass(
-                            st.structure_tone
-                          )}`}
-                        >
-                          {st.structure_tag}
-                        </span>
-                        <span className="rounded bg-subtle px-1.5 py-0.5 text-[9.5px] text-ink2">
-                          {st.industry}
-                        </span>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2">
-                        <span
-                          className={`font-mono-num text-xs font-bold ${
-                            st.pct_chg >= 0 ? "text-up" : "text-down"
-                          }`}
-                        >
-                          {fmtPct(st.pct_chg)}
-                        </span>
-                        <span className="font-mono-num text-[10.5px] text-ink2">
-                          榜净{" "}
-                          <b className={st.lhb_net_yi >= 0 ? "text-up" : "text-down"}>
-                            {st.lhb_net_yi >= 0 ? "+" : ""}
-                            {st.lhb_net_yi.toFixed(2)}亿
-                          </b>
-                        </span>
-                        <span className="font-mono-num hidden text-[10px] text-ink2 sm:inline">
-                          换手 {st.turnover_rate.toFixed(1)}%
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onAddToPlan(st.symbol, st.name)}
-                          className={`flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                            inPlan
-                              ? "bg-gold/15 text-gold"
-                              : "bg-optic/15 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
-                          }`}
-                        >
-                          <Plus className="h-2.5 w-2.5" />
-                          {inPlan ? "已加" : "计划"}
-                        </button>
-                        {st.has_seats && (
-                          <button
-                            type="button"
-                            onClick={() => toggleExpand(st.symbol)}
-                            className="flex items-center gap-0.5 rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink1 hover:border-optic/60"
-                          >
-                            席位验真
-                            {isOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Verified Hot-Money / Suspect / Quant / Inst / Lasa Tags */}
-                    {(st.hot_money_tags.length > 0 || Math.abs(st.inst_net_wan) >= 1500 || st.lasa_seat_count > 0) && (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                        {st.hot_money_tags.map((tag, i) => (
-                          <span
-                            key={i}
-                            className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              tag.startsWith("套壳")
-                                ? "bg-down/20 text-down"
-                                : tag.startsWith("蹭席") || tag.startsWith("混居")
-                                ? "bg-gold/15 text-gold"
-                                : tag.includes("-")
-                                ? "bg-down/15 text-down"
-                                : "bg-up/15 text-up"
-                            }`}
-                          >
-                            {tag}
-                          </span>
-                        ))}
-                        {Math.abs(st.inst_net_wan) >= 1500 && (
-                          <span className="font-mono-num rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
-                            机构净额 {fmtWan(st.inst_net_wan)}
-                          </span>
-                        )}
-                        {st.lasa_seat_count > 0 && (
-                          <span className="font-mono-num rounded bg-down/15 px-1.5 py-0.5 text-[10px] font-semibold text-down">
-                            拉萨席位 ×{st.lasa_seat_count}（买 {st.lasa_buy_wan.toFixed(0)}万）
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Spoof / Copycat Seat Explicit Alert */}
-                    {st.spoof_warning && (
-                      <div className="mt-1.5 flex items-start gap-1.5 rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] text-gold">
-                        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                        <span>{st.spoof_warning}</span>
-                      </div>
-                    )}
-
-                    {/* Veteran Seat-Reading Verdict */}
-                    <p className="mt-1.5 text-[11px] leading-snug text-ink2">{st.verdict}</p>
-                  </div>
-
-                  {/* Expandable Top-5 Buy & Sell Seats with 4-Dimension Authenticity Audit */}
-                  {isOpen && st.has_seats && (
-                    <div className="grid grid-cols-1 gap-2 border-t border-hairline bg-subtle/40 p-2.5 md:grid-cols-2">
-                      <div>
-                        <div className="mb-1 text-[10.5px] font-bold text-up">买入前五席位（含真伪验真）</div>
-                        <div className="space-y-1.5">
-                          {st.buy_seats.map((s, idx) => (
-                            <div key={idx} className="rounded bg-panel px-2 py-1.5 text-[10.5px]">
-                              <div className="flex items-center justify-between gap-1.5">
-                                <div className="flex min-w-0 items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => openSeatDossier(s.trader_name || s.seat_name)}
-                                    title="查看该席位历史战绩与次日溢价档案"
-                                    className="shrink-0 hover:opacity-85"
-                                  >
-                                    {seatRolePill(s.role_type, s.trader_name)}
-                                  </button>
-                                  <span
-                                    className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-bold ${authBadgeClass(
-                                      s.auth_grade
-                                    )}`}
-                                  >
-                                    {s.auth_label}
-                                  </span>
-                                  <span className="truncate text-ink1" title={s.seat_name}>
-                                    {s.seat_name}
-                                  </span>
-                                </div>
-                                <span className="font-mono-num shrink-0 font-semibold text-up">
-                                  +{s.buy_wan.toFixed(0)}万
-                                </span>
-                              </div>
-                              {s.auth_grade !== "NORMAL" && (
-                                <div className="mt-0.5 text-[9.5px] leading-snug text-ink2">{s.auth_reason}</div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="mb-1 text-[10.5px] font-bold text-down">卖出前五席位（含真伪验真）</div>
-                        <div className="space-y-1.5">
-                          {st.sell_seats.map((s, idx) => (
-                            <div key={idx} className="rounded bg-panel px-2 py-1.5 text-[10.5px]">
-                              <div className="flex items-center justify-between gap-1.5">
-                                <div className="flex min-w-0 items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => openSeatDossier(s.trader_name || s.seat_name)}
-                                    title="查看该席位历史战绩与次日溢价档案"
-                                    className="shrink-0 hover:opacity-85"
-                                  >
-                                    {seatRolePill(s.role_type, s.trader_name)}
-                                  </button>
-                                  <span
-                                    className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-bold ${authBadgeClass(
-                                      s.auth_grade
-                                    )}`}
-                                  >
-                                    {s.auth_label}
-                                  </span>
-                                  <span className="truncate text-ink1" title={s.seat_name}>
-                                    {s.seat_name}
-                                  </span>
-                                </div>
-                                <span className="font-mono-num shrink-0 font-semibold text-down">
-                                  -{s.sell_wan.toFixed(0)}万
-                                </span>
-                              </div>
-                              {s.auth_grade !== "NORMAL" && (
-                                <div className="mt-0.5 text-[9.5px] leading-snug text-ink2">{s.auth_reason}</div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
+          <ul className="divide-y divide-hairline">
+            {filteredStocks.map((st) => (
+              <li key={st.symbol} onContextMenu={(e) => {
+                e.preventDefault();
+                openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: st.symbol, name: st.name });
+              }} className={`flex items-center gap-1 border-l-2 pl-1.5 pr-2 ${structureEdge[st.structure_tone]} ${current === st ? "bg-optic/10" : "hover:bg-subtle"}`}>
+                <button className={`${columns} py-2 text-[11px] text-ink1 sm:text-xs`}
+                  aria-pressed={current === st} onClick={() => setSelected(st.symbol)}>
+                  <span className="min-w-0 text-left">
+                    <span className="flex flex-wrap items-baseline gap-x-1.5">
+                      <b className="truncate">{st.name}</b>
+                      <span className="font-mono-num text-[10px] text-ink2">{st.code}</span>
+                      <span className="truncate text-[10px] text-ink2">{st.industry}</span>
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1 text-[10px]">
+                      <span className="max-w-full shrink-0 truncate font-medium" title={st.structure_tag}>{st.structure_tag}</span>
+                      {keySeats(st).map((tag, i) => (
+                        <span key={i} className={`truncate border-l border-hairline pl-1 text-ink2 ${i ? "hidden sm:block" : ""}`} title={tag}>{tag}</span>
+                      ))}
+                    </span>
+                  </span>
+                  <b className={`font-mono-num ${direction(st.pct_chg)}`}>{fmtPct(st.pct_chg)}</b>
+                  <b className={`font-mono-num ${direction(st.lhb_net_yi)}`}>{netYi(st.lhb_net_yi)}</b>
+                  <span className="font-mono-num text-ink2">{turnover(st.turnover_rate)}</span>
+                </button>
+                <div className="flex w-16 flex-wrap items-center justify-end gap-x-1 text-[11px] text-optic sm:w-24">
+                  <button data-preview-symbol={st.symbol} data-stock-name={st.name} onClick={() => onSelectStock(st.symbol)}
+                    className="py-1 hover:underline">看图</button>
+                  {onTactical && validTicker(st.symbol, "CN_A") && (
+                    <button aria-label="战术推演" title="核对当日不复权价格后推演" disabled={pendingSymbol === st.symbol}
+                      onClick={() => onTactical(st.symbol)} className="rounded-[4px] p-1 hover:bg-optic/10">
+                      {pendingSymbol === st.symbol ? <LoaderCircle size={14} className="motion-safe:animate-spin" /> : <Crosshair size={14} />}
+                    </button>
                   )}
+                  <button className="py-1 hover:underline" onClick={() => onAddToPlan(st.symbol, st.name)}>
+                    {sopPicks.includes(st.symbol) ? "已加" : "+计划"}
+                  </button>
                 </div>
-              );
-            })
+              </li>
+            ))}
+          </ul>
+          {!current && (
+            <div className="py-8 text-center text-ink2">暂无符合条件的个股
+              <button className="ml-2 text-optic" onClick={() => setFilter(initial)}>清除筛选</button>
+            </div>
           )}
-        </div>
+        </section>
+        {current && (
+          <DragonTigerInspector key={current.symbol} stock={current} inPlan={sopPicks.includes(current.symbol)}
+            onSelectStock={onSelectStock} onAddToPlan={onAddToPlan} openSeatDossier={openSeatDossier} />
+        )}
       </div>
     </div>
   );

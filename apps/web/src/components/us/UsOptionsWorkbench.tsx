@@ -447,7 +447,7 @@ export function UsOptionsWorkbench() {
           {!allowed && (
             <p className="p-5 text-xs text-ink2">{universe.isPending ? "正在核对核心池…" : unavailable}</p>
           )}
-          {allowed && usRightTab === "copilot" && <UsCopilotPane key={symbol} underlying={symbol} />}
+          {allowed && usRightTab === "copilot" && <UsCopilotPane key={symbol} underlying={symbol} status={loadingQuote && !quote ? "读取行情…" : marketStatus(quote)} />}
           {allowed && usRightTab === "rules" && <UsMonitorRulesPane underlying={symbol} />}
           {allowed && usRightTab === "flow" && <UsFlowQuickTab key={symbol} underlying={symbol} />}
         </div>
