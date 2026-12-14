@@ -119,6 +119,8 @@ def test_closed_sessions_advance_together_and_do_not_assume_unpublished_day(desk
     assert data["expected"] == data["since"] == "2025-04-30" and data["close_day"] == "2025-02-13"
     assert data["target"] == "2025-05-06"
     market_time("2026-12-31T15:10")
+    assert read(c)[0]["target"] == "2027-01-04"
+    market_time("2027-12-31T15:10")
     assert read(c)[0]["target"] is None
 
 

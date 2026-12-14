@@ -1,4 +1,4 @@
-"""Shanghai published schedules. Unknown years intentionally have no inferred target day."""
+"""Shanghai trading schedules. Unknown years intentionally have no inferred target day."""
 
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -12,7 +12,7 @@ CN = ZoneInfo("Asia/Shanghai")
 
 
 def calendar_contract() -> dict:
-    """Only export years with published exchange schedules to the desk."""
+    """Export configured schedules, including provisional dates, to the desk."""
     return {
         "years": sorted(CONFIRMED),
         "closed": sorted(item for item in _CN_MARKET_HOLIDAYS if int(item[:4]) in CONFIRMED),
@@ -72,7 +72,7 @@ def recent_sessions(day: str, count: int) -> list[str]:
 
 
 def confirmed_between(start: date, end: date) -> list[date]:
-    """Published sessions only, inclusive. Avoid iterating through unsupported years."""
+    """Configured sessions only, inclusive. Avoid iterating through unsupported years."""
     days = []
     for year in sorted(CONFIRMED):
         first = max(start, date(year, 1, 1))

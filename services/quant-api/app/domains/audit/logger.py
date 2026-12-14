@@ -15,6 +15,11 @@ from app.storage.duckdb_client import DuckDBClient
 
 logger = logging.getLogger("pgc_ai.audit")
 
+_PRIVATE_TRADING_FIELDS = frozenset({
+    "symbol", "symbols", "underlying", "threshold", "previous", "entry_price",
+    "exit_price", "exit_reason", "note", "group_name", "author_name",
+})
+
 
 def parse_device_label(user_agent: str | None) -> str:
     """Extract a concise human-readable device label from User-Agent (max 96 chars)."""
@@ -142,9 +147,11 @@ def write_audit_log(
     log_id = str(uuid.uuid4())
     ts = (created_at or datetime.now(UTC)).replace(tzinfo=None)
     try:
-        detail_json = safe_json_dumps(detail)
-        before_json = safe_json_dumps(before)
-        after_json = safe_json_dumps(after)
+        private = (category or "user_action").strip().lower() == "user_action"
+        omit = _PRIVATE_TRADING_FIELDS if private else frozenset()
+        detail_json = safe_json_dumps(detail, omit_keys=omit)
+        before_json = safe_json_dumps(before, omit_keys=omit)
+        after_json = safe_json_dumps(after, omit_keys=omit)
         db.execute(
             """
             INSERT INTO audit_logs (

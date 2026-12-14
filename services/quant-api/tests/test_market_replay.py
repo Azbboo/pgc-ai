@@ -138,11 +138,10 @@ def test_closed_days_only_and_never_future(public_workspace, terminal):
     client, db = terminal
     for day in ("2025-02-07", "2025-02-09", "2025-02-10", "2025-02-11"):
         quote(db, day, "600410.SH")
-    with patch.object(replay, "datetime") as clock:
-        clock.now.return_value = datetime(2025, 2, 10, 14, 59)
+    with patch.object(replay.sessions, "now_cn") as clock:
+        clock.return_value = datetime(2025, 2, 10, 15, 4, tzinfo=replay.sessions.CN)
         assert client.get(ENDPOINT, params={"as_of": "2025-02-11"}).json()["dates"] == ["2025-02-07"]
-        assert clock.now.call_args.args[0].key == "Asia/Shanghai"
-        clock.now.return_value = datetime(2025, 2, 10, 15, 0)
+        clock.return_value = datetime(2025, 2, 10, 15, 5, tzinfo=replay.sessions.CN)
         assert client.get(ENDPOINT).json()["dates"] == ["2025-02-07", "2025-02-10"]
 
 

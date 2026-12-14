@@ -319,7 +319,7 @@ def create_us_positions(
             actor_user_id=user_id,
             resource_type="us_option_position",
             resource_id=created_ids[0],
-            detail={"count": len(created_ids), "underlying": req.underlying.upper()},
+            detail={"count": len(created_ids)},
         )
     all_data = list_us_positions(db, user_id, settings=settings, rt=rt)
     by_id = {p["position_id"]: p for p in all_data["positions"]}
@@ -379,7 +379,7 @@ def close_us_position(
         actor_user_id=user_id,
         resource_type="us_option_position",
         resource_id=position_id,
-        detail={"exit_price": exit_px},
+        detail=None,
     )
     all_data = list_us_positions(db, user_id, settings=settings, rt=rt)
     updated = next(p for p in all_data["positions"] if p["position_id"] == position_id)

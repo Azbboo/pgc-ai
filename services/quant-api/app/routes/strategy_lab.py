@@ -46,7 +46,7 @@ def lab_days(db: Db) -> list[str]:
 
 
 @router.post("/run")
-def run_study(body: experiments.Study, db: Db) -> dict[str, Any]:
+def run_study(body: experiments.Study, db: Db, owner: Owner) -> dict[str, Any]:
     return experiments.run(db, body)
 
 

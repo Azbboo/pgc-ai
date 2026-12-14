@@ -60,8 +60,14 @@ class AgentConfigResponse(BaseModel):
 
 
 @router.get("/config", response_model=AgentConfigResponse)
-def get_agent_config(db: DuckDBClient = Depends(get_db)) -> dict[str, Any]:
-    return get_redacted_llm_status(db=db)
+def get_agent_config(
+    db: DuckDBClient = Depends(get_db), user: AuthUser | None = Depends(get_optional_user)
+) -> dict[str, Any]:
+    info = get_redacted_llm_status(db=db)
+    if user and user.role == "admin":
+        return info
+    return {"llm_configured": info["llm_configured"], "engine_mode": info["engine_mode"],
+            "model": "", "base_url": "", "tier_routes": {}}
 
 
 @router.put("/config", response_model=AgentConfigResponse)

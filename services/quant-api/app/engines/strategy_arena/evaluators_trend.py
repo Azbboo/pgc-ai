@@ -11,6 +11,7 @@ import math
 from typing import Any
 
 from app.domains.sector.super_sectors import resolve_super_sector_for_industry
+from app.engines.strategy_arena.as_of import on_date
 from app.engines.strategy_arena.models import (
     EvalContext,
     MarketHistoryBundle,
@@ -124,7 +125,7 @@ def _etf_inflow_for_super(bundle: MarketHistoryBundle, date_idx: int, super_code
 
 def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
     """Strategy 12: 板块共振·趋势启动 — active emerging/fermenting sector + QFQ trend + healthy volume."""
-    bundle = ctx.bundle
+    bundle = on_date(ctx.bundle, ctx.trade_date)
     params = ctx.params
     td = ctx.trade_date
     date_idx = ctx.date_idx
@@ -260,7 +261,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
 
 def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
     """Strategy 13: 机构吸筹·缩量收敛突破 — range tightening near 60D high + clean volume breakout."""
-    bundle = ctx.bundle
+    bundle = on_date(ctx.bundle, ctx.trade_date)
     params = ctx.params
     td = ctx.trade_date
     date_idx = ctx.date_idx

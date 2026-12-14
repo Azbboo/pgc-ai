@@ -90,6 +90,7 @@ def require_workspace_access(
 
 def register_domain_routers(app: FastAPI, *, api_prefix: str = "/api/v1") -> None:
     """Attach all domain HTTP routers and WebSocket endpoints onto the FastAPI app."""
+    app.include_router(overview.health_router, prefix=api_prefix)
     for router in API_V1_ROUTERS:
         dependencies = [] if router is auth.router else [Depends(require_workspace_access)]
         app.include_router(router, prefix=api_prefix, dependencies=dependencies)

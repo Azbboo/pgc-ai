@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.domains.sector.super_sectors import normalize_theme_key
+from app.engines.strategy_arena.as_of import on_date
 from app.engines.strategy_arena.evaluators_auction import (
     eval_auction_hunter,
     eval_r03_leader_relay,
@@ -100,6 +101,7 @@ def evaluate_strategy_on_date(
     if evaluator is None:
         return []
 
+    bundle = on_date(bundle, trade_date)
     lims_today = bundle.limits_by_date.get(trade_date, {})
     live_brk = market_break_rate(bundle, trade_date)
 

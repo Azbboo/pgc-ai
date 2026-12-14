@@ -1,7 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useAuthStore } from "@/stores/useAuthStore";
+
+export function clearQueriesOnUserChange(client: QueryClient) {
+  return useAuthStore.subscribe((next, previous) => {
+    if (next.authUser?.user_id !== previous.authUser?.user_id) client.clear();
+  });
+}
 
 /**
  * Application-wide TanStack Query provider tuned for A-share trading terminal ergonomics:
@@ -25,6 +32,8 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
         },
       })
   );
+
+  useEffect(() => clearQueriesOnUserChange(queryClient), [queryClient]);
 
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }

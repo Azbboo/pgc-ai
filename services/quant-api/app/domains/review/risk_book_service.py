@@ -242,10 +242,7 @@ def _save_locked(db: DuckDBClient, user_id: str, body: RiskBookPayload) -> None:
         actor_user_id=user_id,
         resource_type="risk_book",
         resource_id=user_id,
-        detail={
-            "active_slots": sum(1 for s in slots_clean if s.get("symbol")),
-            "trade_logs_count": len(logs_clean),
-        },
+        detail={"trade_logs_count": len(logs_clean)},
     )
 
 
@@ -260,7 +257,7 @@ def settle_slot_to_trade_log(
     if not user_id or user_id == "user-demo-trader":
         raise HTTPException(403, "请先登录个人账户")
     with db.oltp_transaction() as tx:
-        symbol = _convert_locked(tx, user_id, slot_idx, body)
+        _convert_locked(tx, user_id, slot_idx, body)
     write_audit_log(
         db,
         category="user_action",
@@ -268,7 +265,7 @@ def settle_slot_to_trade_log(
         actor_user_id=user_id,
         resource_type="risk_book",
         resource_id=f"{user_id}:{slot_idx}",
-        detail={"op": "convert_log", "symbol": symbol},
+        detail={"op": "convert_log"},
     )
     return load_risk_book(db, user_id)
 

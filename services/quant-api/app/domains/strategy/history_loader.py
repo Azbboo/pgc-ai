@@ -1,0 +1,321 @@
+"""Assemble the full market history under the repository single-flight lock."""
+
+from typing import Any
+
+from app.domains.market.emotion_service import strategy_inputs
+from app.domains.strategy.bundle_loader import (
+    apply_dynamic_qfq_to_bars,
+    index_theme_flow_with_name_aliases,
+    load_adr007_bundle_extras,
+    load_industry_revisions,
+)
+from app.engines.strategy_arena import MarketHistoryBundle
+from app.storage.duckdb_client import DuckDBClient
+from app.utils.math_safe import safe_float
+
+
+def _load_market_history_bundle_unlocked(
+    db: DuckDBClient,
+    *,
+    max_days: int,
+    as_of: str | None = None,
+) -> MarketHistoryBundle:
+    str_pool: dict[str, str] = {}
+
+    def intern(val: str) -> str:
+        return str_pool.setdefault(val, val)
+
+    date_rows = db.fetchall_tuples(
+        """
+        SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
+        FROM screener_daily_snapshot
+        WHERE trade_date <= ?
+        ORDER BY trade_date DESC
+        LIMIT ?
+        """,
+        [as_of or "9999-12-31", max_days],
+    )
+    dates = sorted([intern(str(r[0])[:10]) for r in date_rows if r and r[0]])
+    del date_rows
+    if not dates:
+        return MarketHistoryBundle([], {}, {}, {}, {}, {}, {}, {}, {})
+
+    min_td = dates[0]
+    date_to_idx = {d: i for i, d in enumerate(dates)}
+
+    industry_map = load_industry_revisions(db, min_td, dates[-1])
+
+    # 2. Daily bars (tuple cursor + dict literal + string pooling eliminates 2x peak copy)
+    bar_rows = db.fetchall_tuples(
+        """
+        SELECT CAST(s.trade_date AS VARCHAR) AS td, UPPER(s.symbol) AS symbol, s.name,
+               s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.vol, s.amount_yi,
+               COALESCE(
+                   NULLIF(a.adj_factor, 0),
+                   CASE WHEN s.adj_factor IS NOT NULL AND s.adj_factor > 0 AND ABS(s.adj_factor - 1.0) > 1e-6
+                        THEN s.adj_factor ELSE NULL END
+               ) AS adj_factor
+        FROM screener_daily_snapshot s
+        LEFT JOIN stock_adj_factors a ON a.trade_date = s.trade_date AND UPPER(a.symbol) = UPPER(s.symbol)
+        WHERE s.trade_date BETWEEN ? AND ?
+        ORDER BY s.trade_date ASC
+        """,
+        [min_td, dates[-1]],
+    )
+    bars_by_date: dict[str, list[dict[str, Any]]] = {d: [] for d in dates}
+    bars_by_sym: dict[str, dict[str, dict[str, Any]]] = {}
+    for td_raw, sym_raw, name_raw, o_v, h_v, l_v, c_v, pc_v, pct_v, vol_v, amt_v, adj_v in bar_rows:
+        td = intern(str(td_raw)[:10])
+        if td not in date_to_idx:
+            continue
+        sym = intern(str(sym_raw).upper())
+        c_raw = safe_float(c_v)
+        item = {
+            "trade_date": td,
+            "symbol": sym,
+            "name": intern(str(name_raw)),
+            "open": safe_float(o_v),
+            "high": safe_float(h_v),
+            "low": safe_float(l_v),
+            "close": c_raw,
+            "raw_close": c_raw,
+            "prev_close": safe_float(pc_v),
+            "pct_chg": safe_float(pct_v),
+            "vol": safe_float(vol_v),
+            "amount_yi": safe_float(amt_v),
+            "adj_factor": safe_float(adj_v, 0.0),
+        }
+        bars_by_date[td].append(item)
+        bars_by_sym.setdefault(sym, {})[td] = item
+    del bar_rows
+    apply_dynamic_qfq_to_bars(bars_by_sym, dates)
+
+    # 3. Limit pool history
+    lim_rows = db.fetchall_tuples(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
+               limit_type, is_break, limit_times, fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi
+        FROM limit_pool_history
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, dates[-1]],
+    )
+    limits_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for td_raw, sym_raw, name_raw, lt_raw, brk_raw, ltimes_raw, fd_raw, ft_raw, ot_raw, c_v, pct_v, amt_v in lim_rows:
+        td = intern(str(td_raw)[:10])
+        sym = intern(str(sym_raw).upper())
+        limits_by_date.setdefault(td, {})[sym] = {
+            "symbol": sym,
+            "name": intern(str(name_raw)),
+            "limit_type": intern(str(lt_raw or "u")),
+            "is_break": bool(brk_raw),
+            "limit_times": int(ltimes_raw or 1),
+            "fd_amount_yi": safe_float(fd_raw),
+            "first_time": intern(str(ft_raw or "15:00")),
+            "open_times": int(ot_raw or 0),
+            "close": safe_float(c_v),
+            "pct_chg": safe_float(pct_v),
+            "amount_yi": safe_float(amt_v),
+        }
+    del lim_rows
+
+    # 4. Market pulse daily
+    pulse_by_date, emotion_by_date = strategy_inputs(db, dates)
+
+    # 5. LHB summary & hot ranks
+    lhb_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
+               buy_yi, sell_yi, net_yi, seat_profile, profile_note
+        FROM intel_lhb_summary
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, dates[-1]],
+    )
+    lhb_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in lhb_rows:
+        td = intern(str(r["td"])[:10])
+        lhb_by_date.setdefault(td, {})[intern(str(r["symbol"]).upper())] = r
+    del lhb_rows
+
+    hot_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
+               MIN(rank_num) AS rank_num, MAX(rank_change) AS rank_change, MAX(heat_score) AS heat_score
+        FROM intel_hot_ranks
+        WHERE trade_date BETWEEN ? AND ?
+        GROUP BY trade_date, UPPER(symbol)
+        """,
+        [min_td, dates[-1]],
+    )
+    hot_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in hot_rows:
+        td = intern(str(r["td"])[:10])
+        hot_by_date.setdefault(td, {})[intern(str(r["symbol"]).upper())] = r
+    del hot_rows
+
+    # 6. ADR-006 wide-table context (unified emotion, valuation, theme flow & KPL/JX members, seat win-rate)
+
+
+    val_rows = db.fetchall_tuples(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
+               circ_mv_yi, free_mv_yi, total_mv_yi, turnover_rate, turnover_rate_f,
+               volume_ratio, pe_ttm, pb, ps_ttm, dv_ratio
+        FROM daily_valuation
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, dates[-1]],
+    )
+    valuation_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for td_raw, sym_raw, cmv, fmv, tmv, tr, trf, vr, pe, pb, ps, dv in val_rows:
+        td = intern(str(td_raw)[:10])
+        sym = intern(str(sym_raw).upper())
+        valuation_by_date.setdefault(td, {})[sym] = {
+            "td": td,
+            "symbol": sym,
+            "circ_mv_yi": cmv,
+            "free_mv_yi": fmv,
+            "total_mv_yi": tmv,
+            "turnover_rate": tr,
+            "turnover_rate_f": trf,
+            "volume_ratio": vr,
+            "pe_ttm": pe,
+            "pb": pb,
+            "ps_ttm": ps,
+            "dv_ratio": dv,
+        }
+    del val_rows
+
+    tf_rows = db.fetchall_dicts(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, theme_code, theme_name,
+               close_idx, mf_net_yi, above_ma10, cum_5d_pct
+        FROM theme_daily_flow
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, dates[-1]],
+    )
+    theme_flow_by_date = index_theme_flow_with_name_aliases(tf_rows)
+    del tf_rows
+
+    extras = load_adr007_bundle_extras(db, min_td, dates[-1], intern=intern)
+    symbol_themes_by_date: dict[str, dict[str, list[tuple[str, str]]]] = {}
+    seen_sym_th: dict[tuple[str, str], set[tuple[str, str]]] = {}
+    for td, sym_map in extras["symbol_sectors_by_date"].items():
+        for sym, sec_list in sym_map.items():
+            for sec in sec_list:
+                if sec.get("level") in ("CONCEPT", "INDUSTRY"):
+                    pair = (intern(str(sec["sector_code"])), intern(str(sec.get("sector_name") or sec["sector_code"])))
+                    if pair not in seen_sym_th.setdefault((td, sym), set()):
+                        seen_sym_th[(td, sym)].add(pair)
+                        symbol_themes_by_date.setdefault(td, {}).setdefault(sym, []).append(pair)
+    kpl_rows = db.fetchall_tuples(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
+               theme_code, theme_name
+        FROM theme_kpl_members
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, dates[-1]],
+    )
+    for td_raw, sym_raw, tc_raw, tn_raw in kpl_rows:
+        td = intern(str(td_raw)[:10])
+        sym = intern(str(sym_raw).upper())
+        tc = intern(str(tc_raw))
+        pair = (tc, intern(str(tn_raw or tc)))
+        if pair not in seen_sym_th.setdefault((td, sym), set()):
+            seen_sym_th[(td, sym)].add(pair)
+            symbol_themes_by_date.setdefault(td, {}).setdefault(sym, []).append(pair)
+    del kpl_rows
+    del seen_sym_th
+
+    auc_rows = db.fetchall_tuples(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
+               m_price, auc_pct_chg, auc_amt, auc_vol, auc_vol_ratio,
+               auc_to_pre_vol_pct, auc_to_pre_auc_vol_ratio, auc_net,
+               auc_buy, auc_sell, kp_nuke_flag
+        FROM daily_auction
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, dates[-1]],
+    )
+    auction_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for td_raw, sym_raw, name_raw, mp, apc, aa, av, avr, atp, atpa, anet, abuy, asell, knf in auc_rows:
+        td = intern(str(td_raw)[:10])
+        sym = intern(str(sym_raw).upper())
+        auction_by_date.setdefault(td, {})[sym] = {
+            "td": td,
+            "symbol": sym,
+            "name": intern(str(name_raw or "")),
+            "m_price": mp,
+            "auc_pct_chg": apc,
+            "auc_amt": aa,
+            "auc_vol": av,
+            "auc_vol_ratio": avr,
+            "auc_to_pre_vol_pct": atp,
+            "auc_to_pre_auc_vol_ratio": atpa,
+            "auc_net": anet,
+            "auc_buy": abuy,
+            "auc_sell": asell,
+            "kp_nuke_flag": knf,
+        }
+    del auc_rows
+
+    fd_rows = db.fetchall_tuples(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
+               ztwme_0920, ztwme_0925, seal_state, fd_ratio
+        FROM daily_auction_fd_frames
+        WHERE trade_date BETWEEN ? AND ?
+        """,
+        [min_td, dates[-1]],
+    )
+    fd_frames_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for td_raw, sym_raw, z20, z25, sstate, fdr in fd_rows:
+        td = intern(str(td_raw)[:10])
+        sym = intern(str(sym_raw).upper())
+        fd_frames_by_date.setdefault(td, {})[sym] = {
+            "td": td,
+            "symbol": sym,
+            "ztwme_0920": z20,
+            "ztwme_0925": z25,
+            "seal_state": intern(str(sstate)) if sstate is not None else None,
+            "fd_ratio": fdr,
+        }
+    del fd_rows
+
+    seat_winrate_map: dict[str, dict[str, Any]] = {}
+    try:
+        from app.domains.review.seat_analytics_service import get_cached_trader_winrate_map
+
+        seat_winrate_map = {} if as_of else get_cached_trader_winrate_map(db, days=30)
+    except Exception:
+        seat_winrate_map = {}
+
+    bundle = MarketHistoryBundle(
+        dates=dates,
+        date_to_idx=date_to_idx,
+        bars_by_date=bars_by_date,
+        bars_by_sym=bars_by_sym,
+        limits_by_date=limits_by_date,
+        industry_map=industry_map,
+        pulse_by_date=pulse_by_date,
+        lhb_by_date=lhb_by_date,
+        hot_by_date=hot_by_date,
+        emotion_by_date=emotion_by_date,
+        valuation_by_date=valuation_by_date,
+        theme_flow_by_date=theme_flow_by_date,
+        symbol_themes_by_date=symbol_themes_by_date,
+        auction_by_date=auction_by_date,
+        fd_frames_by_date=fd_frames_by_date,
+        seat_winrate_map=seat_winrate_map,
+        benchmark_by_date=extras["benchmark_by_date"],
+        etf_flow_by_date=extras["etf_flow_by_date"],
+        capital_flow_by_date=extras["capital_flow_by_date"],
+        fundamental_risk_by_sym=extras["fundamental_risk_by_sym"],
+        sector_universe_by_date=extras["sector_universe_by_date"],
+        symbol_sectors_by_date=extras["symbol_sectors_by_date"],
+    )
+    return bundle

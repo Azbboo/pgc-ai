@@ -19,6 +19,7 @@ from app.domains.copilot.delivery import AnswerSettlement
 from app.domains.membership.plans_service import ensure_default_plans_seeded
 from app.domains.registry import register_domain_routers
 from app.domains.us_options.universe_service import ensure_us_universe_seeded
+from app.engines.cn_schedule import warn_calendar_expiry
 from app.infra.redis_client import reset_redis_runtime
 from app.infra.request_logging import configure_request_logging
 from app.infra.worker_commands import CommandUnavailable
@@ -52,6 +53,7 @@ def _background_hydrate_real_market(db: DuckDBClient, settings: Settings) -> Non
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     settings.validate_security_posture()
+    warn_calendar_expiry()
     db = init_db_for_settings(settings)
     ensure_default_plans_seeded(db)
     load_persisted_llm_config(db, settings=settings)

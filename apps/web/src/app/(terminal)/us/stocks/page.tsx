@@ -8,7 +8,7 @@ import {zones,stocks,researchLocation} from "@/components/us/research/links";
 import css from "@/components/us/research/StockResearch.module.css";
 import Link from "next/link";
 
-import { useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronLeft, RefreshCw } from "lucide-react";
 import { UsElitePoolPane } from "@/components/us/UsElitePoolPane";
@@ -27,7 +27,15 @@ const WorldView=dynamic(()=>import("@/components/us/research/WorldView").then(m=
 const StudiesView=dynamic(()=>import("@/components/us/research/StudiesView").then(m=>m.StudiesView));
 const ICONS=[ChartCandlestick,Search,CalendarRange,Globe2,BookMarked];
 
-export default function UsStocksPage(){
+export default function UsStocksPage() {
+  return (
+    <Suspense fallback={<div role="status">正在打开美股行情…</div>}>
+      <UsStocksContent />
+    </Suspense>
+  );
+}
+
+function UsStocksContent() {
   const params=useSearchParams();
   const {zone,us,cn,filing}=researchLocation(params);
   const cutoff=params.get("bj");

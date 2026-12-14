@@ -46,8 +46,15 @@ def get_public_auth_config_payload(db: DuckDBClient) -> dict[str, object]:
     return get_public_auth_config(db)
 
 
-def check_username_availability(db: DuckDBClient, username: str) -> dict[str, object]:
+def check_username_availability(db: DuckDBClient, username: str, *, ip_address: str = "") -> dict[str, object]:
     """Validate username format and uniqueness for registration UX."""
+    allowed, _, retry = get_redis_runtime().consume_sliding_window(
+        f"pgc:auth:username:{ip_address}", limit=30, window_seconds=60
+    )
+    if not allowed:
+        raise HTTPException(429, "查询过于频繁，请稍后再试", headers={"Retry-After": str(retry)})
+    if get_registration_mode(db) != "open":
+        raise HTTPException(403, "当前不开放用户名查询")
     clean = username.strip().lower()
     if len(clean) < 3 or len(clean) > 32:
         return {

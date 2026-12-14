@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.engines.strategy_arena.as_of import on_date
 from app.engines.strategy_arena.evaluators_trend import (
     _DEFENSIVE_SUPER_SECTORS,
     _POSITIVE_FORECASTS,
@@ -19,7 +20,7 @@ from app.utils.math_safe import clamp, safe_float, safe_pct_change
 
 def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
     """Strategy 14: 趋势中军·均线低吸 2.0 — large-cap QFQ bull trend shrinking pullback to MA10/MA20."""
-    bundle = ctx.bundle
+    bundle = on_date(ctx.bundle, ctx.trade_date)
     params = ctx.params
     td = ctx.trade_date
     date_idx = ctx.date_idx
@@ -140,7 +141,7 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
 
 def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
     """Strategy 15: 消费红利·景气防御轮动 — consumer/dividend counter-trend RS + value/yield/forecast anchor."""
-    bundle = ctx.bundle
+    bundle = on_date(ctx.bundle, ctx.trade_date)
     params = ctx.params
     td = ctx.trade_date
     date_idx = ctx.date_idx

@@ -223,11 +223,7 @@ async def parse_and_save_clip(
         actor_user_id=user_id,
         resource_type="intel_clip",
         resource_id=clip_id,
-        detail={
-            "source_platform": eff_platform,
-            "author_name": eff_author,
-            "mentions_count": len(verified_mentions),
-        },
+        detail={"mentions_count": len(verified_mentions)},
     )
     return {
         "clip_id": clip_id,

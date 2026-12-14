@@ -57,8 +57,8 @@ def reanalyze_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, An
         action="research_pool_update",
         actor_user_id=user_id,
         resource_type="research_pool",
-        resource_id=",".join(syms)[:64],
-        detail={"op": "reanalyze", "symbols": syms},
+        resource_id="",
+        detail={"op": "reanalyze"},
     )
     return list_research_pool(db, user_id)
 

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import date
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator
 
+from app.domains.market import sessions
 from app.domains.market.directory_service import normalize_symbol
 from app.domains.market.pulse_fields import observed
 from app.domains.market.sessions import calendar_contract
@@ -70,8 +70,7 @@ class ReplayWindow(BaseModel):
 
 
 def _latest_closed_day() -> date:
-    now = datetime.now(ZoneInfo("Asia/Shanghai"))
-    return now.date() if now.hour >= 15 else now.date() - timedelta(days=1)
+    return sessions.closed_through(sessions.now_cn())
 
 
 def _bar(row: dict[str, Any]) -> ReplayBar | None:

@@ -347,8 +347,8 @@ def add_and_analyze_pool(
                 action="research_pool_update",
                 actor_user_id=user_id,
                 resource_type="research_pool",
-                resource_id=",".join(added_symbols)[:64],
-                detail={"op": "add", "symbols": added_symbols, "source_tag": source_tag},
+                resource_id="",
+                detail={"op": "add"},
             )
     return list_research_pool(db, user_id) if refresh_list else []
 
@@ -402,12 +402,7 @@ def update_battle_plan_meta(
             action="research_pool_update",
             actor_user_id=user_id,
             resource_type="battle_plan_meta",
-            resource_id=sym,
-            detail={
-                "op": "update_meta",
-                "plan_status": plan_status,
-                "planned_pct": planned_pct,
-                "alerts_mounted": mounted,
-            },
+            resource_id="",
+            detail={"op": "update_meta", "alerts_mounted": mounted},
         )
     return list_research_pool(db, user_id)

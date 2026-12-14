@@ -132,6 +132,7 @@ def redact_sensitive(
     *,
     max_depth: int = 12,
     max_str_len: int = 2000,
+    omit_keys: frozenset[str] = frozenset(),
     _depth: int = 0,
 ) -> Any:
     """Recursively mask sensitive fields in nested dicts/lists with `***REDACTED***`."""
@@ -147,6 +148,8 @@ def redact_sensitive(
         out: dict[str, Any] = {}
         for k, v in obj.items():
             key_str = _safe_str(k)
+            if key_str.strip().lower() in omit_keys:
+                continue
             if is_sensitive_key(key_str):
                 out[key_str] = REDACTED_VALUE if v is not None else None
             else:
@@ -154,6 +157,7 @@ def redact_sensitive(
                     v,
                     max_depth=max_depth,
                     max_str_len=max_str_len,
+                    omit_keys=omit_keys,
                     _depth=_depth + 1,
                 )
         return out
@@ -163,6 +167,7 @@ def redact_sensitive(
                 item,
                 max_depth=max_depth,
                 max_str_len=max_str_len,
+                omit_keys=omit_keys,
                 _depth=_depth + 1,
             )
             for item in obj
@@ -174,7 +179,7 @@ redact_payload = redact_sensitive
 redact_sensitive_fields = redact_sensitive
 
 
-def safe_json_dumps(obj: Any) -> str | None:
+def safe_json_dumps(obj: Any, *, omit_keys: frozenset[str] = frozenset()) -> str | None:
     if obj is None:
         return None
-    return json.dumps(redact_sensitive(obj), ensure_ascii=False, default=str)
+    return json.dumps(redact_sensitive(obj, omit_keys=omit_keys), ensure_ascii=False, default=str)

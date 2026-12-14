@@ -90,7 +90,7 @@ def save_price_pair(
                 actor_user_id=owner,
                 resource_type="monitor_rule",
                 resource_id=saved["rule_id"],
-                detail={"symbol": symbol, "rule_type": kind, "threshold": price},
+                detail=None,
             )
     return {
         "created": len(missing),

@@ -11,6 +11,7 @@ from fastapi import HTTPException, status
 
 from app.auth.security import invalidate_user_auth_cache, revoke_session_id_in_redis
 from app.config import Settings, get_settings
+from app.domains.admin.logs_service import ADMIN_LOG_COLUMNS
 from app.domains.audit.presence import clear_user_presence, get_online_user_ids
 from app.domains.membership.entitlement import (
     _parse_dt,
@@ -321,10 +322,8 @@ def get_admin_user_detail(
         )
 
     audit_rows = db.fetchall_dicts(
-        """
-        SELECT log_id, category, action, actor_user_id, actor_username, target_user_id,
-               resource_type, resource_id, outcome, ip_address, latency_ms,
-               detail_json, before_json, after_json, created_at
+        f"""
+        SELECT {ADMIN_LOG_COLUMNS}
         FROM audit_logs
         WHERE actor_user_id = ? OR target_user_id = ?
         ORDER BY created_at DESC

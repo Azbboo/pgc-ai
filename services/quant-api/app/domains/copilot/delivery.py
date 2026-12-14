@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import anyio
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import Settings
@@ -56,6 +57,9 @@ class AnswerSettlement:
             await self.app(scope, receive, response)
         finally:
             try:
-                finish(scope.pop(SCOPE_KEY), ok and complete)
+                items = scope.pop(SCOPE_KEY)
+                if items:
+                    with anyio.CancelScope(shield=True):
+                        await anyio.to_thread.run_sync(finish, items, ok and complete)
             finally:
                 set_active_ai_reservation(None)

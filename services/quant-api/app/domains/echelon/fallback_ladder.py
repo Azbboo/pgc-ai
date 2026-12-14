@@ -4,11 +4,22 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.config import get_settings
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
 
+def empty_board_ladder(trade_date: str) -> dict[str, Any]:
+    return {
+        "trade_date": trade_date, "ladder_tiers": [], "evo_dates": [], "evo_matrix": [],
+        "sankey": {"nodes": [], "links": []},
+        "treemap": {"name": "暂无当日数据", "children": []},
+    }
+
+
 def build_fallback_board_ladder(db: DuckDBClient, trade_date: str) -> dict[str, Any]:
+    if not get_settings().allow_market_demo_seed():
+        return empty_board_ladder(trade_date)
     today_rows = db.fetchall_dicts(
         """
         SELECT symbol, name, theme_id, theme_name, board_count, tier_role,

@@ -5,6 +5,9 @@ from __future__ import annotations
 import threading
 import time
 from typing import Any
+from urllib.parse import urlsplit
+
+from fastapi import HTTPException
 
 from app.config import Settings, get_settings
 from app.domains.admin.settings_store import KEY_LLM_CONFIG, get_setting, set_setting
@@ -18,6 +21,21 @@ _RUNTIME_REFRESH_INTERVAL = 30.0
 _runtime_llm_lock = threading.Lock()
 _runtime_llm_cfg: dict[str, Any] = {}
 _runtime_llm_loaded_at: float = 0.0
+
+
+def _validated_url(value: str) -> str:
+    value = value.strip()
+    if not value:
+        return ""
+    try:
+        url = urlsplit(value)
+        if (url.scheme in {"http", "https"} and url.hostname and url.username is None
+                and url.port != 0 and not url.query and not url.fragment
+                and not any(c.isspace() or ord(c) < 32 or c == chr(92) for c in value)):
+            return value.rstrip("/")
+    except ValueError:
+        pass
+    raise HTTPException(422, "请填写有效的服务地址，地址中不可包含账号、密码或查询参数")
 
 
 def _sanitize_tier_routes_in(
@@ -44,7 +62,7 @@ def _sanitize_tier_routes_in(
             continue
         cur = dict(out.get(clean_tier) or {})
         if "base_url" in spec and spec["base_url"] is not None:
-            bu = str(spec["base_url"]).strip().rstrip("/")
+            bu = _validated_url(str(spec["base_url"]))
             if bu:
                 cur["base_url"] = bu
             else:
@@ -82,7 +100,7 @@ def _apply_dict_to_runtime(raw: Any, *, settings: Settings | None = None) -> dic
     global _runtime_llm_loaded_at
     _runtime_llm_cfg.clear()
     if isinstance(raw, dict):
-        base_url = str(raw.get("base_url") or "").strip().rstrip("/")
+        base_url = _validated_url(str(raw.get("base_url") or ""))
         model = str(raw.get("model") or "").strip()
         fast_model = str(raw.get("fast_model") or "").strip()
         reasoning_model = str(raw.get("reasoning_model") or "").strip()
@@ -128,7 +146,11 @@ def load_persisted_llm_config(
         except Exception:
             raw = None
     with _runtime_llm_lock:
-        return _apply_dict_to_runtime(raw, settings=settings)
+        try:
+            return _apply_dict_to_runtime(raw, settings=settings)
+        except HTTPException:
+            # Discard the entire invalid route set, including the associated provider credentials.
+            return _apply_dict_to_runtime(None, settings=settings)
 
 
 def set_runtime_llm_config(
@@ -148,8 +170,15 @@ def set_runtime_llm_config(
     """Update runtime LLM config (including optional per-tier multi-provider routes) & persist encrypted."""
     global _runtime_llm_loaded_at
     with _runtime_llm_lock:
+        if tier_routes is not None:
+            merged_routes = _sanitize_tier_routes_in(
+                tier_routes,
+                existing=_runtime_llm_cfg.get("tier_routes") if isinstance(_runtime_llm_cfg.get("tier_routes"), dict) else None,
+                decrypt_keys=False,
+                settings=settings,
+            )
         if base_url is not None:
-            clean_url = base_url.strip().rstrip("/")
+            clean_url = _validated_url(base_url)
             if clean_url:
                 _runtime_llm_cfg["base_url"] = clean_url
             else:
@@ -169,12 +198,6 @@ def set_runtime_llm_config(
                 else:
                     _runtime_llm_cfg.pop(field_name, None)
         if tier_routes is not None:
-            merged_routes = _sanitize_tier_routes_in(
-                tier_routes,
-                existing=_runtime_llm_cfg.get("tier_routes") if isinstance(_runtime_llm_cfg.get("tier_routes"), dict) else None,
-                decrypt_keys=False,
-                settings=settings,
-            )
             if merged_routes:
                 _runtime_llm_cfg["tier_routes"] = merged_routes
             else:
@@ -212,6 +235,8 @@ def _ensure_runtime_fresh(db: DuckDBClient | None, cfg: Settings) -> None:
             raw = get_setting(db, KEY_LLM_CONFIG, None)
             if isinstance(raw, dict):
                 _apply_dict_to_runtime(raw, settings=cfg)
+        except HTTPException:
+            _apply_dict_to_runtime(None, settings=cfg)
         except Exception:
             pass
 
@@ -223,7 +248,7 @@ def _resolve_llm_effective(
     cfg = settings or get_settings()
     with _runtime_llm_lock:
         _ensure_runtime_fresh(db, cfg)
-        base_url = str(_runtime_llm_cfg.get("base_url") or cfg.llm_base_url).rstrip("/")
+        base_url = _validated_url(str(_runtime_llm_cfg.get("base_url") or cfg.llm_base_url))
         model = str(_runtime_llm_cfg.get("model") or cfg.llm_model)
         api_key = _runtime_llm_cfg.get("api_key") or cfg.resolve_llm_api_key()
     return base_url, model, api_key

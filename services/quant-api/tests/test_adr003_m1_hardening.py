@@ -314,7 +314,7 @@ def test_ws_force_logout_retrieves_receive_task_exception_cleanly(m1_harden_clie
 
     with caplog.at_level(logging.ERROR):
         for idx in range(5):
-            with client.websocket_connect(f"/ws/v1/intraday-flash?token={tok}") as ws:
+            with client.websocket_connect("/ws/v1/intraday-flash", headers={"cookie": f"pgc_access_token={tok}"}) as ws:
                 first = ws.receive_json()
                 assert first["type"] == "session_status"
                 rt.publish_force_logout(uid, session_id=sid, reason=f"踢出-{idx}")

@@ -1,7 +1,7 @@
 """Real-Time Snapshot Quote, Anomaly Flash, Monitor Rule & AI Sentinel WebSocket (/ws/v1/intraday-flash).
 
 Commercial Invariants:
-- Authenticates via HttpOnly cookie (`pgc_access_token`) first, with optional `?token=` fallback.
+- Authenticates with the HttpOnly access cookie only.
 - Subscribes to Redis Pub/Sub (`pgc:intraday:events`) so `quant-worker` broadcasts fan out across
   all stateless API replicas in real time.
 - NEVER fabricates intraday price drift (zero sine-wave simulation) or triggers alerts from fake prices.
@@ -31,7 +31,7 @@ from app.infra.redis_client import CONTROL_EVENTS_CHANNEL, INTRADAY_EVENTS_CHANN
 from app.services.agent_service import _quant_sentinel_fallback
 from app.storage.duckdb_client import get_db
 from app.utils.math_safe import safe_float
-from app.ws.market_connection import market_connection
+from app.ws.market_connection import accept_market_socket, market_connection
 
 router = APIRouter()
 
@@ -224,14 +224,14 @@ async def _pubsub_forwarder(
 @router.websocket("/ws/v1/intraday-flash")
 async def intraday_flash_ws(
     websocket: WebSocket,
-    token: str | None = Query(default=None),
     replay: bool = Query(default=False),
 ) -> None:
-    await websocket.accept()
-    db = get_db()
     settings = get_settings()
+    if not await accept_market_socket(websocket, settings):
+        return
+    db = get_db()
     rt = get_redis_runtime(settings)
-    raw_token = websocket.cookies.get(ACCESS_COOKIE_NAME) or token
+    raw_token = websocket.cookies.get(ACCESS_COOKIE_NAME)
     effective_uid = ""
     effective_sid = ""
     if raw_token:

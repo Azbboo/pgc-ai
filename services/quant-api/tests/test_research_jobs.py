@@ -385,7 +385,7 @@ def test_close_only_waits_for_requested_symbols_without_new_charges(desk, monkey
     spec = Task(**body)
     assert queue._following(spec, now) == datetime(2026, 10, 8, 7, 5)
     assert jobs.schedule(spec, datetime(2026, 10, 1, 8)) == datetime(2026, 10, 8, 7, 5)
-    assert jobs.schedule(spec, datetime(2027, 1, 1, 8)) is None
+    assert jobs.schedule(spec, datetime(2028, 1, 1, 8)) is None
     no_room = {**body, "starts": "2026-10-02T00:00:00Z", "expires": "2026-10-06T00:00:00Z"}
     assert c.post(ROOT + "/estimate", json=no_room).json()["issue"] == "window"
     authorize(c, body)

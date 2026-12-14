@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from app.engines.strategy_arena.as_of import industries_on
 from app.engines.strategy_arena.models import (
     EMOTION_CAP_MAP,
     EMOTION_LABEL_MAP,
@@ -338,13 +339,14 @@ def simulate_multiday_slot_portfolio(
             avail_budget = max(0.0, min(cash_disc, target_invested - cur_invested))
             slot_size = cur_disc_eq / max(1, max_slots)
 
+            industries = industries_on(bundle, td)
             for cand in pool:
                 if len(pos_disc) >= max_slots or avail_budget < slot_size * 0.35:
                     break
                 sym = str(cand["symbol"]).upper()
                 if sym in pos_disc:
                     continue
-                ind = str(cand.get("industry") or bundle.industry_map.get(sym, "其他"))
+                ind = str(cand.get("industry") or industries.get(sym, "其他"))
                 if sum(1 for p in pos_disc.values() if p["industry"] == ind) >= max_per_industry:
                     continue
                 entry_px = safe_float(cand.get("entry_close") or cand.get("price"), 0.0)

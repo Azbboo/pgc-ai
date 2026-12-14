@@ -151,12 +151,35 @@ export function performLocalLogout(): void {
 
 // A refreshed session or a second sign-in can change the account without a logout click.
 useAuthStore.subscribe((next, prev) => {
-  if (prev.authUser && prev.authUser.user_id !== next.authUser?.user_id) resetPersonalState();
+  if (prev.authUser && prev.authUser.user_id !== next.authUser?.user_id) {
+    resetPersonalState(prev.authUser.user_id);
+  }
 });
 
-function resetPersonalState() {
+function resetPersonalState(owner?: string) {
+  if (owner) {
+    const keys = [
+      "pgc_screener_pinned_strategies:v2:" + owner,
+      "pgc-group:CN_A:" + owner,
+      "pgc-group:US:" + owner,
+    ];
+    for (const storage of ["localStorage", "sessionStorage"] as const) {
+      try {
+        for (const key of keys) globalThis[storage]?.removeItem(key);
+      } catch {
+        // A restricted storage area must not prevent clearing the other area or memory.
+      }
+    }
+  }
   const defaults = useTerminalStore.getInitialState();
   useTerminalStore.setState({
+    privacyMode: defaults.privacyMode,
+    hideIdentity: defaults.hideIdentity,
+    hideSymbols: defaults.hideSymbols,
+    hideResearch: defaults.hideResearch,
+    storedLayout: defaults.storedLayout,
+    deskStart: defaults.deskStart,
+    quoteColumns: defaults.quoteColumns,
     windowGroup: "off", waitingSymbol: null,planDraft:null,
     activeSymbol: defaults.activeSymbol, recentSymbols: [], quadSymbols: defaults.quadSymbols,
     compareSymbol: defaults.compareSymbol, usSelectedSymbol: defaults.usSelectedSymbol,

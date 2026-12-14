@@ -161,7 +161,7 @@ def _resolve_locked(
         )
         write_audit_log(db, category="user_action", action="agent_proposal_undo", actor_user_id=user_id,
                         resource_type="agent_proposal", resource_id=proposal_id,
-                        detail={"proposal_type": ptype, "target_ref_id": row["target_ref_id"]})
+                        detail=None)
         return _format_proposal_row({**row, "status": "REVERSED", "risk_check_json": risk})
     if row["status"] != "PENDING":
         raise HTTPException(409, "这条建议已经处理，请刷新查看记录")
@@ -180,7 +180,7 @@ def _resolve_locked(
             actor_user_id=user_id,
             resource_type="agent_proposal",
             resource_id=proposal_id,
-            detail={"proposal_type": ptype, "note": note},
+            detail=None,
         )
         updated = db.fetchone_dict("SELECT * FROM agent_proposals WHERE proposal_id = ?", [proposal_id])
         return _format_proposal_row(updated or row)
@@ -283,7 +283,7 @@ def _resolve_locked(
         actor_user_id=user_id,
         resource_type="agent_proposal",
         resource_id=proposal_id,
-        detail={"proposal_type": ptype, "target_ref_id": target_ref, "status": final_status},
+        detail={"proposal_type": ptype, "status": final_status},
     )
     updated = db.fetchone_dict("SELECT * FROM agent_proposals WHERE proposal_id = ?", [proposal_id])
     return _format_proposal_row(updated or row)

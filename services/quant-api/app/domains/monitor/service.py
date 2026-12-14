@@ -108,7 +108,7 @@ def create_user_monitor_rule(
             actor_user_id=user_id,
             resource_type="monitor_rule",
             resource_id=str(rule.get("rule_id") or ""),
-            detail={"symbol": rule.get("symbol"), "rule_type": rule_type, "threshold": threshold},
+            detail=None,
         )
         return rule
 
@@ -190,7 +190,7 @@ def reprice_user_monitor_rule(
             actor_user_id=user_id,
             resource_type="monitor_rule",
             resource_id=rule_id,
-            detail={"previous": previous, "threshold": threshold},
+            detail=None,
         )
         return list_monitor_rules(db, user_id)
 

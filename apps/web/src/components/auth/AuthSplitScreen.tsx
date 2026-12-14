@@ -138,7 +138,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
   }, [cooldownSec]);
 
   useEffect(() => {
-    if (mode !== "register" || registrationMode === "closed") {
+    if (mode !== "register" || registrationMode !== "open") {
       setUnameStatus("idle");
       setUnameHint("");
       return;

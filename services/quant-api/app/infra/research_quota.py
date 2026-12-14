@@ -7,22 +7,22 @@ from typing import Literal
 from app.infra.redis_client import RedisRuntime
 from app.infra.redis_keys import llm_day_quota_key, llm_hour_quota_key
 
-# Absolute bucket expiry identifies a window. A delayed refund must not credit a new window.
+# Redis 7 PEXPIRETIME reads the stored window ID without sampling the clock.
+# A new window after expiry always has a later absolute expiry. Interactive
+# consumers share these counters, so a separate side key could go stale.
 # The receipt survives both counters, including a cancel that wins the race before reserve.
 WINDOWS = (3600, 86400)
 RECEIPT_TTL = 172800
 _SCRIPT = """
 local old=redis.call('GET', KEYS[3])
-local clock=redis.call('TIME')
-local now=tonumber(clock[1])*1000+math.floor(tonumber(clock[2])/1000)
 local operation=ARGV[1]
 local cost=tonumber(ARGV[2])
 if operation=='release' then
   if old and old~='released' then
     local entry=cjson.decode(old)
     for i=1,2 do
-      local ttl=redis.call('PTTL',KEYS[i])
-      if ttl>0 and math.abs(now+ttl-entry[i])<=3 then
+      local expiry=redis.call('PEXPIRETIME',KEYS[i])
+      if expiry>0 and expiry==entry[i] then
         local used=tonumber(redis.call('GET',KEYS[i]) or '0')
         redis.call('DECRBY',KEYS[i],math.min(entry[3],used))
       end
@@ -43,12 +43,10 @@ end
 local receipt={0,0,cost}
 for i=1,2 do
   redis.call('INCRBY',KEYS[i],cost)
-  local ttl=redis.call('PTTL',KEYS[i])
-  if ttl<0 then
-    ttl=tonumber(ARGV[4+i])*1000
-    redis.call('PEXPIRE',KEYS[i],ttl)
+  if redis.call('PEXPIRETIME',KEYS[i])<0 then
+    redis.call('EXPIRE',KEYS[i],ARGV[4+i])
   end
-  receipt[i]=now+ttl
+  receipt[i]=redis.call('PEXPIRETIME',KEYS[i])
 end
 redis.call('SET',KEYS[3],cjson.encode(receipt),'EX',ARGV[7])
 return 'held'

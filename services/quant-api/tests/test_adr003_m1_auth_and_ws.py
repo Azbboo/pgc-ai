@@ -236,7 +236,7 @@ def test_logout_revokes_sid_and_ws_force_logout(m1_client) -> None:
     assert sid
 
     # 1. Active WS disconnects immediately on matching force_logout
-    with client.websocket_connect(f"/ws/v1/intraday-flash?token={tok}") as ws:
+    with client.websocket_connect("/ws/v1/intraday-flash", headers={"cookie": f"pgc_access_token={tok}"}) as ws:
         first = ws.receive_json()
         assert first["type"] == "session_status"
         # Non-matching session_id should NOT close this connection
@@ -253,7 +253,7 @@ def test_logout_revokes_sid_and_ws_force_logout(m1_client) -> None:
     assert client.cookies.get(REFRESH_COOKIE_NAME) is None
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
 
-    with client.websocket_connect(f"/ws/v1/intraday-flash?token={tok}") as ws_revoked:
+    with client.websocket_connect("/ws/v1/intraday-flash", headers={"cookie": f"pgc_access_token={tok}"}) as ws_revoked:
         frame = ws_revoked.receive_json()
         assert frame["type"] == "force_logout"
 

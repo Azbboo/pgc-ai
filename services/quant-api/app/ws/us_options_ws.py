@@ -1,6 +1,6 @@
 """Real-Time US Market & Options WebSocket Gateway (`/ws/us/options`).
 
-- Authenticates via `?token=` query parameter first, then HttpOnly cookie (`pgc_access_token`).
+- Authenticates with the HttpOnly access cookie only.
   Anonymous access to public frames is only available if explicitly enabled.
 - Subscribes to `pgc:us:ticks`, `pgc:us:flow`, `pgc:us:alerts` (+ `pgc:control:events` for force_logout).
 - User-scoped `rule_triggered` alerts are delivered ONLY to the matching authenticated user,
@@ -15,7 +15,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.auth.security import ACCESS_COOKIE_NAME, verify_token_session
 from app.config import Settings, get_settings
@@ -31,7 +31,7 @@ from app.infra.redis_client import (
     get_redis_runtime,
 )
 from app.storage.duckdb_client import get_db
-from app.ws.market_connection import market_connection
+from app.ws.market_connection import accept_market_socket, market_connection
 
 router = APIRouter()
 
@@ -96,22 +96,25 @@ async def _us_pubsub_forwarder(
 @router.websocket("/ws/us/options")
 async def us_options_ws(
     websocket: WebSocket,
-    token: str | None = Query(default=None),
 ) -> None:
-    await websocket.accept()
-    db = get_db()
     settings = get_settings()
+    if not await accept_market_socket(websocket, settings):
+        return
+    db = get_db()
     rt = get_redis_runtime(settings)
 
-    raw_token = token if (token is not None and token.strip()) else websocket.cookies.get(ACCESS_COOKIE_NAME)
+    raw_token = websocket.cookies.get(ACCESS_COOKIE_NAME)
     effective_uid = ""
     effective_sid = ""
     if raw_token:
         verified = verify_token_session(db, raw_token, settings, rt)
-        if verified is not None:
-            user, _ver, effective_sid = verified
-            effective_uid = user.user_id
-            record_user_activity(db, effective_uid, rt=rt, settings=settings)
+        if verified is None:
+            await websocket.send_json({"type": "force_logout", "reason": "登录状态已失效，请重新登录"})
+            await websocket.close(code=4001)
+            return
+        user, _ver, effective_sid = verified
+        effective_uid = user.user_id
+        record_user_activity(db, effective_uid, rt=rt, settings=settings)
 
     if not effective_uid and not guest_workspace_enabled(db):
         await websocket.close(code=4001, reason="请登录后查看行情")

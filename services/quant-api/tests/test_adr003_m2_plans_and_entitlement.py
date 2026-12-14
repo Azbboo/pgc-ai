@@ -229,7 +229,13 @@ def test_llm_config_persisted_in_platform_settings_across_restarts(public_worksp
         reset_db_singleton(db2)
         reset_redis_runtime(RedisRuntime(""))
         with TestClient(create_app()) as c2:
-            status_resp = c2.get("/api/v1/agents/config")
+            public = c2.get("/api/v1/agents/config")
+            assert public.json()["llm_configured"] is True
+            assert "example-llm.test" not in public.text and "qwen-max" not in public.text
+            member = c2.post("/api/v1/auth/register", json={"username":"llm_member", "password":"password123"})
+            assert member.is_success
+            assert "example-llm.test" not in c2.get("/api/v1/agents/config").text
+            status_resp = c2.get("/api/v1/agents/config", headers=hdr)
             assert status_resp.status_code == 200
             st = status_resp.json()
             assert st["llm_configured"] is True

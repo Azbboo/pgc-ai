@@ -14,8 +14,10 @@ from collections.abc import Callable
 from typing import Any
 
 from app.domains.market.emotion_service import strategy_inputs
+from app.domains.market.industry_history import revisions
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.strategy_arena import MarketHistoryBundle
+from app.engines.strategy_arena.as_of import Revisions
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -157,6 +159,16 @@ def load_recent_trade_dates(db: DuckDBClient, max_days: int = 60) -> list[str]:
     return sorted([str(r[0])[:10] for r in rows if r and r[0]])
 
 
+def load_industry_revisions(
+    db: DuckDBClient, start: str, end: str, symbols: set[str] | None = None,
+) -> Revisions[str]:
+    result = Revisions[str]()
+    for day, sym, industry in revisions(db, start, end):
+        if symbols is None or sym in symbols:
+            result.record(sym, day, industry or "A股")
+    return result
+
+
 def load_performance_bundle(
     db: DuckDBClient,
     *,
@@ -184,21 +196,13 @@ def load_performance_bundle(
     bars_by_date: dict[str, list[dict[str, Any]]] = {d: [] for d in clean_dates}
     bars_by_sym: dict[str, dict[str, dict[str, Any]]] = {}
     limits_by_date: dict[str, dict[str, dict[str, Any]]] = {}
-    industry_map: dict[str, str] = {}
 
     clean_syms = sorted({str(s).strip().upper() for s in symbols if str(s).strip()})
+    industry_map = load_industry_revisions(db, clean_dates[0], clean_dates[-1], set(clean_syms))
     chunk_size = 400
     for idx in range(0, len(clean_syms), chunk_size):
         chunk = clean_syms[idx : idx + chunk_size]
         ph = ",".join(["?"] * len(chunk))
-
-        dir_rows = db.fetchall_tuples(
-            f"SELECT UPPER(symbol), COALESCE(industry, 'A股') FROM stock_directory WHERE UPPER(symbol) IN ({ph})",
-            chunk,
-        )
-        for sym_raw, ind_raw in dir_rows:
-            industry_map[intern(str(sym_raw).upper())] = intern(str(ind_raw or "A股"))
-        del dir_rows
 
         bar_rows = db.fetchall_tuples(
             f"""
@@ -364,23 +368,24 @@ def load_adr007_bundle_extras(
         }
     del cap_rows
 
-    fundamental_risk_by_sym: dict[str, dict[str, Any]] = {}
+    fundamental_risk_by_sym = Revisions[dict[str, Any]]()
     for r in _safe_fetchall(
         db,
         """
-        SELECT UPPER(symbol) AS symbol, report_period, roe_pct, rev_yoy_pct, net_profit_yoy_pct,
+        SELECT CAST(as_of_date AS VARCHAR) AS as_of_date, UPPER(symbol) AS symbol, report_period, roe_pct, rev_yoy_pct, net_profit_yoy_pct,
                forecast_type, forecast_profit_min_pct, forecast_profit_max_pct,
                CAST(next_disclosure_date AS VARCHAR) AS next_disclosure_date,
                holder_num, holder_num_chg_pct, is_st_official, is_suspended,
                major_risk_flag, risk_tags_json
         FROM (
-            SELECT *, ROW_NUMBER() OVER (PARTITION BY UPPER(symbol) ORDER BY as_of_date DESC) AS rn
+            SELECT *, LEAD(as_of_date) OVER (PARTITION BY UPPER(symbol) ORDER BY as_of_date) AS next_date
             FROM stock_fundamental_risk
             WHERE as_of_date <= ?
         ) t
-        WHERE rn = 1
+        WHERE next_date IS NULL OR next_date > ?
+        ORDER BY as_of_date
         """,
-        [max_td],
+        [max_td, min_td],
     ):
         item = dict(r)
         try:
@@ -388,7 +393,7 @@ def load_adr007_bundle_extras(
             item["risk_tags"] = tags if isinstance(tags, list) else []
         except Exception:
             item["risk_tags"] = []
-        fundamental_risk_by_sym[_intern(str(r["symbol"]).upper())] = item
+        fundamental_risk_by_sym.record(_intern(r["symbol"]), _intern(r["as_of_date"]), item)
 
     sector_universe_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in _safe_fetchall(

@@ -73,11 +73,12 @@ def signup_benefit(db:DuckDBClient=Depends(get_db))->dict[str,int|str]:
 
 @router.get("/check-username", response_model=UsernameCheckResponse)
 def check_username(
+    request: Request,
     username: str = Query(..., min_length=1, max_length=64),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, object]:
     """Real-time username availability & format validation for registration form."""
-    return check_username_availability(db, username)
+    return check_username_availability(db, username, ip_address=extract_client_context(request)["ip_address"])
 
 
 @router.post("/register", response_model=AuthTokenResponse)

@@ -165,7 +165,7 @@ def test_private_hypotheses_require_event_and_path(desk):
     assert c.post(PATH, json=event).status_code == 200
     row = c.get(PATH).json()["rows"][0]
     assert not row["original"]["relation"] and row["observation"]["cn"]["day"] == "2026-10-08"
-    assert sessions.after_overnight(datetime(2027, 1, 1, tzinfo=UTC)) is None
+    assert sessions.after_overnight(datetime(2028, 1, 1, tzinfo=UTC)) is None
     assert sessions.after_overnight(datetime(2026, 2, 13, 9, 15, tzinfo=sessions.CN)) == date(2026, 2, 24)
 
 

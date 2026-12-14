@@ -303,6 +303,8 @@ class UsLabAggregateGreeks(BaseModel):
 
 
 class UsLabSimulateResponse(BaseModel):
+    mixed_expiry: bool = False
+    note: str = ""
     inferred_iv: list[int] = Field(default_factory=list)
     modeled_premium: list[int] = Field(default_factory=list)
     spot_basis: str = "input"

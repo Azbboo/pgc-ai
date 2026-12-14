@@ -76,5 +76,6 @@ def test_current_trade_does_not_set_yesterdays_group_or_overwrite_a_publication(
     assert study.points[-2].tested == 0 and not study.points[-2].turnover.groups
     assert market_style(db,date(2026,12,5)).state == "closed"
     assert market_style(db,date(2026,12,7)).state == "pending"
-    assert market_style(db,date(2027,1,1)).state == "unknown"
+    assert market_style(db,date(2027,1,1)).state == "closed"
+    assert market_style(db,date(2028,1,1)).state == "unknown"
     assert market_style(db,date(2026,1,5)).state == "missing"

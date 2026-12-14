@@ -18,6 +18,16 @@ from app.storage.duckdb_client import DuckDBClient
 
 _PLAIN_NEG_NUM_RE = re.compile(r"^-\d+(?:\.\d+)?$")
 
+# All admin readers share this projection, including exports and legacy rows.
+ADMIN_LOG_COLUMNS = """
+    log_id, created_at, category, action, outcome, actor_user_id, actor_username,
+    target_user_id, resource_type, ip_address, latency_ms,
+    CASE WHEN lower(trim(category)) = 'user_action' THEN '' ELSE resource_id END AS resource_id,
+    CASE WHEN lower(trim(category)) = 'user_action' THEN NULL ELSE detail_json END AS detail_json,
+    CASE WHEN lower(trim(category)) = 'user_action' THEN NULL ELSE before_json END AS before_json,
+    CASE WHEN lower(trim(category)) = 'user_action' THEN NULL ELSE after_json END AS after_json
+"""
+
 _CSV_COLUMNS: tuple[str, ...] = (
     "log_id",
     "created_at",
@@ -124,10 +134,11 @@ def _build_log_filters(
             "LOWER(COALESCE(action, '')) LIKE ? OR "
             "LOWER(COALESCE(actor_username, '')) LIKE ? OR "
             "LOWER(COALESCE(resource_type, '')) LIKE ? OR "
+            "(LOWER(TRIM(category)) <> 'user_action' AND ("
             "LOWER(COALESCE(resource_id, '')) LIKE ? OR "
             "LOWER(COALESCE(detail_json, '')) LIKE ? OR "
             "LOWER(COALESCE(before_json, '')) LIKE ? OR "
-            "LOWER(COALESCE(after_json, '')) LIKE ?"
+            "LOWER(COALESCE(after_json, '')) LIKE ?))"
             ")"
         )
         params.extend([like, like, like, like, like, like, like])
@@ -168,9 +179,7 @@ def query_audit_logs(
 
     rows = db.fetchall_dicts(
         f"""
-        SELECT log_id, category, action, actor_user_id, actor_username, target_user_id,
-               resource_type, resource_id, outcome, ip_address, latency_ms,
-               detail_json, before_json, after_json, created_at
+        SELECT {ADMIN_LOG_COLUMNS}
         FROM audit_logs
         {where_sql}
         ORDER BY created_at DESC, log_id DESC
@@ -217,9 +226,7 @@ def export_audit_logs_csv(
     safe_limit = max(1, min(20000, int(limit)))
     rows = db.fetchall_dicts(
         f"""
-        SELECT log_id, created_at, category, action, outcome, actor_user_id, actor_username,
-               target_user_id, resource_type, resource_id, ip_address, latency_ms,
-               detail_json, before_json, after_json
+        SELECT {ADMIN_LOG_COLUMNS}
         FROM audit_logs
         {where_sql}
         ORDER BY created_at DESC, log_id DESC

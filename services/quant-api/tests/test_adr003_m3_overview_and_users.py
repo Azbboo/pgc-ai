@@ -237,8 +237,8 @@ def test_admin_user_soft_controls_and_revocation_cascades(public_workspace, tmp_
             sid1 = claims1[2]
 
             # Single-session kick kills sid1 WS & HTTP while tok2 stays alive
-            with c1.websocket_connect(f"/ws/v1/intraday-flash?token={tok1}") as ws1, c2.websocket_connect(
-                f"/ws/v1/intraday-flash?token={tok2}"
+            with c1.websocket_connect("/ws/v1/intraday-flash", headers={"cookie": f"pgc_access_token={tok1}"}) as ws1, c2.websocket_connect(
+                "/ws/v1/intraday-flash", headers={"cookie": f"pgc_access_token={tok2}"}
             ) as ws2:
                 assert ws1.receive_json()["type"] == "session_status"
                 assert ws2.receive_json()["type"] == "session_status"
@@ -261,7 +261,7 @@ def test_admin_user_soft_controls_and_revocation_cascades(public_workspace, tmp_
             )
 
             # Disable kills remaining session + presence + WS
-            with c2.websocket_connect(f"/ws/v1/intraday-flash?token={tok2}") as ws:
+            with c2.websocket_connect("/ws/v1/intraday-flash", headers={"cookie": f"pgc_access_token={tok2}"}) as ws:
                 assert ws.receive_json()["type"] == "session_status"
                 dis = client.post(
                     f"/api/v1/admin/users/{uid}/status",

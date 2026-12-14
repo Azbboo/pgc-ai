@@ -10,9 +10,10 @@ from app.schemas import HealthResponse, RollingDayPulse
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(tags=["overview"])
+health_router = APIRouter(tags=["overview"])
 
 
-@router.get("/health", response_model=HealthResponse)
+@health_router.get("/health", response_model=HealthResponse)
 def health(
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),

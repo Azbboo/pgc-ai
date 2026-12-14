@@ -53,6 +53,7 @@ from app.domains.review.seat_analytics_service import (  # noqa: E402
 )
 from app.domains.strategy.repository import clear_bundle_cache  # noqa: E402
 from app.domains.strategy.service import polish_top_pending_proposal_with_llm  # noqa: E402
+from app.engines.cn_schedule import warn_calendar_expiry  # noqa: E402
 from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime  # noqa: E402
 from app.infra.worker_commands import ACTIONS  # noqa: E402
 from app.services.intel_service import sync_intraday_intel, sync_postmarket_intel  # noqa: E402
@@ -256,6 +257,7 @@ def run_once(
         summary["strategy"] = run_strategy_verify_once(db, api_settings)
     if worker_settings.enable_rule_evaluator:
         summary["rules"] = evaluate_all_active_rules_from_latest_snapshot(db)
+    if worker_settings.enable_research_checks:
         summary["research_checks"] = evaluate_research_tracking(db)
         summary["thesis_notices"] = check_releases(db)
         summary["market_changes"] = evaluate_market_shifts(db)
@@ -380,6 +382,7 @@ def run_daemon(
                         last_pub_ts = time.monotonic()
                 if worker_settings.enable_rule_evaluator:
                     evaluate_all_active_rules_from_latest_snapshot(db)
+                if worker_settings.enable_research_checks:
                     if now_m - last_discovery_ts >= 300:
                         last_discovery_ts = now_m
                         try:
@@ -427,6 +430,7 @@ def main() -> int:
 
     api_settings = get_settings()
     api_settings.validate_security_posture()
+    warn_calendar_expiry()
     worker_settings = WorkerSettings()
     db = init_db_for_settings(api_settings)
 

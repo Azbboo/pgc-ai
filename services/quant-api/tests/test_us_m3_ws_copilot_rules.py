@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.datastructures import Headers
 
 import app.config as cfg_mod
 import app.domains.copilot.us_copilot_service as us_cop
@@ -59,26 +60,14 @@ def _register(client: TestClient, name: str) -> dict[str, Any]:
     return r.json()
 
 
-def test_ws_us_options_guest_invalid_jwt_alert_isolation_and_cleanup(public_workspace, m3_ws_client: TestClient) -> None:
+def test_ws_us_options_cookie_alert_isolation_and_cleanup(public_workspace, m3_ws_client: TestClient) -> None:
     user_a = _register(m3_ws_client, "ws_user_a")
     user_b = _register(m3_ws_client, "ws_user_b")
     rt = get_redis_runtime()
 
-    # Invalid JWT falls back to guest cleanly
-    with m3_ws_client.websocket_connect("/ws/us/options?token=bad.invalid.jwt") as ws_bad:
-        hello = ws_bad.receive_json()
-        assert hello["type"] == "session_status"
-        assert hello["synthetic_ticks"] is False
-        ws_bad.send_text("not-json-{{{")
-        ws_bad.send_json({"type": "ping"})
-        pong = ws_bad.receive_json()
-        assert pong["type"] == "pong"
-        assert pong["synthetic_ticks"] is False
-
-    # User-scoped alert isolation (explicit guest client has no cookies)
     with (
-        m3_ws_client.websocket_connect(f"/ws/us/options?token={user_a['access_token']}") as ws_a,
-        m3_ws_client.websocket_connect(f"/ws/us/options?token={user_b['access_token']}") as ws_b,
+        m3_ws_client.websocket_connect("/ws/us/options", headers={"cookie": f"pgc_access_token={user_a['access_token']}"}) as ws_a,
+        m3_ws_client.websocket_connect("/ws/us/options", headers={"cookie": f"pgc_access_token={user_b['access_token']}"}) as ws_b,
         TestClient(m3_ws_client.app) as guest_http,
     ):
         with guest_http.websocket_connect("/ws/us/options") as ws_g:
@@ -153,7 +142,6 @@ def test_copilot_context_ivr_and_invalid_llm_recovery(
     assert len(draft["legs"]) >= 1
     assert "dummy_secret_key" not in json.dumps(draft)
 
-    # Analyze persists US history isolated under market=US
     an = m3_ws_client.post(
         "/api/v1/us/copilot/analyze",
         json={"underlying": "NVDA", "question": "分析GEX结构"},
@@ -201,7 +189,6 @@ def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -
     assert any(a["rule_id"] == rid for a in first)
     assert all(a["rule_id"] != rid for a in second)
 
-    # Verify UsWorkerHooks gates closed sessions and triggers open sessions
     db = get_db()
     db.execute("UPDATE us_universe_symbols SET enabled = FALSE WHERE symbol != 'NVDA'")
     db.execute("UPDATE monitor_rules SET last_triggered_at = NULL WHERE rule_id = ?", [rid])
@@ -269,7 +256,7 @@ def test_ws_us_options_immediate_publish_and_empty_target_uid_blocked(m3_ws_clie
     user_a = _register(m3_ws_client, "ws_imm_user")
     rt = get_redis_runtime()
 
-    with m3_ws_client.websocket_connect(f"/ws/us/options?token={user_a['access_token']}") as ws_a:
+    with m3_ws_client.websocket_connect("/ws/us/options", headers={"cookie": f"pgc_access_token={user_a['access_token']}"}) as ws_a:
         hello = ws_a.receive_json()
         assert hello["type"] == "session_status"
 
@@ -346,7 +333,6 @@ def test_copilot_draft_forbidden_terms_cross_occ_and_degenerate_chain(
             "engine_mode": "大模型",
         }
 
-    # 1. Clean LLM draft is accepted as 大模型
     async def _llm_clean(*_a: Any, **_kw: Any) -> str:
         return json.dumps(_valid_payload(), ensure_ascii=False)
 
@@ -359,7 +345,6 @@ def test_copilot_draft_forbidden_terms_cross_occ_and_degenerate_chain(
     assert ok_res.status_code == 200
     assert ok_res.json()["engine_mode"] == "大模型"
 
-    # 2. Forbidden terms in strategy_name, market_view, risk_warnings -> fallback
     for patch_fn in (
         lambda p: p.__setitem__("strategy_name", "NVDA Massive API 策略"),
         lambda p: p.__setitem__("market_view", "基于 Redis 行情看涨"),
@@ -462,12 +447,10 @@ def test_ws_us_options_clean_cancellation_no_unretrieved_task_exception(
 
     caplog.set_level(logging.ERROR, logger="asyncio")
 
-    # 1. Test Starlette TestClient connect/disconnect cycle cleanly
     with m3_ws_client.websocket_connect("/ws/us/options") as ws_a, m3_ws_client.websocket_connect("/ws/us/options") as ws_b:
         assert ws_a.receive_json()["type"] == "session_status"
         assert ws_b.receive_json()["type"] == "session_status"
 
-    # 2. Directly reproduce ASGI cancellation racing with WebSocketDisconnect in receive_text()
     async def _exercise_cancel_race() -> list[dict[str, Any]]:
         loop = asyncio.get_running_loop()
         loop_errors: list[dict[str, Any]] = []
@@ -478,6 +461,7 @@ def test_ws_us_options_clean_cancellation_no_unretrieved_task_exception(
             release_disconnect = asyncio.Event()
 
             class _FakeWebSocket:
+                headers = Headers()
                 cookies: dict[str, str] = {}
 
                 async def accept(self) -> None:
@@ -494,7 +478,7 @@ def test_ws_us_options_clean_cancellation_no_unretrieved_task_exception(
                 async def close(self, code: int = 1000) -> None:
                     return None
 
-            ws_task = asyncio.create_task(us_options_ws(_FakeWebSocket(), token=None))  # type: ignore[arg-type]
+            ws_task = asyncio.create_task(us_options_ws(_FakeWebSocket()))  # type: ignore[arg-type]
             await recv_started.wait()
             # Trigger disconnect right as outer handler task is cancelled
             release_disconnect.set()
@@ -508,10 +492,7 @@ def test_ws_us_options_clean_cancellation_no_unretrieved_task_exception(
 
     errors = asyncio.run(_exercise_cancel_race())
     assert errors == [], f"Unexpected asyncio loop errors: {errors}"
-    assert not any(
-        "Task exception was never retrieved" in rec.getMessage()
-        for rec in caplog.records
-    )
+    assert not any("Task exception was never retrieved" in rec.getMessage() for rec in caplog.records)
     rt = get_redis_runtime()
     for ch in ("pgc:us:ticks", "pgc:us:flow", "pgc:us:alerts"):
         assert len(rt._local_multi_subs.get(ch, set())) == 0

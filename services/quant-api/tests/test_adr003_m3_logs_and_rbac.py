@@ -197,3 +197,57 @@ def test_sanitize_csv_cell_unit_cases_and_pg_oltp_compatibility() -> None:
         app_root / "domains" / "audit" / "redaction.py",
     ]:
         assert len(p.read_text(encoding="utf-8").splitlines()) < 500, f"{p} >= 500 lines"
+
+
+def test_historical_member_details_private_even_in_search_and_export(public_workspace, tmp_path):
+    client, db = _make_env(tmp_path)
+    try:
+        with client:
+            credentials = {"username": "privacy_admin", "password": "temporary123"}
+            admin = client.post("/api/v1/auth/register", json=credentials).json()["user"]["user_id"]
+            db.execute("UPDATE users SET role = 'admin' WHERE user_id = ?", [admin])
+            member = client.post("/api/v1/auth/register", json={**credentials, "username": "member_p"}).json()
+            uid = member["user"]["user_id"]
+            symbol = "600410.SH"
+            assert client.post("/api/v1/watchlist", json={"symbol": symbol, "group_name":"hidden_group"}).is_success
+            row = db.fetchone_dict(
+                "SELECT log_id, resource_id, detail_json FROM audit_logs WHERE actor_user_id=? AND action='watchlist_add'",
+                [uid],
+            )
+            assert row["resource_id"] == symbol and "hidden_group" not in str(row["detail_json"])
+            db.execute(
+                "UPDATE audit_logs SET detail_json=?, before_json=?, after_json=? WHERE log_id=?",
+                ['{"threshold":123.456,"unknown":"secret_note"}', '{"entry_price":987.654}',
+                 '{"symbol":"PRIVATE_STOCK"}', row["log_id"]],
+            )
+            own = client.get("/api/v1/user/research-notes/decisions?symbol="+symbol)
+            assert own.is_success and own.json()["counts"]["discovery"] >= 1
+            assert client.post("/api/v1/auth/login", json=credentials).is_success
+            for path in ("logs", "logs/export", "users/"+uid):
+                response = client.get("/api/v1/admin/"+path)
+                assert response.is_success and row["log_id"] in response.text
+                for private in (symbol, "123.456", "987.654", "secret_note", "PRIVATE_STOCK"):
+                    assert private not in response.text
+            for private in (symbol, "secret_note"):
+                payload = client.get("/api/v1/admin/logs", params={"category":"user_action", "q":private}).json()
+                assert payload["total"] == 0
+    finally:
+        db.close()
+        reset_db_singleton(None)
+
+
+def test_user_action_writer_drops_nested_private_fields(tmp_path):
+    db = DuckDBClient(tmp_path / "private-fields.duckdb", DEFAULT_SCHEMA_PATH)
+    try:
+        fields = ["symbol", "symbols", "underlying", "threshold", "previous", "entry_price",
+                  "exit_price", "exit_reason", "note", "group_name", "author_name"]
+        private = dict.fromkeys(fields, "private_value")
+        uid = write_audit_log(db, category="user_action", action="monitor_rule_reprice",
+                              detail={"nested": [private], "enabled": True}, before=private, after=private)
+        row = db.fetchone_dict(
+            "SELECT detail_json, before_json, after_json FROM audit_logs WHERE log_id=?", [uid],
+        )
+        assert "enabled" in row["detail_json"] and "private_value" not in str(row)
+        assert not any(key in str(row) for key in fields)
+    finally:
+        db.close()

@@ -427,13 +427,7 @@ def _apply(db: DuckDBClient,user_id:str,pool_id:str,row:dict[str,Any],act:str,
         actor_user_id=user_id,
         resource_type="research_pool",
         resource_id=pool_id,
-        detail={
-            "symbol": sym,
-            "op": act,
-            "entry_mode": cur_mode,
-            "entry_price": entry_price,
-            "exit_reason": exit_reason[:120],
-        },
+        detail={"op": act},
     )
 
 

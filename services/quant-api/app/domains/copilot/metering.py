@@ -203,7 +203,7 @@ def _log_429(
         return
     write_audit_log(
         db, category="user_action", action="ai_quota_exceeded", actor_user_id=user_id,
-        actor_username=username, resource_type="copilot", resource_id=symbol,
+        actor_username=username, resource_type="copilot", resource_id="",
         outcome="RATE_LIMITED", ip_address=ip_address, detail=detail,
     )
     record_ai_usage_event(db, user_id=user_id, agent_role=role_name, symbol=symbol, status="RATE_LIMITED", credits_charged=0)

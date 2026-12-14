@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException, status
 
 from app.auth.security import (
+    AuthUser,
+    create_access_token,
     hash_password,
     invalidate_user_auth_cache,
+    issue_refresh_token,
     resolve_user_plan_code,
     revoke_session_id_in_redis,
     verify_password,
@@ -137,15 +141,18 @@ def update_account_profile(
 
 def change_account_password(
     db: DuckDBClient,
-    user_id: str,
+    user: AuthUser,
     *,
     old_password: str,
     new_password: str,
     current_sid: str = "",
     ip_address: str = "",
+    user_agent: str = "",
+    device_label: str = "",
     settings: Settings | None = None,
     rt: RedisRuntime | None = None,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], str, str]:
+    user_id = user.user_id
     if len(new_password or "") < 6 or len(new_password) > 128:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="新密码长度需在 6~128 位之间")
 
@@ -159,52 +166,44 @@ def change_account_password(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="原密码输入错误")
 
     new_hash = hash_password(new_password)
-    # Preserve current token_version and current sid so active caller token remains valid immediately
-    db.execute(
-        "UPDATE users SET password_hash = ?, must_change_password = FALSE WHERE user_id = ?",
-        [new_hash, user_id],
-    )
-
     cfg = settings or get_settings()
     runtime = rt or get_redis_runtime(cfg)
     now = datetime.now(UTC).replace(tzinfo=None)
-
-    if current_sid:
-        other_rows = db.fetchall_dicts(
-            """
-            SELECT DISTINCT session_id
-            FROM refresh_tokens
-            WHERE user_id = ?
-              AND session_id IS NOT NULL
-              AND session_id != ''
-              AND session_id != ?
-              AND revoked_at IS NULL
-              AND expires_at > ?
-            """,
-            [user_id, current_sid, now],
+    sid = str(uuid.uuid4())
+    with db.oltp_transaction() as tx:
+        changed = tx.execute_returning_one(
+            """UPDATE users SET password_hash = ?, must_change_password = FALSE,
+                      token_version = token_version + 1
+               WHERE user_id = ? AND password_hash = ? RETURNING token_version""",
+            [new_hash, user_id, row["password_hash"]],
         )
-        if other_rows:
-            db.execute(
-                """
-                UPDATE refresh_tokens
-                SET revoked_at = ?, revoke_reason = 'PASSWORD_CHANGE_OTHER_SESSION'
-                WHERE user_id = ?
-                  AND session_id != ?
-                  AND revoked_at IS NULL
-                """,
-                [now, user_id, current_sid],
-            )
-            for orow in other_rows:
-                other_sid = str(orow["session_id"]).strip()
-                if other_sid:
-                    revoke_session_id_in_redis(other_sid, cfg, runtime)
-                    runtime.publish_force_logout(
-                        user_id,
-                        session_id=other_sid,
-                        reason="账号密码已修改，请使用新密码重新登录",
-                    )
+        if not changed:
+            raise HTTPException(409, "密码已变更，请重新登录")
+        version = int(changed["token_version"])
+        sessions = tx.fetchall_dicts(
+            "SELECT DISTINCT session_id FROM refresh_tokens WHERE user_id = ? AND revoked_at IS NULL",
+            [user_id],
+        )
+        tx.execute(
+            """UPDATE refresh_tokens SET revoked_at = ?, revoke_reason = 'PASSWORD_CHANGE'
+               WHERE user_id = ? AND revoked_at IS NULL""",
+            [now, user_id],
+        )
+        access = create_access_token(user, cfg, token_version=version, session_id=sid)
+        refresh = issue_refresh_token(
+            tx, user_id, cfg, session_id=sid, token_version=version,
+            ip_address=ip_address, user_agent=user_agent, device_label=device_label,
+        )
 
     invalidate_user_auth_cache(user_id, runtime)
+    for session in sessions:
+        old_sid = str(session["session_id"] or "").strip()
+        if old_sid:
+            revoke_session_id_in_redis(old_sid, cfg, runtime)
+            if old_sid != current_sid:
+                runtime.publish_force_logout(
+                    user_id, session_id=old_sid, reason="账号密码已修改，请使用新密码重新登录",
+                )
     write_audit_log(
         db,
         category="auth",
@@ -217,7 +216,7 @@ def change_account_password(
         ip_address=ip_address,
         detail={"password_changed": True, "must_change_password": False},
     )
-    return {"status": "ok", "message": "密码修改成功", "must_change_password": False}
+    return {"status": "ok", "message": "密码修改成功", "must_change_password": False}, access, refresh
 
 
 def list_account_sessions(

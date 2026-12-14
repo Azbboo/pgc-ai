@@ -62,6 +62,7 @@ def simulate_us_lab(
             raise HTTPException(422, "缺少正股价，请输入假设价格")
 
     resolved_legs = [resolve_leg(leg, sym, spot, req.r) for leg in req.legs]
+    mixed_expiry = len({leg.dte for leg in resolved_legs}) > 1
     strikes = [leg.strike for leg in resolved_legs]
     spot_grid = _build_spot_grid(spot, strikes)
 
@@ -87,8 +88,10 @@ def simulate_us_lab(
         "expiration_pnl": exp_curve,
         "tn_pnl": tn_curve,
         "breakevens": [round(safe_float(b, 0.0), 4) for b in sim.breakevens],
-        "max_profit": round(safe_float(sim.max_profit, 0.0), 2) if sim.max_profit is not None else None,
-        "max_loss": round(safe_float(sim.max_loss, 0.0), 2) if sim.max_loss is not None else None,
+        "mixed_expiry": mixed_expiry,
+        "note": "跨期组合仅展示选定价格区间内的估算盈亏，无法确定最大收益和最大亏损。" if mixed_expiry else "",
+        "max_profit": round(safe_float(sim.max_profit, 0.0), 2) if not mixed_expiry and sim.max_profit is not None else None,
+        "max_loss": round(safe_float(sim.max_loss, 0.0), 2) if not mixed_expiry and sim.max_loss is not None else None,
         "grid_max_profit": round(safe_float(sim.grid_max_profit, 0.0), 2),
         "grid_max_loss": round(safe_float(sim.grid_max_loss, 0.0), 2),
         "aggregate_greeks": {
@@ -165,7 +168,7 @@ def create_us_strategy(db: DuckDBClient, user_id: str, req: UsStrategyCreateRequ
         actor_user_id=user_id,
         resource_type="us_option_strategy",
         resource_id=sid,
-        detail={"underlying": sym, "strategy_type": req.strategy_type},
+        detail=None,
     )
     row = db.fetchone_dict(
         "SELECT strategy_id, user_id, underlying, strategy_name, strategy_type, legs_json, notes, created_at, updated_at "

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -23,6 +23,14 @@ function pnlTone(value?: number | null) {
 }
 
 export default function UsReviewPage() {
+  return (
+    <Suspense fallback={<div role="status">正在打开美股复盘…</div>}>
+      <UsReviewContent />
+    </Suspense>
+  );
+}
+
+function UsReviewContent() {
   const hidden = useTerminalStore((s) => s.privacyMode);
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const params=useSearchParams();

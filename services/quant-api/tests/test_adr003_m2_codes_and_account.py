@@ -292,7 +292,7 @@ def test_account_profile_password_sessions_and_membership_summary(public_workspa
             assert c_b.get("/api/v1/auth/me", headers=hdr_b).status_code == 401
             assert client.get("/api/v1/auth/me", headers=hdr_a).status_code == 200
 
-            # Simulate must_change_password=True, then change password -> keeps hdr_a alive & clears flag!
+            # Simulate must_change_password=True, then change password -> rotates both cookies and invalidates the old bearer.
             db.execute("UPDATE users SET must_change_password = TRUE WHERE user_id = ?", [uid])
             rt.invalidate_auth_cache(uid)
             assert client.post(
@@ -312,12 +312,16 @@ def test_account_profile_password_sessions_and_membership_summary(public_workspa
             )
             assert chg.status_code == 200
             assert chg.json()["must_change_password"] is False
-            me_after = client.get("/api/v1/auth/me", headers=hdr_a)
+            assert client.get("/api/v1/auth/me", headers=hdr_a).status_code == 401
+            assert "pgc_access_token" in chg.cookies and "pgc_refresh_token" in chg.cookies
+            assert chg.json()["access_token"] == chg.cookies["pgc_access_token"]
+            me_after = client.get("/api/v1/auth/me")
             assert me_after.status_code == 200
             assert me_after.json()["user"]["must_change_password"] is False
 
             # Membership summary returns finite usage + quotas
-            m_sum = client.get("/api/v1/account/membership", headers=hdr_a)
+            assert client.post("/api/v1/auth/refresh").status_code == 200
+            m_sum = client.get("/api/v1/account/membership")
             assert m_sum.status_code == 200
             assert m_sum.json()["plan_code"] == "free"
             assert m_sum.json()["usage"]["ai_calls_hour_used"] == 0

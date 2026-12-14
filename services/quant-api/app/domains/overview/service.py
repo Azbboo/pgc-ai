@@ -49,7 +49,7 @@ def get_health_status(db: DuckDBClient, settings: Settings) -> HealthResponse:
         src = "meoz_ready" if configured else "unavailable"
     elif snap_days > 0 and configured:
         src = "meoz_live"
-    elif last_job and last_job.get("source_mode"):
+    elif last_job and last_job.get("source_mode") in {"meoz_live", "seed_fallback", "local_snapshot"}:
         src = str(last_job["source_mode"])
     elif settings.allow_market_demo_seed():
         src = "seed_fallback"

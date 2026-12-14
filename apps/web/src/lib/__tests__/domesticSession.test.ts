@@ -9,13 +9,14 @@ describe("沪深交易工作日",()=>{
     expect(calendarState("2026-02-30")).toBe("unknown");
     expect(nextSession("2026-02-13")).toBe("2026-02-24");
     expect(nextSession("2026-10-08",-1)).toBe("2026-09-30");
-    expect(nextSession("2026-12-31")).toBeNull();
+    expect(nextSession("2026-12-31")).toBe("2027-01-04");
+    expect(nextSession("2027-12-31")).toBeNull();
     const closed=new Date("2026-10-06T09:20:00+08:00");
     expect(cnSession(closed).phase).toBe("休市");
     expect(startView("session",closed)).toEqual({watchPanel:"overview"});
     expect(startView("chart",closed)).toEqual({watchPanel:"chart"});
     expect(isAshareIntradayWindow(closed)).toBe(false);
-    expect(isAshareIntradayWindow(new Date("2027-01-05T10:00:00+08:00"))).toBe(false);
+    expect(isAshareIntradayWindow(new Date("2027-01-05T10:00:00+08:00"))).toBe(true);
   });
   it("区分竞价、开盘和尾盘核验",()=>{
     for(const [hhmm,label] of Object.entries({"09:14":"盘前","09:15":"竞价","09:24":"竞价","09:25":"等待开盘",

@@ -10,10 +10,20 @@ from typing import Any
 from anyio import CancelScope
 from fastapi import WebSocket
 
+from app.config import Settings
 from app.infra.channel_stream import Messages, channel_messages
 from app.infra.redis_client import RedisRuntime
 
 Forward = Callable[[Messages, WebSocket, str, str, asyncio.Event], Awaitable[None]]
+
+
+async def accept_market_socket(socket: WebSocket, settings: Settings) -> bool:
+    origins = socket.headers.getlist("origin")
+    if origins and (len(origins) != 1 or origins[0] not in settings.cors_origin_list()):
+        await socket.close(code=1008)
+        return False
+    await socket.accept()
+    return True
 
 
 class MarketConnection:

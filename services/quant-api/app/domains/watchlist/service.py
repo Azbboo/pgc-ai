@@ -181,7 +181,6 @@ def upsert_watchlist_symbol(
             actor_user_id=user_id,
             resource_type="watchlist",
             resource_id=sym,
-            detail={"group_name": grp},
         )
     return fetch_enriched_watchlist(db, user_id) if refresh else {}
 
@@ -198,6 +197,6 @@ def delete_watchlist_symbol(db: DuckDBClient, user_id: str, symbol: str) -> dict
         action="watchlist_remove",
         actor_user_id=user_id,
         resource_type="watchlist",
-        resource_id=sym,
+        resource_id="",
     )
     return fetch_enriched_watchlist(db, user_id)

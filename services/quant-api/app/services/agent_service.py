@@ -282,7 +282,7 @@ async def run_stock_analyst(db: DuckDBClient, user_id: str, symbol: str, questio
         content = (f"行情依据 · {ctx['basis']}\n" + llm_reply) if llm_reply else fallback
         engine = "大模型" if llm_reply else "量化规则视图"
         _save_agent_pair(db, user_id, "analyst", sym, question, content)
-        write_audit_log(db, category="user_action", action="ai_diagnose", actor_user_id=user_id or None, resource_type="stock", resource_id=sym, latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": engine, "stream": False})
+        write_audit_log(db, category="user_action", action="ai_diagnose", actor_user_id=user_id or None, resource_type="stock", resource_id="", latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": engine, "stream": False})
         _record_agent_usage(db, user_id, "analyst", sym, engine, "OK", t0, settings, prompt_tokens=p_tok, completion_tokens=c_tok)
         return {"agent": "个股诊股助手", "symbol": sym, "name": ctx["name"], "engine": engine, "content": content}
     except Exception:
@@ -310,7 +310,7 @@ async def stream_stock_analyst(db: DuckDBClient, user_id: str, symbol: str, ques
             full.append(chunk)
             yield f"data: {json.dumps({'delta': chunk}, ensure_ascii=False)}\n\n"
         _save_agent_pair(db, user_id, "analyst", sym, question, "".join(full))
-        write_audit_log(db, category="user_action", action="ai_diagnose", actor_user_id=user_id or None, resource_type="stock", resource_id=sym, latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": stream_meta["engine"], "stream": True})
+        write_audit_log(db, category="user_action", action="ai_diagnose", actor_user_id=user_id or None, resource_type="stock", resource_id="", latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": stream_meta["engine"], "stream": True})
         status_val = "OK"
         yield f"data: {json.dumps({'meta': {'engine_mode': stream_meta['engine']}}, ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"
@@ -334,7 +334,7 @@ async def run_sentinel_brief(db: DuckDBClient, user_id: str, symbol: str | None,
         content = llm_reply or fallback
         engine = "大模型" if llm_reply else "量化规则视图"
         _save_agent_msg(db, user_id, "sentinel", sym, "assistant", content)
-        write_audit_log(db, category="user_action", action="ai_sentinel", actor_user_id=user_id or None, resource_type="stock", resource_id=sym, latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": engine})
+        write_audit_log(db, category="user_action", action="ai_sentinel", actor_user_id=user_id or None, resource_type="stock", resource_id="", latency_ms=int((time.perf_counter() - t0) * 1000), detail={"engine": engine})
         _record_agent_usage(db, user_id, "sentinel", sym, engine, "OK", t0, settings, prompt_tokens=p_tok, completion_tokens=c_tok)
         return {"agent": "盘中盯盘哨兵", "symbol": sym, "engine": engine, "content": content}
     except Exception:
@@ -373,7 +373,7 @@ def _save_agent_msg(
     market: str = "CN_A",
     asset_class: str = "EQUITY",
 ) -> None:
-    if not user_id:
+    if not user_id or user_id == "user-demo-trader":
         return
     db.execute(
         """

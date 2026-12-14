@@ -27,6 +27,7 @@ export interface components {
       old_password: string;
     };
     AccountPasswordChangeResponse: {
+      access_token: string;
       message: string;
       must_change_password?: boolean;
       status: string;
@@ -2666,8 +2667,10 @@ export interface components {
       inferred_iv?: number[];
       max_loss?: number | null;
       max_profit?: number | null;
+      mixed_expiry?: boolean;
       modeled_premium?: number[];
       net_entry_cost: number;
+      note?: string;
       spot_basis?: string;
       spot_grid: number[];
       spot_price: number;

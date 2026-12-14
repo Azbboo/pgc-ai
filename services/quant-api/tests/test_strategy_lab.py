@@ -43,6 +43,12 @@ def desk():
     db.close()
 
 
+def test_guest_cannot_run_studies(desk):
+    client, _, _ = desk
+    client.app.dependency_overrides.pop(get_current_user)
+    assert client.post("/lab/run", json=STUDY).status_code == 401
+
+
 def test_no_lookahead_no_gap_hopping_and_reference_price_adjustment(desk):
     client, _, db = desk
     result = client.post("/lab/run", json=STUDY).json()

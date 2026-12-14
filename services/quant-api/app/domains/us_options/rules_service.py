@@ -146,7 +146,7 @@ def create_us_monitor_rule(
             actor_user_id=user_id,
             resource_type="monitor_rule",
             resource_id=rid,
-            detail={"symbol": sym, "rule_type": req.rule_type, "threshold": req.threshold},
+            detail=None,
         )
         row = db.fetchone_dict(
             "SELECT rule_id, user_id, market, asset_class, symbol, underlying_symbol, name, "
@@ -220,7 +220,7 @@ def patch_us_monitor_rule(
                 actor_user_id=user_id,
                 resource_type="monitor_rule",
                 resource_id=rule_id,
-                detail={"enabled": req.enabled, "threshold": req.threshold},
+                detail={"enabled": req.enabled},
             )
         rules = list_us_monitor_rules(db, user_id)
         updated = next((r for r in rules if r["rule_id"] == rule_id), None)

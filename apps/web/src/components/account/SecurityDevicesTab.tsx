@@ -127,14 +127,15 @@ export function SecurityDevicesTab() {
     if (!accessToken) return;
     setPwdBusy(true);
     try {
-      await accountApi.changePassword(accessToken, {
+      const result = await accountApi.changePassword(accessToken, {
         old_password: oldPassword,
         new_password: newPassword,
       });
+      if (useAuthStore.getState().accessToken !== accessToken) return;
       setOldPassword("");
       setNewPassword("");
       if (authUser) {
-        setAuth({ ...authUser, must_change_password: false }, accessToken);
+        setAuth({ ...authUser, must_change_password: false }, result.access_token);
       }
       router.replace("/account?tab=security", { scroll: false });
       await Promise.all([

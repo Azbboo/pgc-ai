@@ -25,8 +25,8 @@ class ResearchScheduler:
         self.db = db
         self.stop = threading.Event()
         self.threads = [
-            threading.Thread(name="pending-research", target=self._poll, args=(True,)),
-            threading.Thread(name="ongoing-research", target=self._poll, args=(False,)),
+            threading.Thread(name="pending-research", target=self._poll, daemon=True, args=(True,)),
+            threading.Thread(name="ongoing-research", target=self._poll, daemon=True, args=(False,)),
         ]
 
     def _poll(self, urgent: bool) -> None:
@@ -51,4 +51,4 @@ class ResearchScheduler:
         self.stop.set()
         for thread in self.threads:
             if thread.ident is not None:
-                thread.join()
+                thread.join(timeout=10.0)

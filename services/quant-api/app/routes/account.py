@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
 from app.auth.owner import Owner
-from app.auth.security import AuthUser, extract_current_session_id, get_current_user
+from app.auth.security import AuthUser, extract_current_session_id, get_current_user, set_auth_cookies
 from app.config import Settings, get_settings
 from app.domains.account.service import (
     change_account_password,
@@ -63,6 +63,7 @@ class AccountProfileResponse(BaseModel):
 
 
 class AccountPasswordChangeResponse(BaseModel):
+    access_token: str
     status: str
     message: str
     must_change_password: bool = False
@@ -188,6 +189,7 @@ def patch_profile(
 @router.post("/password", response_model=AccountPasswordChangeResponse)
 def post_password(
     body: AccountPasswordChangeRequest,
+    response: Response,
     request: Request,
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
@@ -195,15 +197,18 @@ def post_password(
 ) -> dict[str, Any]:
     ctx = extract_client_context(request, settings=settings)
     current_sid = extract_current_session_id(request, settings)
-    return change_account_password(
+    result, access, refresh = change_account_password(
         db,
-        user.user_id,
+        user,
         old_password=body.old_password,
         new_password=body.new_password,
         current_sid=current_sid,
-        ip_address=ctx["ip_address"],
         settings=settings,
+        **ctx,
     )
+    set_auth_cookies(response, access, refresh, settings)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {**result, "access_token": access}
 
 
 @router.get("/sessions", response_model=AccountSessionsResponse)

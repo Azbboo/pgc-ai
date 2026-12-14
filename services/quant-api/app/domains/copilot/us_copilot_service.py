@@ -195,7 +195,7 @@ async def run_us_copilot_analyze(
             action="us_copilot_analyze",
             actor_user_id=user_id or None,
             resource_type="us_copilot",
-            resource_id=sym,
+            resource_id="",
             latency_ms=latency_ms,
             detail={"engine": engine_mode},
         )
@@ -332,9 +332,9 @@ async def run_us_copilot_strategy_draft(
             action="us_copilot_strategy_draft",
             actor_user_id=user_id or None,
             resource_type="us_copilot",
-            resource_id=sym,
+            resource_id="",
             latency_ms=latency_ms,
-            detail={"engine": engine_mode, "strategy_type": draft.strategy_type, "legs": len(draft.legs)},
+            detail={"engine": engine_mode, "legs": len(draft.legs)},
         )
         llm_used = engine_mode == "大模型"
         model_name = _resolve_llm_effective(cfg, db=db)[1] if llm_used else ""

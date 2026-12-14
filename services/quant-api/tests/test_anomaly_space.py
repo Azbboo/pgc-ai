@@ -265,7 +265,7 @@ def test_snapshot_and_index_require_exact_sessions_and_correct_independent_mode(
         return client.get(path, params={"trade_date": day, "mode": mode, "pool": pool}).json()
 
     assert load("2025-01-02")["rows"] == []
-    assert load("2027-01-04")["trade_date"] == ""
+    assert load("2028-01-04")["trade_date"] == ""
     assert load()["rows"][0]["as_of_date"] == td
     assert load(pool="hot_10d")["rows"][0]["symbol"] == symbol
     db.execute("DELETE FROM market_pulse_daily WHERE trade_date='2026-11-13'")
@@ -284,8 +284,8 @@ def test_snapshot_and_index_require_exact_sessions_and_correct_independent_mode(
 def test_unpublished_schedule_has_no_invented_calendar_dates():
     from app.engines.cn_schedule import simulation_dates
 
-    upcoming = simulation_dates("2026-12-30")
-    assert upcoming[0]["iso"] == "2026-12-31"
+    upcoming = simulation_dates("2027-12-30")
+    assert upcoming[0]["iso"] == "2027-12-31"
     assert len(upcoming) == 10 and upcoming[-1]["label"] == "T+10"
     assert all(not r["iso"] and r["mmdd"] == "待定" for r in upcoming[1:])
-    assert next_cn_trading_dates("2026-12-31") == []
+    assert next_cn_trading_dates("2027-12-31") == []

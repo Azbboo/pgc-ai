@@ -41,7 +41,7 @@ def test_health_and_rolling20d_and_snapshot(client: TestClient) -> None:
     assert client.get("/api/v1/overview/snapshot", params={"trade_date": days[5]["iso"]}).status_code == 404
 
 
-def test_themes_stocks_echelon_and_auction_judge(client: TestClient) -> None:
+def test_themes_stocks_echelon_and_auction_judge(demo_market_data, client: TestClient) -> None:
     t = client.get("/api/v1/themes/anomalies", params={"trade_date": "2026-11-27", "kind": "ALL"})
     assert t.status_code == 200
     td = t.json()
