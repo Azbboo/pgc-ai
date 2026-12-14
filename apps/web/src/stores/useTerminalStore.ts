@@ -172,6 +172,7 @@ function resetPersonalState(owner?: string) {
     windowGroup: "off",
     waitingSymbol: null,
     planDraft: null,
+    quickFillOpen: false,
     activeSymbol: defaults.activeSymbol,
     recentSymbols: [],
     quadSymbols: defaults.quadSymbols,

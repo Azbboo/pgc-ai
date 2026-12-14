@@ -22,6 +22,7 @@ export function TradeStockField({ seed, value, change, pick }: Props) {
   const [focused, setFocused] = useState(false);
   const [cursor, setCursor] = useState(0);
   const searching = value.trim();
+  const selected = seed && (seed.name === seed.symbol.split(".")[0] ? seed.symbol : seed.name + "  " + seed.symbol);
   const open = Boolean(focused && searching);
   useEffect(() => {
     const timer = window.setTimeout(() => setTerm(searching), 160);
@@ -66,7 +67,7 @@ export function TradeStockField({ seed, value, change, pick }: Props) {
           aria-activedescendant={rows.length ? id + "-" + index : undefined}
           value={value}
           onFocus={() => setFocused(true)}
-          placeholder={seed ? seed.name + "  " + seed.symbol : "输入代码、名称或拼音"}
+          placeholder={selected || "输入代码、名称或拼音"}
           onChange={(e) => {
             change(e.target.value);
             setCursor(0);

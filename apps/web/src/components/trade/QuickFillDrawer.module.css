@@ -1,0 +1,36 @@
+.drawer {
+  --book-color: var(--control-rgb);
+  padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
+  backdrop-filter: var(--panel-blur);
+}
+.drawer[data-book="paper"] { --book-color: var(--gold-rgb); }
+.drawer[data-book="paper"] button[type="submit"] {
+  background: rgb(var(--gold-rgb));
+  color: #31220c;
+}
+.drawer > header {
+  border-left: 3px solid rgb(var(--book-color));
+  padding-inline: 10px 4px;
+  gap: 3px;
+  white-space: nowrap;
+}
+.drawer > header [aria-pressed] {
+  padding-inline: 7px;
+  height: 26px;
+  border-radius: 4px;
+  color: var(--ink-2);
+}
+.drawer > header [aria-pressed="true"] {
+  background: rgb(var(--book-color) / .13);
+  color: color-mix(in srgb, rgb(var(--book-color)), var(--ink-1) 20%);
+  font-weight: 600;
+}
+.drawer button:disabled { opacity: .6; cursor: wait; }
+@media (prefers-reduced-motion: no-preference) {
+  .drawer[data-state="open"] { animation: enter .2s cubic-bezier(.2,.75,.25,1); }
+}
+@keyframes enter { from { transform: translateX(100%); } }
+@media (max-width: 360px) {
+  .drawer > header { padding-inline: 5px 0; font-size: 11px; }
+  .drawer > header [aria-pressed] { padding-inline: 4px; }
+}

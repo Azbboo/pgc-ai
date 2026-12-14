@@ -23,7 +23,7 @@ if (typeof globalThis.localStorage === "undefined") {
   });
 }
 
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
 const WEB_SRC = path.resolve(__dirname, "../../..");
 
@@ -31,9 +31,10 @@ function readSrc(relPath: string): string {
   return fs.readFileSync(path.join(WEB_SRC, relPath), "utf-8");
 }
 
-describe("Unified PrimaryNavRail, UnderlineTabs & slim TopWorkstationBar", () => {
+describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
   beforeEach(() => {
-    useTerminalStore.getState().setNavRailExpanded(false);
+    useTerminalStore.setState(useTerminalStore.getInitialState());
+    useAuthStore.getState().clearAuth();
   });
 
   it("defines unique CN_NAV_ITEMS (6) and US_NAV_ITEMS (5) mapped to valid routes & VIEW_LABELS", () => {
@@ -69,14 +70,41 @@ describe("Unified PrimaryNavRail, UnderlineTabs & slim TopWorkstationBar", () =>
     }
   });
 
-  it("toggles and sets navRailExpanded cleanly in useTerminalStore", () => {
-    expect(useTerminalStore.getState().navRailExpanded).toBe(false);
-    useTerminalStore.getState().toggleNavRail();
-    expect(useTerminalStore.getState().navRailExpanded).toBe(true);
-    useTerminalStore.getState().toggleNavRail();
-    expect(useTerminalStore.getState().navRailExpanded).toBe(false);
-    useTerminalStore.getState().setNavRailExpanded(true);
-    expect(useTerminalStore.getState().navRailExpanded).toBe(true);
+  it("全站只渲染一条桌面时间轨，工作标签按需出现", () => {
+    const shell = readSrc("components/layout/TerminalShell.tsx");
+    expect(shell).not.toMatch(/<PrimaryNavRail|tabToolsHost|<WorkspaceTabs/);
+    expect(shell).toContain("<FlightDeckBar");
+    expect(shell).toContain("<QuickFillDrawer");
+    expect(readSrc("components/layout/WorkspaceTabs.tsx")).toContain("items.length > 1");
+    expect(readSrc("components/layout/PrimaryNavRail.tsx").split("\n").length).toBeLessThan(260);
+    expect(readSrc("app/workspace.css")).not.toContain("主视图导航栏");
+    expect(readSrc("components/layout/FlightDeckBar.tsx")).toContain("useQuoteClock()");
+    expect(readSrc("hooks/useQuoteClock.ts")).toContain("window.clearTimeout(timer)");
+    expect(readSrc("components/layout/TopWorkstationBar.tsx")).toContain("快捷键指南 (?)");
+    expect(readSrc("components/modals/ShortcutsHelpModal.tsx")).not.toContain("左侧主导航栏");
+  });
+
+  it("游客只收到登录提示，隐私遮挡或切到美股时不允许打开速记", () => {
+    const store = useTerminalStore.getState();
+    store.setQuickFillOpen(true);
+    expect(useTerminalStore.getState().quickFillOpen).toBe(false);
+    expect(useTerminalStore.getState().guestAuthGate?.reason).toContain("记录实盘或模拟成交");
+    store.closeGuestAuthGate();
+    useAuthStore.getState().setAuth({ user_id: "1", role: "member", username: "test", display_name: "甲" }, "test");
+    for (const field of ["hideSymbols", "hideResearch", "privacyMode"]) {
+      useTerminalStore.setState({ [field]: true });
+      store.setQuickFillOpen(true);
+      expect(useTerminalStore.getState().quickFillOpen).toBe(false);
+      useTerminalStore.setState({ [field]: false });
+    }
+    store.setMarketMode("US");
+    store.setQuickFillOpen(true);
+    expect(useTerminalStore.getState().quickFillOpen).toBe(false);
+    store.setMarketMode("CN_A");
+    store.setQuickFillOpen(true);
+    expect(useTerminalStore.getState().quickFillOpen).toBe(true);
+    useAuthStore.getState().clearAuth();
+    expect(useTerminalStore.getState().quickFillOpen).toBe(false);
   });
 
   it("removes top-bar view-switcher buttons and keeps new navigation components under 500 lines & jargon-free", () => {
@@ -85,6 +113,13 @@ describe("Unified PrimaryNavRail, UnderlineTabs & slim TopWorkstationBar", () =>
 
     const newFiles = [
       "components/layout/navItems.ts",
+      "components/layout/FlightDeckBar.tsx",
+      "components/layout/FlightDeckBar.module.css",
+      "components/layout/FlightDeckTools.tsx",
+      "components/layout/flightDeckModel.ts",
+      "components/trade/QuickFillDrawer.tsx",
+      "components/trade/QuickFillDrawer.module.css",
+      "components/trade/useTradeJournal.ts",
       "components/layout/PrimaryNavRail.tsx",
       "components/shared/UnderlineTabs.tsx",
     ];
@@ -119,6 +154,7 @@ describe("Unified PrimaryNavRail, UnderlineTabs & slim TopWorkstationBar", () =>
       const raw = readSrc(rel);
       expect(raw.split("\n").length, `${rel} should be < 500 lines`).toBeLessThan(500);
 
+      expect(raw).not.toMatch(/text-slate-950|dangerouslySetInnerHTML|\b(?:alert|confirm|prompt)\s*\(/);
       const withoutImports = raw
         .replace(/^import\s+[\s\S]*?from\s+["'][^"']+["'];?$/gm, "")
         .replace(/\/\*[\s\S]*?\*\//g, "")

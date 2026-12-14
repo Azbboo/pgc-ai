@@ -5,13 +5,13 @@ import { useMarketDate } from "@/hooks/useMarketDate";
 import { useEffect, useState } from "react";
 import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
 import { MiniTickerDock } from "@/components/layout/MiniTickerDock";
-import { MobileBottomNav, PrimaryNavRail } from "@/components/layout/PrimaryNavRail";
+import { MobileBottomNav } from "@/components/layout/PrimaryNavRail";
 import { ToastViewport } from "@/components/layout/ToastViewport";
 import { SelectionBubble } from "@/components/research/SelectionBubble";
 import { useMemberChanges } from "@/hooks/useMemberChanges";
 import { useWindowGroup } from "@/hooks/useWindowGroup";
 import { privacyCover, PrivacyCover } from "./PrivacyControls";
-import { WorkspaceTabs } from "./WorkspaceTabs";
+import { FlightDeckBar } from "./FlightDeckBar";
 import { TopWorkstationBar } from "@/components/layout/TopWorkstationBar";
 import { useStockPreview } from "@/hooks/useStockPreview";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
@@ -31,6 +31,10 @@ import {
   useTerminalStore,
 } from "@/stores/useTerminalStore";
 
+const QuickFillDrawer = dynamic(
+  () => import("@/components/trade/QuickFillDrawer").then((m) => m.QuickFillDrawer),
+  { ssr: false }
+);
 const QuickPlan = dynamic(() => import("@/components/trade/QuickPlan").then((m) => m.QuickPlan), {
   ssr: false,
 });
@@ -108,7 +112,9 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const setAuth = useAuthStore((s) => s.setAuth);
 
   const [dockHost, setDockHost] = useState<HTMLDivElement | null>(null);
-  const [tabToolsHost, setTabToolsHost] = useState<HTMLDivElement | null>(null);
+  const quickFillOpen = useTerminalStore((s) => s.quickFillOpen);
+  const setQuickFillOpen = useTerminalStore((s) => s.setQuickFillOpen);
+  const openQuickFill = () => setQuickFillOpen(true);
   const [refreshAttempted, setRefreshAttempted] = useState(false);
 
   const hideSymbols = useTerminalStore((s) => s.hideSymbols);
@@ -116,6 +122,10 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const covered = privacyCover(routeView, hideSymbols, hideResearch);
   const replay = routeView === "replay";
   const historical = replay || Boolean(date.day);
+  const allowFill = domestic && !hideSymbols && !hideResearch && !privacyMode && !replay;
+  useEffect(() => {
+    if (quickFillOpen && (!allowFill || !ready)) setQuickFillOpen(false);
+  }, [quickFillOpen, allowFill, ready, setQuickFillOpen]);
   const canSubscribe = !hideSymbols && Boolean(accessToken || refreshAttempted);
   useWindowGroup(effectiveMarketMode);
   useMemberChanges();
@@ -274,26 +284,24 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
       )}
 
       <div
-        className={`flex min-h-0 flex-1 flex-col md:flex-row lg:overflow-hidden ${locked ? "overflow-hidden" : ""}`}
+        className={`flex min-h-0 flex-1 flex-col lg:overflow-hidden ${locked ? "overflow-hidden" : ""}`}
       >
-        {!replay && <PrimaryNavRail tabToolsRef={setTabToolsHost} />}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <WorkspaceTabs toolsHost={tabToolsHost} />
-          <main
-            key={pathname + "." + sheetId}
-            aria-label={VIEW_LABELS[routeView]}
-            data-workspace={routeView}
-            className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
-          >
-            {!ready ? (
-              <div aria-busy="true" className="h-full bg-app" />
-            ) : covered ? (
-              <PrivacyCover field={covered} />
-            ) : (
-              children
-            )}
-          </main>
-        </div>
+        {/* The tab strip keeps its snapshots across replay and renders no controls there. */}
+        <FlightDeckBar date={date} onOpenQuickFill={openQuickFill} />
+        <main
+          key={pathname + "." + sheetId}
+          aria-label={VIEW_LABELS[routeView]}
+          data-workspace={routeView}
+          className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
+        >
+          {!ready ? (
+            <div aria-busy="true" className="h-full bg-app" />
+          ) : covered ? (
+            <PrivacyCover field={covered} />
+          ) : (
+            children
+          )}
+        </main>
         {!replay && <MobileBottomNav />}
       </div>
 
@@ -305,6 +313,9 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
         ["watch", "agent", "research"].includes(routeView) && (
           <SelectionBubble key={pathname + "." + sheetId} />
         )}
+      {allowFill && ready && quickFillOpen && (
+        <QuickFillDrawer open={quickFillOpen} onOpenChange={setQuickFillOpen} reviewDay={date.day ?? undefined} />
+      )}
       {planDraft && <QuickPlan />}
       {ready && isWatch && <BetaOnboardingBanner dockRef={setDockHost} index={date.index} />}
       {ready && !hideSymbols && !hideResearch && !historical && effectiveMarketMode === "CN_A" && (

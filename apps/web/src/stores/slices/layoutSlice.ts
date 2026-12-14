@@ -1,3 +1,4 @@
+import { useAuthStore } from "../useAuthStore";
 import { closedPreview } from "@/stores/stockPreview";
 import { distinctQuad, replaceCell } from "../compareSymbols";
 import { changeScene } from "../watchScenes";
@@ -66,6 +67,7 @@ export interface LayoutSlice {
   focusMode: boolean;
   navRailExpanded: boolean;
 
+  quickFillOpen: boolean;
   commandPaletteOpen: boolean;
   shortcutsHelpOpen: boolean;
   settingsModalOpen: boolean;
@@ -113,6 +115,7 @@ export interface LayoutSlice {
   toggleNavRail: () => void;
   setNavRailExpanded: (expanded: boolean) => void;
 
+  setQuickFillOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setShortcutsHelpOpen: (open: boolean) => void;
   setSettingsModalOpen: (open: boolean) => void;
@@ -177,6 +180,7 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   focusMode: false,
   navRailExpanded: false,
 
+  quickFillOpen: false,
   commandPaletteOpen: false,
   shortcutsHelpOpen: false,
   settingsModalOpen: false,
@@ -359,6 +363,14 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   toggleNavRail: () => set((st) => ({ navRailExpanded: !st.navRailExpanded })),
   setNavRailExpanded: (expanded) => set({ navRailExpanded: expanded }),
 
+  setQuickFillOpen: (open) => {
+    if (!open) return set({ quickFillOpen: false });
+    const state = get();
+    if (state.marketMode !== "CN_A" || state.privacyMode || state.hideSymbols || state.hideResearch) return;
+    const { authUser, accessToken } = useAuthStore.getState();
+    if (!authUser || !accessToken) return state.openGuestAuthGate("登录后可随时记录实盘或模拟成交");
+    set({ quickFillOpen: true, stockContextMenu: null });
+  },
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open, stockContextMenu: null }),
   setShortcutsHelpOpen: (open) => set({ shortcutsHelpOpen: open, stockContextMenu: null }),
   setSettingsModalOpen: (open) => set({ settingsModalOpen: open }),

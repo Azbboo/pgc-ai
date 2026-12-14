@@ -30,6 +30,7 @@ def sizing(d: Desk):
     for width, height in [(1440, 900), (1280, 720), (1024, 620), (1240, 600)]:
         page.set_viewport_size({"width": width, "height": height})
         visible()
+    d.btn("更多工具箱").click()
     d.btn("看盘偏好设置").click()
     sizes = []
     for label in ("舒适", "紧凑", "大", "舒适"):
@@ -98,10 +99,11 @@ def tools(d: Desk):
     d.click("趋势研究")
     expect(watch).to_be_focused()
     expect(d.btn("周K")).to_have_attribute("aria-pressed", "true")
-    d.btn("我的").tap()
+    bottom_more = page.locator("[data-mobile-menu]")
+    bottom_more.tap()
     d.btn("偏好设置").tap()
     d.btn("关闭设置弹窗").tap()
-    expect(d.btn("我的")).to_be_focused()
+    expect(bottom_more).to_be_focused()
     d.intact()
 
 
@@ -172,12 +174,25 @@ def linked(d: Desk):
 def keyboard(d: Desk):
     d.register()
     p = d.page
-    for name in ["看盘偏好设置", "查看全部快捷键", "消息中心", "搜索股票或功能", "时光机练盘", "布局"]:
+    for name in ["看盘偏好设置", "快捷键指南 (?)"]:
+        tools = d.btn("更多工具箱")
+        tools.click()
+        d.btn(name).click()
+        expect(d.dialog).to_be_visible()
+        p.keyboard.press("Escape")
+        expect(tools).to_be_focused()
+    for name in ["消息中心", "搜索股票或功能", "时光机练盘", "布局", "速记成交"]:
         trigger = d.btn(name)
         trigger.click()
         expect(d.dialog).to_be_visible()
         p.keyboard.press("Escape")
         expect(trigger).to_be_focused()
+    p.keyboard.press("b")
+    expect(d.dialog.get_by_role("heading", name="速记成交")).to_be_visible()
+    d.btn("模拟组合", d.dialog).click()
+    expect(d.btn("模拟组合", d.dialog)).to_have_attribute("aria-pressed", "true")
+    p.keyboard.press("Escape")
+    expect(d.dialog).not_to_be_visible()
     d.btn("账户与设置").click()
     d.click("看盘偏好设置")
     d.btn("关闭设置弹窗").click()
@@ -224,7 +239,8 @@ def tabs(d: Desk):
     d.register()
     chart = p.locator('section[aria-label="行情图"]')
     d.btn("周K").click()
-    d.btn("新标签").click()
+    d.btn("更多工具箱").click()
+    d.btn("新建工作标签").click()
     query = p.get_by_role("combobox", name="搜索股票或功能")
     query.fill("600411")
     p.get_by_role("option").filter(has_text="星桥乙号").first.wait_for()
@@ -243,6 +259,7 @@ def tabs(d: Desk):
     showing("600411.SH", "日K")
     strip.get_by_title("关闭标签").last.click()
     showing("600410.SH", "周K")
+    d.btn("更多工具箱").click()
     d.btn("恢复上个标签").click()
     showing("600411.SH", "日K")
     d.btn("布局").click()
@@ -254,6 +271,7 @@ def tabs(d: Desk):
     expect(fields.first).to_have_text("+10.09%")
     expect(fields.last).to_have_text("14.07")
 
+    d.btn("更多工具箱").click()
     d.btn("看盘偏好设置").click()
     root = p.locator("html")
     for label, value in [("纯黑夜间", "oled"), ("浅色日间", "daylight"), ("深色夜盘", "midnight")]:

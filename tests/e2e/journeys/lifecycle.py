@@ -69,8 +69,12 @@ def cycles(d: Desk):
     origin = page.evaluate("performance.timeOrigin")
 
     def jump(path):
-        page.locator(f'aside[aria-label="主视图导航栏"] a[href="{path}"]').click()
-        page.wait_for_function("path => location.pathname === path", arg=path)
+        deck = page.locator(".pgc-flight-deck")
+        link = deck.locator(f'nav[aria-label="交易日作战导航"] a[href="{path}"]')
+        if not link.count():
+            link = deck.locator(f'[role="group"] a[href="{path}"]')
+        link.click()
+        page.wait_for_function("path => location.pathname === path", arg=path.split("?")[0])
         page.wait_for_timeout(170)
 
     def check():
@@ -92,7 +96,7 @@ def cycles(d: Desk):
         for control in ["双图对比", "四宫格", "单图", "周K", "分时", "日K"]:
             d.btn(control).click()
             page.wait_for_timeout(110)
-        for path in ["/theme", "/screener", "/agent", "/trade", "/review"]:
+        for path in ["/theme", "/research", "/screener?mode=radar", "/agent", "/review", "/trade", "/review"]:
             jump(path)
         d.btn("美股").click()
         page.wait_for_url("**/us/options*")

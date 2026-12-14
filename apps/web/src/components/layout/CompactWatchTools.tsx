@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowUpRight, Ellipsis, X } from "lucide-react";
+import { ArrowUpRight, X } from "lucide-react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { ResearchShortcuts } from "./WorkspacePreferences";
 import { LayoutPresets } from "./LayoutPresets";
@@ -12,7 +12,7 @@ export function CompactWatchTools() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger className="desk-button pgc-watch-more" aria-label="更多看盘工具">
-        <Ellipsis size={19} aria-hidden />
+        更多
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm" />

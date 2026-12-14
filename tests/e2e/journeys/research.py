@@ -34,7 +34,7 @@ def archive(d: Desk):
     d.see("星桥乙号", page.locator("#palette-results"))
     page.keyboard.press("Enter")
     d.see("星桥乙号")
-    d.btn("个股研究").click()
+    page.locator('nav[aria-label="交易日作战导航"] a[href="/research"]').click()
     expect(page.locator("h1").first).to_have_text("星桥乙号")
     quote = write_note(d)
     page.reload()

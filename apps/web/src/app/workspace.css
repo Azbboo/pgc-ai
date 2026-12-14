@@ -39,50 +39,23 @@
 }
 .pgc-watch > .pgc-surface > aside.bg-panel { background: transparent }
 
-.pgc-tab-tools {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0 8px 8px;
-}
-.pgc-tab-tools:empty { display: none }
-.pgc-tab-tools .desk-button { height: 34px }
-.pgc-tab-tools:not(.is-expanded) .desk-button span { display: none }
-.pgc-tab-tools.is-expanded .desk-button { justify-content: flex-start; padding-inline: 10px; gap: 10px }
-
 .pgc-workbar {
   margin-block: 0;
   background: var(--bg-rail);
   border-bottom: 1px solid var(--line);
 }
-/* Include the rule in the last row without constraining multi-sheet workspaces. */
-.pgc-workbar > :last-child { margin-bottom: -1px }
 [data-style="frosted"] .pgc-workbar {
-  background: var(--header-bg);
+  background-color: var(--header-bg);
   backdrop-filter: var(--panel-blur);
   -webkit-backdrop-filter: var(--panel-blur);
 }
 .pgc-workbar .desk-button { height: 27px }
-.pgc-scene-tabs {
-  background: transparent;
-  border-radius: 0;
-  padding: 0;
-  gap: 2px;
-}
-.pgc-scene-tabs .desk-button {
-  position: relative;
-  height: 30px;
-  border-radius: 4px;
-  padding-inline: 10px;
-}
-.pgc-scene-tabs .desk-button[aria-pressed="true"],
 .pgc-watch [role="tablist"] > [aria-selected="true"] {
   background: transparent;
   color: var(--ink-1);
   font-weight: 600;
   box-shadow: none;
 }
-.pgc-scene-tabs .desk-button[aria-pressed="true"]::after,
 .pgc-watch [role="tablist"] > [aria-selected="true"]::after {
   content: "";
   position: absolute;
@@ -109,12 +82,6 @@
   background: rgb(var(--ink-2-rgb) / 7%);
   color: var(--ink-1);
 }
-@media (max-width: 650px) {
-  .pgc-scene-tabs .desk-button { padding-inline: 7px }
-}
-@media (max-width: 389px) {
-  .pgc-scene-tabs .desk-button svg { display: none }
-}
 [data-style="frosted"] .pgc-exchange,
 [data-style="frosted"] .pgc-exchange::before { border-radius: 18px }
 .pgc-section-row,.pgc-theme-detail { gap: var(--desk-gap) }
@@ -128,14 +95,14 @@
 }
 main[data-workspace="research"] [data-research-pane] { border: 1px solid var(--line) }
 
-@media (min-width: 768px) {
+@media (min-width: 768px) and (max-width: 1023px) {
   main[data-workspace]:not(.pgc-workbar + main):not([data-workspace="watch"],[data-workspace="replay"],[data-workspace^="us_"]) {
     margin-top: var(--desk-gap);
   }
 }
 @media (min-width: 1024px) {
   main[data-workspace]:not([data-workspace="replay"],[data-workspace="watch"]) {
-    padding: 0 var(--desk-gap) var(--desk-gap);
+    padding: var(--desk-gap);
   }
   main[data-workspace] .pgc-workspace-frame {
     border-radius: var(--desk-round);
@@ -194,7 +161,7 @@ main[data-workspace="research"] [data-research-pane] { border: 1px solid var(--l
 .pgc-watch .pgc-turn-chart { display: none }
 @media (orientation: landscape) and (max-width: 1023px) and (max-height: 530px) {
   .pgc-watch .pgc-turn-chart { display: inline-flex; flex: 1 }
-  .pgc-terminal:has([data-wide-chart="true"]) :is(.terminal-topbar,.pgc-workbar,.pgc-mobile-nav,aside[aria-label="主视图导航栏"]) { display: none }
+  .pgc-terminal:has([data-wide-chart="true"]) :is(.terminal-topbar,.pgc-workbar,.pgc-mobile-nav,.pgc-sheets) { display: none }
   .pgc-terminal:has([data-wide-chart="true"]) main[data-workspace="watch"] { padding-bottom: env(safe-area-inset-bottom,0px) }
   .pgc-watch[data-wide-chart="true"] { padding-block: 2px 0 }
   .pgc-watch[data-wide-chart="true"] > [role="group"] { height: 32px; padding-bottom: 0 }
@@ -208,9 +175,6 @@ main[data-workspace="research"] [data-research-pane] { border: 1px solid var(--l
   .pgc-sector-list > aside > div { flex: none; overflow: visible }
 }
 
-.pgc-watch-desktop-tools { display: contents }
-.pgc-watch-scenes > *, .pgc-watch-scenes .desk-button { flex-shrink: 0 }
-.pgc-watch-scenes .desk-button.pgc-watch-more, .pgc-watch-scenes .pgc-short-label { display: none }
 .pgc-watch-sheet { padding-bottom: max(20px,env(safe-area-inset-bottom)) }
 .pgc-watch-sheet > .grid .desk-button {
   min-height: 48px;
@@ -219,23 +183,6 @@ main[data-workspace="research"] [data-research-pane] { border: 1px solid var(--l
   color: var(--ink-1);
   font-size: 14px;
 }
-@media (max-width: 767px) {
-  .pgc-watch-desktop-tools { display: none }
-  .pgc-watch-scenes { height: 44px; gap: 3px; padding-inline: 6px; }
-  .pgc-watch-scenes .pgc-scene-tabs { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)) }
-  .pgc-watch-scenes .desk-button { height: 40px; padding-inline: 5px; min-width: 42px }
-  .pgc-watch-scenes .desk-button.pgc-watch-more { display: inline-flex; }
-}
-@media (max-width: 535px) {
-  .pgc-watch-scenes .pgc-scene-tabs .desk-button svg, .pgc-watch-scenes .pgc-full-label { display: none }
-  .pgc-watch-scenes .pgc-short-label { display: inline }
-  .pgc-watch-scenes .desk-button { font-size: 13px; }
-  .pgc-watch-scenes .replay-entry { gap: 3px }
-}
-@media (max-width: 374px) {
-  .pgc-watch-scenes .desk-button.replay-entry svg { display: none }
-}
-
 @media (max-width: 1023px) and (min-height: 531px), (max-width: 530px) {
   .pgc-watch > [role="group"] { height: 44px }
   .pgc-watch > [role="group"] button { height: 40px; font-size: 13px; border-radius: 10px }

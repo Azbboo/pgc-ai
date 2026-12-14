@@ -23,7 +23,8 @@ const US_VIEW_KEYS = Object.fromEntries(US_NAV_ITEMS.map(({ keyHint, id }) => [k
 /**
  * Global Pro-Trader Keyboard Ergonomics (Raycast Command Flow · Zero Accidental Triggers):
  * - ⌘K / Ctrl+K / / : Open centered Command Palette (游资键盘精灵)
- * - 1~5             : Switch primary views
+ * - 1~9             : Switch views (1~5 for US)
+ * - B, [, ]         : Record a fill, toggle the left or right watch pane
  * - F               : Toggle Focus Chart Mode (hide sidebars)
  * - ?               : Open Keyboard Shortcuts Cheat Sheet
  * - ↑ / ↓           : Flip watchlist stocks when on Watch screen
@@ -53,6 +54,10 @@ export function useGlobalShortcuts() {
 
       // Layered ESC dismissal
       if (e.key === "Escape") {
+        if (store.quickFillOpen) {
+          store.setQuickFillOpen(false);
+          return;
+        }
         if (store.stockContextMenu) {
           store.closeStockContextMenu();
           return;
@@ -96,6 +101,8 @@ export function useGlobalShortcuts() {
       // Ignore global single-key shortcuts when typing or when an overlay modal owns focus
       if (isEditable || e.metaKey || e.ctrlKey || e.altKey) return;
       if (
+        store.quickFillOpen ||
+        store.guestAuthGate ||
         store.commandPaletteOpen ||
         store.shortcutsHelpOpen ||
         store.settingsModalOpen ||
@@ -123,9 +130,18 @@ export function useGlobalShortcuts() {
         store.toggleRightPane();
         return;
       }
-      if (e.key === "[") {
+      if (e.key === "[" && store.activeView === "watch") {
         e.preventDefault();
-        store.toggleNavRail();
+        store.toggleLeftPane();
+        return;
+      }
+      if (
+        e.key.toLowerCase() === "b" && !e.repeat && store.marketMode === "CN_A" &&
+        (store.activeView === "watch" || store.activeView === "theme") &&
+        !store.hideResearch && !store.privacyMode
+      ) {
+        e.preventDefault();
+        store.setQuickFillOpen(true);
         return;
       }
 

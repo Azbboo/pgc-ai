@@ -12,6 +12,7 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
+  Keyboard,
   Layers,
   LogOut,
   Moon,
@@ -69,6 +70,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
   const setCommandPaletteOpen = useTerminalStore((s) => s.setCommandPaletteOpen);
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
+  const setShortcutsHelpOpen = useTerminalStore((s) => s.setShortcutsHelpOpen);
   const setSettingsModalOpen = useTerminalStore((s) => s.setSettingsModalOpen);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
@@ -301,6 +303,19 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                 >
                   <Settings className="h-3.5 w-3.5 text-ink2" />
                   看盘偏好设置
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    menuBoxRef.current?.querySelector("button")?.focus({ preventScroll: true });
+                    setShortcutsHelpOpen(true);
+                  }}
+                  className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left hover:bg-subtle"
+                >
+                  <Keyboard size={14} className="text-ink2" />
+                  快捷键指南 (?)
                 </button>
 
                 <button

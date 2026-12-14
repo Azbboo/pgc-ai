@@ -4,6 +4,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FlightDeckBar } from "../FlightDeckBar";
 import AgentPage from "@/app/(terminal)/agent/page";
 import { BriefingEvidence } from "@/components/agent/BriefingEvidence";
 import { WarRoomPickList } from "@/components/agent/WarRoomPickList";
@@ -18,9 +19,10 @@ import { chartQuoteKey } from "@/lib/klineHelpers";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AgentPickItem } from "@/types/tradingAgent";
 
+const route = vi.hoisted(() => ({ search: "" }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({}),
-  useSearchParams: () => new URLSearchParams("mode=library"),
+  useSearchParams: () => new URLSearchParams(route.search),
 }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 
@@ -28,6 +30,7 @@ const source = (file: string) => readFileSync(resolve(__dirname, "../..", file),
 let client: QueryClient;
 beforeEach(() => {
   vi.stubGlobal("React", React);
+  route.search = "";
   client = new QueryClient();
 });
 afterEach(() => {
@@ -59,12 +62,35 @@ describe("工作区导航与主题", () => {
     expect(css).toContain("overflow-x: auto");
   });
 
-  it("投研工作区以个人档案为分界，当前链接和原有九个入口均保留", () => {
-    const nav = render(<AgentPage />).match(/<nav[^>]*aria-label="投研工作区".*?<\/nav>/)?.[0] ?? "";
-    expect(nav.match(/<a /g)).toHaveLength(9);
-    expect(nav).toMatch(/个股研究<\/a><span class="desk-separator" aria-hidden="true"><\/span><a [^>]*>个人档案/);
+  it("情报简报没有二级导航，个人专项仅保留返回条", () => {
+    const brief = render(<AgentPage />);
+    expect(brief).not.toMatch(/投研工作区|返回情报简报|<nav/);
+    for (const [mode, label] of Object.entries({
+      study: "研究任务", library: "资料库", methods: "个人方法", memory: "记忆与纪律",
+    })) {
+      route.search = "mode=" + mode;
+      const html = render(<AgentPage />);
+      expect(html).not.toContain("投研工作区");
+      expect(html.match(/<a /g)).toHaveLength(1);
+      expect(html).toMatch(/href="\/agent".*返回情报简报/);
+      expect(html).toContain("个人投研库 · " + label);
+    }
+  });
+
+  it("默认四幕与回溯态共用单行导航，单个工作标签不占位", () => {
+    const deck = (day: string | null) => render(
+      <FlightDeckBar date={{ day, index: 0, endReview: vi.fn() }} onOpenQuickFill={vi.fn()} />
+    );
+    const current = deck(null);
+    const nav = current.match(/<nav[^>]*aria-label="交易日作战导航".*?<\/nav>/)?.[0] ?? "";
+    expect(nav.match(/<a /g)).toHaveLength(4);
     expect(nav.match(/aria-current="page"/g)).toHaveLength(1);
-    expect(nav).toMatch(/<a [^>]*aria-current="page"[^>]*after:bg-optic[^>]*href="\/agent\?mode=library">资料库/);
+    expect(nav).toMatch(/08:45.*早盘竞价.*09:30.*盘中看盘.*深研策略.*15:00.*盘后复盘/);
+    expect(current).toContain('aria-label="更多工具箱"');
+    expect(current).toContain("盘中速记成交 (B)");
+    expect(current).not.toMatch(/回溯校准|工作标签/);
+    expect(deck("2026-11-20")).toMatch(/data-historical="true".*回溯校准 · 11-20.*返回今日/);
+    expect(deck("日期待核")).toContain("回溯校准 · 待核");
   });
 
   it("研究主操作和参谋按钮在实色背景上使用主题前景色", () => {

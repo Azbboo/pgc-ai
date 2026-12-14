@@ -1,0 +1,206 @@
+.deck,
+.mobile {
+  --accent: var(--optic);
+  position: relative;
+  z-index: 32;
+  flex: none;
+  align-items: center;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.3;
+  gap: 4px;
+  padding: 0 10px;
+}
+
+.deck { height: 34px; }
+.deck[data-historical="true"],
+.mobile[data-historical="true"] {
+  --accent: var(--gold);
+  border-left: 3px solid var(--gold);
+  background-image: linear-gradient(rgb(var(--gold-rgb) / 7%), rgb(var(--gold-rgb) / 7%));
+}
+
+.track,
+.scenes,
+.layout,
+.history,
+.history button,
+.quick {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.track {
+  position: relative;
+  height: 100%;
+  gap: 1px;
+}
+.track > svg { color: var(--ink-2); opacity: .45; }
+.track > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 clamp(12px, 1.15vw, 22px);
+  position: relative;
+  height: 100%;
+  font-size: 13px;
+  font-weight: 500;
+}
+.track time { font-size: 11px; font-weight: 500; color: var(--ink-2); }
+.track > a:hover,
+.scenes > :hover,
+.toolbox section :is(a, button):hover {
+  color: var(--ink-1);
+  background: rgb(var(--ink-2-rgb) / 7%);
+}
+.track > a[aria-current] { color: var(--ink-1); font-weight: 600; }
+.track > a[aria-current]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  inset-inline: 7px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+}
+.dot {
+  position: absolute;
+  left: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 5px currentColor;
+}
+.dot[data-pulse="true"] { background: var(--gold); color: var(--gold); }
+.beam {
+  position: absolute;
+  pointer-events: none;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(var(--control-rgb) / .46) 60%, var(--optic));
+  transition: width .5s ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dot[data-pulse="true"] { animation: pulse 1.8s ease-in-out infinite; }
+}
+@keyframes pulse {
+  50% { box-shadow: 0 0 0 4px rgb(var(--gold-rgb) / .16), 0 0 8px currentColor; }
+}
+.phase { flex: none; font-size: 11px; margin-inline: 5px; }
+.phase time { margin-right: 6px; }
+.history {
+  gap: 4px;
+  margin-left: 4px;
+  color: color-mix(in srgb, var(--gold), var(--ink-1) 24%);
+  font-size: 11px;
+}
+.history > span {
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgb(var(--gold-rgb) / .12);
+}
+.history button { height: 28px; gap: 3px; padding-inline: 3px; }
+.history button:hover { color: var(--ink-1); }
+.specialist { color: var(--ink-1); margin-inline: 4px; }
+.specialist span { color: var(--ink-2); }
+.scenes { gap: 2px; }
+.scenes > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  height: 25px;
+  padding-inline: 9px;
+}
+.scenes > :is([aria-current], [aria-pressed="true"]) {
+  color: var(--ink-1);
+  background: var(--control-selected);
+  font-weight: 600;
+}
+.deck[data-historical="true"] .scenes > :is([aria-current], [aria-pressed="true"]) {
+  background: rgb(var(--gold-rgb) / .14);
+}
+.short { display: none; }
+.layout { gap: 1px; }
+.quick {
+  gap: 4px;
+  font-weight: 600;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 5px;
+  margin-inline: 4px;
+  transition: color .14s ease, background-color .14s ease;
+}
+
+.toolbox section {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 4px;
+  padding-bottom: 5px;
+}
+.toolbox section + section { border-top: 1px solid var(--line); }
+.toolbox h3 {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 8px 9px 4px;
+}
+.toolbox section :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-1);
+  border-radius: 4px;
+  padding: 8px 9px;
+}
+.toolbox svg { color: var(--ink-2); }
+
+@media (max-width: 1349px) {
+  .deck[data-historical="true"] .scenes .full { display: none; }
+  .deck[data-historical="true"] .scenes .short { display: inline; }
+}
+@media (max-width: 1279px) {
+  .deck { padding-inline: 6px; gap: 2px; }
+  .track > a { padding-inline: 12px 8px; gap: 4px; }
+  .scenes > :is(a, button) { padding-inline: 6px; }
+  .phase { display: none; }
+  .specialist span { display: none; }
+}
+@media (max-width: 1139px) {
+  .scenes .full, .history button span { display: none; }
+  .scenes .short { display: inline; }
+  .track > a { font-size: 12px; }
+  .layout svg, .toolLabel { display: none; }
+}
+@media (max-width: 1019px) {
+  .track time { font-size: 10px; }
+  .deck :global(.desk-separator) { margin-inline: 2px; }
+  .deck :global(.desk-button) { padding-inline: 5px; gap: 3px; }
+  .quick { margin-inline: 0; }
+}
+@media (max-width: 949px) {
+  .track .full, .track > svg, .quick svg { display: none; }
+  .track .short { display: inline; }
+  .track > a { padding-inline: 11px 6px; }
+}
+
+.mobile {
+  height: 44px;
+  font-size: 13px;
+  padding-inline: 5px;
+  gap: 2px;
+}
+.mobile .scenes { flex: 1; }
+.mobile .scenes > button,
+.mobile > button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 4px;
+}
+.mobile .scenes > button { flex: 1; }
+.mobile > button { flex: .25; }

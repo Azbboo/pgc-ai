@@ -23,6 +23,7 @@ export function TradeComposer({
   account,
   book,
   reviewDay,
+  quick,
   side,
   setSide,
   seed,
@@ -38,6 +39,11 @@ export function TradeComposer({
   account: Account;
   book?: string;
   reviewDay?: string;
+  quick?: {
+    scope: string;
+    reference: number | null;
+    context: (selected: Plan | undefined, fillPrice: (price: string) => void) => React.ReactNode;
+  };
   side: Direction;
   setSide: (next: Direction) => void;
   seed?: Stock;
@@ -50,8 +56,9 @@ export function TradeComposer({
   hidden: boolean;
   onDone: () => void;
 }) {
-  const draft = ["cn-fill", account, book, seed?.symbol ?? "", initialPlan, side].join("/");
-  const [at, setAt] = useSheetField(draft + "/at", "");
+  const draft = [quick?.scope ?? "cn-fill", account, book, seed?.symbol ?? "", initialPlan, side].join("/");
+  const [initialTime] = useState(() => quick ? tradeTime() : "");
+  const [at, setAt] = useSheetField(draft + "/at", initialTime);
   const [price, setPrice] = useSheetField(draft + "/price", "");
   const [quantity, setQuantity] = useSheetField(draft + "/quantity", "");
   const [fee, setFee] = useSheetField(draft + "/fee", "");
@@ -131,23 +138,25 @@ export function TradeComposer({
         void submit();
       }}
     >
-      <div className="flex items-center justify-between border-b border-hairline pb-2.5">
-        <h2
-          ref={checkTitle}
-          tabIndex={-1}
-          className="flex items-center gap-2 text-sm font-semibold outline-none"
-        >
-          <ReceiptText className="text-[rgb(var(--book-color))]" size={16} />
-          {confirming ? "核对成交" : "记一笔"}
-        </h2>
-        <span
-          className={`rounded-[4px] border px-1.5 py-0.5 text-[11px] font-medium ${
-            account === "paper" ? "border-gold/40 bg-gold/10 text-gold" : "border-optic/35 bg-optic/10 text-optic"
-          }`}
-        >
-          {labels[account]}
-        </span>
-      </div>
+      {quick && !confirming ? quick.context(selected, setPrice) : (
+        <div className="flex items-center justify-between border-b border-hairline pb-2.5">
+          <h2
+            ref={checkTitle}
+            tabIndex={-1}
+            className="flex items-center gap-2 text-sm font-semibold outline-none"
+          >
+            <ReceiptText className="text-[rgb(var(--book-color))]" size={16} />
+            {confirming ? "核对成交" : "记一笔"}
+          </h2>
+          <span
+            className={`rounded-[4px] border px-1.5 py-0.5 text-[11px] font-medium ${
+              account === "paper" ? "border-gold/40 bg-gold/10 text-gold" : "border-optic/35 bg-optic/10 text-optic"
+            }`}
+          >
+            {labels[account]}
+          </span>
+        </div>
+      )}
       {hidden ? (
         <p className="py-6 text-center text-ink2">已隐藏账户信息，关闭隐私模式后可记账。</p>
       ) : (
@@ -245,7 +254,7 @@ export function TradeComposer({
                       inputMode="decimal"
                       value={price}
                       onChange={(e) => setPrice(e.target.value)}
-                      placeholder="手动输入"
+                      placeholder={quick?.reference ? "参考 " + quick.reference : "手动输入"}
                     />
                   </label>
                   <label className={css.field}>
