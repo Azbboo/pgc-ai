@@ -53,7 +53,7 @@ describe("光学准星与三阶跃升", () => {
     expect(response.headers.get("size")).toBe(size + "x" + size);
     const html = await response.text();
     expectGeometry(html);
-    expect(html).toContain("background-color:#06080D");
+    expect(html).toContain("background-color:#08090c");
     expect(html).toMatch(/<svg width="(\d+)" height="\1"/);
     expect(html).toContain('gradientUnits="userSpaceOnUse"');
   });

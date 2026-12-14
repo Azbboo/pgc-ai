@@ -7,15 +7,15 @@ describe("getThemeColors", () => {
   });
 
   it.each([
-    ["midnight", "#0e121a", "#06080d", "#0e121a", "#151b26", "#eef2f8", "#8c9bb3"],
-    ["oled", "#050609", "#000000", "#07080c", "#11131a", "#eef2f8", "#8d9ab0"],
-    ["daylight", "#ffffff", "#eef1f5", "#ffffff", "#f1f4f9", "#0f172a", "#52627a"],
+    ["midnight", "#12161d", "#08090c", "#12161d", "#1a1f29", "#f2f4f8", "#909bad"],
+    ["oled", "#08090c", "#000000", "#08090c", "#12151c", "#f2f4f8", "#909bad"],
+    ["daylight", "#ffffff", "#f4f5f7", "#ffffff", "#eef0f4", "#111827", "#5a6372"],
   ] as const)("无页面样式时使用 %s 对应的画布与面板色", (theme, chartBg, bgApp, panelBg, subtleBg, ink1, ink2) => {
     const palette = getThemeColors(theme);
     expect(palette).toMatchObject({ chartBg, bgApp, panelBg, subtleBg, ink1, ink2 });
-    expect(palette.optic).toBe(theme === "daylight" ? "#0284c7" : "#38bdf8");
+    expect(palette.optic).toBe(theme === "daylight" ? "#0f4c81" : "#38bdf8");
     expect(palette.opticRgba(0.4)).toBe(
-      theme === "daylight" ? "rgba(2, 132, 199, 0.4)" : "rgba(56, 189, 248, 0.4)"
+      theme === "daylight" ? "rgba(15, 76, 129, 0.4)" : "rgba(56, 189, 248, 0.4)"
     );
   });
 
@@ -38,7 +38,7 @@ describe("getThemeColors", () => {
     expect(palette.goldRgba(0.5)).toBe("rgba(217, 154, 51, 0.5)");
     vars["--optic-rgb"] = "18 ? 86";
     expect(getThemeColors().opticRgba(0.5)).toBe("rgba(56, 189, 248, 0.5)");
-    expect(getThemeColors("oled").chartBg).toBe("#050609");
+    expect(getThemeColors("oled").chartBg).toBe("#08090c");
   });
 
   it("returns red-up / green-down defaults for midnight and daylight", () => {

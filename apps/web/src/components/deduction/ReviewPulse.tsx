@@ -58,7 +58,7 @@ export function ReviewPulse({
   const mood = h.temperature == null ? "情绪待补" : h.stage_label + "期";
   return (
     <section className={css.pulse} aria-label="当日市场情绪">
-      <div className={css.digest}>
+      <div data-mood={h.stage_key} className={"panel-card " + css.digest}>
         <header className={css.heading}>
           <h2>{mood}</h2>
           {h.temperature != null && (
@@ -103,9 +103,9 @@ export function ReviewPulse({
           </div>
         </dl>
         {!!h.tomorrow_expectation && (
-          <p className={css.clue}>
+          <p className={css.clue} title={h.tomorrow_expectation}>
             <ArrowRight size={14} />
-            次日观察　{h.tomorrow_expectation}
+            <strong>次日观察</strong><span className="truncate">{h.tomorrow_expectation}</span>
           </p>
         )}
         <details className={css.detail}>
@@ -124,6 +124,7 @@ export function ReviewPulse({
             </span>
           </summary>
           <p>{h.one_liner}</p>
+          {h.tomorrow_expectation && <p>次日观察　{h.tomorrow_expectation}</p>}
           <p>{p.coverage_note}</p>
           <p>
             炸板率 {reviewMetric(p.break_rate_pct, 0, "%")}　昨日涨停样本{" "}

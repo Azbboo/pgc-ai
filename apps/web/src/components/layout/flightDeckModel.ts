@@ -26,6 +26,7 @@ const personal = [
   { mode: "methods", label: "个人方法" },
   { mode: "memory", label: "记忆与纪律" },
 ];
+const clips = { label: "观点剪藏", href: "/review?tab=clips" };
 const circle = { label: "圈内分享", href: "/research?tab=circle" };
 
 export const TOOLBOX_GROUPS = [
@@ -37,7 +38,7 @@ export const TOOLBOX_GROUPS = [
   },
   {
     title: "个人投研库",
-    items: [...personal.map(({ mode, label }) => ({ label, href: "/agent?mode=" + mode })), { label: "个股研究", href: "/research" }, circle],
+    items: [...personal.map(({ mode, label }) => ({ label, href: "/agent?mode=" + mode })), { label: "个股研究", href: "/research" }, circle, clips],
   },
 ];
 
@@ -48,6 +49,7 @@ export function toolHref(path: string, symbol: string | null) {
 export function resolveCnAct(view: WorkstationView, search = ""): CnLocation {
   const params = new URLSearchParams(search);
   if (view === "screener" && params.get("mode") === "auction") return { act: "auction" };
+  if (view === "review" && params.get("tab") === "clips") return { act: "review", specialistLabel: clips.label };
   if (view === "review" || view === "trade") return { act: "review" };
   if (view === "echelon" || view === "atlas" || view === "replay")
     return { act: "watch", specialistLabel: VIEW_LABELS[view] };

@@ -42,9 +42,9 @@ def shared_plan(d: Desk):
         d.go("/screener?pool=check")
 
     def watch():
-        d.go("/review")
-        d.click("账本与剪藏")
-        p.get_by_text("核心计划", exact=False).first.click()
+        d.go("/review?tab=ledger")
+        p.get_by_text("查看旧版五格计划与行为记录（兼容入口）", exact=True).click()
+        p.get_by_role("button", name=re.compile("核心计划")).click()
 
     pool()
     d.btn("制定预案").click()

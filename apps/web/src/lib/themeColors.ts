@@ -68,16 +68,16 @@ const RED_DAYLIGHT = {
 // Match tokens.css when rendering without a DOM or switching themes before the DOM updates.
 const SURFACES = {
   midnight: {
-    chartBg: "#0e121a", bgApp: "#06080d", panelBg: "#0e121a", subtleBg: "#151b26",
-    ink1: "#eef2f8", ink2: "#8c9bb3",
+    chartBg: "#12161d", bgApp: "#08090c", panelBg: "#12161d", subtleBg: "#1a1f29",
+    ink1: "#f2f4f8", ink2: "#909bad",
   },
   oled: {
-    chartBg: "#050609", bgApp: "#000000", panelBg: "#07080c", subtleBg: "#11131a",
-    ink1: "#eef2f8", ink2: "#8d9ab0",
+    chartBg: "#08090c", bgApp: "#000000", panelBg: "#08090c", subtleBg: "#12151c",
+    ink1: "#f2f4f8", ink2: "#909bad",
   },
   daylight: {
-    chartBg: "#ffffff", bgApp: "#eef1f5", panelBg: "#ffffff", subtleBg: "#f1f4f9",
-    ink1: "#0f172a", ink2: "#52627a",
+    chartBg: "#ffffff", bgApp: "#f4f5f7", panelBg: "#ffffff", subtleBg: "#eef0f4",
+    ink1: "#111827", ink2: "#5a6372",
   },
 };
 
@@ -126,7 +126,7 @@ export function getThemeColors(
   const upRgb = rgbTripletToComma(readCssVar(styles, "--up-rgb", fallbackUpRgb), fallbackUpRgb);
   const downRgb = rgbTripletToComma(readCssVar(styles, "--down-rgb", fallbackDownRgb), fallbackDownRgb);
   const gold = readCssVar(styles, "--gold", isLight ? "#b45309" : "#f59e0b");
-  const optic = readCssVar(styles, "--optic", isLight ? "#0284c7" : "#38bdf8");
+  const optic = readCssVar(styles, "--optic", isLight ? "#0f4c81" : "#38bdf8");
   const purple = readCssVar(styles, "--purple", isLight ? "#9333ea" : "#c084fc");
   const fallback = SURFACES[opticTheme] ?? SURFACES.midnight;
   const chartBg = readCssVar(styles, "--chart-bg", fallback.chartBg);
@@ -138,10 +138,11 @@ export function getThemeColors(
 
   const fallbackGoldRgb = isLight ? "180, 83, 9" : "245, 158, 11";
   const goldRgb = rgbTripletToComma(readCssVar(styles, "--gold-rgb", fallbackGoldRgb), fallbackGoldRgb);
-  const fallbackOpticRgb = isLight ? "2, 132, 199" : "56, 189, 248";
+  const fallbackOpticRgb = isLight ? "15, 76, 129" : "56, 189, 248";
   const opticRgb = rgbTripletToComma(readCssVar(styles, "--optic-rgb", fallbackOpticRgb), fallbackOpticRgb);
   const purpleRgb = isLight ? "147, 51, 234" : "192, 132, 252";
 
+  const darkPanel = opticTheme === "oled" ? "8, 9, 12" : "18, 22, 29";
   return {
     isLight,
     opticTheme,
@@ -158,8 +159,8 @@ export function getThemeColors(
     goldLight: isLight ? "#fbbf24" : "#fde68a",
     goldDeep: isLight ? "#92400e" : "#b45309",
     optic,
-    opticLight: isLight ? "#38bdf8" : "#93e2ff",
-    opticDeep: isLight ? "#075985" : "#0369a1",
+    opticLight: isLight ? "#2563eb" : "#93e2ff",
+    opticDeep: isLight ? "#0a365c" : "#0369a1",
     purple,
     bgApp,
     chartBg,
@@ -167,15 +168,15 @@ export function getThemeColors(
     subtleBg,
     ink1,
     ink2,
-    grid: isLight ? "rgba(15, 23, 42, 0.06)" : "rgba(148, 163, 184, 0.085)",
-    zeroLine: isLight ? "rgba(15, 23, 42, 0.22)" : "rgba(148, 163, 184, 0.28)",
+    grid: isLight ? "rgba(17, 24, 39, 0.065)" : "rgba(212, 222, 238, 0.075)",
+    zeroLine: isLight ? "rgba(17, 24, 39, 0.22)" : "rgba(212, 222, 238, 0.28)",
     axisText: ink2,
-    crosshair: isLight ? "rgba(15, 23, 42, 0.34)" : "rgba(226, 232, 240, 0.38)",
-    frameStroke: isLight ? "rgba(15, 23, 42, 0.1)" : "rgba(148, 163, 184, 0.14)",
-    pillBg: isLight ? "rgba(255, 255, 255, 0.92)" : "rgba(12, 18, 30, 0.88)",
-    pillStroke: isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(148, 163, 184, 0.22)",
-    tooltipBg: isLight ? "rgba(255, 255, 255, 0.96)" : "rgba(9, 13, 22, 0.95)",
-    tooltipBorder: isLight ? "rgba(15, 23, 42, 0.14)" : "rgba(148, 163, 184, 0.24)",
+    crosshair: isLight ? "rgba(17, 24, 39, 0.34)" : "rgba(212, 222, 238, 0.38)",
+    frameStroke: isLight ? "rgba(17, 24, 39, 0.1)" : "rgba(212, 222, 238, 0.14)",
+    pillBg: isLight ? "rgba(255, 255, 255, 0.92)" : `rgba(${darkPanel}, 0.9)`,
+    pillStroke: isLight ? "rgba(17, 24, 39, 0.12)" : "rgba(212, 222, 238, 0.22)",
+    tooltipBg: isLight ? "rgba(255, 255, 255, 0.96)" : `rgba(${darkPanel}, 0.95)`,
+    tooltipBorder: isLight ? "rgba(17, 24, 39, 0.16)" : "rgba(212, 222, 238, 0.18)",
     tooltipText: ink1,
     tooltipBody: isLight ? "#334155" : "#cbd5e1",
     upRgba: (alpha: number) => `rgba(${upRgb}, ${alpha})`,

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { History } from "lucide-react";
 import { replayHref } from "@/components/replay/model";
-import { fmtPct } from "@/lib/formatters";
+import { fmtPct, safeDiv } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { HotmoneyReviewPayload } from "@/types/terminal";
 
@@ -15,7 +15,7 @@ export function IndustrySample({
   onSelect: (symbol: string, queue: QuickViewQueueContext) => void;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="divide-y divide-hairline">
       <p className="mb-3 text-[11px] leading-5 text-ink2">
         当日题材记录不足，按现行行业分类回看。仅统计有 5 家以上有效行情的行业，按等权涨幅排序。
       </p>
@@ -31,7 +31,7 @@ export function IndustrySample({
         return (
           <div
             key={row.name}
-            className="grid items-center gap-x-5 gap-y-2 rounded-2xl bg-subtle/45 px-4 py-3 sm:grid-cols-[minmax(130px,1fr)_2fr_auto]"
+            className="grid items-center gap-x-5 gap-y-2 py-3 sm:grid-cols-[minmax(130px,1fr)_2fr_auto]"
           >
             <div className="flex items-center justify-between gap-2 text-xs">
               <strong>{row.name}</strong>
@@ -47,7 +47,7 @@ export function IndustrySample({
               <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-ink2/15" aria-hidden>
                 <span
                   className="rounded-full bg-up/70"
-                  style={{ width: (100 * row.rise) / row.total + "%" }}
+                  style={{ width: safeDiv(100 * row.rise, row.total) + "%" }}
                 />
               </div>
               <span className="font-mono-num text-ink2">
@@ -75,6 +75,7 @@ export function IndustrySample({
                 <button
                   key={s.symbol}
                   type="button"
+                  data-preview-symbol={s.symbol} data-stock-name={s.name}
                   onClick={() => onSelect(s.symbol, queue)}
                   className="flex items-center gap-1 py-1 hover:text-optic"
                 >

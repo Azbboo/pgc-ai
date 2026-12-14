@@ -24,17 +24,17 @@ export const defaults: Settings = {
 export const goals = { rise: "收涨", three: "涨幅 ≥ 3%", five: "涨幅 ≥ 5%" };
 export const groups = {
   selected: "全部入选",
-  hit: "命中",
+  hit: "达标",
   below: "未达标",
-  missing: "缺行情",
+  missing: "缺档",
   missed: "漏选对照",
 };
 export const resultLabel = {
   new: "当日入选",
-  hit: "命中",
+  hit: "达标",
   below: "未达标",
-  missing: "缺行情",
-  missed: "未选达标",
+  missing: "缺档",
+  missed: "漏选对照",
 };
 
 export function adjust(s: Settings, patch: Partial<Settings>): Settings {
@@ -86,4 +86,13 @@ export function policy(m: ApiSignalSource) {
   if (m.paused) return "暂停进核心";
   if (m.reduced) return "排序降权";
   return "";
+}
+
+export function changeTone(n?: number | null) {
+  return !n || !Number.isFinite(n) ? "text-ink1" : n > 0 ? "text-up" : "text-down";
+}
+
+export function spread(value?: number | null, comparison?: number | null) {
+  if (value == null || comparison == null || !Number.isFinite(value - comparison)) return null;
+  return value - comparison;
 }

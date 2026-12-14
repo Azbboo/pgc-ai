@@ -17,7 +17,7 @@ export function ReviewDayFillsCard({ tradeDate }: { tradeDate: string }) {
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideResearch || s.hideSymbols);
   if (hidden) return null;
   if (!owner || !token) return (
-    <div className="flex items-center justify-between gap-3 rounded-[var(--desk-round)] border border-hairline bg-panel px-4 py-2 text-xs text-ink2">
+    <div className="panel-card flex items-center justify-between gap-3 px-4 py-3 text-xs text-ink2">
       {guestHint}
       <button type="button" className="desk-button shrink-0 !text-optic" onClick={() => useTerminalStore.getState().openGuestAuthGate(guestHint)}>
         登录
@@ -61,8 +61,8 @@ function MemberDayFills({ tradeDate, owner, token }: { tradeDate: string; owner:
     });
   }
   return (
-    <section aria-label="当日成交与计划执行" className="rounded-[var(--desk-round)] border border-hairline bg-panel p-4 text-xs text-ink2">
-      <header className="flex flex-wrap items-center gap-2">
+    <section aria-label="当日成交与计划执行" className="panel-card min-w-0 break-words px-3 pb-3 text-xs text-ink2">
+      <header className="flex min-h-9 flex-wrap items-center gap-x-2 border-b border-hairline">
         <h3 className="mr-auto text-sm font-bold text-ink1">当日实盘执行速览 · <time>{tradeDate}</time></h3>
         <button type="button" className="desk-button gap-1 !text-optic" onClick={() => useTerminalStore.getState().setQuickFillOpen(true)}>
           <Plus size={13} />速记补录
@@ -80,14 +80,14 @@ function MemberDayFills({ tradeDate, owner, token }: { tradeDate: string; owner:
           <p className="mt-3 leading-5"><time>{tradeDate}</time> 暂无已记录实盘成交 · 可点右上「速记补录」录入或保持空仓纪律</p>
         ) : (
           <>
-            <dl className="my-3 grid grid-cols-2 gap-2 rounded-md bg-subtle px-3 py-2 md:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-2 border-b border-hairline py-2 sm:grid-cols-4">
               {metrics.map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
                   <dd className="font-mono-num mt-1 text-sm font-semibold tabular-nums text-ink1">
                     {value}
                     {label === "关联计划" && unplanned > 0 && (
-                      <span className="ml-2 text-[11px] text-gold">计划外 {unplanned}</span>
+                      <span className="block text-[11px] text-gold">计划外 {unplanned}</span>
                     )}
                   </dd>
                 </div>

@@ -18,7 +18,7 @@ async function verifiedDraft(symbol: string, day: string) {
   return buildAnchorTactical(data.quote.price);
 }
 
-export function useRankingTactical(day: string, historical: boolean, view: "review" | "echelon") {
+export function useRankingTactical(day: string, historical: boolean, view: "review" | "echelon", sourceLabel?: string) {
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const mode = useTerminalStore((s) => view === "echelon" ? s.echelonMode : null);
   const [pendingSymbol, setPending] = useState<string>();
@@ -26,7 +26,7 @@ export function useRankingTactical(day: string, historical: boolean, view: "revi
   useEffect(() => {
     setPending(undefined);
     return () => { request.current = null; };
-  }, [day, historical, hidden, mode, view]);
+  }, [day, historical, hidden, mode, view, sourceLabel]);
 
   const launch = async (symbol: string) => {
     const id = Symbol(symbol);
@@ -45,7 +45,9 @@ export function useRankingTactical(day: string, historical: boolean, view: "revi
       state.pushToast({ title: "暂时无法核对当日价格，请稍后重试", tone: "warn" });
       return;
     }
-    state.openTacticalSeed({ symbol, sourceLabel: view === "review" ? "龙虎榜推演" : "梯队推演", ...levels, navigate: true });
+    state.openTacticalSeed({
+      symbol, sourceLabel: sourceLabel ?? (view === "review" ? "龙虎榜推演" : "梯队推演"), ...levels, navigate: true,
+    });
   };
 
   return { pendingSymbol, onTactical: hidden || historical || !day ? undefined : launch };

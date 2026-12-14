@@ -60,6 +60,10 @@
   backdrop-filter: var(--panel-blur);
   -webkit-backdrop-filter: var(--panel-blur);
 }
+.pgc-surface, .pgc-workbar {
+  transition: border-color 120ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+.pgc-surface:focus-within, .pgc-workbar:focus-within { border-color: var(--line-strong) }
 .pgc-workbar .desk-button { height: 27px }
 .pgc-watch [role="tablist"] > [aria-selected="true"] {
   background: transparent;
@@ -105,13 +109,13 @@
   border-radius: 0;
 }
 /* Preserve the direction palette on bars. Lift small labels off tinted rows. */
-:is([data-hotmoney-desk], [data-research-quote], [data-us-copilot]) .text-up {
+:is([data-workspace="review"], [data-research-quote], [data-us-copilot]) .text-up {
   color: color-mix(in srgb, var(--up) var(--direction-tone), var(--ink-1));
 }
-:is([data-hotmoney-desk], [data-research-quote], [data-us-copilot]) .text-down {
+:is([data-workspace="review"], [data-research-quote], [data-us-copilot]) .text-down {
   color: color-mix(in srgb, var(--down) var(--direction-tone), var(--ink-1));
 }
-[data-hotmoney-desk] span.text-gold, [data-hotmoney-desk] p.text-gold {
+[data-workspace="review"] .text-gold {
   color: color-mix(in srgb, var(--gold) var(--control-tone), var(--ink-1));
 }
 [data-hotmoney-desk] div.text-optic,

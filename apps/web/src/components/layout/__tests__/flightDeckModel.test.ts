@@ -76,16 +76,22 @@ describe("时间轨路由", () => {
     expect(TOOLBOX_GROUPS.find((g) => g.title === "个人投研库")?.items)
       .toContainEqual({ label: "个股研究", href: "/research" });
   });
+  it("观点剪藏归入个人投研库，旧账本地址仍属复盘", () => {
+    expect(TOOLBOX_GROUPS.find((g) => g.title === "个人投研库")?.items)
+      .toContainEqual({ label: "观点剪藏", href: "/review?tab=clips" });
+    expect(resolveCnAct("review", "?tab=clips")).toEqual({ act: "review", specialistLabel: "观点剪藏" });
+    expect(resolveCnAct("review", "?tab=ledger")).toEqual({ act: "review" });
+  });
   it("专项页面有明确归属，遮挡时回放链接不传股票", () => {
     const entries = TOOLBOX_GROUPS.flatMap((group) => group.items);
     expect(entries.map(({ href }) => href)).toEqual([
       "/echelon", "/atlas", "/replay", "/agent?mode=study", "/agent?mode=library",
-      "/agent?mode=methods", "/agent?mode=memory", "/research", "/research?tab=circle",
+      "/agent?mode=methods", "/agent?mode=memory", "/research", "/research?tab=circle", "/review?tab=clips",
     ]);
     for (const [index, item] of entries.entries()) {
       const [path, search] = item.href.split("?");
       expect(resolveCnAct(pathToView(path), search)).toEqual({
-        act: index < 3 ? "watch" : "research", specialistLabel: item.label,
+        act: index < 3 ? "watch" : path === "/review" ? "review" : "research", specialistLabel: item.label,
       });
     }
     expect(toolHref("/replay", "600410.SH")).toBe("/replay?focus=600410.SH");

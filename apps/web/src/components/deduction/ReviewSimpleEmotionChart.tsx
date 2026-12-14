@@ -159,7 +159,7 @@ export function ReviewSimpleEmotionChart({ cycle15d: rows, selectedIso, onSelect
             position: "right",
             beginAtZero: true,
             bounds: "data",
-            grid: { color: (ctx) => (ctx.tick.value === 0 ? pal.opticRgba(0.16) : "transparent") },
+            grid: { color: (ctx) => (ctx.tick.value === 0 ? pal.zeroLine : pal.grid) },
             border: { display: false },
             ticks: {
               color: pal.axisText,
@@ -178,7 +178,7 @@ export function ReviewSimpleEmotionChart({ cycle15d: rows, selectedIso, onSelect
   }, [rows, selectedIso, theme, scheme, mode]);
 
   return (
-    <div className={css.series}>
+    <div className={"panel-card " + css.series}>
       <div className={css.seriesHead}>
         <div role="group" aria-label="复盘图指标">
           {(Object.keys(modes) as ReviewMode[]).map((key) => (
@@ -189,12 +189,13 @@ export function ReviewSimpleEmotionChart({ cycle15d: rows, selectedIso, onSelect
         </div>
         {count > 0 && (
           <label className={css.dates}>
-            对照日期
+            <time>{selectedIso}</time>
             <select
               aria-label="从趋势图选择复盘日期"
               value={selectedIso}
               onChange={(e) => onSelectDate(e.target.value)}
             >
+              {!rows.some((r) => r.iso === selectedIso) && <option value={selectedIso}>{selectedIso}</option>}
               {reviewDescription(rows, mode).map((text, i) => (
                 <option value={rows[i].iso} key={rows[i].iso}>
                   {text}

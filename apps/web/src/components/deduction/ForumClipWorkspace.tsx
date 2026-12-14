@@ -71,9 +71,14 @@ export function ForumClipWorkspace(props: Props) {
   if (hidden) return <p className="p-4 text-xs text-ink2">剪报已遮挡</p>;
   if (!owner)
     return (
-      <button className="desk-button" onClick={() => gate("登录后可保存剪报和核对作者记录")}>
-        登录使用我的剪报
-      </button>
+      <section className="panel-card mx-auto mt-[12vh] max-w-md px-6 py-8 text-center text-xs">
+        <ClipboardPaste className="mx-auto text-optic" size={24} />
+        <h3 className="mt-3 text-base font-semibold">保存复盘观点，追踪作者表现</h3>
+        <p className="my-4 leading-5 text-ink2">粘贴文字或截图，按发帖日期核对提及的股票与后续涨跌。</p>
+        <button className="rounded-md bg-optic px-5 py-2 font-semibold" onClick={() => gate("登录后可保存剪报和核对作者记录")}>
+          登录使用我的剪报
+        </button>
+      </section>
     );
   return <PrivateClips key={owner} {...props} />;
 }
@@ -185,8 +190,8 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
         description: res.crowding_warning || res.ai_summary.slice(0, 60),
         tone: res.crowding_warning ? "warn" : "success",
       });
-    } catch (err) {
-      pushToast({ title: "复盘拆解失败", description: String(err), tone: "danger" });
+    } catch {
+      pushToast({ title: "复盘拆解失败，请检查内容后重试", tone: "danger" });
     } finally {
       setParsing(false);
     }
@@ -215,17 +220,16 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
   };
 
   return (
-    <div className="space-y-3 text-xs">
+    <div className="min-w-0 space-y-3 p-2 text-xs md:p-3">
       {failed && (
         <button className="desk-button" onClick={loadClipsAndAuthors}>
           未能读取剪报，重试
         </button>
       )}
-      {/* Sub-tab Switcher (2 clean tabs; duplicate LHB removed) */}
-      <div className="grid grid-cols-2 gap-1 panel-card p-1 text-[11px]">
+      <div className="flex gap-1 border-b border-hairline pb-2 [&>button]:px-4">
         <button
           type="button"
-          onClick={() => setSubTab("clip")}
+          aria-pressed={subTab === "clip"} onClick={() => setSubTab("clip")}
           className={`flex items-center justify-center gap-1 rounded py-1.5 font-semibold transition-colors ${
             subTab === "clip" ? "bg-optic/15 text-optic" : "text-ink2 hover:text-ink1"
           }`}
@@ -235,9 +239,9 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
         </button>
         <button
           type="button"
-          onClick={() => setSubTab("authors")}
+          aria-pressed={subTab === "authors"} onClick={() => setSubTab("authors")}
           className={`flex items-center justify-center gap-1 rounded py-1.5 font-semibold transition-colors ${
-            subTab === "authors" ? "bg-up/15 text-up" : "text-ink2 hover:text-ink1"
+            subTab === "authors" ? "bg-optic/15 text-optic" : "text-ink2 hover:text-ink1"
           }`}
         >
           <Award className="h-3.5 w-3.5" />
@@ -245,18 +249,17 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
         </button>
       </div>
 
-      {/* SUB-TAB 1: Clip Input & Verified Archive */}
       {subTab === "clip" && (
-        <div className="space-y-3">
-          <form onSubmit={handleParseSubmit} onPaste={handlePaste} className="space-y-2 panel-card p-3">
+        <div className="grid items-start gap-3 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
+          <form onSubmit={handleParseSubmit} onPaste={handlePaste} className="panel-card min-w-0 space-y-3 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1">
                 {PLATFORMS.map((p) => (
                   <button
                     key={p}
                     type="button"
-                    onClick={() => setPlatform(p)}
-                    className={`rounded px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                    aria-pressed={platform === p} onClick={() => setPlatform(p)}
+                    className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
                       platform === p ? "bg-optic/20 font-semibold text-optic" : "bg-subtle text-ink2 hover:text-ink1"
                     }`}
                   >
@@ -267,11 +270,11 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
 
               <input
                 type="text"
-                maxLength={64}
+                aria-label="博主名" maxLength={64}
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
                 placeholder="博主名（用于追踪准度）"
-                className="w-36 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 placeholder:text-ink2/70 focus:border-optic focus:outline-none"
+                className="w-36 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
               />
             </div>
 
@@ -286,12 +289,12 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
               />
             </label>
             <textarea
-              maxLength={12000}
+              aria-label="复盘原文或截图" maxLength={12000}
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
-              rows={4}
+              rows={8}
               placeholder="粘贴原文或截图。按发帖日期核对个股行情、人气和龙虎榜。"
-              className="w-full resize-none rounded-md border border-hairline bg-subtle px-2.5 py-2 text-[11.5px] leading-relaxed text-ink1 placeholder:text-ink2/70 focus:border-optic focus:outline-none"
+              className="w-full resize-none rounded-md border border-hairline bg-subtle px-2.5 py-2 text-[11.5px] leading-relaxed text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
             />
 
             <label className="flex items-center gap-1.5 text-[11px] text-ink2">
@@ -320,7 +323,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <input
                   ref={fileInputRef}
@@ -337,7 +340,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                   <ImagePlus className="h-3 w-3 text-optic" />
                   上传/粘贴截图
                 </button>
-                <span className="text-[10px] text-ink2">支持 Ctrl+V 识图</span>
+                <span className="hidden text-[11px] text-ink2 xl:inline">支持 Ctrl+V 识图</span>
               </div>
 
               <button
@@ -351,15 +354,15 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
             </div>
           </form>
 
-          {/* Clipped Archive List */}
-          <div className="space-y-2">
+          <div className="panel-card min-w-0 divide-y divide-hairline break-words">
+            <h3 className="px-4 py-3 font-semibold">最近剪藏</h3>
             {clips.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-hairline bg-panel/60 p-6 text-center text-[11px] text-ink2">
+              <div className="px-5 py-14 text-center leading-5 text-ink2">
                 保存第一篇剪报后，可在这里核对原文观点和后续涨跌。
               </div>
             ) : (
               clips.map((c) => (
-                <div key={c.clip_id} className="space-y-2 panel-card p-2.5">
+                <div key={c.clip_id} className="space-y-2 p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -407,14 +410,14 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                   )}
 
                   {c.mentions.length > 0 && (
-                    <div className="space-y-1.5 pt-0.5">
+                    <div className="divide-y divide-hairline border-t border-hairline">
                       {c.mentions.map((m) => (
                         <div
                           key={m.mention_id}
-                          className="rounded border border-hairline/80 bg-subtle/60 p-2 text-[10.5px]"
+                          className="py-2 text-[11px]"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 data-preview-symbol={m.symbol}

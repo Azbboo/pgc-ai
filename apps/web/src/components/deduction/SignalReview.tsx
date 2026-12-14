@@ -1,19 +1,22 @@
 "use client";
 
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ApiSignalReview } from "@pgc-ai/api-contract";
-import { CalendarSearch, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { CalendarSearch, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useSheetField } from "@/hooks/useSheetField";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { request } from "@/lib/httpClient";
-import { Measurement, SignalLine } from "./SignalDetails";
-import { adjust, defaults, goals, policy, signalURL, size, type Settings } from "./signalModel";
+import { fmtPct, safeNum } from "@/lib/formatters";
+import { Measurement, Verdict } from "./SignalDetails";
+import { SignalInspector, type SignalActions } from "./SignalInspector";
+import { adjust, changeTone, defaults, goals, policy, signalURL, size, type Settings } from "./signalModel";
 import css from "./SignalReview.module.css";
 
 type Change = (patch: Partial<Settings>) => void;
-type Props = { day: string; selectDay: (iso: string) => void };
+type Props = SignalActions & { day: string; selectDay: (iso: string) => void };
 
 function Message({
   data,
@@ -63,53 +66,106 @@ function Sources({ data, active, change }: { data: ApiSignalReview; active: stri
   const list = data.strategies ?? [];
   if (!list.length && !active) return null;
   return (
+    <div role="group" aria-label="按策略筛选" className={css.sources}>
+      <button aria-pressed={!active} onClick={() => change({ strategy: "" })}>
+        全部策略<small>合并同股</small>
+      </button>
+      {active && !list.some((row) => row.key === active) && <p>当日缺少对应策略</p>}
+      {list.map((row) => {
+        const badge = policy(row);
+        return (
+          <button key={row.key} aria-pressed={active === row.key} onClick={() => change({ strategy: row.key })}>
+            <span>
+              {row.name}
+              {(badge || row.version) && <small>{row.version} {badge}</small>}
+            </span>
+            <b>{row.count}</b>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function SignalTable({ data, change, url, offset, ...actions }: SignalActions & {
+  data: ApiSignalReview; change: Change; url: string; offset: number;
+}) {
+  const { element } = useScrollPlace<HTMLDivElement>(url);
+  const [symbol, select] = useSheetField("review/signals/selection/" + data.day, "");
+  const rows = data.rows ?? [];
+  const total = data.total ?? rows.length;
+  const current = rows.find((r) => r.symbol === symbol) ?? rows[0];
+  const maxAbs = Math.max(5, ...rows.map((row) => Math.abs(safeNum(row.change_pct))));
+  useEffect(() => {
+    if (current && current.symbol !== symbol) select(current.symbol);
+  }, [current, symbol, select]);
+  return (
     <>
-      <div role="group" aria-label="按策略筛选" className={css.sources}>
-        <button aria-pressed={!active} onClick={() => change({ strategy: "" })}>
-          全部策略<span>合并同股</span>
-        </button>
-        {list.map((row) => {
-          const badge = policy(row);
-          return (
-            <button
-              key={row.key}
-              aria-pressed={active === row.key}
-              onClick={() => change({ strategy: row.key })}
-            >
-              <span>
-                {row.name}
-                {(badge || row.version) && (
-                  <small>
-                    {row.version} {badge}
-                  </small>
-                )}
-              </span>
-              <b>{row.count}</b>
-            </button>
-          );
-        })}
-      </div>
-      <select
-        className={css.phone}
-        aria-label="选择核验策略"
-        value={active}
-        onChange={(e) => change({ strategy: e.target.value })}
-      >
-        <option value="">全部策略 · 合并同股</option>
-        {active && !list.some((row) => row.key === active) && (
-          <option value={active}>当日缺少对应策略</option>
+      <div className={css.table}>
+        <div ref={element} className={css.scroll} role="group" aria-label="信号明细">
+          <div className={css.columns}>
+            <span>股票 / 代码</span><span>来源策略</span><span>核验结论</span><span>区间涨跌</span>
+          </div>
+          {rows.map((row, index) => {
+            const active = row.symbol === current.symbol;
+            const sources = row.sources.join(" · ") || "同周期对照";
+            const value = safeNum(row.change_pct);
+            return (
+              <button key={row.symbol} className={css.stock}
+                aria-current={active ? "true" : undefined} tabIndex={active ? 0 : -1}
+                onClick={() => select(row.symbol)}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+                  event.preventDefault();
+                  const next = index + (event.key === "ArrowDown" ? 1 : -1);
+                  if (!rows[next]) return;
+                  select(rows[next].symbol);
+                  const target = element.current?.querySelectorAll("button")[next];
+                  target?.focus({ preventScroll: true });
+                  target?.scrollIntoView({ block: "nearest" });
+                }}>
+                <span className={css.label}>
+                  <strong title={row.name}>{row.name}</strong><b>{row.symbol.split(".")[0]}</b>
+                </span>
+                <span className="truncate text-ink2" title={sources}>{sources}</span>
+                <Verdict verdict={row.verdict} />
+                <span className={css.change}>
+                  <span className={css.track} aria-hidden>
+                    <i style={{ width: (Math.abs(value) / maxAbs) * 100 + "%",
+                      background: value > 0 ? "var(--up)" : "var(--down)" }} />
+                  </span>
+                  <b className={changeTone(value)}>{row.change_pct == null ? "—" : fmtPct(row.change_pct)}</b>
+                </span>
+              </button>
+            );
+          })}
+          {!current && (
+            <p className={css.empty}>
+              {!total && data.group === "selected" && data.band == null
+                ? "已核对原始留档，当日没有符合条件的信号。"
+                : "这一组暂时没有记录。"}
+              {(offset > 0 || data.group !== "selected" || data.band != null) && (
+                <button className="desk-button !text-optic" onClick={() => change({ group: "selected" })}>
+                  返回全部入选
+                </button>
+              )}
+            </p>
+          )}
+        </div>
+        {(offset > 0 || total > 0) && (
+          <nav className={css.pages} aria-label="信号翻页">
+            <button disabled={!offset} onClick={() => change({ offset: Math.max(0, offset - size) })}>上一页</button>
+            <b>{current ? (offset + 1) + "–" + (offset + rows.length) : "—"} / {total}</b>
+            <button disabled={offset + size >= total} onClick={() => change({ offset: offset + size })}>下一页</button>
+          </nav>
         )}
-        {list.map((row) => (
-          <option key={row.key} value={row.key}>
-            {row.name} {row.version} · {row.count} 只 {policy(row)}
-          </option>
-        ))}
-      </select>
+      </div>
+      {current && <SignalInspector key={current.symbol} data={data} row={current} {...actions} />}
     </>
   );
 }
 
-export function SignalReview({ day, selectDay }: Props) {
+export function SignalReview({ day, selectDay, ...actions }: Props) {
   const params = useSearchParams();
   const source = params.get("strategy") ?? "";
   const initial: Settings = {
@@ -121,15 +177,13 @@ export function SignalReview({ day, selectDay }: Props) {
   const [preferences, remember] = useSheetField<Settings>(scope, initial);
   const [page, go] = useSheetField(scope + "/offset", { day: "", offset: 0 });
   const settings = { ...preferences, offset: page.day === day ? page.offset : 0 };
-  const { mode, horizon, target, group, offset, strategy } = settings;
+  const { mode, horizon, target, offset, strategy } = settings;
   const change: Change = (patch) => {
     const next = adjust(settings, patch);
     remember({ ...next, offset: 0 });
     go({ day, offset: next.offset });
   };
   const url = signalURL(day, settings);
-  const { element } = useScrollPlace<HTMLDivElement>(url);
-  const [expanded, open] = useSheetField("review/signals/open/" + url, "");
   const query = useQuery({
     queryKey: ["strategy-review", url],
     enabled: !!day,
@@ -139,14 +193,12 @@ export function SignalReview({ day, selectDay }: Props) {
     gcTime: 120_000,
   });
   const data = query.data?.day === day ? query.data : undefined;
-  const rows = data?.rows ?? [];
   const valid = data?.state === "ready" || data?.state === "gap";
   const due = mode === "due";
-  const total = data?.total ?? 0;
   const other = data?.strategies?.length || strategy;
   return (
     <section className={css.workspace} aria-label="信号复盘">
-      <div className={css.toolbar}>
+      <div className={"panel-card " + css.toolbar}>
         <div role="group" aria-label="信号时间">
           <button aria-pressed={due} onClick={() => change({ mode: "due" })}>
             到期核验
@@ -164,108 +216,49 @@ export function SignalReview({ day, selectDay }: Props) {
           </button>
         </div>
         {due && (
-          <label>
-            达标条件
-            <select value={target} onChange={(e) => change({ target: e.target.value as Settings["target"] })}>
-              {Object.entries(goals).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <button
-          className="desk-button ml-auto"
-          aria-label="刷新信号留档"
-          disabled={query.isFetching || !day}
-          onClick={() => void query.refetch()}
-        >
-          <RefreshCw size={14} className={query.isFetching ? "animate-spin" : ""} />
-        </button>
-      </div>
-      <div className={css.columns} data-multiple={Boolean(data && other)}>
-        {data && <Sources data={data} active={strategy} change={change} />}
-        <div ref={element} className={css.scroll}>
-          {!day ? (
-            <p className={css.empty}>请先选择有效的交易日。</p>
-          ) : !data && query.isPending ? (
-            <p role="status" className={css.empty}>
-              正在核对当日留档…
-            </p>
-          ) : null}
-          {query.isError && (
-            <p role="alert" className={css.warning}>
-              {data ? "更新失败，保留上次核对的结果。" : "信号留档暂时无法读取。"}
-              <button className="desk-button" onClick={() => void query.refetch()}>
-                重试
+          <div role="group" aria-label="达标条件">
+            {(Object.keys(goals) as Settings["target"][]).map((key) => (
+              <button key={key} aria-pressed={target === key} onClick={() => change({ target: key })}>
+                {goals[key]}
               </button>
-            </p>
-          )}
-          {data && !valid && <Message data={data} change={change} selectDay={selectDay} />}
-          {data && valid && (
-            <>
-              <Measurement
-                data={data}
-                choose={(group) => change({ group })}
-                band={(band) => change({ band })}
-              />
-              {data.state === "gap" && (
-                <p role="status" className={css.warning}>
-                  缺少 <time>{data.gap_days?.join("、")}</time> 的有效留档，保留原入选名单。
-                </p>
-              )}
-              <div className={css.list} data-preview-day={data.signal_day}>
-                {rows.map((row) => (
-                  <SignalLine
-                    key={row.symbol}
-                    row={row}
-                    day={data.signal_day ?? day}
-                    until={day}
-                    open={expanded === row.symbol}
-                    toggle={() => open(expanded === row.symbol ? "" : row.symbol)}
-                  />
-                ))}
-              </div>
-              {!rows.length && (
-                <p className={css.empty}>
-                  {!total && group === "selected" && data.band == null
-                    ? "已核对原始留档，当日没有符合条件的信号。"
-                    : "这一组暂时没有记录。"}
-                  {(offset > 0 || group !== "selected") && (
-                    <button className="desk-button !text-optic" onClick={() => change({ group: "selected" })}>
-                      返回全部入选
-                    </button>
-                  )}
-                </p>
-              )}
-              {(offset > 0 || total > size) && (
-                <div className={css.pages}>
-                  <button
-                    aria-label="上一页信号"
-                    disabled={!offset}
-                    onClick={() => change({ offset: Math.max(0, offset - size) })}
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-                  {rows.length > 0 && (
-                    <b>
-                      {offset + 1} – {offset + rows.length} / {total}
-                    </b>
-                  )}
-                  <button
-                    aria-label="下一页信号"
-                    disabled={offset + size >= total}
-                    onClick={() => change({ offset: offset + size })}
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
+            ))}
+          </div>
+        )}
+        <span className="ml-auto flex items-center gap-1">
+          {day && <Link className="text-optic hover:underline" href={"/screener?day=" + (data?.signal_day ?? day)}>查看当天筛选 →</Link>}
+          <button className="desk-button" aria-label="刷新信号留档" title="刷新信号留档"
+            disabled={query.isFetching || !day} onClick={() => void query.refetch()}>
+            <RefreshCw size={14} className={query.isFetching ? "motion-safe:animate-spin" : ""} />
+          </button>
+        </span>
       </div>
+      {!day ? (
+        <p className={css.empty}>请先选择有效的交易日。</p>
+      ) : !data && query.isPending && (
+        <p role="status" className={css.empty}>正在核对当日留档…</p>
+      )}
+      {query.isError && (
+        <p role="alert" className={css.warning}>
+          {data ? "更新失败，保留上次核对的结果。" : "信号留档暂时无法读取。"}
+          <button className="desk-button" onClick={() => void query.refetch()}>重试</button>
+        </p>
+      )}
+      {data && valid && (
+        <Measurement data={data} choose={(group) => change({ group })} band={(band) => change({ band })} />
+      )}
+      {data?.state === "gap" && (
+        <p role="status" className={css.warning}>
+          缺少 <time>{data.gap_days?.join("、")}</time> 的有效留档，保留原入选名单。
+        </p>
+      )}
+      {data && (
+        <div className={"panel-card " + css.desk} data-multiple={Boolean(other)}>
+          <Sources data={data} active={strategy} change={change} />
+          {valid
+            ? <SignalTable data={data} change={change} offset={offset} url={url} {...actions} />
+            : <Message data={data} change={change} selectDay={selectDay} />}
+        </div>
+      )}
     </section>
   );
 }
