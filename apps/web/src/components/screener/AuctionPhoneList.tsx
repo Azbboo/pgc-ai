@@ -35,7 +35,7 @@ const metrics = [
 function Price({ price, change, empty }: { price?: number | null; change?: number | null; empty: string }) {
   if (!price || price <= 0) return <span className="text-ink2">{empty}</span>;
   return (
-    <span className="font-mono-num inline-flex flex-col text-xs">
+    <span className="font-mono-num tabular-nums inline-flex flex-col text-xs">
       <b>{fmtPrice(price)}</b>
       <span className={change == null || change === 0 ? "text-ink2" : change > 0 ? "text-up" : "text-down"}>
         {fmtPct(change)}
@@ -90,7 +90,7 @@ export function AuctionPhoneList({
         return (
           <article
             key={item.symbol}
-            className={"rounded-xl text-[11px] " + (opened ? "bg-optic/10" : "bg-subtle/60")}
+            className={"rounded-[var(--subtle-radius)] text-[11px] " + (opened ? "bg-optic/10" : "bg-subtle/60")}
           >
             <button
               data-preview-symbol={item.symbol}
@@ -103,7 +103,7 @@ export function AuctionPhoneList({
               <span className="min-w-0">
                 <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                   <b className="text-[13px]">{item.name}</b>
-                  <span className="font-mono-num text-[10px] text-ink2">{item.code}</span>
+                  <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>
                 </span>
                 <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10px] text-ink2">
                   {plans && (
@@ -132,15 +132,15 @@ export function AuctionPhoneList({
               <span className="col-span-3 mt-2 flex flex-wrap items-center gap-1.5 text-ink2">
                 <span className={"rounded px-1 py-0.5 " + badge.cls}>{badge.label}</span>
                 {!item.is_sector_supplement && (
-                  <span className="font-mono-num">
+                  <span className="font-mono-num tabular-nums">
                     {fmtPrice(item.dual_ai_prob ?? item.hunter_score, 0)}分
                   </span>
                 )}
-                <span className="font-mono-num">
+                <span className="font-mono-num tabular-nums">
                   {item.auc_amt_yi > 0 ? fmtPrice(item.auc_amt_yi) + "亿" : ""}
                 </span>
                 <span className="ml-auto">
-                  竞价后 <span className="font-mono-num">{fmtPct(after)}</span>
+                  竞价后 <span className="font-mono-num tabular-nums">{fmtPct(after)}</span>
                 </span>
                 <Chevron size={14} />
               </span>

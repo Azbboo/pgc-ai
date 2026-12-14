@@ -29,7 +29,7 @@ export function AuctionWindVaneStrip({
   };
 
   return (
-    <div className="mt-1.5 shrink-0 rounded-xl bg-panel/75 px-3 py-1.5 text-[11px]">
+    <div className="mt-1.5 shrink-0 rounded-[var(--subtle-radius)] bg-panel/75 px-3 py-1.5 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <button
@@ -43,7 +43,7 @@ export function AuctionWindVaneStrip({
           >
             <Lock className="h-3 w-3" />
             <span>一字风向标</span>
-            <span className="font-mono-num">({bellwethers.length})</span>
+            <span className="font-mono-num tabular-nums">({bellwethers.length})</span>
             {bellwethers.length > 0 &&
               (openTab === "bellwethers" ? (
                 <ChevronUp className="h-3 w-3" />
@@ -81,7 +81,7 @@ export function AuctionWindVaneStrip({
           >
             <ShieldAlert className="h-3 w-3" />
             <span>竞价低开</span>
-            <span className="font-mono-num">({nuclearWarnings.length})</span>
+            <span className="font-mono-num tabular-nums">({nuclearWarnings.length})</span>
             {nuclearWarnings.length > 0 &&
               (openTab === "nuclear" ? (
                 <ChevronUp className="h-3 w-3" />
@@ -98,7 +98,7 @@ export function AuctionWindVaneStrip({
                 className="inline-flex items-center gap-1 rounded bg-down/10 px-1.5 py-0.5 text-[10px] hover:bg-down/20"
               >
                 <span className="font-medium text-ink1">{w.name}</span>
-                <span className="font-mono-num text-down">{fmtPct(w.auc_pct_chg)}</span>
+                <span className="font-mono-num tabular-nums text-down">{fmtPct(w.auc_pct_chg)}</span>
               </button>
             ))}
             {nuclearWarnings.length === 0 && <span className="text-[10px] text-ink2">无核单</span>}
@@ -119,7 +119,7 @@ export function AuctionWindVaneStrip({
           >
             <TrendingUp className="h-3 w-3" />
             <span>大幅高开</span>
-            <span className="font-mono-num">({overheatWarnings.length})</span>
+            <span className="font-mono-num tabular-nums">({overheatWarnings.length})</span>
             {overheatWarnings.length > 0 &&
               (openTab === "overheat" ? (
                 <ChevronUp className="h-3 w-3" />
@@ -136,7 +136,7 @@ export function AuctionWindVaneStrip({
                 className="inline-flex items-center gap-1 rounded bg-purpleWarn/10 px-1.5 py-0.5 text-[10px] hover:bg-purpleWarn/20"
               >
                 <span className="font-medium text-ink1">{w.name}</span>
-                <span className="font-mono-num text-up">{fmtPct(w.auc_pct_chg)}</span>
+                <span className="font-mono-num tabular-nums text-up">{fmtPct(w.auc_pct_chg)}</span>
               </button>
             ))}
             {overheatWarnings.length === 0 && <span className="text-[10px] text-ink2">无过热</span>}
@@ -178,7 +178,7 @@ export function AuctionWindVaneStrip({
                   >
                     <span className="font-semibold text-ink1">{b.name}</span>
                     {b.sector_name && <span className="text-ink2">{b.sector_name}</span>}
-                    <span className="font-mono-num font-bold text-up">{fmtPct(b.auc_pct_chg)}</span>
+                    <span className="font-mono-num tabular-nums font-bold text-up">{fmtPct(b.auc_pct_chg)}</span>
                   </button>
                 ))}
               </div>
@@ -196,8 +196,8 @@ export function AuctionWindVaneStrip({
                     className="inline-flex items-center gap-1.5 rounded border border-down/35 bg-down/10 px-2 py-1 text-[10.5px] hover:border-down"
                   >
                     <span className="font-semibold text-ink1">{w.name}</span>
-                    <span className="font-mono-num font-bold text-down">{fmtPct(w.auc_pct_chg)}</span>
-                    <span className="font-mono-num text-[10px] text-ink2">{w.auc_amt_yi.toFixed(2)}亿</span>
+                    <span className="font-mono-num tabular-nums font-bold text-down">{fmtPct(w.auc_pct_chg)}</span>
+                    <span className="font-mono-num tabular-nums text-[10px] text-ink2">{w.auc_amt_yi.toFixed(2)}亿</span>
                   </button>
                 ))}
               </div>
@@ -214,8 +214,8 @@ export function AuctionWindVaneStrip({
                   className="inline-flex items-center gap-1.5 rounded border border-purpleWarn/35 bg-purpleWarn/10 px-2 py-1 text-[10.5px] hover:border-purpleWarn"
                 >
                   <span className="font-semibold text-ink1">{w.name}</span>
-                  <span className="font-mono-num font-bold text-up">{fmtPct(w.auc_pct_chg)}</span>
-                  <span className="font-mono-num text-[10px] text-ink2">{w.auc_amt_yi.toFixed(2)}亿</span>
+                  <span className="font-mono-num tabular-nums font-bold text-up">{fmtPct(w.auc_pct_chg)}</span>
+                  <span className="font-mono-num tabular-nums text-[10px] text-ink2">{w.auc_amt_yi.toFixed(2)}亿</span>
                 </button>
               ))}
             </div>

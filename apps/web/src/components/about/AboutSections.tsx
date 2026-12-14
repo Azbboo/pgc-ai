@@ -401,7 +401,7 @@ export function AboutSections({ authenticated }: { authenticated: boolean }) {
                   <div className="mt-4">
                     <Link
                       href="/us/options"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-optic/50 bg-optic/10 px-3.5 py-2 text-xs font-semibold text-optic transition-colors hover:bg-optic hover:text-slate-950"
+                      className="inline-flex items-center gap-1.5 rounded-[5px] border border-optic/50 bg-optic/10 px-3.5 py-2 text-xs font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
                     >
                       <span>预览美股期权台</span>
                       <ArrowRight className="h-3.5 w-3.5" />
@@ -447,7 +447,7 @@ export function AboutSections({ authenticated }: { authenticated: boolean }) {
                 <div className="flex shrink-0 flex-wrap items-center gap-2.5">
                   <Link
                     href="/"
-                    className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-optic px-4 text-xs font-bold text-slate-950 transition-all hover:brightness-105"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-[5px] bg-optic px-4 text-xs font-bold text-[var(--control-ink)] transition-all hover:brightness-105"
                   >
                     <Activity className="h-4 w-4" />
                     <span>进入实盘看盘</span>

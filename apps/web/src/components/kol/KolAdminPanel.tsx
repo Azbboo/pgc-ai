@@ -257,7 +257,7 @@ export function KolAdminPanel({
               type="button"
               onClick={() => void handleCreateAuthor()}
               disabled={savingAuthor}
-              className="inline-flex shrink-0 items-center gap-1 rounded bg-optic px-3 py-1 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1 rounded bg-optic px-3 py-1 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               添加选手
@@ -369,7 +369,7 @@ export function KolAdminPanel({
             type="button"
             onClick={() => void handlePublishClip()}
             disabled={publishing}
-            className="inline-flex shrink-0 items-center gap-1 rounded bg-gold px-3.5 py-1.5 font-bold text-slate-950 hover:opacity-90 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1 rounded bg-gold px-3.5 py-1.5 font-bold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
           >
             <Send className="h-3.5 w-3.5" />
             {publishing ? "拆解入库中..." : "拆解并发布点评"}

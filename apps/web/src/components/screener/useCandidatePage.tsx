@@ -22,9 +22,9 @@ export function useCandidatePage<T extends { symbol: string }>(
   const paging = pageCount > 1 && (
     <nav
       aria-label="候选分页"
-      className="flex flex-wrap items-center justify-between gap-1 rounded-xl bg-subtle px-2 py-1 text-[11px] text-ink2"
+      className="flex flex-wrap items-center justify-between gap-1 rounded-[var(--subtle-radius)] bg-subtle px-2 py-1 text-[11px] text-ink2"
     >
-      <span className="font-mono-num">
+      <span className="font-mono-num tabular-nums">
         {current * pageSize + 1}–{current * pageSize + slice.length} / {items.length} 只
       </span>
       <div className="flex items-center gap-1">
@@ -33,7 +33,7 @@ export function useCandidatePage<T extends { symbol: string }>(
         </button>
         <select
           aria-label="候选页码"
-          className="font-mono-num rounded-md bg-panel px-2 py-1"
+          className="font-mono-num tabular-nums rounded-md bg-panel px-2 py-1"
           value={current}
           onChange={(e) => goPage(Number(e.target.value))}
         >

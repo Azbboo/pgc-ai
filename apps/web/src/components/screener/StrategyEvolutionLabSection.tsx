@@ -81,7 +81,7 @@ export function StrategyEvolutionLabSection({
               {isAdmin ? "待审提案与历史对照" : "近期进化提案与动态"}
             </span>
             {pendingProposals.length > 0 && (
-              <span className="font-mono-num rounded bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up">
+              <span className="font-mono-num tabular-nums rounded bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up">
                 {pendingProposals.length} 项待审
               </span>
             )}
@@ -126,7 +126,7 @@ export function StrategyEvolutionLabSection({
           <div className="flex items-center gap-1.5">
             <GitBranch className="h-3.5 w-3.5 text-optic" />
             <span className="text-xs font-bold text-ink1">策略版本演进时间线</span>
-            <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+            <span className="font-mono-num tabular-nums rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
               {versionGroups.length} 套策略 · {versionGroups.reduce((s, g) => s + g.versions.length, 0)}{" "}
               个版本
             </span>
@@ -145,7 +145,7 @@ export function StrategyEvolutionLabSection({
             {versionGroups.map((grp, grpIdx) => {
               const isOpen = expandedGroups[grp.strategy_id] ?? (focusedStrategy !== "ALL" || grpIdx === 0);
               return (
-                <div key={grp.strategy_id} className="overflow-hidden rounded-xl bg-subtle/60">
+                <div key={grp.strategy_id} className="overflow-hidden rounded-[var(--subtle-radius)] bg-subtle/60">
                   <button
                     type="button"
                     aria-expanded={isOpen}
@@ -159,7 +159,7 @@ export function StrategyEvolutionLabSection({
                         <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink2" />
                       )}
                       <span className="truncate text-[11.5px] font-bold text-ink1">{grp.strategy_name}</span>
-                      <span className="font-mono-num rounded bg-up/15 px-1.5 py-0.5 text-[9.5px] font-bold text-up">
+                      <span className="font-mono-num tabular-nums rounded bg-up/15 px-1.5 py-0.5 text-[9.5px] font-bold text-up">
                         当前 {grp.activeVersionTag}
                       </span>
                       {grp.shadowCount > 0 && (
@@ -168,7 +168,7 @@ export function StrategyEvolutionLabSection({
                         </span>
                       )}
                     </div>
-                    <span className="font-mono-num shrink-0 text-[10px] text-ink2">
+                    <span className="font-mono-num tabular-nums shrink-0 text-[10px] text-ink2">
                       共 {grp.versions.length} 版
                     </span>
                   </button>
@@ -203,7 +203,7 @@ export function StrategyEvolutionLabSection({
                               />
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-mono-num font-bold text-optic">{v.version_tag}</span>
+                                  <span className="font-mono-num tabular-nums font-bold text-optic">{v.version_tag}</span>
                                   <span
                                     className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
                                       v.status === "ACTIVE"
@@ -220,7 +220,7 @@ export function StrategyEvolutionLabSection({
                                         : "已归档"}
                                   </span>
                                   {Number.isFinite(portRet) && Number(summ?.verified_picks) > 0 && (
-                                    <span className="font-mono-num text-[10px] text-ink2">
+                                    <span className="font-mono-num tabular-nums text-[10px] text-ink2">
                                       模拟 <b className={pctTone(portRet)}>{fmtPct(portRet)}</b>
                                       {" · "}回测胜率{" "}
                                       {Number.isFinite(winRate) && Number(summ?.verified_picks) > 0
@@ -240,7 +240,7 @@ export function StrategyEvolutionLabSection({
                                       {shadowFwd.verdict_label}
                                     </span>
                                     {shadowFwd.forward_picks > 0 && (
-                                      <span className="font-mono-num text-[9.5px] text-ink2">
+                                      <span className="font-mono-num tabular-nums text-[9.5px] text-ink2">
                                         可比日上涨占比 {Number(shadowFwd.shadow_win_rate ?? 0).toFixed(1)}% ·
                                         平均涨跌 {fmtPct(Number(shadowFwd.shadow_avg_close_pct ?? 0))} · 超额{" "}
                                         {Number(shadowFwd.excess_avg_close_pct ?? 0) >= 0 ? "+" : ""}
@@ -282,7 +282,7 @@ export function StrategyEvolutionLabSection({
                                     type="button"
                                     disabled={actingId === v.version_id}
                                     onClick={() => onRollback(v.version_id)}
-                                    className="flex shrink-0 items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2 py-1 text-[10px] font-semibold text-optic hover:bg-optic hover:text-slate-950 disabled:opacity-40"
+                                    className="flex shrink-0 items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2 py-1 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)] disabled:opacity-40"
                                   >
                                     <RotateCcw className="h-3 w-3" />
                                     回滚启用
@@ -327,7 +327,7 @@ export function StrategyEvolutionLabSection({
                   key={rp.proposal_id}
                   className="rounded border border-hairline bg-subtle/60 px-2 py-0.5"
                 >
-                  {rp.strategy_name} <span className="font-mono-num">{rp.proposed_version_tag}</span> ·{" "}
+                  {rp.strategy_name} <span className="font-mono-num tabular-nums">{rp.proposed_version_tag}</span> ·{" "}
                   <b
                     className={
                       rp.status === "ADOPTED"

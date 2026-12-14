@@ -271,7 +271,7 @@ export function UsAdminUniversePanel() {
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded bg-optic px-2 py-1 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-[5px] bg-optic px-2 py-1 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
               <Plus className="h-3 w-3" />
               新增
@@ -281,7 +281,7 @@ export function UsAdminUniversePanel() {
       </form>
 
       {/* Universe Table */}
-      <div className="max-h-64 overflow-auto rounded-lg border border-hairline bg-subtle/40">
+      <div className="max-h-64 overflow-auto rounded-[6px] border border-hairline bg-subtle/40">
         <table className="w-full border-collapse text-[11px]">
           <thead className="sticky top-0 z-10 border-b border-hairline bg-rail text-ink2">
             <tr>
@@ -358,7 +358,7 @@ export function UsAdminUniversePanel() {
                       onClick={() => void handleToggleEnabled(item)}
                       className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
                         enabled
-                          ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-400"
+                          ? "border-statusSuccess/35 bg-statusSuccess/15 text-ink1"
                           : "border-hairline bg-subtle text-ink2"
                       }`}
                     >
@@ -420,7 +420,7 @@ export function UsAdminUniversePanel() {
       <Dialog.Root open={deleteTarget !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
-          <Dialog.Content className="fixed left-1/2 top-28 z-[60] w-[90vw] max-w-sm -translate-x-1/2 rounded-xl border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
+          <Dialog.Content className="fixed left-1/2 top-28 z-[60] w-[90vw] max-w-sm -translate-x-1/2 rounded-[6px] border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
             <Dialog.Title className="text-sm font-bold text-ink1">
               确认移除美股精锐池标的
             </Dialog.Title>

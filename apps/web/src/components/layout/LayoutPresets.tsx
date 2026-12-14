@@ -353,7 +353,7 @@ export function LayoutPresets({ onApply }: { onApply?: () => void }) {
             )}
           </div>
           <Dialog.Close
-            className="mt-4 flex h-10 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[#2864d9] text-[13px] font-semibold text-white hover:bg-[#3574ec]"
+            className="mt-4 flex h-10 w-full shrink-0 items-center justify-center gap-2 rounded-[5px] bg-optic text-[13px] font-semibold text-[var(--control-ink)] hover:brightness-105"
             onClick={() => {
               useTerminalStore.setState({ storedLayout: layoutPreferences(useTerminalStore.getState()) });
               push({ title: "已在本机保存当前布局", tone: "success" });

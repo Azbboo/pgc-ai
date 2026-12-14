@@ -240,7 +240,7 @@ export function SecurityDevicesTab() {
             <button
               type="submit"
               disabled={profileBusy}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-optic px-4 font-bold text-slate-950 hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-[5px] bg-optic px-4 font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
               {profileBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               保存资料
@@ -293,7 +293,7 @@ export function SecurityDevicesTab() {
             <button
               type="submit"
               disabled={pwdBusy}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gold/60 bg-gold/15 px-4 font-bold text-gold hover:bg-gold hover:text-slate-950 disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-[5px] border border-gold/60 bg-gold/15 px-4 font-bold text-gold hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-50"
             >
               {pwdBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               更新密码

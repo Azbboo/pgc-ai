@@ -24,6 +24,8 @@ describe("getThemeColors", () => {
       "--chart-bg": " #080a11 ",
       "--optic": "#123456",
       "--optic-rgb": "18 52 86",
+      "--gold": "#d99a33",
+      "--gold-rgb": "217 154 51",
     };
     vi.stubGlobal("document", { documentElement: { getAttribute: () => null } });
     vi.stubGlobal("window", {
@@ -32,6 +34,8 @@ describe("getThemeColors", () => {
     const palette = getThemeColors();
     expect(palette).toMatchObject({ chartBg: "#080a11", optic: "#123456" });
     expect(palette.opticRgba(0.5)).toBe("rgba(18, 52, 86, 0.5)");
+    expect(palette.gold).toBe("#d99a33");
+    expect(palette.goldRgba(0.5)).toBe("rgba(217, 154, 51, 0.5)");
     vars["--optic-rgb"] = "18 ? 86";
     expect(getThemeColors().opticRgba(0.5)).toBe("rgba(56, 189, 248, 0.5)");
     expect(getThemeColors("oled").chartBg).toBe("#050609");

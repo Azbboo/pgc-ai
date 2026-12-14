@@ -227,13 +227,13 @@ export function TradeMirrorLedger() {
           。
         </p>
         <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11px]">
-          <div className="rounded-md border border-up/40 bg-up/10 px-2.5 py-1.5">
+          <div className="rounded-[5px] border border-up/40 bg-up/10 px-2.5 py-1.5">
             <div className="text-[10px] text-ink2">A类 · 核心低吸</div>
             <div className="font-mono-num font-bold text-up">
               胜率 {analytics.a.winRate}% · {fmtPct(analytics.a.cum)}
             </div>
           </div>
-          <div className="rounded-md border border-down/40 bg-down/10 px-2.5 py-1.5">
+          <div className="rounded-[5px] border border-down/40 bg-down/10 px-2.5 py-1.5">
             <div className="text-[10px] text-ink2">B类 · 追高后排</div>
             <div className="font-mono-num font-bold text-down">
               胜率 {analytics.b.winRate}% · {fmtPct(analytics.b.cum)}
@@ -243,20 +243,20 @@ export function TradeMirrorLedger() {
       </div>
 
       {/* Compact Scissor Equity Chart */}
-      <div className="panel-card p-2.5">
+      <div className="panel-card rounded-[var(--desk-round)] p-2.5">
         <div className="h-36 w-full">
           <canvas ref={canvasRef} />
         </div>
       </div>
 
       {/* Quick Entry Form (Segmented A/B buttons, Zero Native Select) */}
-      <form onSubmit={handleAdd} className="space-y-2 panel-card p-2.5">
+      <form onSubmit={handleAdd} className="space-y-2 panel-card rounded-[var(--desk-round)] p-2.5">
         <div className="font-semibold text-ink1">录入新交割记录</div>
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => setMode("A_CORE_PULLBACK")}
-            className={`rounded-md border py-1.5 text-[11px] font-semibold transition-colors ${
+            className={`rounded-[5px] border py-1.5 text-[11px] font-semibold transition-colors ${
               mode === "A_CORE_PULLBACK"
                 ? "border-up/60 bg-up/15 text-up"
                 : "border-hairline bg-subtle text-ink2"
@@ -267,7 +267,7 @@ export function TradeMirrorLedger() {
           <button
             type="button"
             onClick={() => setMode("B_CHASE_LAGGARD")}
-            className={`rounded-md border py-1.5 text-[11px] font-semibold transition-colors ${
+            className={`rounded-[5px] border py-1.5 text-[11px] font-semibold transition-colors ${
               mode === "B_CHASE_LAGGARD"
                 ? "border-down/60 bg-down/15 text-down"
                 : "border-hairline bg-subtle text-ink2"
@@ -317,7 +317,7 @@ export function TradeMirrorLedger() {
         <button
           type="submit"
           disabled={saving}
-          className="flex w-full items-center justify-center gap-1 rounded-md bg-optic py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
+          className="flex w-full items-center justify-center gap-1 rounded-[5px] bg-optic py-1.5 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90"
         >
           <Plus className="h-3.5 w-3.5" />
           写入账本并刷新剪刀差
@@ -327,12 +327,12 @@ export function TradeMirrorLedger() {
       {/* Compact Delivery History List */}
       <div className="space-y-1.5">
         {tradeLogs.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-hairline py-6 text-center text-[11px] text-ink2">
+          <div className="rounded-[var(--desk-round)] border border-dashed border-hairline py-6 text-center text-[11px] text-ink2">
             暂无交割记录 — 登录后可自动加载或录入交割单
           </div>
         ) : (
           [...tradeLogs].reverse().map((log) => (
-            <div key={log.id} className="flex items-center justify-between gap-2 panel-card px-2.5 py-2">
+            <div key={log.id} className="flex items-center justify-between gap-2 panel-card rounded-[var(--desk-round)] px-2.5 py-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span

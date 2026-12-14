@@ -248,7 +248,7 @@ export function EchelonWorkspace() {
                               if (e.key === "Enter")
                                 handleQuickPool(e as unknown as React.MouseEvent, st.symbol, st.name);
                             }}
-                            className="flex shrink-0 items-center gap-0.5 rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-medium text-optic hover:bg-optic hover:text-slate-950"
+                            className="flex shrink-0 items-center gap-0.5 rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-medium text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                           >
                             <FolderPlus className="h-3 w-3" />
                             入池

@@ -58,7 +58,7 @@ export function UsLabTopBar({
           aria-label="沙盘标的"
           value={underlying}
           onChange={(e) => onSelectUnderlying(e.target.value)}
-          className="font-mono-num rounded-lg bg-subtle px-2 py-1 text-xs font-bold text-ink1 outline-none focus:border-optic"
+          className="font-mono-num rounded-[5px] bg-subtle px-2 py-1 text-xs font-bold text-ink1 outline-none focus:border-optic"
         >
           {universeSymbols.map((sym) => (
             <option key={sym} value={sym}>
@@ -73,7 +73,7 @@ export function UsLabTopBar({
         ) : (
           <label className="inline-flex items-center gap-2 text-gold">
             假设价格
-            <span className="font-mono-num flex h-8 items-center rounded-lg bg-subtle px-2 focus-within:border-optic">
+            <span className="font-mono-num flex h-8 items-center rounded-[5px] bg-subtle px-2 focus-within:border-optic">
               $
               <LabNumber
                 key={underlying}
@@ -97,7 +97,7 @@ export function UsLabTopBar({
           aria-label="策略组合预设"
           value={preset}
           onChange={(e) => onSelectPreset(e.target.value as UsStrategyPresetId)}
-          className="rounded-lg bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="rounded-[5px] bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         >
           {US_STRATEGY_PRESETS.map((p) => (
             <option key={p.id} value={p.id}>
@@ -109,7 +109,7 @@ export function UsLabTopBar({
           aria-label="已保存策略模板"
           value={selectedStrategyId}
           onChange={(e) => onLoadTemplate(e.target.value)}
-          className="max-w-[150px] rounded-lg bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="max-w-[150px] rounded-[5px] bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         >
           <option value="">我的策略模板 ({strategies.length})</option>
           {strategies.map((s) => (
@@ -126,7 +126,7 @@ export function UsLabTopBar({
           type="button"
           onClick={onOpenSaveTemplate}
           disabled={!legsCount}
-          className="inline-flex items-center gap-1 rounded-lg bg-subtle px-2 py-1 text-xs text-ink1 hover:border-optic"
+          className="inline-flex items-center gap-1 rounded-[5px] bg-subtle px-2 py-1 text-xs text-ink1 hover:border-optic"
         >
           <BookmarkPlus className="h-3 w-3 text-optic" />
           保存模板
@@ -136,7 +136,7 @@ export function UsLabTopBar({
             type="button"
             onClick={onOpenDeleteTemplate}
             title="删除选中模板"
-            className="rounded-lg bg-subtle p-1 text-ink2 hover:border-up hover:text-up"
+            className="rounded-[5px] bg-subtle p-1 text-ink2 hover:border-up hover:text-up"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -145,7 +145,7 @@ export function UsLabTopBar({
           type="button"
           disabled={recordingBusy || legsCount === 0}
           onClick={onRecordToLedger}
-          className="inline-flex items-center gap-1 rounded-md bg-optic px-2.5 py-1 text-xs font-bold text-slate-950 hover:opacity-90 disabled:opacity-50"
+          className="inline-flex items-center gap-1 rounded-[5px] bg-optic px-2.5 py-1 text-xs font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
         >
           <BookPlus className="h-3.5 w-3.5" />
           {recordingBusy ? "记账中..." : "记入模拟账本"}
@@ -153,7 +153,7 @@ export function UsLabTopBar({
         <Link
           href="/us/options"
           onClick={onBackToOptions}
-          className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs text-ink2 hover:bg-subtle hover:text-ink1"
+          className="inline-flex h-8 items-center gap-1 rounded-[5px] px-2 text-xs text-ink2 hover:bg-subtle hover:text-ink1"
         >
           <ArrowLeft className="h-3 w-3" />
           期权看盘

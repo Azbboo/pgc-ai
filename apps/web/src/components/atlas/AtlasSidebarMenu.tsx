@@ -77,7 +77,7 @@ export const ATLAS_CATEGORY_GROUPS: {
 }[] = [
   { kind: "hardware_3d", label: "写实实物拆解", icon: Box, accentClass: "text-optic" },
   { kind: "geo_map", label: "地理与地缘地图", icon: Globe2, accentClass: "text-gold" },
-  { kind: "macro_flow", label: "宏观与热门题材", icon: Compass, accentClass: "text-purple-400" },
+  { kind: "macro_flow", label: "宏观与热门题材", icon: Compass, accentClass: "text-purpleWarn" },
 ];
 
 interface AtlasSidebarMenuProps {
@@ -166,7 +166,7 @@ export function AtlasSidebarMenu({
           type="button"
           onClick={() => onOpenFactory()}
           title="AI 拆解新题材"
-          className="mb-2 flex h-7 w-7 items-center justify-center rounded-md border border-gold/50 bg-gold/15 text-gold transition-colors hover:bg-gold hover:text-slate-950"
+          className="mb-2 flex h-7 w-7 items-center justify-center rounded-md border border-gold/50 bg-gold/15 text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)]"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
@@ -236,7 +236,7 @@ export function AtlasSidebarMenu({
         <button
           type="button"
           onClick={() => onOpenFactory()}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-gold/10 px-2.5 py-1.5 text-[11px] font-bold text-gold transition-colors hover:bg-gold hover:text-slate-950"
+          className="flex w-full items-center justify-center gap-1.5 rounded-[5px] bg-gold/10 px-2.5 py-1.5 text-[11px] font-bold text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)]"
         >
           <Sparkles className="h-3.5 w-3.5" />
           拆解题材 · 新建图谱
@@ -256,7 +256,7 @@ export function AtlasSidebarMenu({
                 <button
                   type="button"
                   onClick={() => onOpenFactory({ concept: query.trim() })}
-                  className="inline-flex items-center gap-1 rounded-md bg-gold/15 px-2.5 py-1 text-[10.5px] font-bold text-gold hover:bg-gold hover:text-slate-950"
+                  className="inline-flex items-center gap-1 rounded-md bg-gold/15 px-2.5 py-1 text-[10.5px] font-bold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
                 >
                   <Sparkles className="h-3 w-3" />
                   立即 AI 拆解「{query.trim().slice(0, 8)}」
@@ -352,7 +352,7 @@ export function AtlasSidebarMenu({
                     ) : (
                       <ChevronRight className="h-3 w-3 text-ink3" />
                     )}
-                    <FolderHeart className="h-3 w-3 text-emerald-400" />
+                    <FolderHeart className="h-3 w-3 text-statusSuccess" />
                     <span>我的自建题材</span>
                   </span>
                   <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[9.5px] font-semibold text-ink3">

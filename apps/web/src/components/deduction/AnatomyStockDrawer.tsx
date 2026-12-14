@@ -23,11 +23,11 @@ function stockRoleClass(roleType: AnatomyStockItem["role_type"]): string {
 }
 
 function accentPinBg(accent: string): string {
-  if (accent === "emerald") return "bg-emerald-500 text-white";
-  if (accent === "gold") return "bg-amber-500 text-slate-950";
+  if (accent === "emerald") return "bg-emerald-700 text-white";
+  if (accent === "gold") return "bg-gold text-[var(--gold-ink)]";
   if (accent === "up") return "bg-rose-600 text-white";
-  if (accent === "purple") return "bg-violet-600 text-white";
-  return "bg-blue-600 text-white";
+  if (accent === "purple") return "bg-purpleWarn text-[var(--control-ink)]";
+  return "bg-optic text-[var(--control-ink)]";
 }
 
 /** Right-side 5-day verified stock drawer synced to the selected hardware anatomy part (`01`~`06`). */
@@ -41,7 +41,7 @@ export function AnatomyStockDrawer({
 }: AnatomyStockDrawerProps) {
   if (!part) {
     return (
-      <div className="panel-card flex h-full min-h-[300px] items-center justify-center rounded-xl p-6 text-xs text-ink2">
+      <div className="panel-card flex h-full min-h-[300px] items-center justify-center rounded-[var(--desk-round)] p-6 text-xs text-ink2">
         点击左侧任意编号部位查看成本占比与 区间涨幅
       </div>
     );
@@ -56,7 +56,7 @@ export function AnatomyStockDrawer({
   }));
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-panel">
+    <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[var(--desk-round)] bg-panel">
       {/* Header: Part Code + Title + Cost Range + Stage */}
       <div className="shrink-0 px-3 pt-3">
         <div className="flex items-start justify-between gap-2">
@@ -168,9 +168,9 @@ export function AnatomyStockDrawer({
             return (
               <div
                 key={stk.symbol}
-                className="group relative rounded-xl px-2 py-2 transition-colors odd:bg-subtle/30 hover:bg-subtle/90 focus-within:bg-subtle/70"
+                className="group relative rounded-[var(--desk-round)] px-2 py-2 transition-colors odd:bg-subtle/30 hover:bg-subtle/90 focus-within:bg-subtle/70"
               >
-                <button type="button" className="absolute inset-0 rounded-xl focus-visible:ring-2 focus-visible:ring-optic"
+                <button type="button" className="absolute inset-0 rounded-[var(--desk-round)] focus-visible:ring-2 focus-visible:ring-optic"
                   data-preview-symbol={stk.symbol} data-stock-name={stk.name}
                   onClick={() => onSelectStock(stk.symbol, queueItems)}
                   aria-label={"查看" + stk.name + "行情"} />
@@ -205,7 +205,7 @@ export function AnatomyStockDrawer({
                     className={`relative flex shrink-0 items-center gap-0.5 rounded-lg px-2 py-1 text-[10px] font-semibold transition-colors ${
                       inPlan
                         ? "border-gold/50 bg-gold/15 text-gold"
-                        : "border-optic/40 bg-optic/10 text-optic hover:bg-optic hover:text-slate-950"
+                        : "border-optic/40 bg-optic/10 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                     }`}
                   >
                     {inPlan ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}

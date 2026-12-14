@@ -51,10 +51,10 @@ export function SectorDrilldownBar({
           </span>
           {payload && (
             <>
-              <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10.5px] text-ink2">
+              <span className="font-mono-num tabular-nums rounded bg-subtle px-1.5 py-0.5 text-[10.5px] text-ink2">
                 共 {payload.member_count} 只成分
               </span>
-              <span className="font-mono-num rounded bg-optic/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-optic">
+              <span className="font-mono-num tabular-nums rounded bg-optic/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-optic">
                 当前策略命中 {strategyMatchCount} 只
               </span>
             </>
@@ -109,38 +109,38 @@ export function SectorDrilldownBar({
                   >
                     <td className="px-2.5 py-1.5">
                       <span className="font-semibold text-ink1">{m.name}</span>
-                      <span className="font-mono-num ml-1 text-[10px] text-ink2">{m.code}</span>
+                      <span className="font-mono-num tabular-nums ml-1 text-[10px] text-ink2">{m.code}</span>
                       {m.boards > 0 && (
-                        <span className="font-mono-num ml-1 rounded bg-up/15 px-1 text-[9.5px] font-bold text-up">
+                        <span className="font-mono-num tabular-nums ml-1 rounded bg-up/15 px-1 text-[9.5px] font-bold text-up">
                           {m.boards}板
                         </span>
                       )}
                     </td>
                     <td className="px-2 py-1.5 text-ink2">{m.industry || "--"}</td>
-                    <td className="font-mono-num px-2 py-1.5 text-right text-ink1">
+                    <td className="font-mono-num tabular-nums px-2 py-1.5 text-right text-ink1">
                       {fmtPrice(m.price)}
                     </td>
                     <td
-                      className={`font-mono-num px-2 py-1.5 text-right font-semibold ${
+                      className={`font-mono-num tabular-nums px-2 py-1.5 text-right font-semibold ${
                         m.pct_chg > 0 ? "text-up" : m.pct_chg < 0 ? "text-down" : "text-ink2"
                       }`}
                     >
                       {fmtPct(m.pct_chg)}
                     </td>
                     <td
-                      className={`font-mono-num px-2 py-1.5 text-right ${
+                      className={`font-mono-num tabular-nums px-2 py-1.5 text-right ${
                         m.ret_5d_pct > 0 ? "text-up" : m.ret_5d_pct < 0 ? "text-down" : "text-ink2"
                       }`}
                     >
                       {fmtPct(m.ret_5d_pct)}
                     </td>
-                    <td className="font-mono-num px-2 py-1.5 text-right text-gold">
+                    <td className="font-mono-num tabular-nums px-2 py-1.5 text-right text-gold">
                       {m.vol_ratio_5d.toFixed(2)}x
                     </td>
-                    <td className="font-mono-num px-2 py-1.5 text-right text-ink1">
+                    <td className="font-mono-num tabular-nums px-2 py-1.5 text-right text-ink1">
                       {m.amount_yi.toFixed(1)}亿
                     </td>
-                    <td className="font-mono-num px-2 py-1.5 text-right text-ink2">
+                    <td className="font-mono-num tabular-nums px-2 py-1.5 text-right text-ink2">
                       {m.dv_ratio > 0 ? `${m.dv_ratio.toFixed(2)}%` : "--"}
                     </td>
                     <td
@@ -156,7 +156,7 @@ export function SectorDrilldownBar({
                         className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                           inPool
                             ? "bg-subtle text-ink2"
-                            : "border border-optic/40 bg-optic/15 text-optic hover:bg-optic hover:text-slate-950"
+                            : "border border-optic/40 bg-optic/15 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                         }`}
                       >
                         <Plus className="h-2.5 w-2.5" />

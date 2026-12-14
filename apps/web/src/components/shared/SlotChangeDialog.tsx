@@ -137,7 +137,7 @@ export function SlotChangeDialog({ slots, next, saving, stale, comparison, onCan
               type="button"
               disabled={!picked || saving || stale || (!!compare?.warning && !accepted)}
               onClick={() => picked && onConfirm(picked)}
-              className="rounded-xl bg-optic px-4 py-2 font-semibold text-slate-950 disabled:opacity-40"
+              className="rounded-[5px] bg-optic px-4 py-2 font-semibold text-[var(--control-ink)] disabled:opacity-40"
             >
               {saving ? "保存中…" : "确认" + action}
             </button>

@@ -128,14 +128,14 @@ export function StrategyHistoryTable({
   }
 
   return (
-    <section className="panel-card p-3">
+    <section className="panel-card rounded-[var(--desk-round)] border border-hairline bg-panel p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex items-center gap-1.5 text-xs font-bold text-ink1">
             <History className="h-3.5 w-3.5 text-optic" />
             实盘兑现账单
           </span>
-          <span className="font-mono-num text-[10.5px] text-ink2">
+          <span className="font-mono-num tabular-nums text-[10.5px] text-ink2">
             共 <b className="text-ink1">{stats.total}</b> 笔
             {stats.total > stats.shown && <span>（展示近 {stats.shown} 笔）</span>}
             {stats.verified > 0 && (
@@ -248,7 +248,7 @@ export function StrategyHistoryTable({
                   }}
                   className="transition-colors hover:bg-subtle/50"
                 >
-                  <td className="font-mono-num whitespace-nowrap px-2.5 py-1.5">
+                  <td className="font-mono-num tabular-nums whitespace-nowrap px-2.5 py-1.5">
                     <span className="text-ink1">{it.trade_date.slice(5)}</span>
                     <span className="ml-1.5 rounded bg-subtle px-1 py-0.5 text-[9.5px] text-ink2">
                       {it.emotion_label}
@@ -271,7 +271,7 @@ export function StrategyHistoryTable({
                     >
                       {it.name}
                     </button>
-                    <span className="font-mono-num ml-1.5 text-[10px] text-ink2">
+                    <span className="font-mono-num tabular-nums ml-1.5 text-[10px] text-ink2">
                       {fmtPrice(it.entry_close)}
                     </span>
                     {(it.is_auction || it.entry_mode === "AUCTION_OPEN") && (
@@ -290,22 +290,22 @@ export function StrategyHistoryTable({
                     {it.is_big_noodle && <ShieldAlert className="ml-1 inline h-3 w-3 text-down" />}
                   </td>
                   {showAuctionCols && (
-                    <td className={`font-mono-num px-2.5 py-1.5 text-right ${pctTone(it.t0_o2c_pct)}`}>
+                    <td className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t0_o2c_pct)}`}>
                       {it.t0_o2c_pct !== null && it.t0_o2c_pct !== undefined ? fmtPct(it.t0_o2c_pct) : "--"}
                     </td>
                   )}
-                  <td className={`font-mono-num px-2.5 py-1.5 text-right ${pctTone(it.next_open_pct)}`}>
+                  <td className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.next_open_pct)}`}>
                     {fmtOptPct(it.next_open_pct)}
                   </td>
                   <td
-                    className={`font-mono-num px-2.5 py-1.5 text-right font-semibold ${pctTone(
+                    className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right font-semibold ${pctTone(
                       it.next_high_pct
                     )}`}
                   >
                     {fmtOptPct(it.next_high_pct)}
                   </td>
                   <td
-                    className={`font-mono-num px-2.5 py-1.5 text-right font-bold ${pctTone(
+                    className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right font-bold ${pctTone(
                       it.next_close_pct
                     )}`}
                   >
@@ -313,7 +313,7 @@ export function StrategyHistoryTable({
                   </td>
                   {showSplitCol && (
                     <td
-                      className={`font-mono-num px-2.5 py-1.5 text-right font-bold ${pctTone(
+                      className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right font-bold ${pctTone(
                         it.split_trail_ret_pct
                       )}`}
                       title={it.exit_reason || "波段分批止盈平仓收益"}
@@ -323,10 +323,10 @@ export function StrategyHistoryTable({
                         : "--"}
                     </td>
                   )}
-                  <td className={`font-mono-num px-2.5 py-1.5 text-right ${pctTone(it.t3_close_pct)}`}>
+                  <td className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t3_close_pct)}`}>
                     {fmtOptPct(it.t3_close_pct)}
                   </td>
-                  <td className={`font-mono-num px-2.5 py-1.5 text-right ${pctTone(it.t5_close_pct)}`}>
+                  <td className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t5_close_pct)}`}>
                     {fmtOptPct(it.t5_close_pct)}
                   </td>
                   <td

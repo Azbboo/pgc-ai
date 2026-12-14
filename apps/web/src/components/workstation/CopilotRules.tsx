@@ -217,7 +217,7 @@ function RuleForm({ symbol, name }: { symbol: string; name: string }) {
       <button
         type="submit"
         disabled={saving || !text || !!problem}
-        className="flex h-9 w-full items-center justify-center gap-1 rounded-lg bg-optic text-[13px] font-semibold text-app transition-opacity hover:opacity-90 disabled:opacity-60"
+        className="flex h-9 w-full items-center justify-center gap-1 rounded-lg bg-optic text-[13px] font-semibold text-[var(--control-ink)] transition-opacity hover:opacity-90 disabled:opacity-60"
       >
         <Plus size={15} />
         {saving ? "正在添加…" : "添加提醒"}

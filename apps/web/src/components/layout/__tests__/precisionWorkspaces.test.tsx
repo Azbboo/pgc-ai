@@ -106,8 +106,9 @@ describe("工作区导航与主题", () => {
       const buttons = source(`agent/${name}.tsx`).match(/className="inline-flex [^"]*\bbg-(?:optic|gold) [^"]*"/g) ?? [];
       expect(buttons.length).toBeGreaterThan(0);
       for (const button of buttons) {
-        const hover = button.includes("hover:bg-");
-        expect(button).toContain((hover ? "hover:" : "") + "text-[var(--control-ink)]");
+        const [, state, tone] = button.match(/(hover:)?bg-(optic|gold) /)!;
+        const ink = tone === "gold" ? "text-[var(--gold-ink)]" : "text-[var(--control-ink)]";
+        expect(button).toContain((state ?? "") + ink);
         expect(button).not.toMatch(/text-(?:slate|white|black)/);
       }
     }

@@ -42,7 +42,7 @@ export function StudyHits({ days, missing = [], current, select }: Props) {
   };
   return (
     <>
-      <div className="font-mono-num my-1.5 flex flex-wrap justify-between gap-1 text-[11px]">
+      <div className="font-mono-num tabular-nums my-1.5 flex flex-wrap justify-between gap-1 text-[11px]">
         <span className="text-ink1">
           {day.slice(5)} ·{" "}
           {viewed ? (viewed.covered ? "命中 " + viewed.matched + " 只" : "指标不足") : "缺少行情"}
@@ -85,7 +85,7 @@ export function StudyHits({ days, missing = [], current, select }: Props) {
               ) : (
                 <span className={css.gap} role="img" aria-label={label} />
               )}
-              {showDate && <span className={"font-mono-num " + css.tick}>{date.slice(5)}</span>}
+              {showDate && <span className={"font-mono-num tabular-nums " + css.tick}>{date.slice(5)}</span>}
             </div>
           );
         })}

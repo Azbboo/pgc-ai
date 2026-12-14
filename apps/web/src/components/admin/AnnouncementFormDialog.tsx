@@ -268,7 +268,7 @@ export function AnnouncementFormDialog({
               <button
                 type="submit"
                 disabled={submitting}
-                className="rounded-md bg-optic px-4 py-1.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                className="rounded-md bg-optic px-4 py-1.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
               >
                 {submitting ? "保存中..." : editing ? "保存修改" : "确认创建"}
               </button>

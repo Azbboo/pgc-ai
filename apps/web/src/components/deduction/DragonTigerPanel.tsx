@@ -135,7 +135,7 @@ export function DragonTigerPanel({
                 key={item.id}
                 type="button"
                 onClick={() => setFilter(item.id)}
-                className={`flex items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                className={`flex items-center gap-1 rounded-[5px] border px-2 py-1 text-[10.5px] font-semibold transition-colors ${
                   active
                     ? item.id === "lasa"
                       ? "border-down/60 bg-down/15 text-down"
@@ -172,7 +172,7 @@ export function DragonTigerPanel({
               {data.active_traders.slice(0, 8).map((tr) => (
                 <div
                   key={tr.name}
-                  className={`rounded-lg border bg-panel p-2.5 transition-colors hover:border-optic/40 ${
+                  className={`rounded-[var(--desk-round)] border bg-panel p-2.5 transition-colors hover:border-optic/40 ${
                     tr.auth_grade === "SPOOF_RISK"
                       ? "border-down/45"
                       : tr.auth_grade === "SUSPECT" || tr.auth_grade === "MIXED_QUANT"
@@ -253,7 +253,7 @@ export function DragonTigerPanel({
           </div>
 
           {filteredStocks.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-hairline py-10 text-center text-xs text-ink2">
+            <div className="rounded-[var(--desk-round)] border border-dashed border-hairline py-10 text-center text-xs text-ink2">
               当前筛选条件下暂无上榜标的（可切换「全部」或换一个历史交易日查看）
             </div>
           ) : (
@@ -267,7 +267,7 @@ export function DragonTigerPanel({
                     e.preventDefault();
                     openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: st.symbol, name: st.name });
                   }}
-                  className="panel-card"
+                  className="panel-card rounded-[var(--desk-round)]"
                 >
                   <div className="p-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -317,7 +317,7 @@ export function DragonTigerPanel({
                           className={`flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                             inPlan
                               ? "bg-gold/15 text-gold"
-                              : "bg-optic/15 text-optic hover:bg-optic hover:text-slate-950"
+                              : "bg-optic/15 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                           }`}
                         >
                           <Plus className="h-2.5 w-2.5" />

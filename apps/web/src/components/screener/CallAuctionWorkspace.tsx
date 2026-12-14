@@ -91,7 +91,7 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
   );
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-app lg:overflow-hidden">
-      <div className="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-panel px-2 py-2 lg:px-4">
+      <div className="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--desk-round)] border border-hairline bg-panel px-2 py-2 lg:px-4">
         <div className="flex flex-wrap items-center gap-2 text-xs max-lg:contents">
           <Sunrise className="hidden h-4 w-4 text-gold lg:block" />
 
@@ -107,7 +107,7 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
           />
 
           <span
-            className={`rounded-lg px-2 py-0.5 text-[10.5px] max-lg:order-3 font-semibold ${
+            className={`rounded-[5px] px-2 py-0.5 text-[10.5px] max-lg:order-3 font-semibold ${
               isReplay
                 ? "border-purpleWarn/45 bg-purpleWarn/15 text-purpleWarn"
                 : matrix?.phase === "CANCELABLE_0915_0920"
@@ -130,16 +130,16 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
           {hasStats && outcomes && (
             <div className="hidden items-center gap-4 text-xs text-ink2 xl:flex">
               <span title={[outcomes.first_date, outcomes.last_date].filter(Boolean).join(" 至 ")}>
-                近 {outcomes.actual_days ?? outcomes.days} 个样本日 <b className="font-mono-num text-ink1">{outcomes.total}</b> 笔
+                近 <span className="font-mono-num tabular-nums">{outcomes.actual_days ?? outcomes.days}</span> 个样本日 <b className="font-mono-num tabular-nums text-ink1">{outcomes.total}</b> 笔
               </span>
               <span title="当日封住涨停，或次日最高涨幅达到 5%，或次日收涨至少 4%。仅统计已取得次日收盘的记录">
-                强势占比 <b className="font-mono-num text-gold">{fmtPct(outcomes.big_meat_rate, 1, false)}</b>
+                强势占比 <b className="font-mono-num tabular-nums text-gold">{fmtPct(outcomes.big_meat_rate, 1, false)}</b>
               </span>
               <span>
-                开盘至收盘 <b className="font-mono-num text-ink1">{fmtPct(outcomes.avg_t0_o2c)}</b>
+                开盘至收盘 <b className="font-mono-num tabular-nums text-ink1">{fmtPct(outcomes.avg_t0_o2c)}</b>
               </span>
               <span>
-                次日收盘 <b className="font-mono-num text-ink1">{fmtPct(outcomes.avg_t1_close)}</b>
+                次日收盘 <b className="font-mono-num tabular-nums text-ink1">{fmtPct(outcomes.avg_t1_close)}</b>
               </span>
             </div>
           )}
@@ -151,7 +151,7 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
               comparison.refresh();
               void fetchMatrix(strategyFilter, selectedDate, selectedSector);
             }}
-            className="flex items-center gap-1 rounded-lg bg-subtle px-2 py-1 text-ink1 hover:border-optic/60"
+            className="flex items-center gap-1 rounded-[5px] bg-subtle px-2 py-1 text-ink1 hover:border-optic/60"
           >
             <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
             刷新
@@ -173,7 +173,7 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
                 type="button"
                 disabled={runningManual}
                 onClick={() => void handleManualRun()}
-                className="flex items-center gap-1 rounded bg-gold px-2 py-1 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                className="flex items-center gap-1 rounded-[5px] bg-gold px-2 py-1 font-semibold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
               >
                 <Play className="h-3 w-3" />
                 {runningManual ? "重算中..." : "手动定格"}
@@ -226,9 +226,9 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
 
           <div className="pgc-section-row pgc-auction flex min-h-0 flex-none flex-col lg:flex-1 lg:flex-row lg:overflow-hidden">
             {small ? (
-              <details key={selectedSector || "all"} className="rounded-xl bg-panel text-xs">
+              <details key={selectedSector || "all"} className="rounded-[var(--desk-round)] border border-hairline bg-panel text-xs">
                 <summary className="cursor-pointer py-3 pl-3 text-ink2">
-                  {activeSectorName || "按板块筛选"} · {matrix?.sector_board.length || 0} 个方向
+                  {activeSectorName || "按板块筛选"} · <span className="font-mono-num tabular-nums">{matrix?.sector_board.length || 0}</span> 个方向
                 </summary>
                 {board}
               </details>
@@ -236,7 +236,7 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
               board
             )}
 
-            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app">
+            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--desk-round)] border border-hairline bg-panel">
               {selectedSector && (
                 <AuctionSectorDiagnosisBar
                   key={selectedSector}

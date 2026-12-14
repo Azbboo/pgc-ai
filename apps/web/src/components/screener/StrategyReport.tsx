@@ -10,7 +10,7 @@ import type { StrategyArenaSummaryItem, StrategyTracking } from "@/types/termina
 
 function Change({ value }: { value: number | null }) {
   return (
-    <b className={"font-mono-num " + (!value ? "text-ink1" : value > 0 ? "text-up" : "text-down")}>
+    <b className={"font-mono-num tabular-nums " + (!value ? "text-ink1" : value > 0 ? "text-up" : "text-down")}>
       {value == null ? "—" : fmtPct(value)}
     </b>
   );
@@ -19,17 +19,17 @@ function Change({ value }: { value: number | null }) {
 function Outcomes({ data }: { data: StrategyTracking }) {
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl bg-subtle p-4">
+      <section className="rounded-[var(--desk-round)] bg-subtle p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <strong className="text-sm text-ink1">实际信号跟踪 · {data.horizon} 日</strong>
-          <span className="font-mono-num text-ink2">
+          <span className="font-mono-num tabular-nums text-ink2">
             {data.from && data.through ? data.from + " — " + data.through : "尚无收盘留档"}
           </span>
         </div>
         <dl className="grid grid-cols-2 gap-4 leading-6 sm:grid-cols-4">
           <div>
             <dt>已完成</dt>
-            <dd className="font-mono-num text-lg text-ink1">{data.samples} 笔</dd>
+            <dd className="font-mono-num tabular-nums text-lg text-ink1">{data.samples} 笔</dd>
           </div>
           <div>
             <dt>平均涨跌</dt>
@@ -39,7 +39,7 @@ function Outcomes({ data }: { data: StrategyTracking }) {
           </div>
           <div>
             <dt>上涨占比</dt>
-            <dd className="font-mono-num text-lg text-ink1">
+            <dd className="font-mono-num tabular-nums text-lg text-ink1">
               {data.positive_pct == null ? "—" : data.positive_pct.toFixed(1) + "%"}
             </dd>
           </div>
@@ -82,9 +82,9 @@ function Outcomes({ data }: { data: StrategyTracking }) {
             {data.stages.map((s) => (
               <div className="contents" key={s.label}>
                 <span className="text-left text-ink1">{s.label}</span>
-                <span className="font-mono-num">{s.samples}</span>
+                <span className="font-mono-num tabular-nums">{s.samples}</span>
                 <Change value={s.mean_pct} />
-                <span className="font-mono-num">{s.positive_pct == null ? "—" : s.positive_pct + "%"}</span>
+                <span className="font-mono-num tabular-nums">{s.positive_pct == null ? "—" : s.positive_pct + "%"}</span>
               </div>
             ))}
           </div>
@@ -96,7 +96,7 @@ function Outcomes({ data }: { data: StrategyTracking }) {
           <ol className="mt-2 space-y-2">
             {data.changes.map((c) => (
               <li key={c.day}>
-                <span className="font-mono-num mr-3">{c.day}</span>
+                <span className="font-mono-num tabular-nums mr-3">{c.day}</span>
                 {c.reason}
               </li>
             ))}
@@ -109,7 +109,7 @@ function Outcomes({ data }: { data: StrategyTracking }) {
           <div className="mt-2 space-y-1">
             {data.recent.map((r) => (
               <Link
-                className="font-mono-num flex flex-wrap justify-between gap-2 rounded-xl bg-subtle p-2 hover:text-optic"
+                className="font-mono-num tabular-nums flex flex-wrap justify-between gap-2 rounded-[var(--subtle-radius)] bg-subtle p-2 hover:text-optic"
                 key={r.day + r.symbol}
                 href={replayStock(r.symbol, r.day)}
               >
@@ -173,7 +173,7 @@ export function StrategyReport({
             aria-label="查看策略成绩"
             value={row.strategy_id}
             onChange={(e) => setSelected(e.target.value)}
-            className="w-full rounded-xl bg-subtle px-3 py-2.5 text-ink1"
+            className="w-full rounded-[var(--subtle-radius)] bg-subtle px-3 py-2.5 text-ink1"
           >
             {strategies.map((s) => (
               <option key={s.strategy_id} value={s.strategy_id}>
@@ -203,10 +203,10 @@ export function StrategyReport({
               </Link>
             )}
             {row.tracking ? <Outcomes data={row.tracking} /> : <p>暂无可核对的收盘留档。</p>}
-            <section className="space-y-2 rounded-2xl bg-rail p-4">
+            <section className="space-y-2 rounded-[var(--desk-round)] bg-rail p-4">
               <h3 className="font-semibold text-ink1">历史回测</h3>
               {row.verified_picks > 0 ? (
-                <p className="font-mono-num">
+                <p className="font-mono-num tabular-nums">
                   {row.verified_picks} 笔 · 次日平均 <Change value={row.avg_close_pct} /> · 回测胜率{" "}
                   {fmtPct(row.win_rate, 1, false)}
                 </p>

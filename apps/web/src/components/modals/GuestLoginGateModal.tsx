@@ -72,7 +72,7 @@ export function GuestLoginGateModal() {
             <button
               type="button"
               onClick={() => goAuth("login")}
-              className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-optic px-4 text-xs font-bold text-slate-950 transition-all hover:brightness-105"
+              className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-[5px] bg-optic px-4 text-xs font-bold text-[var(--control-ink)] transition-all hover:brightness-105"
             >
               <span>立即登录</span>
               <ArrowRight className="h-3.5 w-3.5" />

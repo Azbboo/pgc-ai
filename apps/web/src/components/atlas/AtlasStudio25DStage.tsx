@@ -119,12 +119,10 @@ export function AtlasStudio25DStage({
             rawX.set(0);
             rawY.set(0);
           }}
-          className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold backdrop-blur-md transition-all ${
+          className={`flex items-center gap-1 rounded-[5px] border px-2.5 py-1 text-[11px] font-bold backdrop-blur-md transition-all ${
             zoomFocus
-              ? "border-gold/70 bg-gold/20 text-gold shadow-md"
-              : isDark
-                ? "border-slate-700 bg-slate-900/80 text-slate-100 hover:border-optic/60"
-                : "border-slate-300 bg-white/90 text-slate-800 hover:border-blue-500"
+              ? "border-gold bg-gold text-[var(--gold-ink)] shadow-md"
+              : "border-line-strong bg-panel/95 text-ink1 hover:border-optic"
           }`}
         >
           {zoomFocus ? <ZoomOut className="h-3.5 w-3.5" /> : <ZoomIn className="h-3.5 w-3.5" />}
@@ -140,14 +138,10 @@ export function AtlasStudio25DStage({
             rawX.set(0);
             rawY.set(0);
           }}
-          className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold backdrop-blur-md transition-colors ${
+          className={`flex items-center gap-1 rounded-[5px] border px-2 py-1 text-[11px] font-semibold backdrop-blur-md transition-colors ${
             parallaxOn && !zoomFocus
-              ? isDark
-                ? "border-optic/55 bg-optic/15 text-optic"
-                : "border-blue-400 bg-blue-50/90 text-blue-700"
-              : isDark
-                ? "border-slate-700 bg-slate-900/75 text-slate-400"
-                : "border-slate-300 bg-white/80 text-slate-500"
+              ? "border-optic bg-optic text-[var(--control-ink)]"
+              : "border-line-strong bg-panel/95 text-ink2"
           }`}
         >
           <Sparkles className="h-3 w-3" />
@@ -162,11 +156,7 @@ export function AtlasStudio25DStage({
               rawX.set(0);
               rawY.set(0);
             }}
-            className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold backdrop-blur-md ${
-              isDark
-                ? "border-slate-700 bg-slate-900/80 text-slate-200 hover:border-optic/60"
-                : "border-slate-300 bg-white/90 text-slate-700 hover:border-blue-500"
-            }`}
+            className="flex items-center gap-1 rounded-[5px] border border-line-strong bg-panel/95 px-2 py-1 text-[11px] font-semibold text-ink1 backdrop-blur-md hover:border-optic"
           >
             <RotateCcw className="h-3 w-3" />
             复位
@@ -352,7 +342,7 @@ export function AtlasStudio25DStage({
                 >
                   <span
                     className={`truncate text-[11.5px] font-extrabold ${
-                      isSel ? (isDark ? "text-sky-300" : "text-blue-700") : ""
+                      isSel ? "text-optic" : ""
                     }`}
                   >
                     {part.name}

@@ -29,7 +29,7 @@ export function UsPositionCloseDialog(props: UsPositionCloseDialogProps) {
     <Dialog.Root open={Boolean(props.mode && props.position)} onOpenChange={(open) => !open && props.onCloseDialog()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/65" />
-        <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-xl bg-panel p-4">
+        <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-[6px] bg-panel p-4">
           <Dialog.Title className="text-sm font-semibold">模拟账本已隐藏</Dialog.Title>
           <UsLedgerPrivacy />
           <Dialog.Close className="absolute right-4 top-4" aria-label="关闭"><X size={16} /></Dialog.Close>
@@ -175,7 +175,7 @@ function VisibleDialog({
     <Dialog.Root open={Boolean(mode && position)} onOpenChange={(o) => !o && onCloseDialog()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[88dvh] w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[88dvh] w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[6px] border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
           <div className="flex items-center justify-between gap-3">
             <Dialog.Title className="text-sm font-bold text-ink1">
               {mode === "close" && "模拟持仓平仓与复盘"}
@@ -189,7 +189,7 @@ function VisibleDialog({
 
           <Dialog.Description className="sr-only">以下操作仅影响个人模拟账本。</Dialog.Description>
           {position && (
-            <div className="mt-3 rounded-xl bg-subtle/70 px-3 py-2.5 text-xs">
+            <div className="mt-3 rounded-[6px] bg-subtle/70 px-3 py-2.5 text-xs">
               <div className="font-mono-num font-bold text-ink1">{position.occ_symbol}</div>
               <div className="font-mono-num mt-0.5 text-ink2">
                 {position.side === "BUY" ? "买入" : "卖出"} {position.contracts} 张 · 开仓价{" "}
@@ -212,10 +212,10 @@ function VisibleDialog({
                   value={closePrice}
                   onChange={(e) => setClosePrice(e.target.value)}
                   placeholder="输入平仓价，如 3.25"
-                  className="font-mono-num mt-1 w-full rounded-lg border border-hairline bg-subtle px-2.5 py-2 text-xs text-ink1 outline-none focus:border-optic"
+                  className="font-mono-num mt-1 w-full rounded-[6px] border border-hairline bg-subtle px-2.5 py-2 text-xs text-ink1 outline-none focus:border-optic"
                 />
               </div>
-              <p role="status" className="font-mono-num rounded-xl bg-subtle p-3 leading-5 text-ink2">
+              <p role="status" className="font-mono-num rounded-[6px] bg-subtle p-3 leading-5 text-ink2">
                 {preview ? <>预计模拟盈亏（未扣费）<br />{preview.formula} = <b className="text-ink1">{fmtSignedUsd(preview.pnl)}</b></>
                   : "手动填写每股价格后预览损益。若到期价值为零，可填 0。"}
               </p>
@@ -241,7 +241,7 @@ function VisibleDialog({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded bg-optic px-3 py-1.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                  className="rounded-[5px] bg-optic px-3 py-1.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
                 >
                   {busy ? "提交中..." : "确认平仓"}
                 </button>
@@ -273,7 +273,7 @@ function VisibleDialog({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded bg-optic px-3 py-1.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                  className="rounded-[5px] bg-optic px-3 py-1.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
                 >
                   {busy ? "保存中..." : "保存复盘"}
                 </button>

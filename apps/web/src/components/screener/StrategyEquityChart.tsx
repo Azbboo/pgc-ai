@@ -365,7 +365,7 @@ export function StrategyEquityChart({
                 ? `全策略（${activeStrategyTotal}套）净值赛马`
                 : "Top 3 领跑策略净值赛马（100万情绪控仓模拟仓）"}
           </div>
-          <div className="font-mono-num text-[10px] text-ink2">
+          <div className="font-mono-num tabular-nums text-[10px] text-ink2">
             区间 {data.start_date || "—"} 至 {data.end_date || "—"} · 近 {data.window_days} 个交易日（含千二成本）
           </div>
         </div>

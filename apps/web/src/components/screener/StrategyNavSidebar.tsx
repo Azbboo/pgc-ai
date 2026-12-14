@@ -123,7 +123,7 @@ function StrategyList({
       <div
         key={st.strategy_id}
         data-active={active}
-        className="group flex items-center gap-0.5 rounded-xl pl-2 pr-0.5 transition-colors hover:bg-subtle data-[active=true]:bg-optic/10"
+        className="group flex items-center gap-0.5 rounded-[5px] pl-2 pr-0.5 transition-colors hover:bg-subtle data-[active=true]:bg-optic/10"
       >
         <button
           type="button"
@@ -136,7 +136,7 @@ function StrategyList({
         >
           <span className="flex items-center gap-1">
             <span className="truncate font-semibold">{st.short_name}</span>
-            <span className="font-mono-num ml-auto shrink-0 text-[11px] text-ink2" title="当日命中数量">
+            <span className="font-mono-num tabular-nums ml-auto shrink-0 text-[11px] text-ink2" title="当日命中数量">
               {st.today_hit_count == null ? "—" : st.today_hit_count + "只"}
             </span>
             {st.suitability !== "历史待验" && (
@@ -150,7 +150,7 @@ function StrategyList({
             )}
           </span>
           {track?.samples ? (
-            <span className="font-mono-num mt-1 flex justify-between text-[11px] text-ink2">
+            <span className="font-mono-num tabular-nums mt-1 flex justify-between text-[11px] text-ink2">
               跟踪 {track.samples} 笔
               <span
                 className={
@@ -162,7 +162,7 @@ function StrategyList({
             </span>
           ) : (
             st.verified_picks > 0 && (
-              <span className="font-mono-num mt-1 block text-[11px] text-ink2">
+              <span className="font-mono-num tabular-nums mt-1 block text-[11px] text-ink2">
                 回测 {st.verified_picks} 笔
               </span>
             )
@@ -174,7 +174,7 @@ function StrategyList({
           aria-pressed={pinned}
           title={pinned ? "取消常用置顶" : "星标置顶到常用"}
           aria-label={(pinned ? "取消置顶" : "置顶") + st.short_name}
-          className="grid size-8 shrink-0 place-items-center rounded-xl text-ink2 opacity-70 transition-opacity hover:bg-panel hover:text-gold focus-visible:opacity-100 aria-pressed:text-gold aria-pressed:opacity-100 lg:size-7 lg:opacity-40 lg:group-hover:opacity-100"
+          className="grid size-8 shrink-0 place-items-center rounded-[5px] text-ink2 opacity-70 transition-opacity hover:bg-panel hover:text-gold focus-visible:opacity-100 aria-pressed:text-gold aria-pressed:opacity-100 lg:size-7 lg:opacity-40 lg:group-hover:opacity-100"
         >
           <Star size={15} className={pinned ? "fill-current" : ""} />
         </button>
@@ -195,14 +195,14 @@ function StrategyList({
               maxLength={50}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜策略或关键词"
-              className="h-9 w-full rounded-xl bg-subtle pl-8 pr-7 text-xs text-ink1 placeholder:text-ink2 focus-visible:outline-optic max-sm:text-base"
+              className="h-9 w-full rounded-[5px] bg-subtle pl-8 pr-7 text-xs text-ink1 placeholder:text-ink2 focus-visible:outline-optic max-sm:text-base"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="清空搜索"
-                className="absolute right-0 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-xl hover:text-ink1"
+                className="absolute right-0 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-[5px] hover:text-ink1"
               >
                 <X size={14} />
               </button>
@@ -213,7 +213,7 @@ function StrategyList({
             onClick={mobileOpen ? onCloseMobile : onCollapseDesktop}
             aria-label={mobileOpen ? "关闭策略目录" : "收起策略导航栏"}
             title="收起策略导航栏"
-            className="grid size-8 place-items-center rounded-xl hover:bg-subtle hover:text-ink1"
+            className="grid size-8 place-items-center rounded-[5px] hover:bg-subtle hover:text-ink1"
           >
             {mobileOpen ? <X size={17} /> : <PanelLeftClose size={16} />}
           </button>
@@ -223,7 +223,7 @@ function StrategyList({
             type="button"
             onClick={() => choose("opportunities")}
             aria-pressed={selectedId === "opportunities"}
-            className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 font-semibold text-ink1 hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
+            className="flex min-h-10 w-full items-center gap-2 rounded-[5px] px-2.5 font-semibold text-ink1 hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
           >
             <Aperture size={16} />
             全部机会
@@ -234,18 +234,18 @@ function StrategyList({
             onClick={() => choose("resonance")}
             aria-pressed={selectedId === "resonance"}
             title="至少两套主战策略同时命中，已过滤观察与空仓策略"
-            className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 font-semibold text-ink1 hover:bg-subtle aria-pressed:bg-gold/10 aria-pressed:text-gold"
+            className="flex min-h-10 w-full items-center gap-2 rounded-[5px] px-2.5 font-semibold text-ink1 hover:bg-subtle aria-pressed:bg-gold/10 aria-pressed:text-gold"
           >
             <Sparkles size={16} className="text-gold" />
             多策略共振
-            <span className="font-mono-num ml-auto font-medium text-gold">
+            <span className="font-mono-num tabular-nums ml-auto font-medium text-gold">
               {resonanceSummary ? resonanceSummary.count + "只" : "—"}
             </span>
           </button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-1 pl-2 text-[11px]">
           <span>
-            策略目录 <span className="font-mono-num">{loading ? "…" : totalMatched}</span>
+            策略目录 <span className="font-mono-num tabular-nums">{loading ? "…" : totalMatched}</span>
           </span>
           <button
             type="button"
@@ -254,7 +254,7 @@ function StrategyList({
             className="flex min-h-8 items-center gap-1 rounded-lg px-2 hover:bg-subtle hover:text-ink1 aria-pressed:bg-up/10 aria-pressed:text-up"
           >
             <Flame size={13} />
-            仅看今日主推 <span className="font-mono-num">{loading ? "…" : recommended}</span>
+            仅看今日主推 <span className="font-mono-num tabular-nums">{loading ? "…" : recommended}</span>
           </button>
         </div>
       </div>
@@ -272,11 +272,11 @@ function StrategyList({
           <div role="status" className="space-y-2 p-2 motion-safe:animate-pulse">
             <span className="sr-only">正在读取策略目录</span>
             {[0, 1, 2, 3, 4].map((n) => (
-              <div key={n} className="h-9 rounded-xl bg-subtle" />
+              <div key={n} className="h-9 rounded-[5px] bg-subtle" />
             ))}
           </div>
         ) : totalMatched === 0 ? (
-          <div className="space-y-3 rounded-2xl bg-panel/60 px-3 py-6 text-center">
+          <div className="space-y-3 rounded-[var(--desk-round)] bg-panel/60 px-3 py-6 text-center">
             <p>
               {!strategies.length
                 ? "暂时读不到策略目录"
@@ -310,7 +310,7 @@ function StrategyList({
                 >
                   {!filterActive && <ChevronRight className={folded ? "" : "rotate-90"} size={13} />}
                   {g.label}
-                  <span className="font-mono-num ml-auto">{g.items.length}</span>
+                  <span className="font-mono-num tabular-nums ml-auto">{g.items.length}</span>
                 </button>
                 {!folded && g.items.map(row)}
               </div>

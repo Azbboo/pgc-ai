@@ -150,7 +150,7 @@ export function AboutLandingPage() {
               {authUser ? (
                 <Link
                   href="/"
-                  className="inline-flex h-8 items-center gap-1 rounded-md bg-optic px-3 text-xs font-bold text-slate-950 transition-all hover:brightness-105"
+                  className="inline-flex h-8 items-center gap-1 rounded-md bg-optic px-3 text-xs font-bold text-[var(--control-ink)] transition-all hover:brightness-105"
                 >
                   <span>进入工作台</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -158,7 +158,7 @@ export function AboutLandingPage() {
               ) : (
                 <Link
                   href="/login"
-                  className="inline-flex h-8 items-center gap-1 rounded-md bg-optic px-3 text-xs font-bold text-slate-950 transition-all hover:brightness-105"
+                  className="inline-flex h-8 items-center gap-1 rounded-md bg-optic px-3 text-xs font-bold text-[var(--control-ink)] transition-all hover:brightness-105"
                 >
                   <span>登录 / 注册</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -222,7 +222,7 @@ export function AboutLandingPage() {
               <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
                 <Link
                   href="/"
-                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-optic px-5 text-sm font-bold text-slate-950 shadow-sm transition-all hover:-translate-y-0.5 hover:brightness-105"
+                  className="inline-flex h-11 items-center gap-2 rounded-[5px] bg-optic px-5 text-sm font-bold text-[var(--control-ink)] shadow-sm transition-all hover:-translate-y-0.5 hover:brightness-105"
                 >
                   <Activity className="h-4 w-4" />
                   <span>进入实盘看盘台</span>

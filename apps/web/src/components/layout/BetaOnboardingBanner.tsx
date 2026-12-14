@@ -95,7 +95,7 @@ export function BetaOnboardingBanner({ dockRef, index }: { dockRef: Ref<HTMLDivE
               {!authUser && (
                 <Dialog.Close
                   onClick={() => openGuestAuthGate("登录后可同步自选、作战池与盯盘提醒")}
-                  className="rounded-md bg-optic px-3 py-2 font-semibold text-slate-950"
+                  className="rounded-md bg-optic px-3 py-2 font-semibold text-[var(--control-ink)]"
                 >
                   登录同步
                 </Dialog.Close>

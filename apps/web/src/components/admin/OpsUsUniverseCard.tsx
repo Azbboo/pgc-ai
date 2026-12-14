@@ -232,7 +232,7 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
         <button
           type="submit"
           disabled={busy}
-          className="inline-flex items-center justify-center gap-1 rounded bg-optic px-3 py-1 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-1 rounded bg-optic px-3 py-1 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
         >
           <Plus className="h-3.5 w-3.5" />
           保存标的

@@ -286,7 +286,7 @@ export function UserQuotaOverridesDialog({
                 type="button"
                 disabled={busy}
                 onClick={() => void handleSaveOverrides()}
-                className="rounded-md bg-optic px-4 py-1.5 font-semibold text-slate-950"
+                className="rounded-md bg-optic px-4 py-1.5 font-semibold text-[var(--control-ink)]"
               >
                 {busy ? "保存中..." : "保存覆盖"}
               </button>

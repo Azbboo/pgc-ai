@@ -199,8 +199,8 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                               >
                                 {item.name}
                               </button>
-                              <span className="font-mono-num text-[10px] text-ink2">{item.code}</span>
-                              <span className={`font-mono-num rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${secMeta.badgeCls}`}>
+                              <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>
+                              <span className={`font-mono-num tabular-nums rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${secMeta.badgeCls}`}>
                                 {item.sector_name || "A股"} · {secMeta.grade} {secScore100}分
                               </span>
                               {item.seal_state !== "none" && (
@@ -224,14 +224,14 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                         </div>
                       </td>
 
-                      <td className="font-mono-num px-2 py-2 text-right">
+                      <td className="font-mono-num tabular-nums px-2 py-2 text-right">
                         <div className="font-semibold text-ink1">{fmtPrice(item.m_price > 0 ? item.m_price : null)}</div>
                         <div className={`text-[10.5px] font-bold ${item.auc_pct_chg >= 0 ? "text-up" : "text-down"}`}>
                           {fmtPct(item.m_price > 0 ? item.auc_pct_chg : null)}
                         </div>
                       </td>
 
-                      <td className="font-mono-num px-2 py-2 text-right">
+                      <td className="font-mono-num tabular-nums px-2 py-2 text-right">
                         {item.quote_status === "PRE_OPEN" || item.cur_price == null || item.cur_price <= 0 || curPct == null ? (
                           <span className="text-[10px] text-ink2">{item.quote_status === "PRE_OPEN" ? "待开盘" : "缺报价"}</span>
                         ) : (
@@ -245,7 +245,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                         )}
                       </td>
 
-                      <td className="font-mono-num px-2 py-2 text-right">
+                      <td className="font-mono-num tabular-nums px-2 py-2 text-right">
                         {afterPct == null ? (
                           <span className="text-[10px] text-ink2">--</span>
                         ) : (
@@ -266,7 +266,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                         )}
                       </td>
 
-                      <td className="font-mono-num px-2 py-2 text-right">
+                      <td className="font-mono-num tabular-nums px-2 py-2 text-right">
                         <div className="text-ink1">{item.auc_amt_yi > 0 ? fmtPrice(item.auc_amt_yi) + "亿" : "待核"}</div>
                         <div className="text-[10px] text-ink2">
                           占昨 {item.auc_to_pre_vol_pct > 0 ? fmtPct(item.auc_to_pre_vol_pct, 1, false) : "--"}
@@ -277,7 +277,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                         <MiniAuctionSpark points={item.spark_5d} />
                       </td>
 
-                      <td className="font-mono-num px-2 py-2 text-right">
+                      <td className="font-mono-num tabular-nums px-2 py-2 text-right">
                         {item.is_sector_supplement ? (
                           <span className="text-[10px] text-ink2">第{item.peer_rank}名</span>
                         ) : (

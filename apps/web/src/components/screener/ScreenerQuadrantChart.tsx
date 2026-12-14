@@ -111,14 +111,14 @@ export function ScreenerQuadrantChart({
 
   if (items.length === 0) {
     return (
-      <div className="flex h-56 items-center justify-center rounded-xl border border-dashed border-hairline bg-panel text-xs text-ink2">
+      <div className="flex h-56 items-center justify-center rounded-[var(--desk-round)] border border-dashed border-hairline bg-panel text-xs text-ink2">
         当前策略在今日行情下暂无命中标的，可切换其他策略或进入「战绩验真与策略进化」查看历史回测。
       </div>
     );
   }
 
   return (
-    <div className="panel-card flex flex-col overflow-hidden">
+    <div className="panel-card rounded-[var(--desk-round)] border border-hairline bg-panel flex flex-col overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-subtle/40 px-3 py-2 text-[11px]">
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex items-center gap-1.5 font-bold text-ink1">
@@ -129,9 +129,9 @@ export function ScreenerQuadrantChart({
             type="button"
             onClick={() => setSweetOnly((v) => !v)}
             title="仅在图中显示落入当前区间的标的"
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+            className={`font-mono-num tabular-nums inline-flex items-center gap-1 rounded-[5px] border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
               sweetOnly
-                ? "border-gold bg-gold text-slate-950"
+                ? "border-gold bg-gold text-[var(--gold-ink)]"
                 : "border-gold/50 bg-gold/12 text-gold hover:bg-gold/20"
             }`}
           >
@@ -166,13 +166,13 @@ export function ScreenerQuadrantChart({
           </span>
 
           {items.length > 16 && !sweetOnly && (
-            <div className="flex items-center gap-0.5 rounded-md border border-hairline bg-panel p-0.5 text-[10px]">
+            <div className="flex items-center gap-0.5 rounded-[5px] border border-hairline bg-panel p-0.5 text-[10px]">
               <button
                 type="button"
                 onClick={() => setDensity("top16")}
-                className={`rounded px-1.5 py-0.5 font-medium ${
+                className={`rounded-[5px] px-1.5 py-0.5 font-medium ${
                   density === "top16"
-                    ? "bg-optic font-bold text-slate-950"
+                    ? "bg-optic font-bold text-[var(--control-ink)]"
                     : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -181,9 +181,9 @@ export function ScreenerQuadrantChart({
               <button
                 type="button"
                 onClick={() => setDensity("all")}
-                className={`rounded px-1.5 py-0.5 font-medium ${
+                className={`rounded-[5px] px-1.5 py-0.5 font-medium ${
                   density === "all"
-                    ? "bg-optic font-bold text-slate-950"
+                    ? "bg-optic font-bold text-[var(--control-ink)]"
                     : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -196,7 +196,7 @@ export function ScreenerQuadrantChart({
             type="button"
             onClick={() => setFullscreen(true)}
             title="全屏放大精赏象限图"
-            className="flex items-center gap-0.5 rounded-md border border-hairline bg-panel px-1.5 py-0.5 text-ink2 transition-colors hover:border-optic/60 hover:text-ink1"
+            className="flex items-center gap-0.5 rounded-[5px] border border-hairline bg-panel px-1.5 py-0.5 text-ink2 transition-colors hover:border-optic/60 hover:text-ink1"
           >
             <Maximize2 className="h-3 w-3" />
             <span className="hidden md:inline">全屏</span>
@@ -207,7 +207,7 @@ export function ScreenerQuadrantChart({
             disabled={exporting}
             onClick={handleExportPng}
             title="导出 2 倍高清 PNG 象限图"
-            className="flex items-center gap-0.5 rounded-md border border-hairline bg-panel px-1.5 py-0.5 text-ink2 transition-colors hover:border-gold/60 hover:text-gold disabled:opacity-40"
+            className="flex items-center gap-0.5 rounded-[5px] border border-hairline bg-panel px-1.5 py-0.5 text-ink2 transition-colors hover:border-gold/60 hover:text-gold disabled:opacity-40"
           >
             <Download className="h-3 w-3" />
             <span className="hidden md:inline">高清图</span>
@@ -222,7 +222,7 @@ export function ScreenerQuadrantChart({
             <button
               type="button"
               onClick={() => setSweetOnly(false)}
-              className="rounded-md bg-optic/15 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic/25"
+              className="rounded-[5px] bg-optic/15 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic/25"
             >
               显示全部候选
             </button>
@@ -272,9 +272,9 @@ export function ScreenerQuadrantChart({
               >
                 {activeItem.name}
               </button>
-              <span className="font-mono-num text-[10px] text-ink2">{activeItem.code}</span>
-              <span className="font-mono-num font-bold text-ink1">{fmtPrice(activeItem.price)}</span>
-              <span className={`font-mono-num font-bold ${activeItem.pct_chg >= 0 ? "text-up" : "text-down"}`}>
+              <span className="font-mono-num tabular-nums text-[10px] text-ink2">{activeItem.code}</span>
+              <span className="font-mono-num tabular-nums font-bold text-ink1">{fmtPrice(activeItem.price)}</span>
+              <span className={`font-mono-num tabular-nums font-bold ${activeItem.pct_chg >= 0 ? "text-up" : "text-down"}`}>
                 {fmtPct(activeItem.pct_chg)}
               </span>
               <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-gold">
@@ -287,14 +287,14 @@ export function ScreenerQuadrantChart({
             <button
               type="button"
               onClick={() => onSelectStock(activeItem.symbol)}
-              className="rounded-md border border-hairline bg-panel px-2.5 py-1 text-[10.5px] font-medium text-ink1 hover:border-optic"
+              className="rounded-[5px] border border-hairline bg-panel px-2.5 py-1 text-[10.5px] font-medium text-ink1 hover:border-optic"
             >
               看K线
             </button>
             <button
               type="button"
               onClick={() => onAddBattlePlan(activeItem.symbol)}
-              className="flex items-center gap-0.5 rounded-md bg-optic px-2.5 py-1 text-[10.5px] font-bold text-slate-950 hover:opacity-90"
+              className="flex items-center gap-0.5 rounded-[5px] bg-optic px-2.5 py-1 text-[10.5px] font-bold text-[var(--control-ink)] hover:opacity-90"
             >
               <Plus className="h-3 w-3" />
               {inPoolSet.has(activeItem.symbol) ? "已在作战池" : "加入明日作战"}
@@ -308,7 +308,7 @@ export function ScreenerQuadrantChart({
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm" />
           <Dialog.Content
             aria-describedby={undefined}
-            className="glass-surface pgc-pop-in fixed inset-4 z-50 mx-auto flex max-w-[1320px] flex-col overflow-hidden rounded-2xl border border-line-strong shadow-2xl outline-none"
+            className="glass-surface pgc-pop-in fixed inset-4 z-50 mx-auto flex max-w-[1320px] flex-col overflow-hidden rounded-[var(--desk-round)] border border-line-strong shadow-2xl outline-none"
           >
             <div className="flex items-center justify-between border-b border-hairline bg-panel px-4 py-2.5">
               <Dialog.Title className="flex items-center gap-2 text-sm font-bold text-ink1">
@@ -323,19 +323,19 @@ export function ScreenerQuadrantChart({
                   type="button"
                   disabled={exporting}
                   onClick={handleExportPng}
-                  className="flex items-center gap-1 rounded-md bg-gold px-2.5 py-1 text-xs font-bold text-slate-950 hover:opacity-90"
+                  className="flex items-center gap-1 rounded-[5px] bg-gold px-2.5 py-1 text-xs font-bold text-[var(--gold-ink)] hover:brightness-105"
                 >
                   <Download className="h-3.5 w-3.5" />
                   导出高清图
                 </button>
-                <Dialog.Close className="rounded-md border border-hairline p-1 text-ink2 hover:bg-subtle hover:text-ink1">
+                <Dialog.Close className="rounded-[5px] border border-hairline p-1 text-ink2 hover:bg-subtle hover:text-ink1">
                   <X className="h-4 w-4" />
                 </Dialog.Close>
               </div>
             </div>
             <div className="min-h-0 flex-1 overflow-auto p-4">
               {fullChart && (
-                <div className="overflow-hidden rounded-xl border border-hairline">
+                <div className="overflow-hidden rounded-[var(--desk-round)] border border-hairline bg-panel">
                   <ScreenerQuadrantSvg
                     chart={fullChart}
                     quadrant={quadrant}

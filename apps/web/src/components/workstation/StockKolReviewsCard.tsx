@@ -242,7 +242,7 @@ export function StockKolReviewsCard({
             type="button"
             onClick={handleOnDemandAnalyze}
             disabled={analyzing}
-            className="inline-flex items-center gap-1 rounded bg-optic/15 px-2.5 py-1 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-slate-950 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded bg-optic/15 px-2.5 py-1 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)] disabled:opacity-50"
           >
             <Sparkles className="h-3 w-3" />
             {accessToken ? "立即检索公开帖子 / 生成流派速评" : "登录后检索公开帖子或生成流派速评"}

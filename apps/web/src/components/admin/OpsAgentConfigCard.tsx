@@ -200,7 +200,7 @@ export function OpsAgentConfigCard() {
           type="button"
           disabled={saving}
           onClick={() => void handleSave()}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-optic px-3 py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90 disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-[5px] bg-optic px-3 py-1.5 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-40"
         >
           <Save className="h-3.5 w-3.5" />
           {saving ? "保存中..." : "保存调度与检索配置"}

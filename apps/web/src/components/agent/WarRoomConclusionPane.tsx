@@ -166,7 +166,7 @@ export function WarRoomConclusionPane({
               type="button"
               disabled={actingKey === `${effectivePick.pick_id}:ADD_WATCHLIST`}
               onClick={() => onPickAction(effectivePick, "ADD_WATCHLIST")}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold transition-colors hover:bg-gold hover:text-[var(--control-ink)] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-[5px] border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-50"
             >
               <Star className="h-3.5 w-3.5" />
               加自选
@@ -293,7 +293,7 @@ export function WarRoomConclusionPane({
                         ? `&part=${encodeURIComponent(effectivePick.atlas_part_id)}`
                         : ""
                     }`}
-                    className="inline-flex items-center gap-1 rounded-[5px] border border-gold/40 bg-gold/10 px-2 py-0.5 font-semibold text-gold hover:bg-gold hover:text-[var(--control-ink)]"
+                    className="inline-flex items-center gap-1 rounded-[5px] border border-gold/40 bg-gold/10 px-2 py-0.5 font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
                   >
                     <Compass className="h-3 w-3" />
                     产业全景

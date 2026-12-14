@@ -72,7 +72,7 @@ export function StrategyPlaybookDrawer({
                 </span>
               )}
               {!isResonance && activeSummary && (
-                <span className="font-mono-num rounded border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
+                <span className="font-mono-num tabular-nums rounded border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
                   当前 {activeSummary.version_tag}
                 </span>
               )}
@@ -90,7 +90,7 @@ export function StrategyPlaybookDrawer({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
-          <section className="space-y-1.5 rounded-lg border border-hairline bg-rail/60 p-3">
+          <section className="space-y-1.5 rounded-[var(--desk-round)] border border-hairline bg-panel p-3">
             <div className="flex items-center gap-1.5 font-bold text-ink1">
               <Target className="h-3.5 w-3.5 text-optic" />
               核心战法逻辑（赚什么钱）
@@ -100,14 +100,14 @@ export function StrategyPlaybookDrawer({
             </p>
           </section>
 
-          <section className="space-y-2 rounded-lg border border-hairline bg-rail/60 p-3">
+          <section className="space-y-2 rounded-[var(--desk-round)] border border-hairline bg-panel p-3">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-bold text-ink1">
                 <SlidersHorizontal className="h-3.5 w-3.5 text-gold" />
                 当前生效入池硬门槛
               </span>
               {!isResonance && activeSummary && (
-                <span className="font-mono-num text-[10px] text-ink2">
+                <span className="font-mono-num tabular-nums text-[10px] text-ink2">
                   随 {activeSummary.version_tag} 实时同步
                 </span>
               )}
@@ -119,13 +119,13 @@ export function StrategyPlaybookDrawer({
                   className="flex items-start justify-between gap-3 rounded border border-hairline/70 bg-panel px-2.5 py-1.5 text-[11px]"
                 >
                   <span className="shrink-0 text-ink2">{th.label}</span>
-                  <span className="font-mono-num text-right font-semibold text-ink1">{th.value}</span>
+                  <span className="font-mono-num tabular-nums text-right font-semibold text-ink1">{th.value}</span>
                 </div>
               ))}
             </div>
           </section>
 
-          <section className="space-y-2 rounded-lg border border-hairline bg-rail/60 p-3">
+          <section className="space-y-2 rounded-[var(--desk-round)] border border-hairline bg-panel p-3">
             <div className="flex items-center gap-1.5 font-bold text-ink1">
               <AlertTriangle className="h-3.5 w-3.5 text-gold" />
               适用情绪周期与避坑红线
@@ -153,7 +153,7 @@ export function StrategyPlaybookDrawer({
             </ul>
           </section>
 
-          <section className="space-y-2 rounded-lg border border-hairline bg-rail/60 p-3">
+          <section className="space-y-2 rounded-[var(--desk-round)] border border-hairline bg-panel p-3">
             <div className="flex items-center gap-1.5 font-bold text-ink1">
               <ShieldCheck className="h-3.5 w-3.5 text-up" />
               买卖点与风控纪律
@@ -179,7 +179,7 @@ export function StrategyPlaybookDrawer({
                 onClose();
                 onGoEvolution();
               }}
-              className="inline-flex items-center gap-1.5 rounded border border-gold/50 bg-gold/12 px-3 py-1.5 text-[11px] font-semibold text-gold hover:bg-gold hover:text-slate-950"
+              className="inline-flex items-center gap-1.5 rounded-[5px] border border-gold/50 bg-gold/12 px-3 py-1.5 text-[11px] font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
             >
               <Trophy className="h-3.5 w-3.5" />
               查看历史回测与参数进化

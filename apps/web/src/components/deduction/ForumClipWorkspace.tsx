@@ -343,7 +343,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
               <button
                 type="submit"
                 disabled={parsing}
-                className="flex items-center gap-1 rounded-md bg-optic px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                className="flex items-center gap-1 rounded-md bg-optic px-3 py-1.5 text-[11px] font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 {parsing ? "核对中…" : "保存并核对"}
@@ -468,7 +468,7 @@ function PrivateClips({ tradeDate, onAddToPlan }: Props) {
                               <button
                                 type="button"
                                 onClick={() => onAddToPlan(m.symbol, m.name)}
-                                className="flex items-center gap-0.5 rounded bg-optic/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                                className="flex items-center gap-0.5 rounded bg-optic/15 px-1.5 py-0.5 text-[9.5px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                               >
                                 <Plus className="h-2.5 w-2.5" />
                                 计划

@@ -228,7 +228,7 @@ function Controls({ owner, token }: { owner: string; token: string }) {
           </button>
           <button
             type="button"
-            className="h-9 rounded-lg bg-optic px-3 font-semibold text-slate-950 disabled:opacity-50"
+            className="h-9 rounded-[5px] bg-optic px-3 font-semibold text-[var(--control-ink)] disabled:opacity-50"
             disabled={busy || stale || query.isError}
             onClick={save}
           >

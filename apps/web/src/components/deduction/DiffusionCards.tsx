@@ -366,7 +366,7 @@ export function DiffusionStockCard({
           className={`flex shrink-0 items-center gap-0.5 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
             inPlan
               ? "border-gold/50 bg-gold/15 text-gold"
-              : "border-optic/40 bg-optic/10 text-optic hover:bg-optic hover:text-slate-950"
+              : "border-optic/40 bg-optic/10 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
           }`}
         >
           {inPlan ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}

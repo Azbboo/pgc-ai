@@ -134,7 +134,7 @@ export function EmotionStrategyMatrix({
               </span>
               <span className="text-ink2">{hovered.cell.advice}</span>
             </div>
-            <div className="font-mono-num flex flex-wrap items-center gap-3 text-[10.5px]">
+            <div className="font-mono-num tabular-nums flex flex-wrap items-center gap-3 text-[10.5px]">
               <span className="text-ink2">
                 样本 <strong className="text-ink1">{hovered.cell.count}</strong> 笔
               </span>
@@ -191,12 +191,12 @@ export function EmotionStrategyMatrix({
                     <div className="flex items-center justify-center gap-1">
                       <span>{st.label}</span>
                       {isToday && (
-                        <span className="rounded bg-gold px-1 py-0.5 text-[8.5px] font-bold leading-none text-slate-950">
+                        <span className="rounded bg-gold px-1 py-0.5 text-[8.5px] font-bold leading-none text-[var(--gold-ink)]">
                           今日
                         </span>
                       )}
                     </div>
-                    <div className="font-mono-num mt-0.5 text-[9px] font-normal text-ink2/80">
+                    <div className="font-mono-num tabular-nums mt-0.5 text-[9px] font-normal text-ink2/80">
                       仓≤{st.cap_pct}%
                     </div>
                   </th>
@@ -222,7 +222,7 @@ export function EmotionStrategyMatrix({
                     <div className={`truncate font-semibold ${rowFocused || rowHover ? "text-optic" : "text-ink1"}`}>
                       {row.strategy_name}
                     </div>
-                    <div className="font-mono-num text-[9px] text-ink2">{row.version_tag}</div>
+                    <div className="font-mono-num tabular-nums text-[9px] text-ink2">{row.version_tag}</div>
                   </td>
                   {row.cells.map((cell) => {
                     const selected =
@@ -262,10 +262,10 @@ export function EmotionStrategyMatrix({
                             <span className="text-[10px] opacity-60">—</span>
                           ) : (
                             <>
-                              <span className="font-mono-num text-[11.5px] font-bold leading-none">
+                              <span className="font-mono-num tabular-nums text-[11.5px] font-bold leading-none">
                                 {formatPrimaryCellMetric(cell, metric)}
                               </span>
-                              <span className="font-mono-num mt-1 text-[9px] leading-none opacity-80">
+                              <span className="font-mono-num tabular-nums mt-1 text-[9px] leading-none opacity-80">
                                 {formatSubCellMetric(cell, metric)}
                               </span>
                             </>

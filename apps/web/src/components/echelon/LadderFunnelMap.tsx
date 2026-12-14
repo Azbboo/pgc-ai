@@ -187,7 +187,7 @@ export function LadderFunnelMap({
                             type="button"
                             onClick={(e) => onQuickBattlePlan(e, st.symbol, st.name)}
                             title="一键加入明日作战池"
-                            className="rounded bg-panel/80 p-1 text-optic hover:bg-optic hover:text-slate-950"
+                            className="rounded bg-panel/80 p-1 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                           >
                             <FolderPlus className="h-3 w-3" />
                           </button>

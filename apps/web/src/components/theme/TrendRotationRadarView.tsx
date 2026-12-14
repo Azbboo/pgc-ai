@@ -377,7 +377,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                               e.stopPropagation();
                               onQuickPool(m.symbol, m.name);
                             }}
-                            className="ml-1 inline-flex items-center gap-0.5 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold hover:text-[var(--control-ink)]"
+                            className="ml-1 inline-flex items-center gap-0.5 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
                           >
                             <FolderPlus className="h-3 w-3" />
                             入池

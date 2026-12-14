@@ -7,7 +7,7 @@
 .digest, .series {
   min-width: 0;
   padding: clamp(14px,1.55vw,21px);
-  border-radius: calc(var(--desk-round) + 2px);
+  border-radius: var(--desk-round);
   background: var(--bg-panel);
   box-shadow: var(--panel-shadow);
 }
@@ -43,7 +43,7 @@
 .stats dd { font-size: clamp(15px,1.4vw,19px); color: var(--ink-1); font-weight: 590; margin-block: 2px; }
 .stats small, .detail { font-size: 11px; color: var(--ink-2); }
 .stats b, .detail b, .chartKey b { font-weight: 500; }
-.clue { padding: 8px 10px; background: rgb(var(--control-rgb)/.075); border-radius: 9px; line-height: 1.75; }
+.clue { padding: 8px 10px; background: rgb(var(--control-rgb)/.075); border-radius: var(--subtle-radius); line-height: 1.75; }
 .clue svg { display: inline; margin: 0 5px 1px 0; color: rgb(var(--control-rgb)); }
 .detail summary { list-style: none; cursor: pointer; }
 .detail summary::-webkit-details-marker { display: none; }
@@ -54,10 +54,10 @@
 .series { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
 .seriesHead { justify-content: space-between; flex-wrap: wrap; gap: 4px; }
 .seriesHead [role="group"] { gap: 2px; }
-.seriesHead button { min-height: 30px; border-radius: 8px; padding: 4px 10px; color: var(--ink-2); }
+.seriesHead button { min-height: 30px; border-radius: var(--subtle-radius); padding: 4px 10px; color: var(--ink-2); }
 .seriesHead button:hover { background: var(--bg-subtle); }
 .seriesHead button[aria-pressed=true] { background: rgb(var(--control-rgb) / .13); color: rgb(var(--control-rgb)); }
-.dates { display: flex; align-items: center; position: relative; height: 30px; padding-inline: 5px; border-radius: 7px; color: var(--ink-2); }
+.dates { display: flex; align-items: center; position: relative; height: 30px; padding-inline: 5px; border-radius: var(--subtle-radius); color: var(--ink-2); }
 .dates::after { content:""; margin: 0 2px 3px 6px; border: solid currentColor; border-width: 0 1px 1px 0; width: 6px; height: 6px; transform: rotate(45deg); }
 .dates:hover { color: var(--ink-1); }
 .dates:focus-within { outline: 2px solid rgb(var(--control-rgb)); }

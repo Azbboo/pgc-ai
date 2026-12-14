@@ -236,16 +236,18 @@ export function UsOptionTChain({
               type="button"
               aria-pressed={side === mode}
               onClick={() => patch({ usChainSide: mode })}
-              className="h-7 rounded-md px-2 text-ink2 hover:text-ink1 aria-pressed:bg-subtle aria-pressed:text-ink1"
+              className={`h-7 rounded-[5px] px-2 aria-pressed:bg-subtle ${
+                mode === "both" ? "text-ink2 hover:text-ink1 aria-pressed:text-ink1" : mode === "call" ? "text-up" : "text-down"
+              }`}
             >
               {mode === "both" ? (
                 "双向"
               ) : mode === "call" ? (
-                <span className="text-up">
+                <span>
                   <OptionTermTooltip term="Call" /> <span className="max-sm:hidden">看涨</span>
                 </span>
               ) : (
-                <span className="text-down">
+                <span>
                   <OptionTermTooltip term="Put" /> <span className="max-sm:hidden">看跌</span>
                 </span>
               )}

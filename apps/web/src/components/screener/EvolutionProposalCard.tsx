@@ -25,7 +25,7 @@ function MetricCompareRow({
 }) {
   const improved = lowerIsBetter ? delta <= 0 : delta >= 0;
   return (
-    <div className="font-mono-num flex items-center justify-between gap-2 rounded bg-app/70 px-2.5 py-1.5 text-[10.5px]">
+    <div className="font-mono-num tabular-nums flex items-center justify-between gap-2 rounded bg-app/70 px-2.5 py-1.5 text-[10.5px]">
       <span className="font-sans text-ink2">{label}</span>
       <div className="flex items-center gap-1.5">
         <span className="text-ink2/80">{formatVal(oldVal)}</span>
@@ -93,12 +93,12 @@ export function EvolutionProposalCard({
                 <span className="rounded bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold">
                   {prop.strategy_name}
                 </span>
-                <span className="font-mono-num flex items-center gap-1 text-[10.5px] text-optic">
+                <span className="font-mono-num tabular-nums flex items-center gap-1 text-[10.5px] text-optic">
                   <span>{baseTag}</span>
                   <ArrowRight className="h-3 w-3" />
                   <b>{prop.proposed_version_tag}</b>
                 </span>
-                <span className="font-mono-num text-[10px] text-ink2">{prop.trade_date}</span>
+                <span className="font-mono-num tabular-nums text-[10px] text-ink2">{prop.trade_date}</span>
               </div>
               <span className="rounded bg-subtle px-1.5 py-0.5 text-[9.5px] text-ink2">
                 {prop.engine_mode}
@@ -112,9 +112,9 @@ export function EvolutionProposalCard({
               {prop.diff_items.map((df, i) => (
                 <div key={i} className="flex flex-wrap items-center gap-1.5">
                   <span className="font-medium text-ink1">{df.field}：</span>
-                  <span className="font-mono-num text-ink2 line-through opacity-70">{df.old}</span>
+                  <span className="font-mono-num tabular-nums text-ink2 line-through opacity-70">{df.old}</span>
                   <ArrowRight className="h-2.5 w-2.5 text-gold" />
-                  <span className="font-mono-num font-semibold text-gold">{df.new}</span>
+                  <span className="font-mono-num tabular-nums font-semibold text-gold">{df.new}</span>
                 </div>
               ))}
             </div>
@@ -158,7 +158,7 @@ export function EvolutionProposalCard({
           <div>
             <div className="mb-1.5 flex items-center justify-between text-[10px] text-ink2">
               <span className="font-semibold text-ink1">调整前后历史对照</span>
-              <span className="font-mono-num">
+              <span className="font-mono-num tabular-nums">
                 样本 {bm.verified_picks ?? "—"} → {pm.verified_picks ?? "—"} 笔
               </span>
             </div>
@@ -209,10 +209,10 @@ export function EvolutionProposalCard({
                     样本外结果（后 30% · {oosNew.verified_picks}笔）
                   </span>
                   {pm.split_date && (
-                    <span className="font-mono-num text-[9.5px] text-ink2">切分 {pm.split_date}</span>
+                    <span className="font-mono-num tabular-nums text-[9.5px] text-ink2">切分 {pm.split_date}</span>
                   )}
                 </div>
-                <div className="font-mono-num mt-0.5 flex flex-wrap items-center gap-x-2 text-ink1">
+                <div className="font-mono-num tabular-nums mt-0.5 flex flex-wrap items-center gap-x-2 text-ink1">
                   <span>胜率 {fmtPct(oosNew.win_rate, 1, false)}</span>
                   <span>均益 {fmtPct(oosNew.avg_close_pct)}</span>
                   {dOosAvg !== null && (
@@ -243,7 +243,7 @@ export function EvolutionProposalCard({
                   type="button"
                   disabled={busy}
                   onClick={() => onProposalAction(prop.proposal_id, "shadow")}
-                  className="flex items-center gap-1 rounded border border-purpleWarn/50 bg-purpleWarn/15 px-2 py-1 text-[10.5px] font-semibold text-purpleWarn hover:bg-purpleWarn hover:text-slate-950 disabled:opacity-40"
+                  className="flex items-center gap-1 rounded border border-purpleWarn/50 bg-purpleWarn/15 px-2 py-1 text-[10.5px] font-semibold text-purpleWarn hover:bg-purpleWarn hover:text-[var(--control-ink)] disabled:opacity-40"
                 >
                   <FlaskConical className="h-3 w-3" />
                   影子跟测

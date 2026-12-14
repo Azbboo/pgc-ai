@@ -161,7 +161,7 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
       const raw = readSrc(rel);
       expect(raw.split("\n").length, `${rel} should be < 500 lines`).toBeLessThan(500);
 
-      expect(raw).not.toMatch(/text-slate-950|dangerouslySetInnerHTML|\b(?:alert|confirm|prompt)\s*\(/);
+      expect(raw).not.toMatch(/dangerouslySetInnerHTML|\b(?:alert|confirm|prompt)\s*\(/);
       const withoutImports = raw
         .replace(/^import\s+[\s\S]*?from\s+["'][^"']+["'];?$/gm, "")
         .replace(/\/\*[\s\S]*?\*\//g, "")

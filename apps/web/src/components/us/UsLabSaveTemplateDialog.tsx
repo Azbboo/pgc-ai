@@ -37,7 +37,7 @@ export function UsLabSaveTemplateDialog({
     <Dialog.Root open={mode !== null} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-xl border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
+        <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-[6px] border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
           <div className="flex items-center justify-between border-b border-hairline pb-2.5">
             <Dialog.Title className="text-sm font-bold text-ink1">
               {mode === "save" ? "保存期权策略模板" : "确认删除策略模板"}
@@ -86,7 +86,7 @@ export function UsLabSaveTemplateDialog({
                 <button
                   type="submit"
                   disabled={busy || !name.trim()}
-                  className="rounded bg-optic px-3 py-1.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                  className="rounded-[5px] bg-optic px-3 py-1.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
                 >
                   {busy ? "保存中..." : "确认保存"}
                 </button>

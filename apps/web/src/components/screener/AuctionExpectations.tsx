@@ -31,20 +31,20 @@ function Expectation({ row, inspect }: { row: ApiAuctionExpectation; inspect: (s
   const { main, position, price, difference_pct: diff } = row;
   const range = main.low && main.high ? fmtPrice(main.low) + " – " + fmtPrice(main.high) : null;
   return (
-    <div className="rounded-xl bg-subtle/70 p-2.5 leading-5 text-ink2">
+    <div className="rounded-[var(--subtle-radius)] bg-subtle/70 p-2.5 leading-5 text-ink2">
       <div className="flex flex-wrap items-center justify-between gap-1">
         <button
           onClick={() => inspect(row.symbol)}
           className="inline-flex items-center gap-1 font-semibold text-ink1 hover:text-optic"
         >
-          {row.name} <span className="font-mono-num text-[10px] text-ink2">{row.symbol}</span>
+          {row.name} <span className="font-mono-num tabular-nums text-[10px] text-ink2">{row.symbol}</span>
           <ArrowUpRight size={13} />
         </button>
         <span className={position === "defense" ? "font-semibold text-gold" : "text-ink1"}>
-          {price != null && <b className="font-mono-num mr-1.5">{fmtPrice(price)}</b>}
+          {price != null && <b className="font-mono-num tabular-nums mr-1.5">{fmtPrice(price)}</b>}
           {positions[position]}
           {diff != null && position !== "inside" && (
-            <span className="font-mono-num ml-1">{fmtPct(diff)}</span>
+            <span className="font-mono-num tabular-nums ml-1">{fmtPct(diff)}</span>
           )}
         </span>
       </div>
@@ -52,25 +52,25 @@ function Expectation({ row, inspect }: { row: ApiAuctionExpectation; inspect: (s
         <span className="text-optic">{main.label}</span>
         {range && (
           <span>
-            观察 <b className="font-mono-num">{range}</b>
+            观察 <b className="font-mono-num tabular-nums">{range}</b>
           </span>
         )}
         {main.stop && (
           <span>
-            防守 <b className="font-mono-num">{fmtPrice(main.stop)}</b>
+            防守 <b className="font-mono-num tabular-nums">{fmtPrice(main.stop)}</b>
           </span>
         )}
         {main.target && (
           <span>
-            目标 <b className="font-mono-num">{fmtPrice(main.target)}</b>
+            目标 <b className="font-mono-num tabular-nums">{fmtPrice(main.target)}</b>
           </span>
         )}
         <span className={price == null ? "text-gold" : ""}>{sources[row.source]}</span>
       </div>
       <details className="break-words">
         <summary className="cursor-pointer text-ink1">
-          第 <span className="font-mono-num">{row.generation}</span> 版
-          <time className="font-mono-num mx-1.5">{localTime(row.confirmed_at)}</time>确认 · 查看原计划
+          第 <span className="font-mono-num tabular-nums">{row.generation}</span> 版
+          <time className="font-mono-num tabular-nums mx-1.5">{localTime(row.confirmed_at)}</time>确认 · 查看原计划
         </summary>
         <p>目标　{row.goal}</p>
         <p>条件　{main.conditions.join("，")}</p>
@@ -102,24 +102,24 @@ export function AuctionExpectations({ book, error, loading, inspect }: Props) {
   if (!book.items.length)
     return (
       <p className="mt-1 shrink-0 px-3 py-1 text-[11px] text-ink2">
-        <time className="font-mono-num">{book.day}</time> {book.phase === "before" ? "当前" : "09:15 前"}
+        <time className="font-mono-num tabular-nums">{book.day}</time> {book.phase === "before" ? "当前" : "09:15 前"}
         没有已确认的跟踪计划
       </p>
     );
   const risk = book.items.filter((item) => item.position === "defense").length;
   return (
     <details
-      className="group mt-1.5 max-h-[36dvh] shrink-0 overflow-auto rounded-xl bg-panel text-[11px]"
+      className="group mt-1.5 max-h-[36dvh] shrink-0 overflow-auto rounded-[var(--desk-round)] border border-hairline bg-panel text-[11px]"
       key={book.day}
     >
       <summary className="sticky top-0 z-[1] flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 bg-panel px-3 py-2 hover:bg-subtle">
         <ScanLine className="text-optic" size={15} />
         <b className="text-xs text-ink1">盘前预期</b>
-        <time className="font-mono-num text-ink2">{book.day}</time>
+        <time className="font-mono-num tabular-nums text-ink2">{book.day}</time>
         <span className="text-ink2">{book.phase === "before" ? "09:15 前可调整" : "截至 09:15"}</span>
         <span className="text-optic">
           已核价{" "}
-          <b className="font-mono-num">
+          <b className="font-mono-num tabular-nums">
             {book.checked}/{book.items.length}
           </b>
         </span>

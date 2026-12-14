@@ -51,7 +51,7 @@ export function AuctionSectorDiagnosisBar({
 
           {meta && score !== null && (
             <span
-              className={`font-mono-num inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10.5px] font-bold ${meta.badgeCls}`}
+              className={`font-mono-num tabular-nums inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10.5px] font-bold ${meta.badgeCls}`}
             >
               <span>{meta.grade}级</span>
               <span>·</span>
@@ -61,7 +61,7 @@ export function AuctionSectorDiagnosisBar({
           )}
 
           {bd && (
-            <div className="font-mono-num flex flex-wrap items-center gap-1 text-[10px] text-ink2">
+            <div className="font-mono-num tabular-nums flex flex-wrap items-center gap-1 text-[10px] text-ink2">
               {bd.has_net_data && bd.capital_max > 0 && (
                 <span className="rounded bg-panel px-1.5 py-0.5">
                   资金 <b className="text-ink1">{bd.capital_score.toFixed(0)}</b>/{bd.capital_max}
@@ -94,7 +94,7 @@ export function AuctionSectorDiagnosisBar({
           )}
 
           {avgAuc !== null && (
-            <span className="font-mono-num flex items-center gap-1 rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
+            <span className="font-mono-num tabular-nums flex items-center gap-1 rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
               <span>
                 竞 <b className={avgAuc >= 0 ? "text-up" : "text-down"}>{fmtPct(avgAuc)}</b>
               </span>

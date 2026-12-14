@@ -122,7 +122,7 @@ export function AnnouncementsPanel() {
               setEditing(null);
               setFormOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-optic px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-[5px] bg-optic px-3.5 py-1.5 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
             新建公告

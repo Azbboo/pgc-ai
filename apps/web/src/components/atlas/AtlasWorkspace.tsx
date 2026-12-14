@@ -289,7 +289,7 @@ export function AtlasWorkspace() {
                 data-preview-symbol={pk.symbol}
                 data-stock-name={pk.name}
                 onClick={() => selectStock(pk.symbol, true)}
-                className="rounded border border-optic/40 bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                className="rounded border border-optic/40 bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
               >
                 [{pk.grade}] {pk.name}
               </button>

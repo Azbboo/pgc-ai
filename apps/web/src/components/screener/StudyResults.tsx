@@ -10,7 +10,7 @@ import { StudyHits } from "./StudyHits";
 
 function Delta({ value }: { value: number | null }) {
   return (
-    <span className={"font-mono-num " + (!value ? "text-ink1" : value > 0 ? "text-up" : "text-down")}>
+    <span className={"font-mono-num tabular-nums " + (!value ? "text-ink1" : value > 0 ? "text-up" : "text-down")}>
       {value == null ? "—" : fmtPct(value)}
     </span>
   );
@@ -31,19 +31,19 @@ export function StudyResults({
   if (!current) return <p>所选日期暂无有效收盘行情。</p>;
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl bg-subtle p-4">
+      <section className="rounded-[var(--desk-round)] bg-subtle p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-1">
           <strong className="text-ink1">
             {saved ? "已保存的回测" : "历史回测"} · {s.days} 日
           </strong>
-          <span className="font-mono-num text-[11px]">
+          <span className="font-mono-num tabular-nums text-[11px]">
             {study.start} — {study.end}
           </span>
         </div>
         <dl className="grid grid-cols-2 gap-y-3 md:grid-cols-4">
           <div>
             <dt>已完成</dt>
-            <dd className="font-mono-num mt-1 text-lg text-ink1">{s.samples} 笔</dd>
+            <dd className="font-mono-num tabular-nums mt-1 text-lg text-ink1">{s.samples} 笔</dd>
           </div>
           <div>
             <dt>平均涨跌</dt>
@@ -53,7 +53,7 @@ export function StudyResults({
           </div>
           <div>
             <dt>正收益占比</dt>
-            <dd className="font-mono-num mt-1 text-lg text-ink1">
+            <dd className="font-mono-num tabular-nums mt-1 text-lg text-ink1">
               {s.positive == null ? "—" : fmtPct(s.positive, 1, false)}
             </dd>
           </div>
@@ -72,7 +72,7 @@ export function StudyResults({
             <summary className="cursor-pointer">
               缺少 {result.missing_days.length} 个交易日的全市场行情，相关观察已中断
             </summary>
-            <p className="font-mono-num mt-1 leading-5">{result.missing_days.join(" · ")}</p>
+            <p className="font-mono-num tabular-nums mt-1 leading-5">{result.missing_days.join(" · ")}</p>
           </details>
         )}
         {prior && (
@@ -101,7 +101,7 @@ export function StudyResults({
             </button>
             <select
               aria-label="核对信号日"
-              className="font-mono-num rounded-lg bg-subtle px-2 py-1.5"
+              className="font-mono-num tabular-nums rounded-lg bg-subtle px-2 py-1.5"
               value={idx}
               onChange={(e) => setIdx(Number(e.target.value))}
             >
@@ -148,7 +148,7 @@ export function StudyResults({
         {current.picks.map((p) => (
           <li
             key={p.symbol}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-subtle px-3 py-2.5"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--subtle-radius)] bg-subtle px-3 py-2.5"
           >
             <div className="min-w-0 flex-1 basis-48">
               <div className="flex flex-wrap items-center gap-2">
@@ -158,14 +158,14 @@ export function StudyResults({
                 >
                   {p.name}
                 </Link>
-                <span className="font-mono-num text-[11px]">{p.symbol.split(".")[0]}</span>
-                <span className="font-mono-num text-ink1">{fmtPrice(p.price)}</span>
+                <span className="font-mono-num tabular-nums text-[11px]">{p.symbol.split(".")[0]}</span>
+                <span className="font-mono-num tabular-nums text-ink1">{fmtPrice(p.price)}</span>
               </div>
               <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] leading-5">
                 {Object.entries(p.values).map(([key, v]) => (
                   <span key={key}>
                     {metrics[key as Field][0]}{" "}
-                    <b className="font-mono-num font-normal">
+                    <b className="font-mono-num tabular-nums font-normal">
                       {v == null ? "—" : v + metrics[key as Field][1]}
                     </b>
                   </span>
@@ -198,7 +198,7 @@ export function StudyResults({
         ))}
       </ol>
       {!current.picks.length && (
-        <p className="rounded-xl bg-subtle p-4 leading-6 text-ink1">
+        <p className="rounded-[var(--subtle-radius)] bg-subtle p-4 leading-6 text-ink1">
           {!current.covered
             ? "该日缺少可判断条件的数据。"
             : current.matched

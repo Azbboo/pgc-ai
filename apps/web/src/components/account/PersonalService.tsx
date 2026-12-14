@@ -112,7 +112,7 @@ function Access({ owner, token }: { owner: string; token: string }) {
                 </button>
                 <button
                   type="button"
-                  className="rounded-lg bg-optic px-3 py-1.5 font-semibold text-slate-950 disabled:opacity-50"
+                  className="rounded-[5px] bg-optic px-3 py-1.5 font-semibold text-[var(--control-ink)] disabled:opacity-50"
                   onClick={confirm}
                   disabled={stale || busy || query.isError}
                 >

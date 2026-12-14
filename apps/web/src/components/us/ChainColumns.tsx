@@ -42,7 +42,7 @@ export function ChainColumns() {
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/55 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[81] flex max-h-[88dvh] w-[94vw] max-w-xl -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-hidden rounded-2xl bg-panel p-4 text-xs shadow-2xl">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[81] flex max-h-[88dvh] w-[94vw] max-w-xl -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-hidden rounded-[6px] bg-panel p-4 text-xs shadow-2xl">
           <Dialog.Title className="flex items-center justify-between text-base font-semibold">
             合约列{" "}
             <Dialog.Close aria-label="关闭合约列" className={action}>
@@ -66,7 +66,7 @@ export function ChainColumns() {
             ))}
           </div>
           <div className="grid min-h-0 grid-cols-[minmax(90px,2fr)_minmax(155px,3fr)] gap-2 overflow-hidden">
-            <div className="overflow-y-auto rounded-xl bg-rail p-1.5">
+            <div className="overflow-y-auto rounded-[6px] bg-rail p-1.5">
               {allMetrics.map((m) => {
                 const has = chosen.includes(m);
                 const def = getOptionTermEntry(m);
@@ -91,7 +91,7 @@ export function ChainColumns() {
             </div>
             <ol className="overflow-y-auto p-0.5" aria-label="已选指标">
               {chosen.map((m, i) => (
-                <li key={m} className="mb-1 flex min-h-9 items-center rounded-lg bg-rail px-1">
+                <li key={m} className="mb-1 flex min-h-9 items-center rounded-[6px] bg-rail px-1">
                   <span className="font-mono-num mr-2 w-4 text-center text-ink2">{i + 1}</span>
                   <span className="mr-auto">{m}</span>
                   <button
@@ -126,7 +126,7 @@ export function ChainColumns() {
             </button>
             <button
               type="button"
-              className="rounded-lg bg-optic px-4 py-2 font-semibold text-slate-950"
+              className="rounded-[5px] bg-optic px-4 py-2 font-semibold text-[var(--control-ink)]"
               onClick={() => {
                 apply({ usChainMetrics: chosen });
                 setOpen(false);

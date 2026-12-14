@@ -79,7 +79,7 @@ export function StrategyBriefBar({
         {ranking}
         <button
           type="button"
-          className="ml-auto inline-flex min-h-8 items-center rounded-xl px-1.5 hover:bg-subtle md:hidden"
+          className="ml-auto inline-flex min-h-8 items-center rounded-[5px] px-1.5 hover:bg-subtle md:hidden"
           aria-controls="screener-extra-commands"
           aria-expanded={more}
           onClick={() => setMore(!more)}
@@ -97,7 +97,7 @@ export function StrategyBriefBar({
           </button>
           {lab !== null && <StrategyLab open={lab} close={() => setLab(false)} />}
           <StrategyReport strategies={arena.strategies} active={selectionId} onEvolution={onGoEvolution} />
-          <span className="font-mono-num ml-1 text-[11px] text-ink2">
+          <span className="font-mono-num tabular-nums ml-1 text-[11px] text-ink2">
             {arena.live_status?.is_live ? "盘中" : "收盘快照"} · {arena.total_scanned.toLocaleString("zh-CN")}{" "}
             只
           </span>
@@ -111,7 +111,7 @@ export function StrategyBriefBar({
               type="button"
               disabled={analyzing}
               onClick={onBatchAdd}
-              className="inline-flex min-h-8 items-center gap-1 rounded-xl bg-optic/15 px-2 font-semibold text-optic hover:bg-optic/20 disabled:opacity-50"
+              className="inline-flex min-h-8 items-center gap-1 rounded-[5px] bg-optic/15 px-2 font-semibold text-optic hover:bg-optic/20 disabled:opacity-50"
             >
               <Sparkles size={14} />
               {analyzing ? "规则分级中…" : "加入明日作战 (" + selectedCount + ")"}
@@ -123,7 +123,7 @@ export function StrategyBriefBar({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {!isResonance && activeSummary && (
             <>
-              <span className="font-mono-num rounded-lg bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
+              <span className="font-mono-num tabular-nums rounded-lg bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
                 {activeSummary.version_tag}
               </span>
               <span

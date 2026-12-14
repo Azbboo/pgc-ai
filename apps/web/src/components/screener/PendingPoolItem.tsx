@@ -43,7 +43,7 @@ export function PendingPoolItem({ item, inspect }: { item: ResearchPoolItem; ins
     }
   }
   return (
-    <article className="space-y-2.5 rounded-2xl bg-panel p-3 text-xs leading-5 text-ink1">
+    <article className="space-y-2.5 rounded-[var(--desk-round)] border border-hairline bg-panel p-3 text-xs leading-5 text-ink1">
       <header className="flex flex-wrap items-center gap-1.5">
         <span className="rounded-lg bg-gold/10 px-2 py-1 text-gold">待核对</span>
         <button
@@ -56,7 +56,7 @@ export function PendingPoolItem({ item, inspect }: { item: ResearchPoolItem; ins
           {item.name}
           <LineChart size={14} />
         </button>
-        <time className="font-mono-num ml-auto text-ink2">{item.added_trade_date || summary.trade_date}</time>
+        <time className="font-mono-num tabular-nums ml-auto text-ink2">{item.added_trade_date || summary.trade_date}</time>
       </header>
       <p>{summary.why_watch || "公开盘后研判候选，入选依据尚待补充。"}</p>
       {summary.risk_counterpoints?.map((point, i) => (
@@ -64,20 +64,20 @@ export function PendingPoolItem({ item, inspect }: { item: ResearchPoolItem; ins
           {point}
         </p>
       ))}
-      <dl className="grid grid-cols-[auto_1fr_auto] gap-2 rounded-xl bg-subtle/70 px-2.5 py-2 text-center text-ink2">
+      <dl className="grid grid-cols-[auto_1fr_auto] gap-2 rounded-[5px] bg-subtle/70 px-2.5 py-2 text-center text-ink2">
         <div>
           <dt>防守</dt>
-          <dd className="font-mono-num text-ink1">{fmtPrice(item.stop_price)}</dd>
+          <dd className="font-mono-num tabular-nums text-ink1">{fmtPrice(item.stop_price)}</dd>
         </div>
         <div>
           <dt>观察区间</dt>
-          <dd className="font-mono-num text-ink1">
+          <dd className="font-mono-num tabular-nums text-ink1">
             {fmtPrice(item.strike_low)} – {fmtPrice(item.strike_high)}
           </dd>
         </div>
         <div>
           <dt>目标</dt>
-          <dd className="font-mono-num text-ink1">{fmtPrice(item.target_price)}</dd>
+          <dd className="font-mono-num tabular-nums text-ink1">{fmtPrice(item.target_price)}</dd>
         </div>
       </dl>
       <p className="text-ink2">保留后进入个人观察。比例为零，未启用提醒。</p>
@@ -85,7 +85,7 @@ export function PendingPoolItem({ item, inspect }: { item: ResearchPoolItem; ins
         <button
           type="button"
           disabled={saving || !item.agent_pick_id}
-          className="desk-button !rounded-xl bg-optic/15 !px-3 !text-optic"
+          className="desk-button !rounded-[5px] bg-optic/15 !px-3 !text-optic"
           onClick={() => void decide("CONFIRM_PENDING")}
         >
           <Check size={15} />

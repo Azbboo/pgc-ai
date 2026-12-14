@@ -258,7 +258,7 @@ export function OpsConfigAndSyncCard({ section, overview, loading, onRefresh }: 
             <button
               type="submit"
               disabled={savingSettings || !overview || loading}
-              className="inline-flex items-center gap-1.5 rounded-md bg-optic px-4 py-1.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-optic px-4 py-1.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               {savingSettings ? "保存中..." : isModel ? "保存模型服务" : "保存访问设置"}

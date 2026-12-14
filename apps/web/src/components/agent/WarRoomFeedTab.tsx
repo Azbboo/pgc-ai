@@ -188,7 +188,7 @@ export function WarRoomFeedTab({
                         <button
                           type="button"
                           onClick={() => onAskAboutFeedItem(item)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded border border-optic/40 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic transition-colors hover:bg-optic hover:text-slate-950"
+                          className="inline-flex shrink-0 items-center gap-1 rounded border border-optic/40 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
                         >
                           <MessageSquare className="h-3 w-3" />
                           追问
@@ -295,7 +295,7 @@ export function WarRoomFeedTab({
                     <button
                       type="button"
                       onClick={() => onAskAboutCatalyst(cat)}
-                      className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                      className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                     >
                       <MessageSquare className="h-3 w-3" />
                       筛受益股

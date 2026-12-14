@@ -98,7 +98,7 @@ export function ResearchPoolSidebar({
             <Sparkles className="h-3.5 w-3.5 text-optic" />
             <span>明日作战池</span>
           </div>
-          <div className="font-mono-num mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-ink2">
+          <div className="font-mono-num tabular-nums mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-ink2">
             <span>活跃 {active.length} 只</span>
             <span className="text-up">重点 {sCount}</span>
             <span className="text-optic">关注 {aCount}</span>
@@ -123,7 +123,7 @@ export function ResearchPoolSidebar({
             disabled={auditingPool || active.length === 0}
             onClick={onAuditPool}
             title="按最新收盘价回填作战标的次日真实表现"
-            className="rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] font-semibold text-gold hover:bg-gold hover:text-slate-950 disabled:opacity-40"
+            className="rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-40"
           >
             {auditingPool ? "验真中" : "次日验真"}
           </button>
@@ -177,7 +177,7 @@ export function ResearchPoolSidebar({
                   e.preventDefault();
                   onOpenContextMenu({ x: e.clientX, y: e.clientY, symbol: item.symbol, name: item.name });
                 }}
-                className="space-y-2 rounded-2xl bg-panel p-3 text-xs"
+                className="space-y-2 rounded-[var(--desk-round)] border border-hairline bg-panel p-3 text-xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -194,7 +194,7 @@ export function ResearchPoolSidebar({
                       >
                         {item.name}
                       </button>
-                      <span className="font-mono-num text-[10px] text-ink2">{item.code}</span>
+                      <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
                       <span className={`rounded border px-1.5 py-0.5 font-semibold ${lifecycleBadgeClass(stage)}`}>
@@ -211,7 +211,7 @@ export function ResearchPoolSidebar({
                       )}
                     </div>
                   </div>
-                  <div className="font-mono-num shrink-0 text-right">
+                  <div className="font-mono-num tabular-nums shrink-0 text-right">
                     <div className="text-sm font-bold text-ink1">{fmtPrice(item.ai_summary.price)}</div>
                     <div
                       className={
@@ -229,7 +229,7 @@ export function ResearchPoolSidebar({
 
                 {item.ai_summary.trade_date && (
                   <div className="text-[11px] text-ink2">
-                    行情截至 <span className="font-mono-num">{item.ai_summary.trade_date}</span>
+                    行情截至 <span className="font-mono-num tabular-nums">{item.ai_summary.trade_date}</span>
                   </div>
                 )}
                 {ready && levels && (
@@ -255,14 +255,14 @@ export function ResearchPoolSidebar({
                     <ShieldCheck size={13} className="text-optic" />
                     {item.entry_price != null && (
                       <span>
-                        入场价 <b className="font-mono-num text-ink1">{fmtPrice(item.entry_price)}</b>
+                        入场价 <b className="font-mono-num tabular-nums text-ink1">{fmtPrice(item.entry_price)}</b>
                       </span>
                     )}
                     {item.ai_summary.v3_gate?.checks?.length ? (
                       <details className="min-w-0 flex-1">
                         <summary className="cursor-pointer hover:text-ink1">
                           观察条件符合{" "}
-                          <span className="font-mono-num">
+                          <span className="font-mono-num tabular-nums">
                             {item.ai_summary.v3_gate.checks.filter((x) => x.ok).length} / {item.ai_summary.v3_gate.checks.length}
                           </span>
                         </summary>
@@ -290,7 +290,7 @@ export function ResearchPoolSidebar({
                     }`}
                   >
                     <span className="truncate font-medium">{item.audit_note || "次日实盘已验真"}</span>
-                    <span className="font-mono-num ml-2 shrink-0 font-bold">次日 {fmtPct(item.audit_t1_close_pct ?? 0)}</span>
+                    <span className="font-mono-num tabular-nums ml-2 shrink-0 font-bold">次日 {fmtPct(item.audit_t1_close_pct ?? 0)}</span>
                   </div>
                 )}
 
@@ -331,7 +331,7 @@ export function ResearchPoolSidebar({
                           onClick={() => {
                             if (item.planned_pct !== p) onUpdatePlannedPct(item, p);
                           }}
-                          className="font-mono-num min-h-7 min-w-8 rounded-lg px-1 text-ink2 hover:bg-subtle hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:font-semibold aria-pressed:text-optic max-sm:min-h-10"
+                          className="font-mono-num tabular-nums min-h-7 min-w-8 rounded-lg px-1 text-ink2 hover:bg-subtle hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:font-semibold aria-pressed:text-optic max-sm:min-h-10"
                         >
                           {p}%
                         </button>
@@ -363,7 +363,7 @@ export function ResearchPoolSidebar({
                       type="button"
                       disabled={!levels?.canTrack}
                       onClick={() => onSyncWatchAndAlerts(item)}
-                      className="flex items-center gap-1 rounded bg-optic/15 px-2 py-1 font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                      className="flex items-center gap-1 rounded bg-optic/15 px-2 py-1 font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                     >
                       <BellPlus className="h-3 w-3" />
                       <Star className="h-3 w-3" />
@@ -398,7 +398,7 @@ export function ResearchPoolSidebar({
                       <button
                         type="button"
                         onClick={() => onTransitionPool(item, "MARK_EXITED")}
-                        className="rounded bg-gold/15 px-2 py-1 font-semibold text-gold hover:bg-gold hover:text-slate-950"
+                        className="rounded bg-gold/15 px-2 py-1 font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
                       >
                         标记了结
                       </button>
@@ -448,7 +448,7 @@ export function ResearchPoolSidebar({
                         required
                         placeholder="手动输入"
                         inputMode="decimal"
-                        className="font-mono-num min-w-0 flex-1 rounded border border-hairline bg-panel px-2 py-1.5"
+                        className="font-mono-num tabular-nums min-w-0 flex-1 rounded border border-hairline bg-panel px-2 py-1.5"
                       />
                     </label>
                     <label className="flex items-center gap-2 text-ink2">

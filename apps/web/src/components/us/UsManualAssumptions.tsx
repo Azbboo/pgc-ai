@@ -20,7 +20,7 @@ export function UsManualAssumptions({ contract, onClose, onApply }: Props) {
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[86dvh] w-[92vw] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-2xl bg-panel p-5 text-xs shadow-2xl">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[86dvh] w-[92vw] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[6px] bg-panel p-5 text-xs shadow-2xl">
           <Dialog.Title className="text-sm font-semibold">用假设参数推演</Dialog.Title>
           <Dialog.Description className="mt-2 leading-5 text-ink2">
             <span className="font-mono-num block text-ink1">{contract.occ_symbol}</span>
@@ -44,7 +44,7 @@ export function UsManualAssumptions({ contract, onClose, onApply }: Props) {
             </label>
             <div className="flex justify-end gap-2 pt-2">
               <Dialog.Close type="button" className="rounded-lg px-3 py-2 text-ink2 hover:bg-subtle">取消</Dialog.Close>
-              <button type="submit" disabled={!inputs} className="rounded-lg bg-optic px-3 py-2 font-semibold text-slate-950 disabled:opacity-40">带入沙盘</button>
+              <button type="submit" disabled={!inputs} className="rounded-[5px] bg-optic px-3 py-2 font-semibold text-[var(--control-ink)] disabled:opacity-40">带入沙盘</button>
             </div>
           </form>
         </Dialog.Content>

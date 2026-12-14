@@ -326,7 +326,7 @@ export function KlineDrillModal() {
                 type="button"
                 disabled={loading}
                 onClick={() => void loadPack("random", null)}
-                className="flex items-center gap-1 rounded-md border border-purpleWarn/50 bg-purpleWarn/15 px-2.5 py-1 text-[11px] font-semibold text-purpleWarn hover:bg-purpleWarn hover:text-slate-950"
+                className="flex items-center gap-1 rounded-md border border-purpleWarn/50 bg-purpleWarn/15 px-2.5 py-1 text-[11px] font-semibold text-purpleWarn hover:bg-purpleWarn hover:text-[var(--control-ink)]"
               >
                 <Shuffle className="h-3.5 w-3.5" />
                 随机换一只妖股盲盒
@@ -460,7 +460,7 @@ export function KlineDrillModal() {
                     disabled={finished || loading}
                     onClick={stepNext}
                     title="推进下一交易日 (空格 Space 或 →)"
-                    className="flex items-center gap-1 rounded-md bg-optic px-3.5 py-1.5 font-bold text-slate-950 hover:opacity-90 disabled:opacity-40"
+                    className="flex items-center gap-1 rounded-md bg-optic px-3.5 py-1.5 font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-40"
                   >
                     下一交易日
                     <FastForward className="h-3.5 w-3.5" />

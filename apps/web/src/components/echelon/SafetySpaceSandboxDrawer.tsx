@@ -207,7 +207,7 @@ export function SafetySpaceSandboxDrawer({
             type="button"
             onClick={handleJoinPool}
             disabled={!!saving}
-            className="flex items-center gap-1 rounded bg-optic/15 px-2 py-1 text-[11px] font-medium text-optic hover:bg-optic hover:text-slate-950"
+            className="flex items-center gap-1 rounded bg-optic/15 px-2 py-1 text-[11px] font-medium text-optic hover:bg-optic hover:text-[var(--control-ink)]"
           >
             <FolderPlus className="h-3 w-3" />
             入明日池

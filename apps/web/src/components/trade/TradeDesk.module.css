@@ -46,7 +46,7 @@
   background: var(--bg-panel);
 }
 .desk[data-book="paper"] .bar { border-left: 3px solid var(--gold); }
-.desk[data-book="paper"] .primary { background: rgb(var(--gold-rgb)); color: #31220c; }
+.desk[data-book="paper"] .primary { background: rgb(var(--gold-rgb)); color: var(--gold-ink); }
 
 .body {
   display: grid;

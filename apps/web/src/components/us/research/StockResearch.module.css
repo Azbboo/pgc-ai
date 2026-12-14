@@ -11,8 +11,8 @@
 .desk :where(select,input,textarea) { min-width:0; max-width:100%; }
 .nav {display:flex;align-items:center;gap:2px;flex-shrink:0;overflow:auto;scrollbar-width:none}
 .nav a { flex:0 0 auto; display:flex; align-items:center; gap:6px; padding:6px 14px; font-weight:550;
-  color:var(--ink-2);border-radius:10px;min-height:34px; }
-.nav a[aria-current="page"] {background:rgb(var(--control-rgb)/.16);color:rgb(var(--control-rgb))}
+  color:var(--ink-2);border-radius:var(--subtle-radius);min-height:34px; }
+.nav a[aria-current="page"] {background:var(--control-selected);color:var(--control-label)}
 .nav a:hover {color:var(--ink-1);background:rgb(var(--ink-2-rgb)/.11)}
 .surface,.stack,.aside,.rail {
   min-width:0;min-height:0;border-radius:var(--desk-round); background-color:var(--bg-panel);
@@ -25,22 +25,22 @@
   gap:var(--desk-gap); min-height:0;flex:1 }
 .railGrid {grid-template-columns: minmax(270px,24%) minmax(0,1fr) minmax(245px,26%)}
 .divided {grid-template-columns:minmax(0,1.24fr) minmax(280px,1fr)}
-.field { border:0; padding:8px 10px; border-radius:9px; background:var(--bg-subtle); color:var(--ink-1);
+.field { border:0; padding:8px 10px; border-radius:var(--subtle-radius); background:var(--bg-subtle); color:var(--ink-1);
   min-height:35px; width:100%; }
 .field::placeholder {color:var(--ink-2)}
 .tap,.action,.quiet {display:inline-flex;align-items:center;justify-content:center;gap:5px;
-  min-height:32px;border-radius:9px; padding:5px 10px; font-weight:550;}
+  min-height:32px;border-radius:var(--subtle-radius); padding:5px 10px; font-weight:550;}
 .tap {color:var(--ink-1); background:rgb(var(--ink-2-rgb)/.1)}
-.tap:hover,.quiet:hover,.quiet[aria-pressed=true] {color:rgb(var(--control-rgb)); background:rgb(var(--control-rgb)/.14)}
+.tap:hover,.quiet:hover,.quiet[aria-pressed=true] {color:var(--control-label); background:var(--control-selected)}
 .action {color:var(--control-ink);background:rgb(var(--control-rgb))}
 .action:hover {background:color-mix(in srgb, rgb(var(--control-rgb)) 88%, white)}
 .quiet {color:var(--ink-2)}
-.pick {display:flex;align-items:center;gap:10px;text-align:left;width:100%;border-radius:10px;
+.pick {display:flex;align-items:center;gap:10px;text-align:left;width:100%;border-radius:var(--subtle-radius);
   padding:10px;position:relative}
 .pick:hover {background:rgb(var(--ink-2-rgb)/.085)}
-.pick[aria-pressed=true] { background:rgb(var(--control-rgb)/.1); color:rgb(var(--control-rgb)) }
+.pick[aria-pressed=true] { background:var(--control-selected); color:var(--control-label) }
 .pick[aria-pressed=true]::before {content:"";position:absolute;inset:20% auto 20% 0;width:2px;background:currentColor;border-radius:2px}
-.soft {background:rgb(var(--ink-2-rgb)/.068);border-radius:13px;padding:14px}
+.soft {background:rgb(var(--ink-2-rgb)/.068);border-radius:var(--desk-round);padding:14px}
 .periods {display:grid;gap:4px}
 .metric {font-size:clamp(15px,1.35vw,22px);font-weight:600}
 .caption {color:var(--ink-2);font-size:11px}

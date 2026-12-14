@@ -40,7 +40,7 @@ const kinds = {
   },
 };
 const primary =
-  "inline-flex min-h-9 items-center justify-center gap-1 rounded-xl bg-optic px-3 text-xs font-semibold hover:opacity-90 disabled:opacity-45";
+  "inline-flex min-h-9 items-center justify-center gap-1 rounded-[5px] bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-45";
 
 function StrategyTerms({ item }: { item: AgentProposalItem }) {
   const diffs = item.payload.diff_items;

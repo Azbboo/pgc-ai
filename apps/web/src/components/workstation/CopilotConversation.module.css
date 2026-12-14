@@ -1,6 +1,6 @@
 .conversation {
   container: conversation / size;
-  --accent: var(--optic);
+  --accent: rgb(var(--control-rgb));
   --base: color-mix(in srgb, var(--ink-1) 52%, var(--ink-2));
   --mono: var(--font-mono), "JetBrains Mono", monospace;
 }

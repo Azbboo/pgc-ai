@@ -212,7 +212,7 @@ export function ThemeQuadrantChart({
                   type="button"
                   disabled={exporting || !layout.nodes.length}
                   onClick={handleExportPng}
-                  className="flex items-center gap-1 rounded-md bg-gold px-2.5 py-1 text-xs font-bold text-slate-950 hover:opacity-90"
+                  className="flex items-center gap-1 rounded-md bg-gold px-2.5 py-1 text-xs font-bold text-[var(--gold-ink)] hover:brightness-105"
                 >
                   <Download className="h-3.5 w-3.5" />
                   导出高清图

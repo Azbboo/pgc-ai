@@ -126,7 +126,7 @@ export function useRanking(available: boolean, manualSort: boolean, reset: () =>
                 aria-checked={enabled}
                 disabled={saving}
                 onClick={() => void change({ ...pref, enabled: !enabled })}
-                className="flex w-full items-center justify-between gap-2 rounded-2xl bg-subtle p-4 text-left text-ink1"
+                className="flex w-full items-center justify-between gap-2 rounded-[var(--desk-round)] bg-subtle p-4 text-left text-ink1"
               >
                 {enabled ? "关闭个性化，恢复公共排序" : "允许参考我的自选与作战池"}
                 <span

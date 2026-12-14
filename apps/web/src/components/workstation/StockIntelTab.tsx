@@ -169,7 +169,7 @@ export function StockIntelTab({
                 `请结合${dossier.name}当前的人气拥挤度、游资龙虎榜席位与监管异动红线，研判明日是低吸机会还是一致兑现风险？`
               )
             }
-            className="flex items-center gap-1 rounded bg-optic/15 px-2 py-1 text-xs font-semibold text-optic hover:bg-optic hover:text-slate-950"
+            className="flex items-center gap-1 rounded bg-optic/15 px-2 py-1 text-xs font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
           >
             <Sparkles className="h-3 w-3" />
             AI解读

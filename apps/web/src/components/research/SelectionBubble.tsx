@@ -115,7 +115,7 @@ export function SelectionBubble() {
   if (!choice || hide) return null;
   return (
     <button
-      className="fixed z-[90] flex h-9 items-center justify-center gap-1.5 rounded-full bg-optic px-3 text-xs font-semibold text-app shadow-lg"
+      className="fixed z-[90] flex h-9 items-center justify-center gap-1.5 rounded-full bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] shadow-lg"
       style={{ left: choice.left, top: choice.top, color: "var(--bg-app)" }}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {

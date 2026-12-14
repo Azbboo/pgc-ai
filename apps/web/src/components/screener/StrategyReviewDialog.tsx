@@ -89,7 +89,7 @@ export function StrategyReviewDialog({ target, close, onSaved }: Props) {
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[130] bg-black/50 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[131] max-h-[90dvh] w-[min(540px,95vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-2xl bg-panel p-5 text-xs leading-relaxed text-ink1 shadow-2xl focus:outline-none">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[131] max-h-[90dvh] w-[min(540px,95vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[var(--desk-round)] bg-panel p-5 text-xs leading-relaxed text-ink1 shadow-2xl focus:outline-none">
           <div className="flex items-center justify-between gap-3">
             <Dialog.Title className="text-base font-semibold">
               {impact?.instruction ?? "核对策略变更"}
@@ -103,22 +103,22 @@ export function StrategyReviewDialog({ target, close, onSaved }: Props) {
           </Dialog.Description>
           {impact && (
             <>
-              <div className="my-4 flex flex-wrap items-center gap-2 rounded-xl bg-optic/10 p-3 text-optic">
+              <div className="my-4 flex flex-wrap items-center gap-2 rounded-[var(--subtle-radius)] bg-optic/10 p-3 text-optic">
                 <strong className="mr-auto text-sm">{impact.strategy_name}</strong>
-                <span className="font-mono-num">{impact.current_version}</span>
+                <span className="font-mono-num tabular-nums">{impact.current_version}</span>
                 <ArrowRight size={14} />
-                <span className="font-mono-num">{impact.target_version}</span>
+                <span className="font-mono-num tabular-nums">{impact.target_version}</span>
               </div>
               <dl className="space-y-2">
                 {Object.entries(impact.evidence).map(([k, v]) => (
                   <div key={k} className="grid grid-cols-[7.2em_1fr] gap-2">
                     <dt className="text-ink2">{k}</dt>
-                    <dd className="font-mono-num">{v}</dd>
+                    <dd className="font-mono-num tabular-nums">{v}</dd>
                   </div>
                 ))}
               </dl>
               {!!impact.changes.length && (
-                <div className="mt-4 rounded-xl bg-subtle px-3 py-2">
+                <div className="mt-4 rounded-[var(--subtle-radius)] bg-subtle px-3 py-2">
                   <div className="grid grid-cols-3 gap-2 py-1.5 text-ink2">
                     <span>条件</span>
                     <span>生效版本</span>
@@ -127,8 +127,8 @@ export function StrategyReviewDialog({ target, close, onSaved }: Props) {
                   {impact.changes.map((row, i) => (
                     <div className="grid grid-cols-3 gap-2 py-1.5 [overflow-wrap:anywhere]" key={i}>
                       <span>{row.label}</span>
-                      <span className="font-mono-num">{row.before}</span>
-                      <span className="font-mono-num text-optic">{row.after}</span>
+                      <span className="font-mono-num tabular-nums">{row.before}</span>
+                      <span className="font-mono-num tabular-nums text-optic">{row.after}</span>
                     </div>
                   ))}
                 </div>
@@ -136,7 +136,7 @@ export function StrategyReviewDialog({ target, close, onSaved }: Props) {
             </>
           )}
           {(error || impact?.reason) && (
-            <p className="mt-3 flex items-start gap-2 rounded-xl bg-gold/10 p-3 text-gold" role="alert">
+            <p className="mt-3 flex items-start gap-2 rounded-[var(--subtle-radius)] bg-gold/10 p-3 text-gold" role="alert">
               <CircleAlert size={15} className="mt-0.5 shrink-0" />
               {error || impact?.reason}
             </p>

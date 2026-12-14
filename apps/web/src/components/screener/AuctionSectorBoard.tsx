@@ -34,14 +34,14 @@ export function AuctionSectorBoard({
   );
 
   return (
-    <aside className="flex w-full shrink-0 flex-col bg-rail max-lg:max-h-[45dvh] lg:h-full lg:w-[238px] lg:border-b-0 lg:border-r xl:w-[296px]">
+    <aside className="flex w-full shrink-0 flex-col rounded-[var(--desk-round)] border border-hairline bg-panel max-lg:max-h-[45dvh] lg:h-full lg:w-[238px] xl:w-[296px]">
       <div className="shrink-0 space-y-2 p-2.5">
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 text-xs font-bold text-ink1">
             <Flame className="h-3.5 w-3.5 text-up" />
             <span>竞价板块强度榜</span>
           </div>
-          <span className="font-mono-num text-[10px] text-ink2">
+          <span className="font-mono-num tabular-nums text-[10px] text-ink2">
             共 {sectors.length} 方向
           </span>
         </div>
@@ -93,7 +93,7 @@ export function AuctionSectorBoard({
         <button
           type="button"
           onClick={() => onSelectSector(null)}
-          className={`flex w-full items-center justify-between rounded-md border px-2.5 py-1.5 text-[11px] transition-colors ${
+          className={`flex w-full items-center justify-between rounded-[5px] border px-2.5 py-1.5 text-[11px] transition-colors ${
             selectedSector === null
               ? "border-optic/60 bg-optic/15 font-bold text-optic"
               : "border-hairline bg-panel/70 text-ink1 hover:border-optic/50"
@@ -104,7 +104,7 @@ export function AuctionSectorBoard({
             <span>全部主线精选</span>
           </span>
           {allCandidateCount > 0 && (
-            <span className="font-mono-num rounded bg-rail px-1.5 py-0.5 text-[10px] text-ink2">
+            <span className="font-mono-num tabular-nums rounded bg-rail px-1.5 py-0.5 text-[10px] text-ink2">
               {allCandidateCount} 只
             </span>
           )}
@@ -135,7 +135,7 @@ export function AuctionSectorBoard({
                 key={sec.theme_code}
                 type="button"
                 onClick={() => onSelectSector(isSelected ? null : sec.theme_code)}
-                className={`my-0.5 w-full rounded-lg border-l-2 px-2.5 py-2 text-left transition-colors ${
+                className={`my-0.5 w-full rounded-[5px] border-l-2 px-2.5 py-2 text-left transition-colors ${
                   isSelected
                     ? "border-l-optic bg-optic/10"
                     : "border-l-transparent hover:bg-subtle/60"
@@ -143,11 +143,11 @@ export function AuctionSectorBoard({
               >
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex min-w-0 items-center gap-1">
-                    <span className="font-mono-num w-4 shrink-0 text-[10px] text-ink2">
+                    <span className="font-mono-num tabular-nums w-4 shrink-0 text-[10px] text-ink2">
                       {idx + 1}
                     </span>
                     <span
-                      className={`font-mono-num shrink-0 rounded border px-1 py-0 text-[9.5px] font-bold leading-tight ${meta.badgeCls}`}
+                      className={`font-mono-num tabular-nums shrink-0 rounded border px-1 py-0 text-[9.5px] font-bold leading-tight ${meta.badgeCls}`}
                     >
                       {meta.grade}
                     </span>
@@ -155,7 +155,7 @@ export function AuctionSectorBoard({
                       {sec.theme_name}
                     </span>
                   </div>
-                  <span className={`font-mono-num shrink-0 text-[11.5px] font-bold ${meta.textCls}`}>
+                  <span className={`font-mono-num tabular-nums shrink-0 text-[11.5px] font-bold ${meta.textCls}`}>
                     {score}分
                   </span>
                 </div>
@@ -167,7 +167,7 @@ export function AuctionSectorBoard({
                   />
                 </div>
 
-                <div className="font-mono-num mt-1 flex items-center justify-between gap-1 text-[10px] text-ink2">
+                <div className="font-mono-num tabular-nums mt-1 flex items-center justify-between gap-1 text-[10px] text-ink2">
                   <span>
                     抢<b className="text-ink1">{sec.strong_cnt}</b>/{sec.stock_count}
                   </span>
@@ -192,7 +192,7 @@ export function AuctionSectorBoard({
                   <div className="mt-1 flex flex-wrap items-center gap-1 text-[9.5px]">
                     {prem !== null && (
                       <span
-                        className={`font-mono-num rounded px-1 py-0 font-semibold ${
+                        className={`font-mono-num tabular-nums rounded px-1 py-0 font-semibold ${
                           prem >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
                         }`}
                       >
@@ -201,7 +201,7 @@ export function AuctionSectorBoard({
                       </span>
                     )}
                     {candCnt > 0 && (
-                      <span className="font-mono-num rounded bg-gold/15 px-1 py-0 font-semibold text-gold">
+                      <span className="font-mono-num tabular-nums rounded bg-gold/15 px-1 py-0 font-semibold text-gold">
                         精选{candCnt}
                       </span>
                     )}

@@ -76,7 +76,7 @@ export function NotificationsTab({
           <button
             type="button"
             onClick={onGoMembership}
-            className="rounded-lg bg-gold px-3 py-1.5 font-bold text-slate-950 hover:opacity-90"
+            className="rounded-[5px] bg-gold px-3 py-1.5 font-bold text-[var(--gold-ink)] hover:brightness-105"
           >
             前往续费/兑换
           </button>
@@ -149,7 +149,7 @@ export function NotificationsTab({
                       <button
                         type="button"
                         onClick={() => void handleMarkRead(item.announcement_id)}
-                        className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                        className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                       >
                         <Check className="h-3 w-3" />
                         标记已读

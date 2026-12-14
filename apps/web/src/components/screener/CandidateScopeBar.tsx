@@ -59,7 +59,7 @@ export function CandidateScopeBar({
           aria-label="切换选股场景"
           value={current.strategy_id}
           onChange={(e) => onScene(e.target.value as StrategyArenaSelectionId)}
-          className="h-9 max-w-[38vw] cursor-pointer appearance-none rounded-xl bg-subtle pl-7 pr-6 font-semibold md:max-w-40 text-ink1 focus-visible:outline-optic"
+          className="h-9 max-w-[38vw] cursor-pointer appearance-none rounded-[5px] bg-subtle pl-7 pr-6 font-semibold md:max-w-40 text-ink1 focus-visible:outline-optic"
         >
           <option value="opportunities">全部机会</option>
           <option value="resonance">多策略共振</option>
@@ -84,7 +84,7 @@ export function CandidateScopeBar({
       <div
         role="group"
         aria-label="候选范围"
-        className="order-3 flex min-w-0 max-w-full items-center gap-0.5 rounded-xl bg-rail p-0.5 max-md:flex-1 max-md:basis-[calc(100%-46px)] md:order-none"
+        className="order-3 flex min-w-0 max-w-full items-center gap-0.5 rounded-[5px] bg-rail p-0.5 max-md:flex-1 max-md:basis-[calc(100%-46px)] md:order-none"
       >
         {scopes.map(([id, name]) => (
           <button
@@ -97,7 +97,7 @@ export function CandidateScopeBar({
             }`}
           >
             {name}
-            <span className="font-mono-num ml-1">{selection[id].length}</span>
+            <span className="font-mono-num tabular-nums ml-1">{selection[id].length}</span>
           </button>
         ))}
       </div>
@@ -116,7 +116,7 @@ export function CandidateScopeBar({
                   <X size={17} />
                 </Dialog.Close>
               </div>
-              <Dialog.Description className="rounded-2xl bg-optic/10 p-3 font-medium text-optic">
+              <Dialog.Description className="rounded-[var(--desk-round)] bg-optic/10 p-3 font-medium text-optic">
                 重点至多 20 只 · 核心至多 5 只 · 同源只计一次
               </Dialog.Description>
               <p>
@@ -162,7 +162,7 @@ export function CandidateEvidence({ evaluation }: { evaluation: CandidateEvaluat
     <details className="mt-1 text-xs leading-relaxed">
       <summary className="cursor-pointer text-[11.5px] text-ink2 hover:text-ink1">
         <span className={level === "all" ? "text-ink2" : "font-medium text-optic"}>{label}</span>
-        <span className="font-mono-num">
+        <span className="font-mono-num tabular-nums">
           {" "}
           · 命中 {hits} 套 · {evaluation.count} 组证据
         </span>
@@ -170,13 +170,13 @@ export function CandidateEvidence({ evaluation }: { evaluation: CandidateEvaluat
         {evaluation.preference && <span className="ml-1.5 text-optic">{evaluation.preference}</span>}
         {reason && <span className="ml-1.5 text-ink2">{reason}</span>}
       </summary>
-      <dl className="mt-2 space-y-1.5 rounded-xl bg-rail p-3">
+      <dl className="mt-2 space-y-1.5 rounded-[5px] bg-rail p-3">
         {groups.map((group) => (
           <div key={group.name} className="flex items-baseline gap-2">
             <dt className={`shrink-0 ${group.supports ? "text-optic" : "text-ink2"}`}>
               {group.name} · {group.supports ? "符合" : "待核"}
             </dt>
-            <dd className="font-mono-num text-ink2">{group.detail}</dd>
+            <dd className="font-mono-num tabular-nums text-ink2">{group.detail}</dd>
           </div>
         ))}
       </dl>
@@ -227,7 +227,7 @@ export function NoQualifiedCandidates({
               className="rounded-md border border-hairline px-3 py-1.5 text-optic hover:bg-subtle"
             >
               {SCENES[item.strategy_id] ?? item.short_name}
-              <span className="font-mono-num ml-1">{item.today_hit_count}</span>
+              <span className="font-mono-num tabular-nums ml-1">{item.today_hit_count}</span>
             </button>
           ))}
         </div>
@@ -245,7 +245,7 @@ export function NoQualifiedCandidates({
       <strong className="text-sm text-ink1">
         当前场景暂无符合{scope === "core" ? "核心跟踪" : "重点研究"}条件的标的
       </strong>
-      <span className="font-mono-num">{top.map(([reason, n]) => `${reason} ${n} 只`).join(" · ")}</span>
+      <span className="font-mono-num tabular-nums">{top.map(([reason, n]) => `${reason} ${n} 只`).join(" · ")}</span>
       <button
         type="button"
         className="mt-1 rounded-md border border-hairline px-3 py-1.5 text-optic hover:bg-subtle"

@@ -35,7 +35,7 @@ export function AuctionStockDetailPanel({ item, history, trace, loading, histori
       : null;
 
   return (
-    <div className="min-w-0 space-y-2 rounded-xl bg-app/70 p-2 text-[11px]">
+    <div className="min-w-0 space-y-2 rounded-[var(--subtle-radius)] bg-app/70 p-2 text-[11px]">
       {loading && !history ? (
         <div className="py-8 text-center text-ink2">正在加载 09:15–09:25 竞价分时与近 10 日历史轨迹...</div>
       ) : (
@@ -45,7 +45,7 @@ export function AuctionStockDetailPanel({ item, history, trace, loading, histori
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 font-semibold text-ink1">
                   <Activity className="h-3.5 w-3.5 text-optic" />
-                  <span className="font-mono-num">09:15–09:25 竞价分时轨迹（撮合涨幅与未匹配买卖量）</span>
+                  <span className="font-mono-num tabular-nums">09:15–09:25 竞价分时轨迹（撮合涨幅与未匹配买卖量）</span>
                 </div>
                 {!historical && <AuctionTacticalLaunch item={item} />}
                 {history?.pattern_tag && (
@@ -62,7 +62,7 @@ export function AuctionStockDetailPanel({ item, history, trace, loading, histori
               <AuctionIntradayTickChart ticks={history?.ticks ?? []} />
 
               {history?.seal_timeline && history.seal_timeline.length > 0 && (
-                <div className="font-mono-num mt-2 flex flex-wrap items-center gap-1.5 border-t border-hairline/70 pt-1.5 text-[10px] text-ink2">
+                <div className="font-mono-num tabular-nums mt-2 flex flex-wrap items-center gap-1.5 border-t border-hairline/70 pt-1.5 text-[10px] text-ink2">
                   <span className="font-sans font-semibold text-gold">封单演变</span>
                   {history.seal_timeline.map((sf) => (
                     <span key={sf.time} className="rounded bg-subtle px-1.5 py-0.5 text-ink1">
@@ -82,7 +82,7 @@ export function AuctionStockDetailPanel({ item, history, trace, loading, histori
                   </span>
                 </div>
                 {avgAuc !== null && (
-                  <div className="font-mono-num flex items-center gap-2 text-[10px] text-ink2">
+                  <div className="font-mono-num tabular-nums flex items-center gap-2 text-[10px] text-ink2">
                     <span>
                       均竞价 <b className={avgAuc >= 0 ? "text-up" : "text-down"}>{fmtPct(avgAuc)}</b>
                     </span>
@@ -110,7 +110,7 @@ export function AuctionStockDetailPanel({ item, history, trace, loading, histori
                   量比 {item.auc_vol_ratio > 0 ? count(item.auc_vol_ratio, " 倍", 1) : "待核"}
                 </span>
               </div>
-              <div className="font-mono-num flex flex-wrap items-center gap-3 text-[10.5px] text-ink2">
+              <div className="font-mono-num tabular-nums flex flex-wrap items-center gap-3 text-[10.5px] text-ink2">
                 <span>十日涨幅 {fmtPct(brief.ret_10d)}</span>
                 <span>昨日连板 {count(brief.prev_boards, " 板")}</span>
                 <span>流通市值 {count(brief.circ_mv_yi, " 亿", 1)}</span>
@@ -121,7 +121,7 @@ export function AuctionStockDetailPanel({ item, history, trace, loading, histori
             </div>
             {cases != null && (
               <span className="text-ink2">
-                当时引用历史案例 <b className="font-mono-num">{cases}</b> 条
+                当时引用历史案例 <b className="font-mono-num tabular-nums">{cases}</b> 条
               </span>
             )}
             {trace && typeof trace.rationale === "string" && trace.rationale && (

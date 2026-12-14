@@ -59,12 +59,12 @@ export function StrategyEvolutionSidebar({
   const topLeader = sortedRows[0] ?? null;
 
   const content = (
-    <aside className="flex h-full w-[268px] shrink-0 flex-col border-r border-hairline bg-rail text-xs">
+    <aside className="flex h-full w-[268px] shrink-0 flex-col rounded-[var(--desk-round)] border border-hairline bg-panel text-xs">
       <div className="flex items-center justify-between border-b border-hairline px-3 py-2.5">
         <div className="flex items-center gap-1.5">
           <Trophy className="h-3.5 w-3.5 text-gold" />
           <span className="font-bold text-ink1">策略战绩榜</span>
-          <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
+          <span className="font-mono-num tabular-nums rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
             {activeCount || leaderboard.length}套
           </span>
         </div>
@@ -140,7 +140,7 @@ export function StrategyEvolutionSidebar({
             </div>
           </div>
           {topLeader && (
-            <div className="font-mono-num shrink-0 text-right">
+            <div className="font-mono-num tabular-nums shrink-0 text-right">
               <div className={`text-[11px] font-bold ${pctTone(topLeader.portfolio_return_pct)}`}>
                 {fmtPct(topLeader.portfolio_return_pct)}
               </div>
@@ -185,14 +185,14 @@ export function StrategyEvolutionSidebar({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span
-                      className={`font-mono-num flex h-4 w-4 shrink-0 items-center justify-center rounded text-[9.5px] font-bold ${rankCls}`}
+                      className={`font-mono-num tabular-nums flex h-4 w-4 shrink-0 items-center justify-center rounded text-[9.5px] font-bold ${rankCls}`}
                     >
                       {idx + 1}
                     </span>
                     <span className="truncate text-[11.5px] font-semibold text-ink1">
                       {row.short_name || row.strategy_name}
                     </span>
-                    <span className="font-mono-num shrink-0 text-[9.5px] text-ink2">
+                    <span className="font-mono-num tabular-nums shrink-0 text-[9.5px] text-ink2">
                       {row.version_tag}
                     </span>
                     {row.status === "SHADOW" && (
@@ -201,7 +201,7 @@ export function StrategyEvolutionSidebar({
                       </span>
                     )}
                   </div>
-                  <div className="font-mono-num mt-0.5 flex items-center gap-2 pl-5 text-[10px] text-ink2">
+                  <div className="font-mono-num tabular-nums mt-0.5 flex items-center gap-2 pl-5 text-[10px] text-ink2">
                     <span>胜 {safeNum(row.win_rate).toFixed(0)}%</span>
                     <span>
                       均{" "}
@@ -213,7 +213,7 @@ export function StrategyEvolutionSidebar({
                   </div>
                 </div>
 
-                <div className="font-mono-num shrink-0 text-right">
+                <div className="font-mono-num tabular-nums shrink-0 text-right">
                   <div className={`text-[11.5px] font-bold ${pctTone(row.portfolio_return_pct)}`}>
                     {fmtPct(safeNum(row.portfolio_return_pct))}
                   </div>

@@ -129,12 +129,12 @@ export function ReviewOverviewFlow({
                 return (
                   <div
                     key={ml.theme_symbol || ml.theme_name}
-                    className="panel-card flex flex-col justify-between gap-3 p-4"
+                    className="panel-card rounded-[var(--desk-round)] flex flex-col justify-between gap-3 p-4"
                   >
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="font-mono-num flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-subtle text-[11px] font-bold text-ink1">
+                          <span className="font-mono-num flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] bg-subtle text-[11px] font-bold text-ink1">
                             {idx + 1}
                           </span>
                           <span className="truncate text-sm font-bold text-ink1">{ml.theme_name}</span>
@@ -193,7 +193,7 @@ export function ReviewOverviewFlow({
                         return (
                           <div
                             key={st.symbol}
-                            className="flex items-center justify-between gap-2 rounded-lg bg-subtle/50 px-2.5 py-1.5 text-xs"
+                            className="flex items-center justify-between gap-2 rounded-[var(--desk-round)] bg-subtle/50 px-2.5 py-1.5 text-xs"
                           >
                             <div className="flex min-w-0 items-center gap-1.5">
                               <button
@@ -250,7 +250,7 @@ export function ReviewOverviewFlow({
 
         {/* Right 4 cols: Risk Warnings & Highest Board Wind Vane */}
         <div className="space-y-3 lg:col-span-4">
-          <div className="panel-card space-y-3 p-4">
+          <div className="panel-card rounded-[var(--desk-round)] space-y-3 p-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <ShieldAlert className="h-4 w-4 text-down" />
@@ -263,7 +263,7 @@ export function ReviewOverviewFlow({
             </div>
 
             {nw.loss_summary && (
-              <p className="rounded-lg bg-down/10 px-3 py-2 text-xs leading-relaxed text-ink1">
+              <p className="rounded-[var(--desk-round)] bg-down/10 px-3 py-2 text-xs leading-relaxed text-ink1">
                 {softenJargonText(nw.loss_summary)}
               </p>
             )}
@@ -275,7 +275,7 @@ export function ReviewOverviewFlow({
                 riskItems.map((it) => (
                   <div
                     key={`${it.symbol}-${it.tag}`}
-                    className="rounded-lg border border-hairline/70 bg-subtle/40 px-3 py-2"
+                    className="rounded-[var(--desk-round)] border border-hairline/70 bg-subtle/40 px-3 py-2"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex min-w-0 items-center gap-1.5">
@@ -304,7 +304,7 @@ export function ReviewOverviewFlow({
           </div>
 
           {dragons.length > 0 && (
-            <div className="panel-card space-y-2.5 p-4">
+            <div className="panel-card rounded-[var(--desk-round)] space-y-2.5 p-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <Flame className="h-4 w-4 text-gold" />
@@ -318,7 +318,7 @@ export function ReviewOverviewFlow({
                 {dragons.map((d) => (
                   <div
                     key={d.symbol}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-subtle/50 px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-[var(--desk-round)] bg-subtle/50 px-3 py-2 text-xs"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="font-mono-num rounded bg-up/15 px-1.5 py-0.5 text-[10.5px] font-bold text-up">
@@ -344,7 +344,7 @@ export function ReviewOverviewFlow({
       </section>
 
       <ReviewDayFillsCard tradeDate={tradeDate} />
-      <section className="panel-card space-y-3 p-4 md:p-5">
+      <section className="panel-card rounded-[var(--desk-round)] space-y-3 p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
           <div className="flex items-center gap-2">
             <span className="rounded bg-gold/15 px-2 py-0.5 text-[11px] font-bold text-gold">次日计划</span>

@@ -366,12 +366,12 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
               {drillSector && (
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-optic/35 bg-optic/10 px-3.5 py-1.5 text-[11px]">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-optic px-1.5 py-0.5 text-[10px] font-bold text-slate-950">限定板块</span>
+                    <span className="rounded bg-optic px-1.5 py-0.5 text-[10px] font-bold text-[var(--control-ink)]">限定板块</span>
                     <span className="font-bold text-ink1">
                       {arena?.sector_scope?.sector_name || drillSector.name || drillSector.code}
                     </span>
                     {arena?.sector_scope && (
-                      <span className="font-mono-num text-[10.5px] text-ink2">
+                      <span className="font-mono-num tabular-nums text-[10.5px] text-ink2">
                         策略命中 <b className="text-up">{arena.sector_scope.strategy_matched_count}</b> 只 · 已返回成分{" "}
                         <b className="text-ink1">{arena.sector_scope.total_returned}</b> / {arena.sector_scope.member_count} 只
                       </span>
@@ -380,7 +380,7 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
                   <button
                     type="button"
                     onClick={handleClearDrillSector}
-                    className="inline-flex items-center gap-1 rounded border border-optic/40 bg-panel px-2 py-0.5 text-[10.5px] font-medium text-optic hover:bg-optic hover:text-slate-950"
+                    className="inline-flex items-center gap-1 rounded border border-optic/40 bg-panel px-2 py-0.5 text-[10.5px] font-medium text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                   >
                     清除板块限定
                     <X className="h-3 w-3" />
@@ -395,7 +395,7 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
               )}
               <div ref={resultsRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pb-3 pt-1">
                 {arenaError && !arena ? (
-                  <div className="mx-auto max-w-md rounded-xl border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
+                  <div className="mx-auto max-w-md rounded-[var(--subtle-radius)] border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
                     <div className="font-semibold">{arenaError}</div>
                     {!day && origin && (
                       <button type="button" className="desk-button text-optic" onClick={() => changeDate(origin)}>

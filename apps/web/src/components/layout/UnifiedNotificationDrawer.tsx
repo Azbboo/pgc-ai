@@ -221,7 +221,7 @@ export function UnifiedNotificationDrawer() {
                         close();
                         openGuestAuthGate("登录后即可接收你关注的个股、龙虎榜游资与选手动态提醒");
                       }}
-                      className="mt-3 inline-flex items-center gap-1 rounded-lg bg-optic px-3 py-1.5 text-xs font-bold text-slate-950"
+                      className="mt-3 inline-flex items-center gap-1 rounded-[5px] bg-optic px-3 py-1.5 text-xs font-bold text-[var(--control-ink)]"
                     >
                       立即登录
                       <ArrowRight className="h-3.5 w-3.5" />

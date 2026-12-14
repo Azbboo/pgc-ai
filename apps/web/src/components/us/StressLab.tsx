@@ -14,7 +14,7 @@ import { StressMatrix } from "./StressMatrix";
 
 type Inputs = ApiStressRequest;
 const base =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 font-medium disabled:opacity-45";
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-[5px] px-2.5 font-medium disabled:opacity-45";
 const muted = base + " bg-subtle text-ink2 hover:text-ink1";
 
 function download(a: Inputs) {
@@ -190,7 +190,7 @@ export function StressLab(props: ComparisonProps) {
                 <div className="min-w-0">
                   <div className="mb-4 space-y-1">
                     {input.candidates.map((c, i) => (
-                      <div className="flex items-start rounded-xl bg-rail px-2 py-1.5" key={c.name}>
+                      <div className="flex items-start rounded-[6px] bg-rail px-2 py-1.5" key={c.name}>
                         <details className="min-w-0 flex-1">
                           <summary className="cursor-pointer py-1">
                             <b>{c.name}</b>
@@ -200,7 +200,7 @@ export function StressLab(props: ComparisonProps) {
                             )}
                           </summary>
                           {c.legs.map((l, j) => (
-                            <div key={j} className="font-mono-num my-1 break-all rounded-lg bg-panel p-2">
+                            <div key={j} className="font-mono-num my-1 break-all rounded-[6px] bg-panel p-2">
                               <span className={l.side === "BUY" ? "text-up" : "text-down"}>
                                 {l.side === "BUY" ? "买" : "卖"} {l.contracts}
                               </span>{" "}
@@ -233,7 +233,7 @@ export function StressLab(props: ComparisonProps) {
                 ) : (
                   <div
                     role="status"
-                    className="flex min-h-36 items-center justify-center gap-3 rounded-xl bg-rail text-ink2"
+                    className="flex min-h-36 items-center justify-center gap-3 rounded-[6px] bg-rail text-ink2"
                   >
                     {error || "正在计算，请确认所有输入已填完"}
                     {error && (
@@ -272,7 +272,7 @@ export function StressLab(props: ComparisonProps) {
                 <button
                   type="button"
                   disabled={!report && !detached}
-                  className={base + " bg-optic font-bold text-slate-950"}
+                  className={base + " bg-optic font-bold text-[var(--control-ink)]"}
                   onClick={() => {
                     if (!detached && report) setPinned(report.inputs);
                     change(undefined);

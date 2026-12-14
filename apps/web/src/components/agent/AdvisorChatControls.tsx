@@ -97,7 +97,7 @@ export function AdvisorComposer({
       <div className="m-3 flex flex-wrap items-center gap-2 rounded-2xl bg-subtle px-3 py-3 text-xs">
         <Lock size={14} className="text-optic" />
         登录后可继续提问，问题按股票保留。
-        <button type="button" onClick={login} className="desk-button ml-auto bg-optic !text-slate-950">
+        <button type="button" onClick={login} className="desk-button ml-auto !bg-optic !text-[var(--control-ink)] hover:brightness-105">
           登录 / 注册
         </button>
       </div>
@@ -166,7 +166,7 @@ export function AdvisorComposer({
           <button
             type="submit"
             disabled={!valid}
-            className="desk-button bg-optic !px-3 !text-slate-950 hover:!bg-optic/90 disabled:opacity-50"
+            className="desk-button !bg-optic !px-3 !text-[var(--control-ink)] hover:brightness-105 disabled:opacity-50"
           >
             <Send size={14} />
             发送

@@ -68,7 +68,7 @@ export function UsFlowQuickTab({ underlying }: { underlying: string }) {
           ))}
         </div>
       ) : merged.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-hairline py-8 text-center text-[11px] text-ink2">
+        <div className="rounded-[6px] border border-dashed border-hairline py-8 text-center text-[11px] text-ink2">
           {unavailable ? "暂时无法读取异动行情" : `暂无 ${underlying} 大额异动记录`}
           <button
             type="button"
@@ -89,7 +89,7 @@ export function UsFlowQuickTab({ underlying }: { underlying: string }) {
                   ? "bg-down/15 text-down"
                   : "bg-subtle text-ink1";
             return (
-              <div key={ev.event_id} className="space-y-1 rounded-xl bg-rail px-2.5 py-2">
+              <div key={ev.event_id} className="space-y-1 rounded-[6px] bg-rail px-2.5 py-2">
                 <time className="font-mono-num text-[11px] text-ink2">
                   {easternStamp(ev.ts) || "事件时间待核"} 美东
                 </time>
@@ -125,7 +125,7 @@ export function UsFlowQuickTab({ underlying }: { underlying: string }) {
                             strategyName: `${ev.underlying} · ${flowEvidence(ev)} · 异动推演`,
                           });
                       }}
-                      className="inline-flex items-center gap-0.5 rounded border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[11px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                      className="inline-flex items-center gap-0.5 rounded-[5px] border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                     >
                       <Play className="h-2.5 w-2.5" />
                       {block || "沙盘"}

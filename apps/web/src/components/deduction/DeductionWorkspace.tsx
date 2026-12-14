@@ -246,12 +246,12 @@ export function DeductionWorkspace() {
           {!panoramic ? (
             <div className="mx-auto max-w-2xl p-6">
               {loadError ? (
-                <div className="rounded-xl border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
+                <div className="rounded-[var(--desk-round)] border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
                   <div className="font-semibold">{loadError}</div>
                   <button
                     type="button"
                     onClick={() => setReloadSeq((n) => n + 1)}
-                    className="mt-3 rounded-lg border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+                    className="mt-3 rounded-[5px] border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
                   >
                     重新加载
                   </button>
@@ -285,7 +285,7 @@ export function DeductionWorkspace() {
               <button
                 type="button"
                 onClick={() => setHotmoneySub("lhb")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 font-semibold transition-colors ${
                   hotmoneySub === "lhb" ? "bg-panel text-optic shadow-sm" : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -295,7 +295,7 @@ export function DeductionWorkspace() {
               <button
                 type="button"
                 onClick={() => setHotmoneySub("holdings")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 font-semibold transition-colors ${
                   hotmoneySub === "holdings" ? "bg-panel text-gold shadow-sm" : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -346,7 +346,7 @@ export function DeductionWorkspace() {
               <button
                 type="button"
                 onClick={() => setLedgerSub("mirror")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 font-semibold transition-colors ${
                   ledgerSub === "mirror" ? "bg-panel text-up shadow-sm" : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -356,7 +356,7 @@ export function DeductionWorkspace() {
               <button
                 type="button"
                 onClick={() => setLedgerSub("slots")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 font-semibold transition-colors ${
                   ledgerSub === "slots" ? "bg-panel text-optic shadow-sm" : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -366,7 +366,7 @@ export function DeductionWorkspace() {
               <button
                 type="button"
                 onClick={() => setLedgerSub("clips")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 font-semibold transition-colors ${
                   ledgerSub === "clips" ? "bg-panel text-purpleWarn shadow-sm" : "text-ink2 hover:text-ink1"
                 }`}
               >

@@ -208,7 +208,7 @@ export function SeatAliasAdminModal({
                     type="button"
                     onClick={() => void handleCreate()}
                     disabled={saving}
-                    className="inline-flex shrink-0 items-center gap-1 rounded bg-gold px-3 py-1.5 font-bold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex shrink-0 items-center gap-1 rounded bg-gold px-3 py-1.5 font-bold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     保存映射

@@ -125,7 +125,7 @@ export function getThemeColors(
   const down = readCssVar(styles, "--down", fallbackDown);
   const upRgb = rgbTripletToComma(readCssVar(styles, "--up-rgb", fallbackUpRgb), fallbackUpRgb);
   const downRgb = rgbTripletToComma(readCssVar(styles, "--down-rgb", fallbackDownRgb), fallbackDownRgb);
-  const gold = readCssVar(styles, "--gold", isLight ? "#d97706" : "#f59e0b");
+  const gold = readCssVar(styles, "--gold", isLight ? "#b45309" : "#f59e0b");
   const optic = readCssVar(styles, "--optic", isLight ? "#0284c7" : "#38bdf8");
   const purple = readCssVar(styles, "--purple", isLight ? "#9333ea" : "#c084fc");
   const fallback = SURFACES[opticTheme] ?? SURFACES.midnight;
@@ -136,7 +136,8 @@ export function getThemeColors(
   const ink1 = readCssVar(styles, "--ink-1", fallback.ink1);
   const ink2 = readCssVar(styles, "--ink-2", fallback.ink2);
 
-  const goldRgb = isLight ? "217, 119, 6" : "245, 158, 11";
+  const fallbackGoldRgb = isLight ? "180, 83, 9" : "245, 158, 11";
+  const goldRgb = rgbTripletToComma(readCssVar(styles, "--gold-rgb", fallbackGoldRgb), fallbackGoldRgb);
   const fallbackOpticRgb = isLight ? "2, 132, 199" : "56, 189, 248";
   const opticRgb = rgbTripletToComma(readCssVar(styles, "--optic-rgb", fallbackOpticRgb), fallbackOpticRgb);
   const purpleRgb = isLight ? "147, 51, 234" : "192, 132, 252";

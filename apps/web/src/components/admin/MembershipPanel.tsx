@@ -32,7 +32,7 @@ export function MembershipPanel() {
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors ${
-                  active ? "bg-optic text-slate-950 font-semibold" : "text-ink2 hover:text-ink1"
+                  active ? "bg-optic text-[var(--control-ink)] font-semibold" : "text-ink2 hover:text-ink1"
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />

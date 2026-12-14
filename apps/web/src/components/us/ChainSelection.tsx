@@ -25,13 +25,13 @@ export function ChainSelection({ contract: c, onClose, onLab, onRule }: Props) {
     }
   }
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-optic/[0.07] px-2 py-1.5 text-xs">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-[5px] bg-optic/[0.07] px-2 py-1.5 text-xs">
       <div className="min-w-[min(180px,100%)] flex-1">
         <div className="flex items-center gap-1">
           <strong className="font-mono-num select-text break-all">{c.occ_symbol}</strong>
           <button
             aria-label="复制合约代码"
-            className="grid size-7 shrink-0 place-items-center rounded-lg text-ink2 hover:bg-subtle hover:text-optic"
+            className="grid size-7 shrink-0 place-items-center rounded-[5px] text-ink2 hover:bg-subtle hover:text-optic"
             title="复制合约代码"
             onClick={() => void copy()}
           >
@@ -60,13 +60,13 @@ export function ChainSelection({ contract: c, onClose, onLab, onRule }: Props) {
       </div>
       <div className="ml-auto flex items-center gap-1">
         <button
-          className="inline-flex h-8 items-center gap-1 rounded-lg px-2 hover:bg-subtle"
+          className="inline-flex h-8 items-center gap-1 rounded-[5px] px-2 hover:bg-subtle"
           onClick={onRule}
         >
           <BellPlus size={13} />
           盯盘
         </button>
-        <button className="h-8 rounded-lg bg-optic px-2.5 font-semibold text-slate-950" onClick={onLab}>
+        <button className="h-8 rounded-[5px] bg-optic px-2.5 font-semibold text-[var(--control-ink)]" onClick={onLab}>
           {priced ? "载入沙盘" : "自填假设"}
         </button>
         <button

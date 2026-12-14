@@ -235,7 +235,7 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
                       <button
                         type="submit"
                         disabled={savingPatch}
-                        className="rounded bg-optic px-3 py-1 text-[11px] font-semibold text-slate-950 disabled:opacity-50"
+                        className="rounded bg-optic px-3 py-1 text-[11px] font-semibold text-[var(--control-ink)] disabled:opacity-50"
                       >
                         {savingPatch ? "保存中..." : "保存资料"}
                       </button>

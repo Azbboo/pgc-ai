@@ -148,7 +148,7 @@ export function AiUsagePanel() {
                 type="button"
                 onClick={() => setDays(d)}
                 className={`font-mono-num rounded-md px-2.5 py-1 font-medium ${
-                  days === d ? "bg-optic text-slate-950 font-bold" : "text-ink2 hover:text-ink1"
+                  days === d ? "bg-optic text-[var(--control-ink)] font-bold" : "text-ink2 hover:text-ink1"
                 }`}
               >
                 近 {d} 日

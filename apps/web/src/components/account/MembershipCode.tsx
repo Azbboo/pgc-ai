@@ -110,7 +110,7 @@ export function MembershipCode() {
   }
 
   const primary =
-    "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-optic px-5 text-xs font-bold text-slate-950 hover:opacity-90 disabled:opacity-50";
+    "inline-flex h-9 items-center justify-center gap-1.5 rounded-[5px] bg-optic px-5 text-xs font-bold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50";
   return (
     <section className="panel-card p-4 text-xs">
       <div className="mb-2.5 flex flex-wrap items-center gap-2">

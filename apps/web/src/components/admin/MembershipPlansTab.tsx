@@ -289,7 +289,7 @@ export function MembershipPlansTab() {
                     type="button"
                     disabled={savingCode === plan.plan_code}
                     onClick={() => void handleSavePlan(plan)}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-optic px-3 py-1.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-optic px-3 py-1.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
                   >
                     <Save className="h-3.5 w-3.5" />
                     {savingCode === plan.plan_code ? "保存中..." : `保存${plan.name}配置`}

@@ -162,7 +162,7 @@ export function AwayCoverage({
             <button
               onClick={start}
               disabled={busy || !coverage.scope}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-optic px-4 font-semibold text-slate-950 disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-[5px] bg-optic px-4 font-semibold text-[var(--control-ink)] disabled:opacity-50"
             >
               <BellOff size={14} />
               {rules.length ? "确认离席盯盘" : "仅开启离席静音"}

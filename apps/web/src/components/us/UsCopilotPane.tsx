@@ -158,7 +158,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
         </div>
         <div aria-live="polite" className="empty:hidden">
           {errorMsg && (
-            <p role="alert" className="rounded-lg bg-gold/10 p-3 text-gold">
+            <p role="alert" className="rounded-[6px] bg-gold/10 p-3 text-gold">
               {errorMsg}
             </p>
           )}
@@ -173,7 +173,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
             </section>
           )}
         </div>
-        <div className="space-y-1 rounded-2xl bg-subtle/50 p-1">
+        <div className="space-y-1 rounded-[6px] bg-subtle/50 p-1">
           {QUICK_PROMPTS.map(({ text, query, Icon, draft: isDraft }) => (
             <button
               key={query}
@@ -183,7 +183,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
                 setPrompt(query);
                 void run(isDraft, query);
               }}
-              className="group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-3 text-left text-[13px] hover:bg-optic/5 disabled:opacity-60"
+              className="group flex w-full items-center gap-2.5 rounded-[5px] px-2.5 py-3 text-left text-[13px] hover:bg-optic/5 disabled:opacity-60"
             >
               <Icon size={16} className="shrink-0 text-ink2 group-hover:text-optic" />
               {text}
@@ -195,7 +195,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
       {(analysis || draft) && !expanded && (
         <button
           type="button"
-          className="m-2 flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-optic/10 px-3 text-left text-optic lg:hidden"
+          className="m-2 flex min-h-10 shrink-0 items-center gap-2 rounded-[5px] bg-optic/10 px-3 text-left text-optic lg:hidden"
           onClick={() => {
             setExpanded(true);
             requestAnimationFrame(() => input.current?.focus());
@@ -221,10 +221,10 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
               setDraft(undefined);
               setMaxLossUsd(e.target.value);
             }}
-            className="font-mono-num h-8 w-24 rounded-md border border-hairline bg-subtle px-2 text-right text-xs text-ink1 outline-none focus:border-optic"
+            className="font-mono-num h-8 w-24 rounded-[5px] border border-hairline bg-subtle px-2 text-right text-xs text-ink1 outline-none focus:border-optic"
           />
         </label>
-        <div className="rounded-xl border border-line-strong bg-subtle/70 p-2 focus-within:border-optic">
+        <div className="rounded-[5px] border border-line-strong bg-subtle/70 p-2 focus-within:border-optic">
           <textarea
             ref={input}
             value={prompt}
@@ -241,7 +241,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
               type="button"
               disabled={busyMode !== null}
               onClick={() => void run(false)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-2.5 font-medium hover:border-optic disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-line-strong px-2.5 font-medium hover:border-optic disabled:opacity-50"
             >
               <Send size={13} />
               {busyMode === "analyze" ? "分析中…" : "深度分析"}
@@ -250,7 +250,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
               type="button"
               disabled={busyMode !== null}
               onClick={() => void run(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-optic px-2.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[5px] bg-optic px-2.5 font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
               <Sparkles size={13} />
               {busyMode === "draft" ? "生成中…" : "生成策略草案"}

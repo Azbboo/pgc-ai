@@ -17,7 +17,8 @@ import { api } from "@/lib/api";
 import { fmtPct } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import type { KolReviewItem, KolReviewStance, KolStanceCounts } from "@/types/terminal";
+import type { KolReviewItem, KolReviewStance } from "@/types/terminal";
+import { MiniStanceBar } from "./MiniStanceBar";
 import {
   filterAndSortStockGroups,
   formatShortReviewTime,
@@ -43,29 +44,6 @@ function reliabilityStyle(tag: string) {
 function safeHttpUrl(url: string): string | null {
   const clean = String(url || "").trim();
   return clean.startsWith("https://") || clean.startsWith("http://") ? clean : null;
-}
-
-function MiniStanceBar({ counts }: { counts: KolStanceCounts }) {
-  const total = Math.max(1, counts.BULL + counts.PULLBACK + counts.DIVERGE + counts.BEAR);
-  const pct = (v: number) => `${Math.round((v / total) * 100)}%`;
-  return (
-    <div className="space-y-1">
-      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-subtle">
-        {counts.BULL > 0 && <div className="bg-up" style={{ width: pct(counts.BULL) }} />}
-        {counts.PULLBACK > 0 && <div className="bg-gold" style={{ width: pct(counts.PULLBACK) }} />}
-        {counts.DIVERGE > 0 && (
-          <div className="bg-ink2/50" style={{ width: pct(counts.DIVERGE) }} />
-        )}
-        {counts.BEAR > 0 && <div className="bg-down" style={{ width: pct(counts.BEAR) }} />}
-      </div>
-      <div className="font-mono-num flex flex-wrap gap-2 text-[10px] text-ink2">
-        {counts.BULL > 0 && <span className="text-up">看多 {counts.BULL}</span>}
-        {counts.PULLBACK > 0 && <span className="text-gold">低吸 {counts.PULLBACK}</span>}
-        {counts.DIVERGE > 0 && <span>分歧 {counts.DIVERGE}</span>}
-        {counts.BEAR > 0 && <span className="text-down">避险 {counts.BEAR}</span>}
-      </div>
-    </div>
-  );
 }
 
 const STANCE_FILTERS: Array<{ id: KolFeedStanceFilter; label: string }> = [
@@ -346,7 +324,7 @@ export function KolRecentFeedList({
                         type="button"
                         data-preview-symbol={activeGroup.symbol} data-stock-name={activeGroup.stockName}
                         onClick={() => inspectStock(activeGroup.symbol, feedStockQueue)}
-                        className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                        className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                         title="原地查看个股K线、筹码与情报"
                       >
                         <CandlestickChart className="h-3.5 w-3.5" />
@@ -386,7 +364,7 @@ export function KolRecentFeedList({
                         <button
                           type="button"
                           onClick={() => onAskStock(activeGroup.symbol, activeGroup.stockName)}
-                          className="inline-flex items-center gap-1 rounded bg-optic px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:opacity-90"
+                          className="inline-flex items-center gap-1 rounded bg-optic px-2.5 py-1 text-[11px] font-bold text-[var(--control-ink)] hover:opacity-90"
                         >
                           <MessageSquare className="h-3.5 w-3.5" />
                           问参谋

@@ -45,7 +45,7 @@ export function RemoveObservation({
               </p>
             ) : (
               !closed && (
-                <p className="rounded-2xl bg-subtle px-4 py-3">
+                <p className="rounded-[var(--desk-round)] bg-subtle px-4 py-3">
                   {record.lifecycle_stage === "HOLDING"
                     ? "已结束跟踪时，可用「标记了结」保留记录。"
                     : "暂时不想看时，可用「观察淘汰」收起，以后还能恢复。"}

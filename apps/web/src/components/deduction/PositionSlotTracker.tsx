@@ -244,7 +244,7 @@ function MemberPlans() {
                   type="button"
                   onClick={submitConvert}
                   disabled={saving}
-                  className="w-full rounded-lg bg-optic py-2 text-xs font-semibold text-slate-950"
+                  className="w-full rounded-[5px] bg-optic py-2 text-xs font-semibold text-[var(--control-ink)]"
                 >
                   {saving ? "保存中…" : "保存复盘并更新对比曲线"}
                 </button>

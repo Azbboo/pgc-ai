@@ -60,13 +60,13 @@ export function FlowEvidence({ event: e, today, close }: Props) {
           type="button"
           aria-label="关闭证据"
           onClick={close}
-          className="grid size-8 place-items-center rounded-lg text-ink2 hover:bg-subtle"
+          className="grid size-8 place-items-center rounded-[5px] text-ink2 hover:bg-subtle"
         >
           <X size={15} />
         </button>
       </div>
       <div className="flex flex-1 flex-col gap-3 overflow-auto overscroll-contain">
-        <div className="rounded-2xl bg-rail p-3">
+        <div className="rounded-[6px] bg-rail p-3">
           <div className="flex items-center justify-between text-ink2">
             <span>
               {source} · {flowStatus([e], now).split(" · ")[0]}
@@ -121,7 +121,7 @@ export function FlowEvidence({ event: e, today, close }: Props) {
             隐含波动率 <b className="font-mono-num text-ink1">{fmtIvPct(e.iv)}</b>
           </div>
         </div>
-        <p className="rounded-2xl bg-subtle p-3 leading-5 text-ink2">
+        <p className="rounded-[6px] bg-subtle p-3 leading-5 text-ink2">
           <b className="text-ink1">{FLOW_TAG_LABELS[e.flow_tag] || "类型待核"} </b>
           {e.min_size && e.min_notional && (
             <span>
@@ -139,7 +139,7 @@ export function FlowEvidence({ event: e, today, close }: Props) {
         <button
           type="button"
           onClick={open}
-          className="h-9 rounded-xl bg-subtle font-semibold hover:text-optic"
+          className="h-9 rounded-[5px] bg-subtle font-semibold hover:text-optic"
         >
           查看期权链
         </button>
@@ -147,7 +147,7 @@ export function FlowEvidence({ event: e, today, close }: Props) {
           type="button"
           disabled={!!block}
           title={block ?? "进入沙盘"}
-          className="flex items-center justify-center gap-1 rounded-xl bg-optic font-semibold text-slate-950 disabled:opacity-40"
+          className="flex items-center justify-center gap-1 rounded-[5px] bg-optic font-semibold text-[var(--control-ink)] disabled:opacity-40"
           onClick={() => {
             if (!block)
               s().loadUsLabDraft({

@@ -304,7 +304,7 @@ export function UserDetailActionModals({ mode, detail, onClose, onUpdated }: Use
                     <button
                       type="button"
                       onClick={onClose}
-                      className="rounded-md bg-optic px-4 py-1.5 font-semibold text-slate-950"
+                      className="rounded-md bg-optic px-4 py-1.5 font-semibold text-[var(--control-ink)]"
                     >
                       完成
                     </button>
@@ -337,7 +337,7 @@ export function UserDetailActionModals({ mode, detail, onClose, onUpdated }: Use
                       type="button"
                       disabled={busy}
                       onClick={() => void handleConfirmResetPwd()}
-                      className="rounded-md bg-gold px-4 py-1.5 font-semibold text-slate-950"
+                      className="rounded-md bg-gold px-4 py-1.5 font-semibold text-[var(--gold-ink)]"
                     >
                       {busy ? "重置中..." : "确认重置密码"}
                     </button>
@@ -422,7 +422,7 @@ export function UserDetailActionModals({ mode, detail, onClose, onUpdated }: Use
                   type="button"
                   disabled={busy}
                   onClick={() => void handleConfirmMembership()}
-                  className="rounded-md bg-optic px-4 py-1.5 font-semibold text-slate-950"
+                  className="rounded-md bg-optic px-4 py-1.5 font-semibold text-[var(--control-ink)]"
                 >
                   {busy ? "提交中..." : "保存会员变更"}
                 </button>

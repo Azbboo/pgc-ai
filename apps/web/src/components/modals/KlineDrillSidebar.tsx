@@ -87,7 +87,7 @@ export function KlineDrillSidebar({
             <button
               type="button"
               onClick={onNextRandom}
-              className="flex items-center justify-center gap-1 rounded-md bg-purpleWarn py-1.5 text-[11px] font-bold text-slate-950 hover:opacity-90"
+              className="flex items-center justify-center gap-1 rounded-md bg-purpleWarn py-1.5 text-[11px] font-bold text-[var(--control-ink)] hover:opacity-90"
             >
               <Shuffle className="h-3 w-3" />
               再来一局盲盒
@@ -95,7 +95,7 @@ export function KlineDrillSidebar({
             <button
               type="button"
               onClick={() => onOpenWatch(pack.symbol)}
-              className="flex items-center justify-center gap-1 rounded-md border border-optic/50 bg-optic/15 py-1.5 text-[11px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+              className="flex items-center justify-center gap-1 rounded-md border border-optic/50 bg-optic/15 py-1.5 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
             >
               <LineChart className="h-3 w-3" />
               去实盘看全图

@@ -222,7 +222,7 @@ export function MembershipCodeBatchDialogs({
                 <button
                   type="submit"
                   disabled={generating}
-                  className="rounded-md bg-optic px-4 py-1.5 font-semibold text-slate-950"
+                  className="rounded-md bg-optic px-4 py-1.5 font-semibold text-[var(--control-ink)]"
                 >
                   {generating ? "生成中..." : "立即生成"}
                 </button>
@@ -287,7 +287,7 @@ export function MembershipCodeBatchDialogs({
               <button
                 type="button"
                 onClick={onCloseCreatedResult}
-                className="rounded-md bg-optic px-4 py-1.5 font-semibold text-slate-950"
+                className="rounded-md bg-optic px-4 py-1.5 font-semibold text-[var(--control-ink)]"
               >
                 我已保存
               </button>

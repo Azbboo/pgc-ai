@@ -123,7 +123,7 @@ export function IntelFollowsDrawer({
                 <button
                   type="button"
                   onClick={() => void markRead(null)}
-                  className="inline-flex items-center gap-1 rounded-md border border-optic/45 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                  className="inline-flex items-center gap-1 rounded-md border border-optic/45 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                 >
                   <CheckCheck className="h-3.5 w-3.5" />
                   全部已读
@@ -151,7 +151,7 @@ export function IntelFollowsDrawer({
                   onOpenChange(false);
                   redirectToLogin("登录后可关注个股、游资席位与实盘选手");
                 }}
-                className="rounded-lg bg-optic px-4 py-2 text-xs font-bold text-slate-950 hover:opacity-90"
+                className="rounded-[5px] bg-optic px-4 py-2 text-xs font-bold text-[var(--control-ink)] hover:opacity-90"
               >
                 立即登录
               </button>
@@ -272,7 +272,7 @@ export function IntelFollowsDrawer({
                                   <button
                                     type="button"
                                     onClick={() => openQuickView(ev.symbol, stockQueue)}
-                                    className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2 py-0.5 font-semibold text-optic hover:bg-optic hover:text-slate-950"
+                                    className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2 py-0.5 font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                                   >
                                     <LineChart className="h-3 w-3" />
                                     {ev.stock_name || ev.symbol} 详情

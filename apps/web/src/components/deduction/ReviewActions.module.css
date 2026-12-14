@@ -8,7 +8,7 @@
 .tools { min-width: 0; }
 .destinations { margin-right: 8px; gap: 2px; }
 .destinations a, .more, .export {
-  border-radius: 8px;
+  border-radius: var(--subtle-radius);
   min-height: 32px;
   white-space: nowrap;
   color: var(--ink-2);
@@ -27,7 +27,7 @@
   margin-block: var(--desk-gap);
   flex-wrap: wrap;
 }
-.subTabs { background: var(--bg-subtle); padding: 3px; gap: 2px; border-radius: 10px; }
+.subTabs { background: var(--bg-subtle); padding: 3px; gap: 2px; border-radius: var(--desk-round); }
 .subTabs button { min-height: 28px; }
 .overlay { position: fixed; inset: 0; z-index: 124; background: #030611a6; }
 .shortcuts, .preview {
@@ -39,25 +39,25 @@
   max-height: 92dvh;
   width: min(94vw,355px);
   box-shadow: 0 24px 108px #0005;
-  border-radius: 18px;
+  border-radius: var(--desk-round);
   color: var(--ink-1);
   padding: 14px;
   background: var(--bg-panel);
 }
 .shortcuts { overflow-y: auto; }
-.shortcuts a { border-radius: 9px; font-size: 14px; padding: 11px 9px; justify-content: space-between; }
+.shortcuts a { border-radius: var(--subtle-radius); font-size: 14px; padding: 11px 9px; justify-content: space-between; }
 .shortcuts svg { color: var(--ink-2); }
 .title { justify-content: space-between; padding-left: 5px; }
 .title h2 { font-size: 15px; font-weight: 600; }
 .title time { color: var(--ink-2); font-weight: 500; font-size: 13px; }
-.title button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; }
+.title button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--subtle-radius); }
 .preview { display: flex; flex-direction: column; width: min(94vw, 720px); gap: 12px; }
-.image { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior:contain; border-radius: 11px; }
+.image { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior:contain; border-radius: var(--desk-round); }
 .image canvas { width: 100%; height: auto; }
 .footer { justify-content: space-between; color: var(--ink-2); flex-wrap: wrap; }
 .footer label, .download { cursor: pointer; min-height: 36px; }
 .footer input { width: 16px; height: 16px; }
-.download { border-radius: 9px; font-weight: 600; margin-left: auto; color: var(--control-ink); background: rgb(var(--control-rgb)); padding: 6px 12px; }
+.download { border-radius: var(--subtle-radius); font-weight: 600; margin-left: auto; color: var(--control-ink); background: rgb(var(--control-rgb)); padding: 6px 12px; }
 @media (max-width: 1260px) {
   .destinations { display: none; }
   .more { display: flex; background: var(--bg-subtle); }

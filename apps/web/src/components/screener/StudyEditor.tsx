@@ -90,7 +90,7 @@ export function StudyEditor({ spec, days, draft, setDraft, update, warn, busy, u
             <Redo2 size={15} />
           </button>
         </div>
-        <div className="rounded-2xl bg-subtle p-2.5 focus-within:ring-1 focus-within:ring-optic">
+        <div className="rounded-[var(--desk-round)] bg-subtle p-2.5 focus-within:ring-1 focus-within:ring-optic">
           <textarea
             ref={input}
             id="lab-query"
@@ -239,7 +239,7 @@ export function StudyEditor({ spec, days, draft, setDraft, update, warn, busy, u
             起始交易日
             <select
               value={spec.start}
-              className="font-mono-num"
+              className="font-mono-num tabular-nums"
               onChange={(e) => update({ ...spec, start: e.target.value })}
             >
               {dateOptions}
@@ -249,7 +249,7 @@ export function StudyEditor({ spec, days, draft, setDraft, update, warn, busy, u
             截止交易日
             <select
               value={spec.end}
-              className="font-mono-num"
+              className="font-mono-num tabular-nums"
               onChange={(e) => update({ ...spec, end: e.target.value })}
             >
               {dateOptions}

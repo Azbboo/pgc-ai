@@ -216,7 +216,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
             <button
               type="button"
               onClick={() => redirectToLogin("登录后查看个人自选股十日异动推演")}
-              className="rounded bg-optic px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
+              className="rounded bg-optic px-3.5 py-1.5 text-xs font-semibold text-[var(--control-ink)] hover:opacity-90"
             >
               立即登录
             </button>

@@ -6,7 +6,7 @@
 .drawer[data-book="paper"] { --book-color: var(--gold-rgb); }
 .drawer[data-book="paper"] button[type="submit"] {
   background: rgb(var(--gold-rgb));
-  color: #31220c;
+  color: var(--gold-ink);
 }
 .drawer > header {
   border-left: 3px solid rgb(var(--book-color));

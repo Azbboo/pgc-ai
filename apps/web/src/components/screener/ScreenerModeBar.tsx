@@ -86,7 +86,7 @@ export function ScreenerModeBar({
             <div
               role="group"
               aria-label="选股视图"
-              className="flex items-center gap-0.5 rounded-xl bg-rail p-0.5 text-xs"
+              className="flex items-center gap-0.5 rounded-[5px] bg-rail p-0.5 text-xs"
             >
               {(
                 [
@@ -119,7 +119,7 @@ export function ScreenerModeBar({
               onClick={onRefresh}
               aria-label="刷新"
               title="刷新"
-              className="flex size-8 shrink-0 items-center justify-center rounded-xl text-ink2 hover:bg-subtle hover:text-optic"
+              className="flex size-8 shrink-0 items-center justify-center rounded-[5px] text-ink2 hover:bg-subtle hover:text-optic"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading || refreshing ? "animate-spin" : ""}`} />
             </button>
@@ -130,7 +130,7 @@ export function ScreenerModeBar({
               type="button"
               onClick={onTogglePool}
               aria-expanded={!poolCollapsed}
-              className="flex h-8 items-center gap-1 rounded-xl bg-subtle px-2 py-1 text-xs text-ink2 hover:text-ink1 aria-expanded:text-optic"
+              className="flex h-8 items-center gap-1 rounded-[5px] bg-subtle px-2 py-1 text-xs text-ink2 hover:text-ink1 aria-expanded:text-optic"
             >
               {poolCollapsed ? (
                 <>

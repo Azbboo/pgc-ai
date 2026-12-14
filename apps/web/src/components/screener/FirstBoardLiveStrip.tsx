@@ -43,7 +43,7 @@ export function FirstBoardLiveStrip({
           ) : (
             <Radio className="h-3 w-3 opacity-70" />
           )}
-          <span className="font-mono-num">
+          <span className="font-mono-num tabular-nums">
             {liveStatus.is_live
               ? `${liveStatus.data_source} ${liveStatus.updated_at} · 每${liveStatus.refresh_interval_sec}秒自动刷新`
               : `${liveStatus.data_source} ${tradeDate || liveStatus.updated_at}`}
@@ -51,7 +51,7 @@ export function FirstBoardLiveStrip({
         </span>
 
         {isFirstBoard && (
-          <span className="font-mono-num inline-flex items-center gap-2 rounded border border-hairline bg-panel px-2 py-0.5 text-ink2">
+          <span className="font-mono-num tabular-nums inline-flex items-center gap-2 rounded border border-hairline bg-panel px-2 py-0.5 text-ink2">
             <span>
               首板封死 <b className="text-up">{liveStatus.first_board_sealed_cnt}</b>
             </span>
@@ -96,7 +96,7 @@ export function FirstBoardLiveStrip({
                 title={b.risk_note}
                 data-preview-symbol={b.symbol} data-stock-name={b.name}
                 onClick={() => onSelectStock(b.symbol)}
-                className="font-mono-num inline-flex items-center gap-1 rounded border border-down/35 bg-panel px-1.5 py-0.5 text-[10px] text-ink1 transition-colors hover:border-down hover:bg-down/15"
+                className="font-mono-num tabular-nums inline-flex items-center gap-1 rounded border border-down/35 bg-panel px-1.5 py-0.5 text-[10px] text-ink1 transition-colors hover:border-down hover:bg-down/15"
               >
                 <span className="font-sans font-semibold">{b.name}</span>
                 <span className="text-ink2">原{b.first_time}封</span>

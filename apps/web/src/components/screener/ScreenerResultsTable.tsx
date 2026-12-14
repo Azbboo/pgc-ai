@@ -181,7 +181,7 @@ export function ScreenerResultsTable({
                       <span
                         title="策略分，按当前场景计分"
                         className={
-                          "font-mono-num shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold " +
+                          "font-mono-num tabular-nums shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold " +
                           gradeBadgeClass(it.grade)
                         }
                       >
@@ -195,7 +195,7 @@ export function ScreenerResultsTable({
                       >
                         {it.name}
                       </button>
-                      <span className="font-mono-num text-[11px] text-ink2">{it.code}</span>
+                      <span className="font-mono-num tabular-nums text-[11px] text-ink2">{it.code}</span>
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-ink2">
                       <span>{it.industry}</span>
@@ -235,7 +235,7 @@ export function ScreenerResultsTable({
                             data-preview-target
                             onClick={() => onSelectStock(it.symbol, true, arenaQueue)}
                             title={`看多${kb.bull} / 低吸${kb.pullback} / 分歧${kb.diverge} / 避险${kb.bear}`}
-                            className={`font-mono-num rounded border px-1 font-semibold ${
+                            className={`font-mono-num tabular-nums rounded border px-1 font-semibold ${
                               isReal
                                 ? "border-up/40 bg-up/10 text-up hover:bg-up/20"
                                 : "border-optic/40 bg-optic/10 text-optic hover:bg-optic/20"
@@ -247,11 +247,11 @@ export function ScreenerResultsTable({
                       })()}
                     </div>
                   </td>
-                  <td className="font-mono-num px-2.5 py-2 text-right">
+                  <td className="font-mono-num tabular-nums px-2.5 py-2 text-right">
                     <div className="font-semibold text-ink1">{fmtPrice(it.price)}</div>
                     <div className={it.pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(it.pct_chg)}</div>
                   </td>
-                  <td className="font-mono-num px-2.5 py-2 text-right">
+                  <td className="font-mono-num tabular-nums px-2.5 py-2 text-right">
                     <div className="font-semibold text-ink1">
                       {Number.isFinite(it.amount_yi) ? `${it.amount_yi.toFixed(1)}亿` : "—"}
                     </div>
@@ -272,7 +272,7 @@ export function ScreenerResultsTable({
                       )}
                       {typeof it.factors?.seal_status === "string" && (
                         <span
-                          className={`font-mono-num inline-block rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
+                          className={`font-mono-num tabular-nums inline-block rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
                             it.factors.break_risk === "高"
                               ? "border-down/45 bg-down/10 text-down"
                               : it.factors.break_risk === "中"
@@ -303,7 +303,7 @@ export function ScreenerResultsTable({
                                   ? "（降权）"
                                   : ""}
                             {it.matched_strategies && it.matched_strategies.length > 1 && (
-                              <span className="font-mono-num">
+                              <span className="font-mono-num tabular-nums">
                                 {" "}
                                 · {Number.isFinite(ms.score) ? ms.score.toFixed(0) : "—"}
                               </span>
@@ -311,7 +311,7 @@ export function ScreenerResultsTable({
                           </span>
                         ))}
                       {Number(it.factors?.sector_break_cnt ?? 0) > 0 && (
-                        <span className="font-mono-num inline-block rounded border border-down/40 bg-down/10 px-1.5 py-0.5 text-[11px] font-semibold text-down">
+                        <span className="font-mono-num tabular-nums inline-block rounded border border-down/40 bg-down/10 px-1.5 py-0.5 text-[11px] font-semibold text-down">
                           板块炸{Number(it.factors?.sector_break_cnt)}家
                         </span>
                       )}
@@ -388,7 +388,7 @@ export function ScreenerResultsTable({
                           className={`whitespace-nowrap rounded px-2 py-1 text-[11px] font-medium ${
                             inPool
                               ? "bg-gold/15 text-gold"
-                              : "bg-optic/15 text-optic hover:bg-optic hover:text-slate-950"
+                              : "bg-optic/15 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                           }`}
                         >
                           {inPool ? "重评" : "+作战"}

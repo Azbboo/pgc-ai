@@ -71,7 +71,7 @@ export function AuctionFilters({
                 }`}
               >
                 <span>{pill.label}</span>
-                <span className="font-mono-num rounded bg-panel px-1 text-[10px] text-ink1">{cnt}</span>
+                <span className="font-mono-num tabular-nums rounded bg-panel px-1 text-[10px] text-ink1">{cnt}</span>
               </button>
             );
           })}
@@ -88,7 +88,7 @@ export function AuctionFilters({
           </button>
         )}
       </div>
-      <span className="font-mono-num hidden text-[11px] text-ink2 lg:inline">
+      <span className="font-mono-num tabular-nums hidden text-[11px] text-ink2 lg:inline">
         共 <b className="text-ink1">{total}</b> 只 · 展开查看竞价轨迹
       </span>
     </div>

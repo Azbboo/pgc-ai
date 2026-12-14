@@ -258,7 +258,7 @@ function Workbench({
                 读取失败，重新打开
               </button>
             ) : !listing.data?.length ? (
-              <p className="rounded-2xl bg-subtle p-6">
+              <p className="rounded-[var(--desk-round)] bg-subtle p-6">
                 尚未保存实验。验证条件后输入名字，即可保存当次回测。
               </p>
             ) : (
@@ -266,7 +266,7 @@ function Workbench({
                 {listing.data.map((item) => (
                   <li
                     key={item.experiment_id + item.revision}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-subtle px-4 py-3"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--desk-round)] bg-subtle px-4 py-3"
                   >
                     <button
                       className="min-w-0 flex-1 basis-64 space-y-1 text-left hover:text-optic"
@@ -279,7 +279,7 @@ function Workbench({
                           第 {item.revision} 版 {item.archived ? "· 已归档" : ""}
                         </span>
                       </p>
-                      <p className="font-mono-num text-[11px]">
+                      <p className="font-mono-num tabular-nums text-[11px]">
                         {item.study.start} — {item.study.end} · 每日 {item.study.daily_limit} 只 · 观察{" "}
                         {item.study.horizon} 日
                       </p>

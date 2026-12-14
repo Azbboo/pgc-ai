@@ -28,15 +28,15 @@ export interface AuctionDatePickerProps {
 
 function Preview({ day, item }: { day: string; item?: AuctionDateItem }) {
   return (
-    <div className="mt-2 grid min-h-[66px] gap-1 rounded-xl bg-subtle p-2.5 text-[11px]">
+    <div className="mt-2 grid min-h-[66px] gap-1 rounded-[var(--subtle-radius)] bg-subtle p-2.5 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-mono-num font-semibold text-ink1">{day}</span>
+        <span className="font-mono-num tabular-nums font-semibold text-ink1">{day}</span>
         <span className="text-ink2">{weekday(day)}</span>
         {item?.emotion_label && (
           <span className={emotionBadgeTone(item.emotion_label).cellText}>{item.emotion_label}</span>
         )}
         {item && (
-          <span className="font-mono-num text-ink2">{item.is_frozen ? "09:25 已定格" : "未定格"}</span>
+          <span className="font-mono-num tabular-nums text-ink2">{item.is_frozen ? "09:25 已定格" : "未定格"}</span>
         )}
       </div>
       {item ? (
@@ -44,7 +44,7 @@ function Preview({ day, item }: { day: string; item?: AuctionDateItem }) {
           <span className="min-w-0 truncate">
             领涨主线 <b className="text-ink1">{item.top_sector_name || "暂无主线记录"}</b>
           </span>
-          <span className="font-mono-num">
+          <span className="font-mono-num tabular-nums">
             竞价 <b className="text-ink1">{item.stock_count}</b> 只
           </span>
         </div>

@@ -102,7 +102,7 @@ export function TrialControl() {
           type="button"
           disabled={!draft || saving || stale || (enabled && !policy?.available)}
           onClick={save}
-          className="rounded-lg bg-optic px-3 py-2 font-semibold text-slate-950 disabled:opacity-50"
+          className="rounded-[5px] bg-optic px-3 py-2 font-semibold text-[var(--control-ink)] disabled:opacity-50"
         >
           保存赠送设置
         </button>
