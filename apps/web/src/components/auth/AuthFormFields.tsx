@@ -204,7 +204,7 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
           (p.mode === "login" && p.cooldownSec > 0) ||
           (p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid"))
         }
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#326deb] text-sm font-semibold text-white transition-colors hover:bg-[#245fd8] disabled:opacity-45"
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-optic text-sm font-semibold text-[var(--control-ink)] transition hover:brightness-105 disabled:opacity-45"
       >
         {p.busy ? (
           <Loader2 className="h-4 w-4 animate-spin" />

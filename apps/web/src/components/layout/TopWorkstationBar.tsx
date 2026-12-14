@@ -152,7 +152,9 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
           ))}
         </div>
         {isUs ? <TopBarUsIndexStrip /> : <MarketIndexStrip days={rollingDays} index={dayIdx} />}
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2">
+        <div
+          className={`flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2 ${isUs ? "" : "lg:min-w-min"}`}
+        >
           <button
             type="button"
             onClick={() => (hideSymbols ? setSettingsModalOpen(true) : setCommandPaletteOpen(true))}
@@ -162,7 +164,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
             className="pgc-search group flex h-[30px] min-w-[30px] max-w-[275px] flex-1 items-center justify-center gap-2 rounded-lg border border-hairline bg-panel/75 px-1.5 text-xs text-ink2 transition-colors hover:border-optic/60 hover:text-ink1 sm:mr-1 sm:justify-start sm:px-2.5"
           >
             <Search size={15} className="shrink-0 group-hover:text-optic" />
-            <span className="hidden min-w-0 flex-1 truncate text-left sm:block">
+            <span className="pgc-search-name hidden min-w-0 flex-1 truncate text-left sm:block">
               {hideSymbols ? "已隐藏股票与合约" : isUs ? "搜索美股、期权或功能" : "搜索股票、拼音或功能"}
             </span>
             <span className="pgc-search-shortcut hidden shrink-0 lg:inline">
@@ -409,6 +411,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
             )}
           </div>
         </div>
+        <div aria-hidden="true" className="mood-pulse-line pointer-events-none absolute inset-x-0 bottom-0 h-[1.5px]" />
       </header>
       <AnnouncementBanner />
     </>

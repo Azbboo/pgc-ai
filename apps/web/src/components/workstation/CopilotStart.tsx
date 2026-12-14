@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Activity, ArrowUpRight, ChartSpline, Info, RefreshCw, ScanLine, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Activity, ArrowUpRight, ChartSpline, Info, RefreshCw, ScanLine } from "lucide-react";
+import { fmtPct } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { useChartQuote } from "./useChartQuote";
 import { copilotReading, type Reading } from "./copilotReading";
@@ -23,34 +24,18 @@ const PROMPTS = [
 
 export function CopilotSpark({ size = 18 }: { size?: number }) {
   return (
-    <svg aria-hidden width={size} height={size} viewBox="0 0 32 32" fill="currentColor">
-      <path d="M15 1q1-2 2 0c3 10 4 11 14 14q2 1 0 2c-10 3-11 4-14 14q-1 2-2 0C12 21 11 20 1 17q-2-1 0-2C11 12 12 11 15 1Z" />
-    </svg>
-  );
-}
-
-function Ribbon() {
-  const gradient = useId();
-  return (
-    <svg aria-hidden className={styles.ribbon} viewBox="0 0 220 114" preserveAspectRatio="none">
-      <defs>
-        <linearGradient id={gradient} x1="0" y1=".6" x2="1" y2=".3">
-          <stop stopColor="#6989ff" stopOpacity="0" />
-          <stop offset=".48" stopColor="#7ba6ff" />
-          <stop offset=".78" stopColor="#9e8bff" />
-          <stop offset="1" stopColor="#7863ee" />
-        </linearGradient>
-      </defs>
-      {Array.from({ length: 31 }, (_, i) => (
-        <path
-          key={i}
-          stroke={`url(#${gradient})`}
-          opacity={0.22 + (0.38 * i) / 31}
-          strokeWidth=".77"
-          fill="none"
-          d={`M-5 ${83 - i * 0.63} C54 ${134 - i * 3} 88 ${29 + i * 3.9} 138 ${41 + i * 1.42} S182 ${120 - 4.25 * i} 233 ${26 + i * 2.44}`}
-        />
-      ))}
+    <svg
+      aria-hidden
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+    >
+      <circle cx="12" cy="12" r="8.25" />
+      <path d="M12 1v6m0 10v6M1 12h6m10 0h6" strokeLinecap="round" />
+      <circle cx="12" cy="12" r="2.25" fill="currentColor" stroke="none" />
     </svg>
   );
 }
@@ -97,15 +82,14 @@ export function CopilotPrompts({ name, disabled, onAsk, onInspect, expanded }: P
   );
 }
 
+function finite(n: number | null | undefined): n is number {
+  return n != null && Number.isFinite(n);
+}
+
 function NumberText({ n, signed = false }: { n: number; signed?: boolean }) {
+  if (!finite(n)) return <b>—</b>;
   const color = !signed || n === 0 ? undefined : n > 0 ? "var(--up)" : "var(--down)";
-  return (
-    <b style={{ color }}>
-      {signed && n > 0 ? "+" : ""}
-      {n.toFixed(2)}
-      {signed && "%"}
-    </b>
-  );
+  return <b style={{ color }}>{signed ? fmtPct(n) : n.toFixed(2)}</b>;
 }
 
 function AmountChange({ value }: { value: number }) {
@@ -129,18 +113,95 @@ function More({ children }: { children: ReactNode }) {
   );
 }
 
+function rangePosition(d: Reading) {
+  if (!finite(d.low) || !finite(d.high) || d.high <= d.low) return null;
+  if (!finite(d.day.c) || d.day.c < d.low || d.day.c > d.high) return null;
+  return finite(d.position) && d.position >= 0 && d.position <= 100 ? d.position : null;
+}
+
+function Telemetry({ data: d, direction }: { data: Reading; direction: number | null }) {
+  const position = rangePosition(d);
+  const extreme = position != null && (position >= 80 || position <= 20);
+  const change = finite(d.amountChange) ? d.amountChange : null;
+  return (
+    <dl className={styles.telemetry}>
+      <div>
+        <dt>{d.span ? `${d.span}日偏离` : "当日涨跌"}</dt>
+        <dd className="font-mono-num" style={{ color: direction ? "var(--bias)" : undefined }}>
+          {direction == null ? "—" : fmtPct(direction)}
+        </dd>
+      </div>
+      <div>
+        <dt>{change == null ? "成交额" : "量能变化"}</dt>
+        <dd className="font-mono-num">
+          {change != null ? fmtPct(change, 1) : finite(d.amount) ? `${d.amount.toFixed(2)}亿` : "—"}
+        </dd>
+      </div>
+      <div>
+        <dt>{d.count}日分位</dt>
+        <dd className={extreme ? "font-mono-num text-gold" : "font-mono-num"}>
+          {position == null ? "—" : `${Math.round(position)}%`}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+function PriceRange({ data: d, price, position }: { data: Reading; price: string; position: number }) {
+  const marks = [
+    { days: 5, value: d.ma5, color: "var(--optic)" },
+    { days: 20, value: d.ma20, color: "var(--gold)" },
+  ].flatMap(({ days, value, color }) => {
+    if (!finite(value) || value < d.low || value > d.high || d.high <= d.low) return [];
+    const left = ((value - d.low) / (d.high - d.low)) * 100;
+    if (!finite(left) || left < 0 || left > 100) return [];
+    return [{ days, color, left: left + "%", title: `${days}日线 ${value.toFixed(2)}` }];
+  });
+  return (
+    <div
+      className={styles.range}
+      role="meter"
+      aria-label={price + "在区间内的位置"}
+      aria-valuemin={d.low}
+      aria-valuemax={d.high}
+      aria-valuenow={d.day.c}
+    >
+      <div className={styles.rangeTrack}>
+        <span className={styles.rangeFill} style={{ width: position + "%" }} />
+        {marks.map(({ days, color, left, title }) => (
+          <span key={days} className={styles.rangeMark} data-days={days} style={{ left, color }} title={title} />
+        ))}
+        <span className={styles.rangeNeedle} style={{ left: position + "%" }} />
+      </div>
+      <div className={`${styles.rangeScale} font-mono-num`}>
+        <span>低 {d.low.toFixed(2)}</span>
+        <span>
+          {marks.map(({ days, color, title }) => (
+            <span key={days} style={{ color }} title={title}>
+              {days}日
+            </span>
+          ))}
+        </span>
+        <span>高 {d.high.toFixed(2)}</span>
+      </div>
+    </div>
+  );
+}
+
 function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }) {
   const [basis, setBasis] = useState(false);
   const price = d.closed ? "收盘价" : "快照价";
+  const position = rangePosition(d);
   return (
     <div className={styles.notes}>
       <section>
         <h3>
-          <ChartSpline />
+          <span aria-hidden="true" className={styles.idx}>01</span>
+          <ChartSpline aria-hidden="true" />
           走势结构
         </h3>
         <p>
-          {d.line && d.offset !== null ? (
+          {finite(d.line) && finite(d.offset) ? (
             <>
               {price}在 <b>{d.span}</b> 日均线 <NumberText n={d.line} /> {d.above}
               {d.offset !== 0 && (
@@ -155,7 +216,7 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
               只有 <b>{d.count}</b> 根有效日线，暂不足以计算 <b>5</b> 日均线。
             </>
           )}
-          {d.ma5 && d.last5 && (
+          {finite(d.ma5) && finite(d.last5) && (
             <>
               短期均线{d.ma5.toFixed(2) === d.last5.toFixed(2) ? "持平" : d.ma5 > d.last5 ? "向上" : "向下"}，
               <b>5</b> 日均线为 <NumberText n={d.ma5} />。
@@ -164,12 +225,12 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
         </p>
         {expanded === 1 && (
           <More>
-            {d.ma5 ? (
+            {finite(d.ma5) ? (
               <>
                 已知均线
                 {([d.ma5, d.ma10, d.ma20] as const).map(
                   (v, i) =>
-                    v && (
+                    finite(v) && (
                       <span key={i}>
                         {" "}
                         <b>{[5, 10, 20][i]}</b> 日 <NumberText n={v} />{" "}
@@ -177,8 +238,8 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
                     )
                 )}
                 。
-                {d.ma20 &&
-                  d.ma10 &&
+                {finite(d.ma20) &&
+                  finite(d.ma10) &&
                   (d.ma5 > d.ma10 && d.ma10 > d.ma20
                     ? "短均线依次高于长均线。"
                     : d.ma5 < d.ma10 && d.ma10 < d.ma20
@@ -195,14 +256,15 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
       </section>
       <section>
         <h3>
-          <Activity />
+          <span aria-hidden="true" className={styles.idx}>02</span>
+          <Activity aria-hidden="true" />
           量价关系
         </h3>
         <p>
-          {d.amount ? (
+          {finite(d.amount) ? (
             <>
               {d.closed ? "全天" : "快照累计"}成交 <NumberText n={d.amount} /> 亿
-              {d.amountChange !== null && (
+              {finite(d.amountChange) && (
                 <>
                   ，较前一日
                   <AmountChange value={d.amountChange} />
@@ -214,7 +276,7 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
             <>缺少有效成交额，暂不判断放量或缩量。</>
           )}
           {d.closed ? "收于" : "报"} <NumberText n={d.day.c} /> 元
-          {d.change !== null && <>，较昨收 {d.change === 0 ? "持平" : <NumberText signed n={d.change} />}</>}
+          {finite(d.change) && <>，较昨收 {d.change === 0 ? "持平" : <NumberText signed n={d.change} />}</>}
           。
           {d.differentBasis && (
             <button
@@ -238,7 +300,7 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
           <More>
             {!d.closed ? (
               "这根日线尚未确认收盘，暂不与全天成交额比较。"
-            ) : d.amountToMean !== null && d.priorAmount ? (
+            ) : finite(d.amountToMean) && finite(d.priorAmount) ? (
               <>
                 此前 <b>5</b> 日平均成交 <NumberText n={d.priorAmount} /> 亿， 本日较均值
                 <AmountChange value={d.amountToMean} />。
@@ -246,7 +308,7 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
             ) : (
               "需要本日和此前五个交易日的有效成交额才能比较。"
             )}
-            {d.gap !== null && (
+            {finite(d.gap) && (
               <>
                 开盘较昨收 <NumberText signed n={d.gap} />。
               </>
@@ -256,39 +318,25 @@ function Notes({ data: d, expanded }: { data: Reading; expanded: number | null }
       </section>
       <section>
         <h3>
-          <ScanLine />
+          <span aria-hidden="true" className={styles.idx}>03</span>
+          <ScanLine aria-hidden="true" />
           波动区间
         </h3>
         <p>
-          {d.position === null ? (
+          {finite(d.low) && d.low === d.high ? (
             <>
               近 <b>{d.count}</b> 日最高价和最低价相同，均为 <NumberText n={d.low} /> 元。
             </>
-          ) : (
+          ) : position != null ? (
             <>
               近 <b>{d.count}</b> 日股价在 <NumberText n={d.low} /> 至 <NumberText n={d.high} /> 元之间波动，
-              {price}位于区间{d.position > 66.67 ? "上部" : d.position < 33.33 ? "下部" : "中部"}。
+              {price}位于区间{position > 66.67 ? "上部" : position < 33.33 ? "下部" : "中部"}。
             </>
+          ) : (
+            "暂缺有效的价格区间。"
           )}
         </p>
-        {d.position !== null && (
-          <div
-            className={styles.range}
-            role="meter"
-            aria-label={price + "在区间内的位置"}
-            aria-valuemin={d.low}
-            aria-valuemax={d.high}
-            aria-valuenow={d.day.c}
-          >
-            <div>
-              <span style={{ width: d.position + "%" }} />
-            </div>
-            <div>
-              <NumberText n={d.low} />
-              <NumberText n={d.high} />
-            </div>
-          </div>
-        )}
+        {position != null && <PriceRange data={d} price={price} position={position} />}
         {expanded === 2 && (
           <More>
             {price} <NumberText n={d.day.c} /> 元，距区间最高价 <NumberText n={d.high - d.day.c} /> 元，
@@ -313,20 +361,28 @@ export function CopilotStart({
   const reading = useMemo(() => copilotReading(symbol, data), [symbol, data]);
   const [expanded, setExpanded] = useState<number | null>(null);
   const date = reading?.day.iso;
+  const code = symbol.split(".")[0];
+  const name = (data?.symbol === symbol && data?.name) || props.name;
+  const direction = finite(reading?.offset) ? reading.offset : finite(reading?.change) ? reading.change : null;
+  const bias = (direction ?? 0) > 0 ? "up" : (direction ?? 0) < 0 ? "down" : "flat";
   return (
     <>
       <div className={styles.summary}>
-        <header className={styles.reading}>
-          <Ribbon />
-          <div>
-            <Sparkles size={16} />
-            {reading?.closed ? "收盘解读" : reading ? "日线快照" : "日线解读"}
+        <header className={styles.reading} data-bias={bias}>
+          <div className={styles.readingMeta}>
+            <span>{reading?.closed ? "收盘解读" : reading ? "日线快照" : "日线解读"}</span>
+            <div>
+              <span className="font-mono-num">{code}</span>
+              {name && name !== code && name !== symbol && (
+                <span className="truncate" title={name}>
+                  {name}
+                </span>
+              )}
+              {date && <time dateTime={date}>{date.replaceAll("-", ".")}</time>}
+            </div>
           </div>
           <h2>{reading?.headline ?? (busy ? "正在读取日线…" : "暂时没有可用的日线")}</h2>
-          <p>
-            {(data?.symbol === symbol && data?.name) || props.name}
-            {date && <time dateTime={date}>{date.replaceAll("-", ".")}</time>}
-          </p>
+          {reading && <Telemetry data={reading} direction={direction} />}
         </header>
         {failed && reading && (
           <p role="status" className={styles.warning}>

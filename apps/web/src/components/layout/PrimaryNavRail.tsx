@@ -95,7 +95,7 @@ export function PrimaryNavRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivEleme
                 title={`${item.label} (快捷键 ${item.keyHint})`}
                 aria-current={active ? "page" : undefined}
                 aria-keyshortcuts={item.keyHint}
-                className={`group relative flex rounded-[9px] transition-colors ${
+                className={`group relative flex rounded-[6px] transition-colors ${
                   navRailExpanded
                     ? "items-center justify-between gap-2 px-2.5 py-2"
                     : "flex-col items-center justify-center gap-1 px-1 py-2.5"
@@ -106,7 +106,7 @@ export function PrimaryNavRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivEleme
                 }`}
               >
                 {active && (
-                  <span className="pointer-events-none absolute inset-y-[24%] left-0 w-[3px] rounded-r-full bg-optic" />
+                  <span className="pointer-events-none absolute inset-y-[24%] left-0 w-[2.5px] rounded-r-full bg-optic" />
                 )}
                 <span
                   className={`flex items-center ${navRailExpanded ? "min-w-0 gap-2.5" : "flex-col gap-1"}`}

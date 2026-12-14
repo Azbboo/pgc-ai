@@ -25,9 +25,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ siz
       createElement(
         "linearGradient",
         { id: "track", x1: "0%", y1: "80%", x2: "95%", y2: "20%" },
-        createElement("stop", { stopColor: "#67dfff" }),
-        createElement("stop", { offset: ".55", stopColor: "#9486ff" }),
-        createElement("stop", { offset: "1", stopColor: "#efa5ff" })
+        createElement("stop", { stopColor: "#38bdf8" }),
+        createElement("stop", { offset: ".55", stopColor: "#e2ecf8" }),
+        createElement("stop", { offset: "1", stopColor: "#f59e0b" })
       )
     ),
     ...paths.map((d) => createElement("path", { d, key: d }))
@@ -42,7 +42,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ siz
           justifyContent: "center",
           width: "100%",
           height: "100%",
-          backgroundColor: "#111722",
+          backgroundColor: "#090c12",
         },
       },
       mark

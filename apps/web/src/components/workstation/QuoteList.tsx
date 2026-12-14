@@ -47,7 +47,7 @@ export function QuoteHeader({
         aria-label={active ? `${label}已按${order.ascending ? "升" : "降"}序排列，点击${action}` : action}
         aria-pressed={active}
         onClick={() => onOrder(next)}
-        className={`inline-flex h-8 items-center justify-end gap-px whitespace-nowrap transition-colors ${active ? "font-semibold text-optic" : "hover:text-ink1"}`}
+        className={`inline-flex h-7 items-center justify-end gap-px whitespace-nowrap text-[11px] transition-colors ${active ? "font-semibold text-optic" : "hover:text-ink1"}`}
       >
         {label}
         <Icon aria-hidden size={11} className={active ? "" : "opacity-70"} />
@@ -62,7 +62,7 @@ export function QuoteHeader({
       role="group"
       aria-label="行情排序"
       data-change-first={changeFirst}
-      className={`${styles.columns} ${styles.heading} shrink-0 bg-subtle/40 text-ink2`}
+      className={`${styles.columns} ${styles.heading} shrink-0 border-b border-hairline bg-rail/60 text-ink2`}
     >
       <div className="flex items-center gap-2">
         {leading.map(([metric, label]) => sortButton(metric, label))}

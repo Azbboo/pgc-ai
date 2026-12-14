@@ -268,7 +268,7 @@ function WorkspaceTabStrip({ toolsHost }: TabsProps) {
             </div>
           )}
           {watch && (
-            <div className="pgc-watch-scenes flex h-9 items-center gap-1.5 overflow-x-auto whitespace-nowrap px-2 [scrollbar-width:none]">
+            <div className="pgc-watch-scenes flex h-8 items-center gap-1.5 overflow-x-auto whitespace-nowrap px-2.5 [scrollbar-width:none]">
               <div role="group" aria-label="看盘视图" className="pgc-scene-tabs flex items-center gap-0.5">
                 <button
                   className="desk-button"
@@ -330,6 +330,7 @@ function WorkspaceTabStrip({ toolsHost }: TabsProps) {
                   )}
                 </button>
               </div>
+              <span aria-hidden="true" className="hidden md:block desk-separator" />
               <Link
                 className="desk-button replay-entry"
                 aria-label="强弱回放"

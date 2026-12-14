@@ -3,13 +3,14 @@
 :root,
 [data-optic="midnight"] {
   color-scheme: dark;
-  --chart-bg: #141922;
-  --bg-app-rgb: 9 12 17;
-  --bg-rail-rgb: 17 21 29;
-  --bg-panel-rgb: 20 25 34;
-  --bg-subtle-rgb: 27 35 48;
-  --ink-1-rgb: 237 241 250;
-  --ink-2-rgb: 152 166 187;
+  --font-display: var(--font-sans);
+  --chart-bg: #0e121a;
+  --bg-app-rgb: 6 8 13;
+  --bg-rail-rgb: 10 13 20;
+  --bg-panel-rgb: 14 18 26;
+  --bg-subtle-rgb: 21 27 38;
+  --ink-1-rgb: 238 242 248;
+  --ink-2-rgb: 140 155 179;
   --up-rgb: 242 54 69;
   --down-rgb: 8 153 129;
   --gold-rgb: 245 158 11;
@@ -20,97 +21,102 @@
   --status-danger-rgb: 239 68 68;
   --status-success-rgb: 16 185 129;
 
-  --bg-app: #090c11;
-  --bg-rail: #11151d;
-  --bg-panel: #141922;
-  --bg-subtle: #1b2330;
-  --line: rgb(148 170 202 / 13%);
-  --line-strong: rgb(148 170 202 / 23%);
-  --ink-1: #edf1fa;
-  --ink-2: #98a6bb;
+  --bg-app: #06080d;
+  --bg-rail: #0a0d14;
+  --bg-panel: #0e121a;
+  --bg-subtle: #151b26;
+  --line: rgb(186 204 235 / 10%);
+  --line-strong: rgb(186 204 235 / 20%);
+  --ink-1: #eef2f8;
+  --ink-2: #8c9bb3;
   --up: #f23645;
   --down: #089981;
   --gold: #f59e0b;
   --optic: #38bdf8;
   --purple: #c084fc;
 
-  --control-rgb: 145 171 255;
-  --control-ink: #122347;
-  --control-selected: #202d4a;
-  --control-track: #1a202c;
-  --brand-start: #67dfff;
-  --brand-mid: #9486ff;
-  --brand-end: #efa5ff;
-  --card-radius: 10px;
-  --subtle-radius: 8px;
+  --control-rgb: 56 189 248;
+  --control-ink: #04131d;
+  --control-selected: rgb(56 189 248 / 12%);
+  --control-track: #131823;
+  --brand-start: #38bdf8;
+  --brand-mid: #e2ecf8;
+  --brand-end: #f59e0b;
+  --card-radius: 6px;
+  --subtle-radius: 5px;
   --panel-bg: var(--bg-panel);
   --subtle-bg: var(--bg-subtle);
-  --panel-shadow: none;
+  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 4.5%);
   --panel-blur: none;
-  --header-bg: #11151d;
+  --header-bg: #090c12;
 }
 
 [data-optic="oled"] {
   color-scheme: dark;
-  --chart-bg: #030506;
-  --bg-app: #000;
+  --chart-bg: #050609;
+  --bg-app: #000000;
   --bg-app-rgb: 0 0 0;
-  --bg-panel: #06060a;
-  --bg-panel-rgb: 6 6 10;
-  --bg-subtle: #15151f;
-  --bg-subtle-rgb: 21 21 31;
-  --bg-rail: #09090e;
-  --bg-rail-rgb: 9 9 14;
-  --header-bg: #0b0b11;
-  --line: #242430;
-  --line-strong: #393947;
-  --ink-1: #e2e2ee;
-  --ink-1-rgb: 226 226 238;
-  --control-selected: #1d1b30;
-  --control-track: #191922;
+  --bg-panel: #07080c;
+  --bg-panel-rgb: 7 8 12;
+  --bg-subtle: #11131a;
+  --bg-subtle-rgb: 17 19 26;
+  --bg-rail: #040507;
+  --bg-rail-rgb: 4 5 7;
+  --header-bg: #040507;
+  --line: rgb(186 204 235 / 12%);
+  --line-strong: rgb(186 204 235 / 24%);
+  --ink-1: #eef2f8;
+  --ink-1-rgb: 238 242 248;
+  --ink-2: #8d9ab0;
+  --ink-2-rgb: 141 154 176;
+  --control-rgb: 56 189 248;
+  --control-ink: #030b12;
+  --control-selected: rgb(56 189 248 / 14%);
+  --control-track: #0d1017;
+  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
 }
 
 [data-optic="daylight"] {
   color-scheme: light;
-  --chart-bg: #fff;
-  --bg-app-rgb: 233 237 244;
-  --bg-rail-rgb: 245 247 250;
+  --chart-bg: #ffffff;
+  --bg-app-rgb: 238 241 245;
+  --bg-rail-rgb: 247 248 250;
   --bg-panel-rgb: 255 255 255;
-  --bg-subtle-rgb: 241 245 251;
-  --ink-1-rgb: 22 32 53;
-  --ink-2-rgb: 89 107 133;
+  --bg-subtle-rgb: 241 244 249;
+  --ink-1-rgb: 15 23 42;
+  --ink-2-rgb: 82 98 122;
   --up-rgb: 225 29 72;
   --down-rgb: 5 150 105;
   --gold-rgb: 217 119 6;
-  --optic-rgb: 37 99 215;
+  --optic-rgb: 2 132 199;
   --purple-rgb: 147 51 234;
   --mood-rgb: 217 119 6;
   --status-danger-rgb: 220 38 38;
   --status-success-rgb: 5 150 105;
 
-  --bg-app: #e9edf4;
-  --bg-rail: #f5f7fa;
+  --bg-app: #eef1f5;
+  --bg-rail: #f7f8fa;
   --bg-panel: #ffffff;
-  --bg-subtle: #f1f5fb;
-  --line: rgb(56 81 121 / 12%);
-  --line-strong: rgb(56 81 121 / 21%);
-  --ink-1: #162035;
-  --ink-2: #596b85;
+  --bg-subtle: #f1f4f9;
+  --line: rgb(15 23 42 / 10%);
+  --line-strong: rgb(15 23 42 / 19%);
+  --ink-1: #0f172a;
+  --ink-2: #52627a;
   --up: #e11d48;
   --down: #059669;
   --gold: #d97706;
-  --optic: #2563d7;
+  --optic: #0284c7;
   --purple: #9333ea;
 
-  --control-rgb: 51 94 210;
-  --control-ink: #fff;
-  --control-selected: #e9efff;
-  --control-track: #e7edf6;
-  --brand-start: #087ca7;
-  --brand-mid: #6753c0;
-  --brand-end: #a13fbd;
-  --panel-shadow: 0 1px 2px rgb(27 27 50 / 4%);
-  --header-bg: #fff;
+  --control-rgb: 2 132 199;
+  --control-ink: #ffffff;
+  --control-selected: rgb(2 132 199 / 10%);
+  --control-track: #e6ebf2;
+  --brand-start: #0284c7;
+  --brand-mid: #0f172a;
+  --brand-end: #d97706;
+  --panel-shadow: 0 1px 2px rgb(15 23 42 / 4%), inset 0 1px 0 rgb(255 255 255 / 90%);
+  --header-bg: #fafbfd;
 }
 
 /* Tailwind uses --optic-rgb and CSS modules use --optic. Scope their
@@ -160,27 +166,27 @@
 
 /* Translucent surfaces keep the same theme hues and control states. */
 [data-style="frosted"]:is([data-optic="midnight"], [data-optic="daylight"], [data-optic="oled"]) {
-  --card-radius: 13px;
-  --subtle-radius: 9px;
+  --card-radius: 12px;
+  --subtle-radius: 8px;
   --bg-rail: rgb(var(--bg-rail-rgb) / .8);
   --bg-panel: rgb(var(--bg-panel-rgb) / .78);
   --bg-subtle: rgb(var(--bg-subtle-rgb) / .74);
   --panel-shadow: 0 12px 28px -16px rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .06);
-  --panel-blur: blur(16px) saturate(130%);
+  --panel-blur: blur(16px) saturate(135%);
   --header-bg: rgb(var(--bg-rail-rgb) / .8);
 }
 
 [data-optic="oled"][data-style="frosted"] {
-  --bg-panel: rgb(16 16 24 / .76);
-  --bg-rail: rgb(14 14 22 / .82);
-  --bg-subtle: rgb(31 31 45 / .72);
-  --header-bg: rgb(14 14 22 / .82);
-  --line: rgb(190 190 226 / .14);
-  --panel-shadow: inset 0 1px 0 rgb(227 229 255 / .09), 0 8px 24px rgb(0 0 0 / .5);
+  --bg-panel: rgb(12 15 21 / .82);
+  --bg-rail: rgb(9 11 16 / .86);
+  --bg-subtle: rgb(26 31 41 / .78);
+  --header-bg: var(--bg-rail);
+  --line: rgb(186 204 235 / .14);
+  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / .09), 0 8px 24px rgb(0 0 0 / .5);
 }
 
 [data-style="frosted"][data-optic="daylight"] {
-  --line: rgb(27 27 50 / .11);
-  --panel-shadow: 0 12px 28px -16px rgb(27 27 50 / .14), inset 0 1px 0 rgb(255 255 255 / .9);
+  --line: rgb(15 23 42 / .11);
+  --panel-shadow: 0 12px 28px -16px rgb(15 23 42 / .14), inset 0 1px 0 rgb(255 255 255 / .9);
   --header-bg: rgb(255 255 255 / .82);
 }

@@ -65,6 +65,22 @@ const RED_DAYLIGHT = {
   downDeep: "#065f46",
 };
 
+// Match tokens.css when rendering without a DOM or switching themes before the DOM updates.
+const SURFACES = {
+  midnight: {
+    chartBg: "#0e121a", bgApp: "#06080d", panelBg: "#0e121a", subtleBg: "#151b26",
+    ink1: "#eef2f8", ink2: "#8c9bb3",
+  },
+  oled: {
+    chartBg: "#050609", bgApp: "#000000", panelBg: "#07080c", subtleBg: "#11131a",
+    ink1: "#eef2f8", ink2: "#8d9ab0",
+  },
+  daylight: {
+    chartBg: "#ffffff", bgApp: "#eef1f5", panelBg: "#ffffff", subtleBg: "#f1f4f9",
+    ink1: "#0f172a", ink2: "#52627a",
+  },
+};
+
 function rgbTripletToComma(raw: string, fallback: string): string {
   const parts = raw.trim().split(/[\s,]+/).filter(Boolean);
   if (parts.length === 3 && parts.every((p) => Number.isFinite(Number(p)))) {
@@ -110,16 +126,19 @@ export function getThemeColors(
   const upRgb = rgbTripletToComma(readCssVar(styles, "--up-rgb", fallbackUpRgb), fallbackUpRgb);
   const downRgb = rgbTripletToComma(readCssVar(styles, "--down-rgb", fallbackDownRgb), fallbackDownRgb);
   const gold = readCssVar(styles, "--gold", isLight ? "#d97706" : "#f59e0b");
-  const optic = readCssVar(styles, "--optic", isLight ? "#2563d7" : "#72aaff");
+  const optic = readCssVar(styles, "--optic", isLight ? "#0284c7" : "#38bdf8");
   const purple = readCssVar(styles, "--purple", isLight ? "#9333ea" : "#c084fc");
-  const bgApp = readCssVar(styles, "--bg-app", isLight ? "#eff3f9" : "#0c1017");
-  const panelBg = readCssVar(styles, "--bg-panel", isLight ? "#ffffff" : "#141923");
-  const subtleBg = readCssVar(styles, "--bg-subtle", isLight ? "#f1f5f9" : "#1e2634");
-  const ink1 = readCssVar(styles, "--ink-1", isLight ? "#0f172a" : "#f1f5f9");
-  const ink2 = readCssVar(styles, "--ink-2", isLight ? "#475569" : "#9eadc3");
+  const fallback = SURFACES[opticTheme] ?? SURFACES.midnight;
+  const chartBg = readCssVar(styles, "--chart-bg", fallback.chartBg);
+  const bgApp = readCssVar(styles, "--bg-app", fallback.bgApp);
+  const panelBg = readCssVar(styles, "--bg-panel", fallback.panelBg);
+  const subtleBg = readCssVar(styles, "--bg-subtle", fallback.subtleBg);
+  const ink1 = readCssVar(styles, "--ink-1", fallback.ink1);
+  const ink2 = readCssVar(styles, "--ink-2", fallback.ink2);
 
   const goldRgb = isLight ? "217, 119, 6" : "245, 158, 11";
-  const opticRgb = isLight ? "37, 99, 215" : "114, 170, 255";
+  const fallbackOpticRgb = isLight ? "2, 132, 199" : "56, 189, 248";
+  const opticRgb = rgbTripletToComma(readCssVar(styles, "--optic-rgb", fallbackOpticRgb), fallbackOpticRgb);
   const purpleRgb = isLight ? "147, 51, 234" : "192, 132, 252";
 
   return {
@@ -142,7 +161,7 @@ export function getThemeColors(
     opticDeep: isLight ? "#075985" : "#0369a1",
     purple,
     bgApp,
-    chartBg: isLight ? "#ffffff" : opticTheme === "oled" ? "#030506" : "#141922",
+    chartBg,
     panelBg,
     subtleBg,
     ink1,

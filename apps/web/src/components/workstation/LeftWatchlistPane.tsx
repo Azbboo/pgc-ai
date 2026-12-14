@@ -74,7 +74,7 @@ export function LeftWatchlistPane() {
         role="tablist"
         aria-label="个股分类"
         onKeyDown={navigateTabs}
-        className="grid h-11 shrink-0 grid-cols-6 gap-0.5 px-1"
+        className="grid h-9 shrink-0 grid-cols-6 gap-0.5 border-b border-hairline px-1"
       >
         {tabs.map(([id, label]) => (
           <button

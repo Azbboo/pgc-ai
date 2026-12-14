@@ -28,6 +28,7 @@
   width: 100%;
   position: relative;
   padding-block: clamp(6px, .94vh, 10px);
+  border-bottom: 1px solid rgb(var(--ink-2-rgb) / 7%);
   isolation: isolate;
   font-size: max(10px, calc(13px + var(--type-step)));
   line-height: 19px;
@@ -38,28 +39,29 @@
 .row::before {
   content: "";
   position: absolute;
-  inset: 1px 4px;
+  inset: 0;
   z-index: -1;
-  border-radius: 9px;
+  border-radius: 0;
   transition: background-color 110ms ease;
 }
 
-.row:hover::before { background-color: var(--bg-subtle) }
-.row[aria-current="true"]::before {
-  background-color: rgb(var(--control-rgb) / .10);
-  background-image: linear-gradient(102deg, rgb(var(--control-rgb) / .09), transparent);
+:global([data-style="frosted"]) .row { border-bottom: 0 }
+:global([data-style="frosted"]) .row::before {
+  inset: 1px 4px;
+  border-radius: 7px;
 }
+.row:hover::before { background-color: var(--bg-subtle) }
+.row[aria-current="true"]::before { background-color: rgb(var(--control-rgb) / 8.5%) }
 .row[aria-current="true"]::after {
   content: "";
   position: absolute;
-  inset-inline-start: 4px;
-  inset-block-start: 50%;
-  width: 3px;
-  height: 36%;
-  border-radius: 2px;
-  transform: translateY(-50%);
+  inset-inline-start: 0;
+  inset-block: 4px;
+  width: 2.5px;
+  border-radius: 0 2px 2px 0;
   background: var(--optic);
 }
+:global([data-style="frosted"]) .row[aria-current="true"]::after { inset-inline-start: 4px }
 @media (min-width: 1024px) {
   .row:not(:has(.detail)) { min-height: 36px; padding-block: 7px }
   :global(html[data-density="compact"]) .row { min-height: 28px; padding-block: 4px }
@@ -79,11 +81,14 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 3px;
+  margin-top: 2px;
+  opacity: 0.72;
   color: var(--ink-2);
-  font-size: max(10px, calc(11px + var(--type-step)));
-  line-height: 16px;
+  font-size: max(10px, calc(10.5px + var(--type-step)));
+  line-height: 15px;
+  transition: opacity 120ms ease;
 }
+.row:is(:hover, :focus-visible, [aria-current="true"]) .detail { opacity: 0.94 }
 
 /* Without the second line, keep the watchlist remove action clear of prices. */
 .row:not(:has(.detail)) + [data-watchlist-remove] {
@@ -120,7 +125,6 @@
 
   .detail {
     gap: 4px;
-    font-size: max(10px, calc(10.5px + var(--type-step)));
   }
 }
 
@@ -128,11 +132,6 @@
   .row,
   .tab {
     font-size: max(10px, calc(14px + var(--type-step)));
-  }
-
-  .detail,
-  .heading {
-    font-size: max(10px, calc(12px + var(--type-step)));
   }
 }
 

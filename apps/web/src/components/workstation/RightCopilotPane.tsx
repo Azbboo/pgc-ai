@@ -34,7 +34,7 @@ function CopilotTabs({ active, id }: { active: RightPaneTab; id: string }) {
     <div
       role="tablist"
       aria-label="个股工具"
-      className="grid h-11 shrink-0 grid-cols-[1.65fr_1fr_1fr_1fr] gap-0.5 px-1.5 text-[13px]"
+      className="grid h-9 shrink-0 grid-cols-[1.65fr_1fr_1fr_1fr] gap-0.5 border-b border-hairline px-1 text-[13px]"
     >
       {TABS.map((tab, index) => (
         <button
@@ -63,12 +63,12 @@ function CopilotTabs({ active, id }: { active: RightPaneTab; id: string }) {
             active === tab.id ? "font-semibold text-optic" : "font-medium text-ink2 hover:text-ink1"
           }`}
         >
-          {tab.id === "copilot" && <CopilotSpark size={15} />}
+          {tab.id === "copilot" && <CopilotSpark size={14} />}
           {tab.label}
           {tab.id === "rules" && count > 0 && (
             <span
               aria-label={`${count}条提醒`}
-              className="font-mono-num absolute -right-0.5 -top-1 rounded-full bg-statusDanger px-1 text-[9px] leading-[13px] text-white"
+              className="font-mono-num absolute -right-0.5 top-0.5 rounded-full bg-statusDanger px-1 text-[9px] leading-[13px] text-white"
             >
               {count}
             </span>
