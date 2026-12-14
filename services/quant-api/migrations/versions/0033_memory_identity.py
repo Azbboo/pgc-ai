@@ -10,7 +10,7 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("""
-        CREATE TABLE user_issued_memory_keys (
+        CREATE TABLE IF NOT EXISTS user_issued_memory_keys (
             user_id VARCHAR(64) NOT NULL,
             memory_id VARCHAR(32) NOT NULL,
             PRIMARY KEY (user_id,memory_id)
@@ -28,4 +28,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("user_issued_memory_keys")
+    op.execute("DROP TABLE IF EXISTS user_issued_memory_keys")

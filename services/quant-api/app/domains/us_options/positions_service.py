@@ -362,7 +362,7 @@ def close_us_position(
         raise HTTPException(422, "请核对平仓价格")
     now = datetime.now(UTC).replace(tzinfo=None)
     with db.oltp_transaction() as tx:
-        changed = tx.fetchone_dict(
+        changed = tx.execute_returning_one(
             """
             UPDATE us_option_positions SET status='CLOSED',close_price=?,closed_at=?,
                 review_note=CASE WHEN ?='' THEN review_note ELSE ? END

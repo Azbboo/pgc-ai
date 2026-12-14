@@ -9,8 +9,8 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("ALTER TABLE user_research_notes ADD COLUMN check_read_count INTEGER DEFAULT 0")
+    op.execute("ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS check_read_count INTEGER DEFAULT 0")
 
 
 def downgrade() -> None:
-    op.drop_column("user_research_notes", "check_read_count")
+    op.execute("ALTER TABLE user_research_notes DROP COLUMN IF EXISTS check_read_count")

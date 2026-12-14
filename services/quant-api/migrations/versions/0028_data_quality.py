@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE admin_quality_runs (
+        CREATE TABLE IF NOT EXISTS admin_quality_runs (
             run_id VARCHAR(36) PRIMARY KEY,
             actor_id VARCHAR(36) NOT NULL,
             captured_at TIMESTAMP NOT NULL,
@@ -21,12 +21,12 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE INDEX idx_admin_quality_runs_time ON admin_quality_runs (captured_at)
+        CREATE INDEX IF NOT EXISTS idx_admin_quality_runs_time ON admin_quality_runs (captured_at)
         """
     )
     op.execute(
         """
-        CREATE TABLE admin_quality_cases (
+        CREATE TABLE IF NOT EXISTS admin_quality_cases (
             case_id VARCHAR(36) PRIMARY KEY,
             check_key VARCHAR(64) NOT NULL,
             first_run VARCHAR(36) NOT NULL REFERENCES admin_quality_runs(run_id),
@@ -44,5 +44,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("admin_quality_cases")
-    op.drop_table("admin_quality_runs")
+    op.execute("DROP TABLE IF EXISTS admin_quality_cases")
+    op.execute("DROP TABLE IF EXISTS admin_quality_runs")

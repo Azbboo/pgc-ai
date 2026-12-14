@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE user_sector_reviews (
+        CREATE TABLE IF NOT EXISTS user_sector_reviews (
             user_id VARCHAR(64) NOT NULL,
             trade_date DATE NOT NULL,
             level VARCHAR(16) NOT NULL,
@@ -29,4 +29,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("user_sector_reviews")
+    op.execute("DROP TABLE IF EXISTS user_sector_reviews")

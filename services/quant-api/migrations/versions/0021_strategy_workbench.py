@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE user_strategy_experiments (
+        CREATE TABLE IF NOT EXISTS user_strategy_experiments (
             user_id VARCHAR(64) NOT NULL,
             experiment_id VARCHAR(32) NOT NULL,
             revision BIGINT NOT NULL,
@@ -26,7 +26,7 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE TABLE user_screen_preferences (
+        CREATE TABLE IF NOT EXISTS user_screen_preferences (
             user_id VARCHAR(64) NOT NULL,
             revision BIGINT NOT NULL,
             enabled BOOLEAN NOT NULL,
@@ -39,5 +39,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("user_screen_preferences")
-    op.drop_table("user_strategy_experiments")
+    op.execute("DROP TABLE IF EXISTS user_screen_preferences")
+    op.execute("DROP TABLE IF EXISTS user_strategy_experiments")

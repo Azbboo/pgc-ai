@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE user_research_jobs (
+        CREATE TABLE IF NOT EXISTS user_research_jobs (
             user_id VARCHAR(64) NOT NULL,
             job_id VARCHAR(32) NOT NULL,
             revision INTEGER NOT NULL,
@@ -35,12 +35,12 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE INDEX idx_research_poll ON user_research_jobs(status,priority,scheduled_at)
+        CREATE INDEX IF NOT EXISTS idx_research_poll ON user_research_jobs(status,priority,scheduled_at)
         """
     )
     op.execute(
         """
-        CREATE TABLE user_research_actions (
+        CREATE TABLE IF NOT EXISTS user_research_actions (
             user_id VARCHAR(64) NOT NULL,
             job_id VARCHAR(32) NOT NULL,
             revision INTEGER NOT NULL,
@@ -55,7 +55,7 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE TABLE user_research_reports (
+        CREATE TABLE IF NOT EXISTS user_research_reports (
             user_id VARCHAR(64) NOT NULL,
             job_id VARCHAR(32) NOT NULL,
             revision INTEGER NOT NULL,
@@ -72,12 +72,12 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE INDEX idx_research_reuse ON user_research_reports(user_id,digest,recorded_at)
+        CREATE INDEX IF NOT EXISTS idx_research_reuse ON user_research_reports(user_id,digest,recorded_at)
         """
     )
     op.execute(
         """
-        CREATE TABLE user_research_billing (
+        CREATE TABLE IF NOT EXISTS user_research_billing (
             user_id VARCHAR(64) NOT NULL,
             job_id VARCHAR(32) NOT NULL,
             attempt_id VARCHAR(32) NOT NULL UNIQUE,
@@ -95,7 +95,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("user_research_billing")
-    op.drop_table("user_research_reports")
-    op.drop_table("user_research_actions")
-    op.drop_table("user_research_jobs")
+    op.execute("DROP TABLE IF EXISTS user_research_billing")
+    op.execute("DROP TABLE IF EXISTS user_research_reports")
+    op.execute("DROP TABLE IF EXISTS user_research_actions")
+    op.execute("DROP TABLE IF EXISTS user_research_jobs")

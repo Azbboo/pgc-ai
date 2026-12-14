@@ -67,7 +67,7 @@ def confirm_entries(
                 [owner, symbol],
             )
 
-    from .trade_plans import legacy_plans
+    from .plan_facade import legacy_plans
 
     available = {(p["id"], p["version"]): p for p in legacy_plans(db, owner) if p["symbol"] == symbol}
     if any(key not in available for key in requested):

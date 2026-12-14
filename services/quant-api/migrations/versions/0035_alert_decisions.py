@@ -9,7 +9,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("""CREATE TABLE user_alert_actions (
+    op.execute("""CREATE TABLE IF NOT EXISTS user_alert_actions (
         user_id VARCHAR(64) NOT NULL,
         market VARCHAR(8) NOT NULL,
         action_id VARCHAR(32) NOT NULL,
@@ -24,9 +24,9 @@ def upgrade() -> None:
         PRIMARY KEY (user_id, market, action_id)
     )""")
     op.execute(
-        "CREATE INDEX ix_alert_actions_symbol ON user_alert_actions (user_id, market, symbol, recorded_at)"
+        "CREATE INDEX IF NOT EXISTS ix_alert_actions_symbol ON user_alert_actions (user_id, market, symbol, recorded_at)"
     )
 
 
 def downgrade() -> None:
-    op.drop_table("user_alert_actions")
+    op.execute("DROP TABLE IF EXISTS user_alert_actions")

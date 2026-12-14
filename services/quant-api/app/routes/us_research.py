@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.auth.owner import Owner
 from app.config import Settings, get_settings
+from app.domains.account import response_schemas as responses
 from app.domains.market import reaction, studies, world
 from app.domains.us_options import directory, earnings
 from app.storage.duckdb_client import DuckDBClient, get_db
@@ -59,7 +60,7 @@ def bilateral(db: DB, settings: Config, us: UsFilter = "", cn: CnFilter = "") ->
     return reaction.mapping(db, settings, datetime.now(UTC), us, cn)
 
 
-@router.get("/user/market-studies")
+@router.get("/user/market-studies", response_model=responses.MarketStudyPage, response_model_exclude_unset=True)
 def studies_list(
     owner: Owner,
     db: DB,
@@ -71,6 +72,6 @@ def studies_list(
     return studies.list_studies(db, owner, settings, us=us.upper(), cn=cn, offset=offset)
 
 
-@router.post("/user/market-studies")
+@router.post("/user/market-studies", response_model=responses.MarketStudyReceipt, response_model_exclude_unset=True)
 def record_study(body: studies.Change, owner: Owner, db: DB, settings: Config) -> dict:
     return studies.save(db, owner, settings, body)

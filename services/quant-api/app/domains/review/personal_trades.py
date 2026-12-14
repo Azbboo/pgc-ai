@@ -19,7 +19,7 @@ from app.domains.review import inventory
 from app.domains.review.case_references import TradeCaseRef, freeze_case
 from app.domains.review.inventory import money as _money
 from app.domains.review.inventory import positions as _positions
-from app.domains.review.trade_plans import capture_plan, journal_plans
+from app.domains.review.plan_facade import capture_plan, journal_plans
 from app.storage.duckdb_client import DuckDBClient
 
 Account = Literal["actual", "paper"]

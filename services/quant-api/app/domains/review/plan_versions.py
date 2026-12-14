@@ -224,7 +224,7 @@ def _terms_snapshot(db: DuckDBClient, owner: str, event: SaveTerms, previous: Ro
         raise HTTPException(400, "证券名录中没有该股票，请重新选择")
     origin = previous.get("origin") if previous else None
     if event.origin or event.origin_version:
-        from app.domains.review.trade_plans import capture_plan, legacy_plans
+        from app.domains.review.plan_facade import capture_plan, legacy_plans
 
         if not event.origin or not event.origin_version:
             raise HTTPException(400, "请核对原计划及其版本")

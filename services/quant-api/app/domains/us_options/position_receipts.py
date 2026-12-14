@@ -25,7 +25,7 @@ def begin_order(
         return ids, True
     payload = json.dumps(request.model_dump(mode="json"), sort_keys=True, allow_nan=False)
     digest = hashlib.sha256((owner + "\n" + payload).encode()).hexdigest()
-    created = tx.fetchone_dict(
+    created = tx.execute_returning_one(
         """INSERT INTO user_us_position_receipts(user_id, request_id, digest, position_ids, created_at)
            VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id,request_id) DO NOTHING RETURNING request_id""",
         [owner, request.request_id, digest, json.dumps(ids), now],

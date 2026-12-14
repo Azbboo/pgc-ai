@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from app.auth.owner import Owner
 from app.auth.security import AuthUser, get_current_user, get_optional_user
 from app.domains.monitor import absences, discipline, discovery_feed, history, preferences, retention
+from app.domains.monitor import response_schemas as responses
 from app.domains.monitor.plan_rules import PlanLink
 from app.domains.monitor.price_pair import PricePair, save_price_pair
 from app.domains.monitor.service import (
@@ -74,7 +75,7 @@ def get_rules(
     return list_monitor_rules(db, user.user_id)
 
 
-@router.post("/price-pair")
+@router.post("/price-pair", response_model=responses.PricePairResult, response_model_exclude_unset=True)
 def add_price_pair(
     body: PricePair, response: Response, user: AuthUser = Depends(_writer), db: DuckDBClient = Depends(get_db)
 ) -> dict[str, Any]:
@@ -111,7 +112,7 @@ def toggle_rule(
     return toggle_user_monitor_rule(db, user.user_id, rule_id, body.enabled, role=user.role)
 
 
-@router.put("/rules/{rule_id}/price")
+@router.put("/rules/{rule_id}/price", response_model=list[responses.PriceRule], response_model_exclude_unset=True)
 def move_rule(
     rule_id: str,
     body: MoveRuleRequest,
@@ -132,7 +133,7 @@ def delete_rule(
     return delete_user_monitor_rule(db, user.user_id, rule_id)
 
 
-@router.get("/inbox")
+@router.get("/inbox", response_model=responses.AlertInbox, response_model_exclude_unset=True)
 def personal_alerts(
     response: Response,
     market: preferences.Market = "CN_A",
@@ -146,7 +147,7 @@ def personal_alerts(
     return history.inbox(db, user.user_id, market, view, cursor, count_only=count_only)
 
 
-@router.get("/absences")
+@router.get("/absences", response_model=responses.AbsencePage, response_model_exclude_unset=True)
 def recent_absences(
     response: Response,
     market: preferences.Market = "CN_A",
@@ -158,7 +159,7 @@ def recent_absences(
     return absences.recent(db, user.user_id, market, before)
 
 
-@router.get("/absences/{revision}")
+@router.get("/absences/{revision}", response_model=responses.AbsenceDetail, response_model_exclude_unset=True)
 def previous_absence(
     response: Response,
     revision: int = Path(ge=1, le=2**63 - 2),
@@ -171,7 +172,7 @@ def previous_absence(
     return absences.detail(db, user.user_id, market, revision, cursor)
 
 
-@router.post("/inbox/actions")
+@router.post("/inbox/actions", response_model=responses.AlertReceipt, response_model_exclude_unset=True)
 def handle_alerts(
     action: history.AlertAction,
     user: AuthUser = Depends(_writer),
@@ -180,7 +181,7 @@ def handle_alerts(
     return history.handle_alerts(db, user.user_id, action)
 
 
-@router.get("/us-night")
+@router.get("/us-night", response_model=responses.NightWatch, response_model_exclude_unset=True)
 def night_watch(
     response: Response, user: AuthUser = Depends(_writer), db: DuckDBClient = Depends(get_db)
 ) -> dict[str, Any]:
@@ -188,7 +189,7 @@ def night_watch(
     return night(db, user.user_id)
 
 
-@router.post("/preferences")
+@router.post("/preferences", response_model=responses.AlertPolicy, response_model_exclude_unset=True)
 def update_alert_settings(
     body: preferences.PreferenceChange,
     user: AuthUser = Depends(_writer),
@@ -208,7 +209,7 @@ def preview_limits(
     return discipline.preview(db, user.user_id, revision)
 
 
-@router.post("/discipline")
+@router.post("/discipline", response_model=responses.DisciplineCheck, response_model_exclude_unset=True)
 def check_personal_limits(
     body: discipline.CheckDiscipline,
     user: AuthUser = Depends(_writer),
@@ -217,7 +218,7 @@ def check_personal_limits(
     return discipline.confirm_check(db, user.user_id, body)
 
 
-@router.get("/discoveries")
+@router.get("/discoveries", response_model=responses.DiscoveryFeed, response_model_exclude_unset=True)
 def personal_discoveries(
     response: Response,
     user: AuthUser = Depends(_writer),
@@ -227,7 +228,7 @@ def personal_discoveries(
     return discovery_feed.read_feed(db, user.user_id)
 
 
-@router.post("/discoveries")
+@router.post("/discoveries", response_model=responses.DiscoveryReceipt, response_model_exclude_unset=True)
 def handle_discovery(
     body: discovery_feed.DiscoveryChoice,
     user: AuthUser = Depends(_writer),

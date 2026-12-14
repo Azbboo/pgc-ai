@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE user_capital_events (
+        CREATE TABLE IF NOT EXISTS user_capital_events (
             user_id VARCHAR(64) NOT NULL,
             revision BIGINT NOT NULL CHECK (revision > 0),
             payload TEXT NOT NULL,
@@ -22,7 +22,7 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE TABLE user_us_journal (
+        CREATE TABLE IF NOT EXISTS user_us_journal (
             user_id VARCHAR(64) NOT NULL,
             book_id VARCHAR(32) NOT NULL,
             seq BIGINT NOT NULL CHECK (seq > 0),
@@ -35,5 +35,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("user_us_journal")
-    op.drop_table("user_capital_events")
+    op.execute("DROP TABLE IF EXISTS user_us_journal")
+    op.execute("DROP TABLE IF EXISTS user_capital_events")

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.auth.owner import Owner
 from app.domains.strategy import experiments, notebook, signal_review
+from app.domains.strategy import response_schemas as responses
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/lab")
@@ -40,38 +41,38 @@ def signal_outcomes(
     )
 
 
-@router.get("/days")
+@router.get("/days", response_model=list[str], response_model_exclude_unset=True)
 def lab_days(db: Db) -> list[str]:
     return experiments.available_days(db)
 
 
-@router.post("/run")
+@router.post("/run", response_model=responses.StudyResult, response_model_exclude_unset=True)
 def run_study(body: experiments.Study, db: Db, owner: Owner) -> dict[str, Any]:
     return experiments.run(db, body)
 
 
-@router.get("/studies")
+@router.get("/studies", response_model=list[responses.SavedStudy], response_model_exclude_unset=True)
 def list_studies(db: Db, owner: Owner, key: notebook.Key | None = None) -> list[dict[str, Any]]:
     return notebook.experiments(db, owner, key)
 
 
-@router.get("/studies/{key}")
+@router.get("/studies/{key}", response_model=responses.StudyDetail, response_model_exclude_unset=True)
 def read_study(
     key: notebook.Key, db: Db, owner: Owner, revision: int = Query(ge=1, le=2**53)
 ) -> dict[str, Any]:
     return notebook.experiment(db, owner, key, revision)
 
 
-@router.post("/studies")
+@router.post("/studies", response_model=responses.SavedStudy, response_model_exclude_unset=True)
 def save_study(body: notebook.Save | notebook.Archive, db: Db, owner: Owner) -> dict[str, Any]:
     return notebook.record(db, owner, body)
 
 
-@router.get("/ranking")
+@router.get("/ranking", response_model=responses.RankingPreference, response_model_exclude_unset=True)
 def get_ranking(db: Db, owner: Owner) -> dict[str, Any]:
     return notebook.preference(db, owner)
 
 
-@router.put("/ranking")
+@router.put("/ranking", response_model=responses.RankingPreference, response_model_exclude_unset=True)
 def set_ranking(body: notebook.Ranking, db: Db, owner: Owner) -> dict[str, Any]:
     return notebook.consent(db, owner, body)

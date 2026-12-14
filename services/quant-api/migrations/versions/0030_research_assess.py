@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE admin_research_assessments (
+        CREATE TABLE IF NOT EXISTS admin_research_assessments (
             run_id VARCHAR(36) PRIMARY KEY,
             actor_id VARCHAR(64) NOT NULL,
             version INT NOT NULL DEFAULT 1,
@@ -27,10 +27,10 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE INDEX ix_assessment_created ON admin_research_assessments (submitted_at)
+        CREATE INDEX IF NOT EXISTS ix_assessment_created ON admin_research_assessments (submitted_at)
         """
     )
 
 
 def downgrade() -> None:
-    op.drop_table("admin_research_assessments")
+    op.execute("DROP TABLE IF EXISTS admin_research_assessments")

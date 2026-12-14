@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE user_thesis_versions (
+        CREATE TABLE IF NOT EXISTS user_thesis_versions (
             user_id VARCHAR(64) NOT NULL,
             note_id VARCHAR(36) NOT NULL,
             revision INTEGER NOT NULL CHECK (revision>0),
@@ -25,12 +25,12 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE INDEX idx_thesis_dates ON user_thesis_versions(user_id,recorded_at)
+        CREATE INDEX IF NOT EXISTS idx_thesis_dates ON user_thesis_versions(user_id,recorded_at)
         """
     )
     op.execute(
         """
-        CREATE TABLE user_research_preferences (
+        CREATE TABLE IF NOT EXISTS user_research_preferences (
             user_id VARCHAR(64) NOT NULL,
             revision INTEGER NOT NULL CHECK (revision>0),
             payload TEXT NOT NULL,
@@ -52,5 +52,5 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("ALTER TABLE user_research_notes DROP COLUMN IF EXISTS news_checked_at")
     op.execute("ALTER TABLE user_research_notes DROP COLUMN IF EXISTS tracking_since")
-    op.drop_table("user_research_preferences")
-    op.drop_table("user_thesis_versions")
+    op.execute("DROP TABLE IF EXISTS user_research_preferences")
+    op.execute("DROP TABLE IF EXISTS user_thesis_versions")

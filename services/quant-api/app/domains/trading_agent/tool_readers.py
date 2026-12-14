@@ -6,6 +6,7 @@ from typing import Any
 
 from app.connectors.meoz_flagship import fetch_stock_risk_and_fundamentals
 from app.domains.market import sessions
+from app.domains.research.memory_facade import public_cases
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.domains.trading_agent.stock_evidence import intel_evidence, price_evidence
 from app.engines.strategy_arena import get_exit_profile
@@ -308,14 +309,5 @@ def exec_user_portfolio_and_plan(db: DuckDBClient, user_id: str) -> dict[str, An
 
 def exec_user_clips_and_memories(db: DuckDBClient, user_id: str, stage: str) -> dict[str, Any]:
     """The advisor shares only public case studies. Confirmed personal notes stay in the member UI."""
-    mems = db.fetchall_dicts(
-        """
-        SELECT memory_id, scope, lesson_type, emotion_stage, persona_id, title, lesson_text, weight
-        FROM agent_episodic_memories
-        WHERE is_active = TRUE AND scope='PLATFORM' AND user_id='' AND market='CN_A'
-          AND emotion_stage=? AND trade_date<=?
-        ORDER BY weight DESC, created_at DESC LIMIT 4
-        """,
-        [stage, sessions.now_cn().date()],
-    )
+    mems = public_cases(db, user_id, stage, sessions.now_cn().date(), exact=True)
     return {"memories": mems, "personal_clips": []}

@@ -3,6 +3,26 @@
 
 export interface components {
   schemas: {
+    AbsenceDetail: {
+      away_counts?: Record<string, number> | null;
+      away_total: number;
+      coverage: components["schemas"]["WatchCoverage"] | null;
+      cursor: string | null;
+      end: string | null;
+      items: components["schemas"]["AlertItem"][];
+      revision: number;
+      start: string;
+    };
+    AbsencePage: {
+      before: number | null;
+      items: components["schemas"]["AbsenceWindow"][];
+    };
+    AbsenceWindow: {
+      end: string | null;
+      revision: number;
+      size: number | null;
+      start: string;
+    };
     AccountMembershipResponse: {
       available_plans?: components["schemas"]["AccountPlan"][];
       expires_at?: string | null;
@@ -410,6 +430,27 @@ export interface components {
       session_id?: string | null;
       symbol?: string | null;
     };
+    AdvisorPreferences: {
+      auto_sync_enabled: boolean;
+      capital_tier: string;
+      enable_auction_check: boolean;
+      enable_intraday_sentinel: boolean;
+      max_drawdown_alert_pct: number;
+      max_single_pos_pct: number;
+      preferred_style: string;
+      primary_style: string;
+      sync_research_pool: boolean;
+      sync_review_plan: boolean;
+      sync_watchlist: boolean;
+      watchlist_retention_days: number;
+    };
+    AdvisorProfileRevision: {
+      after: components["schemas"]["AdvisorPreferences"];
+      at: string;
+      authorized_at: string | null;
+      before: components["schemas"]["AdvisorPreferences"];
+      revision: number;
+    };
     AgentConfigResponse: {
       base_url: string;
       engine_mode: string;
@@ -501,6 +542,45 @@ export interface components {
       outcome: "hit" | "false" | "miss" | "quiet" | "unknown";
       rule_id: string;
     };
+    AlertInbox: {
+      as_of: string;
+      away_counts?: Record<string, number> | null;
+      away_total?: number | null;
+      coverage?: components["schemas"]["WatchCoverage"] | null;
+      cursor?: string | null;
+      items?: components["schemas"]["AlertItem"][] | null;
+      policy: components["schemas"]["AlertPolicy"];
+      unread: number;
+    };
+    AlertItem: {
+      feedback: string | null;
+      first_at: string;
+      hits: number;
+      id: string;
+      last_at: string;
+      message?: string | null;
+      name?: string | null;
+      priority: number;
+      read: boolean;
+      rule_type: string;
+      snooze_until: string | null;
+      snoozed: boolean;
+      source?: string | null;
+      symbol: string;
+    };
+    AlertPolicy: {
+      away_coverage?: components["schemas"]["WatchCoverage"] | null;
+      away_from: string | null;
+      away_rules?: components["schemas"]["RuleSnapshot"][] | null;
+      away_until: string | null;
+      market: string;
+      quiet_until: string | null;
+      revision: number;
+      settings: components["schemas"]["AlertSettings"];
+    };
+    AlertReceipt: {
+      affected: number;
+    };
     AlertSettings: {
       check_thesis?: boolean;
       check_unplanned?: boolean;
@@ -514,6 +594,12 @@ export interface components {
       quiet_start?: string | null;
       single_limit?: number | null;
       sound?: boolean;
+    };
+    AlternativeClose: {
+      benchmark: number | null;
+      close: number | null;
+      day: string;
+      issue: string | null;
     };
     AnnouncementCreateRequest: {
       content: string;
@@ -559,6 +645,17 @@ export interface components {
       status?: "DRAFT" | "PUBLISHED" | "ARCHIVED" | null;
       target_plans?: string[] | null;
       title?: string | null;
+    };
+    ArchiveAnalytics: {
+      scissor_chart: components["schemas"]["ReviewChart"];
+      type_a: components["schemas"]["ArchiveStats"];
+      type_b: components["schemas"]["ArchiveStats"];
+    };
+    ArchiveStats: {
+      avg_pnl: number;
+      count: number;
+      cum_return: number;
+      win_rate: number;
     };
     ArchiveTerms: {
       action: "archive";
@@ -766,6 +863,26 @@ export interface components {
       revision: number;
       scenario: number;
     };
+    CheckedRule: {
+      activation?: string | null;
+      changed?: boolean | null;
+      checks: string;
+      confirmed_plan?: boolean | null;
+      delayed?: boolean | null;
+      first_gap?: string | null;
+      issue?: string | null;
+      key?: string | null;
+      latest: string | null;
+      name?: string | null;
+      plan?: boolean | null;
+      rule_id?: string | null;
+      rule_label?: string | null;
+      rule_type: string;
+      seen: number;
+      symbol: string;
+      threshold: number;
+      underlying_symbol?: string | null;
+    };
     ClipParseRequest: {
       author_name?: string;
       image_base64?: string | null;
@@ -842,6 +959,11 @@ export interface components {
       mode?: "A_CORE_PULLBACK" | "B_CHASE_LAGGARD";
       note?: string;
     };
+    ConvertedBalance: {
+      cost: number;
+      equity: number | null;
+      realized: number;
+    };
     CreateRuleRequest: {
       name?: string;
       note?: string;
@@ -854,6 +976,30 @@ export interface components {
       field: "pct" | "amount" | "price" | "volume_ratio" | "turnover" | "flow" | "change5" | "gap5" | "gap20";
       op: "gte" | "gt" | "lte" | "lt";
       value: number;
+    };
+    CurrencyBalance: {
+      cash_income: number | null;
+      closing_count: number;
+      cost: number;
+      count: number;
+      currency: string;
+      equity: number | null;
+      equity_day: string | null;
+      fees_missing: number;
+      marked_count: number;
+      open_count: number;
+      realized: number;
+    };
+    CycleMark: {
+      day: string;
+      value: number;
+    };
+    CycleMarks: {
+      high: components["schemas"]["CycleMark"] | null;
+      low: components["schemas"]["CycleMark"] | null;
+      missing: number;
+      observations: number;
+      unknown_fees: number;
     };
     CycleWeek: {
       active: number;
@@ -936,6 +1082,15 @@ export interface components {
       responses: components["schemas"]["RecapFact"][];
       responses_total: number;
     };
+    DayReview: {
+      complete: boolean;
+      day: string;
+      reason: string;
+      reflection: string;
+      tomorrow: string;
+      unplanned: boolean;
+      versions: Record<string, unknown>[];
+    };
     DecisionLog: {
       counts: Record<string, number>;
       items: components["schemas"]["DecisionMark"][];
@@ -970,11 +1125,31 @@ export interface components {
       theme_name: string;
       trade_date?: string | null;
     };
+    DirectionSummary: {
+      conflict: string | null;
+      flow: string;
+      short: string;
+      trend: string;
+    };
     Disable: {
       action: "disable";
       confirmed: true;
       key: string;
       revision: number;
+    };
+    DisciplineCheck: {
+      findings: components["schemas"]["DisciplineFinding"][];
+      new: components["schemas"]["NewDisciplineAlert"][];
+    };
+    DisciplineFinding: {
+      book_id?: string | null;
+      message: string;
+      name: string;
+      priority: number;
+      rule_type: string;
+      subject: string;
+      symbol: string;
+      threshold?: number | null;
     };
     DisciplineNotice: {
       book_id: string;
@@ -987,6 +1162,9 @@ export interface components {
       notices: components["schemas"]["DisciplineNotice"][];
       revision: number;
       settings_revision: number;
+    };
+    DisciplineUnavailable: {
+      unavailable: boolean;
     };
     Disclosure: {
       accepted: string;
@@ -1006,6 +1184,40 @@ export interface components {
       event_id: string;
       receipt: string;
       revision: number;
+    };
+    DiscoveryFeed: {
+      archive: components["schemas"]["SavedDiscovery"][];
+      as_of: string;
+      day: string | null;
+      items: components["schemas"]["DiscoveryItem"][];
+      limit: number;
+      overnight: components["schemas"]["OvernightDiscoveries"];
+    };
+    DiscoveryItem: {
+      basis: string;
+      caution: string;
+      day: string;
+      direction?: number | null;
+      id: string;
+      kind: string;
+      matched: string[];
+      published?: string | null;
+      receipt: string;
+      repeats?: number | null;
+      revision: number;
+      sector: string | null;
+      source: string;
+      symbols: string[];
+      title: string;
+      url?: string | null;
+    };
+    DiscoveryReceipt: {
+      revision: number;
+    };
+    DiscoveryReview: {
+      confirmed: boolean;
+      day: string;
+      text: string;
     };
     Docket: {
       cases: components["schemas"]["Exercise"][];
@@ -1043,6 +1255,11 @@ export interface components {
       related: components["schemas"]["Group"][];
       us_name: string;
     };
+    EntryReference: {
+      id: string;
+      source: string;
+      version: string;
+    };
     Equity: {
       as_of: string;
       book_id: string;
@@ -1050,11 +1267,105 @@ export interface components {
       kind: "equity";
       market: "CN_A" | "US";
     };
+    EstimateExcerpt: {
+      excerpt: string;
+      revision: number;
+      title: string;
+      truncated: boolean;
+    };
+    EstimateSymbol: {
+      covered: boolean;
+      name: string;
+      symbol: string;
+    };
+    EventTimeline: {
+      events: components["schemas"]["ResearchEvent"][];
+      symbol: string;
+      truncated: boolean;
+      until: string;
+    };
     Exchange: {
       as_of: string;
       cny_per_usd: number | string | null;
       kind: "fx";
       source: string;
+    };
+    ExchangeQuote: {
+      as_of: string;
+      cny_per_usd: string;
+      kind: string;
+      source: string;
+    };
+    ExecutionAttribution: {
+      direction: number | null;
+      fees: number;
+      gap: string;
+      net: number;
+      residual: number;
+      time: number | null;
+      volatility: number | null;
+    };
+    ExecutionComparison: {
+      alternatives: components["schemas"]["AlternativeClose"][];
+      cycle: components["schemas"]["CycleMarks"];
+      previous: components["schemas"]["PriorClose"] | null;
+      symbol: string;
+      through: string | null;
+    };
+    ExecutionExit: {
+      at: string;
+      fee: string;
+      iv_pct: string | null;
+      leg: number;
+      note: string;
+      outcome: string;
+      pnl: components["schemas"]["ExecutionAttribution"];
+      price: string;
+      quantity: string;
+      seq: number;
+      spot: string | null;
+    };
+    ExecutionGroup: {
+      at: string;
+      event: string;
+      group: number;
+      kind: string;
+      legs: components["schemas"]["ExecutionLeg"][];
+      note: string;
+      realized: number;
+      reviews: components["schemas"]["ExecutionReview"][];
+      spot: string | null;
+      state: string;
+      strategy: string;
+      symbol: string;
+    };
+    ExecutionLeg: {
+      cost: number;
+      exits: components["schemas"]["ExecutionExit"][];
+      expiration: string | null;
+      exposure: number | null;
+      fee: string;
+      iv_pct: string | null;
+      leg: number;
+      mark: Record<string, unknown> | null;
+      multiplier: number;
+      occ: string;
+      option_type: string | null;
+      price: string;
+      quantity: string;
+      remaining: number;
+      side: string;
+      state: string;
+      strike: number | null;
+      unrealized: number | null;
+    };
+    ExecutionReview: {
+      event_impact: string;
+      group: number;
+      kind: string;
+      note: string;
+      result: string;
+      seq: number;
     };
     Exercise: {
       checks: components["schemas"]["Probe"][];
@@ -1101,6 +1412,16 @@ export interface components {
       side: "buy" | "sell";
       symbol: string;
     };
+    FillDetails: {
+      at: string;
+      fee: string | number | null;
+      name: string;
+      price: string | number;
+      quantity: number;
+      reason: string;
+      side: string;
+      symbol: string;
+    };
     FollowCreateRequest: {
       note?: string;
       target_key: string;
@@ -1142,6 +1463,51 @@ export interface components {
       trading_days_count: number;
       window_mode?: string;
     };
+    HiddenPick: {
+      name: string | null;
+      pick_id: string;
+      symbol: string;
+      trade_date: string;
+    };
+    Holding: {
+      average: number;
+      book_ids: string[];
+      brought_forward: boolean;
+      close: number | null;
+      cost: number;
+      factor_day: string | null;
+      holding_seq?: number | null;
+      industry: string | null;
+      name: string;
+      quantity: number;
+      since: string;
+      symbol: string;
+      unrealized: number | null;
+      valuation: number | null;
+    };
+    HoldingNews: {
+      at: string;
+      cost_pct: number | null;
+      seen: string;
+      source: string;
+      symbols: string[];
+      title: string;
+      url: string | null;
+    };
+    HoldingOverlap: {
+      as_of: string | null;
+      coverage: number | null;
+      events: components["schemas"]["HoldingNews"][];
+      overlaps: components["schemas"]["SharedSector"][];
+      through: string;
+      unmatched: string[];
+    };
+    ImportLine: {
+      fill: components["schemas"]["FillDetails"] | null;
+      issues: string[];
+      row: number;
+      skipped: boolean;
+    };
     ImportRequest: {
       account: "actual" | "paper";
       action: "preview" | "commit";
@@ -1153,9 +1519,49 @@ export interface components {
       skip?: number[];
       undo_batch?: string;
     };
+    ImportSource: {
+      created_at: string | null;
+      id: string;
+      symbol?: string | null;
+      title: string;
+    };
+    ImportTotals: {
+      cost: number;
+      count: number;
+      missing: number;
+      positions: number;
+      realized: number;
+    };
     IntelRefreshRequest: {
       mode?: "intraday" | "postmarket" | "all";
       trade_date?: string | null;
+    };
+    InventoryAdjustment: {
+      amount?: string | null;
+      at: string;
+      book_id: string;
+      category: string;
+      cost?: number | null;
+      holding_seq?: number | null;
+      kind: string;
+      name: string;
+      note: string;
+      previous?: number | null;
+      quantity?: number | null;
+      seq: number;
+      symbol: string;
+    };
+    InventoryItem: {
+      count: number;
+      name: string;
+    };
+    InventoryReconciliation: {
+      after: components["schemas"]["ProjectedHolding"];
+      before: components["schemas"]["ProjectedHolding"];
+      committed: boolean;
+      item: components["schemas"]["InventoryAdjustment"];
+      journal?: components["schemas"]["TradeJournal"] | null;
+      receipt?: string | null;
     };
     Issuer: {
       access: "core" | "eod" | "directory";
@@ -1177,6 +1583,67 @@ export interface components {
       event: components["schemas"]["Start"] | components["schemas"]["Exit"] | components["schemas"]["app__domains__us_options__execution_inputs__Review"] | components["schemas"]["app__domains__us_options__execution_inputs__Void"];
       receipt?: string;
       revision: number;
+    };
+    JournalFill: {
+      at: string;
+      batch?: string | null;
+      book_id?: string | null;
+      brought_forward: boolean;
+      discipline: string;
+      fee: number | null;
+      holding_seq: number;
+      lesson: string;
+      mistake: string;
+      name: string;
+      note: string;
+      plan?: string | null;
+      plan_snapshot?: Record<string, unknown> | null;
+      plan_version?: string | null;
+      position_after: number;
+      price: number;
+      quantity: number;
+      realized: number | null;
+      reason: string;
+      review_history?: Record<string, unknown>[] | null;
+      seq: number;
+      side: string;
+      source_row?: number | null;
+      success: boolean;
+      symbol: string;
+      thesis: string;
+    };
+    JournalImport: {
+      after: components["schemas"]["ImportTotals"] | null;
+      batch?: string | null;
+      before: components["schemas"]["ImportTotals"];
+      committed: boolean;
+      count: number;
+      journal?: components["schemas"]["TradeJournal"] | null;
+      lines: components["schemas"]["ImportLine"][];
+      problem: string;
+      receipt: string;
+    };
+    JournalPlan: {
+      book?: components["schemas"]["PlanVersion"] | null;
+      bound_to?: string | null;
+      goal: string;
+      high: number | null;
+      id: string;
+      low: number | null;
+      mode?: string | null;
+      name: string;
+      planned_pct?: number | null;
+      quote?: components["schemas"]["PlanQuote"] | null;
+      recorded_at?: string | null;
+      saved_at?: string | null;
+      selection?: Record<string, unknown> | null;
+      shared_entries?: components["schemas"]["EntryReference"][] | null;
+      source: string;
+      status: string;
+      stop: number | null;
+      symbol: string;
+      target: number | null;
+      version: string;
     };
     Judgment: {
       citations: number[];
@@ -1210,6 +1677,21 @@ export interface components {
       source_url?: string;
       title?: string;
       trade_date?: string | null;
+    };
+    LayoutVersion: {
+      action: string;
+      device: string;
+      label: string;
+      layout: components["schemas"]["DomesticLayout"] | components["schemas"]["OverseasLayout"];
+      market: string;
+      profile_id: string;
+      revision: number;
+      saved: string;
+    };
+    LeaderChange: {
+      change: string;
+      name: string;
+      symbol: string;
     };
     LlmConfigUpdateRequest: {
       api_key?: string | null;
@@ -1255,6 +1737,25 @@ export interface components {
       turnover?: number | null;
       up?: number | null;
     };
+    MarketStudyItem: {
+      archived: boolean;
+      observation: components["schemas"]["StudyObservation"];
+      original: components["schemas"]["StudyOrigin"];
+      revision: number;
+      saved: string;
+      study_id: string;
+      trail: components["schemas"]["StudyAction"][];
+    };
+    MarketStudyPage: {
+      as_of: string;
+      more: boolean;
+      offset: number;
+      rows: components["schemas"]["MarketStudyItem"][];
+    };
+    MarketStudyReceipt: {
+      revision: number;
+      study_id: string;
+    };
     MarketStyle: {
       day: string;
       days: string[];
@@ -1288,6 +1789,44 @@ export interface components {
       symbol?: string | null;
       title: string;
     };
+    MaterialBar: {
+      amount_yi: number | null;
+      close: number | null;
+      high: number | null;
+      low: number | null;
+      open: number | null;
+    };
+    MaterialChart: {
+      bars: (components["schemas"]["MaterialBar"] | null)[];
+      dates: string[];
+    };
+    MaterialDetail: {
+      archived: boolean;
+      body: string;
+      chart: components["schemas"]["MaterialChart"] | null;
+      digest: string;
+      key: string;
+      kind: string;
+      preview: string;
+      recorded_at: string;
+      revision: number;
+      source: string;
+      source_id: string;
+      symbol: string | null;
+      title: string;
+    };
+    MaterialSummary: {
+      archived: boolean;
+      digest: string;
+      key: string;
+      kind: string;
+      preview: string;
+      recorded_at: string;
+      revision: number;
+      source: string;
+      symbol: string | null;
+      title: string;
+    };
     MemberCycles: {
       as_of: string;
       test_accounts: number;
@@ -1311,6 +1850,17 @@ export interface components {
       source?: string;
       to_plan: string;
     };
+    MemoryEntry: {
+      category: string;
+      confirmed_at: string | null;
+      content: string;
+      enabled: boolean;
+      evidence_kind: string;
+      key: string;
+      recorded_at: string;
+      revision: number;
+      symbol: string | null;
+    };
     MemoryStatusRequest: {
       is_active?: boolean | null;
       weight?: number | null;
@@ -1318,6 +1868,29 @@ export interface components {
     MethodChoice: {
       key: string;
       version: string;
+    };
+    MethodDetail: {
+      active: boolean;
+      digest: string;
+      key: string;
+      recorded_at: string;
+      result: components["schemas"]["StudyResult"];
+      revision: number;
+      source: components["schemas"]["Ref"];
+      study: components["schemas"]["Study"];
+      summary: components["schemas"]["StudySummary"];
+      title: string;
+    };
+    MethodSummary: {
+      active: boolean;
+      digest: string;
+      key: string;
+      recorded_at: string;
+      revision: number;
+      source: components["schemas"]["Ref"];
+      study: components["schemas"]["Study"];
+      summary: components["schemas"]["StudySummary"];
+      title: string;
     };
     MissionRunRequest: {
       include_personal_clips?: boolean;
@@ -1343,6 +1916,57 @@ export interface components {
       market: "CN_A" | "US";
       portfolio: string;
     };
+    NewDisciplineAlert: {
+      book_id?: string | null;
+      desktop: boolean;
+      event_id: string;
+      interrupt: boolean;
+      message: string;
+      name: string;
+      observed_at: string;
+      priority: number;
+      rule_type: string;
+      sound: boolean;
+      source: string;
+      subject: string;
+      symbol: string;
+      threshold?: number | null;
+    };
+    NightHolding: {
+      book_id: string;
+      expiry: string | null;
+      occ: string;
+      outside: boolean;
+      pending: boolean;
+      side: string;
+      symbol: string;
+    };
+    NightWatch: {
+      additional?: number | null;
+      as_of: string;
+      changed: boolean;
+      close: string | null;
+      current_count: number;
+      days?: number | null;
+      dst: boolean;
+      expected: number;
+      holdings: components["schemas"]["NightHolding"][];
+      intervals: number[][];
+      legacy?: boolean | null;
+      limited: boolean;
+      minutes?: number | null;
+      open: string | null;
+      rules: components["schemas"]["CheckedRule"][];
+      scope: string;
+      session: string;
+      trading: boolean;
+      unconfirmed_calendar?: boolean | null;
+    };
+    NoteCheckAttempt: {
+      as_of: string | null;
+      checked_at: string;
+      issue: string | null;
+    };
     NoteDraft: {
       counter?: string;
       deadline?: string | null;
@@ -1353,6 +1977,24 @@ export interface components {
       symbol: string;
       thesis: string;
       title: string;
+    };
+    NoteShare: {
+      summary: string | null;
+      title: string | null;
+    };
+    NoteTracking: {
+      active: boolean;
+      as_of: string | null;
+      evidence: string;
+      status: string | null;
+    };
+    NoteVersion: {
+      draft: components["schemas"]["NoteDraft"];
+      reason: string;
+      recorded_at: string;
+      revision: number;
+      sources: components["schemas"]["ResearchEvent"][];
+      state: string;
     };
     Notes: {
       add?: string[];
@@ -1451,6 +2093,11 @@ export interface components {
       strike: number;
       underlying: string;
     };
+    OvernightDiscoveries: {
+      end: string | null;
+      items: components["schemas"]["DiscoveryItem"][];
+      start: string | null;
+    };
     OverseasLayout: {
       density: "standard" | "compact" | "relaxed";
       fontLevel: "small" | "normal" | "large";
@@ -1471,6 +2118,10 @@ export interface components {
       premium_pct: number;
       put_mid: number;
       strike: number;
+    };
+    PairWatchlist: {
+      groups: string[];
+      items: components["schemas"]["WatchedStock"][];
     };
     PanoramicTrackGenerateRequest: {
       catalyst_note?: string;
@@ -1506,6 +2157,11 @@ export interface components {
       confirmed: boolean;
       version: string;
     };
+    PhaseDecision: {
+      confirmed: components["schemas"]["SectorCondition"][];
+      early: components["schemas"]["SectorCondition"][];
+      version: string;
+    };
     PickActionRequest: {
       action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "CONFIRM_PENDING" | "DISMISS" | "RESTORE";
       group_name?: string;
@@ -1516,6 +2172,21 @@ export interface components {
       kind: "picks";
       remove?: string[];
     };
+    PlanChallenge: {
+      at: string;
+      checks: string[];
+      counter: string[];
+      day: string | null;
+      failures: string[];
+      gaps: string[];
+    };
+    PlanCheck: {
+      alert?: Record<string, unknown> | null;
+      checked_at: string;
+      memo: string;
+      quote: components["schemas"]["PlanQuote"] | null;
+      results: string[];
+    };
     PlanEntry: {
       id: string;
       version: string;
@@ -1525,6 +2196,14 @@ export interface components {
       field: "stop" | "low" | "high" | "target";
       plan_id: string;
       plan_version: string;
+    };
+    PlanQuote: {
+      day: string;
+      price: number;
+    };
+    PlanReceipt: {
+      plan_id: string;
+      revision: number;
     };
     PlanReport: {
       caution: string;
@@ -1567,6 +2246,81 @@ export interface components {
       name?: string | null;
       quotas?: Record<string, number> | null;
       tier_rank?: number | null;
+    };
+    PlanVersion: {
+      action: string;
+      challenge?: components["schemas"]["PlanChallenge"] | null;
+      checked_scenario?: number | null;
+      checks: Record<string, components["schemas"]["PlanCheck"]>;
+      entries?: components["schemas"]["EntryReference"][] | null;
+      generation: number;
+      name: string;
+      note: Record<string, unknown> | null;
+      origin: Record<string, unknown> | null;
+      plan_id: string;
+      preparation?: Record<string, unknown> | null;
+      recorded_at: string;
+      report?: Record<string, unknown> | null;
+      revision: number;
+      terms: components["schemas"]["PlanTerms"];
+      terms_at?: string | null;
+      version: string;
+    };
+    Portfolio: {
+      account_name: string;
+      book_id: string;
+      currency: string;
+      equity: string | null;
+      equity_day: string | null;
+      kind?: string | null;
+      market: string;
+      portfolio: string;
+    };
+    PortfolioBalance: {
+      account_name: string;
+      active: boolean;
+      book_id: string;
+      cash_income?: number | null;
+      closing_count: number;
+      cost: number;
+      currency: string;
+      equity: string | null;
+      equity_day: string | null;
+      fees_missing: number;
+      items: components["schemas"]["PortfolioItem"][];
+      kind?: string | null;
+      marked_count: number;
+      market: string;
+      open_count: number;
+      portfolio: string;
+      realized: number;
+      unrealized: number | null;
+    };
+    PortfolioCatalog: {
+      books: components["schemas"]["Portfolio"][];
+      exchange: components["schemas"]["ExchangeQuote"] | null;
+      revision: number;
+    };
+    PortfolioItem: {
+      as_of: string | null;
+      cost: number;
+      cost_pct: number | null;
+      delayed?: boolean | null;
+      equity_pct: number | null;
+      factor_day?: string | null;
+      gap: string | null;
+      industry: string | null;
+      market_value: number | null;
+      name: string;
+      pending?: boolean | null;
+      symbol: string;
+    };
+    PortfolioSummary: {
+      books: components["schemas"]["PortfolioBalance"][];
+      converted: components["schemas"]["ConvertedBalance"] | null;
+      currencies: components["schemas"]["CurrencyBalance"][];
+      exchange: components["schemas"]["ExchangeQuote"] | null;
+      revision: number;
     };
     PositionSlot: {
       dist_to_stop_pct?: number | null;
@@ -1653,6 +2407,59 @@ export interface components {
       symbol: string;
       version?: string | null;
     };
+    PricePairResult: {
+      created: number;
+      rules: components["schemas"]["PriceRule"][];
+      watchlist: components["schemas"]["PairWatchlist"] | null;
+    };
+    PriceRule: {
+      dist_pct: number | null;
+      enabled: boolean;
+      last_triggered_at: string | null;
+      live_pct: number | null;
+      live_price: number | null;
+      live_vol: number | null;
+      name: string;
+      note: string;
+      over_limit_paused: boolean;
+      plan_link: components["schemas"]["RulePlan"] | null;
+      plan_stale: boolean;
+      quote_day: string | null;
+      rule_id: string;
+      rule_label: string;
+      rule_type: string;
+      symbol: string;
+      synced_at: string | null;
+      threshold: number;
+    };
+    PriorClose: {
+      close: number | null;
+      day: string;
+    };
+    PrivateNote: {
+      counter: string;
+      created_at: string;
+      current_name: string | null;
+      deadline: string | null;
+      evidence: string;
+      history_count: number;
+      horizon: string;
+      id: string;
+      last_attempt: components["schemas"]["NoteCheckAttempt"] | null;
+      opposing: string;
+      references: string[];
+      revision: number;
+      share_id: string | null;
+      share_members: string[];
+      shared: components["schemas"]["NoteShare"] | null;
+      sources: components["schemas"]["ResearchEvent"][];
+      state: string;
+      symbol: string;
+      thesis: string;
+      title: string;
+      tracking: components["schemas"]["NoteTracking"] | null;
+      updated_at: string;
+    };
     Probe: {
       evidence: number[];
       expected: "yes" | "no" | "unknown";
@@ -1671,6 +2478,12 @@ export interface components {
       market: "CN_A" | "US";
       profile_id: string;
       revision: number;
+    };
+    ProjectedHolding: {
+      cash_income: number;
+      cost: number;
+      quantity: number;
+      realized: number;
     };
     Proposal: {
       confirmed: true;
@@ -1803,6 +2616,11 @@ export interface components {
       exclusions?: string[];
       revision: number;
     };
+    RankingPreference: {
+      enabled: boolean;
+      exclusions: string[];
+      revision: number;
+    };
     RecapFact: {
       at: string;
       label: string;
@@ -1826,6 +2644,14 @@ export interface components {
       updated_at: string;
       version: string;
     };
+    RecentJob: {
+      at: string;
+      finished: number;
+      key: string;
+      question: string;
+      status: string;
+      symbols: string[];
+    };
     Reconciliation: {
       account: "actual" | "paper";
       action: "preview" | "commit";
@@ -1844,6 +2670,20 @@ export interface components {
       invite_code?: string | null;
       password: string;
       username: string;
+    };
+    RelatedSector: {
+      code: string;
+      covered: number;
+      date: string | null;
+      examples: string[];
+      inference: string;
+      level: string;
+      mentions: components["schemas"]["SectorMention"][];
+      name: string;
+      overlap: number;
+      path: components["schemas"]["SectorPath"] | null;
+      source: string;
+      total: number;
     };
     Relation: {
       cik: string;
@@ -1889,6 +2729,150 @@ export interface components {
       source_url: string;
       window: components["schemas"]["Window"];
     };
+    ReportEvidence: {
+      day: string | null;
+      event_count: number;
+      events: Record<string, unknown>[];
+      from_news: string;
+      hits: string[];
+      issues: string[];
+      market: Record<string, unknown>;
+      materials: components["schemas"]["ReportMaterial"][];
+      memories: components["schemas"]["MemoryEntry"][];
+      method: components["schemas"]["MethodSummary"] | null;
+      peers: Record<string, unknown>[];
+      quotes: Record<string, unknown>[];
+      start: string | null;
+      symbols: string[];
+      until: string;
+    };
+    ReportInference: {
+      citations: number[];
+      conclusion: string;
+      counter: string[];
+      missing: string[];
+      reasons: string[];
+      sources: components["schemas"]["ReportSource"][];
+    };
+    ReportMaterial: {
+      digest: string;
+      excerpt: string;
+      key: string;
+      recorded_at: string;
+      revision: number;
+      source: string;
+      symbol: string | null;
+      title: string;
+      truncated: boolean;
+    };
+    ReportSource: {
+      index: number;
+      source: string;
+      text: string;
+      when: string | null;
+    };
+    ResearchAction: {
+      action: string;
+      at: string;
+      cost: number;
+      finished: number;
+      issue: string | null;
+      proposal?: components["schemas"]["Task"] | null;
+      revision: number;
+      scheduled_at: string;
+      spent: number;
+      status: string;
+    };
+    ResearchAnalysis: {
+      comparisons: components["schemas"]["SignalComparison"][];
+      counter: string[];
+      coverage: number;
+      frame: string;
+      gaps: string[];
+      questions: string[];
+      roles: components["schemas"]["RoleAnalysis"][];
+      summary: string;
+    };
+    ResearchBill: {
+      created_at: string;
+      issue: string | null;
+      provider: string;
+      reserved: number;
+      settled: number;
+      status: string;
+      updated_at: string;
+    };
+    ResearchEstimate: {
+      cost: number;
+      covered: number;
+      cutoff: string;
+      day: string | null;
+      day_reset: string | null;
+      depth: string;
+      events: number;
+      first_at: string | null;
+      from_day: string | null;
+      hour_reset: string | null;
+      issue: string | null;
+      issues: string[];
+      materials: components["schemas"]["EstimateExcerpt"][];
+      maximum: number;
+      memories: string[];
+      method: string | null;
+      priority: number;
+      provider: string;
+      remaining: number | null;
+      reuse: components["schemas"]["ReusableReport"] | null;
+      roles: string[];
+      symbols: components["schemas"]["EstimateSymbol"][];
+      ticket: string;
+    };
+    ResearchEvent: {
+      day: string | null;
+      first_seen: string;
+      id: string;
+      kind: string;
+      origin: string;
+      released_at: string | null;
+      source: string;
+      symbol: string;
+      title: string;
+      url: string | null;
+    };
+    ResearchJob: {
+      cost: number;
+      created_at: string;
+      expires_at: string;
+      finished: number;
+      issue: string | null;
+      key: string;
+      proposal: components["schemas"]["Task"];
+      revision: number;
+      scheduled_at: string;
+      spent: number;
+      status: string;
+      updated_at: string;
+    };
+    ResearchJobDetail: {
+      actions: components["schemas"]["ResearchAction"][];
+      bills: components["schemas"]["ResearchBill"][];
+      cost: number;
+      created_at: string;
+      expires_at: string;
+      finished: number;
+      issue: string | null;
+      key: string;
+      proposal: components["schemas"]["Task"];
+      revision: number;
+      scheduled_at: string;
+      spent: number;
+      status: string;
+      updated_at: string;
+    };
+    ResearchNotebook: {
+      notes: components["schemas"]["PrivateNote"][];
+      shared: components["schemas"]["SharedNote"][];
+    };
     ResearchPoolAddRequest: {
       planned_pct?: number | null;
       selection?: components["schemas"]["SelectionRef"] | null;
@@ -1903,6 +2887,20 @@ export interface components {
       exit_reason?: string;
       mount_defense_alert?: boolean;
       version?: string | null;
+    };
+    ResearchReport: {
+      analysis: components["schemas"]["ResearchAnalysis"];
+      captured_at: string;
+      cost: number;
+      depth: string;
+      digest: string;
+      evidence: components["schemas"]["ReportEvidence"];
+      key: string;
+      model: components["schemas"]["ReportInference"] | null;
+      provider: string;
+      recorded_at: string;
+      revision: number;
+      scope: components["schemas"]["Scope"];
     };
     ResearchStatement: {
       as_of: string;
@@ -1938,8 +2936,18 @@ export interface components {
       releases: components["schemas"]["Report"][];
       revised: components["schemas"]["RevisedQuarter"][];
     };
+    ReusableReport: {
+      at: string;
+      key: string;
+      revision: number;
+    };
     ReviewCase: {
       revision: number;
+    };
+    ReviewChart: {
+      curve_a_pct: number[];
+      curve_b_pct: number[];
+      labels: string[];
     };
     RevisedQuarter: {
       currency: string | null;
@@ -1958,6 +2966,9 @@ export interface components {
       revision: number;
       state: "new" | "supported" | "stronger" | "diverged" | "weaker" | "refuted" | "unresolved";
     };
+    RevisionReceipt: {
+      revision: number;
+    };
     RiskBookPayload: {
       revision?: number | null;
       slots?: components["schemas"]["PositionSlot"][];
@@ -1965,6 +2976,24 @@ export interface components {
       sop_regime?: string;
       sop_theme?: string;
       trade_logs?: components["schemas"]["TradeMirrorEntry"][];
+    };
+    RiskBookView: {
+      analytics: components["schemas"]["ArchiveAnalytics"];
+      revision: number;
+      slots: components["schemas"]["PositionSlot"][];
+      sop_picks: string[];
+      sop_regime: string;
+      sop_theme: string;
+      trade_logs: components["schemas"]["TradeMirrorEntry"][];
+      updated_at: string;
+      user_id: string;
+    };
+    RoleAnalysis: {
+      checks: string[];
+      facts: string[];
+      gaps: string[];
+      role: string;
+      title: string;
     };
     RollingDayPulse: {
       amt: string;
@@ -2011,11 +3040,30 @@ export interface components {
       order: string[];
       version: string;
     };
+    RulePlan: {
+      field: string;
+      plan_id: string;
+      plan_version: string;
+      scenario: string;
+    };
     RuleRetention: {
       market: "CN_A" | "US";
       rules: components["schemas"]["RunningRule"][];
       timeline: components["schemas"]["RuleAllowance"][];
       version: string;
+    };
+    RuleSnapshot: {
+      activation?: string | null;
+      confirmed_plan?: boolean | null;
+      key?: string | null;
+      name?: string | null;
+      plan?: boolean | null;
+      rule_id?: string | null;
+      rule_label?: string | null;
+      rule_type: string;
+      symbol: string;
+      threshold: number;
+      underlying_symbol?: string | null;
     };
     RunningRule: {
       expires: string | null;
@@ -2051,6 +3099,36 @@ export interface components {
       revision: number;
       share_origin?: boolean;
       terms: components["schemas"]["PlanTerms"];
+    };
+    SavedDiscovery: {
+      basis: string;
+      caution: string;
+      choice: string;
+      comment: string;
+      day: string;
+      direction?: number | null;
+      id: string;
+      kind: string;
+      matched: string[];
+      observation: components["schemas"]["DiscoveryReview"] | null;
+      published?: string | null;
+      receipt: string;
+      repeats?: number | null;
+      revision: number;
+      saved: string;
+      sector: string | null;
+      source: string;
+      symbols: string[];
+      title: string;
+      url?: string | null;
+    };
+    SavedStudy: {
+      archived: boolean;
+      experiment_id: string;
+      label: string;
+      revision: number;
+      saved: string;
+      study: components["schemas"]["Study"];
     };
     ScenarioBasis: {
       pool_id?: string | null;
@@ -2119,6 +3197,83 @@ export interface components {
       trader_name?: string | null;
       typical_wan?: number | null;
     };
+    SectorAudit: {
+      archived: boolean;
+      changes: components["schemas"]["LeaderChange"][];
+      connection_counts: Record<string, number>;
+      connection_total: number;
+      decision: components["schemas"]["PhaseDecision"];
+      digest: string;
+      events: components["schemas"]["SectorEvent"][];
+      examples: Record<string, string>;
+      level: string;
+      member_count: number;
+      phase: string;
+      prior_day: string | null;
+      prior_phase: string | null;
+      published_at: string | null;
+      rank_today: number;
+      related: components["schemas"]["RelatedSector"][];
+      resonance_score: number;
+      sector_code: string;
+      sector_name: string;
+      summary: components["schemas"]["DirectionSummary"];
+      trade_date: string;
+      trend_changes: components["schemas"]["LeaderChange"][];
+      trend_comparable: number;
+      trend_count: number;
+    };
+    SectorCase: {
+      level: string;
+      note: string;
+      outcome: string;
+      reason: string;
+      recorded_at: string;
+      revision: number;
+      sector_code: string;
+      snapshot: components["schemas"]["SectorAudit"];
+      trade_date: string;
+    };
+    SectorCaseReceipt: {
+      revision: number;
+    };
+    SectorCondition: {
+      actual: string;
+      condition: string;
+      state: string;
+    };
+    SectorConnectionPage: {
+      connection_counts: Record<string, number>;
+      connection_total: number;
+      events: components["schemas"]["SectorEvent"][];
+      examples: Record<string, string>;
+      has_more: boolean;
+      level: string;
+      offset: number;
+      related: components["schemas"]["RelatedSector"][];
+      sector_code: string;
+      trade_date: string;
+    };
+    SectorEvent: {
+      basis: string;
+      exact: boolean;
+      first_seen: string | null;
+      published: string | null;
+      source: string;
+      symbols: string[];
+      title: string;
+      url: string;
+    };
+    SectorMention: {
+      event: number;
+      symbols: string[];
+    };
+    SectorPath: {
+      child: string;
+      parent: string;
+      stage: string;
+      tier: string;
+    };
     SelectionRef: {
       compared?: string[];
       day: string;
@@ -2162,6 +3317,18 @@ export interface components {
       members?: string[];
       scope?: "circle" | "members";
     };
+    SharedNote: {
+      id: string;
+      mine: boolean;
+      shared_at: string;
+      summary: string | null;
+      title: string | null;
+    };
+    SharedSector: {
+      cost_pct: number | null;
+      name: string;
+      symbols: string[];
+    };
     SharedSummary: {
       direct: boolean;
       id: string;
@@ -2169,6 +3336,14 @@ export interface components {
       shared_at: string;
       summary: string;
       title: string;
+    };
+    SignalComparison: {
+      first: string;
+      name: string | null;
+      opposed: boolean;
+      second: string;
+      symbol: string;
+      topic: string;
     };
     SignalResult: {
       change_pct: number | null;
@@ -2217,6 +3392,10 @@ export interface components {
       reduced: boolean;
       version: string;
     };
+    SignupBenefit: {
+      days: number;
+      name: string;
+    };
     Slot: {
       basis?: components["schemas"]["ScenarioBasis"] | null;
       expected_locked_at: string | null;
@@ -2263,6 +3442,16 @@ export interface components {
       task: string | null;
       title: string;
       when: string;
+    };
+    StockObservation: {
+      action: string;
+      existing: boolean;
+      group_name?: string | null;
+      ok: boolean;
+      plan_status?: string | null;
+      planned_pct?: number | null;
+      retained?: boolean | null;
+      symbol: string;
     };
     StrategyEvolutionRunRequest: {
       days?: number;
@@ -2347,6 +3536,60 @@ export interface components {
       rank?: "pct" | "amount" | "price" | "volume_ratio" | "turnover" | "flow" | "change5" | "gap5" | "gap20";
       start: string;
     };
+    StudyAction: {
+      action: string;
+      data: Record<string, unknown>;
+      recorded_at: string;
+      revision: number;
+    };
+    StudyDay: {
+      covered: number;
+      day: string;
+      matched: number;
+      outcome: components["schemas"]["StudyStats"];
+      picks: components["schemas"]["StudyPick"][];
+      scanned: number;
+      sortable: number;
+    };
+    StudyDetail: {
+      archived: boolean;
+      experiment_id: string;
+      label: string;
+      result: components["schemas"]["StudyResult"];
+      revision: number;
+      saved: string;
+      study: components["schemas"]["Study"];
+    };
+    StudyObservation: {
+      cn: Record<string, unknown> | null;
+      us: Record<string, unknown> | null;
+    };
+    StudyOrigin: {
+      accession: string;
+      at: string;
+      caption: string;
+      cn: string;
+      direction: string;
+      filing?: Record<string, unknown> | null;
+      issuer: Record<string, unknown>;
+      kind: string;
+      name: string;
+      propagation: string;
+      relation: Record<string, unknown> | null;
+      risk: string;
+      thesis: string;
+      url: string;
+      us: string;
+    };
+    StudyPick: {
+      change: number | null;
+      name: string | null;
+      price: number;
+      status: string;
+      symbol: string;
+      until: string | null;
+      values: Record<string, number | null>;
+    };
     StudyPlan: {
       accession?: string;
       action: "record";
@@ -2363,12 +3606,35 @@ export interface components {
       url?: string;
       us: string;
     };
+    StudyResult: {
+      days: components["schemas"]["StudyDay"][];
+      digest: string;
+      missing_days: string[];
+      rule: string;
+      study: components["schemas"]["Study"];
+      summary: components["schemas"]["StudySummary"];
+    };
     StudyReview: {
       action: "review" | "archive" | "restore";
       note?: string;
       result?: "consistent" | "different" | "uncertain";
       revision: number;
       study_id: string;
+    };
+    StudyStats: {
+      average: number | null;
+      positive: number | null;
+      samples: number;
+      worst: number | null;
+    };
+    StudySummary: {
+      average: number | null;
+      days: number;
+      missing: number;
+      positive: number | null;
+      samples: number;
+      waiting: number;
+      worst: number | null;
     };
     StyleGroup: {
       above: number;
@@ -2430,6 +3696,23 @@ export interface components {
     TradeCaseRef: {
       review_seq: number;
       seq: number;
+    };
+    TradeJournal: {
+      account: string;
+      adjustments: components["schemas"]["InventoryAdjustment"][];
+      as_of: string | null;
+      book_id: string | null;
+      cash_income: number;
+      cost: number;
+      daily: Record<string, components["schemas"]["DayReview"]>;
+      discipline_check?: components["schemas"]["DisciplineCheck"] | components["schemas"]["DisciplineUnavailable"] | null;
+      fees_missing: number;
+      fills: components["schemas"]["JournalFill"][];
+      plans: components["schemas"]["JournalPlan"][];
+      positions: components["schemas"]["Holding"][];
+      realized: number;
+      revision: number;
+      unrealized: number | null;
     };
     TradeMirrorEntry: {
       entry_price: number;
@@ -2503,6 +3786,9 @@ export interface components {
       previous: number;
       quantity: number;
       symbol: string;
+    };
+    UpdateReceipt: {
+      affected: number;
     };
     Updates: {
       items: components["schemas"]["Notice"][];
@@ -2626,6 +3912,22 @@ export interface components {
       underlying: string;
       unknown_gamma?: number;
       zero_gamma_flip?: number | null;
+    };
+    UsJournal: {
+      book_id: string;
+      change?: Record<string, unknown> | null;
+      committed?: boolean | null;
+      cost: number;
+      currency: string;
+      gross_exposure: number | null;
+      groups: components["schemas"]["ExecutionGroup"][];
+      marked_count: number;
+      open_count: number;
+      realized: number;
+      receipt?: string | null;
+      revision: number;
+      settlement_count: number;
+      unrealized: number | null;
     };
     UsLabAggregateGreeks: {
       net_delta?: number;
@@ -2932,6 +4234,26 @@ export interface components {
     VersionActionRequest: {
       review_key?: string | null;
     };
+    WatchCoverage: {
+      additional?: number | null;
+      days?: number | null;
+      expected: number;
+      intervals: number[][];
+      legacy?: boolean | null;
+      limited: boolean;
+      minutes?: number | null;
+      rules: components["schemas"]["CheckedRule"][];
+      scope?: string | null;
+      unconfirmed_calendar?: boolean | null;
+    };
+    WatchedStock: {
+      chg?: number | null;
+      code: string;
+      group_name: string;
+      name: string;
+      price?: number | null;
+      symbol: string;
+    };
     WatchlistAddRequest: {
       group_name?: string;
       symbol: string;
@@ -2969,6 +4291,17 @@ export interface components {
       reaction_day: string;
       session: "before" | "during" | "after" | "closed";
       settled: boolean;
+    };
+    WorkspaceExport: {
+      count: number;
+      data: Record<string, Record<string, Record<string, unknown>[]>>;
+      generated_at: string;
+      version: number;
+    };
+    WorkspaceInventory: {
+      items: components["schemas"]["InventoryItem"][];
+      key: string;
+      label: string;
     };
     app__domains__research__library__Archive: {
       archive: boolean;
@@ -3495,7 +4828,7 @@ export interface paths {
   "/api/v1/auth/signup-benefit": {
     get: {
       requestBody: never;
-      response: Record<string, number | string>;
+      response: components["schemas"]["SignupBenefit"];
     };
   };
   "/api/v1/deduction/auction-judge": {
@@ -3775,13 +5108,13 @@ export interface paths {
   "/api/v1/monitor/absences": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["AbsencePage"];
     };
   };
   "/api/v1/monitor/absences/{revision}": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["AbsenceDetail"];
     };
   };
   "/api/v1/monitor/discipline": {
@@ -3791,41 +5124,41 @@ export interface paths {
     };
     post: {
       requestBody: components["schemas"]["CheckDiscipline"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["DisciplineCheck"];
     };
   };
   "/api/v1/monitor/discoveries": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["DiscoveryFeed"];
     };
     post: {
       requestBody: components["schemas"]["DiscoveryChoice"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["DiscoveryReceipt"];
     };
   };
   "/api/v1/monitor/inbox": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["AlertInbox"];
     };
   };
   "/api/v1/monitor/inbox/actions": {
     post: {
       requestBody: components["schemas"]["AlertAction"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["AlertReceipt"];
     };
   };
   "/api/v1/monitor/preferences": {
     post: {
       requestBody: components["schemas"]["PreferenceChange"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["AlertPolicy"];
     };
   };
   "/api/v1/monitor/price-pair": {
     post: {
       requestBody: components["schemas"]["PricePair"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["PricePairResult"];
     };
   };
   "/api/v1/monitor/retention": {
@@ -3861,13 +5194,13 @@ export interface paths {
   "/api/v1/monitor/rules/{rule_id}/price": {
     put: {
       requestBody: components["schemas"]["MoveRuleRequest"];
-      response: Record<string, unknown>[];
+      response: components["schemas"]["PriceRule"][];
     };
   };
   "/api/v1/monitor/us-night": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["NightWatch"];
     };
   };
   "/api/v1/overview/rolling20d": {
@@ -4109,17 +5442,17 @@ export interface paths {
   "/api/v1/strategy/lab/ranking": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["RankingPreference"];
     };
     put: {
       requestBody: components["schemas"]["Ranking"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["RankingPreference"];
     };
   };
   "/api/v1/strategy/lab/run": {
     post: {
       requestBody: components["schemas"]["Study"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["StudyResult"];
     };
   };
   "/api/v1/strategy/lab/signals": {
@@ -4131,17 +5464,17 @@ export interface paths {
   "/api/v1/strategy/lab/studies": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["SavedStudy"][];
     };
     post: {
       requestBody: components["schemas"]["Save"] | components["schemas"]["app__domains__strategy__notebook__Archive"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["SavedStudy"];
     };
   };
   "/api/v1/strategy/lab/studies/{key}": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["StudyDetail"];
     };
   };
   "/api/v1/strategy/performance": {
@@ -4207,13 +5540,13 @@ export interface paths {
   "/api/v1/themes/connections": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["SectorConnectionPage"];
     };
   };
   "/api/v1/themes/decision": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["SectorAudit"];
     };
   };
   "/api/v1/themes/mainlines/compare": {
@@ -4279,7 +5612,7 @@ export interface paths {
   "/api/v1/trading-agent/hidden-picks": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["HiddenPick"][];
     };
   };
   "/api/v1/trading-agent/ledger": {
@@ -4309,7 +5642,7 @@ export interface paths {
   "/api/v1/trading-agent/observe": {
     post: {
       requestBody: components["schemas"]["ObserveStockRequest"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["StockObservation"];
     };
   };
   "/api/v1/trading-agent/picks/{pick_id}/action": {
@@ -4331,7 +5664,7 @@ export interface paths {
   "/api/v1/trading-agent/profile/history": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["AdvisorProfileRevision"][];
     };
   };
   "/api/v1/trading-agent/proposals": {
@@ -4533,37 +5866,37 @@ export interface paths {
   "/api/v1/user/capital": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["PortfolioCatalog"];
     };
     post: {
       requestBody: components["schemas"]["BookChange"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["PortfolioCatalog"];
     };
   };
   "/api/v1/user/capital/summary": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["PortfolioSummary"];
     };
   };
   "/api/v1/user/market-studies": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["MarketStudyPage"];
     };
     post: {
       requestBody: components["schemas"]["StudyPlan"] | components["schemas"]["StudyReview"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["MarketStudyReceipt"];
     };
   };
   "/api/v1/user/plans": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["JournalPlan"][];
     };
     post: {
       requestBody: components["schemas"]["ChangePlan"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["PlanReceipt"];
     };
   };
   "/api/v1/user/plans/auction": {
@@ -4587,17 +5920,17 @@ export interface paths {
   "/api/v1/user/plans/{plan_id}/versions": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["PlanVersion"][];
     };
   };
   "/api/v1/user/research-notes": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["ResearchNotebook"];
     };
     post: {
       requestBody: components["schemas"]["NoteDraft"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["ResearchNotebook"];
     };
   };
   "/api/v1/user/research-notes/decisions": {
@@ -4609,7 +5942,7 @@ export interface paths {
   "/api/v1/user/research-notes/events": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["EventTimeline"];
     };
   };
   "/api/v1/user/research-notes/preferences": {
@@ -4643,7 +5976,7 @@ export interface paths {
   "/api/v1/user/research-notes/updates/read": {
     post: {
       requestBody: components["schemas"]["Receipt"];
-      response: Record<string, number>;
+      response: components["schemas"]["UpdateReceipt"];
     };
   };
   "/api/v1/user/research-notes/{note_id}/checks": {
@@ -4655,131 +5988,131 @@ export interface paths {
   "/api/v1/user/research-notes/{note_id}/share": {
     post: {
       requestBody: components["schemas"]["ShareRequest"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["ResearchNotebook"];
     };
   };
   "/api/v1/user/research-notes/{note_id}/track": {
     post: {
       requestBody: components["schemas"]["TrackRequest"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["ResearchNotebook"];
     };
   };
   "/api/v1/user/research-notes/{note_id}/versions": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["NoteVersion"][];
     };
     post: {
       requestBody: components["schemas"]["Revision"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["ResearchNotebook"];
     };
   };
   "/api/v1/user/research/jobs": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["ResearchJob"][];
     };
     post: {
       requestBody: components["schemas"]["Submit"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["ResearchJob"];
     };
   };
   "/api/v1/user/research/jobs/challenge": {
     post: {
       requestBody: components["schemas"]["PlanTerms"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["PlanChallenge"];
     };
   };
   "/api/v1/user/research/jobs/control": {
     post: {
       requestBody: components["schemas"]["Control"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["ResearchJob"];
     };
   };
   "/api/v1/user/research/jobs/estimate": {
     post: {
       requestBody: components["schemas"]["Task"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["ResearchEstimate"];
     };
   };
   "/api/v1/user/research/jobs/recent": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["RecentJob"][];
     };
   };
   "/api/v1/user/research/jobs/{key}": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["ResearchJobDetail"];
     };
   };
   "/api/v1/user/research/jobs/{key}/reports": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["ResearchReport"];
     };
   };
   "/api/v1/user/research/materials": {
     post: {
       requestBody: components["schemas"]["Material"] | components["schemas"]["app__domains__research__library__Archive"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["MaterialDetail"];
     };
   };
   "/api/v1/user/research/materials/{key}": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["MaterialDetail"];
     };
   };
   "/api/v1/user/research/materials/{key}/versions": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["MaterialSummary"][];
     };
   };
   "/api/v1/user/research/memory": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["MemoryEntry"][];
     };
     post: {
       requestBody: components["schemas"]["Statement"] | components["schemas"]["Action"];
-      response: Record<string, unknown>[];
+      response: components["schemas"]["MemoryEntry"][];
     };
   };
   "/api/v1/user/research/methods": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["MethodSummary"][];
     };
     post: {
       requestBody: components["schemas"]["Adopt"] | components["schemas"]["Disable"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["MethodSummary"];
     };
   };
   "/api/v1/user/research/methods/check": {
     post: {
       requestBody: components["schemas"]["Proposal"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["StudyResult"];
     };
   };
   "/api/v1/user/research/methods/{key}": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["MethodDetail"];
     };
   };
   "/api/v1/user/research/search": {
     post: {
       requestBody: components["schemas"]["Search"];
-      response: Record<string, unknown>[];
+      response: components["schemas"]["MaterialSummary"][];
     };
   };
   "/api/v1/user/research/sources": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["ImportSource"][];
     };
   };
   "/api/v1/user/risk-book": {
@@ -4789,7 +6122,7 @@ export interface paths {
     };
     patch: {
       requestBody: components["schemas"]["Picks"] | components["schemas"]["Notes"] | components["schemas"]["Slot"] | components["schemas"]["AddRecord"] | components["schemas"]["RemoveRecord"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["RiskBookView"];
     };
     put: {
       requestBody: components["schemas"]["RiskBookPayload"];
@@ -4805,23 +6138,23 @@ export interface paths {
   "/api/v1/user/trades": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["TradeJournal"];
     };
     post: {
       requestBody: components["schemas"]["ChangeRequest"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["TradeJournal"];
     };
   };
   "/api/v1/user/trades/import": {
     post: {
       requestBody: components["schemas"]["ImportRequest"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["JournalImport"];
     };
   };
   "/api/v1/user/trades/overlap": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["HoldingOverlap"];
     };
   };
   "/api/v1/user/trades/recap": {
@@ -4833,13 +6166,13 @@ export interface paths {
   "/api/v1/user/trades/reconcile": {
     post: {
       requestBody: components["schemas"]["Reconciliation"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["InventoryReconciliation"];
     };
   };
   "/api/v1/user/trades/{seq}/comparison": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["ExecutionComparison"];
     };
   };
   "/api/v1/user/trades/{seq}/trail": {
@@ -4851,43 +6184,43 @@ export interface paths {
   "/api/v1/user/us-trades": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["UsJournal"];
     };
     post: {
       requestBody: components["schemas"]["JournalChange"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["UsJournal"];
     };
   };
   "/api/v1/user/workspace/export": {
     post: {
       requestBody: components["schemas"]["ExportSelection"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["WorkspaceExport"];
     };
   };
   "/api/v1/user/workspace/inventory": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["WorkspaceInventory"][];
     };
   };
   "/api/v1/user/workspace/layouts": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["LayoutVersion"][];
     };
     post: {
       requestBody: components["schemas"]["ProfileChange"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["RevisionReceipt"];
     };
   };
   "/api/v1/user/workspace/sector-cases": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>[];
+      response: components["schemas"]["SectorCase"][];
     };
     post: {
       requestBody: components["schemas"]["CaseEntry"];
-      response: Record<string, unknown>;
+      response: components["schemas"]["SectorCaseReceipt"];
     };
   };
   "/api/v1/watchlist": {
@@ -4908,6 +6241,9 @@ export interface paths {
   };
 }
 
+export type ApiAbsenceDetail = components["schemas"]["AbsenceDetail"];
+export type ApiAbsencePage = components["schemas"]["AbsencePage"];
+export type ApiAbsenceWindow = components["schemas"]["AbsenceWindow"];
 export type ApiAccountMembershipResponse = components["schemas"]["AccountMembershipResponse"];
 export type ApiAccountPasswordChangeRequest = components["schemas"]["AccountPasswordChangeRequest"];
 export type ApiAccountPasswordChangeResponse = components["schemas"]["AccountPasswordChangeResponse"];
@@ -4952,6 +6288,8 @@ export type ApiAdminUserSummary = components["schemas"]["AdminUserSummary"];
 export type ApiAdminUsersListResponse = components["schemas"]["AdminUsersListResponse"];
 export type ApiAdopt = components["schemas"]["Adopt"];
 export type ApiAdvisorChatRequest = components["schemas"]["AdvisorChatRequest"];
+export type ApiAdvisorPreferences = components["schemas"]["AdvisorPreferences"];
+export type ApiAdvisorProfileRevision = components["schemas"]["AdvisorProfileRevision"];
 export type ApiAgentConfigResponse = components["schemas"]["AgentConfigResponse"];
 export type ApiAiDailyBudgetStatus = components["schemas"]["AiDailyBudgetStatus"];
 export type ApiAiMeteringPolicyResponse = components["schemas"]["AiMeteringPolicyResponse"];
@@ -4963,12 +6301,19 @@ export type ApiAiUsageRoleBreakdown = components["schemas"]["AiUsageRoleBreakdow
 export type ApiAiUsageTopUserItem = components["schemas"]["AiUsageTopUserItem"];
 export type ApiAlertAction = components["schemas"]["AlertAction"];
 export type ApiAlertAssessment = components["schemas"]["AlertAssessment"];
+export type ApiAlertInbox = components["schemas"]["AlertInbox"];
+export type ApiAlertItem = components["schemas"]["AlertItem"];
+export type ApiAlertPolicy = components["schemas"]["AlertPolicy"];
+export type ApiAlertReceipt = components["schemas"]["AlertReceipt"];
 export type ApiAlertSettings = components["schemas"]["AlertSettings"];
+export type ApiAlternativeClose = components["schemas"]["AlternativeClose"];
 export type ApiAnnouncementCreateRequest = components["schemas"]["AnnouncementCreateRequest"];
 export type ApiAnnouncementDeleteResponse = components["schemas"]["AnnouncementDeleteResponse"];
 export type ApiAnnouncementPublicItem = components["schemas"]["AnnouncementPublicItem"];
 export type ApiAnnouncementReadResponse = components["schemas"]["AnnouncementReadResponse"];
 export type ApiAnnouncementUpdateRequest = components["schemas"]["AnnouncementUpdateRequest"];
+export type ApiArchiveAnalytics = components["schemas"]["ArchiveAnalytics"];
+export type ApiArchiveStats = components["schemas"]["ArchiveStats"];
 export type ApiArchiveTerms = components["schemas"]["ArchiveTerms"];
 export type ApiAssessmentCatalog = components["schemas"]["AssessmentCatalog"];
 export type ApiAssessmentMethod = components["schemas"]["AssessmentMethod"];
@@ -4998,6 +6343,7 @@ export type ApiCheckDiscipline = components["schemas"]["CheckDiscipline"];
 export type ApiCheckHistory = components["schemas"]["CheckHistory"];
 export type ApiCheckResult = components["schemas"]["CheckResult"];
 export type ApiCheckTerms = components["schemas"]["CheckTerms"];
+export type ApiCheckedRule = components["schemas"]["CheckedRule"];
 export type ApiClipParseRequest = components["schemas"]["ClipParseRequest"];
 export type ApiCloseCheck = components["schemas"]["CloseCheck"];
 export type ApiClosing = components["schemas"]["Closing"];
@@ -5008,31 +6354,56 @@ export type ApiCommandReceipt = components["schemas"]["CommandReceipt"];
 export type ApiConnectTerms = components["schemas"]["ConnectTerms"];
 export type ApiControl = components["schemas"]["Control"];
 export type ApiConvertSlotToLogRequest = components["schemas"]["ConvertSlotToLogRequest"];
+export type ApiConvertedBalance = components["schemas"]["ConvertedBalance"];
 export type ApiCreateRuleRequest = components["schemas"]["CreateRuleRequest"];
 export type ApiCriterion = components["schemas"]["Criterion"];
+export type ApiCurrencyBalance = components["schemas"]["CurrencyBalance"];
+export type ApiCycleMark = components["schemas"]["CycleMark"];
+export type ApiCycleMarks = components["schemas"]["CycleMarks"];
 export type ApiCycleWeek = components["schemas"]["CycleWeek"];
 export type ApiDailyActivityPoint = components["schemas"]["DailyActivityPoint"];
 export type ApiDailyReaction = components["schemas"]["DailyReaction"];
 export type ApiDailyRecap = components["schemas"]["DailyRecap"];
+export type ApiDayReview = components["schemas"]["DayReview"];
 export type ApiDecisionLog = components["schemas"]["DecisionLog"];
 export type ApiDecisionMark = components["schemas"]["DecisionMark"];
 export type ApiDiagnoseRequest = components["schemas"]["DiagnoseRequest"];
 export type ApiDiffusionDeepDiveRequest = components["schemas"]["DiffusionDeepDiveRequest"];
+export type ApiDirectionSummary = components["schemas"]["DirectionSummary"];
 export type ApiDisable = components["schemas"]["Disable"];
+export type ApiDisciplineCheck = components["schemas"]["DisciplineCheck"];
+export type ApiDisciplineFinding = components["schemas"]["DisciplineFinding"];
 export type ApiDisciplineNotice = components["schemas"]["DisciplineNotice"];
 export type ApiDisciplinePreview = components["schemas"]["DisciplinePreview"];
+export type ApiDisciplineUnavailable = components["schemas"]["DisciplineUnavailable"];
 export type ApiDisclosure = components["schemas"]["Disclosure"];
 export type ApiDiscoveryChoice = components["schemas"]["DiscoveryChoice"];
+export type ApiDiscoveryFeed = components["schemas"]["DiscoveryFeed"];
+export type ApiDiscoveryItem = components["schemas"]["DiscoveryItem"];
+export type ApiDiscoveryReceipt = components["schemas"]["DiscoveryReceipt"];
+export type ApiDiscoveryReview = components["schemas"]["DiscoveryReview"];
 export type ApiDocket = components["schemas"]["Docket"];
 export type ApiDomesticLayout = components["schemas"]["DomesticLayout"];
 export type ApiDossier = components["schemas"]["Dossier"];
+export type ApiEntryReference = components["schemas"]["EntryReference"];
 export type ApiEquity = components["schemas"]["Equity"];
+export type ApiEstimateExcerpt = components["schemas"]["EstimateExcerpt"];
+export type ApiEstimateSymbol = components["schemas"]["EstimateSymbol"];
+export type ApiEventTimeline = components["schemas"]["EventTimeline"];
 export type ApiExchange = components["schemas"]["Exchange"];
+export type ApiExchangeQuote = components["schemas"]["ExchangeQuote"];
+export type ApiExecutionAttribution = components["schemas"]["ExecutionAttribution"];
+export type ApiExecutionComparison = components["schemas"]["ExecutionComparison"];
+export type ApiExecutionExit = components["schemas"]["ExecutionExit"];
+export type ApiExecutionGroup = components["schemas"]["ExecutionGroup"];
+export type ApiExecutionLeg = components["schemas"]["ExecutionLeg"];
+export type ApiExecutionReview = components["schemas"]["ExecutionReview"];
 export type ApiExercise = components["schemas"]["Exercise"];
 export type ApiExit = components["schemas"]["Exit"];
 export type ApiExportSelection = components["schemas"]["ExportSelection"];
 export type ApiFiling = components["schemas"]["Filing"];
 export type ApiFill = components["schemas"]["Fill"];
+export type ApiFillDetails = components["schemas"]["FillDetails"];
 export type ApiFollowCreateRequest = components["schemas"]["FollowCreateRequest"];
 export type ApiFollowMarkReadRequest = components["schemas"]["FollowMarkReadRequest"];
 export type ApiForceLogoutRequest = components["schemas"]["ForceLogoutRequest"];
@@ -5041,16 +6412,31 @@ export type ApiForecast = components["schemas"]["Forecast"];
 export type ApiGroup = components["schemas"]["Group"];
 export type ApiHTTPValidationError = components["schemas"]["HTTPValidationError"];
 export type ApiHealthResponse = components["schemas"]["HealthResponse"];
+export type ApiHiddenPick = components["schemas"]["HiddenPick"];
+export type ApiHolding = components["schemas"]["Holding"];
+export type ApiHoldingNews = components["schemas"]["HoldingNews"];
+export type ApiHoldingOverlap = components["schemas"]["HoldingOverlap"];
+export type ApiImportLine = components["schemas"]["ImportLine"];
 export type ApiImportRequest = components["schemas"]["ImportRequest"];
+export type ApiImportSource = components["schemas"]["ImportSource"];
+export type ApiImportTotals = components["schemas"]["ImportTotals"];
 export type ApiIntelRefreshRequest = components["schemas"]["IntelRefreshRequest"];
+export type ApiInventoryAdjustment = components["schemas"]["InventoryAdjustment"];
+export type ApiInventoryItem = components["schemas"]["InventoryItem"];
+export type ApiInventoryReconciliation = components["schemas"]["InventoryReconciliation"];
 export type ApiIssuer = components["schemas"]["Issuer"];
 export type ApiIssuerArchive = components["schemas"]["IssuerArchive"];
 export type ApiJournalChange = components["schemas"]["JournalChange"];
+export type ApiJournalFill = components["schemas"]["JournalFill"];
+export type ApiJournalImport = components["schemas"]["JournalImport"];
+export type ApiJournalPlan = components["schemas"]["JournalPlan"];
 export type ApiJudgment = components["schemas"]["Judgment"];
 export type ApiKolAuthorCreateRequest = components["schemas"]["KolAuthorCreateRequest"];
 export type ApiKolAuthorUpdateRequest = components["schemas"]["KolAuthorUpdateRequest"];
 export type ApiKolBatchBadgesRequest = components["schemas"]["KolBatchBadgesRequest"];
 export type ApiKolPublicClipRequest = components["schemas"]["KolPublicClipRequest"];
+export type ApiLayoutVersion = components["schemas"]["LayoutVersion"];
+export type ApiLeaderChange = components["schemas"]["LeaderChange"];
 export type ApiLlmConfigUpdateRequest = components["schemas"]["LlmConfigUpdateRequest"];
 export type ApiLlmTierRoutePatch = components["schemas"]["LlmTierRoutePatch"];
 export type ApiLlmTierRouteRequest = components["schemas"]["LlmTierRouteRequest"];
@@ -5058,19 +6444,36 @@ export type ApiLoginRequest = components["schemas"]["LoginRequest"];
 export type ApiLogoutResponse = components["schemas"]["LogoutResponse"];
 export type ApiMappedFill = components["schemas"]["MappedFill"];
 export type ApiMarketClose = components["schemas"]["MarketClose"];
+export type ApiMarketStudyItem = components["schemas"]["MarketStudyItem"];
+export type ApiMarketStudyPage = components["schemas"]["MarketStudyPage"];
+export type ApiMarketStudyReceipt = components["schemas"]["MarketStudyReceipt"];
 export type ApiMarketStyle = components["schemas"]["MarketStyle"];
 export type ApiMarketStylePoint = components["schemas"]["MarketStylePoint"];
 export type ApiMaterial = components["schemas"]["Material"];
+export type ApiMaterialBar = components["schemas"]["MaterialBar"];
+export type ApiMaterialChart = components["schemas"]["MaterialChart"];
+export type ApiMaterialDetail = components["schemas"]["MaterialDetail"];
+export type ApiMaterialSummary = components["schemas"]["MaterialSummary"];
 export type ApiMemberCycles = components["schemas"]["MemberCycles"];
 export type ApiMembershipGrantRequest = components["schemas"]["MembershipGrantRequest"];
 export type ApiMembershipLedgerItem = components["schemas"]["MembershipLedgerItem"];
+export type ApiMemoryEntry = components["schemas"]["MemoryEntry"];
 export type ApiMemoryStatusRequest = components["schemas"]["MemoryStatusRequest"];
 export type ApiMethodChoice = components["schemas"]["MethodChoice"];
+export type ApiMethodDetail = components["schemas"]["MethodDetail"];
+export type ApiMethodSummary = components["schemas"]["MethodSummary"];
 export type ApiMissionRunRequest = components["schemas"]["MissionRunRequest"];
 export type ApiModelPriceSpec = components["schemas"]["ModelPriceSpec"];
 export type ApiMoveRuleRequest = components["schemas"]["MoveRuleRequest"];
 export type ApiNewBook = components["schemas"]["NewBook"];
+export type ApiNewDisciplineAlert = components["schemas"]["NewDisciplineAlert"];
+export type ApiNightHolding = components["schemas"]["NightHolding"];
+export type ApiNightWatch = components["schemas"]["NightWatch"];
+export type ApiNoteCheckAttempt = components["schemas"]["NoteCheckAttempt"];
 export type ApiNoteDraft = components["schemas"]["NoteDraft"];
+export type ApiNoteShare = components["schemas"]["NoteShare"];
+export type ApiNoteTracking = components["schemas"]["NoteTracking"];
+export type ApiNoteVersion = components["schemas"]["NoteVersion"];
 export type ApiNotes = components["schemas"]["Notes"];
 export type ApiNotice = components["schemas"]["Notice"];
 export type ApiObservation = components["schemas"]["Observation"];
@@ -5081,23 +6484,36 @@ export type ApiOpeningBalance = components["schemas"]["OpeningBalance"];
 export type ApiOpeningBook = components["schemas"]["OpeningBook"];
 export type ApiOptionStrategyDraft = components["schemas"]["OptionStrategyDraft"];
 export type ApiOptionStrategyLegDraft = components["schemas"]["OptionStrategyLegDraft"];
+export type ApiOvernightDiscoveries = components["schemas"]["OvernightDiscoveries"];
 export type ApiOverseasLayout = components["schemas"]["OverseasLayout"];
 export type ApiPair = components["schemas"]["Pair"];
+export type ApiPairWatchlist = components["schemas"]["PairWatchlist"];
 export type ApiPanoramicTrackGenerateRequest = components["schemas"]["PanoramicTrackGenerateRequest"];
 export type ApiPanoramicTrackSaveRequest = components["schemas"]["PanoramicTrackSaveRequest"];
 export type ApiPeerHistory = components["schemas"]["PeerHistory"];
 export type ApiPeerPoint = components["schemas"]["PeerPoint"];
 export type ApiPeerRow = components["schemas"]["PeerRow"];
 export type ApiPermission = components["schemas"]["Permission"];
+export type ApiPhaseDecision = components["schemas"]["PhaseDecision"];
 export type ApiPickActionRequest = components["schemas"]["PickActionRequest"];
 export type ApiPicks = components["schemas"]["Picks"];
+export type ApiPlanChallenge = components["schemas"]["PlanChallenge"];
+export type ApiPlanCheck = components["schemas"]["PlanCheck"];
 export type ApiPlanEntry = components["schemas"]["PlanEntry"];
 export type ApiPlanLink = components["schemas"]["PlanLink"];
+export type ApiPlanQuote = components["schemas"]["PlanQuote"];
+export type ApiPlanReceipt = components["schemas"]["PlanReceipt"];
 export type ApiPlanReport = components["schemas"]["PlanReport"];
 export type ApiPlanReportRef = components["schemas"]["PlanReportRef"];
 export type ApiPlanScenario = components["schemas"]["PlanScenario"];
 export type ApiPlanTerms = components["schemas"]["PlanTerms"];
 export type ApiPlanUpdateRequest = components["schemas"]["PlanUpdateRequest"];
+export type ApiPlanVersion = components["schemas"]["PlanVersion"];
+export type ApiPortfolio = components["schemas"]["Portfolio"];
+export type ApiPortfolioBalance = components["schemas"]["PortfolioBalance"];
+export type ApiPortfolioCatalog = components["schemas"]["PortfolioCatalog"];
+export type ApiPortfolioItem = components["schemas"]["PortfolioItem"];
+export type ApiPortfolioSummary = components["schemas"]["PortfolioSummary"];
 export type ApiPositionSlot = components["schemas"]["PositionSlot"];
 export type ApiPreferenceChange = components["schemas"]["PreferenceChange"];
 export type ApiPreferences = components["schemas"]["Preferences"];
@@ -5107,8 +6523,13 @@ export type ApiPreparationItem = components["schemas"]["PreparationItem"];
 export type ApiPreparationLink = components["schemas"]["PreparationLink"];
 export type ApiPreparationRef = components["schemas"]["PreparationRef"];
 export type ApiPricePair = components["schemas"]["PricePair"];
+export type ApiPricePairResult = components["schemas"]["PricePairResult"];
+export type ApiPriceRule = components["schemas"]["PriceRule"];
+export type ApiPriorClose = components["schemas"]["PriorClose"];
+export type ApiPrivateNote = components["schemas"]["PrivateNote"];
 export type ApiProbe = components["schemas"]["Probe"];
 export type ApiProfileChange = components["schemas"]["ProfileChange"];
+export type ApiProjectedHolding = components["schemas"]["ProjectedHolding"];
 export type ApiProposal = components["schemas"]["Proposal"];
 export type ApiProposalActionRequest = components["schemas"]["ProposalActionRequest"];
 export type ApiProposalResolveRequest = components["schemas"]["ProposalResolveRequest"];
@@ -5126,39 +6547,64 @@ export type ApiQuotaOverridesRequest = components["schemas"]["QuotaOverridesRequ
 export type ApiQuotaWindow = components["schemas"]["QuotaWindow"];
 export type ApiQuoteFields = components["schemas"]["QuoteFields"];
 export type ApiRanking = components["schemas"]["Ranking"];
+export type ApiRankingPreference = components["schemas"]["RankingPreference"];
 export type ApiRecapFact = components["schemas"]["RecapFact"];
 export type ApiReceipt = components["schemas"]["Receipt"];
 export type ApiRecentAssessment = components["schemas"]["RecentAssessment"];
+export type ApiRecentJob = components["schemas"]["RecentJob"];
 export type ApiReconciliation = components["schemas"]["Reconciliation"];
 export type ApiRef = components["schemas"]["Ref"];
 export type ApiRegisterRequest = components["schemas"]["RegisterRequest"];
+export type ApiRelatedSector = components["schemas"]["RelatedSector"];
 export type ApiRelation = components["schemas"]["Relation"];
 export type ApiRemoveRecord = components["schemas"]["RemoveRecord"];
 export type ApiReplayBar = components["schemas"]["ReplayBar"];
 export type ApiReplayStock = components["schemas"]["ReplayStock"];
 export type ApiReplayWindow = components["schemas"]["ReplayWindow"];
 export type ApiReport = components["schemas"]["Report"];
+export type ApiReportEvidence = components["schemas"]["ReportEvidence"];
+export type ApiReportInference = components["schemas"]["ReportInference"];
+export type ApiReportMaterial = components["schemas"]["ReportMaterial"];
+export type ApiReportSource = components["schemas"]["ReportSource"];
+export type ApiResearchAction = components["schemas"]["ResearchAction"];
+export type ApiResearchAnalysis = components["schemas"]["ResearchAnalysis"];
+export type ApiResearchBill = components["schemas"]["ResearchBill"];
+export type ApiResearchEstimate = components["schemas"]["ResearchEstimate"];
+export type ApiResearchEvent = components["schemas"]["ResearchEvent"];
+export type ApiResearchJob = components["schemas"]["ResearchJob"];
+export type ApiResearchJobDetail = components["schemas"]["ResearchJobDetail"];
+export type ApiResearchNotebook = components["schemas"]["ResearchNotebook"];
 export type ApiResearchPoolAddRequest = components["schemas"]["ResearchPoolAddRequest"];
 export type ApiResearchPoolTransitionRequest = components["schemas"]["ResearchPoolTransitionRequest"];
+export type ApiResearchReport = components["schemas"]["ResearchReport"];
 export type ApiResearchStatement = components["schemas"]["ResearchStatement"];
 export type ApiResetPasswordRequest = components["schemas"]["ResetPasswordRequest"];
 export type ApiResetPasswordResponse = components["schemas"]["ResetPasswordResponse"];
 export type ApiRestoreTerms = components["schemas"]["RestoreTerms"];
 export type ApiResults = components["schemas"]["Results"];
+export type ApiReusableReport = components["schemas"]["ReusableReport"];
 export type ApiReviewCase = components["schemas"]["ReviewCase"];
+export type ApiReviewChart = components["schemas"]["ReviewChart"];
 export type ApiRevisedQuarter = components["schemas"]["RevisedQuarter"];
 export type ApiRevision = components["schemas"]["Revision"];
+export type ApiRevisionReceipt = components["schemas"]["RevisionReceipt"];
 export type ApiRiskBookPayload = components["schemas"]["RiskBookPayload"];
+export type ApiRiskBookView = components["schemas"]["RiskBookView"];
+export type ApiRoleAnalysis = components["schemas"]["RoleAnalysis"];
 export type ApiRollingDayPulse = components["schemas"]["RollingDayPulse"];
 export type ApiRoundResult = components["schemas"]["RoundResult"];
 export type ApiRuleAllowance = components["schemas"]["RuleAllowance"];
 export type ApiRuleDifference = components["schemas"]["RuleDifference"];
 export type ApiRuleOrder = components["schemas"]["RuleOrder"];
+export type ApiRulePlan = components["schemas"]["RulePlan"];
 export type ApiRuleRetention = components["schemas"]["RuleRetention"];
+export type ApiRuleSnapshot = components["schemas"]["RuleSnapshot"];
 export type ApiRunningRule = components["schemas"]["RunningRule"];
 export type ApiSafetySimulateRequest = components["schemas"]["SafetySimulateRequest"];
 export type ApiSave = components["schemas"]["Save"];
 export type ApiSaveTerms = components["schemas"]["SaveTerms"];
+export type ApiSavedDiscovery = components["schemas"]["SavedDiscovery"];
+export type ApiSavedStudy = components["schemas"]["SavedStudy"];
 export type ApiScenarioBasis = components["schemas"]["ScenarioBasis"];
 export type ApiScheduledPlan = components["schemas"]["ScheduledPlan"];
 export type ApiScope = components["schemas"]["Scope"];
@@ -5166,6 +6612,14 @@ export type ApiSearch = components["schemas"]["Search"];
 export type ApiSearchResults = components["schemas"]["SearchResults"];
 export type ApiSeatAliasCreateRequest = components["schemas"]["SeatAliasCreateRequest"];
 export type ApiSeatAliasUpdateRequest = components["schemas"]["SeatAliasUpdateRequest"];
+export type ApiSectorAudit = components["schemas"]["SectorAudit"];
+export type ApiSectorCase = components["schemas"]["SectorCase"];
+export type ApiSectorCaseReceipt = components["schemas"]["SectorCaseReceipt"];
+export type ApiSectorCondition = components["schemas"]["SectorCondition"];
+export type ApiSectorConnectionPage = components["schemas"]["SectorConnectionPage"];
+export type ApiSectorEvent = components["schemas"]["SectorEvent"];
+export type ApiSectorMention = components["schemas"]["SectorMention"];
+export type ApiSectorPath = components["schemas"]["SectorPath"];
 export type ApiSelectionRef = components["schemas"]["SelectionRef"];
 export type ApiSentinelRequest = components["schemas"]["SentinelRequest"];
 export type ApiServiceAccess = components["schemas"]["ServiceAccess"];
@@ -5173,16 +6627,21 @@ export type ApiShareDraft = components["schemas"]["ShareDraft"];
 export type ApiShareHistory = components["schemas"]["ShareHistory"];
 export type ApiShareReceipt = components["schemas"]["ShareReceipt"];
 export type ApiShareRequest = components["schemas"]["ShareRequest"];
+export type ApiSharedNote = components["schemas"]["SharedNote"];
+export type ApiSharedSector = components["schemas"]["SharedSector"];
 export type ApiSharedSummary = components["schemas"]["SharedSummary"];
+export type ApiSignalComparison = components["schemas"]["SignalComparison"];
 export type ApiSignalResult = components["schemas"]["SignalResult"];
 export type ApiSignalReview = components["schemas"]["SignalReview"];
 export type ApiSignalSource = components["schemas"]["SignalSource"];
+export type ApiSignupBenefit = components["schemas"]["SignupBenefit"];
 export type ApiSlot = components["schemas"]["Slot"];
 export type ApiSnapshotImportRequest = components["schemas"]["SnapshotImportRequest"];
 export type ApiStart = components["schemas"]["Start"];
 export type ApiStartAssessment = components["schemas"]["StartAssessment"];
 export type ApiStatement = components["schemas"]["Statement"];
 export type ApiStatementEntry = components["schemas"]["StatementEntry"];
+export type ApiStockObservation = components["schemas"]["StockObservation"];
 export type ApiStrategyEvolutionRunRequest = components["schemas"]["StrategyEvolutionRunRequest"];
 export type ApiStrategyImpact = components["schemas"]["StrategyImpact"];
 export type ApiStressCandidate = components["schemas"]["StressCandidate"];
@@ -5193,8 +6652,17 @@ export type ApiStressRequest = components["schemas"]["StressRequest"];
 export type ApiStressResponse = components["schemas"]["StressResponse"];
 export type ApiStressResult = components["schemas"]["StressResult"];
 export type ApiStudy = components["schemas"]["Study"];
+export type ApiStudyAction = components["schemas"]["StudyAction"];
+export type ApiStudyDay = components["schemas"]["StudyDay"];
+export type ApiStudyDetail = components["schemas"]["StudyDetail"];
+export type ApiStudyObservation = components["schemas"]["StudyObservation"];
+export type ApiStudyOrigin = components["schemas"]["StudyOrigin"];
+export type ApiStudyPick = components["schemas"]["StudyPick"];
 export type ApiStudyPlan = components["schemas"]["StudyPlan"];
+export type ApiStudyResult = components["schemas"]["StudyResult"];
 export type ApiStudyReview = components["schemas"]["StudyReview"];
+export type ApiStudyStats = components["schemas"]["StudyStats"];
+export type ApiStudySummary = components["schemas"]["StudySummary"];
 export type ApiStyleGroup = components["schemas"]["StyleGroup"];
 export type ApiStyleSplit = components["schemas"]["StyleSplit"];
 export type ApiSubmit = components["schemas"]["Submit"];
@@ -5205,6 +6673,7 @@ export type ApiTaskCost = components["schemas"]["TaskCost"];
 export type ApiToggleRuleRequest = components["schemas"]["ToggleRuleRequest"];
 export type ApiTrackRequest = components["schemas"]["TrackRequest"];
 export type ApiTradeCaseRef = components["schemas"]["TradeCaseRef"];
+export type ApiTradeJournal = components["schemas"]["TradeJournal"];
 export type ApiTradeMirrorEntry = components["schemas"]["TradeMirrorEntry"];
 export type ApiTradeTrail = components["schemas"]["TradeTrail"];
 export type ApiTradingProfileUpdateRequest = components["schemas"]["TradingProfileUpdateRequest"];
@@ -5212,6 +6681,7 @@ export type ApiTrailPoint = components["schemas"]["TrailPoint"];
 export type ApiTrialPolicy = components["schemas"]["TrialPolicy"];
 export type ApiTrialStatus = components["schemas"]["TrialStatus"];
 export type ApiUnitChange = components["schemas"]["UnitChange"];
+export type ApiUpdateReceipt = components["schemas"]["UpdateReceipt"];
 export type ApiUpdates = components["schemas"]["Updates"];
 export type ApiUsBarItem = components["schemas"]["UsBarItem"];
 export type ApiUsCopilotAnalyzeRequest = components["schemas"]["UsCopilotAnalyzeRequest"];
@@ -5223,6 +6693,7 @@ export type ApiUsFlowEventItem = components["schemas"]["UsFlowEventItem"];
 export type ApiUsFlowListResponse = components["schemas"]["UsFlowListResponse"];
 export type ApiUsGexStrikeItem = components["schemas"]["UsGexStrikeItem"];
 export type ApiUsGexStructureResponse = components["schemas"]["UsGexStructureResponse"];
+export type ApiUsJournal = components["schemas"]["UsJournal"];
 export type ApiUsLabAggregateGreeks = components["schemas"]["UsLabAggregateGreeks"];
 export type ApiUsLabLegInput = components["schemas"]["UsLabLegInput"];
 export type ApiUsLabSimulateRequest = components["schemas"]["UsLabSimulateRequest"];
@@ -5250,10 +6721,14 @@ export type ApiUsUniverseSymbolItem = components["schemas"]["UsUniverseSymbolIte
 export type ApiUsernameCheckResponse = components["schemas"]["UsernameCheckResponse"];
 export type ApiValidationError = components["schemas"]["ValidationError"];
 export type ApiVersionActionRequest = components["schemas"]["VersionActionRequest"];
+export type ApiWatchCoverage = components["schemas"]["WatchCoverage"];
+export type ApiWatchedStock = components["schemas"]["WatchedStock"];
 export type ApiWatchlistAddRequest = components["schemas"]["WatchlistAddRequest"];
 export type ApiWatchlistItemResponse = components["schemas"]["WatchlistItemResponse"];
 export type ApiWatchlistPayloadResponse = components["schemas"]["WatchlistPayloadResponse"];
 export type ApiWindow = components["schemas"]["Window"];
+export type ApiWorkspaceExport = components["schemas"]["WorkspaceExport"];
+export type ApiWorkspaceInventory = components["schemas"]["WorkspaceInventory"];
 export type Apiapp__domains__research__library__Archive = components["schemas"]["app__domains__research__library__Archive"];
 export type Apiapp__domains__review__personal_trades__Review = components["schemas"]["app__domains__review__personal_trades__Review"];
 export type Apiapp__domains__review__personal_trades__Void = components["schemas"]["app__domains__review__personal_trades__Void"];

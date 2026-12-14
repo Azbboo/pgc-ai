@@ -7,9 +7,10 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
-from app.domains.account.theses import preferences
-from app.domains.monitor.preferences import Row, stamp, utcnow
+from app.domains.monitor.preferences import Row, utcnow
 from app.domains.research.library import Symbol, audit, conflict, missing
+from app.domains.research.memory_facade import entries as entries
+from app.domains.research.memory_facade import relevant as relevant
 from app.domains.strategy.experiments import Input
 from app.domains.strategy.notebook import Key, Revision
 from app.storage.duckdb_client import DuckDBClient
@@ -31,44 +32,6 @@ class Action(Input):
     revision: int = Field(ge=1, lt=2**31 - 1)
     action: Literal["confirm", "disable", "delete"]
     confirmed: Literal[True]
-
-
-def _item(r: Row) -> Row:
-    return {
-        "key": r["memory_id"],
-        "revision": r["revision"],
-        "category": r["category"],
-        "symbol": r["symbol"],
-        "content": r["content"],
-        "evidence_kind": r["evidence_kind"],
-        "enabled": r["enabled"],
-        "confirmed_at": stamp(r["confirmed_at"]),
-        "recorded_at": stamp(r["recorded_at"]),
-    }
-
-
-def entries(db: DuckDBClient, owner: str) -> list[Row]:
-    return [
-        _item(r)
-        for r in db.fetchall_dicts(
-            "SELECT * FROM user_research_memories WHERE user_id=? ORDER BY recorded_at DESC,memory_id",
-            [owner],
-        )
-    ]
-
-
-def relevant(db: DuckDBClient, owner: str, symbols: list[str], *, principles: bool = False) -> list[Row]:
-    prefs = preferences(db, owner)
-    if not (prefs.discipline if principles else prefs.memory):
-        return []
-    return [
-        r
-        for r in entries(db, owner)
-        if r["enabled"]
-        and r["confirmed_at"]
-        and (not r["symbol"] or r["symbol"] in symbols)
-        and (r["category"] == "principle") == principles
-    ]
 
 
 def apply(db: DuckDBClient, owner: str, change: Statement | Action) -> list[Row]:

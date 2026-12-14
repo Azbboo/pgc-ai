@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE user_plan_versions (
+        CREATE TABLE IF NOT EXISTS user_plan_versions (
             user_id VARCHAR(64) NOT NULL,
             plan_id VARCHAR(32) NOT NULL,
             revision BIGINT NOT NULL,
@@ -26,4 +26,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("user_plan_versions")
+    op.execute("DROP TABLE IF EXISTS user_plan_versions")

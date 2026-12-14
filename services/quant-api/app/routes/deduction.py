@@ -13,6 +13,7 @@ from app.auth.security import AuthUser, get_current_user, get_optional_user, req
 from app.config import Settings, get_settings
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.copilot.service import enforce_copilot_quota
+from app.domains.review import response_schemas as responses
 from app.domains.review.auction_service import (
     compute_live_auction_factors,
     evaluate_auction_scenario,
@@ -111,7 +112,7 @@ def get_user_risk_book(
     return load_risk_book(db, owner)
 
 
-@router.patch("/user/risk-book")
+@router.patch("/user/risk-book", response_model=responses.RiskBookView, response_model_exclude_unset=True)
 def edit_user_risk_book(
     body: BookChange,
     owner: Owner,

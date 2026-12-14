@@ -6,6 +6,7 @@ from io import StringIO
 from pathlib import Path
 
 import duckdb
+import pytest
 from alembic import command
 from alembic.config import Config
 
@@ -34,6 +35,9 @@ def test_personal_workspace_forward_backward_and_fresh_install(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "")
     get_settings.cache_clear()
     forward = _ddl(True)
+    # DuckDB has no partial indexes. Its unique indexes already admit multiple NULLs.
+    assert "WHERE direct_share_id IS NOT NULL" in forward
+    forward = forward.replace(" WHERE direct_share_id IS NOT NULL", "")
     backward = _ddl(False)
     assert (
         forward.index("user_trade_journal")
@@ -125,6 +129,7 @@ def test_personal_workspace_forward_backward_and_fresh_install(monkeypatch):
         # DuckDB rejects DROP COLUMN when *any* secondary index exists, even on other columns.
         # PostgreSQL preserves the owner index until 0014 drops the table on rollback.
         db.execute("DROP INDEX ix_research_notes_owner")
+        db.execute("DROP INDEX ix_research_notes_direct_share")
         db.execute(backward)
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (BASE,)
         assert db.execute("SELECT * FROM user_memberships").fetchone() == ("member", "basic")
@@ -208,6 +213,9 @@ def test_existing_local_notebook_gains_tracking_fields_without_reset():
 def test_pg_router_ignores_null_comparisons_upsert_keywords_and_cte_aliases():
     from app.infra.oltp_store import classify_sql_layer
 
+    assert classify_sql_layer("SELECT user_id FROM users FOR UPDATE NOWAIT") == "oltp"
+    assert classify_sql_layer("SELECT * FROM user_research_jobs FOR UPDATE SKIP LOCKED") == "oltp"
+
     assert (
         classify_sql_layer("""SELECT user_id,MAX(checked_at) FROM user_research_notes
         WHERE check_day IS NOT DISTINCT FROM CAST(? AS DATE) GROUP BY user_id""")
@@ -228,3 +236,43 @@ def test_pg_router_ignores_null_comparisons_upsert_keywords_and_cte_aliases():
         SELECT * FROM current_notes JOIN stock_directory USING(symbol)""")
         == "hybrid"
     )
+
+
+def test_local_share_index_and_null_backfill_on_repeat_init():
+    schema = DEFAULT_SCHEMA_PATH.read_text(encoding="utf-8")
+    with duckdb.connect(":memory:") as db:
+        db.execute(schema)
+        db.execute("""INSERT INTO user_research_notes
+            (note_id,user_id,symbol,title,thesis,counter_evidence,evidence,created_at)
+            VALUES ('n1','a','600410.SH','a','a','','',CURRENT_TIMESTAMP),
+                   ('n2','b','600410.SH','b','b','','',CURRENT_TIMESTAMP)""")
+        db.execute("UPDATE user_research_notes SET direct_share_id='shared' WHERE note_id='n1'")
+        with pytest.raises(duckdb.ConstraintException):
+            db.execute("UPDATE user_research_notes SET direct_share_id='shared' WHERE note_id='n2'")
+        db.execute("ALTER TABLE user_risk_book ALTER COLUMN revision DROP NOT NULL")
+        db.execute("INSERT INTO user_risk_book(user_id,slots_json,trade_logs_json,revision) VALUES ('u','[]','[]',NULL)")
+        db.execute("ALTER TABLE us_option_positions ALTER COLUMN entry_note DROP NOT NULL")
+        db.execute("""INSERT INTO us_option_positions
+            (position_id,user_id,underlying,contract_symbol,option_type,strike,expiration,side,entry_price,entry_note)
+            VALUES ('old','u','SPY','SPY270115C00600000','call',600,'2027-01-15','BUY',1,NULL)""")
+        db.execute(schema)
+        assert db.execute("SELECT revision FROM user_risk_book").fetchone() == (0,)
+        assert db.execute("SELECT entry_note FROM us_option_positions").fetchone() == ("",)
+        with pytest.raises(duckdb.ConstraintException):
+            db.execute("UPDATE us_option_positions SET entry_note=NULL")
+        with pytest.raises(duckdb.ConstraintException):
+            db.execute("UPDATE user_risk_book SET revision=NULL")
+
+
+def test_bound_postgres_sql_keeps_quoted_json_and_skips_comment_placeholders():
+    from sqlalchemy import text
+
+    from app.infra.oltp_store import translate_duckdb_sql_to_postgres
+
+    sql, binds = translate_duckdb_sql_to_postgres(
+        """SELECT '{"trig":10,"name":"it''s ?"}', /* ? */ ?::integer, '?' -- :ignored ?""", [12]
+    )
+    statement = text(sql).compile()
+    assert statement.params.keys() == binds.keys() == {"p0"}
+    assert binds == {"p0": 12}
+    assert str(statement) == """SELECT '{"trig":10,"name":"it''s ?"}', /* ? */ (:p0)::integer, '?' -- :ignored ?"""

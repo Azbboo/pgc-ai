@@ -113,6 +113,39 @@ _OLTP_CONFLICT_KEYS: dict[str, tuple[str, ...]] = {
     "users": ("user_id",),
     "refresh_tokens": ("token_id",),
     "user_risk_book": ("user_id",),
+    "user_trade_journal": ("user_id", "account", "seq"),
+    "user_research_notes": ("note_id",),
+    "user_plan_versions": ("user_id", "plan_id", "revision"),
+    "user_alert_preferences": ("user_id", "market", "revision"),
+    "user_alert_history": ("user_id", "market", "event_id"),
+    "intel_release_times": ("item_id", "content_hash"),
+    "user_discovery_decisions": ("user_id", "market", "event_id", "revision"),
+    "user_workspace_profiles": ("user_id", "market", "profile_id", "revision"),
+    "user_sector_reviews": ("user_id", "trade_date", "level", "sector_code", "revision"),
+    "user_strategy_experiments": ("user_id", "experiment_id", "revision"),
+    "user_screen_preferences": ("user_id", "revision"),
+    "user_thesis_versions": ("user_id", "note_id", "revision"),
+    "user_research_preferences": ("user_id", "revision"),
+    "user_research_materials": ("user_id", "material_id", "revision"),
+    "user_method_versions": ("user_id", "method_id", "revision"),
+    "user_research_memories": ("user_id", "memory_id"),
+    "user_research_jobs": ("user_id", "job_id"),
+    "user_research_actions": ("user_id", "job_id", "revision"),
+    "user_research_reports": ("user_id", "job_id", "revision"),
+    "user_research_billing": ("user_id", "job_id", "attempt_id"),
+    "user_capital_events": ("user_id", "revision"),
+    "user_us_journal": ("user_id", "book_id", "seq"),
+    "user_market_studies": ("user_id", "study_id", "revision"),
+    "user_research_access": ("user_id", "revision"),
+    "admin_quality_runs": ("run_id",),
+    "admin_quality_cases": ("case_id",),
+    "admin_metric_exclusions": ("user_id",),
+    "user_plan_measures": ("user_id", "plan_id", "revision"),
+    "admin_research_assessments": ("run_id",),
+    "user_advisor_profile_versions": ("user_id", "revision"),
+    "user_issued_memory_keys": ("user_id", "memory_id"),
+    "user_alert_actions": ("user_id", "market", "action_id"),
+    "user_us_position_receipts": ("user_id", "request_id"),
     "user_watchlists": ("user_id", "market", "symbol"),
     "monitor_rules": ("rule_id",),
     "agent_messages": ("msg_id",),
@@ -159,6 +192,7 @@ _OLTP_CONFLICT_KEYS: dict[str, tuple[str, ...]] = {
     "auction_calibration_bands": ("calib_id",),
 }
 
+_SQL_TOKEN_RE = re.compile(r"""'(?:''|[^'])*'|"(?:""|[^"])*"|--[^\n]*|/\*.*?\*/|\?""", re.S)
 _INSERT_OR_REPLACE_RE = re.compile(
     r"^\s*INSERT\s+OR\s+REPLACE\s+INTO\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(([^)]+)\)\s*VALUES\s*\((.+)\)\s*;?\s*$",
     re.IGNORECASE | re.DOTALL,
@@ -173,6 +207,8 @@ def extract_referenced_tables(sql: str) -> set[str]:
     # Null-safe comparisons and upsert assignments are not extra table references.
     clean = re.sub(r"'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/", " ", sql, flags=re.S)
     clean = re.sub(r"\bDISTINCT\s+FROM\b|\bDO\s+UPDATE\s+SET\b", " ", clean, flags=re.I)
+    # Row lock modifiers such as NOWAIT and SKIP LOCKED are not UPDATE targets.
+    clean = re.sub(r"\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b", " ", clean, flags=re.I)
     aliases = {
         m.group(1).lower()
         for m in re.finditer(
@@ -228,25 +264,23 @@ def translate_duckdb_sql_to_postgres(
         if m_ign:
             rewritten = f"INSERT INTO {m_ign.group(1)} ON CONFLICT DO NOTHING"
 
-    if not params:
-        return rewritten, {}
+    # SQLAlchemy text() recognizes :names even inside quoted JSON (e.g. '"trig":10').
+    # Leave literal question marks alone and escape bind-like colons only in SQL text.
+    binds: dict[str, Any] = {}
 
-    out_parts: list[str] = []
-    bind_map: dict[str, Any] = {}
-    p_idx = 0
-    in_single = False
-    for ch in rewritten:
-        if ch == "'":
-            in_single = not in_single
-            out_parts.append(ch)
-        elif ch == "?" and not in_single and p_idx < len(params):
-            key = f"p{p_idx}"
-            out_parts.append(f":{key}")
-            bind_map[key] = params[p_idx]
-            p_idx += 1
-        else:
-            out_parts.append(ch)
-    return "".join(out_parts), bind_map
+    def token(match: re.Match[str]) -> str:
+        value = match.group()
+        if value != "?":
+            return re.sub(r"(?<![:\w\\]):(?=\w)", r"\\:", value)
+        index = len(binds)
+        if not params or index >= len(params):
+            return value
+        key = f"p{index}"
+        binds[key] = params[index]
+        # Adjacent PostgreSQL casts otherwise hide the parameter from text().
+        return f"(:{key})" if rewritten.startswith("::", match.end()) else f":{key}"
+
+    return _SQL_TOKEN_RE.sub(token, rewritten), binds
 
 
 class PostgresOLTPStore:

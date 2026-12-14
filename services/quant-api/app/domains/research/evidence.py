@@ -12,7 +12,7 @@ from app.domains.account.research_events import boundary, local_day, public_even
 from app.domains.market.pulse_fields import observed
 from app.domains.market.sessions import recent_sessions, session_day
 from app.domains.monitor.preferences import Row, stamp
-from app.domains.research import library, memory, methods
+from app.domains.research import library, memory_facade, methods
 from app.domains.research.spec import Scope
 from app.domains.strategy.experiments import Study, run
 from app.storage.duckdb_client import DuckDBClient
@@ -39,7 +39,7 @@ def personal(db: DuckDBClient, owner: str, scope: Scope) -> Row:
         )
     selected = []
     if scope.memories:
-        choices = {r["key"]: r for r in memory.relevant(db, owner, scope.symbols)}
+        choices = {r["key"]: r for r in memory_facade.relevant(db, owner, scope.symbols)}
         for ref in scope.memories:
             r = choices.get(ref.key)
             if not r or r["revision"] != ref.revision:

@@ -13,7 +13,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE user_research_notes (
+        CREATE TABLE IF NOT EXISTS user_research_notes (
             note_id VARCHAR(36) PRIMARY KEY,
             user_id VARCHAR(64) NOT NULL,
             symbol VARCHAR(12) NOT NULL,
@@ -34,8 +34,8 @@ def upgrade() -> None:
         );
         """
     )
-    op.create_index("ix_research_notes_owner", "user_research_notes", ["user_id", "created_at"])
+    op.create_index("ix_research_notes_owner", "user_research_notes", ["user_id", "created_at"], if_not_exists=True)
 
 
 def downgrade() -> None:
-    op.drop_table("user_research_notes")
+    op.execute("DROP TABLE IF EXISTS user_research_notes")

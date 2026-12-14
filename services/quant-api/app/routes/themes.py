@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
+from app.domains.sector import response_schemas as responses
 from app.domains.sector.audit import Level, audit
 from app.domains.sector.connections import lookup
 from app.domains.sector.history_service import (
@@ -129,7 +130,7 @@ def get_theme_mainlines_compare(
     )
 
 
-@router.get("/decision")
+@router.get("/decision", response_model=responses.SectorAudit, response_model_exclude_unset=True)
 def sector_audit(
     level: Level, trade_date: date, sector_code: str = Query(min_length=1, max_length=96),
     db: DuckDBClient = Depends(get_db),
@@ -147,7 +148,7 @@ def compare_constituents(
     return peer_history(db, level, sector_code, trade_date, symbols.split(","), window)
 
 
-@router.get("/connections")
+@router.get("/connections", response_model=responses.SectorConnectionPage, response_model_exclude_unset=True)
 def sector_connections(
     level: Level, trade_date: date, sector_code: str = Query(min_length=1, max_length=96),
     category: Level | None = None, q: str = Query(default="", max_length=64),

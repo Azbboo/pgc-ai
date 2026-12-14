@@ -14,6 +14,7 @@ from app.auth.security import (
     set_auth_cookies,
 )
 from app.config import Settings, get_settings
+from app.domains.account import response_schemas as responses
 from app.domains.audit.logger import extract_client_context
 from app.domains.auth.service import (
     authenticate_user_login,
@@ -64,7 +65,7 @@ def public_config(db: DuckDBClient = Depends(get_db)) -> dict[str, object]:
     return get_public_auth_config_payload(db)
 
 
-@router.get("/signup-benefit")
+@router.get("/signup-benefit", response_model=responses.SignupBenefit, response_model_exclude_unset=True)
 def signup_benefit(db:DuckDBClient=Depends(get_db))->dict[str,int|str]:
     current=trial.status(db)
     return {"days": current.days if current.enabled and current.available else 0,

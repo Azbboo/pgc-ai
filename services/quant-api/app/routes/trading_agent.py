@@ -16,6 +16,7 @@ from app.config import Settings, get_settings
 from app.connectors.research_sources.web_search import get_redacted_search_config, set_search_config
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.copilot.service import enforce_copilot_quota
+from app.domains.trading_agent import response_schemas as responses
 from app.domains.trading_agent.collector_service import query_intel_raw_feed
 from app.domains.trading_agent.daily_orchestrator import (
     get_agent_policy,
@@ -197,7 +198,7 @@ def trading_agent_review_picks(
     return get_review_ai_picks(db, user_id=user.user_id if user else "", trade_date=trade_date)
 
 
-@router.post("/trading-agent/observe")
+@router.post("/trading-agent/observe", response_model=responses.StockObservation, response_model_exclude_unset=True)
 def trading_agent_observe_stock(
     body: ObserveStockRequest,
     user: AuthUser = Depends(_member),
@@ -206,7 +207,7 @@ def trading_agent_observe_stock(
     return observe_stock(db, user_id=user.user_id, action=body.action, symbol=body.symbol, role=user.role)
 
 
-@router.get("/trading-agent/hidden-picks")
+@router.get("/trading-agent/hidden-picks", response_model=list[responses.HiddenPick], response_model_exclude_unset=True)
 def trading_agent_hidden_picks(
     offset: int = Query(default=0, ge=0, le=1_000_000),
     user: AuthUser = Depends(_member),
@@ -305,7 +306,7 @@ def trading_agent_get_profile(
     return get_trading_profile(db, user.user_id)
 
 
-@router.get("/trading-agent/profile/history")
+@router.get("/trading-agent/profile/history", response_model=list[responses.AdvisorProfileRevision], response_model_exclude_unset=True)
 def trading_agent_profile_history(
     user: AuthUser = Depends(_member),
     db: DuckDBClient = Depends(get_db),

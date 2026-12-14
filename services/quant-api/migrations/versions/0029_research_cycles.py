@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE admin_metric_exclusions (
+        CREATE TABLE IF NOT EXISTS admin_metric_exclusions (
             user_id VARCHAR(64) PRIMARY KEY,
             changed_by VARCHAR(64) NOT NULL,
             recorded_at TIMESTAMP NOT NULL
@@ -20,7 +20,7 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE TABLE user_plan_measures (
+        CREATE TABLE IF NOT EXISTS user_plan_measures (
             user_id VARCHAR(64) NOT NULL,
             plan_id VARCHAR(32) NOT NULL,
             revision INTEGER NOT NULL,
@@ -40,11 +40,11 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE INDEX ix_plan_measures_period ON user_plan_measures(recorded_at,user_id)
+        CREATE INDEX IF NOT EXISTS ix_plan_measures_period ON user_plan_measures(recorded_at,user_id)
         """
     )
 
 
 def downgrade() -> None:
-    op.drop_table("user_plan_measures")
-    op.drop_table("admin_metric_exclusions")
+    op.execute("DROP TABLE IF EXISTS user_plan_measures")
+    op.execute("DROP TABLE IF EXISTS admin_metric_exclusions")

@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE user_alert_preferences (
+        CREATE TABLE IF NOT EXISTS user_alert_preferences (
             user_id VARCHAR(64) NOT NULL,
             market VARCHAR(8) NOT NULL,
             revision BIGINT NOT NULL,
@@ -23,7 +23,7 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE TABLE user_alert_history (
+        CREATE TABLE IF NOT EXISTS user_alert_history (
             user_id VARCHAR(64) NOT NULL,
             market VARCHAR(8) NOT NULL,
             event_id VARCHAR(32) NOT NULL,
@@ -43,18 +43,18 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE INDEX ix_alert_recent ON user_alert_history (user_id, market, last_at)
+        CREATE INDEX IF NOT EXISTS ix_alert_recent ON user_alert_history (user_id, market, last_at)
         """
     )
     op.execute(
         """
-        CREATE INDEX ix_alert_source ON user_alert_history (user_id, market, fingerprint)
+        CREATE INDEX IF NOT EXISTS ix_alert_source ON user_alert_history (user_id, market, fingerprint)
         """
     )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_alert_source", table_name="user_alert_history")
-    op.drop_index("ix_alert_recent", table_name="user_alert_history")
-    op.drop_table("user_alert_history")
-    op.drop_table("user_alert_preferences")
+    op.execute("DROP INDEX IF EXISTS ix_alert_source")
+    op.execute("DROP INDEX IF EXISTS ix_alert_recent")
+    op.execute("DROP TABLE IF EXISTS user_alert_history")
+    op.execute("DROP TABLE IF EXISTS user_alert_preferences")

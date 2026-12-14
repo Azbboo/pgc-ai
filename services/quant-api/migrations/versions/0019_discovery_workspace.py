@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE intel_release_times (
+        CREATE TABLE IF NOT EXISTS intel_release_times (
             item_id VARCHAR(64) NOT NULL,
             content_hash VARCHAR(64) NOT NULL,
             released_at TIMESTAMP NOT NULL,
@@ -22,7 +22,7 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE TABLE user_discovery_decisions (
+        CREATE TABLE IF NOT EXISTS user_discovery_decisions (
             user_id VARCHAR(64) NOT NULL,
             market VARCHAR(8) NOT NULL,
             event_id VARCHAR(32) NOT NULL,
@@ -37,12 +37,12 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE INDEX ix_discovery_decisions ON user_discovery_decisions(user_id, market, recorded_at)
+        CREATE INDEX IF NOT EXISTS ix_discovery_decisions ON user_discovery_decisions(user_id, market, recorded_at)
         """
     )
     op.execute(
         """
-        CREATE TABLE user_workspace_profiles (
+        CREATE TABLE IF NOT EXISTS user_workspace_profiles (
             user_id VARCHAR(64) NOT NULL,
             market VARCHAR(8) NOT NULL,
             profile_id VARCHAR(32) NOT NULL,
@@ -56,6 +56,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("user_workspace_profiles")
-    op.drop_table("user_discovery_decisions")
-    op.drop_table("intel_release_times")
+    op.execute("DROP TABLE IF EXISTS user_workspace_profiles")
+    op.execute("DROP TABLE IF EXISTS user_discovery_decisions")
+    op.execute("DROP TABLE IF EXISTS intel_release_times")

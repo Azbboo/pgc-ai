@@ -11,7 +11,7 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE user_research_materials (
+        CREATE TABLE IF NOT EXISTS user_research_materials (
             user_id VARCHAR(64) NOT NULL,
             material_id VARCHAR(32) NOT NULL,
             revision INTEGER NOT NULL CHECK (revision>0),
@@ -27,7 +27,7 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE TABLE user_method_versions (
+        CREATE TABLE IF NOT EXISTS user_method_versions (
             user_id VARCHAR(64) NOT NULL,
             method_id VARCHAR(32) NOT NULL,
             revision INTEGER NOT NULL CHECK (revision>0),
@@ -43,7 +43,7 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE TABLE user_research_memories (
+        CREATE TABLE IF NOT EXISTS user_research_memories (
             user_id VARCHAR(64) NOT NULL,
             memory_id VARCHAR(32) NOT NULL,
             revision INTEGER NOT NULL CHECK (revision>0),
@@ -61,6 +61,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table("user_research_memories")
-    op.drop_table("user_method_versions")
-    op.drop_table("user_research_materials")
+    op.execute("DROP TABLE IF EXISTS user_research_memories")
+    op.execute("DROP TABLE IF EXISTS user_method_versions")
+    op.execute("DROP TABLE IF EXISTS user_research_materials")

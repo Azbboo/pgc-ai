@@ -13,15 +13,16 @@ from app.domains.review import (
     daily_recap,
     execution_study,
     holding_risks,
+    plan_facade,
     plan_reports,
     plan_versions,
     preparation,
     reconciliation,
     trade_imports,
-    trade_plans,
     trade_trail,
 )
 from app.domains.review import personal_trades as journal
+from app.domains.review import response_schemas as responses
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(tags=["personal-trades"])
@@ -34,7 +35,7 @@ def _owner(response: Response, user: AuthUser = Depends(get_current_user)) -> st
     return user.user_id
 
 
-@router.get("/user/trades")
+@router.get("/user/trades", response_model=responses.TradeJournal, response_model_exclude_unset=True)
 def read_journal(
     account: journal.Account,
     book_id: journal.BookId | None = None,
@@ -44,7 +45,7 @@ def read_journal(
     return journal.load_journal(db, owner, account, book_id=book_id)
 
 
-@router.post("/user/trades")
+@router.post("/user/trades", response_model=responses.TradeJournal, response_model_exclude_unset=True)
 def update_journal(
     body: journal.ChangeRequest,
     owner: str = Depends(_owner),
@@ -53,7 +54,7 @@ def update_journal(
     return journal.load_journal(db, owner, body.account, body)
 
 
-@router.post("/user/trades/reconcile")
+@router.post("/user/trades/reconcile", response_model=responses.InventoryReconciliation, response_model_exclude_unset=True)
 def reconcile_inventory(
     body: reconciliation.Reconciliation,
     owner: str = Depends(_owner),
@@ -72,7 +73,7 @@ def read_recap(
     return daily_recap.recap(db, owner, account, day)
 
 
-@router.get("/user/trades/overlap")
+@router.get("/user/trades/overlap", response_model=responses.HoldingOverlap, response_model_exclude_unset=True)
 def holding_overlap(
     account: journal.Account,
     book_id: journal.BookId | None = None,
@@ -95,7 +96,7 @@ def read_trade_trail(
     return trade_trail.trade_trail(db, owner, account, book_id, revision, seq)
 
 
-@router.get("/user/trades/{seq}/comparison")
+@router.get("/user/trades/{seq}/comparison", response_model=responses.ExecutionComparison, response_model_exclude_unset=True)
 def compare_execution(
     seq: int,
     account: journal.Account,
@@ -106,7 +107,7 @@ def compare_execution(
     return execution_study.execution_study(db, owner, account, revision, seq)
 
 
-@router.post("/user/trades/import")
+@router.post("/user/trades/import", response_model=responses.JournalImport, response_model_exclude_unset=True)
 def import_journal(
     body: trade_imports.ImportRequest,
     owner: str = Depends(_owner),
@@ -115,25 +116,23 @@ def import_journal(
     return trade_imports.handle_import(db, owner, body)
 
 
-@router.get("/user/plans")
+@router.get("/user/plans", response_model=list[responses.JournalPlan], response_model_exclude_unset=True)
 def plans(
     archived: bool = False,
     entries: bool = False,
     owner: str = Depends(_owner),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    if entries and not archived:
-        return trade_plans.journal_plans(db, owner, include_sources=True)
-    return plan_versions.list_versions(db, owner, archived)
+    return plan_facade.plans(db, owner, archived=archived, entries=entries)
 
 
-@router.post("/user/plans")
+@router.post("/user/plans", response_model=responses.PlanReceipt, response_model_exclude_unset=True)
 def confirm_plan(
     change: plan_versions.ChangePlan,
     owner: str = Depends(_owner),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return plan_versions.commit_plan(db, owner, change)
+    return plan_facade.commit_plan(db, owner, change)
 
 
 @router.get("/user/plans/reports")
@@ -165,11 +164,11 @@ def prior_expectations(
     return auction_plans.opening_book(db, owner, day)
 
 
-@router.get("/user/plans/{plan_id}/versions")
+@router.get("/user/plans/{plan_id}/versions", response_model=list[responses.PlanVersion], response_model_exclude_unset=True)
 def version_history(
     plan_id: str,
     before: int | None = Query(default=None, gt=0, le=2**63 - 1),
     owner: str = Depends(_owner),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    return plan_versions.plan_history(db, owner, plan_id, before)
+    return plan_facade.plan_history(db, owner, plan_id, before)

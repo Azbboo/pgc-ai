@@ -18,6 +18,7 @@ from app.domains.account import (
     theses,
 )
 from app.domains.account import research_notes as service
+from app.domains.account import response_schemas as responses
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/user/research-notes", tags=["research-notes"])
@@ -30,14 +31,14 @@ def _owner(response: Response, user: AuthUser = Depends(get_current_user)) -> st
     return user.user_id
 
 
-@router.get("")
+@router.get("", response_model=responses.ResearchNotebook, response_model_exclude_unset=True)
 def list_notes(
     owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db), include_shared: bool = True
 ) -> dict[str, Any]:
     return service.notebook(db, owner, include_shared=include_shared)
 
 
-@router.post("")
+@router.post("", response_model=responses.ResearchNotebook, response_model_exclude_unset=True)
 def save_note(
     body: service.NoteDraft,
     owner: str = Depends(_owner),
@@ -54,14 +55,14 @@ def research_updates(
     return research_receipts.pending(db, owner, count_only=count_only)
 
 
-@router.post("/updates/read")
+@router.post("/updates/read", response_model=responses.UpdateReceipt, response_model_exclude_unset=True)
 def read_research_updates(
     body: research_receipts.Receipt, owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db)
 ) -> dict[str, int]:
     return research_receipts.acknowledge(db, owner, body)
 
 
-@router.post("/{note_id}/share")
+@router.post("/{note_id}/share", response_model=responses.ResearchNotebook, response_model_exclude_unset=True)
 def share_note(
     note_id: str,
     body: service.ShareRequest,
@@ -72,7 +73,7 @@ def share_note(
     return service.set_share(db, owner, note_id, body, include_shared=include_shared)
 
 
-@router.post("/{note_id}/track")
+@router.post("/{note_id}/track", response_model=responses.ResearchNotebook, response_model_exclude_unset=True)
 def track_note(
     note_id: str,
     body: service.TrackRequest,
@@ -124,7 +125,7 @@ def update_defaults(
     return theses.set_preferences(db, owner, body)
 
 
-@router.get("/{note_id}/versions")
+@router.get("/{note_id}/versions", response_model=list[responses.NoteVersion], response_model_exclude_unset=True)
 def versions(
     owner: Owner,
     note_id: str,
@@ -134,7 +135,7 @@ def versions(
     return theses.versions(db, owner, note_id, before)
 
 
-@router.post("/{note_id}/versions")
+@router.post("/{note_id}/versions", response_model=responses.ResearchNotebook, response_model_exclude_unset=True)
 def revise(
     owner: Owner,
     note_id: str,
@@ -161,7 +162,7 @@ def decisions(
     )
 
 
-@router.get("/events")
+@router.get("/events", response_model=responses.EventTimeline, response_model_exclude_unset=True)
 def events(
     response: Response,
     since: date,

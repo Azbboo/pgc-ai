@@ -11,8 +11,8 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE user_market_studies (
-            user_id VARCHAR(128) NOT NULL,
+        CREATE TABLE IF NOT EXISTS user_market_studies (
+            user_id VARCHAR(64) NOT NULL,
             study_id VARCHAR(32) NOT NULL,
             revision INTEGER NOT NULL CHECK(revision>0),
             us_symbol VARCHAR(16) NOT NULL,
@@ -26,10 +26,10 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE INDEX idx_market_study_owner ON user_market_studies(user_id, recorded_at)
+        CREATE INDEX IF NOT EXISTS idx_market_study_owner ON user_market_studies(user_id, recorded_at)
         """
     )
 
 
 def downgrade() -> None:
-    op.drop_table("user_market_studies")
+    op.execute("DROP TABLE IF EXISTS user_market_studies")

@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS user_trade_journal (
 );
 
 CREATE TABLE IF NOT EXISTS user_risk_book (
-    user_id VARCHAR(32) PRIMARY KEY,
+    user_id VARCHAR(36) PRIMARY KEY,
     sop_regime VARCHAR(128),
     sop_theme VARCHAR(128),
     sop_picks_json JSON,
@@ -138,6 +138,9 @@ CREATE TABLE IF NOT EXISTS user_risk_book (
     revision BIGINT NOT NULL DEFAULT 0
 );
 ALTER TABLE user_risk_book ADD COLUMN IF NOT EXISTS revision BIGINT DEFAULT 0;
+UPDATE user_risk_book SET revision = 0 WHERE revision IS NULL;
+ALTER TABLE user_risk_book ALTER COLUMN revision SET DEFAULT 0;
+ALTER TABLE user_risk_book ALTER COLUMN revision SET NOT NULL;
 
 -- ==============================================================================
 -- PGC-AI v2.0 Extensions (Multi-User Auth, Intraday Seesaw, Echelon & Sync Audit)
@@ -640,7 +643,8 @@ CREATE TABLE IF NOT EXISTS us_option_positions (
     status VARCHAR(16) DEFAULT 'OPEN',
     opened_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     closed_at TIMESTAMP,
-    review_note VARCHAR(512) DEFAULT ''
+    review_note VARCHAR(512) DEFAULT '',
+    entry_note VARCHAR(512) NOT NULL DEFAULT ''
 );
 
 -- ==============================================================================
@@ -923,7 +927,7 @@ CREATE TABLE IF NOT EXISTS user_trading_profiles (
     max_drawdown_alert_pct DOUBLE DEFAULT 10.0,
     enable_intraday_sentinel BOOLEAN DEFAULT TRUE,
     enable_auction_check BOOLEAN DEFAULT TRUE,
-    auto_sync_enabled BOOLEAN DEFAULT FALSE,
+    auto_sync_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     sync_watchlist BOOLEAN DEFAULT TRUE,
     sync_research_pool BOOLEAN DEFAULT TRUE,
     sync_review_plan BOOLEAN DEFAULT TRUE,
@@ -932,6 +936,11 @@ CREATE TABLE IF NOT EXISTS user_trading_profiles (
     last_synced_trade_date DATE,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 0032. Existing profiles keep explicit choices. Missing consent never opts in.
+UPDATE user_trading_profiles SET auto_sync_enabled = FALSE WHERE auto_sync_enabled IS NULL;
+ALTER TABLE user_trading_profiles ALTER COLUMN auto_sync_enabled SET DEFAULT FALSE;
+ALTER TABLE user_trading_profiles ALTER COLUMN auto_sync_enabled SET NOT NULL;
 
 CREATE TABLE IF NOT EXISTS user_advisor_profile_versions (
     user_id VARCHAR(64) NOT NULL, revision INTEGER NOT NULL,
@@ -1823,7 +1832,7 @@ CREATE TABLE IF NOT EXISTS user_us_journal (
 
 -- 0026. Per-member immutable cross-market observations and dated reviews.
 CREATE TABLE IF NOT EXISTS user_market_studies (
-    user_id VARCHAR(128) NOT NULL,
+    user_id VARCHAR(64) NOT NULL,
     study_id VARCHAR(32) NOT NULL,
     revision INTEGER NOT NULL CHECK(revision>0),
     us_symbol VARCHAR(16) NOT NULL,
@@ -1951,6 +1960,9 @@ INSERT INTO user_issued_memory_keys (user_id,memory_id)
 
 -- 0034. An acknowledgement follows the private note. Repeated initialization is safe.
 ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS check_read_count INTEGER DEFAULT 0;
+CREATE INDEX IF NOT EXISTS ix_research_notes_owner ON user_research_notes (user_id, created_at);
+-- DuckDB has no partial indexes. A unique index also permits multiple unshared (NULL) rows.
+CREATE UNIQUE INDEX IF NOT EXISTS ix_research_notes_direct_share ON user_research_notes (direct_share_id);
 
 -- 0035. Save the state a member acted on, even if a later observation changes the inbox row.
 CREATE TABLE IF NOT EXISTS user_alert_actions (
@@ -1971,6 +1983,9 @@ CREATE INDEX IF NOT EXISTS ix_alert_actions_symbol ON user_alert_actions (user_i
 
 -- 0036 · simulated US entries and user-scoped submission receipts
 ALTER TABLE us_option_positions ADD COLUMN IF NOT EXISTS entry_note VARCHAR(512) DEFAULT '';
+UPDATE us_option_positions SET entry_note = '' WHERE entry_note IS NULL;
+ALTER TABLE us_option_positions ALTER COLUMN entry_note SET DEFAULT '';
+ALTER TABLE us_option_positions ALTER COLUMN entry_note SET NOT NULL;
 CREATE TABLE IF NOT EXISTS user_us_position_receipts (
     user_id VARCHAR(64) NOT NULL,
     request_id VARCHAR(32) NOT NULL,

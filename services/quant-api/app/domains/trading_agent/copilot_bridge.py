@@ -9,6 +9,7 @@ from typing import Any
 from app.domains.auction.outcomes import get_auction_outcomes_summary
 from app.domains.market.pulse_fields import observed
 from app.domains.market.sessions import now_cn
+from app.domains.research.memory_facade import public_cases
 from app.domains.sector.radar_service import get_dual_engine_sector_board
 from app.domains.sector.super_sectors import resolve_super_sector_for_industry
 from app.domains.trading_agent.funnel_engine import get_current_market_gate
@@ -110,17 +111,8 @@ def _load_auction_brief(db: DuckDBClient, symbol: str, day: str | None = None) -
     return dict(row) if row else {}
 
 
-def _load_top_memories(db: DuckDBClient, stage: str) -> list[dict[str, str]]:
-    rows = db.fetchall_dicts(
-        """
-        SELECT title, lesson_text
-        FROM agent_episodic_memories
-        WHERE is_active=TRUE AND market='CN_A' AND scope='PLATFORM' AND user_id='' AND trade_date<=?
-        ORDER BY CASE WHEN emotion_stage = ? THEN 0 ELSE 1 END, weight DESC, created_at DESC
-        LIMIT 2
-        """,
-        [now_cn().date(), stage],
-    )
+def _load_top_memories(db: DuckDBClient, stage: str, owner: str | None = None) -> list[dict[str, str]]:
+    rows = public_cases(db, owner, stage, now_cn().date(), exact=False)
     return [{"title": str(r.get("title") or ""), "lesson": str(r.get("lesson_text") or "")[:240]} for r in rows]
 
 
@@ -174,7 +166,7 @@ def build_unified_stock_diagnosis(
         lhb_profile=str(intel.get("lhb_profile") or ""),
         auction_open_pct=auc_brief.get("auc_pct_chg"),
     )
-    memories = [] if as_of else _load_top_memories(db, str(stock_gate.get("emotion_stage") or ""))
+    memories = [] if as_of else _load_top_memories(db, str(stock_gate.get("emotion_stage") or ""), user_id)
     playbook_block = format_playbooks_prompt_block(str(stock_gate.get("emotion_stage") or ""), "stock")
 
     # ADR-007 Dual-Engine Sector Resonance + Trend-Track Gate & Fundamental Risk Grounding
@@ -332,7 +324,7 @@ def build_unified_daily_review_prompt(
     )} for row in records[:6]]
     # Public lessons can be edited. Without a complete revision
     # history its current form has no place in a historical report.
-    memories = [] if trade_date else _load_top_memories(db, str(gate.get("emotion_stage") or ""))
+    memories = [] if trade_date else _load_top_memories(db, str(gate.get("emotion_stage") or ""), user_id)
     sec_summary = _load_sector_resonance_summary(db, trade_date=td_iso or None)
     playbook_block = format_playbooks_prompt_block(str(gate.get("emotion_stage") or ""), "auction")
 
