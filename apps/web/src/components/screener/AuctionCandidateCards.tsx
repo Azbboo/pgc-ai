@@ -11,6 +11,7 @@ import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { AuctionCandidateItem, AuctionStrategyFilter } from "@/types/callAuction";
 import { MiniAuctionSpark } from "./AuctionCharts";
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
+import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import {
   SEAL_LABELS,
   resolveSectorStrengthScore,
@@ -288,29 +289,32 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                       </td>
 
                       <td className="py-2 pl-2 text-right">
-                        {isHistoricalReplay ? (
-                          <button
-                            className="desk-button whitespace-nowrap text-optic"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectStock(item.symbol);
-                            }}
-                          >
-                            当日回放
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onAddToPool(item.symbol, item.strategy_labels[0] || "早盘竞价精选");
-                            }}
-                            className="inline-flex items-center gap-0.5 rounded bg-optic px-2 py-1 text-[10.5px] font-semibold text-slate-950 hover:opacity-90"
-                          >
-                            <Plus className="h-3 w-3" />
-                            作战池
-                          </button>
-                        )}
+                        <div className="flex flex-wrap items-center justify-end gap-1">
+                          {!isHistoricalReplay && <AuctionTacticalLaunch item={item} />}
+                          {isHistoricalReplay ? (
+                            <button
+                              className="desk-button whitespace-nowrap text-optic"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectStock(item.symbol);
+                              }}
+                            >
+                              当日回放
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onAddToPool(item.symbol, item.strategy_labels[0] || "早盘竞价精选");
+                              }}
+                              className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-optic px-2 py-1 text-[10.5px] font-semibold text-[var(--control-ink)] hover:opacity-90"
+                            >
+                              <Plus className="h-3 w-3" />
+                              作战池
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
 
@@ -318,6 +322,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                       <tr>
                         <td colSpan={8} className="p-0">
                           <AuctionStockDetailPanel
+                            historical={isHistoricalReplay}
                             item={item}
                             history={historyMap[cacheKey] ?? null}
                             trace={traceMap[cacheKey] ?? null}

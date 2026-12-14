@@ -3,6 +3,7 @@
 import { hierarchy, treemap } from "d3";
 import Link from "next/link";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
+import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { option, setFilters } from "./discoveryRoute";
@@ -271,34 +272,44 @@ function Leaders({ stocks, historical, selected, loading, failed, inspect, openS
         </p>
       ) : (
         <div className={css.rows}>
-          <div className={css.member}>
-            <b>已载入成分</b>
-            <span>收盘价</span>
-            <span>涨跌幅</span>
-            <span>成交额 ↓</span>
-            <span>近五日</span>
-            <span>量比</span>
+          <div className={css.memberHead}>
+            <div className={css.member}>
+              <b>已载入成分</b>
+              <span>收盘价</span>
+              <span>涨跌幅</span>
+              <span>成交额 ↓</span>
+              <span>近五日</span>
+              <span>量比</span>
+            </div>
+            {!historical && <span className={css.memberAct}>推演</span>}
           </div>
           {rows.map((s) => (
-            <button
-              className={css.member}
-              data-preview-symbol={s.symbol}
-              data-stock-name={s.name}
-              key={s.symbol}
-              onClick={() => openStock(s.symbol)}
-            >
-              <b>
-                {s.name}
-                <small>{s.code}</small>
-              </b>
-              <span>{s.price > 0 ? fmtPrice(s.price) : "—"}</span>
-              <span className={tone(s.pct_chg)}>{fmtPct(s.pct_chg)}</span>
-              <span>{fmtPrice(s.amount_yi)}亿</span>
-              <span className={tone(stockMeasure(s, "ret_5d_pct"))}>
-                {fmtPct(stockMeasure(s, "ret_5d_pct"))}
-              </span>
-              <span>{fmtPrice(stockMeasure(s, "vol_ratio_5d"))}</span>
-            </button>
+            <div className={css.memberRow} key={s.symbol}>
+              <button
+                type="button"
+                className={css.member}
+                data-preview-symbol={s.symbol}
+                data-stock-name={s.name}
+                onClick={() => openStock(s.symbol)}
+              >
+                <b>
+                  {s.name}
+                  <small>{s.code}</small>
+                </b>
+                <span>{s.price > 0 ? fmtPrice(s.price) : "—"}</span>
+                <span className={tone(s.pct_chg)}>{fmtPct(s.pct_chg)}</span>
+                <span>{fmtPrice(s.amount_yi)}亿</span>
+                <span className={tone(stockMeasure(s, "ret_5d_pct"))}>
+                  {fmtPct(stockMeasure(s, "ret_5d_pct"))}
+                </span>
+                <span>{fmtPrice(stockMeasure(s, "vol_ratio_5d"))}</span>
+              </button>
+              {!historical && (
+                <div className={css.memberAct}>
+                  <ThemeTacticalLaunch symbol={s.symbol} price={s.price} />
+                </div>
+              )}
+            </div>
           ))}
         </div>
       )}

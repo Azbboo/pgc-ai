@@ -7,6 +7,9 @@ import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { ResearchPoolItem } from "@/types/screener";
 import { getThemeColors } from "@/lib/themeColors";
+import { api } from "@/lib/api";
+import { TacticalSizingPopover } from "../TacticalSizingPopover";
+import { useTacticalAlerts } from "../useTacticalAlerts";
 import { paintChartOverlay } from "../chartOverlay";
 import { TacticalBandsOverlay } from "../TacticalBandsOverlay";
 import { TacticalCaliperHud, TacticalQfqHint } from "../TacticalCaliperHud";
@@ -100,9 +103,135 @@ function renderHud(spec: TacticalSpec) {
       onSave={vi.fn()}
       onReset={vi.fn()}
       onQuickFill={vi.fn()}
+      onSetAlerts={vi.fn()}
+      alertBusy={false}
+      alertDone={null}
     />,
   );
 }
+
+describe("战术推演交接", () => {
+  const seed = { symbol: " 600410.sh ", sourceLabel: "参谋点位", ...levels };
+  it("从其他页面恢复单图并一次写入沙盘，不持久化，同股连续点击也能替换", () => {
+    useTerminalStore.setState({
+      activeView: "agent", chartLayoutMode: "quad", watchPanel: "overview", klinePeriod: "week",
+      chartAlertVersion: "old", tacticalMutedSymbol: symbol, pickMode: "stop", customPoolId: "old",
+    });
+    const changes = vi.fn();
+    const dispose = useTerminalStore.subscribe(changes);
+    state().openTacticalSeed(seed);
+    dispose();
+    expect(changes).toHaveBeenCalledOnce();
+    expect(state()).toMatchObject({
+      activeSymbol: symbol, activeView: "watch", marketMode: "CN_A", watchPanel: "chart",
+      chartLayoutMode: "single", klinePeriod: "day", klineAdjustMode: "none", tacticalMutedSymbol: null,
+      pickMode: null, chartPlan: "draft", chartAlertVersion: null, customPricesSymbol: symbol,
+      customTrigPrice: 101, customStopPrice: 95, customTargetPrice: 113.4, customPricesPinned: false,
+      customPoolId: null, tacticalSeed: { ...seed, symbol },
+    });
+    expect(useTerminalStore.persist.getOptions().partialize?.(state())).not.toHaveProperty("tacticalSeed");
+    const first = state().tacticalSeed?.id;
+    state().openTacticalSeed({ ...seed, high: 102.345, sourceLabel: "副驾驶点位", navigate: false });
+    expect(state().tacticalSeed?.id).not.toEqual(first);
+    expect(state().tacticalSeed?.high).toBe(102.35);
+    state().clearTacticalSeed();
+    expect(state().tacticalSeed).toBeNull();
+    expect(state().chartPlan).toBe("draft");
+  });
+  it("保护隐私、无效价位与跨股票边界", () => {
+    for (const mask of ["hideSymbols", "privacyMode", "hideResearch"] as const) {
+      useTerminalStore.setState({ [mask]: true });
+      const before = state();
+      state().openTacticalSeed(seed);
+      expect(state()).toBe(before);
+      useTerminalStore.setState({ [mask]: false });
+    }
+    for (const patch of [{ symbol: "" }, { stop: 98.999 }, { low: 102 }, { target: NaN }]) {
+      const before = state();
+      state().openTacticalSeed({ ...seed, ...patch });
+      expect(state()).toBe(before);
+    }
+    state().openTacticalSeed(seed);
+    dismissTactical();
+    expect(state().tacticalSeed).toBeNull();
+    state().openTacticalSeed(seed);
+    state().selectStock("600519.SH", false);
+    expect(state().tacticalSeed).toBeNull();
+    state().openTacticalSeed(seed);
+    performLocalLogout();
+    expect(state().tacticalSeed).toBeNull();
+  });
+});
+
+function hudActions() {
+  let click!: () => void;
+  function Probe() {
+    const hud = TacticalCaliperHud({
+      ...useTacticalAlerts(symbol, "样本"), spec: draft, metrics: computeTacticalMetrics(draft),
+      onDismiss: vi.fn(), onSave: vi.fn(), onReset: vi.fn(), onQuickFill: vi.fn(),
+    });
+    const actions = hud.props.children.at(-1);
+    click = actions.props.children[0].props.onClick;
+    return hud;
+  }
+  renderToStaticMarkup(<Probe />);
+  return click;
+}
+
+describe("仓位与双价提醒", () => {
+  it("按入场上沿计算，调整预算同步沙盘，整手不足可继续调整", () => {
+    expect(renderHud(draft)).toContain("建议 1,600股 · 32.3%");
+    expect(renderHud({ ...draft, source: "pool" })).toContain("设提醒");
+    expect(renderHud({ ...draft, levels: { ...levels, stop: 101 } })).not.toContain("设提醒");
+    const lines = { trig: levels.high, stop: levels.stop, target: levels.target };
+    const close = vi.fn();
+    let change!: ((value: number) => void)[], expand!: () => void;
+    function Probe() {
+      const view = TacticalSizingPopover({ lines, close });
+      change = view.props.children[0].props.children.map((label: React.ReactElement<{ children: React.ReactElement[] }>) =>
+        (label.props.children[1].props as { onChange: (n: number) => void }).onChange);
+      expand = view.props.children.at(-1).props.onClick;
+      return view;
+    }
+    expect(renderToStaticMarkup(<Probe />)).toMatch(/建议股数.*1,600 股.*仓位占比.*约需资金.*达目标.*触防守.*限亏额/);
+    change[0](20);
+    change[1](1.5);
+    expect(state()).toMatchObject({ sandboxCapitalWan: 20, sandboxRiskPct: 1.5 });
+    expect(renderHud(draft)).toContain("建议 500股 · 25.3%");
+    expand();
+    expect(close).toHaveBeenCalledOnce();
+    expect(state()).toMatchObject({ showRiskSandbox: true, customPricesPinned: true, customTrigPrice: 101, customStopPrice: 95 });
+    state().setSandboxConfig({ capitalWan: 0.1 });
+    expect(renderHud(draft)).toContain("不足100股");
+    expect(renderToStaticMarkup(<Probe />)).toContain("按当前资金与限亏不足 100 股");
+  });
+  it("游客仅提示登录，会员防重复提交并更新提醒列表", async () => {
+    const rules = [{ rule_id: "test" }] as ReturnType<typeof state>["monitorRules"];
+    const save = vi.spyOn(api, "savePricePair").mockResolvedValue({ created: 2, rules, watchlist: null });
+    hudActions()();
+    expect(state().guestAuthGate?.reason).toBe("登录后可一键挂入场与防守双价提醒");
+    expect(save).not.toHaveBeenCalled();
+    signIn();
+    const click = hudActions();
+    click();
+    click();
+    await vi.waitFor(() => expect(state().monitorRules).toEqual(rules));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith("test", { symbol, name: "样本", source: "sandbox", entry: 101, stop: 95 });
+    expect(state().toasts.at(-1)).toMatchObject({ title: "样本 · 已挂双价提醒", description: "入场 101.00 · 防守 95.00" });
+  });
+  it("提醒失败提示可重试，切换账号后不写入旧请求结果", async () => {
+    signIn();
+    const save = vi.spyOn(api, "savePricePair").mockRejectedValueOnce(new Error("offline"));
+    hudActions()();
+    await vi.waitFor(() => expect(state().toasts.at(-1)?.tone).toBe("danger"));
+    save.mockResolvedValue({ created: 2, rules: [], watchlist: null });
+    hudActions()();
+    performLocalLogout();
+    await Promise.resolve();
+    expect(state().toasts.some((t) => t.tone === "success")).toBe(false);
+  });
+});
 
 describe("图上战术卡尺", () => {
   it("战术带接管主图时不重复绘制盈亏沙盘，关闭后恢复原画布", () => {

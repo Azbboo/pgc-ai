@@ -8,6 +8,7 @@ import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { HotmoneyReviewPayload } from "@/types/terminal";
 import { IndustrySample } from "./IndustrySample";
 import { ReviewPulse } from "./ReviewPulse";
+import { ReviewDayFillsCard } from "./ReviewDayFillsCard";
 import { SOPWizard } from "./SOPWizard";
 
 function plainRoleLabel(role: string): string {
@@ -41,7 +42,8 @@ interface ReviewOverviewFlowProps {
  * Breathable 4-Step Post-Market Review Storyline:
  *   Step 1: Today's Market Conclusion & Temperature + Clean 15D Chart
  *   Step 2: Where Money Went (Top 4 Mainlines) + Where Money Was Lost (Risk Warning Summary)
- *   Step 3: Tomorrow Playbook & Personal Plan (Directly on main canvas, no hidden drawer)
+ *   Step 3: Actual fills and plan adherence
+ *   Step 4: Tomorrow Playbook & Personal Plan
  */
 export function ReviewOverviewFlow({
   tradeDate,
@@ -341,7 +343,7 @@ export function ReviewOverviewFlow({
         </div>
       </section>
 
-      {/* STEP 3: Tomorrow Playbook & Personal Plan (Directly on Main Screen!) */}
+      <ReviewDayFillsCard tradeDate={tradeDate} />
       <section className="panel-card space-y-3 p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
           <div className="flex items-center gap-2">

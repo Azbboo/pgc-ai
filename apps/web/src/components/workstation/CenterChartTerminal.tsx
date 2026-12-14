@@ -75,6 +75,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const [selectedMarker, setSelectedMarker] = useState<KlineMarkerItem | null>(null);
 
   const currentPoolId = useTerminalStore((s) => s.customPoolId);
+  const seed = useTerminalStore((s) => s.tacticalSeed);
   const currentPlan = researchPool.find(
     (row) => row.symbol.toUpperCase() === activeSymbol && activePoolItem(row)
   );
@@ -84,6 +85,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
     if (!kdata?.bars.length || !plotPrices || hidden) return;
     const st = useTerminalStore.getState();
     const same = st.customPricesSymbol === activeSymbol;
+    if (same && seed?.symbol === activeSymbol) return;
     if (same && st.customPricesPinned && !st.customPoolId) return;
     const levels = poolLevels(currentPlan);
     if (same && st.customPoolId && st.customPoolId === currentPlan?.pool_id && levels) {
@@ -96,7 +98,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
       return;
     }
     setCustomPrices({ ...defaultScenario(currentPlan, kdata.quote.price), symbol: kdata.symbol });
-  }, [kdata, activeSymbol, currentPlan, setCustomPrices, plotPrices, hidden]);
+  }, [kdata, activeSymbol, currentPlan, setCustomPrices, plotPrices, hidden, seed]);
 
   // Fetch K-Line DNA & Hot-Money Footprint Markers on daily K-line
   useEffect(() => {
@@ -138,11 +140,11 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
     !!kdata?.bars.length;
   const selected = canStudy && !pickMode ? days : null;
   const { layer, hint, muted } = useTacticalChart(
-    symKey, currentPlan, single && klinePeriod === "day" && !pickMode && !selected, plotPrices, hidden
+    symKey, currentPlan, single && klinePeriod === "day" && !pickMode && !selected, plotPrices, hidden, kdata?.name
   );
   const poolPending = !planLevels && researchPool.some((item) => item.symbol.toUpperCase() === symKey);
   const linked = !!planLevels && currentPoolId === currentPlan?.pool_id && aligned;
-  const trial = !pinned && !linked;
+  const trial = !pinned && !linked && seed?.symbol !== symKey;
   // Dismiss the old overlays without suppressing new, explicitly marked prices on a muted chart.
   useEffect(() => {
     setDrawn({});
@@ -154,6 +156,9 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   useEffect(() => {
     setDays(!pickMode && chartLayoutMode === "single" ? takeDays(activeSymbol) : null);
   }, [activeSymbol, klineRange, klinePeriod, klineAdjustMode, owner, hidden, chartLayoutMode, pickMode]);
+  useEffect(() => {
+    if (seed) setDays(null);
+  }, [seed]);
   useEffect(() => {
     if (!days) return;
     const cancel = (event: KeyboardEvent) => {

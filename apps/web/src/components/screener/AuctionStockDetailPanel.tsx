@@ -1,6 +1,7 @@
 "use client";
 
 import { Activity, CalendarRange, ShieldCheck } from "lucide-react";
+import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/callAuction";
 import { AuctionIntradayTickChart, AuctionMultiDayHistoryChart } from "./AuctionCharts";
@@ -10,6 +11,7 @@ interface AuctionStockDetailPanelProps {
   history: AuctionStockHistoryPayload | null;
   trace: Record<string, unknown> | null;
   loading: boolean;
+  historical: boolean;
 }
 
 function patternToneCls(tone?: string): string {
@@ -19,7 +21,7 @@ function patternToneCls(tone?: string): string {
   return "border-hairline bg-subtle text-ink2";
 }
 
-export function AuctionStockDetailPanel({ item, history, trace, loading }: AuctionStockDetailPanelProps) {
+export function AuctionStockDetailPanel({ item, history, trace, loading, historical }: AuctionStockDetailPanelProps) {
   const brief = item.brief || {};
   const cases = Array.isArray(trace?.fewshot_ids_json) ? trace.fewshot_ids_json.length : null;
   const series = history?.daily_series ?? [];
@@ -43,8 +45,9 @@ export function AuctionStockDetailPanel({ item, history, trace, loading }: Aucti
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 font-semibold text-ink1">
                   <Activity className="h-3.5 w-3.5 text-optic" />
-                  <span>09:15–09:25 竞价分时轨迹（撮合涨幅与未匹配买卖量）</span>
+                  <span className="font-mono-num">09:15–09:25 竞价分时轨迹（撮合涨幅与未匹配买卖量）</span>
                 </div>
+                {!historical && <AuctionTacticalLaunch item={item} />}
                 {history?.pattern_tag && (
                   <span
                     className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${patternToneCls(

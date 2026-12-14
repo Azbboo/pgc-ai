@@ -1,6 +1,8 @@
 "use client";
 
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/useTerminalStore";
@@ -45,6 +47,7 @@ export function ThemeConstituentsTable({
   onOpenDrill,
   onQuickPool,
 }: ThemeConstituentsTableProps) {
+  const day = useSearchParams()?.get("day");
   return (
     <>
       {detail && ((detail.catalysts?.length ?? 0) > 0 || (detail.hot_stocks?.length ?? 0) > 0) && (
@@ -242,6 +245,7 @@ export function ThemeConstituentsTable({
                       </td>
                       <td className="px-3 py-2 text-right">
                         <div className="flex items-center justify-end gap-1">
+                          {!day && <ThemeTacticalLaunch symbol={c.symbol} price={c.price} />}
                           <button
                             type="button"
                             onClick={() => onOpenDualCompare(c.symbol)}
@@ -266,7 +270,7 @@ export function ThemeConstituentsTable({
                           <button
                             type="button"
                             onClick={() => onQuickPool(c.symbol, c.name)}
-                            className="rounded bg-optic/15 px-2 py-0.5 text-[11px] text-optic hover:bg-optic hover:text-slate-950"
+                            className="rounded bg-optic/15 px-2 py-0.5 text-[11px] text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                           >
                             +入池
                           </button>

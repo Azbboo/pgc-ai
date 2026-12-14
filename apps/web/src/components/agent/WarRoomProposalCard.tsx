@@ -5,7 +5,8 @@ import Link from "next/link";
 import { ArrowUpRight, BellRing, Check, ClipboardList, LayoutGrid, PencilLine, Undo2 } from "lucide-react";
 import type { AdvisorDecision, AgentProposalItem, ResolveSuggestion } from "@/types/tradingAgent";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import { amount, checkEdits, fields, prose, row, stamp, stateNames, stateOf } from "./proposalDisplay";
+import { TacticalLaunch } from "@/components/workstation/TacticalLaunch";
+import { amount, checkEdits, fields, proposalTactical, prose, row, stamp, stateNames, stateOf } from "./proposalDisplay";
 import { shortCode } from "./warRoomFormat";
 
 const kinds = {
@@ -115,6 +116,17 @@ export function WarRoomProposalCard({
   const pending = status === "PENDING";
   const recorded = ["ACCEPTED", "MODIFIED_ACCEPTED"].includes(status);
   const info = Object.prototype.hasOwnProperty.call(kinds, type) ? kinds[type as keyof typeof kinds] : null;
+  const tactical = proposalTactical(item);
+  const launch = tactical && <TacticalLaunch {...tactical} sourceLabel="提案点位" />;
+  if (type === "RESEARCH_POOL_ADD" && tactical) {
+    return (
+      <article className="flex flex-wrap items-center gap-2 rounded-lg bg-subtle p-3 text-xs text-ink1">
+        <strong>{item.name || "作战池建议"}</strong>
+        <span className="font-mono-num text-ink2">{shortCode(tactical.symbol)}</span>
+        {launch}
+      </article>
+    );
+  }
   if (!info) return <p role="status">建议类型不明，请刷新后重试。</p>;
   const { Icon } = info;
   const canKeep =
@@ -167,6 +179,7 @@ export function WarRoomProposalCard({
         >
           {stateNames[status] ?? "待核对"}
         </span>
+        {!editing && launch}
       </header>
       {strategy ? (
         <StrategyTerms item={item} />

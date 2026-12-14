@@ -1,11 +1,31 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { chartQuoteKey, isAshareIntradayWindow } from "@/lib/klineHelpers";
-import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import type { KlinePeriod, KlineRange } from "@/types/terminal";
+import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
+import type { KlinePeriod, KlineRange, UniversalKlineResponse } from "@/types/terminal";
+import { positivePrice } from "./tacticalModel";
+
+/** Reuse the chart cache without starting a second quote request for each chat. */
+export function useReferencePrice(symbol: string) {
+  const live = useRealtimeTickStore((s) => {
+    const tick = s.liveTicks[symbol];
+    return tick?.symbol === symbol ? tick.price : null;
+  });
+  const owner = useAuthStore((s) => s.authUser?.user_id ?? null);
+  const period = useTerminalStore((s) => s.klinePeriod);
+  const adjust = useTerminalStore((s) => s.klineAdjustMode);
+  const range = useTerminalStore((s) => s.klineRange);
+  const watch = useTerminalStore((s) => s.watchlistItems.find((w) => w.symbol === symbol)?.price);
+  const { data } = useQuery<UniversalKlineResponse>({
+    queryKey: chartQuoteKey(owner, symbol, period, range, adjust),
+    queryFn: skipToken,
+    gcTime: 0,
+  });
+  return [live, data?.quote.price, watch].find(positivePrice);
+}
 
 /** Share the same dated bars across the chart, its annotations and the copilot. */
 export function useChartQuote(symbol: string, period: KlinePeriod, range: KlineRange) {

@@ -1,10 +1,13 @@
 "use client";
 
-import { X } from "lucide-react";
-import type { TacticalMetrics, TacticalSpec } from "./tacticalModel";
+import { Check, X } from "lucide-react";
+import { validBasis } from "@/lib/riskScenario";
+import { TacticalSizingChip } from "./TacticalSizingPopover";
+import { positivePrice, type TacticalMetrics, type TacticalSpec } from "./tacticalModel";
+import type { useTacticalAlerts } from "./useTacticalAlerts";
 import styles from "./TacticalLayer.module.css";
 
-type Actions = {
+type Actions = ReturnType<typeof useTacticalAlerts> & {
   onDismiss: () => void;
   onSave: () => void;
   onReset: () => void;
@@ -31,9 +34,19 @@ export function TacticalCaliperHud({
   onReset,
   onQuickFill,
   onDismiss,
+  onSetAlerts,
+  alertDone,
+  alertBusy,
 }: Actions & { spec: TacticalSpec; metrics: TacticalMetrics }) {
   const draft = spec.source === "draft";
   const { rr, rewardPct, riskPct, distPct, inEntryZone } = metrics;
+  const { high, low, stop, target } = spec.levels;
+  const entry = high ?? low ?? metrics.entryAnchor;
+  const pair = positivePrice(entry) && positivePrice(stop) && stop < entry && entry <= 999999 &&
+    Number(entry.toFixed(2)) === entry && Number(stop.toFixed(2)) === stop;
+  const done = pair && alertDone?.entry === entry && alertDone.stop === stop;
+  const lines = pair && positivePrice(target) && (low == null || (stop < low && low <= entry))
+    ? { trig: entry, stop, target } : null;
   return (
     <div
       className={`${styles.glass} ${styles.caliper} font-mono-num tabular-nums`}
@@ -57,7 +70,20 @@ export function TacticalCaliperHud({
         <span className="text-up">空间 {signedPct(rewardPct)}</span>
         <span className="text-down">风险 {signedPct(riskPct === null ? null : -riskPct)}</span>
       </span>
+      {lines && validBasis(lines) && <TacticalSizingChip lines={lines} />}
       <span className={styles.actions}>
+        {pair && (
+          <button
+            type="button"
+            disabled={alertBusy || done}
+            className={styles.primary}
+            title={"入场 " + entry.toFixed(2) + " · 防守 " + stop.toFixed(2)}
+            onClick={() => void onSetAlerts(entry, stop)}
+          >
+            {done && <Check size={12} />}
+            {alertBusy ? "设置中…" : done ? "已设提醒" : "设提醒"}
+          </button>
+        )}
         {draft ? (
           <>
             <button type="button" className={styles.primary} onClick={onSave}>

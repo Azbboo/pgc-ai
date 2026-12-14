@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { useStudy, onChart } from "@/hooks/useStudy";
 import { useCopilotDrafts } from "@/stores/copilotDrafts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -27,6 +27,9 @@ import {
 import { copyTextSafe } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AgentChatMessage, SentinelPushItem } from "@/types/terminal";
+import { extractTacticalFromText } from "./tacticalExtractor";
+import { useReferencePrice } from "./useChartQuote";
+import { TacticalLaunch } from "./TacticalLaunch";
 import styles from "./CopilotConversation.module.css";
 import { RelatedStudies } from "./RelatedStudies";
 import { CopilotStart, CopilotPrompts, CopilotSpark } from "./CopilotStart";
@@ -74,8 +77,13 @@ function FormattedAgentText({ text }: { text: string }) {
   );
 }
 
-function Reply({ msg, source, inProgress }: { msg: AgentChatMessage; source: string; inProgress: boolean }) {
+function Reply({ msg, source, inProgress, livePrice }: {
+  msg: AgentChatMessage; source: string; inProgress: boolean; livePrice?: number | null;
+}) {
   const [copied, setCopied] = useState(false);
+  const ready = !inProgress && msg.role === "assistant" && !!msg.symbol && !("streaming" in msg && msg.streaming);
+  const extracted = useMemo(() => ready ? extractTacticalFromText(msg.content, livePrice) : null,
+    [ready, msg.content, livePrice]);
   const pushToast = useTerminalStore((s) => s.pushToast);
   useEffect(() => {
     if (!copied) return;
@@ -98,7 +106,7 @@ function Reply({ msg, source, inProgress }: { msg: AgentChatMessage; source: str
         <span className="font-mono-num ml-auto">{msg.ts}</span>
       </div>
       <FormattedAgentText text={msg.content} />
-      <div className="mt-2 flex items-center justify-between text-xs text-ink2">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-xs text-ink2">
         {inProgress ? (
           <span role="status" className="flex items-center gap-1">
             <LoaderCircle size={13} className="motion-safe:animate-spin" />
@@ -107,6 +115,9 @@ function Reply({ msg, source, inProgress }: { msg: AgentChatMessage; source: str
         ) : (
           <>
             <span>{source}</span>
+            {extracted && msg.symbol && (
+              <TacticalLaunch symbol={msg.symbol} sourceLabel="副驾驶点位" levels={extracted} />
+            )}
             <button
               type="button"
               onClick={handleCopy}
@@ -183,6 +194,7 @@ export function CopilotConversation({
   bulletin,
 }: ConversationProps) {
   const agentMessages = useTerminalStore((s) => s.agentMessages);
+  const livePrice = useReferencePrice(symbol);
   const clear = () =>
     useTerminalStore.setState((s) => ({
       agentMessages: s.agentMessages.filter((m) => m.symbol !== symbol && !m.id.startsWith("rev-")),
@@ -280,6 +292,7 @@ export function CopilotConversation({
                 <Reply
                   key={msg.id}
                   msg={msg}
+                  livePrice={livePrice}
                   source={sourceLabel(msg.engineMode)}
                   inProgress={pending === "diagnose" && msg === last}
                 />

@@ -1,4 +1,18 @@
 import type { AgentProposalItem } from "@/types/tradingAgent";
+import { roundedTacticalDraft } from "@/components/workstation/tacticalModel";
+import { validTicker } from "@/lib/routes";
+
+export function proposalTactical(item: AgentProposalItem) {
+  if (!["RISK_BOOK_PLAN", "RESEARCH_POOL_ADD"].includes(item.proposal_type)) return null;
+  const payloadSymbol = prose(item.payload.symbol).toUpperCase();
+  const symbol = prose(item.symbol).toUpperCase() || payloadSymbol;
+  if (!validTicker(symbol, "CN_A") || (payloadSymbol && payloadSymbol !== symbol)) return null;
+  const { strike_low: low, strike_high: high, stop_price: stop, target_price: target } = item.payload;
+  if (typeof low !== "number" || typeof high !== "number" || typeof stop !== "number" || typeof target !== "number")
+    return null;
+  const levels = roundedTacticalDraft({ low, high, stop, target });
+  return levels && { symbol, levels };
+}
 
 type Value = Record<string, unknown>;
 export function row(value: unknown): Value {

@@ -77,6 +77,7 @@ export function useTacticalChart(
   daily: boolean,
   aligned: boolean,
   hidden: boolean,
+  stockName = symbol,
 ) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
@@ -113,6 +114,7 @@ export function useTacticalChart(
     layer: visible
       ? {
           ...records,
+          stockName,
           drafting: active === "draft",
           plans,
           journal,
@@ -130,6 +132,7 @@ export type TacticalLayerData = NonNullable<ReturnType<typeof useTacticalChart>[
 export function dismissTactical() {
   const desk = useTerminalStore.getState();
   desk.setTacticalMutedSymbol(desk.activeSymbol);
+  desk.clearTacticalSeed();
   desk.setChartPlan(null);
   if (desk.showRiskSandbox) desk.setShowRiskSandbox(false);
 }

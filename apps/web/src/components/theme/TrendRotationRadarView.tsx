@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Compass, Filter, FolderPlus, RefreshCw, Search, TrendingUp } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import {
   sectorResonanceApi,
@@ -28,6 +29,7 @@ function stageBadgeCls(stage: SectorLifecycleStage): string {
 
 export function TrendRotationRadarView({ onQuickPool }: Props) {
   const router = useRouter();
+  const day = useSearchParams()?.get("day");
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
 
@@ -251,7 +253,7 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                       `/screener?sector=${encodeURIComponent(selectedSector.sector_code)}&level=${selectedSector.level}`
                     )
                   }
-                  className="flex items-center gap-1 rounded border border-optic/50 bg-optic/15 px-2.5 py-1 text-[11px] font-semibold text-optic transition-colors hover:bg-optic hover:text-slate-950"
+                  className="flex items-center gap-1 rounded border border-optic/50 bg-optic/15 px-2.5 py-1 text-[11px] font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
                 >
                   <Filter className="h-3 w-3" />
                   板块一键下钻选股
@@ -367,14 +369,15 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                         <td className="font-mono-num px-2 py-2 text-right text-ink2">
                           {m.circ_mv_yi > 0 ? m.circ_mv_yi.toFixed(0) : "—"}
                         </td>
-                        <td className="px-2 py-2 text-right">
+                        <td className="whitespace-nowrap px-2 py-2 text-right">
+                          {!day && <ThemeTacticalLaunch symbol={m.symbol} price={m.price} />}
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               onQuickPool(m.symbol, m.name);
                             }}
-                            className="inline-flex items-center gap-0.5 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold hover:text-slate-950"
+                            className="ml-1 inline-flex items-center gap-0.5 rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold hover:bg-gold hover:text-[var(--control-ink)]"
                           >
                             <FolderPlus className="h-3 w-3" />
                             入池

@@ -11,10 +11,11 @@ import { recordPlanHref, type Plan } from "@/components/trade/journal";
 import { FillsDialog } from "./FillsDialog";
 import { TacticalBandsOverlay } from "./TacticalBandsOverlay";
 import { TacticalCaliperHud } from "./TacticalCaliperHud";
+import { useTacticalAlerts } from "./useTacticalAlerts";
 import { dismissTactical, type TacticalLayerData } from "./useTacticalChart";
 import {
   applyDragToLevels, buildDraftTactical, computeTacticalMetrics, draftToPlanTerms,
-  positivePrice, type TacticalSpec,
+  positivePrice, roundedTacticalDraft, type TacticalSeed, type TacticalSpec,
 } from "./tacticalModel";
 import styles from "./TacticalLayer.module.css";
 import { PlanButton, PlanDialog } from "@/components/trade/PlanDialog";
@@ -44,17 +45,22 @@ const empty: Scene = { width: 0, height: 0, prices: {}, marks: [] };
 export function TradingLayer(props: Props) {
   const owner = useAuthStore((s) => s.accessToken ? s.authUser?.user_id : undefined);
   const draft = useTerminalStore((s) => s.chartPlan === "draft");
+  const tacticalSeed = useTerminalStore((s) => s.tacticalSeed);
+  const seed = draft && tacticalSeed?.symbol === props.symbol ? tacticalSeed : null;
   const visible = useTerminalStore((s) => !s.privacyMode && !s.hideSymbols && !s.hideResearch &&
     s.activeSymbol === props.symbol && s.klineAdjustMode === "none" && s.klinePeriod === "day");
   if (!visible || !props.bars.length || owner !== props.records.owner || (!draft && !owner)) return null;
-  return <Records key={(owner ?? "") + (draft ? ":draft" : ":records")} {...props} />;
+  const key = (owner ?? "") + (draft ? ":draft:" + (seed?.id ?? "") : ":records");
+  return <Records key={key} {...props} seed={seed} />;
 }
 
-function Records({ candle, chart, host, refresh, symbol, bars, livePrice, records }: Props) {
+function Records({ candle, chart, host, refresh, symbol, bars, livePrice, records, seed }: Props & { seed: TacticalSeed | null }) {
   const { plans, journal, owner, chosen, candidates, expired, linked, source, pool, cost } = records;
+  const alerts = useTacticalAlerts(symbol, records.stockName);
   const active = useTerminalStore((s) => s.chartPlan);
   const drafting = active === "draft";
-  const [draft, setDraft] = useState(() => drafting ? buildDraftTactical(bars, livePrice, pool) : null);
+  const [draft, setDraft] = useState(() => seed ? roundedTacticalDraft(seed)
+    : drafting ? buildDraftTactical(bars, livePrice, pool) : null);
   const [drag, setDrag] = useState<{ id: string; price: number } | null>(null);
   const updateDrag = useCallback((id: string, price: number | null) => {
     setDrag(price === null ? null : { id, price });
@@ -68,7 +74,7 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
   const [editing, setEditing] = useState<{ plan?: Plan; draft: Terms; change?: string } | null>(null);
   const [price, setPrice] = useState<PricePick | null>(null);
   const expected = useTerminalStore((s) => s.chartAlertVersion);
-  const visible = draft ? { source: "draft" as const, sourceLabel: "落子推演", levels: draft }
+  const visible = draft ? { source: "draft" as const, sourceLabel: seed?.sourceLabel || "落子推演", levels: draft }
     : !drafting && showPlan ? source : undefined;
   const base = visible?.levels;
   const spec: TacticalSpec | null = visible && base ? {
@@ -227,8 +233,12 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
             <TacticalCaliperHud
               spec={spec}
               metrics={metrics}
+              {...alerts}
               onSave={saveDraft}
-              onReset={() => setDraft(buildDraftTactical(bars, livePrice, pool))}
+              onReset={() => {
+                useTerminalStore.getState().clearTacticalSeed();
+                setDraft(buildDraftTactical(bars, livePrice, pool));
+              }}
               onQuickFill={() => useTerminalStore.getState().setQuickFillOpen(true)}
               onDismiss={dismissTactical}
             />

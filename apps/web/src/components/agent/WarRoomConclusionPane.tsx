@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
+import { TacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { AgentCatalystItem, AgentPickItem, StockAgentVerdictPayload } from "@/types/tradingAgent";
@@ -193,6 +194,16 @@ export function WarRoomConclusionPane({
               <ExternalLink className="h-3.5 w-3.5 text-optic" />
               全屏盯盘
             </button>
+            {complete && price > 0 && (
+              <TacticalLaunch
+                symbol={effectivePick.symbol}
+                sourceLabel="参谋点位"
+                levels={{
+                  low: effectivePick.strike_low, high: effectivePick.strike_high,
+                  stop: effectivePick.stop_price, target: effectivePick.target_price,
+                }}
+              />
+            )}
             <button
               type="button"
               onClick={() => onAskFocusedStock(effectivePick.symbol, effectivePick.name)}

@@ -135,6 +135,11 @@ export const useTerminalStore = create<TerminalStore>()(
   )
 );
 
+// Scene changes and sheet restores can switch stocks without calling selectStock.
+useTerminalStore.subscribe(({ tacticalSeed, activeSymbol, chartPlan, clearTacticalSeed }) => {
+  if (tacticalSeed && (tacticalSeed.symbol !== activeSymbol || chartPlan !== "draft")) clearTacticalSeed();
+});
+
 /** Atomically clear auth session, user-scoped portfolio state, and live monitor rule alerts. */
 export function performLocalLogout(): void {
   const signedIn = !!useAuthStore.getState().authUser;
@@ -177,6 +182,7 @@ function resetPersonalState(owner?: string) {
     waitingSymbol: null,
     planDraft: null,
     tacticalMutedSymbol: null,
+    tacticalSeed: null,
     quickFillOpen: false,
     activeSymbol: defaults.activeSymbol,
     recentSymbols: [],

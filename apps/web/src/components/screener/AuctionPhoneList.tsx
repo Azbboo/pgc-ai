@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronUp } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/callAuction";
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
+import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
 
 type Props = {
@@ -154,6 +155,7 @@ export function AuctionPhoneList({
                   <button className="desk-button h-9 text-optic" onClick={() => inspect(item.symbol)}>
                     {historical ? "当日回放" : "查看个股"}
                   </button>
+                  {!historical && <AuctionTacticalLaunch item={item} />}
                   {!historical && (
                     <button
                       className="desk-button h-9"
@@ -163,7 +165,7 @@ export function AuctionPhoneList({
                     </button>
                   )}
                 </div>
-                <AuctionStockDetailPanel item={item} history={history} trace={trace} loading={loading} />
+                <AuctionStockDetailPanel historical={historical} item={item} history={history} trace={trace} loading={loading} />
               </>
             )}
           </article>

@@ -6,6 +6,7 @@ import type { UniversalKlineBar } from "@/types/terminal";
 export type TacticalSource = "plan" | "pool" | "position" | "draft";
 export type TacticalLevels = { low?: number; high?: number; stop?: number; target?: number; cost?: number };
 export type TacticalDraft = Required<Omit<TacticalLevels, "cost">>;
+export type TacticalSeed = TacticalDraft & { id: number; symbol: string; sourceLabel: string };
 export type TacticalSpec = {
   source: TacticalSource;
   sourceLabel: string;
@@ -26,6 +27,29 @@ export type TacticalMetrics = {
 
 export function positivePrice(n?: number | null): n is number {
   return typeof n === "number" && Number.isFinite(n) && n > 0;
+}
+
+export function validTacticalDraft(d: Partial<TacticalDraft>): d is TacticalDraft {
+  const { low, high, stop, target } = d;
+  return positivePrice(stop) && positivePrice(low) && positivePrice(high) && positivePrice(target) &&
+    stop < low && low <= high && high < target && target <= 999999;
+}
+
+export function roundedTacticalDraft(d: Partial<TacticalDraft>): TacticalDraft | null {
+  if (!validTacticalDraft(d)) return null;
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const result = { low: round(d.low), high: round(d.high), stop: round(d.stop), target: round(d.target) };
+  return validTacticalDraft(result) ? result : null;
+}
+
+export function buildAnchorTactical(anchorPrice: number): TacticalDraft | null {
+  if (!positivePrice(anchorPrice) || anchorPrice > 999999) return null;
+  const high = Math.round((anchorPrice + Number.EPSILON * anchorPrice) * 100);
+  const low = Math.round(high * 985 / 1000);
+  const stop = Math.round(high * 94 / 100);
+  const target = Math.round(high * 115 / 100);
+  if (stop < 1 || stop >= low || low > high || high >= target || target > 99999900) return null;
+  return { low: low / 100, high: high / 100, stop: stop / 100, target: target / 100 };
 }
 
 function finite(n: number) {

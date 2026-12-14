@@ -26,6 +26,7 @@ import { fail } from "@/components/screener/studyModel";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { PositionSlot, UniversalKlineResponse, ResearchPoolItem } from "@/types/terminal";
+import { Amount, money, useSandboxBudget } from "./SandboxAmount";
 import s from "./RiskSandbox.module.css";
 
 type CardProps = {
@@ -35,52 +36,11 @@ type CardProps = {
   onClose: () => void;
 };
 
-function Amount({
-  value,
-  onChange,
-  title,
-  max = 999999,
-}: {
-  value: number;
-  onChange: (next: number) => void;
-  title: string;
-  max?: number;
-}) {
-  const [draft, setDraft] = useState<{ value: number; text: string }>();
-  const typing = draft && draft.value === value;
-  return (
-    <input
-      className="font-mono-num"
-      inputMode="decimal"
-      aria-label={title}
-      aria-invalid={!(value > 0 && value <= max)}
-      autoComplete="off"
-      maxLength={12}
-      value={typing ? draft.text : value > 0 ? value.toFixed(2) : ""}
-      placeholder="—"
-      onFocus={(e) => e.currentTarget.select()}
-      onChange={(e) => {
-        const text = e.target.value.trim();
-        const n = Number(text);
-        const ready = /^\d*\.?\d{0,2}$/.test(text) && n > 0 && n <= max;
-        const amount = ready ? n : 0;
-        setDraft({ text, value: amount });
-        onChange(amount);
-      }}
-      onBlur={() => {
-        if (value > 0) setDraft(undefined);
-      }}
-    />
-  );
-}
-
 const priceFields = [
   ["trig", "观察价", "text-gold"],
   ["stop", "防守价", "text-down"],
   ["target", "目标价", "text-up"],
 ] as const;
-const money = (n: number) =>
-  n >= 1e5 ? (n / 1e4).toFixed(2) + " 万" : n.toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + " 元";
 
 export function RiskSandboxCard({ kdata, plan, source, onClose }: CardProps) {
   const entry = useTerminalStore((s) => s.customTrigPrice);
@@ -89,9 +49,7 @@ export function RiskSandboxCard({ kdata, plan, source, onClose }: CardProps) {
   const setPrices = useTerminalStore((s) => s.setCustomPrices);
   const setPick = useTerminalStore((s) => s.setPickMode);
   const picking = useTerminalStore((s) => s.pickMode);
-  const setBudget = useTerminalStore((s) => s.setSandboxConfig);
-  const [capitalWan, setCapitalWan] = useState(() => useTerminalStore.getState().sandboxCapitalWan);
-  const [riskPct, setRiskPct] = useState(() => useTerminalStore.getState().sandboxRiskPct);
+  const { capitalWan, riskPct, setCapitalWan, setRiskPct } = useSandboxBudget();
   const slots = useTerminalStore((s) => s.slots);
   const [choices, setChoices] = useState<{ rows: PositionSlot[]; basis: string }>();
   const [busy, setBusy] = useState<"alerts" | "slot">();
@@ -190,7 +148,7 @@ export function RiskSandboxCard({ kdata, plan, source, onClose }: CardProps) {
     const spot = slots.find((x) => x.symbol === symbol) ?? slots.find((x) => !x.symbol);
     setChoices({ rows: spot ? [spot] : slots, basis: context });
   }
-  async function confirm(slot: PositionSlot) {
+  async function saveSlot(slot: PositionSlot) {
     if (!accessToken || busy || !canSave || !result || !active() || !choices) return;
     if (choices.basis !== context) {
       setChoices(undefined);
@@ -247,7 +205,7 @@ export function RiskSandboxCard({ kdata, plan, source, onClose }: CardProps) {
           next={{ name, entry, stop, target, weight: result?.weight }}
           stale={choices.basis !== context || !canSave}
           comparison={{ slots, limit: profile?.max_single_pos_pct }}
-          onConfirm={confirm}
+          onConfirm={saveSlot}
           onCancel={() => setChoices(undefined)}
         />
       )}
@@ -338,10 +296,7 @@ export function RiskSandboxCard({ kdata, plan, source, onClose }: CardProps) {
                 title="资金（万）"
                 max={1e6}
                 value={capitalWan}
-                onChange={(v) => {
-                  setCapitalWan(v);
-                  if (v) setBudget({ capitalWan: v });
-                }}
+                onChange={setCapitalWan}
               />
             </label>
             <label>
@@ -350,10 +305,7 @@ export function RiskSandboxCard({ kdata, plan, source, onClose }: CardProps) {
                 title="单笔限亏比例"
                 max={100}
                 value={riskPct}
-                onChange={(v) => {
-                  setRiskPct(v);
-                  if (v) setBudget({ riskPct: v });
-                }}
+                onChange={setRiskPct}
               />
             </label>
           </div>

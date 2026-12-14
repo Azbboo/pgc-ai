@@ -1,5 +1,5 @@
 .plot {
-  container: tactical / inline-size;
+  container: tactical / size;
   position: absolute;
   top: 0;
   left: 0;
@@ -110,25 +110,79 @@
   min-height: 21px;
 }
 .glass .primary { color: var(--optic); font-weight: 600; }
+.glass button:disabled { cursor: default; opacity: .75; }
+.sizing { position: relative; min-width: 0; }
+.sizing > button {
+  max-width: 100%;
+  background: rgb(var(--optic-rgb) / .1);
+  box-shadow: inset 0 0 0 1px rgb(var(--optic-rgb) / .24);
+}
+.budget {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1;
+  display: grid;
+  gap: 10px;
+  width: min(268px, 100cqw - 16px);
+  max-height: min(330px, 50dvh, max(96px, 100cqh - 56px));
+  padding: 11px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--bg-panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--desk-round);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .18);
+  font-size: 12px;
+}
+.budget label, .budget dt { font-size: 11px; color: var(--ink-2); }
+.budget input {
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+  padding: 5px;
+  color: var(--ink-1);
+  border: 1px solid var(--line);
+  background: var(--bg-subtle);
+  border-radius: 4px;
+  outline-color: var(--optic);
+}
+.budget input[aria-invalid="true"] { border-color: var(--gold); }
+.budget dd { text-align: right; font-weight: 600; }
+.budget button { background: rgb(var(--optic-rgb) / .1); min-height: 30px; }
 .glass button:hover, .glass button:focus-visible {
   color: var(--ink-1);
   background: rgb(var(--optic-rgb) / .15);
 }
 .hint { padding: 1px 3px; right: calc(100% - var(--plot-width, 0px) + 8px); }
-@container tactical (520px <= width < 645px) {
-  .caliper { max-width: 320px; gap: 2px 6px; }
-  .telemetry { order: 1; }
+@container tactical (width < 860px) {
+  .sizing { position: static; }
+  .budget { top: calc(100% + 4px); }
+}
+@container tactical (520px <= width < 860px) {
+  .caliper { max-width: min(405px, 100% - 134px); gap: 3px 6px; }
+  .source { margin-right: auto; }
+  .telemetry { order: 1; margin-right: auto; gap: 5px; }
+  .actions { order: 2; }
 }
 @container tactical (width < 520px) {
   .telemetry { display: none; }
+  .caliper { max-width: calc(100% - 128px); }
+  .actions { flex-wrap: wrap; justify-content: flex-end; }
 }
 @container tactical (width < 430px) {
-  .caliper { gap: 2px 4px; padding: 3px 4px; }
+  .caliper { gap: 2px 4px; padding: 3px 4px; max-width: max(172px, 100% - 128px); }
   .actions { padding-left: 0; border: 0; }
 }
 @container tactical (width < 320px) {
-  .caliper { font-size: 10px; }
+  .caliper { font-size: 10px; max-width: min(172px, 100% - 12px); }
   .source { display: none; }
   .ratio { font-size: 11px; }
   .glass button { padding: 2px; }
+}
+@media (pointer: coarse) {
+  .budget input { font-size: 16px; }
+  .caliper button { min-height: 28px; }
 }

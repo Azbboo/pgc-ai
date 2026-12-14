@@ -62,8 +62,14 @@
 .rows button:hover { background:var(--bg-subtle) }
 .row[aria-pressed=true] { background-color:var(--control-selected); box-shadow:inset 3px 0 var(--accent) }
 .row small,.member small { font:11px var(--numeric); color:var(--ink-2); text-align:left }
+.memberHead,.memberRow { display:flex; align-items:center; width:100% }
+.memberHead { position:sticky; top:0; z-index:1; background:var(--bg-subtle); font:12px var(--font-sans),sans-serif; height:32px }
+.memberHead .member { height:32px; font:inherit }
+.memberRow:hover { background:var(--bg-subtle) }
+.memberRow .member { flex:1; min-width:0 }
+.memberRow .member:hover { background:transparent }
+.memberAct { display:flex; align-items:center; justify-content:center; flex-shrink:0; width:44px; padding-right:10px; font-size:12px }
 .member { grid-template-columns:minmax(110px,1.35fr) repeat(5,minmax(62px,1fr)); height:40px }
-.member:first-child { position:sticky; top:0; background:var(--bg-subtle); font:12px var(--font-sans),sans-serif; height:32px }
 .member small { margin-left:10px }
 .history > div { justify-content:space-between; padding:4px 16px; font-size:11px }
 .history span,.history b { font:500 13px var(--numeric) }

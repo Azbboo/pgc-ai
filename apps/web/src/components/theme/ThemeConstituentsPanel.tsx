@@ -8,6 +8,7 @@ import { usePeers } from "./usePeers";
 import { PeerHistory } from "./PeerHistory";
 import { readTheme, researchHref, replayStock, withFilters } from "./discoveryRoute";
 import { replayHref } from "@/components/replay/model";
+import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink, Plus, Star } from "lucide-react";
@@ -453,6 +454,7 @@ export function ThemeConstituentsPanel({
                           <Link className="desk-button text-optic" title={"研究" + s.name} href={study(s)}>
                             研究
                           </Link>
+                          <ThemeTacticalLaunch symbol={s.symbol} price={s.price} />
                           <button
                             type="button"
                             onClick={() => onAddWatchlist(s.symbol, s.name)}

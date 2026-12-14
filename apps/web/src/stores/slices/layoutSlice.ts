@@ -1,7 +1,9 @@
 import { useAuthStore } from "../useAuthStore";
 import { closedPreview } from "@/stores/stockPreview";
 import { distinctQuad, replaceCell } from "../compareSymbols";
-import { changeScene } from "../watchScenes";
+import { atWatch, changeScene, chartForStock } from "../watchScenes";
+import { roundedTacticalDraft, type TacticalSeed } from "@/components/workstation/tacticalModel";
+import { validTicker } from "@/lib/routes";
 import type { DeskStart } from "@/components/workstation/dayBrief";
 import type { LayoutPreferences, QuoteColumns } from "../layoutPreferences";
 import type { StateCreator } from "zustand";
@@ -17,7 +19,7 @@ import type {
   VisualStyle,
 } from "@/types/terminal";
 import type { TerminalStore } from "../useTerminalStore";
-import { DEFAULT_QUAD_SYMBOLS, deriveMoodFromDay } from "./helpers";
+import { DEFAULT_QUAD_SYMBOLS, deriveMoodFromDay, upsertRecent } from "./helpers";
 
 export type NotificationDrawerTab = "alerts" | "follows" | "announcements";
 
@@ -82,6 +84,9 @@ export interface LayoutSlice {
   showKlineMarkers: boolean;
   tacticalAutoHud: boolean;
   tacticalMutedSymbol: string | null;
+  tacticalSeed: TacticalSeed | null;
+  openTacticalSeed: (seed: Omit<TacticalSeed, "id"> & { navigate?: boolean }) => void;
+  clearTacticalSeed: () => void;
   setTacticalAutoHud: (on: boolean) => void;
   toggleTacticalAutoHud: () => void;
   setTacticalMutedSymbol: (symbol: string | null) => void;
@@ -203,6 +208,29 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   showKlineMarkers: false,
   tacticalAutoHud: true,
   tacticalMutedSymbol: null,
+  tacticalSeed: null,
+  clearTacticalSeed: () => set({ tacticalSeed: null }),
+  openTacticalSeed: (seed) => {
+    const st = get();
+    const symbol = seed.symbol.trim().toUpperCase();
+    if (st.privacyMode || st.hideSymbols || st.hideResearch || !validTicker(symbol, "CN_A")) return;
+    const levels = roundedTacticalDraft(seed);
+    if (!levels) return;
+    const id = Math.max(Date.now(), (st.tacticalSeed?.id ?? 0) + 1);
+    const jump = seed.navigate !== false && st.activeView !== "watch";
+    set({
+      ...(jump ? st.parkedWatch : {}),
+      ...chartForStock(jump ? atWatch(st) : st, symbol, "single"),
+      ...(jump ? { activeView: "watch", previousView: st.activeView, parkedWatch: null, pendingTabSearch: null } : {}),
+      marketMode: "CN_A", watchPanel: "chart", mobileWatchPane: "chart", chartLayoutMode: "single",
+      klinePeriod: "day", klineAdjustMode: "none", pickMode: null,
+      tacticalMutedSymbol: null, chartPlan: "draft", chartAlertVersion: null,
+      tacticalSeed: { id, symbol, sourceLabel: seed.sourceLabel, ...levels },
+      customPricesSymbol: symbol, customTrigPrice: levels.high, customStopPrice: levels.stop,
+      customTargetPrice: levels.target, customPricesPinned: false, customPoolId: null,
+      recentSymbols: upsertRecent(st.recentSymbols, symbol),
+    });
+  },
   setTacticalAutoHud: (tacticalAutoHud) => set({ tacticalAutoHud }),
   toggleTacticalAutoHud: () => set((s) => ({ tacticalAutoHud: !s.tacticalAutoHud })),
   setTacticalMutedSymbol: (tacticalMutedSymbol) => set({ tacticalMutedSymbol }),
@@ -414,11 +442,11 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   setSandboxConfig: (patch) =>
     set((st) => ({
       sandboxCapitalWan:
-        patch.capitalWan !== undefined && Number.isFinite(patch.capitalWan) && patch.capitalWan > 0
+        patch.capitalWan !== undefined && patch.capitalWan > 0 && patch.capitalWan <= 1e6
           ? patch.capitalWan
           : st.sandboxCapitalWan,
       sandboxRiskPct:
-        patch.riskPct !== undefined && Number.isFinite(patch.riskPct) && patch.riskPct > 0
+        patch.riskPct !== undefined && patch.riskPct > 0 && patch.riskPct <= 100
           ? patch.riskPct
           : st.sandboxRiskPct,
     })),
