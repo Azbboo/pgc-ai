@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { useMarketDate } from "@/hooks/useMarketDate";
 import { useEffect, useState } from "react";
+import { FirstLoginOnboarding } from "@/components/onboarding/FirstLoginOnboarding";
 import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
 import { MiniTickerDock } from "@/components/layout/MiniTickerDock";
 import { MobileBottomNav, PrimaryNavRail } from "@/components/layout/PrimaryNavRail";
@@ -347,6 +348,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
         <QuickFillDrawer open={quickFillOpen} onOpenChange={setQuickFillOpen} reviewDay={date.day ?? undefined} />
       )}
       {planDraft && <QuickPlan />}
+      <FirstLoginOnboarding ready={ready && isWatch} />
       {ready && isWatch && <BetaOnboardingBanner dockRef={setDockHost} index={date.index} />}
       {ready && !hideSymbols && !hideResearch && !historical && effectiveMarketMode === "CN_A" && (
         <MiniTickerDock host={dockHost} />

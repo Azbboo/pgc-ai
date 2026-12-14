@@ -305,6 +305,7 @@ export function ChartTools({
           <button
             type="button"
             className="desk-button !text-optic"
+            data-tour="tactical-chart"
             title={tacticalActive ? "切回纯裸K (T)" : "在不复权日线上落子推演 (T)"}
             aria-label={tacticalActive ? "纯裸K" : "落子推演"}
             aria-pressed={tacticalActive}

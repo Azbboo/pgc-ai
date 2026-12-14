@@ -95,6 +95,7 @@ export function ClassicDesktopRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivE
 
   return (
     <aside
+      data-tour="nav-rail"
       aria-label="主视图导航栏"
       className={`pgc-classic-rail desk-scroll hidden shrink-0 flex-col overflow-y-auto border-r border-hairline bg-rail transition-[width] duration-150 md:sticky md:top-11 md:flex md:max-h-[calc(100dvh-44px)] lg:static lg:max-h-none ${
         expanded ? "w-[168px]" : "w-[64px]"

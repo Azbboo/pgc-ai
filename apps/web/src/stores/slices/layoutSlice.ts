@@ -19,7 +19,9 @@ import type {
   VisualStyle,
 } from "@/types/terminal";
 import type { TerminalStore } from "../useTerminalStore";
-import { DEFAULT_QUAD_SYMBOLS, deriveMoodFromDay, upsertRecent } from "./helpers";
+import { markOnboardingCompleted } from "@/lib/onboardingState";
+import { createAppearanceActions, type AppearanceActions } from "./appearanceActions";
+import { DEFAULT_QUAD_SYMBOLS, upsertRecent } from "./helpers";
 
 export type NotificationDrawerTab = "alerts" | "follows" | "announcements";
 
@@ -31,7 +33,9 @@ export interface GuestAuthGateState {
 export type WatchPane = "list" | "chart" | "assistant";
 export type NavMode = "flight" | "classic";
 
-export interface LayoutSlice {
+export type OnboardingStage = "idle" | "calibrate" | "tour";
+
+export interface LayoutSlice extends AppearanceActions {
   watchPanel: "chart" | "overview";
   deskStart: DeskStart;
   lockedCopilotSymbol: string | null;
@@ -79,6 +83,11 @@ export interface LayoutSlice {
   notificationDrawerOpen: boolean;
   notificationDrawerTab: NotificationDrawerTab;
   onboardingDismissed: boolean;
+  onboardingStage: OnboardingStage;
+  onboardingStep: number;
+  startOnboarding: (stage?: Exclude<OnboardingStage, "idle">) => void;
+  setOnboardingStage: (stage: OnboardingStage, step?: number) => void;
+  closeOnboarding: (userId?: string) => void;
   stockContextMenu: StockContextMenuState | null;
   planDraft: { symbol: string; owner: string } | null;
   showKlineMarkers: boolean;
@@ -101,16 +110,6 @@ export interface LayoutSlice {
   toasts: ToastNotice[];
 
   setMarketMode: (mode: MarketMode) => void;
-  setColorScheme: (scheme: ColorScheme) => void;
-  toggleColorScheme: () => void;
-  setOpticTheme: (theme: OpticTheme) => void;
-  toggleOpticTheme: () => void;
-  toggleVisualStyle: () => void;
-  setVisualStyle: (style: VisualStyle) => void;
-  setMarketMoodStage: (stage: EmotionStageKey) => void;
-  setRollingDays: (days: RollingDayPulse[]) => void;
-  setDayIdx: (idx: number) => void;
-
   setChartLayoutMode: (mode: ChartLayoutMode) => void;
   setQuadSymbols: (symbols: string[]) => void;
   setQuadSlot: (slotIdx: number, symbol: string) => void;
@@ -155,7 +154,7 @@ export interface LayoutSlice {
   dismissToast: (id: string) => void;
 }
 
-export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice> = (set, get) => ({
+export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice> = (set, get, store) => ({
   watchPanel: "chart",
   deskStart: "chart",
   lockedCopilotSymbol: null,
@@ -203,6 +202,8 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   notificationDrawerOpen: false,
   notificationDrawerTab: "alerts",
   onboardingDismissed: false,
+  onboardingStage: "idle",
+  onboardingStep: 0,
   stockContextMenu: null,
   planDraft: null,
   showKlineMarkers: false,
@@ -256,82 +257,7 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
           }
     ),
 
-  setColorScheme: (scheme) => {
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-color-scheme", scheme);
-    }
-    set({ colorScheme: scheme });
-  },
-
-  toggleColorScheme: () => {
-    const next: ColorScheme = get().colorScheme === "red-up" ? "green-up" : "red-up";
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-color-scheme", next);
-    }
-    set({ colorScheme: next });
-  },
-
-  setOpticTheme: (theme) => {
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-optic", theme);
-    }
-    set({ opticTheme: theme, followSystem: false });
-  },
-
-  toggleOpticTheme: () => {
-    const next: OpticTheme = get().opticTheme !== "daylight" ? "daylight" : "midnight";
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-optic", next);
-    }
-    set({ opticTheme: next, followSystem: false });
-  },
-
-  toggleVisualStyle: () => {
-    const next: VisualStyle = get().visualStyle === "precision" ? "frosted" : "precision";
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-style", next);
-    }
-    set({ visualStyle: next });
-  },
-
-  setVisualStyle: (style) => {
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-style", style);
-    }
-    set({ visualStyle: style });
-  },
-
-  setMarketMoodStage: (stage) => {
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-mood", stage);
-    }
-    set({ marketMoodStage: stage });
-  },
-
-  setRollingDays: (days) =>
-    set((st) => {
-      const clampedIdx = days.length > 0 ? Math.min(st.dayIdx, days.length - 1) : 0;
-      const mood = deriveMoodFromDay(days[clampedIdx]);
-      if (typeof document !== "undefined") {
-        document.documentElement.setAttribute("data-mood", mood);
-      }
-      return {
-        rollingDays: days,
-        dayIdx: clampedIdx,
-        marketMoodStage: mood,
-      };
-    }),
-
-  setDayIdx: (idx) => {
-    const days = get().rollingDays;
-    const maxIdx = Math.max(0, days.length - 1);
-    const clamped = Math.max(0, Math.min(maxIdx, idx));
-    const mood = deriveMoodFromDay(days[clamped]);
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-mood", mood);
-    }
-    set({ dayIdx: clamped, marketMoodStage: mood });
-  },
+  ...createAppearanceActions(set, get, store),
 
   setChartLayoutMode: (mode) => set((st) => changeScene(st, mode)),
   setQuadSymbols: (symbols) =>
@@ -433,6 +359,15 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
     })),
   closeNotificationDrawer: () => set({ notificationDrawerOpen: false }),
   setNotificationDrawerTab: (tab) => set({ notificationDrawerTab: tab }),
+  startOnboarding: (stage = "calibrate") => get().setOnboardingStage(stage),
+  setOnboardingStage: (onboardingStage, step = 0) => set({
+    onboardingStage,
+    onboardingStep: onboardingStage === "tour" ? Math.max(0, Math.min(3, Math.trunc(step) || 0)) : 0,
+  }),
+  closeOnboarding: (userId) => {
+    if (userId) markOnboardingCompleted(userId);
+    set({ onboardingStage: "idle", onboardingStep: 0, ...(userId ? { onboardingDismissed: true } : {}) });
+  },
   dismissOnboarding: () => set({ onboardingDismissed: true }),
   openStockContextMenu: (ctx) => set({ stockContextMenu: ctx }),
   closeStockContextMenu: () => set({ stockContextMenu: null }),

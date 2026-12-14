@@ -121,6 +121,7 @@ export function ClassicWorkbar({ controls, date, toolsHost, onOpenQuickFill }: C
         <button
           className={css.quick}
           onClick={onOpenQuickFill}
+          data-tour="quick-fill"
           aria-label="速记成交"
           aria-keyshortcuts="B"
           title="盘中速记成交 (B)"

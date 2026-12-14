@@ -91,7 +91,7 @@ function Books({
   const record = () => setDraft({ kind: "open", symbol });
   const control = "font-mono-num h-8 min-w-0 max-w-full rounded-[4px] border border-hairline bg-rail px-2 text-xs text-ink1";
   return (
-    <section className="pgc-workspace-frame mx-auto flex min-h-full max-w-[1660px] flex-col gap-[var(--desk-gap)] bg-app text-xs lg:h-full">
+    <section className="pgc-workspace-frame flex min-h-full w-full flex-col gap-[var(--desk-gap)] bg-app text-xs lg:h-full">
       <header className="flex shrink-0 flex-wrap items-center gap-2 rounded-md border border-hairline bg-panel px-3 py-2">
         {tabs}
         <BookControl owner={owner} token={token} market="US" value={book} onChange={select} />

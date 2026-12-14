@@ -23,6 +23,7 @@ const STEPS = [
 
 export function BetaOnboardingBanner({ dockRef, index }: { dockRef: Ref<HTMLDivElement>; index: number }) {
   const day = useTerminalStore((s) => s.rollingDays[index]);
+  const startOnboarding = useTerminalStore((s) => s.startOnboarding);
   const dismissed = useTerminalStore((s) => s.onboardingDismissed);
   const dismiss = useTerminalStore((s) => s.dismissOnboarding);
   const openGuestAuthGate = useTerminalStore((s) => s.openGuestAuthGate);
@@ -72,7 +73,7 @@ export function BetaOnboardingBanner({ dockRef, index }: { dockRef: Ref<HTMLDivE
         </Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm" />
-          <Dialog.Content className="glass-surface fixed left-1/2 top-1/2 z-50 max-h-[85dvh] w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line-strong p-6">
+          <Dialog.Content className="glass-surface fixed left-1/2 top-1/2 z-50 max-h-[85dvh] w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-md border border-line-strong p-6">
             <Dialog.Close className="desk-button absolute right-4 top-4" aria-label="关闭">
               <X size={17} />
             </Dialog.Close>
@@ -87,6 +88,12 @@ export function BetaOnboardingBanner({ dockRef, index }: { dockRef: Ref<HTMLDivE
                 </div>
               </div>
             ))}
+            <Dialog.Close
+              onClick={() => startOnboarding("calibrate")}
+              className="mt-5 w-full rounded-md border border-optic/50 py-2 text-sm font-semibold text-optic hover:bg-optic/10"
+            >
+              启动互动引导（定轨 + 4 步聚光灯）
+            </Dialog.Close>
             <div className="mt-5 flex items-center justify-between border-t border-hairline pt-4 text-xs">
               <Link href="/about" className="flex items-center gap-2 text-ink2 hover:text-optic">
                 <BookOpen size={15} />

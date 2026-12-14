@@ -24,7 +24,7 @@ export function ScrollProgressBeam() {
     <motion.div
       aria-hidden="true"
       style={{ scaleX, transformOrigin: "0% 50%" }}
-      className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[2px] bg-gradient-to-r from-up via-gold to-optic"
+      className="pointer-events-none fixed inset-x-0 top-0 z-50 h-[2px] bg-optic motion-reduce:hidden"
     />
   );
 }
@@ -71,21 +71,19 @@ export function SpotlightCard({
     <div
       onMouseMove={handleMove}
       onMouseLeave={handleLeave}
-      className={`panel-card group relative overflow-hidden ${className}`.trim()}
+      className={`group relative overflow-hidden rounded-md border border-hairline bg-panel ${className}`.trim()}
     >
-      {!reduced && (
-        <motion.div
-          aria-hidden="true"
-          style={{ background: glowBg }}
-          className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-        />
-      )}
+      <motion.div
+        aria-hidden="true"
+        style={{ background: glowBg }}
+        className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100 motion-reduce:hidden"
+      />
       <div className="relative z-10 h-full">{children}</div>
     </div>
   );
 }
 
-/** Smooth spring viewport reveal honoring prefers-reduced-motion. */
+/** Keep the server content visible even before the first intersection callback. */
 export function RevealBlock({
   children,
   delay = 0,
@@ -95,23 +93,12 @@ export function RevealBlock({
   delay?: number;
   className?: string;
 }) {
-  const reduced = useReducedMotion();
-
-  if (reduced) {
-    return <div className={className}>{children}</div>;
-  }
-
   return (
     <motion.div
-      initial={{ opacity: 0, y: 18 }}
+      initial={false}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.18 }}
-      transition={{
-        type: "spring",
-        stiffness: 170,
-        damping: 22,
-        delay,
-      }}
+      transition={{ duration: 0.24, delay }}
       className={className}
     >
       {children}

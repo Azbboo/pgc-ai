@@ -1,0 +1,8 @@
+/* Keep small labels legible when the whole stage fades over the desk. */
+.dimmed :global(.text-ink2) {
+  color: color-mix(in srgb, var(--ink-2) 65%, var(--ink-1));
+}
+
+.dimmed :global(.text-gold) {
+  color: color-mix(in srgb, var(--gold) 55%, var(--ink-1));
+}

@@ -83,7 +83,7 @@ export function ReviewOverviewFlow({
   ].slice(0, 6);
 
   return (
-    <div className="mx-auto w-full max-w-[1680px] space-y-3 py-2">
+    <div className="w-full space-y-3 py-2">
       <ReviewPulse day={tradeDate} header={emo} select={onSelectDate} />
       {/* STEP 2: Core Mainlines Top 4 + Risk Warning Summary */}
       <section className="grid grid-cols-1 gap-3 lg:grid-cols-12">

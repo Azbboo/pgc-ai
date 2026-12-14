@@ -2,32 +2,46 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { MotionConfig, motion } from "motion/react";
-import { Activity, ArrowRight, Moon, ShieldCheck, Sun } from "lucide-react";
-import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
+import { MotionConfig } from "motion/react";
+import { Activity, ArrowRight, Moon, Sun } from "lucide-react";
+import { PgcBrandMark } from "@/components/shared/PgcBrandMark";
 import { TerminalPreviewSlices } from "@/components/showcase/TerminalPreviewSlices";
 import { api } from "@/lib/api";
 import { hasSessionHint, setSessionHint, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import { AnimatedMetricValue, RevealBlock, ScrollProgressBeam, SpotlightCard } from "./AboutMotionPrimitives";
+import { AnimatedMetricValue, ScrollProgressBeam } from "./AboutMotionPrimitives";
 import { AboutSections } from "./AboutSections";
 import { EmotionMoodPlayground, type MoodStageKey } from "./EmotionMoodPlayground";
 
-interface LiveHeartbeat {
-  latestTradeDate: string;
-  tradingDaysCount: number;
-  isLive: boolean;
+const navigation = [
+  ["showcase", "实景剧场"], ["mood-sandbox", "情绪闸门"], ["workflow", "交易闭环"],
+  ["matrix", "核心系统"], ["us-options", "美股期权"],
+];
+
+function TelemetryStrip() {
+  const metrics = [
+    [<AnimatedMetricValue key="symbols" target={5600} formatter={(n) => n.toLocaleString("en-US")} suffix="+" />,
+      "全 A 股多周期看盘", "前复权 / 不复权自由切换，叠加筹码峰"],
+    [<AnimatedMetricValue key="strategies" target={15} suffix=" 套" />,
+      "双轨策略赛马与多日防守", "用样本外盲测核验策略表现"],
+    [<AnimatedMetricValue key="alerts" target={60} suffix=" 秒" />,
+      "盘中量比归一与双价盯盘", "入场到价、防守触线自动提醒"],
+    ["A股 + 美股", "双市场独立隔离", "A 股主战场与美股期权 GEX 分开看"],
+  ] as const;
+
+  return (
+    <dl className="grid grid-cols-2 divide-x divide-hairline overflow-hidden rounded-md border border-hairline bg-panel lg:grid-cols-4">
+      {metrics.map(([value, label, detail], i) => (
+        <div key={label} className={`flex flex-col p-3 sm:p-5 ${i >= 2 ? "border-t border-hairline lg:border-t-0" : ""}`}>
+          <dt className="text-xs font-semibold sm:text-sm">{label}</dt>
+          <dd className="font-mono-num order-first mb-1.5 text-xl font-bold tabular-nums sm:text-2xl">{value}</dd>
+          <dd className="mt-1 text-[11px] leading-relaxed text-ink2 sm:text-xs">{detail}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
-const MOOD_AURORA_STYLE: Record<MoodStageKey, { left: string; right: string }> = {
-  ice: { left: "bg-optic/20", right: "bg-optic/10" },
-  start: { left: "bg-gold/15", right: "bg-optic/15" },
-  ferment: { left: "bg-up/20", right: "bg-gold/15" },
-  climax: { left: "bg-purpleWarn/20", right: "bg-up/15" },
-  ebb: { left: "bg-down/15", right: "bg-optic/10" },
-};
-
 export function AboutLandingPage() {
-  const hideIdentity = useTerminalStore((s) => s.hideIdentity);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -35,7 +49,7 @@ export function AboutLandingPage() {
   const accessToken = useAuthStore((s) => s.accessToken);
   const setAuth = useAuthStore((s) => s.setAuth);
 
-  const [heartbeat, setHeartbeat] = useState<LiveHeartbeat | null>(null);
+  const [latest, setLatest] = useState<string | null>(null);
   const [activeMood, setActiveMood] = useState<MoodStageKey>("start");
 
   // Hydrate authenticated session silently when opening /about in a fresh tab
@@ -64,244 +78,86 @@ export function AboutLandingPage() {
   }, [opticTheme, colorScheme]);
 
   useEffect(() => {
-    const root = document.documentElement;
-    const prev = root.getAttribute("data-mood") || "start";
-    root.setAttribute("data-mood", activeMood);
-    return () => {
-      root.setAttribute("data-mood", prev);
-    };
-  }, [activeMood]);
-
-  useEffect(() => {
-    if (!accessToken) {
-      setHeartbeat(null);
-      return;
-    }
-    let alive = true;
-    api
-      .health()
-      .then((res) => {
-        if (!alive || !res?.latest_trade_date) return;
-        setHeartbeat({
-          latestTradeDate: String(res.latest_trade_date).slice(0, 10),
-          tradingDaysCount: Number(res.trading_days_count ?? 0),
-          isLive: res.status === "ok",
-        });
-      })
-      .catch(() => {
-        // Silent graceful fallback when backend is unreachable
-      });
-    return () => {
-      alive = false;
-    };
+    setLatest(null);
+    if (!accessToken) return;
+    let active = true;
+    api.health().then((res) => {
+      if (active && res.status === "ok" && res.latest_trade_date) {
+        setLatest(String(res.latest_trade_date).slice(0, 10));
+      }
+    }).catch(() => { /* Leave the neutral brand label until health is confirmed. */ });
+    return () => { active = false; };
   }, [accessToken]);
-
-  const aurora = MOOD_AURORA_STYLE[activeMood];
 
   return (
     <MotionConfig reducedMotion="user">
-      <div data-mood={activeMood} className="min-h-screen w-full bg-app text-ink1">
+      <div data-mood={activeMood} className="min-h-screen bg-app text-ink1">
         <ScrollProgressBeam />
-
-        {/* Section 1: Sticky Minimalist Navbar */}
-        <header className="terminal-topbar sticky top-0 z-30 border-b border-hairline">
-          <div className="mood-pulse-line pointer-events-none absolute inset-x-0 top-0 h-[1.5px]" />
-          <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-3 px-5 sm:px-8">
-            <Link
-              href="/"
-              title="PGC · 私人投研工作台"
-              className="flex items-center gap-2.5 text-sm font-bold tracking-tight text-ink1"
-            >
-              <PgcBrandBadge size="md" />
-              <span>PGC看盘</span>
-              <span className="hidden rounded border border-hairline bg-subtle/80 px-2 py-0.5 text-[10.5px] font-medium text-ink2 sm:inline">
-                实战交易纪律工作台
-              </span>
+        <header className="sticky top-0 z-30 border-b border-hairline bg-rail">
+          <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-between gap-3 px-4 sm:px-8">
+            <Link href="/" className="flex items-center gap-2 text-base font-extrabold tracking-tight">
+              <PgcBrandMark size={26} />PGC
             </Link>
-
-            <nav
-              className="hidden items-center gap-6 text-xs font-medium text-ink2 md:flex"
-              aria-label="页面导航"
-            >
-              <a href="#mood-sandbox" className="transition-colors hover:text-ink1">
-                情绪沙盘
-              </a>
-              <a href="#workflow" className="transition-colors hover:text-ink1">
-                交易闭环
-              </a>
-              <a href="#matrix" className="transition-colors hover:text-ink1">
-                核心矩阵
-              </a>
-              <a href="#us-options" className="transition-colors hover:text-ink1">
-                美股拓展
-              </a>
+            <nav aria-label="产品介绍" className="hidden divide-x divide-hairline text-xs text-ink2 md:flex">
+              {navigation.map(([id, label]) => (
+                <a key={id} href={`#${id}`} className="px-3 hover:text-ink1 lg:px-5">{label}</a>
+              ))}
             </nav>
-
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={toggleOpticTheme}
-                title="切换深色 / 浅色看盘主题"
-                className="flex h-8 w-8 items-center justify-center rounded-md border border-hairline bg-panel text-ink2 transition-colors hover:border-optic/60 hover:text-ink1"
+                aria-label="切换深色与明亮主题"
+                className="grid h-8 w-8 place-items-center rounded border border-hairline hover:border-line-strong"
               >
-                {opticTheme === "midnight" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                {opticTheme !== "daylight" ? <Sun size={15} /> : <Moon size={15} />}
               </button>
-
-              {authUser ? (
-                <Link
-                  href="/"
-                  className="inline-flex h-8 items-center gap-1 rounded-md bg-optic px-3 text-xs font-bold text-[var(--control-ink)] transition-all hover:brightness-105"
-                >
-                  <span>进入工作台</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              ) : (
-                <Link
-                  href="/login"
-                  className="inline-flex h-8 items-center gap-1 rounded-md bg-optic px-3 text-xs font-bold text-[var(--control-ink)] transition-all hover:brightness-105"
-                >
-                  <span>登录 / 注册</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              )}
+              <Link
+                href={authUser ? "/" : "/login"}
+                className="inline-flex h-8 items-center gap-1 rounded bg-optic px-3 text-xs font-bold text-[var(--control-ink)]"
+              >
+                {authUser ? "进入工作台" : "登录 / 注册"} <ArrowRight size={14} />
+              </Link>
             </div>
           </div>
         </header>
-
-        {/* Section 2: Hero + Animated Metrics + Auto-Playing 4-Slice Live Theater */}
-        <section className="pgc-optic-grid relative overflow-hidden pb-14 pt-12 sm:pb-20 sm:pt-16">
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute -left-28 -top-8 h-96 w-96 rounded-full blur-3xl transition-colors duration-700 ${aurora.left}`}
-          />
-          <div
-            aria-hidden="true"
-            className={`pointer-events-none absolute -right-24 top-12 h-96 w-96 rounded-full blur-3xl transition-colors duration-700 ${aurora.right}`}
-          />
-
-          <div className="relative z-10 mx-auto max-w-[1160px] px-5 sm:px-8">
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ type: "spring", stiffness: 160, damping: 22 }}
-              className="mx-auto max-w-[780px] text-center"
-            >
-              {/* Quiet Online Heartbeat Pill */}
-              <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-line-strong bg-panel/85 px-3 py-1 text-[11px] text-ink2 shadow-sm">
-                <span className="relative flex h-2 w-2 items-center justify-center">
-                  <span
-                    className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${
-                      heartbeat?.isLive ? "bg-down" : "bg-optic"
-                    }`}
-                  />
-                  <span
-                    className={`relative h-2 w-2 rounded-full ${heartbeat?.isLive ? "bg-down" : "bg-optic"}`}
-                  />
-                </span>
-                {heartbeat ? (
-                  <span className="font-mono-num">
-                    行情与策略底座在线 · 最新交易日 <b className="text-ink1">{heartbeat.latestTradeDate}</b>
-                    {heartbeat.tradingDaysCount > 0 ? ` · 已回溯 ${heartbeat.tradingDaysCount} 交易日` : ""}
-                  </span>
-                ) : (
-                  <span>PGC · 私人投研工作台</span>
-                )}
+        <main>
+          <section id="showcase" className="pgc-optic-grid scroll-mt-12 border-b border-hairline">
+            <div className="mx-auto max-w-[1280px] px-4 py-9 sm:px-8 lg:py-14">
+              <div className="mb-8 grid items-center gap-8 lg:mb-12 lg:grid-cols-[0.85fr_1.15fr] xl:gap-14">
+                <div>
+                  <div className="inline-flex items-center gap-2 rounded-full border border-hairline bg-panel px-3 py-1.5 text-[11px] text-ink2">
+                    <Activity size={14} className="text-gold motion-safe:animate-pulse" />
+                    {authUser && latest ? (
+                      <span>行情与策略底座在线 · <time>{latest}</time></span>
+                    ) : "PGC · 精密实战交易台"}
+                  </div>
+                  <h1 className="mb-5 mt-6 text-[clamp(2rem,3.6vw,3.5rem)] font-extrabold leading-[1.24] tracking-tight">
+                    开盘前选好标的，<br />出手前量好风险。
+                  </h1>
+                  <p className="text-sm leading-7 text-ink2 xl:text-base xl:leading-8">
+                    看竞价谁在接，拖动三条价位线算出仓位。<br />
+                    从盘中成交到收盘复盘，逐笔对照原计划。
+                  </p>
+                  <div className="mt-7 flex items-center gap-5 text-sm">
+                    <Link href="/" className="inline-flex items-center gap-2 rounded bg-optic px-4 py-2.5 font-bold text-[var(--control-ink)]">
+                      进入工作台 <ArrowRight size={15} />
+                    </Link>
+                    <a href="#mood-sandbox" className="border-b border-line-strong pb-0.5 hover:border-optic">试试情绪闸门</a>
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <TerminalPreviewSlices slices={["auction", "defense", "advisor", "hotmoney"]} autoPlay instanceId="about-hero" />
+                </div>
               </div>
-
-              <h1 className="mt-5 text-3xl font-extrabold leading-[1.15] tracking-tight text-ink1 sm:text-5xl">
-                看懂主线情绪，
-                <span className="bg-gradient-to-r from-up via-gold to-up bg-clip-text text-transparent">
-                  守住每一次买卖纪律
-                </span>
-              </h1>
-
-              <p className="mx-auto mt-4 max-w-[660px] text-sm leading-relaxed text-ink2 sm:text-base">
-                从竞价和板块异动发现主线，跟踪个股研究依据，在收盘后复盘自己的决策。
-              </p>
-
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-                <Link
-                  href="/"
-                  className="inline-flex h-11 items-center gap-2 rounded-[5px] bg-optic px-5 text-sm font-bold text-[var(--control-ink)] shadow-sm transition-all hover:-translate-y-0.5 hover:brightness-105"
-                >
-                  <Activity className="h-4 w-4" />
-                  <span>进入实盘看盘台</span>
-                </Link>
-                <Link
-                  href={authUser ? "/account" : "/login"}
-                  className="inline-flex h-11 items-center gap-2 rounded-lg border border-line-strong bg-panel px-5 text-sm font-semibold text-ink1 transition-all hover:-translate-y-0.5 hover:border-optic/60 hover:text-optic"
-                >
-                  <ShieldCheck className="h-4 w-4 text-gold" />
-                  <span>
-                    {authUser
-                      ? hideIdentity
-                        ? "个人中心"
-                        : `个人中心（${authUser.display_name}）`
-                      : "账号登录 / 受邀注册"}
-                  </span>
-                </Link>
-              </div>
-            </motion.div>
-
-            {/* 4-Metric Precision Animated Strip */}
-            <div className="mt-10 grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <RevealBlock delay={0.04}>
-                <SpotlightCard spotlightTone="optic" className="p-4 text-left">
-                  <div className="font-mono-num text-xl font-extrabold text-ink1 sm:text-2xl">
-                    <AnimatedMetricValue
-                      target={5600}
-                      suffix="+"
-                      formatter={(n) => n.toLocaleString("en-US")}
-                    />
-                  </div>
-                  <div className="mt-1 text-xs font-semibold text-ink1">A股搜索范围</div>
-                  <div className="mt-0.5 text-[11px] text-ink2">日周月多周期 + 筹码峰</div>
-                </SpotlightCard>
-              </RevealBlock>
-              <RevealBlock delay={0.08}>
-                <SpotlightCard spotlightTone="up" className="p-4 text-left">
-                  <div className="font-mono-num text-xl font-extrabold text-ink1 sm:text-2xl">
-                    <AnimatedMetricValue target={11} suffix=" 套" />
-                  </div>
-                  <div className="mt-1 text-xs font-semibold text-ink1">策略赛马与多日防守</div>
-                  <div className="mt-0.5 text-[11px] text-ink2">竞价开盘真价回测口径</div>
-                </SpotlightCard>
-              </RevealBlock>
-              <RevealBlock delay={0.12}>
-                <SpotlightCard spotlightTone="gold" className="p-4 text-left">
-                  <div className="font-mono-num text-xl font-extrabold text-ink1 sm:text-2xl">
-                    <AnimatedMetricValue target={60} suffix=" 秒" />
-                  </div>
-                  <div className="mt-1 text-xs font-semibold text-ink1">盘中量比归一与盯盘</div>
-                  <div className="mt-0.5 text-[11px] text-ink2">到价/止损/放量多维提醒</div>
-                </SpotlightCard>
-              </RevealBlock>
-              <RevealBlock delay={0.16}>
-                <SpotlightCard spotlightTone="optic" className="p-4 text-left">
-                  <div className="font-mono-num text-xl font-extrabold text-ink1 sm:text-2xl">A股 + 美股</div>
-                  <div className="mt-1 text-xs font-semibold text-ink1">双市场独立隔离</div>
-                  <div className="mt-0.5 text-[11px] text-ink2">A股主战场 · 期权高阶拓展</div>
-                </SpotlightCard>
-              </RevealBlock>
+              <TelemetryStrip />
             </div>
-
-            {/* Auto-Playing Interactive 4-Slice Terminal Showcase */}
-            <RevealBlock delay={0.14} className="mt-8">
-              <TerminalPreviewSlices
-                slices={["auction", "defense", "hotmoney", "advisor"]}
-                autoPlay
-                instanceId="about-hero"
-              />
-            </RevealBlock>
+          </section>
+          <div className="mx-auto max-w-[1280px] px-4 sm:px-8">
+            <EmotionMoodPlayground activeMood={activeMood} onChangeMood={setActiveMood} />
+            <AboutSections authenticated={Boolean(authUser)} />
           </div>
-        </section>
-
-        {/* Interactive Emotion-Cycle Risk Sandbox */}
-        <div id="mood-sandbox">
-          <EmotionMoodPlayground activeMood={activeMood} onChangeMood={setActiveMood} />
-        </div>
-
-        <AboutSections authenticated={Boolean(authUser)} />
+        </main>
       </div>
     </MotionConfig>
   );

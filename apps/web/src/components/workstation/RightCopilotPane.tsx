@@ -243,7 +243,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
   }
 
   return (
-    <aside aria-label="副驾驶与盯盘" className="flex h-full min-h-0 w-full flex-col bg-panel">
+    <aside data-tour="copilot-pane" aria-label="副驾驶与盯盘" className="flex h-full min-h-0 w-full flex-col bg-panel">
       <CopilotTabs active={tab} id={id} />
       <div
         role="tabpanel"

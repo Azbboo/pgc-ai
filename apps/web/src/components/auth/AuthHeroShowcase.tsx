@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { MotionConfig } from "motion/react";
+import styles from "./AuthHeroShowcase.module.css";
 import { ArrowUpRight } from "lucide-react";
 import { PgcBrandMark } from "@/components/shared/PgcBrandMark";
 import { TerminalPreviewSlices } from "@/components/showcase/TerminalPreviewSlices";
@@ -69,7 +71,7 @@ export function evaluatePasswordStrength(pwd: string): PasswordStrength {
   };
 }
 
-export function AuthHeroColumn() {
+export function AuthHeroColumn({ formFocused }: { formFocused: boolean }) {
   return (
     <section className="relative hidden w-[56%] flex-col justify-between overflow-hidden border-r border-hairline bg-rail px-8 py-7 lg:flex xl:px-12 xl:py-9">
       <div
@@ -92,16 +94,21 @@ export function AuthHeroColumn() {
           从竞价选股到盘后复盘
         </h2>
         <p className="mb-7 mt-2 text-sm leading-relaxed text-ink2">
-          切换下方示例，查看竞价强度、止损位置和多空观点。
+          看竞价承接，在图上量好风险，再把成交与原计划逐笔核对。
         </p>
-        <div className="rounded-xl shadow-[0_20px_60px_-24px_rgb(var(--optic-rgb)/0.24)]">
-          <TerminalPreviewSlices
-            slices={["auction", "defense", "advisor"]}
-            compact
-            autoPlay={false}
-            instanceId="auth-hero"
-          />
-        </div>
+        <MotionConfig reducedMotion="user">
+          <div className={`transition-opacity duration-300 motion-reduce:transition-none ${formFocused ? `opacity-80 ${styles.dimmed}` : ""}`}>
+            <TerminalPreviewSlices
+              slices={["auction", "defense", "advisor"]}
+              compact
+              autoPlay={!formFocused}
+              instanceId="auth-hero"
+            />
+          </div>
+        </MotionConfig>
+        <p role="status" className="mt-2 h-4 text-right text-xs text-ink2">
+          {formFocused ? "输入中 · 已暂停轮播" : ""}
+        </p>
       </div>
       <p className="relative text-xs text-ink2">示例仅用于展示看盘功能，不构成投资建议。</p>
     </section>

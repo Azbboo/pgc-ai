@@ -1,220 +1,125 @@
 "use client";
 
 import { useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { scaleLinear } from "d3";
+import { Check, Crosshair } from "lucide-react";
 
-/** Animated pulse sparkline embedded in the Main Workstation Bento card. */
-export function MiniPulseWaveWidget() {
-  const reduced = useReducedMotion();
+export function CaliperWidget() {
   return (
-    <div className="mt-3 rounded-lg border border-hairline/80 bg-app/60 px-3 py-2">
-      <div className="mb-1 flex items-center justify-between text-[10px] text-ink2">
-        <span>盘中量比归一监测</span>
-        <span className="font-mono-num font-semibold text-up">量比 2.34倍 · 触发提醒</span>
-      </div>
-      <svg viewBox="0 0 240 44" className="h-10 w-full" aria-hidden="true">
-        <defs>
-          <linearGradient id="pgcMiniWaveFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="rgb(var(--optic-rgb))" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="rgb(var(--optic-rgb))" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M4 32 L28 30 L52 33 L76 26 L100 28 L124 19 L148 21 L172 13 L196 16 L220 8 L236 10 L236 42 L4 42 Z"
-          fill="url(#pgcMiniWaveFill)"
-        />
-        <motion.path
-          d="M4 32 L28 30 L52 33 L76 26 L100 28 L124 19 L148 21 L172 13 L196 16 L220 8 L236 10"
-          fill="none"
-          stroke="rgb(var(--optic-rgb))"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          initial={reduced ? false : { pathLength: 0 }}
-          whileInView={{ pathLength: 1 }}
-          viewport={{ once: true, amount: 0.4 }}
-          transition={{ duration: 1.1, ease: "easeOut" }}
-        />
-        <motion.circle
-          cx="220"
-          cy="8"
-          r="3.2"
-          fill="rgb(var(--up-rgb))"
-          animate={reduced ? undefined : { scale: [1, 1.45, 1], opacity: [0.8, 1, 0.8] }}
-          transition={{ repeat: Infinity, duration: 2.2, ease: "easeInOut" }}
-        />
+    <div className="pgc-optic-grid relative overflow-hidden">
+      <svg className="absolute inset-0 h-full w-full" viewBox="0 0 320 96" preserveAspectRatio="none" aria-hidden>
+        <path d="M0 78L22 74L36 78L52 58L68 66L82 54L94 57L114 34L130 43L151 23L164 26L184 16" stroke="var(--optic)" strokeWidth="1.6" fill="none" />
+        <path d="M189 16h9v64h-9M189 54h9" stroke="var(--gold)" strokeWidth="1" fill="none" />
       </svg>
-    </div>
-  );
-}
-
-/** Animated dual-tranche split-TP bar embedded in the 11-Strategy Arena card. */
-export function MiniSplitTpWidget() {
-  const reduced = useReducedMotion();
-  return (
-    <div className="mt-3 space-y-1.5 rounded-lg border border-hairline/80 bg-app/60 p-2.5 text-[10px]">
-      <div className="flex items-center justify-between text-ink2">
-        <span>多日分批止盈模型</span>
-        <span className="font-mono-num text-gold">半仓锁利 + 半仓移动</span>
-      </div>
-      <div className="grid grid-cols-2 gap-1.5">
-        <div className="rounded bg-subtle/70 p-1.5">
-          <div className="flex justify-between text-ink2">
-            <span>第一目标 50%</span>
-            <span className="font-mono-num font-bold text-up">+10%</span>
-          </div>
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-panel">
-            <motion.div
-              initial={reduced ? false : { width: "0%" }}
-              whileInView={{ width: "86%" }}
-              viewport={{ once: true, amount: 0.5 }}
-              transition={{ type: "spring", stiffness: 120, damping: 20 }}
-              className="h-full rounded-full bg-up"
-            />
-          </div>
-        </div>
-        <div className="rounded bg-subtle/70 p-1.5">
-          <div className="flex justify-between text-ink2">
-            <span>余仓保本防守</span>
-            <span className="font-mono-num font-bold text-optic">5/10日线</span>
-          </div>
-          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-panel">
-            <motion.div
-              initial={reduced ? false : { width: "0%" }}
-              whileInView={{ width: "72%" }}
-              viewport={{ once: true, amount: 0.5 }}
-              transition={{ type: "spring", stiffness: 120, damping: 20, delay: 0.15 }}
-              className="h-full rounded-full bg-optic"
-            />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Animated 10-day / 30-day anomaly dual red-line meter. */
-export function MiniAnomalyRulerWidget() {
-  const reduced = useReducedMotion();
-  return (
-    <div className="mt-3 space-y-1.5 rounded-lg border border-hairline/80 bg-app/60 p-2.5 text-[10px]">
-      <div className="font-mono-num flex justify-between text-ink2">
-        <span>10日红线 68%</span>
-        <span className="text-gold">次日上限 +6.4%</span>
-      </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-panel">
-        <motion.div
-          initial={reduced ? false : { width: "0%" }}
-          whileInView={{ width: "68%" }}
-          viewport={{ once: true, amount: 0.4 }}
-          transition={{ type: "spring", stiffness: 120, damping: 20 }}
-          className="h-full rounded-full bg-gradient-to-r from-optic via-gold to-up"
-        />
-      </div>
-    </div>
-  );
-}
-
-/** Animated hot-money seat winrate bars. */
-export function MiniSeatWinrateWidget() {
-  const reduced = useReducedMotion();
-  const rows = [
-    { label: "一线主买游资", pct: 78, cls: "bg-up" },
-    { label: "新生代协同席", pct: 69, cls: "bg-optic" },
-  ];
-  return (
-    <div className="mt-3 space-y-1.5 rounded-lg border border-hairline/80 bg-app/60 p-2.5 text-[10px]">
-      {rows.map((r, i) => (
-        <div key={r.label} className="space-y-1">
-          <div className="flex justify-between text-ink2">
-            <span>{r.label}</span>
-            <span className="font-mono-num font-semibold text-ink1">{r.pct}% 胜率</span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-panel">
-            <motion.div
-              initial={reduced ? false : { width: "0%" }}
-              whileInView={{ width: `${r.pct}%` }}
-              viewport={{ once: true, amount: 0.4 }}
-              transition={{ type: "spring", stiffness: 130, damping: 20, delay: i * 0.1 }}
-              className={`h-full rounded-full ${r.cls}`}
-            />
-          </div>
+      {[
+        ["目标区", "+15.8%", "border-up bg-up/10"],
+        ["入场带", "16.00", "border-gold bg-gold/10"],
+        ["防守线", "-5.2%", "border-down bg-down/10"],
+      ].map(([label, value, color]) => (
+        <div key={label} className="flex h-8 items-center justify-end">
+          <span className={`font-mono-num flex w-full justify-end gap-2 border-r-2 px-3 py-1 tabular-nums ${color}`}>
+            {label}<b className="w-14 text-right">{value}</b>
+          </span>
         </div>
       ))}
     </div>
   );
 }
 
-/** Interactive Pure-SVG US Options GEX Gamma Wall Distribution Chart. */
-const GEX_BARS = [
-  { strike: "$130", val: -34, note: "负 Gamma 波动加速区（跌破易放大回撤）" },
-  { strike: "$135", val: -18, note: "轻度负敞口缓冲带" },
-  { strike: "$140", val: 42, note: "Put 支撑墙位（下沿买盘承接）" },
-  { strike: "$145", val: 68, note: "Max Pain 最大痛点 · 现价锚点附近" },
-  { strike: "$150", val: 92, note: "Call 正 Gamma 核心墙位（上沿压制吸震）" },
-  { strike: "$155", val: 48, note: "次级看涨期权密集区" },
-] as const;
+export function LadderWidget() {
+  return (
+    <div className="divide-y divide-hairline">
+      {[
+        ["三板", "空间龙头", "1", "border-l-up", "bg-up"],
+        ["二板", "主线前排", "4", "border-l-gold", "bg-gold"],
+        ["首板", "板块助攻", "12", "border-l-optic", "bg-optic"],
+      ].map(([tier, label, count, border, bar]) => (
+        <div key={tier} className={`flex h-8 items-center gap-4 border-l-2 px-3 ${border}`}>
+          <b>{tier}</b><span className="text-ink2">{label}</span>
+          <div className="flex-1"><div className={`h-1.5 ${bar}`} style={{ width: `${Number(count) * 8}%` }} /></div>
+          <span className="font-mono-num w-10 text-right tabular-nums">{count} 只</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function VerdictWidget() {
+  return (
+    <dl className="grid grid-cols-2">
+      {[["立场", "回踩再看"], ["触发", "放量站回 16.00"], ["失效", "跌破 15.17"], ["反方", "板块跟风不足"]].map(([label, value]) => (
+        <div className="flex h-12 items-center gap-2 border-hairline px-2 odd:border-r [&:nth-child(-n+2)]:border-b sm:px-4" key={label}>
+          <dt className="shrink-0 text-ink2">{label}</dt><dd className="font-mono-num tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function LedgerWidget() {
+  return (
+    <div className="font-mono-num divide-y divide-hairline tabular-nums">
+      {[
+        ["实盘", "16.03", "+0.2%", "border-l-optic"],
+        ["模拟", "16.00", "0.0%", "border-l-gold"],
+      ].map(([label, fill, diff, color]) => (
+        <div key={label} className={`flex h-12 items-center justify-between border-l-2 px-3 ${color}`}>
+          <b>{label}</b><span>成交 {fill}</span><span className="text-ink2">偏差 {diff}</span>
+          <span className="flex items-center gap-1"><Check size={13} />守纪律</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const walls = [
+  { strike: 580, value: -32, label: "负敞口" },
+  { strike: 585, value: -78, label: "负敞口集中" },
+  { strike: 590, value: -47, label: "负敞口" },
+  { strike: 595, value: -10, label: "接近零轴" },
+  { strike: 600, value: 22, label: "转为正敞口" },
+  { strike: 605, value: 68, label: "正敞口" },
+  { strike: 610, value: 96, label: "正敞口集中" },
+  { strike: 615, value: 44, label: "正敞口" },
+];
+const height = scaleLinear().domain([0, 100]).range([0, 64]).clamp(true);
 
 export function UsOptionsGexChartWidget() {
-  const reduced = useReducedMotion();
-  const [focusIdx, setFocusIdx] = useState(4);
-  const focused = GEX_BARS[focusIdx] ?? GEX_BARS[4];
-
+  const [selected, setSelected] = useState(walls[6]);
   return (
-    <div className="rounded-xl border border-hairline bg-app/65 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span className="font-bold text-ink1">GEX 做市商敞口墙位分布（示范）</span>
-        <span className="font-mono-num text-[10.5px] text-optic">
-          {focused.strike} · {focused.val >= 0 ? `正敞口 +${focused.val}` : `负敞口 ${focused.val}`}
-        </span>
-      </div>
-
-      <div className="mt-3 grid grid-cols-6 items-end gap-2 pt-2">
-        {GEX_BARS.map((bar, idx) => {
-          const isPos = bar.val >= 0;
-          const heightPx = Math.max(16, Math.round((Math.abs(bar.val) / 100) * 68));
-          const selected = idx === focusIdx;
-          return (
-            <button
-              key={bar.strike}
-              type="button"
-              onMouseEnter={() => setFocusIdx(idx)}
-              onFocus={() => setFocusIdx(idx)}
-              onClick={() => setFocusIdx(idx)}
-              className="group flex flex-col items-center gap-1.5 outline-none"
-            >
-              <div className="flex h-[74px] w-full items-end justify-center">
-                <motion.div
-                  initial={reduced ? false : { height: 6 }}
-                  whileInView={{ height: heightPx }}
-                  viewport={{ once: true, amount: 0.4 }}
-                  transition={{ type: "spring", stiffness: 150, damping: 18, delay: idx * 0.06 }}
-                  className={`w-full max-w-[34px] rounded-t-md border transition-all ${
-                    isPos
-                      ? selected
-                        ? "border-up bg-up/65 shadow-sm"
-                        : "border-up/40 bg-up/30 group-hover:bg-up/50"
-                      : selected
-                      ? "border-down bg-down/65 shadow-sm"
-                      : "border-down/40 bg-down/30 group-hover:bg-down/50"
-                  }`}
-                />
-              </div>
+    <figure className="overflow-hidden rounded-md border border-hairline bg-panel">
+      <figcaption className="flex items-center justify-between gap-2 border-b border-hairline px-4 py-3 text-xs">
+        <b className="flex items-center gap-2"><Crosshair size={15} />做市商敞口墙位</b>
+        <span className="text-ink2">示例 · 单位 百万美元</span>
+      </figcaption>
+      <div className="pgc-optic-grid relative grid grid-cols-8 px-2 py-2">
+        <div className="absolute inset-x-0 top-[72px] h-px bg-ink2/40" aria-hidden />
+        {walls.map((wall) => (
+          <button
+            key={wall.strike}
+            type="button"
+            onMouseEnter={() => setSelected(wall)}
+            onFocus={() => setSelected(wall)}
+            onClick={() => setSelected(wall)}
+            aria-label={`行权价 ${wall.strike}，净敞口 ${wall.value} 百万美元`}
+            aria-pressed={selected === wall}
+            className="font-mono-num group flex flex-col items-center text-[11px] tabular-nums text-ink2 aria-pressed:bg-subtle aria-pressed:font-bold aria-pressed:text-ink1"
+          >
+            <span className="relative h-32 w-1/2 max-w-7" aria-hidden>
               <span
-                className={`font-mono-num text-[10px] ${
-                  selected ? "font-bold text-ink1" : "text-ink2"
-                }`}
-              >
-                {bar.strike}
-              </span>
-            </button>
-          );
-        })}
+                className={`absolute inset-x-0 opacity-60 group-aria-pressed:opacity-100 ${wall.value > 0 ? "bottom-1/2 bg-up" : "top-1/2 bg-down"}`}
+                style={{ height: height(Math.abs(wall.value)) }}
+              />
+            </span>
+            {wall.strike}
+          </button>
+        ))}
       </div>
-
-      <div className="mt-2.5 rounded-md border border-hairline/70 bg-subtle/50 px-2.5 py-1.5 text-[10.5px] text-ink2">
-        <span className="font-semibold text-ink1">{focused.strike} 释义：</span>
-        {focused.note}
+      <div className="font-mono-num flex justify-between gap-2 border-t border-hairline px-3 py-3 text-xs tabular-nums" aria-live="polite">
+        <span>行权价 {selected.strike}</span>
+        <b>GEX {selected.value > 0 ? "+" : ""}{selected.value}</b>
+        <span className="text-ink2">{selected.label}</span>
       </div>
-    </div>
+    </figure>
   );
 }

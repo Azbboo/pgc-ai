@@ -148,7 +148,7 @@ export function EchelonWorkspace() {
         />
       </MarketSubnav>
 
-      <div className="desk-scroll mx-auto min-h-0 w-full max-w-[1680px] space-y-2 p-1.5 lg:flex-1 lg:overflow-y-auto">
+      <div className="desk-scroll min-h-0 w-full space-y-2 p-1.5 lg:flex-1 lg:overflow-y-auto">
         {echelonMode === "SAFETY" ? (
           <SafetySpaceMatrix key={tradeDate} tradeDate={tradeDate} />
         ) : !data ? (
@@ -185,7 +185,7 @@ export function EchelonWorkspace() {
                   </h2>
                   <span className="font-mono-num text-[11px] text-ink2">{tier.stocks.length} 只</span>
                 </header>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,264px),1fr))] gap-1.5 p-2">
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(255px,1fr))] p-2">
                   {tier.stocks.map((stock) => (
                     <LadderStockTile key={stock.symbol} stock={stock} detail {...ladder} />
                   ))}

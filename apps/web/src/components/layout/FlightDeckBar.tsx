@@ -159,6 +159,7 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
   return (
     <>
       <div
+        data-tour="nav-rail"
         className={`pgc-flight-deck pgc-workbar hidden md:flex ${css.deck}`}
         data-historical={historical}
       >
@@ -191,6 +192,7 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
         {canFill && (
           <button
             className={`${css.quick} border border-optic/40 bg-optic/10 text-optic hover:bg-optic hover:text-[var(--control-ink)]`}
+            data-tour="quick-fill"
             onClick={onOpenQuickFill}
             aria-keyshortcuts="B"
             title="盘中速记成交 (B)"
@@ -216,7 +218,7 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
         >
           <WatchScenes current={current} mobile />
           {canFill && (
-            <button onClick={onOpenQuickFill} aria-label="速记成交" className="text-optic">速记</button>
+            <button data-tour="quick-fill" onClick={onOpenQuickFill} aria-label="速记成交" className="text-optic">速记</button>
           )}
           <CompactWatchTools />
         </div>

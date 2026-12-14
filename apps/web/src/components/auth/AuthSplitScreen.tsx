@@ -13,6 +13,7 @@ import { PATH_TO_VIEW } from "@/lib/routes";
 import { sanitizeNextUrl } from "@/lib/authRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { AuthFormFields } from "./AuthFormFields";
+import { useUsernameAvailability } from "./useUsernameAvailability";
 import { AuthHeroColumn, evaluatePasswordStrength } from "./AuthHeroShowcase";
 
 const REMEMBERED_USERNAME_KEY = "pgc_remembered_username";
@@ -66,6 +67,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
   const [inviteRequired, setInviteRequired] = useState(true);
   const [allowGuest, setAllowGuest] = useState(false);
 
+  const [formFocused, setFormFocused] = useState(false);
   const [username, setUsername] = useState("");
   const [rememberUsername, setRememberUsername] = useState(true);
   const [displayName, setDisplayName] = useState("");
@@ -77,10 +79,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
   const [formError, setFormError] = useState<string | null>(null);
   const [cooldownSec, setCooldownSec] = useState(0);
 
-  const [unameStatus, setUnameStatus] = useState<"idle" | "checking" | "available" | "taken" | "invalid">(
-    "idle"
-  );
-  const [unameHint, setUnameHint] = useState("");
+  const { unameStatus, unameHint } = useUsernameAvailability(username, mode === "register" && registrationMode === "open");
 
   useEffect(() => {
     const saved = readRememberedUsername();
@@ -130,55 +129,6 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
     }, 1000);
     return () => window.clearInterval(timer);
   }, [cooldownSec]);
-
-  useEffect(() => {
-    if (mode !== "register" || registrationMode !== "open") {
-      setUnameStatus("idle");
-      setUnameHint("");
-      return;
-    }
-    const clean = username.trim();
-    if (!clean) {
-      setUnameStatus("idle");
-      setUnameHint("");
-      return;
-    }
-    if (clean.length < 3) {
-      setUnameStatus("invalid");
-      setUnameHint("用户名至少需要 3 位字符");
-      return;
-    }
-    setUnameStatus("checking");
-    setUnameHint("正在校验用户名可用性...");
-    let alive = true;
-    const timer = window.setTimeout(() => {
-      api
-        .checkUsername(clean)
-        .then((res) => {
-          if (!alive) return;
-          if (!res.valid) {
-            setUnameStatus("invalid");
-            setUnameHint(res.message);
-          } else if (res.available) {
-            setUnameStatus("available");
-            setUnameHint(res.message);
-          } else {
-            setUnameStatus("taken");
-            setUnameHint(res.message);
-          }
-        })
-        .catch(() => {
-          if (alive) {
-            setUnameStatus("idle");
-            setUnameHint("");
-          }
-        });
-    }, 280);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [username, mode, registrationMode]);
 
   const pwdStrength = useMemo(() => evaluatePasswordStrength(password), [password]);
   const showInviteInput = mode === "register" && (registrationMode === "invite_only" || inviteRequired);
@@ -314,7 +264,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
 
   return (
     <main className="flex min-h-dvh w-full bg-app text-ink1">
-      <AuthHeroColumn />
+      <AuthHeroColumn formFocused={formFocused} />
 
       <section className="flex min-w-0 flex-1 flex-col px-5 py-5 sm:px-8 lg:py-7 xl:px-12 xl:py-9">
         <nav aria-label="看盘入口" className="flex items-center gap-2 whitespace-nowrap sm:gap-3">
@@ -346,11 +296,17 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
             title="切换深色 / 浅色看盘主题"
             className="desk-button"
           >
-            {opticTheme === "midnight" ? <Sun size={17} /> : <Moon size={17} />}
+            {opticTheme !== "daylight" ? <Sun size={17} /> : <Moon size={17} />}
           </button>
         </nav>
 
-        <div className="mx-auto flex w-full max-w-[368px] flex-1 flex-col justify-center py-10">
+        <div
+          className="mx-auto flex w-full max-w-[368px] flex-1 flex-col justify-center py-10"
+          onFocusCapture={() => setFormFocused(true)}
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFormFocused(false);
+          }}
+        >
           <div className="mb-7">
             <h1 className="text-[28px] font-bold tracking-tight" aria-live="polite">
               {mode === "login" ? "登录工作台" : showInviteInput ? "凭邀请码注册" : "创建看盘账户"}

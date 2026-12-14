@@ -1,6 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { AnimatedMetricValue, RevealBlock, SpotlightCard } from "../AboutMotionPrimitives";
+
+const preference = vi.hoisted(() => ({ value: null as boolean | null }));
+vi.mock("motion/react", async (original) => ({
+  ...(await original<typeof import("motion/react")>()),
+  useReducedMotion: () => preference.value,
+}));
 import { evaluatePasswordStrength } from "@/components/auth/AuthHeroShowcase";
 import { MOOD_PROFILES } from "@/components/about/EmotionMoodPlayground";
 import { isAboutPath } from "@/lib/routes";
@@ -59,7 +68,12 @@ describe("Auth redesign & standalone /about introduction page", () => {
       "components/about/AboutSections.tsx",
       "components/showcase/TerminalPreviewSlices.tsx",
       "components/showcase/DefenseMicroTheater.tsx",
+      "components/showcase/ShowcaseScenes.tsx",
+      "components/onboarding/WorkbenchCalibrateModal.tsx",
+      "components/onboarding/DeskSpotlightTour.tsx",
+      "components/onboarding/FirstLoginOnboarding.tsx",
       "components/auth/AuthHeroShowcase.tsx",
+      "components/auth/useUsernameAvailability.ts",
       "components/auth/AuthFormFields.tsx",
       "components/auth/AuthSplitScreen.tsx",
       "components/layout/TopWorkstationBar.tsx",
@@ -85,6 +99,7 @@ describe("Auth redesign & standalone /about introduction page", () => {
       /AI 评级/,
       /AI 分级/,
       /AI待审/,
+      /\b(?:IGNITE|BLEED|LAGGARD|Stage 3|SLOT|D3|Treemap)\b/,
     ];
 
     for (const rel of files) {
@@ -132,6 +147,37 @@ describe("Auth redesign & standalone /about introduction page", () => {
     expect(aboutLanding).toContain("autoPlay");
 
     const authHero = readSrc("components/auth/AuthHeroShowcase.tsx");
-    expect(authHero).toContain("autoPlay={false}");
+    const authSplit = readSrc("components/auth/AuthSplitScreen.tsx");
+    expect(authHero).toContain("autoPlay={!formFocused}");
+    expect(authHero).toContain("opacity-80");
+    expect(authHero).toContain("输入中 · 已暂停轮播");
+    expect(authHero).toContain('<MotionConfig reducedMotion="user">');
+    expect(authSplit).toContain("onFocusCapture");
+    expect(authSplit).toContain("onBlurCapture");
+    expect(authSplit).toContain("<AuthHeroColumn formFocused={formFocused}");
+    expect(aboutLanding).toContain('["auction", "defense", "advisor", "hotmoney"]');
+  });
+
+  it("keeps the initial markup visible and identical for server, reduced and standard motion", () => {
+    vi.stubGlobal("React", React);
+    try {
+      function render(reduced: boolean | null) {
+        preference.value = reduced;
+        const metric = React.createElement(AnimatedMetricValue, {
+          target: 5600, suffix: "+", formatter: (n) => n.toLocaleString("en-US"),
+        });
+        const card = React.createElement(SpotlightCard, null, metric);
+        return renderToStaticMarkup(React.createElement(RevealBlock, null, card));
+      }
+      const server = render(null);
+      expect(server).toContain("5,600+");
+      expect(server).toContain("motion-reduce:hidden");
+      expect(server).not.toContain("opacity:0");
+      expect(render(true)).toEqual(server);
+      expect(render(false)).toEqual(server);
+    } finally {
+      preference.value = null;
+      vi.unstubAllGlobals();
+    }
   });
 });

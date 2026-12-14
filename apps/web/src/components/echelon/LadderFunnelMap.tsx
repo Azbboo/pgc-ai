@@ -79,7 +79,7 @@ export function LadderFunnelMap({ data, ...actions }: LadderActions & { data: Ec
   const { maxBoard, rows, trend } = ladderRows(data.ladder_tiers);
   const gaps = rows.filter((row) => !row.stocks.length);
   const tiles = (stocks: Stocks) => (
-    <div className="grid min-w-0 flex-1 grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid min-w-0 flex-1 grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fill,minmax(235px,1fr))]">
       {stocks.map((stock) => <LadderStockTile key={stock.symbol} stock={stock} {...actions} />)}
     </div>
   );

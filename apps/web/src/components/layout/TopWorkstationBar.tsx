@@ -10,6 +10,7 @@ import {
   Bell,
   BookOpen,
   ChevronDown,
+  Compass,
   Eye,
   EyeOff,
   Keyboard,
@@ -49,6 +50,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
   const isHistoricalDate = Boolean(discoveryDay);
   const marketMode = useTerminalStore((s) => s.marketMode);
   const setMarketMode = useTerminalStore((s) => s.setMarketMode);
+  const startOnboarding = useTerminalStore((s) => s.startOnboarding);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const openNotificationDrawer = useTerminalStore((s) => s.openNotificationDrawer);
@@ -337,6 +339,20 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                   <span className="text-[10px] text-ink2">
                     {visualStyle === "precision" ? "光学暗房" : "极简磨砂"}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    menuBoxRef.current?.querySelector("button")?.focus({ preventScroll: true });
+                    if (useTerminalStore.getState().activeView !== "watch") setActiveView("watch");
+                    startOnboarding("calibrate");
+                  }}
+                  className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left hover:bg-subtle"
+                >
+                  <Compass size={14} className="text-optic" />
+                  重温新手引导
                 </button>
 
                 <Link

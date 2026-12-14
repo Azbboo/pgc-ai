@@ -1,0 +1,185 @@
+"use client";
+
+import * as Dialog from "@radix-ui/react-dialog";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useAuthStore, useTerminalStore, type NavMode } from "@/stores/useTerminalStore";
+import { placeCard, visibleTarget } from "./spotlightGeometry";
+
+function tourSteps(mode: NavMode) {
+  return [
+    {
+      target: "nav-rail",
+      title: mode === "flight" ? "01 · 活体交易日时间轨" : "01 · 经典左侧导航栏",
+      copy: mode === "flight"
+        ? "顺着 08:45 早盘竞价、09:30 盘中看盘、深研策略到 15:00 盘后复盘一轨直达，右上工具箱收纳全部扩展页面。"
+        : "熟悉的左侧图标栏快速直达看盘、选股、主线、复盘与美股期权，底部随时可一键切回时间轨导航。",
+    },
+    {
+      target: "tactical-chart",
+      title: "02 · K 线三色战术带与实时算仓",
+      copy: "点击「落子推演」或按 T 键，在主图直接拖拽目标、入场与防守三色带，右上卡尺实时算盈亏比与建议股数，并可一键挂双价盯盘。",
+    },
+    {
+      target: "quick-fill",
+      title: "03 · 盘中 B 键速记成交",
+      copy: "看盘时按 B 键或点此打开右侧速记抽屉，区分实盘冰青与模拟琥珀金双轨记账，保存后自动在不复权日线标出成交点。",
+    },
+    {
+      target: "copilot-pane",
+      title: "04 · AI 副驾驶与盯盘规则",
+      copy: "随时追问当前标的量价结构与均线位置，合法价位建议可一键落入主图战术带。切换页签即可管理情报、雷达与到价提醒。",
+    },
+  ];
+}
+
+type Frame = ReturnType<typeof visibleTarget>;
+
+function Scrim({ frame }: { frame: Frame }) {
+  if (!frame) return <div className="absolute inset-0 bg-black/60" />;
+  const { left, right, top, bottom } = frame;
+  const height = bottom - top;
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0">
+      <div className="absolute inset-x-0 top-0 bg-black/60" style={{ height: top }} />
+      <div className="absolute inset-x-0 bottom-0 bg-black/60" style={{ top: bottom }} />
+      <div className="absolute left-0 bg-black/60" style={{ top, height, width: left }} />
+      <div className="absolute right-0 bg-black/60" style={{ top, height, left: right }} />
+      <div className="absolute border border-optic" style={{ top, left, height, width: right - left }}>
+        {["left-0 top-0 border-l-2 border-t-2", "right-0 top-0 border-r-2 border-t-2",
+          "bottom-0 left-0 border-b-2 border-l-2", "bottom-0 right-0 border-b-2 border-r-2"].map((corner) => (
+          <i key={corner} className={`absolute h-2 w-2 border-optic ${corner}`} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// The chart and assistant can mount after the route becomes ready. Track both
+// responsive copies of a control, but only highlight the one in the viewport.
+function useSpotlight(target: string, navMode: NavMode) {
+  const card = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<{ frame: Frame; left: number; top: number }>();
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (!element) return;
+    const resize = new ResizeObserver(measure);
+    resize.observe(element);
+    function measure() {
+      if (!element) return;
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      let frame: Frame = null;
+      for (const node of document.querySelectorAll(`[data-tour="${target}"]`)) {
+        resize.observe(node);
+        if (getComputedStyle(node).visibility !== "visible") continue;
+        frame = visibleTarget(node.getBoundingClientRect(), viewport);
+        if (frame) break;
+      }
+      const position = placeCard(frame, element.getBoundingClientRect(), viewport);
+      setLayout((old) => old && old.top === position.top && old.left === position.left &&
+        old.frame?.left === frame?.left && old.frame?.right === frame?.right &&
+        old.frame?.top === frame?.top && old.frame?.bottom === frame?.bottom
+        ? old : { frame, ...position });
+    }
+
+    const changes = new MutationObserver(measure);
+    const workspace = document.querySelector("main[data-workspace]");
+    if (workspace) changes.observe(workspace, { childList: true, subtree: true });
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      resize.disconnect();
+      changes.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [target, navMode]);
+  return { card, layout };
+}
+
+function TourCard() {
+  const step = useTerminalStore((s) => s.onboardingStep);
+  const navMode = useTerminalStore((s) => s.navMode);
+  const steps = tourSteps(navMode);
+  const { target, title, copy } = steps[step];
+  const { card, layout } = useSpotlight(target, navMode);
+  const last = step === steps.length - 1;
+  const next = useRef<HTMLButtonElement>(null);
+  const setStage = useTerminalStore((s) => s.setOnboardingStage);
+  const close = useTerminalStore((s) => s.closeOnboarding);
+  const pushToast = useTerminalStore((s) => s.pushToast);
+  const userId = useAuthStore((s) => s.authUser?.user_id);
+
+  function advance() {
+    if (!last) return setStage("tour", step + 1);
+    close(userId);
+    pushToast({ title: "已完成新手引导，右上角头像菜单随时可重温", tone: "success" });
+  }
+
+  function handleKey(event: KeyboardEvent) {
+    if (event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      next.current?.focus();
+      if (event.key === "ArrowRight") advance();
+      else if (step > 0) setStage("tour", step - 1);
+    } else if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      advance();
+    }
+  }
+
+  return (
+    <Dialog.Content
+      className="fixed inset-0 z-[95] overflow-hidden text-ink1"
+      onOpenAutoFocus={(event) => { event.preventDefault(); next.current?.focus(); }}
+      onKeyDown={handleKey}
+    >
+      <Scrim frame={layout?.frame ?? null} />
+      <div
+        ref={card}
+        style={{ left: layout?.left, top: layout?.top }}
+        className="absolute max-h-[calc(100dvh-24px)] w-[min(340px,calc(100vw-24px))] overflow-auto rounded-md border border-line-strong bg-panel p-4 shadow-2xl"
+      >
+        <div className="mb-3 flex gap-1" aria-hidden>
+          {steps.map(({ target }, i) => (
+            <i key={target} className={`h-0.5 flex-1 ${i <= step ? "bg-optic" : "bg-subtle"}`} />
+          ))}
+        </div>
+        <div aria-live="polite" aria-atomic="true">
+          <Dialog.Title className="font-mono-num text-sm font-bold tabular-nums">{title}</Dialog.Title>
+          <Dialog.Description className="mt-2 text-[13px] leading-relaxed text-ink2">{copy}</Dialog.Description>
+        </div>
+        <footer className="mt-4 flex items-center gap-3 text-xs">
+          <Dialog.Close className="mr-auto py-2 text-ink2 hover:text-ink1">跳过</Dialog.Close>
+          {step > 0 && (
+            <button type="button" onClick={() => { next.current?.focus(); setStage("tour", step - 1); }}>
+              上一步
+            </button>
+          )}
+          <button
+            type="button"
+            ref={next}
+            onClick={advance}
+            className="rounded bg-optic px-3 py-2 font-semibold tabular-nums text-[var(--control-ink)]"
+          >
+            {last ? "完成并开始看盘" : `下一步 (${step + 2}/4)`}
+          </button>
+        </footer>
+      </div>
+    </Dialog.Content>
+  );
+}
+
+export function DeskSpotlightTour() {
+  const userId = useAuthStore((s) => s.authUser?.user_id);
+  const close = useTerminalStore((s) => s.closeOnboarding);
+  return (
+    <Dialog.Root open onOpenChange={(open) => { if (!open) close(userId); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[94]" />
+        <TourCard />
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

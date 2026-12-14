@@ -372,6 +372,8 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   setTradeLogsLocal: (logs) => set({ tradeLogs: logs }),
   resetUserPortfolio: () =>
     set({
+      onboardingStage: "idle",
+      onboardingStep: 0,
       sheetId: 0,
       places: new ReadingPosition(),
       listControls: initialList,
