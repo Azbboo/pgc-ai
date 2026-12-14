@@ -116,7 +116,7 @@ export function UsOptionsWorkbench() {
       <div
         role="group"
         aria-label="期权工作台"
-        className="flex shrink-0 gap-1 rounded-xl bg-rail p-1.5 lg:hidden"
+        className="flex h-9 shrink-0 gap-1 border-b border-hairline bg-panel px-1 lg:hidden"
       >
         {MOBILE_PANES.map(({ id, label, Icon }) => (
           <button
@@ -124,7 +124,7 @@ export function UsOptionsWorkbench() {
             type="button"
             onClick={() => setMobilePane(id)}
             aria-pressed={mobilePane === id}
-            className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-md text-xs font-semibold text-ink2 aria-pressed:bg-optic/15 aria-pressed:text-optic"
+            className="flex flex-1 items-center justify-center gap-1.5 border-b-2 border-transparent text-xs font-medium text-ink2 aria-pressed:border-optic aria-pressed:font-semibold aria-pressed:text-ink1"
           >
             <Icon size={15} />
             {label}
@@ -158,10 +158,10 @@ export function UsOptionsWorkbench() {
 
       <section
         aria-label="标的行情和期权链"
-        className={`${styles.quotes} ${mobilePane === "quotes" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto rounded-[var(--desk-round)] bg-app lg:flex`}
+        className={`${styles.quotes} ${mobilePane === "quotes" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto rounded-md bg-app lg:flex`}
       >
         {!allowed && !universe.isPending ? (
-          <div className="flex min-h-60 flex-1 flex-col items-center justify-center gap-3 rounded-xl bg-panel text-ink2">
+          <div className="flex min-h-60 flex-1 flex-col items-center justify-center gap-3 rounded-md border border-hairline bg-panel text-ink2">
             <p className="text-sm text-ink1">{unavailable}</p>
             {universe.isError ? (
               <button onClick={() => void universe.refetch()} className="desk-button">
@@ -187,10 +187,10 @@ export function UsOptionsWorkbench() {
           </div>
         ) : (
           <>
-            <div className="shrink-0 rounded-[var(--desk-round)] bg-panel">
+            <div className="shrink-0 rounded-md border border-hairline bg-panel">
               <div
                 className={
-                  styles.identity + " flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2"
+                  styles.identity + " flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline px-2.5 py-1"
                 }
               >
                 <button
@@ -235,7 +235,7 @@ export function UsOptionsWorkbench() {
                   {symbol && (
                     <Link
                       href={"/us/review?account=actual&symbol=" + encodeURIComponent(symbol)}
-                      className="inline-flex h-8 items-center rounded-lg px-2 text-xs text-optic hover:bg-optic/10"
+                      className="inline-flex h-8 items-center rounded-md px-2 text-xs text-optic hover:bg-optic/10"
                     >
                       个人成交
                     </Link>
@@ -264,17 +264,17 @@ export function UsOptionsWorkbench() {
               <div
                 className={
                   styles.settings +
-                  " flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1.5 text-xs"
+                  " flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 bg-rail/50 px-2 py-1 text-xs"
                 }
               >
-                <div className="flex rounded-xl bg-rail p-0.5" role="group" aria-label="期权布局">
+                <div className="flex rounded-[5px] border border-hairline bg-rail p-0.5" role="group" aria-label="期权布局">
                   {(Object.keys(chainViews) as (keyof typeof chainViews)[]).map((key) => (
                     <button
                       key={key}
                       type="button"
                       onClick={() => patch({ usChainView: key })}
                       aria-pressed={view === key}
-                      className="h-7 rounded-[10px] px-2.5 text-ink2 hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic aria-pressed:shadow-sm"
+                      className="h-7 rounded-[3px] px-2.5 text-ink2 hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic"
                     >
                       {chainViews[key]}
                     </button>
@@ -359,7 +359,7 @@ export function UsOptionsWorkbench() {
                   structure?.has_gex ? styles.withProfile : "",
                 ].join(" ")}
               >
-                <div className="min-h-0 min-w-0 overflow-hidden rounded-[var(--desk-round)] bg-panel">
+                <div className="min-h-0 min-w-0 overflow-hidden rounded-md border border-hairline bg-panel">
                   <UsUnderlyingKlineChart
                     area="options"
                     located={located}
@@ -376,7 +376,7 @@ export function UsOptionsWorkbench() {
                 {structure?.has_gex && (
                   <div
                     className={
-                      styles.profile + " min-h-0 min-w-0 overflow-hidden rounded-[var(--desk-round)] bg-panel"
+                      styles.profile + " min-h-0 min-w-0 overflow-hidden rounded-md border border-hairline bg-panel"
                     }
                   >
                     <UsGexProfileChart key={symbol + chain?.expiration} {...{ structure, located, locate }} />
@@ -423,12 +423,12 @@ export function UsOptionsWorkbench() {
       )}
       <aside
         style={{ "--pane-w": `${rightPaneWidth}px` } as CSSProperties}
-        className={`${mobilePane === "tools" ? "flex" : "hidden"} ${rightPaneCollapsed ? "lg:hidden" : "lg:flex"} min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[var(--desk-round)] bg-panel lg:h-full lg:w-[var(--pane-w)] lg:max-w-[32%] lg:flex-none`}
+        className={`${mobilePane === "tools" ? "flex" : "hidden"} ${rightPaneCollapsed ? "lg:hidden" : "lg:flex"} min-h-0 w-full flex-1 flex-col overflow-hidden rounded-md border border-hairline bg-panel lg:h-full lg:w-[var(--pane-w)] lg:max-w-[32%] lg:flex-none`}
       >
         <div
           role="group"
           aria-label="期权工具"
-          className="grid h-11 shrink-0 grid-cols-3 gap-1 rounded-xl bg-rail p-1 text-xs"
+          className="grid h-9 shrink-0 grid-cols-3 gap-1 border-b border-hairline bg-rail/60 px-1 text-xs"
         >
           {TOOLS.map(({ id, label, Icon }) => (
             <button
@@ -436,7 +436,7 @@ export function UsOptionsWorkbench() {
               type="button"
               onClick={() => setUsRightTab(id)}
               aria-pressed={usRightTab === id}
-              className="flex items-center justify-center gap-1.5 rounded-lg font-semibold text-ink2 hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic"
+              className="flex items-center justify-center gap-1.5 border-b-2 border-transparent font-medium text-ink2 hover:text-ink1 aria-pressed:border-optic aria-pressed:font-semibold aria-pressed:text-ink1"
             >
               <Icon size={15} />
               {label}

@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { useSheetField } from "@/hooks/useSheetField";
 import { useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -33,7 +34,7 @@ const ICONS = [ChartCandlestick, Search, CalendarRange, Globe2, BookMarked];
 
 export default function UsStocksPage() {
   return (
-    <Suspense fallback={<div role="status">正在打开美股行情…</div>}>
+    <Suspense fallback={<WorkspaceRouteSkeleton variant="options" label="正在载入美股行情" />}>
       <UsStocksContent />
     </Suspense>
   );
@@ -201,9 +202,9 @@ function ChartView({ requested, selected }: { requested: string; selected?: stri
       </div>
       <section
         aria-label="核心正股行情"
-        className={`${detail ? "flex" : "hidden"} min-w-0 flex-1 flex-col overflow-y-auto rounded-[var(--desk-round)] bg-panel md:flex`}
+        className={`${detail ? "flex" : "hidden"} min-w-0 flex-1 flex-col overflow-y-auto rounded-md border border-hairline bg-panel md:flex`}
       >
-        <header className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <header className="flex flex-wrap items-center gap-2 border-b border-hairline bg-rail/60 px-3 py-1">
           <button
             type="button"
             onClick={() => setDetail(false)}
@@ -227,7 +228,7 @@ function ChartView({ requested, selected }: { requested: string; selected?: stri
           {symbol && (
             <Link
               href={"/us/review?account=actual&symbol=" + encodeURIComponent(symbol)}
-              className="inline-flex h-8 items-center rounded-lg px-2 text-xs text-optic hover:bg-optic/10"
+              className="inline-flex h-8 items-center rounded-md px-2 text-xs text-optic hover:bg-optic/10"
             >
               个人成交
             </Link>
@@ -250,7 +251,7 @@ function ChartView({ requested, selected }: { requested: string; selected?: stri
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-3 py-2">
               <strong className="font-mono-num text-2xl">{fmtUsd(price?.price)}</strong>
               {change != null && (
                 <b
@@ -300,7 +301,7 @@ function ChartView({ requested, selected }: { requested: string; selected?: stri
               />
             </div>
             {last && (
-              <dl className="font-mono-num grid grid-cols-2 gap-3 p-4 text-ink2 sm:grid-cols-4">
+              <dl className="font-mono-num grid grid-cols-2 gap-2 border-y border-hairline bg-rail/60 p-3 text-ink2 sm:grid-cols-4">
                 <div>
                   最近开盘<dd className="mt-1 text-sm text-ink1">{fmtUsd(last.open)}</dd>
                 </div>

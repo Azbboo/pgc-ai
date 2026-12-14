@@ -69,7 +69,7 @@ export function StrategyNavSidebar(props: StrategyNavSidebarProps) {
                 : fallback
               )?.focus();
             }}
-            className="fixed inset-y-0 left-0 z-[111] w-80 max-w-[90vw] overflow-hidden rounded-r-3xl bg-rail py-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none"
+            className="fixed inset-y-0 left-0 z-[111] w-80 max-w-[90vw] overflow-hidden rounded-r-md border-r border-line-strong bg-rail py-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-lg outline-none"
           >
             <Dialog.Title className="sr-only">策略目录</Dialog.Title>
             <StrategyList {...props} />
@@ -123,7 +123,7 @@ function StrategyList({
       <div
         key={st.strategy_id}
         data-active={active}
-        className="group flex items-center gap-0.5 rounded-[5px] pl-2 pr-0.5 transition-colors hover:bg-subtle data-[active=true]:bg-optic/10"
+        className="group flex items-center gap-0.5 border-l-2 border-l-transparent pl-2 data-[active=true]:border-l-optic pr-0.5 transition-colors hover:bg-subtle data-[active=true]:bg-optic/10"
       >
         <button
           type="button"
@@ -132,7 +132,7 @@ function StrategyList({
           title={
             st.name + " · " + st.version_tag + (track?.samples || st.verified_picks ? "" : " · 暂无跟踪样本")
           }
-          className="min-h-10 min-w-0 flex-1 rounded-lg py-1 text-left text-xs text-ink1 aria-pressed:text-optic"
+          className="min-h-10 min-w-0 flex-1 rounded py-1 text-left text-xs text-ink1 aria-pressed:text-optic"
         >
           <span className="flex items-center gap-1">
             <span className="truncate font-semibold">{st.short_name}</span>
@@ -195,7 +195,7 @@ function StrategyList({
               maxLength={50}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜策略或关键词"
-              className="h-9 w-full rounded-[5px] bg-subtle pl-8 pr-7 text-xs text-ink1 placeholder:text-ink2 focus-visible:outline-optic max-sm:text-base"
+              className="h-8 w-full rounded-[5px] border border-hairline bg-rail pl-8 pr-7 text-xs text-ink1 placeholder:text-ink2 focus-visible:outline-optic max-sm:text-base"
             />
             {query && (
               <button
@@ -223,7 +223,7 @@ function StrategyList({
             type="button"
             onClick={() => choose("opportunities")}
             aria-pressed={selectedId === "opportunities"}
-            className="flex min-h-10 w-full items-center gap-2 rounded-[5px] px-2.5 font-semibold text-ink1 hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
+            className="flex min-h-9 w-full items-center gap-2 rounded-[4px] px-2.5 font-semibold text-ink1 hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
           >
             <Aperture size={16} />
             全部机会
@@ -234,7 +234,7 @@ function StrategyList({
             onClick={() => choose("resonance")}
             aria-pressed={selectedId === "resonance"}
             title="至少两套主战策略同时命中，已过滤观察与空仓策略"
-            className="flex min-h-10 w-full items-center gap-2 rounded-[5px] px-2.5 font-semibold text-ink1 hover:bg-subtle aria-pressed:bg-gold/10 aria-pressed:text-gold"
+            className="flex min-h-9 w-full items-center gap-2 rounded-[4px] px-2.5 font-semibold text-ink1 hover:bg-subtle aria-pressed:bg-gold/10 aria-pressed:text-gold"
           >
             <Sparkles size={16} className="text-gold" />
             多策略共振
@@ -251,7 +251,7 @@ function StrategyList({
             type="button"
             aria-pressed={onlyRecommended}
             onClick={() => setOnlyRecommended((v) => !v)}
-            className="flex min-h-8 items-center gap-1 rounded-lg px-2 hover:bg-subtle hover:text-ink1 aria-pressed:bg-up/10 aria-pressed:text-up"
+            className="flex min-h-8 items-center gap-1 rounded px-2 hover:bg-subtle hover:text-ink1 aria-pressed:bg-up/10 aria-pressed:text-up"
           >
             <Flame size={13} />
             仅看今日主推 <span className="font-mono-num tabular-nums">{loading ? "…" : recommended}</span>
@@ -306,7 +306,7 @@ function StrategyList({
                   onClick={() => setCollapsed((prev) => ({ ...prev, [g.key]: !folded }))}
                   disabled={filterActive}
                   aria-expanded={!folded}
-                  className="flex min-h-8 w-full items-center gap-1 rounded-lg px-1.5 text-[11px] font-medium enabled:hover:bg-subtle enabled:hover:text-ink1"
+                  className="flex min-h-8 w-full items-center gap-1 rounded px-1.5 text-[11px] font-medium enabled:hover:bg-subtle enabled:hover:text-ink1"
                 >
                   {!filterActive && <ChevronRight className={folded ? "" : "rotate-90"} size={13} />}
                   {g.label}

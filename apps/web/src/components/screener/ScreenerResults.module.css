@@ -1,14 +1,13 @@
 .results {
   container-type: inline-size;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }
 .results table {
-  border-collapse: separate;
-  border-spacing: 0 5px;
+  border-collapse: collapse;
 }
 .results th { white-space: nowrap }
-.results td { background: color-mix(in srgb, var(--ink-2) 6%, transparent) }
-.results td:first-child { border-radius: 12px 0 0 12px }
-.results td:last-child { border-radius: 0 12px 12px 0 }
 .actions button { border-color: transparent }
 .actions button:focus-visible { opacity: 1 }
 @media (hover: none) {
@@ -27,7 +26,8 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-    padding: 0 0 4px;
+    padding: 2px 8px;
+    background: var(--bg-rail);
   }
   .results th { padding: 0 }
   .results th:not(:has(button)) { display: none }
@@ -37,10 +37,9 @@
     grid-template-columns: auto minmax(0,1fr) max-content max-content;
     align-items: center;
     gap: 5px 12px;
-    border-radius: 14px;
-    padding: 12px;
-    margin-bottom: 7px;
-    background: color-mix(in srgb, var(--ink-2) 6%, transparent);
+    padding: 10px;
+    border-top: 1px solid var(--line);
+    background: var(--bg-panel);
   }
   .results tbody tr:hover, .results tbody tr:focus-within {
     background: color-mix(in srgb, var(--ink-2) 10%, transparent);
@@ -64,7 +63,7 @@
     min-height: 31px;
     padding-inline: 10px;
     opacity: 1;
-    border-radius: 9px;
+    border-radius: 4px;
     font-size: 11px;
   }
   .results .actions > div > :first-child { margin-right: auto }

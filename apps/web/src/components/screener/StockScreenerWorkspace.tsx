@@ -6,7 +6,7 @@ import { useCandidatePage } from "./useCandidatePage";
 
 import { useStudy } from "@/hooks/useStudy";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DiscoveryDay, InvalidDay } from "@/components/theme/DiscoveryDay";
@@ -22,7 +22,8 @@ import { useAuthStore, useTerminalStore, type QuickViewQueueContext } from "@/st
 import type { StrategyArenaSelectionId, StrategyId } from "@/types/terminal";
 import { CandidateScopeBar, NoQualifiedCandidates } from "./CandidateScopeBar";
 import { selectCandidates, type CandidateScope } from "./candidateSelection";
-import { ScreenerModeBar, type ScreenerWorkspaceMode, type RadarDisplayMode } from "./ScreenerModeBar";
+import { usePoolLayout } from "./usePoolLayout";
+import { ScreenerModeBar, type RadarDisplayMode } from "./ScreenerModeBar";
 import { useBattlePlanActions } from "./useBattlePlanActions";
 import { cnSession } from "@/lib/domesticSession";
 import { CallAuctionWorkspace } from "./CallAuctionWorkspace";
@@ -74,35 +75,8 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
   const changeDate = (day: string) => setFilters({ day, observed: null, mode });
   const [navCollapsed, setNavCollapsed] = useSheetField("screen-compact-nav", false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const showQueue = useSearchParams().get("pool") === "check" && !historical;
-  const [poolCollapsed, setPoolCollapsed] = useState(!showQueue && (mode !== "radar" || researchPool.length === 0));
-  useEffect(() => {
-    if (!showQueue) return;
-    setPoolCollapsed(false);
-    if (window.innerWidth >= 1024) return;
-    const frame = window.requestAnimationFrame(() => document.getElementById("screen-pool")?.scrollIntoView({ block: "start" }));
-    return () => window.cancelAnimationFrame(frame);
-  }, [showQueue]);
-  const preWidePoolCollapsedRef = useRef<boolean | null>(mode !== "radar" ? false : null);
+  const { poolCollapsed, togglePool, handleModeChange } = usePoolLayout(mode, historical, researchPool.length === 0);
   const [playbookOpen, setPlaybookOpen] = useState(false);
-
-  const handleModeChange = useCallback(
-    (nextMode: ScreenerWorkspaceMode) => {
-      const curIsWide = mode === "evolution" || mode === "auction";
-      const nextIsWide = nextMode === "evolution" || nextMode === "auction";
-      if (nextIsWide && !curIsWide) {
-        preWidePoolCollapsedRef.current = poolCollapsed;
-        setPoolCollapsed(true);
-      } else if (!nextIsWide && curIsWide) {
-        if (preWidePoolCollapsedRef.current !== null) {
-          setPoolCollapsed(preWidePoolCollapsedRef.current);
-          preWidePoolCollapsedRef.current = null;
-        }
-      }
-      setFilters({ mode: nextMode });
-    },
-    [mode, poolCollapsed]
-  );
 
   const [selectedSyms, setSelectedSyms] = useState<string[]>([]);
   const { arena, snapshot, arenaError, loading, refreshing, fetchArena } = useScreenerArena(
@@ -253,12 +227,7 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
           poolCount={historical ? 0 : researchPool.length}
           handleModeChange={handleModeChange}
           setDisplayMode={setDisplayMode}
-          onTogglePool={() => {
-            setPoolCollapsed((c) => !c);
-            if (poolCollapsed && window.innerWidth < 1024) {
-              window.requestAnimationFrame(() => document.getElementById("screen-pool")?.scrollIntoView({ block: "start" }));
-            }
-          }}
+          onTogglePool={togglePool}
           onRefresh={() => fetchArena({ silent: true, refresh: true })}
         />
 
@@ -310,7 +279,7 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
               )}
 
               {historical && (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px] text-ink2">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-rail/60 px-2.5 py-1.5 text-[11px] text-ink2">
                   <span>
                     {arena?.basis === "archived" ? "当日收盘留档" : "按内置规则重算 · 缺少当时留档"} · 只使用截至当日的行情
                   </span>
@@ -364,7 +333,7 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
               )}
 
               {drillSector && (
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-optic/35 bg-optic/10 px-3.5 py-1.5 text-[11px]">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-optic/35 bg-optic/10 px-2.5 py-1 text-[11px]">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded bg-optic px-1.5 py-0.5 text-[10px] font-bold text-[var(--control-ink)]">限定板块</span>
                     <span className="font-bold text-ink1">
@@ -393,9 +362,9 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
                   更新失败，暂时保留上次结果。可点击刷新重试。
                 </span>
               )}
-              <div ref={resultsRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pb-3 pt-1">
+              <div ref={resultsRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2 pt-1">
                 {arenaError && !arena ? (
-                  <div className="mx-auto max-w-md rounded-[var(--subtle-radius)] border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
+                  <div className="mx-auto max-w-md rounded-md border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
                     <div className="font-semibold">{arenaError}</div>
                     {!day && origin && (
                       <button type="button" className="desk-button text-optic" onClick={() => changeDate(origin)}>
@@ -405,7 +374,7 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
                     <button
                       type="button"
                       onClick={() => fetchArena({ refresh: true })}
-                      className="mt-3 rounded-lg border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+                      className="mt-3 rounded-md border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
                     >
                       重新加载
                     </button>

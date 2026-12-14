@@ -92,7 +92,7 @@ export function SafetySpaceToolbar({
   const rowCount = data?.rows.length ?? 0;
 
   return (
-    <div className="panel-card space-y-2.5 p-3">
+    <div className="space-y-2 rounded-md border border-hairline bg-panel p-2.5">
       <UnderlineTabs
         ariaLabel="异动推演股票池"
         items={POOL_TABS}
@@ -152,7 +152,7 @@ export function SafetySpaceToolbar({
                 aria-label="未来每日指数假设"
                 value={String(assumedIdx)}
                 onChange={(e) => onAssumedIdxChange(Number(e.target.value))}
-                className="font-mono-num rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"
+                className="font-mono-num tabular-nums rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"
               >
                 {INDEX_ASSUMPTIONS.map((item) => (
                   <option key={item.val} value={String(item.val)}>
@@ -199,7 +199,7 @@ export function SafetySpaceToolbar({
             value={searchQ}
             onChange={(e) => onSearchQChange(e.target.value)}
             placeholder="搜代码/简称/拼音加入对比..."
-            className="w-full rounded border border-hairline bg-subtle py-1 pl-7 pr-6 text-[11px] text-ink1 placeholder:text-ink3 outline-none focus:border-optic"
+            className="w-full rounded border border-hairline bg-subtle py-1 pl-7 pr-6 text-[11px] text-ink1 placeholder:text-ink2 outline-none focus:border-optic"
           />
           {searchQ && (
             <button
@@ -211,7 +211,7 @@ export function SafetySpaceToolbar({
             </button>
           )}
           {searchHits.length > 0 && (
-            <div className="absolute right-0 top-full z-40 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-line-strong bg-panel p-1 shadow-xl">
+            <div className="absolute right-0 top-full z-40 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-line-strong bg-panel p-1 shadow-lg">
               {searchHits.map((hit) => (
                 <button
                   key={hit.symbol}
@@ -221,7 +221,7 @@ export function SafetySpaceToolbar({
                 >
                   <span>
                     <b className="text-ink1">{hit.name}</b>
-                    <span className="font-mono-num ml-1.5 text-[10px] text-ink2">{hit.code}</span>
+                    <span className="font-mono-num tabular-nums ml-1.5 text-[10px] text-ink2">{hit.code}</span>
                   </span>
                   <span className="text-[10px] text-optic">+ 加入对比</span>
                 </button>
@@ -232,23 +232,23 @@ export function SafetySpaceToolbar({
       </div>
 
       {/* Summary Strip & Hover Cell Inspector */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-subtle/70 px-2.5 py-1.5 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-rail/60 px-2.5 py-1.5 text-[11px]">
         <div className="flex flex-wrap items-center gap-3 text-ink2">
           <span>
-            基准交易日：<b className="font-mono-num text-ink1">{data?.trade_date || tradeDate || "—"}</b>
+            基准交易日：<b className="font-mono-num tabular-nums text-ink1">{data?.trade_date || tradeDate || "—"}</b>
           </span>
           <span>
-            池内标的：<b className="font-mono-num text-ink1">{data?.summary.total_count ?? "—"}</b> 只
+            池内标的：<b className="font-mono-num tabular-nums text-ink1">{data?.summary.total_count ?? "—"}</b> 只
           </span>
           <span>
-            次日模拟涨停：<b className="font-mono-num text-gold">{data?.summary.t1_limit_up_count ?? "—"}</b> 只
+            次日模拟涨停：<b className="font-mono-num tabular-nums text-gold">{data?.summary.t1_limit_up_count ?? "—"}</b> 只
           </span>
           <span>
-            接近阈值：<b className="font-mono-num text-purpleWarn">{data?.summary.near_redline_count ?? "—"}</b> 只
+            接近阈值：<b className="font-mono-num tabular-nums text-purpleWarn">{data?.summary.near_redline_count ?? "—"}</b> 只
           </span>
           <span>
             平均模拟涨幅：
-            <b className="font-mono-num text-up">
+            <b className="font-mono-num tabular-nums text-up">
               {data?.summary.avg_cum_10d_pct == null ? "—" : fmtSigned(data.summary.avg_cum_10d_pct)}
             </b>
           </span>
@@ -256,7 +256,7 @@ export function SafetySpaceToolbar({
 
         <div className="text-[10.5px] text-ink2">
           {hoveredCell ? (
-            <span className="font-mono-num flex flex-wrap items-center gap-2 text-ink1">
+            <span className="font-mono-num tabular-nums flex flex-wrap items-center gap-2 text-ink1">
               <b>{hoveredCell.name}</b>
               <span className="text-optic">
                 {hoveredCell.cell.label} ({hoveredCell.cell.mmdd})

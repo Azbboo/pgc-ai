@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { useMarketDate } from "@/hooks/useMarketDate";
 import { useEffect, useState } from "react";
 import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
@@ -79,6 +80,13 @@ const StockContextMenu = dynamic(
   () => import("@/components/shared/StockContextMenu").then((m) => m.StockContextMenu),
   { ssr: false }
 );
+
+function loadingVariant(view: keyof typeof VIEW_LABELS) {
+  if (view === "watch") return "watch";
+  if (view === "echelon") return "ladder";
+  if (view === "trade" || view === "review" || view === "us_review") return "ledger";
+  return view.startsWith("us_") ? "options" : "split";
+}
 
 export function TerminalShell({ children }: { children: React.ReactNode }) {
   const { pathname, search, routeView, effectiveMarketMode, sheetId, ready } = useWorkspaceRoute();
@@ -313,7 +321,10 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
             className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
           >
             {!ready ? (
-              <div aria-busy="true" className="h-full bg-app" />
+              <WorkspaceRouteSkeleton
+                variant={loadingVariant(routeView)}
+                label={`正在载入${VIEW_LABELS[routeView]}`}
+              />
             ) : covered ? (
               <PrivacyCover field={covered} />
             ) : (

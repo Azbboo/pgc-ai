@@ -1,5 +1,6 @@
 "use client";
 
+import { TerminalBootScreen } from "@/components/shared/WorkspaceBootLoader";
 import { type ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -50,34 +51,29 @@ export function PrivateWorkspaceGate({ children }: { children: ReactNode }) {
   }, [authenticated, pathname, router, attempt]);
 
   if (authenticated || allowGuest) return <>{children}</>;
+  if (!failure) return <TerminalBootScreen />;
   return (
     <main className="grid min-h-dvh place-items-center bg-app px-6 text-ink1">
       <div className="flex flex-col items-center gap-4 text-sm" role="status">
         <PgcBrandBadge size="md" />
-        {failure ? (
-          <>
-            <p>暂时无法连接工作台，请稍后重试。</p>
-            <div className="flex items-center gap-4">
-              <button
-                className="rounded-lg border border-line-strong px-4 py-2 text-optic hover:bg-subtle"
-                onClick={() => {
-                  setFailure(false);
-                  setAttempt((n) => n + 1);
-                }}
-              >
-                重新连接
-              </button>
-              <Link href="/login" className="text-ink2 hover:text-ink1">
-                登录
-              </Link>
-              <Link href="/about" className="text-ink2 hover:text-ink1">
-                了解产品
-              </Link>
-            </div>
-          </>
-        ) : (
-          <span className="text-ink2">正在打开工作台…</span>
-        )}
+        <p>暂时无法连接工作台，请稍后重试。</p>
+        <div className="flex items-center gap-4">
+          <button
+            className="rounded-lg border border-line-strong px-4 py-2 text-optic hover:bg-subtle"
+            onClick={() => {
+              setFailure(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            重新连接
+          </button>
+          <Link href="/login" className="text-ink2 hover:text-ink1">
+            登录
+          </Link>
+          <Link href="/about" className="text-ink2 hover:text-ink1">
+            了解产品
+          </Link>
+        </div>
       </div>
     </main>
   );

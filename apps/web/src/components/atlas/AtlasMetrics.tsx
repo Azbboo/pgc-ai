@@ -16,7 +16,7 @@ function ReturnMetric({ days, change, count }: { days: number; change: number | 
     <span className="inline-flex items-baseline gap-1 whitespace-nowrap" title={label + "涨跌幅，等权计算 " + count + " 只"}>
       {label}
       <b className={tone}>{fmtPct(change)}</b>
-      {days !== 1 && <span className="text-[10px] text-ink3">{count}只</span>}
+      {days !== 1 && <span className="text-[10px] text-ink2">{count}只</span>}
     </span>
   );
 }
@@ -25,9 +25,9 @@ export function AtlasMetrics({ track, day, onSelect, onEdit }: Props) {
   const lag = track.laggard_part_lag_5d;
   const lagging = track.parts.find((part) => part.code === track.laggard_part_code);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-1 py-1 text-[11px] text-ink2">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-hairline px-1 pb-1.5 text-[11px] text-ink2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <strong className="text-sm text-ink1">{track.name}</strong>
+        <strong className="text-xs text-ink1">{track.name}</strong>
         <span className="font-mono-num text-ink2">{day || "暂无行情"} · 成分 {track.stock_count}/{track.universe_count}</span>
         {onEdit && <button type="button" className="desk-button text-optic" onClick={onEdit}>
           <Pencil size={12} />编辑图谱
@@ -40,7 +40,7 @@ export function AtlasMetrics({ track, day, onSelect, onEdit }: Props) {
         {track.total_amount_yi != null && <span>成交 <b className="text-ink1">{track.total_amount_yi.toFixed(1)} 亿</b></span>}
       </div>
       {lagging && lag != null && lag > 0 && (
-        <button type="button" className="inline-flex min-h-6 items-center gap-1 rounded-full bg-optic/10 px-2 text-optic hover:bg-optic/20"
+        <button type="button" className="inline-flex min-h-6 items-center gap-1 rounded-[4px] border border-hairline bg-rail px-2 text-optic hover:bg-optic/20"
           onClick={() => onSelect(lagging.part_id)}>
           <Radar size={13} />
           {lagging.name} · 5日落后 {lag.toFixed(1)} 个百分点

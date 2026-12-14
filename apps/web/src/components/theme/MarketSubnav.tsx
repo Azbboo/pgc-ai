@@ -18,7 +18,7 @@ export function MarketSubnav({ children }: { children?: ReactNode }) {
   return (
     <nav
       aria-label="市场研究"
-      className="flex h-10 shrink-0 items-center justify-between gap-1 rounded-[var(--desk-round)] bg-panel px-2"
+      className="pgc-market-nav flex h-9 min-w-0 shrink-0 items-center gap-2 border-b border-hairline bg-panel px-2.5"
     >
       <details
         className="relative shrink-0 lg:hidden"
@@ -34,15 +34,15 @@ export function MarketSubnav({ children }: { children?: ReactNode }) {
       >
         <summary
           aria-label="切换市场研究视图"
-          className="flex h-8 cursor-pointer list-none items-center gap-1 rounded-xl bg-optic/10 px-2 text-xs font-semibold text-optic [&::-webkit-details-marker]:hidden"
+          className="flex h-8 cursor-pointer list-none items-center gap-1 border-b-2 border-optic px-1 text-xs font-semibold text-ink1 [&::-webkit-details-marker]:hidden"
         >
-          <span className="max-[359px]:hidden">
+          <span className="max-[479px]:hidden">
             {PAGES.find((p) => p.href === pathname)?.label || "市场"}
           </span>
-          <Layers3 size={15} className="min-[360px]:hidden" />
+          <Layers3 size={13} className="min-[480px]:hidden" />
           <ChevronDown size={12} />
         </summary>
-        <div className="absolute left-0 top-full z-50 mt-1 grid w-36 rounded-2xl bg-panel p-1.5 shadow-2xl ring-1 ring-hairline">
+        <div className="absolute left-0 top-full z-50 mt-1 grid w-36 rounded-md border border-line-strong bg-panel p-1 shadow-lg">
           {PAGES.map(({ href, label, Icon }) => (
             <Link
               key={href}
@@ -51,28 +51,37 @@ export function MarketSubnav({ children }: { children?: ReactNode }) {
               onClick={(e) => {
                 e.currentTarget.closest("details")?.removeAttribute("open");
               }}
-              className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-xs hover:bg-subtle aria-[current=page]:text-optic"
+              className="inline-flex h-10 items-center gap-2 rounded px-3 text-xs text-ink2 hover:bg-subtle hover:text-ink1 aria-[current=page]:font-semibold aria-[current=page]:text-optic"
             >
-              <Icon size={15} />
+              <Icon size={13} />
               {label}
             </Link>
           ))}
         </div>
       </details>
-      <div className="hidden h-full min-w-0 items-center gap-0.5 overflow-x-auto lg:flex">
+      <div className="hidden h-full shrink-0 items-center lg:flex">
         {PAGES.map(({ href, label, Icon }) => (
           <Link
             key={href}
             href={href}
             aria-current={pathname === href ? "page" : undefined}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-1.5 text-xs font-medium text-ink2 transition-colors hover:text-ink1 aria-[current=page]:bg-optic/10 aria-[current=page]:text-optic sm:px-3 sm:text-[13px]"
+            className={`inline-flex h-full items-center gap-1.5 whitespace-nowrap border-b-2 px-2 text-xs transition-colors xl:px-2.5 ${
+              pathname === href
+                ? "border-optic font-semibold text-ink1"
+                : "border-transparent text-ink2 hover:text-ink1"
+            }`}
           >
-            <Icon className="hidden sm:block" size={15} />
+            <Icon size={13} />
             {label}
           </Link>
         ))}
       </div>
-      {children}
+      {children && (
+        <>
+          <span aria-hidden className="h-4 w-px shrink-0 bg-[var(--line)]" />
+          <div className="flex h-full min-w-0 flex-1 items-center justify-end gap-1">{children}</div>
+        </>
+      )}
     </nav>
   );
 }

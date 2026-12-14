@@ -132,7 +132,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
           aria-label="返回看盘首页"
           className="pgc-wordmark flex shrink-0 items-center gap-[7px]"
         >
-          <PgcBrandMark size={31} />
+          <PgcBrandMark size={27} />
           <span className="hidden sm:inline">PGC</span>
         </Link>
         <div

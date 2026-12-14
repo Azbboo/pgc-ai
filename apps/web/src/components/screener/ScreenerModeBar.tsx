@@ -51,7 +51,8 @@ export function ScreenerModeBar({
   const strategyCountLabel = arena?.strategies.length;
   return (
     <UnderlineTabs
-      className="pgc-screen-modes bg-panel px-4"
+      size="sm"
+      className="pgc-screen-modes bg-panel"
       ariaLabel="选股工作台模式"
       activeKey={mode}
       onChange={handleModeChange}
@@ -80,13 +81,13 @@ export function ScreenerModeBar({
         },
       ]}
       rightSlot={
-        <div className="flex flex-wrap items-center gap-1 py-1 text-xs">
+        <div className="flex flex-wrap items-center gap-1 py-0.5 text-xs">
           {dayControl}
           {!historical && mode === "radar" && (
             <div
               role="group"
               aria-label="选股视图"
-              className="flex items-center gap-0.5 rounded-[5px] bg-rail p-0.5 text-xs"
+              className="flex items-center gap-0.5 rounded-[5px] border border-hairline bg-rail p-0.5 text-xs"
             >
               {(
                 [
@@ -102,7 +103,7 @@ export function ScreenerModeBar({
                   aria-pressed={displayMode === id}
                   className={
                     (id === "split" ? "hidden sm:flex" : "flex") +
-                    " h-7 items-center gap-1 rounded-[10px] px-2 text-ink2 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic aria-pressed:shadow-sm"
+                    " h-7 items-center gap-1 rounded-[3px] px-2 text-ink2 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic"
                   }
                 >
                   <Icon size={13} className="max-sm:hidden" />
@@ -130,12 +131,12 @@ export function ScreenerModeBar({
               type="button"
               onClick={onTogglePool}
               aria-expanded={!poolCollapsed}
-              className="flex h-8 items-center gap-1 rounded-[5px] bg-subtle px-2 py-1 text-xs text-ink2 hover:text-ink1 aria-expanded:text-optic"
+              className="flex h-8 items-center gap-1 rounded-[5px] border border-hairline bg-rail px-2 py-1 text-xs text-ink2 hover:text-ink1 aria-expanded:text-optic"
             >
               {poolCollapsed ? (
                 <>
                   <PanelRightOpen className="h-3.5 w-3.5 text-optic" />
-                  作战池({poolCount})
+                  作战池 <span className="font-mono-num">{poolCount}</span>
                 </>
               ) : (
                 <>

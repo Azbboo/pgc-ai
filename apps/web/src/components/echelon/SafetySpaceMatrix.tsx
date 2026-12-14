@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, LineChart, Lock, Pin, ShieldCheck, Sliders, X } from "lucide-react";
+import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { api } from "@/lib/api";
 import { exportSafetySpacePoster } from "@/lib/safetySpaceExport";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
@@ -187,7 +188,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
           {!!data.missing.index.length && (
             <button
               type="button"
-              className="rounded-lg bg-optic/10 px-2 py-1 text-optic hover:bg-optic/20"
+              className="rounded-md bg-optic/10 px-2 py-1 text-optic hover:bg-optic/20"
               onClick={() => setMode("SIMPLE")}
             >
               指数待补 {data.missing.index.length} 只 · 改用纯涨幅
@@ -208,7 +209,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
             ))}
         </div>
       )}
-      <div className="panel-card overflow-hidden">
+      <div className="overflow-hidden rounded-md border border-hairline bg-panel">
         {data?.requires_login && pool === "watchlist" ? (
           <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-xs text-ink2">
             <Lock className="h-6 w-6 text-optic" />
@@ -222,7 +223,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
             </button>
           </div>
         ) : loading && !data ? (
-          <div className="py-12 text-center text-xs text-ink2">正在推演全市场未来十日异动推演...</div>
+          <div role="status" aria-label="正在推演未来十日异动"><TableRowsSkeleton rows={6} cols={8} /></div>
         ) : error ? (
           <div className="py-10 text-center text-xs text-ink2" role="alert">
             未能载入推演
@@ -241,11 +242,11 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
             <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-hairline bg-up/10 text-[11px] text-ink1">
-                  <th className="sticky left-0 z-10 min-w-[195px] bg-panel/95 px-3 py-2.5 font-semibold backdrop-blur">
+                  <th className="sticky left-0 z-10 min-w-[195px] bg-panel px-3 py-2.5 font-semibold">
                     股票 / 次日模拟上限
                   </th>
                   {(data?.future_dates ?? []).map((fd) => (
-                    <th key={fd.label} className="font-mono-num px-1.5 py-2 text-center font-medium">
+                    <th key={fd.label} className="font-mono-num tabular-nums px-1.5 py-2 text-center font-medium">
                       <div className="text-[11px] font-bold text-ink1">{fd.label}</div>
                       <div className="text-[10px] text-ink2">{fd.mmdd}</div>
                     </th>
@@ -275,14 +276,14 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                           isExpanded ? "bg-subtle/80" : ""
                         }`}
                       >
-                        <td className="sticky left-0 z-10 bg-panel/95 px-3 py-2 backdrop-blur">
+                        <td className="sticky left-0 z-10 bg-panel px-3 py-2">
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="truncate font-bold text-ink1">{row.name}</span>
-                                <span className="font-mono-num text-[10px] text-ink2">{row.code}</span>
+                                <span className="font-mono-num tabular-nums text-[10px] text-ink2">{row.code}</span>
                                 {row.boards > 0 && (
-                                  <span className="font-mono-num rounded bg-up/15 px-1 py-0.2 text-[9.5px] font-bold text-up">
+                                  <span className="font-mono-num tabular-nums rounded bg-up/15 px-1 py-0.2 text-[9.5px] font-bold text-up">
                                     {row.boards}板
                                   </span>
                                 )}
@@ -301,7 +302,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                   </button>
                                 )}
                               </div>
-                              <div className="font-mono-num mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-ink2">
+                              <div className="font-mono-num tabular-nums mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-ink2">
                                 <span>
                                   上限{" "}
                                   <b className="text-gold">
@@ -370,7 +371,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                   ? `\n滚出 ${cell.rolled_off_date} (收¥${cell.rolled_off_close.toFixed(2)}) 释放空间`
                                   : ""
                               }`}
-                              className={`font-mono-num relative rounded border px-1.5 py-2 text-[11px] tabular-nums transition-transform hover:scale-[1.03] ${tileCls(
+                              className={`font-mono-num tabular-nums relative rounded border px-1.5 py-2 text-[11px] tabular-nums transition-transform hover:scale-[1.03] ${tileCls(
                                 cell
                               )}`}
                             >
@@ -387,13 +388,13 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
 
                         <td className="px-3 py-2 text-right">
                           <div
-                            className={`font-mono-num text-[13px] font-bold tabular-nums ${
+                            className={`font-mono-num tabular-nums text-[13px] font-bold tabular-nums ${
                               row.cum_10d_pct >= 0 ? "text-up" : "text-down"
                             }`}
                           >
                             {fmtSigned(row.cum_10d_pct)}
                           </div>
-                          <div className="font-mono-num text-[10px] text-ink2">
+                          <div className="font-mono-num tabular-nums text-[10px] text-ink2">
                             {row.consec_safe_limit_days > 0
                               ? `连板空间 ${row.consec_safe_limit_days}天`
                               : "当前承压"}

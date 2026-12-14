@@ -1,4 +1,4 @@
-import { paths } from "./brandPaths";
+import { BRAND_APEX_PATH, BRAND_RETICLE_PATH, BRAND_STEP_PATH, BRAND_VIEWBOX, brandAxis } from "./brandPaths";
 import { useId, type SVGProps } from "react";
 
 export interface PgcBrandMarkProps extends Omit<SVGProps<SVGSVGElement>, "width" | "height"> {
@@ -7,7 +7,7 @@ export interface PgcBrandMarkProps extends Omit<SVGProps<SVGSVGElement>, "width"
   title?: string;
 }
 
-/** Three rising tracks. Each instance owns its gradient, including in dialogs. */
+/** Each instance owns its gradient, including in dialogs. */
 export function PgcBrandMark({
   size = 24,
   monochrome = false,
@@ -21,7 +21,7 @@ export function PgcBrandMark({
       xmlns="http://www.w3.org/2000/svg"
       width={size}
       height={size}
-      viewBox="0 0 38 30"
+      viewBox={BRAND_VIEWBOX}
       fill={monochrome ? "var(--ink-1)" : `url(#${gradient})`}
       role={title ? "img" : undefined}
       aria-hidden={title ? undefined : true}
@@ -32,15 +32,16 @@ export function PgcBrandMark({
       {title && <title>{title}</title>}
       {!monochrome && (
         <defs>
-          <linearGradient id={gradient} x1="0" y1=".8" x2=".95" y2=".2">
+          <linearGradient id={gradient} {...brandAxis}>
             <stop stopColor="var(--brand-start)" />
             <stop offset=".55" stopColor="var(--brand-mid)" />
             <stop offset="1" stopColor="var(--brand-end)" />
           </linearGradient>
         </defs>
       )}
-      <path d={paths[0]} />
-      <path d={paths[1]} />
+      <path d={BRAND_RETICLE_PATH} fill="var(--ink-2)" fillOpacity={monochrome ? 0.55 : 0.42} />
+      <path d={BRAND_STEP_PATH} />
+      <path d={BRAND_APEX_PATH} />
     </svg>
   );
 }

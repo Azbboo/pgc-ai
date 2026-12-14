@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { Suspense, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -24,7 +25,7 @@ function pnlTone(value?: number | null) {
 
 export default function UsReviewPage() {
   return (
-    <Suspense fallback={<div role="status">正在打开美股复盘…</div>}>
+    <Suspense fallback={<WorkspaceRouteSkeleton variant="ledger" label="正在载入美股复盘" />}>
       <UsReviewContent />
     </Suspense>
   );
@@ -39,15 +40,15 @@ function UsReviewContent() {
   const symbol = /^[A-Z][A-Z0-9.-]{0,15}$/.test(raw) ? raw : "";
   if (hidden) return <UsLedgerPrivacy />;
   const tabs = (
-    <nav className="inline-flex rounded-lg bg-subtle p-0.5 text-xs" aria-label="美股账本">
+    <nav className="inline-flex divide-x divide-hairline overflow-hidden rounded-[4px] border border-hairline bg-rail text-xs" aria-label="美股账本">
       {["模拟复盘", "个人成交"].map((label, i) => (
         <Link
           key={label}
           href={i ? "/us/review?account=actual" : "/us/review"}
           aria-current={actual === !!i ? "page" : undefined}
           className={
-            "inline-flex h-7 items-center rounded-md px-2 " +
-            (actual === !!i ? "bg-panel font-medium text-optic shadow-sm" : "text-ink2 hover:text-ink1")
+            "inline-flex h-7 items-center px-2 " +
+            (actual === !!i ? "bg-panel font-semibold text-optic" : "text-ink2 hover:text-ink1")
           }
         >
           {label}
@@ -121,8 +122,8 @@ function VisibleReview({ tabs }: { tabs: React.ReactNode }) {
   };
 
   return (
-    <section className="pgc-workspace-frame mx-auto min-h-full max-w-[1600px] bg-panel text-xs">
-      <header className="flex flex-wrap items-center gap-3 px-4 py-3">
+    <section className="pgc-workspace-frame mx-auto min-h-full max-w-[1600px] border border-hairline bg-panel text-xs">
+      <header className="flex flex-wrap items-center gap-2 border-b border-hairline px-3 py-1.5">
         {tabs}
         <h1 className="sr-only">美股复盘</h1>
         <span className="text-gold max-sm:hidden">期权模拟账本</span>
@@ -151,14 +152,14 @@ function VisibleReview({ tabs }: { tabs: React.ReactNode }) {
       ) : (
         <>
           {group ? (
-            <div className="mx-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-subtle px-3 py-2">
+            <div className="mx-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-hairline bg-rail/60 px-3 py-2">
               <b className="font-mono-num">
                 {group[0].underlying} · 同组 {group.length} 腿 · 开仓于美东 {usLedgerDate(group[0].opened_at)}
               </b>
               <button
                 type="button"
                 onClick={() => setCombination("")}
-                className="rounded-lg bg-optic/10 px-3 py-1.5 text-optic"
+                className="rounded-md bg-optic/10 px-3 py-1.5 text-optic"
               >
                 返回筛选结果
               </button>
@@ -227,7 +228,7 @@ function VisibleReview({ tabs }: { tabs: React.ReactNode }) {
             </div>
           ) : (
             <>
-              <dl className="font-mono-num mx-4 mt-2 grid grid-cols-2 gap-4 rounded-xl bg-subtle p-4 text-ink2 sm:grid-cols-4">
+              <dl className="font-mono-num mx-4 mt-2 grid grid-cols-2 gap-4 rounded-md border border-hairline bg-rail/60 p-4 text-ink2 sm:grid-cols-4">
                 <div>
                   <dt>已实现盈亏 · 美元</dt>
                   <dd className={`mt-1 text-lg font-semibold ${pnlTone(summary.realized)}`}>
@@ -288,7 +289,7 @@ function VisibleReview({ tabs }: { tabs: React.ReactNode }) {
                       return (
                         <tr
                           key={row.position_id}
-                          className="md:hover:bg-subtle max-md:grid max-md:grid-cols-2 max-md:items-center max-md:gap-y-2 max-md:rounded-xl max-md:bg-subtle max-md:py-3 max-md:[&>td:nth-child(odd)]:text-left"
+                          className="md:hover:bg-subtle max-md:grid max-md:grid-cols-2 max-md:items-center max-md:gap-y-2 max-md:rounded-md max-md:border max-md:border-hairline max-md:bg-rail/60 max-md:py-3 max-md:[&>td:nth-child(odd)]:text-left"
                         >
                           <td className="px-3 md:py-3 text-left">
                             <button

@@ -11,7 +11,7 @@ export function HorizonTabs({
   label: string;
 }) {
   return (
-    <div className="flex max-w-full items-center rounded-xl bg-subtle p-0.5" role="group" aria-label={label}>
+    <div className="flex max-w-full items-center rounded-md border border-hairline bg-rail p-0.5" role="group" aria-label={label}>
       {periods.map((t) => (
         <button
           type="button"
@@ -19,7 +19,7 @@ export function HorizonTabs({
           aria-label={t === "intraday" ? "当日分时" : "近" + t + "日"}
           aria-pressed={value === t}
           onClick={() => onChange(t)}
-          className="min-h-8 min-w-0 whitespace-nowrap rounded-[10px] px-1.5 text-xs font-medium text-ink2 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic aria-pressed:shadow-sm sm:px-2.5"
+          className="min-h-8 min-w-0 whitespace-nowrap rounded-[4px] px-1.5 text-xs font-medium text-ink2 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic sm:px-2.5"
         >
           {t === "intraday" ? (
             <>

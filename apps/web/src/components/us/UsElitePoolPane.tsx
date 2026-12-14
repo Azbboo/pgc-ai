@@ -88,8 +88,8 @@ export function UsElitePoolPane({
   };
 
   return (
-    <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-[var(--desk-round)] bg-panel text-xs">
-      <div className="flex h-11 shrink-0 items-center gap-2 px-4">
+    <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-hairline bg-panel text-xs">
+      <div className="mb-2 flex h-9 shrink-0 items-center gap-2 border-b border-hairline bg-rail/60 px-3">
         <ListFilter size={16} className="text-optic" />
         <h2 className="text-sm font-semibold">核心标的</h2>
         {filtered && !chosen && universe.some((x) => x.symbol === usSelectedSymbol && x.enabled !== false) ? (
@@ -100,7 +100,7 @@ export function UsElitePoolPane({
           <span className="font-mono-num ml-auto text-ink2">{visibleItems.length} 只</span>
         )}
       </div>
-      <div className="shrink-0 space-y-2 px-3 pb-2">
+      <div className="shrink-0 space-y-1.5 px-2 pb-1.5">
         <div className="flex h-9 items-center gap-2 rounded-md border border-hairline bg-subtle/70 px-2.5 text-ink2 focus-within:border-optic">
           <Search size={15} className="shrink-0" />
           <input
@@ -140,7 +140,7 @@ export function UsElitePoolPane({
       <div
         ref={list}
         data-preview-list="核心标的"
-        className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2"
+        className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto border-t border-hairline"
       >
         {loading && visibleItems.length === 0 ? (
           <div className="space-y-1.5 p-2">
@@ -176,9 +176,9 @@ export function UsElitePoolPane({
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => select(sym)}
-                className={`group relative flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-subtle aria-pressed:bg-optic/10 ${flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""}`}
+                className={`group relative flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-subtle aria-pressed:bg-optic/10 ${flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""}`}
               >
-                {isSelected && <span className="absolute inset-y-3 left-0 w-0.5 rounded-full bg-optic" />}
+                {isSelected && <span className="absolute inset-y-2 left-0 w-0.5 bg-optic" />}
                 <span className="min-w-0">
                   <span className="flex items-center gap-2">
                     <b className="font-mono-num text-sm group-aria-pressed:text-optic">{sym}</b>

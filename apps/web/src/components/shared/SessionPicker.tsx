@@ -123,7 +123,7 @@ export function SessionPicker(props: Props) {
     <Dialog.Root open={open} onOpenChange={handleOpenChange}>
       <div
         aria-label={variant ? "历史竞价日期回放" : "交易日期"}
-        className="inline-flex h-8 max-w-full items-center rounded-lg bg-subtle text-xs"
+        className="pgc-session-picker inline-flex h-8 max-w-full items-center rounded-lg bg-subtle text-xs"
       >
         <button
           type="button"

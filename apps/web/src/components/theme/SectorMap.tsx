@@ -3,6 +3,7 @@
 import { hierarchy, treemap } from "d3";
 import Link from "next/link";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
+import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -267,9 +268,9 @@ function Leaders({ stocks, historical, selected, loading, failed, inspect, openS
         </button>
       </header>
       {!rows.length ? (
-        <p className={css.info}>
-          {loading ? "正在载入成分股…" : failed ? "成分暂时无法读取" : "暂无可核对的成交额"}
-        </p>
+        loading ? <TableRowsSkeleton rows={5} cols={5} compact /> : (
+          <p className={css.info}>{failed ? "成分暂时无法读取" : "暂无可核对的成交额"}</p>
+        )
       ) : (
         <div className={css.rows}>
           <div className={css.memberHead}>

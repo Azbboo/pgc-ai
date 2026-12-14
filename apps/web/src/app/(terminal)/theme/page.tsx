@@ -1,16 +1,13 @@
 "use client";
 
+import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import dynamic from "next/dynamic";
 
 const ThemeRadarWorkstation = dynamic(
   () => import("@/components/theme/ThemeRadarWorkstation").then((m) => m.ThemeRadarWorkstation),
   {
     ssr: false,
-    loading: () => (
-      <div className="flex h-full min-h-[240px] items-center justify-center text-xs text-ink2">
-        正在载入题材异动雷达...
-      </div>
-    ),
+    loading: () => <WorkspaceRouteSkeleton variant="split" label="正在载入主线雷达" />,
   }
 );
 

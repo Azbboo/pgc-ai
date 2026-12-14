@@ -11,31 +11,14 @@ import { replayHref } from "@/components/replay/model";
 import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink, Plus, Star } from "lucide-react";
+import { ExternalLink, Plus, Star } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { SectorConstituentItem as Stock, SectorLevelKey } from "@/lib/sectorResonanceApi";
 import type { QuickViewQueueContext } from "@/stores/useTerminalStore";
-import { roleLabel, signedFlow, sortStocks, stockMeasure, tone, type StockSortKey } from "./themeDiscovery";
+import { ConstituentSortHeaders, MEASURES, valueCell } from "./ConstituentMetrics";
+import { roleLabel, sortStocks, type StockSortKey } from "./themeDiscovery";
 
 const TIERS = ["已载入", "前排领涨", "容量中军", "趋势低吸", "20cm弹性", "龙虎榜", "滞涨补涨"];
-const MEASURES: [StockSortKey, string][] = [
-  ["pct_chg", "当日涨跌"],
-  ["ret_5d_pct", "5日涨幅"],
-  ["amount_yi", "成交额"],
-  ["mf_net_yi", "主力净流"],
-  ["vol_ratio_5d", "5日量比"],
-  ["boards", "连板"],
-];
-
-function valueCell(s: Stock, key: StockSortKey) {
-  const v = stockMeasure(s, key);
-  if (v == null) return <span className="text-ink2">—</span>;
-  if (key === "amount_yi") return fmtPrice(v, 1) + "亿";
-  if (key === "vol_ratio_5d") return fmtPrice(v) + "倍";
-  if (key === "boards") return v ? v + "板" : "—";
-  return <span className={tone(v)}>{key === "mf_net_yi" ? signedFlow(v) : fmtPct(v)}</span>;
-}
-
 interface ThemeConstituentsPanelProps {
   sectorCode: string;
   tradeDate: string;
@@ -160,7 +143,7 @@ export function ThemeConstituentsPanel({
   );
 
   return (
-    <section id="theme-stocks" aria-label="板块成分股" className="pgc-surface bg-panel p-3 text-xs">
+    <section id="theme-stocks" aria-label="板块成分股" className="pgc-surface bg-panel p-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-semibold">板块成分股</h2>
@@ -188,14 +171,14 @@ export function ThemeConstituentsPanel({
           </button>
         </div>
       </div>
-      <div className="my-2 flex min-w-0 gap-1.5 overflow-x-auto pb-0.5">
+      <div className="my-2 flex min-w-0 gap-1 overflow-x-auto border-y border-hairline bg-rail/60 [scrollbar-width:none]">
         {buckets.map(({ id, rows: matches }) => (
           <button
             key={id}
             type="button"
             aria-pressed={tier === id}
             onClick={() => setTier(id)}
-            className="h-7 shrink-0 rounded-md bg-subtle px-2 text-[11px] text-ink2 hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:text-optic"
+            className="h-7 shrink-0 border-b-2 border-transparent px-2 text-[11px] text-ink2 hover:text-ink1 aria-pressed:border-optic aria-pressed:text-ink1"
           >
             {id === TIERS[0] && !search && items.length && items.length === eligible
               ? "全部有行情"
@@ -258,7 +241,7 @@ export function ThemeConstituentsPanel({
         />
       )}
       {!!compared.length && (
-        <div className="mb-2 overflow-x-auto rounded-xl bg-optic/[0.065] px-1 py-1.5">
+        <div className="mb-2 overflow-x-auto rounded-md border border-hairline bg-rail px-1 py-1">
           <table
             aria-label="同板块个股对比"
             className="font-mono-num w-full whitespace-nowrap text-right text-xs"
@@ -355,36 +338,18 @@ export function ThemeConstituentsPanel({
       ) : (
         <div className="max-h-[62dvh] overflow-auto rounded-md border border-hairline">
           <table aria-label="成分股筛选结果" className="w-full whitespace-nowrap text-left text-xs">
-            <thead className="sticky top-0 z-10 bg-subtle text-[11px] text-ink2">
+            <thead className="sticky top-0 z-10 border-b border-hairline bg-rail text-[11px] text-ink2">
               <tr>
-                <th className="sticky left-0 bg-subtle px-2 py-2 font-medium">对比 · 股票</th>
-                {MEASURES.map(([key, name]) => {
-                  const SortIcon = key === sortBy ? (asc ? ArrowUp : ArrowDown) : ArrowUpDown;
-                  return (
-                    <th
-                      key={key}
-                      className="px-2 py-2 text-right font-medium"
-                      aria-sort={key === sortBy ? (asc ? "ascending" : "descending") : "none"}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSortBy(key);
-                          setAsc(key === sortBy && !asc);
-                        }}
-                        className={`inline-flex items-center gap-0.5 hover:text-ink1 ${key === sortBy ? "text-optic" : ""}`}
-                      >
-                        {name}
-                        <SortIcon size={11} />
-                      </button>
-                    </th>
-                  );
-                })}
+                <th className="sticky left-0 bg-rail px-2 py-2 font-medium">对比 · 股票</th>
+                <ConstituentSortHeaders sortBy={sortBy} asc={asc} onSort={(key, nextAsc) => {
+                  setSortBy(key);
+                  setAsc(nextAsc);
+                }} />
                 <th className="px-2 font-medium">主要角色与依据</th>
                 <th className="px-2 text-right font-medium">快捷操作</th>
               </tr>
             </thead>
-            <tbody data-preview-list={sectorName}>
+            <tbody className="divide-y divide-hairline" data-preview-list={sectorName}>
               {rows.map((s) => (
                 <tr
                   key={s.symbol}

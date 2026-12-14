@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
@@ -97,9 +98,7 @@ function Desk() {
 }
 export default function AgentWarRoomPage() {
   return (
-    <Suspense
-      fallback={<div className="grid h-full place-items-center text-xs text-ink2">正在载入投研中心…</div>}
-    >
+    <Suspense fallback={<WorkspaceRouteSkeleton variant="split" label="正在载入投研中心" />}>
       <Desk />
     </Suspense>
   );

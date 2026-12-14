@@ -160,7 +160,7 @@ export function SafetySpaceSandboxDrawer({
   };
 
   return (
-    <div className="rounded-lg border border-optic/35 bg-subtle/90 p-3 text-xs shadow-inner">
+    <div className="rounded-md border border-hairline bg-rail/60 p-2.5 text-xs tabular-nums">
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -174,7 +174,7 @@ export function SafetySpaceSandboxDrawer({
           </span>
           {row.ord_anomaly_count_10d > 0 && (
             <span
-              className={`font-mono-num rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+              className={`font-mono-num tabular-nums rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
                 row.ord_anomaly_risk === "DANGER"
                   ? "border-purpleWarn/50 bg-purpleWarn/15 text-purpleWarn"
                   : "border-gold/40 bg-gold/10 text-gold"
@@ -228,11 +228,11 @@ export function SafetySpaceSandboxDrawer({
         <div className="space-y-2 rounded-md border border-hairline bg-panel/70 p-2.5 lg:col-span-4">
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-ink2">当前 10 日累计偏离</span>
-            <span className="font-mono-num font-bold text-ink1">{row.dev_10d_pct.toFixed(1)}% / 100%</span>
+            <span className="font-mono-num tabular-nums font-bold text-ink1">{row.dev_10d_pct.toFixed(1)}% / 100%</span>
           </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-subtle">
+          <div className="h-1 overflow-hidden rounded-[3px] bg-subtle">
             <div
-              className={`h-full rounded-full ${
+              className={`h-full rounded-[3px] ${
                 row.dev_10d_pct >= 85 ? "bg-purpleWarn" : row.dev_10d_pct >= 65 ? "bg-gold" : "bg-optic"
               }`}
               style={{ width: `${Math.min(100, Math.max(2, row.dev_10d_pct))}%` }}
@@ -241,18 +241,18 @@ export function SafetySpaceSandboxDrawer({
 
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-ink2">当前 30 日累计偏离</span>
-            <span className="font-mono-num font-bold text-ink1">{row.dev_30d_pct.toFixed(1)}% / 200%</span>
+            <span className="font-mono-num tabular-nums font-bold text-ink1">{row.dev_30d_pct.toFixed(1)}% / 200%</span>
           </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-subtle">
+          <div className="h-1 overflow-hidden rounded-[3px] bg-subtle">
             <div
-              className={`h-full rounded-full ${
+              className={`h-full rounded-[3px] ${
                 row.dev_30d_pct >= 175 ? "bg-purpleWarn" : row.dev_30d_pct >= 140 ? "bg-gold" : "bg-optic"
               }`}
               style={{ width: `${Math.min(100, Math.max(2, row.dev_30d_pct / 2))}%` }}
             />
           </div>
 
-          <div className="font-mono-num grid grid-cols-2 gap-1.5 pt-1 text-[10.5px]">
+          <div className="font-mono-num tabular-nums grid grid-cols-2 gap-1.5 pt-1 text-[10.5px]">
             <div className="rounded bg-subtle px-2 py-1">
               <div className="text-ink2">次日模拟上限</div>
               <div className="font-bold text-gold">
@@ -332,7 +332,7 @@ export function SafetySpaceSandboxDrawer({
                   }`}
                 >
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="font-mono-num font-semibold text-ink1">
+                    <span className="font-mono-num tabular-nums font-semibold text-ink1">
                       {cell.label} ({cell.mmdd})
                     </span>
                     {cell.would_trigger && <span className="font-bold text-purpleWarn">触红线</span>}
@@ -349,7 +349,7 @@ export function SafetySpaceSandboxDrawer({
                     }}
                     className="mt-1.5 w-full accent-amber-500"
                   />
-                  <div className="font-mono-num mt-1 flex items-center justify-between text-[11px]">
+                  <div className="font-mono-num tabular-nums mt-1 flex items-center justify-between text-[11px]">
                     <span
                       className={`font-bold ${
                         sliderVal > 0 ? "text-up" : sliderVal < 0 ? "text-down" : "text-ink2"
@@ -369,13 +369,13 @@ export function SafetySpaceSandboxDrawer({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-ink2">{busy ? "推演计算中..." : "当前路径十日空间："}</span>
               <span
-                className={`font-mono-num font-bold ${activeRow.cum_10d_pct >= 0 ? "text-up" : "text-down"}`}
+                className={`font-mono-num tabular-nums font-bold ${activeRow.cum_10d_pct >= 0 ? "text-up" : "text-down"}`}
               >
                 {fmtSigned(activeRow.cum_10d_pct)}
               </span>
               {hasOverrides && (
                 <span
-                  className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                  className={`font-mono-num tabular-nums rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                     deltaCum > 0
                       ? "bg-up/15 text-up"
                       : deltaCum < 0
@@ -393,7 +393,7 @@ export function SafetySpaceSandboxDrawer({
                 <span
                   key={d.day_idx}
                   title={`${d.label} (${d.mmdd}): ${fmtSigned(d.pct_chg)}`}
-                  className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] ${
+                  className={`font-mono-num tabular-nums rounded px-1.5 py-0.5 text-[10px] ${
                     d.status === "TRIGGERED"
                       ? "bg-purpleWarn/25 font-bold text-purpleWarn"
                       : d.status === "LIMIT_UP"

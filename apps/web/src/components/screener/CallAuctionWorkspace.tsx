@@ -91,7 +91,7 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
   );
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-app lg:overflow-hidden">
-      <div className="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--desk-round)] border border-hairline bg-panel px-2 py-2 lg:px-4">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-hairline bg-rail/60 px-2 py-1 lg:px-3">
         <div className="flex flex-wrap items-center gap-2 text-xs max-lg:contents">
           <Sunrise className="hidden h-4 w-4 text-gold lg:block" />
 
@@ -151,7 +151,7 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
               comparison.refresh();
               void fetchMatrix(strategyFilter, selectedDate, selectedSector);
             }}
-            className="flex items-center gap-1 rounded-[5px] bg-subtle px-2 py-1 text-ink1 hover:border-optic/60"
+            className="flex items-center gap-1 rounded-[4px] border border-hairline bg-panel px-2 py-1 text-ink1 hover:border-optic/60"
           >
             <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
             刷新
@@ -226,8 +226,8 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
 
           <div className="pgc-section-row pgc-auction flex min-h-0 flex-none flex-col lg:flex-1 lg:flex-row lg:overflow-hidden">
             {small ? (
-              <details key={selectedSector || "all"} className="rounded-[var(--desk-round)] border border-hairline bg-panel text-xs">
-                <summary className="cursor-pointer py-3 pl-3 text-ink2">
+              <details key={selectedSector || "all"} className="rounded-md border border-hairline bg-panel text-xs">
+                <summary className="cursor-pointer py-2 pl-3 text-ink2">
                   {activeSectorName || "按板块筛选"} · <span className="font-mono-num tabular-nums">{matrix?.sector_board.length || 0}</span> 个方向
                 </summary>
                 {board}
@@ -236,7 +236,7 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
               board
             )}
 
-            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--desk-round)] border border-hairline bg-panel">
+            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-hairline bg-panel">
               {selectedSector && (
                 <AuctionSectorDiagnosisBar
                   key={selectedSector}

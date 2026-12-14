@@ -73,7 +73,7 @@ export function ScreenerResultsTable({
   return (
     <div className={styles.results}>
       <table className="w-full min-w-[780px] text-left text-xs">
-        <thead className="text-xs text-ink2">
+        <thead className="bg-rail text-[11px] text-ink2">
           <tr>
             {!historical && <th className="w-8 px-2.5 py-2 text-center">选</th>}
             <th className="px-2.5 py-2 font-medium">
@@ -163,7 +163,7 @@ export function ScreenerResultsTable({
                     e.preventDefault();
                     onOpenContextMenu({ x: e.clientX, y: e.clientY, symbol: it.symbol, name: it.name });
                   }}
-                  className="group transition-colors duration-150 hover:bg-subtle/60"
+                  className="group border-t border-hairline transition-colors hover:bg-subtle/60"
                 >
                   {!historical && (
                     <td className="px-2.5 py-2 text-center">
@@ -181,7 +181,7 @@ export function ScreenerResultsTable({
                       <span
                         title="策略分，按当前场景计分"
                         className={
-                          "font-mono-num tabular-nums shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold " +
+                          "font-mono-num tabular-nums shrink-0 rounded-[3px] px-1.5 py-0.5 text-[11px] font-semibold " +
                           gradeBadgeClass(it.grade)
                         }
                       >

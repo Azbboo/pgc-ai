@@ -119,9 +119,9 @@ export function ThemeConstituentsTable({
           </span>
         </div>
 
-        <div className="panel-card flex-1 overflow-auto">
+        <div className="flex-1 overflow-auto rounded-md border border-hairline bg-panel">
           <table className="w-full min-w-[640px] text-left text-xs">
-            <thead className="sticky top-0 z-10 border-b border-hairline bg-subtle text-[11px] text-ink2">
+            <thead className="sticky top-0 z-10 border-b border-hairline bg-rail text-[11px] text-ink2">
               <tr>
                 <th className="px-3 py-2 font-medium">阵型定位</th>
                 <th className="px-3 py-2 font-medium">股票名称 / 代码</th>

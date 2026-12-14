@@ -80,3 +80,15 @@
   .tab, .row[data-size="sm"] .tab { min-height: 38px; padding-inline: 10px; font-size: 12px }
   .row { padding-inline: 5px }
 }
+
+.row[data-size="inline"] {
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+  flex-wrap: nowrap;
+  padding: 0;
+  border: 0;
+}
+.row[data-size="inline"] .group { flex: 1; flex-wrap: nowrap }
+.row[data-size="inline"] .extras { flex: none }
+.row[data-size="inline"] .tab { min-height: 0; height: calc(2.25rem - 1px); padding-inline: 8px; font-size: 12px }

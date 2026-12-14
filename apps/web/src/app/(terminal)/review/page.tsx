@@ -1,16 +1,13 @@
 "use client";
 
+import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import dynamic from "next/dynamic";
 
 const DeductionWorkspace = dynamic(
   () => import("@/components/deduction/DeductionWorkspace").then((m) => m.DeductionWorkspace),
   {
     ssr: false,
-    loading: () => (
-      <div className="flex h-full min-h-[240px] items-center justify-center text-xs text-ink2">
-        正在读取复盘…
-      </div>
-    ),
+    loading: () => <WorkspaceRouteSkeleton variant="ledger" label="正在载入盘后复盘" />,
   }
 );
 

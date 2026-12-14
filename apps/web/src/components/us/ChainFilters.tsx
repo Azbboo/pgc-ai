@@ -44,8 +44,8 @@ export function ChainFilters({ expirations, chain, loading }: ChainProps) {
   }, [selected, cycle, dates.length]);
   const stamp = easternStamp(chain?.as_of) || chain?.trade_date;
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-2 py-1.5 text-xs">
-      <div role="group" aria-label="到期周期" className="flex gap-0.5 rounded-xl bg-rail p-0.5">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline px-2 py-1 text-xs">
+      <div role="group" aria-label="到期周期" className="flex gap-0.5 rounded-[5px] border border-hairline bg-rail p-0.5">
         {(Object.keys(cycles) as UsCycleFilter[]).map((id) => (
           <button
             type="button"
@@ -55,7 +55,7 @@ export function ChainFilters({ expirations, chain, loading }: ChainProps) {
               setCycle(id);
               setExpiration(resolveExpiry(expirations, id, active) ?? null);
             }}
-            className="h-7 rounded-[10px] px-2.5 font-medium text-ink2 hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic aria-pressed:shadow-sm"
+            className="h-7 rounded-[3px] px-2.5 font-medium text-ink2 hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic"
           >
             {id === "0DTE" ? <OptionTermTooltip term="0DTE" /> : cycles[id]}
           </button>
@@ -81,7 +81,7 @@ export function ChainFilters({ expirations, chain, loading }: ChainProps) {
               type="button"
               aria-pressed={selected === exp.expiration}
               onClick={() => setExpiration(exp.expiration)}
-              className="font-mono-num shrink-0 rounded-lg px-2.5 py-1.5 text-ink2 hover:bg-subtle aria-pressed:bg-gold/10 aria-pressed:text-gold"
+              className="font-mono-num shrink-0 rounded-[4px] px-2 py-1 text-ink2 hover:bg-subtle aria-pressed:bg-gold/10 aria-pressed:text-gold"
             >
               {exp.expiration} · {exp.dte === 0 ? "今日到期" : exp.dte + " 天"}
             </button>

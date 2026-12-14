@@ -158,7 +158,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
         </div>
         <div aria-live="polite" className="empty:hidden">
           {errorMsg && (
-            <p role="alert" className="rounded-[6px] bg-gold/10 p-3 text-gold">
+            <p role="alert" className="rounded-md border border-gold/30 bg-gold/10 p-2.5 text-gold">
               {errorMsg}
             </p>
           )}
@@ -173,7 +173,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
             </section>
           )}
         </div>
-        <div className="space-y-1 rounded-[6px] bg-subtle/50 p-1">
+        <div className="divide-y divide-hairline overflow-hidden rounded-md border border-hairline bg-rail/50">
           {QUICK_PROMPTS.map(({ text, query, Icon, draft: isDraft }) => (
             <button
               key={query}
@@ -183,7 +183,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
                 setPrompt(query);
                 void run(isDraft, query);
               }}
-              className="group flex w-full items-center gap-2.5 rounded-[5px] px-2.5 py-3 text-left text-[13px] hover:bg-optic/5 disabled:opacity-60"
+              className="group flex w-full items-center gap-2 px-2.5 py-2.5 text-left text-xs hover:bg-optic/5 disabled:opacity-60"
             >
               <Icon size={16} className="shrink-0 text-ink2 group-hover:text-optic" />
               {text}

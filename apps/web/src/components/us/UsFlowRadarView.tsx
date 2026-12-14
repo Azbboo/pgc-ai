@@ -153,7 +153,7 @@ export function UsFlowRadarView() {
       ref={scroll}
       className="pgc-workspace-frame flex h-[calc(100dvh-100px)] flex-col gap-1 overflow-auto bg-app text-xs md:h-[calc(100dvh-44px)] lg:h-full"
     >
-      <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--desk-round)] bg-panel px-2.5 py-1.5">
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-panel px-2.5 py-1">
         <div className="flex flex-wrap items-center gap-2.5">
           <Radar size={18} className="hidden text-optic sm:block" />
           <h1 className="sr-only">期权异动雷达</h1>
@@ -166,7 +166,7 @@ export function UsFlowRadarView() {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-subtle px-2 text-ink2 aria-expanded:bg-optic/15 aria-expanded:text-optic md:hidden"
+            className="inline-flex min-h-9 items-center gap-1 rounded border border-hairline bg-rail px-2 text-ink2 aria-expanded:bg-optic/15 aria-expanded:text-optic md:hidden"
             aria-controls="flow-filters"
             aria-expanded={expanded}
             aria-label="筛选异动"
@@ -181,7 +181,7 @@ export function UsFlowRadarView() {
             aria-label="刷新"
             disabled={flow.isFetching || invalidRange || universe.isFetching}
             onClick={() => void (blocked || universe.isError ? universe.refetch() : flow.refetch())}
-            className="inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg bg-subtle px-2 hover:text-optic disabled:opacity-50"
+            className="inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded border border-hairline bg-rail px-2 hover:text-optic disabled:opacity-50"
           >
             <RefreshCw size={14} className={flow.isFetching ? "animate-spin" : ""} />
             <span className="hidden sm:inline">刷新</span>
@@ -225,7 +225,7 @@ export function UsFlowRadarView() {
             ))}
           </div>
         ) : events.length === 0 ? (
-          <div className="flex h-full min-h-[280px] rounded-[var(--desk-round)] bg-panel flex-col items-center justify-center px-6 py-8 text-center">
+          <div className="flex h-full min-h-[280px] rounded-md border border-hairline bg-panel flex-col items-center justify-center px-6 py-8 text-center">
             <div className="grid size-24 place-items-center rounded-full border border-optic/10 bg-optic/5 text-optic">
               <div className="grid size-16 place-items-center rounded-full border border-optic/15 bg-optic/5">
                 <Radar size={36} strokeWidth={1.4} />

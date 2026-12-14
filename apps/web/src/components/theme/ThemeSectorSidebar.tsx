@@ -125,19 +125,19 @@ export function ThemeSectorSidebar({
   };
   return (
     <aside className="pgc-surface flex h-full w-full flex-col bg-panel">
-      <div className="space-y-2 p-2.5">
+      <div className="space-y-1.5 border-b border-hairline p-2">
         <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-2">
           <div
             role="group"
             aria-label="板块分类"
-            className="flex flex-1 items-center justify-between rounded-xl bg-subtle p-0.5 text-xs"
+            className="flex flex-1 items-center justify-between rounded-md border border-hairline bg-rail p-0.5 text-xs"
           >
             {dimensions.map(([key, label]) => (
               <button
                 type="button"
                 key={key}
                 aria-pressed={dimension === key}
-                className="min-h-8 flex-1 whitespace-nowrap rounded-[10px] px-2 text-ink2 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic aria-pressed:shadow-sm"
+                className="min-h-8 flex-1 whitespace-nowrap rounded-[4px] px-2 text-ink2 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic"
                 onClick={() => onChangeDimension(key)}
               >
                 {label}
@@ -148,7 +148,7 @@ export function ThemeSectorSidebar({
             aria-label="板块排序"
             value={sortBy}
             onChange={(e) => onChangeSortBy(e.target.value as SectorResonanceSortKey)}
-            className="h-9 min-w-0 rounded-xl bg-subtle px-1 text-xs text-ink1"
+            className="h-9 min-w-0 rounded-md border border-hairline bg-rail px-1 text-xs text-ink1"
           >
             {SORT_PILLS.map((sp) => (
               <option key={sp.id} value={sp.id}>
@@ -167,7 +167,7 @@ export function ThemeSectorSidebar({
             onChange={(e) => onChangeSearchQ(e.target.value)}
             aria-label="搜索板块"
             placeholder="搜索题材或行业"
-            className="h-9 w-full rounded-xl bg-subtle py-1.5 pl-8 pr-9 text-xs text-ink1 placeholder:text-ink2/75 focus:outline-none focus:ring-1 focus:ring-optic"
+            className="h-9 w-full rounded-md border border-hairline bg-rail py-1.5 pl-8 pr-9 text-xs text-ink1 placeholder:text-ink2/75 focus:outline-none focus:ring-1 focus:ring-optic"
           />
           {searchQ && (
             <button
@@ -189,7 +189,7 @@ export function ThemeSectorSidebar({
               aria-pressed={track === id}
               title={description}
               disabled={!loading && !counts && id !== "all"}
-              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl disabled:opacity-50 bg-subtle text-xs text-ink2 hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:font-semibold aria-pressed:text-optic"
+              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded border border-hairline disabled:opacity-50 bg-subtle text-xs text-ink2 hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:font-semibold aria-pressed:text-optic"
               onClick={() => onTrack(id)}
             >
               {label}
@@ -205,7 +205,7 @@ export function ThemeSectorSidebar({
               aria-pressed={track === id}
               title={description}
               disabled={!loading && !counts && id !== "all"}
-              className="flex h-8 flex-1 items-center justify-center gap-1 rounded-xl text-xs text-ink2 hover:bg-subtle hover:text-ink1 disabled:opacity-50 aria-pressed:bg-optic/10 aria-pressed:text-optic"
+              className="flex h-8 flex-1 items-center justify-center gap-1 rounded text-xs text-ink2 hover:bg-subtle hover:text-ink1 disabled:opacity-50 aria-pressed:bg-optic/10 aria-pressed:text-optic"
               onClick={() => onTrack(track === id ? "all" : id)}
             >
               {label}
@@ -273,9 +273,9 @@ export function ThemeSectorSidebar({
                 type="button"
                 onClick={() => onSelectSector(sec.sector_code)}
                 aria-pressed={active}
-                className="relative w-full rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-subtle aria-pressed:bg-optic/10"
+                className="relative w-full border-b border-hairline px-3 py-2 text-left transition-colors hover:bg-subtle aria-pressed:bg-optic/10"
               >
-                {active && <span className="absolute inset-y-4 left-1 w-[3px] rounded-full bg-optic" />}
+                {active && <span className="absolute inset-y-2 left-0 w-0.5 bg-optic" />}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className="font-mono-num w-5 shrink-0 text-[10px] text-ink2">{idx + 1}</span>

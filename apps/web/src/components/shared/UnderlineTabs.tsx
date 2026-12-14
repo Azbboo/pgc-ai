@@ -20,7 +20,7 @@ interface UnderlineTabsProps<T extends string = string> {
   activeKey: T;
   onChange: (key: T) => void;
   ariaLabel: string;
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "inline";
   leftSlot?: ReactNode;
   rightSlot?: ReactNode;
   className?: string;
@@ -124,7 +124,7 @@ export function UnderlineTabs<T extends string = string>({
                   <span>{item.label}</span>
                   {item.badge !== undefined && item.badge !== null && item.badge !== "" && (
                     <span
-                      className={`font-mono-num rounded-full px-1.5 py-1 text-[10px] font-bold leading-none ${
+                      className={`font-mono-num rounded-[3px] px-1.5 py-0.5 text-[10px] font-bold leading-none ${
                         active ? "bg-optic/15 text-current" : "bg-subtle text-ink2"
                       }`}
                     >

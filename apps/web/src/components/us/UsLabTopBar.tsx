@@ -50,7 +50,7 @@ export function UsLabTopBar({
   onBackToOptions,
 }: UsLabTopBarProps) {
   return (
-    <div className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--desk-round)] bg-panel px-4 py-2.5 [&_button]:h-8 [&_select]:h-8">
+    <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-panel px-3 py-1 [&_button]:h-8 [&_select]:h-8">
       <div className="flex flex-wrap items-center gap-2">
         <Activity className="h-[18px] w-[18px] text-optic" />
         <h1 className="sr-only">策略沙盘</h1>
@@ -58,7 +58,7 @@ export function UsLabTopBar({
           aria-label="沙盘标的"
           value={underlying}
           onChange={(e) => onSelectUnderlying(e.target.value)}
-          className="font-mono-num rounded-[5px] bg-subtle px-2 py-1 text-xs font-bold text-ink1 outline-none focus:border-optic"
+          className="font-mono-num rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs font-bold text-ink1 outline-none focus:border-optic"
         >
           {universeSymbols.map((sym) => (
             <option key={sym} value={sym}>
@@ -73,7 +73,7 @@ export function UsLabTopBar({
         ) : (
           <label className="inline-flex items-center gap-2 text-gold">
             假设价格
-            <span className="font-mono-num flex h-8 items-center rounded-[5px] bg-subtle px-2 focus-within:border-optic">
+            <span className="font-mono-num flex h-8 items-center rounded-[4px] border border-hairline bg-rail px-2 focus-within:border-optic">
               $
               <LabNumber
                 key={underlying}
@@ -97,7 +97,7 @@ export function UsLabTopBar({
           aria-label="策略组合预设"
           value={preset}
           onChange={(e) => onSelectPreset(e.target.value as UsStrategyPresetId)}
-          className="rounded-[5px] bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         >
           {US_STRATEGY_PRESETS.map((p) => (
             <option key={p.id} value={p.id}>
@@ -109,7 +109,7 @@ export function UsLabTopBar({
           aria-label="已保存策略模板"
           value={selectedStrategyId}
           onChange={(e) => onLoadTemplate(e.target.value)}
-          className="max-w-[150px] rounded-[5px] bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="max-w-[150px] rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         >
           <option value="">我的策略模板 ({strategies.length})</option>
           {strategies.map((s) => (
@@ -126,7 +126,7 @@ export function UsLabTopBar({
           type="button"
           onClick={onOpenSaveTemplate}
           disabled={!legsCount}
-          className="inline-flex items-center gap-1 rounded-[5px] bg-subtle px-2 py-1 text-xs text-ink1 hover:border-optic"
+          className="inline-flex items-center gap-1 rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 hover:border-optic"
         >
           <BookmarkPlus className="h-3 w-3 text-optic" />
           保存模板
@@ -136,7 +136,7 @@ export function UsLabTopBar({
             type="button"
             onClick={onOpenDeleteTemplate}
             title="删除选中模板"
-            className="rounded-[5px] bg-subtle p-1 text-ink2 hover:border-up hover:text-up"
+            className="rounded-[4px] border border-hairline bg-rail p-1 text-ink2 hover:border-up hover:text-up"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>

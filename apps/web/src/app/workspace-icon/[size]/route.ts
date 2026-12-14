@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 import { createElement } from "react";
-import { paths } from "@/components/shared/brandPaths";
+import { BRAND_APEX_PATH, BRAND_RETICLE_PATH, BRAND_STEP_PATH, BRAND_VIEWBOX, brandAxis } from "@/components/shared/brandPaths";
 
 export const dynamic = "force-static";
 export function generateStaticParams() {
@@ -13,9 +13,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ siz
   const mark = createElement(
     "svg",
     {
-      width: Math.round(size * 0.68),
-      height: Math.round((size * 0.68 * 30) / 38),
-      viewBox: "0 0 38 30",
+      width: Math.round(size * 0.8),
+      height: Math.round(size * 0.8),
+      viewBox: BRAND_VIEWBOX,
       xmlns: "http://www.w3.org/2000/svg",
       fill: "url(#track)",
     },
@@ -24,13 +24,15 @@ export async function GET(_request: Request, { params }: { params: Promise<{ siz
       null,
       createElement(
         "linearGradient",
-        { id: "track", x1: "0%", y1: "80%", x2: "95%", y2: "20%" },
+        { id: "track", ...brandAxis },
         createElement("stop", { stopColor: "#38bdf8" }),
         createElement("stop", { offset: ".55", stopColor: "#e2ecf8" }),
         createElement("stop", { offset: "1", stopColor: "#f59e0b" })
       )
     ),
-    ...paths.map((d) => createElement("path", { d, key: d }))
+    createElement("path", { d: BRAND_RETICLE_PATH, fill: "#64748B" }),
+    createElement("path", { d: BRAND_STEP_PATH }),
+    createElement("path", { d: BRAND_APEX_PATH })
   );
   return new ImageResponse(
     createElement(
@@ -42,7 +44,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ siz
           justifyContent: "center",
           width: "100%",
           height: "100%",
-          backgroundColor: "#090c12",
+          backgroundColor: "#06080D",
         },
       },
       mark

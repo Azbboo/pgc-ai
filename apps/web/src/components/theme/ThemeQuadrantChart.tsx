@@ -131,24 +131,26 @@ export function ThemeQuadrantChart({
         </div>
 
         <div className="flex items-center gap-1.5 text-[10px]">
-          <div className="flex items-center gap-0.5 rounded-md border border-hairline bg-subtle p-0.5">
+          <div role="group" aria-label="纵轴" className="flex items-center gap-0.5 rounded-md border border-hairline bg-rail p-0.5">
             <button
               type="button"
+              aria-pressed={yMetric === "net"}
               onClick={() => setYMetric("net")}
               className={`rounded px-1.5 py-0.5 font-medium ${
-                yMetric === "net" ? "bg-panel font-semibold text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
+                yMetric === "net" ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
               }`}
             >
-              纵轴:资金净流
+              资金净流
             </button>
             <button
               type="button"
+              aria-pressed={yMetric === "pct"}
               onClick={() => setYMetric("pct")}
               className={`rounded px-1.5 py-0.5 font-medium ${
-                yMetric === "pct" ? "bg-panel font-semibold text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
+                yMetric === "pct" ? "bg-panel font-semibold text-ink1" : "text-ink2 hover:text-ink1"
               }`}
             >
-              纵轴:今日涨幅
+              今日涨幅
             </button>
           </div>
 
@@ -200,7 +202,7 @@ export function ThemeQuadrantChart({
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm" />
           <Dialog.Content
             aria-describedby={undefined}
-            className="glass-surface pgc-pop-in fixed inset-4 z-50 mx-auto flex max-w-[1320px] flex-col overflow-hidden rounded-2xl border border-line-strong shadow-2xl outline-none"
+            className="bg-panel pgc-pop-in fixed inset-4 z-50 mx-auto flex max-w-[1320px] flex-col overflow-hidden rounded-md border border-line-strong shadow-lg outline-none"
           >
             <div className="flex items-center justify-between border-b border-hairline bg-panel px-4 py-2.5">
               <Dialog.Title className="flex items-center gap-2 text-sm font-bold text-ink1">

@@ -219,7 +219,7 @@ export function UsOptionTChain({
     ));
   };
   return (
-    <div className="flex min-h-[260px] flex-[1_0_auto] flex-col overflow-hidden rounded-[var(--desk-round)] bg-panel">
+    <div className="flex min-h-[260px] flex-[1_0_auto] flex-col overflow-hidden rounded-md border border-hairline bg-panel">
       {manual && chain && manual.underlying === symbol && manual.expiration === chain.expiration && (
         <UsManualAssumptions
           contract={manual}
@@ -228,15 +228,15 @@ export function UsOptionTChain({
         />
       )}
       <ChainFilters {...{ expirations, chain, loading }} />
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-2 pb-1.5 text-xs">
-        <div role="group" aria-label="期权方向" className="flex items-center gap-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-hairline bg-rail/50 px-2 py-1 text-xs">
+        <div role="group" aria-label="期权方向" className="flex items-center divide-x divide-hairline overflow-hidden rounded-[4px] border border-hairline bg-panel">
           {(["call", "both", "put"] as const).map((mode) => (
             <button
               key={mode}
               type="button"
               aria-pressed={side === mode}
               onClick={() => patch({ usChainSide: mode })}
-              className={`h-7 rounded-[5px] px-2 aria-pressed:bg-subtle ${
+              className={`h-6 px-2 aria-pressed:bg-subtle aria-pressed:font-semibold ${
                 mode === "both" ? "text-ink2 hover:text-ink1 aria-pressed:text-ink1" : mode === "call" ? "text-up" : "text-down"
               }`}
             >
@@ -260,7 +260,7 @@ export function UsOptionTChain({
               type="button"
               onClick={() => locate(null)}
               aria-label={"取消定位行权价 " + located}
-              className="font-mono-num h-7 rounded-lg bg-optic/15 px-2 text-optic"
+              className="font-mono-num h-7 rounded-md bg-optic/15 px-2 text-optic"
             >
               {extended && "临时展开 · "}
               {located} ×
@@ -269,7 +269,7 @@ export function UsOptionTChain({
           {filled && (
             <button
               type="button"
-              className="inline-flex h-8 items-center gap-1 rounded-lg px-1 text-ink2 hover:text-optic disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1 rounded-md px-1 text-ink2 hover:text-optic disabled:opacity-50"
               disabled={!(spotPrice > 0)}
               onClick={() => {
                 reveal();
@@ -287,7 +287,7 @@ export function UsOptionTChain({
           )}
           <select
             aria-label="行权价档位"
-            className="h-8 rounded-lg bg-rail px-1 text-ink2"
+            className="h-8 rounded-md bg-rail px-1 text-ink2"
             value={range}
             onChange={(e) => {
               locate(null);

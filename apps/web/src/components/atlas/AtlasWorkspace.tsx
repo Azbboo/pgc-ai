@@ -1,11 +1,13 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
+import { MarketSubnav } from "@/components/theme/MarketSubnav";
+import { AtlasStageControls } from "./AtlasStageControls";
 import { AtlasMetrics } from "./AtlasMetrics";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ListTree, Moon, PanelRightClose, PanelRightOpen, Sun, X } from "lucide-react";
+import { ListTree, X } from "lucide-react";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
 import { AnatomyStockDrawer } from "@/components/deduction/AnatomyStockDrawer";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
@@ -20,7 +22,7 @@ import { AtlasMacroFlowCanvas } from "./AtlasMacroFlowCanvas";
 import { AtlasSidebarMenu } from "./AtlasSidebarMenu";
 import { AtlasStudio25DStage } from "./AtlasStudio25DStage";
 import { AtlasTrackFactoryModal } from "./AtlasTrackFactoryModal";
-import { ATLAS_COLOR_MODES, computePartHeatStyle, getAtlasLegend } from "./atlasHeatmap";
+import { computePartHeatStyle, getAtlasLegend } from "./atlasHeatmap";
 
 /**
  * Standalone Full-Screen Panoramic Command Center (`/atlas`「产业全景」):
@@ -100,6 +102,10 @@ export function AtlasWorkspace() {
       .hardwareAnatomy({ track: selectedTrack, tradeDate, token: accessToken })
       .then((res) => {
         if (!alive) return;
+        if (!Array.isArray(res?.active_track?.parts)) {
+          setLoadError("暂无可核对的产业图谱，请切换赛道或重试。");
+          return;
+        }
         setPayload(res);
         setLoadError(null);
         setSelectedPartId((cur) => {
@@ -183,92 +189,46 @@ export function AtlasWorkspace() {
   };
 
   return (
-    <div className="flex min-h-full min-h-0 flex-col bg-app text-xs lg:h-full lg:overflow-hidden">
-      {/* ZONE 1: Single Compact Panoramic Command Bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 px-1 py-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Dialog.Root open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-            <Dialog.Trigger className="desk-button xl:!hidden" aria-label="选择产业图谱">
-              <ListTree size={15} className="text-optic" />
-              目录 {allTracks.length ? "· " + allTracks.length : ""}
-            </Dialog.Trigger>
-            <Dialog.Portal>
-              <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/50 backdrop-blur-sm" />
-              <Dialog.Content
-                aria-describedby={undefined}
-                className="fixed bottom-3 left-3 top-3 z-[121] flex max-w-[90vw] gap-1 focus:outline-none"
-              >
-                <Dialog.Title className="sr-only">选择产业图谱</Dialog.Title>
-                <AtlasSidebarMenu
-                  tracks={allTracks}
-                  emergingRadar={payload?.emerging_radar ?? []}
-                  activeTrackKey={activeTrack?.track_key ?? selectedTrack}
-                  collapsed={false}
-                  onToggleCollapse={() => setMobileMenuOpen(false)}
-                  onSelectTrack={handleSelectTrack}
-                  onOpenFactory={openFactoryModal}
-                />
-                <Dialog.Close className="desk-button self-start rounded-full bg-panel" aria-label="关闭目录">
-                  <X size={16} />
-                </Dialog.Close>
-              </Dialog.Content>
-            </Dialog.Portal>
-          </Dialog.Root>
-          <TradingCalendarPicker align="left" />
-
-          {loading && <span className="text-[10.5px] text-optic">核对中…</span>}
-        </div>
-
-        {/* Right Controls: 4-Mode Heatmap + Light/Dark Stage + Right Drawer Toggle */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center gap-0.5 rounded-lg border border-hairline bg-subtle/70 p-0.5 text-[10.5px]">
-            {ATLAS_COLOR_MODES.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                title={m.desc}
-                aria-pressed={colorMode === m.key}
-                onClick={() => setColorMode(m.key)}
-                className={`rounded-md px-2 py-0.5 font-semibold transition-colors ${
-                  colorMode === m.key
-                    ? m.key === "laggard_ambush"
-                      ? "bg-optic/20 text-optic"
-                      : m.key === "today_pct" || m.key === "cum_5d"
-                        ? "bg-up/15 text-up"
-                        : "bg-panel text-ink1 shadow-sm"
-                    : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                {m.shortLabel}
-              </button>
-            ))}
-          </div>
-
-          {opticTheme !== "daylight" && (
-            <button
-              type="button"
-              onClick={() => setForceLightStage((v) => !v)}
-              className="flex items-center gap-1 rounded-md border border-hairline bg-subtle/70 px-2 py-1 text-[10.5px] font-medium text-ink2 hover:border-optic/50 hover:text-ink1"
+    <div className="flex min-h-0 min-w-0 flex-col bg-app text-xs lg:h-full lg:overflow-hidden">
+      <MarketSubnav>
+        <Dialog.Root open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+          <Dialog.Trigger className="desk-button shrink-0 xl:!hidden" aria-label="选择产业图谱">
+            <ListTree size={15} className="text-optic" />
+            <span className="hidden sm:inline">目录 {allTracks.length ? "· " + allTracks.length : ""}</span>
+          </Dialog.Trigger>
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/50 backdrop-blur-sm" />
+            <Dialog.Content
+              aria-describedby={undefined}
+              className="fixed bottom-3 left-3 top-3 z-[121] flex max-w-[90vw] gap-1 focus:outline-none"
             >
-              {forceLightStage ? <Moon className="h-3 w-3 text-optic" /> : <Sun className="h-3 w-3 text-gold" />}
-              {forceLightStage ? "深色图" : "浅色图"}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setDrawerCollapsed((v) => !v)}
-            className="hidden items-center gap-1 rounded-md border border-hairline bg-subtle/70 px-2 py-1 text-[10.5px] font-medium text-ink2 hover:border-optic/50 hover:text-ink1 lg:flex"
-          >
-            {drawerCollapsed ? (
-              <PanelRightOpen className="h-3.5 w-3.5 text-optic" />
-            ) : (
-              <PanelRightClose className="h-3.5 w-3.5" />
-            )}
-            {drawerCollapsed ? "展开标的" : "超宽全景"}
-          </button>
-        </div>
-      </div>
+              <Dialog.Title className="sr-only">选择产业图谱</Dialog.Title>
+              <AtlasSidebarMenu
+                tracks={allTracks}
+                emergingRadar={payload?.emerging_radar ?? []}
+                activeTrackKey={activeTrack?.track_key ?? selectedTrack}
+                collapsed={false}
+                onToggleCollapse={() => setMobileMenuOpen(false)}
+                onSelectTrack={handleSelectTrack}
+                onOpenFactory={openFactoryModal}
+              />
+              <Dialog.Close className="desk-button self-start rounded-md border border-hairline bg-panel" aria-label="关闭目录">
+                <X size={16} />
+              </Dialog.Close>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+        <TradingCalendarPicker align="left" />
+        {loading && <span role="status" className="hidden shrink-0 text-[11px] text-optic xl:inline">核对中…</span>}
+        <AtlasStageControls
+          mode={colorMode}
+          setMode={setColorMode}
+          light={forceLightStage}
+          toggleLight={opticTheme !== "daylight" ? () => setForceLightStage((v) => !v) : undefined}
+          collapsed={drawerCollapsed}
+          toggleDrawer={() => setDrawerCollapsed((v) => !v)}
+        />
+      </MarketSubnav>
 
       {/* Active Track Live Catalyst Pulse Strip (linked from /agent) */}
       {activeTrack && atlasOverlays?.tracks?.[activeTrack.track_key] && (
@@ -302,7 +262,7 @@ export function AtlasWorkspace() {
       )}
 
       {/* MAIN SHELL: Left Collapsible Directory Tree + Panoramic Stage + Right Verified Stock Drawer */}
-      <div className="relative flex min-h-0 flex-1 gap-2 overflow-hidden">
+      <div className="pgc-section-row relative flex min-h-0 flex-1 overflow-hidden">
         {/* Desktop Collapsible Left Directory Tree */}
         <div className="hidden min-h-0 xl:flex">
           <AtlasSidebarMenu
@@ -318,14 +278,14 @@ export function AtlasWorkspace() {
 
         {/* Center Panoramic Viewport + Right Stock Drawer */}
         {!activeTrack ? (
-          <div className="flex flex-1 items-center justify-center p-4 text-xs text-ink2">
+          <div className="flex min-h-56 flex-1 items-center justify-center rounded-md border border-hairline bg-panel p-4 text-xs text-ink2">
             {loadError ? (
-              <div className="max-w-md rounded-xl border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-statusDanger">
+              <div className="max-w-md rounded-md border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-statusDanger">
                 <div className="font-semibold">{loadError}</div>
                 <button
                   type="button"
                   onClick={() => setRefreshTick((t) => t + 1)}
-                  className="mt-3 rounded-lg border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
+                  className="mt-3 rounded-md border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
                 >
                   重新加载
                 </button>
@@ -336,12 +296,12 @@ export function AtlasWorkspace() {
           </div>
         ) : (
           <div
-            className={`grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2 overflow-y-auto lg:grid-rows-[minmax(0,1fr)] ${
+            className={`grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-[var(--desk-gap)] overflow-y-auto lg:grid-rows-[minmax(0,1fr)] ${
               drawerCollapsed ? "lg:grid-cols-[minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)_clamp(326px,29vw,430px)]"
             }`}
           >
             {/* CENTER: Interactive Photorealistic 2.5D / Geo Map / Macro Causal Stage */}
-            <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto rounded-xl bg-panel p-2">
+            <div className="flex min-h-0 min-w-0 flex-col gap-1.5 overflow-y-auto rounded-md border border-hairline bg-panel p-1.5">
               <AtlasMetrics
                 track={activeTrack}
                 day={payload?.trade_date}
@@ -394,14 +354,14 @@ export function AtlasWorkspace() {
                 {/* Floating Continuous Heatmap Color-Scale Legend */}
                 {trackKind === "hardware_3d" && (
                   <div
-                    className={`pointer-events-none absolute bottom-3 left-3 z-20 w-52 rounded-lg border px-2.5 py-1.5 backdrop-blur-md ${
+                    className={`pointer-events-none absolute bottom-3 left-3 z-20 w-52 rounded-md border px-2.5 py-1.5 backdrop-blur-sm ${
                       isDarkStage
                         ? "border-slate-700/80 bg-[#0A1324]/85 text-slate-200"
                         : "border-slate-300/80 bg-white/88 text-slate-700"
                     }`}
                   >
                     <div className="text-[9.5px] font-bold">{legend.title}</div>
-                    <div className="mt-1 h-2 w-full rounded-full" style={{ background: legend.gradientCss }} />
+                    <div className="mt-1 h-2 w-full rounded-[3px]" style={{ background: legend.gradientCss }} />
                     <div className="font-mono-num mt-0.5 flex justify-between text-[9px] opacity-85">
                       <span>{legend.labels[0]}</span>
                       <span>{legend.labels[1]}</span>
@@ -421,7 +381,7 @@ export function AtlasWorkspace() {
                     {activePart ? `当前：${activePart.code} ${activePart.name}（${activePart.cost_range_label}）` : ""}
                   </span>
                 </div>
-                <div className="flex h-3 w-full overflow-hidden rounded-full bg-subtle">
+                <div className="flex h-3 w-full overflow-hidden rounded-[3px] bg-subtle">
                   {activeTrack.parts.map((part) => {
                     const pctW = (Math.max(1, part.cost_share_pct) / totalCostWeight) * 100;
                     const st = computePartHeatStyle(part, colorMode, colorScheme, isDarkStage);

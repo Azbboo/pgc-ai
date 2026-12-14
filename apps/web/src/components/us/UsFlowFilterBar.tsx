@@ -60,14 +60,14 @@ export function UsFlowFilterBar({
   setFlowTag,
 }: UsFlowFilterBarProps) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-[var(--desk-round)] bg-panel px-3 py-2 [&_select]:h-8 [&_input]:h-8">
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-md border border-hairline bg-panel px-2.5 py-1.5 [&_select]:h-8 [&_input]:h-8">
       <label className="flex items-center gap-1.5 text-ink2">
         <span className="sr-only">标的</span>
         <select
           aria-label="标的筛选"
           value={underlying}
           onChange={(e) => setUnderlying(e.target.value)}
-          className="font-mono-num rounded-lg bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="font-mono-num rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         >
           <option value="ALL">全部标的</option>
           {universeSymbols.map((sym) => (
@@ -84,7 +84,7 @@ export function UsFlowFilterBar({
           aria-label="最小权利金筛选"
           value={String(minPremium)}
           onChange={(e) => setMinPremium(Number(e.target.value) || 0)}
-          className="font-mono-num rounded-lg bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="font-mono-num rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         >
           {MIN_PREMIUM_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -100,7 +100,7 @@ export function UsFlowFilterBar({
           aria-label="方向情绪筛选"
           value={sentiment}
           onChange={(e) => setSentiment(e.target.value as UsFlowSentimentFilter)}
-          className="rounded-lg bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         >
           <option value="ALL">全部方向</option>
           <option value="BULLISH">看涨</option>
@@ -121,7 +121,7 @@ export function UsFlowFilterBar({
           onChange={(e) => setMinDteInput(e.target.value)}
           placeholder="最小"
           aria-label="最小剩余天数"
-          className="font-mono-num w-14 rounded-lg bg-subtle px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="font-mono-num w-14 rounded-[4px] border border-hairline bg-rail px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
         />
         <span>-</span>
         <input
@@ -132,7 +132,7 @@ export function UsFlowFilterBar({
           onChange={(e) => setMaxDteInput(e.target.value)}
           placeholder="最大"
           aria-label="最大剩余天数"
-          className="font-mono-num w-14 rounded-lg bg-subtle px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="font-mono-num w-14 rounded-[4px] border border-hairline bg-rail px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
         />
         {[
           { min: "", max: "", label: "不限" },

@@ -4,9 +4,9 @@ import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, ChevronLeft, ChevronUp, Grid2X2, List, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronUp, Grid2X2, List, RefreshCw } from "lucide-react";
 import { useSectorActions } from "./useSectorActions";
-import { fmtPct } from "@/lib/formatters";
+import { ThemeMainlineBar } from "./ThemeMainlineBar";
 import { sectorResonanceApi, type SectorTrack, type SectorResonanceSortKey } from "@/lib/sectorResonanceApi";
 import { useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
 import { ThemeConstituentsPanel } from "./ThemeConstituentsPanel";
@@ -21,7 +21,7 @@ import { SectorDossier } from "./SectorDossier";
 import { ThemeCapital, ThemeEvidence, ThemeHeading } from "./ThemeEvidence";
 import { dayIsValid, exactDay, readTheme, replayStock, sectorTarget, setFilters, withFilters } from "./discoveryRoute";
 import { DiscoveryDay, InvalidDay } from "./DiscoveryDay";
-import { missingSectorMessage, nextOffset, tone } from "./themeDiscovery";
+import { missingSectorMessage, nextOffset } from "./themeDiscovery";
 
 const changeSearch = (q: string) => setFilters({ q, pick: null, sector: null, name: null, panel: "list" });
 
@@ -241,7 +241,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
           <StyleDrawer day={scope} />
           <SectorDossier key={selected + scope} row={selectedSector} />
           {day && selectedSector && (
-            <span className="hidden text-[11px] text-ink2 xl:inline">
+            <span className="font-mono-num hidden shrink-0 text-[11px] text-ink2 xl:inline">
               {selectedSector?.archived
                 ? "收盘归档"
                 : selectedSector?.member_date
@@ -258,7 +258,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
             aria-expanded={showCompare}
             aria-label="多主线轮动对比"
             disabled={!scope}
-            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-subtle/70 px-1.5 text-xs hover:text-optic aria-expanded:bg-optic/10 aria-expanded:text-optic disabled:opacity-50"
+            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-hairline bg-rail px-1.5 text-xs hover:text-optic aria-expanded:bg-optic/10 aria-expanded:text-optic disabled:opacity-50"
           >
             <span className="hidden sm:inline">多主线轮动对比</span>
             <span className="sm:hidden">对比</span>
@@ -270,52 +270,29 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
             disabled={boardQuery.isFetching}
             aria-label="刷新题材数据"
             title="刷新题材数据"
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg hover:bg-subtle hover:text-optic"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded hover:bg-subtle hover:text-optic"
           >
             <RefreshCw size={14} className={boardQuery.isFetching ? "animate-spin text-optic" : ""} />
           </button>
         </div>
       </MarketSubnav>
       {!mapOpen && (scope || mobileDetail) && (
-        <div className="mx-1 mt-1 flex min-h-9 shrink-0 items-center gap-1 rounded-xl bg-panel px-2">
-          {mobileDetail && (
-            <button
-              type="button"
-              onClick={() => {
-                setFilters({ panel: "list" });
-                setShowCompare(false);
-              }}
-              className="inline-flex h-8 shrink-0 items-center text-xs font-semibold text-optic lg:hidden"
-            >
-              <ChevronLeft size={15} />
-              返回榜单
-            </button>
-          )}
-          <span className="font-mono-num shrink-0 px-1 text-[11px] text-ink2 sm:hidden">{scope}</span>
-          {targetMissing && (
-            <button type="button" title={missing} className="desk-button shrink-0 text-gold" onClick={() => changeSearch("")}>
-              重新选板块
-            </button>
-          )}
-          <span className="hidden shrink-0 px-1 text-[11px] text-ink2 sm:inline">重点观察</span>
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-            {board?.focus_top5.slice(0, 6).map((s) => (
-              <button
-                key={s.sector_code}
-                type="button"
-                onClick={() => jumpToSector(s.sector_code)}
-                aria-pressed={s.sector_code === selected}
-                className="flex h-7 shrink-0 items-center gap-2 rounded px-2 text-xs hover:bg-subtle aria-pressed:bg-optic/10 aria-pressed:text-optic"
-              >
-                <span>{s.sector_name}</span>
-                <span className={`font-mono-num font-semibold ${tone(s.avg_pct)}`}>{fmtPct(s.avg_pct)}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <ThemeMainlineBar
+          scope={scope}
+          mobileDetail={mobileDetail}
+          missing={targetMissing ? missing : undefined}
+          selected={selected}
+          sectors={board?.focus_top5 ?? []}
+          onBack={() => {
+            setFilters({ panel: "list" });
+            setShowCompare(false);
+          }}
+          onReset={() => changeSearch("")}
+          onSelect={jumpToSector}
+        />
       )}
       {showCompare && (
-        <div className="mx-1.5 my-1 max-h-[62%] min-w-0 shrink-0 overflow-y-auto rounded-2xl bg-panel shadow-sm sm:mx-2 sm:max-h-[53%]">
+        <div className="mt-1 max-h-[62%] min-w-0 shrink-0 overflow-y-auto rounded-md border border-hairline bg-panel sm:max-h-[53%]">
           <ThemeMainlineCompareChart
             data={comparison.data ?? null}
             loading={comparison.isFetching}

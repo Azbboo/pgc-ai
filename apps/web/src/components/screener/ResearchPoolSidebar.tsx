@@ -8,6 +8,7 @@ import { BellPlus, CheckCircle2, FolderPlus, LineChart, RefreshCw, ShieldCheck, 
 import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { RemoveObservation } from "./RemoveObservation";
+import { PoolEntryForm } from "./PoolEntryForm";
 import { PendingPoolItem } from "./PendingPoolItem";
 import { useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
 import type { ResearchPoolItem, StockContextMenuState } from "@/types/terminal";
@@ -90,9 +91,9 @@ export function ResearchPoolSidebar({
   return (
     <aside
       id="screen-pool"
-      className="pgc-surface flex w-full shrink-0 flex-col border-t border-hairline bg-rail lg:w-[365px] lg:border-t-0 xl:w-[392px]"
+      className="pgc-surface flex w-full shrink-0 flex-col border-hairline bg-rail lg:w-[365px] xl:w-[392px]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-1 bg-panel px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-hairline bg-panel px-2.5 py-2">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-ink1">
             <Sparkles className="h-3.5 w-3.5 text-optic" />
@@ -139,9 +140,9 @@ export function ResearchPoolSidebar({
         </div>
       </div>
 
-      <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-1.5">
         {visiblePool.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-hairline bg-panel/60 px-4 py-10 text-center text-xs text-ink2">
+          <div className="rounded-md border border-dashed border-hairline bg-panel/60 px-4 py-10 text-center text-xs text-ink2">
             <FolderPlus className="mx-auto mb-2 h-6 w-6 text-optic/70" />
             <div className="font-semibold text-ink1">{researchPool.length > 0 ? "当前无活跃观察/持仓标的" : "明日作战池还是空的"}</div>
             <p className="mt-1 text-[11px] leading-relaxed">从选股结果或个股研究中加入观察，再核对价位、计划比例和提醒。</p>
@@ -177,7 +178,7 @@ export function ResearchPoolSidebar({
                   e.preventDefault();
                   onOpenContextMenu({ x: e.clientX, y: e.clientY, symbol: item.symbol, name: item.name });
                 }}
-                className="space-y-2 rounded-[var(--desk-round)] border border-hairline bg-panel p-3 text-xs"
+                className="space-y-2 rounded-md border border-hairline bg-panel p-2.5 text-xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -331,7 +332,7 @@ export function ResearchPoolSidebar({
                           onClick={() => {
                             if (item.planned_pct !== p) onUpdatePlannedPct(item, p);
                           }}
-                          className="font-mono-num tabular-nums min-h-7 min-w-8 rounded-lg px-1 text-ink2 hover:bg-subtle hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:font-semibold aria-pressed:text-optic max-sm:min-h-10"
+                          className="font-mono-num tabular-nums min-h-7 min-w-8 rounded-md px-1 text-ink2 hover:bg-subtle hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:font-semibold aria-pressed:text-optic max-sm:min-h-10"
                         >
                           {p}%
                         </button>
@@ -348,7 +349,7 @@ export function ResearchPoolSidebar({
                   />
                 )}
                 <div className="flex items-end gap-1 pt-1 text-[11px]">
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 [&>button]:min-h-7 [&>button]:rounded-lg [&>a]:rounded-lg [&>a]:content-center max-sm:[&>button]:min-h-10 max-sm:[&>a]:min-h-10">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 [&>button]:min-h-7 [&>button]:rounded-md [&>a]:rounded-md [&>a]:content-center max-sm:[&>button]:min-h-10 max-sm:[&>a]:min-h-10">
                     <button
                       type="button"
                       data-preview-symbol={item.symbol}
@@ -416,54 +417,18 @@ export function ResearchPoolSidebar({
                   <RemoveObservation item={item} remove={onDeletePool} />
                 </div>
                 {entryId === item.pool_id && !isArchivedStage && stage !== "HOLDING" && onTransitionPool && (
-                  <form
-                    className="mt-2 space-y-2 rounded-md border border-hairline bg-subtle p-2.5 text-xs"
-                    onSubmit={async (event) => {
-                      event.preventDefault();
-                      if (savingEntry) return;
-                      const fields = new FormData(event.currentTarget);
-                      const price = Number(fields.get("price"));
-                      if (!Number.isFinite(price) || price <= 0) return;
+                  <PoolEntryForm
+                    savingEntry={savingEntry}
+                    onCancel={() => setEntryId("")}
+                    onSave={async (entry) => {
                       setSavingEntry(true);
                       try {
-                        const saved = await onTransitionPool(item, "CONFIRM_ENTRY", {
-                          price,
-                          alert: fields.has("defense"),
-                        });
-                        if (saved) setEntryId("");
+                        if (await onTransitionPool(item, "CONFIRM_ENTRY", entry)) setEntryId("");
                       } finally {
                         setSavingEntry(false);
                       }
                     }}
-                  >
-                    <p className="leading-5 text-ink2">仅更新研究计划。实际持仓请点「确认入场 · 记成交」单独录入。</p>
-                    <label className="flex items-center gap-2">
-                      实际入场价
-                      <input
-                        name="price"
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        max="999999"
-                        required
-                        placeholder="手动输入"
-                        inputMode="decimal"
-                        className="font-mono-num tabular-nums min-w-0 flex-1 rounded border border-hairline bg-panel px-2 py-1.5"
-                      />
-                    </label>
-                    <label className="flex items-center gap-2 text-ink2">
-                      <input type="checkbox" name="defense" />
-                      同时添加结构防守提醒
-                    </label>
-                    <div className="flex justify-end gap-2">
-                      <button type="button" disabled={savingEntry} onClick={() => setEntryId("")} className="px-2 text-ink2">
-                        取消
-                      </button>
-                      <button type="submit" disabled={savingEntry} className="rounded bg-optic/15 px-2 py-1.5 text-optic">
-                        确认更新计划
-                      </button>
-                    </div>
-                  </form>
+                  />
                 )}
               </div>
             );

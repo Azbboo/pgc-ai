@@ -1,275 +1,154 @@
 "use client";
 
-import { AlertTriangle, Crown, FolderPlus, TrendingUp } from "lucide-react";
-import { fmtPct, safeDiv } from "@/lib/formatters";
+import { AlertTriangle, Layers3, TrendingUp } from "lucide-react";
+import { safeDiv } from "@/lib/formatters";
 import type { EchelonResponse } from "@/types/terminal";
+import { LadderStockTile, type LadderActions } from "./LadderStockTile";
 
-interface LadderFunnelMapProps {
-  data: EchelonResponse;
-  onSelectStock: (symbol: string) => void;
-  onQuickBattlePlan: (e: React.MouseEvent, symbol: string, name: string) => void;
-  onContextMenuStock: (e: React.MouseEvent, symbol: string, name: string) => void;
+type Stocks = EchelonResponse["ladder_tiers"][number]["stocks"];
+
+function ladderRows(tiers: EchelonResponse["ladder_tiers"]) {
+  const byBoard = new Map<number, Stocks>();
+  for (const { stocks } of tiers) {
+    for (const stock of stocks) {
+      const board = stock.board_count;
+      if (!Number.isSafeInteger(board) || board < 0) continue;
+      const group = byBoard.get(board) ?? [];
+      group.push(stock);
+      byBoard.set(board, group);
+    }
+  }
+  const maxBoard = Math.max(0, ...byBoard.keys());
+  const rows = Array.from({ length: maxBoard }, (_, i) => {
+    const board = maxBoard - i;
+    const stocks = byBoard.get(board) ?? [];
+    const lower = board > 1 ? byBoard.get(board - 1)?.length : 0;
+    return {
+      board, stocks,
+      label: board === maxBoard && board >= 3 ? `${board}板 · 空间总龙` : `${board}连板`,
+      rate: lower ? Math.min(100, Math.round(safeDiv(stocks.length, lower) * 100)) : null,
+    };
+  });
+  return { maxBoard, rows, trend: byBoard.get(0) ?? [] };
 }
 
-function drvAccent(drvClass: string) {
-  if (drvClass === "hard") return "border-up/55 bg-up/10 text-up";
-  if (drvClass === "pos") return "border-gold/55 bg-gold/10 text-gold";
-  if (drvClass === "meta") return "border-purpleWarn/55 bg-purpleWarn/12 text-purpleWarn";
-  return "border-optic/45 bg-optic/10 text-optic";
-}
-
-/** One-Chart #4: Single-Screen Board Promotion Funnel & Gap Warning Map (Space Leader -> Tiers -> Gap Alerts -> Eliminated). */
-export function LadderFunnelMap({
-  data,
-  onSelectStock,
-  onQuickBattlePlan,
-  onContextMenuStock,
-}: LadderFunnelMapProps) {
-  // Parse board levels from ladder_tiers
-  const parsedTiers = data.ladder_tiers.map((t) => {
-    const maxB = t.stocks.reduce((acc, s) => Math.max(acc, s.board_count || 0), 0);
-    return { ...t, level: maxB };
+function BrokenBoardRail({ data, onSelectStock, onContextMenuStock }: LadderActions & { data: EchelonResponse }) {
+  const broken = data.evo_matrix.filter((row) => {
+    const latest = row.days.at(-1)?.status;
+    return latest === "BROKEN" || latest === "ELIMINATED";
   });
-
-  const boardLevels = parsedTiers.filter((t) => t.level >= 1).sort((a, b) => b.level - a.level);
-  const trendTier = parsedTiers.find((t) => t.level === 0) ?? null;
-  const maxBoard = boardLevels[0]?.level ?? 0;
-
-  // Build continuous vertical ladder from maxBoard down to 1 so missing board levels pop out as red gap bands
-  const rows: Array<{
-    board: number;
-    label: string;
-    isGap: boolean;
-    stocks: EchelonResponse["ladder_tiers"][number]["stocks"];
-    promoRatePct: number | null;
-  }> = [];
-
-  const byBoard = new Map(boardLevels.map((t) => [t.level, t]));
-  for (let b = maxBoard; b >= 1; b--) {
-    const tier = byBoard.get(b);
-    const lowerTier = byBoard.get(b - 1);
-    const cnt = tier?.stocks.length ?? 0;
-    const lowerCnt = lowerTier?.stocks.length ?? 0;
-    const promo = b >= 2 && lowerCnt > 0 ? Math.min(100, Math.round(safeDiv(cnt, lowerCnt, 0) * 100)) : null;
-    rows.push({
-      board: b,
-      label: b === maxBoard && b >= 3 ? `${b}板 · 空间总龙` : `${b}连板`,
-      isGap: cnt === 0,
-      stocks: tier?.stocks ?? [],
-      promoRatePct: promo,
-    });
-  }
-
-  // Extract recently eliminated / broken high-boards from evo_matrix for the right risk column
-  const brokenOrElim = (data.evo_matrix ?? []).filter((r) => {
-    const latest = r.days[r.days.length - 1];
-    return latest && (latest.status === "BROKEN" || latest.status === "ELIMINATED");
-  });
-
-  const maxRowCount = Math.max(1, ...rows.map((r) => r.stocks.length));
-
-  if (rows.length === 0 && !trendTier) {
-    return (
-      <div className="panel-card py-12 text-center text-xs text-ink2">
-        当日暂无连板梯队晋级数据
-      </div>
-    );
-  }
-
   return (
-    <section className="panel-card overflow-hidden p-3.5 text-xs">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
-        <div className="flex items-center gap-2">
-          <Crown className="h-4 w-4 text-up" />
-          <span className="font-bold text-ink1">
-            一图看全市场连板晋级漏斗与断层图谱（最高 {maxBoard} 板）
-          </span>
-          {rows.some((r) => r.isGap) && (
-            <span className="flex items-center gap-1 rounded border border-down/50 bg-down/15 px-2 py-0.5 text-[10px] font-bold text-down">
-              <AlertTriangle className="h-3 w-3" />
-              梯队断层：{rows.filter((r) => r.isGap).map((r) => `${r.board}板`).join("、")} 缺失
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2 text-[10px] text-ink2">
-          <span className="rounded border border-up/45 bg-up/10 px-1.5 py-0.5 text-up">硬科技/真主线</span>
-          <span className="rounded border border-gold/45 bg-gold/10 px-1.5 py-0.5 text-gold">身位先手</span>
-          <span className="rounded border border-purpleWarn/45 bg-purpleWarn/12 text-purpleWarn px-1.5 py-0.5">玄学/情绪警示</span>
-        </div>
+    <aside className="border-t border-hairline bg-rail/50 xl:col-span-3 xl:border-l xl:border-t-0">
+      <header className="flex h-8 items-center justify-between border-b border-hairline px-3">
+        <b className="text-down">高标断板 / 淘汰分流</b>
+        <span className="font-mono-num text-[11px] text-ink2">{broken.length} 只</span>
+      </header>
+      <div className="divide-y divide-hairline">
+        {!broken.length && <p className="px-3 py-6 text-center text-[11px] text-ink2">当日暂无高标断板记录</p>}
+        {broken.map(({ symbol, name, days, theme_name, drv_label }) => {
+          const previous = days.at(-2)?.board_count;
+          return (
+            <button
+              key={symbol}
+              type="button"
+              data-preview-symbol={symbol}
+              data-stock-name={name}
+              onClick={() => onSelectStock(symbol)}
+              onContextMenu={(e) => onContextMenuStock(e, symbol, name)}
+              className="flex w-full items-center justify-between gap-2 border-l-2 border-l-down px-3 py-1.5 text-left hover:bg-subtle"
+            >
+              <span className="min-w-0">
+                <b className="block truncate text-ink1">{name}</b>
+                <span className="block truncate text-[10px] text-ink2">{theme_name} · {drv_label}</span>
+              </span>
+              <span className="font-mono-num flex shrink-0 flex-col items-end gap-0.5 text-[10px] text-ink2">
+                <span className="rounded-[3px] bg-down/10 px-1.5 py-0.5 text-down">
+                  {days.at(-1)?.status === "BROKEN" ? "炸板/断板" : "高标淘汰"}
+                </span>
+                {!!previous && <span>昨 {previous}板</span>}
+              </span>
+            </button>
+          );
+        })}
       </div>
+    </aside>
+  );
+}
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
-        {/* LEFT 9 COLS: Pyramid Promotion Funnel */}
-        <div className="space-y-2 xl:col-span-9">
-          {rows.map((row) => {
-            const densityPct = Math.max(12, Math.round(safeDiv(row.stocks.length, maxRowCount, 0.2) * 100));
+export function LadderFunnelMap({ data, ...actions }: LadderActions & { data: EchelonResponse }) {
+  const { maxBoard, rows, trend } = ladderRows(data.ladder_tiers);
+  const gaps = rows.filter((row) => !row.stocks.length);
+  const tiles = (stocks: Stocks) => (
+    <div className="grid min-w-0 flex-1 grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+      {stocks.map((stock) => <LadderStockTile key={stock.symbol} stock={stock} {...actions} />)}
+    </div>
+  );
+  return (
+    <section className="overflow-hidden rounded-md border border-hairline bg-panel text-xs">
+      <header className="flex min-h-[34px] flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-rail/60 px-3 py-1.5">
+        <h2 className="flex items-center gap-1.5 font-semibold text-ink1">
+          <Layers3 size={14} className="text-optic" />连板晋级漏斗
+        </h2>
+        <span className="font-mono-num text-[11px] text-ink2">最高 {maxBoard} 板</span>
+        {gaps.length > 0 && (
+          <span className="flex items-center gap-1 rounded-[4px] border border-down/40 bg-down/10 px-1.5 py-0.5 text-[10px] text-down">
+            <AlertTriangle size={11} />梯队断层
+            <span className="font-mono-num">{gaps.map(({ board }) => board + "板").join("、")}</span>
+          </span>
+        )}
+        <div className="flex flex-wrap items-center gap-x-3 text-[10px] text-ink2 sm:ml-auto">
+          <span><span className="text-up">●</span> 硬科技/真主线</span>
+          <span><span className="text-gold">●</span> 身位先手</span>
+          <span><span className="text-purpleWarn">●</span> 玄学/情绪警示</span>
+        </div>
+      </header>
+      <div className="grid grid-cols-1 xl:grid-cols-12">
+        <div className="min-w-0 divide-y divide-hairline xl:col-span-9">
+          {!rows.length && <p className="py-8 text-center text-ink2">当日暂无连板梯队晋级数据</p>}
+          {rows.map(({ board, label, stocks, rate }) => {
+            const gap = !stocks.length;
+            const edge = gap ? "border-l-down bg-down/[0.04]" : board >= 3 ? "border-l-up" : "border-l-gold";
             return (
               <div
-                key={row.board}
-                className={`rounded-lg border p-2.5 ${
-                  row.isGap
-                    ? "border-dashed border-down/60 bg-down/5"
-                    : row.board === maxBoard && maxBoard >= 3
-                    ? "border-up/45 bg-up/5"
-                    : "border-hairline bg-subtle/40"
-                }`}
+                key={board}
+                data-tier={board}
+                className={`flex min-h-12 flex-col gap-2 border-l-2 px-2.5 py-1.5 md:flex-row md:items-center ${edge}`}
               >
-                <div className="flex flex-col gap-2 md:flex-row md:items-center">
-                  {/* Left Board Tier Funnel Gauge */}
-                  <div className="flex w-full shrink-0 items-center justify-between gap-2 md:w-44 md:flex-col md:items-start">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`font-mono-num rounded px-2 py-0.5 text-[11px] font-bold ${
-                          row.isGap
-                            ? "bg-down/20 text-down"
-                            : row.board >= 3
-                            ? "bg-up/20 text-up"
-                            : "bg-gold/20 text-gold"
-                        }`}
-                      >
-                        {row.label}
-                      </span>
-                      <span className="font-mono-num text-[10.5px] text-ink2">{row.stocks.length} 只</span>
+                <div className="font-mono-num flex shrink-0 flex-wrap items-center justify-between gap-1.5 md:w-44 md:flex-col md:items-stretch md:border-r md:border-hairline md:pr-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <b className={gap ? "text-down" : "text-ink1"}>{label}</b>
+                    <span className="text-[11px] text-ink2">{stocks.length} 只</span>
+                  </div>
+                  {!gap && (
+                    <div
+                      className="flex min-w-28 items-center gap-2"
+                      title="当日该层与下一层家数之比，最高按 100% 展示"
+                    >
+                      <div className="h-[3px] flex-1 bg-subtle">
+                        <div className={board >= 3 ? "h-full bg-up" : "h-full bg-gold"} style={{ width: (rate ?? 0) + "%" }} />
+                      </div>
+                      <span className="text-[10px] text-ink2">晋级比 {rate == null ? "—" : rate + "%"}</span>
                     </div>
-
-                    {!row.isGap && (
-                      <div className="flex w-28 items-center gap-1.5 md:w-full">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-panel">
-                          <div
-                            className={`h-full rounded-full ${row.board >= 3 ? "bg-up/80" : "bg-gold/80"}`}
-                            style={{ width: `${densityPct}%` }}
-                          />
-                        </div>
-                        {row.promoRatePct !== null && (
-                          <span className="font-mono-num shrink-0 text-[9.5px] text-optic">
-                            晋级比 {row.promoRatePct}%
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Right Stock Nodes inside this Board Tier */}
-                  <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-                    {row.isGap ? (
-                      <div className="flex items-center gap-1.5 text-[11px] text-down">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                        <span>
-                          {row.board} 板梯队完全断层！高位若分歧易引发资金回流低位 1 进 2 或趋势容量核心卡位。
-                        </span>
-                      </div>
-                    ) : (
-                      row.stocks.map((st) => (
-                        <div
-                          key={st.symbol}
-                          onClick={() => onSelectStock(st.symbol)}
-                          onContextMenu={(e) => onContextMenuStock(e, st.symbol, st.name)}
-                          className={`group flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 transition-all hover:brightness-110 ${drvAccent(
-                            st.drv_class
-                          )}`}
-                        >
-                          <div>
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-ink1 group-hover:text-optic">{st.name}</span>
-                              <span className="font-mono-num text-[10px] font-bold">
-                                {fmtPct(st.pct_chg)}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5 text-[9.5px] text-ink2">
-                              <span>{st.theme_name}</span>
-                              {st.seal_time && st.seal_time !== "—" && (
-                                <span className="font-mono-num text-gold">封{st.seal_time}</span>
-                              )}
-                              <span>· {st.drv_label}</span>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={(e) => onQuickBattlePlan(e, st.symbol, st.name)}
-                            title="一键加入明日作战池"
-                            className="rounded bg-panel/80 p-1 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
-                          >
-                            <FolderPlus className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>
+                  )}
                 </div>
+                {gap ? (
+                  <span className="flex items-center gap-1.5 text-[11px] text-down">
+                    <AlertTriangle size={13} />该层断档，留意低位晋级与趋势股承接
+                  </span>
+                ) : tiles(stocks)}
               </div>
             );
           })}
-
-          {/* Trend Core Parallel Track */}
-          {trendTier && trendTier.stocks.length > 0 && (
-            <div className="rounded-lg border border-optic/35 bg-optic/5 p-2.5">
-              <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-optic">
-                <TrendingUp className="h-3.5 w-3.5" />
-                平行趋势容量中军（不靠连板、靠机构/主力资金趋势走强）
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {trendTier.stocks.map((st) => (
-                  <button
-                    key={st.symbol}
-                    type="button"
-                    data-preview-symbol={st.symbol} data-stock-name={st.name}
-                    onClick={() => onSelectStock(st.symbol)}
-                    onContextMenu={(e) => onContextMenuStock(e, st.symbol, st.name)}
-                    className="flex items-center gap-1.5 rounded border border-optic/40 bg-panel px-2 py-1 text-[11px] hover:border-optic"
-                  >
-                    <span className="font-bold text-ink1">{st.name}</span>
-                    <span className="text-[10px] text-ink2">{st.theme_name}</span>
-                    <span className={`font-mono-num font-bold ${st.pct_chg >= 0 ? "text-up" : "text-down"}`}>
-                      {fmtPct(st.pct_chg)}
-                    </span>
-                  </button>
-                ))}
-              </div>
+          {trend.length > 0 && (
+            <div className="flex flex-col gap-2 border-l-2 border-t border-hairline border-l-optic bg-optic/[0.03] px-2.5 py-1.5 md:flex-row md:items-center">
+              <span className="flex shrink-0 items-center gap-1.5 font-semibold text-optic md:w-44">
+                <TrendingUp size={14} />平行趋势容量中军
+              </span>
+              {tiles(trend)}
             </div>
           )}
         </div>
-
-        {/* RIGHT 3 COLS: Eliminated / Broken High-Board Feedback Rail */}
-        <div className="flex flex-col rounded-lg border border-hairline bg-rail p-2.5 xl:col-span-3">
-          <div className="mb-2 flex items-center justify-between border-b border-hairline pb-1.5">
-            <span className="font-bold text-down">高标断板 / 淘汰分流</span>
-            <span className="font-mono-num text-[10px] text-ink2">{brokenOrElim.length} 只</span>
-          </div>
-          {brokenOrElim.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center py-8 text-center text-[11px] text-ink2">
-              近 5 日高标暂未出现集中核按钮断板，接力情绪生态相对平稳。
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              {brokenOrElim.map((r) => {
-                const prevB = r.days[r.days.length - 2]?.board_count ?? 0;
-                const curStatus = r.days[r.days.length - 1]?.status;
-                return (
-                  <button
-                    key={r.symbol}
-                    type="button"
-                    data-preview-symbol={r.symbol} data-stock-name={r.name}
-                    onClick={() => onSelectStock(r.symbol)}
-                    className="flex w-full items-center justify-between gap-2 rounded border border-down/35 bg-down/5 px-2.5 py-1.5 text-left hover:border-down"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate font-bold text-ink1">{r.name}</div>
-                      <div className="text-[10px] text-ink2">
-                        {r.theme_name} · {r.drv_label}
-                      </div>
-                    </div>
-                    <div className="font-mono-num shrink-0 text-right">
-                      <div className="rounded bg-down/15 px-1.5 py-0.5 text-[10px] font-bold text-down">
-                        {curStatus === "BROKEN" ? "炸板/断板" : "高标淘汰"}
-                      </div>
-                      {prevB > 0 && <div className="mt-0.5 text-[9.5px] text-ink2">昨 {prevB} 板</div>}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <BrokenBoardRail data={data} {...actions} />
       </div>
     </section>
   );
