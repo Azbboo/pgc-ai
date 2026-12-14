@@ -2,11 +2,14 @@ export type MarketMode = "CN_A" | "US";
 export type ColorScheme = "red-up" | "green-up";
 export type WorkstationView =
   | "watch"
+  | "trade"
+  | "research"
   | "agent"
   | "screener"
   | "theme"
   | "echelon"
   | "review"
+  | "replay"
   | "atlas"
   | "us_options"
   | "us_flow"
@@ -20,13 +23,14 @@ export type SubIndicator = "vol" | "macd";
 export type LeftPaneTab = "watchlist" | "plan" | "mainline" | "strong" | "auction" | "hot";
 export type RightPaneTab = "copilot" | "intel" | "radar" | "rules";
 export type ScenarioKey = "base" | "bull" | "bear";
-export type OpticTheme = "midnight" | "daylight";
+export type OpticTheme = "midnight" | "daylight" | "oled";
 export type VisualStyle = "precision" | "frosted";
 export type ChartLayoutMode = "single" | "dual" | "quad";
 export type FlashFilter = "ALL" | "IGNITE" | "BLEED" | "LAGGARD";
 export type StreamMode = "LIVE" | "REVIEW";
 
 export interface QuickViewQueueItem {
+  usAccess?: "core" | "eod" | "directory";
   symbol: string;
   name?: string;
   tag?: string;
@@ -38,6 +42,7 @@ export interface RecentStockEntry {
 }
 
 export interface StockContextMenuState {
+  queue?: { title: string; items: QuickViewQueueItem[] };
   x: number;
   y: number;
   symbol: string;
@@ -57,6 +62,7 @@ export interface AuthUser {
 }
 
 export interface RollingDayPulse {
+  missingFields?: string[];
   d: string;
   iso: string;
   shClose: number;
@@ -80,6 +86,9 @@ export interface RollingDayPulse {
 
 
 export interface WatchlistItem {
+  quote_day?: string | null;
+  auc_day?: string | null;
+  starter?: boolean;
   symbol: string;
   code: string;
   name: string;
@@ -102,6 +111,7 @@ export interface WatchlistPayload {
 }
 
 export interface AuctionScanItem {
+  tradeDate?: string;
   symbol: string;
   name: string;
   matchPrice: number;
@@ -116,6 +126,7 @@ export interface AuctionScanItem {
 }
 
 export interface BrokenBoardAuctionItem {
+  tradeDate?: string;
   symbol: string;
   code: string;
   name: string;
@@ -145,24 +156,22 @@ export interface BrokenBoardAuctionPayload {
   items: BrokenBoardAuctionItem[];
 }
 
+export type AuctionFactor="strong"|"mid"|"nuke";
 export interface AuctionLiveFactorsPayload {
+  trade_date:string;
   auto_detected: boolean;
-  high_leader_open: "strong" | "mid" | "nuke";
-  core_undertake: "strong" | "mid" | "nuke";
-  est_turnover: "strong" | "mid" | "nuke";
-  est_turnover_wan_yi: number;
+  high_leader_open: AuctionFactor | null;
+  core_undertake: AuctionFactor | null;
+  est_turnover: AuctionFactor | null;
+  est_turnover_wan_yi: number | null;
+  basis: {count:number; auction_yi:number|null; history_days:number; median_share_pct:number|null; estimate:number|null}|null;
   dragon_auc: AuctionScanItem | null;
   core_auc: AuctionScanItem | null;
-  scenario: {
-    matched_scenario: "base" | "bull" | "bear";
-    scenario_title: string;
-    max_position_pct: number;
-    directive: string;
-    action_checklist: string[];
-  };
+  scenario: AuctionJudgeResponse|null;
 }
 
 export interface LimitRadarItem {
+  tradeDate?: string;
   symbol: string;
   name: string;
   themeName?: string;
@@ -177,6 +186,8 @@ export interface LimitRadarItem {
 }
 
 export interface MonitorRule {
+  quote_day?: string | null;
+  synced_at?: string | null;
   rule_id: string;
   symbol: string;
   name: string;
@@ -186,6 +197,8 @@ export interface MonitorRule {
   note: string;
   enabled: boolean;
   over_limit_paused?: boolean;
+  plan_link?: { plan_id:string; plan_version:string; field:string; scenario:string } | null;
+  plan_stale?: boolean;
   live_price: number | null;
   live_pct: number | null;
   live_vol?: number | null;
@@ -237,6 +250,7 @@ export interface PositionSlot {
   note: string;
   status: string;
   locked_at?: string | null;
+  quote_day?: string | null;
   live_price?: number | null;
   live_chg_pct?: number | null;
   dist_to_trig_pct?: number | null;
@@ -258,6 +272,7 @@ export interface TradeMirrorEntry {
 }
 
 export interface RiskBookResponse {
+  revision: number;
   user_id: string;
   sop_regime: string;
   sop_theme: string;
@@ -276,10 +291,14 @@ export interface AuctionJudgeResponse {
 }
 
 export interface LiveTick {
+  is_snapshot?: boolean;
+  trade_date?: string;
+  synced_at?: string | null;
+  vol_mult?: number | null;
   symbol: string;
   price: number;
-  pct_chg: number;
-  vwap: number;
+  pct_chg: number | null;
+  vwap: number | null;
 }
 
 export interface ToastNotice {

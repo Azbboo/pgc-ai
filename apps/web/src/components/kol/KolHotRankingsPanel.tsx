@@ -410,6 +410,7 @@ export function KolHotRankingsPanel({
                           </span>
                           <button
                             type="button"
+                            data-preview-symbol={st.symbol}
                             onClick={() => inspectStock(st.symbol, stocksQueue)}
                             title="点击原地查看个股K线与情报详情"
                             className="text-[13px] font-bold text-ink1 hover:text-optic hover:underline"
@@ -458,6 +459,7 @@ export function KolHotRankingsPanel({
                       <div className="flex shrink-0 items-center gap-1.5 text-[11px]">
                         <button
                           type="button"
+                          data-preview-symbol={st.symbol}
                           onClick={() => inspectStock(st.symbol, stocksQueue)}
                           className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/12 px-2 py-1 font-semibold text-optic hover:bg-optic/20"
                           title="查看K线与个股详情（支持一键切全屏看盘）"

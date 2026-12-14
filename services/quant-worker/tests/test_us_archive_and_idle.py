@@ -201,3 +201,79 @@ def test_us_daemon_throttles_when_market_closed(tmp_path, monkeypatch) -> None:
     assert wait_calls == 3
     us_db.close()
     db.close()
+
+def test_partial_option_outage_keeps_confirmed_stock_checks_and_other_expiries(monkeypatch):
+    """Never lose a stock check or reuse another expiry's walls after a partial read."""
+    from app.connectors.us_market import MassiveError, MassiveUnauthorizedError
+
+    now = datetime(2026, 12, 1, 10, 34, 25, 765400, tzinfo=NY_TZ)
+    monkeypatch.setattr(us_main, "ensure_us_universe_seeded", lambda _db: None)
+    monkeypatch.setattr(
+        us_main, "list_us_universe",
+        lambda *_a, **_k: [{"symbol": symbol} for symbol in ["SPY", "NVDA", "AAPL", "QQQ", "TLT"]],
+    )
+    visited = []
+    checked = []
+
+    class Faults(_RichUsAdapter):
+        def get_option_expirations(self, underlying):
+            if underlying == "SPY":
+                raise MassiveError("test fault", status_code=503)
+            if underlying == "QQQ":
+                raise MassiveUnauthorizedError("test fault", status_code=401)
+            return super().get_option_expirations(underlying)
+
+        def get_option_chain(self, underlying, expiration):
+            if (underlying, expiration) in [("NVDA", "2026-12-04"), ("AAPL", "2026-12-11")]:
+                raise TimeoutError("test fault")
+            return super().get_option_chain(underlying, expiration)
+
+    def see(chain, session):
+        assert session.observed_at == now
+        visited.append((chain.underlying, chain.expiration))
+        return {"expiration": chain.expiration}
+
+    def check(quote, front, walls, session):
+        assert session.observed_at == now
+        checked.append((quote.symbol, front and front.expiration, walls and walls["expiration"]))
+        return 1
+
+    result = run_us_once(
+        None, None, Settings(), WorkerSettings(), adapter=Faults(), redis_runtime=RedisRuntime(""),
+        hooks=us_main.UsWorkerHooks(on_chain_snapshot=see, on_evaluate_rules=check), now_utc=now,
+    )
+    assert result["quotes_updated"] == result["rules_triggered"] == 4
+    assert len(result["errors"]) == 4 and "test fault" not in str(result["errors"])
+    assert checked == [
+        ("SPY", None, None), ("NVDA", None, None),
+        ("AAPL", "2026-12-04", "2026-12-04"), ("QQQ", None, None),
+    ]
+    assert visited == [
+        ("NVDA", "2026-12-11"), ("NVDA", "2026-12-18"),
+        ("AAPL", "2026-12-04"), ("AAPL", "2026-12-18"),
+    ]
+
+
+def test_poll_rechecks_session_when_chain_response_crosses_the_close(monkeypatch):
+    from datetime import timedelta
+
+    opened = datetime(2026, 12, 1, 15, 59, 59, tzinfo=NY_TZ)
+    checks = []
+    clock = opened
+
+    class Slow(_RichUsAdapter):
+        def get_option_expirations(self, underlying):
+            nonlocal clock
+            clock = opened + timedelta(seconds=3)
+            return []
+
+    monkeypatch.setattr(us_main, "get_us_market_session", lambda *_args: get_us_market_session(clock))
+    monkeypatch.setattr(us_main, "ensure_us_universe_seeded", lambda _db: None)
+    monkeypatch.setattr(us_main, "list_us_universe", lambda *_a, **_k: [{"symbol": "NVDA"}])
+    config = Settings()
+    rt = RedisRuntime("")
+    hooks = us_main.build_default_us_hooks(None, config, rt)
+    monkeypatch.setattr(us_main, "evaluate_us_monitor_rules", lambda *a, **kw: checks.append(kw["at"]) or [])
+    report = run_us_once(None, None, config, WorkerSettings(), adapter=Slow(), hooks=hooks, redis_runtime=rt)
+    assert report["session"] == "REGULAR" and report["quotes_updated"] == 1
+    assert checks == [] and report["errors"] == []

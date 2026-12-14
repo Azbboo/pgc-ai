@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Cpu, GitBranch, Sparkles, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";

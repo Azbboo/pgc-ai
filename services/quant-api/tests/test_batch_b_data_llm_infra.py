@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,7 @@ from app.storage.seed_loader import seed_database_if_empty
 
 
 @pytest.fixture()
-def client_and_db(tmp_path: Path):
+def client_and_db(public_workspace, tmp_path: Path):
     reset_redis_runtime(None)
     db = DuckDBClient(tmp_path / "batch_b.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
@@ -71,8 +71,26 @@ def _admin_headers(db: DuckDBClient, username: str = "batch_b_admin") -> dict[st
 
 def test_b1_qfq_adjustment_math_and_zero_guard() -> None:
     bars = [
-        {"iso": "2026-01-02", "open": 20.0, "high": 22.0, "low": 19.0, "close": 21.0, "prev_close": 20.0, "pct_chg": 5.0, "vol": 1000.0},
-        {"iso": "2026-01-03", "open": 10.5, "high": 11.0, "low": 10.0, "close": 10.8, "prev_close": 10.5, "pct_chg": 2.86, "vol": 2000.0},
+        {
+            "iso": "2026-01-02",
+            "open": 20.0,
+            "high": 22.0,
+            "low": 19.0,
+            "close": 21.0,
+            "prev_close": 20.0,
+            "pct_chg": 5.0,
+            "vol": 1000.0,
+        },
+        {
+            "iso": "2026-01-03",
+            "open": 10.5,
+            "high": 11.0,
+            "low": 10.0,
+            "close": 10.8,
+            "prev_close": 10.5,
+            "pct_chg": 2.86,
+            "vol": 2000.0,
+        },
     ]
     # 2-for-1 split on 2026-01-03 -> factor doubles from 1.0 to 2.0
     adj, changed = meoz_flagship.apply_qfq_adjustment(bars, {"2026-01-02": 1.0, "2026-01-03": 2.0})
@@ -107,13 +125,19 @@ def test_b1_flagship_403_downgrade_and_market_routes(monkeypatch: pytest.MonkeyP
     cfg_with_key = Settings(meoz_api_key="test-meoz-secret-value")  # type: ignore[arg-type]
     monkeypatch.setattr(meoz_flagship, "get_meoz_adapter", lambda _cfg=None: _FakeForbiddenAdapter())
 
-    rows1, ok1 = meoz_flagship._safe_flagship_query("daily_auc_detail", params={"symbols": "600410"}, settings=cfg_with_key)
-    rows2, ok2 = meoz_flagship._safe_flagship_query("daily_auc_detail", params={"symbols": "600410"}, settings=cfg_with_key)
+    rows1, ok1 = meoz_flagship._safe_flagship_query(
+        "daily_auc_detail", params={"symbols": "600410"}, settings=cfg_with_key
+    )
+    rows2, ok2 = meoz_flagship._safe_flagship_query(
+        "daily_auc_detail", params={"symbols": "600410"}, settings=cfg_with_key
+    )
     assert (rows1, ok1) == ([], False)
     assert (rows2, ok2) == ([], False)
     assert calls["n"] == 1  # second call short-circuited by 6h Redis capability cache
 
-    r_k = client.get("/api/v1/market/kline/600410.SH", params={"period": "day", "range": "6m", "adjust": "none"})
+    r_k = client.get(
+        "/api/v1/market/kline/600410.SH", params={"period": "day", "range": "6m", "adjust": "none"}
+    )
     assert r_k.status_code == 200
     assert r_k.json()["adjust_mode"] == "none"
     assert r_k.json()["adj_applied"] is False
@@ -132,7 +156,9 @@ def test_b1_flagship_403_downgrade_and_market_routes(monkeypatch: pytest.MonkeyP
 # --- B2: Massive Reference & Free-Tier US Events Calendar ---
 
 
-def test_b2_massive_reference_and_us_events_graceful_and_parsed(monkeypatch: pytest.MonkeyPatch, client_and_db) -> None:
+def test_b2_massive_reference_and_us_events_graceful_and_parsed(
+    monkeypatch: pytest.MonkeyPatch, client_and_db
+) -> None:
     client, _db = client_and_db
     rt = RedisRuntime(redis_url="")
     cfg_empty = Settings(massive_api_key=None, fmp_api_key=None, finnhub_api_key=None)  # type: ignore[arg-type]
@@ -140,15 +166,18 @@ def test_b2_massive_reference_and_us_events_graceful_and_parsed(monkeypatch: pyt
     # Honest zero-fake degradation when keys are absent
     assert massive_reference.fetch_us_news("NVDA", settings=cfg_empty, rt=rt) == []
     assert massive_reference.fetch_us_financials("NVDA", settings=cfg_empty, rt=rt) == []
-    assert massive_reference.fetch_us_corporate_actions("NVDA", settings=cfg_empty, rt=rt) == {"dividends": [], "splits": []}
+    assert massive_reference.fetch_us_corporate_actions("NVDA", settings=cfg_empty, rt=rt) == {
+        "dividends": [],
+        "splits": [],
+    }
     earn_empty = us_events_calendar.fetch_us_earnings_calendar("NVDA", settings=cfg_empty, rt=rt)
     assert earn_empty["source"] == "unconfigured"
     assert earn_empty["next_earnings"] is None
     assert earn_empty["iv_crush_risk"] is False
 
     # Earnings IV-crush parsing (within 14 days vs >14 days)
-    near_dt = (date.today() + timedelta(days=5)).isoformat()
-    far_dt = (date.today() + timedelta(days=30)).isoformat()
+    near_dt = (us_events_calendar.today_et() + timedelta(days=5)).isoformat()
+    far_dt = (us_events_calendar.today_et() + timedelta(days=30)).isoformat()
     parsed_near = us_events_calendar._parse_earnings_rows(
         "NVDA",
         [{"date": near_dt, "hour": "amc", "epsEstimate": 0.85, "quarter": 4, "year": 2026}],
@@ -287,7 +316,9 @@ def test_b3_multi_provider_tier_routes_encryption_redaction_and_failover(
         assert ("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-max", secret_fb) in chain
 
         # Verify zero secret leakage in admin audit logs
-        logs_r = client.get("/api/v1/admin/logs", headers=admin_h, params={"category": "admin_action", "limit": 20})
+        logs_r = client.get(
+            "/api/v1/admin/logs", headers=admin_h, params={"category": "admin_action", "limit": 20}
+        )
         assert logs_r.status_code == 200
         for secret in (secret_primary, secret_reason, secret_fb):
             assert secret not in logs_r.text

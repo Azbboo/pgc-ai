@@ -1,0 +1,428 @@
+.desk {
+  container: chart / inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--bg-panel);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.header {
+  flex: none;
+  padding: 17px 20px 12px;
+}
+.quote, .summary, .identity, .actions, .group, .toolbar, .tools, .periods, .mode {
+  display: flex;
+  align-items: center;
+}
+.quote, .identity {
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.identity h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: .02em;
+  font-size: max(10px, calc(21px + var(--type-step)));
+  font-weight: 650;
+  line-height: 1.3;
+}
+.industry {
+  max-width: 9em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.star {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--ink-2);
+  border-radius: 6px;
+  transition: color 130ms, background-color 130ms;
+}
+.star:hover { color: var(--gold); background: rgb(var(--gold-rgb) / .1); }
+.star:disabled { opacity: .6; }
+.actions {
+  flex: none;
+  margin-left: auto;
+  gap: 8px;
+}
+.actions button {
+  color: var(--ink-1);
+  border: 1px solid var(--line);
+  padding-inline: 10px;
+}
+.actions button:hover { border-color: var(--line-strong); }
+.actions .diagnose {
+  border-color: transparent;
+  color: var(--optic);
+}
+.summary {
+  gap: clamp(15px, 3.8cqi, 35px);
+  margin-top: 15px;
+}
+.price {
+  flex: none;
+  line-height: 1;
+  white-space: nowrap;
+}
+.price strong {
+  display: block;
+  font-size: clamp(29px, 4.9cqi, 42px);
+  font-weight: 650;
+  letter-spacing: -.055em;
+}
+.price div {
+  display: flex;
+  gap: 10px;
+  font-size: max(10px, calc(13.5px + var(--type-step)));
+  font-weight: 550;
+  margin-top: 7px;
+}
+.metrics {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1fr) minmax(max-content, 1.27fr) minmax(max-content, .92fr);
+  gap: 10px clamp(12px, 2.4cqi, 30px);
+  font-size: max(10px, calc(12px + var(--type-step)));
+}
+.metrics div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.metrics dt { color: var(--ink-2); }
+.metrics dd {
+  font: 500 calc(12.5px + var(--type-step))/1.45 var(--font-mono), "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+}
+
+.toolbar, .tools {
+  flex: none;
+  position: relative;
+  padding: 8px 14px;
+  gap: 4px;
+  white-space: nowrap;
+}
+.toolbar { z-index: 25; }
+.tools {
+  justify-content: space-between;
+  padding-block: 5px 7px;
+}
+.group { gap: 2px; }
+.toolbar select {
+  appearance: none;
+  padding: 0 22px 0 7px;
+  height: 30px;
+  cursor: pointer;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.toolbar select:hover { color: var(--ink-1); background-color: var(--bg-subtle); }
+.periods, .mode {
+  padding: 3px;
+  background: var(--bg-app);
+  border-radius: 7px;
+  gap: 1px;
+}
+.periods > button, .mode > button {
+  height: 25px;
+  border-radius: 5px;
+}
+.periods > button {
+  min-width: 42px;
+  font-size: 13px;
+}
+.mode > button { min-width: 27px; padding-inline: 5px; }
+.maToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 6px;
+  height: 30px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.maToggle:hover { background: var(--bg-subtle); }
+.maToggle span {
+  width: 11px;
+  height: 11px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+}
+.maToggle[aria-pressed="true"] { color: var(--optic); }
+.maToggle[aria-pressed="true"] span {
+  background: currentColor;
+  box-shadow: inset 0 0 0 2px var(--bg-panel);
+}
+.legend {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding-inline: 20px;
+  gap: 16px;
+  min-height: 31px;
+  font-size: max(10px, calc(12px + var(--type-step)));
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.legend > span { display: inline-flex; gap: 4px; align-items: center; }
+.legend b { font-weight: 500; }
+.legend time:last-child { font-size: max(10px, calc(11px + var(--type-step))); }
+.shortStatus { display: none; }
+.readout {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  inset: calc(73% - 19px) 14px auto;
+  padding-block: 4px;
+  color: var(--ink-2);
+  font-size: max(10px, calc(11.5px + var(--type-step)));
+}
+
+@container chart (min-width: 900px) {
+  .metrics, .metrics dd { font-size: max(10px, calc(13px + var(--type-step))); }
+  .summary { gap: clamp(35px, 5cqi, 65px); }
+}
+@container chart (667px < width <= 735px) {
+  .toolbar { gap: 2px; padding-inline: 9px; }
+  .toolbar button { padding-inline: 5px; }
+  .periods > button { min-width: 38px; }
+}
+@container chart (max-width: 667px) {
+  .header { padding: 14px 16px 10px; }
+  .summary { gap: 15px; margin-top: 13px; }
+  .price div { font-size: max(10px, calc(12px + var(--type-step))); gap: 7px; }
+  .metrics { gap: 9px 12px; }
+  .metrics dd { font-size: max(10px, calc(12px + var(--type-step))); }
+  .actions { gap: 6px; }
+  .actions button { padding-inline: 8px; }
+  .toolbar, .tools { padding-inline: 10px; gap: 2px; }
+  .group { gap: 1px; }
+  .legend { gap: 11px; padding-inline: 16px; }
+  .periods > button { min-width: 38px; }
+  .wide, .maToggle { display: none; }
+}
+@container chart (max-width: 634px) {
+  .header { padding: 12px 13px 8px; }
+  .summary { gap: 14px; }
+  .identity { gap: 7px; }
+  .identity h1 { font-size: max(10px, calc(19px + var(--type-step))); }
+  .actions .diagnose span { display: none; }
+  .industry { max-width: 6em; }
+  .metrics { gap: 7px 9px; font-size: max(10px, calc(11px + var(--type-step))); }
+  .metrics div { gap: 4px; }
+  .metrics dd { font-size: max(10px, calc(11.5px + var(--type-step))); }
+  .price strong { font-size: 27px; }
+  .toolbar, .tools { padding-inline: 9px; }
+  .toolbar button, .tools button { padding-inline: 6px; gap: 4px; }
+  .toolbar :global(.desk-separator), .tools :global(.desk-separator) { margin-inline: 1px; }
+  .medium { display: none; }
+  .legend { padding-inline: 13px; font-size: max(10px, calc(11px + var(--type-step))); }
+}
+@container chart (max-width: 570px) {
+  .summary { margin-top: 9px; }
+  .metrics div { flex-direction: column; align-items: flex-start; gap: 0; }
+  .metrics { gap: 6px 9px; }
+  .industry { display: none; }
+  .identity { font-size: max(10px, calc(12px + var(--type-step))); }
+  .legend > span { gap: 2px; }
+  .legend { gap: 9px; }
+  .legend span[data-period="60"] { display: none; }
+  .periods > button { min-width: 34px; }
+}
+@container chart (max-width: 480px) {
+  .header { padding-bottom: 5px; }
+  .summary { display: block; }
+  .identity { font-size: max(10px, calc(11px + var(--type-step))); gap: 5px; }
+  .identity h1 { font-size: max(10px, calc(18px + var(--type-step))); }
+  .star { width: 23px; }
+  .actions { gap: 4px; }
+  .actions button { min-width: 27px; height: 28px; padding-inline: 6px; gap: 4px; }
+  .price { display: flex; align-items: center; gap: 12px; }
+  .price div { margin-top: 4px; }
+  .metrics { margin-top: 11px; gap: 6px 8px; }
+  .metrics dd { font-size: max(10px, calc(12px + var(--type-step))); }
+  .narrow { display: none; }
+  .toolbar, .tools { gap: 1px; padding-inline: 8px; }
+  .toolbar select { padding-inline: 3px 16px; }
+  .toolbar button, .tools button { min-width: 26px; padding-inline: 4px; }
+  .toolbar button, .toolbar select, .tools button { font-size: 11.5px; }
+  .periods > button { min-width: 30px; }
+  .legend { gap: 8px; padding-inline: 10px; }
+  .readout { inset-inline: 10px; font-size: max(10px, calc(11px + var(--type-step))); }
+  .year, .fullStatus { display: none; }
+  .shortStatus { display: inline; }
+}
+@container chart (max-width: 428px) {
+  .toolbar { gap: 0; padding-inline: 4px; }
+  .toolbar button { min-width: 24px; padding-inline: 3px; }
+  .toolbar select { padding-inline: 2px 14px; }
+  .periods, .mode { padding: 2px; }
+}
+@container chart (max-width: 409px) {
+  .legend { font-size: max(10px, calc(10.5px + var(--type-step))); padding-inline: 8px; gap: 6px; }
+  .legend time:last-child { font-size: max(10px, calc(10px + var(--type-step))); }
+  .legend[data-hover="false"] .candleDate { display: none; }
+  .toolbar, .tools { padding-inline: 5px; }
+}
+@container chart (max-width: 363px) {
+  .header { padding-inline: 9px; }
+  .quote { gap: 5px; }
+  .identity h1 { font-size: max(10px, calc(16px + var(--type-step))); }
+  .actions button { min-width: 26px; padding-inline: 5px; }
+  .actions button span, .riskLabel { display: none; }
+  .metrics { font-size: max(10px, calc(10.5px + var(--type-step))); gap: 6px; }
+  .metrics dd { font-size: max(10px, calc(11.5px + var(--type-step))); }
+  .toolbar, .tools { gap: 0; padding-inline: 4px; }
+  .toolbar button, .tools button { min-width: 24px; padding-inline: 3px; }
+  .legend { padding-inline: 6px; gap: 5px; font-size: max(10px, calc(10px + var(--type-step))); }
+  .lineSuffix { display: none; }
+}
+@media (max-height: 720px) {
+  .header { padding-block: 9px 5px; }
+  .summary, .metrics { margin-top: 6px; }
+  .metrics { row-gap: 5px; }
+  .toolbar, .tools { padding-block: 3px; }
+  .legend { min-height: 25px; }
+}
+@media (max-height: 660px) {
+  .desk > .legend + div { min-height: 144px; }
+  .readout {
+    top: calc(73% - 26px);
+    left: 46px;
+    padding-block: 0;
+    font-size: max(10px, calc(10px + var(--type-step)));
+  }
+  .header { padding-block: 6px 3px; }
+  .summary { margin-top: 4px; }
+  .metrics { margin-top: 3px; row-gap: 2px; }
+}
+
+@media (orientation: landscape) and (max-width: 1023px) and (max-height: 530px) {
+  [data-wide-chart="true"] .header {
+    display:flex; gap:14px; align-items:center; padding:4px 10px; min-height:37px;
+  }
+  [data-wide-chart="true"] .header > button, [data-wide-chart="true"] .metrics,
+  [data-wide-chart="true"] .industry, [data-wide-chart="true"] .actions {display:none}
+  [data-wide-chart="true"] .summary, [data-wide-chart="true"] .price div {margin:0}
+  [data-wide-chart="true"] .summary {margin-left:auto}
+  [data-wide-chart="true"] .identity h1 {font-size:16px}
+  [data-wide-chart="true"] .price {display:flex;align-items:center;gap:10px}
+  [data-wide-chart="true"] .price strong {font-size:20px}
+  [data-wide-chart="true"] .toolbar,[data-wide-chart="true"] .tools {padding-block:0; min-height:32px}
+  [data-wide-chart="true"] .legend {min-height:22px; padding-block:0}
+}
+
+.extended { display: contents }
+.tools .sheetButton { display: none }
+.sheetControls { display: grid; gap: 10px; margin-top: 8px }
+.layoutChoices, .sheetActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.sheetActions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.sheetControls button {
+  height: 50px;
+  border-radius: 13px;
+  background: var(--bg-subtle);
+  color: var(--ink-1);
+  font-size: 14px;
+}
+.layoutChoices button { height: 66px; flex-direction: column; gap: 4px; font-size: 13px }
+.sheetControls button[aria-pressed="true"] {
+  background: var(--control-selected);
+  color: var(--optic);
+  box-shadow: inset 0 0 0 1px rgb(var(--control-rgb) / .28);
+}
+
+/* On touch screens the common tools stay on the plot. Less frequent actions
+   share a labelled sheet, leaving room for a full row of period controls. */
+@media (max-width: 1023px) and (min-height: 531px), (max-width: 530px) {
+  .header { padding-top: 6px; padding-bottom: 3px; }
+  .star, .actions button { min-width: 40px; height: 40px; }
+  .actions button { padding-inline: 7px; border-color: transparent; background: var(--bg-subtle) }
+  .actions .diagnose { background: transparent }
+  .summary { margin-top: 4px }
+  .toolbar, .tools { padding-block: 3px; gap: 3px }
+  .toolbar :global(.desk-button), .tools :global(.desk-button), .toolbar select, .toolbar .maToggle {
+    min-width: 40px;
+    height: 40px;
+    font-size: 13px;
+    border-radius: 9px;
+  }
+  .toolbar .periods button { min-width: clamp(40px, 12cqi, 60px) }
+  .toolbar select { padding-inline: 5px 17px }
+  .popover > div > button { height: 44px; padding-inline: 9px; font-size: 14px }
+  .toolbar[data-minute="false"] .mode, .extended { display: none }
+  .tools { justify-content: flex-start; padding-inline: 7px; }
+  .tools .sheetButton { display: inline-flex; margin-left: auto; }
+  .tools .group + .group { margin-left: auto; }
+  .tools .group .medium { display: inline; }
+  .tools .group .popover > button svg:last-child { display: none }
+  @container chart (width < 480px) {
+    .toolbar { gap: 2px; padding-inline: 6px; }
+    .tools button { padding-inline: 6px; gap: 4px; }
+    .actions { gap: 1px }
+    .actions button span { display: none }
+    .quote { gap: 2px }
+    .star { margin-inline-start: -3px }
+    .metrics { margin-top: 7px }
+    .toolbar .periods button { min-width: clamp(37px, 11.5cqi, 48px) }
+    .toolbar select { font-size: 12px }
+  }
+  @container chart (width < 370px) {
+    .toolbar { gap: 1px; padding-inline: 3px }
+    .toolbar select { padding-inline: 1px 15px }
+    .toolbar .periods { padding: 1px }
+    .tools { gap: 1px; padding-inline: 3px }
+    .tools button { gap: 2px; padding-inline: 4px }
+    .tools .group .popover > button svg:first-child,
+    .tools .group + .group > button > svg { display: none }
+    .identity { gap: 3px }
+    .header { padding-inline: 7px }
+  }
+}
+
+.expandMetrics { display: none }
+@media (max-height: 640px) and (max-width: 767px) and (orientation: portrait) {
+  .summary { display: flex; flex-wrap: wrap; gap: 0; margin-top: 0 }
+  .summary[data-expanded="false"] .metrics { display: none }
+  .metrics { flex-basis: 100% }
+  .price { display: flex; width: 100%; align-items: center; gap: 8px }
+  .price div { margin-top: 0 }
+  .price strong { font-size: clamp(21px, 7.5cqi, 26px) }
+  .expandMetrics {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    justify-content: center;
+    gap: 2px;
+    margin-left: auto;
+    min-width: 49px;
+    height: 40px;
+    color: var(--ink-2);
+    font-size: 12px;
+  }
+  .expandMetrics[aria-expanded="true"] svg { transform: rotate(180deg) }
+}

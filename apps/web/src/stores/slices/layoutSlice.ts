@@ -1,3 +1,8 @@
+import { closedPreview } from "@/stores/stockPreview";
+import { distinctQuad, replaceCell } from "../compareSymbols";
+import { changeScene } from "../watchScenes";
+import type { DeskStart } from "@/components/workstation/dayBrief";
+import type { LayoutPreferences, QuoteColumns } from "../layoutPreferences";
 import type { StateCreator } from "zustand";
 import type {
   ChartLayoutMode,
@@ -20,7 +25,27 @@ export interface GuestAuthGateState {
   tab: "login" | "register";
 }
 
+export type WatchPane = "list" | "chart" | "assistant";
+
 export interface LayoutSlice {
+  watchPanel: "chart" | "overview";
+  deskStart: DeskStart;
+  lockedCopilotSymbol: string | null;
+  followSystem: boolean;
+  storedLayout: LayoutPreferences | null;
+  quoteColumns: QuoteColumns;
+  privacyMode: boolean;
+  hideIdentity: boolean;
+  hideSymbols: boolean;
+  hideResearch: boolean;
+  professional: boolean;
+  windowGroup: "off" | "amber" | "sky" | "violet";
+  waitingSymbol: string | null;
+  togglePrivacyMode: () => void;
+  density: "compact" | "standard" | "relaxed";
+  fontLevel: "small" | "normal" | "large";
+  mobileWatchPane: WatchPane;
+  setMobileWatchPane: (pane: WatchPane) => void;
   marketMode: MarketMode;
   colorScheme: ColorScheme;
   opticTheme: OpticTheme;
@@ -49,6 +74,7 @@ export interface LayoutSlice {
   notificationDrawerTab: NotificationDrawerTab;
   onboardingDismissed: boolean;
   stockContextMenu: StockContextMenuState | null;
+  planDraft: {symbol:string;owner:string} | null;
   showKlineMarkers: boolean;
   showRiskSandbox: boolean;
   sandboxCapitalWan: number;
@@ -113,6 +139,24 @@ export interface LayoutSlice {
 }
 
 export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice> = (set, get) => ({
+  watchPanel: "chart",
+  deskStart: "chart",
+  lockedCopilotSymbol: null,
+  followSystem: false,
+  storedLayout: null,
+  quoteColumns: {},
+  privacyMode: false,
+  hideIdentity: false,
+  hideSymbols: false,
+  hideResearch: false,
+  professional: false,
+  windowGroup: "off",
+  waitingSymbol: null,
+  togglePrivacyMode: () => set(s => ({ privacyMode: !s.privacyMode })),
+  density: "standard",
+  fontLevel: "normal",
+  mobileWatchPane: "chart",
+  setMobileWatchPane: (mobileWatchPane) => set({ mobileWatchPane }),
   marketMode: "CN_A",
   colorScheme: "red-up",
   opticTheme: "midnight",
@@ -127,8 +171,8 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   leftPaneCollapsed: false,
   rightPaneCollapsed: false,
   reviewRightCollapsed: false,
-  leftPaneWidth: 272,
-  rightPaneWidth: 362,
+  leftPaneWidth: 300,
+  rightPaneWidth: 348,
   reviewRightWidth: 480,
   focusMode: false,
   navRailExpanded: false,
@@ -141,7 +185,8 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   notificationDrawerTab: "alerts",
   onboardingDismissed: false,
   stockContextMenu: null,
-  showKlineMarkers: true,
+  planDraft: null,
+  showKlineMarkers: false,
   showRiskSandbox: false,
   sandboxCapitalWan: 50,
   sandboxRiskPct: 2.0,
@@ -152,7 +197,9 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   miniDockOverride: "auto",
   toasts: [],
 
-  setMarketMode: (mode) => set({ marketMode: mode }),
+  setMarketMode: (mode) => set(s => mode===s.marketMode ? s : {
+    marketMode:mode, ...closedPreview, stockContextMenu:null,waitingSymbol:null,
+  }),
 
   setColorScheme: (scheme) => {
     if (typeof document !== "undefined") {
@@ -173,15 +220,15 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-optic", theme);
     }
-    set({ opticTheme: theme });
+    set({ opticTheme: theme, followSystem: false });
   },
 
   toggleOpticTheme: () => {
-    const next: OpticTheme = get().opticTheme === "midnight" ? "daylight" : "midnight";
+    const next: OpticTheme = get().opticTheme !== "daylight" ? "daylight" : "midnight";
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-optic", next);
     }
-    set({ opticTheme: next });
+    set({ opticTheme: next, followSystem: false });
   },
 
   toggleVisualStyle: () => {
@@ -231,31 +278,27 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
     set({ dayIdx: clamped, marketMoodStage: mood });
   },
 
-  setChartLayoutMode: (mode) => set({ chartLayoutMode: mode, pickMode: null }),
-  setQuadSymbols: (symbols) => {
-    const clean = symbols
-      .map((s) => s.trim().toUpperCase())
-      .filter(Boolean)
-      .slice(0, 4);
-    while (clean.length < 4) {
-      const fb = DEFAULT_QUAD_SYMBOLS[clean.length];
-      clean.push(clean.includes(fb) ? "000001.SZ" : fb);
-    }
-    set({ quadSymbols: clean });
-  },
+  setChartLayoutMode: mode => set(st => changeScene(st, mode)),
+  setQuadSymbols: symbols => set(st => {
+    const quadSymbols = distinctQuad(symbols,st.quadSymbols);
+    const active = st.chartLayoutMode === "quad" && !quadSymbols.includes(st.activeSymbol);
+    return {quadSymbols, ...(active ? {activeSymbol:quadSymbols[0],chartPlan:null, chartAlertVersion:null,mainline:null,pickMode:null} : {})};
+  }),
   setQuadSlot: (slotIdx, symbol) => {
     const clean = symbol.trim().toUpperCase();
-    if (!clean || slotIdx < 0 || slotIdx > 3) return;
-    set((st) => {
-      const next = [...st.quadSymbols];
-      while (next.length < 4) next.push(DEFAULT_QUAD_SYMBOLS[next.length]);
-      next[slotIdx] = clean;
-      return { quadSymbols: next };
+    if (!clean || !Number.isInteger(slotIdx) || slotIdx < 0 || slotIdx > 3) return;
+    set(st => {
+      const quadSymbols = replaceCell(st.quadSymbols,slotIdx,clean);
+      const active = st.chartLayoutMode === "quad" && st.quadSymbols[slotIdx] === st.activeSymbol && clean !== st.activeSymbol;
+      return {quadSymbols, ...(active ? {activeSymbol:clean,chartPlan:null, chartAlertVersion:null,mainline:null,pickMode:null} : {})};
     });
   },
   setCompareSymbol: (symbol) => {
     const clean = symbol.trim().toUpperCase();
-    if (clean) set({ compareSymbol: clean });
+    const st = get();
+    if (!clean) return;
+    if (st.chartLayoutMode === "dual" && clean === st.activeSymbol) st.selectStock(st.compareSymbol, false);
+    else set({ compareSymbol: clean });
   },
 
   toggleLeftPane: () =>
@@ -269,8 +312,8 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
     set({ reviewRightWidth: Math.round(Math.max(360, Math.min(640, w))) }),
   resetPaneWidths: (target = "all") =>
     set((st) => ({
-      leftPaneWidth: target === "all" || target === "left" ? 272 : st.leftPaneWidth,
-      rightPaneWidth: target === "all" || target === "right" ? 362 : st.rightPaneWidth,
+      leftPaneWidth: target === "all" || target === "left" ? 300 : st.leftPaneWidth,
+      rightPaneWidth: target === "all" || target === "right" ? 348 : st.rightPaneWidth,
       reviewRightWidth: target === "all" || target === "review" ? 480 : st.reviewRightWidth,
     })),
   toggleFocusMode: () =>
@@ -351,13 +394,19 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
       notificationDrawerOpen: false,
       drillModalOpen: false,
       seatDossierTrader: null,
-      quickViewSymbol: null,
+      ...closedPreview,
       pickMode: null,
     }),
 
   pushToast: (toast) => {
     const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    set((st) => ({ toasts: [...st.toasts.slice(-3), { ...toast, id }] }));
+    set((st) => {
+      if (st.hideSymbols || st.hideResearch) return st;
+      // Keep one lightweight acknowledgement. A save never evicts an unresolved risk warning.
+      const compact = toast.tone === "success" && !toast.description;
+      const list = st.toasts.filter(t => t.tone !== "success" || t.description);
+      return { toasts: [...list.slice(compact ? -4 : -3), { ...toast, id }] };
+    });
   },
   dismissToast: (id) => set((st) => ({ toasts: st.toasts.filter((t) => t.id !== id) })),
 });

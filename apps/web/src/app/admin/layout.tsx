@@ -1,10 +1,14 @@
 "use client";
 
+import { PrivacyCover } from "@/components/layout/PrivacyControls";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import * as Dialog from "@radix-ui/react-dialog";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Menu, Moon, Palette, ShieldAlert, ShieldCheck, Sun, X } from "lucide-react";
-import { AdminSidebar } from "@/components/admin/AdminSidebar";
+import { ArrowLeft, ShieldAlert, ShieldCheck } from "lucide-react";
+import css from "@/components/admin/admin.module.css";
+import { AdminSidebar, SectionLinks } from "@/components/admin/AdminSidebar";
 import { ToastViewport } from "@/components/layout/ToastViewport";
 import { refreshAdminSession } from "@/lib/adminApi";
 import { hasSessionHint, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -14,11 +18,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
 
+  const hiddenAccount=useTerminalStore(s=>s.hideIdentity);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
-  const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
-  const toggleColorScheme = useTerminalStore((s) => s.toggleColorScheme);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const [authReady, setAuthReady] = useState(false);
@@ -72,6 +75,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   }, [authReady, accessToken, authUser?.role, pushToast, router]);
 
+
+  if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone/>;
   if (!authReady || !isAdminAuthorized) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-app px-4 text-ink1">
@@ -101,85 +106,30 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <div className="flex min-h-screen bg-app text-ink1">
+    <div className={css.workspace}>
       <AdminSidebar
         adminDisplayName={authUser?.display_name}
         adminUsername={authUser?.username}
       />
 
-      {mobileNavOpen && (
-        <>
-          <div
-            onClick={() => setMobileNavOpen(false)}
-            className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
-          />
-          <AdminSidebar
-            mobileOpen
-            adminDisplayName={authUser?.display_name}
-            adminUsername={authUser?.username}
-            onNavigate={() => setMobileNavOpen(false)}
-          />
-        </>
-      )}
+      <Dialog.Root open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm" />
+          <Dialog.Content aria-describedby={undefined} className="fixed inset-y-0 left-0 z-50 w-60 outline-none">
+            <Dialog.Title className="sr-only">管理后台导航</Dialog.Title>
+            <AdminSidebar
+              mobileOpen
+              adminDisplayName={authUser?.display_name}
+              adminUsername={authUser?.username}
+              onNavigate={() => setMobileNavOpen(false)}
+            />
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="terminal-topbar sticky top-0 z-20 flex h-12 items-center justify-between gap-3 border-b border-hairline px-4">
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen((v) => !v)}
-              aria-label="切换导航菜单"
-              className="rounded-md border border-hairline bg-panel p-1.5 text-ink2 hover:text-ink1 lg:hidden"
-            >
-              {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-            </button>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-panel px-2.5 py-1 text-xs font-semibold text-ink1 transition-colors hover:border-optic hover:text-optic"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              返回看盘终端
-            </Link>
-            <span className="hidden text-[11px] text-ink2 sm:inline">
-              独立运营治理后台 · 零行情链路干扰
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleColorScheme}
-              title="切换涨跌配色"
-              className="inline-flex items-center gap-1 rounded-md border border-hairline bg-panel px-2 py-1 text-[11px] text-ink2 hover:border-optic hover:text-ink1"
-            >
-              <Palette className="h-3.5 w-3.5 text-optic" />
-              <span className="hidden sm:inline">
-                {colorScheme === "red-up" ? "红涨绿跌" : "绿涨红跌"}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={toggleOpticTheme}
-              title="切换深浅色主题"
-              className="inline-flex items-center gap-1 rounded-md border border-hairline bg-panel px-2 py-1 text-[11px] text-ink2 hover:border-optic hover:text-ink1"
-            >
-              {opticTheme === "midnight" ? (
-                <Sun className="h-3.5 w-3.5 text-gold" />
-              ) : (
-                <Moon className="h-3.5 w-3.5 text-optic" />
-              )}
-              <span className="hidden sm:inline">
-                {opticTheme === "midnight" ? "暗夜模式" : "日间模式"}
-              </span>
-            </button>
-            <span className="font-mono-num hidden items-center gap-1.5 rounded-md border border-gold/40 bg-gold/10 px-2 py-1 text-[11px] font-semibold text-gold md:inline-flex">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              {authUser?.display_name || authUser?.username} (role: admin)
-            </span>
-          </div>
-        </header>
-
-        <main className="flex-1 overflow-y-auto p-4 md:p-5">{children}</main>
+      <div className={css.column}>
+        <SectionLinks onMenu={() => setMobileNavOpen(true)} />
+        <main className={css.content}>{children}</main>
       </div>
 
       <ToastViewport />

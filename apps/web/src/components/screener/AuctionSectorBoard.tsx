@@ -34,12 +34,12 @@ export function AuctionSectorBoard({
   );
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-hairline bg-rail lg:h-full lg:w-[300px] lg:border-b-0 lg:border-r xl:w-[320px]">
-      <div className="shrink-0 space-y-2 border-b border-hairline p-2.5">
+    <aside className="flex w-full shrink-0 flex-col bg-rail max-lg:max-h-[45dvh] lg:h-full lg:w-[238px] lg:border-b-0 lg:border-r xl:w-[296px]">
+      <div className="shrink-0 space-y-2 p-2.5">
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 text-xs font-bold text-ink1">
             <Flame className="h-3.5 w-3.5 text-up" />
-            <span>09:25 板块强度榜</span>
+            <span>竞价板块强度榜</span>
           </div>
           <span className="font-mono-num text-[10px] text-ink2">
             共 {sectors.length} 方向
@@ -114,7 +114,7 @@ export function AuctionSectorBoard({
       <div className="max-h-[240px] flex-1 overflow-y-auto lg:max-h-none">
         {visibleSectors.length === 0 ? (
           <div className="px-3 py-8 text-center text-[11px] text-ink2">
-            {sectors.length === 0 ? "当前暂无满足口径的主线题材竞价切片" : "未找到匹配的板块方向"}
+            {sectors.length === 0 ? "暂缺可核对的板块竞价记录" : "未找到匹配的板块方向"}
           </div>
         ) : (
           visibleSectors.map((sec, idx) => {
@@ -135,7 +135,7 @@ export function AuctionSectorBoard({
                 key={sec.theme_code}
                 type="button"
                 onClick={() => onSelectSector(isSelected ? null : sec.theme_code)}
-                className={`w-full border-b border-hairline/60 border-l-2 px-2.5 py-2 text-left transition-colors ${
+                className={`my-0.5 w-full rounded-lg border-l-2 px-2.5 py-2 text-left transition-colors ${
                   isSelected
                     ? "border-l-optic bg-optic/10"
                     : "border-l-transparent hover:bg-subtle/60"
@@ -196,8 +196,8 @@ export function AuctionSectorBoard({
                           prem >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
                         }`}
                       >
-                        溢{prem >= 0 ? "+" : ""}
-                        {prem.toFixed(2)}%
+                        差{prem >= 0 ? "+" : ""}
+                        {prem.toFixed(2)} 点
                       </span>
                     )}
                     {candCnt > 0 && (

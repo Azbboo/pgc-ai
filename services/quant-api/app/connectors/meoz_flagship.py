@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, MeoZForbiddenError, get_meoz_adapter
 from app.infra.redis_client import get_redis_runtime
+from app.utils.auction_observations import session_symbol, value_of
 from app.utils.math_safe import safe_div, safe_float
 
 logger = logging.getLogger("pgc_ai.meoz_flagship")
@@ -261,7 +262,7 @@ def fetch_auction_tick_evolution(
     sym = symbol.strip().upper()
     code6 = sym.split(".")[0]
     td = _compact_td(trade_date)
-    cache_key = f"pgc:meoz:aucdetail:v2:{sym}:{td}"
+    cache_key = f"pgc:meoz:aucdetail:v3:{sym}:{td}"
     rt = get_redis_runtime(cfg)
     cached = rt.get_json(cache_key)
     if isinstance(cached, list):
@@ -275,18 +276,27 @@ def fetch_auction_tick_evolution(
     )
     ticks: list[dict[str, Any]] = []
     if ok and rows:
-        for r in rows[:150]:
+        for r in rows:
+            if session_symbol(r,_iso_td(trade_date))!=sym:
+                continue
             t_str = str(r.get("time") or r.get("trade_time") or "")[-8:]
-            if not t_str:
+            if not "09:15:00"<=t_str<="09:25:00":
+                continue
+            try:
+                datetime.strptime(t_str,"%H:%M:%S")
+            except ValueError:
                 continue
             price_val = round(safe_float(r.get("m_price") or r.get("price") or r.get("match_price"), 0.0), 3)
-            pct_val = round(safe_float(r.get("auc_pct_chg") or r.get("pct_chg"), 0.0), 2)
+            pct=value_of(r.get("auc_pct_chg",r.get("pct_chg")))
+            if pct is None or price_val<=0:
+                continue
+            pct_val=round(pct,2)
             vol_val = int(safe_float(r.get("auc_vol") or r.get("vol") or r.get("volume") or r.get("match_vol"), 0))
             amt_val = round(safe_float(r.get("auc_amt") or r.get("amount"), 0.0), 1)
             um_vol = int(safe_float(r.get("um_vol") or r.get("unmatched_vol") or r.get("bid_vol") or 0, 0))
             um_side = str(r.get("um_side") or "").strip().lower()
             if um_side not in ("b", "s"):
-                um_side = "b" if um_vol > 0 else ""
+                um_side = ""
             ticks.append(
                 {
                     "time": t_str,
@@ -301,6 +311,7 @@ def fetch_auction_tick_evolution(
                 }
             )
     if ticks:
+        ticks=sorted(ticks,key=lambda r:r["time"])[-610:]
         rt.set_json(cache_key, ticks, ttl_seconds=15.0 if _is_cn_intraday() else 12 * 3600.0)
     return ticks
 

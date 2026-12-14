@@ -16,7 +16,12 @@ from tests._us_test_helpers import seed_test_ashare_daily_history
 
 
 @pytest.fixture()
-def v4_client(tmp_path):
+def v4_client(public_workspace, tmp_path, monkeypatch):
+    from datetime import datetime
+
+    from app.domains.market import sessions
+
+    monkeypatch.setattr(sessions, "now_cn", lambda: datetime(2026, 11, 25, 16, tzinfo=sessions.CN))
     db = DuckDBClient(tmp_path / "v4_test.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
@@ -174,6 +179,7 @@ def test_v4_multi_range_kline_index_history_and_theme_radar(v4_client) -> None:
     td = client.get("/api/v1/theme-radar/THM_SEMI/detail")
     assert td.status_code == 200
     tdd = td.json()
+    assert tdd["trade_date"] == "2026-11-25"
     assert any(c["symbol"] == "688256.SH" for c in tdd["constituents"])
 
     # Daily review summary bundle for redesigned post-market review workstation

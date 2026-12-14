@@ -17,6 +17,7 @@ from app.engines.strategy_arena.models import (
     _compute_symbol_rolling_stats,
     _make_trade_levels,
 )
+from app.engines.strategy_arena.observed import main_flow
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
 
 _DEFENSIVE_SUPER_SECTORS = frozenset({"SUPER_CONSUMER", "SUPER_DIVIDEND", "SUPER_PHARMA", "SUPER_CYCLICAL"})
@@ -135,6 +136,10 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
 
     med_pct = _market_median_pct(ctx.day_bars)
     bm_20d = _benchmark_ret_pct(bundle, date_idx, 20, 0.0)
+    benchmark_available = date_idx >= 20 and all(
+        safe_float((bundle.benchmark_by_date.get(d, {}).get("000300.SH") or {}).get("close")) > 0
+        for d in (td, bundle.dates[date_idx - 20])
+    )
     val_today = bundle.valuation_by_date.get(td) or {}
     cf_today = bundle.capital_flow_by_date.get(td) or {}
     picks: list[dict[str, Any]] = []
@@ -191,7 +196,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
             continue
 
         cf = cf_today.get(sym) or {}
-        mf_net = safe_float(cf.get("main_net_yi"), 0.0)
+        mf_net = main_flow(cf, amt) or 0.0
         etf_5d = safe_float(sec_row.get("etf_net_5d_yi"), _etf_inflow_for_super(bundle, date_idx, super_code))
 
         score = 60.0
@@ -213,6 +218,11 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
         grade = "S" if score >= 82 else ("A" if score >= 70 else "B")
         sweet = (1.3 <= vm <= 2.6) and (rs_20d >= 4.0) and (sec_stage in ("EMERGING", "FERMENTING"))
         stage_cn = "潜伏起势" if sec_stage == "EMERGING" else ("主线发酵" if sec_stage == "FERMENTING" else "板块走强")
+        depth = int(st["bar_depth"])
+        leading = f"{sec_name}·{stage_cn}（共振 {sec_score:.0f} 分）" if sec_row else "板块待核，当日跑赢市场中位数"
+        gain = f"20 日超额 {rs_20d:+.1f}%" if benchmark_available and depth >= 21 else (
+            f"近 {min(20, depth - 1)} 日涨跌 {ret_20d:+.1f}% · 缺完整对照"
+        )
 
         picks.append(
             {
@@ -229,8 +239,9 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
                 "emotion_temp": ctx.temp,
                 "sector_zt_count": ctx.ind_zt_map.get(ind, 0),
                 "strategy_track": "TREND_ROTATION",
-                "signal_tag": f"{sec_name}·{stage_cn} | 20日超额{rs_20d:+.1f}%",
-                "reason_brief": f"所属「{sec_name}」处于{stage_cn}（共振 {sec_score:.0f} 分），股价站稳20/60日均线，20日超额 +{rs_20d:.1f}%，量比 {vm:.2f} 倍温和放量启动。",
+                "signal_tag": f"{sec_name} · {stage_cn}" if sec_row else "量价走强 · 板块待核",
+                "reason_brief": f"{leading}。{gain}，量比 {vm:.2f} 倍。",
+                "insufficient_history": depth < 21 or not benchmark_available,
                 "quadrant": {"x": vm, "y": rs_20d, "size": round(amt, 2), "sweet": sweet},
                 "factors": {
                     "sector_name": sec_name,
@@ -238,7 +249,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
                     "resonance_score": round(sec_score, 1),
                     "rs_20d_pct": rs_20d,
                     "vol_mult": vm,
-                    "main_net_yi": round(mf_net, 2),
+                    "main_net_yi": main_flow(cf, amt),
                     "etf_net_5d_yi": round(etf_5d, 2),
                 },
                 "levels": _make_trend_levels(c, ma10, ma20),
@@ -307,7 +318,7 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
                 continue
 
         cf = cf_today.get(sym) or {}
-        mf_net = safe_float(cf.get("main_net_yi"), 0.0)
+        mf_net = main_flow(cf, amt) or 0.0
         nb_net = safe_float(cf.get("northbound_net_yi"), 0.0)
         fr = bundle.fundamental_risk_by_sym.get(sym) or {}
         holder_chg = fr.get("holder_num_chg_pct")
@@ -353,7 +364,7 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
                     "close_pos_pct": round(close_pos * 100.0, 1),
                     "dist_high60_pct": dist_high_pct,
                     "vol_mult": vm,
-                    "main_net_yi": round(mf_net, 2),
+                    "main_net_yi": main_flow(cf, amt),
                     "northbound_net_yi": round(nb_net, 2),
                 },
                 "levels": _make_trend_levels(c, ma10, ma20),

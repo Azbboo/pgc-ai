@@ -1,5 +1,6 @@
 "use client";
 
+import { MarketSubnav } from "@/components/theme/MarketSubnav";
 import dynamic from "next/dynamic";
 import { Suspense } from "react";
 
@@ -17,7 +18,10 @@ const AtlasWorkspace = dynamic(
 
 export default function AtlasRoutePage() {
   return (
-    <Suspense
+    <div className="flex h-full min-h-0 flex-col">
+      <MarketSubnav />
+      <div className="min-h-0 flex-1">
+        <Suspense
       fallback={
         <div className="flex h-full min-h-[280px] items-center justify-center text-xs text-ink2">
           正在载入产业全景大屏...
@@ -26,5 +30,7 @@ export default function AtlasRoutePage() {
     >
       <AtlasWorkspace />
     </Suspense>
+      </div>
+    </div>
   );
 }

@@ -146,7 +146,7 @@ def evaluate_crowding_and_resonance(
     rank_change: int = 0,
     pct_chg: float = 0.0,
     boards: int = 0,
-    vol_mult: float = 1.0,
+    vol_mult: float | None = None,
     clip_bull_cnt: int = 0,
     lhb_profile: str = "",
     anomaly_risk: str = "SAFE",
@@ -155,7 +155,7 @@ def evaluate_crowding_and_resonance(
     """Evaluate popularity crowding vs early low-position resonance (anti-nuclear-button engine)."""
     rk = rank_num if (rank_num is not None and rank_num > 0) else 999
     pct = safe_float(pct_chg, 0.0)
-    vm = safe_float(vol_mult, 1.0)
+    vm = safe_float(vol_mult, 0.0)
 
     # Compute 0~100 crowding heat score
     score = 20
@@ -197,7 +197,7 @@ def evaluate_crowding_and_resonance(
         if boards >= 3:
             reasons.append(f"已处 {boards} 板高位")
         if clip_bull_cnt >= 2:
-            reasons.append(f"社区 {clip_bull_cnt} 篇复盘一致看多")
+            reasons.append(f"你的摘录中有 {clip_bull_cnt} 篇看多")
         if is_retail_lhb:
             reasons.append(f"龙虎榜现「{lhb_profile}」")
         if anomaly_risk == "DANGER":
@@ -221,6 +221,7 @@ def evaluate_crowding_and_resonance(
         and not is_retail_lhb
         and anomaly_risk != "DANGER"
     ):
+        volume_text = f"量比 {vm:.2f} 倍" if vm > 0 else "量比待补"
         jump_txt = f"排名飙升 {rank_change} 位" if rank_change >= 8 else f"人气位列第 {rk} 名"
         lhb_txt = f"，叠加龙虎榜「{lhb_profile}」" if lhb_profile and "多空" not in lhb_profile else ""
         return CrowdingVerdict(
@@ -228,7 +229,7 @@ def evaluate_crowding_and_resonance(
             signal_label="低位人气启动",
             crowd_score=score,
             tone="up",
-            verdict_text=f"{jump_txt}且处于启动/低位换手阶段（量比 {vm:.2f} 倍）{lhb_txt}，资金关注度初起，优先盯分歧回踩低吸点。",
+            verdict_text=f"{jump_txt}且处于启动/低位换手阶段（{volume_text}）{lhb_txt}，资金关注度初起，优先盯分歧回踩低吸点。",
         )
 
     # 3. Active divergence watch
@@ -255,7 +256,7 @@ def evaluate_clip_mention(
     stance: str,
     pct_chg: float,
     boards: int,
-    vol_mult: float,
+    vol_mult: float | None,
     crowding: CrowdingVerdict,
     lhb_profile: str,
     anomaly_risk: str,
@@ -286,7 +287,7 @@ def evaluate_clip_mention(
             f"舆情与盘面良性共振（{crowding.signal_label}，{lhb_profile or '量价健康'}），建议等分歧回踩 5 日线/分时均价线低吸。",
         )
 
-    if st == "PULLBACK" and -5.0 <= pct_chg <= 4.0 and vol_mult <= 1.5:
+    if st == "PULLBACK" and -5.0 <= pct_chg <= 4.0 and vol_mult is not None and 0 < vol_mult <= 1.5:
         return (
             "共振关注",
             f"贴合缩量回踩低吸逻辑（现涨 {pct_chg:+.2f}%，量比 {vol_mult:.2f}倍），盯紧 5 日/10 日线支撑与止损纪律。",
@@ -294,5 +295,5 @@ def evaluate_clip_mention(
 
     return (
         "分歧观察",
-        f"盘面现涨 {pct_chg:+.2f}%（{boards}板，量比 {vol_mult:.2f}倍），{crowding.signal_label}；建议结合次日竞价承接再定去留。",
+        f"当日涨跌 {pct_chg:+.2f}%（{boards}板），{crowding.signal_label}；建议结合次日竞价承接再定去留。",
     )

@@ -1,0 +1,95 @@
+.pulse {
+  display: grid;
+  grid-template-columns: minmax(435px,.87fr) minmax(0,1.13fr);
+  gap: var(--desk-gap);
+  font-size: 12px;
+}
+.digest, .series {
+  min-width: 0;
+  padding: clamp(14px,1.55vw,21px);
+  border-radius: calc(var(--desk-round) + 2px);
+  background: var(--bg-panel);
+  box-shadow: var(--panel-shadow);
+}
+.digest {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 15px;
+  background: radial-gradient(ellipse at 2% -15%, rgb(var(--control-rgb) / .13), transparent 62%), var(--bg-panel);
+}
+.heading, .rises, .balance, .seriesHead, .seriesHead [role="group"], .chartKey, .chartKey span, .detail summary, .detail summary span {
+  display: flex;
+  align-items: center;
+}
+.heading, .chartKey, .detail summary { flex-wrap: wrap; gap: 6px 12px; }
+.heading h2, .heading strong { font-size: 23px; font-weight: 630; line-height: 1.2; }
+.heading strong { color: var(--optic); margin-left: -5px; }
+.heading span { color: var(--ink-2); }
+.heading em { margin-left: auto; color: var(--gold); font-style: normal; }
+.rises { justify-content: space-between; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.rises b { font-size: 17px; margin-left: 3px; font-weight: 580; }
+.rises span:nth-child(2) b { font-size: 13px; }
+.balance {
+  gap: 3px;
+  overflow: hidden;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 99px;
+  opacity: .88;
+}
+.balance i { display:block; height: 100%; transform: skewX(-20deg); min-width: 1px; }
+.stats { display: grid; grid-template-columns: 1fr .95fr 1.15fr; gap: 5px; color: var(--ink-2); }
+.stats dd { font-size: clamp(15px,1.4vw,19px); color: var(--ink-1); font-weight: 590; margin-block: 2px; }
+.stats small, .detail { font-size: 11px; color: var(--ink-2); }
+.stats b, .detail b, .chartKey b { font-weight: 500; }
+.clue { padding: 8px 10px; background: rgb(var(--control-rgb)/.075); border-radius: 9px; line-height: 1.75; }
+.clue svg { display: inline; margin: 0 5px 1px 0; color: rgb(var(--control-rgb)); }
+.detail summary { list-style: none; cursor: pointer; }
+.detail summary::-webkit-details-marker { display: none; }
+.detail summary span { gap: 4px; }
+.detail summary span:last-child { margin-left: auto; color: rgb(var(--control-rgb)); }
+.detail[open] summary svg { transform: rotate(180deg); }
+.detail p { margin-top: 7px; line-height: 1.65; }
+.series { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+.seriesHead { justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+.seriesHead [role="group"] { gap: 2px; }
+.seriesHead button { min-height: 30px; border-radius: 8px; padding: 4px 10px; color: var(--ink-2); }
+.seriesHead button:hover { background: var(--bg-subtle); }
+.seriesHead button[aria-pressed=true] { background: rgb(var(--control-rgb) / .13); color: rgb(var(--control-rgb)); }
+.dates { display: flex; align-items: center; position: relative; height: 30px; padding-inline: 5px; border-radius: 7px; color: var(--ink-2); }
+.dates::after { content:""; margin: 0 2px 3px 6px; border: solid currentColor; border-width: 0 1px 1px 0; width: 6px; height: 6px; transform: rotate(45deg); }
+.dates:hover { color: var(--ink-1); }
+.dates:focus-within { outline: 2px solid rgb(var(--control-rgb)); }
+.dates select { position: absolute; inset: 0; width: 100%; cursor: pointer; opacity: 0; }
+.graph { position: relative; flex: 1; min-height: 185px; min-width: 0; }
+.graph canvas { position: absolute; inset: 0; cursor: pointer; }
+.chartKey { font-size: 11px; color: var(--ink-2); padding-inline: 4px; }
+.chartKey span { gap: 5px; }
+.chartKey span:last-child { margin-left: auto; }
+.chartKey i { display: inline-block; width: 8px; height: 8px; border-radius: 3px; }
+.chartKey i.line { width: 14px; height: 3px; background: var(--optic); }
+@media(max-width: 979px) {
+  .pulse { grid-template-columns: minmax(0,1fr); }
+  .digest { gap: 12px; }
+}
+@media(max-width: 640px) {
+  .digest { padding: 14px; }
+  .series { padding: 10px; gap: 8px; }
+  .graph { min-height: 163px; }
+  .chartKey { gap: 4px 9px; font-size: 10px; }
+  .heading { gap: 5px 9px; }
+  .heading h2, .heading strong { font-size: 19px; }
+  .heading em { margin-left: 0; font-size: 11px; }
+  .rises b { font-size: 15px; }
+  .stats dt, .stats small { font-size: 11px; }
+  .stats small b { white-space: nowrap; }
+  .seriesHead button { min-height: 34px; padding-inline: 8px; }
+  .detail summary { gap: 4px 9px; }
+}
+@media(max-width: 385px) {
+  .seriesHead button { padding-inline: 6px; }
+  .detail summary { font-size: 10px; }
+  .heading em { flex-basis: 100%; }
+  .digest { padding: 12px; }
+}

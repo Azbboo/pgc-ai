@@ -1,7 +1,8 @@
 "use client";
 
+import { reviewMetric } from "@/lib/reviewMetric";
 import { useMemo, useRef, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import {
   Download,
   Filter,
@@ -259,7 +260,7 @@ export function HotmoneyFlowMapPanel({
             <div className="flex items-center justify-between border-b border-hairline bg-panel px-4 py-2.5">
               <Dialog.Title className="flex items-center gap-2 text-sm font-bold text-ink1">
                 <Network className="h-4 w-4 text-optic" />
-                游资动向一张图 · {data.trade_date}（{emotionHeader.stage_label} {emotionHeader.temperature}°）
+                游资动向一张图 · {data.trade_date}（{emotionHeader.stage_label} {reviewMetric(emotionHeader.temperature, 0, "°")}）
               </Dialog.Title>
               <div className="flex items-center gap-2">
                 <button

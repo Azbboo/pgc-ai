@@ -59,16 +59,16 @@ export function FirstBoardLiveStrip({
             <span>
               炸板 <b className="text-down">{liveStatus.first_board_broken_cnt}</b>
               （炸板率{" "}
-              <b className={liveStatus.first_board_break_rate >= 30 ? "text-down" : "text-ink1"}>
-                {liveStatus.first_board_break_rate.toFixed(1)}%
+              <b className={(liveStatus.first_board_break_rate ?? 0) >= 30 ? "text-down" : "text-ink1"}>
+                {liveStatus.first_board_break_rate != null ? liveStatus.first_board_break_rate.toFixed(1) + "%" : "—"}
               </b>
               ）
             </span>
             <span>·</span>
             <span>
               全市场炸板率{" "}
-              <b className={liveStatus.market_break_rate >= 35 ? "text-down" : "text-ink1"}>
-                {liveStatus.market_break_rate.toFixed(1)}%
+              <b className={(liveStatus.market_break_rate ?? 0) >= 35 ? "text-down" : "text-ink1"}>
+                {liveStatus.market_break_rate != null ? liveStatus.market_break_rate.toFixed(1) + "%" : "—"}
               </b>
             </span>
           </span>
@@ -94,6 +94,7 @@ export function FirstBoardLiveStrip({
                 key={b.symbol}
                 type="button"
                 title={b.risk_note}
+                data-preview-symbol={b.symbol} data-stock-name={b.name}
                 onClick={() => onSelectStock(b.symbol)}
                 className="font-mono-num inline-flex items-center gap-1 rounded border border-down/35 bg-panel px-1.5 py-0.5 text-[10px] text-ink1 transition-colors hover:border-down hover:bg-down/15"
               >

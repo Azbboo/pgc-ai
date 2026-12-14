@@ -22,7 +22,9 @@ from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
 from app.storage.seed_loader import seed_database_if_empty
 
 
-def _make_bars(closes: list[float], bench_pcts: list[float] | None = None, start_iso: str = "2026-10-12") -> list[dict]:
+def _make_bars(
+    closes: list[float], bench_pcts: list[float] | None = None, start_iso: str = "2026-10-12"
+) -> list[dict]:
     cur = date.fromisoformat(start_iso)
     bars: list[dict] = []
     idx = 0
@@ -96,8 +98,12 @@ def test_exact_vs_simple_mode_and_assumed_index() -> None:
     bars = _make_bars(closes, bench_pcts=bench)
 
     res_simple = compute_safety_space(symbol="000536.SZ", name="华映科技", history_bars=bars, mode="SIMPLE")
-    res_exact_flat = compute_safety_space(symbol="000536.SZ", name="华映科技", history_bars=bars, mode="EXACT", assumed_index_pct=0.0)
-    res_exact_bull = compute_safety_space(symbol="000536.SZ", name="华映科技", history_bars=bars, mode="EXACT", assumed_index_pct=1.0)
+    res_exact_flat = compute_safety_space(
+        symbol="000536.SZ", name="华映科技", history_bars=bars, mode="EXACT", assumed_index_pct=0.0
+    )
+    res_exact_bull = compute_safety_space(
+        symbol="000536.SZ", name="华映科技", history_bars=bars, mode="EXACT", assumed_index_pct=1.0
+    )
 
     assert res_exact_flat["dev_10d_pct"] < res_simple["dev_10d_pct"]
     assert res_exact_bull["cum_10d_pct"] >= res_exact_flat["cum_10d_pct"]
@@ -149,15 +155,15 @@ def test_empty_and_zero_defensive_boundaries() -> None:
 
 
 @pytest.fixture()
-def safety_client(tmp_path):
+def safety_client(public_workspace, tmp_path):
     db = DuckDBClient(tmp_path / "safety_test.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
 
-    # Seed 25 days of deterministic quotes into screener_daily_snapshot + limit_pool_history
-    cur = date(2026, 11, 1)
+    # Seed 31 days of deterministic quotes into screener_daily_snapshot + limit_pool_history
+    cur = date(2026, 10, 23)
     td_list: list[str] = []
-    while len(td_list) < 25:
+    while len(td_list) < 31:
         if cur.weekday() < 5:
             td_list.append(cur.isoformat())
         cur += timedelta(days=1)
@@ -248,3 +254,38 @@ def test_safety_space_routes_and_dossier_enrichment(safety_client) -> None:
     assert anom["dev_10d_pct"] > 0.0
     assert anom["t1_safe_cap_price"] > 0.0
     assert len(anom["mini_days"]) == 5
+
+
+def test_snapshot_and_index_require_exact_sessions_and_correct_independent_mode(safety_client):
+    client, db, td = safety_client
+    path = "/api/v1/echelon/safety-space"
+    symbol = "000034.SZ"
+
+    def load(day=td, mode="EXACT", pool="limit_10"):
+        return client.get(path, params={"trade_date": day, "mode": mode, "pool": pool}).json()
+
+    assert load("2025-01-02")["rows"] == []
+    assert load("2027-01-04")["trade_date"] == ""
+    assert load()["rows"][0]["as_of_date"] == td
+    assert load(pool="hot_10d")["rows"][0]["symbol"] == symbol
+    db.execute("DELETE FROM market_pulse_daily WHERE trade_date='2026-11-13'")
+    data = load()
+    assert data["missing"]["index"] == [symbol]
+    assert not data["rows"] and data["summary"]["avg_cum_10d_pct"] is None
+    assert load(mode="SIMPLE")["rows"][0]["symbol"] == symbol
+    assert client.post(path + "/simulate", json={"symbol": symbol, "trade_date": td}).status_code == 422
+    db.execute("DELETE FROM screener_daily_snapshot WHERE trade_date='2026-11-30' AND symbol=?", [symbol])
+    data = load(mode="SIMPLE")
+    assert data["missing"]["history"] == [symbol] and not data["rows"]
+    db.execute("UPDATE limit_pool_history SET is_break=TRUE WHERE symbol=?", [symbol])
+    assert load(mode="SIMPLE")["missing"]["history"] == []
+
+
+def test_unpublished_schedule_has_no_invented_calendar_dates():
+    from app.engines.cn_schedule import simulation_dates
+
+    upcoming = simulation_dates("2026-12-30")
+    assert upcoming[0]["iso"] == "2026-12-31"
+    assert len(upcoming) == 10 and upcoming[-1]["label"] == "T+10"
+    assert all(not r["iso"] and r["mmdd"] == "待定" for r in upcoming[1:])
+    assert next_cn_trading_dates("2026-12-31") == []

@@ -31,7 +31,7 @@ from tests._us_test_helpers import seed_test_us_symbol
 
 
 @pytest.fixture()
-def m3_ws_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def m3_ws_client(public_workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("DUCKDB_PATH", str(tmp_path / "cn_ws.duckdb"))
     monkeypatch.setenv("US_DUCKDB_PATH", str(tmp_path / "us_ws.duckdb"))
     monkeypatch.setenv("US_PARQUET_DIR", str(tmp_path / "us_parquet"))
@@ -59,7 +59,7 @@ def _register(client: TestClient, name: str) -> dict[str, Any]:
     return r.json()
 
 
-def test_ws_us_options_guest_invalid_jwt_alert_isolation_and_cleanup(m3_ws_client: TestClient) -> None:
+def test_ws_us_options_guest_invalid_jwt_alert_isolation_and_cleanup(public_workspace, m3_ws_client: TestClient) -> None:
     user_a = _register(m3_ws_client, "ws_user_a")
     user_b = _register(m3_ws_client, "ws_user_b")
     rt = get_redis_runtime()
@@ -191,8 +191,13 @@ def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -
     ).json()
     rid = created["rule_id"]
 
-    first = evaluate_us_monitor_rules(quotes={occ: {"price": 6.0, "iv": 0.5}}, structures={})
-    second = evaluate_us_monitor_rules(quotes={occ: {"price": 6.5, "iv": 0.5}}, structures={})
+    base=datetime(2026,12,1,10,5,tzinfo=ZoneInfo("America/New_York"))
+    get_db().execute("UPDATE monitor_rules SET created_at=? WHERE rule_id=?", [datetime(2026,12,1,14),rid])
+    assert not evaluate_us_monitor_rules(quotes={occ:{"price":6.0}},at=base)
+    point={"source_mode":"advanced_live","is_delayed":False,"delay_minutes":0,"price":6.0,"iv":0.5,"timestamp_et":base.isoformat()}
+    first=evaluate_us_monitor_rules(quotes={occ:point},at=base)
+    later=base+timedelta(seconds=1)
+    second=evaluate_us_monitor_rules(quotes={occ:{**point,"price":6.5,"timestamp_et":later.isoformat()}},at=later)
     assert any(a["rule_id"] == rid for a in first)
     assert all(a["rule_id"] != rid for a in second)
 
@@ -202,20 +207,26 @@ def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -
     db.execute("UPDATE monitor_rules SET last_triggered_at = NULL WHERE rule_id = ?", [rid])
 
     class _StubAdapter(USMarketAdapter):
+        live=False
         def get_underlying_quote(self, symbol: str) -> UsQuoteSnapshot:
+            if self.live:
+                return UsQuoteSnapshot(symbol=symbol,price=145,source_mode="advanced_live",is_delayed=False,delay_minutes=0,timestamp_et=open_dt.isoformat())
             return UsQuoteSnapshot(symbol=symbol, price=145.0, is_delayed=True, delay_minutes=15)
 
         def get_underlying_bars(self, symbol: str, period: str = "day", limit: int = 120) -> list[UsBar]:
             return []
 
         def get_option_expirations(self, underlying: str) -> list[UsExpirationMeta]:
-            return [UsExpirationMeta(expiration="2026-12-18", dte=17, is_monthly=True, contract_count=1)]
+            return [UsExpirationMeta(expiration=f"2026-12-{day:02d}",dte=day-1,contract_count=1) for day in [4,11,18]]
 
         def get_option_chain(self, underlying: str, expiration: str) -> UsOptionChainSnapshot:
             return UsOptionChainSnapshot(
                 underlying=underlying,
                 expiration=expiration,
                 spot_price=145.0,
+                source_mode="advanced_live" if self.live else "starter_delayed",
+                is_delayed=not self.live,delay_minutes=0 if self.live else 15,
+                as_of=open_dt.isoformat() if self.live else "",
                 calls=[
                     UsOptionContract(
                         occ_symbol=occ,
@@ -224,7 +235,8 @@ def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -
                         contract_type="call",
                         strike=150.0,
                         mid=5.5,
-                        last=5.5,
+                        last=5.5,traded_at=open_dt.isoformat() if self.live else "",
+                        is_delayed=not self.live,delay_minutes=0 if self.live else 15,
                         volume=1600,
                         open_interest=500,
                         implied_volatility=0.45,
@@ -246,6 +258,9 @@ def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -
     res_closed = run_us_once(db, None, cfg, WorkerSettings(), adapter=_StubAdapter(), redis_runtime=rt, hooks=hooks, now_utc=closed_dt)
     assert res_closed["rules_triggered"] == 0
 
+    delayed=run_us_once(db,None,cfg,WorkerSettings(),adapter=_StubAdapter(),redis_runtime=rt,hooks=hooks,now_utc=open_dt)
+    assert delayed["rules_triggered"]==0
+    _StubAdapter.live=True
     res_open = run_us_once(db, None, cfg, WorkerSettings(), adapter=_StubAdapter(), redis_runtime=rt, hooks=hooks, now_utc=open_dt)
     assert res_open["rules_triggered"] == 1
 

@@ -1,6 +1,6 @@
 "use client";
 
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -12,6 +12,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { AlertInbox } from "@/components/alerts/AlertInbox";
+import { useAlertSummary } from "@/components/alerts/memberAlerts";
+import tray from "@/components/alerts/Tray.module.css";
+import { useTrackingCount } from "@/hooks/useTrackingAlerts";
 import { useIntelFollows } from "@/hooks/useIntelFollows";
 import { accountApi } from "@/lib/accountApi";
 import {
@@ -22,7 +26,7 @@ import {
 
 export function UnifiedNotificationDrawer() {
   const open = useTerminalStore((s) => s.notificationDrawerOpen);
-  const tab = useTerminalStore((s) => s.notificationDrawerTab);
+  const requestedTab = useTerminalStore(s => s.notificationDrawerTab);
   const setTab = useTerminalStore((s) => s.setNotificationDrawerTab);
   const close = useTerminalStore((s) => s.closeNotificationDrawer);
   const marketMode = useTerminalStore((s) => s.marketMode);
@@ -40,9 +44,16 @@ export function UnifiedNotificationDrawer() {
   const clearRuleAlerts = useRealtimeTickStore((s) => s.clearRuleAlerts);
   const clearUsRuleAlerts = useRealtimeTickStore((s) => s.clearUsRuleAlerts);
 
+  const updates = useTrackingCount();
   const queryClient = useQueryClient();
   const isUs = marketMode === "US";
+  const tab = isUs && requestedTab === "follows" ? "alerts" : requestedTab;
   const activeAlerts = isUs ? usRuleAlerts : ruleAlerts;
+  const privacy = useTerminalStore(s=>s.privacyMode || s.hideResearch || s.hideSymbols);
+  const hideFollows=useTerminalStore(s=>s.hideResearch || s.hideSymbols);
+  const saved = !!authUser && !!accessToken && authUser.user_id !== "user-demo-trader";
+  const personal = useAlertSummary(isUs ? "US" : "CN_A");
+  const count = privacy ? 0 : (saved ? (personal.data?.unread ?? activeAlerts.length) : activeAlerts.length) + (isUs ? 0 : updates);
 
   const {
     events: followEvents,
@@ -73,44 +84,75 @@ export function UnifiedNotificationDrawer() {
     <Dialog.Root open={open} onOpenChange={(next) => !next && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px]" />
-        <Dialog.Content className="glass-surface fixed inset-y-0 right-0 z-50 flex w-[400px] max-w-[94vw] flex-col border-l border-line-strong text-ink1 shadow-2xl outline-none">
-          <div className="flex items-center justify-between border-b border-hairline px-4 py-3">
+        <Dialog.Content aria-describedby={undefined} className={tray.tray+" glass-surface fixed z-50 flex flex-col text-ink1 outline-none"}>
+          <div className={tray.header}>
             <div className="flex items-center gap-2">
               <Bell className="h-4 w-4 text-optic" />
               <Dialog.Title className="text-sm font-bold text-ink1">消息中心</Dialog.Title>
+              <span className={tray.short+" rounded-full bg-subtle px-2 py-0.5 text-xs text-ink2"}>{isUs?"美股":"A股"}</span>
             </div>
+            {tab === "alerts" && !privacy && <>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  if (isUs) {
+                    setActiveView("us_options");
+                    setUsRightTab("rules");
+                    const desk=useTerminalStore.getState();
+                    desk.prefillUsRuleSymbol(desk.usSelectedSymbol);
+                  } else {
+                    openFullWatch(undefined, { rightTab: "rules" });
+                  }
+                }}
+                className={tray.manage}
+              >
+                管理规则
+              </button>
+              {!saved && activeAlerts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => (isUs ? clearUsRuleAlerts() : clearRuleAlerts())}
+                  className="inline-flex items-center gap-0.5 text-ink2 hover:text-statusDanger"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  清空
+                </button>
+              )}
+            </>}
             <Dialog.Close asChild>
               <button
                 type="button"
                 aria-label="关闭消息中心"
-                className="rounded-md p-1 text-ink2 transition-colors hover:bg-subtle hover:text-ink1"
+                className={tab !== "alerts" || privacy ? "ml-auto" : undefined}
               >
                 <X className="h-4 w-4" />
               </button>
             </Dialog.Close>
           </div>
 
-          <div className="grid grid-cols-3 gap-1 border-b border-hairline bg-rail/60 p-1.5 text-xs">
+          <div className={"mx-3 grid gap-1 rounded-2xl bg-rail/60 p-1 text-xs "+(isUs ? "grid-cols-2" : "grid-cols-3")}>
             {[
-              { key: "alerts" as const, label: "盯盘提醒", count: activeAlerts.length, Icon: Bell },
+              { key: "alerts" as const, label: "盯盘提醒", count, Icon: Bell },
               { key: "follows" as const, label: "关注动态", count: followUnread, Icon: Radar },
               { key: "announcements" as const, label: "平台公告", count: annUnread, Icon: Megaphone },
-            ].map((item) => {
+            ].filter(item => !isUs || item.key !== "follows").map((item) => {
               const active = tab === item.key;
               return (
                 <button
                   key={item.key}
                   type="button"
                   onClick={() => setTab(item.key)}
-                  className={`flex items-center justify-center gap-1 rounded-md px-2 py-1.5 font-semibold transition-colors ${
+                  aria-pressed={active}
+                  className={`flex min-h-8 items-center justify-center gap-1 rounded-xl px-1 font-semibold transition-colors ${
                     active ? "bg-panel text-optic shadow-sm" : "text-ink2 hover:text-ink1"
                   }`}
                 >
-                  <item.Icon className="h-3.5 w-3.5 shrink-0" />
+                  <item.Icon className="h-3.5 w-3.5 shrink-0 max-[400px]:hidden" />
                   <span>{item.label}</span>
                   {item.count > 0 && (
                     <span className="font-mono-num rounded-full bg-statusDanger px-1.5 text-[10px] font-bold text-white">
-                      {item.count}
+                      {item.count>99?"99+":item.count}
                     </span>
                   )}
                 </button>
@@ -118,45 +160,15 @@ export function UnifiedNotificationDrawer() {
             })}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3.5">
-            {tab === "alerts" && (
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+            {tab === "alerts" && privacy && <p className="rounded-xl bg-subtle p-4 text-xs text-ink2">当前隐私偏好已隐藏个人提醒。</p>}
+            {tab === "alerts" && !privacy && (
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-[11px] text-ink2">
-                  <span>{isUs ? "美股期权盯盘告警" : "A股实时到价/量比提醒"}</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        close();
-                        if (isUs) {
-                          setActiveView("us_options");
-                          setUsRightTab("rules");
-                        } else {
-                          openFullWatch(undefined, { rightTab: "rules" });
-                        }
-                      }}
-                      className="text-optic hover:underline"
-                    >
-                      管理规则
-                    </button>
-                    {activeAlerts.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => (isUs ? clearUsRuleAlerts() : clearRuleAlerts())}
-                        className="inline-flex items-center gap-0.5 text-ink2 hover:text-statusDanger"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        清空
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {activeAlerts.length === 0 ? (
+                {saved ? <AlertInbox key={marketMode+authUser?.user_id} market={isUs?"US":"CN_A"}/> : activeAlerts.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-hairline bg-subtle/35 p-6 text-center text-xs text-ink2">
                     <p className="font-medium text-ink1">暂无触发中的盯盘告警</p>
                     <p className="mt-1 text-[11px]">
-                      在看盘右栏「盯盘规则」配置到价、止损或放量条件后，触发瞬间会第一时间推送到这里。
+                      在看盘右栏「盯盘规则」配置到价、止损或放量条件后，收到有效行情并触发后会显示在这里。
                     </p>
                   </div>
                 ) : (
@@ -192,7 +204,8 @@ export function UnifiedNotificationDrawer() {
               </div>
             )}
 
-            {tab === "follows" && (
+            {tab==="follows" && hideFollows && <p className="p-4 text-xs text-ink2">当前隐私偏好已隐藏关注动态。</p>}
+            {tab === "follows" && !hideFollows && (
               <div className="space-y-2.5">
                 {!authUser ? (
                   <div className="rounded-xl border border-dashed border-hairline bg-subtle/35 p-6 text-center text-xs text-ink2">

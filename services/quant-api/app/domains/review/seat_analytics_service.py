@@ -12,6 +12,7 @@ from app.domains.review.seat_history_sync import (
     repair_and_retag_local_lhb_seats,
 )
 from app.domains.review.seat_registry import (
+    DEFAULT_NEWGEN_SEAT_ALIASES,
     ensure_seed_seat_aliases,
     list_seat_aliases,
     normalize_seat_pattern,
@@ -92,9 +93,24 @@ def _load_window_lhb_rows(
     *,
     days: int,
     settings: Settings | None = None,
+    initialize_aliases: bool = True,
 ) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]]]:
-    ensure_seed_seat_aliases(db)
-    alias_rows = list_seat_aliases(db, active_only=True)
+    if initialize_aliases:
+        ensure_seed_seat_aliases(db)
+        alias_rows = list_seat_aliases(db, active_only=True)
+    else:
+        # A strategy read can run before the first import. Mirror the seed in memory
+        # while respecting both administrator overrides and explicitly disabled seats.
+        configured = list_seat_aliases(db)
+        existing = {row["normalized_pattern"] for row in configured}
+        alias_rows = [row for row in configured if row["is_active"]]
+        for item in DEFAULT_NEWGEN_SEAT_ALIASES:
+            pattern = normalize_seat_pattern(item["seat_pattern"])
+            if pattern not in existing:
+                alias_rows.append({**item, "normalized_pattern": pattern, "source": "BUILTIN", "is_active": True})
+        alias_rows.sort(key=lambda row: (
+            row["source"] != "ADMIN", {"S": 1, "A": 2}.get(row["tier"], 3), -len(row["normalized_pattern"]),
+        ))
     cfg = settings or get_settings()
     hm_entries = _load_hotmoney_seat_dict(cfg)
 
@@ -158,9 +174,12 @@ def get_seat_leaderboard(
     search: str = "",
     limit: int = 60,
     settings: Settings | None = None,
+    initialize_aliases: bool = True,
 ) -> dict[str, Any]:
     """Compute ranked Hot-Money Seat Leaderboard with T+1 open/close, T+3 & noodle rate."""
-    rows, actual_days, alias_rows = _load_window_lhb_rows(db, days=days, settings=settings)
+    rows, actual_days, alias_rows = _load_window_lhb_rows(
+        db, days=days, settings=settings, initialize_aliases=initialize_aliases,
+    )
     if not rows:
         return {
             "days": days,
@@ -363,6 +382,7 @@ def get_cached_trader_winrate_map(
             min_appearances=1,
             limit=120,
             settings=cfg,
+            initialize_aliases=False,
         )
         out: dict[str, dict[str, Any]] = {}
         for item in lb.get("items") or []:

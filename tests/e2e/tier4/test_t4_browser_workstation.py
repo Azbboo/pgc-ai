@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+
 from helpers.auth_helpers import register_trader
 from helpers.contract_helpers import assert_no_nan_inf
 from helpers.server_harness import is_live_browser_enabled, run_browser_scenario

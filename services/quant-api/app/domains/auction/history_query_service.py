@@ -13,6 +13,7 @@ from app.domains.auction.sector_members_helper import (
     load_theme_members_for_date,
 )
 from app.domains.market.directory_service import normalize_symbol
+from app.domains.market.sessions import closed_through
 from app.engines.call_auction import (
     compute_sector_strength_v3,
     enrich_sector_strength_100,
@@ -20,28 +21,34 @@ from app.engines.call_auction import (
 )
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
+from app.utils.auction_observations import session_symbol
 from app.utils.math_safe import safe_float, safe_pct_change
+
+from .time_rules import frozen_at_call, next_session, now_cn, opening_limit, request_day
 
 
 def get_auction_dates_payload(db: DuckDBClient, *, limit: int = 60) -> dict[str, Any]:
     """Return available historical call-auction trading dates with top theme & emotion metadata."""
+    now=now_cn()
+    bound=opening_limit(now)
     date_rows = db.fetchall_dicts(
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, COUNT(*) AS stock_count
-        FROM daily_auction
+        FROM daily_auction WHERE trade_date<=? AND m_price>0 AND auc_amt>0 AND auc_vol>0
         GROUP BY trade_date
         ORDER BY trade_date DESC
         LIMIT ?
         """,
-        [max(5, min(120, int(limit)))],
+        [bound,max(5, min(120, int(limit)))],
     )
     if not date_rows:
         return {"dates": [], "latest_date": ""}
 
     frozen_rows = db.fetchall_dicts(
-        "SELECT CAST(trade_date AS VARCHAR) AS td, COUNT(*) AS cnt FROM auction_candidates_daily WHERE is_frozen = TRUE GROUP BY trade_date"
+        """SELECT CAST(trade_date AS VARCHAR) AS td,updated_at FROM auction_candidates_daily
+           WHERE is_frozen = TRUE AND trade_date>=? AND trade_date<=?""",[date_rows[-1]["td"], bound]
     )
-    frozen_map = {str(r["td"])[:10]: int(r.get("cnt") or 0) for r in frozen_rows}
+    frozen={r["td"] for r in frozen_rows if frozen_at_call(r["td"],r["updated_at"],now)}
 
     top_sec_rows = db.fetchall_dicts(
         """
@@ -64,15 +71,15 @@ def get_auction_dates_payload(db: DuckDBClient, *, limit: int = 60) -> dict[str,
     for r in date_rows:
         d = str(r["td"])[:10]
         t_name, t_score = top_sec_map.get(d, ("", 0))
-        st_key = emo_map.get(d, "")
+        st_key = emo_map.get(d, "") if d<=closed_through(now).isoformat() else ""
         items.append(
             {
                 "trade_date": d,
                 "stock_count": int(r.get("stock_count") or 0),
-                "is_frozen": frozen_map.get(d, 0) > 0,
+                "is_frozen": d in frozen,
                 "top_sector_name": t_name,
                 "top_sector_score": t_score,
-                "emotion_label": stage_zh.get(st_key, st_key),
+                "emotion_label": stage_zh.get(st_key, ""),
             }
         )
     return {"dates": items, "latest_date": items[0]["trade_date"] if items else ""}
@@ -101,16 +108,20 @@ def get_stock_auction_history_payload(
             "daily_series": [],
         }
 
-    td = (trade_date or "").strip()[:10]
-    if not td:
-        latest = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_auction WHERE UPPER(symbol) = ?", [sym])
-        td = str(latest)[:10] if latest else ""
-
+    now=now_cn()
+    if trade_date:
+        td=request_day(trade_date,now).isoformat()
+    else:
+        latest=db.fetch_scalar("SELECT MAX(trade_date) FROM daily_auction WHERE UPPER(symbol)=? AND trade_date<=?",[sym,opening_limit(now)])
+        td=str(latest)[:10] if latest else ""
+    session_cap = min(td,opening_limit(now).isoformat())
     ticks = fetch_auction_tick_evolution(sym, td, settings=cfg) if td else []
+    if td==now.date().isoformat():
+        ticks=[tick for tick in ticks if tick.get("time","")<=now.strftime("%H:%M:%S")]
     pattern_tag, pattern_tone = analyze_auction_tick_pattern(ticks)
 
     seal_timeline: list[dict[str, Any]] = []
-    if td:
+    if td and td<=session_cap:
         fd_local = db.fetchone_dict(
             "SELECT ztwme_0920, ztwme_0925 FROM daily_auction_fd_frames WHERE trade_date = ? AND UPPER(symbol) = ?",
             [td, sym],
@@ -122,7 +133,7 @@ def get_stock_auction_history_payload(
                 seal_timeline.append({"time": "09:25", "seal_wan": round(safe_float(fd_local["ztwme_0925"]) / 1e4, 1)})
         if not seal_timeline and cfg.has_meoz_api_key():
             rt = get_redis_runtime(cfg)
-            fd_cache_key = f"pgc:auction:fdtl:{sym}:{td}"
+            fd_cache_key = f"pgc:auction:fdtl:v2:{sym}:{td}"
             cached_tl = rt.get_json(fd_cache_key)
             if isinstance(cached_tl, list):
                 seal_timeline = cached_tl
@@ -134,8 +145,9 @@ def get_stock_auction_history_payload(
                         params={"tradedate": td.replace("-", ""), "symbols": sym.split(".")[0]},
                         task_id="auc-fdtl",
                     )
-                    if fd_rows:
-                        seal_timeline = extract_fd_minute_timeline(fd_rows[0])
+                    match=next((r for r in fd_rows if session_symbol(r,td)==sym),None)
+                    if match:
+                        seal_timeline = extract_fd_minute_timeline(match)
                         if seal_timeline:
                             rt.set_json(fd_cache_key, seal_timeline, ttl_seconds=600.0)
                 except MeoZError:
@@ -149,11 +161,11 @@ def get_stock_auction_history_payload(
         SELECT CAST(trade_date AS VARCHAR) AS td, name, m_price, auc_pct_chg,
                auc_amt, auc_vol_ratio, auc_to_pre_vol_pct, auc_net
         FROM daily_auction
-        WHERE UPPER(symbol) = ? AND (? = '' OR trade_date <= ?)
+        WHERE UPPER(symbol) = ? AND trade_date <= ? AND m_price>0 AND auc_vol>0 AND auc_amt>0 AND auc_pct_chg IS NOT NULL
         ORDER BY trade_date DESC
         LIMIT ?
         """,
-        [sym, td, td or "2099-12-31", lim],
+        [sym,session_cap or "1900-01-01",lim],
     )
     auc_rows.reverse()
     dates_list = [str(r["td"])[:10] for r in auc_rows if r.get("td")]
@@ -165,15 +177,12 @@ def get_stock_auction_history_payload(
             """
             SELECT CAST(trade_date AS VARCHAR) AS td, open, high, low, close, pct_chg
             FROM screener_daily_snapshot
-            WHERE UPPER(symbol) = ? AND trade_date >= ?
+            WHERE UPPER(symbol) = ? AND trade_date >= ? AND trade_date<=?
             ORDER BY trade_date ASC
             """,
-            [sym, dates_list[0]],
+            [sym, dates_list[0],min(td,closed_through(now).isoformat())],
         ):
             snap_by_d[str(sr["td"])[:10]] = sr
-    all_snap_dates = sorted(snap_by_d.keys())
-    next_date_map = {all_snap_dates[i]: all_snap_dates[i + 1] for i in range(len(all_snap_dates) - 1)}
-
     daily_series: list[dict[str, Any]] = []
     for r in auc_rows:
         d = str(r["td"])[:10]
@@ -182,7 +191,7 @@ def get_stock_auction_history_payload(
         cp = safe_float(sq.get("close"), 0.0) if sq else 0.0
         hp = safe_float(sq.get("high"), 0.0) if sq else 0.0
         lp = safe_float(sq.get("low"), 0.0) if sq else 0.0
-        nxt = next_date_map.get(d)
+        nxt = next_session(d)
         nxt_c = safe_float(snap_by_d[nxt].get("close"), 0.0) if (nxt and nxt in snap_by_d) else 0.0
         daily_series.append(
             {
@@ -225,10 +234,9 @@ def get_sector_auction_history_payload(
     """Return N-day sector auction strength, strong count, net amount & post-auction premium series."""
     key = theme_code.strip()
     lim = max(3, min(30, int(days)))
-    td = (trade_date or "").strip()[:10]
-    if not td:
-        latest = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_auction")
-        td = str(latest)[:10] if latest else ""
+    now=now_cn()
+    bound=opening_limit(now)
+    td=min(request_day(trade_date,now),bound).isoformat() if trade_date else bound.isoformat()
 
     rows = db.fetchall_dicts(
         """
@@ -236,51 +244,53 @@ def get_sector_auction_history_payload(
                strong_cnt, strong_ratio, auc_net, auc_buy, auc_sell, bs_ratio, out_ratio,
                avg_chg, avg_vr, sector_score, is_emerging_small, is_fake_strong
         FROM theme_auction_daily
-        WHERE (theme_code = ? OR theme_name = ?) AND (? = '' OR trade_date <= ?)
+        WHERE (theme_code = ? OR theme_name = ?) AND trade_date <= ?
         ORDER BY trade_date DESC
         LIMIT ?
         """,
-        [key, key, td, td or "2099-12-31", lim],
+        [key, key, td, lim],
     )
     rows.reverse()
 
-    members = load_theme_members_for_date(db, td or "2099-12-31")
+    members = load_theme_members_for_date(db,td)
     matched_members = [m for m in members if m["theme_code"] == key or m["theme_name"] == key]
     resolved_code = rows[-1]["theme_code"] if rows else (matched_members[0]["theme_code"] if matched_members else key)
     resolved_name = rows[-1]["theme_name"] if rows else (matched_members[0]["theme_name"] if matched_members else key)
-    member_syms = {m["symbol"] for m in members if m["theme_code"] == resolved_code}
-
-    if len(rows) < 3 and member_syms:
-        date_rows = db.fetchall_dicts(
-            "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM daily_auction WHERE (? = '' OR trade_date <= ?) ORDER BY trade_date DESC LIMIT ?",
-            [td, td or "2099-12-31", lim],
-        )
-        dates_asc = sorted(str(r["td"])[:10] for r in date_rows if r.get("td"))
-        computed_rows: list[dict[str, Any]] = []
-        for d in dates_asc:
-            auc_rows = db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date = ?", [d])
-            sec_res = compute_sector_strength_v3(auc_rows, members, is_live_today=False)
-            hit = sec_res["theme_scores"].get(resolved_code)
-            if hit:
-                computed_rows.append({"td": d, **hit})
-        if computed_rows:
-            rows = computed_rows
-
-    live_avg_by_day: dict[str, float] = {}
-    if rows and member_syms:
-        d_min = str(rows[0]["td"])[:10]
-        d_max = str(rows[-1]["td"])[:10]
-        ph = ",".join("?" for _ in member_syms)
-        s_rows = db.fetchall_dicts(
-            f"""
-            SELECT CAST(trade_date AS VARCHAR) AS td, AVG(pct_chg) AS avg_live
-            FROM screener_daily_snapshot
-            WHERE trade_date >= ? AND trade_date <= ? AND UPPER(symbol) IN ({ph}) AND close > 0
-            GROUP BY trade_date
-            """,
-            [d_min, d_max, *sorted(member_syms)],
-        )
-        live_avg_by_day = {str(r["td"])[:10]: round(safe_float(r.get("avg_live"), 0.0), 2) for r in s_rows}
+    dates = db.fetchall_dicts(
+        """SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM daily_auction
+           WHERE trade_date<=? AND m_price>0 AND auc_amt>0 AND auc_vol>0 ORDER BY trade_date DESC LIMIT ?""", [td,lim]
+    )
+    saved={str(r["td"])[:10]:r for r in rows}
+    rows=[]
+    pairs={}
+    for item in reversed(dates):
+        d=item["td"]
+        # Resolve the membership of each day independently, including changes during the selected period.
+        day_members=members if d==td else load_theme_members_for_date(db,d)
+        codes=sorted({m["symbol"] for m in day_members if m["theme_code"]==resolved_code})
+        if not codes:
+            continue
+        hit=saved.get(d)
+        if not hit:
+            observations=db.fetchall_dicts(
+                "SELECT * FROM daily_auction WHERE trade_date=? AND m_price>0 AND auc_amt>0 AND auc_vol>0",[d])
+            result=compute_sector_strength_v3(observations,day_members,is_live_today=False)
+            hit=result["theme_scores"].get(resolved_code)
+        if not hit:
+            continue
+        rows.append({"td":d,**hit})
+        if d>closed_through(now).isoformat():
+            continue
+        marks=",".join("?" for _ in codes)
+        pair=db.fetchone_dict(
+            f"""SELECT AVG(s.pct_chg) AS close_mean,AVG(s.pct_chg-a.auc_pct_chg) AS premium,
+                COUNT(*) AS n FROM daily_auction a JOIN screener_daily_snapshot s
+                    ON a.trade_date=s.trade_date AND a.symbol=s.symbol
+                WHERE a.trade_date=? AND a.symbol IN ({marks}) AND s.close>0
+                AND a.m_price>0 AND a.auc_amt>0 AND a.auc_vol>0
+                AND isfinite(s.pct_chg) AND isfinite(a.auc_pct_chg)""",[d,*codes])
+        if pair and pair["n"]:
+            pairs[d]=pair
 
     # Cross-sectionally enrich historical rows with 0~100 strength score per trade_date
     strength_by_day: dict[str, tuple[int, str]] = {}
@@ -316,7 +326,7 @@ def get_sector_auction_history_payload(
     for r in rows:
         d = str(r["td"])[:10]
         avg_auc = round(safe_float(r.get("avg_chg"), 0.0), 2)
-        avg_live = live_avg_by_day.get(d)
+        pair=pairs.get(d)
         if "strength_score" in r and r.get("strength_score") is not None:
             s100 = int(r["strength_score"])
             sgrade = str(r.get("strength_grade") or "B")
@@ -335,8 +345,9 @@ def get_sector_auction_history_payload(
                 "stock_count": int(r.get("stock_count") or 0),
                 "auc_net_wan": round(safe_float(r.get("auc_net"), 0.0) / 1e4, 1),
                 "avg_auc_chg": avg_auc,
-                "avg_live_chg": avg_live,
-                "after_auc_premium": round(avg_live - avg_auc, 2) if avg_live is not None else None,
+                "avg_live_chg":round(pair["close_mean"],2) if pair else None,
+                "after_auc_premium":round(pair["premium"],2) if pair else None,
+                "paired_count":int(pair["n"]) if pair else 0,
             }
         )
 

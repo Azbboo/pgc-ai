@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 StyleMode = Literal["short_mainline", "trend_leader", "event_lurk"]
 CapitalTier = Literal["SMALL", "MID", "LARGE"]
-MarketCode = Literal["CN_A", "US"]
+MarketCode = Literal["CN_A"]
 ProposalType = Literal[
     "BATTLE_PLAN_UPSERT",
     "MONITOR_RULE_CREATE",
@@ -41,14 +41,19 @@ class AdvisorChatRequest(BaseModel):
     deep_consult: bool = False
 
 
+class ObserveStockRequest(BaseModel):
+    action: Literal["ADD_RESEARCH_POOL", "ADD_WATCHLIST"]
+    symbol: str = Field(min_length=6, max_length=12)
+
+
 class PickActionRequest(BaseModel):
-    action: Literal["ADD_RESEARCH_POOL", "ADD_WATCHLIST", "CONFIRM_PENDING", "DISMISS"]
+    action: Literal["ADD_RESEARCH_POOL", "ADD_WATCHLIST", "CONFIRM_PENDING", "DISMISS", "RESTORE"]
     group_name: str = Field(default="AI精选", max_length=32)
     planned_pct: int | None = Field(default=None, ge=0, le=100)
 
 
 class ProposalResolveRequest(BaseModel):
-    decision: Literal["ACCEPT", "MODIFY_ACCEPT", "REJECT"]
+    decision: Literal["ACCEPT", "MODIFY_ACCEPT", "REJECT", "UNDO"]
     payload_override: dict[str, Any] | None = None
     note: str = Field(default="", max_length=240)
 
@@ -59,10 +64,12 @@ class MemoryStatusRequest(BaseModel):
 
 
 class TradingProfileUpdateRequest(BaseModel):
+    revision: int = Field(default=0, ge=0, lt=2**31 - 1, strict=True)
+    sync_confirmed: bool = Field(default=False, strict=True)
     capital_tier: CapitalTier | None = None
     primary_style: str | None = Field(default=None, max_length=32)
     preferred_style: StyleMode | None = None
-    max_single_pos_pct: float | None = Field(default=None, ge=5.0, le=50.0)
+    max_single_pos_pct: float | None = Field(default=None, ge=0.0, le=50.0, allow_inf_nan=False)
     max_drawdown_alert_pct: float | None = Field(default=None, ge=3.0, le=30.0)
     enable_intraday_sentinel: bool | None = None
     enable_auction_check: bool | None = None

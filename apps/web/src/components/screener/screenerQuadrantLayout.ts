@@ -96,6 +96,9 @@ export function fmtAxisNum(v: number): string {
 export function resolveQuadrantZoneLabels(quadrant: StrategyQuadrantSpec): QuadrantZoneLabels {
   const xl = quadrant.x_label || "";
   const yl = quadrant.y_label || "";
+  if (xl.includes("研究排序分")) {
+    return { topLeft: "低分走强", topRight: "高分走强", bottomLeft: "低分回落", bottomRight: "高分回落" };
+  }
   if (xl.includes("首封时间")) {
     return {
       topLeft: "早封强梯队",

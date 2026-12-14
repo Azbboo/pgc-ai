@@ -1,0 +1,86 @@
+.results {
+  container-type: inline-size;
+}
+.results table {
+  border-collapse: separate;
+  border-spacing: 0 5px;
+}
+.results th { white-space: nowrap }
+.results td { background: color-mix(in srgb, var(--ink-2) 6%, transparent) }
+.results td:first-child { border-radius: 12px 0 0 12px }
+.results td:last-child { border-radius: 0 12px 12px 0 }
+.actions button { border-color: transparent }
+.actions button:focus-visible { opacity: 1 }
+@media (hover: none) {
+  .actions button { opacity: 1 }
+}
+@container (max-width: 969px) {
+  .results table, .results tbody, .results thead {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    background: transparent;
+    border: none;
+  }
+  .results thead tr {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 0 0 4px;
+  }
+  .results th { padding: 0 }
+  .results th:not(:has(button)) { display: none }
+  .results th button { min-height: 30px; font-size: 11px }
+  .results tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr) max-content max-content;
+    align-items: center;
+    gap: 5px 12px;
+    border-radius: 14px;
+    padding: 12px;
+    margin-bottom: 7px;
+    background: color-mix(in srgb, var(--ink-2) 6%, transparent);
+  }
+  .results tbody tr:hover, .results tbody tr:focus-within {
+    background: color-mix(in srgb, var(--ink-2) 10%, transparent);
+  }
+  .results tbody tr:has(input:checked) {
+    background: color-mix(in srgb, var(--optic) 9%, transparent);
+  }
+  .results td { padding: 0; background: none }
+  .results td input { width: 16px; height: 16px }
+  .results td:nth-last-child(5) { grid-column: 2 }
+  .results td:nth-last-child(5):first-child { grid-column: 1 / 3 }
+  .results td:nth-last-child(5) > div { flex-wrap: wrap }
+  .results td:nth-last-child(5) button { font-size: 13px }
+  .results td:nth-last-child(2), .results .actions { grid-column: 1 / -1 }
+  .results td:nth-last-child(2) { line-height: 1.6 }
+  .results .actions > div { flex-wrap: wrap; gap: 5px }
+  .results .actions button, .results .actions a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 31px;
+    padding-inline: 10px;
+    opacity: 1;
+    border-radius: 9px;
+    font-size: 11px;
+  }
+  .results .actions > div > :first-child { margin-right: auto }
+}
+@container (max-width: 510px) {
+  .results tbody tr { padding: 10px; gap: 7px }
+  .results thead tr { gap: 6px }
+  .results td:nth-last-child(5) > div { gap: 3px }
+  .results td:nth-last-child(5) > div > span:nth-child(3) { width: 100% }
+  .results .actions > div { justify-content: space-between; gap: 1px }
+  .results .actions > div > :first-child { margin-right: 0 }
+  .results .actions button, .results .actions a { padding-inline: 7px; min-height: 35px }
+  .results td:nth-last-child(2) p { font-size: 12px }
+  .results summary { padding-block: 4px }
+}
+@container (max-width: 320px) {
+  .results tbody tr { grid-template-columns: auto minmax(0,1fr) auto }
+  .results td:nth-last-child(3) { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px }
+}

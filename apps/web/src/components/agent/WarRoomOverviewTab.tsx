@@ -1,17 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ChevronRight,
+  ArrowLeft,
   Clock,
-  Flame,
   MessageSquare,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Trophy,
 } from "lucide-react";
-import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
+import { MarketCycleReading } from "@/components/shared/MarketCycleReading";
+import { BriefingEvidence } from "./BriefingEvidence";
+import { ResearchStart } from "./ResearchStart";
+import { WarRoomPickList } from "./WarRoomPickList";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type {
   AgentCatalystItem,
@@ -21,7 +20,7 @@ import type {
   StockAgentVerdictPayload,
 } from "@/types/tradingAgent";
 import { WarRoomConclusionPane } from "./WarRoomConclusionPane";
-import { formatBriefSlotLabel, gradeCls, gradeTitle, shortCode } from "./warRoomFormat";
+import { formatBriefSlotLabel, formatIntelText, gradeTitle, indexLabel } from "./warRoomFormat";
 
 interface WarRoomOverviewTabProps {
   gate: MarketGateSnapshot | null | undefined;
@@ -45,7 +44,7 @@ interface WarRoomOverviewTabProps {
   onInspectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onJumpWatchChart: (symbol: string) => void;
   onAskFocusedStock: (symbol: string, name: string) => void;
-  onAskPrompt: (prompt: string) => void;
+  onAskPrompt: (prompt: string, symbol?: string) => void;
   onOpenBriefsDrawer: () => void;
   onSwitchTab: (tab: "kol" | "feed") => void;
 }
@@ -73,6 +72,8 @@ export function WarRoomOverviewTab({
   onOpenBriefsDrawer,
   onSwitchTab,
 }: WarRoomOverviewTabProps) {
+  const [showDetail, setShowDetail] = useState(Boolean(focusedSymbol));
+  useEffect(() => { setShowDetail(Boolean(focusedSymbol)); }, [focusedSymbol]);
   const [selectedCatalystId, setSelectedCatalystId] = useState<string>("ALL");
 
   const activeCatalyst = useMemo(
@@ -95,7 +96,7 @@ export function WarRoomOverviewTab({
 
   const picksQueue = useMemo<QuickViewQueueContext>(
     () => ({
-      title: "今日精选标的",
+      title: "精选标的",
       items: visiblePicks.map((p) => ({
         symbol: p.symbol,
         name: p.name,
@@ -105,53 +106,51 @@ export function WarRoomOverviewTab({
     [visiblePicks]
   );
 
+  const showing = activeCatalyst && selectedPick?.catalyst_id!==activeCatalyst.catalyst_id
+    ? visiblePicks[0] ?? null : selectedPick;
+  const exact = !activeCatalyst || (showing && showing.pick_id===stockVerdict?.pick?.pick_id) ? stockVerdict : null;
+  const empty = !picks.length && !selectedPick && !stockVerdict?.pick;
   const latestBrief = briefs[0] ?? null;
-  const isRiskTight = gate ? !gate.allow_new_buy || gate.position_cap_pct <= 30 : false;
-
+  const issue = visiblePicks[0]?.trade_date || activeCatalyst?.trade_date;
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col lg:overflow-hidden">
       {/* Top Compact Regime & Brief Banner */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel/75 px-4 py-2 text-xs">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="flex shrink-0 items-center justify-between gap-1 rounded-b-2xl bg-panel px-3 pb-2 pt-1 text-xs">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           {gate ? (
             <>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                  isRiskTight
-                    ? "border-purpleWarn/50 bg-purpleWarn/15 text-purpleWarn"
-                    : "border-up/40 bg-up/15 text-up"
-                }`}
-              >
-                {isRiskTight ? (
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                ) : (
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                )}
-                {gate.emotion_stage} · {gate.index_regime}
-              </span>
-              <span className="font-mono-num rounded-md border border-hairline bg-subtle px-2 py-0.5 text-[11px] text-ink1">
-                建议总仓 <strong>≤{gate.position_cap_pct}%</strong> · 单票 ≤{gate.single_pos_cap_pct}%
-              </span>
-              <span
-                className="hidden max-w-[460px] truncate text-[11.5px] text-ink2 xl:inline"
-                title={gate.arbitration_decision}
-              >
-                {gate.arbitration_decision}
+              {gate.trade_date && <time className="font-mono-num shrink-0 text-ink2">{gate.trade_date.slice(5)}</time>}
+              <MarketCycleReading day={gate.trade_date||""} stage={gate.market_stage || gate.emotion_stage}
+                score={gate.market_temp} cap={gate.market_cap_pct}
+                applied={gate.market_known===false ? undefined : {label:gate.emotion_stage,regime:indexLabel(gate.index_regime),
+                  total:gate.position_cap_pct,single:gate.single_pos_cap_pct,allow:gate.allow_new_buy}}/>
+              {gate.market_known===false
+                ? <span className="text-gold">暂不判断仓位</span>
+                : <span className="font-mono-num shrink-0 rounded-lg bg-subtle px-2 py-1.5 text-[11px] text-ink2">
+                  <span className="max-sm:hidden">研究</span>上限 <strong className="text-ink1">{gate.position_cap_pct}%</strong> · 单只 {gate.single_pos_cap_pct}%
+                </span>}
+              {!gate.allow_new_buy&&gate.market_known!==false&&<span className="shrink-0 text-gold">暂停新增</span>}
+              <span className="hidden max-w-[360px] truncate text-[11.5px] text-ink2 xl:inline"
+                title={formatIntelText(gate.arbitration_decision)}>
+                {indexLabel(gate.index_regime)}
               </span>
             </>
           ) : (
-            <span className="text-[11.5px] text-ink2">正在读取今日情绪周期与仓位水位...</span>
+            <span className="text-[11.5px] text-ink2">{loading ? "正在读取市场情绪…" : "暂无当日情绪数据"}</span>
           )}
         </div>
 
         <button
           type="button"
           onClick={onOpenBriefsDrawer}
-          className="inline-flex max-w-full items-center gap-2 rounded-lg border border-hairline bg-subtle/80 px-2.5 py-1 text-[11px] text-ink1 transition-colors hover:border-optic"
+          aria-label="查看每日简报" title="查看每日简报"
+          className="inline-flex max-w-[48%] shrink-0 items-center gap-2 min-h-8 rounded-lg bg-subtle/80 px-2.5 py-1 text-[11px] text-ink1 transition-colors hover:border-optic"
         >
           <Clock className="h-3.5 w-3.5 shrink-0 text-optic" />
+          <span className="contents max-md:!hidden">
           {latestBrief ? (
             <>
+              <time className="font-mono-num shrink-0">{latestBrief.trade_date.slice(5)}</time>
               <span className="shrink-0 font-semibold text-optic">
                 {formatBriefSlotLabel(latestBrief.slot_kind)}
               </span>
@@ -164,7 +163,7 @@ export function WarRoomOverviewTab({
               >
                 {latestBrief.engine_mode?.includes("大模型") ? "大模型研判" : "量化规则视图"}
               </span>
-              <span className="max-w-[240px] truncate text-ink2">{latestBrief.title}</span>
+              <span className="min-w-0 max-w-[192px] truncate text-ink2 max-sm:hidden">{formatIntelText(latestBrief.title)}</span>
               <span className="font-mono-num shrink-0 rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
                 {briefs.length} 份
               </span>
@@ -173,25 +172,27 @@ export function WarRoomOverviewTab({
             <span>查看每日简报</span>
           )}
           <ChevronRight className="h-3 w-3 shrink-0 text-ink2" />
+          </span>
         </button>
       </div>
 
       {/* Main Master-Detail Split: Left (5 cols) Catalysts + Picks | Right (7 cols) Decision Card */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
-        <section className="flex min-h-0 flex-col border-r border-hairline bg-rail lg:col-span-5">
+      <div className="pgc-section-row grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 lg:grid-rows-1 lg:overflow-hidden">
+        <section className={`pgc-surface min-h-0 flex-col lg:col-span-5 lg:flex ${showDetail && !empty ? "hidden" : "flex"}`}>
           {/* Mainline Catalyst Filter Strip */}
           {catalysts.length > 0 && (
-            <div className="shrink-0 space-y-2 border-b border-hairline bg-panel/60 px-3.5 py-2.5">
-              <div className="flex items-center justify-between text-[11px] text-ink2">
-                <span className="font-semibold text-ink1">今日主线筛选</span>
-                <span>按催化主线聚焦候选股</span>
+            <div className="shrink-0 space-y-2 bg-panel/60 px-3.5 py-3">
+              <div className="flex items-center justify-between text-xs text-ink2">
+                <span className="font-semibold text-ink1">主线筛选</span>
+                <span className="font-mono-num">{activeCatalyst?.trade_date || issue || gate?.trade_date}</span>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
                 <button
                   type="button"
+                  aria-pressed={!activeCatalyst}
                   onClick={() => setSelectedCatalystId("ALL")}
-                  className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
-                    selectedCatalystId === "ALL"
+                  className={`rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                    !activeCatalyst
                       ? "border-optic/60 bg-optic/15 text-optic"
                       : "border-hairline bg-subtle text-ink2 hover:text-ink1"
                   }`}
@@ -205,12 +206,14 @@ export function WarRoomOverviewTab({
                     <button
                       key={cat.catalyst_id}
                       type="button"
-                      onClick={() =>
-                        setSelectedCatalystId((cur) =>
-                          cur === cat.catalyst_id ? "ALL" : cat.catalyst_id
-                        )
-                      }
-                      className={`max-w-[200px] truncate rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                      aria-pressed={active}
+                      onClick={()=>{
+                        setSelectedCatalystId(active ? "ALL" : cat.catalyst_id);
+                        if (active || selectedPick?.catalyst_id===cat.catalyst_id) return;
+                        const first=picks.find(p=>p.catalyst_id===cat.catalyst_id);
+                        if (first && window.matchMedia("(min-width: 1024px)").matches) onSelectPick(first);
+                      }}
+                      className={`max-w-[200px] truncate rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
                         active
                           ? "border-gold/60 bg-gold/15 font-semibold text-gold"
                           : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -234,7 +237,7 @@ export function WarRoomOverviewTab({
                     type="button"
                     onClick={() =>
                       onAskPrompt(
-                        `围绕主线「${activeCatalyst.title}」，帮我筛出 3 只核心受益标的并给低吸与止损位`
+                        `核对 ${activeCatalyst.trade_date} 主线「${activeCatalyst.title}」的关联股票和反证，资料不足请标明。`
                       )
                     }
                     className="inline-flex shrink-0 items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
@@ -248,161 +251,55 @@ export function WarRoomOverviewTab({
           )}
 
           {/* Clean Picks List */}
-          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+          {issue && issue !== gate?.trade_date && <p className="px-4 pt-2 text-xs text-gold">
+            以下为 {issue} 的研究记录，与市场参考日期不同。
+          </p>}
+          <div className="min-h-0 flex-1 lg:overflow-y-auto">
             {visiblePicks.length === 0 ? (
-              <div className="space-y-3 rounded-2xl border border-hairline bg-panel p-5 text-center">
-                <div className="text-xs font-bold text-ink1">
-                  {loading
-                    ? "正在聚合今日精选标的..."
-                    : selectedCatalystId !== "ALL"
-                    ? "该主线暂未匹配精选标的"
-                    : "今日暂未生成自动精选标的"}
-                </div>
-                <p className="text-[11.5px] leading-relaxed text-ink2">
-                  {selectedCatalystId !== "ALL"
-                    ? "你可以切回全部精选，或直接让参谋围绕该主线现场筛选受益标的。"
-                    : "可以先浏览「催化快讯」与「选手热议」，或直接让参谋结合当前盘面现筛核心标的。"}
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {selectedCatalystId !== "ALL" ? (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCatalystId("ALL")}
-                      className="rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 hover:border-optic"
-                    >
-                      查看全部精选
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onSwitchTab("feed")}
-                        className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 hover:border-optic"
-                      >
-                        <Flame className="h-3.5 w-3.5 text-up" />
-                        看催化快讯
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSwitchTab("kol")}
-                        className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 hover:border-gold"
-                      >
-                        <Trophy className="h-3.5 w-3.5 text-gold" />
-                        看选手热议
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAskPrompt("结合今天盘面情绪与最新催化，帮我筛出 3 只低吸性价比最高的核心股")
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg bg-optic px-3 py-1.5 text-xs font-bold text-slate-950 hover:opacity-90"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    让参谋现场筛股
-                  </button>
-                </div>
-              </div>
+              loading ? <div role="status" className="p-4 text-xs text-ink2">正在核对精选依据…</div> :
+              activeCatalyst ? <div className="space-y-2 px-4 py-6 text-center text-xs text-ink2">
+                <p>这条主线暂时没有通过核验的股票。</p>
+                <button className="desk-button" onClick={() => setSelectedCatalystId("ALL")}>查看全部精选</button>
+              </div> : <BriefingEvidence day={gate?.trade_date} onAsk={onAskPrompt} onInspect={onInspectStock} onSwitch={onSwitchTab}/>
             ) : (
-              visiblePicks.map((p) => {
-                const isSelected =
-                  (selectedPick?.symbol || focusedSymbol).toUpperCase() === p.symbol.toUpperCase();
-                const px = safeNum(p.quant_facts.price, 0);
-                const pct = safeNum(p.quant_facts.pct_chg, 0);
-                const rr = safeNum(p.rr_ratio, 0);
-                return (
-                  <div
-                    key={p.pick_id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onSelectPick(p)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        onSelectPick(p);
-                      }
-                    }}
-                    className={`w-full cursor-pointer rounded-xl border p-3 text-left transition-colors ${
-                      isSelected
-                        ? "border-optic bg-panel shadow-sm ring-1 ring-optic/25"
-                        : "border-hairline bg-panel/75 hover:border-optic/50 hover:bg-panel"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-bold ${gradeCls(
-                            p.grade
-                          )}`}
-                        >
-                          {gradeTitle(p.grade)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectPick(p);
-                            onInspectStock(p.symbol, picksQueue);
-                          }}
-                          title="点击原地查看个股K线与情报详情"
-                          className="truncate text-[13px] font-bold text-ink1 hover:text-optic hover:underline"
-                        >
-                          {p.name}
-                        </button>
-                        <span className="font-mono-num shrink-0 text-[11px] text-ink2">
-                          {shortCode(p.symbol)}
-                        </span>
-                      </div>
-                      <div className="font-mono-num shrink-0 text-right text-xs">
-                        {px > 0 && <span className="mr-1.5 font-semibold text-ink1">{fmtPrice(px)}</span>}
-                        <span className={pct >= 0 ? "font-bold text-up" : "font-bold text-down"}>
-                          {fmtPct(pct)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <p className="mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed text-ink2">
-                      {p.conviction_summary}
-                    </p>
-
-                    <div className="font-mono-num mt-2 flex items-center justify-between gap-2 border-t border-hairline/60 pt-2 text-[10.5px] text-ink2">
-                      <div className="flex items-center gap-3">
-                        <span>
-                          低吸 <strong className="text-gold">{fmtPrice(p.strike_low)}</strong>
-                        </span>
-                        <span>
-                          止损 <strong className="text-down">{fmtPrice(p.stop_price)}</strong>
-                        </span>
-                      </div>
-                      {rr > 0 && (
-                        <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink1">
-                          盈亏比 1:{rr.toFixed(1)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
+              <><WarRoomPickList
+                picks={visiblePicks}
+                selected={showing?.symbol || focusedSymbol}
+                onSelect={(pick) => { onSelectPick(pick); setShowDetail(true); }}
+                onInspect={(pick) => {
+                  onSelectPick(pick);
+                  onInspectStock(pick.symbol, picksQueue);
+                }}
+              />
+              {visiblePicks.length<=5 && !activeCatalyst && <BriefingEvidence context day={issue}
+                onAsk={onAskPrompt} onInspect={onInspectStock} onSwitch={onSwitchTab}/>}</>
             )}
           </div>
         </section>
 
-        <WarRoomConclusionPane
-          selectedPick={selectedPick}
-          selectedCatalyst={selectedCatalyst}
-          stockVerdict={stockVerdict}
-          focusedSymbol={focusedSymbol}
-          focusedName={focusedName}
-          actingKey={actingKey}
-          picksQueue={picksQueue}
-          onPickAction={onPickAction}
-          onDirectAddPool={onDirectAddPool}
-          onDirectAddWatchlist={onDirectAddWatchlist}
-          onInspectStock={onInspectStock}
-          onJumpWatchChart={onJumpWatchChart}
-          onAskFocusedStock={onAskFocusedStock}
-        />
+        {empty ? <ResearchStart selected={focusedSymbol} onAsk={onAskPrompt} onWatch={onJumpWatchChart}
+          onAdd={onDirectAddWatchlist} onPlan={onDirectAddPool}/> :
+        <div className={`lg:contents ${showDetail ? "block" : "hidden"}`}>
+          <button type="button" onClick={() => setShowDetail(false)}
+            className="flex items-center gap-1 px-4 py-3 text-xs font-medium text-optic lg:hidden">
+            <ArrowLeft size={14} />返回精选列表
+          </button>
+          <WarRoomConclusionPane key={showing?.pick_id || focusedSymbol} onAskPrompt={onAskPrompt}
+            selectedPick={showing}
+            selectedCatalyst={activeCatalyst || selectedCatalyst}
+            stockVerdict={exact}
+            focusedSymbol={activeCatalyst ? showing?.symbol || "" : focusedSymbol}
+            focusedName={focusedName}
+            actingKey={actingKey}
+            picksQueue={picksQueue}
+            onPickAction={onPickAction}
+            onDirectAddPool={onDirectAddPool}
+            onDirectAddWatchlist={onDirectAddWatchlist}
+            onInspectStock={onInspectStock}
+            onJumpWatchChart={onJumpWatchChart}
+            onAskFocusedStock={onAskFocusedStock}
+          />
+        </div>}
       </div>
     </div>
   );

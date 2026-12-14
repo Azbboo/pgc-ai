@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 
-from app.auth.security import AuthUser, get_current_user, get_optional_user
+from app.auth.owner import Owner
+from app.auth.security import AuthUser, get_optional_user
 from app.domains.watchlist.service import (
     delete_watchlist_symbol,
     fetch_enriched_watchlist,
@@ -29,9 +30,12 @@ class WatchlistItemResponse(BaseModel):
     name: str
     group_name: str
     industry: str = ""
+    quote_day: str | None = None
+    auc_day: str | None = None
     price: float | None = None
     chg: float | None = None
     volMult: float | None = None
+    starter: bool = False
     boards: int = 0
     aucPct: float | None = None
     aucStrength: int | None = None
@@ -47,9 +51,11 @@ class WatchlistPayloadResponse(BaseModel):
 
 @router.get("", response_model=WatchlistPayloadResponse)
 def get_watchlist(
+    response: Response,
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "private, no-store"
     if user is None:
         return {"groups": ["默认自选"], "items": []}
     return fetch_enriched_watchlist(db, user.user_id)
@@ -58,16 +64,16 @@ def get_watchlist(
 @router.post("", response_model=WatchlistPayloadResponse)
 def add_to_watchlist(
     body: WatchlistAddRequest,
-    user: AuthUser = Depends(get_current_user),
+    owner: Owner,
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return upsert_watchlist_symbol(db, user.user_id, body.symbol, body.group_name, role=user.role)
+    return upsert_watchlist_symbol(db, owner, body.symbol, body.group_name)
 
 
 @router.delete("/{symbol}", response_model=WatchlistPayloadResponse)
 def remove_from_watchlist(
     symbol: str,
-    user: AuthUser = Depends(get_current_user),
+    owner: Owner,
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return delete_watchlist_symbol(db, user.user_id, symbol)
+    return delete_watchlist_symbol(db, owner, symbol)

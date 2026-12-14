@@ -13,7 +13,9 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { fmtPct } from "@/lib/formatters";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
+import { AuthorRecords } from "./AuthorRecords";
+import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type {
   IntelAuthorScorecardItem,
@@ -37,13 +39,6 @@ function stanceLabel(stance: string) {
   if (stance === "PULLBACK") return "低吸";
   if (stance === "BEAR") return "看空";
   return "观察";
-}
-
-function verdictStyle(tone: string) {
-  if (tone === "up") return "border-up/50 bg-up/15 text-up";
-  if (tone === "warn") return "border-purpleWarn/60 bg-purpleWarn/15 text-purpleWarn";
-  if (tone === "gold") return "border-gold/50 bg-gold/15 text-gold";
-  return "border-hairline bg-subtle text-ink2";
 }
 
 /** Downscale clipboard/uploaded screenshot cleanly to <= 1280px JPEG so payloads stay fast & lean. */
@@ -81,13 +76,23 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
   });
 }
 
-export function ForumClipWorkspace({
-  tradeDate,
-  onAddToPlan,
-}: {
-  tradeDate: string;
-  onAddToPlan: (symbol: string, name: string) => void;
-}) {
+type Props = {tradeDate:string; onAddToPlan:(symbol:string,name:string)=>void};
+
+export function ForumClipWorkspace(props:Props) {
+  const owner=useAuthStore(s=>s.authUser?.user_id);
+  const gate=useGuestAuthGate();
+  const hidden=useTerminalStore(s=>s.privacyMode || s.hideSymbols || s.hideResearch);
+  if (hidden) return <p className="p-4 text-xs text-ink2">剪报已遮挡</p>;
+  if (!owner) return <button className="desk-button" onClick={()=>gate("登录后可保存剪报和核对作者记录")}>登录使用我的剪报</button>;
+  return <PrivateClips key={owner} {...props} />;
+}
+
+function PrivateClips({tradeDate,onAddToPlan}:Props) {
+  const [day,setDay]=useState("");
+  const [model,allowModel]=useState(false);
+  const [remove,confirmRemove]=useState("");
+  const [failed,setFailed]=useState(false);
+  const epoch=useRef(0);
   const accessToken = useAuthStore((s) => s.accessToken);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
@@ -107,18 +112,19 @@ export function ForumClipWorkspace({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadClipsAndAuthors = useCallback(() => {
-    api
-      .intelListClips(accessToken, { limit: 20 })
-      .then(setClips)
-      .catch(() => {});
-    api
-      .intelAuthorScorecard(accessToken)
-      .then(setScorecard)
-      .catch(() => {});
+    const key=++epoch.current;
+    setFailed(false);
+    void Promise.all([api.intelListClips(accessToken,{limit:20}),api.intelAuthorScorecard(accessToken)])
+      .then(([saved,scores])=>{
+        if(key!==epoch.current) return;
+        setClips(saved);
+        setScorecard(scores);
+      }).catch(()=>{ if(key===epoch.current) setFailed(true); });
   }, [accessToken]);
 
   useEffect(() => {
     loadClipsAndAuthors();
+    return ()=>{epoch.current+=1;};
   }, [loadClipsAndAuthors]);
 
   const handleImageFile = async (file: File | null | undefined) => {
@@ -152,6 +158,10 @@ export function ForumClipWorkspace({
   const handleParseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (parsing) return;
+    if(imageDataUrl && !model && !rawText.trim()){
+      pushToast({title:"识别截图需要启用模型，也可以仅粘贴文字",tone:"warn"});
+      return;
+    }
     if (!rawText.trim() && !imageDataUrl) {
       pushToast({ title: "请先粘贴复盘文字或 Ctrl+V 粘贴截图", tone: "warn" });
       return;
@@ -163,13 +173,15 @@ export function ForumClipWorkspace({
         source_platform: platform,
         author_name: author.trim() || `${platform}复盘`,
         raw_text: rawText.trim(),
-        image_base64: imageDataUrl,
-        trade_date: tradeDate,
+        image_base64: model ? imageDataUrl : null,
+        trade_date: day || tradeDate,
+        use_model: model,
       });
       if (res.vision_note) {
         setVisionHint(res.vision_note);
       }
       setRawText("");
+      allowModel(false);
       setImageDataUrl(null);
       loadClipsAndAuthors();
       pushToast({
@@ -188,10 +200,8 @@ export function ForumClipWorkspace({
     try {
       await api.intelDeleteClip(accessToken, clipId);
       setClips((prev) => prev.filter((c) => c.clip_id !== clipId));
-      api
-        .intelAuthorScorecard(accessToken)
-        .then(setScorecard)
-        .catch(() => {});
+      confirmRemove("");
+      loadClipsAndAuthors();
       pushToast({ title: "已删除该条复盘剪藏", tone: "info" });
     } catch {
       pushToast({ title: "删除失败", tone: "danger" });
@@ -210,6 +220,7 @@ export function ForumClipWorkspace({
 
   return (
     <div className="space-y-3 text-xs">
+      {failed && <button className="desk-button" onClick={loadClipsAndAuthors}>未能读取剪报，重试</button>}
       {/* Sub-tab Switcher (2 clean tabs; duplicate LHB removed) */}
       <div className="grid grid-cols-2 gap-1 panel-card p-1 text-[11px]">
         <button
@@ -262,6 +273,7 @@ export function ForumClipWorkspace({
 
               <input
                 type="text"
+                maxLength={64}
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
                 placeholder="博主名（用于追踪准度）"
@@ -269,14 +281,23 @@ export function ForumClipWorkspace({
               />
             </div>
 
+            <label className="flex items-center gap-2 text-ink2">发帖日期
+              <input type="date" required value={day||tradeDate} onChange={e=>setDay(e.target.value)}
+                className="font-mono-num rounded-md bg-subtle px-2 py-1 text-ink1"/>
+            </label>
             <textarea
+              maxLength={12000}
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
               rows={4}
-              placeholder="直接粘贴淘股吧/复盘啦大V复盘正文，或直接按 Ctrl+V 粘贴涨停表/实盘截图，系统自动提取个股并与今日龙虎榜、拥挤度交叉打假..."
+              placeholder="粘贴原文或截图。按发帖日期核对个股行情、人气和龙虎榜。"
               className="w-full resize-none rounded-md border border-hairline bg-subtle px-2.5 py-2 text-[11.5px] leading-relaxed text-ink1 placeholder:text-ink2/70 focus:border-optic focus:outline-none"
             />
 
+            <label className="flex items-center gap-1.5 text-[11px] text-ink2"><input type="checkbox" checked={model} onChange={e=>allowModel(e.target.checked)}/>
+              本次允许模型读取所填文字和截图
+            </label>
+            {!model && <p className="text-[11px] text-ink2">默认仅在站内提取文字里的股票。截图不会上传。</p>}
             {imageDataUrl && (
               <div className="relative inline-block rounded-md border border-optic/40 bg-subtle p-1">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -328,7 +349,7 @@ export function ForumClipWorkspace({
                 className="flex items-center gap-1 rounded-md bg-optic px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:opacity-90 disabled:opacity-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                {parsing ? "交叉验真中..." : "拆解并交叉验真"}
+                {parsing ? "核对中…" : "保存并核对"}
               </button>
             </div>
           </form>
@@ -337,7 +358,7 @@ export function ForumClipWorkspace({
           <div className="space-y-2">
             {clips.length === 0 ? (
               <div className="rounded-lg border border-dashed border-hairline bg-panel/60 p-6 text-center text-[11px] text-ink2">
-                还没有剪藏记录。把日常看的淘股吧大V复盘或复盘啦截图粘贴到上方，系统会自动核验龙虎榜与拥挤度，并在 3~5 天后自动统计博主准度。
+                保存第一篇剪报后，可在这里核对原文观点和后续涨跌。
               </div>
             ) : (
               clips.map((c) => (
@@ -356,14 +377,17 @@ export function ForumClipWorkspace({
                       </div>
                       <div className="mt-1 font-semibold text-ink1">{c.title}</div>
                     </div>
-                    <button
+                    {remove===c.clip_id ? <div className="flex shrink-0 items-center gap-2">
+                      <button type="button" className="desk-button" onClick={()=>confirmRemove("")}>取消</button>
+                      <button type="button" className="desk-button text-up" onClick={()=>void handleDeleteClip(c.clip_id)}>确认删除</button>
+                    </div> : <button
                       type="button"
-                      onClick={() => handleDeleteClip(c.clip_id)}
+                      onClick={() => confirmRemove(c.clip_id)}
                       title="删除剪藏"
                       className="shrink-0 rounded p-1 text-ink2 hover:bg-subtle hover:text-up"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    </button>}
                   </div>
 
                   <p className="text-[11px] leading-relaxed text-ink2">{c.ai_summary}</p>
@@ -386,6 +410,7 @@ export function ForumClipWorkspace({
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
+                                data-preview-symbol={m.symbol} data-stock-name={m.name}
                                 onClick={() => selectStock(m.symbol, true)}
                                 className="font-bold text-ink1 hover:text-optic"
                               >
@@ -400,7 +425,8 @@ export function ForumClipWorkspace({
                               </span>
                             </div>
 
-                            <div className="flex items-center gap-1">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="font-mono-num text-ink2">{m.mention_price ? "当日 "+fmtPrice(m.mention_price) : "缺当日行情"}</span>
                               {m.ret_3d_pct !== null && m.ret_3d_pct !== undefined && (
                                 <span
                                   className={`font-mono-num rounded px-1 py-0.5 text-[9.5px] font-bold ${
@@ -416,7 +442,7 @@ export function ForumClipWorkspace({
                                     m.latest_ret_pct >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
                                   }`}
                                 >
-                                  后验 {fmtPct(m.latest_ret_pct)}
+                                  {m.latest_trade_date?.slice(5) ?? "最近"} {fmtPct(m.latest_ret_pct)}
                                 </span>
                               )}
                               <button
@@ -449,68 +475,7 @@ export function ForumClipWorkspace({
         </div>
       )}
 
-      {/* SUB-TAB 2: Blogger Hindsight Scorecard */}
-      {subTab === "authors" && (
-        <div className="space-y-2">
-          <div className="panel-card px-2.5 py-2 text-[10.5px] text-ink2">
-            系统自动追踪你剪藏的每位博主提及标的在 <b className="text-ink1">3日 / 5日后</b> 的真实涨跌幅，帮你沉淀「真大佬」与「反指预警」。
-          </div>
-          {scorecard.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-hairline bg-panel/60 py-8 text-center text-[11px] text-ink2">
-              暂无博主追踪记录，先在「粘贴拆解」里保存几篇常看的淘股吧/复盘啦帖子吧。
-            </div>
-          ) : (
-            scorecard.map((sc) => (
-              <div key={sc.author_name} className="space-y-1.5 panel-card p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-bold text-ink1">{sc.author_name}</span>
-                    <span className="rounded bg-subtle px-1 text-[9.5px] text-ink2">
-                      {sc.platforms.join("/")}
-                    </span>
-                  </div>
-                  <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${verdictStyle(sc.tone)}`}>
-                    {sc.verdict}
-                  </span>
-                </div>
-                <div className="font-mono-num grid grid-cols-3 gap-1.5 rounded bg-subtle p-1.5 text-[10.5px]">
-                  <div>
-                    <div className="text-[9.5px] text-ink2">剪藏 / 提及</div>
-                    <div className="font-semibold text-ink1">
-                      {sc.clip_count}篇 / {sc.total_mentions}股
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[9.5px] text-ink2">3日均收益</div>
-                    <div
-                      className={`font-bold ${
-                        (sc.avg_ret_3d_pct ?? sc.avg_latest_ret_pct ?? 0) >= 0 ? "text-up" : "text-down"
-                      }`}
-                    >
-                      {sc.avg_ret_3d_pct !== null
-                        ? fmtPct(sc.avg_ret_3d_pct)
-                        : sc.avg_latest_ret_pct !== null
-                        ? fmtPct(sc.avg_latest_ret_pct)
-                        : "待验证"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[9.5px] text-ink2">看多胜率</div>
-                    <div className="font-bold text-ink1">
-                      {sc.win_rate_pct !== null ? `${sc.win_rate_pct.toFixed(0)}%` : "积累中"}
-                    </div>
-                  </div>
-                </div>
-                {sc.crowded_trap_cnt > 0 && (
-                  <div className="text-[10px] text-purpleWarn">
-                    其中 {sc.crowded_trap_cnt} 次提及标的处于高位拥挤/防坑区
-                  </div>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      )}
+      {subTab === "authors" && <AuthorRecords records={scorecard} />}
     </div>
   );
 }

@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { X } from "lucide-react";
 import type { ApiUsPositionItem } from "@pgc-ai/api-contract";
 import { ApiError } from "@/lib/httpClient";
 import { usApi } from "@/lib/usApi";
-import { fmtUsd } from "@/lib/usOptionsHelpers";
+import { settlement } from "./usLedgerEvidence";
+import { fmtSignedUsd, fmtUsd } from "@/lib/usOptionsHelpers";
+import { UsLedgerPrivacy } from "./UsLedgerPrivacy";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 
 export type PositionDialogMode = "close" | "review" | "delete" | null;
@@ -20,7 +22,24 @@ interface UsPositionCloseDialogProps {
   onUnauthorized: (reason: string) => void;
 }
 
-export function UsPositionCloseDialog({
+export function UsPositionCloseDialog(props: UsPositionCloseDialogProps) {
+  const hidden = useTerminalStore((s) => s.privacyMode);
+  if (!hidden) return <VisibleDialog {...props} />;
+  return (
+    <Dialog.Root open={Boolean(props.mode && props.position)} onOpenChange={(open) => !open && props.onCloseDialog()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/65" />
+        <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-xl bg-panel p-4">
+          <Dialog.Title className="text-sm font-semibold">模拟账本已隐藏</Dialog.Title>
+          <UsLedgerPrivacy />
+          <Dialog.Close className="absolute right-4 top-4" aria-label="关闭"><X size={16} /></Dialog.Close>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function VisibleDialog({
   mode,
   position,
   accessToken,
@@ -32,13 +51,13 @@ export function UsPositionCloseDialog({
 
   const [closePrice, setClosePrice] = useState("");
   const [reviewNote, setReviewNote] = useState("");
+  const preview = position && closePrice.trim() ? settlement(position, Number(closePrice)) : null;
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!position || !mode) return;
-    const defaultExit = position.mark_price ?? position.entry_price;
-    setClosePrice(defaultExit != null && Number.isFinite(defaultExit) ? String(defaultExit) : "1.00");
-    setReviewNote(position.review_note || "");
+    setClosePrice("");
+    setReviewNote(position.entry_note === position.review_note ? "" : position.review_note || "");
   }, [position, mode]);
 
   const handleConfirmClose = async (e: React.FormEvent) => {
@@ -54,7 +73,7 @@ export function UsPositionCloseDialog({
       return;
     }
     const price = Number(closePrice);
-    if (!Number.isFinite(price) || price < 0) {
+    if (!Number.isFinite(price) || price < 0 || !preview) {
       pushToast({ title: "请输入有效的平仓价格（>= 0）", tone: "warn" });
       return;
     }
@@ -156,33 +175,36 @@ export function UsPositionCloseDialog({
     <Dialog.Root open={Boolean(mode && position)} onOpenChange={(o) => !o && onCloseDialog()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-xl border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
-          <div className="flex items-center justify-between border-b border-hairline pb-2.5">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[88dvh] w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl border border-hairline bg-panel p-4 text-xs shadow-2xl outline-none">
+          <div className="flex items-center justify-between gap-3">
             <Dialog.Title className="text-sm font-bold text-ink1">
               {mode === "close" && "模拟持仓平仓与复盘"}
               {mode === "review" && "编辑持仓复盘笔记"}
               {mode === "delete" && "确认删除模拟记录"}
             </Dialog.Title>
-            <Dialog.Close className="rounded p-1 text-ink2 hover:text-ink1">
+            <Dialog.Close aria-label="关闭模拟记录" className="rounded-lg p-2 text-ink2 transition-colors hover:bg-subtle hover:text-ink1">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
 
+          <Dialog.Description className="sr-only">以下操作仅影响个人模拟账本。</Dialog.Description>
           {position && (
-            <div className="mt-3 rounded border border-hairline bg-subtle/60 px-3 py-2 text-[11px]">
+            <div className="mt-3 rounded-xl bg-subtle/70 px-3 py-2.5 text-xs">
               <div className="font-mono-num font-bold text-ink1">{position.occ_symbol}</div>
               <div className="font-mono-num mt-0.5 text-ink2">
                 {position.side === "BUY" ? "买入" : "卖出"} {position.contracts} 张 · 开仓价{" "}
                 {fmtUsd(position.entry_price)} · 到期 {position.expiration}
               </div>
+              {position.entry_note && <p className="mt-1 break-words leading-5 text-ink2">开仓依据 · {position.entry_note}</p>}
             </div>
           )}
 
           {mode === "close" && (
             <form onSubmit={handleConfirmClose} className="mt-3 space-y-3">
               <div>
-                <label className="text-[11px] text-ink2">平仓价（美元/股）</label>
+                <label htmlFor="us-exit" className="text-[11px] text-ink2">平仓或结算价（美元/股）</label>
                 <input
+                  id="us-exit"
                   type="number"
                   step="0.01"
                   min="0"
@@ -190,13 +212,18 @@ export function UsPositionCloseDialog({
                   value={closePrice}
                   onChange={(e) => setClosePrice(e.target.value)}
                   placeholder="输入平仓价，如 3.25"
-                  className="font-mono-num mt-1 w-full rounded border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
+                  className="font-mono-num mt-1 w-full rounded-lg border border-hairline bg-subtle px-2.5 py-2 text-xs text-ink1 outline-none focus:border-optic"
                 />
               </div>
+              <p role="status" className="font-mono-num rounded-xl bg-subtle p-3 leading-5 text-ink2">
+                {preview ? <>预计模拟盈亏（未扣费）<br />{preview.formula} = <b className="text-ink1">{fmtSignedUsd(preview.pnl)}</b></>
+                  : "手动填写每股价格后预览损益。若到期价值为零，可填 0。"}
+              </p>
               <div>
-                <label className="text-[11px] text-ink2">平仓复盘备注（可选）</label>
-                <textarea
+                <label htmlFor="us-close-note" className="text-[11px] text-ink2">平仓复盘备注（可选）</label>
+                <textarea id="us-close-note"
                   rows={3}
+                  maxLength={512}
                   value={reviewNote}
                   onChange={(e) => setReviewNote(e.target.value)}
                   placeholder="填写平仓原因、止盈止损纪律与复盘总结..."
@@ -225,9 +252,10 @@ export function UsPositionCloseDialog({
           {mode === "review" && (
             <form onSubmit={handleSaveReview} className="mt-3 space-y-3">
               <div>
-                <label className="text-[11px] text-ink2">复盘笔记</label>
-                <textarea
+                <label htmlFor="us-review-note" className="text-[11px] text-ink2">复盘笔记</label>
+                <textarea id="us-review-note"
                   rows={4}
+                  maxLength={512}
                   value={reviewNote}
                   onChange={(e) => setReviewNote(e.target.value)}
                   placeholder="填写持仓跟踪或平仓后复盘反思..."

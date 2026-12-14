@@ -2,6 +2,12 @@ import type { LiveTick } from "@/types/core";
 
 export interface IntradayRuleTriggeredPayload {
   rule_id: string;
+  event_id?: string;
+  priority?: number;
+  interrupt?: boolean;
+  sound?: boolean;
+  desktop?: boolean;
+  observed_at?: string;
   symbol: string;
   name: string;
   severity: "gold" | "danger";
@@ -61,7 +67,7 @@ export function dispatchIntradayWsFrame(
   }
 
   if (type === "session_status" || type === "heartbeat") {
-    callbacks.onSessionStatus(String(msg.label || "盘中实时"));
+    callbacks.onSessionStatus(String(msg.label || "行情待核"));
     return "handled";
   }
 
@@ -89,6 +95,14 @@ export function dispatchIntradayWsFrame(
   if (type === "rule_triggered") {
     callbacks.onRuleTriggered({
       rule_id: String(msg.rule_id || ""),
+      ...(typeof msg.event_id === "string" ? {
+        event_id:msg.event_id,
+        priority:Number(msg.priority),
+        interrupt:msg.interrupt === true,
+        sound:msg.sound === true,
+        desktop:msg.desktop === true,
+        observed_at:String(msg.observed_at || ""),
+      } : {}),
       symbol: String(msg.symbol || ""),
       name: String(msg.name || ""),
       severity: msg.severity === "danger" ? "danger" : "gold",

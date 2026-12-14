@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, CalendarRange, ShieldCheck } from "lucide-react";
-import { fmtPct } from "@/lib/formatters";
+import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/callAuction";
 import { AuctionIntradayTickChart, AuctionMultiDayHistoryChart } from "./AuctionCharts";
 
@@ -26,7 +26,9 @@ export function AuctionStockDetailPanel({
   loading,
 }: AuctionStockDetailPanelProps) {
   const brief = item.brief || {};
+  const cases=Array.isArray(trace?.fewshot_ids_json) ? trace.fewshot_ids_json.length : null;
   const series = history?.daily_series ?? [];
+  const count=(v:unknown,suffix:string,digits=0) => typeof v==="number" && Number.isFinite(v)?fmtPrice(v,digits)+suffix:"待核";
   const validAfter = series.filter((d) => d.after_auc_pct !== null);
   const avgAuc =
     series.length > 0
@@ -38,17 +40,17 @@ export function AuctionStockDetailPanel({
       : null;
 
   return (
-    <div className="space-y-3 border-t border-hairline bg-app/70 p-3 text-[11px]">
+    <div className="min-w-0 space-y-2 rounded-xl bg-app/70 p-2 text-[11px]">
       {loading && !history ? (
         <div className="py-8 text-center text-ink2">正在加载 09:15–09:25 竞价分时与近 10 日历史轨迹...</div>
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <div className="rounded-lg border border-hairline bg-panel p-2.5">
+            <div className="min-w-0 rounded-lg bg-panel p-2.5">
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 font-semibold text-ink1">
                   <Activity className="h-3.5 w-3.5 text-optic" />
-                  <span>09:15–09:25 竞价分时轨迹（撮合涨幅 + 红买/绿卖未匹配量）</span>
+                  <span>09:15–09:25 竞价分时轨迹（撮合涨幅与未匹配买卖量）</span>
                 </div>
                 {history?.pattern_tag && (
                   <span
@@ -65,7 +67,7 @@ export function AuctionStockDetailPanel({
 
               {history?.seal_timeline && history.seal_timeline.length > 0 && (
                 <div className="font-mono-num mt-2 flex flex-wrap items-center gap-1.5 border-t border-hairline/70 pt-1.5 text-[10px] text-ink2">
-                  <span className="font-sans font-semibold text-gold">封单演变：</span>
+                  <span className="font-sans font-semibold text-gold">封单演变</span>
                   {history.seal_timeline.map((sf) => (
                     <span key={sf.time} className="rounded bg-subtle px-1.5 py-0.5 text-ink1">
                       {sf.time} <b>{sf.seal_wan.toFixed(0)}万</b>
@@ -75,11 +77,11 @@ export function AuctionStockDetailPanel({
               )}
             </div>
 
-            <div className="rounded-lg border border-hairline bg-panel p-2.5">
+            <div className="min-w-0 rounded-lg bg-panel p-2.5">
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 font-semibold text-ink1">
                   <CalendarRange className="h-3.5 w-3.5 text-gold" />
-                  <span>近 {series.length || 10} 日历史竞价与相对竞价兑现走势</span>
+                  <span>{series.length ? "近 "+series.length+" 次竞价与收盘表现" : "竞价与收盘表现"}</span>
                 </div>
                 {avgAuc !== null && (
                   <div className="font-mono-num flex items-center gap-2 text-[10px] text-ink2">
@@ -89,7 +91,7 @@ export function AuctionStockDetailPanel({
                     </span>
                     {avgAfter !== null && (
                       <span>
-                        均开收{" "}
+                        收盘较竞价{" "}
                         <b className={avgAfter >= 0 ? "text-up" : "text-down"}>
                           {fmtPct(avgAfter)}
                         </b>
@@ -103,22 +105,24 @@ export function AuctionStockDetailPanel({
             </div>
           </div>
 
-          <div className="rounded-lg border border-hairline bg-panel px-3 py-2">
+          <div className="min-w-0 rounded-lg bg-panel px-3 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 font-semibold text-ink1">
                 <ShieldCheck className="h-3.5 w-3.5 text-optic" />
                 <span>
-                  八维盘口拆解（竞价净额 {item.auc_net_wan.toFixed(0)} 万 · 板块第 {item.peer_rank} 名 · 竞价量比{" "}
-                  {item.auc_vol_ratio.toFixed(1)} 倍）
+                  竞价依据　{item.auc_net_wan!==0 ? "净额 "+count(item.auc_net_wan," 万")+"　":""}
+                  {item.peer_rank>0&&item.peer_rank!==99 ? "板块第 "+item.peer_rank+" 名　":""}
+                  量比 {item.auc_vol_ratio>0 ? count(item.auc_vol_ratio," 倍",1):"待核"}
                 </span>
               </div>
               <div className="font-mono-num flex flex-wrap items-center gap-3 text-[10.5px] text-ink2">
-                <span>十日涨幅：{String(brief.ret_10d ?? "--")}%</span>
-                <span>昨日连板：{String(brief.prev_boards ?? 0)} 板</span>
-                <span>流通市值：{String(brief.circ_mv_yi ?? "--")} 亿</span>
-                <span>风控扣分：{Number(item.k3_risk ?? 0).toFixed(0)}</span>
+                <span>十日涨幅 {fmtPct(brief.ret_10d)}</span>
+                <span>昨日连板 {count(brief.prev_boards," 板")}</span>
+                <span>流通市值 {count(brief.circ_mv_yi," 亿",1)}</span>
+                {!item.is_sector_supplement && <span>风险分 {item.k3_risk>0 ? count(item.k3_risk,""):"待核"}</span>}
               </div>
             </div>
+            {cases!=null && <span className="text-ink2">当时引用历史案例 <b className="font-mono-num">{cases}</b> 条</span>}
             {trace && typeof trace.rationale === "string" && trace.rationale && (
               <div className="mt-1.5 rounded bg-subtle/60 px-2.5 py-1.5 text-ink1">
                 {trace.rationale}

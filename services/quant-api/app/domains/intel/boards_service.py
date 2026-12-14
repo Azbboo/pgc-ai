@@ -3,78 +3,18 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
+from app.domains.intel.dated_prices import load_quote_lookup as _load_quote_lookup
+from app.domains.market import completed, sessions
+from app.domains.sector.catalysts import available_news
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.intel_crosscheck import evaluate_crowding_and_resonance
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
-
-
-def _load_quote_lookup(db: DuckDBClient) -> tuple[str, dict[str, dict[str, Any]], dict[str, int]]:
-    """Return latest quote map and limit-up boards map from real snapshot or daily_quotes."""
-    snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
-    quote_map: dict[str, dict[str, Any]] = {}
-    board_map: dict[str, int] = {}
-
-    if snap_td is not None:
-        td_str = str(snap_td)[:10]
-        for r in db.fetchall_dicts(
-            """
-            WITH ranked AS (
-                SELECT trade_date, symbol, name, close, pct_chg, vol, amount_yi,
-                       ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_date DESC) AS rn
-                FROM screener_daily_snapshot
-                WHERE trade_date <= ?
-            ),
-            avg5 AS (
-                SELECT symbol, AVG(vol) AS avg5_vol
-                FROM ranked
-                WHERE rn BETWEEN 2 AND 6
-                GROUP BY symbol
-            )
-            SELECT r.symbol, r.name, r.close, r.pct_chg, r.amount_yi,
-                   CASE WHEN a.avg5_vol > 0 THEN r.vol / a.avg5_vol ELSE 1.0 END AS vol_mult
-            FROM ranked r
-            LEFT JOIN avg5 a ON a.symbol = r.symbol
-            WHERE r.rn = 1 AND r.trade_date = ?
-            """,
-            [td_str, td_str],
-        ):
-            quote_map[str(r["symbol"]).upper()] = {
-                "name": str(r["name"]),
-                "price": round(safe_float(r["close"]), 2),
-                "pct_chg": round(safe_float(r["pct_chg"]), 2),
-                "amount_yi": round(safe_float(r["amount_yi"]), 2),
-                "vol_mult": round(safe_float(r.get("vol_mult"), 1.0), 2),
-            }
-        for lr in db.fetchall_dicts(
-            "SELECT symbol, limit_times FROM limit_pool_history WHERE trade_date = ? AND limit_type = 'u' AND is_break = FALSE",
-            [td_str],
-        ):
-            board_map[str(lr["symbol"]).upper()] = int(lr.get("limit_times") or 1)
-        return td_str, quote_map, board_map
-
-    q_td = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
-    td_str = str(q_td)[:10] if q_td else "2026-11-27"
-    if q_td:
-        for r in db.fetchall_dicts(
-            "SELECT symbol, name, close, pct_chg, turnover_yi, vol_mult_5d, consec_boards FROM daily_quotes WHERE trade_date = ?",
-            [td_str],
-        ):
-            sym = str(r["symbol"]).upper()
-            quote_map[sym] = {
-                "name": str(r["name"]),
-                "price": round(safe_float(r["close"]), 2),
-                "pct_chg": round(safe_float(r["pct_chg"]), 2),
-                "amount_yi": round(safe_float(r["turnover_yi"]), 2),
-                "vol_mult": round(safe_float(r.get("vol_mult_5d"), 1.0), 2),
-            }
-            if int(r.get("consec_boards") or 0) > 0:
-                board_map[sym] = int(r["consec_boards"])
-    return td_str, quote_map, board_map
 
 
 def get_hot_rank_board(
@@ -83,11 +23,14 @@ def get_hot_rank_board(
     limit: int = 30,
     *,
     user_id: str = "",
+    as_of: str | None = None,
 ) -> dict[str, Any]:
     """Return merged hot popularity board enriched with price, LHB & crowding/resonance signals."""
     ensure_intel_baseline_if_empty(db)
-    latest_hot_td = db.fetch_scalar("SELECT MAX(trade_date) FROM intel_hot_ranks")
-    td_str = str(latest_hot_td)[:10] if latest_hot_td else _latest_db_trade_date(db)
+    latest_hot_td = completed.latest_from(db, "intel_hot_ranks", until_day=sessions.now_cn().date())
+    td_str = as_of if as_of is not None else (str(latest_hot_td) if latest_hot_td else _latest_db_trade_date(db))
+    if not td_str:
+        return {"trade_date":"","items":[],"available_sources":[]}
 
     src_clean = str(source or "ALL").strip().lower()
     if src_clean and src_clean != "all":
@@ -131,16 +74,18 @@ def get_hot_rank_board(
         else:
             merged[sym]["origin_rank"] = min(merged[sym]["origin_rank"], raw_rank)
             merged[sym]["rank_change"] = max(merged[sym]["rank_change"], int(r.get("rank_change") or 0))
-            merged[sym]["heat_score"] = max(merged[sym]["heat_score"], round(safe_float(r.get("heat_score"), 0.0), 1))
+            merged[sym]["heat_score"] = max(
+                merged[sym]["heat_score"], round(safe_float(r.get("heat_score"), 0.0), 1)
+            )
             lbl = str(r.get("source_label") or r["source"])
             if lbl not in merged[sym]["sources"]:
                 merged[sym]["sources"].append(lbl)
             if not merged[sym]["heat_tag"] and r.get("heat_tag"):
                 merged[sym]["heat_tag"] = str(r["heat_tag"])
 
-    _, quote_map, board_map = _load_quote_lookup(db)
+    _, quote_map, board_map = _load_quote_lookup(db, td_str)
 
-    latest_lhb_td = db.fetch_scalar("SELECT MAX(trade_date) FROM intel_lhb_summary")
+    latest_lhb_td = td_str
     lhb_map: dict[str, dict[str, Any]] = {}
     if latest_lhb_td:
         for lr in db.fetchall_dicts(
@@ -149,7 +94,7 @@ def get_hot_rank_board(
         ):
             lhb_map[str(lr["symbol"]).upper()] = lr
 
-    anom_td = db.fetch_scalar("SELECT MAX(trade_date) FROM intel_anomaly_watch")
+    anom_td = td_str
     anom_map: dict[str, str] = {}
     if anom_td:
         for ar in db.fetchall_dicts(
@@ -159,7 +104,7 @@ def get_hot_rank_board(
             anom_map[str(ar["symbol"]).upper()] = str(ar["risk_level"])
 
     clip_bull_counts: dict[str, int] = {}
-    if user_id:
+    if user_id and as_of is None:
         for cr in db.fetchall_dicts(
             "SELECT UPPER(symbol) AS sym, COUNT(*) AS cnt FROM intel_clip_mentions WHERE user_id = ? AND stance IN ('BULL', 'PULLBACK') GROUP BY UPPER(symbol)",
             [user_id],
@@ -177,7 +122,7 @@ def get_hot_rank_board(
         boards = board_map.get(sym, 0)
         pct = safe_float(q.get("pct_chg"), 0.0)
         price = q.get("price")
-        vm = safe_float(q.get("vol_mult"), 1.5)
+        vm = q.get("vol_mult")
         lhb = lhb_map.get(sym)
         lhb_profile = str(lhb["seat_profile"]) if lhb else ""
         anom_risk = anom_map.get(sym, "SAFE")
@@ -206,7 +151,8 @@ def get_hot_rank_board(
                 "heat_tag": it["heat_tag"],
                 "sources": it["sources"],
                 "price": price,
-                "pct_chg": round(pct, 2) if q else None,
+                "pct_chg": q.get("pct_chg"),
+                "vol_mult": vm,
                 "boards": boards,
                 "lhb_profile": lhb_profile,
                 "lhb_net_yi": round(safe_float(lhb["net_yi"]), 2) if lhb else None,
@@ -233,8 +179,6 @@ def get_hot_rank_board(
     }
 
 
-
-
 def get_daily_lhb_board(
     db: DuckDBClient,
     trade_date: str | None = None,
@@ -243,13 +187,20 @@ def get_daily_lhb_board(
     """Daily LHB overview for post-market review and cross-verification."""
     ensure_intel_baseline_if_empty(db)
     td = trade_date
+    today = sessions.now_cn().date()
     if td:
-        exists = int(db.fetch_scalar("SELECT COUNT(*) FROM intel_lhb_summary WHERE trade_date = ?", [td]) or 0)
-        if exists == 0:
-            td = None
+        try:
+            day = date.fromisoformat(td)
+        except ValueError:
+            return {"trade_date":"","items":[]}
+        td = day.isoformat()
+        if day > today or not sessions.session_day(day):
+            return {"trade_date":td,"items":[]}
+    else:
+        latest = completed.latest_from(db,"intel_lhb_summary",until_day=today)
+        td = str(latest) if latest else _latest_db_trade_date(db)
     if not td:
-        latest = db.fetch_scalar("SELECT MAX(trade_date) FROM intel_lhb_summary")
-        td = str(latest)[:10] if latest else _latest_db_trade_date(db)
+        return {"trade_date":"","items":[]}
 
     rows = db.fetchall_dicts(
         """
@@ -280,9 +231,7 @@ def get_daily_lhb_board(
         s_list = seats_map.get(sym, [])
         top_tags = list(
             dict.fromkeys(
-                str(s["hot_money_tag"])
-                for s in s_list
-                if s["side"] == "BUY" and s.get("hot_money_tag")
+                str(s["hot_money_tag"]) for s in s_list if s["side"] == "BUY" and s.get("hot_money_tag")
             )
         )[:3]
         items.append(
@@ -301,21 +250,29 @@ def get_catalyst_news_feed(
     db: DuckDBClient,
     q: str = "",
     limit: int = 30,
+    *,
+    as_of: str | None = None,
 ) -> list[dict[str, Any]]:
     ensure_intel_baseline_if_empty(db)
-    rows = db.fetchall_dicts(
+    if as_of == "":
+        return []
+    rows = available_news(db,[as_of])[as_of] if as_of else db.fetchall_dicts(
         """
         SELECT news_id, trade_date, pub_time, source, title, summary, symbols_json, themes_json, sentiment_tag
-        FROM intel_catalyst_news
+        FROM intel_catalyst_news WHERE trade_date <= ?
         ORDER BY trade_date DESC, pub_time DESC
         LIMIT 120
-        """
+        """,[sessions.now_cn().date()]
     )
     kw = q.strip().lower()
     out: list[dict[str, Any]] = []
     for r in rows:
-        syms = json.loads(r["symbols_json"]) if isinstance(r["symbols_json"], str) else (r["symbols_json"] or [])
-        themes = json.loads(r["themes_json"]) if isinstance(r["themes_json"], str) else (r["themes_json"] or [])
+        syms = (
+            json.loads(r["symbols_json"]) if isinstance(r["symbols_json"], str) else (r["symbols_json"] or [])
+        )
+        themes = (
+            json.loads(r["themes_json"]) if isinstance(r["themes_json"], str) else (r["themes_json"] or [])
+        )
         if kw:
             hay = f"{r['title']} {r['summary']} {' '.join(themes)} {' '.join(syms)}".lower()
             if kw not in hay:
@@ -345,16 +302,27 @@ def get_theme_catalysts(
     limit: int = 6,
     *,
     user_id: str = "",
+    as_of: str | None = None,
 ) -> dict[str, Any]:
     """Match catalyst news/reasons and popularity resonance counts for a specific theme."""
     ensure_intel_baseline_if_empty(db)
     syms_set = {normalize_symbol(s) for s in (constituent_symbols or [])}
     t_clean = str(theme_name or "").strip()
-    tokens = [tok for tok in (t_clean, t_clean[:2] if len(t_clean) >= 2 else "", t_clean[-2:] if len(t_clean) >= 4 else "") if len(tok) >= 2]
+    tokens = [
+        tok
+        for tok in (
+            t_clean,
+            t_clean[:2] if len(t_clean) >= 2 else "",
+            t_clean[-2:] if len(t_clean) >= 4 else "",
+        )
+        if len(tok) >= 2
+    ]
 
-    all_news = get_catalyst_news_feed(db, q="", limit=80)
+    all_news = get_catalyst_news_feed(db, q="", limit=80, as_of=as_of)
     matched_news: list[dict[str, Any]] = []
     for item in all_news:
+        if as_of is not None and str(item.get("trade_date") or "") > as_of:
+            continue
         item_syms = {normalize_symbol(str(s)) for s in item.get("symbols", [])}
         item_themes = " ".join(str(x) for x in item.get("themes", []))
         hay = f"{item['title']} {item['summary']} {item_themes}"
@@ -364,7 +332,8 @@ def get_theme_catalysts(
                 break
 
     # Popularity count inside this theme
-    hot_board = get_hot_rank_board(db, source="ALL", limit=50, user_id=user_id)
+    hot_board = get_hot_rank_board(db, source="ALL", limit=50, user_id=user_id, as_of=as_of)
+    aligned = bool(hot_board["items"]) and (as_of is None or hot_board.get("trade_date") == as_of)
     hot_hits = [
         {
             "symbol": h["symbol"],
@@ -373,13 +342,13 @@ def get_theme_catalysts(
             "signal_label": h["signal_label"],
             "signal_tone": h["signal_tone"],
         }
-        for h in hot_board["items"]
+        for h in (hot_board["items"] if aligned else [])
         if h["symbol"] in syms_set or (t_clean and any(tok in h.get("heat_tag", "") for tok in tokens))
     ][:6]
 
     return {
         "catalysts": matched_news,
         "hot_stocks": hot_hits,
-        "hot_count": len(hot_hits),
-        "crowded_count": sum(1 for h in hot_hits if h["signal_label"] == "高位一致预警"),
+        "hot_count": len(hot_hits) if aligned else None,
+        "crowded_count": sum(1 for h in hot_hits if h["signal_label"] == "高位一致预警") if aligned else None,
     }

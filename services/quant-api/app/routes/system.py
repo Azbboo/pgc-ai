@@ -5,14 +5,16 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.auth.security import AuthUser, require_admin
 from app.config import Settings, get_settings
 from app.connectors.sync_meoz_daily import import_local_snapshot, sync_rolling_20d_from_meoz
+from app.domains.admin.command_results import finish_manual
 from app.domains.admin.service import get_system_status_summary
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.infra.redis_client import get_redis_runtime
+from app.infra.worker_commands import dispatch
 from app.schemas import SnapshotImportRequest
 from app.storage.duckdb_client import DuckDBClient, get_db
 from app.storage.seed_loader import seed_database_if_empty
@@ -39,7 +41,7 @@ def trigger_meoz_sync(
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
     if getattr(db, "read_only", False):
-        cmd = get_redis_runtime(settings).enqueue_worker_command("full_sync")
+        cmd = dispatch(get_redis_runtime(settings), "full_sync")
         res: dict[str, Any] = {
             "status": "queued",
             "queued": True,
@@ -49,6 +51,7 @@ def trigger_meoz_sync(
         }
     else:
         res = sync_rolling_20d_from_meoz(db=db, settings=settings)
+    finish_manual(get_redis_runtime(settings), "full_sync", res, t0)
     write_audit_log(
         db,
         category="admin_action",
@@ -72,7 +75,9 @@ def trigger_reseed(
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Restore baseline 20-trading-day empirical dataset cleanly."""
+    """Restore samples only for an explicitly enabled development demo."""
+    if not settings.allow_market_demo_seed():
+        raise HTTPException(status_code=403, detail="仅开发演示环境可重置样例行情")
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
     res = seed_database_if_empty(db, force=True)

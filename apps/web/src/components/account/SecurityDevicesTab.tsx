@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiAccountSessionItem } from "@pgc-ai/api-contract";
 import {

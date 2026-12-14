@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BellPlus, FolderPlus, LineChart, RotateCcw, ShieldAlert, Sliders, X } from "lucide-react";
+import { persistSopPicks } from "@/lib/sopSync";
 import { api } from "@/lib/api";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -16,6 +17,7 @@ interface Props {
   tradeDate: string;
   mode: SafetySpaceMode;
   assumedIndexPct: number;
+  isLatestClose: boolean;
   onClose: () => void;
   onSelectKline: (symbol: string) => void;
 }
@@ -30,6 +32,7 @@ export function SafetySpaceSandboxDrawer({
   tradeDate,
   mode,
   assumedIndexPct,
+  isLatestClose,
   onClose,
   onSelectKline,
 }: Props) {
@@ -37,13 +40,15 @@ export function SafetySpaceSandboxDrawer({
   const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const setSopFields = useTerminalStore((s) => s.setSopFields);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 
   const [overrides, setOverrides] = useState<Record<number, number>>({});
   const [simResult, setSimResult] = useState<SafetySpaceSimulateResponse | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState<"alert"|"pool"|null>(null);
+  const current = () => !!accessToken && accessToken === useAuthStore.getState().accessToken;
 
   // Reset overrides when switching stock or global mode
   useEffect(() => {
@@ -53,6 +58,9 @@ export function SafetySpaceSandboxDrawer({
 
   useEffect(() => {
     const keys = Object.keys(overrides);
+    setSimResult(null);
+    setFailed(false);
+    setBusy(keys.length > 0);
     if (keys.length === 0) {
       setSimResult(null);
       return;
@@ -71,7 +79,7 @@ export function SafetySpaceSandboxDrawer({
         .then((res) => {
           if (active) setSimResult(res);
         })
-        .catch(() => {})
+        .catch(() => { if (active) setFailed(true); })
         .finally(() => {
           if (active) setBusy(false);
         });
@@ -89,31 +97,36 @@ export function SafetySpaceSandboxDrawer({
 
   const handleMountAlert = async () => {
     if (!accessToken) {
-      redirectToLogin("登录后即可一键挂载压异动价盯盘提醒");
+      redirectToLogin("登录后即可一键挂载到价提醒");
       return;
     }
-    const trigPx = row.t1_trigger_price > 0 ? row.t1_trigger_price : row.t1_safe_cap_price;
+    if (!isLatestClose || saving || !current()) return;
+    const trigPx = activeRow.t1_trigger_price;
     if (!trigPx || trigPx <= 0) {
       pushToast({ title: "当前暂无有效触线价格", tone: "warn" });
       return;
     }
+    setSaving("alert");
     try {
       const created = await api.createMonitorRule(accessToken, {
         symbol: row.symbol,
         name: row.name,
         rule_type: "PRICE_ABOVE",
         threshold: trigPx,
-        note: `压异动触线预警（安全上限 ¥${row.t1_safe_cap_price.toFixed(2)}）`,
+        note: `异动推演 · ${tradeDate} 参考价 ¥${trigPx.toFixed(2)}`,
       });
+      if (!current()) return;
       const currentRules = useTerminalStore.getState().monitorRules;
-      setMonitorRules([created, ...currentRules]);
+      setMonitorRules([created, ...currentRules.filter(r => r.rule_id !== created.rule_id)]);
       pushToast({
-        title: `已挂载压异动预警：${row.name}`,
-        description: `上穿触线价 ¥${trigPx.toFixed(2)} 时实时弹窗提示`,
+        title: `已保存到价提醒 · ${row.name}`,
+        description: `参考价 ¥${trigPx.toFixed(2)}，按个人提醒设置通知`,
         tone: "success",
       });
     } catch (err) {
-      pushToast({ title: "挂载预警失败", description: String(err), tone: "danger" });
+      if (current()) pushToast({title:"保存提醒失败", description: err instanceof Error ? err.message : undefined,tone:"danger"});
+    } finally {
+      setSaving(null);
     }
   };
 
@@ -122,16 +135,22 @@ export function SafetySpaceSandboxDrawer({
       redirectToLogin("登录后即可加入明日作战池");
       return;
     }
+    if (saving || !current()) return;
+    setSaving("pool");
     try {
-      const updated = await api.addResearchPool(accessToken, [row.symbol], "安全空间推演加入");
+      const updated = await api.addResearchPool(accessToken, [row.symbol], "异动推演加入");
+      if (!current()) return;
       setResearchPool(updated);
       const clean = row.symbol.toUpperCase();
-      if (!sopPicks.includes(clean)) {
-        setSopFields({ sopPicks: [...sopPicks, clean] });
-      }
-      pushToast({ title: `已加入「明日作战池」：${row.name}`, tone: "success" });
-    } catch (err) {
-      pushToast({ title: "入池失败", description: String(err), tone: "danger" });
+      const saved = sopPicks.includes(clean) || await persistSopPicks(accessToken, [clean]);
+      if (!current()) return;
+      pushToast(saved
+        ? {title: "已加入明日观察 · " + row.name, tone: "success"}
+        : {title: "已入研选池，明日观察保存失败",tone:"warn"});
+    } catch {
+      if (current()) pushToast({title: "加入研选池失败", tone:"danger"});
+    } finally {
+      setSaving(null);
     }
   };
 
@@ -142,10 +161,10 @@ export function SafetySpaceSandboxDrawer({
         <div className="flex flex-wrap items-center gap-2">
           <Sliders className="h-3.5 w-3.5 text-optic" />
           <span className="font-bold text-ink1">
-            {row.name}（<span className="font-mono-num">{row.code}</span>）· 控异动沙盘推演
+            {row.name}（<span className="font-mono-num">{row.code}</span>）· 异动推演
           </span>
           <span className="rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
-            {row.board_label}
+            {row.board_label}{row.reference ? " · 参考" + row.reference : " · 纯涨幅"}
           </span>
           {row.ord_anomaly_count_10d > 0 && (
             <span
@@ -172,14 +191,17 @@ export function SafetySpaceSandboxDrawer({
           <button
             type="button"
             onClick={handleMountAlert}
+            disabled={!isLatestClose || busy || failed || !!saving || !activeRow.t1_trigger_price}
+            title={isLatestClose ? "按所示参考价创建提醒" : "历史推演仅供回看"}
             className="flex items-center gap-1 rounded border border-purpleWarn/40 bg-purpleWarn/10 px-2 py-1 text-[11px] font-medium text-purpleWarn hover:bg-purpleWarn/20"
           >
             <BellPlus className="h-3 w-3" />
-            挂触线提醒
+            {isLatestClose ? "设到价提醒" : "历史推演仅供回看"}
           </button>
           <button
             type="button"
             onClick={handleJoinPool}
+            disabled={!!saving}
             className="flex items-center gap-1 rounded bg-optic/15 px-2 py-1 text-[11px] font-medium text-optic hover:bg-optic hover:text-slate-950"
           >
             <FolderPlus className="h-3 w-3" />
@@ -231,16 +253,16 @@ export function SafetySpaceSandboxDrawer({
 
           <div className="font-mono-num grid grid-cols-2 gap-1.5 pt-1 text-[10.5px]">
             <div className="rounded bg-subtle px-2 py-1">
-              <div className="text-ink2">明日安全上限价</div>
+              <div className="text-ink2">次日模拟上限</div>
               <div className="font-bold text-gold">
-                {row.t1_safe_cap_price > 0 ? `¥${row.t1_safe_cap_price.toFixed(2)}` : "—"}
+                {activeRow.t1_safe_cap_price > 0 ? `¥${activeRow.t1_safe_cap_price.toFixed(2)}` : "—"}
               </div>
             </div>
             <div className="rounded bg-subtle px-2 py-1">
-              <div className="text-ink2">触线停牌预警价</div>
+              <div className="text-ink2">次日模拟触线价</div>
               <div className="font-bold text-purpleWarn">
-                {row.t1_trigger_price > 0
-                  ? `¥${row.t1_trigger_price.toFixed(2)} (${fmtSigned(row.t1_trigger_pct, 1)})`
+                {activeRow.t1_trigger_price > 0
+                  ? `¥${activeRow.t1_trigger_price.toFixed(2)} (${fmtSigned(activeRow.t1_trigger_pct, 1)})`
                   : "—"}
               </div>
             </div>
@@ -258,7 +280,8 @@ export function SafetySpaceSandboxDrawer({
         <div className="space-y-2 rounded-md border border-hairline bg-panel/70 p-2.5 lg:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[11px] font-semibold text-ink1">
-              手动模拟 T+1 至 T+5 涨跌幅（拖动验证“压异动低吸”对后续空间的释放）
+              调整前五日涨跌幅，比较十日模拟路径
+              {failed && <span role="alert" className="ml-2 text-gold">本次计算失败，当前展示原路径</span>}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <button

@@ -23,7 +23,7 @@ from app.storage.seed_loader import seed_database_if_empty
 
 
 @pytest.fixture()
-def holdings_client(tmp_path: Path):
+def holdings_client(public_workspace, tmp_path: Path):
     db = DuckDBClient(tmp_path / "seat_holdings.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)

@@ -565,6 +565,9 @@ def test_research_pool_transition_api_idor_defense_alert_and_reanalyze_preservat
     assert reset_item["lifecycle_stage"] == "WATCHING"
     assert reset_item["entry_price"] is None
     assert reset_item["watch_days"] == 0
+    assert reset_item["ai_summary"]["watch_started_on"]
+    assert not reset_item["ai_summary"].get("tp1_hit")
+    assert reset_item["alerts_mounted"] is True
 
     # ELIMINATE -> ELIMINATED
     elim_r = client.post(

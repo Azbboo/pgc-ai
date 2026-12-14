@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
 
 from app.domains.audit.logger import write_audit_log
-from app.domains.monitor.service import create_user_monitor_rule
+from app.domains.market import completed, sessions
+from app.domains.market.pulse_fields import observed
+from app.domains.membership.entitlement import get_user_quota_lock
+from app.domains.monitor.service import active_plain_id, create_user_monitor_rule
+from app.domains.screener.pool_defense import restart
+from app.domains.screener.pool_records import current
 from app.domains.sector.super_sectors import normalize_theme_key
+from app.domains.trading_agent.profile_service import lock_member
 from app.engines.v3_buy_lifecycle import (
     ENTRY_MODE_LABELS_CN,
     LIFECYCLE_LABELS_CN,
@@ -25,20 +31,24 @@ from app.utils.math_safe import safe_float
 def _load_v3_market_and_theme_ctx(
     db: DuckDBClient,
     symbols: list[str],
-) -> tuple[bool, dict[str, tuple[bool | None, float | None]]]:
+    as_of: str | None = None,
+) -> tuple[bool | None, dict[str, tuple[bool | None, float | None]]]:
     """Read OLAP market regime & theme capital flow strictly without cross-layer SQL joins."""
-    market_ok = True
+    day = as_of or completed.latest_from(db, "theme_daily_flow")
+    if not day:
+        return None, {}
+    market_ok = None
     try:
         emo = db.fetchone_dict(
-            "SELECT emotion_stage, index_regime FROM market_emotion_daily ORDER BY trade_date DESC LIMIT 1"
+            "SELECT emotion_stage,index_regime FROM market_emotion_daily WHERE trade_date=?", [day]
         )
         if emo:
             regime = str(emo.get("index_regime") or "").upper()
             stage = str(emo.get("emotion_stage") or "").lower()
-            if regime == "BEAR" or stage in ("ebb", "ice", "退潮", "冰点"):
-                market_ok = False
+            if regime or stage:
+                market_ok = regime != "BEAR" and stage not in ("ebb","ice","退潮","冰点")
     except Exception:
-        market_ok = True
+        market_ok = None
 
     theme_by_sym: dict[str, tuple[bool | None, float | None]] = {}
     clean_syms = list(dict.fromkeys(str(s).upper() for s in symbols if s))
@@ -46,11 +56,9 @@ def _load_v3_market_and_theme_ctx(
         return market_ok, theme_by_sym
 
     try:
-        tf_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_daily_flow")
+        tf_td = sm_td = km_td = day
         if tf_td:
             ph = ",".join(["?"] * len(clean_syms))
-            sm_td = db.fetch_scalar("SELECT MAX(trade_date) FROM sector_member_map")
-            km_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_kpl_members")
             m_rows: list[dict[str, Any]] = []
             if sm_td:
                 m_rows.extend(
@@ -92,11 +100,11 @@ def _load_v3_market_and_theme_ctx(
                 tf = tf_map.get(tcode) or tf_map.get(raw_code) or (tf_map.get(f"NAME:{nk}") if nk else None)
                 if not tf:
                     continue
-                abv = bool(tf.get("above_ma10"))
-                net = safe_float(tf.get("mf_net_yi"), 0.0)
+                abv = tf.get("above_ma10")
+                net = observed(tf.get("mf_net_yi"))
                 prev = theme_by_sym.get(sym)
-                if prev is None or (net > safe_float(prev[1], -1e9)):
-                    theme_by_sym[sym] = (abv, round(net, 2))
+                if prev is None or (net is not None and (prev[1] is None or net > prev[1])):
+                    theme_by_sym[sym] = (abv, round(net,2) if net is not None else None)
     except Exception:
         pass
     return market_ok, theme_by_sym
@@ -112,10 +120,18 @@ def _calc_watch_days(added_at: Any, latest_td: str | None) -> int:
             start_d = date.fromisoformat(added_at[:10])
         else:
             return 0
-        end_d = date.fromisoformat(str(latest_td)[:10]) if latest_td else date.today()
-        delta = max(0, (end_d - start_d).days)
-        # Approximate trading days (5/7 of calendar days, clamped)
-        return min(30, int(round(delta * 5 / 7))) if delta > 0 else 0
+        if not latest_td:
+            return 0
+        end_d = date.fromisoformat(str(latest_td)[:10])
+        if isinstance(added_at, datetime):
+            added = added_at if added_at.tzinfo else added_at.replace(tzinfo=UTC)
+            start_d = added.astimezone(sessions.CN).date()
+        count = 0
+        while end_d > start_d and count < 30 and end_d.year in sessions.CONFIRMED:
+            if sessions.session_day(end_d):
+                count += 1
+            end_d -= timedelta(days=1)
+        return count
     except Exception:
         return 0
 
@@ -124,11 +140,14 @@ def advance_user_research_pool_lifecycle(db: DuckDBClient, user_id: str) -> int:
     """Evaluate all active WATCHING/TRIGGERED/HOLDING research pool rows against latest V3 rules."""
     rows = db.fetchall_dicts(
         """
-        SELECT pool_id, symbol, name, ai_summary_json, strike_low, stop_price,
+        SELECT pool_id, symbol, name, ai_grade, ai_summary_json, strike_low, stop_price,
                lifecycle_stage, entry_mode, entry_price, entry_date,
-               tp1_price, trailing_stop, watch_days, exit_reason, added_at
-        FROM user_research_pool
-        WHERE user_id = ?
+               tp1_price, trailing_stop, watch_days, exit_reason, added_at, stage_updated_at, analyzed_at
+        FROM user_research_pool p
+        WHERE user_id = ? AND NOT EXISTS (
+          SELECT 1 FROM user_battle_plan_meta m WHERE m.user_id=p.user_id AND m.symbol=p.symbol
+            AND m.plan_status IN ('AI_PENDING','AI_ARCHIVED')
+        )
         """,
         [user_id],
     )
@@ -136,22 +155,19 @@ def advance_user_research_pool_lifecycle(db: DuckDBClient, user_id: str) -> int:
         return 0
 
     syms = [str(r["symbol"]).upper() for r in rows]
-    market_ok, theme_map = _load_v3_market_and_theme_ctx(db, syms)
-    latest_td_raw = (
-        db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
-        or db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
-    )
-    latest_td = str(latest_td_raw)[:10] if latest_td_raw else None
-
-    from app.domains.market.radar_service import get_market_auction_map
-
-    auc_map = get_market_auction_map(db, symbols=syms) if syms else {}
+    day,_ = completed.quote_source(db)
+    if not day:
+        return 0
+    latest_td = day.isoformat()
+    market_ok, theme_map = _load_v3_market_and_theme_ctx(db, syms, latest_td)
+    from app.domains.market.radar_service import auction_map_for_day
+    auc_map = auction_map_for_day(db, latest_td, syms)
 
     now = datetime.now(UTC).replace(tzinfo=None)
     updated = 0
     for r in rows:
         cur_stage = str(r.get("lifecycle_stage") or "WATCHING").upper()
-        if cur_stage in ("EXITED", "ELIMINATED"):
+        if (not r.get("strike_low") and cur_stage!="HOLDING") or r["ai_grade"] == "PENDING" or cur_stage in ("EXITED", "ELIMINATED"):
             continue
         sym = str(r["symbol"]).upper()
         summary = (
@@ -165,7 +181,7 @@ def advance_user_research_pool_lifecycle(db: DuckDBClient, user_id: str) -> int:
             bars = kdata.get("bars") or []
         except Exception:
             continue
-        if not bars:
+        if not bars or str(bars[-1]["iso"])[:10] != latest_td:
             continue
         last_b = bars[-1]
         prev_b = bars[-2] if len(bars) >= 2 else None
@@ -187,13 +203,22 @@ def advance_user_research_pool_lifecycle(db: DuckDBClient, user_id: str) -> int:
 
         entry_date_str = str(r["entry_date"])[:10] if r.get("entry_date") else ""
         last_bar_iso = str(last_b.get("iso") or "")[:10]
-        can_exit_today = not (cur_stage == "HOLDING" and entry_date_str and last_bar_iso and last_bar_iso <= entry_date_str)
-        high_since = 0.0
-        if cur_stage == "HOLDING" and entry_date_str and can_exit_today:
-            highs_after = [safe_float(b.get("h"), 0.0) for b in bars if str(b.get("iso") or "")[:10] > entry_date_str]
-            high_since = max(highs_after) if highs_after else bar_dict["high"]
+        holding = cur_stage == "HOLDING"
+        if holding and (not entry_date_str or last_bar_iso<=entry_date_str or not observed(r.get("entry_price"),positive=True)):
+            continue
+        # Compare an intraday low only with lines already active before this bar.
+        earlier_peak=0.0
+        high_since=0.0
+        if holding:
+            earlier_peak=max([0.0]+[safe_float(b.get("h")) for b in bars
+                       if entry_date_str<str(b.get("iso") or "")[:10]<last_bar_iso])
+            if str(summary.get("peak_day") or "")<last_bar_iso:
+                earlier_peak=max(earlier_peak,safe_float(summary.get("held_peak")))
+            high_since=max(earlier_peak,bar_dict["high"],safe_float(summary.get("held_peak")))
+            summary.update(held_peak=high_since,peak_day=last_bar_iso)
 
-        wdays = max(int(r.get("watch_days") or 0), _calc_watch_days(r.get("added_at"), latest_td))
+        start=summary.get("watch_started_on") or r.get("added_at")
+        wdays = max(int(r.get("watch_days") or 0), _calc_watch_days(start, latest_td))
         auc = auc_map.get(sym) or {}
         th_abv, th_net = theme_map.get(sym, (None, None))
         ref_px = safe_float(summary.get("price"), bar_dict["close"])
@@ -207,10 +232,10 @@ def advance_user_research_pool_lifecycle(db: DuckDBClient, user_id: str) -> int:
             watch_days=wdays,
             bar=bar_dict,
             prev_bar=prev_dict,
-            ma5=safe_float(q.get("ma5"), bar_dict["close"]),
-            ma10=safe_float(q.get("ma10"), bar_dict["close"]),
-            ma20=safe_float(q.get("ma20"), bar_dict["close"]),
-            vol_mult=safe_float(q.get("volMult"), 1.0),
+            ma5=safe_float(q.get("ma5")),
+            ma10=safe_float(q.get("ma10")),
+            ma20=safe_float(q.get("ma20")),
+            vol_mult=observed(q.get("volMult"),positive=True),
             auc_pct=auc.get("aucPct"),
             auc_vol_ratio=auc.get("aucVolRatio"),
             market_above_ma10=market_ok,
@@ -218,7 +243,8 @@ def advance_user_research_pool_lifecycle(db: DuckDBClient, user_id: str) -> int:
             theme_mf_net_yi=th_net,
             high_since_entry=high_since,
             struct_low=struct_low,
-            can_exit_today=can_exit_today,
+            can_exit_today=holding,
+            prior_high_since_entry=earlier_peak, prior_defense=safe_float(r.get("trailing_stop")) if holding else 0.0,
         )
         summary["v3_gate"] = ev["v3_gate"]
         summary["v3_action_hint"] = ev["action_hint"]
@@ -231,6 +257,8 @@ def advance_user_research_pool_lifecycle(db: DuckDBClient, user_id: str) -> int:
             SET lifecycle_stage = ?, tp1_price = ?, trailing_stop = ?, watch_days = ?,
                 exit_reason = ?, ai_summary_json = ?, stage_updated_at = ?
             WHERE pool_id = ? AND user_id = ?
+                AND stage_updated_at IS NOT DISTINCT FROM ?
+                AND analyzed_at IS NOT DISTINCT FROM ?
             """,
             [
                 ev["lifecycle_stage"],
@@ -241,7 +269,7 @@ def advance_user_research_pool_lifecycle(db: DuckDBClient, user_id: str) -> int:
                 json.dumps(summary, ensure_ascii=False),
                 now,
                 str(r["pool_id"]),
-                user_id,
+                user_id, r["stage_updated_at"], r["analyzed_at"],
             ],
         )
         updated += 1
@@ -259,18 +287,28 @@ def transition_research_pool_item(
     exit_reason: str = "",
     mount_defense_alert: bool = False,
     role: str = "trader",
+    expected: str | None = None,
 ) -> list[dict[str, Any]]:
     """Apply an explicit user-authorized lifecycle state transition on a research pool item."""
     from app.services.research_pool_service import list_research_pool
 
-    row = db.fetchone_dict(
-        "SELECT * FROM user_research_pool WHERE pool_id = ? AND user_id = ?",
-        [pool_id, user_id],
-    )
-    if not row:
-        raise HTTPException(status_code=404, detail="未找到该研选池标的")
-
     act = action.strip().upper()
+    if act == "CONFIRM_ENTRY" and (observed(entry_price, positive=True) or 0)<0.01:
+        raise HTTPException(422, "请填写实际入场价")
+    with get_user_quota_lock(user_id), db.oltp_transaction() as tx:
+        lock_member(tx,user_id)
+        row = current(tx,user_id,pool_id,expected)
+        _apply(tx,user_id,pool_id,row,act,entry_price,entry_mode,exit_reason,mount_defense_alert,role)
+    return list_research_pool(db, user_id)
+
+
+def _apply(db: DuckDBClient,user_id:str,pool_id:str,row:dict[str,Any],act:str,
+           entry_price:float|None,entry_mode:str|None,exit_reason:str,mount_defense_alert:bool,role:str) -> None:
+    stage = row.get("lifecycle_stage") or "WATCHING"
+    if ((act in ("CONFIRM_ENTRY","ELIMINATE") and stage not in ("WATCHING","TRIGGERED")) or
+        (act=="MARK_EXITED" and stage!="HOLDING") or
+        (act=="RESET_WATCH" and stage not in ("EXITED","ELIMINATED"))):
+        raise HTTPException(409, "观察状态已变化，请核对当前阶段")
     now = datetime.now(UTC).replace(tzinfo=None)
     sym = str(row["symbol"]).upper()
     name = str(row["name"] or sym)
@@ -286,7 +324,9 @@ def transition_research_pool_item(
     if act == "EVALUATE_V3":
         advance_user_research_pool_lifecycle(db, user_id)
     elif act == "SET_ENTRY_MODE":
-        ep = safe_float(row.get("entry_price") or summary.get("price"), 10.0)
+        ep = safe_float(row.get("entry_price") or summary.get("price"))
+        if ep <= 0 or row.get("ai_grade")=="PENDING":
+            raise HTTPException(status_code=422, detail="行情不足，请先更新研选池")
         defense = compute_v3_defense_levels(
             entry_price=ep,
             struct_low=safe_float(row.get("strike_low"), ep * 0.96),
@@ -305,7 +345,7 @@ def transition_research_pool_item(
     elif act == "CONFIRM_ENTRY":
         ep = safe_float(entry_price, 0.0)
         if ep <= 0:
-            ep = safe_float(summary.get("price"), 0.0) or safe_float(row.get("strike_high"), 1.0)
+            raise HTTPException(status_code=422, detail="请填写实际入场价")
         defense = compute_v3_defense_levels(
             entry_price=ep,
             struct_low=safe_float(row.get("strike_low"), ep * 0.96),
@@ -313,22 +353,23 @@ def transition_research_pool_item(
             ma5=safe_float(summary.get("ma5"), ep),
             ma10=safe_float(summary.get("ma10"), ep),
         )
+        for key in ("held_peak","peak_day","v3_gate","tp1_hit"):
+            summary.pop(key,None)
         summary["v3_action_hint"] = defense["defense_note"]
         summary["hard_stop_price"] = defense["hard_stop_price"]
         db.execute(
             """
             UPDATE user_research_pool
             SET lifecycle_stage = 'HOLDING', entry_mode = ?, entry_price = ?, entry_date = ?,
-                tp1_price = ?, trailing_stop = ?, stop_price = ?, exit_reason = '',
+                tp1_price = ?, trailing_stop = ?, exit_reason = '',
                 ai_summary_json = ?, stage_updated_at = ?
             WHERE pool_id = ? AND user_id = ?
             """,
             [
                 cur_mode,
                 round(ep, 2),
-                now.date(),
+                sessions.now_cn().date(),
                 defense["tp1_price"],
-                defense["trailing_stop"],
                 defense["trailing_stop"],
                 json.dumps(summary, ensure_ascii=False),
                 now,
@@ -340,8 +381,10 @@ def transition_research_pool_item(
             "UPDATE user_battle_plan_meta SET plan_status = 'EXECUTED', updated_at = ? WHERE user_id = ? AND UPPER(symbol) = ?",
             [now, user_id, sym],
         )
-        if mount_defense_alert and defense["trailing_stop"] > 0:
-            try:
+        if mount_defense_alert:
+            if not observed(defense["trailing_stop"],positive=True):
+                raise HTTPException(422,"没有可用的防守价，请核对入场价")
+            if not active_plain_id(db, user_id, role, sym, "STOP_LOSS", defense["trailing_stop"]):
                 create_user_monitor_rule(
                     db=db,
                     user_id=user_id,
@@ -350,10 +393,8 @@ def transition_research_pool_item(
                     rule_type="STOP_LOSS",
                     threshold=defense["trailing_stop"],
                     note=f"分批止盈结构防守线（第一目标 {defense['tp1_price']:.2f}）",
-                    role=role,
+                    role=role, in_transaction=True,
                 )
-            except Exception:
-                pass
     elif act == "MARK_EXITED":
         reason = exit_reason.strip()[:120] or "手动标记止盈/止损了结"
         db.execute(
@@ -375,17 +416,9 @@ def transition_research_pool_item(
             [reason, now, pool_id, user_id],
         )
     elif act == "RESET_WATCH":
-        db.execute(
-            """
-            UPDATE user_research_pool
-            SET lifecycle_stage = 'WATCHING', entry_price = NULL, entry_date = NULL,
-                watch_days = 0, exit_reason = '', stage_updated_at = ?
-            WHERE pool_id = ? AND user_id = ?
-            """,
-            [now, pool_id, user_id],
-        )
+        restart(db,user_id,row,summary,cur_mode,now)
     else:
-        raise HTTPException(status_code=400, detail=f"不支持的状态流转动作: {action}")
+        raise HTTPException(status_code=400, detail="不支持这项观察操作")
 
     write_audit_log(
         db,
@@ -402,7 +435,6 @@ def transition_research_pool_item(
             "exit_reason": exit_reason[:120],
         },
     )
-    return list_research_pool(db, user_id)
 
 
 __all__ = [

@@ -42,25 +42,15 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    pgc_env: Literal["development", "staging", "production"] = Field(
-        default="development", alias="PGC_ENV"
-    )
+    pgc_env: Literal["development", "staging", "production"] = Field(default="development", alias="PGC_ENV")
     meoz_api_key: SecretStr | None = Field(default=None, alias="MEOZ_API_KEY")
     meoz_auth_mode: Literal["body_transport", "header"] = Field(
         default="body_transport", alias="MEOZ_AUTH_MODE"
     )
-    meoz_intraday_primary: str = Field(
-        default="https://sz.meoz.cn:6688/api", alias="MEOZ_INTRADAY_PRIMARY"
-    )
-    meoz_intraday_fallback: str = Field(
-        default="https://sh.meoz.cn:6688/api", alias="MEOZ_INTRADAY_FALLBACK"
-    )
-    meoz_history_endpoint: str = Field(
-        default="https://hist.meoz.cn:6688/api", alias="MEOZ_HISTORY_ENDPOINT"
-    )
-    meoz_manifest_url: str = Field(
-        default="https://meoz.cn/api/docs/manifest", alias="MEOZ_MANIFEST_URL"
-    )
+    meoz_intraday_primary: str = Field(default="https://sz.meoz.cn:6688/api", alias="MEOZ_INTRADAY_PRIMARY")
+    meoz_intraday_fallback: str = Field(default="https://sh.meoz.cn:6688/api", alias="MEOZ_INTRADAY_FALLBACK")
+    meoz_history_endpoint: str = Field(default="https://hist.meoz.cn:6688/api", alias="MEOZ_HISTORY_ENDPOINT")
+    meoz_manifest_url: str = Field(default="https://meoz.cn/api/docs/manifest", alias="MEOZ_MANIFEST_URL")
     meoz_timeout_seconds: float = Field(default=15.0, alias="MEOZ_TIMEOUT_SECONDS")
 
     duckdb_path: str = Field(default="./data/pgc_ai_20d.duckdb", alias="DUCKDB_PATH")
@@ -86,20 +76,22 @@ class Settings(BaseSettings):
     cookie_secure: bool | None = Field(default=None, alias="COOKIE_SECURE")
     cookie_samesite: Literal["lax", "strict", "none"] = Field(default="lax", alias="COOKIE_SAMESITE")
     admin_bootstrap_username: str = Field(default="", alias="ADMIN_BOOTSTRAP_USERNAME")
-    admin_bootstrap_password: SecretStr | None = Field(
-        default=None, alias="ADMIN_BOOTSTRAP_PASSWORD"
-    )
+    admin_bootstrap_password: SecretStr | None = Field(default=None, alias="ADMIN_BOOTSTRAP_PASSWORD")
 
-    cors_origins: str = Field(
-        default="http://localhost:3000,http://127.0.0.1:3000", alias="CORS_ORIGINS"
+    cors_origins: str = Field(default="http://localhost:3000,http://127.0.0.1:3000", alias="CORS_ORIGINS")
+    default_registration_mode: Literal["open", "invite_only", "closed"] = Field(
+        default="invite_only", alias="PGC_DEFAULT_REGISTRATION_MODE"
     )
-    auto_seed_fallback: bool = Field(default=True, alias="AUTO_SEED_FALLBACK")
+    allow_guest_workspace: bool = Field(default=False, alias="PGC_ALLOW_GUEST_WORKSPACE")
+    auto_seed_fallback: bool = Field(default=False, alias="AUTO_SEED_FALLBACK")
     enable_embedded_schedulers: bool = Field(default=True, alias="ENABLE_EMBEDDED_SCHEDULERS")
 
     # --- Optional Encrypted Config Master Key (falls back to HKDF from JWT_SECRET_KEY) ---
     pgc_config_enc_key: SecretStr | None = Field(default=None, alias="PGC_CONFIG_ENC_KEY")
 
     # --- Optional OpenAI-Compatible LLM Configuration & Platform Quota ---
+    # Operator-provisioned, per-member compatible services. Never accept provider secrets via the workspace.
+    personal_research_routes: SecretStr | None = Field(default=None, alias="PGC_PERSONAL_RESEARCH_ROUTES")
     llm_base_url: str = Field(default="https://api.deepseek.com/v1", alias="LLM_BASE_URL")
     llm_api_key: SecretStr | None = Field(default=None, alias="LLM_API_KEY")
     llm_model: str = Field(default="deepseek-chat", alias="LLM_MODEL")
@@ -124,7 +116,16 @@ class Settings(BaseSettings):
     finnhub_api_key: SecretStr | None = Field(default=None, alias="FINNHUB_API_KEY")
     us_duckdb_path: str = Field(default="./data/pgc_us_options.duckdb", alias="US_DUCKDB_PATH")
     us_duckdb_read_only: bool = Field(default=False, alias="US_DUCKDB_READ_ONLY")
+    world_closes_file: str = Field(default="", alias="WORLD_CLOSES_FILE")
+    us_filings_file: str = Field(default="", alias="US_FILINGS_FILE")
+    us_directory_file: str = Field(default="", alias="US_DIRECTORY_FILE")
+    us_directory_as_of: str = Field(default="", alias="US_DIRECTORY_AS_OF")
+    us_research_eod: str = Field(default="", alias="US_RESEARCH_EOD")
     us_parquet_dir: str = Field(default="./data/us_parquet", alias="US_PARQUET_DIR")
+
+    def allow_market_demo_seed(self) -> bool:
+        """Sample quotes and intelligence are opt-in and restricted to offline development."""
+        return self.pgc_env == "development" and self.auto_seed_fallback and not self.has_meoz_api_key()
 
     def resolved_cookie_secure(self) -> bool:
         if self.cookie_secure is not None:
@@ -271,7 +272,9 @@ class Settings(BaseSettings):
             )
         if self.pgc_config_enc_key is not None:
             enc_val = self.pgc_config_enc_key.get_secret_value().strip()
-            if enc_val and (enc_val.lower().startswith(("your_", "changeme", "change-me")) or len(enc_val) < 16):
+            if enc_val and (
+                enc_val.lower().startswith(("your_", "changeme", "change-me")) or len(enc_val) < 16
+            ):
                 raise RuntimeError(
                     "PGC_ENV is staging/production, but PGC_CONFIG_ENC_KEY is placeholder or shorter than 16 chars."
                 )

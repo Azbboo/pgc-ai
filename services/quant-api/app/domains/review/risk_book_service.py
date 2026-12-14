@@ -6,11 +6,13 @@ import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
 from app.auth.security import ensure_user_risk_book
 from app.domains.audit.logger import write_audit_log
+from app.domains.market import completed
 from app.schemas import ConvertSlotToLogRequest, RiskBookPayload
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
@@ -21,21 +23,16 @@ def _enrich_slots_with_live_tracking(
     slots: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     quote_map: dict[str, dict[str, Any]] = {}
-    snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
-    if snap_td is not None:
-        q_rows = db.fetchall_dicts(
-            "SELECT symbol, close, pct_chg FROM screener_daily_snapshot WHERE trade_date = ?",
-            [str(snap_td)],
+    symbols = [str(s["symbol"]).strip().upper() for s in slots[:5] if s.get("symbol")]
+    clause = ",".join("?" for _ in symbols) or "NULL"
+    quote_day, primary = completed.quote_source(db) if symbols else (None, False)
+    if quote_day:
+        table = "screener_daily_snapshot" if primary else "daily_quotes"
+        rows = db.fetchall_dicts(
+            f"SELECT symbol, close, pct_chg FROM {table} WHERE trade_date = ? AND symbol IN ({clause})",
+            [quote_day, *symbols],
         )
-        quote_map = {str(r["symbol"]).upper(): r for r in q_rows}
-    else:
-        latest_td = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
-        if latest_td:
-            q_rows = db.fetchall_dicts(
-                "SELECT symbol, close, pct_chg FROM daily_quotes WHERE trade_date = ?",
-                [str(latest_td)],
-            )
-            quote_map = {str(r["symbol"]).upper(): r for r in q_rows}
+        quote_map = {str(r["symbol"]).upper(): r for r in rows}
 
     enriched: list[dict[str, Any]] = []
     for idx in range(5):
@@ -52,6 +49,7 @@ def _enrich_slots_with_live_tracking(
             "note": str(raw.get("note") or ""),
             "status": str(raw.get("status") or ("WAITING" if raw.get("symbol") else "EMPTY")),
             "locked_at": raw.get("locked_at"),
+            "quote_day": None,
             "live_price": None,
             "live_chg_pct": None,
             "dist_to_trig_pct": None,
@@ -61,15 +59,23 @@ def _enrich_slots_with_live_tracking(
         }
         sym = slot["symbol"]
         if sym:
-            q = quote_map.get(sym)
-            live_px = round(safe_float(q["close"], slot["trig"]), 2) if q else slot["trig"]
-            live_chg = round(safe_float(q["pct_chg"], 0.0), 2) if q else 0.0
+            quote = completed.close_fields(quote_map.get(sym, {}), quote_day)
+            live_px = quote["price"]
+            if live_px is None:
+                slot["track_signal"] = "WAITING"
+                enriched.append(slot)
+                continue
+            slot["quote_day"] = quote["quote_day"]
             slot["live_price"] = live_px
-            slot["live_chg_pct"] = live_chg
-            slot["dist_to_trig_pct"] = safe_pct_change(live_px, slot["trig"], 0.0) if slot["trig"] > 0 else 0.0
-            slot["dist_to_stop_pct"] = safe_pct_change(live_px, slot["stop"], 0.0) if slot["stop"] > 0 else 0.0
+            slot["live_chg_pct"] = quote["chg"]
+            slot["dist_to_trig_pct"] = (
+                safe_pct_change(live_px, slot["trig"], 0.0) if slot["trig"] > 0 else None
+            )
+            slot["dist_to_stop_pct"] = (
+                safe_pct_change(live_px, slot["stop"], 0.0) if slot["stop"] > 0 else None
+            )
             slot["dist_to_target_pct"] = (
-                safe_pct_change(slot["target"], live_px, 0.0) if live_px > 0 and slot["target"] > 0 else 0.0
+                safe_pct_change(slot["target"], live_px, 0.0) if slot["target"] > 0 else None
             )
 
             if slot["stop"] > 0 and live_px <= slot["stop"]:
@@ -136,9 +142,13 @@ def load_risk_book(db: DuckDBClient, user_id: str) -> dict[str, Any]:
     row = db.fetchone_dict("SELECT * FROM user_risk_book WHERE user_id = ?", [user_id])
     assert row is not None
     sop_picks = (
-        json.loads(row["sop_picks_json"]) if isinstance(row["sop_picks_json"], str) else (row["sop_picks_json"] or [])
+        json.loads(row["sop_picks_json"])
+        if isinstance(row["sop_picks_json"], str)
+        else (row["sop_picks_json"] or [])
     )
-    raw_slots = json.loads(row["slots_json"]) if isinstance(row["slots_json"], str) else (row["slots_json"] or [])
+    raw_slots = (
+        json.loads(row["slots_json"]) if isinstance(row["slots_json"], str) else (row["slots_json"] or [])
+    )
     raw_logs = (
         json.loads(row["trade_logs_json"])
         if isinstance(row["trade_logs_json"], str)
@@ -153,7 +163,19 @@ def load_risk_book(db: DuckDBClient, user_id: str) -> dict[str, Any]:
         "trade_logs": raw_logs,
         "analytics": _compute_ledger_analytics(raw_logs),
         "updated_at": str(row.get("updated_at") or ""),
+        "revision": int(row.get("revision") or 0),
     }
+
+
+def _plan_terms(slot: dict[str, Any]) -> tuple[Any, ...]:
+    # Normalize exactly as the editor reads these fields. Ignore ephemeral tracking fields.
+    return (
+        str(slot.get("symbol") or "").strip().upper(),
+        str(slot.get("theme") or ""),
+        str(slot.get("note") or ""),
+        *(round(safe_float(slot.get(k)), 2) for k in ("trig", "stop", "target")),
+        round(safe_float(slot.get("planned_pct")), 1),
+    )
 
 
 def save_risk_book(db: DuckDBClient, user_id: str, body: RiskBookPayload) -> dict[str, Any]:
@@ -164,23 +186,43 @@ def save_risk_book(db: DuckDBClient, user_id: str, body: RiskBookPayload) -> dic
     for sl in body.slots:
         sym = sl.symbol.strip().upper()
         if sym and sym in blocked_map:
-            b_name, b_role = blocked_map[sym]
+            b_name, _ = blocked_map[sym]
             raise HTTPException(
                 status_code=422,
-                detail=f"风控物理拦截：{b_name}({sym}) 属于 {b_role} 玄学退潮/淘汰后排反例，禁止锁入五格仓位槽！",
+                detail=f"{b_name}（{sym}）已被列为观察反例，暂不能加入五格计划",
             )
 
+    with db.oltp_transaction() as tx:
+        _save_locked(tx, user_id, body)
+    return load_risk_book(db, user_id)
+
+
+def _save_locked(db: DuckDBClient, user_id: str, body: RiskBookPayload) -> None:
     ensure_user_risk_book(db, user_id, seed_demo=False)
     slots_clean = [s.model_dump() for s in body.slots[:5]]
     while len(slots_clean) < 5:
         slots_clean.append({"slot_idx": len(slots_clean), "symbol": "", "status": "EMPTY"})
+
+    lock = " FOR UPDATE" if hasattr(db, "oltp") else ""
+    current = db.fetchone_dict("SELECT revision,slots_json FROM user_risk_book WHERE user_id = ?" + lock, [user_id])
+    if not current or (body.revision is not None and current["revision"] != body.revision):
+        raise HTTPException(409, "个人计划已更新，请核对最新内容后再保存")
+    raw = current["slots_json"]
+    previous = (json.loads(raw) if isinstance(raw, str) else raw) or []
+    stamp = datetime.now(UTC).isoformat()
+    for i, slot in enumerate(slots_clean):
+        prior = (previous[i] or {}) if i < len(previous) else {}
+        # Never accept an identity from the client. Clearing and reusing the same
+        # slot creates a distinct plan even for the same symbol and identical terms.
+        unchanged = _plan_terms(prior) == _plan_terms(slot)
+        slot["locked_at"] = prior.get("locked_at") if unchanged else stamp if slot.get("symbol") else None
 
     logs_clean = [lg.model_dump() for lg in body.trade_logs]
     db.execute(
         """
         UPDATE user_risk_book
         SET sop_regime = ?, sop_theme = ?, sop_picks_json = ?,
-            slots_json = ?, trade_logs_json = ?, updated_at = ?
+            slots_json = ?, trade_logs_json = ?, updated_at = ?, revision = revision + 1
         WHERE user_id = ?
         """,
         [
@@ -200,9 +242,11 @@ def save_risk_book(db: DuckDBClient, user_id: str, body: RiskBookPayload) -> dic
         actor_user_id=user_id,
         resource_type="risk_book",
         resource_id=user_id,
-        detail={"active_slots": sum(1 for s in slots_clean if s.get("symbol")), "trade_logs_count": len(logs_clean)},
+        detail={
+            "active_slots": sum(1 for s in slots_clean if s.get("symbol")),
+            "trade_logs_count": len(logs_clean),
+        },
     )
-    return load_risk_book(db, user_id)
 
 
 def settle_slot_to_trade_log(
@@ -213,21 +257,50 @@ def settle_slot_to_trade_log(
 ) -> dict[str, Any]:
     if slot_idx < 0 or slot_idx > 4:
         raise HTTPException(status_code=400, detail="仓位槽编号必须为 0~4")
-    state = load_risk_book(db, user_id)
-    slots = state["slots"]
+    if not user_id or user_id == "user-demo-trader":
+        raise HTTPException(403, "请先登录个人账户")
+    with db.oltp_transaction() as tx:
+        symbol = _convert_locked(tx, user_id, slot_idx, body)
+    write_audit_log(
+        db,
+        category="user_action",
+        action="risk_book_save",
+        actor_user_id=user_id,
+        resource_type="risk_book",
+        resource_id=f"{user_id}:{slot_idx}",
+        detail={"op": "convert_log", "symbol": symbol},
+    )
+    return load_risk_book(db, user_id)
+
+
+def _convert_locked(db: DuckDBClient, user_id: str, slot_idx: int, body: ConvertSlotToLogRequest) -> str:
+    ensure_user_risk_book(db, user_id)
+    lock = " FOR UPDATE" if hasattr(db, "oltp") else ""
+    state = db.fetchone_dict(
+        "SELECT slots_json,trade_logs_json FROM user_risk_book WHERE user_id=?" + lock, [user_id]
+    )
+    if not state:
+        raise HTTPException(404, "未找到个人计划")
+
+    def decode(value):
+        return json.loads(value) if isinstance(value, str) else value
+
+    slots = decode(state["slots_json"]) or []
+    if len(slots) <= slot_idx:
+        raise HTTPException(409, "该格计划已变动，请刷新核对")
     target_slot = slots[slot_idx]
+    if body.expected_symbol is not None and (
+        target_slot.get("symbol") != body.expected_symbol
+        or (target_slot.get("locked_at") or None) != (body.expected_locked_at or None)
+    ):
+        raise HTTPException(409, "该格计划已变动，请刷新核对")
     if not target_slot.get("symbol"):
         raise HTTPException(status_code=400, detail="该仓位槽为空，无法转为交割日志")
 
     pnl_pct = safe_pct_change(body.exit_price, body.entry_price, 0.0)
-    latest_td = str(
-        db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
-        or db.fetch_scalar("SELECT MAX(trade_date) FROM market_pulse_daily")
-        or "2026-11-27"
-    )
     new_entry = {
         "id": f"log-{uuid.uuid4().hex[:8]}",
-        "trade_date": latest_td,
+        "trade_date": datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat(),
         "symbol": target_slot["symbol"],
         "name": target_slot["name"] or target_slot["symbol"],
         "mode": body.mode,
@@ -237,7 +310,7 @@ def settle_slot_to_trade_log(
         "note": body.note or f"由五格盯盘计划 #{slot_idx + 1} 跟踪结算转入",
     }
 
-    trade_logs = list(state["trade_logs"]) + [new_entry]
+    trade_logs = list(decode(state["trade_logs_json"]) or []) + [new_entry]
     if body.clear_slot:
         slots[slot_idx] = {
             "slot_idx": slot_idx,
@@ -256,7 +329,7 @@ def settle_slot_to_trade_log(
     db.execute(
         """
         UPDATE user_risk_book
-        SET slots_json = ?, trade_logs_json = ?, updated_at = ?
+        SET slots_json = ?, trade_logs_json = ?, updated_at = ?, revision = revision + 1
         WHERE user_id = ?
         """,
         [
@@ -266,13 +339,4 @@ def settle_slot_to_trade_log(
             user_id,
         ],
     )
-    write_audit_log(
-        db,
-        category="user_action",
-        action="risk_book_save",
-        actor_user_id=user_id,
-        resource_type="risk_book",
-        resource_id=f"{user_id}:{slot_idx}",
-        detail={"op": "convert_log", "symbol": new_entry["symbol"], "pnl_pct": pnl_pct},
-    )
-    return load_risk_book(db, user_id)
+    return new_entry["symbol"]

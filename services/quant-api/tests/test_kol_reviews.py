@@ -38,7 +38,7 @@ CN_TZ = ZoneInfo("Asia/Shanghai")
 
 
 @pytest.fixture()
-def kol_client(tmp_path: Path):
+def kol_client(public_workspace, tmp_path: Path):
     reset_kol_source_breakers()
     db = DuckDBClient(tmp_path / "kol_test.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)

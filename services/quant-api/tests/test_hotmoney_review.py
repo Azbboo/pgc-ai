@@ -265,7 +265,7 @@ def test_ladder_gap_detection() -> None:
 
 
 @pytest.fixture()
-def offline_review_client(tmp_path):
+def offline_review_client(public_workspace, tmp_path):
     db = DuckDBClient(tmp_path / "hm_rev.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
@@ -307,6 +307,27 @@ def test_offline_panoramic_contract_and_zero_jargon(offline_review_client, monke
     monkeypatch.setattr(Settings, "has_meoz_api_key", lambda _self: False)
     offline_settings = Settings(meoz_api_key=None, llm_api_key=None)
 
+    # An unrecorded relationship is never populated using unrelated movers.
+    bare = get_hotmoney_panoramic_review(db, trade_date="2026-11-25", settings=offline_settings)
+    assert bare["diffusion_map"]["branch_nodes"] == []
+    assert all(not m["roles"] for m in bare["mainline_and_height"]["mainlines"])
+    assert bare["emotion_header"]["pulse_metrics"]["main_net_yi"] is None
+    # Supply an explicit overlap and a full five-day volume baseline, then verify the original graph contract.
+    td = date(2026, 11, 25)
+    symbols = ["603960.SH", "300502.SZ", "002579.SZ", "000001.SZ", "600000.SH", "600001.SH"]
+    db.executemany(
+        """INSERT OR REPLACE INTO screener_daily_snapshot
+        (trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi)
+        VALUES (?, ?, ?, 10, 10.3, 9.9, 10.2, 10, 2, 3000, 3)""",
+        [(td - timedelta(days=d), s, "样本股") for d in range(6) for s in symbols if d > 0 or s in symbols[3:]],
+    )
+    parent = "HUAWEI"
+    sessions = db.fetchall_dicts("SELECT trade_date FROM theme_rotation_daily WHERE theme_id='HUAWEI' AND trade_date<=? ORDER BY trade_date DESC LIMIT 5", [td])
+    db.executemany(
+        """INSERT INTO theme_rotation_daily (trade_date, theme_id, theme_name, heat_score, sector_gain_pct, net_inflow_yi)
+           VALUES (?, 'SUB', '液冷散热', -1, 1.2, 3)""", [(r["trade_date"],) for r in sessions],
+    )
+    db.executemany("INSERT INTO theme_members_cache VALUES (?, ?, ?)", [(td, code, json.dumps(symbols)) for code in (parent, "SUB")])
     data = get_hotmoney_panoramic_review(db, trade_date="2026-11-25", settings=offline_settings)
     assert data["trade_date"] == "2026-11-25"
     assert len(data["emotion_header"]["stages"]) == 6
@@ -439,17 +460,18 @@ def test_broken_board_auction_live_factors_and_ai_deepdive_endpoints(offline_rev
     assert r_all.status_code == 200
     assert r_all.json()["mode"] == "all"
 
-    # 2. Auto 09:25 live auction 3-factor pre-selection
+    # 2. No auction evidence must not produce a scenario.
+    db.execute("DELETE FROM daily_auction")
     lf = client.get(
         "/api/v1/deduction/auction-live-factors",
         params={"dragon_symbol": "600410.SH", "core_symbol": "300502.SZ"},
     )
     assert lf.status_code == 200
     lf_body = lf.json()
-    assert lf_body["high_leader_open"] in ("strong", "mid", "nuke")
-    assert lf_body["core_undertake"] in ("strong", "mid", "nuke")
-    assert lf_body["est_turnover"] in ("strong", "mid", "nuke")
-    assert lf_body["scenario"]["matched_scenario"] in ("base", "bull", "bear")
+    assert not lf_body["auto_detected"]
+    assert lf_body["high_leader_open"] is lf_body["core_undertake"] is None
+    assert lf_body["est_turnover"] is lf_body["est_turnover_wan_yi"] is None
+    assert lf_body["scenario"] is None
 
     # 3. Authenticated AI diffusion deep-dive endpoint (quant fallback when LLM key unset)
     reg = client.post("/api/v1/auth/register", json={"username": "diff_tester", "password": "password123"})
@@ -463,3 +485,28 @@ def test_broken_board_auction_live_factors_and_ai_deepdive_endpoints(offline_rev
     assert dd.status_code == 200
     assert dd.json()["content"]
     assert "DuckDB" not in dd.json()["content"]
+
+
+def test_review_dated_observations_and_missing_history(offline_review_client) -> None:
+    from app.domains.review.panoramic.evidence import classify_days, connected_day
+    from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic
+
+    _, db = offline_review_client
+    early = _build_offline_panoramic(db, "2000-01-01")
+    em = early["emotion_header"]
+    assert not em["cycle_15d"] and em["temperature"] is None and em["position_cap_pct"] is None
+    assert em["pulse_metrics"]["up_count"] is None and em["pulse_metrics"]["break_rate_pct"] is None
+    assert not early["play_script"]["anchors"] and not early["mainline_and_height"]["mainlines"]
+    assert "None" not in early["play_script"]["full_review_text"]
+    same = _build_offline_panoramic(db, "2026-11-25")["emotion_header"]
+    pm = same["pulse_metrics"]
+    assert (pm["up_count"], pm["down_count"], pm["flat_count"]) == (2, 0, 1)
+    assert pm["big_noodle_count"] == 1 and pm["break_count"] == 1
+    assert pm["main_net_yi"] is None and pm["yes_zt_avg_pct"] is None and pm["one_word_count"] is None
+    days = [connected_day("2026-11-24", {"s2": 5000, "s6": 200, "u5": 300, "d3": 1}),
+            connected_day("2026-11-25", {"s2": 1800, "s6": 3800, "u5": 40, "d3": 5, "u12": 0}),
+            connected_day("2026-11-26", {"s2": 5})]
+    header = classify_days(days, "2026-11-25", [], local=False)
+    assert header["pulse_metrics"]["break_rate_pct"] == 0
+    assert "涨停由 300 家变为 40 家" == header["inflection_tag"]
+    assert len(header["cycle_15d"]) == 2 and header["cycle_15d"][0]["break_rate"] is None

@@ -92,7 +92,7 @@ export function ThemeRadarRightPane({
                   </div>
                   <div className="mt-1 truncate font-semibold text-ink1">{ev.theme_name}</div>
                 </div>
-                <span className={`font-mono-num shrink-0 font-bold ${ev.pct_chg >= 0 ? "text-up" : "text-down"}`}>
+                <span className={`font-mono-num shrink-0 font-bold ${ev.pct_chg == null ? "text-ink2" : ev.pct_chg >= 0 ? "text-up" : "text-down"}`}>
                   {fmtPct(ev.pct_chg)}
                 </span>
               </button>
@@ -127,16 +127,15 @@ export function ThemeRadarRightPane({
                       {wl.symbol.split(".")[0]}
                     </span>
                   </button>
-                  <span className={`font-mono-num font-bold ${wl.pct_chg >= 0 ? "text-up" : "text-down"}`}>
+                  <span className={`font-mono-num font-bold ${wl.pct_chg == null ? "text-ink2" : wl.pct_chg >= 0 ? "text-up" : "text-down"}`}>
                     {fmtPct(wl.pct_chg)}
                   </span>
                 </div>
                 <div className="font-mono-num flex items-center justify-between text-[10px] text-ink2">
                   <span>
                     主力净流{" "}
-                    <b className={wl.main_net_yi >= 0 ? "text-up" : "text-down"}>
-                      {wl.main_net_yi >= 0 ? "+" : ""}
-                      {wl.main_net_yi.toFixed(2)}亿
+                    <b className={wl.main_net_yi == null ? "text-ink2" : wl.main_net_yi >= 0 ? "text-up" : "text-down"}>
+                      {wl.main_net_yi == null ? "—" : (wl.main_net_yi > 0 ? "+" : "") + wl.main_net_yi.toFixed(2) + "亿"}
                     </b>
                   </span>
                   <button

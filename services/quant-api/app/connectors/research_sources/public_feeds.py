@@ -54,6 +54,17 @@ def _strip_html(raw: str) -> str:
     return re.sub(r"\s+", " ", _HTML_TAG_RE.sub(" ", str(raw or ""))).strip()
 
 
+def _reported_release(raw: str) -> datetime | None:
+    for parse in (parsedate_to_datetime, datetime.fromisoformat):
+        try:
+            dt = parse(raw.strip())
+            if dt.tzinfo:
+                return dt.astimezone(UTC).replace(tzinfo=None)
+        except (ValueError, TypeError, OverflowError, IndexError):
+            continue
+    return None
+
+
 def _parse_dt_safe(raw: Any) -> datetime:
     now = datetime.now(UTC).replace(tzinfo=None)
     if not raw:
@@ -270,6 +281,7 @@ def fetch_overseas_tech_rss(trade_date: str, timeout: float = 5.0) -> list[RawIn
                     url=link,
                     content_hash=ch,
                     published_at=_parse_dt_safe(pub),
+                    release_utc=_reported_release(pub),
                 )
             )
     return records

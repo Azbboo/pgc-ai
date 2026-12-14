@@ -1,316 +1,157 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Bell, Lock, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, Check, Plus, Trash2 } from "lucide-react";
 import type { ApiUsMonitorRuleCreateRequest } from "@pgc-ai/api-contract";
-import { useAuthRedirect } from "@/hooks/useAuthRedirect";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
+import { publishMemberChange } from "@/hooks/useMemberChanges";
 import { usApi } from "@/lib/usApi";
-import {
-  useAuthStore,
-  useRealtimeTickStore,
-  useTerminalStore,
-} from "@/stores/useTerminalStore";
+import { ApiError } from "@/lib/httpClient";
+import { parseOccSymbol } from "@/lib/usOptionsHelpers";
+import { useAuthStore,useTerminalStore } from "@/stores/useTerminalStore";
+import { useUsDay } from "./useUsDay";
+import { labelThreshold,readTarget,ruleNames } from "./ruleInput";
+import css from "@/components/trade/TradeDesk.module.css";
 
-type UsRuleType = ApiUsMonitorRuleCreateRequest["rule_type"];
+type Kind=ApiUsMonitorRuleCreateRequest["rule_type"];
 
-const RULE_TYPE_OPTIONS: Array<{ value: UsRuleType; label: string; asset: "OPTION" | "EQUITY" }> = [
-  { value: "OPTION_PRICE_ABOVE", label: "合约价格上破", asset: "OPTION" },
-  { value: "OPTION_PRICE_BELOW", label: "合约价格下破", asset: "OPTION" },
-  { value: "OPTION_IV_ABOVE", label: "隐含波动率高于", asset: "OPTION" },
-  { value: "OPTION_IV_BELOW", label: "隐含波动率低于", asset: "OPTION" },
-  { value: "GEX_WALL_TOUCH", label: "触及 GEX 关键墙位", asset: "EQUITY" },
-  { value: "ZERO_GAMMA_CROSS", label: "穿越零伽马翻转位", asset: "EQUITY" },
-];
+export function UsMonitorRulesPane({underlying}:{underlying:string}) {
+  const hidden=useTerminalStore(s=>s.privacyMode||s.hideResearch||s.hideSymbols);
+  const owner=useAuthStore(s=>s.authUser?.user_id);
+  return hidden?<p className="p-5 text-xs leading-5 text-ink2">隐私模式已隐藏个人规则及触发记录。</p>:
+    <RulePanel key={underlying+":"+owner} underlying={underlying} owner={owner}/>;
+}
 
-export function UsMonitorRulesPane({ underlying }: { underlying: string }) {
-  const accessToken = useAuthStore((s) => s.accessToken);
-  const usRules = useTerminalStore((s) => s.usRules);
-  const setUsRules = useTerminalStore((s) => s.setUsRules);
-  const usSelectedContract = useTerminalStore((s) => s.usSelectedContract);
-  const usPrefillRuleSymbol = useTerminalStore((s) => s.usPrefillRuleSymbol);
-  const clearUsPrefillRuleSymbol = useTerminalStore((s) => s.clearUsPrefillRuleSymbol);
-  const pushToast = useTerminalStore((s) => s.pushToast);
-
-  const usRuleAlerts = useRealtimeTickStore((s) => s.usRuleAlerts);
-  const clearUsRuleAlerts = useRealtimeTickStore((s) => s.clearUsRuleAlerts);
-  const redirectToLogin = useAuthRedirect();
-
-  const [ruleType, setRuleType] = useState<UsRuleType>("OPTION_PRICE_ABOVE");
-  const [symbol, setSymbol] = useState(underlying);
-  const [threshold, setThreshold] = useState("5.00");
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (usPrefillRuleSymbol) {
-      setSymbol(usPrefillRuleSymbol);
-      clearUsPrefillRuleSymbol();
-    } else if (usSelectedContract && usSelectedContract.underlying === underlying) {
-      setSymbol(usSelectedContract.occ_symbol);
-    } else {
-      setSymbol(underlying);
-    }
-  }, [underlying, usSelectedContract, usPrefillRuleSymbol, clearUsPrefillRuleSymbol]);
-
-  useEffect(() => {
-    if (!accessToken) {
-      setUsRules([]);
-      return;
-    }
-    let alive = true;
-    usApi
-      .listRules(accessToken)
-      .then((rules) => {
-        if (alive) setUsRules(rules);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [accessToken, setUsRules]);
-
-  const handleCreate = async (e: React.FormEvent) => {
+function RulePanel({underlying,owner}:{underlying:string;owner?:string}) {
+  const token=useAuthStore(s=>s.accessToken);
+  const contract=useTerminalStore(s=>s.usSelectedContract);
+  const prefill=useTerminalStore(s=>s.usPrefillRuleSymbol);
+  const clear=useTerminalStore(s=>s.clearUsPrefillRuleSymbol);
+  const open=useTerminalStore(s=>s.openNotificationDrawer);
+  const gate=useGuestAuthGate();
+  const push=useTerminalStore(s=>s.pushToast);
+  const client=useQueryClient();
+  const member=!!token&&!!owner&&owner!=="user-demo-trader";
+  const today=useUsDay();
+  const query=useQuery({
+    queryKey:["us-rules",owner],queryFn:()=>usApi.listRules(token),enabled:member,
+    staleTime:10_000,gcTime:0,retry:false,refetchOnWindowFocus:true,
+  });
+  const [kind,set]=useState<Kind>("STOCK_PRICE_ABOVE");
+  const [symbol,select]=useState("");
+  const [input,write]=useState("");
+  const [note,explain]=useState("");
+  const [confirmed,plan]=useState(false);
+  const [alert,fail]=useState("");
+  const [busy,lock]=useState(false);
+  const [remove,ask]=useState("");
+  const target=readTarget(kind,symbol,input,underlying,today);
+  const selected=contract?.underlying===underlying?contract.occ_symbol:"";
+  useEffect(()=>{
+    if(!prefill)return;
+    const parsed=parseOccSymbol(prefill);
+    select(parsed?prefill:"");
+    set(parsed?"OPTION_PRICE_ABOVE":"STOCK_PRICE_ABOVE");
+    write("");fail("");plan(false);explain("");clear();
+  },[prefill,clear]);
+  function changeKind(k:Kind) {
+    if(k===kind)return;
+    set(k);write("");fail("");plan(false);
+    if(k.startsWith("OPTION_")&&!symbol)select(selected);
+  }
+  async function update(work:(t:string)=>Promise<unknown>,title:string) {
+    if(!member||!token){gate("登录后保存和管理个人盯盘规则");return false;}
+    if(busy)return false;
+    lock(true);fail("");
+    try {
+      await work(token);
+      if(owner!==useAuthStore.getState().authUser?.user_id)return false;
+      publishMemberChange(owner,"journal");
+      await Promise.all([query.refetch(),client.invalidateQueries({queryKey:["us-night",owner]})]);
+      if(owner!==useAuthStore.getState().authUser?.user_id)return false;
+      push({title,tone:"success"});ask("");
+      return true;
+    } catch(e) {
+      const reason=e instanceof ApiError&&[400,403,404,409].includes(e.status)?e.message:"无法保存，请刷新并核对规则。";
+      fail(reason);return false;
+    } finally {lock(false);}
+  }
+  async function create(e:FormEvent) {
     e.preventDefault();
-    if (!accessToken) {
-      redirectToLogin("登录后可创建并保存美股期权盯盘告警规则");
-      return;
-    }
-    const cleanSym = symbol.trim().toUpperCase();
-    const numVal = Number(threshold);
-    if (!cleanSym) {
-      pushToast({ title: "请输入监控合约或标的代号", tone: "warn" });
-      return;
-    }
-    if (!Number.isFinite(numVal) || numVal <= 0) {
-      pushToast({ title: "触发阈值必须大于 0", tone: "warn" });
-      return;
-    }
-
-    const meta = RULE_TYPE_OPTIONS.find((o) => o.value === ruleType);
-    const assetClass: "OPTION" | "EQUITY" = cleanSym.startsWith("O:") ? "OPTION" : meta?.asset ?? "EQUITY";
-
-    setBusy(true);
-    try {
-      const created = await usApi.createRule(accessToken, {
-        symbol: cleanSym,
-        underlying_symbol: underlying,
-        asset_class: assetClass,
-        rule_type: ruleType,
-        threshold: numVal,
-        note: note.trim(),
-      });
-      setUsRules([created, ...usRules.filter((r) => r.rule_id !== created.rule_id)]);
-      setNote("");
-      pushToast({ title: `已创建期权规则：${created.symbol}`, tone: "success" });
-    } catch (err) {
-      pushToast({
-        title: "创建规则失败",
-        description: err instanceof Error ? err.message : "请检查输入参数",
-        tone: "danger",
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleToggle = async (ruleId: string, nextEnabled: boolean) => {
-    if (!accessToken) {
-      redirectToLogin("登录后可修改期权盯盘规则状态");
-      return;
-    }
-    try {
-      const updated = await usApi.patchRule(accessToken, ruleId, { enabled: nextEnabled });
-      setUsRules(usRules.map((r) => (r.rule_id === ruleId ? updated : r)));
-    } catch (err) {
-      pushToast({
-        title: "更新规则状态失败",
-        description: err instanceof Error ? err.message : undefined,
-        tone: "danger",
-      });
-    }
-  };
-
-  const handleDelete = async (ruleId: string) => {
-    if (!accessToken) {
-      redirectToLogin("登录后可删除期权盯盘规则");
-      return;
-    }
-    try {
-      const res = await usApi.deleteRule(accessToken, ruleId);
-      if (res.deleted) {
-        setUsRules(usRules.filter((r) => r.rule_id !== ruleId));
-        pushToast({ title: "已删除该期权规则", tone: "info" });
-      }
-    } catch (err) {
-      pushToast({
-        title: "删除规则失败",
-        description: err instanceof Error ? err.message : undefined,
-        tone: "danger",
-      });
-    }
-  };
-
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5 overflow-y-auto p-3 text-xs">
-      {/* Live WS Rule Triggered Alerts */}
-      {usRuleAlerts.length > 0 && (
-        <div className="rounded-lg border border-gold/50 bg-gold/10 p-2.5">
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className="flex items-center gap-1 font-bold text-gold">
-              <Bell className="h-3.5 w-3.5" />
-              实时触发告警 ({usRuleAlerts.length})
-            </span>
-            <button
-              type="button"
-              onClick={clearUsRuleAlerts}
-              className="text-[10.5px] text-ink2 hover:text-ink1"
-            >
-              清空
-            </button>
-          </div>
-          <div className="space-y-1">
-            {usRuleAlerts.slice(0, 5).map((al) => (
-              <div key={al.id} className="rounded bg-panel/80 px-2 py-1 text-[10.5px]">
-                <div className="flex items-center justify-between font-semibold text-ink1">
-                  <span className="font-mono-num text-gold">{al.symbol}</span>
-                  <span className="font-mono-num text-[10px] text-ink2">{al.triggered_at}</span>
-                </div>
-                <div className="text-ink2">{al.message}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Guest Read-Only Notice */}
-      {!accessToken && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-optic/40 bg-optic/10 px-2.5 py-2 text-[11px]">
-          <span className="flex items-center gap-1.5 text-ink1">
-            <Lock className="h-3.5 w-3.5 text-optic" />
-            访客只读模式：登录后可新建与管理期权盯盘告警
-          </span>
-          <button
-            type="button"
-            onClick={() => redirectToLogin("登录后可管理个人期权盯盘规则")}
-            className="shrink-0 rounded bg-optic px-2 py-0.5 text-[10.5px] font-bold text-slate-950"
-          >
-            去登录
-          </button>
-        </div>
-      )}
-
-      {/* Create Option Rule Form */}
-      <form onSubmit={handleCreate} className="panel-card space-y-2 p-2.5">
-        <div className="font-bold text-ink1">新建美股期权 / GEX 盯盘规则</div>
-        <div className="grid grid-cols-2 gap-1.5">
-          {RULE_TYPE_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => {
-                setRuleType(opt.value);
-                if (opt.asset === "EQUITY") setSymbol(underlying);
-              }}
-              className={`rounded border px-2 py-1 text-left text-[10.5px] transition-colors ${
-                ruleType === opt.value
-                  ? "border-optic/60 bg-optic/15 font-semibold text-optic"
-                  : "border-hairline bg-subtle text-ink2 hover:text-ink1"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-3 gap-1.5">
-          <div className="col-span-2">
-            <label className="text-[10px] text-ink2">合约代码或标的</label>
-            <input
-              value={symbol}
-              onChange={(e) => setSymbol(e.target.value)}
-              placeholder="如 O:NVDA... 或 NVDA"
-              className="font-mono-num mt-0.5 w-full rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
-            />
-          </div>
-          <div>
-            <label className="text-[10px] text-ink2">阈值</label>
-            <input
-              type="number"
-              step="0.01"
-              min="0.0001"
-              value={threshold}
-              onChange={(e) => setThreshold(e.target.value)}
-              className="font-mono-num mt-0.5 w-full rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
-            />
-          </div>
-        </div>
-
-        <input
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder="备注（可选，如：突破阻力墙减仓提醒）"
-          className="w-full rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
-        />
-
-        <button
-          type="submit"
-          disabled={busy}
-          className="flex w-full items-center justify-center gap-1 rounded-md bg-optic py-1.5 font-bold text-slate-950 hover:opacity-90 disabled:opacity-50"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          {busy ? "提交中..." : "添加期权盯盘规则"}
-        </button>
-      </form>
-
-      {/* Active Rules List */}
-      <div className="space-y-1.5">
-        {usRules.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-hairline py-6 text-center text-[11px] text-ink2">
-            {accessToken ? "暂无美股期权规则，可在左侧 T 型链点击「盯盘」快速填入合约" : "登录后显示个人期权告警规则列表"}
-          </div>
-        ) : (
-          usRules.map((rule) => (
-            <div
-              key={rule.rule_id}
-              className="panel-card flex items-center justify-between gap-2 px-2.5 py-2"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-optic">
-                    {rule.rule_label}
-                  </span>
-                  <span className="font-mono-num truncate font-bold text-ink1">{rule.symbol}</span>
-                </div>
-                <div className="font-mono-num mt-0.5 text-[10.5px] text-ink2">
-                  阈值 <b className="text-gold">{rule.threshold}</b>
-                  {rule.note ? ` · ${rule.note}` : ""}
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleToggle(rule.rule_id, !rule.enabled)}
-                  className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${
-                    rule.enabled !== false
-                      ? "border-down/45 bg-down/15 text-down"
-                      : "border-hairline bg-subtle text-ink2"
-                  }`}
-                >
-                  {rule.enabled !== false ? "监控中" : "已暂停"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDelete(rule.rule_id)}
-                  title="删除规则"
-                  className="rounded p-1 text-ink2 hover:text-up"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
+    if(target.issue)return fail(target.issue);
+    if(confirmed&&!note.trim())return fail("请写下已确认的个人计划。");
+    const ok=await update(t=>usApi.createRule(t,{
+      symbol:target.code,underlying_symbol:underlying,rule_type:kind,threshold:target.threshold,
+      asset_class:target.option?"OPTION":"EQUITY",note:note.trim(),confirmed_plan:confirmed,
+    }),"已添加美股规则");
+    if(ok){write("");explain("");plan(false);}
+  }
+  return <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3 text-xs leading-5">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <span className="font-mono-num text-sm font-semibold">{underlying}</span>
+      <button className={css.secondary} onClick={()=>member?open("alerts"):gate("登录后查看个人提醒")}>
+        <Bell size={13}/>提醒与离席</button>
     </div>
-  );
+    <form onSubmit={create}>
+      <fieldset disabled={busy} className="min-w-0 space-y-2">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-rail p-1">
+          {(Object.keys(ruleNames) as Kind[]).map(k=><button key={k} type="button" aria-pressed={k===kind}
+            onClick={()=>changeKind(k)} className="min-h-8 rounded-lg px-1.5 text-ink2 hover:text-optic aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic">
+            {ruleNames[k]}
+          </button>)}
+        </div>
+        {target.option&&<label className={css.field}>
+          <span className="flex justify-between">合约代码
+            {selected&&selected!==symbol&&<button type="button" className="text-optic" onClick={()=>select(selected)}>带入选中合约</button>}
+          </span>
+          <input aria-label="合约代码或标的" value={symbol} onChange={e=>{select(e.target.value);fail("");}}
+            placeholder="可在期权链选中合约后点盯盘" maxLength={32} className="font-mono-num uppercase"/>
+        </label>}
+        <label className={css.field}>{kind==="ZERO_GAMMA_CROSS"?"跟踪的翻转位":kind==="GEX_WALL_TOUCH"?"参考价格":"提醒阈值"}{target.iv?" · %":" · 美元"}
+          <input type="number" inputMode="decimal" aria-label="提醒阈值" step={target.iv?"0.01":"0.0001"} min={target.iv?"0.01":"0.0001"}
+            value={input} onChange={e=>{write(e.target.value);fail("");}} className="font-mono-num" placeholder={target.iv?"例如 35 代表 35%":"填写价格"}/>
+        </label>
+        {kind==="GEX_WALL_TOUCH"&&<p className="text-ink2">最近到期的合约中，标的价同时达到参考价和看涨墙位，或同时降至参考价和看跌墙位时记录。</p>}
+        {kind==="ZERO_GAMMA_CROSS"&&<p className="text-ink2">最近到期的零伽马位与跟踪价相差不超过 0.5 美元或 0.5%（取大值），且相邻有效报价在该位两侧时记录。</p>}
+        <label className={css.field}>依据
+          <input maxLength={256} value={note} placeholder={confirmed?"写下计划和核对条件":"选填"} onChange={e=>explain(e.target.value)}/>
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={confirmed} onChange={e=>plan(e.target.checked)}/>关联已确认计划，按偏好主动提示
+        </label>
+        <p className="text-[11px] text-ink2">仅在常规时段核对有效报价。普通触发只进摘要。期权限已采集的前三个到期日，延迟观察需单独开启。</p>
+        <button type="submit" className={css.primary+" w-full"}><Plus size={14}/>保存提醒规则</button>
+      </fieldset>
+    </form>
+    {alert&&<p className="text-gold" role="alert">{alert}</p>}
+    {!member?<button className={css.secondary} onClick={()=>gate("登录后查看个人规则")}>登录管理提醒</button>:query.isError?
+      <button className={css.secondary} onClick={()=>void query.refetch()}>规则读取失败，重试</button>:query.isPending?
+      <p className="text-ink2">读取中…</p>:!query.data.length?<p className="py-2 text-center text-ink2">尚无个人规则</p>:
+      query.data.map(rule=>{
+        const id=rule.rule_id;
+        const expired=(parseOccSymbol(rule.symbol)?.expiration??today)<today;
+        const desc=expired?"已到期":rule.over_limit_paused?"超额暂停":rule.enabled?"已启用":"已暂停";
+        return <section key={id} className="space-y-1 rounded-xl bg-subtle/65 p-3">
+          <div className="flex items-start justify-between gap-2">
+            <strong className="font-mono-num break-all">{rule.symbol}</strong>
+            <span className="shrink-0 text-ink2">{desc}</span>
+          </div>
+          <div>{ruleNames[rule.rule_type as Kind]||rule.rule_label} · <span className="font-mono-num text-gold">{labelThreshold(rule.rule_type,rule.threshold)}</span></div>
+          {rule.note&&<p className="break-words text-ink2">{rule.confirmed_plan?"确认计划 · ":""}{rule.note}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            {remove===id?<><button disabled={busy} className={css.secondary} onClick={()=>ask("")}>保留</button>
+              <button disabled={busy} className="text-statusDanger" onClick={()=>void update(t=>usApi.deleteRule(t,id),"已删除该规则")}>确认删除规则</button></>:<>
+              {(!expired||rule.enabled)&&<button className="min-h-8 text-optic" disabled={busy}
+                onClick={()=>void update(t=>usApi.patchRule(t,id,{enabled:!rule.enabled}),rule.enabled?"已暂停规则":"已恢复规则")}>
+                {rule.enabled?"暂停":"恢复"}</button>}
+              {rule.note&&!expired&&<button disabled={busy} className="flex min-h-8 items-center gap-1 text-ink2"
+                onClick={()=>void update(t=>usApi.patchRule(t,id,{confirmed_plan:!rule.confirmed_plan}),"已更新计划状态")}>
+                <Check size={13}/>{rule.confirmed_plan?"改为普通提醒":"确认为计划"}</button>}
+              <button className="desk-button ml-auto" aria-label={"删除规则 "+rule.symbol} disabled={busy} onClick={()=>ask(id)}><Trash2 size={14}/></button>
+            </>}
+          </div>
+        </section>;
+      })}
+  </div>;
 }

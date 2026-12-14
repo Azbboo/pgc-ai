@@ -84,15 +84,13 @@ async def run_diffusion_ai_deepdive(
     stocks = lens_data.get("stock_nodes") or []
     links = lens_data.get("links") or []
 
-    target_parent = next(
-        (p for p in parents if p["label"] == theme_name or theme_name in p["label"]),
-        parents[0] if parents else None,
-    )
+    matches = [p for p in parents if p["label"] == theme_name]
+    target_parent = matches[0] if len(matches) == 1 else None
     if target_parent is None:
         return {
             "theme_name": theme_name,
             "trade_date": panoramic.get("trade_date", ""),
-            "engine": "量化引擎",
+            "engine": "量化规则视图",
             "content": "当前复盘日暂无可拆解的持续发酵主线扩散数据，请先同步当日行情后重试。",
         }
 
@@ -112,7 +110,7 @@ async def run_diffusion_ai_deepdive(
         "trade_date": panoramic.get("trade_date", ""),
         "emotion": {
             "stage": emo.get("stage_label") or emo.get("emotion_stage") or "",
-            "temp": emo.get("emotion_score", 50),
+            "temp": emo.get("emotion_score"),
             "regime": emo.get("index_regime", "NEUTRAL"),
         },
         "parent_theme": {

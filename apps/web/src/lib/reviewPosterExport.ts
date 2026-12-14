@@ -1,3 +1,4 @@
+import { modelCap, reviewMetric } from "@/lib/reviewMetric";
 import { getThemeColors } from "@/lib/themeColors";
 import type { ColorScheme, HotmoneyReviewPayload, OpticTheme } from "@/types/terminal";
 
@@ -28,10 +29,11 @@ function wrapText(
 }
 
 function fmtSignedPct(v: number): string {
-  return `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+  return reviewMetric(v,2,"%",true);
 }
 
 function fmtWanLabel(wan: number): string {
+  if (!Number.isFinite(wan)) return "待补";
   const abs = Math.abs(wan);
   const sign = wan >= 0 ? "+" : "-";
   if (abs >= 10000) return `${sign}${(abs / 10000).toFixed(2)}亿`;
@@ -42,12 +44,12 @@ function fmtWanLabel(wan: number): string {
  * Generates and downloads a 2x Retina Optical-Darkroom 《PGC 当日游资复盘战报》 PNG poster.
  * Pure browser Canvas — zero external dependencies, 100% pure A-share trader Chinese terminology.
  */
-export function exportDailyReviewPoster(
+export function renderDailyReviewPoster(
   panoramic: HotmoneyReviewPayload,
   sopPicks: string[],
   opticTheme: OpticTheme,
   colorScheme: ColorScheme = "red-up"
-): void {
+): HTMLCanvasElement {
   const theme = getThemeColors(opticTheme, colorScheme);
   const isLight = theme.isLight;
   const pal = {
@@ -75,14 +77,17 @@ export function exportDailyReviewPoster(
     .slice(0, 4);
 
   const W = 960;
-  const H = 1120;
+  // Size the poster to the observations actually available for this day.
+  const leftHeight = mainlines.length ? mainlines.length * 146 : Math.min(6,panoramic.industry_sample?.length ?? 0)*96;
+  const rightHeight = (dragons.length ? dragons.length*72 : 98) + 26 + (traders.length ? traders.length*70 : 88);
+  const H = 308 + Math.max(leftHeight,rightHeight) + 188;
   const scale = 2;
 
   const canvas = document.createElement("canvas");
   canvas.width = W * scale;
   canvas.height = H * scale;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) throw new Error("无法生成战报");
   ctx.scale(scale, scale);
 
   const sans = "'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif";
@@ -114,18 +119,18 @@ export function exportDailyReviewPoster(
   // 2. Brand Header
   ctx.fillStyle = pal.ink1;
   ctx.font = `800 24px ${sans}`;
-  ctx.fillText(`PGC 游资盘后复盘战报 · ${panoramic.trade_date}`, 36, 52);
+  ctx.fillText(`PGC  盘后复盘 · ${panoramic.trade_date}`, 36, 52);
 
   ctx.fillStyle = pal.gold;
   ctx.font = `700 14px ${mono}`;
   ctx.textAlign = "right";
-  ctx.fillText(`明日仓位上限 ≤ ${eh.position_cap_pct}%`, W - 36, 48);
+  ctx.fillText(modelCap(eh.position_cap_pct), W - 36, 48);
   ctx.textAlign = "left";
 
   ctx.fillStyle = pal.ink2;
   ctx.font = `500 13px ${sans}`;
   ctx.fillText(
-    `情绪周期：${eh.stage_label} ${eh.temperature}°（${pm.feel_tag}） · ${eh.inflection_tag}`,
+    `情绪周期　${eh.stage_label} ${reviewMetric(eh.temperature, 0, "°")}（${pm.feel_tag}） · ${eh.inflection_tag}`,
     36,
     78
   );
@@ -138,7 +143,6 @@ export function exportDailyReviewPoster(
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, 12);
     ctx.fill();
-    ctx.stroke();
   };
 
   drawCard(36, 98, W - 72, 74);
@@ -146,17 +150,17 @@ export function exportDailyReviewPoster(
   ctx.fillRect(36, 112, 4, 46);
   ctx.fillStyle = pal.ink1;
   ctx.font = `700 14px ${sans}`;
-  const oneLines = wrapText(ctx, `老手定调：${eh.one_liner}`, W - 110, 2);
+  const oneLines = wrapText(ctx, `收盘记录　${eh.one_liner}`, W - 110, 2);
   oneLines.forEach((ln, idx) => ctx.fillText(ln, 54, 128 + idx * 24));
 
   // 4. 6 Tactile Market Pulse Tiles
   const tiles = [
-    { label: "涨停 / 跌停", val: `${pm.zt_count} / ${pm.dt_count}`, col: pal.up },
-    { label: "炸板率", val: `${pm.break_rate_pct.toFixed(1)}%`, col: pm.break_rate_pct >= 30 ? pal.down : pal.gold },
-    { label: "全市场成交", val: `${(pm.turnover_yi / 10000).toFixed(2)}万亿`, col: pal.ink1 },
-    { label: "最高连板", val: `${pm.max_board}板`, col: pal.up },
-    { label: "红盘赚钱比", val: `${pm.red_ratio_pct.toFixed(0)}%`, col: pm.red_ratio_pct >= 50 ? pal.up : pal.down },
-    { label: "昨日涨停溢价", val: fmtSignedPct(pm.yes_zt_avg_pct), col: pm.yes_zt_avg_pct >= 0 ? pal.up : pal.down },
+    { label: "涨停 / 跌停", val: `${reviewMetric(pm.zt_count)} / ${reviewMetric(pm.dt_count)}`, col: pal.up },
+    { label: "炸板率", val: `${reviewMetric(pm.break_rate_pct, 1, "%")}`, col: pm.break_rate_pct != null && pm.break_rate_pct >= 30 ? pal.down : pal.gold },
+    { label: "全市场成交", val: pm.turnover_yi != null && pm.turnover_yi >= 10000 ? reviewMetric(pm.turnover_yi, 2, "万亿", false, 10000) : reviewMetric(pm.turnover_yi,0,"亿"), col: pal.ink1 },
+    { label: "最高连板", val: reviewMetric(pm.max_board, 0, "板"), col: pal.up },
+    { label: "上涨占比", val: `${reviewMetric(pm.red_ratio_pct, 0, "%")}`, col: pm.red_ratio_pct != null && pm.red_ratio_pct >= 50 ? pal.up : pal.down },
+    { label: "昨涨停反馈", val: reviewMetric(pm.yes_zt_avg_pct, 2, "%", true), col: pm.yes_zt_avg_pct != null && pm.yes_zt_avg_pct >= 0 ? pal.up : pal.down },
   ];
   const tileW = (W - 72 - 50) / 6;
   tiles.forEach((t, idx) => {
@@ -167,21 +171,46 @@ export function exportDailyReviewPoster(
     ctx.fillText(t.label, tx + 12, 210);
     ctx.fillStyle = t.col;
     ctx.font = `800 17px ${mono}`;
-    ctx.fillText(t.val, tx + 12, 236);
+    ctx.fillText(t.val, tx + 12, 236, tileW - 24);
   });
 
   // 5. Left Column: Top 4 Multi-Day Mainlines | Right Column: Space Dragons & High-Conf Hot-Money
-  const secY = 272;
+  const secY = 282;
   const leftW = 528;
   const rightX = 36 + leftW + 18;
   const rightW = W - 72 - leftW - 18;
 
   ctx.fillStyle = pal.ink1;
   ctx.font = `800 15px ${sans}`;
-  ctx.fillText("一、多日主线与反抽辨伪（10日趋势定性）", 36, secY);
-  ctx.fillText("二、空间高度标杆", rightX, secY);
+  ctx.fillText(mainlines.length ? "市场主线" : "行业表现  ·  按当前行业分类", 36, secY);
+  ctx.fillText("连板高度", rightX, secY);
 
   let ly = secY + 16;
+  if (!mainlines.length) {
+    const sectors = panoramic.industry_sample?.slice(0, 6) ?? [];
+    if (sectors.length === 0) {
+      ctx.fillStyle = pal.ink2;
+      ctx.font = `500 13px ${sans}`;
+      ctx.fillText("当日缺少可核对的题材及行业记录", 36, ly+32);
+    }
+    sectors.forEach((item,i) => {
+      drawCard(36,ly,leftW,84);
+      ctx.fillStyle = pal.ink1;
+      ctx.font = `700 15px ${sans}`;
+      ctx.fillText((i+1)+"　"+item.name,52,ly+27,245);
+      ctx.textAlign="right";
+      ctx.font = `700 14px ${mono}`;
+      ctx.fillStyle=item.change>0 ? pal.up : item.change<0 ? pal.down : pal.ink2;
+      ctx.fillText(fmtSignedPct(item.change),leftW+20,ly+27);
+      ctx.textAlign="left";
+      ctx.fillStyle=pal.ink2;
+      ctx.font = `500 12px ${sans}`;
+      ctx.fillText(item.rise+" / "+item.total+" 家上涨",52,ly+59);
+      ctx.fillText(item.leaders.slice(0,3).map(s=>s.name+" "+fmtSignedPct(s.pct_chg)).join("　"),180,ly+59,leftW-160);
+      ly+=96;
+    });
+  }
+
   mainlines.forEach((ml) => {
     drawCard(36, ly, leftW, 134);
     const tierCol =
@@ -245,7 +274,7 @@ export function exportDailyReviewPoster(
     drawCard(rightX, ry, rightW, 84);
     ctx.fillStyle = pal.ink2;
     ctx.font = `500 12px ${sans}`;
-    ctx.fillText("当日无高连板空间标杆", rightX + 16, ry + 46);
+    ctx.fillText("当日缺少可核对的高连板记录", rightX + 16, ry + 46);
     ry += 98;
   } else {
     dragons.forEach((d) => {
@@ -265,9 +294,9 @@ export function exportDailyReviewPoster(
       ctx.fillStyle = pal.ink2;
       ctx.font = `500 11px ${mono}`;
       ctx.fillText(
-        `首封 ${d.first_time} · 开板${d.open_times}次 · 封单${d.fd_amount_yi.toFixed(1)}亿 · ${d.industry}`,
+        `首封 ${d.first_time} · 开板${d.open_times}次 · 封单${reviewMetric(d.fd_amount_yi,1,"亿")} · ${d.industry}`,
         rightX + 14,
-        ry + 48
+        ry + 48, rightW - 28
       );
       ry += 72;
     });
@@ -277,14 +306,14 @@ export function exportDailyReviewPoster(
   ry += 12;
   ctx.fillStyle = pal.ink1;
   ctx.font = `800 15px ${sans}`;
-  ctx.fillText("三、高可信真游资席位主攻", rightX, ry);
+  ctx.fillText("活跃席位", rightX, ry);
   ry += 14;
 
   if (traders.length === 0) {
     drawCard(rightX, ry, rightW, 80);
     ctx.fillStyle = pal.ink2;
     ctx.font = `500 12px ${sans}`;
-    ctx.fillText("当日龙虎榜以机构/量化博弈为主", rightX + 16, ry + 44);
+    ctx.fillText("暂无符合展示条件的席位记录", rightX + 16, ry + 44);
   } else {
     traders.forEach((tr) => {
       drawCard(rightX, ry, rightW, 62);
@@ -315,12 +344,12 @@ export function exportDailyReviewPoster(
   drawCard(36, footY, W - 72, 120);
   ctx.fillStyle = pal.optic;
   ctx.font = `800 14px ${sans}`;
-  ctx.fillText("四、明日博弈推演与核心关注池", 52, footY + 28);
+  ctx.fillText("次日观察", 52, footY + 28);
 
   const scriptLine =
     panoramic.play_script.headline ||
     panoramic.play_script.market_read ||
-    "去弱留强，严守仓位与 09:25 竞价锚";
+    "当日缺少可核对的观察条件。";
   ctx.fillStyle = pal.ink1;
   ctx.font = `600 12.5px ${sans}`;
   wrapText(ctx, scriptLine, W - 110, 2).forEach((ln, idx) =>
@@ -329,26 +358,23 @@ export function exportDailyReviewPoster(
 
   const picksText =
     sopPicks.length > 0
-      ? `明日计划关注：${sopPicks.slice(0, 8).join("   ")}`
-      : "明日计划关注：请在复盘页点击「+计划」锁定核心标的";
+      ? `个人明日观察　${sopPicks.slice(0, 8).join("   ")}`
+      : pm.coverage_note || "未附个人观察名单";
   ctx.fillStyle = pal.gold;
   ctx.font = `700 12px ${mono}`;
-  ctx.fillText(picksText, 52, footY + 102);
+  ctx.fillText(picksText, 52, footY + 102, W - 112);
 
   // Footer Brand Watermark
   ctx.fillStyle = pal.ink2;
   ctx.font = `500 11px ${sans}`;
   ctx.fillText(
-    "PGC-AI 实盘看盘与游资复盘终端 · 数据仅供个人复盘推演，严守止损纪律",
+    "PGC-AI · 仅供个人复盘，缺失数据标为待补",
     36,
     H - 34
   );
   ctx.textAlign = "right";
   ctx.font = `600 11px ${mono}`;
-  ctx.fillText(`生成日期 ${panoramic.trade_date}`, W - 36, H - 34);
+  ctx.fillText(`复盘日期 ${panoramic.trade_date}`, W - 36, H - 34);
 
-  const link = document.createElement("a");
-  link.download = `PGC游资复盘战报_${panoramic.trade_date}.png`;
-  link.href = canvas.toDataURL("image/png");
-  link.click();
+  return canvas;
 }

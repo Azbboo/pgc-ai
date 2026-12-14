@@ -37,6 +37,7 @@ const MOOD_AURORA_STYLE: Record<MoodStageKey, { left: string; right: string }> =
 };
 
 export function AboutLandingPage() {
+  const hideIdentity=useTerminalStore(s=>s.hideIdentity);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -82,6 +83,7 @@ export function AboutLandingPage() {
   }, [activeMood]);
 
   useEffect(() => {
+    if (!accessToken) { setHeartbeat(null); return; }
     let alive = true;
     api
       .health()
@@ -99,7 +101,7 @@ export function AboutLandingPage() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [accessToken]);
 
   const aurora = MOOD_AURORA_STYLE[activeMood];
 
@@ -114,7 +116,7 @@ export function AboutLandingPage() {
           <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-3 px-5 sm:px-8">
             <Link
               href="/"
-              title="PGC · 永赚资本"
+              title="PGC · 私人投研工作台"
               className="flex items-center gap-2.5 text-sm font-bold tracking-tight text-ink1"
             >
               <PgcBrandBadge size="md" />
@@ -148,13 +150,6 @@ export function AboutLandingPage() {
               >
                 {opticTheme === "midnight" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
-
-              <Link
-                href="/"
-                className="hidden h-8 items-center rounded-md border border-hairline bg-panel px-3 text-xs font-medium text-ink1 transition-colors hover:border-optic/60 hover:text-optic sm:inline-flex"
-              >
-                游客看盘
-              </Link>
 
               {authUser ? (
                 <Link
@@ -215,7 +210,7 @@ export function AboutLandingPage() {
                     {heartbeat.tradingDaysCount > 0 ? ` · 已回溯 ${heartbeat.tradingDaysCount} 交易日` : ""}
                   </span>
                 ) : (
-                  <span>PGC · 永赚资本 · 专注 A股主线实战与纪律复盘</span>
+                  <span>PGC · 私人投研工作台</span>
                 )}
               </div>
 
@@ -227,7 +222,7 @@ export function AboutLandingPage() {
               </h1>
 
               <p className="mx-auto mt-4 max-w-[660px] text-sm leading-relaxed text-ink2 sm:text-base">
-                面向实战交易者的桌面级一体化工作台：把 09:25 集合竞价、多日分批止盈与结构防守、龙虎游资持仓、异动红线和双视角交易参谋收进同一块屏幕，辅以美股期权高阶拓展。
+                从竞价和板块异动发现主线，跟踪个股研究依据，在收盘后复盘自己的决策。
               </p>
 
               <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
@@ -243,7 +238,7 @@ export function AboutLandingPage() {
                   className="inline-flex h-11 items-center gap-2 rounded-lg border border-line-strong bg-panel px-5 text-sm font-semibold text-ink1 transition-all hover:-translate-y-0.5 hover:border-optic/60 hover:text-optic"
                 >
                   <ShieldCheck className="h-4 w-4 text-gold" />
-                  <span>{authUser ? `个人中心（${authUser.display_name}）` : "账号登录 / 受邀注册"}</span>
+                  <span>{authUser ? hideIdentity ? "个人中心" : `个人中心（${authUser.display_name}）` : "账号登录 / 受邀注册"}</span>
                 </Link>
               </div>
             </motion.div>
@@ -255,7 +250,7 @@ export function AboutLandingPage() {
                   <div className="font-mono-num text-xl font-extrabold text-ink1 sm:text-2xl">
                     <AnimatedMetricValue target={5600} suffix="+" formatter={(n) => n.toLocaleString("en-US")} />
                   </div>
-                  <div className="mt-1 text-xs font-semibold text-ink1">全市场 A股实时覆盖</div>
+                  <div className="mt-1 text-xs font-semibold text-ink1">A股搜索范围</div>
                   <div className="mt-0.5 text-[11px] text-ink2">日周月多周期 + 筹码峰</div>
                 </SpotlightCard>
               </RevealBlock>

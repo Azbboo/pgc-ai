@@ -2,6 +2,7 @@ import type {
   ApiAdminAnnouncementItem,
   ApiAdminCodeItem,
   ApiAdminOpsOverviewResponse,
+  ApiCommandReceipt,
   ApiAdminOverviewResponse,
   ApiAdminSettingsResponse,
   ApiAdminUserDetailResponse,
@@ -193,7 +194,13 @@ export interface AdminOpsOverviewTyped
   settings: ApiAdminSettingsResponse;
 }
 
-export interface AdminTriggerSyncResponse {
+interface ManualResult {
+  outcome?:ApiCommandReceipt["state"];
+  outcome_note?:string;
+  command_id?:string;
+}
+
+export interface AdminTriggerSyncResponse extends ManualResult {
   ok?: boolean;
   status?: string;
   job_id?: string;
@@ -207,7 +214,11 @@ export interface AdminTriggerSyncResponse {
   reason?: string;
 }
 
-export interface AdminEvolutionMutationResponse {
+export interface AdminEvolutionMutationResponse extends ManualResult {
+  rescan_state?:"failed"|"queued"|"done";
+  queued?: boolean;
+  queued_rescan?: boolean;
+  warning?: string;
   ok?: boolean;
   action?: string;
   version_id?: string;

@@ -68,44 +68,49 @@ export interface ResearchPoolKeyPoint {
 }
 
 export interface ResearchPoolItem {
+  version?: string;
+  auc_day?: string | null;
   pool_id: string;
   symbol: string;
   code: string;
   name: string;
   source_tag: string;
-  ai_grade: "S" | "A" | "B" | "AVOID";
+  ai_grade: "S" | "A" | "B" | "AVOID" | "PENDING";
   pattern_label: string;
   ai_summary: {
     grade_label: string;
-    score: number;
+    trade_date?: string | null;
+    score: number | null;
     industry: string;
-    sector_zt_count: number;
-    price: number;
-    pct_chg: number;
-    vol_mult: number;
-    ma5?: number;
-    ma10?: number;
-    peak_chip: number;
+    sector_zt_count: number | null;
+    price: number | null;
+    pct_chg: number | null;
+    vol_mult: number | null;
+    ma5?: number | null;
+    ma10?: number | null;
+    peak_chip: number | null;
     why_watch: string;
+    risk_counterpoints?: string[];
+    bull_points?: string[];
     key_points: ResearchPoolKeyPoint[];
     action_rule: string;
     v3_action_hint?: string;
-    hard_stop_price?: number;
+    hard_stop_price?: number | null;
     tp1_hit?: boolean;
     v3_gate?: {
       passed: boolean;
       checks: Array<{ ok: boolean; label: string; detail: string }>;
     };
   };
-  strike_low: number;
-  strike_high: number;
-  stop_price: number;
-  target_price: number;
-  rr_ratio: number;
+  strike_low: number | null;
+  strike_high: number | null;
+  stop_price: number | null;
+  target_price: number | null;
+  rr_ratio: number | null;
   analyzed_at: string;
-  ma5?: number;
-  ma10?: number;
-  peak_chip?: number;
+  ma5?: number | null;
+  ma10?: number | null;
+  peak_chip?: number | null;
   plan_status?: "WATCH" | "READY" | "EXECUTED" | "AUDITED" | "AI_PENDING" | "AI_ARCHIVED" | string;
   origin_type?: string;
   agent_pick_id?: string;
@@ -160,7 +165,7 @@ export type StrategyId =
   | "trend_core_dip_v2"
   | "consumer_dividend_rotation";
 
-export type StrategyArenaSelectionId = StrategyId | "resonance";
+export type StrategyArenaSelectionId = StrategyId | "resonance" | "opportunities";
 
 export interface StrategyThresholdItem {
   label: string;
@@ -185,7 +190,34 @@ export interface StrategyCategoryMeta {
   default_collapsed: boolean;
 }
 
+export interface StrategyGuard {
+  level: "pending" | "normal" | "reduce" | "pause";
+  reason: string;
+  weight: number;
+}
+
+interface TrackedOutcomes {
+  samples: number;
+  sessions: number;
+  mean_pct: number | null;
+  positive_pct: number | null;
+  worst_pct: number | null;
+}
+
+export interface StrategyTracking extends TrackedOutcomes {
+  horizon: number;
+  from: string | null;
+  through: string | null;
+  waiting: number;
+  missing: number;
+  guard: StrategyGuard;
+  changes: (StrategyGuard & { day: string })[];
+  stages: (TrackedOutcomes & { label: string })[];
+  recent: { day: string; until: string; symbol: string; result: number }[];
+}
+
 export interface MatchedStrategyBadge {
+  guard?: StrategyGuard["level"] | "blocked";
   strategy_id: StrategyId;
   short_name: string;
   name: string;
@@ -209,6 +241,7 @@ export interface StrategyQuadrantSpec {
 }
 
 export interface StrategyArenaSummaryItem {
+  tracking?: StrategyTracking;
   strategy_id: StrategyId;
   strategy_track?: StrategyTrackKey;
   eval_horizon?: "T1_T3" | "T10_T20" | string;
@@ -239,6 +272,14 @@ export interface StrategyArenaSummaryItem {
 }
 
 export interface StrategyArenaPickItem {
+  source_strategy?: StrategyId;
+  selection_guard?: StrategyGuard;
+  risk_unverified?: boolean;
+  insufficient_history?: boolean;
+  selection_blocked?: boolean;
+  protection?: string;
+  preferred_stage?: boolean;
+  core_paused?: boolean;
   symbol: string;
   code: string;
   name: string;
@@ -279,7 +320,18 @@ export interface StrategyArenaPickItem {
   };
 }
 
+export interface IntradayMarketObservation {
+  up_count: number | null;
+  down_count: number | null;
+  red_ratio_pct: number | null;
+  zt_count: number | null;
+  dt_count: number | null;
+  break_rate_pct: number | null;
+  coverage_note: string;
+}
+
 export interface StrategyArenaLiveStatus {
+  observation?: IntradayMarketObservation | null;
   is_live: boolean;
   is_trading_session: boolean;
   data_source: string;
@@ -287,8 +339,8 @@ export interface StrategyArenaLiveStatus {
   refresh_interval_sec: number;
   first_board_sealed_cnt: number;
   first_board_broken_cnt: number;
-  first_board_break_rate: number;
-  market_break_rate: number;
+  first_board_break_rate: number | null;
+  market_break_rate: number | null;
   break_tide_warning: boolean;
 }
 
@@ -307,6 +359,9 @@ export interface FirstBoardBrokenAlertItem {
 }
 
 export interface StrategyArenaPayload {
+  stage_verified?: boolean;
+  basis?: "archived" | "recomputed" | "current";
+  published_at?: string | null;
   trade_date: string;
   history_days: number;
   total_scanned: number;
@@ -315,6 +370,7 @@ export interface StrategyArenaPayload {
     sector_name: string;
     level: string;
     member_count: number;
+    unavailable?: boolean;
     strategy_matched_count: number;
     total_returned: number;
   } | null;
@@ -325,6 +381,7 @@ export interface StrategyArenaPayload {
     position_cap_pct: number;
     today_banner: string;
     stage_blocked: boolean;
+    protection?: string;
     blocked_stage_labels?: string[];
   };
   live_status?: StrategyArenaLiveStatus;

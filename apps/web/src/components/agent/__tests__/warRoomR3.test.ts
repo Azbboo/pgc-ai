@@ -1,3 +1,7 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { WarRoomProposalCard } from "../WarRoomProposalCard";
+import type {AgentProposalItem} from "@/types/tradingAgent";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +21,7 @@ function readSrc(relPath: string): string {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("R3 WarRoomDrawerModal modify-accept, memory controls & pure-Chinese verdict labels", () => {
@@ -53,14 +58,38 @@ describe("R3 WarRoomDrawerModal modify-accept, memory controls & pure-Chinese ve
     expect(drawer).not.toContain("{item.action_verdict}");
 
     expect(propCard).toContain("MODIFY_ACCEPT");
-    expect(propCard).toContain("调参采纳");
-    expect(propCard).toContain("修改并采纳");
-    expect(propCard).toContain("审批通过后仅写入影子进化提案");
+    expect(propCard).toContain("UNDO");
+    expect(readSrc("components/agent/WarRoomChatPane.tsx")).toContain("WarRoomProposalCard");
+    expect(readSrc("components/agent/AdvisorInbox.tsx")).toContain("WarRoomProposalCard");
 
     for (const forbidden of ["AI 评级", "AI 分级", "AI待审", "DuckDB", "Redis", "VWAP"]) {
       expect(drawer).not.toContain(forbidden);
       expect(propCard).not.toContain(forbidden);
     }
+  });
+
+  it("renders only allowed actions and the destination for each approval state", () => {
+    vi.stubGlobal("React", React);
+    const proposal: AgentProposalItem = {
+      proposal_id:"a",run_id:"b",brief_id:"",user_id:"member",symbol:"600410.SH",name:"样本",
+      proposal_type:"MONITOR_RULE_CREATE",title:"涨幅",rationale:"核对提醒",
+      payload:{as_of:"2026-12-04",threshold:2.25,rule_type:"PCT_SURGE",ref_price:26},
+      risk_check:{passed:true},status:"PENDING",target_ref_id:"",expires_at:null,resolved_at:null,created_at:null,
+    };
+    const html = (change:Partial<AgentProposalItem>={}) => renderToStaticMarkup(React.createElement(
+      WarRoomProposalCard,{proposal:{...proposal,...change}, onResolve:async()=>{}},
+    ));
+    expect(html()).toContain("调整数值");
+    expect(html()).toContain("确认启用提醒");
+    expect(html()).toContain("2.25%");
+    expect(html({status:"EXPIRED"})).not.toContain("确认启用提醒");
+    expect(html({status:"REVERSED"})).not.toContain("撤销本次操作");
+    expect(html({status:"ACCEPTED",risk_check:{receipt:{reused:false}}})).toContain("撤销本次操作");
+    expect(html({status:"ACCEPTED",risk_check:{receipt:{reused:true}}})).not.toContain("撤销本次操作");
+    const global = html({proposal_type:"STRATEGY_EVOLUTION",user_id:"",symbol:""});
+    expect(global).toContain("确认送交验证");
+    expect(global).toContain("当前使用的策略保持不变");
+    expect(global).not.toContain("调整数值");
   });
 
   it("calls POST resolve with MODIFY_ACCEPT payload_override and PATCH memory toggle/weight", async () => {

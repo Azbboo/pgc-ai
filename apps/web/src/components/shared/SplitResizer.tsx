@@ -62,6 +62,14 @@ export function SplitResizer({
   return (
     <div
       role="separator"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === "Home") onReset();
+        else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          onDragDelta((e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 32 : 10));
+        } else return;
+        e.preventDefault();
+      }}
       aria-orientation="vertical"
       aria-label={ariaLabel}
       data-dragging={dragging ? "true" : "false"}

@@ -37,7 +37,7 @@ from app.storage.seed_loader import seed_database_if_empty
 
 
 @pytest.fixture()
-def phase3_client(tmp_path):
+def phase3_client(public_workspace, tmp_path):
     db = DuckDBClient(tmp_path / "adr006_phase3.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
@@ -200,7 +200,11 @@ def test_honest_fallback_and_parse_failure_downgrade(tmp_path, monkeypatch) -> N
         """,
         ["prop_1", date(2026, 12, 8), datetime(2026, 12, 8, 16, 0, 0)],
     )
-    assert asyncio.run(polish_top_pending_proposal_with_llm(db)) is False
+    reviewed = asyncio.run(polish_top_pending_proposal_with_llm(db))
+    assert type(reviewed) is int and reviewed == 0
+    assert db.fetch_scalar(
+        "SELECT engine_mode FROM strategy_evolution_proposals WHERE proposal_id = 'prop_1'"
+    ) == "内置量化"
 
     # 3. funnel_engine bad JSON downgrades honestly to FALLBACK / "量化规则视图"
     class _BadResp:

@@ -1,22 +1,32 @@
 "use client";
 
-import { Search } from "lucide-react";
-import { fmtPct } from "@/lib/formatters";
+import { useScrollPlace } from "@/hooks/useScrollPlace";
+
+import { Search, X } from "lucide-react";
+import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type {
+  SectorLevelKey,
   SectorLifecycleStage,
+  SectorTrack,
   SectorResonanceItem,
   SectorResonanceSortKey,
 } from "@/lib/sectorResonanceApi";
 
-export type ThemeDimKey = "CONCEPT" | "INDUSTRY";
+import { signedFlow, stageName, tone, TRACKS } from "./themeDiscovery";
+
+export type ThemeDimKey = SectorLevelKey;
+const dimensions = [["CONCEPT","实战题材"],["INDUSTRY","标准行业"],["SUPER","产业大类"]] as const;
 
 const SORT_PILLS: Array<{ id: SectorResonanceSortKey; label: string }> = [
   { id: "resonance", label: "综合共振" },
-  { id: "pct_1d", label: "今日领涨" },
-  { id: "rs_5d", label: "5日趋势" },
-  { id: "rs_20d", label: "20日主线" },
+  { id: "pct_1d", label: "当日领涨" },
+  { id: "rs_5d", label: "5日超额" },
+  { id: "rs_20d", label: "20日超额" },
   { id: "mf_net", label: "资金净流" },
-  { id: "intraday", label: "盘中异动" },
+  { id: "intraday", label: "量价异动" },
+  { id: "red_ratio", label: "红盘占比" },
+  { id: "vol_ratio", label: "成交放量" },
+  { id: "amount", label: "成交规模" },
 ];
 
 export function themeStageBadgeCls(stage?: SectorLifecycleStage): string {
@@ -26,14 +36,8 @@ export function themeStageBadgeCls(stage?: SectorLifecycleStage): string {
   return "border-hairline bg-subtle text-ink2";
 }
 
-export function fmtYiSigned(v: number | undefined): string {
-  const n = Number(v ?? 0);
-  if (!Number.isFinite(n) || Math.abs(n) < 0.005) return "0.0亿";
-  return `${n > 0 ? "+" : ""}${n.toFixed(1)}亿`;
-}
-
 function MiniSparkline({ values }: { values?: number[] }) {
-  if (!values || values.length < 2) return null;
+  if (!values || values.length < 2 || !values.every(Number.isFinite)) return null;
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = Math.max(0.1, max - min);
@@ -63,12 +67,22 @@ function MiniSparkline({ values }: { values?: number[] }) {
 }
 
 interface ThemeSectorSidebarProps {
+  track: SectorTrack;
+  counts?: Record<SectorTrack, number>;
+  fallback: boolean;
+  missing?: string;
+  onTrack: (track: SectorTrack) => void;
+  hasMore: boolean;
+  fetchingMore: boolean;
+  onMore: () => void;
   dimension: ThemeDimKey;
   sortBy: SectorResonanceSortKey;
   searchQ: string;
   sectors: SectorResonanceItem[];
   selectedCode: string;
   loading: boolean;
+  error: boolean;
+  onRetry: () => void;
   onChangeDimension: (d: ThemeDimKey) => void;
   onChangeSortBy: (s: SectorResonanceSortKey) => void;
   onChangeSearchQ: (q: string) => void;
@@ -77,121 +91,139 @@ interface ThemeSectorSidebarProps {
 
 /** Left sector list pane for unified Theme & Industry Master-Detail workspace. */
 export function ThemeSectorSidebar({
+  track, counts, fallback, missing, onTrack, hasMore, fetchingMore, onMore,
   dimension,
   sortBy,
   searchQ,
   sectors,
   selectedCode,
   loading,
+  error,
+  onRetry,
   onChangeDimension,
   onChangeSortBy,
   onChangeSearchQ,
   onSelectSector,
 }: ThemeSectorSidebarProps) {
+  const {element}=useScrollPlace(["sectors",dimension,sortBy,searchQ,track].join("/"));
+  const filtered = Boolean(searchQ || track !== "all");
+  const activeTrack = TRACKS.find((t) => t.id === track);
+  const reset = () => {
+    onTrack("all");
+    onChangeSearchQ("");
+  };
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-hairline bg-rail/40 lg:h-full lg:w-[348px] lg:border-b-0 lg:border-r">
-      <div className="space-y-2 border-b border-hairline p-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="inline-flex rounded-lg border border-hairline bg-subtle p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => onChangeDimension("CONCEPT")}
-              className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                dimension === "CONCEPT" ? "bg-panel text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              实战题材
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeDimension("INDUSTRY")}
-              className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                dimension === "INDUSTRY" ? "bg-panel text-ink1 shadow-sm" : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              标准行业
-            </button>
+    <aside className="pgc-surface flex h-full w-full flex-col bg-panel">
+      <div className="space-y-2 p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-2">
+          <div role="group" aria-label="板块分类" className="flex flex-1 items-center justify-between rounded-xl bg-subtle p-0.5 text-xs">
+            {dimensions.map(([key,label])=><button type="button" key={key} aria-pressed={dimension===key}
+              className="min-h-8 flex-1 whitespace-nowrap rounded-[10px] px-2 text-ink2 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-optic aria-pressed:shadow-sm"
+              onClick={()=>onChangeDimension(key)}>{label}</button>)}
           </div>
-          <span className="font-mono-num text-[10.5px] text-ink2">共 {sectors.length} 个</span>
+          <select aria-label="板块排序" value={sortBy}
+            onChange={(e) => onChangeSortBy(e.target.value as SectorResonanceSortKey)}
+            className="h-9 min-w-0 rounded-xl bg-subtle px-1 text-xs text-ink1">
+            {SORT_PILLS.map((sp) => <option key={sp.id} value={sp.id}>{sp.label}</option>)}
+          </select>
         </div>
 
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink2" />
           <input
             type="text"
+            maxLength={64}
             value={searchQ}
             onChange={(e) => onChangeSearchQ(e.target.value)}
-            placeholder="搜索题材或细分行业..."
-            className="w-full rounded-md border border-hairline bg-panel py-1.5 pl-8 pr-2.5 text-[11.5px] text-ink1 placeholder:text-ink2/60 focus:border-optic focus:outline-none"
+            aria-label="搜索板块"
+            placeholder="搜索题材或行业"
+            className="h-9 w-full rounded-xl bg-subtle py-1.5 pl-8 pr-9 text-xs text-ink1 placeholder:text-ink2/75 focus:outline-none focus:ring-1 focus:ring-optic"
           />
+          {searchQ && (
+            <button type="button" aria-label="清空板块搜索" onClick={() => onChangeSearchQ("")}
+              className="absolute inset-y-0 right-0 grid w-8 place-items-center text-ink2 hover:text-ink1">
+              <X size={14} />
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-wrap gap-1">
-          {SORT_PILLS.map((sp) => (
-            <button
-              key={sp.id}
-              type="button"
-              onClick={() => onChangeSortBy(sp.id)}
-              className={`rounded-md border px-2 py-0.5 text-[10.5px] transition-colors ${
-                sortBy === sp.id
-                  ? "border-optic/60 bg-optic/15 font-semibold text-optic"
-                  : "border-hairline bg-subtle text-ink2 hover:text-ink1"
-              }`}
-            >
-              {sp.label}
+        <div className="flex items-center gap-1">
+          {TRACKS.slice(0, 3).map(({ id, label, description }) => (
+            <button key={id} type="button" aria-pressed={track === id} title={description}
+              disabled={!loading && !counts && id !== "all"}
+              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl disabled:opacity-50 bg-subtle text-xs text-ink2 hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:font-semibold aria-pressed:text-optic"
+              onClick={() => onTrack(id)}>
+              {label}
+              <span className="font-mono-num text-[11px]">{counts?.[id] ?? "—"}</span>
             </button>
           ))}
         </div>
+        <div className="flex gap-1">
+          {TRACKS.slice(3).map(({ id, label, description }) => (
+            <button key={id} type="button" aria-pressed={track === id} title={description}
+              disabled={!loading && !counts && id !== "all"}
+              className="flex h-8 flex-1 items-center justify-center gap-1 rounded-xl text-xs text-ink2 hover:bg-subtle hover:text-ink1 disabled:opacity-50 aria-pressed:bg-optic/10 aria-pressed:text-optic"
+              onClick={() => onTrack(track === id ? "all" : id)}>
+              {label}<span className="font-mono-num text-[11px]">{counts?.[id] ?? "—"}</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center justify-between text-[11px] text-ink2">
+          <span>{!counts && !loading ? "本期暂无分组统计，可搜索板块或切换排序。" : activeTrack?.description}</span>
+          {filtered && <button type="button" className="shrink-0 text-optic" onClick={reset}>重置</button>}
+        </div>
+        {fallback && <p role="status" className="text-xs text-gold">暂无题材样本，当前显示标准行业。</p>}
       </div>
-
-      <div className="max-h-[340px] flex-1 space-y-1.5 overflow-y-auto p-2 lg:max-h-none">
-        {loading && sectors.length === 0 ? (
-          <div className="py-12 text-center text-xs text-ink2">正在聚合全市场题材与资金流向...</div>
-        ) : sectors.length === 0 ? (
-          <div className="py-12 text-center text-xs text-ink2">未找到匹配的题材或行业</div>
+      <div ref={element} key={dimension + sortBy + searchQ + track} aria-busy={loading} className="min-h-0 flex-1 overflow-y-auto">
+        {loading && !sectors.length ? (
+          <div role="status" className="space-y-2 p-3 text-center text-xs text-ink2">
+            <p className="py-3">正在计算板块共振…</p>
+            {[1, 2, 3, 4].map((row) => <div key={row} className="pgc-skeleton h-14" />)}
+          </div>
+        ) : !sectors.length ? (
+          <div role="status" className="px-4 py-12 text-center text-xs leading-5 text-ink2">
+            {error ? "暂时无法读取板块行情" : missing ? missing : searchQ ? "没有匹配的题材或行业" : track === "all"
+              ? "暂无板块行情" : "本期无符合条件的板块，样本不足时暂不判定阶段。"}
+            <button type="button" onClick={error || !filtered ? onRetry : reset}
+              className="mx-auto mt-3 block rounded-md bg-optic/10 px-3 py-2 text-optic">
+              {error || !filtered ? "重新载入" : "查看全部"}
+            </button>
+          </div>
         ) : (
           sectors.map((sec, idx) => {
             const active = sec.sector_code === selectedCode;
+            const shortHistory = sec.history_count != null && sec.history_count < 21;
+            const flow = sec.has_mf === false || (sec.has_mf == null && !sec.mf_net_yi) ? undefined : sec.mf_net_yi;
             return (
-              <button
-                key={sec.sector_code}
-                type="button"
-                onClick={() => onSelectSector(sec.sector_code)}
-                className={`w-full rounded-xl border p-2.5 text-left transition-all ${
-                  active
-                    ? "border-optic bg-panel shadow-sm"
-                    : "border-hairline/70 bg-panel/50 hover:border-optic/40 hover:bg-panel"
-                }`}
-              >
+              <button key={sec.sector_code} type="button" onClick={() => onSelectSector(sec.sector_code)}
+                aria-pressed={active}
+                className="relative w-full rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-subtle aria-pressed:bg-optic/10">
+                {active && <span className="absolute inset-y-4 left-1 w-[3px] rounded-full bg-optic" />}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="font-mono-num w-4 shrink-0 text-[10px] text-ink2">{idx + 1}</span>
-                    <span className="truncate text-xs font-bold text-ink1">{sec.sector_name}</span>
-                    <span className={`shrink-0 rounded border px-1 py-0.2 text-[9px] font-semibold ${themeStageBadgeCls(sec.lifecycle_stage)}`}>
-                      {sec.lifecycle_label}
+                    <span className="font-mono-num w-5 shrink-0 text-[10px] text-ink2">{idx + 1}</span>
+                    <span title={sec.sector_name} className="truncate text-[13px] font-semibold text-ink1">{sec.sector_name}</span>
+                    <span className={`shrink-0 rounded border px-1 text-[10px] ${themeStageBadgeCls(shortHistory ? undefined : sec.lifecycle_stage)}`}>
+                      {stageName(sec)}
                     </span>
                   </div>
                   <MiniSparkline values={sec.sparkline} />
-                  <span className={`font-mono-num shrink-0 text-xs font-bold ${sec.avg_pct >= 0 ? "text-up" : "text-down"}`}>
-                    {fmtPct(sec.avg_pct)}
-                  </span>
+                  <span className={`font-mono-num shrink-0 text-xs font-bold ${tone(sec.avg_pct)}`}>{fmtPct(sec.avg_pct)}</span>
                 </div>
-
-                <div className="font-mono-num mt-1.5 flex items-center justify-between text-[10px] text-ink2">
-                  <span>
-                    5日 <b className={sec.rs_5d_pct >= 0 ? "text-up" : "text-down"}>{fmtPct(sec.rs_5d_pct)}</b>
-                  </span>
-                  <span>
-                    主力 <b className={sec.mf_net_yi >= 0 ? "text-up" : "text-down"}>{fmtYiSigned(sec.mf_net_yi)}</b>
-                  </span>
-                  <span>
-                    涨停 <b className="text-up">{sec.zt_cnt}</b>
-                  </span>
-                  <span>红盘 {sec.red_ratio_pct.toFixed(0)}%</span>
+                <div className="font-mono-num mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink2">
+                  <span>共振 <b className="text-ink1">{fmtPrice(sec.resonance_score, 0)}</b></span>
+                  <span>主力 <b className={tone(flow)}>{signedFlow(flow)}</b></span>
+                  <span>涨停 <b className="text-ink1">{sec.has_limits === false ? "—" : sec.zt_cnt}</b></span>
+                  <span>红盘 {fmtPct(sec.red_ratio_pct, 0, false)}</span>
                 </div>
               </button>
             );
           })
+        )}
+        {hasMore && (
+          <button type="button" className="font-mono-num w-full py-3 text-xs text-optic" disabled={fetchingMore} onClick={onMore}>
+            {error ? "载入失败，点此重试" : fetchingMore ? "正在载入…" : `继续载入 · 已显示 ${sectors.length} / ${counts?.[track]}`}
+          </button>
         )}
       </div>
     </aside>

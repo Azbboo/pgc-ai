@@ -1,18 +1,23 @@
 "use client";
 
-import { BookOpen, PanelLeftOpen, ShieldAlert, Sparkles } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useState } from "react";
+import { FlaskConical, BookOpen, ChevronDown, PanelLeftOpen, ShieldAlert, Sparkles } from "lucide-react";
 import type {
   StrategyArenaPayload,
   StrategyArenaSelectionId,
   StrategyArenaSummaryItem,
 } from "@/types/terminal";
+import { StrategyReport } from "./StrategyReport";
 import { suitabilityPillClass } from "./strategyNavUtils";
+
+const StrategyLab = dynamic(()=>import("./StrategyLab"), {ssr:false});
 
 interface StrategyBriefBarProps {
   arena: StrategyArenaPayload;
   selectionId: StrategyArenaSelectionId;
   activeSummary: StrategyArenaSummaryItem | null;
-  itemCount: number;
+  ranking: React.ReactNode;
   selectedCount: number;
   analyzing: boolean;
   navCollapsed: boolean;
@@ -21,13 +26,14 @@ interface StrategyBriefBarProps {
   onOpenPlaybook: () => void;
   onGoEvolution: () => void;
   onBatchAdd: () => void;
+  onStudy:()=>void;
 }
 
 export function StrategyBriefBar({
   arena,
   selectionId,
+  ranking,
   activeSummary,
-  itemCount,
   selectedCount,
   analyzing,
   navCollapsed,
@@ -35,44 +41,60 @@ export function StrategyBriefBar({
   onOpenMobileNav,
   onOpenPlaybook,
   onGoEvolution,
+  onStudy,
   onBatchAdd,
 }: StrategyBriefBarProps) {
+  const [lab,setLab] = useState<boolean|null>(null);
+  const [more, showMore] = useState(false);
   const isResonance = selectionId === "resonance";
   const selectedMeta = arena.selected_strategy;
 
   return (
-    <div className="shrink-0 space-y-1.5 border-b border-hairline bg-rail px-3.5 py-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenMobileNav}
-            className="inline-flex items-center gap-1 rounded border border-hairline bg-panel px-2 py-0.5 text-[11px] font-semibold text-ink1 hover:border-optic lg:hidden"
-          >
-            <PanelLeftOpen className="h-3.5 w-3.5 text-optic" />
-            切换策略
+    <div className="shrink-0 space-y-1 px-3 text-xs text-ink2">
+      <div className="flex flex-wrap items-center gap-1">
+        <button type="button" id="screener-nav-button" aria-haspopup="dialog" onClick={onOpenMobileNav}
+          className="inline-flex h-9 items-center gap-1 rounded-lg bg-subtle px-2 font-medium text-ink1 lg:hidden">
+          <PanelLeftOpen size={15} className="text-optic"/>策略目录
+        </button>
+        {navCollapsed && <button type="button" onClick={onExpandNav}
+            className="hidden h-8 items-center gap-1 rounded-lg px-2 font-semibold text-ink1 hover:bg-subtle lg:inline-flex">
+            <PanelLeftOpen size={15} className="text-optic"/>展开策略目录
+        </button>}
+        <button type="button" onClick={onOpenPlaybook} className="desk-button">
+          <BookOpen size={14}/>战法详解
+        </button>
+        {ranking}
+        <button type="button" className="ml-auto inline-flex min-h-8 items-center rounded-xl px-1.5 hover:bg-subtle md:hidden"
+          aria-controls="screener-extra-commands" aria-expanded={more} onClick={() => showMore(!more)}>
+          {more ? "收起" : "更多"}<ChevronDown size={14} className={more ? "rotate-180" : ""}/>
+        </button>
+        <div id="screener-extra-commands" className={(more ? "flex" : "hidden") + " flex-wrap items-center gap-1 max-md:basis-full md:flex"}>
+          <button type="button" className="desk-button" onClick={() => setLab(true)}>
+            <FlaskConical size={14} className="text-optic"/>条件实验室
           </button>
-
-          {navCollapsed && (
-            <button
-              type="button"
-              onClick={onExpandNav}
-              className="hidden items-center gap-1 rounded border border-hairline bg-panel px-2 py-0.5 text-[11px] font-semibold text-ink1 hover:border-optic lg:inline-flex"
-            >
-              <PanelLeftOpen className="h-3.5 w-3.5 text-optic" />
-              展开策略目录
-            </button>
-          )}
-
-          <h2 className="text-[13px] font-bold text-ink1">{selectedMeta.name}</h2>
-
+          {lab!==null && <StrategyLab open={lab} close={()=>setLab(false)}/>}
+          <StrategyReport strategies={arena.strategies} active={selectionId} onEvolution={onGoEvolution}/>
+          <span className="font-mono-num ml-1 text-[11px] text-ink2">
+            {arena.live_status?.is_live ? "盘中" : "收盘快照"} · {arena.total_scanned.toLocaleString("zh-CN")} 只
+          </span>
+        </div>
+        {selectedCount > 0 && <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button className="desk-button !text-optic" disabled={selectedCount>12} onClick={onStudy}>
+            {selectedCount>12?"最多研究 12 只":"研究所选 "+selectedCount+" 只"}</button>
+          <button type="button" disabled={analyzing} onClick={onBatchAdd}
+            className="inline-flex min-h-8 items-center gap-1 rounded-xl bg-optic/15 px-2 font-semibold text-optic hover:bg-optic/20 disabled:opacity-50">
+            <Sparkles size={14}/>{analyzing ? "规则分级中…" : "加入明日作战 (" + selectedCount + ")"}
+          </button>
+        </div>}
+      </div>
+      {selectionId !== "opportunities" && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {!isResonance && activeSummary && (
             <>
-              <span className="font-mono-num rounded border border-hairline bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
+              <span className="font-mono-num rounded-lg bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
                 {activeSummary.version_tag}
               </span>
               <span
-                className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${suitabilityPillClass(
+                className={`rounded-lg px-1.5 py-0.5 text-[11px] font-bold ${suitabilityPillClass(
                   activeSummary.suit_tone
                 )}`}
               >
@@ -82,82 +104,33 @@ export function StrategyBriefBar({
           )}
 
           {isResonance && (
-            <span className="rounded border border-gold/45 bg-gold/12 px-1.5 py-0.5 text-[10px] font-bold text-gold">
+            <span className="rounded-lg bg-gold/12 px-1.5 py-0.5 text-[11px] font-bold text-gold">
               主战合流 · {arena.resonance_summary?.eligible_strategy_count ?? 0} 套参与
             </span>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenPlaybook}
-            className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
-          >
-            <BookOpen className="h-3 w-3" />
-            战法详解
-          </button>
-
-          {!isResonance && activeSummary && (
-            <button
-              type="button"
-              onClick={onGoEvolution}
-              className="font-mono-num hidden items-center gap-2 rounded border border-hairline bg-panel px-2 py-0.5 text-[10.5px] hover:border-optic sm:inline-flex"
-            >
-              <span>验真 {activeSummary.verified_picks} 笔</span>
-              <span>
-                给肉 <b className="text-gold">{activeSummary.meat_rate.toFixed(0)}%</b>
-              </span>
-              <span>
-                大面{" "}
-                <b className={activeSummary.big_noodle_rate >= 22 ? "text-down" : "text-ink1"}>
-                  {activeSummary.big_noodle_rate.toFixed(1)}%
-                </b>
-              </span>
-              <span className="font-sans font-semibold text-optic">战绩进化 ➔</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="font-mono-num text-[11px] text-ink2">
-            命中 <b className="text-ink1">{itemCount}</b> 只
-          </span>
-          <button
-            type="button"
-            disabled={selectedCount === 0 || analyzing}
-            onClick={onBatchAdd}
-            className="flex items-center gap-1 rounded bg-optic px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:opacity-90 disabled:opacity-40"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            {analyzing
-              ? "规则分级中..."
-              : selectedCount > 0
-              ? `批量加入明日作战 (${selectedCount})`
-              : "勾选加入明日作战"}
-          </button>
-        </div>
-      </div>
-
-      <p className="truncate text-[11px] text-ink2" title={selectedMeta.tagline}>
-        {selectedMeta.tagline}
-      </p>
+        <span className="min-w-0 flex-1 text-[11px] leading-relaxed max-sm:line-clamp-2" title={selectedMeta.tagline}>
+          {selectedMeta.tagline}
+        </span>
+      </div>}
 
       {!isResonance && activeSummary?.is_observation_demoted && (
-        <div className="flex items-center gap-1.5 rounded border border-gold/45 bg-gold/10 px-2.5 py-1 text-[11px] text-gold">
+        <div className="flex items-center gap-1.5 rounded-lg bg-gold/10 px-2.5 py-1 text-[11px] text-gold">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
           <span>
             {activeSummary.observation_warning ||
-              "该策略近期回测已退居观察位，建议优先关注主线分歧弱转强与早盘竞价战法。"}
+              "近期跟踪样本不足或表现偏弱，仅保留观察。"}
           </span>
         </div>
       )}
 
       {arena.emotion.stage_blocked && (
-        <div className="flex items-center gap-1.5 rounded border border-down/45 bg-down/10 px-2.5 py-1 text-[11px] text-down">
+        <div className="flex items-center gap-1.5 rounded-lg bg-down/10 px-2.5 py-1 text-[11px] text-down">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
           <span>
             {isResonance
-              ? `当前市场处于「${arena.emotion.stage_label}期」，全部主战策略已触发空仓防守保护，暂不输出共振买点。`
-              : `当前策略已开启「${arena.emotion.stage_label}期自动空仓保护」：下方候选仅供盘后观察复盘，不建议实盘重仓出手。`}
+              ? `${arena.emotion.stage_label}阶段，主战策略暂停，暂无共振信号。`
+              : `${arena.emotion.protection || "触发策略保护"}，下方候选仅供复盘。`}
           </span>
         </div>
       )}

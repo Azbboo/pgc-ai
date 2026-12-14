@@ -54,7 +54,7 @@ def _expect_force_logout(ws) -> dict:
     raise AssertionError("Expected force_logout frame on WebSocket")
 
 
-def test_admin_overview_kpis_ai_fallback_and_plan_distribution(tmp_path) -> None:
+def test_admin_overview_kpis_ai_fallback_and_plan_distribution(public_workspace, tmp_path) -> None:
     client, db, rt, _cfg = _make_m3_env(tmp_path)
     try:
         with client:
@@ -99,11 +99,15 @@ def test_admin_overview_kpis_ai_fallback_and_plan_distribution(tmp_path) -> None
         db.close()
 
 
-def test_admin_users_list_create_when_closed_and_detail(tmp_path) -> None:
+def test_admin_users_list_create_when_closed_and_detail(public_workspace, tmp_path) -> None:
     client, db, rt, _cfg = _make_m3_env(tmp_path)
     try:
         with client:
             _admin_uid, admin_h = _create_admin_headers(client, db)
+            member = client.post("/api/v1/auth/register", json={"username": "tester_metrics", "password": "MemberRole1091"})
+            assert member.status_code == 200
+            member_headers = {"Authorization": "Bearer " + member.json()["access_token"]}
+            assert client.get("/api/v1/admin/research-cycles", headers=member_headers).status_code == 403
             set_registration_mode(db, "closed", updated_by="test")
 
             # Manual creation succeeds even in closed mode
@@ -138,6 +142,19 @@ def test_admin_users_list_create_when_closed_and_detail(tmp_path) -> None:
             )
             assert dup.status_code == 409
 
+            url = "/api/v1/admin/research-cycles"
+            client.cookies.clear()
+            assert client.get(url).status_code == 401
+            assert client.get(url + "?weeks=14", headers=admin_h).status_code == 422
+            path = f"/api/v1/admin/users/{uid}"
+            assert client.patch(path, headers=admin_h, json={"is_test": True}).json()["is_test"]
+            measurements = client.get(url, headers=admin_h)
+            assert measurements.status_code == 200
+            assert "no-store" in measurements.headers["cache-control"]
+            assert measurements.json()["test_accounts"] == 1
+            assert client.get(path, headers=admin_h).json()["is_test"]
+            assert not client.patch(path, headers=admin_h, json={"is_test": False}).json()["is_test"]
+
             # Filter by q, plan_code, status
             lst = client.get("/api/v1/admin/users?q=vip@example&plan_code=vip&status=active", headers=admin_h)
             assert lst.status_code == 200, lst.text
@@ -169,7 +186,7 @@ def test_admin_users_list_create_when_closed_and_detail(tmp_path) -> None:
         db.close()
 
 
-def test_admin_user_soft_controls_and_revocation_cascades(tmp_path) -> None:
+def test_admin_user_soft_controls_and_revocation_cascades(public_workspace, tmp_path) -> None:
     client, db, rt, _cfg = _make_m3_env(tmp_path)
     try:
         with client:

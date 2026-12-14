@@ -27,7 +27,7 @@ async def polish_top_pending_proposal_with_llm(
     limit_n = max(1, min(5, int(max_proposals)))
     pending_rows = db.fetchall_dicts(
         """
-        SELECT proposal_id, strategy_id, strategy_name, title,
+        SELECT proposal_id, strategy_id, strategy_name, title, created_at,
                diff_items_json, proposed_params_json, baseline_metrics_json,
                proposed_metrics_json, attribution_json, engine_mode
         FROM strategy_evolution_proposals
@@ -87,8 +87,9 @@ async def polish_top_pending_proposal_with_llm(
             completion_chars=len(reviewed),
         )
         db.execute(
-            "UPDATE strategy_evolution_proposals SET diagnosis_text = ?, engine_mode = '大模型归因审查' WHERE proposal_id = ?",
-            [reviewed, prop["proposal_id"]],
+            "UPDATE strategy_evolution_proposals SET diagnosis_text = ?, engine_mode = '大模型归因审查' "
+            "WHERE proposal_id = ? AND status='PROPOSED' AND created_at=?",
+            [reviewed, prop["proposal_id"], prop["created_at"]],
         )
         record_background_llm_usage(
             db,

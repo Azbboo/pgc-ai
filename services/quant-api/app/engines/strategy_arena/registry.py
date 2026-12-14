@@ -40,7 +40,8 @@ from app.engines.strategy_arena.models import (
     get_strategy_track,
     is_excluded_new_or_st_stock,
 )
-from app.utils.math_safe import safe_div, safe_float
+from app.engines.strategy_arena.observed import main_flow, market_break_rate
+from app.utils.math_safe import safe_float
 
 STRATEGY_EVALUATORS: dict[str, Callable[[EvalContext], list[dict[str, Any]]]] = {
     "vol_breakout": eval_vol_breakout,
@@ -83,7 +84,7 @@ def evaluate_strategy_on_date(
     emo_row = bundle.emotion_by_date.get(trade_date)
     if emo_row and emo_row.get("emotion_stage"):
         stage_key = str(emo_row["emotion_stage"])
-        temp = int(emo_row.get("emotion_score") or 55)
+        temp = int(emo_row["emotion_score"]) if emo_row.get("emotion_score") is not None else None
     else:
         stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
 
@@ -100,16 +101,7 @@ def evaluate_strategy_on_date(
         return []
 
     lims_today = bundle.limits_by_date.get(trade_date, {})
-    sealed_u = sum(1 for lp in lims_today.values() if lp.get("limit_type") == "u" and not lp.get("is_break"))
-    broken_u = sum(1 for lp in lims_today.values() if lp.get("limit_type") == "u" and bool(lp.get("is_break")))
-    if broken_u > 0 and (sealed_u + broken_u) > 0:
-        live_brk = round(safe_div(broken_u, sealed_u + broken_u, 0.0) * 100.0, 1)
-    elif emo_row and emo_row.get("break_rate") is not None:
-        live_brk = round(safe_float(emo_row.get("break_rate"), 25.0), 1)
-    elif pulse and pulse.get("seal_rate") is not None:
-        live_brk = round(max(0.0, 100.0 - safe_float(pulse.get("seal_rate"), 75.0)), 1)
-    else:
-        live_brk = 0.0
+    live_brk = market_break_rate(bundle, trade_date)
 
     ctx = EvalContext(
         bundle=bundle,
@@ -136,6 +128,11 @@ def evaluate_strategy_on_date(
     for p in picks:
         p.setdefault("strategy_track", track)
         sym = str(p.get("symbol") or "").upper()
+        if (bundle.industry_map.get(sym) or "").strip() in {"", "A股", "其他", "未知", "--", "未分类"}:
+            p["sector_zt_count"] = None
+            p["industry"] = "未分类"
+        elif not lims_today:
+            p["sector_zt_count"] = None
         bonus = 0.0
         if tflow_today and sym_themes_today:
             for tcode, tname in sym_themes_today.get(sym, []):
@@ -161,8 +158,10 @@ def evaluate_strategy_on_date(
                         elif st == "CROWDED":
                             bonus -= 3.0
                     break
-        cf_row = cf_today.get(sym)
-        if cf_row and safe_float(cf_row.get("main_net_yi"), 0.0) >= 0.4:
+        net = main_flow(cf_today.get(sym), p.get("amount_yi"))
+        # Freeze the actual cross-strategy evidence with the pick, before any archive is written.
+        p.setdefault("factors", {})["main_net_yi"] = net
+        if net is not None and net >= 0.4:
             bonus += 2.0
         if bonus != 0.0:
             p["score"] = round(max(35.0, min(99.0, safe_float(p.get("score"), 60.0) + bonus)), 1)

@@ -6,22 +6,27 @@ import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.auth.security import ensure_bootstrap_admin, ensure_demo_user
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import close_shared_meoz_adapter
 from app.connectors.us_market.massive_adapter import close_shared_massive_adapter
+from app.domains.admin.settings_store import guest_workspace_enabled
+from app.domains.copilot.delivery import AnswerSettlement
 from app.domains.membership.plans_service import ensure_default_plans_seeded
 from app.domains.registry import register_domain_routers
 from app.domains.us_options.universe_service import ensure_us_universe_seeded
 from app.infra.redis_client import reset_redis_runtime
+from app.infra.request_logging import configure_request_logging
+from app.infra.worker_commands import CommandUnavailable
 from app.services.intel_service import IntelBackgroundScheduler, ensure_intel_baseline_if_empty
 from app.services.llm_config_service import load_persisted_llm_config
 from app.services.market_data_service import ensure_starter_directory, sync_full_ashare_directory
 from app.services.monitor_service import ensure_demo_monitor_rules
-from app.services.screener_service import ensure_screener_window
+from app.services.screener_service import ensure_offline_screener_baseline, ensure_screener_window
 from app.services.strategy_evolution_service import (
     StrategyEvolutionScheduler,
     ensure_default_strategy_versions,
@@ -51,7 +56,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     ensure_default_plans_seeded(db)
     load_persisted_llm_config(db, settings=settings)
     ensure_bootstrap_admin(db, settings)
-    if settings.pgc_env == "development":
+    if settings.pgc_env == "development" and guest_workspace_enabled(db):
         demo_user = ensure_demo_user(db)
         ensure_demo_monitor_rules(db, demo_user.user_id)
     ensure_starter_directory(db)
@@ -73,10 +78,10 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             intel_scheduler.start()
             strategy_scheduler = StrategyEvolutionScheduler(db, settings)
             strategy_scheduler.start()
-    else:
-        if settings.auto_seed_fallback:
-            seed_database_if_empty(db, force=False)
-        ensure_intel_baseline_if_empty(db)
+    elif settings.allow_market_demo_seed():
+        seed_database_if_empty(db, force=False)
+        ensure_offline_screener_baseline(db)
+        ensure_intel_baseline_if_empty(db, settings=settings)
     try:
         yield
     finally:
@@ -91,6 +96,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    configure_request_logging()
     settings = get_settings()
     app = FastAPI(
         title="PGC-AI 实盘看盘工作台、游资舆情情报与策略自进化终端接口",
@@ -99,6 +105,11 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    @app.exception_handler(CommandUnavailable)
+    async def command_unavailable(_: Request, exc: CommandUnavailable) -> JSONResponse:
+        return JSONResponse(status_code=503,content={"detail":str(exc)},headers={"Cache-Control":"private, no-store"})
+
+    app.add_middleware(AnswerSettlement)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list(),

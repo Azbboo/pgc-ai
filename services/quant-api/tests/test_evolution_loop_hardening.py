@@ -309,7 +309,7 @@ def test_sync_auto_dismisses_stale_unqualified_proposals(tmp_path: Path, monkeyp
         db.close()
 
 
-def test_retire_shadow_version_rbac_and_guards(tmp_path: Path) -> None:
+def test_retire_shadow_version_rbac_and_guards(public_workspace, tmp_path: Path) -> None:
     db = DuckDBClient(tmp_path / "retire_rbac.duckdb", DEFAULT_SCHEMA_PATH)
     try:
         reset_db_singleton(db)

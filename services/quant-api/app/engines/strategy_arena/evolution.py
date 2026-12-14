@@ -111,6 +111,8 @@ def evaluate_is_oos_gate(
     if len(set(blocked)) > MAX_BLOCKED_STAGES:
         return False, -999.0, {}
 
+    if any(int(m.get("verified_picks") or 0) == 0 for m in (base_full, base_is, base_oos, cand_is)):
+        return False, -999.0, {}
     if int(cand_full.get("verified_picks") or 0) < min_total_samples:
         return False, -999.0, {}
     if int(cand_oos.get("verified_picks") or 0) < min_oos_samples:
@@ -160,7 +162,8 @@ def build_attribution_and_proposal(
 ) -> dict[str, Any] | None:
     """Dissect winner vs big-noodle traits and emit a proposal ONLY if IS + OOS both improve."""
     meta = STRATEGY_BY_ID.get(strategy_id)
-    if not meta or len(bundle.dates) < 10:
+    window = bundle.evaluation_dates
+    if not meta or len(window) < 10:
         return None
     track = get_strategy_track(strategy_id)
     eval_horizon = "T10_T20" if track == "TREND_ROTATION" else "T1_T3"
@@ -169,8 +172,8 @@ def build_attribution_and_proposal(
     if len(verified) < MIN_TOTAL_VERIFIED_SAMPLES:
         return None
 
-    split_idx = max(5, min(len(bundle.dates) - 3, int(len(bundle.dates) * IS_SPLIT_RATIO)))
-    split_date = bundle.dates[split_idx]
+    split_idx = max(5, min(len(window) - 3, int(len(window) * IS_SPLIT_RATIO)))
+    split_date = window[split_idx]
     max_dp = int(base_params.get("max_daily_picks", 3))
     base_is, base_oos = _split_is_oos_metrics(
         bundle, base_picks, split_date=split_date, max_daily_picks=max_dp, strategy_id=strategy_id
@@ -328,7 +331,7 @@ def build_attribution_and_proposal(
             "validation_gate": {
                 "split_date": split_date,
                 "is_days": split_idx,
-                "oos_days": len(bundle.dates) - split_idx,
+                "oos_days": len(window) - split_idx,
                 **best_cand["deltas"],
                 "passed": True,
             },

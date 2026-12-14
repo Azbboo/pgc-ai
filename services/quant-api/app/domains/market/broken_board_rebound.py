@@ -13,9 +13,9 @@ from __future__ import annotations
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
-from app.domains.market.directory_service import get_latest_real_trade_date, normalize_symbol
+from app.domains.market.directory_service import normalize_symbol
 from app.domains.market.radar_service import get_market_auction_map
+from app.domains.market.sessions import prior_session
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import clamp, safe_float
 
@@ -129,158 +129,74 @@ def build_postmarket_broken_watch(
 
 def _load_recent_broken_candidates(
     db: DuckDBClient,
-    settings: Settings,
-) -> tuple[str, list[dict[str, Any]]]:
-    """Identify stocks that broke limit-up on the prior trading day (t-2 ZT -> t-1 non-ZT, or t-1 zhban)."""
-    # Try local DuckDB limit_pool_history + screener_daily_snapshot first (ultra-fast, works offline & online)
-    dates = [
-        str(r["trade_date"])[:10]
+    auction_day: str,
+) -> tuple[str, list[dict[str,Any]]]:
+    """Require consecutive sessions and an observed break. A missing bar cannot prove a break."""
+    break_td=prior_session(auction_day)
+    prior_zt_td=prior_session(break_td) if break_td else None
+    if not break_td or not prior_zt_td:
+        return "",[]
+    prior_zt = db.fetchall_dicts(
+        """
+        SELECT symbol, name, limit_times
+        FROM limit_pool_history
+        WHERE trade_date = ? AND limit_type = 'u' AND is_break = FALSE
+          AND UPPER(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+        """,
+        [prior_zt_td],
+    )
+    break_day_lp = {
+        normalize_symbol(str(r["symbol"])).upper(): r
         for r in db.fetchall_dicts(
-            "SELECT DISTINCT trade_date FROM limit_pool_history ORDER BY trade_date DESC LIMIT 3"
+            "SELECT symbol, name, limit_type, is_break, limit_times, pct_chg FROM limit_pool_history WHERE trade_date = ?",
+            [break_td],
         )
-    ]
-    latest_td = dates[0] if dates else ""
-    if len(dates) >= 2:
-        # Assume today's auction corresponds to latest_td (or the day right after latest_td during 09:25 live)
-        # Check which date has broken boards: use the most recent completed break day
-        td_t0, td_t1 = dates[0], dates[1]
-        td_t2 = dates[2] if len(dates) >= 3 else ""
-
-        # Check if we have real-time auction for a date newer than td_t0
-        real_td = get_latest_real_trade_date(settings) if settings.has_meoz_api_key() else td_t0
-        if real_td > td_t0:
-            # Live 09:25 before post-market sync: td_t0 is yesterday (break day), td_t1 is t-2 (prior ZT day)
-            break_td, prior_zt_td = td_t0, td_t1
-        elif td_t2:
-            # Post-market same day: td_t1 is yesterday (break day), td_t2 is t-2 (prior ZT day)
-            break_td, prior_zt_td = td_t1, td_t2
-        else:
-            break_td, prior_zt_td = td_t0, td_t1
-
-        prior_zt = db.fetchall_dicts(
-            """
-            SELECT symbol, name, limit_times
-            FROM limit_pool_history
-            WHERE trade_date = ? AND limit_type = 'u' AND is_break = FALSE
-              AND UPPER(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
-            """,
-            [prior_zt_td],
+    }
+    break_day_snap = {
+        normalize_symbol(str(r["symbol"])).upper(): r
+        for r in db.fetchall_dicts(
+            "SELECT symbol, name, pct_chg, amount_yi FROM screener_daily_snapshot WHERE trade_date = ?",
+            [break_td],
         )
-        break_day_lp = {
-            normalize_symbol(str(r["symbol"])).upper(): r
-            for r in db.fetchall_dicts(
-                "SELECT symbol, name, limit_type, is_break, limit_times, pct_chg FROM limit_pool_history WHERE trade_date = ?",
-                [break_td],
-            )
-        }
-        break_day_snap = {
-            normalize_symbol(str(r["symbol"])).upper(): r
-            for r in db.fetchall_dicts(
-                "SELECT symbol, name, pct_chg, amount_yi FROM screener_daily_snapshot WHERE trade_date = ?",
-                [break_td],
-            )
+    }
+
+    cands: dict[str, dict[str, Any]] = {}
+    for r in prior_zt:
+        sym = normalize_symbol(str(r["symbol"])).upper()
+        lp = break_day_lp.get(sym)
+        if lp and lp.get("limit_type") == "u" and not lp.get("is_break"):
+            continue  # Promoted on break_td, not broken
+        snap = break_day_snap.get(sym) or {}
+        if snap.get("pct_chg") is None and (lp or {}).get("pct_chg") is None:
+            continue
+        cands[sym] = {
+            "symbol": sym,
+            "name": str(r.get("name") or snap.get("name") or sym),
+            "pre_boards": max(1, int(r.get("limit_times") or 1)),
+            "break_day_pct": round(safe_float(snap.get("pct_chg"), safe_float((lp or {}).get("pct_chg"), 0.0)), 2),
+            "was_zhban": bool(lp and lp.get("is_break")),
         }
 
-        cands: dict[str, dict[str, Any]] = {}
-        for r in prior_zt:
-            sym = normalize_symbol(str(r["symbol"])).upper()
-            lp = break_day_lp.get(sym)
-            if lp and lp.get("limit_type") == "u" and not lp.get("is_break"):
-                continue  # Promoted on break_td, not broken
+    # Also include any intraday broken-board stocks on break_td even if not ZT on prior_zt_td
+    for sym, lp in break_day_lp.items():
+        if lp.get("limit_type") == "u" and lp.get("is_break") and sym not in cands:
+            nm = str(lp.get("name") or "")
+            if "ST" in nm.upper() or "退" in nm:
+                continue
             snap = break_day_snap.get(sym) or {}
+            if snap.get("pct_chg") is None and lp.get("pct_chg") is None:
+                continue
             cands[sym] = {
                 "symbol": sym,
-                "name": str(r.get("name") or snap.get("name") or sym),
-                "pre_boards": max(1, int(r.get("limit_times") or 1)),
-                "break_day_pct": round(safe_float(snap.get("pct_chg"), safe_float((lp or {}).get("pct_chg"), 0.0)), 2),
-                "was_zhban": bool(lp and lp.get("is_break")),
+                "name": nm or str(snap.get("name") or sym),
+                "pre_boards": max(1, int(lp.get("limit_times") or 1)),
+                "break_day_pct": round(safe_float(snap.get("pct_chg"), safe_float(lp.get("pct_chg"), 0.0)), 2),
+                "was_zhban": True,
             }
+    if cands:
+        return break_td, list(cands.values())
 
-        # Also include any intraday broken-board stocks on break_td even if not ZT on prior_zt_td
-        for sym, lp in break_day_lp.items():
-            if lp.get("limit_type") == "u" and lp.get("is_break") and sym not in cands:
-                nm = str(lp.get("name") or "")
-                if "ST" in nm.upper() or "退" in nm:
-                    continue
-                snap = break_day_snap.get(sym) or {}
-                cands[sym] = {
-                    "symbol": sym,
-                    "name": nm or str(snap.get("name") or sym),
-                    "pre_boards": max(1, int(lp.get("limit_times") or 1)),
-                    "break_day_pct": round(safe_float(snap.get("pct_chg"), safe_float(lp.get("pct_chg"), 0.0)), 2),
-                    "was_zhban": True,
-                }
-        if cands:
-            return break_td, list(cands.values())
-
-    # Online fallback via MeoZ limit_pool_yes (when local history has < 2 days)
-    if settings.has_meoz_api_key():
-        td_iso = get_latest_real_trade_date(settings)
-        ad = get_meoz_adapter(settings)
-        try:
-            lpy = ad.query("limit_pool_yes", params={"tradedate": td_iso.replace("-", "")}, task_id="brk-lpy")
-            cands_m: list[dict[str, Any]] = []
-            for r in lpy:
-                nm = str(r.get("name") or "")
-                if "ST" in nm.upper() or "退" in nm:
-                    continue
-                cls_p = safe_float(r.get("pct_chg_pub"), 0.0)
-                is_brk = bool(r.get("is_break"))
-                if cls_p >= 9.5 and not is_brk:
-                    continue
-                cands_m.append(
-                    {
-                        "symbol": normalize_symbol(str(r.get("symbol") or "")).upper(),
-                        "name": nm,
-                        "pre_boards": max(1, int(safe_float(r.get("pre_limit_times"), 1))),
-                        "break_day_pct": round(cls_p, 2),
-                        "was_zhban": is_brk,
-                    }
-                )
-            if cands_m:
-                return td_iso, cands_m
-        except MeoZError:
-            pass
-        finally:
-            ad.close()
-
-    # Offline seed fallback using daily_quotes / echelon_ladder_daily
-    q_dates = [
-        str(r["trade_date"])[:10]
-        for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM daily_quotes ORDER BY trade_date DESC LIMIT 3")
-    ]
-    if len(q_dates) >= 2:
-        brk_td, prev_td = q_dates[1], (q_dates[2] if len(q_dates) >= 3 else q_dates[1])
-        prev_rows = db.fetchall_dicts(
-            "SELECT symbol, name, consec_boards FROM daily_quotes WHERE trade_date = ? AND (consec_boards >= 1 OR pct_chg >= 7.0)",
-            [prev_td],
-        )
-        brk_map = {
-            str(r["symbol"]).upper(): r
-            for r in db.fetchall_dicts(
-                "SELECT symbol, name, pct_chg, consec_boards FROM daily_quotes WHERE trade_date = ?",
-                [brk_td],
-            )
-        }
-        fb_cands: list[dict[str, Any]] = []
-        for r in prev_rows:
-            sym = str(r["symbol"]).upper()
-            bm = brk_map.get(sym)
-            if bm and int(bm.get("consec_boards") or 0) > int(r.get("consec_boards") or 0):
-                continue
-            fb_cands.append(
-                {
-                    "symbol": sym,
-                    "name": str(r["name"]),
-                    "pre_boards": max(1, int(r.get("consec_boards") or 1)),
-                    "break_day_pct": round(safe_float((bm or {}).get("pct_chg"), 0.5), 2),
-                    "was_zhban": safe_float((bm or {}).get("pct_chg"), 0.0) >= 0.0,
-                }
-            )
-        if fb_cands:
-            return brk_td, fb_cands
-
-    return latest_td, []
+    return break_td,[]
 
 
 def get_broken_board_auction_scan(
@@ -296,12 +212,9 @@ def get_broken_board_auction_scan(
     - `mode="all"`: all broken-board stocks opening > 0%, graded S/A/B with explicit risk warnings.
     """
     cfg = settings or get_settings()
-    break_td, cands = _load_recent_broken_candidates(db, cfg)
-    if not cands:
-        return {"trade_date": break_td, "mode": mode, "total_candidates": 0, "items": []}
-
-    cand_syms = [c["symbol"] for c in cands]
-    auc_map = get_market_auction_map(db, symbols=cand_syms, settings=cfg)
+    auc_map=get_market_auction_map(db,settings=cfg)
+    day=next((row["tradeDate"] for row in auc_map.values()),"")
+    break_td,cands=_load_recent_broken_candidates(db,day) if day else ("",[])
 
     all_items: list[dict[str, Any]] = []
     for c in cands:
@@ -391,6 +304,7 @@ def get_broken_board_auction_scan(
                 "symbol": sym,
                 "code": sym.split(".")[0],
                 "name": c["name"],
+                "tradeDate":day,
                 "matchPrice": auc["matchPrice"],
                 "aucPct": round(auc_pct, 2),
                 "aucAmtYi": round(auc_amt_yi, 2),
@@ -413,9 +327,9 @@ def get_broken_board_auction_scan(
     all_items.sort(key=lambda x: (grade_order.get(x["grade"], 9), -x["reboundScore"], -x["aucStrength"]))
 
     filtered = [x for x in all_items if x["selectedMatch"]] if mode == "selected" else all_items
-    # In selected mode, if strictly zero match (e.g. cold market or tiny seed DB), keep top items flagged clearly
     return {
-        "trade_date": break_td,
+        "trade_date": day,
+        "break_day":break_td,
         "mode": mode,
         "total_candidates": len(cands),
         "selected_count": sum(1 for x in all_items if x["selectedMatch"]),

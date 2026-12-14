@@ -119,22 +119,22 @@ export interface EchelonResponse {
 export interface ThemeRadarItem {
   theme_symbol: string;
   theme_name: string;
-  strength: number;
-  pct_chg: number;
-  chg_speed: number;
-  amount_yi: number;
-  main_net_yi: number;
-  zt_count: number;
-  cum_5d_pct?: number;
+  strength: number | null;
+  pct_chg: number | null;
+  chg_speed: number | null;
+  amount_yi: number | null;
+  main_net_yi: number | null;
+  zt_count: number | null;
+  cum_5d_pct?: number | null;
   quadrant_tag?: string;
 }
 
 export interface WindLeaderItem {
   symbol: string;
   name: string;
-  strength: number;
-  pct_chg: number;
-  main_net_yi: number;
+  strength: number | null;
+  pct_chg: number | null;
+  main_net_yi: number | null;
   themes: string;
 }
 
@@ -143,19 +143,19 @@ export interface ThemeTimelineEvent {
   time: string;
   theme_symbol: string;
   theme_name: string;
-  pct_chg: number;
-  strength: number;
+  pct_chg: number | null;
+  strength: number | null;
   kind: string;
 }
 
 export interface ThemeRadarBoardPayload {
   trade_date: string;
   market_summary: {
-    zt_count: number;
-    break_count: number;
-    break_rate: number;
-    dt_count: number;
-    max_board: number;
+    zt_count: number | null;
+    break_count: number | null;
+    break_rate: number | null;
+    dt_count: number | null;
+    max_board: number | null;
     top3_themes: string[];
   };
   themes: ThemeRadarItem[];
@@ -170,10 +170,10 @@ export interface ThemeConstituentItem {
   name: string;
   price: number;
   pctChg: number;
-  amountYi: number;
+  amountYi: number | null;
   boards: number;
   firstTime: string;
-  fdAmountYi: number;
+  fdAmountYi: number | null;
   isBreak: boolean;
   roleGroup: string;
 }
@@ -191,20 +191,20 @@ export interface ThemeRadarDetailPayload {
   theme_symbol: string;
   theme_name: string;
   stats: {
-    strength: number;
-    pct_chg: number;
-    main_net_yi: number;
-    amount_yi: number;
+    strength: number | null;
+    pct_chg: number | null;
+    main_net_yi: number | null;
+    amount_yi: number | null;
   };
   intraday: {
     minutes: string[];
-    curves: Array<{ theme_symbol: string; theme_name: string; points: number[] }>;
+    curves: Array<{ theme_symbol: string; theme_name: string; points: Array<number | null> }>;
   };
   constituents: ThemeConstituentItem[];
   catalysts?: IntelCatalystNewsItem[];
   hot_stocks?: ThemeHotStockItem[];
-  hot_count?: number;
-  crowded_count?: number;
+  hot_count?: number | null;
+  crowded_count?: number | null;
 }
 
 export type SafetySpacePoolKey =
@@ -257,13 +257,14 @@ export interface SafetySpaceStockRow {
   board_label: string;
   limit_ratio_pct: number;
   as_of_date: string;
+  reference: string;
   close: number;
-  pct_chg: number;
-  amount_yi: number;
+  pct_chg: number | null;
+  amount_yi: number | null;
   boards: number;
   is_break: boolean;
   seal_time: string;
-  fd_amount_yi: number;
+  fd_amount_yi: number | null;
   dev_10d_pct: number;
   dev_30d_pct: number;
   room_to_trigger_pct: number;
@@ -291,12 +292,14 @@ export interface SafetySpaceMatrixResponse {
   mode: SafetySpaceMode;
   assumed_index_pct: number;
   requires_login: boolean;
+  is_latest_close: boolean;
+  missing: {history: string[]; index: string[]};
   future_dates: Array<{ day_idx: number; iso: string; mmdd: string; label: string }>;
   summary: {
     total_count: number;
     t1_limit_up_count: number;
     near_redline_count: number;
-    avg_cum_10d_pct: number;
+    avg_cum_10d_pct: number | null;
   };
   rows: SafetySpaceStockRow[];
 }

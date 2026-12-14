@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
+from app.domains.market.live_cycle import intraday_pulse, live_bar, matches_day
+from app.domains.market.sessions import session_day
 from app.engines.strategy_arena import MarketHistoryBundle
+from app.engines.strategy_arena.observed import market_break_rate
 from app.infra.redis_client import get_redis_runtime
 from app.services.market_data_service import fmt_hhmm, normalize_symbol
-from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
+from app.utils.math_safe import safe_div, safe_float
 
 
 def _cst_now() -> datetime:
@@ -21,7 +25,7 @@ def _cst_now() -> datetime:
 def is_ashare_intraday_session(now: datetime | None = None) -> bool:
     """Return True during A-share live trading & post-close settlement window (09:15~15:10 CST, Mon-Fri)."""
     cn = now or _cst_now()
-    if cn.weekday() >= 5:
+    if not session_day(cn.date()):
         return False
     hhmm = cn.hour * 60 + cn.minute
     return (9 * 60 + 15) <= hhmm <= (15 * 60 + 10)
@@ -35,7 +39,7 @@ def _fetch_live_limit_pool_cached(
 ) -> dict[str, Any] | None:
     """Fetch today's real-time MeoZ `limit_pool` with a 20s Redis single-flight cache."""
     rt = get_redis_runtime(settings)
-    hot_key = f"pgc:strategy:live_limit_pool:{today_cn}"
+    hot_key = f"pgc:strategy:live_limit_pool:v2:{today_cn}"
     if not force_refresh:
         existing = rt.get_json(hot_key)
         if isinstance(existing, dict) and existing.get("limits"):
@@ -50,7 +54,10 @@ def _fetch_live_limit_pool_cached(
                 params={"tradedate": today_cn.replace("-", ""), "type": ["u", "d", "ub"]},
                 task_id=f"live-lp-{today_cn}",
             )
-            rows = normalize_limit_pool_rows(raw_rows)
+            rows = normalize_limit_pool_rows([
+                row for row in raw_rows if matches_day(row, today_cn)
+                and str(row.get("type") or row.get("limit_type") or "").lower() in {"u", "d", "ub"}
+            ])
         except MeoZError:
             return {}
         finally:
@@ -71,7 +78,7 @@ def _fetch_live_limit_pool_cached(
                 "is_break": bool(r.get("is_break")),
                 "limit_times": int(safe_float(r.get("limit_times"), 1)),
                 "fd_amount_yi": round(safe_float(r.get("fd_amount"), 0.0) / 1e8, 2),
-                "first_time": fmt_hhmm(str(r.get("first_time") or "")) or "15:00",
+                "first_time": fmt_hhmm(str(r.get("first_time") or "")) or "",
                 "open_times": int(safe_float(r.get("open_times"), 0)),
                 "close": round(safe_float(r.get("close"), 0.0), 2),
                 "pct_chg": round(safe_float(r.get("pct_chg"), 0.0), 2),
@@ -109,7 +116,7 @@ def _fetch_live_daily_cached(
 ) -> dict[str, dict[str, Any]]:
     """Best-effort 30s Redis cached intraday full-market `daily` snapshot for accurate open/low/prev_close."""
     rt = get_redis_runtime(settings)
-    hot_key = f"pgc:strategy:live_daily:{today_cn}"
+    hot_key = f"pgc:strategy:live_daily:v2:{today_cn}"
     if not force_refresh:
         existing = rt.get_json(hot_key)
         if isinstance(existing, dict) and existing.get("bars"):
@@ -133,27 +140,9 @@ def _fetch_live_daily_cached(
             return {}
 
         bars: dict[str, dict[str, Any]] = {}
-        for r in rows:
-            c = safe_float(r.get("close"), 0.0)
-            if c <= 0:
-                continue
-            sym = normalize_symbol(str(r.get("symbol") or "")).upper()
-            if not sym:
-                continue
-            pre = safe_float(r.get("pre_close") or r.get("preclose"), c)
-            bars[sym] = {
-                "trade_date": today_cn,
-                "symbol": sym,
-                "name": str(r.get("name") or sym)[:32],
-                "open": safe_float(r.get("open"), c),
-                "high": safe_float(r.get("high"), c),
-                "low": safe_float(r.get("low"), c),
-                "close": c,
-                "prev_close": pre,
-                "pct_chg": round(safe_float(r.get("pct_chg"), safe_pct_change(c, pre)), 2),
-                "vol": safe_float(r.get("vol"), 0.0),
-                "amount_yi": round(safe_float(r.get("amount"), 0.0) / 1e8, 3),
-            }
+        for row in rows:
+            if bar := live_bar(row, today_cn):
+                bars[bar["symbol"]] = bar
         return {"trade_date": today_cn, "bars": bars} if bars else {}
 
     sf_key = f"{hot_key}:f:{int(time.time() // 5)}" if force_refresh else hot_key
@@ -206,91 +195,30 @@ def overlay_live_intraday_data(
             bars_by_date = dict(bundle.bars_by_date)
             bars_by_sym = dict(bundle.bars_by_sym)
 
-            if live_bars_map:
-                bars_by_date[live_td] = list(live_bars_map.values())
-                for sym, bar in live_bars_map.items():
-                    sym_hist = dict(bars_by_sym.get(sym, {}))
-                    sym_hist[live_td] = bar
-                    bars_by_sym[sym] = sym_hist
-            elif live_td not in bars_by_date:
-                # Synthesize minimal bars from live_limits when full daily snapshot is temporarily unavailable
-                synth_bars: list[dict[str, Any]] = []
-                for sym, lp in live_limits.items():
-                    c = safe_float(lp.get("close"), 0.0)
-                    pct = safe_float(lp.get("pct_chg"), 0.0)
-                    denom = 1.0 + pct / 100.0
-                    prev_c = round(c / denom, 2) if denom > 0 and c > 0 else c
-                    bar = {
-                        "trade_date": live_td,
-                        "symbol": sym,
-                        "name": str(lp.get("name") or sym),
-                        "open": prev_c,
-                        "high": c,
-                        "low": prev_c,
-                        "close": c,
-                        "prev_close": prev_c,
-                        "pct_chg": pct,
-                        "vol": 0.0,
-                        "amount_yi": safe_float(lp.get("amount_yi"), 0.0),
-                    }
-                    synth_bars.append(bar)
-                    sym_hist = dict(bars_by_sym.get(sym, {}))
-                    sym_hist[live_td] = bar
-                    bars_by_sym[sym] = sym_hist
-                bars_by_date[live_td] = synth_bars
-
             pulse_by_date = dict(bundle.pulse_by_date)
-            sealed_u = sum(1 for lp in live_limits.values() if lp.get("limit_type") == "u" and not lp.get("is_break"))
-            broken_u = sum(1 for lp in live_limits.values() if lp.get("limit_type") == "u" and bool(lp.get("is_break")))
-            dt_cnt = sum(1 for lp in live_limits.values() if lp.get("limit_type") == "d" and not lp.get("is_break"))
-            seal_rate = round(safe_div(sealed_u, max(1, sealed_u + broken_u), 0.75) * 100.0, 1) if (sealed_u + broken_u) > 0 else 75.0
-            base_pulse = dict(pulse_by_date.get(live_td) or (pulse_by_date.get(bundle.dates[-1]) if bundle.dates else {}) or {})
-            live_temp = round(
-                clamp(
-                    32.0 + min(38.0, sealed_u * 0.48) + (seal_rate - 65.0) * 0.35 - min(25.0, dt_cnt * 0.9),
-                    8.0,
-                    99.0,
-                ),
-                1,
-            )
-            base_pulse.update(
-                {
-                    "td": live_td,
-                    "limit_up_cnt": sealed_u,
-                    "limit_down_cnt": dt_cnt,
-                    "seal_rate": seal_rate,
-                    "sentiment_temp": live_temp,
-                }
-            )
-            pulse_by_date[live_td] = base_pulse
+            emotion_by_date = dict(bundle.emotion_by_date)
+            if live_bars_map or live_td not in bars_by_date:
+                # A limits-only update has no daily OHLC. Keep the observed pool,
+                # never create candles or carry the last close's emotion forward.
+                bars_by_date[live_td] = list(live_bars_map.values())
+                for sym, history in bars_by_sym.items():
+                    if live_td in history and sym not in live_bars_map:
+                        bars_by_sym[sym] = {td: bar for td, bar in history.items() if td != live_td}
+                for sym, bar in live_bars_map.items():
+                    bars_by_sym[sym] = {**bars_by_sym.get(sym, {}), live_td: bar}
+                idx = date_to_idx[live_td]
+                previous = pulse_by_date.get(dates[idx - 1], {}) if idx else {}
+                pulse_by_date[live_td] = intraday_pulse(live_td, live_bars_map, live_limits, previous)
+                emotion_by_date.pop(live_td, None)
 
-            eff_bundle = MarketHistoryBundle(
-                dates=dates,
-                date_to_idx=date_to_idx,
-                bars_by_date=bars_by_date,
-                bars_by_sym=bars_by_sym,
-                limits_by_date=limits_by_date,
-                industry_map=bundle.industry_map,
-                pulse_by_date=pulse_by_date,
-                lhb_by_date=bundle.lhb_by_date,
-                hot_by_date=bundle.hot_by_date,
-                emotion_by_date=bundle.emotion_by_date,
-                valuation_by_date=bundle.valuation_by_date,
-                theme_flow_by_date=bundle.theme_flow_by_date,
-                symbol_themes_by_date=bundle.symbol_themes_by_date,
-                auction_by_date=bundle.auction_by_date,
-                fd_frames_by_date=bundle.fd_frames_by_date,
-                seat_winrate_map=bundle.seat_winrate_map,
-                benchmark_by_date=bundle.benchmark_by_date,
-                etf_flow_by_date=bundle.etf_flow_by_date,
-                capital_flow_by_date=bundle.capital_flow_by_date,
-                fundamental_risk_by_sym=bundle.fundamental_risk_by_sym,
-                sector_universe_by_date=bundle.sector_universe_by_date,
-                symbol_sectors_by_date=bundle.symbol_sectors_by_date,
+            eff_bundle = replace(
+                bundle, dates=dates, date_to_idx=date_to_idx,
+                bars_by_date=bars_by_date, bars_by_sym=bars_by_sym, limits_by_date=limits_by_date,
+                pulse_by_date=pulse_by_date, emotion_by_date=emotion_by_date,
             )
             is_live = True
             updated_at = str(live_lp.get("fetched_at") or cn_now.strftime("%H:%M:%S"))
-            data_source = "盘中实时打板池"
+            data_source = "盘中快照" if live_bars_map else "仅涨跌停池更新"
 
     latest_td = (
         target_trade_date
@@ -300,7 +228,6 @@ def overlay_live_intraday_data(
     lims = eff_bundle.limits_by_date.get(latest_td, {}) if latest_td else {}
     fb_sealed: list[dict[str, Any]] = []
     fb_broken: list[dict[str, Any]] = []
-    sealed_u = 0
     broken_u = 0
 
     for lp in lims.values():
@@ -316,20 +243,14 @@ def overlay_live_intraday_data(
             if ltimes <= 1:
                 fb_broken.append(lp)
         else:
-            sealed_u += 1
             if ltimes == 1:
                 fb_sealed.append(lp)
 
     fb_total = len(fb_sealed) + len(fb_broken)
-    fb_brk_rate = round(safe_div(len(fb_broken), fb_total, 0.0) * 100.0, 1) if fb_total > 0 else 0.0
+    fb_brk_rate = round(safe_div(len(fb_broken), fb_total, 0.0) * 100.0, 1) if fb_total and (is_live or broken_u) else None
 
     pulse_today = eff_bundle.pulse_by_date.get(latest_td) if latest_td else None
-    if (sealed_u + broken_u) > 0 and broken_u > 0:
-        mkt_brk_rate = round(safe_div(broken_u, sealed_u + broken_u, 0.0) * 100.0, 1)
-    elif pulse_today and pulse_today.get("seal_rate") is not None:
-        mkt_brk_rate = round(max(0.0, 100.0 - safe_float(pulse_today.get("seal_rate"), 75.0)), 1)
-    else:
-        mkt_brk_rate = 0.0
+    mkt_brk_rate = market_break_rate(eff_bundle, latest_td or "")
 
     fb_broken.sort(key=lambda x: (-safe_float(x.get("amount_yi"), 0.0), -int(x.get("open_times") or 0)))
     broken_alerts: list[dict[str, Any]] = []
@@ -350,12 +271,13 @@ def overlay_live_intraday_data(
                 "first_time": ftime,
                 "open_times": open_t,
                 "amount_yi": amt,
-                "status": "盘中炸板",
+                "status": "盘中炸板" if is_live else "收盘未回封",
                 "risk_note": f"原 {ftime} 首封后炸板未回封（开板 {open_t} 次，现 {pct_c:+.2f}%），防接飞刀",
             }
         )
 
     live_status = {
+        "observation": (pulse_today or {}).get("observation"),
         "is_live": is_live,
         "is_trading_session": trading_session,
         "data_source": data_source,
@@ -365,6 +287,6 @@ def overlay_live_intraday_data(
         "first_board_broken_cnt": len(fb_broken),
         "first_board_break_rate": fb_brk_rate,
         "market_break_rate": mkt_brk_rate,
-        "break_tide_warning": mkt_brk_rate >= 35.0,
+        "break_tide_warning": mkt_brk_rate is not None and mkt_brk_rate >= 35.0,
     }
     return eff_bundle, live_status, broken_alerts

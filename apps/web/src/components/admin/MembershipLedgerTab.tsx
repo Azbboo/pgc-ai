@@ -9,6 +9,8 @@ import { useTerminalStore } from "@/stores/useTerminalStore";
 
 const LEDGER_LIMIT = 30;
 
+const labels:Record<string,string> = {TRIAL:"注册体验", ADMIN_GRANT:"管理员授权", CODE_REDEEM:"兑换码", SYSTEM:"系统默认", PAYMENT:"历史订单", QUEUE:"到期接续", REDEEM:"会员兑换", GRANT:"开通授权", EXTEND:"续期", UPGRADE:"升级", DOWNGRADE:"降级", REVOKE:"撤销"};
+
 export function MembershipLedgerTab() {
   const pushToast = useTerminalStore((s) => s.pushToast);
 
@@ -73,7 +75,7 @@ export function MembershipLedgerTab() {
             <option value="">全部来源</option>
             <option value="ADMIN_GRANT">管理员授权</option>
             <option value="CODE_REDEEM">卡密兑换</option>
-            <option value="PAYMENT">在线支付</option>
+            <option value="TRIAL">注册体验</option>
             <option value="SYSTEM">系统默认</option>
           </select>
           <select
@@ -86,6 +88,9 @@ export function MembershipLedgerTab() {
             className="rounded-md border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1"
           >
             <option value="">全部动作</option>
+            <option value="TRIAL">注册体验</option>
+            <option value="QUEUE">到期接续</option>
+            <option value="REDEEM">会员兑换</option>
             <option value="GRANT">开通授权</option>
             <option value="EXTEND">顺延到期</option>
             <option value="UPGRADE">升级套餐</option>
@@ -133,14 +138,14 @@ export function MembershipLedgerTab() {
                       <div className="font-semibold text-ink1">{row.username || row.user_id.slice(0, 10)}</div>
                       <div className="font-mono-num text-[10px] text-ink2">{row.user_id.slice(0, 12)}</div>
                     </td>
-                    <td className="font-mono-num px-3 py-2 text-ink1">{row.action}</td>
+                    <td className="font-mono-num px-3 py-2 text-ink1">{labels[row.action] || "其他"}</td>
                     <td className="px-3 py-2 text-ink1">
                       {labelOf(PLAN_LABELS, row.from_plan || "free")} → {labelOf(PLAN_LABELS, row.to_plan)}
                     </td>
                     <td className="font-mono-num px-3 py-2 text-ink1">
                       {row.delta_days != null ? `${row.delta_days} 天` : "--"}
                     </td>
-                    <td className="px-3 py-2 text-ink2">{row.source || "--"}</td>
+                    <td className="px-3 py-2 text-ink2">{labels[row.source || ""] || "其他"}</td>
                     <td className="px-3 py-2 text-ink2">{row.operator_username || "系统"}</td>
                     <td className="px-3 py-2 text-ink2">{row.note || "--"}</td>
                     <td className="font-mono-num px-3 py-2 text-[11px] text-ink2">{fmtDateTime(row.created_at)}</td>

@@ -1,43 +1,58 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { followChartType } from "@/lib/chartType";
+import { ChartCandlestick, RotateCcw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ColorType,
   CrosshairMode,
   createChart,
   LineStyle,
+  TickMarkType,
+  type AutoscaleInfo,
   type IChartApi,
   type IPriceLine,
+  type MouseEventParams,
   type ISeriesApi,
   type Time,
 } from "lightweight-charts";
 import type { ApiUsBarItem, ApiUsGexStructureResponse } from "@pgc-ai/api-contract";
+import { BarInspection } from "./BarInspection";
 import { getThemeColors } from "@/lib/themeColors";
 import { normalizeUsBarsForChart } from "@/lib/usOptionsHelpers";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 
 interface UsUnderlyingKlineChartProps {
+  area:"stocks" | "options" | "preview";
   symbol: string;
   period: "day" | "intraday" | "week";
   bars: ApiUsBarItem[];
   structure: ApiUsGexStructureResponse | null;
   showGexOverlay: boolean;
+  located?: number | null;
   liveTick?: { price: number; symbol?: string } | null;
   unavailableReason?: string | null;
+  loading: boolean;
 }
 
 export function UsUnderlyingKlineChart({
+  area,
   symbol,
   period,
   bars,
   structure,
   showGexOverlay,
+  located = null,
   liveTick,
   unavailableReason,
+  loading,
 }: UsUnderlyingKlineChartProps) {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
 
+  const places = useTerminalStore(s=>s.places);
+  const position = ["us",area,symbol,period].join("/");
+  const [reading, inspect] = useState<{index:number;right:boolean}|null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -52,6 +67,7 @@ export function UsUnderlyingKlineChart({
     const host = hostRef.current;
     if (!host || normalizedBars.length === 0) return;
 
+    inspect(null);
     const pal = getThemeColors(opticTheme, colorScheme);
     const width = Math.max(240, host.clientWidth);
     const height = Math.max(150, host.clientHeight);
@@ -62,24 +78,33 @@ export function UsUnderlyingKlineChart({
       layout: {
         background: { type: ColorType.Solid, color: pal.chartBg },
         textColor: pal.axisText,
-        fontFamily: "'JetBrains Mono', monospace",
-        fontSize: 10.5,
       },
       grid: {
         vertLines: { color: pal.grid },
         horzLines: { color: pal.grid },
       },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: pal.frameStroke },
+      rightPriceScale: { borderVisible: false },
       timeScale: {
-        borderColor: pal.frameStroke,
+        borderVisible: false,
         timeVisible: period === "intraday",
         secondsVisible: false,
+        tickMarkFormatter: (time: Time, unit: TickMarkType) => {
+          const date = typeof time === "object" ? new Date(Date.UTC(time.year, time.month-1, time.day))
+            : new Date(typeof time === "number" ? time * 1000 : time);
+          if (!Number.isFinite(date.valueOf())) return null;
+          const iso = date.toISOString();
+          if (unit === TickMarkType.Year) return iso.slice(0,4);
+          if (unit === TickMarkType.Time || unit === TickMarkType.TimeWithSeconds) return iso.slice(11,16);
+          return iso.slice(5,10).replace("-", "/");
+        },
       },
     });
+    const stopType = followChartType(chart, host);
     chartRef.current = chart;
 
     const candle = chart.addCandlestickSeries({
+      lastValueVisible:false,
       upColor: pal.up,
       downColor: pal.down,
       borderUpColor: pal.up,
@@ -87,7 +112,7 @@ export function UsUnderlyingKlineChart({
       wickUpColor: pal.up,
       wickDownColor: pal.down,
     });
-    candle.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.24 } });
+    candle.priceScale().applyOptions({ scaleMargins: { top: 0.14, bottom: 0.25 } });
     candle.setData(
       normalizedBars.map((b) => ({
         time: b.time as Time,
@@ -103,6 +128,7 @@ export function UsUnderlyingKlineChart({
       priceFormat: { type: "volume" },
       priceScaleId: "sub",
       priceLineVisible: false,
+      lastValueVisible:false,
     });
     chart.priceScale("sub").applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
     volSeries.setData(
@@ -113,23 +139,48 @@ export function UsUnderlyingKlineChart({
       }))
     );
 
-    chart.timeScale().fitContent();
+    const scale = chart.timeScale();
+    const dates = normalizedBars.map(b=>({ iso:String(b.time) }));
+    const saved = places.chart(position, dates);
+    const restore = () => {
+      if (saved) scale.setVisibleLogicalRange(saved);
+      else scale.fitContent();
+    };
+    let waiting = !host.clientWidth || !host.clientHeight;
+    if (!waiting) restore();
+    const crosshair = (event:MouseEventParams) => {
+      if (!event.point || event.logical == null || !normalizedBars[Number(event.logical)]) {
+        inspect(null);
+        return;
+      }
+      const right = event.point.x < (host.clientWidth-48) / 2;
+      const index = Number(event.logical);
+      inspect(prev => prev?.index===index && prev.right===right ? prev : {index,right});
+    };
+    chart.subscribeCrosshairMove(crosshair);
 
     const ro = new ResizeObserver(() => {
       if (host.clientWidth > 0 && host.clientHeight > 0) {
         chart.applyOptions({ width: host.clientWidth, height: host.clientHeight });
+        if (waiting) {
+          waiting=false;
+          restore();
+        }
       }
     });
     ro.observe(host);
 
     return () => {
       ro.disconnect();
+      chart.unsubscribeCrosshairMove(crosshair);
+      if (!waiting) places.saveChart(position,dates,scale.getVisibleLogicalRange());
       priceLinesRef.current = [];
       candleRef.current = null;
+      stopType();
       chart.remove();
       chartRef.current = null;
     };
-  }, [symbol, period, normalizedBars, opticTheme, colorScheme]);
+  }, [symbol, period, normalizedBars, opticTheme, colorScheme, position, places]);
 
   useEffect(() => {
     const candle = candleRef.current;
@@ -139,62 +190,95 @@ export function UsUnderlyingKlineChart({
     }
     priceLinesRef.current = [];
 
-    if (!showGexOverlay || !structure) return;
     const pal = getThemeColors(opticTheme, colorScheme);
+    const lines = new Map<number, {color: string; lineStyle: LineStyle; title: string}>();
+    function wall(price: number | null | undefined, color: string, lineStyle: LineStyle, title: string) {
+      if (!price || price <= 0 || !Number.isFinite(price)) return;
+      const previous = lines.get(price);
+      lines.set(price, {color, lineStyle, title: previous ? previous.title + " · " + title : title});
+    }
 
-    const addWall = (price: number | null | undefined, color: string, style: LineStyle, title: string) => {
-      if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) return;
-      priceLinesRef.current.push(
-        candle.createPriceLine({
-          price,
-          color,
-          lineWidth: 1,
-          lineStyle: style,
-          axisLabelVisible: true,
-          title,
-        })
-      );
-    };
+    if (showGexOverlay && structure) {
+      wall(structure.call_wall, pal.up, LineStyle.Dashed, "Call墙");
+      wall(structure.put_wall, pal.down, LineStyle.Dashed, "Put墙");
+      wall(structure.zero_gamma_flip, pal.purple, LineStyle.Dotted, "净敞口换向");
+      wall(structure.max_pain, pal.gold, LineStyle.Solid, "最大痛点");
+    }
+    if (located && located > 0 && Number.isFinite(located)) {
+      lines.set(located, {color: pal.optic, lineStyle: LineStyle.Solid, title: lines.get(located)?.title ?? "行权价"});
+    }
+    for (const [price, line] of lines) {
+      priceLinesRef.current.push(candle.createPriceLine({price, ...line, lineWidth: 1, axisLabelVisible: true}));
+    }
+  }, [structure, showGexOverlay, located, opticTheme, colorScheme, normalizedBars, position, places]);
 
-    addWall(structure.call_wall, pal.up, LineStyle.Dashed, `Call阻力 ${structure.call_wall?.toFixed(1)}`);
-    addWall(structure.put_wall, pal.down, LineStyle.Dashed, `Put支撑 ${structure.put_wall?.toFixed(1)}`);
-    addWall(structure.zero_gamma_flip, pal.purple, LineStyle.Dotted, `零Gamma ${structure.zero_gamma_flip?.toFixed(1)}`);
-    addWall(structure.max_pain, pal.gold, LineStyle.Solid, `最大痛点 ${structure.max_pain?.toFixed(1)}`);
-  }, [structure, showGexOverlay, opticTheme, colorScheme, normalizedBars]);
-
-  // Real-time incremental last-bar update without rebuilding chart instance
+  // Include the requested level even when it sits beyond the candles. Keep the user's time range intact.
   useEffect(() => {
     const candle = candleRef.current;
-    if (!candle || !liveTick || !Number.isFinite(liveTick.price) || liveTick.price <= 0) return;
-    if (liveTick.symbol && liveTick.symbol.toUpperCase() !== symbol.toUpperCase()) return;
-    if (normalizedBars.length === 0) return;
-    const last = normalizedBars[normalizedBars.length - 1];
-    try {
-      candle.update({
-        time: last.time as Time,
-        open: last.open,
-        high: Math.max(last.high, liveTick.price),
-        low: Math.min(last.low, liveTick.price),
-        close: liveTick.price,
-      });
-    } catch {
-      // Ignore out-of-order updates during period switch
-    }
-  }, [liveTick, symbol, normalizedBars]);
+    if (!candle) return;
+    candle.applyOptions({
+      autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
+        const info = original();
+        if (!info || !located || located <= 0 || !Number.isFinite(located)) return info;
+        return {...info, priceRange: {
+          minValue: Math.min(info.priceRange.minValue, located),
+          maxValue: Math.max(info.priceRange.maxValue, located),
+        }};
+      },
+    });
+  }, [located, opticTheme, colorScheme, normalizedBars, position, places]);
+
+  // The last historical candle and the latest trade need not share a session.
+  useEffect(() => {
+    const candle=candleRef.current;
+    if(!candle || !liveTick || !(liveTick.price>0) || !Number.isFinite(liveTick.price) || liveTick.symbol!==symbol) return;
+    const guide=candle.createPriceLine({price:liveTick.price, color:getThemeColors(opticTheme,colorScheme).optic,
+      lineWidth:1,lineStyle:LineStyle.Dotted,axisLabelVisible:true,title:"最新"});
+    return ()=>{if(candleRef.current===candle)candle.removePriceLine(guide)};
+  },[liveTick,symbol,normalizedBars,opticTheme,colorScheme,period,position,places]);
 
   if (normalizedBars.length === 0) {
-    const emptyMsg =
-      unavailableReason === "missing_api_key"
-        ? "美股行情暂未启用，请先在服务端配置行情数据源"
-        : unavailableReason === "upstream_unavailable"
-          ? `暂无 ${symbol} 真实行情数据，请稍后重试`
-          : `暂无 ${symbol} K线数据`;
     return (
-      <div className="flex h-full w-full items-center justify-center rounded-lg border border-hairline bg-panel px-4 text-center text-xs text-ink2">
-        {emptyMsg}
+      <div className="pgc-optic-grid flex h-full w-full flex-col items-center justify-center gap-2 bg-rail px-4 text-center text-xs text-ink2">
+        <ChartCandlestick size={28} strokeWidth={1.5} />
+        <span role="status">
+          {loading ? "读取行情…" : unavailableReason === "missing_api_key"
+            ? "暂未开通标的行情"
+            : `暂无 ${symbol} ${period === "intraday" ? "分时" : "K线"}数据`}
+        </span>
       </div>
     );
   }
 
-  return <div ref={hostRef} className="h-full w-full overflow-hidden rounded-lg border border-hairline" />;
+  const current = reading && normalizedBars[reading.index];
+  const clearReading = () => {inspect(null);chartRef.current?.clearCrosshairPosition()};
+  return <div className="group/chart relative h-full w-full overflow-hidden" onMouseLeave={clearReading}>
+    <div ref={hostRef} role="group" aria-label={symbol+" 行情图，左右键逐根查看"} tabIndex={0}
+      onKeyDown={e=>{
+        if (e.key==="Escape" && reading) {
+          e.stopPropagation();
+          clearReading();
+        }
+        if (e.key!=="ArrowLeft" && e.key!=="ArrowRight") return;
+        e.preventDefault();
+        e.stopPropagation();
+        const last=normalizedBars.length-1;
+        const range = chartRef.current?.timeScale().getVisibleLogicalRange();
+        const index=reading ? Math.min(last,Math.max(0,reading.index+(e.key==="ArrowLeft"?-1:1)))
+          : Math.max(0,Math.min(last,Math.floor(range?.to??last)));
+        if (range && (index<range.from || index>range.to)) {
+          const offset=index<range.from ? index-range.from-1 : index-range.to+1;
+          chartRef.current?.timeScale().setVisibleLogicalRange({from:range.from+offset,to:range.to+offset});
+        }
+        const bar=normalizedBars[index];
+        if (candleRef.current) chartRef.current?.setCrosshairPosition(bar.close,bar.time,candleRef.current);
+        inspect({index,right: range ? index < (range.from+range.to)/2 : false});
+      }}
+      onBlur={clearReading}
+      className="h-full w-full overflow-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-optic" />
+    {current && <BarInspection bar={current} right={reading.right}/>}
+    <button type="button" aria-label="还原行情图缩放" title="还原行情图缩放"
+      className="absolute left-2 top-1.5 z-10 grid size-7 place-items-center rounded-lg bg-panel/90 text-ink2 shadow-sm transition-opacity hover:text-optic sm:opacity-0 sm:group-hover/chart:opacity-100 sm:focus-visible:opacity-100"
+      onClick={()=>{clearReading();chartRef.current?.timeScale().fitContent()}}><RotateCcw size={14}/></button>
+  </div>;
 }

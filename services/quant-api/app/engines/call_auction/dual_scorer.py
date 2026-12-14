@@ -23,13 +23,15 @@ from app.services.llm_config_service import resolve_llm_for_tier
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import clamp, safe_float
 
+from .case_selector import retrieve_similar_cases as retrieve_similar_cases
+
 LlmJsonCaller = Callable[[str, str, str, str, str, float], Awaitable[dict[str, Any] | None]]
 
 _PRO_SYSTEM_PROMPT = (
     "你是A股超短线龙头战法主买决策专家。基于严格T-1及以前事实与09:25竞价数据，"
     "按六步思维链评估（身份->位置->节点分歧一致->量价->辨识度->历史相似案例），"
     "核心博弈观：竞价温和分歧换手(+1%~+5.5%)为良性、高位3板+一致加速(>8%)防兑现、一字买不到给低分。"
-    "仅输出JSON对象：{\"pro_score\": 0到100整数, \"thesis\": \"不超过80字纯股民中文做多逻辑\"}。"
+    '仅输出JSON对象：{"pro_score": 0到100整数, "thesis": "不超过80字纯股民中文做多逻辑"}。'
 )
 
 _RISK_SYSTEM_PROMPT = (
@@ -37,7 +39,7 @@ _RISK_SYSTEM_PROMPT = (
     "身份硬伤(跟风杂毛/独狼)、位置硬伤(题材第4+被动跟涨)、节点硬伤(退潮接力/高潮加速)、"
     "个股硬伤(撤封gone/高位滞涨/异动红线/拉萨套壳接盘)。"
     "若触及一字买不到、ST、重大利空、10日异动红线DANGER、套壳或撤封消失等一票否决硬伤，设veto为true。"
-    "仅输出JSON对象：{\"k3_risk\": 0到100整数, \"veto\": true或false, \"risk_reason\": \"不超过60字纯股民中文风控拦截理由\"}。"
+    '仅输出JSON对象：{"k3_risk": 0到100整数, "veto": true或false, "risk_reason": "不超过60字纯股民中文风控拦截理由"}。'
 )
 
 
@@ -56,6 +58,8 @@ def _derive_role_label(prev_boards: int, prev_broken: bool, ret_20d: float, prev
 
 
 def _derive_stage_label(emotion_stage: str, prev_boards: int) -> str:
+    if emotion_stage == "unknown":
+        return "情绪待核"
     if emotion_stage == "ebb":
         return "退潮"
     if emotion_stage == "climax" or prev_boards >= 3:
@@ -95,7 +99,12 @@ def build_8dim_stock_brief(
         "symbol": sym,
         "name": str(candidate.get("name") or sym),
         "trade_date": trade_date,
-        "role_label": _derive_role_label(prev_boards, prev_broken, ret_20d, prev_amt_yi),
+        "role_label": _derive_role_label(prev_boards, prev_broken, ret_20d, prev_amt_yi)
+        if prev_ctx
+        else "资料待核",
+        "prev_boards": prev_boards if prev_ctx else None,
+        "ret_10d": prev_ctx.get("ret_10d") if prev_ctx.get("history_10d") else None,
+        "circ_mv_yi": candidate.get("circ_mv_yi") if safe_float(candidate.get("circ_mv_yi")) > 0 else None,
         "peer_rank": int(candidate.get("peer_rank") or 99),
         "stage_label": _derive_stage_label(emotion_stage, prev_boards),
         "recognition_20d": {"zt_count_20d": zt_20d, "max_board_20d": max_b_20d},
@@ -109,8 +118,8 @@ def build_8dim_stock_brief(
             "prev_is_broken": prev_broken,
             "prev_first_time": str(prev_ctx.get("prev_first_time") or ""),
             "prev_open_times": int(prev_ctx.get("prev_open_times") or 0),
-            "ret_5d": ret_5d,
-            "ret_20d": ret_20d,
+            "ret_5d": ret_5d if prev_ctx.get("ret_5d") is not None else None,
+            "ret_20d": ret_20d if prev_ctx.get("ret_20d") is not None else None,
         },
         "lhb_authenticity": {"seat_profile": lhb_prof, "net_yi": lhb_net},
         "anomaly_safety_distance": {
@@ -126,71 +135,6 @@ def build_8dim_stock_brief(
             "hunter_score": round(safe_float(candidate.get("hunter_score"), 0.0), 1),
         },
     }
-
-
-def retrieve_similar_cases(
-    db: DuckDBClient,
-    brief: dict[str, Any],
-    *,
-    prev_trade_date: str,
-    limit: int = 3,
-) -> list[dict[str, Any]]:
-    """Retrieve Top-K historical verified cases strictly before `prev_trade_date` (zero lookahead)."""
-    if not prev_trade_date:
-        return []
-    rows = db.fetchall_dicts(
-        """
-        SELECT outcome_id, CAST(trade_date AS VARCHAR) AS trade_date, symbol, entry_strategy,
-               ai_prob, hunter_score, sector_score, t0_o2c_pct, t1_open_pct, t1_close_pct,
-               is_t0_zt, is_big_meat, feature_vector_json
-        FROM auction_ai_outcomes
-        WHERE trade_date < ?
-          AND t1_close_pct IS NOT NULL
-        ORDER BY trade_date DESC
-        LIMIT 300
-        """,
-        [prev_trade_date[:10]],
-    )
-    if not rows:
-        return []
-
-    target_auc = safe_float((brief.get("auction_metrics") or {}).get("auc_pct_chg"), 0.0)
-    target_sec = int((brief.get("theme_resonance") or {}).get("sector_score") or 10)
-    target_role = str(brief.get("role_label") or "")
-    target_boards = int((brief.get("prev_zt_quality_and_pos") or {}).get("prev_boards") or 0)
-
-    scored: list[tuple[float, dict[str, Any]]] = []
-    for r in rows:
-        try:
-            fv = json.loads(str(r.get("feature_vector_json") or "{}"))
-        except Exception:
-            fv = {}
-        c_auc = safe_float(fv.get("auc_pct_chg"), 2.5)
-        c_sec = int(r.get("sector_score") or 10)
-        c_role = str(fv.get("role_label") or "")
-        c_boards = int(fv.get("prev_boards") or 0)
-
-        dist = abs(c_auc - target_auc) * 2.0 + abs(c_sec - target_sec) * 0.8 + abs(c_boards - target_boards) * 3.0
-        if c_role and c_role == target_role:
-            dist -= 4.0
-        scored.append(
-            (
-                dist,
-                {
-                    "outcome_id": str(r["outcome_id"]),
-                    "trade_date": str(r["trade_date"])[:10],
-                    "symbol": str(r["symbol"]),
-                    "entry_strategy": str(r["entry_strategy"]),
-                    "t0_o2c_pct": round(safe_float(r.get("t0_o2c_pct"), 0.0), 2),
-                    "t1_open_pct": round(safe_float(r.get("t1_open_pct"), 0.0), 2),
-                    "t1_close_pct": round(safe_float(r.get("t1_close_pct"), 0.0), 2),
-                    "is_t0_zt": bool(r.get("is_t0_zt")),
-                    "is_big_meat": bool(r.get("is_big_meat")),
-                },
-            )
-        )
-    scored.sort(key=lambda x: x[0])
-    return [item for _d, item in scored[:limit]]
 
 
 def _extract_json_dict(raw_text: str) -> dict[str, Any] | None:
@@ -277,6 +221,8 @@ def _quant_stat_fallback(
     if seal_state == "gone":
         risk += 35.0
         reasons.append("9:25封单撤单消失")
+    if emotion_stage == "unknown":
+        reasons.append("前一交易日情绪待核")
     if emotion_stage == "ebb":
         risk += 28.0
         reasons.append("退潮期接力胜率偏低")
@@ -328,22 +274,24 @@ async def score_candidates_dual_async(
         return []
     t0 = time.perf_counter()
     cfg = settings or get_settings()
-    pro_url, pro_model, pro_key = resolve_llm_for_tier("pro", settings=cfg, db=db)
-    risk_url, risk_model, risk_key = resolve_llm_for_tier("risk", settings=cfg, db=db)
+    pro_url = pro_model = risk_url = risk_model = ""
+    pro_key = risk_key = None
+    if is_live_today:
+        pro_url, pro_model, pro_key = resolve_llm_for_tier("pro", settings=cfg, db=db)
+        risk_url, risk_model, risk_key = resolve_llm_for_tier("risk", settings=cfg, db=db)
     budget_degraded = False
-    if llm_caller is None:
+    if is_live_today and llm_caller is None:
         budget_degraded, _ = should_degrade_llm_for_budget(
             db, plan_code="vip", is_background=True, settings=cfg
         )
-    has_llm = (not budget_degraded) and bool(pro_key or risk_key or llm_caller is not None)
+    has_llm = is_live_today and (not budget_degraded) and bool(pro_key or risk_key or llm_caller is not None)
     usage_acc: list[tuple[int, int]] = []
 
-    async def _invoke_llm(
-        u: str, k: str, m: str, sp: str, up: str, temp: float
-    ) -> dict[str, Any] | None:
+    async def _invoke_llm(u: str, k: str, m: str, sp: str, up: str, temp: float) -> dict[str, Any] | None:
         if llm_caller is not None:
             return await llm_caller(u, k, m, sp, up, temp)
         return await _default_openai_json_caller(u, k, m, sp, up, temp, usage_acc=usage_acc)
+
     cal_map = calibration_map or {}
     emo_stage = str(market_ctx.get("emotion_stage") or "ferment")
     sample_n = max(1, min(5, int(samples)))
@@ -371,9 +319,7 @@ async def score_candidates_dual_async(
             prompt_payload = {
                 "stock_brief": brief,
                 "market_context": {
-                    k: v
-                    for k, v in market_ctx.items()
-                    if (is_live_today or k != "premarket_news")
+                    k: v for k, v in market_ctx.items() if (is_live_today or k != "premarket_news")
                 },
                 "similar_cases": cases,
             }
@@ -383,13 +329,17 @@ async def score_candidates_dual_async(
                 if not (pro_key or llm_caller):
                     return None
                 async with sem:
-                    return await _invoke_llm(pro_url, pro_key or "", pro_model, _PRO_SYSTEM_PROMPT, user_prompt, 0.15)
+                    return await _invoke_llm(
+                        pro_url, pro_key or "", pro_model, _PRO_SYSTEM_PROMPT, user_prompt, 0.15
+                    )
 
             async def _run_risk() -> dict[str, Any] | None:
                 if not (risk_key or llm_caller):
                     return None
                 async with sem:
-                    return await _invoke_llm(risk_url, risk_key or "", risk_model, _RISK_SYSTEM_PROMPT, user_prompt, 0.20)
+                    return await _invoke_llm(
+                        risk_url, risk_key or "", risk_model, _RISK_SYSTEM_PROMPT, user_prompt, 0.20
+                    )
 
             pro_res_list, risk_res_list = await asyncio.gather(
                 asyncio.gather(*[_run_pro() for _ in range(sample_n)]),
@@ -406,7 +356,11 @@ async def score_candidates_dual_async(
                 if isinstance(r, dict) and r.get("k3_risk") is not None
             ]
             veto_hits = [bool(r.get("veto")) for r in risk_res_list if isinstance(r, dict)]
-            theses = [str(r.get("thesis") or "").strip() for r in pro_res_list if isinstance(r, dict) and r.get("thesis")]
+            theses = [
+                str(r.get("thesis") or "").strip()
+                for r in pro_res_list
+                if isinstance(r, dict) and r.get("thesis")
+            ]
             risk_txts = [
                 str(r.get("risk_reason") or "").strip()
                 for r in risk_res_list
@@ -429,7 +383,12 @@ async def score_candidates_dual_async(
 
             thesis = theses[0] if theses else stat_thesis
             risk_reason = risk_txts[0] if risk_txts else stat_risk_txt
-            routing = {"pro_model": pro_model, "risk_model": risk_model, "samples": sample_n}
+            routing = {
+                "mode": engine_mode,
+                "pro_model": pro_model,
+                "risk_model": risk_model,
+                "samples": sample_n,
+            }
 
         pro_med = round(float(statistics.median(pro_samples)), 1)
         k3_med = round(float(statistics.median(k3_samples)), 1)
@@ -439,14 +398,14 @@ async def score_candidates_dual_async(
         if dual_veto:
             ai_raw = min(ai_raw, 15.0)
         band_adjust = round(_lookup_band_adjust(ai_raw, cal_map), 1)
-        ai_prob = round(clamp(ai_raw + band_adjust, 0.0, 100.0), 1)
+        ai_prob = round(clamp(ai_raw + band_adjust, 0.0, 15.0 if dual_veto else 100.0), 1)
 
         core_thresh = 68.0 if emo_stage == "ebb" else 55.0
         if cand.get("is_locked_yizi"):
             verdict_tier = "LOCKED_LIMIT"
         elif (pro_med < 15.0 and k3_med >= 75.0) or dual_veto:
             verdict_tier = "HIGH_RISK"
-        elif ai_prob >= core_thresh:
+        elif ai_prob >= core_thresh and emo_stage != "unknown":
             verdict_tier = "CORE_MEAT"
         else:
             verdict_tier = "WATCH"

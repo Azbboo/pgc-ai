@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
+from app.domains.auction.outcomes import get_auction_outcomes_summary
+from app.domains.market.pulse_fields import observed
+from app.domains.market.sessions import now_cn
 from app.domains.sector.radar_service import get_dual_engine_sector_board
 from app.domains.sector.super_sectors import resolve_super_sector_for_industry
 from app.domains.trading_agent.funnel_engine import get_current_market_gate
-from app.domains.trading_agent.personas_loader import evaluate_hard_risk_gate
+from app.domains.trading_agent.personas_loader import with_stock_limits
 from app.domains.trading_agent.playbook_loader import format_playbooks_prompt_block
 from app.domains.trading_agent.tool_registry import humanize_arb_rule_id
 from app.engines.unified_selection import evaluate_unified_stock
@@ -26,8 +30,8 @@ def _load_sector_resonance_summary(db: DuckDBClient, trade_date: str | None = No
                 "板块": s.get("sector_name"),
                 "阶段": s.get("lifecycle_label"),
                 "共振分": s.get("resonance_score"),
-                "红盘率": f"{safe_float(s.get('red_ratio_pct')):.0f}%",
-                "5日超额": f"{safe_float(s.get('rs_5d_pct')):+.2f}%",
+                "红盘率": f"{s['red_ratio_pct']:.0f}%" if observed(s.get("red_ratio_pct")) is not None else None,
+                "5日超额": f"{s['rs_5d_pct']:+.2f}%" if observed(s.get("rs_5d_pct")) is not None else None,
                 "领涨核心": [c.get("name") for c in (s.get("core_leaders") or [])[:3]],
             }
             for s in (board.get("focus_top5") or [])[:5]
@@ -74,48 +78,48 @@ def load_recent_agent_history(
     return out
 
 
-def _safe_gate_snapshot(db: DuckDBClient) -> dict[str, Any]:
+def _safe_gate_snapshot(db: DuckDBClient, day: str | None = None) -> dict[str, Any]:
     try:
-        return get_current_market_gate(db)
+        return get_current_market_gate(db, trade_date=day)
     except Exception:
         return {
-            "emotion_stage": "混沌",
-            "index_regime": "震荡",
-            "position_cap_pct": 30,
-            "single_pos_cap_pct": 25,
-            "allow_new_buy": True,
-            "hard_vetoes": [],
+            "emotion_stage": "待核验", "market_known": False, "market_stage": "待补",
+            "index_regime": "指数待确认",
+            "position_cap_pct": 0,
+            "single_pos_cap_pct": 0,
+            "allow_new_buy": False,
+            "hard_vetoes": ["缺少当日市场依据，暂停给出新开仓结论"],
             "arbitration_rule_id": "",
         }
 
 
-def _load_auction_brief(db: DuckDBClient, symbol: str) -> dict[str, Any]:
+def _load_auction_brief(db: DuckDBClient, symbol: str, day: str | None = None) -> dict[str, Any]:
     if not symbol:
         return {}
     row = db.fetchone_dict(
         """
-        SELECT a.auc_pct_chg, a.auc_amt, a.auc_vol_ratio, a.auc_to_pre_vol_pct, a.auc_net, a.kp_nuke_flag,
+        SELECT CAST(a.trade_date AS VARCHAR) AS trade_date, a.auc_pct_chg, a.auc_amt, a.auc_vol_ratio, a.auc_to_pre_vol_pct, a.auc_net, a.kp_nuke_flag,
                f.seal_state
         FROM daily_auction a
         LEFT JOIN daily_auction_fd_frames f ON f.trade_date = a.trade_date AND UPPER(f.symbol) = UPPER(a.symbol)
-        WHERE UPPER(a.symbol) = ?
-        ORDER BY a.trade_date DESC LIMIT 1
+        WHERE UPPER(a.symbol) = ? AND a.trade_date = ?
+        LIMIT 1
         """,
-        [symbol.upper()],
+        [symbol.upper(), day or now_cn().date().isoformat()],
     )
     return dict(row) if row else {}
 
 
-def _load_top_memories(db: DuckDBClient, stage: str, user_id: str) -> list[dict[str, str]]:
+def _load_top_memories(db: DuckDBClient, stage: str) -> list[dict[str, str]]:
     rows = db.fetchall_dicts(
         """
         SELECT title, lesson_text
         FROM agent_episodic_memories
-        WHERE is_active = TRUE AND (scope = 'PLATFORM' OR (scope = 'USER' AND user_id = ?))
+        WHERE is_active=TRUE AND market='CN_A' AND scope='PLATFORM' AND user_id='' AND trade_date<=?
         ORDER BY CASE WHEN emotion_stage = ? THEN 0 ELSE 1 END, weight DESC, created_at DESC
         LIMIT 2
         """,
-        [(user_id or "").strip(), stage],
+        [now_cn().date(), stage],
     )
     return [{"title": str(r.get("title") or ""), "lesson": str(r.get("lesson_text") or "")[:240]} for r in rows]
 
@@ -126,15 +130,18 @@ def format_intel_prompt_block(ctx: dict[str, Any]) -> str:
         return ""
     parts: list[str] = []
     if intel.get("hot_rank"):
-        parts.append(f"全网人气第{intel['hot_rank']}名（{intel.get('crowd_label', '')}，拥挤度{intel.get('crowd_score', 0)}分）")
-    else:
-        parts.append(f"舆情定性：{intel.get('crowd_label', '常态关注')}")
+        parts.append(f"当日人气排名第{intel['hot_rank']}名")
+    score = observed(intel.get("crowd_score"))
+    if score is not None:
+        parts.append(f"拥挤度 {score:g} 分（{intel.get('crowd_label') or '未分类'}）")
     if intel.get("lhb_profile"):
-        parts.append(f"龙虎榜：{intel['lhb_profile']}（净额 {safe_float(intel.get('lhb_net_yi')):+.2f}亿，{intel.get('lhb_note', '')}）")
+        net = observed(intel.get("lhb_net_yi"))
+        flow = f" · 净额 {net:+.2f} 亿" if net is not None else ""
+        parts.append(f"龙虎榜 · {intel['lhb_profile']}{flow} · {intel.get('lhb_note') or ''}")
     if intel.get("anomaly_risk") in ("DANGER", "WATCH"):
         parts.append(f"监管异动：{intel.get('anomaly_note', '')}")
     if intel.get("top_catalyst"):
-        parts.append(f"核心催化：{intel['top_catalyst']}")
+        parts.append(f"相关消息 · {intel['top_catalyst']}")
     if intel.get("clip_count"):
         parts.append(f"已有 {intel['clip_count']} 篇社区/大V复盘剪藏提及该股")
     if intel.get("agent_summary"):
@@ -151,24 +158,27 @@ def build_unified_stock_diagnosis(
     base_system_prompt: str,
 ) -> tuple[str, str]:
     """Assemble grounded prompt combining Layer-1 Gate, distilled playbooks, auction, LHB & memories."""
-    base_gate = _safe_gate_snapshot(db)
+    as_of = str(ctx.get("as_of") or "")[:10] or None
+    base_gate = _safe_gate_snapshot(db, as_of)
     intel = ctx.get("intel") or {}
     intel_block = format_intel_prompt_block(ctx)
     sym = str(ctx.get("symbol") or "")
-    stock_gate = evaluate_hard_risk_gate(
+    auc_brief = _load_auction_brief(db, sym, as_of) if as_of else {}
+    stock_gate = with_stock_limits(base_gate,
         emotion_stage=str(base_gate.get("emotion_stage") or "混沌"),
         index_regime=str(base_gate.get("index_regime") or ""),
-        stock_ret_10d=safe_float(ctx.get("pctChg"), 0.0),
-        anomaly_risk=str(intel.get("anomaly_risk") or "SAFE"),
+        stock_ret_10d=ctx.get("ret_10d"),
+        anomaly_risk=str(intel.get("anomaly_risk") or ""),
+        anomaly_room_pct=intel.get("anomaly_room_pct"), crowd_score=intel.get("crowd_score"),
+        crowd_label=str(intel.get("crowd_label") or ""),
         lhb_profile=str(intel.get("lhb_profile") or ""),
-        auction_open_pct=safe_float(_load_auction_brief(db, sym).get("auc_pct_chg"), 0.0),
+        auction_open_pct=auc_brief.get("auc_pct_chg"),
     )
-    auc_brief = _load_auction_brief(db, sym)
-    memories = _load_top_memories(db, str(stock_gate.get("emotion_stage") or ""), user_id)
+    memories = [] if as_of else _load_top_memories(db, str(stock_gate.get("emotion_stage") or ""))
     playbook_block = format_playbooks_prompt_block(str(stock_gate.get("emotion_stage") or ""), "stock")
 
     # ADR-007 Dual-Engine Sector Resonance + Trend-Track Gate & Fundamental Risk Grounding
-    sec_summary = _load_sector_resonance_summary(db)
+    sec_summary = _load_sector_resonance_summary(db, trade_date=as_of)
     stock_ind = str(ctx.get("industry") or "")
     sup = resolve_super_sector_for_industry(stock_ind)
     super_id = sup[0] if sup else ""
@@ -183,6 +193,7 @@ def build_unified_stock_diagnosis(
                 db,
                 sym,
                 base_score=70.0,
+                trade_date=as_of,
                 user_id=user_id,
                 strategy_track="TREND_ROTATION",
                 preloaded_ctx={"sector_ctx": matched_sec_row} if matched_sec_row else None,
@@ -204,7 +215,8 @@ def build_unified_stock_diagnosis(
     system_prompt = f"{base_system_prompt}\n{playbook_block}"
     facts = {
         "market_gate": {
-            "情绪阶段": stock_gate.get("emotion_stage"),
+            "市场阶段": stock_gate.get("market_stage"),
+            "短线规则": stock_gate.get("emotion_stage"),
             "指数环境": stock_gate.get("index_regime"),
             "风控纪律": humanize_arb_rule_id(str(stock_gate.get("arbitration_rule_id") or "")),
             "总仓上限": f"{stock_gate.get('position_cap_pct', 30)}%",
@@ -230,14 +242,15 @@ def build_unified_stock_diagnosis(
             "代码": sym,
             "名称": ctx.get("name"),
             "板块": ctx.get("industry"),
-            "现价": ctx.get("price"),
-            "涨跌幅": ctx.get("pctChg"),
-            "量比": ctx.get("volMult"),
-            "均线": f"MA5={ctx.get('ma5')}/MA10={ctx.get('ma10')}/MA20={ctx.get('ma20')}/MA60={ctx.get('ma60')}({ctx.get('ma_trend')})",
-            "MACD": ctx.get("macd_state"),
-            "筹码密集峰": ctx.get("peak_chip_price"),
-            "低吸参考区间": f"{ctx.get('strike_low')}~{ctx.get('strike_high')}",
-            "止损价": ctx.get("stop_price"),
+            "数据范围": ctx.get("basis"),
+            "行情": {
+                "参考价格": ctx.get("price"),
+                "涨跌幅": ctx.get("pctChg"),
+                "量比": ctx.get("volMult"),
+                "均线": ctx.get("ma_trend") if ctx.get("observations", 0) >= 20 else "样本不足",
+                "筹码分布估算": ctx.get("peak_chip_price"),
+                "计划参考区间": [ctx.get("strike_low"), ctx.get("strike_high")] if ctx.get("has_plan") else None,
+            } if ctx.get("quote_available", bool(ctx.get("price"))) else "行情缺失，不推测价格、波动或买卖点",
         },
         "intel_summary": intel_block or "暂无最新龙虎榜或异动事件",
         "auction_snapshot": auc_brief,
@@ -246,6 +259,11 @@ def build_unified_stock_diagnosis(
     user_prompt = (
         f"结构化盘面与风控事实：{json.dumps(facts, ensure_ascii=False)}\n"
         f"用户提问：{question}"
+    )
+    system_prompt += (
+        "严格标注每个来源的时间和数据缺口，不得将日线说成实时行情。"
+        "分别列出可核验事实、条件判断、反证及下一项核验内容。"
+        "缺报价或计划时不可从历史消息补造价格、收益或成交。"
     )
     return system_prompt, user_prompt
 
@@ -279,8 +297,8 @@ def build_unified_sentinel_prompt(
             "pct_chg": stock_ctx.get("pctChg"),
             "vol_mult": stock_ctx.get("volMult"),
             "ma_trend": stock_ctx.get("ma_trend"),
-            "strike_zone": f"{stock_ctx.get('strike_low')}~{stock_ctx.get('strike_high')}",
-            "stop_price": stock_ctx.get("stop_price"),
+            "strike_zone": [stock_ctx.get("strike_low"), stock_ctx.get("strike_high")] if stock_ctx.get("has_plan") else None,
+            "stop_price": stock_ctx.get("stop_price") if stock_ctx.get("has_plan") else None,
             "crowd_label": intel.get("crowd_label"),
             "anomaly_risk": intel.get("anomaly_risk"),
             "lhb_profile": intel.get("lhb_profile"),
@@ -301,18 +319,20 @@ def build_unified_daily_review_prompt(
 ) -> tuple[str, str]:
     """Build raw structured post-market facts JSON for LLM direct synthesis (no template-polish)."""
     panoramic = get_hotmoney_panoramic_review(db, trade_date=trade_date)
-    gate = _safe_gate_snapshot(db)
-    td_iso = str(panoramic.get("trade_date") or trade_date or "")[:10]
-    pulse = panoramic.get("market_pulse") or {}
+    td_iso = str(trade_date or panoramic.get("trade_date") or "")[:10]
+    if str(panoramic.get("trade_date") or "")[:10] != td_iso:
+        panoramic = {}
+    gate = _safe_gate_snapshot(db, td_iso or None)
+    pulse = (panoramic.get("emotion_header") or {}).get("pulse_metrics") or {}
     themes = (panoramic.get("top_themes") or [])[:5]
-    auc_settled = db.fetchall_dicts(
-        """
-        SELECT symbol, entry_strategy, t0_o2c_pct, t1_close_pct, is_big_meat
-        FROM auction_ai_outcomes
-        ORDER BY trade_date DESC LIMIT 6
-        """
-    )
-    memories = _load_top_memories(db, str(gate.get("emotion_stage") or ""), user_id)
+    cutoff = date.fromisoformat(td_iso) if td_iso else None
+    records = get_auction_outcomes_summary(db, days=10, until=cutoff)["items"] if cutoff else []
+    auc_settled = [{field: row[field] for field in (
+        "trade_date", "symbol", "entry_strategy", "t0_o2c_pct", "t1_close_pct", "is_big_meat",
+    )} for row in records[:6]]
+    # Public lessons can be edited. Without a complete revision
+    # history its current form has no place in a historical report.
+    memories = [] if trade_date else _load_top_memories(db, str(gate.get("emotion_stage") or ""))
     sec_summary = _load_sector_resonance_summary(db, trade_date=td_iso or None)
     playbook_block = format_playbooks_prompt_block(str(gate.get("emotion_stage") or ""), "auction")
 
@@ -320,13 +340,15 @@ def build_unified_daily_review_prompt(
     facts = {
         "trade_date": td_iso,
         "emotion": {
-            "stage": gate.get("emotion_stage"),
+            "stage": gate.get("market_stage"),
+            "temperature": gate.get("market_temp"),
+            "strategy_mode": gate.get("emotion_stage"),
             "index_regime": gate.get("index_regime"),
             "position_cap_pct": gate.get("position_cap_pct"),
             "hard_vetoes": gate.get("hard_vetoes") or [],
-            "zt_cnt": pulse.get("limit_up_cnt"),
-            "dt_cnt": pulse.get("limit_down_cnt"),
-            "seal_rate": pulse.get("seal_rate"),
+            "zt_cnt": pulse.get("zt_count"),
+            "dt_cnt": pulse.get("dt_count"),
+            "break_rate": pulse.get("break_rate_pct"),
             "max_board": pulse.get("max_board"),
         },
         "dual_engine_sector_focus": {
@@ -347,9 +369,9 @@ def build_unified_daily_review_prompt(
         "memories": memories,
     }
     user_prompt = (
-        "请直接根据以下当日全市场真实结构化事实数据，撰写实盘《盘后复盘与明日交易计划》"
-        "（禁止空话，必须保留具体指数情绪数值与核心主线，输出：1.当日立场与明日仓位上限 2.主线聚焦与竞价/低吸触发价位条件 "
-        "3.失效与退潮止损线 4.反方高位一致与兑现警示）：\n"
+        "仅依据所选交易日及此前可用的记录撰写《盘后复盘与明日交易计划》。"
+        "按日期列出已知事实、缺失信息和待验证假设。不得虚构价格、仓位、主线或缺失数值。"
+        "说明哪些次日观察可以支持或推翻这些假设。\n"
         f"{json.dumps(facts, ensure_ascii=False)}"
     )
     return system_prompt, user_prompt

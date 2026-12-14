@@ -26,7 +26,7 @@ export interface PaletteCommand {
 }
 
 export function buildCnPaletteCommands(ctx: {
-  opticTheme: "midnight" | "daylight";
+  opticTheme: "midnight" | "daylight" | "oled";
   visualStyle: "precision" | "frosted";
   setMarketMode: (m: "CN_A" | "US") => void;
   setActiveView: (v: WorkstationView) => void;
@@ -73,11 +73,21 @@ export function buildCnPaletteCommands(ctx: {
       run: () => setActiveView("watch"),
     },
     {
+      id: "go-trade", title: "我的交易", subtitle: "成交记录、账户与持仓",
+      keywords: "jiaoyi chengjiao 交易 账本 持仓 5", shortcut: "5", icon: "review",
+      run: () => setActiveView("trade"),
+    },
+    {
+      id: "go-research", title: "个股研究", subtitle: "查看当前股票的逻辑、证据和跟踪记录",
+      keywords: "yanjiu 个股 研究 证据 反证", icon: "watch",
+      run: () => setActiveView("research"),
+    },
+    {
       id: "go-agent",
-      title: "情报作战室 · 催化快讯 / 选手热议 / 参谋对辩",
+      title: "投研中心 · 催化快讯 / 选手热议 / 参谋对辩",
       subtitle: "全市场主线定调、实盘选手共识与双视角交易参谋",
-      keywords: "qingbao zuozhanshi agent kol 情报 作战室 参谋 选手 热议 2",
-      shortcut: "2",
+      keywords: "qingbao zuozhanshi agent kol 情报 作战室 参谋 选手 热议 4",
+      shortcut: "4",
       icon: "flow",
       run: () => setActiveView("agent"),
     },
@@ -147,6 +157,15 @@ export function buildCnPaletteCommands(ctx: {
       },
     },
     {
+      id: "go-replay",
+      title: "强弱回放 · 回放练习",
+      subtitle: "沿交易日重看强弱排名、双股走势与研究手记",
+      keywords: "huifang qiangruo 回放 轨迹 对照 练习 复盘 9",
+      shortcut: "9",
+      icon: "review",
+      run: () => setActiveView("replay"),
+    },
+    {
       id: "go-review",
       title: "游资盘后复盘 · 主线与最高标",
       subtitle: "情绪周期坐标、多日真主线拆解与空间龙高度战",
@@ -205,8 +224,8 @@ export function buildCnPaletteCommands(ctx: {
       id: "go-theme",
       title: "题材异动雷达",
       subtitle: "板块强度排序、5分钟涨速与日内领涨分时对照",
-      keywords: "ticai yidong bankuai 题材 异动 板块 轮动 4",
-      shortcut: "4",
+      keywords: "ticai yidong bankuai 题材 异动 板块 轮动 2",
+      shortcut: "2",
       icon: "theme",
       run: () => setActiveView("theme"),
     },
@@ -214,8 +233,8 @@ export function buildCnPaletteCommands(ctx: {
       id: "go-echelon",
       title: "连板梯队与未来十日异动空间",
       subtitle: "今日连板高度分布、近 5 日晋级演化与严重异动推演",
-      keywords: "lianban tidui yidong 连板 梯队 晋级 高度 异动 5",
-      shortcut: "5",
+      keywords: "lianban tidui yidong 连板 梯队 晋级 高度 异动 7",
+      shortcut: "7",
       icon: "echelon",
       run: () => setActiveView("echelon"),
     },
@@ -223,8 +242,8 @@ export function buildCnPaletteCommands(ctx: {
       id: "go-atlas",
       title: "产业全景 · 20 条硬核产业链与地缘映射",
       subtitle: "2.5D 产业链拆解、地缘事件地图与 5 日领涨成分股",
-      keywords: "chanye quanjing atlas 产业 全景 拆解 供应链 7",
-      shortcut: "7",
+      keywords: "chanye quanjing atlas 产业 全景 拆解 供应链 8",
+      shortcut: "8",
       icon: "theme",
       run: () => setActiveView("atlas"),
     },
@@ -253,7 +272,7 @@ export function buildCnPaletteCommands(ctx: {
     },
     {
       id: "toggle-optic",
-      title: `切换明暗模式：当前「${opticTheme === "midnight" ? "深色夜盘" : "浅色日间"}」`,
+      title: `切换明暗模式：当前「${opticTheme === "oled" ? "纯黑" : opticTheme === "midnight" ? "深色夜盘" : "浅色日间"}」`,
       subtitle: "深色护眼暗盘 / 明亮浅色日盘一键切换",
       keywords: "shense qianse zhuti 深色 浅色 暗色 亮色 主题",
       icon: "themeMode",

@@ -1,5 +1,6 @@
 "use client";
 
+import { followChartType } from "@/lib/chartType";
 import { useEffect, useRef } from "react";
 import {
   ColorType,
@@ -44,8 +45,6 @@ export function useKlineDrillChart(opts: {
       layout: {
         background: { type: ColorType.Solid, color: pal.chartBg },
         textColor: pal.axisText,
-        fontFamily: "'JetBrains Mono', monospace",
-        fontSize: 11,
       },
       grid: {
         vertLines: { color: pal.grid },
@@ -55,6 +54,7 @@ export function useKlineDrillChart(opts: {
       rightPriceScale: { borderColor: pal.frameStroke },
       timeScale: { borderColor: pal.frameStroke },
     });
+    const stopType = followChartType(chart, host);
 
     const candle = chart.addCandlestickSeries({
       upColor: pal.up,
@@ -97,6 +97,7 @@ export function useKlineDrillChart(opts: {
       ma10Ref.current = null;
       ma20Ref.current = null;
       volRef.current = null;
+      stopType();
       chart.remove();
       chartRef.current = null;
     };

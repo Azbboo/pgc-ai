@@ -74,6 +74,7 @@ export interface AuctionSectorBoardItem {
   is_fake_strong: boolean;
   is_burst_anomaly?: boolean;
   burst_ratio?: number;
+  paired_count?: number;
   avg_live_chg?: number | null;
   after_auc_premium?: number | null;
   live_strong_cnt?: number;
@@ -122,6 +123,7 @@ export interface AuctionCandidateItem {
   high_from_auc_pct?: number | null;
   low_from_auc_pct?: number | null;
   t1_close_pct?: number | null;
+  quote_time?: string | null;
   quote_status?: "PRE_OPEN" | "LIVE" | "CLOSED" | string;
   spark_5d?: AuctionSparkPoint[];
   is_sector_supplement?: boolean;
@@ -156,9 +158,12 @@ export interface AuctionMatrixPayload {
 export interface AuctionOutcomesSummary {
   days: number;
   total: number;
-  big_meat_rate: number;
-  avg_t0_o2c: number;
-  avg_t1_close: number;
+  actual_days?: number;
+  first_date?: string | null;
+  last_date?: string | null;
+  big_meat_rate: number | null;
+  avg_t0_o2c: number | null;
+  avg_t1_close: number | null;
   items: Array<Record<string, unknown>>;
   bands: AuctionCalibrationBand[];
 }

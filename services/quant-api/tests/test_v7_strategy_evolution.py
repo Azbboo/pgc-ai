@@ -8,13 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import DEFAULT_SCHEMA_PATH
+from app.domains.strategy.verification_service import sync_and_verify_strategy_arena
 from app.main import create_app
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
 from app.storage.seed_loader import seed_database_if_empty
 
 
 @pytest.fixture()
-def v7_client(tmp_path):
+def v7_client(public_workspace, demo_market_data, tmp_path):
     db = DuckDBClient(tmp_path / "v7_test.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
@@ -25,7 +26,7 @@ def v7_client(tmp_path):
 
 
 def test_v7_six_strategy_arena_and_dual_track_performance(v7_client) -> None:
-    client, _db = v7_client
+    client, db = v7_client
 
     # 1. All 6 strategies return valid arena payloads with quadrant metadata & emotion advice
     strategy_ids = [
@@ -57,6 +58,9 @@ def test_v7_six_strategy_arena_and_dual_track_performance(v7_client) -> None:
             assert "quadrant" in item and "x" in item["quadrant"] and "y" in item["quadrant"]
             assert "levels" in item and item["levels"]["stop_price"] > 0
 
+    # Backfill is an explicit worker/admin operation, never a side effect of opening the arena.
+    assert db.fetch_scalar("SELECT COUNT(*) FROM strategy_daily_picks") == 0
+    sync_and_verify_strategy_arena(db, days=45, run_evolution=False, hydrate_remote=False)
     # 2. Dual-track performance (100万 disciplined portfolio vs benchmarks + 15x6 emotion heatmap)
     perf_res = client.get("/api/v1/strategy/performance", params={"window_days": 45})
     assert perf_res.status_code == 200
@@ -120,7 +124,22 @@ def test_v7_self_evolving_agent_lifecycle_shadow_adopt_and_rollback(v7_client) -
 
     # Action 2: Adopt another proposal (if present) and verify rollback back to v1.0
     remaining = [p for p in sh_res.json()["evolution"]["proposals"] if p["status"] == "PROPOSED"]
-    target_prop = remaining[0] if remaining else prop0
+    if not remaining:
+        # The only proposal just entered observation. A stale copy cannot also be adopted.
+        repeated = client.post(
+            f"/api/v1/strategy/evolution/proposals/{prop0['proposal_id']}/action",
+            headers=admin_hdr, json={"action": "adopt"},
+        )
+        assert repeated.status_code in (400, 409)
+        another = client.post(
+            "/api/v1/strategy/evolution/run", headers=admin_hdr,
+            json={"days": 45, "hydrate_remote": False, "polish_with_llm": False},
+        )
+        assert another.status_code == 200
+        remaining = [p for p in another.json()["evolution"]["proposals"] if p["status"] == "PROPOSED"]
+    assert remaining
+    target_prop = remaining[0]
+    assert target_prop["proposal_id"] != prop0["proposal_id"]
     if target_prop["status"] == "PROPOSED":
         ad_res = client.post(
             f"/api/v1/strategy/evolution/proposals/{target_prop['proposal_id']}/action",
@@ -171,7 +190,18 @@ def test_v7_unified_battle_plan_meta_audit_and_theme_quadrant(v7_client) -> None
     assert patch_res.status_code == 200
     patched = next(x for x in patch_res.json() if x["symbol"] == "600410.SH")
     assert patched["planned_pct"] == 25
-    assert patched["alerts_mounted"] is True
+    # A flag alone cannot stand in for a saved and enabled rule.
+    assert patched["alerts_mounted"] is False
+    rule = client.post("/api/v1/monitor/rules", headers=hdr,
+        json={"symbol":"600410.SH", "name":"华胜天成","rule_type":"PRICE_BELOW","threshold":14})
+    assert rule.status_code == 200
+    def mounted():
+        refreshed = client.get("/api/v1/research-pool",headers=hdr).json()
+        return next(x for x in refreshed if x["symbol"] == "600410.SH")["alerts_mounted"]
+    assert mounted() is True
+    assert client.patch("/api/v1/monitor/rules/" + rule.json()["rule_id"],
+        headers=hdr, json={"enabled":False}).status_code==200
+    assert mounted() is False
 
     # Simulate an earlier added_trade_date so battle-plan auto-audit fills real T+1 outcome
     earliest_td = str(db.fetch_scalar("SELECT MIN(trade_date) FROM daily_quotes"))[:10]

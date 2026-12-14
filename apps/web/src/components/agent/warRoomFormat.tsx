@@ -29,6 +29,8 @@ export interface WarRoomChatTurn {
   text: string;
   isStreaming?: boolean;
   stopped?: boolean;
+  interrupted?: boolean;
+  replaced?: boolean;
   statusLabel?: string;
   engineMode?: string;
   verdictCard?: StructuredVerdictCard;
@@ -36,6 +38,29 @@ export interface WarRoomChatTurn {
   personas?: PersonaViewCard[];
   picks?: AgentPickItem[];
   proposals?: AgentProposalItem[];
+}
+
+const INDEX_LABELS: Record<string, string> = {
+  BEAR: "指数偏弱",
+  BULL: "指数偏强",
+  NEUTRAL: "指数震荡",
+  RANGE: "区间震荡",
+  MIXED: "指数分化",
+};
+
+export function indexLabel(value: string) {
+  const key = (value || "").trim().toUpperCase();
+  return INDEX_LABELS[key] ?? (/[\u4e00-\u9fff]/.test(value) ? value : "指数待确认");
+}
+
+const STRENGTH_LABELS: Record<string, string> = {
+  HIGH: "强", STRONG: "强", MEDIUM: "中", MID: "中", LOW: "弱", WEAK: "弱",
+};
+
+export function formatIntelText(text: string) {
+  return (text || "")
+    .replace(/(催化强度[：:]\s*)([A-Z_]+)/g, (_, prefix, value) => prefix + (STRENGTH_LABELS[value] ?? "待确认"))
+    .replace(/\b(BEAR|BULL|NEUTRAL|RANGE|MIXED)\b/g, indexLabel);
 }
 
 export function gradeCls(grade: string): string {
@@ -46,10 +71,10 @@ export function gradeCls(grade: string): string {
 }
 
 export function gradeTitle(grade: string): string {
-  if (grade === "S") return "S 重点";
-  if (grade === "A") return "A 关注";
+  if (grade === "S") return "重点";
+  if (grade === "A") return "关注";
   if (grade === "AVOID") return "排雷回避";
-  return "B 观察";
+  return "观察";
 }
 
 export function shortCode(symbol: string): string {
@@ -162,7 +187,7 @@ export function FormattedWarRoomText({
   text: string;
   streaming?: boolean;
 }) {
-  const lines = text.split("\n");
+  const lines = formatIntelText(text).split("\n");
   const renderInline = (line: string) => {
     const parts = line.split(/(\*\*[^*]+\*\*)/g);
     return parts.map((p, idx) =>

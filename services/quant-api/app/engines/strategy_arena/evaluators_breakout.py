@@ -347,7 +347,7 @@ def eval_first_board(ctx: EvalContext) -> list[dict[str, Any]]:
                     "sector_zt": sec_zt,
                     "sector_break_cnt": sec_brk,
                     "sector_break_rate": sec_break_rate,
-                    "market_break_rate": market_break_rate,
+                    "market_break_rate": ctx.market_break_rate,
                     "meta_pct": drv.meta_pct,
                 },
                 "levels": levels,

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import {canReference,copilotSourceLabel} from "../researchSource";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -36,8 +37,17 @@ describe("ADR-006 Phase 3 AI unification & honest quant labels", () => {
 
   it("renders explicit honest engine labels and 4-element verdict card in copilot & war room", () => {
     const rightPane = readSrc("components/workstation/RightCopilotPane.tsx");
-    expect(rightPane).toContain("量化规则视图");
-    expect(rightPane).toContain("大模型双视角");
+    expect(rightPane).toContain("copilotSourceLabel");
+    expect(copilotSourceLabel("量化规则视图")).toBe("规则核验");
+    expect(copilotSourceLabel("零大模型确定性结算")).toBe("规则核验");
+    expect(copilotSourceLabel("大模型")).toBe("大模型研判");
+    expect(copilotSourceLabel("大模型双视角")).toBe("大模型双视角");
+    expect(copilotSourceLabel()).toBe("来源待核对");
+    expect(canReference({engineMode:"大模型交易参谋"})).toBe(true);
+    for(const turn of [{},{engineMode:"连接中断提示"},{engineMode:"大模型",stopped:true},
+      {engineMode:"大模型",isStreaming:true},{engineMode:"量化规则视图",interrupted:true}]) {
+      expect(canReference(turn)).toBe(false);
+    }
     expect(rightPane).toContain("AbortController");
     expect(rightPane).not.toContain("多流派会诊");
 

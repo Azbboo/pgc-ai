@@ -1,4 +1,33 @@
-import type { UniversalKlineBar, UniversalKlineResponse } from "@/types/terminal";
+import { cnSession } from "./domesticSession";
+import type { KlineAdjustMode,KlineRange,UniversalKlineBar, UniversalKlineResponse } from "@/types/terminal";
+
+type Period = UniversalKlineResponse["period"];
+
+export function chartQuoteKey(owner:string|null,symbol:string,period:Period,range:KlineRange,adjust:KlineAdjustMode) {
+  return ["chart-quote",owner,symbol,period,range,period==="intraday"?"none":adjust] as const;
+}
+
+export function periodWords(period?: Period) {
+  const unit = period === "week" ? "周" : period === "month" ? "月" : "日";
+  const longer = unit !== "日";
+  return {
+    unit,
+    open: longer ? "本" + unit + "开" : "今开",
+    previous: longer ? "上" + unit + "收" : "昨收",
+    amount: (longer ? unit : "") + "成交额",
+    change: longer ? unit : "",
+  };
+}
+
+export function quoteChange(quote?: UniversalKlineResponse["quote"] | null) {
+  if (!quote || !(quote.price > 0 && quote.prevClose > 0) || !Number.isFinite(quote.pctChg)) return null;
+  return quote.pctChg;
+}
+
+export function observedAmount(point?: {turnoverKnown?: boolean; turnoverYi: number} | null) {
+  if (!point || point.turnoverKnown === false || !Number.isFinite(point.turnoverYi) || point.turnoverYi < 0) return undefined;
+  return point.turnoverYi;
+}
 
 /** Filter invalid/non-positive OHLC bars, deduplicate by ISO date, and sort strictly ascending. */
 export function sanitizeAshareBars(bars: UniversalKlineBar[]): UniversalKlineBar[] {
@@ -25,26 +54,10 @@ export function sanitizeAshareBars(bars: UniversalKlineBar[]): UniversalKlineBar
   return Array.from(byIso.values()).sort((a, b) => a.iso.localeCompare(b.iso));
 }
 
-/** Check whether the current wall clock falls inside CN A-share trading hours (09:15~15:05 CST Mon-Fri). */
+/** Poll active sessions and allow five minutes for the final snapshot at each close. */
 export function isAshareIntradayWindow(now: Date = new Date()): boolean {
-  try {
-    const fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone: "Asia/Shanghai",
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
-    const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
-    if (parts.weekday === "Sat" || parts.weekday === "Sun") return false;
-    const hh = Number(parts.hour);
-    const mm = Number(parts.minute);
-    if (!Number.isFinite(hh) || !Number.isFinite(mm)) return false;
-    const total = hh * 60 + mm;
-    return total >= 9 * 60 + 15 && total <= 15 * 60 + 5;
-  } catch {
-    return false;
-  }
+  const {state,minute}=cnSession(now);
+  return state==="trading" && ((minute>=555 && minute<=695)||(minute>=780 && minute<=905));
 }
 
 /** Extract HH:MM from an Eastern Time timestamp string such as "2026-12-07 09:35:00". */
@@ -83,4 +96,12 @@ export function formatKlineStatusBadge(
     return { text: mmdd ? `已收盘 · ${mmdd}` : "已收盘", tone: "closed" };
   }
   return { text: hhmm ? `盘中快照 · ${hhmm}` : "盘中快照", tone: "live" };
+}
+
+/** Keep candle bodies readable when the chart shares a row with both sidebars. */
+export function initialBarWindow(count: number, width: number) {
+  const capacity = Math.max(30, Math.min(160, Math.floor((width - 60) / 7.5)));
+  const size = Math.min(capacity, Math.max(1, count));
+  const gap = Math.max(2, Math.round(size * 0.055));
+  return { from: Math.max(0, count - size) - 0.5, to: Math.max(1, count) - 0.5 + gap };
 }

@@ -12,6 +12,8 @@ from datetime import date
 from typing import Any
 
 from app.auth.security import ensure_demo_user
+from app.config import get_settings
+from app.domains.admin.settings_store import guest_workspace_enabled
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.pullback_validator import evaluate_pullback_4d
 from app.storage.duckdb_client import DuckDBClient
@@ -564,9 +566,10 @@ def _generate_intraday_vwap(prev_close: float, final_close: float, pattern: str)
 
 def seed_database_if_empty(db: DuckDBClient, force: bool = False) -> dict[str, Any]:
     """Seed DuckDB with the full 20-trading-day empirical dataset if empty or forced."""
-    ensure_demo_user(db)
     if getattr(db, "read_only", False):
         return {"seeded": False, "reason": "read_only_olap"}
+    if get_settings().pgc_env == "development" and guest_workspace_enabled(db):
+        ensure_demo_user(db)
     existing_days = int(db.fetch_scalar("SELECT COUNT(*) FROM market_pulse_daily") or 0)
     if existing_days >= 20 and not force:
         return {"seeded": False, "existing_days": existing_days}
@@ -780,8 +783,8 @@ def seed_database_if_empty(db: DuckDBClient, force: bool = False) -> dict[str, A
     db.executemany(
         """
         INSERT OR REPLACE INTO intraday_vwap_bars
-        (trade_date, symbol, minute_label, price, vwap_price, vol_ratio)
-        VALUES (?, ?, ?, ?, ?, ?)
+        (trade_date, symbol, minute_label, price, vwap_price, vol_ratio, import_batch)
+        VALUES (?, ?, ?, ?, ?, ?, NULL)
         """,
         vwap_rows,
     )

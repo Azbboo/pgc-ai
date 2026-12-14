@@ -1,12 +1,16 @@
 "use client";
 
+import { contractInputs } from "@/lib/usContractInputs";
 import { Plus, Trash2 } from "lucide-react";
 import type { ApiUsExpirationItem, ApiUsOptionContractItem } from "@pgc-ai/api-contract";
 import type { EditableLabLeg } from "@/lib/usLabHelpers";
 import { fmtUsd } from "@/lib/usOptionsHelpers";
+import { expiryText } from "./usSession";
+import { LabNumber } from "./LabNumber";
 import { OptionTermTooltip } from "./OptionTermTooltip";
 
 interface UsLabLegBuilderProps {
+  today: string;
   legs: EditableLabLeg[];
   expirations: ApiUsExpirationItem[];
   activeExpiration: string;
@@ -19,6 +23,7 @@ interface UsLabLegBuilderProps {
 }
 
 export function UsLabLegBuilder({
+  today,
   legs,
   expirations,
   activeExpiration,
@@ -30,20 +35,20 @@ export function UsLabLegBuilder({
   onRemoveLeg,
 }: UsLabLegBuilderProps) {
   return (
-    <div className="panel-card flex h-[195px] shrink-0 flex-col overflow-hidden p-2">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 pb-1.5">
+    <div className="flex max-h-[480px] flex-col overflow-hidden lg:h-full lg:max-h-none">
+      <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 px-3 pt-3">
         <div className="flex items-center gap-2">
-          <span className="font-bold text-ink1">组合合约腿 ({legs.length})</span>
+          <span className="text-sm font-semibold text-ink1">组合合约 <span className="font-mono-num ml-1 text-xs text-ink2">{legs.length}</span></span>
           {expirations.length > 0 && (
             <select
               aria-label="基准到期日"
               value={activeExpiration}
               onChange={(e) => setActiveExpiration(e.target.value)}
-              className="font-mono-num rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10.5px] text-ink1 outline-none"
+              className="font-mono-num rounded-lg bg-subtle px-1.5 py-0.5 text-xs text-ink1 outline-none"
             >
               {expirations.map((exp) => (
                 <option key={exp.expiration} value={exp.expiration}>
-                  {exp.expiration} ({exp.dte}d)
+                  {exp.expiration} ({exp.dte} 天)
                 </option>
               ))}
             </select>
@@ -57,158 +62,130 @@ export function UsLabLegBuilder({
               onChange={(e) => {
                 if (e.target.value) onAddFromChain(e.target.value);
               }}
-              className="font-mono-num max-w-[165px] rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10.5px] text-ink2 outline-none"
+              className="font-mono-num max-w-[165px] rounded-lg bg-subtle px-1.5 py-0.5 text-xs text-ink2 outline-none"
             >
               <option value="">+ 从期权链选合约</option>
-              {chainContracts.map((c) => (
-                <option key={c.occ_symbol} value={c.occ_symbol}>
-                  {c.option_type === "call" ? "C" : "P"} {c.strike} · {fmtUsd(c.mid || c.last || 0)}
-                </option>
-              ))}
+              {chainContracts.map((c) => {
+                const inputs = contractInputs(c);
+                return (
+                  <option key={c.occ_symbol} disabled={!inputs} value={c.occ_symbol}>
+                    {c.option_type === "call" ? "C" : "P"} {c.strike} · {inputs ? fmtUsd(inputs.entry_price) : "缺报价"}
+                  </option>
+                );
+              })}
             </select>
           )}
           <button
             type="button"
             onClick={onAddLeg}
-            className="inline-flex items-center gap-0.5 rounded border border-optic/50 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
+            className="inline-flex h-8 items-center gap-1 rounded-md bg-optic/10 px-2 text-xs font-semibold text-optic hover:bg-optic hover:text-slate-950"
           >
             <Plus className="h-3 w-3" />
-            新增合约腿
+            新增合约
           </button>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full border-collapse text-[10.5px]">
-          <thead className="sticky top-0 z-10 border-b border-hairline bg-rail text-ink2">
-            <tr>
-              <th className="px-1.5 py-1 text-left">方向</th>
-              <th className="px-1.5 py-1 text-left">类型</th>
-              <th className="px-1.5 py-1 text-right">行权价</th>
-              <th className="px-1.5 py-1 text-left">到期日</th>
-              <th className="px-1.5 py-1 text-right">张数</th>
-              <th className="px-1.5 py-1 text-right">入场价($)</th>
-              <th className="px-1.5 py-1 text-right">
-                <OptionTermTooltip term="IV" />
-                (%)
-              </th>
-              <th className="px-1.5 py-1 text-center">删</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-hairline/60">
-            {legs.map((leg) => (
-              <tr key={leg.id}>
-                <td className="px-1 py-1">
-                  <select
-                    aria-label="买卖方向"
-                    value={leg.side}
-                    onChange={(e) =>
-                      onUpdateLeg(leg.id, { side: e.target.value === "SELL" ? "SELL" : "BUY" })
-                    }
-                    className={`rounded border border-hairline bg-subtle px-1 py-0.5 font-bold outline-none ${
-                      leg.side === "BUY" ? "text-up" : "text-down"
-                    }`}
-                  >
-                    <option value="BUY">买入</option>
-                    <option value="SELL">卖出</option>
-                  </select>
-                </td>
-                <td className="px-1 py-1">
-                  <select
-                    aria-label="期权类型"
-                    value={leg.option_type}
-                    onChange={(e) =>
-                      onUpdateLeg(leg.id, {
-                        option_type: e.target.value === "put" ? "put" : "call",
-                      })
-                    }
-                    className="font-mono-num rounded border border-hairline bg-subtle px-1 py-0.5 text-ink1 outline-none"
-                  >
-                    <option value="call">Call</option>
-                    <option value="put">Put</option>
-                  </select>
-                </td>
-                <td className="px-1 py-1 text-right">
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    value={leg.strike}
-                    onChange={(e) =>
-                      onUpdateLeg(leg.id, {
-                        strike: Math.max(0.5, Number(e.target.value) || 0.5),
-                      })
-                    }
-                    className="font-mono-num w-16 rounded border border-hairline bg-subtle px-1 py-0.5 text-right text-ink1 outline-none focus:border-optic"
-                  />
-                </td>
-                <td className="px-1 py-1">
-                  <input
-                    type="date"
-                    value={leg.expiration}
-                    onChange={(e) =>
-                      e.target.value && onUpdateLeg(leg.id, { expiration: e.target.value })
-                    }
-                    className="font-mono-num rounded border border-hairline bg-subtle px-1 py-0.5 text-ink1 outline-none focus:border-optic"
-                  />
-                </td>
-                <td className="px-1 py-1 text-right">
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={leg.contracts}
-                    onChange={(e) =>
-                      onUpdateLeg(leg.id, {
-                        contracts: Math.max(1, Math.round(Number(e.target.value) || 1)),
-                      })
-                    }
-                    className="font-mono-num w-12 rounded border border-hairline bg-subtle px-1 py-0.5 text-right text-ink1 outline-none focus:border-optic"
-                  />
-                </td>
-                <td className="px-1 py-1 text-right">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.05"
-                    value={leg.entry_price}
-                    onChange={(e) =>
-                      onUpdateLeg(leg.id, {
-                        entry_price: Math.max(0, Number(e.target.value) || 0),
-                      })
-                    }
-                    className="font-mono-num w-16 rounded border border-hairline bg-subtle px-1 py-0.5 text-right text-gold outline-none focus:border-optic"
-                  />
-                </td>
-                <td className="px-1 py-1 text-right">
-                  <input
-                    type="number"
-                    min="1"
-                    max="500"
-                    step="1"
-                    value={Math.round(leg.iv * 100)}
-                    onChange={(e) =>
-                      onUpdateLeg(leg.id, {
-                        iv: Math.max(0.01, Math.min(5, (Number(e.target.value) || 35) / 100)),
-                      })
-                    }
-                    className="font-mono-num w-12 rounded border border-hairline bg-subtle px-1 py-0.5 text-right text-optic outline-none focus:border-optic"
-                  />
-                </td>
-                <td className="px-1 py-1 text-center">
-                  <button
-                    type="button"
-                    disabled={legs.length <= 1}
-                    onClick={() => onRemoveLeg(leg.id)}
-                    className="rounded p-0.5 text-ink2 hover:text-up disabled:opacity-30"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 text-xs [&_select]:h-8 [&_input]:h-8 max-sm:[&_select]:h-10 max-sm:[&_input]:h-10">
+        {legs.map((leg, idx) => (
+          <fieldset key={leg.id} className="grid min-w-0 grid-cols-4 gap-2 py-3 [&_input]:w-full [&_select]:w-full [&_input]:min-w-0 [&_label]:min-w-0">
+            <legend className="sr-only">第 {idx + 1} 条合约</legend>
+            <div className="font-mono-num col-span-full flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink2">
+              <span>{leg.occ_symbol || "手填合约"}</span>
+              <span className={leg.dte === 0 ? "text-gold" : ""}>{leg.expiration ? expiryText(leg.expiration, today) : "到期日待填"}</span>
+              <button
+                type="button"
+                aria-label={`删除第 ${idx + 1} 条合约`}
+                disabled={legs.length <= 1}
+                onClick={() => onRemoveLeg(leg.id)}
+                className="rounded-md p-2 text-ink2 hover:bg-subtle hover:text-statusDanger disabled:opacity-30"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+            {!leg.assumed && leg.reference && <div className="col-span-full -mt-1 text-[11px] text-ink2">{leg.reference.label}</div>}
+            <label>
+              <span className="mb-1 block text-ink2">方向{leg.assumed && <span className="ml-1 text-gold">假设</span>}</span>
+              <select
+                aria-label="买卖方向"
+                value={leg.side}
+                onChange={(e) =>
+                  onUpdateLeg(leg.id, { side: e.target.value === "SELL" ? "SELL" : "BUY" })
+                }
+                className={`rounded-lg bg-subtle px-1 py-0.5 font-bold outline-none ${
+                  leg.side === "BUY" ? "text-up" : "text-down"
+                }`}
+              >
+                <option value="BUY">买入</option>
+                <option value="SELL">卖出</option>
+              </select>
+            </label>
+            <label>
+              <span className="mb-1 block text-ink2">类型</span>
+              <select
+                aria-label="期权类型"
+                value={leg.option_type}
+                onChange={(e) =>
+                  onUpdateLeg(leg.id, {
+                    option_type: e.target.value === "put" ? "put" : "call",
+                  })
+                }
+                className="font-mono-num rounded-lg bg-subtle px-1 py-0.5 text-ink1 outline-none"
+              >
+                <option value="call">Call</option>
+                <option value="put">Put</option>
+              </select>
+            </label>
+            <label className="col-span-2">
+              <span className="mb-1 block text-ink2">到期日</span>
+              <input
+                aria-label="到期日"
+                type="date"
+                value={leg.expiration}
+                onChange={(e) =>
+                  onUpdateLeg(leg.id, { expiration: e.target.value })
+                }
+                className="font-mono-num rounded-lg bg-subtle px-1 py-0.5 text-ink1 outline-none focus-visible:ring-1 focus-visible:ring-optic"
+              />
+            </label>
+            <label>
+              <span className="mb-1 block text-ink2">行权价</span>
+              <LabNumber
+                aria-label="行权价" min="0.5" step="0.001"
+                value={leg.strike}
+                onValue={strike => onUpdateLeg(leg.id, { strike })}
+                className="font-mono-num rounded-lg bg-subtle px-1 py-0.5 text-right text-ink1 outline-none focus-visible:ring-1 focus-visible:ring-optic"
+              />
+            </label>
+            <label>
+              <span className="mb-1 block text-ink2">张数</span>
+              <LabNumber
+                aria-label="张数" min="1" max="10000" step="1" inputMode="numeric"
+                value={leg.contracts}
+                onValue={contracts => onUpdateLeg(leg.id, { contracts })}
+                className="font-mono-num rounded-lg bg-subtle px-1 py-0.5 text-right text-ink1 outline-none focus-visible:ring-1 focus-visible:ring-optic"
+              />
+            </label>
+            <label>
+              <span className="mb-1 block text-ink2">入场价 ($)</span>
+              <LabNumber
+                aria-label="入场价 ($)" min="0.01" step="0.01"
+                value={leg.entry_price}
+                onValue={entry_price => onUpdateLeg(leg.id, { entry_price })}
+                className="font-mono-num rounded-lg bg-subtle px-1 py-0.5 text-right text-gold outline-none focus-visible:ring-1 focus-visible:ring-optic"
+              />
+            </label>
+            <label>
+              <span className="mb-1 block text-ink2"><OptionTermTooltip term="IV" /> (%)</span>
+              <LabNumber
+                aria-label="IV (%)" min="1" max="500" step="0.01"
+                value={+(leg.iv * 100).toFixed(6)}
+                onValue={pct => onUpdateLeg(leg.id, { iv: pct / 100 })}
+                className="font-mono-num rounded-lg bg-subtle px-1 py-0.5 text-right text-optic outline-none focus-visible:ring-1 focus-visible:ring-optic"
+              />
+            </label>
+          </fieldset>
+        ))}
       </div>
     </div>
   );

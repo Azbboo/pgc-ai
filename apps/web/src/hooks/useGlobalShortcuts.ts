@@ -1,23 +1,28 @@
 "use client";
 
+import { composing } from "@/lib/composition";
 import { useEffect } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { WorkstationView } from "@/types/terminal";
 
 const CN_VIEW_KEYS: Record<string, WorkstationView> = {
   "1": "watch",
-  "2": "agent",
+  "2": "theme",
   "3": "screener",
-  "4": "theme",
-  "5": "echelon",
+  "4": "agent",
+  "5": "trade",
   "6": "review",
-  "7": "atlas",
+  "7": "echelon",
+  "8": "atlas",
+  "9": "replay",
 };
 
 const US_VIEW_KEYS: Record<string, WorkstationView> = {
   "1": "us_options",
   "2": "us_flow",
   "3": "us_lab",
+  "4": "us_stocks",
+  "5": "us_review",
 };
 
 /**
@@ -32,6 +37,7 @@ const US_VIEW_KEYS: Record<string, WorkstationView> = {
 export function useGlobalShortcuts() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || composing(e)) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toUpperCase() || "";
       const isEditable =
@@ -41,7 +47,11 @@ export function useGlobalShortcuts() {
         Boolean(target?.isContentEditable);
 
       const store = useTerminalStore.getState();
+      if (store.hideSymbols || store.planDraft || target?.closest('[role="menu"]')) return;
 
+      // A dialog owns its keyboard events, including Escape and form shortcuts.
+      if (target?.closest('[role="dialog"]') && !store.commandPaletteOpen) return;
+      if (store.activeView === "replay" && !store.guestAuthGate && !store.settingsModalOpen) return;
       // ⌘K / Ctrl+K works even from inside inputs
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -79,6 +89,10 @@ export function useGlobalShortcuts() {
           store.closeQuickView();
           return;
         }
+        if (store.pickMode) {
+          store.setPickMode(null);
+          return;
+        }
         if (store.focusMode) {
           store.setFocusMode(false);
           return;
@@ -112,6 +126,11 @@ export function useGlobalShortcuts() {
         return;
       }
 
+      if (e.key === "]" && store.activeView === "watch") {
+        e.preventDefault();
+        store.toggleRightPane();
+        return;
+      }
       if (e.key === "[") {
         e.preventDefault();
         store.toggleNavRail();
@@ -135,19 +154,36 @@ export function useGlobalShortcuts() {
         return;
       }
 
-      // Up/Down flips through US elite pool on us_options, or watchlist stocks on CN_A watch screen
-      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && store.activeView === "us_options") {
-        const list = store.usUniverse.filter((u) => u.enabled !== false);
-        if (list.length === 0) return;
+      // Traverse only the current search and asset filter, in the order shown.
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") &&
+          (store.activeView === "us_options" || store.activeView === "us_stocks")) {
+        const rows = Array.from(document.querySelectorAll<HTMLButtonElement>(
+          'main [data-preview-list="核心标的"] button[data-us-preview]'
+        )).filter(row => row.offsetWidth > 0 && !row.disabled);
+        if (!rows.length) return;
         e.preventDefault();
-        const curIdx = list.findIndex((x) => x.symbol === store.usSelectedSymbol);
-        const delta = e.key === "ArrowDown" ? 1 : -1;
-        const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length;
-        store.setUsSelectedSymbol(list[nextIdx].symbol);
+        const index = rows.findIndex(row => row.dataset.usPreview === store.usSelectedSymbol);
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        const row = rows[index < 0 ? 0 : (index + step + rows.length) % rows.length];
+        if (target?.closest("[data-us-preview]")) row.focus({ preventScroll: true });
+        row.click();
+        row.scrollIntoView({ block: "nearest" });
         return;
       }
 
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && store.activeView === "watch") {
+        const rows = Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-stock-symbol]"))
+          .filter((row) => row.offsetWidth > 0 && !row.disabled);
+        if (rows.length) {
+          e.preventDefault();
+          const current = rows.findIndex(row => row.dataset.stockSymbol === store.activeSymbol);
+          const step = e.key === "ArrowDown" ? 1 : -1;
+          const row = rows[current < 0 ? 0 : (current + step + rows.length) % rows.length];
+          if (target?.closest("[data-stock-symbol]")) row.focus({ preventScroll: true });
+          row.click();
+          row.scrollIntoView({ block: "nearest" });
+          return;
+        }
         const list = store.watchlistItems;
         if (list.length === 0) return;
         e.preventDefault();

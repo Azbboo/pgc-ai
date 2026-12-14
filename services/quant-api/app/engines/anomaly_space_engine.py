@@ -3,41 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
+from app.engines.cn_schedule import next_cn_trading_dates as next_cn_trading_dates
+from app.engines.cn_schedule import simulation_dates
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
 
 SafetyMode = Literal["EXACT", "SIMPLE"]
-
-# Standard CN A-share market closure dates (2025-2027) beyond Sat/Sun.
-_CN_MARKET_HOLIDAYS: set[str] = {
-    # 2025
-    "2025-01-01",
-    "2025-01-28", "2025-01-29", "2025-01-30", "2025-01-31",
-    "2025-02-01", "2025-02-02", "2025-02-03", "2025-02-04",
-    "2025-04-04", "2025-05-01", "2025-05-02", "2025-05-05",
-    "2025-06-02",
-    "2025-10-01", "2025-10-02", "2025-10-03", "2025-10-06", "2025-10-07", "2025-10-08",
-    # 2026
-    "2026-01-01", "2026-01-02",
-    "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19", "2026-02-20", "2026-02-23",
-    "2026-04-06",
-    "2026-05-01", "2026-05-04", "2026-05-05",
-    "2026-06-19",
-    "2026-09-25",
-    "2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07",
-    # 2027
-    "2027-01-01",
-    "2027-02-05", "2027-02-08", "2027-02-09", "2027-02-10", "2027-02-11",
-    "2027-04-05",
-    "2027-05-03", "2027-05-04", "2027-05-05",
-    "2027-06-09",
-    "2027-09-15",
-    "2027-10-01", "2027-10-04", "2027-10-05", "2027-10-06", "2027-10-07",
-}
-
 
 @dataclass(frozen=True)
 class BoardSpec:
@@ -102,25 +75,6 @@ def calc_limit_down(prev_close: float, limit_ratio: float) -> float:
     d_pc = Decimal(str(pc))
     d_mult = Decimal("1") - Decimal(str(limit_ratio))
     return max(0.01, float((d_pc * d_mult).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)))
-
-
-def next_cn_trading_dates(as_of_iso: str, count: int = 10) -> list[dict[str, Any]]:
-    """Return next `count` CN A-share trading dates after `as_of_iso` skipping weekends and holidays."""
-    try:
-        cur = date.fromisoformat(str(as_of_iso)[:10])
-    except ValueError:
-        cur = date.today()
-    out: list[dict[str, Any]] = []
-    guard = 0
-    while len(out) < count and guard < 120:
-        cur = cur + timedelta(days=1)
-        guard += 1
-        iso = cur.isoformat()
-        if cur.weekday() >= 5 or iso in _CN_MARKET_HOLIDAYS:
-            continue
-        idx = len(out) + 1
-        out.append({"day_idx": idx, "iso": iso, "mmdd": iso[5:], "label": f"T+{idx}"})
-    return out
 
 
 def _window_cap_price(
@@ -381,6 +335,7 @@ def compute_safety_space(
 ) -> dict[str, Any]:
     """Simulate future H-day severe anomaly safety space from historical daily closes."""
     spec = detect_board_spec(symbol, name)
+    horizon = max(1,min(10,horizon))
     clean_bars = [
         {
             "trade_date": str(b["trade_date"])[:10],
@@ -393,9 +348,9 @@ def compute_safety_space(
     clean_bars.sort(key=lambda x: x["trade_date"])
 
     if len(clean_bars) < 2:
-        as_of = clean_bars[-1]["trade_date"] if clean_bars else date.today().isoformat()
+        as_of = clean_bars[-1]["trade_date"] if clean_bars else ""
         last_close = round(clean_bars[-1]["close"], 2) if clean_bars else 0.0
-        future_dates = next_cn_trading_dates(as_of, horizon)
+        future_dates = simulation_dates(as_of, horizon)
         return {
             "symbol": symbol,
             "name": name or symbol,
@@ -470,7 +425,7 @@ def compute_safety_space(
     )
 
     as_of_iso = base_dates[-1]
-    future_dates = next_cn_trading_dates(as_of_iso, horizon)
+    future_dates = simulation_dates(as_of_iso, horizon)
     cells, cum_10d_pct, consec_limit = _run_horizon_path(
         spec=spec,
         base_closes=base_closes,
@@ -489,28 +444,11 @@ def compute_safety_space(
         else ("WATCH" if (t1["status"] == "PARTIAL" or room_pct <= 25.0 or ord_risk == "WATCH") else "SAFE")
     )
 
-    control_hint = ""
-    if not custom_overrides:
-        constrained = next((c["day_idx"] for c in cells[:3] if c["status"] in ("PARTIAL", "NO_ROOM")), None)
-        if constrained is not None:
-            test_cells, test_cum, test_consec = _run_horizon_path(
-                spec=spec,
-                base_closes=base_closes,
-                base_dates=base_dates,
-                base_idx_levels=idx_levels,
-                future_dates=future_dates,
-                mode=mode,
-                assumed_index_pct=assumed_index_pct,
-                custom_overrides={constrained: -3.0},
-            )
-            later_limits = sum(1 for c in test_cells[constrained:] if c["status"] == "LIMIT_UP")
-            base_later_limits = sum(1 for c in cells[constrained:] if c["status"] == "LIMIT_UP")
-            if later_limits > base_later_limits or test_cum > cum_10d_pct + 2.0 or test_consec > consec_limit:
-                control_hint = (
-                    f"若 T+{constrained} 主动回踩 -3.0% 控异动，后续可多释放 {max(0, later_limits - base_later_limits)} 个涨停"
-                    f"（十日总空间 {test_cum:+.2f}%）"
-                )
-
+    control_hint = (
+        "前三日内存在接近设定阈值的情景，可调整假设比较路径。"
+        if any(c["status"] in ("PARTIAL","NO_ROOM","TRIGGERED") for c in cells[:3])
+        else ""
+    )
     return {
         "symbol": symbol,
         "name": name or symbol,

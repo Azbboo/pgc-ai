@@ -1,6 +1,6 @@
 "use client";
 
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { useRouter } from "next/navigation";
 import { ArrowRight, BellRing, BookmarkCheck, ShieldCheck, UserPlus, X } from "lucide-react";
 import { buildLoginUrl } from "@/lib/authRedirect";

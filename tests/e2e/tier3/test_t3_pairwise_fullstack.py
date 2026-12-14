@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from typing import Any, Self
 
 import pytest
+
 from helpers.auth_helpers import register_trader
 from helpers.contract_helpers import assert_no_nan_inf, validate_occ_symbol
 from helpers.server_harness import (
@@ -109,8 +110,9 @@ def _open_pubsub_ws_scope(e2e_api_client: Any) -> Any:
         if live_api:
             from app.infra.redis_client import get_redis_runtime
             from app.main import create_app
-            from conftest import _clear_app_caches
             from fastapi.testclient import TestClient
+
+            from conftest import _clear_app_caches
 
             _clear_app_caches()
             app = create_app()
@@ -275,7 +277,7 @@ def test_t3_15_flow_detector_api_filtering_and_radar_ui(e2e_api_client: Any) -> 
 @pytest.mark.tier3
 @pytest.mark.feature("F-U2-04")
 @pytest.mark.feature("F-U4-02")
-def test_t3_16_occ_chain_contract_to_ledger_mtm_and_portfolio_greeks(e2e_api_client: Any) -> None:
+def test_t3_16_occ_chain_contract_to_ledger_mtm_and_portfolio_greeks(e2e_api_client: Any, monkeypatch) -> None:
     """T3-16: Recording an OCC leg from /options/NVDA/chain computes live MTM PnL and portfolio_greeks."""
     exps_raw = e2e_api_client.get("/api/v1/us/options/NVDA/expirations").json()
     exps = exps_raw if isinstance(exps_raw, list) else exps_raw.get("expirations", exps_raw.get("items", []))
@@ -286,6 +288,11 @@ def test_t3_16_occ_chain_contract_to_ledger_mtm_and_portfolio_greeks(e2e_api_cli
     leg = contracts[0]
     assert validate_occ_symbol(leg["occ_symbol"])
 
+    from app.domains.us_options import marks, positions_service
+
+    from helpers.trading_day import AT, DecisionClock
+
+    monkeypatch.setattr(positions_service, "datetime", DecisionClock)
     trader = register_trader(e2e_api_client)
     entry_px = max(0.5, float(leg.get("mid") or leg.get("last") or 2.0) - 0.5)
     create_pos = e2e_api_client.post(
@@ -305,6 +312,31 @@ def test_t3_16_occ_chain_contract_to_ledger_mtm_and_portfolio_greeks(e2e_api_cli
     assert_no_nan_inf(ledger, "t3_16_positions_ledger")
     assert "portfolio_greeks" in ledger
     pg = ledger["portfolio_greeks"]
+    assert pg["open_count"] == 1
+    if chain.get("source_mode") == "historical":
+        assert pg["marked_count"] == 0
+        assert pg["total_unrealized_pnl"] is None and not pg["complete"]
+        assert ledger["positions"][0]["mark_reason"] in {"历史快照", "报价早于开仓"}
+    if not os.environ.get("PGC_E2E_API_URL", "").strip():
+        # Supply an actual post-entry observation in the isolated process only.
+        def fresh(book, symbol, expiry):
+            assert (symbol, expiry) == ("NVDA", exp)
+            book.now = AT
+            after = {**leg, "quoted_at": AT.isoformat(), "mid": entry_px + 0.5,
+                     "is_delayed": False, "delay_minutes": 0}
+            return dict(
+                underlying=symbol, expiration=expiry, as_of=AT.isoformat(),
+                source_mode="advanced_live", trade_date=AT.date().isoformat(),
+                is_delayed=False, delay_minutes=0,
+                lookup={leg["occ_symbol"].removeprefix("O:"): after}
+            )
+
+        monkeypatch.setattr(marks.QuoteBook, "_fetch", fresh)
+        ledger = e2e_api_client.get("/api/v1/us/positions", headers=trader["headers"]).json()
+        pg = ledger["portfolio_greeks"]
+        assert pg["marked_count"] == 1 and pg["complete"]
+        assert pg["total_unrealized_pnl"] == pytest.approx(100)
+        assert ledger["positions"][0]["unrealized_pnl"] == pytest.approx(100)
     for key in ("net_delta", "net_gamma", "net_theta", "net_vega", "total_unrealized_pnl"):
         assert key in pg and isinstance(pg[key], (int, float))
     assert len(ledger["positions"]) >= 1

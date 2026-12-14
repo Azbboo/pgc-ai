@@ -358,7 +358,7 @@ def simulate_dual_track_metrics(
             sh_eq *= max(0.5, min(1.5, 1.0 + sh_chg / 100.0))
             cy_eq *= max(0.5, min(1.5, 1.0 + cy_chg / 100.0))
 
-            pos_cap = EMOTION_CAP_MAP.get(stage_key, 40)
+            pos_cap = EMOTION_CAP_MAP.get(stage_key, 0)
             day_signal_avg = 0.0
             new_disc: dict[str, float] | None = None
             new_raw: dict[str, float] | None = None
@@ -413,7 +413,7 @@ def simulate_dual_track_metrics(
                     "trade_date": td,
                     "mmdd": td[5:],
                     "stage_key": stage_key,
-                    "stage_label": EMOTION_LABEL_MAP.get(stage_key, "启动"),
+                    "stage_label": EMOTION_LABEL_MAP.get(stage_key, "待补"),
                     "temp": temp,
                     "pos_cap_pct": pos_cap,
                     "picks_count": len(day_picks),
@@ -469,7 +469,7 @@ def simulate_dual_track_metrics(
             day_signal_avg = 0.0
             day_disc_ret = 0.0
             day_raw_ret = 0.0
-            pos_cap = EMOTION_CAP_MAP.get(stage_key, 40)
+            pos_cap = EMOTION_CAP_MAP.get(stage_key, 0)
 
             if day_picks:
                 sa_picks = [x for x in day_picks if x.get("grade") in ("S", "A")][:max_daily_picks]
@@ -499,7 +499,7 @@ def simulate_dual_track_metrics(
                     "trade_date": td,
                     "mmdd": td[5:],
                     "stage_key": stage_key,
-                    "stage_label": EMOTION_LABEL_MAP.get(stage_key, "启动"),
+                    "stage_label": EMOTION_LABEL_MAP.get(stage_key, "待补"),
                     "temp": temp,
                     "pos_cap_pct": pos_cap,
                     "picks_count": len(day_picks),
@@ -613,7 +613,7 @@ def backtest_strategy_params(
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run full historical scan + T+1/T+3/T+5 verification + dual-track metrics for any strategy params."""
     all_rows: list[dict[str, Any]] = []
-    for td in bundle.dates:
+    for td in bundle.evaluation_dates:
         picks = evaluate_strategy_on_date(bundle, strategy_id, params, td, limit=per_day_limit)
         for p in picks:
             out = compute_pick_outcome(bundle, p["symbol"], td, safe_float(p["price"]), strategy_id=strategy_id)

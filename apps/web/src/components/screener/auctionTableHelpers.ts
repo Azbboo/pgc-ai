@@ -23,7 +23,7 @@ export const SECTOR_SORT_OPTIONS: Array<{ key: AuctionSectorSortKey; label: stri
   { key: "strength", label: "强度" },
   { key: "avg_chg", label: "涨幅" },
   { key: "auc_net", label: "净额" },
-  { key: "after_auc_premium", label: "溢价" },
+  { key: "after_auc_premium", label: "涨幅差" },
 ];
 
 export const STRATEGY_PILLS: Array<{ key: AuctionStrategyFilter; label: string }> = [
@@ -168,9 +168,14 @@ export function sortAuctionCandidates(
     if (sortKey === "auc_pct_chg") return c.auc_pct_chg ?? -999;
     if (sortKey === "auc_amt_yi") return c.auc_amt_yi ?? 0;
     if (sortKey === "auc_to_pre_vol_pct") return c.auc_to_pre_vol_pct ?? 0;
-    return (c.dual_ai_prob || c.hunter_score || 0) + (c.is_sector_supplement ? -100 : 0);
+    return (c.dual_ai_prob ?? c.hunter_score ?? 0) + (c.is_sector_supplement ? -100 : 0);
   };
   return [...candidates].sort((a, b) => {
+    if (sortKey!=="score") {
+      const missing=(row:AuctionCandidateItem)=>!Number.isFinite(row[sortKey]) ||
+        ((sortKey==="auc_amt_yi" || sortKey==="auc_to_pre_vol_pct") && (row[sortKey]??0)<=0);
+      if(missing(a)!==missing(b)) return missing(a)?1:-1;
+    }
     const diff = valOf(a) - valOf(b);
     return sortAsc ? diff : -diff;
   });

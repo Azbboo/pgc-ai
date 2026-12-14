@@ -1,24 +1,31 @@
-import type { Metadata } from "next";
-import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { WorkspaceInstall } from "@/components/layout/WorkspaceInstall";
+import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import "./tokens.css";
 import "./globals.css";
+import "./workspace.css";
 
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
+const plusJakarta = localFont({
+  src: "../../node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2",
+  weight: "200 800",
   variable: "--font-sans",
   display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
+const jetbrainsMono = localFont({
+  src: "../../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
+  weight: "100 800",
   variable: "--font-mono",
   display: "swap",
 });
 
+export const viewport:Viewport={width:"device-width",initialScale:1,viewportFit:"cover",themeColor:"#111722"};
 export const metadata: Metadata = {
-  title: "PGC-AI · 强者恒强全景看盘、复盘与推演终端",
-  description: "机构级 A 股主线情绪周期、板块题材异动雷达、回踩四维核验与五格条件单跟踪终端",
+  icons:{apple:"/workspace-icon/180",icon:"/workspace-icon/192"},
+  appleWebApp:{capable:true,title:"PGC-AI",statusBarStyle:"default"},
+  title: "PGC-AI · 私人投研工作台",
+  description: "看盘、市场主线、个股研究、交易计划与个人复盘",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -33,7 +40,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <body className="min-h-screen bg-app text-ink1 antialiased selection:bg-optic/25">
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider><WorkspaceInstall/>{children}</QueryProvider>
       </body>
     </html>
   );

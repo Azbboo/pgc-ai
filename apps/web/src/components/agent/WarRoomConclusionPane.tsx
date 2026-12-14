@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { DismissPick } from "./DismissPick";
+import { PickObservations, PickSources } from "./PickObservations";
+import { ResearchStart } from "./ResearchStart";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -20,7 +23,7 @@ import type {
   AgentPickItem,
   StockAgentVerdictPayload,
 } from "@/types/tradingAgent";
-import { gradeCls, gradeTitle, shortCode } from "./warRoomFormat";
+import { gradeCls, gradeTitle, shortCode, formatIntelText } from "./warRoomFormat";
 
 interface WarRoomConclusionPaneProps {
   selectedPick: AgentPickItem | null;
@@ -39,6 +42,7 @@ interface WarRoomConclusionPaneProps {
   onInspectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onJumpWatchChart: (symbol: string) => void;
   onAskFocusedStock: (symbol: string, name: string) => void;
+  onAskPrompt: (prompt:string, symbol:string) => void;
 }
 
 export function WarRoomConclusionPane({
@@ -46,7 +50,6 @@ export function WarRoomConclusionPane({
   selectedCatalyst,
   stockVerdict,
   focusedSymbol,
-  focusedName,
   actingKey,
   picksQueue,
   onPickAction,
@@ -55,120 +58,36 @@ export function WarRoomConclusionPane({
   onInspectStock,
   onJumpWatchChart,
   onAskFocusedStock,
+  onAskPrompt,
 }: WarRoomConclusionPaneProps) {
   const effectivePick = selectedPick ?? stockVerdict?.pick ?? null;
-  const effectiveCatalyst = selectedCatalyst ?? stockVerdict?.catalyst ?? null;
+  const effectiveCatalyst = selectedCatalyst?.catalyst_id === effectivePick?.catalyst_id
+    ? selectedCatalyst
+    : stockVerdict?.catalyst ?? null;
   const displaySymbol = effectivePick?.symbol || focusedSymbol || "";
-  const displayName = effectivePick?.name || focusedName || shortCode(displaySymbol);
 
-  if (!effectivePick && !displaySymbol) {
-    return (
-      <section className="flex min-h-0 flex-col bg-canvas lg:col-span-7">
-        <div className="flex flex-1 items-center justify-center p-6">
-          <div className="max-w-md rounded-2xl border border-hairline bg-panel p-6 text-center">
-            <div className="text-sm font-bold text-ink1">选择一只标的查看完整决策卡</div>
-            <p className="mt-2 text-xs leading-relaxed text-ink2">
-              点选左侧「今日精选」标的后，这里会展示止损与低吸区间标尺、均线筹码锚点，以及多空双方的共振与避坑对照。
-            </p>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  if (!effectivePick) {
-    return (
-      <section className="flex min-h-0 flex-col bg-canvas lg:col-span-7">
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <div className="space-y-4 rounded-2xl border border-hairline bg-panel p-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onInspectStock(displaySymbol, picksQueue)}
-                  title="点击查看K线、筹码与多空情报详情"
-                  className="text-base font-bold text-ink1 hover:text-optic hover:underline"
-                >
-                  {displayName}
-                </button>
-                <span className="font-mono-num text-xs text-ink2">{shortCode(displaySymbol)}</span>
-              </div>
-              <span className="rounded-md border border-hairline bg-subtle px-2 py-0.5 text-[11px] text-ink2">
-                暂未入选今日精选池
-              </span>
-            </div>
-            <p className="text-xs leading-relaxed text-ink2">
-              该股暂未命中今日自动精选筛选条件，你可以一键唤起交易参谋现场核验量价、龙虎榜与拥挤度，或直接加入作战池与自选盯盘。
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onAskFocusedStock(displaySymbol, displayName)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-optic px-3 py-1.5 text-xs font-bold text-slate-950 hover:opacity-90"
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                问参谋实时诊股
-              </button>
-              <button
-                type="button"
-                onClick={() => onDirectAddPool(displaySymbol)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic hover:bg-optic hover:text-slate-950"
-              >
-                <FolderPlus className="h-3.5 w-3.5" />
-                加入作战池
-              </button>
-              <button
-                type="button"
-                onClick={() => onDirectAddWatchlist(displaySymbol)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold hover:text-slate-950"
-              >
-                <Star className="h-3.5 w-3.5" />
-                加精选自选
-              </button>
-              <button
-                type="button"
-                onClick={() => onInspectStock(displaySymbol, picksQueue)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic hover:bg-optic hover:text-slate-950"
-              >
-                <LineChart className="h-3.5 w-3.5" />
-                个股详情
-              </button>
-              <FollowToggleButton
-                targetType="STOCK"
-                targetKey={displaySymbol}
-                targetName={displayName}
-                size="sm"
-              />
-              <button
-                type="button"
-                onClick={() => onJumpWatchChart(displaySymbol)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 hover:border-optic"
-              >
-                <ExternalLink className="h-3.5 w-3.5 text-optic" />
-                全屏盯盘
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-    );
-  }
+  if (!effectivePick) return displaySymbol
+    ? <ResearchStart key={displaySymbol} selected={displaySymbol} onWatch={onJumpWatchChart}
+        onAdd={onDirectAddWatchlist} onPlan={onDirectAddPool} onAsk={onAskPrompt}/>
+    : <section className="pgc-surface grid place-items-center p-6 text-xs text-ink2 lg:col-span-7">从列表选择一只股票，查看研判依据。</section>;
 
   const price = safeNum(effectivePick.quant_facts.price, 0);
-  const pctChg = safeNum(effectivePick.quant_facts.pct_chg, 0);
+  const complete = effectivePick.stop_price > 0 && effectivePick.stop_price < effectivePick.strike_low &&
+    effectivePick.strike_high >= effectivePick.strike_low && effectivePick.target_price > effectivePick.strike_high;
+  const pctChg = safeNum(effectivePick.quant_facts.pct_chg, NaN);
   const ma5 = safeNum(effectivePick.quant_facts.ma5, 0);
   const ma10 = safeNum(effectivePick.quant_facts.ma10, 0);
   const peakChip = safeNum(effectivePick.quant_facts.peak_chip, 0);
-  const secZt = safeNum(effectivePick.quant_facts.sec_zt, 0);
-  const crowdScore = safeNum(effectivePick.quant_facts.crowd_score, 0);
-  const anomalyRoom = safeNum(effectivePick.quant_facts.anomaly_room_pct, 100);
+  const secZt = safeNum(effectivePick.quant_facts.sec_zt, NaN);
+  const crowdScore = safeNum(effectivePick.quant_facts.crowd_score, NaN);
+  const anomalyRoom = safeNum(effectivePick.quant_facts.anomaly_room_pct, NaN);
 
   return (
-    <section className="flex min-h-0 flex-col bg-canvas lg:col-span-7">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+    <section className="flex min-h-0 flex-col min-w-0 lg:col-span-7">
+      <div className="min-h-0 flex-1 space-y-2 rounded-2xl lg:overflow-y-auto">
         {/* 1. Hero Header + Conclusion + Action Bar */}
-        <div className="rounded-2xl border border-hairline bg-panel p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="rounded-2xl bg-panel p-4">
+          <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span
@@ -196,30 +115,26 @@ export function WarRoomConclusionPane({
                 <span className="rounded bg-subtle px-2 py-0.5 text-[11px] text-ink2">
                   {effectivePick.industry || "A股"}
                 </span>
-                <span
-                  className={`rounded px-2 py-0.5 text-[10.5px] font-medium ${
-                    stockVerdict?.engine_mode?.includes("大模型")
-                      ? "bg-optic/15 text-optic"
-                      : "bg-subtle text-ink2"
-                  }`}
-                >
-                  {stockVerdict?.engine_mode?.includes("大模型") ? "大模型研判" : "量化规则视图"}
-                </span>
+                <time className="font-mono-num text-xs text-ink2">{effectivePick.trade_date} 入选</time>
+                {stockVerdict?.engine_mode && <span className="text-[11px] text-ink2">
+                  {stockVerdict.engine_mode.includes("大模型") ? "大模型研判" :
+                    stockVerdict.engine_mode.includes("量化") ? "量化规则视图" : "来源待核对"}
+                </span>}
               </div>
-              <p className="text-xs leading-relaxed text-ink1">{effectivePick.conviction_summary}</p>
             </div>
 
             <div className="font-mono-num shrink-0 text-right">
               {price > 0 && <div className="text-lg font-bold text-ink1">{fmtPrice(price)}</div>}
               <div
-                className={`text-xs font-bold ${pctChg >= 0 ? "text-up" : "text-down"}`}
+                className={`text-xs font-bold ${pctChg > 0 ? "text-up" : pctChg < 0 ? "text-down" : "text-ink2"}`}
               >
                 {fmtPct(pctChg)}
               </div>
             </div>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline/70 pt-3">
+          <p className="mt-3 text-[13px] leading-relaxed text-ink2">{formatIntelText(effectivePick.conviction_summary)}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2 pt-3">
             <button
               type="button"
               disabled={actingKey === `${effectivePick.pick_id}:ADD_RESEARCH_POOL`}
@@ -227,7 +142,7 @@ export function WarRoomConclusionPane({
               className="inline-flex items-center gap-1.5 rounded-lg bg-optic px-3 py-1.5 text-xs font-bold text-slate-950 transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <FolderPlus className="h-3.5 w-3.5" />
-              加入明日作战池
+              加入作战池观察
             </button>
             <button
               type="button"
@@ -236,7 +151,7 @@ export function WarRoomConclusionPane({
               className="inline-flex items-center gap-1.5 rounded-lg border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold transition-colors hover:bg-gold hover:text-slate-950 disabled:opacity-50"
             >
               <Star className="h-3.5 w-3.5" />
-              加精选自选
+              加自选
             </button>
             <button
               type="button"
@@ -266,48 +181,21 @@ export function WarRoomConclusionPane({
               className="inline-flex items-center gap-1.5 rounded-lg border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic transition-colors hover:bg-optic hover:text-slate-950"
             >
               <MessageSquare className="h-3.5 w-3.5" />
-              问参谋深挖
+              追问参谋
             </button>
+            <DismissPick key={effectivePick.pick_id}
+              busy={actingKey===effectivePick.pick_id+":DISMISS"} dismiss={()=>onPickAction(effectivePick,"DISMISS")}/>
           </div>
         </div>
 
         {/* 2. Price Ruler + Compact Metric Strip + Context Links */}
-        <div className="space-y-3 rounded-2xl border border-hairline bg-panel p-4">
-          {price > 0 ? (
-            <PriceRulerBar
-              price={price}
-              stopPrice={effectivePick.stop_price}
-              strikeLow={effectivePick.strike_low}
-              strikeHigh={effectivePick.strike_high}
-              targetPrice={effectivePick.target_price}
-              ma5={ma5}
-              ma10={ma10}
-              peakChip={peakChip}
-              symbol={effectivePick.symbol}
-              name={effectivePick.name}
-            />
-          ) : (
-            <div className="font-mono-num grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-lg border border-gold/30 bg-gold/8 px-3 py-2">
-                <div className="text-[10.5px] text-ink2">低吸甜区</div>
-                <div className="mt-0.5 text-xs font-bold text-gold">
-                  {fmtPrice(effectivePick.strike_low)} ~ {fmtPrice(effectivePick.strike_high)}
-                </div>
-              </div>
-              <div className="rounded-lg border border-down/30 bg-down/8 px-3 py-2">
-                <div className="text-[10.5px] text-ink2">纪律止损</div>
-                <div className="mt-0.5 text-xs font-bold text-down">
-                  {fmtPrice(effectivePick.stop_price)}
-                </div>
-              </div>
-              <div className="rounded-lg border border-up/30 bg-up/8 px-3 py-2">
-                <div className="text-[10.5px] text-ink2">波段目标</div>
-                <div className="mt-0.5 text-xs font-bold text-up">
-                  {fmtPrice(effectivePick.target_price)}
-                </div>
-              </div>
-            </div>
-          )}
+        <div className="space-y-3 rounded-2xl bg-panel p-4">
+          <PickObservations key={effectivePick.pick_id} pick={effectivePick} verdict={stockVerdict}/>
+          {complete && price>0 ? <PriceRulerBar priceLabel="入选价"
+            price={price} stopPrice={effectivePick.stop_price} strikeLow={effectivePick.strike_low}
+            strikeHigh={effectivePick.strike_high} targetPrice={effectivePick.target_price}
+            ma5={ma5} ma10={ma10} peakChip={peakChip} symbol={effectivePick.symbol} name={effectivePick.name}
+          /> : <p className="text-xs text-ink2">价位依据不完整，暂不显示区间。</p>}
 
           <div className="font-mono-num grid grid-cols-3 gap-2 text-xs sm:grid-cols-6">
             <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
@@ -326,7 +214,7 @@ export function WarRoomConclusionPane({
             </div>
             <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
               <div className="text-[10px] text-ink2">板块涨停</div>
-              <div className="mt-0.5 font-semibold text-up">{secZt} 家</div>
+              <div className="mt-0.5 font-semibold text-up">{Number.isFinite(secZt) ? secZt + " 家" : "—"}</div>
             </div>
             <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
               <div className="text-[10px] text-ink2">拥挤度</div>
@@ -335,7 +223,7 @@ export function WarRoomConclusionPane({
                   crowdScore >= 75 ? "text-purpleWarn" : "text-ink1"
                 }`}
               >
-                {crowdScore} 分
+                {Number.isFinite(crowdScore) ? crowdScore + " 分" : "—"}
               </div>
             </div>
             <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
@@ -345,13 +233,13 @@ export function WarRoomConclusionPane({
                   anomalyRoom <= 20 ? "text-purpleWarn" : "text-ink1"
                 }`}
               >
-                {anomalyRoom}%
+                {Number.isFinite(anomalyRoom) ? anomalyRoom + "%" : "—"}
               </div>
             </div>
           </div>
 
           {(effectiveCatalyst || effectivePick.atlas_track_key) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/70 pt-2.5 text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 text-[11px]">
               <div className="min-w-0 truncate text-ink2">
                 {effectiveCatalyst ? (
                   <>
@@ -389,46 +277,47 @@ export function WarRoomConclusionPane({
 
         {/* 3. Side-by-Side Bullish vs Risk Counterpoints */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="rounded-2xl border border-hairline bg-panel p-4">
+          <div className="rounded-2xl bg-panel p-4">
             <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-up">
               <CheckCircle2 className="h-4 w-4" />
-              看好理由（多头共振）
+              看好理由
             </div>
             {effectivePick.bull_points.length === 0 ? (
-              <p className="text-xs text-ink2">暂无额外多头细项，可点击上方「问参谋深挖」补充推演。</p>
+              <p className="text-xs text-ink2">还没有独立的支持证据，可向参谋追问。</p>
             ) : (
               <ul className="space-y-2.5 text-xs">
                 {effectivePick.bull_points.map((bp, idx) => (
-                  <li key={idx} className="border-l-2 border-up/50 pl-2.5">
+                  <li key={idx} className="space-y-1">
                     <div className="font-semibold text-ink1">{bp.label}</div>
-                    <div className="mt-0.5 text-[11.5px] leading-relaxed text-ink2">{bp.detail}</div>
+                    <div className="mt-0.5 text-[11.5px] leading-relaxed text-ink2">{formatIntelText(bp.detail)}</div>
                   </li>
                 ))}
               </ul>
             )}
           </div>
 
-          <div className="rounded-2xl border border-purpleWarn/35 bg-purpleWarn/5 p-4">
+          <div className="rounded-2xl bg-purpleWarn/10 p-4">
             <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-purpleWarn">
               <AlertTriangle className="h-4 w-4" />
-              避坑提醒（反方风险）
+              风险提示
             </div>
             {effectivePick.risk_counterpoints.length === 0 ? (
               <p className="text-xs leading-relaxed text-ink2">
-                暂未触发明显风险警示项，仍需严格执行上方纪律止损位。
+                这次研判没有单列风险，请继续核对失效条件。
               </p>
             ) : (
               <ul className="space-y-2 text-xs leading-relaxed text-ink1">
                 {effectivePick.risk_counterpoints.map((rp, i) => (
                   <li key={i} className="flex items-start gap-2">
                     <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-purpleWarn" />
-                    <span>{rp}</span>
+                    <span>{formatIntelText(rp)}</span>
                   </li>
                 ))}
               </ul>
             )}
           </div>
         </div>
+        <PickSources verdict={stockVerdict}/>
       </div>
     </section>
   );

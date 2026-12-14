@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useAuthStore } from "@/stores/useAuthStore";
 import { api } from "@/lib/api";
 import type { KlinePeriod, KlineRange } from "@/types/core";
 
@@ -10,25 +11,27 @@ export const marketQueryKeys = {
     ["market", "kline", symbol.toUpperCase(), period, range] as const,
   klineMarkers: (symbol: string, range: KlineRange) =>
     ["market", "kline-markers", symbol.toUpperCase(), range] as const,
-  userBundle: (tokenKey: string) => ["user", "session-bundle", tokenKey] as const,
+  userBundle: (owner: string) => ["user", "session-bundle", owner] as const,
   themeBoard: (tradeDate: string) => ["theme", "radar-board", tradeDate] as const,
   echelon: (tradeDate: string) => ["echelon", "board-ladder", tradeDate] as const,
   dailyReview: (tradeDate: string, tokenKey: string) =>
     ["review", "daily-summary", tradeDate, tokenKey] as const,
 };
 
-export function useRollingDaysQuery(days = 120) {
+export function useRollingDaysQuery(days = 120, enabled = true) {
   return useQuery({
-    queryKey: marketQueryKeys.rollingDays(days),
+    enabled, queryKey: marketQueryKeys.rollingDays(days),
     queryFn: () => api.rolling20d(days),
     staleTime: 60_000,
   });
 }
 
-export function useUserSessionBundleQuery(accessToken: string | null) {
+export function useUserSessionBundleQuery(accessToken: string | null, enabled = true) {
+  const owner = useAuthStore(s => enabled ? s.authUser?.user_id : undefined);
   return useQuery({
-    queryKey: marketQueryKeys.userBundle(accessToken ? accessToken.slice(-12) : "guest"),
-    enabled: Boolean(accessToken),
+    queryKey: marketQueryKeys.userBundle(owner ?? "guest"),
+    enabled: Boolean(accessToken && owner),
+    gcTime: 0,
     staleTime: 30_000,
     queryFn: async () => {
       if (!accessToken) {
@@ -41,6 +44,8 @@ export function useUserSessionBundleQuery(accessToken: string | null) {
         api.getMonitorRules(accessToken),
         api.getResearchPool(accessToken),
       ]);
+      if (owner !== meRes.user.user_id || owner !== riskBook.user_id ||
+          useAuthStore.getState().accessToken !== accessToken) throw new Error("账户已切换");
       return { meRes, riskBook, watchlist, rules, pool };
     },
   });

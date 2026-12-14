@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Crown, KeyRound, LogOut, MonitorSmartphone, RefreshCw, ShieldBan, SlidersHorizontal, X } from "lucide-react";
 import {
   CATEGORY_LABELS,
@@ -41,6 +41,7 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
   const [editEmail, setEditEmail] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editRole, setEditRole] = useState<"trader" | "admin">("trader");
+  const [isTest, setTest] = useState(false);
   const [editNote, setEditNote] = useState("");
 
   const loadDetail = useCallback(async () => {
@@ -53,6 +54,7 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
       setEditEmail(res.email || "");
       setEditPhone(res.phone || "");
       setEditRole(res.role === "admin" ? "admin" : "trader");
+      setTest(Boolean(res.is_test));
       setEditNote(res.admin_note || "");
     } catch (err) {
       pushToast({
@@ -90,6 +92,7 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
         phone: editPhone.trim() || null,
         role: isSelf ? "admin" : editRole,
         admin_note: editNote,
+        is_test: isTest === Boolean(detail.is_test) ? undefined : isTest,
       });
       pushToast({ title: `已更新 ${detail.username} 资料`, tone: "success" });
       await loadDetail();
@@ -276,6 +279,12 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
                         />
                       </label>
                     </div>
+                    <label className="flex items-start gap-2 rounded-xl bg-subtle px-3 py-2 text-[12px] text-ink1">
+                      <input type="checkbox" className="mt-0.5" checked={isTest} onChange={e=>setTest(e.target.checked)} />
+                      <span>测试账号<span className="mt-1 block text-[11px] text-ink2">
+                        从各周研究流程和留存统计中排除，仍记录实际用量。
+                      </span></span>
+                    </label>
                     <label className="block space-y-1">
                       <span className="text-[11px] text-ink2">管理员备注</span>
                       <input

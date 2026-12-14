@@ -10,18 +10,19 @@ Coordinates:
 
 from __future__ import annotations
 
-import json
 import time
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from app.config import Settings
 from app.domains.admin.settings_store import KEY_AGENT_POLICY, get_setting, set_setting
 from app.domains.copilot.metering import record_background_llm_usage
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
-from app.domains.market.radar_service import get_market_auction_map
+from app.domains.market.sessions import prior_session
 from app.domains.sector.radar_service import get_dual_engine_sector_board
+from app.domains.trading_agent import slot_effects
+from app.domains.trading_agent.brief_records import _persist_daily_brief, _persist_scheduled_run
 from app.domains.trading_agent.collector_service import collect_multilayer_intel
 from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
 from app.domains.trading_agent.ledger_memory_service import (
@@ -30,6 +31,7 @@ from app.domains.trading_agent.ledger_memory_service import (
     record_decision_ledger_entry,
     settle_pending_ledger_entries,
 )
+from app.domains.trading_agent.opening import evaluate_auction_verdicts as evaluate_auction_verdicts
 from app.domains.trading_agent.sync_service import sync_active_users_after_postmarket
 from app.infra.redis_client import get_redis_runtime
 from app.infra.redis_keys import INTRADAY_EVENTS_CHANNEL, agent_job_lock_key, agent_sentinel_debounce_key
@@ -106,262 +108,6 @@ def _build_dual_engine_sector_spotlight(db: DuckDBClient, td_iso: str) -> dict[s
         return {"focus_top5": [], "crowded": [], "top_industries": []}
 
 
-def _persist_daily_brief(
-    db: DuckDBClient,
-    *,
-    trade_date: str,
-    slot_kind: str,
-    run_id: str,
-    market_gate: dict[str, Any],
-    engine_mode: str,
-    title: str,
-    summary_md: str,
-    structured: dict[str, Any],
-    owner_user_id: str = "",
-    market: str = "CN_A",
-) -> str:
-    now = datetime.now(UTC).replace(tzinfo=None)
-    try:
-        td_obj = date.fromisoformat(str(trade_date)[:10])
-    except ValueError:
-        td_obj = now.date()
-
-    existing = db.fetchone_dict(
-        """
-        SELECT brief_id FROM agent_daily_briefs
-        WHERE market = ? AND trade_date = ? AND slot_kind = ? AND owner_user_id = ?
-        LIMIT 1
-        """,
-        [market, td_obj, slot_kind, owner_user_id],
-    )
-    bid = str(existing["brief_id"]) if existing else f"brf_{uuid.uuid4().hex[:12]}"
-    db.execute(
-        """
-        INSERT OR REPLACE INTO agent_daily_briefs (
-            brief_id, market, trade_date, slot_kind, owner_user_id, run_id,
-            emotion_stage, index_regime, arbitration_rule_id, position_cap_pct,
-            engine_mode, title, summary_md, structured_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        [
-            bid,
-            market,
-            td_obj,
-            slot_kind,
-            owner_user_id,
-            run_id,
-            str(market_gate.get("emotion_stage") or ""),
-            str(market_gate.get("index_regime") or ""),
-            str(market_gate.get("arbitration_rule_id") or ""),
-            int(market_gate.get("position_cap_pct") or 30),
-            engine_mode[:32],
-            title[:160],
-            summary_md,
-            json.dumps(structured, ensure_ascii=False),
-            now,
-        ],
-    )
-    return bid
-
-
-def _persist_scheduled_run(
-    db: DuckDBClient,
-    *,
-    run_id: str,
-    trade_date: str,
-    run_kind: str,
-    style_mode: str,
-    engine_mode: str,
-    model_tier: str,
-    brief_title: str,
-    brief_summary: str,
-    market_gate: dict[str, Any],
-    steps: list[dict[str, Any]],
-    source_stats: dict[str, Any],
-    latency_ms: int,
-) -> None:
-    now = datetime.now(UTC).replace(tzinfo=None)
-    try:
-        td_obj = date.fromisoformat(str(trade_date)[:10])
-    except ValueError:
-        td_obj = now.date()
-    db.execute(
-        """
-        INSERT OR REPLACE INTO agent_runs (
-            run_id, session_id, owner_user_id, market, trade_date, run_kind, style_mode,
-            symbol, query_text, status, engine_mode, model_tier, brief_title, brief_summary,
-            gate_snapshot_json, steps_json, tool_trace_json, personas_debate_json,
-            source_stats_json, latency_ms, started_at, finished_at
-        ) VALUES (?, '', '', 'CN_A', ?, ?, ?, '', '', 'COMPLETED', ?, ?, ?, ?, ?, ?, '[]', '[]', ?, ?, ?, ?)
-        """,
-        [
-            run_id,
-            td_obj,
-            run_kind,
-            style_mode,
-            engine_mode[:32],
-            model_tier[:16],
-            brief_title[:160],
-            brief_summary[:1950],
-            json.dumps(market_gate, ensure_ascii=False),
-            json.dumps(steps, ensure_ascii=False),
-            json.dumps(source_stats, ensure_ascii=False),
-            latency_ms,
-            now,
-            now,
-        ],
-    )
-
-
-def evaluate_auction_verdicts(
-    db: DuckDBClient,
-    *,
-    run_id: str,
-    trade_date: str,
-    market_gate: dict[str, Any],
-) -> dict[str, Any]:
-    """09:26 Auction Verification consuming frozen 09:25 call-auction matrix first, with fallback heuristics."""
-    confirmed: list[dict[str, Any]] = []
-    aborted: list[dict[str, Any]] = []
-
-    td_clean = str(trade_date)[:10]
-    frozen_rows = db.fetchall_dicts(
-        """
-        SELECT symbol, name, hunter_score, sector_name, sector_score,
-               dual_ai_prob, dual_veto, verdict_tier
-        FROM auction_candidates_daily
-        WHERE trade_date = ? AND is_frozen = TRUE
-        ORDER BY dual_ai_prob DESC, hunter_score DESC
-        LIMIT 24
-        """,
-        [td_clean],
-    )
-    if frozen_rows:
-        # Strict OLTP/OLAP separation: fetch real 09:25 m_price & auc_pct_chg from OLAP daily_auction
-        auc_olap_map = {
-            str(r["symbol"]).upper(): r
-            for r in db.fetchall_dicts(
-                "SELECT UPPER(symbol) AS symbol, m_price, auc_pct_chg FROM daily_auction WHERE trade_date = ?",
-                [td_clean],
-            )
-        }
-        for fr in frozen_rows:
-            tier = str(fr.get("verdict_tier") or "WATCH").upper()
-            if tier == "LOCKED_LIMIT":
-                continue
-            sym = str(fr["symbol"]).upper()
-            nm = str(fr.get("name") or sym)
-            olap = auc_olap_map.get(sym) or {}
-            auc_pct = round(safe_float(olap.get("auc_pct_chg"), 0.0), 2)
-            ref_px = safe_float(olap.get("m_price"), 0.0)
-            prob = round(safe_float(fr.get("dual_ai_prob"), 0.0), 1)
-            sec_nm = str(fr.get("sector_name") or "主线")
-            is_veto = bool(fr.get("dual_veto")) or tier == "HIGH_RISK" or auc_pct >= 6.0
-
-            if is_veto:
-                item = {
-                    "symbol": sym,
-                    "name": nm,
-                    "auc_pct": auc_pct,
-                    "verdict": "AUCTION_ABORT",
-                    "note": f"09:25定格高危否决（{sec_nm}，综合胜率 {prob:.0f}%，防高开一致兑现）",
-                }
-                aborted.append(item)
-                record_decision_ledger_entry(
-                    db,
-                    run_id=run_id,
-                    trade_date=trade_date,
-                    symbol=sym,
-                    name=nm,
-                    action_verdict="AUCTION_ABORT",
-                    primary_persona="emotion_cycle",
-                    arbitration_rule_id="ARB_02_CLIMAX_SELL_CONSENSUS",
-                    emotion_stage=str(market_gate.get("emotion_stage") or ""),
-                    ref_price=ref_px,
-                )
-            elif tier == "CORE_MEAT" and market_gate.get("allow_new_buy", True):
-                item = {
-                    "symbol": sym,
-                    "name": nm,
-                    "auc_pct": auc_pct,
-                    "verdict": "AUCTION_CONFIRM",
-                    "note": f"09:25定格核心优选（{sec_nm}，综合胜率 {prob:.0f}%，温和承接确认）",
-                }
-                confirmed.append(item)
-                record_decision_ledger_entry(
-                    db,
-                    run_id=run_id,
-                    trade_date=trade_date,
-                    symbol=sym,
-                    name=nm,
-                    action_verdict="AUCTION_CONFIRM",
-                    primary_persona="emotion_cycle",
-                    arbitration_rule_id=str(market_gate.get("arbitration_rule_id") or ""),
-                    emotion_stage=str(market_gate.get("emotion_stage") or ""),
-                    ref_price=ref_px,
-                )
-        return {"confirmed": confirmed[:5], "aborted": aborted[:5], "source": "frozen_0925_matrix"}
-
-    try:
-        auc_map = get_market_auction_map(db)
-    except Exception:
-        auc_map = {}
-
-    # Fallback when 09:25 frozen matrix is unavailable (e.g., cold offline run)
-    rows = db.fetchall_dicts(
-        """
-        SELECT lp.symbol, COALESCE(d.name, lp.symbol) AS name, lp.close, lp.is_break, lp.limit_times
-        FROM limit_pool_history lp
-        LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(lp.symbol)
-        WHERE lp.trade_date = (SELECT MAX(trade_date) FROM limit_pool_history)
-          AND lp.limit_type = 'u'
-        ORDER BY lp.fd_amount_yi DESC
-        LIMIT 12
-        """
-    )
-
-    for r in rows:
-        sym = str(r["symbol"]).upper()
-        nm = str(r["name"])
-        auc = auc_map.get(sym) or {}
-        auc_pct = safe_float(auc.get("aucPct"), None) if auc.get("aucPct") is not None else None
-        if auc_pct is None:
-            continue
-        ref_px = safe_float(r.get("close"), 10.0)
-        if auc_pct >= 6.0:
-            item = {"symbol": sym, "name": nm, "auc_pct": round(auc_pct, 2), "verdict": "AUCTION_ABORT", "note": "竞价高开>=6%过度一致陷阱，防开盘兑现"}
-            aborted.append(item)
-            record_decision_ledger_entry(
-                db,
-                run_id=run_id,
-                trade_date=trade_date,
-                symbol=sym,
-                name=nm,
-                action_verdict="AUCTION_ABORT",
-                primary_persona="emotion_cycle",
-                arbitration_rule_id="ARB_02_CLIMAX_SELL_CONSENSUS",
-                emotion_stage=str(market_gate.get("emotion_stage") or ""),
-                ref_price=ref_px,
-            )
-        elif 1.0 <= auc_pct <= 4.5 and market_gate.get("allow_new_buy", True):
-            item = {"symbol": sym, "name": nm, "auc_pct": round(auc_pct, 2), "verdict": "AUCTION_CONFIRM", "note": "温和超预期竞价(+1%~+4.5%)，符合弱转强承接窗口"}
-            confirmed.append(item)
-            record_decision_ledger_entry(
-                db,
-                run_id=run_id,
-                trade_date=trade_date,
-                symbol=sym,
-                name=nm,
-                action_verdict="AUCTION_CONFIRM",
-                primary_persona="emotion_cycle",
-                arbitration_rule_id=str(market_gate.get("arbitration_rule_id") or ""),
-                emotion_stage=str(market_gate.get("emotion_stage") or ""),
-                ref_price=ref_px,
-            )
-
-    return {"confirmed": confirmed[:5], "aborted": aborted[:5]}
-
-
 def emit_intraday_sentinel_alert(
     symbol: str,
     event_kind: str,
@@ -406,11 +152,27 @@ async def run_scheduled_slot(
     lock_key = agent_job_lock_key(slot_kind, td_iso)
 
     if not bypass_lock and not rt.acquire_single_flight(lock_key, ttl_seconds=120.0):
-        return {"skipped": True, "reason": "single_flight_locked", "slot_kind": slot_kind, "trade_date": td_iso}
+        return {
+            "skipped": True,
+            "reason": "single_flight_locked",
+            "slot_kind": slot_kind,
+            "trade_date": td_iso,
+        }
 
     t0 = time.perf_counter()
     run_id = f"run_{uuid.uuid4().hex[:12]}"
-    market_gate = get_current_market_gate(db, trade_date=td_iso)
+    before_open = slot_kind in {"AUCTION_0926", "PREMARKET_0845"}
+    gate_day = prior_session(td_iso) if before_open else td_iso
+    market_gate = get_current_market_gate(db, trade_date=gate_day) if gate_day else {}
+    if before_open and (not gate_day or market_gate.get("trade_date") != gate_day):
+        market_gate = {
+            "trade_date": gate_day,
+            "allow_new_buy": False,
+            "emotion_stage": "前市待核",
+            "position_cap_pct": 0,
+            "index_regime": "待核",
+            "arbitration_decision": "缺少前一交易日资料，暂停确认",
+        }
 
     try:
         if slot_kind == "POSTMARKET_1525":
@@ -445,20 +207,38 @@ async def run_scheduled_slot(
                 brief_title=title,
                 brief_summary=summary_md[:600],
                 market_gate=market_gate,
-                steps=[{"step": "收盘账本与情绪结算", "ok": True, "detail": f"结算 {settle_stats['settled_t1'] + settle_stats['settled_t3']} 条"}],
+                steps=[
+                    {
+                        "step": "收盘账本与情绪结算",
+                        "ok": True,
+                        "detail": f"结算 {settle_stats['settled_t1'] + settle_stats['settled_t3']} 条",
+                    }
+                ],
                 source_stats=settle_stats,
                 latency_ms=int((time.perf_counter() - t0) * 1000),
             )
-            return {"slot_kind": slot_kind, "run_id": run_id, "brief_id": brief_id, "settlement": settle_stats}
+            return {
+                "slot_kind": slot_kind,
+                "run_id": run_id,
+                "brief_id": brief_id,
+                "settlement": settle_stats,
+            }
 
         if slot_kind == "AUCTION_0926":
             auc_res = evaluate_auction_verdicts(db, run_id=run_id, trade_date=td_iso, market_gate=market_gate)
-            title = f"{td_iso} 09:26 集合竞价核验 · 确认 {len(auc_res['confirmed'])} / 预警 {len(auc_res['aborted'])}"
+            source = {"frozen_0925_matrix": "开盘前留存", "previous_limit_pool": "前日封板股对照"}.get(
+                auc_res["source"], "暂无可核验的撮合记录"
+            )
+            label = (
+                source
+                if auc_res["recorded"] or auc_res["source"] == "unavailable"
+                else source + " · 事后复核"
+            )
+            title = f"{td_iso} 竞价核验 · {label}"
             summary_md = (
-                f"### 【09:26 集合竞价定调】{market_gate['emotion_stage']}（仓位上限 {market_gate['position_cap_pct']}%）\n"
-                f"- 温和超预期确认（+1%~+4.5%）：**{len(auc_res['confirmed'])} 只**\n"
-                f"- 过度一致预警（>=+6% 陷阱）：**{len(auc_res['aborted'])} 只**\n"
-                f"- 仲裁要点：{market_gate['arbitration_decision']}"
+                f"前一交易日 {gate_day or '日期待核'} · {market_gate['emotion_stage']}\n"
+                f"- 观察条件符合 **{len(auc_res['confirmed'])} 只**，出现风险标记 **{len(auc_res['aborted'])} 只**\n"
+                f"- {market_gate['arbitration_decision']}"
             )
             brief_id = _persist_daily_brief(
                 db,
@@ -634,7 +414,9 @@ async def run_scheduled_slot(
         brief_lines.append("")
         brief_lines.append("### 【精选与排雷结论】")
         for p in picks[:6]:
-            brief_lines.append(f"- **[{p['grade']}级] {p['name']}（{p['symbol']}）**：{p['conviction_summary']}")
+            brief_lines.append(
+                f"- **[{p['grade']}级] {p['name']}（{p['symbol']}）**：{p['conviction_summary']}"
+            )
         brief_md = "\n".join(brief_lines)
 
         brief_id = _persist_daily_brief(
@@ -664,8 +446,11 @@ async def run_scheduled_slot(
             if not offline_only:
                 enrich_res = await enrich_postmarket_memories_with_llm(db, settings=settings)
                 memory_summary = {**memory_summary, **enrich_res}
-            sync_summary = sync_active_users_after_postmarket(db, run_id=run_id, trade_date=td_iso)
-        elif slot_kind == "INTRADAY_ALERT" and picks:
+            if slot_effects.current_close(db, td_iso):
+                sync_summary = sync_active_users_after_postmarket(db, run_id=run_id, trade_date=td_iso)
+            else:
+                sync_summary = {"skipped": True, "reason": "not_current_close"}
+        elif slot_kind == "INTRADAY_ALERT" and picks and not offline_only and slot_effects.during_session(td_iso):
             top_p = picks[0]
             emit_intraday_sentinel_alert(
                 top_p["symbol"],

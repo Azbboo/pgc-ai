@@ -1,0 +1,81 @@
+.backdrop { position:fixed; inset:0; background:rgb(0 0 0/.42); z-index:120 }
+.drawer {
+  --num:var(--font-mono),"JetBrains Mono",monospace;
+  position:fixed; display:flex; flex-direction:column; z-index:121;
+  inset:12px 12px 12px auto; border-radius:24px; width:min(576px,calc(100vw - 24px));
+  color:var(--ink-1); background:var(--bg-panel); font-size:12px; line-height:1.55;
+  box-shadow:0 12px 70px rgb(0 0 0/.26); font-variant-numeric:tabular-nums;
+}
+.drawer header {display:flex; align-items:center; gap:8px; padding:18px 20px 8px}
+.drawer header>div {margin-right:auto}
+.drawer h2 {font-size:18px; font-weight:650; letter-spacing:.01em}
+.drawer header p,.drawer small:not([class]) {color:var(--ink-2); font-size:11px}
+.drawer header button {display:grid; width:36px; height:36px; place-items:center; border-radius:50%; background:var(--bg-subtle)}
+.body {overflow:auto; overscroll-behavior:contain; padding:10px 20px 24px}
+.tools {display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap}
+.tools time {font-size:14px}
+.conclusion {margin:10px 0; font-size:14px; line-height:1.9; font-weight:600}
+.conclusion span {display:inline-block; margin-right:8px; padding:0 8px; border-radius:6px; font-size:11px;
+  color:var(--gold); background:color-mix(in srgb,var(--gold) 12%,transparent)}
+.breadth {display:flex; gap:6px; padding:8px 0 10px}
+.breadth>div {display:flex; flex:1; flex-wrap:wrap; gap:2px 8px; align-items:baseline; font-family:var(--num)}
+.breadth label {display:flex; align-items:center; gap:6px; width:100%; color:var(--ink-2)}
+.breadth label::before,.keys span::before {content:""; display:inline-block; width:12px; height:4px; border-radius:6px; background:var(--optic)}
+.breadth>div+div label::before {background:var(--gold)}
+.breadth strong {font-size:23px; font-weight:550}
+.limits {display:flex; flex-wrap:wrap; gap:6px 18px; color:var(--ink-2); font-size:11px}
+.limits b {font:550 12px var(--num)}
+.timeline {margin:12px 0 18px; border-radius:16px; overflow-x:auto; background:var(--bg-subtle);scrollbar-width:thin}
+.timeline>div {position:relative; padding-bottom:34px}
+.chart {height:126px; position:relative}
+.dates {position:absolute; inset:0; display:flex}
+.dates button {flex:1; min-width:0; font:11px/32px var(--num); color:var(--ink-2); border-radius:12px;
+  display:flex; justify-content:center; align-items:flex-end; outline-offset:-2px}
+.dates button[aria-pressed=true] {background:rgb(var(--control-rgb)/.13);color:var(--ink-1); font-weight:700}
+.dates button[data-gap=true] {text-decoration:line-through}
+.switch {border-radius:12px; padding:3px; background:var(--bg-subtle); display:flex; gap:2px}
+.switch button {min-height:32px; color:var(--ink-2); padding:0 12px; border-radius:9px}
+.switch button[aria-pressed=true] {background:var(--bg-panel); color:var(--ink-1); font-weight:600}
+.keys {display:flex; align-items:center; gap:12px; margin:14px 10px 5px; color:var(--ink-2);font-size:11px}
+.keys span {display:flex; gap:5px; align-items:center}
+.keys span:nth-child(2)::before {background:var(--ink-1); width:2px; height:10px}
+.keys span:last-child {margin-left:auto}
+.keys span:last-child::before {display:none}
+.row {display:grid; grid-template-columns:56px minmax(0,1fr) 70px 100px; gap:8px; align-items:center; text-align:left;
+  padding:7px 10px; border-radius:12px; width:100%; min-height:54px}
+.row>span:nth-last-child(-n+2) {text-align:right; font:500 13px/1.5 var(--num)}
+.row small {display:block; font-size:11px}
+.row[aria-pressed=true] {background:rgb(var(--control-rgb)/.09)}
+.row[aria-pressed=true]>span:first-child {font-weight:650;color:var(--optic)}
+.row:disabled {opacity:.65}
+.gauge {height:10px; background:rgb(var(--control-rgb)/.1); border-radius:6px;position:relative}
+.gauge i {position:absolute; inset:0 auto 0 0; background:var(--optic); border-radius:inherit}
+.gauge i+i {background:var(--ink-1); width:2px; top:-3px; bottom:-3px}
+.details {display:flex; flex-wrap:wrap; gap:4px 12px; padding:10px 0; font:11px/1.7 var(--num); color:var(--ink-2)}
+.details b {color:var(--ink-1)}
+.mixture>p {line-height:1.8}
+.method {color:var(--ink-2); font-size:11px; margin-top:4px}
+.method summary {display:flex; list-style:none; align-items:center; gap:6px; cursor:pointer; width:max-content; min-height:36px}
+.method[open] summary svg {transform:rotate(90deg)}
+.method p {margin-bottom:6px;line-height:1.7}
+.links {display:flex; flex-wrap:wrap; gap:6px; margin-top:6px}
+.links :is(a,button) {padding:6px 12px; border-radius:10px; background:var(--bg-subtle); gap:6px; min-height:36px}
+.links button {background:rgb(var(--control-rgb)/.12); color:rgb(var(--control-rgb))}
+.empty {padding:22px 0; color:var(--ink-2)}
+@media (max-width:425px) { .dates button span {display:none} .dates button {font-size:12px} }
+@media (hover:hover) {
+  .drawer header button:hover,.row:not(:disabled):hover,.dates button:hover {background:rgb(var(--control-rgb)/.12)}
+  .switch button:hover,.method summary:hover {color:var(--optic)}
+}
+@media (max-width:620px) {
+  .drawer {inset:0; width:100vw; border-radius:0; padding:env(safe-area-inset-top) 0 0}
+  .drawer header {padding-inline:14px}
+  .body {padding-inline:14px; padding-bottom:max(20px,env(safe-area-inset-bottom))}
+  .row {grid-template-columns:50px minmax(0,1fr) 64px 86px; gap:6px; padding:8px 6px}
+  .row>span:nth-last-child(-n+2) {font-size:12px}
+  .row small {font-size:10px}
+  .switch button {padding-inline:8px; min-height:36px}
+  .chart {height:98px}
+  .keys {margin-inline:6px}
+  .limits {gap:6px 10px}
+}

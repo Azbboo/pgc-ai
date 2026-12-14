@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from app.auth.security import AuthUser, require_admin
 from app.config import Settings, get_settings
@@ -15,6 +15,7 @@ from app.connectors.meoz_flagship import (
     fetch_minute_emotion_curve,
     fetch_stock_risk_and_fundamentals,
 )
+from app.domains.admin.command_results import finish_manual
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.market.broken_board_rebound import get_broken_board_auction_scan
 from app.domains.market.directory_service import (
@@ -22,7 +23,9 @@ from app.domains.market.directory_service import (
     get_stock_directory_count,
     normalize_symbol,
 )
+from app.domains.market.replay import ReplayQuery, ReplayWindow, replay_window
 from app.infra.redis_client import get_redis_runtime
+from app.infra.worker_commands import dispatch
 from app.services.creative_analytics_service import (
     get_drill_pack,
     get_stock_kline_markers,
@@ -50,6 +53,21 @@ def market_search(
     return search_full_market(db, q=q, limit=limit)
 
 
+@router.get("/replay")
+def market_replay(
+    request: Request,
+    response: Response,
+    query: Annotated[ReplayQuery, Query()],
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ReplayWindow:
+    """按交易日对齐观察池的历史原价快照。无有效收盘的交易日保留空位。"""
+    if len(request.query_params.multi_items()) != len(request.query_params):
+        raise HTTPException(422, "观察池、天数和截止日期各限填写一次")
+    response.headers["Cache-Control"] = "private, no-store"
+    return replay_window(db, query, demo=settings.allow_market_demo_seed())
+
+
 @router.post("/sync-directory")
 def market_sync_directory(
     request: Request,
@@ -60,7 +78,7 @@ def market_sync_directory(
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
     if getattr(db, "read_only", False):
-        cmd = get_redis_runtime(settings).enqueue_worker_command("sync_directory")
+        cmd = dispatch(get_redis_runtime(settings), "sync_directory")
         res: dict[str, Any] = {
             "status": "queued",
             "queued": True,
@@ -72,6 +90,7 @@ def market_sync_directory(
         }
     else:
         res = sync_full_ashare_directory(db)
+    finish_manual(get_redis_runtime(settings), "sync_directory", res, t0)
     write_audit_log(
         db,
         category="admin_action",

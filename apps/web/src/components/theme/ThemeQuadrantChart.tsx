@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Compass, Download, Maximize2, X } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import { exportSvgElementToPng } from "@/lib/svgExport";
@@ -29,7 +29,7 @@ export function ThemeQuadrantChart({
   const colorScheme = useTerminalStore((s) => s.colorScheme);
 
   const [yMetric, setYMetric] = useState<"net" | "pct">("net");
-  const [hovered, setHovered] = useState<ThemeRadarItem | null>(null);
+  const [hoverTarget, setHovered] = useState<ThemeRadarItem | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -52,7 +52,8 @@ export function ThemeQuadrantChart({
     [fullscreen, sample, yMetric, selectedSym]
   );
 
-  const active = hovered ?? sample.find((t) => t.theme_symbol === selectedSym) ?? sample[0] ?? null;
+  const hovered = layout.nodes.find(({ t }) => t.theme_symbol === hoverTarget?.theme_symbol)?.t ?? null;
+  const active = hovered ?? layout.nodes.find(({ t }) => t.theme_symbol === selectedSym)?.t ?? layout.nodes[0]?.t ?? null;
 
   const handleExportPng = async () => {
     const svgEl = fullscreen ? fullSvgRef.current : svgRef.current;
@@ -101,17 +102,16 @@ export function ThemeQuadrantChart({
               <span className="font-mono-num">
                 5日{" "}
                 <b className={(active.cum_5d_pct ?? 0) >= 0 ? "text-up" : "text-down"}>
-                  {fmtPct(active.cum_5d_pct ?? active.pct_chg)}
+                  {fmtPct(active.cum_5d_pct)}
                 </b>
               </span>
               <span className="font-mono-num">
-                今日 <b className={active.pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(active.pct_chg)}</b>
+                今日 <b className={active.pct_chg == null ? "text-ink2" : active.pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(active.pct_chg)}</b>
               </span>
               <span className="font-mono-num">
                 净流{" "}
-                <b className={active.main_net_yi >= 0 ? "text-up" : "text-down"}>
-                  {active.main_net_yi >= 0 ? "+" : ""}
-                  {active.main_net_yi.toFixed(1)}亿
+                <b className={active.main_net_yi == null ? "text-ink2" : active.main_net_yi >= 0 ? "text-up" : "text-down"}>
+                  {active.main_net_yi == null ? "—" : (active.main_net_yi > 0 ? "+" : "") + active.main_net_yi.toFixed(1) + "亿"}
                 </b>
               </span>
               <span className="font-mono-num font-bold text-gold">{active.zt_count}涨停</span>
@@ -152,7 +152,7 @@ export function ThemeQuadrantChart({
 
           <button
             type="button"
-            disabled={exporting}
+            disabled={exporting || !layout.nodes.length}
             onClick={handleExportPng}
             title="导出 2 倍高清 PNG 星图"
             className="flex items-center gap-0.5 rounded-md border border-hairline bg-panel px-1.5 py-0.5 text-ink2 transition-colors hover:border-gold/60 hover:text-gold disabled:opacity-40"
@@ -163,7 +163,9 @@ export function ThemeQuadrantChart({
       </div>
 
       <div className="min-h-0 flex-1">
-        <ThemeQuadrantSvg
+        {!layout.nodes.length ? <div className="grid h-full place-items-center text-xs text-ink2">
+          {yMetric === "net" ? "五日涨幅、净流入或涨停家数待补，可切换涨幅查看" : "五日涨幅或涨停家数待补"}
+        </div> : <ThemeQuadrantSvg
           layout={layout}
           pal={pal}
           isLight={isLight}
@@ -175,7 +177,7 @@ export function ThemeQuadrantChart({
           svgRef={svgRef}
           onHover={setHovered}
           onSelectTheme={onSelectTheme}
-        />
+        />}
       </div>
 
       <Dialog.Root open={fullscreen} onOpenChange={setFullscreen}>
@@ -193,7 +195,7 @@ export function ThemeQuadrantChart({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={exporting}
+                  disabled={exporting || !layout.nodes.length}
                   onClick={handleExportPng}
                   className="flex items-center gap-1 rounded-md bg-gold px-2.5 py-1 text-xs font-bold text-slate-950 hover:opacity-90"
                 >

@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+
 from helpers.auth_helpers import login_admin, register_trader
 from helpers.contract_helpers import (
     assert_no_nan_inf,

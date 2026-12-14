@@ -25,7 +25,7 @@ from app.storage.seed_loader import seed_database_if_empty
 
 
 @pytest.fixture()
-def phase3_client(tmp_path):
+def phase3_client(public_workspace, tmp_path):
     db = DuckDBClient(tmp_path / "phase3_test.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     reset_redis_runtime(RedisRuntime(""))

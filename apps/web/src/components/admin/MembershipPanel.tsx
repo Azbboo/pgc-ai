@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Crown, History, Ticket } from "lucide-react";
+import { TrialControl } from "./TrialControl";
 import { MembershipCodesTab } from "@/components/admin/MembershipCodesTab";
 import { MembershipLedgerTab } from "@/components/admin/MembershipLedgerTab";
 import { MembershipPlansTab } from "@/components/admin/MembershipPlansTab";
@@ -20,16 +21,13 @@ export function MembershipPanel() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-ink1">会员套餐与卡密中心</h1>
-          <p className="text-xs text-ink2">管理三档会员权益配额、批量发行与作废卡密、追踪不可变变动台账</p>
-        </div>
-        <div className="flex items-center gap-1 rounded-lg border border-hairline bg-panel p-1 text-xs">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-subtle p-1 text-xs">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.key;
             return (
               <button
+                aria-pressed={active}
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
@@ -46,7 +44,7 @@ export function MembershipPanel() {
       </div>
 
       {activeTab === "plans" && <MembershipPlansTab />}
-      {activeTab === "codes" && <MembershipCodesTab />}
+      {activeTab === "codes" && <><TrialControl /><MembershipCodesTab /></>}
       {activeTab === "ledger" && <MembershipLedgerTab />}
     </div>
   );

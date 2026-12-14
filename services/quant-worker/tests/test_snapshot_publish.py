@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
 from worker.config import WorkerSettings, ensure_quant_api_importable
@@ -11,7 +12,7 @@ from worker.rule_evaluator import evaluate_all_active_rules_from_latest_snapshot
 ensure_quant_api_importable()
 
 from app.config import DEFAULT_SCHEMA_PATH, Settings  # noqa: E402
-from app.infra.redis_client import get_redis_runtime, reset_redis_runtime  # noqa: E402
+from app.infra.redis_client import RedisRuntime, get_redis_runtime, reset_redis_runtime  # noqa: E402
 from app.services.monitor_service import create_monitor_rule  # noqa: E402
 from app.storage.duckdb_client import DuckDBClient  # noqa: E402
 from app.storage.seed_loader import seed_database_if_empty  # noqa: E402
@@ -56,7 +57,8 @@ def test_worker_run_once_and_command_publishes_atomic_snapshot(tmp_path: Path) -
 
 
 def test_worker_rule_evaluator_skips_non_positive_snapshot_close(tmp_path: Path) -> None:
-    reset_redis_runtime(None)
+    rt = RedisRuntime("")
+    reset_redis_runtime(rt)
     db = DuckDBClient(tmp_path / "worker_rules.duckdb", DEFAULT_SCHEMA_PATH)
     try:
         create_monitor_rule(
@@ -74,7 +76,13 @@ def test_worker_rule_evaluator_skips_non_positive_snapshot_close(tmp_path: Path)
             VALUES ('2026-12-07', '600410.SH', '华胜天成', 0.0, 0.0, 0.0, 0.0, 12.5, 0.0, 0, 0.0)
             """
         )
-        res = evaluate_all_active_rules_from_latest_snapshot(db)
+        sample_time = datetime.fromisoformat("2026-12-07T10:00:00+08:00")
+        rt.set_json("pgc:screener:last_sync:2026-12-07", {
+            "trade_date": "2026-12-07", "ts": sample_time.timestamp(), "is_closed_final": False,
+            "verified_symbols": ["600410.SH"],
+        })
+        res = evaluate_all_active_rules_from_latest_snapshot(db, now_cn=sample_time)
+        assert res["users_checked"] == 1
         assert res["alerts_triggered"] == 0
     finally:
         db.close()

@@ -176,7 +176,7 @@ def test_us_worker_skips_when_key_unset_and_archives_with_adapter(tmp_path) -> N
 
     hooks = UsWorkerHooks(
         on_chain_snapshot=lambda ch, _s: {"underlying": ch.underlying, "call_wall": 150.0},
-        on_evaluate_rules=lambda _q, _c, _st: 1,
+        on_evaluate_rules=lambda _q, _c, _st, _checked_at: 1,
     )
     eod_utc = datetime(2026, 12, 1, 16, 35, tzinfo=NY_TZ).astimezone(UTC)
     summary = run_us_once(

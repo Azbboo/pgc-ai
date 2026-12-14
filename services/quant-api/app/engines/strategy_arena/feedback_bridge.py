@@ -167,7 +167,8 @@ def load_evolution_feedback_context(db: DuckDBClient) -> dict[str, Any]:
             """
             SELECT action_verdict, emotion_stage, verdict_outcome, t1_close_pct
             FROM agent_decision_ledger
-            WHERE audit_status IN ('T1_DONE', 'T3_DONE')
+            WHERE audit_status IN ('T1_DONE', 'T3_DONE') AND user_id='' AND market='CN_A'
+              AND t1_close_pct IS NOT NULL
             ORDER BY trade_date DESC
             LIMIT 200
             """
@@ -207,6 +208,7 @@ def load_evolution_feedback_context(db: DuckDBClient) -> dict[str, Any]:
             SELECT emotion_stage, COUNT(*) AS cnt
             FROM agent_episodic_memories
             WHERE is_active = TRUE AND lesson_type = 'MISTAKE'
+              AND market='CN_A' AND scope='PLATFORM' AND user_id=''
             GROUP BY emotion_stage
             """
         )

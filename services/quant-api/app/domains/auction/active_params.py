@@ -21,13 +21,15 @@ AUCTION_STRATEGY_IDS = (
 )
 
 
-def load_active_auction_params(db: DuckDBClient) -> dict[str, dict[str, Any]]:
+def load_active_auction_params(db: DuckDBClient, *, archived:bool=False) -> dict[str, dict[str, Any]]:
     """Load current ACTIVE parameters for all 4 call-auction strategies, falling back to defaults."""
     defaults = {
         sid: dict(STRATEGY_BY_ID[sid]["default_params"])
         for sid in AUCTION_STRATEGY_IDS
         if sid in STRATEGY_BY_ID
     }
+    if archived:
+        return defaults
     try:
         active_vers = list_strategy_versions(db, status_filter="ACTIVE")
     except Exception:

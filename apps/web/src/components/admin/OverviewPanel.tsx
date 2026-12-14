@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, AlertTriangle, Bot, Database, RefreshCw, ShieldCheck, UserPlus, Users } from "lucide-react";
 import {
   fmtDateTime,
-  fmtSafeInt,
+  fmtSafeInt, syncSource, syncStatus,
   labelOf,
   PLAN_LABELS,
 } from "@/components/admin/adminHelpers";
@@ -85,10 +85,6 @@ export function OverviewPanel() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-ink1">运营总览</h1>
-          <p className="text-xs text-ink2">全站活跃度、会员结构、智能调用与平台健康状态</p>
-        </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1 rounded-lg border border-hairline bg-panel p-1 text-xs">
             {[7, 14, 30].map((d) => (
@@ -149,7 +145,7 @@ export function OverviewPanel() {
             <div className="subtle-card flex items-center justify-between px-3 py-2">
               <span className="text-ink2">行情数据源状态</span>
               <span className="font-semibold text-ink1">
-                {health?.meoz?.meoz_key_configured ? "实盘通道已配置" : "演示回退模式"}
+                {health?.meoz?.meoz_key_configured ? "实盘通道已配置" : "未配置采集"}
                 {health?.meoz?.circuit_open_401 ? "（鉴权熔断中）" : ""}
               </span>
             </div>
@@ -212,21 +208,21 @@ export function OverviewPanel() {
                       <td className="font-mono-num py-2 pr-3 text-[11px] text-ink1">
                         {job.job_id.slice(0, 12)}
                       </td>
-                      <td className="py-2 pr-3 text-ink2">{job.source_mode || "--"}</td>
+                      <td className="py-2 pr-3 text-ink2">{syncSource(job.source_mode)}</td>
                       <td className="font-mono-num py-2 pr-3 text-ink1">
                         {job.target_trade_date || "--"}
                       </td>
                       <td className="py-2 pr-3">
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                            job.status === "SUCCESS"
+                            job.status?.toUpperCase() === "SUCCESS"
                               ? "bg-down/15 text-down"
-                              : job.status === "FAILED"
+                              : job.status?.toUpperCase() === "FAILED"
                               ? "bg-up/15 text-up"
                               : "bg-gold/15 text-gold"
                           }`}
                         >
-                          {job.status}
+                          {syncStatus(job.status)}
                         </span>
                       </td>
                       <td className="font-mono-num py-2 text-[11px] text-ink2">

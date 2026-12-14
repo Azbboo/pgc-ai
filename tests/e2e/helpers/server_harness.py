@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlparse
@@ -13,7 +14,7 @@ from urllib.parse import quote, urlparse
 import httpx
 
 E2E_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_NODE_BIN = "/Users/azboo/.nvm/versions/node/v24.15.0/bin/node"
+DEFAULT_NODE_BIN = "node"
 
 
 def get_api_url() -> str:
@@ -63,7 +64,15 @@ def run_browser_scenario(
         raise FileNotFoundError(f"Browser runner script not found: {script_path}")
 
     resolved_web = (web_url or get_web_url()).rstrip("/")
-    resolved_api = (api_url or get_api_url()).rstrip("/")
+    resolved_api = (api_url or os.getenv("PGC_E2E_BROWSER_API_URL") or get_api_url()).rstrip("/")
+    return _capture(node_bin, script_path, resolved_web, resolved_api, scenario)
+
+
+@lru_cache(maxsize=8)
+def _capture(
+    node_bin: str, script_path: Path, resolved_web: str, resolved_api: str, scenario: str
+) -> dict[str, Any]:
+    """The feature assertions share one successful trace per browser scenario in this pytest run."""
 
     with tempfile.TemporaryDirectory(prefix="pgc_e2e_browser_") as tmpdir:
         json_out = Path(tmpdir) / f"{scenario}.json"
@@ -84,6 +93,11 @@ def run_browser_scenario(
             cwd=str(E2E_ROOT.parents[1]),
             capture_output=True,
             text=True,
+            env={
+                k: v
+                for k, v in os.environ.items()
+                if k in {"HOME", "LANG", "LC_ALL", "TMPDIR", "PATH", "PGC_E2E_CHROME_BIN", "PGC_E2E_TMP_ROOT"}
+            },
             timeout=120,
             check=False,
         )
@@ -92,7 +106,7 @@ def run_browser_scenario(
             payload = json.loads(json_out.read_text(encoding="utf-8"))
         if proc.returncode != 0:
             raise AssertionError(
-                f"Browser scenario '{scenario}' failed (rc={proc.returncode}).\n"
-                f"STDOUT: {proc.stdout}\nSTDERR: {proc.stderr}\nJSON: {payload}"
+                f"Browser scenario '{scenario}' failed (rc={proc.returncode}). "
+                "Run the scenario in isolation for details."
             )
         return payload

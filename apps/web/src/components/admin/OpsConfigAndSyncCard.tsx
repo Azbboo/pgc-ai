@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CommandLog,states } from "./CommandLog";
+import type {AdminTriggerSyncResponse} from "./adminTypes";
 import { Bot, Database, RefreshCw, Save, Shield } from "lucide-react";
 import {
   fmtDateTime,
-  fmtSafeInt,
+  fmtSafeInt, syncSource, syncStatus,
   REGISTRATION_MODE_LABELS,
 } from "@/components/admin/adminHelpers";
 import type { AdminOpsOverviewTyped } from "@/components/admin/adminTypes";
@@ -12,6 +14,7 @@ import { adminApi } from "@/lib/adminApi";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 
 interface OpsConfigAndSyncCardProps {
+  section: "access" | "model" | "sync";
   overview: AdminOpsOverviewTyped | null;
   loading: boolean;
   onRefresh: () => Promise<void>;
@@ -33,18 +36,22 @@ const TABLE_LABELS: Record<string, string> = {
 };
 
 export function OpsConfigAndSyncCard({
+  section,
   overview,
   loading,
   onRefresh,
 }: OpsConfigAndSyncCardProps) {
+  const isModel = section === "model";
   const pushToast = useTerminalStore((s) => s.pushToast);
 
-  const [registrationMode, setRegistrationMode] = useState<"open" | "invite_only" | "closed">("open");
+  const [registrationMode, setRegistrationMode] = useState<"open" | "invite_only" | "closed">("invite_only");
+  const [allowGuest, setAllowGuest] = useState(false);
   const [auditRetentionDays, setAuditRetentionDays] = useState("180");
   const [llmBaseUrl, setLlmBaseUrl] = useState("");
   const [llmModel, setLlmModel] = useState("");
   const [llmSecretInput, setLlmSecretInput] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
+  const [refresh,refetch]=useState(0);
   const [syncBusy, setSyncBusy] = useState<string | null>(null);
 
   useEffect(() => {
@@ -54,6 +61,7 @@ export function OpsConfigAndSyncCard({
     setRegistrationMode(
       mode === "invite_only" || mode === "closed" ? mode : "open"
     );
+    setAllowGuest(s.allow_guest_workspace === true);
     setAuditRetentionDays(String(s.audit_retention_days ?? 180));
     setLlmBaseUrl(s.llm_config?.base_url ?? "");
     setLlmModel(s.llm_config?.model ?? "");
@@ -62,8 +70,9 @@ export function OpsConfigAndSyncCard({
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!overview || loading || savingSettings || section === "sync") return;
     const daysNum = Number(auditRetentionDays);
-    if (!Number.isInteger(daysNum) || daysNum < 30 || daysNum > 3650) {
+    if (!isModel && (!Number.isInteger(daysNum) || daysNum < 30 || daysNum > 3650)) {
       pushToast({ title: "审计日志保留天数需在 30~3650 之间", tone: "warn" });
       return;
     }
@@ -80,13 +89,13 @@ export function OpsConfigAndSyncCard({
 
     setSavingSettings(true);
     try {
-      await adminApi.updateSettings({
+      await adminApi.updateSettings(isModel ? { llm_config: llmPayload } : {
         registration_mode: registrationMode,
+        allow_guest_workspace: allowGuest,
         audit_retention_days: daysNum,
-        llm_config: llmPayload,
       });
       setLlmSecretInput("");
-      pushToast({ title: "平台配置与大模型参数已保存", tone: "success" });
+      pushToast({ title: isModel ? "模型服务已保存" : "访问设置已保存", tone: "success" });
       await onRefresh();
     } catch (err) {
       pushToast({
@@ -102,17 +111,19 @@ export function OpsConfigAndSyncCard({
   const runSyncTask = async (
     key: string,
     label: string,
-    fn: () => Promise<{ message?: string; warning?: string }>
+    fn: () => Promise<AdminTriggerSyncResponse>
   ) => {
     setSyncBusy(key);
     try {
       const res = await fn();
+      const state=res.outcome;
+      refetch(n=>n+1);
       pushToast({
-        title: `${label}完成`,
-        description: res.warning || res.message || "任务已执行",
-        tone: res.warning ? "warn" : "success",
+        title: label+" · "+(state?states[state]:"待核对"),
+        description: res.outcome_note ?? "请在任务记录中查看结果",
+        tone: state==="done"?"success":state==="failed"?"danger":state==="queued"?"info":"warn",
       });
-      await onRefresh();
+      if(state!=="queued") await onRefresh();
     } catch (err) {
       pushToast({
         title: `${label}失败`,
@@ -129,19 +140,20 @@ export function OpsConfigAndSyncCard({
   const tableCounts = overview?.table_counts ?? {};
 
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-      {/* Platform Settings + LLM Config */}
-      <form onSubmit={(e) => void handleSaveSettings(e)} className="panel-card space-y-4 p-4 text-xs xl:col-span-6">
+    <>
+      {section !== "sync" ? <form onSubmit={(e) => void handleSaveSettings(e)} className="panel-card space-y-4 p-4 text-xs">
         <div className="flex items-center justify-between border-b border-hairline pb-2.5">
           <div className="flex items-center gap-2">
             <Shield className="h-4 w-4 text-optic" />
-            <h2 className="text-sm font-bold text-ink1">注册准入与大模型服务配置</h2>
+            <h2 className="text-sm font-bold text-ink1">{isModel ? "研究模型" : "成员注册与访客权限"}</h2>
           </div>
           <span className="font-mono-num text-[11px] text-ink2">
-            上次更新：{fmtDateTime(overview?.settings?.updated_at, true)}
+            更新于 {fmtDateTime(overview?.settings?.updated_at, true)}
           </span>
         </div>
 
+        <fieldset disabled={!overview || savingSettings || loading} className="space-y-4">
+        {!isModel ? <>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="space-y-1">
             <span className="text-[11px] text-ink2">注册准入模式</span>
@@ -176,7 +188,17 @@ export function OpsConfigAndSyncCard({
           </label>
         </div>
 
-        <div className="subtle-card space-y-2.5 p-3">
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-hairline bg-subtle p-3">
+          <input type="checkbox" checked={allowGuest} onChange={e => setAllowGuest(e.target.checked)}
+            className="mt-0.5 accent-optic" />
+          <span>
+            <span className="font-medium text-ink1">允许未登录访客浏览公开行情</span>
+            <span className="mt-1 block text-xs leading-relaxed text-ink2">
+              {allowGuest ? "访客可浏览行情、榜单和公开复盘。用户个人记录和写入操作仍需登录。" : "私人模式下，未登录访客只能查看产品介绍、登录和注册页。"}
+            </span>
+          </span>
+        </label>
+        </> : <div className="subtle-card space-y-2.5 p-3">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-semibold text-ink1">
               <Bot className="h-3.5 w-3.5 text-gold" />
@@ -187,7 +209,7 @@ export function OpsConfigAndSyncCard({
                 llmConfigured ? "bg-down/15 text-down" : "bg-gold/15 text-gold"
               }`}
             >
-              {overview?.settings?.llm_config?.engine_mode || (llmConfigured ? "外部大模型已接入" : "内置规则引擎")}
+              {llmConfigured ? "已配置" : "尚未配置"}
             </span>
           </div>
 
@@ -222,29 +244,28 @@ export function OpsConfigAndSyncCard({
               />
             </label>
           </div>
-        </div>
+        </div>}
+        </fieldset>
 
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={savingSettings}
+            disabled={savingSettings || !overview || loading}
             className="inline-flex items-center gap-1.5 rounded-md bg-optic px-4 py-1.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
           >
             <Save className="h-3.5 w-3.5" />
-            {savingSettings ? "保存中..." : "保存平台配置"}
+            {savingSettings ? "保存中..." : isModel ? "保存模型服务" : "保存访问设置"}
           </button>
         </div>
-      </form>
-
-      {/* Market Sync Triggers & Table Health */}
-      <section className="panel-card space-y-3 p-4 text-xs xl:col-span-6">
+      </form> :
+      <section className="panel-card space-y-3 p-4 text-xs">
         <div className="flex items-center justify-between border-b border-hairline pb-2.5">
           <div className="flex items-center gap-2">
             <Database className="h-4 w-4 text-gold" />
-            <h2 className="text-sm font-bold text-ink1">全市场行情同步与存储状态</h2>
+            <h2 className="text-sm font-bold text-ink1">行情同步</h2>
           </div>
           <span className="text-[11px] text-ink2">
-            {overview?.meoz?.meoz_key_configured ? "实盘通道已就绪" : "内置演示行情模式"}
+            {!overview ? "读取中" : overview.meoz?.meoz_key_configured ? "已配置行情采集" : "未配置行情采集"}
           </span>
         </div>
 
@@ -270,7 +291,7 @@ export function OpsConfigAndSyncCard({
           <button
             type="button"
             disabled={syncBusy !== null || loading}
-            onClick={() => void runSyncTask("screener", "刷新选股因子", () => adminApi.refreshScreener())}
+            onClick={() => void runSyncTask("screener", "刷新选股行情", () => adminApi.refreshScreener())}
             className="inline-flex items-center justify-center gap-1 rounded-md border border-hairline bg-subtle px-2.5 py-2 font-medium text-ink1 hover:border-optic disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncBusy === "screener" ? "animate-spin" : ""}`} />
@@ -287,10 +308,11 @@ export function OpsConfigAndSyncCard({
           </button>
         </div>
 
+        <CommandLog refresh={refresh} onSettled={()=>void onRefresh()}/>
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
           {Object.entries(tableCounts).slice(0, 8).map(([tbl, count]) => (
             <div key={tbl} className="subtle-card px-2.5 py-1.5">
-              <div className="truncate text-[10px] text-ink2">{TABLE_LABELS[tbl] || tbl}</div>
+              <div className="truncate text-[10px] text-ink2">{TABLE_LABELS[tbl] || "其他数据"}</div>
               <div className="font-mono-num text-xs font-bold text-ink1">{fmtSafeInt(count)}</div>
             </div>
           ))}
@@ -300,7 +322,7 @@ export function OpsConfigAndSyncCard({
           <table className="w-full border-collapse text-[11px]">
             <thead className="sticky top-0 border-b border-hairline bg-rail text-left text-ink2">
               <tr>
-                <th className="px-2.5 py-1.5">最近任务</th>
+                <th className="px-2.5 py-1.5">行情同步历史</th>
                 <th className="px-2.5 py-1.5">来源</th>
                 <th className="px-2.5 py-1.5">状态</th>
                 <th className="px-2.5 py-1.5">开始时间</th>
@@ -315,8 +337,8 @@ export function OpsConfigAndSyncCard({
                 recentJobs.map((j) => (
                   <tr key={j.job_id}>
                     <td className="font-mono-num px-2.5 py-1.5 text-ink1">{j.job_id.slice(0, 10)}</td>
-                    <td className="px-2.5 py-1.5 text-ink2">{j.source_mode || "--"}</td>
-                    <td className="px-2.5 py-1.5 text-ink1">{j.status}</td>
+                    <td className="px-2.5 py-1.5 text-ink2">{syncSource(j.source_mode)}</td>
+                    <td className="px-2.5 py-1.5 text-ink1">{syncStatus(j.status)}</td>
                     <td className="font-mono-num px-2.5 py-1.5 text-ink2">{fmtDateTime(j.started_at, true)}</td>
                   </tr>
                 ))
@@ -324,7 +346,7 @@ export function OpsConfigAndSyncCard({
             </tbody>
           </table>
         </div>
-      </section>
-    </div>
+      </section>}
+    </>
   );
 }

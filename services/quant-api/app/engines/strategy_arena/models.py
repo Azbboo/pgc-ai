@@ -8,20 +8,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
-
-# 6 classic A-share emotion stages with disciplined position caps
-EMOTION_STAGES: list[dict[str, Any]] = [
-    {"key": "ice", "label": "冰点", "cap_pct": 10},
-    {"key": "start", "label": "启动", "cap_pct": 50},
-    {"key": "ferment", "label": "发酵", "cap_pct": 70},
-    {"key": "climax", "label": "高潮", "cap_pct": 45},
-    {"key": "diverge", "label": "分歧", "cap_pct": 40},
-    {"key": "ebb", "label": "退潮", "cap_pct": 0},
-]
-
-EMOTION_LABEL_MAP: dict[str, str] = {s["key"]: s["label"] for s in EMOTION_STAGES}
-EMOTION_CAP_MAP: dict[str, int] = {s["key"]: int(s["cap_pct"]) for s in EMOTION_STAGES}
+from app.domains.market.emotion_cycle import (
+    EMOTION_CAP_MAP as EMOTION_CAP_MAP,
+)
+from app.domains.market.emotion_cycle import (
+    EMOTION_LABEL_MAP as EMOTION_LABEL_MAP,
+)
+from app.domains.market.emotion_cycle import (
+    EMOTION_STAGES as EMOTION_STAGES,
+)
+from app.domains.market.pulse_fields import observed
+from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 
 AUCTION_STRATEGY_IDS: frozenset[str] = frozenset(
     {"r08_weak_to_strong", "auction_hunter", "r03_leader_relay", "r09_anti_nuke"}
@@ -512,13 +509,26 @@ class MarketHistoryBundle:
     fundamental_risk_by_sym: dict[str, dict[str, Any]] = field(default_factory=dict)
     sector_universe_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
     symbol_sectors_by_date: dict[str, dict[str, list[dict[str, Any]]]] = field(default_factory=dict)
+    evaluation_days: int | None = None
+
+    @property
+    def evaluation_dates(self) -> list[str]:
+        """Keep indicator warmup in dates while limiting scored observations and validation splits."""
+        return self.dates if self.evaluation_days is None else self.dates[-max(1, self.evaluation_days):]
 
 
-def derive_emotion_stage_from_pulse(pulse: dict[str, Any] | None, prev_pulse: dict[str, Any] | None = None) -> tuple[str, int]:
-    """Deterministically classify a trading day into one of the 6 A-share emotion stages."""
-    if not pulse:
-        return "start", 55
-    temp = int(round(clamp(safe_float(pulse.get("sentiment_temp"), 55.0), 6.0, 99.0)))
+def derive_emotion_stage_from_pulse(pulse: dict[str, Any] | None, prev_pulse: dict[str, Any] | None = None) -> tuple[str, int | None]:
+    """Prefer the dated shared reading. Unclassified live intraday estimates remain separate."""
+    temp_raw = observed((pulse or {}).get("sentiment_temp"))
+    if not pulse or temp_raw is None or not 0 <= temp_raw <= 100:
+        return "unknown", None
+    if "emotion_stage" in pulse:
+        if pulse["emotion_stage"] not in EMOTION_LABEL_MAP:
+            return "unknown", None
+        return pulse["emotion_stage"], int(pulse["sentiment_temp"])
+    if any(observed(pulse.get(key)) is None for key in ("limit_up_cnt", "limit_down_cnt", "seal_rate")):
+        return "unknown", None
+    temp = round(temp_raw)
     dt_cnt = int(pulse.get("limit_down_cnt") or 0)
     zt_cnt = int(pulse.get("limit_up_cnt") or 0)
     seal = safe_float(pulse.get("seal_rate"), 75.0)
@@ -661,7 +671,8 @@ def _industry_zt_counts_on_date(bundle: MarketHistoryBundle, trade_date: str) ->
     for sym, lp in lims.items():
         if lp.get("limit_type") == "u" and not lp.get("is_break"):
             ind = bundle.industry_map.get(sym, "A股")
-            counts[ind] = counts.get(ind, 0) + 1
+            if ind.strip() not in {"", "A股", "其他", "未知", "--", "未分类"}:
+                counts[ind] = counts.get(ind, 0) + 1
     return counts
 
 
@@ -671,7 +682,8 @@ def _industry_break_counts_on_date(bundle: MarketHistoryBundle, trade_date: str)
     for sym, lp in lims.items():
         if lp.get("limit_type") == "u" and bool(lp.get("is_break")):
             ind = bundle.industry_map.get(sym, "A股")
-            counts[ind] = counts.get(ind, 0) + 1
+            if ind.strip() not in {"", "A股", "其他", "未知", "--", "未分类"}:
+                counts[ind] = counts.get(ind, 0) + 1
     return counts
 
 
@@ -706,9 +718,9 @@ class EvalContext:
     date_idx: int
     day_bars: list[dict[str, Any]]
     stage_key: str
-    temp: int
+    temp: int | None
     lims_today: dict[str, dict[str, Any]]
     ind_zt_map: dict[str, int]
     max_meta_pct: int
     ind_break_map: dict[str, int] = field(default_factory=dict)
-    market_break_rate: float = 0.0
+    market_break_rate: float | None = None

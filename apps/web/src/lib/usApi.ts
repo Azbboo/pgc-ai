@@ -1,5 +1,5 @@
 import type {
-  ApiOptionStrategyDraft,
+  ApiOptionStrategyDraft,ApiStressRequest,ApiStressResponse,
   ApiUsCopilotAnalyzeResponse,
   ApiUsExpirationsResponse,
   ApiUsFlowListResponse,
@@ -25,13 +25,9 @@ import type {
 } from "@pgc-ai/api-contract";
 import { WS_BASE, request } from "./httpClient";
 
-export function resolveUsWsUrl(token?: string | null, wsBase: string = WS_BASE): string {
-  const origin = wsBase.replace(/\/+$/, "").replace(/\/ws\/v1$/, "");
-  const base = `${origin}/ws/us/options`;
-  if (token && token.trim()) {
-    return `${base}?token=${encodeURIComponent(token.trim())}`;
-  }
-  return base;
+export function resolveUsWsUrl(wsBase: string = WS_BASE): string {
+  const origin = wsBase.split(/[?#]/)[0].replace(/\/+$/, "").replace(/\/ws\/v1$/, "");
+  return origin+"/ws/us/options";
 }
 
 export const usApi = {
@@ -109,6 +105,9 @@ export const usApi = {
     return request<ApiUsFlowListResponse>(`/us/flow${qstr ? `?${qstr}` : ""}`);
   },
 
+  compareLab: (payload:ApiStressRequest) =>
+    request<ApiStressResponse>("/us/lab/compare",{method:"POST",body:JSON.stringify(payload)}),
+
   simulateLab: (payload: ApiUsLabSimulateRequest) =>
     request<ApiUsLabSimulateResponse>("/us/lab/simulate", {
       method: "POST",
@@ -184,10 +183,11 @@ export const usApi = {
       { method: "DELETE", token }
     ),
 
-  copilotAnalyze: (token: string | null, underlying: string, question?: string) =>
+  copilotAnalyze: (token: string | null, underlying: string, question?: string, signal?: AbortSignal) =>
     request<ApiUsCopilotAnalyzeResponse>("/us/copilot/analyze", {
       method: "POST",
       token,
+      signal,
       body: JSON.stringify({ underlying, question }),
     }),
 
@@ -195,11 +195,13 @@ export const usApi = {
     token: string | null,
     underlying: string,
     prompt: string,
-    maxLossUsd?: number | null
+    maxLossUsd?: number | null,
+    signal?: AbortSignal
   ) =>
     request<ApiOptionStrategyDraft>("/us/copilot/strategy-draft", {
       method: "POST",
       token,
+      signal,
       body: JSON.stringify({ underlying, prompt, max_loss_usd: maxLossUsd ?? null }),
     }),
 };

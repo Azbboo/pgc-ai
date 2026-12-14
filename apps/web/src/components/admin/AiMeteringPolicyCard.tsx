@@ -17,6 +17,9 @@ const WEIGHT_LABELS: Array<{ key: string; label: string }> = [
   { key: "atlas_factory", label: "产业链图谱" },
   { key: "trading_advisor", label: "作战室参谋" },
   { key: "intel_mission", label: "深度专项调研" },
+  { key: "research_quick", label: "快速研究任务" },
+  { key: "research_standard", label: "标准研究任务" },
+  { key: "research_deep", label: "深度研究任务" },
 ];
 
 export function AiMeteringPolicyCard({

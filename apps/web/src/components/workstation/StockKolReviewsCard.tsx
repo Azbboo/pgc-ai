@@ -145,12 +145,12 @@ export function StockKolReviewsCard({
   const total = cons?.total ?? 0;
 
   return (
-    <div className="panel-card space-y-2 p-2.5">
+    <div className="space-y-2 px-4 py-3">
       {/* Card Header */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <MessageSquareQuote className="h-3.5 w-3.5 shrink-0 text-gold" />
-          <span className="truncate font-semibold text-ink1">知名选手点评</span>
+          <span className="whitespace-nowrap font-semibold text-ink1">选手点评</span>
           {cons && cons.total > 0 && (
             <span className="font-mono-num shrink-0 rounded bg-subtle px-1.5 py-0.5 text-[9.5px] text-ink2">
               {cons.real_count > 0 ? `实盘${cons.real_count}` : ""}
@@ -182,7 +182,7 @@ export function StockKolReviewsCard({
             ) : (
               <Sparkles className="h-3 w-3" />
             )}
-            {analyzing ? "检索中..." : "拉取/速评"}
+            {analyzing ? "检索中..." : "速评"}
           </button>
         </div>
       </div>
@@ -190,7 +190,7 @@ export function StockKolReviewsCard({
       {/* 4-Stance Consensus Bar */}
       {cons && total > 0 && (
         <div className="space-y-1 rounded bg-subtle/60 px-2 py-1.5">
-          <div className="flex items-center justify-between gap-1 text-[10px]">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
             <span className="font-semibold text-ink1">{cons.summary_label}</span>
             <div className="font-mono-num flex items-center gap-1.5 text-[9.5px]">
               <span className="text-up">看多 {cons.bull}</span>

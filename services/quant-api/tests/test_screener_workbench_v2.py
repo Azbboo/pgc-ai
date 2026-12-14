@@ -14,7 +14,7 @@ from app.storage.seed_loader import seed_database_if_empty
 
 
 @pytest.fixture()
-def screener_client(tmp_path):
+def screener_client(public_workspace, demo_market_data, tmp_path):
     db = DuckDBClient(tmp_path / "screener_v2.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)

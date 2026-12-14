@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 import pytest
+
 from helpers.auth_helpers import register_trader
 from helpers.contract_helpers import assert_no_nan_inf
 from helpers.server_harness import (
@@ -420,8 +421,9 @@ def test_t2_f_u3_06_02_rules_invalid_threshold_rejected_without_native_alert(e2e
 def _open_isolated_asgi_client() -> Any:
     """Yield an in-process ASGI TestClient sharing DuckDB/Redis singletons with e2e_tmp_env."""
     from app.main import create_app
-    from conftest import _clear_app_caches
     from fastapi.testclient import TestClient
+
+    from conftest import _clear_app_caches
 
     _clear_app_caches()
     app = create_app()
@@ -435,11 +437,14 @@ def _open_isolated_asgi_client() -> Any:
 @pytest.mark.tier2
 @pytest.mark.live
 @pytest.mark.feature("F-U3-06")
+@pytest.mark.usefixtures("rule_clock")
 def test_t2_f_u3_06_03_rules_disabled_rule_suppresses_alert(e2e_tmp_env: dict[str, Any]) -> None:
     """T2-F-U3-06-03: Disabled option monitor rule (enabled=false) does NOT emit alert on breach."""
     from app.domains.us_options.rules_service import evaluate_us_monitor_rules
     from app.infra.redis_client import get_redis_runtime
     from app.storage.duckdb_client import get_db
+
+    from helpers.trading_day import AT, observed
 
     assert e2e_tmp_env["duckdb_path"] is not None
     with _open_isolated_asgi_client() as client:
@@ -481,7 +486,8 @@ def test_t2_f_u3_06_03_rules_disabled_rule_suppresses_alert(e2e_tmp_env: dict[st
         triggered = evaluate_us_monitor_rules(
             db=get_db(),
             rt=get_redis_runtime(),
-            quotes={"O:NVDA261218C00150000": {"price": 10.0, "iv": 0.9}},
+            at=AT, publish=False,
+            quotes={"O:NVDA261218C00150000": observed(10,0.9)},
             structures={"NVDA": {"call_wall": 155.0, "put_wall": 135.0, "spot_price": 160.0}},
         )
         assert any(ev.get("rule_id") == ctrl_rid for ev in triggered)
@@ -491,11 +497,14 @@ def test_t2_f_u3_06_03_rules_disabled_rule_suppresses_alert(e2e_tmp_env: dict[st
 @pytest.mark.tier2
 @pytest.mark.live
 @pytest.mark.feature("F-U3-06")
+@pytest.mark.usefixtures("rule_clock")
 def test_t2_f_u3_06_04_rules_alert_toast_deduplication(e2e_tmp_env: dict[str, Any]) -> None:
     """T2-F-U3-06-04: Repeated rule evaluation respects cooldown/dedup without spamming alerts."""
     from app.domains.us_options.rules_service import evaluate_us_monitor_rules
     from app.infra.redis_client import get_redis_runtime
     from app.storage.duckdb_client import get_db
+
+    from helpers.trading_day import AT, observed
 
     assert e2e_tmp_env["duckdb_path"] is not None
     with _open_isolated_asgi_client() as client:
@@ -519,13 +528,15 @@ def test_t2_f_u3_06_04_rules_alert_toast_deduplication(e2e_tmp_env: dict[str, An
         first = evaluate_us_monitor_rules(
             db=db,
             rt=rt,
-            quotes={"O:NVDA261218C00150000": {"price": 10.0, "iv": 0.5}},
+            at=AT, publish=False,
+            quotes={"O:NVDA261218C00150000": observed(10.0,0.5)},
             structures={},
         )
         second = evaluate_us_monitor_rules(
             db=db,
             rt=rt,
-            quotes={"O:NVDA261218C00150000": {"price": 10.5, "iv": 0.5}},
+            at=AT, publish=False,
+            quotes={"O:NVDA261218C00150000": observed(10.5,0.5)},
             structures={},
         )
         assert any(ev.get("rule_id") == rid for ev in first)

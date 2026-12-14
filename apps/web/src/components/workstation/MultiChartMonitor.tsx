@@ -1,128 +1,30 @@
 "use client";
 
+import { chartTick } from "@/lib/domesticQuote";
+import { useQuoteClock } from "@/hooks/useQuoteClock";
+
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeftRight,
   Compass,
   Crown,
   Maximize2,
-  Search,
   Star,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { formatKlineStatusBadge, isAshareIntradayWindow } from "@/lib/klineHelpers";
+import { useChartQuote } from "./useChartQuote";
+import { formatKlineStatusBadge, periodWords, quoteChange } from "@/lib/klineHelpers";
 import { useTerminalStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type {
   KlinePeriod,
   KlineRange,
-  MarketSearchHit,
   UniversalKlineResponse,
 } from "@/types/terminal";
 import { DualCompareOverlay } from "./DualCompareOverlay";
 import { ProKlineChart } from "./ProKlineChart";
 
-function InlineSymbolPicker({
-  onPick,
-  placeholder = "换股 代码/拼音",
-}: {
-  onPick: (symbol: string, name?: string) => void;
-  placeholder?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const [hits, setHits] = useState<MarketSearchHit[]>([]);
-  const boxRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    const t = window.setTimeout(() => {
-      api
-        .marketSearch(q, 8)
-        .then((res) => alive && setHits(res))
-        .catch(() => alive && setHits([]));
-    }, 90);
-    return () => {
-      alive = false;
-      window.clearTimeout(t);
-    };
-  }, [open, q]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [open]);
-
-  return (
-    <div ref={boxRef} className="relative">
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((v) => !v);
-        }}
-        className="flex items-center gap-1 rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink2 transition-colors hover:border-optic/60 hover:text-ink1"
-      >
-        <Search className="h-2.5 w-2.5" />
-        换股
-      </button>
-
-      {open && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="glass-surface pgc-pop-in absolute right-0 top-6 z-40 w-60 overflow-hidden rounded-lg border border-line-strong p-1.5 shadow-2xl"
-        >
-          <input
-            autoFocus
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && hits.length > 0) {
-                onPick(hits[0].symbol, hits[0].name);
-                setOpen(false);
-                setQ("");
-              } else if (e.key === "Escape") {
-                setOpen(false);
-              }
-            }}
-            placeholder={placeholder}
-            className="mb-1 h-7 w-full rounded border border-hairline bg-subtle px-2 text-[11px] text-ink1 outline-none focus:border-optic"
-          />
-          <div className="max-h-48 divide-y divide-hairline overflow-y-auto text-[11px]">
-            {hits.map((h) => (
-              <button
-                key={h.symbol}
-                type="button"
-                onClick={() => {
-                  onPick(h.symbol, h.name);
-                  setOpen(false);
-                  setQ("");
-                }}
-                className="flex w-full items-center justify-between px-2 py-1.5 text-left hover:bg-subtle"
-              >
-                <span className="truncate font-medium text-ink1">
-                  {h.name} <span className="font-mono-num text-[10px] text-ink2">{h.code}</span>
-                </span>
-                {h.chg !== null && (
-                  <span className={`font-mono-num ${h.chg >= 0 ? "text-up" : "text-down"}`}>
-                    {fmtPct(h.chg)}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+import { ChartSymbolPicker } from "./ChartSymbolPicker";
+import { distinctStocks, otherStock } from "@/stores/compareSymbols";
 
 function MultiChartTile({
   symbol,
@@ -133,6 +35,7 @@ function MultiChartTile({
   onFocus,
   onReplace,
   onExpandSingle,
+  refreshId,
   onDataLoaded,
 }: {
   symbol: string;
@@ -143,78 +46,38 @@ function MultiChartTile({
   onFocus: () => void;
   onReplace: (newSym: string) => void;
   onExpandSingle: () => void;
+  refreshId: number;
   onDataLoaded?: (data: UniversalKlineResponse | null) => void;
 }) {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const showBoll = useTerminalStore(s=>s.showBoll);
   const showMA = useTerminalStore((s) => s.showMA);
   const subIndicator = useTerminalStore((s) => s.subIndicator);
-  const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
-  const tickFlash = useRealtimeTickStore((s) => s.tickFlash);
+  const liveTick = useRealtimeTickStore(s => s.liveTicks[symbol]);
+  const pulse = useRealtimeTickStore(s => s.tickFlash[symbol]);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
 
-  const [kdata, setKdata] = useState<UniversalKlineResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const effectivePeriod: KlinePeriod = period === "intraday" ? "day" : period;
-
+  const effectivePeriod = period === "intraday" ? "day" : period;
+  const { data: kdata, busy: loading, failed: loadError, reload } = useChartQuote(symbol, effectivePeriod, range);
+  const previousRefresh = useRef(refreshId);
   useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setKdata(null);
-    setLoadError(null);
-    api
-      .kline(symbol, effectivePeriod, range)
-      .then((res) => {
-        if (!alive) return;
-        setKdata(res);
-        setLoadError(null);
-        onDataLoaded?.(res);
-      })
-      .catch((err) => {
-        if (!alive) return;
-        setKdata(null);
-        setLoadError(err instanceof Error && err.message ? err.message : "行情加载失败");
-        onDataLoaded?.(null);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [symbol, effectivePeriod, range, onDataLoaded]);
-
-  useEffect(() => {
-    let alive = true;
-    const timer = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      if (!isAshareIntradayWindow()) return;
-      api
-        .kline(symbol, effectivePeriod, range)
-        .then((res) => {
-          if (!alive) return;
-          setKdata(res);
-          setLoadError(null);
-          onDataLoaded?.(res);
-        })
-        .catch(() => {});
-    }, 30_000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [symbol, effectivePeriod, range, onDataLoaded]);
+    if (previousRefresh.current !== refreshId) reload.current();
+    previousRefresh.current = refreshId;
+  }, [refreshId, reload]);
+  useEffect(() => { onDataLoaded?.(kdata); }, [onDataLoaded, kdata]);
 
   const sym = (kdata?.symbol || symbol).toUpperCase();
-  const statusBadge = kdata ? formatKlineStatusBadge(kdata) : null;
-  const tick = liveTicks[sym];
-  const flash = tickFlash[sym];
-  const livePrice = tick?.price ?? kdata?.quote.price ?? 0;
-  const livePct = tick?.pct_chg ?? kdata?.quote.pctChg ?? 0;
+  const statusBadge = kdata ? formatKlineStatusBadge(kdata, loadError) : null;
+  const tick = chartTick(sym,kdata,liveTick,useQuoteClock());
+  const flash = tick ? pulse : undefined;
+  const livePrice = tick?.price ?? (kdata?.quote.price || null);
+  const livePct = livePrice ? (tick ? tick.pct_chg : quoteChange(kdata?.quote)) : null;
 
   return (
     <div
-      onClick={onFocus}
+      data-compare-symbol={symbol} onClick={onFocus}
+      aria-label={slotLabel+" "+(kdata?.name || symbol)}
+      role="group"
       onContextMenu={(e) => {
         e.preventDefault();
         openStockContextMenu({
@@ -224,12 +87,11 @@ function MultiChartTile({
           name: kdata?.name,
         });
       }}
-      className={`panel-card flex min-h-0 flex-col overflow-hidden transition-all ${
-        isActive ? "ring-1 ring-optic/75" : "hover:border-line-strong"
+      className={`chart-tile flex min-h-0 flex-col overflow-hidden rounded-xl bg-panel transition-shadow ${
+        isActive ? "shadow-[inset_0_0_0_1px_rgb(var(--control-rgb)/.50)]" : "hover:shadow-[inset_0_0_0_1px_var(--line)]"
       }`}
     >
-      {/* Compact Tile Header */}
-      <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-hairline bg-rail/70 px-2.5 py-1.5">
+      <div className="flex shrink-0 items-center justify-between gap-1.5 px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <span
             className={`shrink-0 rounded px-1 py-0.5 text-[9.5px] font-bold ${
@@ -265,17 +127,17 @@ function MultiChartTile({
           <span
             key={flash ? `${sym}-${flash.seq}` : sym}
             className={`font-mono-num rounded px-1 py-0.5 text-xs font-bold ${
-              livePct >= 0 ? "text-up" : "text-down"
+              livePct ? (livePct > 0 ? "text-up" : "text-down") : "text-ink2"
             } ${flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""}`}
           >
-            {fmtPrice(livePrice)} {fmtPct(livePct)}
+            {fmtPrice(livePrice)} {periodWords(kdata?.period).change}{fmtPct(livePct)}
           </span>
 
-          <InlineSymbolPicker onPick={(nextSym) => onReplace(nextSym)} />
+          <ChartSymbolPicker label={slotLabel} onPick={onReplace} />
 
           <button
             type="button"
-            title="放大至单图精看"
+            title="放大至单图精看" aria-label={"单图查看"+(kdata?.name||sym)}
             onClick={(e) => {
               e.stopPropagation();
               onExpandSingle();
@@ -288,14 +150,14 @@ function MultiChartTile({
       </div>
 
       {/* Synchronized Chart Body */}
-      <div className="relative min-h-[200px] flex-1">
+      <div className="relative min-h-[142px] flex-1">
         {loading && !kdata ? (
           <div className="flex h-full items-center justify-center text-[11px] text-ink2">
             加载 {sym}...
           </div>
         ) : !kdata && loadError ? (
           <div className="flex h-full items-center justify-center p-4 text-center text-[11px] text-up">
-            {sym}：{loadError}
+            <button type="button" className="desk-button" onClick={() => reload.current()}>{sym} 暂无行情，点击重试</button>
           </div>
         ) : kdata && kdata.bars.length === 0 ? (
           <div className="flex h-full items-center justify-center p-4 text-center text-[11px] text-ink2">
@@ -310,7 +172,7 @@ function MultiChartTile({
             prevClose={kdata.quote.prevClose}
             chipBins={kdata.chip_bins}
             showMA={showMA}
-            showBoll={false}
+            showBoll={showBoll}
             showChip={false}
             subIndicator={subIndicator}
             trigPrice={0}
@@ -332,9 +194,9 @@ function MultiChartTile({
  * - Dual Mode: Stock A vs Stock B side-by-side + normalized intraday relative-strength spread curve
  * - Quad Mode: 2x2 synchronized dragon monitor with 1-click presets (主线前4龙 / 明日计划 / 自选前4)
  */
-export function MultiChartMonitor() {
+export function MultiChartMonitor({ refreshId }: { refreshId: number }) {
   const chartLayoutMode = useTerminalStore((s) => s.chartLayoutMode);
-  const setChartLayoutMode = useTerminalStore((s) => s.setChartLayoutMode);
+  const expandChart = useTerminalStore((s) => s.openFullWatch);
   const activeSymbol = useTerminalStore((s) => s.activeSymbol);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const compareSymbol = useTerminalStore((s) => s.compareSymbol);
@@ -345,7 +207,9 @@ export function MultiChartMonitor() {
   const klinePeriod = useTerminalStore((s) => s.klinePeriod);
   const klineRange = useTerminalStore((s) => s.klineRange);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
+  const secondarySym = otherStock(activeSymbol,[compareSymbol,...quadSymbols]);
+  const primaryTick = useRealtimeTickStore(s => s.liveTicks[activeSymbol]);
+  const secondaryTick = useRealtimeTickStore(s => s.liveTicks[secondarySym]);
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const pushToast = useTerminalStore((s) => s.pushToast);
@@ -354,108 +218,78 @@ export function MultiChartMonitor() {
   const [dualSecondaryData, setDualSecondaryData] = useState<UniversalKlineResponse | null>(null);
   const [loadingPreset, setLoadingPreset] = useState(false);
 
+  const hidden = useTerminalStore(s=>s.hideResearch||s.privacyMode);
+  const sheet = useTerminalStore(s => s.sheetId);
+  const loadSequence = useRef(0);
+  useEffect(() => {
+    setLoadingPreset(false);
+    return () => { loadSequence.current += 1; };
+  }, [chartLayoutMode, sheet, quadSymbols, activeSymbol]);
+
+  function fill(symbols:string[], label:string) {
+    const picks=distinctStocks(symbols).slice(0,4);
+    if(!picks.length) return pushToast({title:label+"暂无股票，已保留原图",tone:"info"});
+    setQuadSymbols(picks);
+    pushToast({title:label+" · 已载入 "+picks.length+" 只"+(picks.length<4?"，其余保留原股":""),tone:"success"});
+  }
+
   const applyMainlinePreset = async () => {
+    const request=++loadSequence.current;
     setLoadingPreset(true);
     try {
       const radar = await api.limitRadar();
-      const picks = radar.slice(0, 4).map((x) => x.symbol);
-      if (picks.length > 0) {
-        setQuadSymbols(picks);
-        pushToast({ title: "已一键装入：今日最强前 4 龙头", tone: "success" });
-      } else {
-        pushToast({ title: "暂无强势龙头榜单，保留当前格子", tone: "warn" });
-      }
+      if(request !== loadSequence.current) return;
+      const dated = radar.find(r=>r.tradeDate)?.tradeDate;
+      const stocks = dated ? radar.filter(r=>r.tradeDate===dated) : radar;
+      fill(stocks.map(r=>r.symbol),(dated?dated.slice(5)+" ":"")+"强势榜");
     } catch {
-      pushToast({ title: "加载主线龙头失败", tone: "danger" });
+      if(request===loadSequence.current) pushToast({ title: "暂时无法读取强势榜", tone: "warn" });
     } finally {
-      setLoadingPreset(false);
+      if(request===loadSequence.current) setLoadingPreset(false);
     }
-  };
-
-  const applyPlanPreset = () => {
-    if (sopPicks.length === 0) {
-      pushToast({ title: "明日计划池暂无股票，可先在复盘页添加", tone: "warn" });
-      return;
-    }
-    const merged = [...sopPicks, ...watchlistItems.map((w) => w.symbol)];
-    const dedup = Array.from(new Set(merged)).slice(0, 4);
-    setQuadSymbols(dedup);
-    pushToast({ title: "已一键装入：我的明日计划股", tone: "success" });
-  };
-
-  const applyWatchPreset = () => {
-    if (watchlistItems.length === 0) {
-      pushToast({ title: "自选列表为空，请先添加自选股", tone: "warn" });
-      return;
-    }
-    setQuadSymbols(watchlistItems.slice(0, 4).map((w) => w.symbol));
-    pushToast({ title: "已一键装入：自选前 4 股", tone: "success" });
   };
 
   if (chartLayoutMode === "dual") {
     const primarySym = activeSymbol.toUpperCase();
-    const secondarySym = (compareSymbol || "300502.SZ").toUpperCase();
-
+    const period = klinePeriod === "intraday" ? "day" : klinePeriod;
+    const valid = (data: UniversalKlineResponse|null, symbol:string) =>
+      data?.symbol===symbol && data.period===period && (!data.range||data.range===klineRange) ? data : null;
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-app">
-        {/* Dual Mode Control Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-rail/50 px-3 py-1.5 text-[11px]">
-          <div className="flex items-center gap-2">
-            <span className="font-semibold text-up">主焦 A：{dualPrimaryData?.name || primarySym}</span>
-            <button
-              type="button"
-              onClick={() => {
-                setCompareSymbol(primarySym);
-                selectStock(secondarySym, false);
-              }}
-              title="互换主焦与对比股"
-              className="flex items-center gap-1 rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink2 hover:border-optic/60 hover:text-ink1"
-            >
-              <ArrowLeftRight className="h-3 w-3 text-optic" />
-              互换
-            </button>
-            <span className="font-semibold text-optic">
-              对比 B：{dualSecondaryData?.name || secondarySym}
-            </span>
-          </div>
-          <span className="text-[10.5px] text-ink2">
-            提示：在左侧列表或任意页面右键股票可一键「设为双图强弱对比股」
-          </span>
-        </div>
-
-        {/* Normalized Intraday Strength Overlay */}
         <DualCompareOverlay
-          primary={dualPrimaryData}
-          secondary={dualSecondaryData}
-          primaryTick={liveTicks[primarySym]}
-          secondaryTick={liveTicks[secondarySym]}
+          primary={valid(dualPrimaryData,primarySym)}
+          secondary={valid(dualSecondaryData,secondarySym)}
+          primaryTick={primaryTick}
+          secondaryTick={secondaryTick}
           opticTheme={opticTheme}
+          swap={()=>selectStock(secondarySym,false)}
         />
 
         {/* Side-by-Side Synchronized Charts */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 p-2 md:grid-cols-2">
+        <div className="chart-grid min-h-0 flex-1 gap-2 p-2">
           <MultiChartTile
             symbol={primarySym}
-            slotLabel="主焦 A"
+            slotLabel="主图"
             period={klinePeriod}
+            refreshId={refreshId}
             range={klineRange}
             isActive
             onFocus={() => {}}
             onReplace={(sym) => selectStock(sym, false)}
-            onExpandSingle={() => setChartLayoutMode("single")}
+            onExpandSingle={() => expandChart(activeSymbol)}
             onDataLoaded={setDualPrimaryData}
           />
           <MultiChartTile
             symbol={secondarySym}
-            slotLabel="对比 B"
+            slotLabel="对比"
             period={klinePeriod}
+            refreshId={refreshId}
             range={klineRange}
             isActive={false}
             onFocus={() => {}}
             onReplace={(sym) => setCompareSymbol(sym)}
             onExpandSingle={() => {
-              selectStock(secondarySym, false);
-              setChartLayoutMode("single");
+              expandChart(secondarySym);
             }}
             onDataLoaded={setDualSecondaryData}
           />
@@ -466,60 +300,38 @@ export function MultiChartMonitor() {
 
   // Quad Mode (四宫格盯龙台)
   const slots = [0, 1, 2, 3].map((i) => quadSymbols[i] || activeSymbol);
-  const slotLabels = ["龙头 1", "中军 2", "助攻 3", "备选 4"];
-
+  const slotLabels = ["一", "二", "三", "四"];
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-app">
-      {/* Smart 1-Click Dragon Presets Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-rail/60 px-3 py-1.5 text-[11px]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-semibold text-ink1">一键装填盯龙格：</span>
-          <button
-            type="button"
-            disabled={loadingPreset}
-            onClick={applyMainlinePreset}
-            className="flex items-center gap-1 rounded border border-up/45 bg-up/10 px-2 py-0.5 text-[10.5px] font-semibold text-up transition-colors hover:bg-up/20 disabled:opacity-50"
-          >
-            <Crown className="h-3 w-3" />
-            {loadingPreset ? "装填中..." : "今日最强前4龙"}
+      <div className="flex shrink-0 items-center gap-1 overflow-x-auto px-2 pt-1" role="group" aria-label="批量换股">
+        <button type="button" disabled={loadingPreset} onClick={applyMainlinePreset}
+          className="desk-button" title="按强势榜当前顺序载入，最多四只">
+          <Crown size={13} className="text-gold"/>{loadingPreset ? "载入中…" : "强势榜前四"}
+        </button>
+        {!hidden && <>
+          <button type="button" onClick={()=>fill(sopPicks,"明日计划")} className="desk-button">
+            <Compass size={13} className="text-optic"/>明日计划
           </button>
-          <button
-            type="button"
-            onClick={applyPlanPreset}
-            className="flex items-center gap-1 rounded border border-gold/45 bg-gold/10 px-2 py-0.5 text-[10.5px] font-semibold text-gold transition-colors hover:bg-gold/20"
-          >
-            <Compass className="h-3 w-3" />
-            我的明日计划
+          <button type="button" onClick={()=>fill(watchlistItems.map(s=>s.symbol),"自选")} className="desk-button">
+            <Star size={13} className="text-optic"/>自选前四
           </button>
-          <button
-            type="button"
-            onClick={applyWatchPreset}
-            className="flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic transition-colors hover:bg-optic/20"
-          >
-            <Star className="h-3 w-3" />
-            自选前4股
-          </button>
-        </div>
-        <span className="hidden text-[10.5px] text-ink2 xl:inline">
-          点击任意格联动右侧 AI 副驾驶与龙虎情报 · 右键任意股可随时装入格子
-        </span>
+        </>}
       </div>
-
       {/* 2x2 Synchronized Grid */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 p-2 md:grid-cols-2 md:grid-rows-2">
+      <div className="chart-grid min-h-0 flex-1 gap-2 p-2">
         {slots.map((sym, idx) => (
           <MultiChartTile
             key={`quad-${idx}`}
             symbol={sym}
             slotLabel={slotLabels[idx]}
             period={klinePeriod}
+            refreshId={refreshId}
             range={klineRange}
             isActive={sym.toUpperCase() === activeSymbol.toUpperCase()}
             onFocus={() => selectStock(sym, false)}
             onReplace={(nextSym) => setQuadSlot(idx, nextSym)}
             onExpandSingle={() => {
-              selectStock(sym, false);
-              setChartLayoutMode("single");
+              expandChart(sym);
             }}
           />
         ))}

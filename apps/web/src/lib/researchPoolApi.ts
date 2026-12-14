@@ -1,7 +1,10 @@
+import type { ApiSelectionRef } from "@pgc-ai/api-contract";
+import { saveMemberList } from "./memberChanges";
 import { request } from "./httpClient";
 import type { ResearchPoolItem } from "@/types/terminal";
 
 export interface ResearchPoolTransitionPayload {
+  version?: string;
   action:
     | "CONFIRM_ENTRY"
     | "MARK_EXITED"
@@ -22,14 +25,15 @@ export const researchPoolApi = {
     token: string | null,
     symbols: string[],
     source_tag: string,
-    opts?: { source_strategy?: string; planned_pct?: number }
+    opts?: { source_strategy?: string; planned_pct?: number; selection?: ApiSelectionRef }
   ) =>
-    request<ResearchPoolItem[]>("/research-pool/add", {
+    saveMemberList<ResearchPoolItem[]>("/research-pool/add", {
       method: "POST",
       token,
       body: JSON.stringify({
         symbols,
         source_tag,
+        selection: opts?.selection,
         source_strategy: opts?.source_strategy ?? "",
         planned_pct: opts?.planned_pct,
       }),
@@ -37,22 +41,22 @@ export const researchPoolApi = {
   updateBattlePlanMeta: (
     token: string | null,
     symbol: string,
-    payload: { plan_status?: string; planned_pct?: number; alerts_mounted?: boolean }
+    payload: { version?: string; plan_status?: string; planned_pct?: number; alerts_mounted?: boolean }
   ) =>
-    request<ResearchPoolItem[]>(`/research-pool/${encodeURIComponent(symbol)}/meta`, {
+    saveMemberList<ResearchPoolItem[]>(`/research-pool/${encodeURIComponent(symbol)}/meta`, {
       method: "PATCH",
       token,
       body: JSON.stringify(payload),
     }),
   auditBattlePlan: (token?: string | null) =>
-    request<{ audited: number; items: ResearchPoolItem[] }>("/research-pool/audit", {
+    saveMemberList<{ audited: number; items: ResearchPoolItem[] }>("/research-pool/audit", {
       method: "POST",
       token,
     }),
   reanalyzeResearchPool: (token?: string | null) =>
-    request<ResearchPoolItem[]>("/research-pool/reanalyze", { method: "POST", token }),
-  deleteResearchPool: (token: string | null, poolId: string) =>
-    request<ResearchPoolItem[]>(`/research-pool/${encodeURIComponent(poolId)}`, {
+    saveMemberList<ResearchPoolItem[]>("/research-pool/reanalyze", { method: "POST", token }),
+  deleteResearchPool: (token: string | null, poolId: string, version?: string) =>
+    saveMemberList<ResearchPoolItem[]>(`/research-pool/${encodeURIComponent(poolId)}` + (version?"?version="+encodeURIComponent(version):""), {
       method: "DELETE",
       token,
     }),
@@ -61,7 +65,7 @@ export const researchPoolApi = {
     poolId: string,
     payload: ResearchPoolTransitionPayload
   ) =>
-    request<ResearchPoolItem[]>(`/research-pool/${encodeURIComponent(poolId)}/transition`, {
+    saveMemberList<ResearchPoolItem[]>(`/research-pool/${encodeURIComponent(poolId)}/transition`, {
       method: "POST",
       token,
       body: JSON.stringify(payload),

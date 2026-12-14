@@ -103,6 +103,7 @@ def admin_put_settings(
         settings,
         actor=admin,
         registration_mode=body.registration_mode,
+        allow_guest_workspace=body.allow_guest_workspace,
         audit_retention_days=body.audit_retention_days,
         llm_config=llm_payload,
         ip_address=ctx["ip_address"],

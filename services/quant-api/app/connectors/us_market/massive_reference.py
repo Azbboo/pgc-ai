@@ -15,6 +15,7 @@ import certifi
 import httpx
 
 from app.config import Settings, get_settings
+from app.connectors.us_market.financial_records import statement, today_et
 from app.infra.redis_client import RedisRuntime, get_redis_runtime
 from app.utils.math_safe import safe_float
 
@@ -124,46 +125,35 @@ def fetch_us_financials(
     settings: Settings | None = None,
     rt: RedisRuntime | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch quarterly/annual SEC filings summary from Massive `/vX/reference/financials` (24h TTL)."""
+    """Latest available revised quarters for present-time review only."""
     cfg = settings or get_settings()
     redis_rt = rt or get_redis_runtime(cfg)
     sym = ticker.strip().upper()
-    if not sym:
+    if not sym or not cfg.resolve_massive_api_key():
         return []
-    cache_key = f"pgc:us:ref:fin:{sym}:{limit}"
+    limit = max(1, min(12, limit))
+    cache_key = f"pgc:us:ref:quarters:{sym}:{limit}:{today_et()}"
     cached = redis_rt.get_json(cache_key)
     if isinstance(cached, list):
         return cached
 
     payload = _massive_get_json(
-        "/vX/reference/financials",
-        params={"ticker": sym, "limit": max(1, min(8, limit)), "order": "desc", "sort": "filing_date"},
-        cap_name="financials",
+        "/stocks/financials/v1/income-statements",
+        params={"tickers": sym, "limit": limit + 4, "timeframe": "quarterly", "sort": "period_end.desc"},
+        cap_name="quarters",
         settings=cfg,
         rt=redis_rt,
     )
     rows: list[dict[str, Any]] = []
-    if isinstance(payload, dict):
-        for raw in (payload.get("results") or [])[:limit]:
-            if not isinstance(raw, dict):
-                continue
-            fin = raw.get("financials") if isinstance(raw.get("financials"), dict) else {}
-            inc = fin.get("income_statement") if isinstance(fin.get("income_statement"), dict) else {}
-            rev = inc.get("revenues") if isinstance(inc.get("revenues"), dict) else {}
-            ni = inc.get("net_income_loss") if isinstance(inc.get("net_income_loss"), dict) else {}
-            eps = inc.get("diluted_earnings_per_share") if isinstance(inc.get("diluted_earnings_per_share"), dict) else {}
-            rows.append(
-                {
-                    "fiscal_period": str(raw.get("fiscal_period") or ""),
-                    "fiscal_year": str(raw.get("fiscal_year") or ""),
-                    "filing_date": str(raw.get("filing_date") or ""),
-                    "revenues_usd": safe_float(rev.get("value"), 0.0) if rev.get("value") is not None else None,
-                    "net_income_usd": safe_float(ni.get("value"), 0.0) if ni.get("value") is not None else None,
-                    "eps_diluted": safe_float(eps.get("value"), 0.0) if eps.get("value") is not None else None,
-                }
-            )
+    records = payload.get("results") if isinstance(payload, dict) else None
+    if isinstance(records, list):
+        for raw in records:
+            if isinstance(raw, dict) and (row := statement(sym, raw)):
+                rows.append(row)
+    rows.sort(key=lambda row: row["period_end"], reverse=True)
+    rows = rows[:limit]
     if rows:
-        redis_rt.set_json(cache_key, rows, ttl_seconds=24 * 3600.0)
+        redis_rt.set_json(cache_key, rows, ttl_seconds=12 * 3600.0)
     return rows
 
 
@@ -240,14 +230,18 @@ def fetch_us_market_status(
 
     now_data = redis_rt.get_json(now_key)
     if not isinstance(now_data, dict):
-        raw = _massive_get_json("/v1/marketstatus/now", cap_name="marketstatus_now", settings=cfg, rt=redis_rt)
+        raw = _massive_get_json(
+            "/v1/marketstatus/now", cap_name="marketstatus_now", settings=cfg, rt=redis_rt
+        )
         now_data = raw if isinstance(raw, dict) else {}
         if now_data:
             redis_rt.set_json(now_key, now_data, ttl_seconds=300.0)
 
     holidays = redis_rt.get_json(hol_key)
     if not isinstance(holidays, list):
-        raw_h = _massive_get_json("/v1/marketstatus/upcoming", cap_name="marketstatus_upcoming", settings=cfg, rt=redis_rt)
+        raw_h = _massive_get_json(
+            "/v1/marketstatus/upcoming", cap_name="marketstatus_upcoming", settings=cfg, rt=redis_rt
+        )
         holidays = [h for h in raw_h[:8] if isinstance(h, dict)] if isinstance(raw_h, list) else []
         if holidays:
             redis_rt.set_json(hol_key, holidays, ttl_seconds=24 * 3600.0)

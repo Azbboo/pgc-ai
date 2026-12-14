@@ -39,7 +39,7 @@ def _setup_admin_and_trader(client: TestClient, db: DuckDBClient) -> tuple[dict[
     return admin_h, t_uid, trader_h
 
 
-def test_admin_plans_bulk_invalidation_and_validation_guards(tmp_path) -> None:
+def test_admin_plans_bulk_invalidation_and_validation_guards(public_workspace, tmp_path) -> None:
     client, db = _make_env(tmp_path)
     try:
         with client:
@@ -71,7 +71,7 @@ def test_admin_plans_bulk_invalidation_and_validation_guards(tmp_path) -> None:
         db.close()
 
 
-def test_admin_grant_revoke_soft_limit_and_quota_overrides(tmp_path) -> None:
+def test_admin_grant_revoke_soft_limit_and_quota_overrides(public_workspace, tmp_path) -> None:
     client, db = _make_env(tmp_path)
     try:
         with client:
@@ -157,7 +157,7 @@ def test_admin_grant_revoke_soft_limit_and_quota_overrides(tmp_path) -> None:
         db.close()
 
 
-def test_admin_batch_codes_masking_expiration_and_void_409(tmp_path) -> None:
+def test_admin_batch_codes_masking_expiration_and_void_409(public_workspace, tmp_path) -> None:
     client, db = _make_env(tmp_path)
     try:
         with client:

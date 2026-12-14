@@ -10,7 +10,9 @@ from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
+from app.domains.admin.command_results import finish_manual
 from app.domains.audit.logger import extract_client_context, write_audit_log
+from app.domains.screener.selection import SelectionRef
 from app.domains.screener.service import (
     audit_research_pool,
     reanalyze_research_pool,
@@ -18,6 +20,7 @@ from app.domains.screener.service import (
     transition_research_pool_item,
 )
 from app.infra.redis_client import get_redis_runtime
+from app.infra.worker_commands import dispatch
 from app.services.research_pool_service import (
     add_and_analyze_pool,
     list_research_pool,
@@ -35,6 +38,7 @@ router = APIRouter(tags=["screener"])
 
 
 class ResearchPoolAddRequest(BaseModel):
+    selection: SelectionRef | None = None
     symbols: list[str] = Field(..., min_length=1, max_length=15)
     source_tag: str = Field(default="选股入池", max_length=32)
     source_strategy: str = Field(default="", max_length=48)
@@ -42,12 +46,14 @@ class ResearchPoolAddRequest(BaseModel):
 
 
 class BattlePlanMetaUpdateRequest(BaseModel):
-    plan_status: str | None = Field(default=None, max_length=16)
+    version: str | None = Field(default=None,pattern=r"^[a-f0-9]{24}$")
+    plan_status: Literal["WATCH", "READY", "EXECUTED", "CANCELLED", "ARCHIVED"] | None = None
     planned_pct: int | None = Field(default=None, ge=0, le=100)
     alerts_mounted: bool | None = None
 
 
 class ResearchPoolTransitionRequest(BaseModel):
+    version: str | None = Field(default=None,pattern=r"^[a-f0-9]{24}$")
     action: Literal[
         "CONFIRM_ENTRY",
         "MARK_EXITED",
@@ -56,7 +62,7 @@ class ResearchPoolTransitionRequest(BaseModel):
         "SET_ENTRY_MODE",
         "EVALUATE_V3",
     ]
-    entry_price: float | None = Field(default=None, gt=0)
+    entry_price: float | None = Field(default=None, ge=0.01, le=999999, multiple_of=0.01, allow_inf_nan=False)
     entry_mode: Literal["RIGHT_DIP", "BREAKOUT_RETEST", "AUC_CONFIRM"] | None = None
     exit_reason: str = Field(default="", max_length=120)
     mount_defense_alert: bool = False
@@ -135,9 +141,9 @@ def screener_refresh(
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
     if getattr(db, "read_only", False):
-        cmd = get_redis_runtime(settings).enqueue_worker_command("screener_refresh", {"days": 10})
+        cmd = dispatch(get_redis_runtime(settings), "screener_refresh", {"days": 10})
         res: dict[str, Any] = {
-            "synced": True,
+            "synced": False,
             "queued": True,
             "action": "screener_refresh",
             "command": cmd,
@@ -145,6 +151,7 @@ def screener_refresh(
         }
     else:
         res = ensure_screener_window(db, days=10, force=True)
+    finish_manual(get_redis_runtime(settings), "screener_refresh", res, t0)
     write_audit_log(
         db,
         category="admin_action",
@@ -181,6 +188,7 @@ def post_research_pool_add(
         db,
         user.user_id,
         symbols=body.symbols,
+        selection=body.selection,
         source_tag=body.source_tag,
         source_strategy=body.source_strategy,
         planned_pct=body.planned_pct,
@@ -201,6 +209,7 @@ def patch_research_pool_meta(
         plan_status=body.plan_status,
         planned_pct=body.planned_pct,
         alerts_mounted=body.alerts_mounted,
+        expected=body.version,
     )
 
 
@@ -236,6 +245,7 @@ def post_research_pool_transition(
         entry_mode=body.entry_mode,
         exit_reason=body.exit_reason,
         mount_defense_alert=body.mount_defense_alert,
+        expected=body.version,
         role=user.role,
     )
 
@@ -243,7 +253,8 @@ def post_research_pool_transition(
 @router.delete("/research-pool/{pool_id}")
 def delete_research_pool_item(
     pool_id: str,
+    version: str | None = Query(default=None, pattern=r"^[a-f0-9]{24}$"),
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    return remove_research_pool_entry(db, user.user_id, pool_id)
+    return remove_research_pool_entry(db, user.user_id, pool_id, version)

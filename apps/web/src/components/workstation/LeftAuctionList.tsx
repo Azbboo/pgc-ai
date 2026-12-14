@@ -1,12 +1,18 @@
 "use client";
 
+import Link from "next/link";
+import { cnSession } from "@/lib/domesticSession";
+import { useAuctionPlan } from "@/components/screener/useAuctionPlan";
+import { shanghaiDay } from "@/components/screener/auctionPlan";
+import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { callAuctionApi } from "@/lib/callAuctionApi";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import type {
-  AuctionMatrixPayload,
-  AuctionScanItem,
-  BrokenBoardAuctionItem,
-  BrokenBoardAuctionPayload,
-} from "@/types/terminal";
+import type { AuctionCandidateItem, AuctionScanItem, BrokenBoardAuctionItem } from "@/types/terminal";
+import { FilterButton, ListMessage, QuoteHeader, QuoteRow, QuoteScroll, type QuoteListProps } from "./QuoteList";
+import { orderQuotes } from "./watchlistOrder";
+import styles from "./QuoteList.module.css";
 
 export function aucStrengthBadgeCls(score: number): string {
   if (score >= 80) return "bg-up/15 text-up font-bold";
@@ -16,6 +22,9 @@ export function aucStrengthBadgeCls(score: number): string {
 }
 
 export function buildAuctionTooltip(item: {
+  quote_day?:string | null;
+  auc_day?:string | null;
+  tradeDate?:string | null;
   aucStrength?: number | null;
   aucSignal?: string | null;
   aucPct?: number | null;
@@ -24,6 +33,7 @@ export function buildAuctionTooltip(item: {
   aucPrevVolPct?: number | null;
 }): string {
   const parts: string[] = [];
+  if(item.auc_day || item.tradeDate) parts.push((item.auc_day || item.tradeDate)+" 竞价");
   if (item.aucStrength != null && Number.isFinite(item.aucStrength)) {
     parts.push(`竞价强度 ${item.aucStrength} 分${item.aucSignal ? `（${item.aucSignal}）` : ""}`);
   }
@@ -44,24 +54,8 @@ export function buildAuctionTooltip(item: {
 
 /** Check whether Beijing time is inside CN A-share 09:15~09:27 call-auction live window. */
 export function isCnAuctionWindow(): boolean {
-  const now = new Date();
-  const utcMs = now.getTime() + now.getTimezoneOffset() * 60_000;
-  const cn = new Date(utcMs + 8 * 3600_000);
-  const day = cn.getDay();
-  if (day === 0 || day === 6) return false;
-  const mins = cn.getHours() * 60 + cn.getMinutes();
-  return mins >= 9 * 60 + 15 && mins <= 9 * 60 + 27;
-}
-
-interface LeftAuctionListProps {
-  mode: "matrix" | "all_strong" | "broken_rebound";
-  brokenMode: "selected" | "all";
-  matrixPayload?: AuctionMatrixPayload | null;
-  auctionList: AuctionScanItem[];
-  brokenPayload: BrokenBoardAuctionPayload | null;
-  activeSymbol: string;
-  onSelectStock: (symbol: string) => void;
-  onContextMenu: (e: React.MouseEvent, symbol: string, name: string) => void;
+  const {state,minute}=cnSession(new Date());
+  return state==="trading" && minute>=555 && minute<=577;
 }
 
 function matrixTierBadge(tier: string): { label: string; cls: string } {
@@ -72,249 +66,171 @@ function matrixTierBadge(tier: string): { label: string; cls: string } {
   return { label: "观察", cls: "bg-subtle text-ink2" };
 }
 
-export function LeftAuctionList({
-  mode,
-  brokenMode,
-  matrixPayload,
-  auctionList,
-  brokenPayload,
-  activeSymbol,
-  onSelectStock,
-  onContextMenu,
-}: LeftAuctionListProps) {
+const auctionModes = [
+  { id: "matrix", label: "精选" },
+  { id: "all_strong", label: "强竞价" },
+  { id: "broken_rebound", label: "断板反包" },
+] as const;
+
+export type AuctionMode = typeof auctionModes[number]["id"];
+export type BrokenFilter = "selected" | "all";
+
+function matrixRow(item: AuctionCandidateItem) {
+  return {
+    symbol: item.symbol,
+    name: item.name,
+    price: item.m_price,
+    change: item.auc_pct_chg,
+    strength: Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : item.hunter_score,
+    tier: matrixTierBadge(item.verdict_tier),
+    amount: item.auc_amt_yi,
+    details: [item.sector_name, item.strategy_labels[0]].filter(Boolean).join(" · "),
+    flags: [],
+    tooltip: buildAuctionTooltip({
+      aucStrength: item.hunter_score,
+      aucSignal: item.strategy_labels[0],
+      aucPct: item.auc_pct_chg,
+      aucAmtYi: item.auc_amt_yi,
+      aucVolRatio: item.auc_vol_ratio,
+      aucPrevVolPct: item.auc_to_pre_vol_pct,
+    }),
+  };
+}
+
+function auctionRow(item: BrokenBoardAuctionItem | AuctionScanItem) {
+  const broken = "grade" in item;
+  return {
+    symbol: item.symbol,
+    name: item.name,
+    price: item.matchPrice,
+    change: item.aucPct,
+    strength: item.aucStrength,
+    tier: broken ? { label: item.grade, cls: "bg-subtle text-ink1" } : null,
+    amount: item.aucAmtYi,
+    details: broken ? item.shapeTag : item.signal,
+    flags: broken ? item.riskFlags : [],
+    tooltip: buildAuctionTooltip({ ...item, aucSignal: item.signal }),
+  };
+}
+
+type AuctionRow = ReturnType<typeof auctionRow> | ReturnType<typeof matrixRow>;
+
+async function getAuctionRows(mode: AuctionMode, broken: BrokenFilter) {
   if (mode === "matrix") {
-    const items = matrixPayload?.candidates ?? [];
-    if (items.length === 0) {
-      return (
-        <div className="space-y-1.5 px-3 py-8 text-center text-[11px] text-ink2">
-          <div className="font-semibold text-ink1">当前暂无 09:25 竞价战法精选</div>
-          <p>09:15~09:25 集合竞价期间会自动每 15 秒扫描并汇聚四套战法精选，也可前往「选股工作台」触发定格重算。</p>
-        </div>
-      );
-    }
-
-    return (
-      <>
-        {items.slice(0, 30).map((item) => {
-          const active = item.symbol.toUpperCase() === activeSymbol.toUpperCase();
-          const tb = matrixTierBadge(item.verdict_tier);
-          const prob = Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : item.hunter_score;
-          return (
-            <div
-              key={item.symbol}
-              onClick={() => onSelectStock(item.symbol)}
-              onContextMenu={(e) => onContextMenu(e, item.symbol, item.name)}
-              className={`cursor-pointer space-y-1 border-l-2 px-2 py-2 text-xs transition-colors duration-150 ${
-                active ? "border-l-optic bg-optic/10" : "border-l-transparent hover:bg-subtle/75"
-              }`}
-            >
-              <div className="grid grid-cols-12 items-center">
-                <div className="col-span-6 flex min-w-0 items-center gap-1">
-                  <span className={`font-mono-num shrink-0 rounded px-1 py-0 text-[9px] font-bold leading-tight ${tb.cls}`}>
-                    {tb.label}
-                  </span>
-                  <span className="truncate font-semibold text-ink1">{item.name}</span>
-                  <span
-                    title={buildAuctionTooltip({
-                      aucStrength: item.hunter_score,
-                      aucSignal: item.strategy_labels[0] ?? "",
-                      aucPct: item.auc_pct_chg,
-                      aucAmtYi: item.auc_amt_yi,
-                      aucVolRatio: item.auc_vol_ratio,
-                      aucPrevVolPct: item.auc_to_pre_vol_pct,
-                    })}
-                    className={`font-mono-num shrink-0 rounded px-1 py-0 text-[9px] leading-tight ${aucStrengthBadgeCls(
-                      prob
-                    )}`}
-                  >
-                    {Math.round(prob)}分
-                  </span>
-                </div>
-                <div className="font-mono-num col-span-2 text-right text-[10.5px] text-ink2">
-                  {fmtPrice(item.m_price)}
-                </div>
-                <div className="col-span-4 text-right">
-                  <span
-                    className={`font-mono-num rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                      item.auc_pct_chg >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
-                    }`}
-                  >
-                    {fmtPct(item.auc_pct_chg)}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-1 text-[9.5px] text-ink2">
-                <div className="flex min-w-0 items-center gap-1">
-                  <span className="truncate rounded bg-subtle px-1 py-0.5 text-gold">
-                    {item.sector_name || "主线"}
-                  </span>
-                  {item.strategy_labels[0] && (
-                    <span className="truncate text-ink2">{item.strategy_labels[0]}</span>
-                  )}
-                </div>
-                <span className="font-mono-num shrink-0">
-                  {item.auc_amt_yi > 0 ? `${item.auc_amt_yi.toFixed(2)}亿` : ""}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </>
-    );
+    const result = await callAuctionApi.getAuctionMatrix({ strategy: "all" });
+    return {day:result.trade_date,stage:result.phase_label,rows:result.candidates.slice(0,30).map(matrixRow) as AuctionRow[]};
   }
+  const items=mode==="broken_rebound" ? (await api.brokenBoardAuction(broken)).items : await api.auctionScan();
+  return {day:items[0]?.tradeDate || "",stage:"竞价记录",rows:items.map(auctionRow) as AuctionRow[]};
+}
 
-  if (mode === "broken_rebound") {
-    const items: BrokenBoardAuctionItem[] = brokenPayload?.items ?? [];
-    if (items.length === 0) {
-      return (
-        <div className="space-y-1.5 px-3 py-8 text-center text-[11px] text-ink2">
-          <div className="font-semibold text-ink1">
-            {brokenMode === "selected" ? "当前暂无精选高胜率断板红开标的" : "当前暂无昨日断板且今日红开的标的"}
-          </div>
-          <p>
-            {brokenMode === "selected"
-              ? "可点击上方「全部红开」查看含首板微红与风险警示在内的全量断板股。"
-              : "09:15~09:25 集合竞价期间会自动每 15 秒扫描昨日断板股红开弱转强。"}
-          </p>
-        </div>
-      );
-    }
+export function LeftAuctionList({
+  mode, broken, setMode, setBroken, onSelect, order, onOrder,
+}: QuoteListProps & {
+  mode: AuctionMode;
+  broken: BrokenFilter;
+  setMode: (mode: AuctionMode) => void;
+  setBroken: (filter: BrokenFilter) => void;
+}) {
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: ["market", "auction-list", mode, broken],
+    queryFn: () => getAuctionRows(mode, broken),
+  });
+  const day=data?.day || "";
+  const history=Boolean(day && day!==shanghaiDay());
+  const {book,plans}=useAuctionPlan(day,history,false);
+  const rows=orderQuotes(data?.rows ?? [],order);
+  const link="/screener?mode=auction"+(history?"&day="+day:"");
 
-    return (
-      <>
-        {items.map((item) => {
-          const active = item.symbol.toUpperCase() === activeSymbol.toUpperCase();
-          return (
-            <div
-              key={item.symbol}
-              onClick={() => onSelectStock(item.symbol)}
-              onContextMenu={(e) => onContextMenu(e, item.symbol, item.name)}
-              className={`cursor-pointer space-y-1 border-l-2 px-2 py-2 text-xs transition-colors duration-150 ${
-                active ? "border-l-gold bg-gold/10" : "border-l-transparent hover:bg-subtle/75"
-              }`}
-            >
-              <div className="grid grid-cols-12 items-center">
-                <div className="col-span-6 flex min-w-0 items-center gap-1">
-                  <span
-                    className={`font-mono-num shrink-0 rounded px-1 py-0 text-[9px] font-bold leading-tight ${
-                      item.grade === "S"
-                        ? "bg-up/20 text-up"
-                        : item.grade === "A"
-                        ? "bg-gold/20 text-gold"
-                        : "bg-subtle text-ink2"
-                    }`}
-                  >
-                    {item.grade}
-                  </span>
-                  <span className="truncate font-semibold text-ink1">{item.name}</span>
-                  <span
-                    title={buildAuctionTooltip({
-                      aucStrength: item.aucStrength,
-                      aucSignal: item.signal,
-                      aucPct: item.aucPct,
-                      aucAmtYi: item.aucAmtYi,
-                      aucVolRatio: item.aucVolRatio,
-                      aucPrevVolPct: item.aucPrevVolPct,
-                    })}
-                    className={`font-mono-num shrink-0 rounded px-1 py-0 text-[9px] leading-tight ${aucStrengthBadgeCls(
-                      item.aucStrength
-                    )}`}
-                  >
-                    竞{item.aucStrength}
-                  </span>
-                </div>
-                <div className="font-mono-num col-span-2 text-right text-[10.5px] text-ink2">
-                  {fmtPrice(item.matchPrice)}
-                </div>
-                <div className="col-span-4 text-right">
-                  <span
-                    className={`font-mono-num rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                      item.aucPct >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
-                    }`}
-                  >
-                    {fmtPct(item.aucPct)}
-                  </span>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px]">
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="rounded bg-subtle px-1 py-0.5 text-ink2">{item.shapeTag}</span>
-                  {item.riskFlags.map((rf) => (
-                    <span
-                      key={rf}
-                      className="rounded bg-down/15 px-1 py-0.5 font-semibold text-down"
-                    >
-                      {rf}
-                    </span>
-                  ))}
-                </div>
-                <span className="font-mono-num text-ink2">
-                  {item.aucAmtYi > 0 ? `${item.aucAmtYi.toFixed(2)}亿` : ""}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </>
-    );
-  }
+  useEffect(() => {
+    let previous=shanghaiDay();
+    const check=(force=false)=>{
+      const day=shanghaiDay();
+      if(document.visibilityState==="visible" && (force||isCnAuctionWindow()||day!==previous)) {
+        previous=day;
+        void refetch({cancelRefetch:false});
+      }
+    };
+    const resume=()=>check(true);
+    const timer=window.setInterval(()=>check(),15_000);
+    document.addEventListener("visibilitychange",resume);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange",resume);
+    };
+  }, [refetch]);
 
   return (
     <>
-      {auctionList.map((item) => {
-        const active = item.symbol.toUpperCase() === activeSymbol.toUpperCase();
-        return (
-          <div
-            key={item.symbol}
-            onClick={() => onSelectStock(item.symbol)}
-            onContextMenu={(e) => onContextMenu(e, item.symbol, item.name)}
-            className={`grid cursor-pointer grid-cols-12 items-center border-l-2 px-2 py-2 text-xs transition-colors duration-150 ${
-              active ? "border-l-up bg-up/10" : "border-l-transparent hover:bg-subtle/75"
-            }`}
-          >
-            <div className="col-span-5 min-w-0">
-              <div className="flex items-center gap-1">
-                <span className="truncate font-semibold text-ink1">{item.name}</span>
-                {item.aucStrength != null && Number.isFinite(item.aucStrength) && (
-                  <span
-                    title={buildAuctionTooltip({
-                      aucStrength: item.aucStrength,
-                      aucSignal: item.signal,
-                      aucPct: item.aucPct,
-                      aucAmtYi: item.aucAmtYi,
-                      aucVolRatio: item.aucVolRatio,
-                      aucPrevVolPct: item.aucPrevVolPct,
-                    })}
-                    className={`font-mono-num shrink-0 rounded px-1 py-0 text-[9px] leading-tight ${aucStrengthBadgeCls(
-                      item.aucStrength
-                    )}`}
-                  >
-                    {item.aucStrength}分
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-1 text-[10px]">
-                <span className="text-gold">{item.signal}</span>
-                {item.aucAmtYi > 0 && (
-                  <span className="font-mono-num text-ink2">{item.aucAmtYi.toFixed(2)}亿</span>
-                )}
-              </div>
-            </div>
-            <div className="font-mono-num col-span-3 text-right text-ink1">
-              {fmtPrice(item.matchPrice)}
-            </div>
-            <div className="col-span-4 text-right">
-              <span
-                className={`font-mono-num rounded px-1.5 py-0.5 text-[11px] font-semibold ${
-                  item.aucPct >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
-                }`}
-              >
-                {fmtPct(item.aucPct)}
-              </span>
-            </div>
+      <div className="flex shrink-0 flex-col gap-1 border-b border-hairline p-1.5">
+        <div className="flex flex-wrap items-center justify-between">
+          {auctionModes.map(({ id, label }) => (
+            <FilterButton key={id} active={mode === id} onClick={() => setMode(id)}>
+              {id === "matrix" && <span className="font-mono-num">09:25</span>}
+              {label}
+            </FilterButton>
+          ))}
+        </div>
+        {mode === "broken_rebound" && (
+          <div className="flex gap-1">
+            <FilterButton active={broken === "selected"} onClick={() => setBroken("selected")}>精选</FilterButton>
+            <FilterButton active={broken === "all"} onClick={() => setBroken("all")}>全部红开</FilterButton>
           </div>
-        );
-      })}
+        )}
+      </div>
+      <Link href={link} className="mx-1.5 mb-1.5 flex shrink-0 flex-col rounded-lg bg-optic/[0.07] px-2 py-1.5 text-[11px] text-ink2 hover:bg-optic/15">
+        <span className="flex items-center justify-between gap-1">
+          <time className="font-mono-num">{day || "竞价记录待核"}</time>
+          <span className="text-optic">核对计划 ↗</span>
+        </span>
+        <span>{isError?"更新中断":data?.stage}</span>
+        {book && book.items.length>0 && <span>盘前 {book.items.length} 项 · 已核价 {book.checked} 项</span>}
+      </Link>
+      <QuoteHeader auction order={order} onOrder={onOrder} leading={[["strength", "评分"]]} />
+      <QuoteScroll key={mode + broken} order={order}>
+        {!rows.length && (
+          <ListMessage
+            title={mode === "broken_rebound" ? "暂无符合条件的断板股" : "暂无符合条件的竞价股"}
+            error={isError}
+            pending={isPending}
+            retry={() => void refetch()}
+          >
+            {mode === "broken_rebound" && broken === "selected" ? (
+              <p>切到「全部红开」查看昨日断板、今日高开的股票。</p>
+            ) : (
+              <p>集合竞价期间每 15 秒刷新一次。<br/>尚无入选股票时，也可查看盘前计划。</p>
+            )}
+          </ListMessage>
+        )}
+        {rows.map((row) => (
+          <QuoteRow
+            key={row.symbol}
+            symbol={row.symbol}
+            name={row.name}
+            price={row.price}
+            change={row.change}
+            onSelect={onSelect}
+            title={`${row.name}  ${row.details}\n${row.tooltip}`}
+            badge={row.strength != null && Number.isFinite(row.strength) && (
+              <span className={`font-mono-num shrink-0 rounded px-1 text-[10px] leading-4 ${aucStrengthBadgeCls(row.strength)}`}>
+                {Math.round(row.strength)}<span className={styles.scoreUnit}>分</span>
+              </span>
+            )}
+          >
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+              {plans?.has(row.symbol) && <span className="font-semibold text-optic">计划内</span>}
+              {row.tier && <span className={`rounded px-1 ${row.tier.cls}`}>{row.tier.label}</span>}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{row.details}</span>
+                {row.flags.length > 0 && <span className="block text-purpleWarn">{row.flags.join("、")}</span>}
+              </span>
+            </span>
+            {row.amount > 0 && Number.isFinite(row.amount) && (
+              <span className="font-mono-num shrink-0">{fmtPrice(row.amount)}亿</span>
+            )}
+          </QuoteRow>
+        ))}
+      </QuoteScroll>
     </>
   );
 }

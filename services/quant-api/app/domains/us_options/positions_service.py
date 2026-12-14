@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException
@@ -11,10 +12,11 @@ from fastapi import HTTPException
 from app.config import Settings, get_settings
 from app.domains.audit.logger import write_audit_log
 from app.domains.us_options.market_service import (
-    get_us_option_chain,
-    get_us_quote_and_bars,
     validate_expiration_date,
 )
+from app.domains.us_options.marks import QuoteBook
+from app.domains.us_options.observations import NY
+from app.domains.us_options.position_receipts import begin_order
 from app.domains.us_options.schemas import (
     UsPositionCloseRequest,
     UsPositionCreateRequest,
@@ -23,7 +25,6 @@ from app.domains.us_options.schemas import (
 )
 from app.domains.us_options.universe_service import normalize_us_symbol
 from app.engines.us_options.flow_detector import parse_occ_symbol
-from app.engines.us_options.pricing_bsm import bsm_price_and_greeks
 from app.infra.redis_client import RedisRuntime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -71,8 +72,19 @@ def _resolve_position_leg(
     if strike <= 0.0:
         raise HTTPException(status_code=422, detail=f"合约 {occ} 缺少有效行权价")
 
-    if entry_price is None:
-        raise HTTPException(status_code=422, detail="开仓均价 entry_price 不能为空")
+    if parsed != (default_underlying.strip().upper(), exp, opt_type, strike) or opt_raw not in (
+        "p",
+        "put",
+        "c",
+        "call",
+    ):
+        raise HTTPException(422, "合约代码与标的、方向、行权价或日期不一致")
+    if qty_raw and contracts_raw and qty_raw != contracts_raw:
+        raise HTTPException(422, "请核对合约张数")
+    if entry_price is None or safe_float(entry_price, 0) <= 0 or round(entry_price, 4) <= 0:
+        raise HTTPException(422, "请填写大于零的开仓均价")
+    if exp < datetime.now(NY).date().isoformat():
+        raise HTTPException(422, "已到期合约不可模拟开仓")
     contracts = qty_raw if qty_raw is not None else (contracts_raw or 1)
     grp = (group_override or default_group_id or "").strip()[:36]
     return {
@@ -90,7 +102,28 @@ def _resolve_position_leg(
 
 
 def _extract_legs_for_create(req: UsPositionCreateRequest) -> list[dict[str, Any]]:
-    default_grp = (req.strategy_id or req.strategy_group_id or "").strip()
+    names = {
+        name.strip()
+        for item in [req, *(req.legs or [])]
+        for name in [item.strategy_id, item.strategy_group_id]
+        if name and name.strip()
+    }
+    if len(names) > 1:
+        raise HTTPException(422, "各腿组合编号须一致")
+    default_grp = next(iter(names), "sim-" + uuid.uuid4().hex[:20])
+    try:
+        symbol = normalize_us_symbol(req.underlying)
+    except ValueError as exc:
+        raise HTTPException(422, "请核对标的代码") from exc
+    for candidate in req.legs or [req]:
+        if candidate.underlying and candidate.underlying.strip().upper() != symbol:
+            raise HTTPException(422, "只可在同一标的下模拟开仓")
+        if (
+            candidate.occ_symbol
+            and candidate.option_symbol
+            and parse_occ_symbol(candidate.option_symbol) != parse_occ_symbol(candidate.occ_symbol)
+        ):
+            raise HTTPException(422, "合约代码不一致")
     if req.legs:
         out: list[dict[str, Any]] = []
         for leg in req.legs:
@@ -109,7 +142,7 @@ def _extract_legs_for_create(req: UsPositionCreateRequest) -> list[dict[str, Any
                     contracts_raw=leg.contracts,
                     entry_price=leg.entry_price,
                     review_note=leg.review_note or req.review_note,
-                    group_override=leg.strategy_id or leg.strategy_group_id,
+                    group_override=None,
                 )
             )
         return out
@@ -136,11 +169,7 @@ def _extract_legs_for_create(req: UsPositionCreateRequest) -> list[dict[str, Any
 def _enrich_position_row(
     row: dict[str, Any],
     *,
-    spot_cache: dict[str, float],
-    chain_cache: dict[tuple[str, str], dict[str, dict[str, Any]]],
-    db: DuckDBClient,
-    cfg: Settings,
-    rt: RedisRuntime | None,
+    book: QuoteBook,
 ) -> dict[str, Any]:
     ul = str(row["underlying"]).upper()
     occ = str(row["contract_symbol"]).upper()
@@ -155,64 +184,13 @@ def _enrich_position_row(
     status = "CLOSED" if str(row.get("status") or "OPEN").upper() == "CLOSED" else "OPEN"
     grp = str(row.get("strategy_group_id") or "")
 
-    mark_px = close_px if (status == "CLOSED" and close_px is not None) else entry_px
-    unrealized = 0.0
-    realized: float | None = None
-    delta = gamma = theta = vega = 0.0
-
-    if status == "CLOSED":
-        exit_v = close_px if close_px is not None else entry_px
-        realized = round(safe_float((exit_v - entry_px) * sign * contracts * _MULTIPLIER, 0.0), 2)
-    else:
-        cache_key = (ul, exp_str)
-        if cache_key not in chain_cache:
-            try:
-                chain = get_us_option_chain(db, ul, expiration=exp_str, settings=cfg, rt=rt)
-                spot_cache[ul] = safe_float(chain.get("spot_price"), spot_cache.get(ul, 100.0))
-                by_occ = {
-                    str(c["occ_symbol"]).upper(): c
-                    for c in [*chain.get("calls", []), *chain.get("puts", [])]
-                }
-                chain_cache[cache_key] = by_occ
-            except HTTPException:
-                chain_cache[cache_key] = {}
-
-        if ul not in spot_cache:
-            try:
-                q = get_us_quote_and_bars(db, ul, settings=cfg, rt=rt)
-                spot_cache[ul] = safe_float(q.get("price"), strike)
-            except HTTPException:
-                spot_cache[ul] = max(1.0, strike)
-
-        spot = max(0.5, spot_cache.get(ul, strike))
-        contract = chain_cache[cache_key].get(occ)
-        try:
-            dte_days = max(1, (date.fromisoformat(exp_str) - date.today()).days)
-        except ValueError:
-            dte_days = 30
-        t_years = float(dte_days) / 365.0
-
-        if contract is not None:
-            mid = safe_float(contract.get("mid"), 0.0)
-            last = safe_float(contract.get("last"), 0.0)
-            mark_px = mid if mid > 0 else (last if last > 0 else entry_px)
-            iv = safe_float(contract.get("implied_volatility") or contract.get("iv"), 0.45)
-            bsm = bsm_price_and_greeks(spot, strike, t_years, r=0.045, q=0.0, sigma=max(0.05, iv), option_type=opt_type)
-            u_delta = safe_float(contract.get("delta"), bsm.delta) if contract.get("delta") is not None else bsm.delta
-            u_gamma = safe_float(contract.get("gamma"), bsm.gamma) if contract.get("gamma") is not None else bsm.gamma
-            u_theta = safe_float(contract.get("theta"), bsm.theta) if contract.get("theta") is not None else bsm.theta
-            u_vega = safe_float(contract.get("vega"), bsm.vega) if contract.get("vega") is not None else bsm.vega
-        else:
-            bsm = bsm_price_and_greeks(spot, strike, t_years, r=0.045, q=0.0, sigma=0.45, option_type=opt_type)
-            mark_px = round(max(0.01, safe_float(bsm.price, entry_px)), 4)
-            u_delta, u_gamma, u_theta, u_vega = bsm.delta, bsm.gamma, bsm.theta, bsm.vega
-
-        scale = sign * contracts * _MULTIPLIER
-        delta = round(safe_float(u_delta * scale, 0.0), 4)
-        gamma = round(safe_float(u_gamma * scale, 0.0), 4)
-        theta = round(safe_float(u_theta * scale, 0.0), 4)
-        vega = round(safe_float(u_vega * scale, 0.0), 4)
-        unrealized = round(safe_float((mark_px - entry_px) * scale, 0.0), 2)
+    mark = book.mark(ul, occ, row.get("opened_at")) if status == "OPEN" else {}
+    scale = sign * contracts * _MULTIPLIER
+    mark_px = mark.get("price") if status == "OPEN" else close_px
+    realized = (
+        round((close_px - entry_px) * scale, 2) if status == "CLOSED" and close_px is not None else None
+    )
+    unrealized = round((mark_px - entry_px) * scale, 2) if status == "OPEN" and mark_px is not None else None
 
     return {
         "position_id": str(row["position_id"]),
@@ -231,16 +209,22 @@ def _enrich_position_row(
         "entry_price": round(entry_px, 4),
         "close_price": round(close_px, 4) if close_px is not None else None,
         "exit_price": round(close_px, 4) if close_px is not None else None,
-        "mark_price": round(safe_float(mark_px, entry_px), 4),
+        "mark_price": mark_px,
         "unrealized_pnl": unrealized,
         "realized_pnl": realized,
-        "delta": delta,
-        "gamma": gamma,
-        "theta": theta,
-        "vega": vega,
+        "mark_stamp": mark.get("stamp", ""),
+        "mark_reason": mark.get("reason", ""),
+        "reference_price": mark.get("reference"),
+        "mark_method": mark.get("method", ""),
+        "mark_delayed": mark.get("delayed", True),
+        **{
+            key: round(mark[key] * scale, 4) if mark.get(key) is not None else None
+            for key in ("delta", "gamma", "theta", "vega")
+        },
         "status": status,
         "opened_at": str(row.get("opened_at") or ""),
         "closed_at": str(row["closed_at"]) if row.get("closed_at") is not None else None,
+        "entry_note": str(row.get("entry_note") or ""),
         "review_note": str(row.get("review_note") or ""),
     }
 
@@ -258,37 +242,31 @@ def list_us_positions(
         """
         SELECT position_id, user_id, strategy_group_id, underlying, contract_symbol,
                option_type, strike, expiration, side, contracts, entry_price,
-               close_price, status, opened_at, closed_at, review_note
+               close_price, status, opened_at, closed_at, entry_note, review_note
         FROM us_option_positions
         WHERE user_id = ?
         ORDER BY opened_at DESC, position_id DESC
         """,
         [user_id],
     )
-    spot_cache: dict[str, float] = {}
-    chain_cache: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
-    items = [
-        _enrich_position_row(r, spot_cache=spot_cache, chain_cache=chain_cache, db=db, cfg=cfg, rt=rt)
-        for r in rows
-    ]
-
-    net_delta = net_gamma = net_theta = net_vega = total_unrealized = 0.0
-    for it in items:
-        if it["status"] == "OPEN":
-            net_delta += safe_float(it["delta"], 0.0)
-            net_gamma += safe_float(it["gamma"], 0.0)
-            net_theta += safe_float(it["theta"], 0.0)
-            net_vega += safe_float(it["vega"], 0.0)
-            total_unrealized += safe_float(it["unrealized_pnl"], 0.0)
-
+    book = QuoteBook(db, cfg, rt)
+    items = [_enrich_position_row(row, book=book) for row in rows]
+    opened = [p for p in items if p["status"] == "OPEN"]
+    marked = [p for p in opened if p["unrealized_pnl"] is not None]
+    fields = ("delta", "gamma", "theta", "vega")
+    greeks = [p for p in opened if all(p[k] is not None for k in fields)]
+    same_clock = len({p["mark_stamp"] for p in marked}) == 1
     return {
         "positions": items,
         "portfolio_greeks": {
-            "net_delta": round(safe_float(net_delta, 0.0), 4),
-            "net_gamma": round(safe_float(net_gamma, 0.0), 4),
-            "net_theta": round(safe_float(net_theta, 0.0), 4),
-            "net_vega": round(safe_float(net_vega, 0.0), 4),
-            "total_unrealized_pnl": round(safe_float(total_unrealized, 0.0), 2),
+            "open_count": len(opened),
+            "marked_count": len(marked),
+            "greeks_count": len(greeks),
+            "complete": bool(opened and len(marked) == len(opened) == len(greeks) and same_clock),
+            **{"net_" + k: round(sum(p[k] for p in greeks), 4) if greeks else None for k in fields},
+            "total_unrealized_pnl": round(sum(p["unrealized_pnl"] for p in marked), 2)
+            if same_clock and len(marked) == len(opened)
+            else None,
         },
     }
 
@@ -302,48 +280,53 @@ def create_us_positions(
     rt: RedisRuntime | None = None,
 ) -> dict[str, Any]:
     """Create one or more simulated option positions in `us_option_positions`."""
-    legs = _extract_legs_for_create(req)
     now = datetime.now(UTC).replace(tzinfo=None)
-    created_ids: list[str] = []
-    for leg in legs:
-        pid = f"pos-{uuid.uuid4().hex[:12]}"
-        created_ids.append(pid)
-        db.execute(
-            """
-            INSERT INTO us_option_positions
-            (position_id, user_id, strategy_group_id, underlying, contract_symbol,
-             option_type, strike, expiration, side, contracts, entry_price, status, opened_at, review_note)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
-            """,
-            [
-                pid,
-                user_id,
-                leg["strategy_group_id"],
-                leg["underlying"],
-                leg["contract_symbol"],
-                leg["option_type"],
-                leg["strike"],
-                leg["expiration"],
-                leg["side"],
-                leg["contracts"],
-                leg["entry_price"],
-                now,
-                leg["review_note"],
-            ],
-        )
+    with db.oltp_transaction() as tx:
+        created_ids, fresh = begin_order(tx, user_id, req, now)
+        legs = _extract_legs_for_create(req) if fresh else []
+        for index, leg in enumerate(legs):
+            pid = created_ids[index]
+            tx.execute(
+                """
+                INSERT INTO us_option_positions
+                (position_id, user_id, strategy_group_id, underlying, contract_symbol,
+                 option_type, strike, expiration, side, contracts, entry_price, status, opened_at, entry_note, review_note)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?)
+                """,
+                [
+                    pid,
+                    user_id,
+                    leg["strategy_group_id"],
+                    leg["underlying"],
+                    leg["contract_symbol"],
+                    leg["option_type"],
+                    leg["strike"],
+                    leg["expiration"],
+                    leg["side"],
+                    leg["contracts"],
+                    leg["entry_price"],
+                    now,
+                    leg["review_note"],
+                    leg["review_note"],
+                ],
+            )
 
-    write_audit_log(
-        db,
-        category="user_action",
-        action="us_position_create",
-        actor_user_id=user_id,
-        resource_type="us_option_position",
-        resource_id=created_ids[0],
-        detail={"count": len(created_ids), "underlying": req.underlying.upper()},
-    )
+    if fresh:
+        write_audit_log(
+            db,
+            category="user_action",
+            action="us_position_create",
+            actor_user_id=user_id,
+            resource_type="us_option_position",
+            resource_id=created_ids[0],
+            detail={"count": len(created_ids), "underlying": req.underlying.upper()},
+        )
     all_data = list_us_positions(db, user_id, settings=settings, rt=rt)
-    created_items = [p for p in all_data["positions"] if p["position_id"] in created_ids]
-    first = created_items[0] if created_items else None
+    by_id = {p["position_id"]: p for p in all_data["positions"]}
+    if any(pid not in by_id for pid in created_ids):
+        raise HTTPException(409, "本次模拟开仓已有记录被移除，请刷新核对")
+    created_items = [by_id[pid] for pid in created_ids]
+    first = created_items[0]
     return {
         "position_id": first["position_id"] if first else None,
         "position": first,
@@ -371,18 +354,24 @@ def close_us_position(
         raise HTTPException(status_code=409, detail="该持仓已平仓，请勿重复操作")
 
     exit_px = req.exit_price if req.exit_price is not None else req.close_price
-    if exit_px is None:
-        raise HTTPException(status_code=422, detail="平仓价格 exit_price 不能为空")
-
+    if (
+        exit_px is None
+        or not math.isfinite(exit_px)
+        or (req.exit_price is not None and req.close_price is not None and req.exit_price != req.close_price)
+    ):
+        raise HTTPException(422, "请核对平仓价格")
     now = datetime.now(UTC).replace(tzinfo=None)
-    db.execute(
-        """
-        UPDATE us_option_positions
-        SET status = 'CLOSED', close_price = ?, closed_at = ?, review_note = ?
-        WHERE position_id = ? AND user_id = ?
+    with db.oltp_transaction() as tx:
+        changed = tx.fetchone_dict(
+            """
+            UPDATE us_option_positions SET status='CLOSED',close_price=?,closed_at=?,
+                review_note=CASE WHEN ?='' THEN review_note ELSE ? END
+            WHERE position_id=? AND user_id=? AND status='OPEN' RETURNING position_id
         """,
-        [round(max(0.0, safe_float(exit_px, 0.0)), 4), now, req.review_note.strip()[:512], position_id, user_id],
-    )
+            [round(exit_px, 4), now, req.review_note.strip(), req.review_note.strip(), position_id, user_id],
+        )
+        if not changed:
+            raise HTTPException(409, "该持仓已平仓，请勿重复操作")
     write_audit_log(
         db,
         category="user_action",

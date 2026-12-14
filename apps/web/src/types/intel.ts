@@ -92,24 +92,27 @@ export interface IntelStockDossier {
   name: string;
   industry: string;
   price: number | null;
+  quote_day?: string | null;
   pct_chg: number | null;
   boards: number;
   popularity: {
+    trade_date?: string | null;
     best_rank: number | null;
-    rank_change: number;
+    rank_change: number | null;
     entries: Array<{
       source: string;
       source_label: string;
       rank_num: number;
-      rank_change: number;
+      rank_change: number | null;
       heat_score: number;
       heat_tag: string;
     }>;
   };
   crowding: {
-    signal_code: "LOW_RESONANCE" | "CROWDED_WARN" | "DIVERGENCE_WATCH" | "NEUTRAL";
+    signal_code: "UNAVAILABLE" | "LOW_RESONANCE" | "CROWDED_WARN" | "DIVERGENCE_WATCH" | "NEUTRAL";
     signal_label: string;
-    crowd_score: number;
+    trade_date?: string | null;
+    crowd_score: number | null;
     tone: "up" | "warn" | "gold" | "neutral";
     verdict_text: string;
   };
@@ -164,8 +167,9 @@ export interface IntelClipMention {
   name: string;
   stance: "BULL" | "BEAR" | "PULLBACK" | "WATCH";
   logic_note: string;
-  mention_price: number;
-  pct_chg?: number;
+  mention_price: number | null;
+  latest_trade_date?: string | null;
+  pct_chg?: number | null;
   boards?: number;
   lhb_profile?: string;
   crowding_label?: string;

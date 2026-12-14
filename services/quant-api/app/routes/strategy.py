@@ -10,10 +10,14 @@ from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, require_admin
 from app.config import Settings, get_settings
+from app.domains.admin.command_results import finish_manual
 from app.domains.audit.logger import extract_client_context, write_audit_log
+from app.domains.strategy import impact
 from app.domains.strategy.lifecycle_service import get_proposal_snapshot, get_version_snapshot
 from app.domains.strategy.service import polish_top_pending_proposal_with_llm
 from app.infra.redis_client import get_redis_runtime
+from app.infra.worker_commands import dispatch
+from app.routes import strategy_lab
 from app.services.strategy_evolution_service import (
     act_on_proposal,
     get_strategy_arena_payload,
@@ -27,17 +31,35 @@ from app.services.strategy_evolution_service import (
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/strategy", tags=["strategy"])
+router.include_router(strategy_lab.router)
 
 
 class StrategyEvolutionRunRequest(BaseModel):
     days: int = Field(default=45, ge=10, le=65)
     force_rescan: bool = Field(default=False)
     hydrate_remote: bool = Field(default=True)
-    polish_with_llm: bool = Field(default=True)
+    polish_with_llm: bool = Field(default=False)
 
 
-class ProposalActionRequest(BaseModel):
+class VersionActionRequest(BaseModel):
+    review_key: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class ProposalActionRequest(VersionActionRequest):
     action: Literal["adopt", "shadow", "dismiss"]
+
+
+@router.get("/impact")
+def strategy_impact(
+    action: impact.Action,
+    ref: str = Query(min_length=1, max_length=96),
+    admin: AuthUser = Depends(require_admin),
+    db: DuckDBClient = Depends(get_db),
+) -> impact.StrategyImpact:
+    try:
+        return impact.preview(db, ref, action)
+    except ValueError as exc:
+        raise HTTPException(404, detail="找不到可核对的策略版本或提案") from exc
 
 
 @router.get("/arena")
@@ -105,7 +127,7 @@ async def run_strategy_evolution(
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
     if getattr(db, "read_only", False):
-        cmd = get_redis_runtime(settings).enqueue_worker_command(
+        cmd = dispatch(get_redis_runtime(settings),
             "strategy_evolution",
             {
                 "days": body.days,
@@ -132,8 +154,14 @@ async def run_strategy_evolution(
         )
         # Optional Dual-Engine LLM polish on the top pending proposal diagnosis (zero failure if LLM_API_KEY unset)
         if body.polish_with_llm and res.get("ok"):
-            await polish_top_pending_proposal_with_llm(db, actor_user_id=admin.user_id)
+            try:
+                reviewed = await polish_top_pending_proposal_with_llm(db, actor_user_id=admin.user_id)
+            except Exception:
+                reviewed = 0
+            res["model_skipped"] = bool(res.get("proposals_generated") and not reviewed)
+        res["local_only"] = bool(body.hydrate_remote and not (res.get("sync_info") or {}).get("synced"))
         evo = get_strategy_evolution_payload(db)
+    finish_manual(get_redis_runtime(settings), "strategy_evolution", res, t0)
     write_audit_log(
         db,
         category="admin_action",
@@ -145,7 +173,7 @@ async def run_strategy_evolution(
         ip_address=ctx["ip_address"],
         latency_ms=int((time.perf_counter() - t0) * 1000),
         before={"days": body.days, "force_rescan": body.force_rescan, "hydrate_remote": body.hydrate_remote},
-        after={"ok": bool(res.get("ok")), "pending_count": evo.get("pending_count", 0)},
+        after={"ok": bool(res.get("ok")), "outcome":res["outcome"],"command_id":res.get("command_id"), "pending_count": evo.get("pending_count", 0)},
     )
     return {**res, "evolution": evo}
 
@@ -163,7 +191,9 @@ def proposal_action(
     ctx = extract_client_context(request, settings=settings)
     before = get_proposal_snapshot(db, proposal_id)
     try:
-        res = act_on_proposal(db, proposal_id, body.action, settings=settings)
+        res = act_on_proposal(db, proposal_id, body.action, settings=settings, review_key=body.review_key)
+    except impact.ReviewChanged as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     after = get_proposal_snapshot(db, proposal_id)
@@ -178,7 +208,7 @@ def proposal_action(
         ip_address=ctx["ip_address"],
         latency_ms=int((time.perf_counter() - t0) * 1000),
         before=before,
-        after={**after, "action": body.action, "version_id": res.get("version_id")},
+        after={**after, "action": body.action, "version_id": res.get("version_id"), "rescan":res.get("rescan_state")},
     )
     return {**res, "evolution": get_strategy_evolution_payload(db)}
 
@@ -187,6 +217,7 @@ def proposal_action(
 def version_rollback(
     version_id: str,
     request: Request,
+    body: VersionActionRequest | None = None,
     admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -195,9 +226,13 @@ def version_rollback(
     ctx = extract_client_context(request, settings=settings)
     before = get_version_snapshot(db, version_id)
     try:
-        res = rollback_strategy_version(db, version_id, settings=settings)
+        res = rollback_strategy_version(
+            db, version_id, settings=settings, review_key=body.review_key if body else None
+        )
+    except impact.ReviewChanged as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=409 if before else 404, detail=str(exc)) from exc
     after = get_version_snapshot(db, version_id)
     write_audit_log(
         db,
@@ -210,7 +245,7 @@ def version_rollback(
         ip_address=ctx["ip_address"],
         latency_ms=int((time.perf_counter() - t0) * 1000),
         before=before,
-        after=after,
+        after={**after, "unchanged": bool(res.get("unchanged")),"rescan":res.get("rescan_state")},
     )
     return {**res, "evolution": get_strategy_evolution_payload(db)}
 
@@ -219,6 +254,7 @@ def version_rollback(
 def version_retire(
     version_id: str,
     request: Request,
+    body: VersionActionRequest | None = None,
     admin: AuthUser = Depends(require_admin),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -228,7 +264,9 @@ def version_retire(
     ctx = extract_client_context(request, settings=settings)
     before = get_version_snapshot(db, version_id)
     try:
-        res = retire_strategy_version(db, version_id)
+        res = retire_strategy_version(db, version_id, review_key=body.review_key if body else None)
+    except impact.ReviewChanged as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     after = get_version_snapshot(db, version_id)
@@ -243,6 +281,6 @@ def version_retire(
         ip_address=ctx["ip_address"],
         latency_ms=int((time.perf_counter() - t0) * 1000),
         before=before,
-        after=after,
+        after={**after, "unchanged": bool(res.get("unchanged")),"rescan":res.get("rescan_state")},
     )
     return {**res, "evolution": get_strategy_evolution_payload(db)}

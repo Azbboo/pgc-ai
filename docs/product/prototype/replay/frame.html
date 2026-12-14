@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN" data-skin="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+<title>PGC 看盘 · 强弱回放</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true"><defs>
+<linearGradient id="blade" x1="0" y1=".8" x2=".95" y2=".2"><stop stop-color="#67dfff"/><stop offset=".55" stop-color="#9486ff"/><stop offset="1" stop-color="#efa5ff"/></linearGradient>
+<symbol id="pgc-brand" viewBox="0 0 38 30">
+<path d="M1 19Q7 7 14 10L23 14Q28 16 37 2Q34 20 25 20L14 16Q8 13 1 25Z" fill="url(#blade)"/>
+<path d="M7 9Q12 1 19 5L25 8Q28 10 32 5Q30 13 25 12L17 9Q13 7 7 9ZM6 24Q11 16 16 19L24 22Q29 24 33 18Q30 29 23 27L15 24Q10 21 6 28Z" fill="url(#blade)"/>
+</symbol>
+<!--ICONS-->
+</defs></svg>
+<header class="mast">
+  <div class="brand"><svg aria-hidden="true"><use href="#pgc-brand"/></svg>PGC</div>
+  <div class="exchange"><button aria-pressed="true" id="goA">A股</button><button id="goUS" aria-haspopup="dialog">美股</button></div>
+  <nav aria-label="研究视图">
+    <button data-view="rank"><i data-i="Waypoints"></i>强弱轨迹</button>
+    <button data-view="stock"><i data-i="ChartCandlestick"></i>个股看盘</button>
+    <button data-view="pair"><i data-i="GitCompareArrows"></i>双股对照</button>
+  </nav>
+  <div class="tools">
+    <button id="guide" title="数据与计算口径"><i data-i="History"></i><span>历史回放</span><time id="asOf"></time></button>
+    <button id="logbook" title="研究手记"><i data-i="NotebookPen"></i><span>研究手记</span><b id="count" hidden></b></button>
+    <button id="switchSkin" aria-label="切换浅色"></button>
+  </div>
+</header>
+<main>
+  <section id="pool" aria-label="观察池">
+    <div class="pool-head"><h2>观察池</h2><span class="badge">9</span><button class="icon" id="find" aria-label="搜索样本" title="搜索股票 /"><i data-i="Search"></i></button></div>
+    <div id="filter" hidden><input type="search" id="search" placeholder="名称或代码" aria-label="名称或代码"><button id="clear" aria-label="收起搜索"><i data-i="X"></i></button></div>
+    <div class="sort"><span>名称</span><span>近10日</span><button id="sort">涨跌幅<i data-i="ArrowDown"></i></button></div>
+    <div id="list"></div>
+    <div id="breadth"></div>
+  </section>
+  <section id="mainpane" aria-label="联动分析">
+    <div id="canvasHead"></div>
+    <div id="surface"></div>
+    <div id="stageFoot"></div>
+  </section>
+  <aside id="evidence" aria-label="个股解读"></aside>
+</main>
+<footer>
+  <div id="transport">
+    <button id="back" class="icon" aria-label="前一日" title="前一日 ←"><i data-i="SkipBack"></i></button>
+    <button id="play" aria-label="开始回放"></button>
+    <button id="next" class="icon" aria-label="后一日" title="后一日 →"><i data-i="SkipForward"></i></button>
+    <button id="speed" aria-label="切换回放速度">1×</button>
+  </div>
+  <div id="clock" title="每日观察池家数，上涨在上、下跌在下。拖动回看。">
+    <div id="dates"></div>
+    <input id="slider" type="range" step="1" aria-label="回放交易日">
+    <div id="cursor"></div><span id="preview"></span>
+  </div>
+  <div class="when"><button id="toEnd" title="回到样本末日"></button></div>
+</footer>
+<dialog id="modal" aria-labelledby="modalTitle">
+  <div class="dialog-top"><h2 id="modalTitle"></h2><button id="close" aria-label="关闭"><i data-i="X"></i></button></div>
+  <div id="inside"></div>
+</dialog>
+<div id="message" role="status"></div>
+<!--SCRIPTS-->
+</body>
+</html>

@@ -17,6 +17,7 @@ from app.domains.membership.entitlement import (
     get_user_entitlement,
     get_user_usage_snapshot,
 )
+from app.domains.membership.schedule import active_term
 from app.infra.redis_client import RedisRuntime, get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 
@@ -72,6 +73,7 @@ def _resolve_plan(
 ) -> tuple[str, str | None]:
     if not mem_row:
         return "free", None
+    mem_row = active_term(mem_row, now)
     raw_plan = str(mem_row.get("plan_code") or "free").strip().lower()
     raw_status = str(mem_row.get("status") or "ACTIVE").strip().upper()
     exp = _parse_dt(mem_row.get("expires_at"))
@@ -105,6 +107,7 @@ def _format_user_summary(
         "last_active_at": iso_or_none(u.get("last_active_at")),
         "created_at": iso_or_none(u.get("created_at")),
         "admin_note": str(u.get("admin_note") or ""),
+        "is_test": bool(u.get("is_test")),
         "plan_code": plan_code,
         "plan_expires_at": plan_expires_at,
         "is_online": uid in online_ids,
@@ -117,6 +120,7 @@ def fetch_user_or_404(db: DuckDBClient, user_id: str) -> dict[str, Any]:
         SELECT user_id, username, display_name, role, status, email, phone,
                disabled_reason, disabled_at, token_version, must_change_password,
                last_login_at, last_active_at, created_at, admin_note
+             ,EXISTS(SELECT 1 FROM admin_metric_exclusions x WHERE x.user_id=users.user_id) AS is_test
         FROM users
         WHERE user_id = ?
         """,
@@ -136,7 +140,7 @@ def build_user_summary(
 ) -> dict[str, Any]:
     u = fetch_user_or_404(db, user_id)
     mem = db.fetchone_dict(
-        "SELECT user_id, plan_code, status, expires_at FROM user_memberships WHERE user_id = ?",
+        "SELECT user_id, plan_code, status, expires_at, resume_json FROM user_memberships WHERE user_id = ?",
         [user_id],
     )
     plan_enabled = _load_plan_enabled_map(db)
@@ -166,11 +170,12 @@ def list_admin_users(
         SELECT user_id, username, display_name, role, status, email, phone,
                disabled_reason, disabled_at, token_version, must_change_password,
                last_login_at, last_active_at, created_at, admin_note
+             ,EXISTS(SELECT 1 FROM admin_metric_exclusions x WHERE x.user_id=users.user_id) AS is_test
         FROM users
         ORDER BY created_at DESC, username ASC
         """
     )
-    mem_rows = db.fetchall_dicts("SELECT user_id, plan_code, status, expires_at FROM user_memberships")
+    mem_rows = db.fetchall_dicts("SELECT user_id, plan_code, status, expires_at, resume_json FROM user_memberships")
     mem_by_uid = {str(m["user_id"]): m for m in mem_rows if m.get("user_id")}
 
     q_clean = (q or "").strip().lower()

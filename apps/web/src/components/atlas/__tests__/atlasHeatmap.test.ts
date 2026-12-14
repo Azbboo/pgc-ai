@@ -25,6 +25,9 @@ const SAMPLE_PART: AnatomyPartItem = {
   zt_count: 1,
   up_count: 5,
   stock_count: 6,
+  universe_count: 7,
+  sample_5d: 6,
+  sample_20d: 4,
   stage_key: "IGNITING",
   stage_label: "今日刚初动",
   stage_tone: "gold",
@@ -54,6 +57,14 @@ describe("Atlas 4-mode real-time heatmap engine", () => {
     expect(lagging.opacityDim).toBe(1);
     expect(lagging.emissiveIntensity).toBeGreaterThan(0.8);
     expect(climaxed.opacityDim).toBeLessThan(0.5);
+  });
+
+  it("distinguishes a missing window from an observed flat session", () => {
+    const sparse = { ...SAMPLE_PART, pct_chg: 0, cum_5d_pct: null, lag_vs_track_5d: null };
+    for (const mode of ["cum_5d", "laggard_ambush"] as const) {
+      expect(computePartHeatStyle(sparse, mode, "red-up", true).metricTag).toBe("待核验");
+    }
+    expect(computePartHeatStyle(sparse, "today_pct", "green-up", false).metricTag).toBe("0.00%");
   });
 
   it("provides valid continuous legend metadata for all 4 modes", () => {

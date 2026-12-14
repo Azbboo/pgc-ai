@@ -33,6 +33,7 @@ interface UsPayoffChartProps {
   simResult: ApiUsLabSimulateResponse | null;
   dteOffset: number;
   loading?: boolean;
+  onRetry?: () => void;
 }
 
 function findGridIndex(grid: number[], target: number): number | null {
@@ -52,11 +53,11 @@ function findGridIndex(grid: number[], target: number): number | null {
   return null;
 }
 
-export function UsPayoffChart({ simResult, dteOffset, loading = false }: UsPayoffChartProps) {
+export function UsPayoffChart({ simResult, dteOffset, loading = false, onRetry }: UsPayoffChartProps) {
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const chartRef = useRef<Chart | null>(null);
+  const chartRef = useRef<Pick<Chart, "destroy"> | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -115,7 +116,7 @@ export function UsPayoffChart({ simResult, dteOffset, loading = false }: UsPayof
 
           ctx.fillStyle = pal.gold;
           ctx.font = "600 10px 'JetBrains Mono', monospace";
-          const label = `现价 $${spotVal.toFixed(1)}`;
+          const label = `假设 $${spotVal.toFixed(1)}`;
           const labelW = ctx.measureText(label).width;
           const lx = Math.min(chartArea.right - labelW - 4, Math.max(chartArea.left + 4, spotX + 4));
           ctx.fillText(label, lx, chartArea.top + 12);
@@ -196,7 +197,7 @@ export function UsPayoffChart({ simResult, dteOffset, loading = false }: UsPayof
             labels: {
               color: pal.axisText,
               boxWidth: 14,
-              font: { size: 10 },
+              font: { size: 12 },
             },
           },
           tooltip: {
@@ -223,7 +224,7 @@ export function UsPayoffChart({ simResult, dteOffset, loading = false }: UsPayof
             ticks: {
               maxTicksLimit: 9,
               color: pal.axisText,
-              font: { family: "'JetBrains Mono', monospace", size: 9.5 },
+              font: { family: "'JetBrains Mono', monospace", size: 11 },
               callback: (_val, idx) => `$${spotGrid[idx]?.toFixed(0) ?? ""}`,
             },
           },
@@ -231,7 +232,7 @@ export function UsPayoffChart({ simResult, dteOffset, loading = false }: UsPayof
             grid: { color: pal.grid },
             ticks: {
               color: pal.axisText,
-              font: { family: "'JetBrains Mono', monospace", size: 9.5 },
+              font: { family: "'JetBrains Mono', monospace", size: 11 },
               callback: (v) => {
                 const num = Number(v);
                 if (!Number.isFinite(num)) return "$0";
@@ -252,13 +253,23 @@ export function UsPayoffChart({ simResult, dteOffset, loading = false }: UsPayof
   }, [simResult, dteOffset, opticTheme, colorScheme]);
 
   return (
-    <div className="relative h-full min-h-[175px] w-full rounded-lg border border-hairline bg-panel p-2">
+    <div className="relative h-full min-h-[270px] w-full bg-rail p-3">
       {!isSimResultRenderable(simResult) ? (
         <div className="flex h-full items-center justify-center text-xs text-ink2">
-          {loading ? "正在计算组合到期与敏感度曲线..." : "添加有效合约腿即可生成盈亏推演曲线"}
+          {onRetry ? (
+            <div className="text-center">
+              <p>暂时无法计算盈亏曲线</p>
+              <button type="button" onClick={onRetry} className="mt-2 rounded-md bg-optic/10 px-3 py-2 text-optic">
+                重新计算
+              </button>
+            </div>
+          ) : loading ? "正在计算盈亏曲线…" : "添加合约即可推演组合盈亏"}
         </div>
       ) : (
-        <canvas ref={canvasRef} aria-label="美股期权组合盈亏推演曲线" />
+        <>
+          <canvas ref={canvasRef} aria-label="美股期权组合盈亏推演曲线" />
+          {loading && <span role="status" className="absolute left-4 top-3 text-xs text-ink2">重新计算中…</span>}
+        </>
       )}
     </div>
   );

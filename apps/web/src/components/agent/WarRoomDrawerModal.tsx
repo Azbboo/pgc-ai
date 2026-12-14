@@ -1,25 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import {
   BookOpen,
   Clock,
   Scale,
   ShieldCheck,
   Sliders,
-  Sparkles,
   Trophy,
   X,
 } from "lucide-react";
+import { AgentLesson } from "@/components/research/library/Lesson";
 import { fmtPct } from "@/lib/formatters";
 import type {
-  AgentCapitalTier,
   AgentDailyBriefItem,
   AgentEpisodicMemory,
   AgentLedgerScorecard,
-  AgentProposalItem,
-  UserTradingProfile,
 } from "@/types/tradingAgent";
 import {
   formatActionVerdictLabel,
@@ -29,7 +26,9 @@ import {
   FormattedWarRoomText,
   shortCode,
 } from "./warRoomFormat";
-import { WarRoomProposalCard } from "./WarRoomProposalCard";
+import { AdvisorProfile } from "./AdvisorProfile";
+import { AdvisorInbox } from "./AdvisorInbox";
+import type { AdvisorInboxState } from "./useResearchActions";
 
 export type WarRoomDrawerTab = "briefs" | "proposals" | "ledger" | "profile";
 
@@ -37,22 +36,14 @@ interface WarRoomDrawerModalProps {
   open: boolean;
   activeTab: WarRoomDrawerTab;
   briefs: AgentDailyBriefItem[];
-  proposals: AgentProposalItem[];
+  inbox: AdvisorInboxState;
+  ledgerError: boolean;
   ledger: AgentLedgerScorecard | null;
   memories: AgentEpisodicMemory[];
-  profile: UserTradingProfile | null;
-  savingProfile: boolean;
   isAdmin?: boolean;
   authenticated?: boolean;
   onOpenChange: (open: boolean) => void;
   onChangeTab: (tab: WarRoomDrawerTab) => void;
-  onChangeProfile: (next: UserTradingProfile) => void;
-  onSaveProfile: () => void;
-  onResolveProposal: (
-    proposalId: string,
-    decision: "ACCEPT" | "MODIFY_ACCEPT" | "REJECT",
-    payloadOverride?: Record<string, unknown>
-  ) => void;
   onUpdateMemory?: (memoryId: string, patch: { is_active?: boolean; weight?: number }) => void;
 }
 
@@ -60,18 +51,14 @@ export function WarRoomDrawerModal({
   open,
   activeTab,
   briefs,
-  proposals,
+  inbox,
+  ledgerError,
   ledger,
   memories,
-  profile,
-  savingProfile,
   isAdmin = false,
   authenticated = false,
   onOpenChange,
   onChangeTab,
-  onChangeProfile,
-  onSaveProfile,
-  onResolveProposal,
   onUpdateMemory,
 }: WarRoomDrawerModalProps) {
   const [selectedBriefId, setSelectedBriefId] = useState("");
@@ -84,24 +71,24 @@ export function WarRoomDrawerModal({
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="glass-surface pgc-pop-in fixed right-3 top-3 bottom-3 z-50 flex w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-line-strong bg-rail shadow-2xl outline-none"
+          className="glass-surface pgc-pop-in fixed right-3 top-3 bottom-3 z-50 flex w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden rounded-3xl bg-rail shadow-2xl outline-none max-sm:inset-0 max-sm:w-full max-sm:rounded-none max-sm:pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="flex items-center justify-between border-b border-hairline bg-panel px-4 py-3">
+          <div className="flex items-center justify-between bg-panel px-4 pt-3">
             <Dialog.Title className="text-sm font-bold text-ink1">
-              作战室工具箱
+              研判与记录
             </Dialog.Title>
-            <Dialog.Close className="rounded-md border border-hairline p-1 text-ink2 hover:bg-subtle hover:text-ink1">
+            <Dialog.Close aria-label="关闭研判与记录" className="rounded-xl bg-subtle p-2 text-ink2 hover:bg-subtle hover:text-ink1">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
 
           {/* Drawer Tabs */}
-          <div className="flex flex-wrap items-center gap-1 border-b border-hairline bg-panel/70 px-3 py-2 text-xs">
+          <div className="grid shrink-0 grid-cols-4 items-center gap-1 bg-panel px-3 py-2 text-xs">
             {[
               { id: "briefs" as const, label: "每日简报", icon: Clock },
               {
                 id: "proposals" as const,
-                label: proposals.length > 0 ? `待确认 (${proposals.length})` : "待确认提案",
+                label: "建议记录",
                 icon: ShieldCheck,
               },
               { id: "ledger" as const, label: "战绩复盘", icon: Trophy },
@@ -112,21 +99,22 @@ export function WarRoomDrawerModal({
                 <button
                   key={t.id}
                   type="button"
+                  aria-pressed={activeTab===t.id}
                   onClick={() => onChangeTab(t.id)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                  className={`inline-flex min-h-9 items-center justify-center gap-1 rounded-xl px-1 py-1 font-semibold transition-colors ${
                     activeTab === t.id
                       ? "bg-optic/15 text-optic"
                       : "text-ink2 hover:bg-subtle hover:text-ink1"
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon className="hidden h-3.5 w-3.5 sm:inline" />
                   {t.label}
                 </button>
               );
             })}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto p-4 text-xs">
+          <div key={activeTab} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 text-xs sm:p-4">
             {activeTab === "briefs" && (
               <div className="space-y-3">
                 {briefs.length === 0 ? (
@@ -171,58 +159,42 @@ export function WarRoomDrawerModal({
               </div>
             )}
 
-            {activeTab === "proposals" && (
-              <div className="space-y-2.5">
-                {proposals.length === 0 ? (
-                  <div className="rounded-xl border border-hairline bg-panel p-5 text-center text-ink2">
-                    暂无待确认作战提案。在「问参谋」对话中生成低吸或止损计划提案后，可在此集中审批写回。
-                  </div>
-                ) : (
-                  proposals.map((prop) => (
-                    <WarRoomProposalCard
-                      key={prop.proposal_id}
-                      proposal={prop}
-                      onResolve={onResolveProposal}
-                    />
-                  ))
-                )}
-              </div>
-            )}
-
+            {activeTab === "proposals" && <AdvisorInbox data={inbox}/>}
+            {activeTab === "ledger" && ledgerError && <div role="alert" className="mb-3 rounded-2xl bg-gold/10 p-3 text-gold">
+              部分记录未能更新。<button className="desk-button" type="button" onClick={()=>void inbox.refresh()}>重新读取</button>
+            </div>}
             {activeTab === "ledger" && (
               <div className="space-y-4">
-                <div className="font-mono-num grid grid-cols-3 gap-2">
-                  <div className="rounded-xl border border-hairline bg-panel p-3">
-                    <div className="text-[10.5px] text-ink2">进攻胜率</div>
-                    <div className="mt-1 text-base font-bold text-up">
-                      {ledger ? `${ledger.attack_win_rate_pct}%` : "--"}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-hairline bg-panel p-3">
-                    <div className="text-[10.5px] text-ink2">风控避坑率</div>
-                    <div className="mt-1 text-base font-bold text-optic">
-                      {ledger ? `${ledger.veto_avoidance_rate_pct}%` : "--"}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-hairline bg-panel p-3">
-                    <div className="text-[10.5px] text-ink2">次日均收益</div>
-                    <div className="mt-1 text-base font-bold text-ink1">
-                      {ledger ? fmtPct(ledger.avg_t1_return_pct) : "--"}
-                    </div>
-                  </div>
+                <div className="grid grid-cols-2 gap-3 rounded-2xl bg-subtle px-4 py-3 sm:grid-cols-4">
+                  {[
+                    ["次日达标率",ledger?.attack_win_rate_pct,ledger?.attack_count,false],
+                    ["风险命中率",ledger?.veto_avoidance_rate_pct,ledger?.veto_count,false],
+                    ["次日平均涨跌",ledger?.avg_t1_return_pct,ledger?.attack_count,true],
+                    ["三日平均涨跌",ledger?.avg_t3_return_pct,ledger?.t3_count,true],
+                  ].map(([title,value,n,signed])=><div key={String(title)}>
+                    <div className="text-[11px] text-ink2">{title}</div>
+                    <span className="font-mono-num text-base font-semibold text-ink1">
+                      {typeof value==="number" && Number.isFinite(value) ? fmtPct(value, signed?2:1,!!signed) : "—"}
+                    </span>
+                    <span className="font-mono-num block text-[10px] text-ink2">{n ?? 0} 条</span>
+                  </div>)}
                 </div>
-
+                <details className="text-xs leading-relaxed text-ink2">
+                  <summary className="cursor-pointer text-optic">查看判定标准</summary>
+                  <p className="pt-2">取最近 {ledger?.total_decisions ?? 0} 条判断，其中 {ledger?.settled_count ?? 0} 条已有次日行情。次日最高涨幅达 3% 或收涨至少 1.5% 记为达标。风险提示后次日炸板或收跌至少 4.5% 记为命中。</p>
+                  <p>平均涨跌只统计观察条件符合的股票，相对记录时的参考价计算。停牌或资料缺失时不顺延，结果仅用于核对判断。</p>
+                </details>
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-ink1">近期实盘验真记录</div>
+                  <div className="font-semibold text-ink1">近期判断与后续表现</div>
                   {(ledger?.items ?? []).length === 0 ? (
                     <div className="rounded-lg border border-hairline bg-panel p-4 text-center text-ink2">
-                      暂无已结算记录，收盘后将按真实行情自动统计胜率与避坑率。
+                      尚无可核对的判断，记录后可在这里查看次日和第三个交易日的表现。
                     </div>
                   ) : (
                     ledger!.items.slice(0, 12).map((item) => (
                       <div
                         key={item.decision_id}
-                        className="rounded-lg border border-hairline bg-panel p-2.5 text-[11px]"
+                        className="rounded-xl bg-panel px-3 py-2.5 text-xs"
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-ink1">
@@ -232,7 +204,7 @@ export function WarRoomDrawerModal({
                             </span>
                           </span>
                           <span className="font-mono-num text-[10px] text-ink2">
-                            {item.trade_date}
+                            {item.scope==="USER" ? "个人" : "系统"} · {item.trade_date}
                           </span>
                         </div>
                         <div className="mt-1 flex items-center justify-between text-[10.5px]">
@@ -242,7 +214,8 @@ export function WarRoomDrawerModal({
                           <span className="font-mono-num text-ink1">
                             {item.t1_close_pct !== null
                               ? `次日 ${fmtPct(item.t1_close_pct)}`
-                              : "待次日收盘验真"}
+                                : "次日行情待补"}
+                            {item.t3_close_pct != null && " · 三日 "+fmtPct(item.t3_close_pct)}
                           </span>
                         </div>
                         {item.audit_note && (
@@ -260,11 +233,11 @@ export function WarRoomDrawerModal({
                   </div>
                   <div className="rounded-lg border border-optic/30 bg-optic/5 p-2 text-[10.5px] text-ink2">
                     <Scale className="mr-1 inline h-3 w-3 text-optic" />
-                    仅作为同周期前车之鉴提示，不会突破底层仓位与止损红线。
+                    公开与个人案例分开记录。需要复用时，可整理为待核实的个人记忆。
                   </div>
                   {memories.length === 0 ? (
                     <div className="rounded-lg border border-hairline bg-panel p-4 text-center text-ink2">
-                      暂无复盘错题沉淀，大面或成功避坑案例结算后会自动记录。
+                      还没有可复核的案例，待次日收盘核对实际变化。
                     </div>
                   ) : (
                     memories.map((m) => {
@@ -338,7 +311,11 @@ export function WarRoomDrawerModal({
                               )}
                             </div>
                           </div>
-                          <p className="mt-1.5 leading-relaxed text-ink2">{m.lesson_text}</p>
+                          <p className="mt-1.5 break-words leading-relaxed text-ink2">{m.lesson_text}</p>
+                          <div className="flex items-center justify-between gap-2">
+                            <time className="font-mono-num text-ink2">{m.trade_date}</time>
+                            {m.is_active&&authenticated&&<AgentLesson item={m}/>}
+                          </div>
                         </div>
                       );
                     })
@@ -347,129 +324,7 @@ export function WarRoomDrawerModal({
               </div>
             )}
 
-            {activeTab === "profile" && profile && (
-              <div className="space-y-3.5 rounded-xl border border-hairline bg-panel p-4">
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-ink2">
-                    资金体量档位（自动匹配选股容量与建议仓位）
-                  </label>
-                  <select
-                    value={profile.capital_tier}
-                    onChange={(e) =>
-                      onChangeProfile({
-                        ...profile,
-                        capital_tier: e.target.value as AgentCapitalTier,
-                      })
-                    }
-                    className="w-full rounded-lg border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
-                  >
-                    <option value="SMALL">小资金（10万~200万 · 聚焦高弹性前排核心）</option>
-                    <option value="MID">中等资金（200万~2000万 · 分仓攻防平衡）</option>
-                    <option value="LARGE">大资金（2000万+ · 偏重百亿容量趋势中军）</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-ink2">
-                    单票仓位上限：
-                    <span className="font-mono-num text-optic">{profile.max_single_pos_pct}%</span>
-                  </label>
-                  <input
-                    type="range"
-                    min={10}
-                    max={40}
-                    step={5}
-                    value={profile.max_single_pos_pct}
-                    onChange={(e) =>
-                      onChangeProfile({
-                        ...profile,
-                        max_single_pos_pct: Number(e.target.value),
-                      })
-                    }
-                    className="w-full accent-optic"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-ink2">
-                    「AI精选」自选自动保留天数（1~7 日）
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={7}
-                    value={profile.watchlist_retention_days}
-                    onChange={(e) =>
-                      onChangeProfile({
-                        ...profile,
-                        watchlist_retention_days: Math.max(1, Math.min(7, Number(e.target.value) || 3)),
-                      })
-                    }
-                    className="font-mono-num w-24 rounded-lg border border-hairline bg-subtle px-2.5 py-1 text-xs text-ink1"
-                  />
-                </div>
-
-                <div className="space-y-2 border-t border-hairline pt-3">
-                  <label className="flex items-center gap-2 text-xs font-semibold text-ink1">
-                    <input
-                      type="checkbox"
-                      checked={profile.auto_sync_enabled}
-                      onChange={(e) =>
-                        onChangeProfile({ ...profile, auto_sync_enabled: e.target.checked })
-                      }
-                      className="accent-optic"
-                    />
-                    开启盘后 S 级标的自动静默同步（不覆盖你的手动自选）
-                  </label>
-                  <label className="flex items-center gap-2 pl-5 text-xs text-ink2">
-                    <input
-                      type="checkbox"
-                      disabled={!profile.auto_sync_enabled}
-                      checked={profile.sync_watchlist}
-                      onChange={(e) =>
-                        onChangeProfile({ ...profile, sync_watchlist: e.target.checked })
-                      }
-                      className="accent-optic"
-                    />
-                    自动写入「AI精选」自选分组
-                  </label>
-                  <label className="flex items-center gap-2 pl-5 text-xs text-ink2">
-                    <input
-                      type="checkbox"
-                      disabled={!profile.auto_sync_enabled}
-                      checked={profile.sync_research_pool}
-                      onChange={(e) =>
-                        onChangeProfile({ ...profile, sync_research_pool: e.target.checked })
-                      }
-                      className="accent-optic"
-                    />
-                    自动写入选股作战池「待审计划」区
-                  </label>
-                  <label className="flex items-center gap-2 pl-5 text-xs text-ink2">
-                    <input
-                      type="checkbox"
-                      disabled={!profile.auto_sync_enabled}
-                      checked={profile.sync_review_plan}
-                      onChange={(e) =>
-                        onChangeProfile({ ...profile, sync_review_plan: e.target.checked })
-                      }
-                      className="accent-optic"
-                    />
-                    自动汇入盘后复盘明日备选
-                  </label>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={savingProfile}
-                  onClick={onSaveProfile}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-optic px-3 py-2 text-xs font-bold text-slate-950 hover:opacity-90 disabled:opacity-50"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {savingProfile ? "保存中..." : "保存个人风控与同步设置"}
-                </button>
-              </div>
-            )}
+            {activeTab === "profile" && <AdvisorProfile/>}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

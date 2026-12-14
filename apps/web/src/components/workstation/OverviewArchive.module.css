@@ -1,0 +1,53 @@
+.archive {
+  --digits: var(--font-mono), "JetBrains Mono", monospace;
+  height:100%; min-width:0; overflow:auto;
+  padding:10px;
+  color:var(--ink-2);
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+  scrollbar-width:thin;
+  container-type:inline-size;
+}
+.archive p { margin:8px; line-height:1.7 }
+.heading {
+  display:flex; align-items:center; gap:6px;
+  color:var(--ink-1); font-size:14px; font-weight:600;
+  min-height:36px; padding-inline:6px;
+}
+.legend,.session,.member,.memberHead {
+  display:grid; align-items:center; gap:4px;
+  width:100%; padding-inline:8px; text-align:right;
+  grid-template-columns:5ch minmax(7.5ch,1fr) 4ch 4ch;
+  min-height:34px;
+}
+.legend,.memberHead { font-size:11px; min-height:30px }
+.legend :first-child,.session time,.memberHead :first-child,.member :first-child { text-align:left }
+.session,.member {
+  font-family:var(--digits); color:var(--ink-1); border-radius:8px;
+  transition:background .14s;
+}
+.session time,.member small { color:var(--ink-2) }
+.session[aria-pressed="true"] { background:var(--control-selected) }
+.session[aria-pressed="true"] time { color:rgb(var(--control-rgb)) }
+.session span { position:relative; padding-right:3px }
+.session i {
+  position:absolute; right:0; top:0; bottom:0; border-radius:4px;
+  background:currentColor; opacity:.09;
+}
+.cover { margin:5px 3px; display:flex; align-items:baseline; flex-wrap:wrap; gap:5px 12px; padding:8px 10px; background:var(--bg-subtle); border-radius:10px; font-family:var(--digits) }
+.cover b { font-size:18px }
+.archive time { font-family:var(--digits) }
+.member,.memberHead { grid-template-columns:minmax(0,1.5fr) minmax(7ch,.85fr) minmax(8ch,.85fr) }
+.member { min-height:46px; padding-block:4px }
+.member b,.member small { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.member b { font-size:13px; font-weight:500 }
+.member small { font-size:10px }
+@media (hover:hover) {
+  .member:hover,.session:hover { background:var(--bg-subtle) }
+}
+@media (pointer:coarse) {
+  .session,.member { min-height:44px }
+}
+@container (max-width:224px) {
+  .legend,.session { padding-inline:4px; grid-template-columns:5ch 1fr 3.6ch 3.6ch }
+}

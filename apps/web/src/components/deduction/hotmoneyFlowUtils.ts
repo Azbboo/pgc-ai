@@ -1,3 +1,4 @@
+import { modelCap, reviewMetric } from "@/lib/reviewMetric";
 import { getThemeColors } from "@/lib/themeColors";
 import type {
   ColorScheme,
@@ -131,7 +132,7 @@ export async function exportFlowMapSvgToPng(opts: {
         ctx.fillStyle = pal.gold;
         ctx.font = "bold 12px 'PingFang SC', 'Microsoft YaHei', sans-serif";
         ctx.fillText(
-          `情绪周期：${emotionHeader.stage_label} ${emotionHeader.temperature}°（${emotionHeader.pulse_metrics.feel_tag}） · 明日建议仓位 ≤ ${emotionHeader.position_cap_pct}%`,
+          `情绪周期：${emotionHeader.stage_label} ${reviewMetric(emotionHeader.temperature, 0, "°")}（${emotionHeader.pulse_metrics.feel_tag}） · ${modelCap(emotionHeader.position_cap_pct)}`,
           18,
           50
         );

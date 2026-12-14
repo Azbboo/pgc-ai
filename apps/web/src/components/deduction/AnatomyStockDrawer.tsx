@@ -15,6 +15,7 @@ interface AnatomyStockDrawerProps {
 }
 
 function stockRoleClass(roleType: AnatomyStockItem["role_type"]): string {
+  if (roleType === "PENDING") return "border-transparent bg-subtle text-ink2";
   if (roleType === "ANCHOR") return "border-up/45 bg-up/15 text-up";
   if (roleType === "CATCHUP") return "border-gold/50 bg-gold/15 text-gold";
   if (roleType === "HIGH") return "border-purpleWarn/45 bg-purpleWarn/15 text-purpleWarn";
@@ -41,13 +42,13 @@ export function AnatomyStockDrawer({
   if (!part) {
     return (
       <div className="panel-card flex h-full min-h-[300px] items-center justify-center rounded-xl p-6 text-xs text-ink2">
-        点击左侧任意编号部位查看成本占比与 5 日位阶验真标的
+        点击左侧任意编号部位查看成本占比与 区间涨幅
       </div>
     );
   }
 
   const st = stageAccent(part.stage_key);
-  const lag5 = safeNum(part.lag_vs_track_5d, 0);
+  const lag5 = part.lag_vs_track_5d;
   const queueItems = part.stocks.map((s) => ({
     symbol: s.symbol,
     name: s.name,
@@ -55,9 +56,9 @@ export function AnatomyStockDrawer({
   }));
 
   return (
-    <div className="panel-card flex min-h-0 flex-col overflow-hidden rounded-xl">
+    <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-panel">
       {/* Header: Part Code + Title + Cost Range + Stage */}
-      <div className="shrink-0 border-b border-hairline bg-rail/80 px-3.5 py-2.5">
+      <div className="shrink-0 px-3 pt-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <span
@@ -91,41 +92,41 @@ export function AnatomyStockDrawer({
 
         {/* 4 Compact Real-Time Metrics */}
         <div className="font-mono-num mt-2.5 grid grid-cols-4 gap-1.5 text-center">
-          <div className="rounded-lg border border-hairline bg-panel px-1.5 py-1.5">
-            <div className="text-[9.5px] text-ink2">今日均值</div>
+          <div className="rounded-lg bg-subtle/70 px-1 py-2">
+            <div className="text-[9.5px] text-ink2">当日均值</div>
             <div
               className={`mt-0.5 text-[12px] font-extrabold ${
-                safeNum(part.pct_chg) >= 0 ? "text-up" : "text-down"
+                part.pct_chg == null || part.pct_chg === 0 ? "text-ink2" : part.pct_chg > 0 ? "text-up" : "text-down"
               }`}
             >
               {fmtPct(part.pct_chg)}
             </div>
           </div>
-          <div className="rounded-lg border border-hairline bg-panel px-1.5 py-1.5">
+          <div className="rounded-lg bg-subtle/70 px-1 py-2">
             <div className="text-[9.5px] text-ink2">近 5 日</div>
             <div
               className={`mt-0.5 text-[12px] font-bold ${
-                safeNum(part.cum_5d_pct) >= 0 ? "text-up" : "text-down"
+                part.cum_5d_pct == null || part.cum_5d_pct === 0 ? "text-ink2" : part.cum_5d_pct > 0 ? "text-up" : "text-down"
               }`}
             >
               {fmtPct(part.cum_5d_pct)}
             </div>
           </div>
-          <div className="rounded-lg border border-hairline bg-panel px-1.5 py-1.5">
-            <div className="text-[9.5px] text-ink2">较赛道差</div>
+          <div className="rounded-lg bg-subtle/70 px-1 py-2">
+            <div className="text-[9.5px] text-ink2">差距 · 百分点</div>
             <div
               className={`mt-0.5 text-[11.5px] font-bold ${
-                lag5 >= 1.5 ? "text-optic" : lag5 <= -1.5 ? "text-up" : "text-ink1"
+                lag5 == null ? "text-ink2" : lag5 >= 1.5 ? "text-optic" : lag5 <= -1.5 ? "text-up" : "text-ink1"
               }`}
             >
-              {lag5 >= 0 ? `滞涨 ${lag5.toFixed(1)}%` : `超涨 ${Math.abs(lag5).toFixed(1)}%`}
+              {lag5 == null ? "—" : lag5 > 0 ? (-lag5).toFixed(1) : lag5 < 0 ? "+" + Math.abs(lag5).toFixed(1) : "0.0"}
             </div>
           </div>
-          <div className="rounded-lg border border-hairline bg-panel px-1.5 py-1.5">
+          <div className="rounded-lg bg-subtle/70 px-1 py-2">
             <div className="text-[9.5px] text-ink2">近 20 日</div>
             <div
               className={`mt-0.5 text-[12px] font-bold ${
-                safeNum(part.cum_20d_pct) >= 0 ? "text-up" : "text-down"
+                part.cum_20d_pct == null || part.cum_20d_pct === 0 ? "text-ink2" : part.cum_20d_pct > 0 ? "text-up" : "text-down"
               }`}
             >
               {fmtPct(part.cum_20d_pct)}
@@ -137,14 +138,14 @@ export function AnatomyStockDrawer({
       </div>
 
       {/* Sub-header */}
-      <div className="flex shrink-0 items-center justify-between border-b border-hairline bg-panel/80 px-3.5 py-1.5 text-[10.5px]">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-3 pt-3 pb-1 text-[10.5px]">
         <span className="flex items-center gap-1 font-bold text-ink1">
           <ShieldCheck className="h-3.5 w-3.5 text-optic" />
-          核心成分与 5 日位阶验真（{part.stocks.length} 只）
+          成分 {part.stock_count}/{part.universe_count} · 5日 {part.sample_5d} · 20日 {part.sample_20d}
         </span>
         <span className="font-mono-num text-[10px] text-ink2">
-          红盘 <b className="text-up">{part.up_count}</b>/{part.stock_count} · 成交{" "}
-          <b className="text-ink1">{safeNum(part.total_amount_yi).toFixed(0)}亿</b>
+          上涨 <b className="text-up">{part.up_count}</b>/{part.stock_count} · 成交{" "}
+          <b className="text-ink1">{part.total_amount_yi == null ? "—" : part.total_amount_yi.toFixed(0) + "亿"}</b>
           {part.zt_count > 0 && (
             <>
               {" "}
@@ -155,7 +156,7 @@ export function AnatomyStockDrawer({
       </div>
 
       {/* Verified Stock List */}
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
+      <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-1.5 py-1">
         {part.stocks.length === 0 ? (
           <div className="flex h-32 flex-col items-center justify-center gap-1 text-[11px] text-ink2">
             <Layers className="h-4 w-4 opacity-60" />
@@ -167,17 +168,12 @@ export function AnatomyStockDrawer({
             return (
               <div
                 key={stk.symbol}
-                role="button"
-                tabIndex={0}
-                onClick={() => onSelectStock(stk.symbol, queueItems)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onSelectStock(stk.symbol, queueItems);
-                  }
-                }}
-                className="subtle-card cursor-pointer rounded-lg px-2.5 py-2 transition-all hover:border-optic/65"
+                className="group relative rounded-xl px-2 py-2 transition-colors odd:bg-subtle/30 hover:bg-subtle/90 focus-within:bg-subtle/70"
               >
+                <button type="button" className="absolute inset-0 rounded-xl focus-visible:ring-2 focus-visible:ring-optic"
+                  data-preview-symbol={stk.symbol} data-stock-name={stk.name}
+                  onClick={() => onSelectStock(stk.symbol, queueItems)}
+                  aria-label={"查看" + stk.name + "行情"} />
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span
@@ -204,14 +200,16 @@ export function AnatomyStockDrawer({
                       e.stopPropagation();
                       onAddToPlan(stk.symbol, stk.name);
                     }}
-                    className={`flex shrink-0 items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                    disabled={inPlan}
+                    aria-label={stk.name + (inPlan ? "已加入计划" : "加入计划")}
+                    className={`relative flex shrink-0 items-center gap-0.5 rounded-lg px-2 py-1 text-[10px] font-semibold transition-colors ${
                       inPlan
                         ? "border-gold/50 bg-gold/15 text-gold"
                         : "border-optic/40 bg-optic/10 text-optic hover:bg-optic hover:text-slate-950"
                     }`}
                   >
                     {inPlan ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
-                    {inPlan ? "已加" : "+计划"}
+                    {inPlan ? "已加入" : "计划"}
                   </button>
                 </div>
 
@@ -219,13 +217,13 @@ export function AnatomyStockDrawer({
                   <span
                     className={safeNum(stk.pct_chg) >= 0 ? "font-bold text-up" : "font-bold text-down"}
                   >
-                    今 {fmtPct(stk.pct_chg)}
+                    当日 {fmtPct(stk.pct_chg)}
                   </span>
                   <span
                     className={
                       stk.role_type === "HIGH"
                         ? "font-semibold text-purpleWarn"
-                        : stk.role_type !== "ANCHOR" && safeNum(stk.cum_5d_pct) <= 8
+                        : stk.role_type !== "ANCHOR" && stk.cum_5d_pct != null && stk.cum_5d_pct <= 8
                         ? "font-semibold text-optic"
                         : "text-ink1"
                     }
@@ -233,15 +231,15 @@ export function AnatomyStockDrawer({
                     5日 {fmtPct(stk.cum_5d_pct)}
                   </span>
                   <span className={safeNum(stk.vol_mult_5d) >= 1.3 ? "font-semibold text-gold" : "text-ink2"}>
-                    量比 {safeNum(stk.vol_mult_5d, 1).toFixed(1)}x
+                    {stk.vol_mult_5d != null ? "较五日均量 " + stk.vol_mult_5d.toFixed(1) + " 倍" : stk.vol_mult_1d != null ? "较昨日 " + stk.vol_mult_1d.toFixed(1) + " 倍" : "量比 —"}
                   </span>
-                  <span className="text-ink2">5日线 {fmtPct(stk.ma5_dev_pct)}</span>
-                  <span className="text-ink2">额 {safeNum(stk.amount_yi).toFixed(1)}亿</span>
+                  <span className="text-ink2">距5日线 {fmtPct(stk.ma5_dev_pct)}</span>
+                  <span className="text-ink2">额 {stk.amount_yi == null ? "—" : stk.amount_yi.toFixed(1) + "亿"}</span>
                 </div>
 
-                <div title={stk.reason} className="mt-1 flex items-center gap-1 truncate text-[10px] text-ink2">
-                  <TrendingUp className="h-2.5 w-2.5 shrink-0 opacity-70" />
-                  <span className="truncate">{stk.part_note} · {stk.reason.split("·").slice(1).join("·").trim() || stk.reason}</span>
+                <div title={stk.reason} className="mt-1 flex items-start gap-1 text-[10.5px] leading-relaxed text-ink2">
+                  <TrendingUp className="mt-0.5 h-2.5 w-2.5 shrink-0 opacity-70" />
+                  <span>{stk.reason}</span>
                 </div>
               </div>
             );
@@ -250,9 +248,9 @@ export function AnatomyStockDrawer({
       </div>
 
       {/* Transparent Disclaimer Footer */}
-      <div className="flex shrink-0 items-center gap-1.5 border-t border-hairline bg-rail/60 px-3 py-1.5 text-[9.5px] text-ink2">
+      <div className="flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-[9.5px] text-ink2">
         <Info className="h-3 w-3 shrink-0 opacity-75" />
-        <span className="truncate">{disclaimer}</span>
+        <details className="min-w-0"><summary className="cursor-pointer">样本与估算说明</summary><p className="pt-1 leading-relaxed">{disclaimer}</p></details>
       </div>
     </div>
   );

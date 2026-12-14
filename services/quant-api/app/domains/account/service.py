@@ -18,6 +18,7 @@ from app.auth.security import (
 from app.config import Settings, get_settings
 from app.domains.audit.logger import write_audit_log
 from app.domains.membership.entitlement import get_user_entitlement, get_user_usage_snapshot
+from app.domains.membership.plans_service import list_plans
 from app.infra.redis_client import RedisRuntime, get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 
@@ -354,4 +355,5 @@ def get_account_membership_summary(
         "usage": usage,
         "ledger": ledger,
         "recent_ledger": ledger,
+        "available_plans": list_plans(db, include_disabled=False),
     }

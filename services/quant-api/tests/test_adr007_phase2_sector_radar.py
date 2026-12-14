@@ -115,7 +115,7 @@ def _seed_synthetic_consumer_rotation_db(db: DuckDBClient) -> list[str]:
         ("601006.SH", "大秦铁路", "铁路", "DIV"),
     ]
     db.executemany(
-        "INSERT OR REPLACE INTO stock_directory (symbol, code, name, industry, market) VALUES (?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO stock_directory (symbol, code, name, industry, market,updated_at) VALUES (?, ?, ?, ?, ?, '2026-11-10 02:00')",
         [(s, s.split(".")[0], n, ind, "SH" if s.endswith(".SH") else "SZ") for s, n, ind, _ in stocks],
     )
 
@@ -206,11 +206,11 @@ def _seed_synthetic_consumer_rotation_db(db: DuckDBClient) -> list[str]:
     db.executemany(
         """
         INSERT OR REPLACE INTO intel_catalyst_news
-        (news_id, trade_date, pub_time, source, title, summary, symbols_json, themes_json, sentiment_tag)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (news_id, trade_date, pub_time, source, title, summary, symbols_json, themes_json, sentiment_tag, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         [
-            (f"cat-{k}", dates[5], f"{dates[5]} 08:30:00", "财联社", f"商务部促消费以旧换新与消费券细则落地 #{k}", "百货商超餐饮免税受益", json.dumps(["600814.SH"]), json.dumps(["大消费", "百货"]), "利好催化")
+            (f"cat-{k}", dates[5], f"{dates[5]} 08:30:00", "财联社", f"商务部促消费以旧换新与消费券细则落地 #{k}", "百货商超餐饮免税受益", json.dumps(["600814.SH"]), json.dumps(["大消费", "百货"]), "利好催化", f"{dates[5]} 01:00:00")
             for k in range(4)
         ],
     )
@@ -312,7 +312,7 @@ def test_four_dim_sector_resonance_zero_future_leakage_and_consumer_lifecycle(tm
     db.close()
 
 
-def test_phase2_api_routes_resonance_anomalies_echelon_screener(tmp_path) -> None:
+def test_phase2_api_routes_resonance_anomalies_echelon_screener(public_workspace, tmp_path) -> None:
     """Verify all Phase 2 FastAPI endpoints end-to-end with zero raw SQL in route layer."""
     db_path = tmp_path / "phase2_api.duckdb"
     db = DuckDBClient(db_path, DEFAULT_SCHEMA_PATH)
@@ -329,6 +329,13 @@ def test_phase2_api_routes_resonance_anomalies_echelon_screener(tmp_path) -> Non
             assert body["trade_date"] == dates[5]
             assert any(s["sector_code"] == "SUPER_CONSUMER" for s in body["focus_top5"])
             assert len(body["sectors"][0].get("core_leaders", [])) > 0
+            assert "membership" not in body
+            targeted = client.get(f"/api/v1/themes/resonance?level=SUPER&trade_date={dates[5]}&include_members=true&limit=5").json()
+            assert set(targeted["membership"]) == {row["sector_code"] for row in targeted["sectors"]}
+            for row in targeted["sectors"]:
+                members = targeted["membership"][row["sector_code"]]
+                assert sorted(set(members)) == members
+                assert all(leader["symbol"] in members for leader in row["core_leaders"])
 
             r_mem = client.get(f"/api/v1/themes/resonance/SUPER_CONSUMER/members?level=SUPER&trade_date={dates[6]}")
             assert r_mem.status_code == 200
@@ -387,14 +394,30 @@ def test_real_duckdb_consumer_replay_if_available(tmp_path) -> None:
         if int(has_dates or 0) < 3:
             pytest.skip("Local DB does not contain 2026-11-25..12-02 consumer rally window")
 
-        b_1125 = get_dual_engine_sector_board(db, level="SUPER", trade_date="2026-11-25")
+        # This offline rotation study has a fixed cohort from a later directory.
+        # It does not claim to be an actual historical publication.
+        b_1125 = get_dual_engine_sector_board(db, level="SUPER", trade_date="2026-11-25", directory_projection=True)
         assert any(s["sector_code"] == "SUPER_CONSUMER" for s in b_1125["focus_top5"]), (
             "SUPER_CONSUMER should enter Top 5 on 2026-11-25 (2 days prior to climax)"
         )
-        b_1201 = get_dual_engine_sector_board(db, level="SUPER", trade_date="2026-12-01")
+        b_1201 = get_dual_engine_sector_board(db, level="SUPER", trade_date="2026-12-01", directory_projection=True)
         cons_1201 = next(s for s in b_1201["sectors"] if s["sector_code"] == "SUPER_CONSUMER")
         assert cons_1201["lifecycle_stage"] == "CROWDED", (
             "SUPER_CONSUMER should flag CROWDED on 2026-12-01 climax washout day"
         )
+    finally:
+        db.close()
+
+
+def test_bulletin_known_after_close_never_enters_earlier_board(tmp_path) -> None:
+    from app.domains.sector.catalysts import available_news
+    db = DuckDBClient(tmp_path / "news.duckdb", DEFAULT_SCHEMA_PATH)
+    try:
+        db.execute("""INSERT INTO intel_catalyst_news
+                      (news_id,trade_date,pub_time,title,themes_json,symbols_json,created_at)
+                      VALUES ('x','2026-12-01','14:25','公告','[]','[]','2026-12-01 07:01:00')""")
+        news = available_news(db, ["2026-12-01", "2026-12-02", "2026-12-04"])
+        assert news["2026-12-01"] == [] and news["2026-12-04"] == []
+        assert news["2026-12-02"][0]["title"] == "公告"
     finally:
         db.close()

@@ -68,8 +68,10 @@ def _seed_phase3_db(db: DuckDBClient) -> list[str]:
         ("601138.SH", "工业富联", "IT设备", "TECH"),
     ]
     db.executemany(
-        "INSERT OR REPLACE INTO stock_directory (symbol, code, name, industry, market) VALUES (?, ?, ?, ?, ?)",
-        [(s, s.split(".")[0], n, ind, "SH" if s.endswith(".SH") else "SZ") for s, n, ind, _ in stocks],
+        # The classifications were known before the first simulated session.
+        "INSERT OR REPLACE INTO stock_directory (symbol, code, name, industry, market, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        [(s, s.split(".")[0], n, ind, "SH" if s.endswith(".SH") else "SZ", base) for s, n, ind, _ in stocks],
     )
 
     prices = {s: 12.0 for s, _, _, _ in stocks}
@@ -274,7 +276,7 @@ def test_dual_track_risk_gate_ebb_exemption_and_fundamental_mine_hard_veto(tmp_p
     db.close()
 
 
-def test_four_trend_strategies_t10_t20_evolution_and_arena_api(tmp_path) -> None:
+def test_four_trend_strategies_t10_t20_evolution_and_arena_api(public_workspace, tmp_path) -> None:
     """Verify 4 TREND_ROTATION strategies, T+10/T+20 outcomes, track-aware evolution & 15-strategy API."""
     db = DuckDBClient(tmp_path / "phase3_arena.duckdb", DEFAULT_SCHEMA_PATH)
     dates = _seed_phase3_db(db)

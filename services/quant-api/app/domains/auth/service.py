@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Any
 
 from fastapi import HTTPException, status
 
@@ -24,18 +23,21 @@ from app.auth.security import (
     verify_password,
 )
 from app.config import Settings, get_settings
-from app.domains.admin.settings_store import get_public_auth_config, get_registration_mode
+from app.domains.admin.settings_store import (
+    get_public_auth_config,
+    get_registration_mode,
+    guest_workspace_enabled,
+)
 from app.domains.audit.logger import write_audit_log, write_login_event
 from app.domains.audit.presence import record_user_activity
 from app.domains.auth.helpers import (
-    cleanup_orphan_user_account,
     clear_login_rate_limits,
     consume_invite_code,
     consume_login_rate_limits,
     is_unique_violation,
-    refund_invite_code,
     validate_registration_inputs,
 )
+from app.domains.membership.trial import grant_on_signup
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 
@@ -110,47 +112,47 @@ def register_trader_account(
 
     validate_registration_inputs(clean_user, password)
 
-    redeemed: dict[str, Any] | None = None
-    if mode == "invite_only":
-        redeemed = consume_invite_code(db, invite_code, clean_user, ip_address=ip_address)
-
-    try:
-        user = create_user_account(db, username, password, display_name)
-    except Exception as exc:
-        if redeemed is not None:
-            refund_invite_code(db, str(redeemed["code_id"]))
-        if (isinstance(exc, HTTPException) and exc.status_code == status.HTTP_409_CONFLICT) or is_unique_violation(exc):
-            write_audit_log(
-                db,
-                category="auth",
-                action="register",
-                actor_username=clean_user,
-                outcome="FAILED",
-                ip_address=ip_address,
-                detail={"reason": "USERNAME_EXISTS"},
-            )
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="用户名已存在") from exc
-        raise
     sid = str(uuid.uuid4())
     try:
-        token = create_access_token(user, cfg, token_version=1, session_id=sid)
-        refresh_token = issue_refresh_token(
-            db,
-            user.user_id,
-            cfg,
-            session_id=sid,
-            token_version=1,
-            ip_address=ip_address,
-            user_agent=user_agent,
-            device_label=device_label,
+        with db.oltp_transaction() as tx:
+            # A configuration change between form load and submit must never widen access.
+            if get_registration_mode(tx) != mode:
+                raise HTTPException(409, "注册方式已更新，请刷新后再试")
+            if mode == "invite_only":
+                consume_invite_code(tx, invite_code, clean_user, ip_address=ip_address)
+            user = create_user_account(tx, username, password, display_name)
+            trial_days = grant_on_signup(tx, user.user_id, datetime.now(UTC).replace(tzinfo=None))
+            if trial_days:
+                user = user.model_copy(update={"plan_code": "pro"})
+            token = create_access_token(user, cfg, token_version=1, session_id=sid)
+            refresh_token = issue_refresh_token(
+                tx,
+                user.user_id,
+                cfg,
+                session_id=sid,
+                token_version=1,
+                ip_address=ip_address,
+                user_agent=user_agent,
+                device_label=device_label,
+            )
+    except Exception as exc:
+        duplicate = is_unique_violation(exc) or (
+            isinstance(exc, HTTPException) and exc.status_code == 409 and exc.detail == "用户名已存在"
         )
-    except Exception:
-        cleanup_orphan_user_account(db, user.user_id)
-        if redeemed is not None:
-            try:
-                refund_invite_code(db, str(redeemed["code_id"]))
-            except Exception:
-                pass
+        reason = "USERNAME_EXISTS" if duplicate else "REGISTRATION_FAILED"
+        if isinstance(exc, HTTPException) and mode == "invite_only" and exc.status_code == 400:
+            reason = "INVALID_INVITE_CODE" if invite_code else "INVITE_REQUIRED"
+        write_audit_log(
+            db,
+            category="auth",
+            action="register",
+            actor_username=clean_user,
+            outcome="DENIED" if reason.endswith(("CODE", "REQUIRED")) else "FAILED",
+            ip_address=ip_address,
+            detail={"reason": reason},
+        )
+        if duplicate:
+            raise HTTPException(status_code=409, detail="用户名已存在") from exc
         raise
     write_login_event(
         db,
@@ -171,7 +173,7 @@ def register_trader_account(
         resource_id=user.user_id,
         outcome="SUCCESS",
         ip_address=ip_address,
-        detail={"registration_mode": mode, "device_label": device_label},
+        detail={"registration_mode": mode, "device_label": device_label, "trial_days": trial_days},
     )
     record_user_activity(db, user.user_id, settings=cfg, force=True)
     return (
@@ -252,6 +254,8 @@ def authenticate_user_login(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户名或密码错误")
 
     uid = str(row["user_id"])
+    if uid == "user-demo-trader" and not guest_workspace_enabled(db):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="私人工作台仅支持个人账号登录")
     user_status = str(row.get("status") or "active").lower()
     if user_status != "active":
         write_login_event(

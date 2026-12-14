@@ -12,11 +12,13 @@ from app.auth.security import AuthUser
 from app.config import Settings
 from app.domains.admin.service import get_system_status_summary
 from app.domains.admin.settings_store import (
+    KEY_ALLOW_GUEST_WORKSPACE,
     KEY_AUDIT_RETENTION_DAYS,
     KEY_LLM_CONFIG,
     KEY_REGISTRATION_MODE,
     get_audit_retention_days,
     get_registration_mode,
+    guest_workspace_enabled,
     set_registration_mode,
     set_setting,
 )
@@ -58,7 +60,7 @@ def get_admin_settings(db: DuckDBClient, settings: Settings) -> dict[str, Any]:
     updated_val = db.fetch_scalar(
         f"""
         SELECT MAX(updated_at) FROM platform_settings
-        WHERE setting_key IN ('{KEY_REGISTRATION_MODE}', '{KEY_AUDIT_RETENTION_DAYS}', '{KEY_LLM_CONFIG}')
+        WHERE setting_key IN ('{KEY_REGISTRATION_MODE}', '{KEY_ALLOW_GUEST_WORKSPACE}', '{KEY_AUDIT_RETENTION_DAYS}', '{KEY_LLM_CONFIG}')
         """
     )
     updated_at = (
@@ -68,6 +70,7 @@ def get_admin_settings(db: DuckDBClient, settings: Settings) -> dict[str, Any]:
     )
     return {
         "registration_mode": get_registration_mode(db),
+        "allow_guest_workspace": guest_workspace_enabled(db),
         "audit_retention_days": get_audit_retention_days(db),
         "llm_config": get_redacted_llm_status(settings=settings, db=db),
         "updated_at": updated_at,
@@ -93,12 +96,16 @@ def update_admin_settings(
     *,
     actor: AuthUser,
     registration_mode: str | None = None,
+    allow_guest_workspace: bool | None = None,
     audit_retention_days: int | None = None,
     llm_config: dict[str, Any] | None = None,
     ip_address: str = "",
 ) -> dict[str, Any]:
     before_state = get_admin_settings(db, settings)
     before_audit = _audit_settings_snapshot(before_state)
+
+    if allow_guest_workspace is not None:
+        set_setting(db, KEY_ALLOW_GUEST_WORKSPACE, allow_guest_workspace, updated_by=actor.user_id)
 
     if registration_mode is not None:
         set_registration_mode(db, registration_mode, updated_by=actor.user_id)
@@ -147,6 +154,7 @@ def update_admin_settings(
     only_llm = (
         llm_config is not None
         and registration_mode is None
+        and allow_guest_workspace is None
         and audit_retention_days is None
     )
     audit_action = "llm_config_update" if only_llm else "system_config_update"

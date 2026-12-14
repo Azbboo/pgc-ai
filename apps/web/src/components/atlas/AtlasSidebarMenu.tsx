@@ -93,7 +93,7 @@ interface AtlasSidebarMenuProps {
 /**
  * Collapsible Left Grouped Directory Menu for `/atlas`「产业全景」:
  * - Instant search + prominent 「+ AI 拆解新题材」 entry
- * - Auto-surfaced 「今日异动领涨」 Top-3 live spotlight
+ * - Auto-surfaced 「当日强势」 Top-3 live spotlight
  * - Live 「未收录异动雷达」 surfacing hot A-share themes not yet in the catalog (1-click AI build)
  * - Private 「我的自建题材」 group + 3 collapsible curated groups (Hardware · Geo Maps · Macro/Themes)
  */
@@ -117,7 +117,7 @@ export function AtlasSidebarMenu({
   const normalizedQuery = query.trim().toLowerCase();
 
   const topMovers = useMemo(() => {
-    return [...tracks]
+    return tracks.filter((t) => t.pct_chg != null)
       .sort((a, b) => {
         const scoreB = safeNum(b.pct_chg) + safeNum(b.zt_count) * 1.35;
         const scoreA = safeNum(a.pct_chg) + safeNum(a.zt_count) * 1.35;
@@ -152,7 +152,7 @@ export function AtlasSidebarMenu({
 
   if (collapsed) {
     return (
-      <aside className="hidden w-[48px] shrink-0 flex-col items-center border-r border-hairline bg-rail py-2 lg:flex">
+      <aside className="hidden w-[48px] shrink-0 flex-col items-center rounded-xl bg-panel py-2 lg:flex">
         <button
           type="button"
           onClick={onToggleCollapse}
@@ -179,7 +179,7 @@ export function AtlasSidebarMenu({
               <button
                 key={t.track_key}
                 type="button"
-                title={`${t.name} · 今日 ${fmtPct(t.pct_chg)}${t.zt_count > 0 ? ` · ${t.zt_count}板` : ""}`}
+                title={`${t.name} · 当日 ${fmtPct(t.pct_chg)}${t.zt_count > 0 ? ` · ${t.zt_count}板` : ""}`}
                 onClick={() => onSelectTrack(t.track_key)}
                 className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-all ${
                   active
@@ -200,9 +200,9 @@ export function AtlasSidebarMenu({
   }
 
   return (
-    <aside className="flex w-[244px] shrink-0 flex-col border-r border-hairline bg-panel text-xs">
+    <aside className="flex w-[min(224px,76vw)] min-h-0 shrink-0 flex-col rounded-xl bg-panel text-xs">
       {/* Top Search Bar + Collapse + AI New Track Factory Trigger */}
-      <div className="shrink-0 space-y-1.5 border-b border-hairline px-2.5 py-2">
+      <div className="shrink-0 space-y-1.5 px-2.5 pt-2.5">
         <div className="flex items-center gap-1.5">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-ink3" />
@@ -236,10 +236,10 @@ export function AtlasSidebarMenu({
         <button
           type="button"
           onClick={() => onOpenFactory()}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-gold/55 bg-gold/12 px-2.5 py-1.5 text-[11px] font-bold text-gold transition-colors hover:bg-gold hover:text-slate-950"
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-gold/10 px-2.5 py-1.5 text-[11px] font-bold text-gold transition-colors hover:bg-gold hover:text-slate-950"
         >
           <Sparkles className="h-3.5 w-3.5" />
-          AI 拆解新题材 / 自建图谱
+          拆解题材 · 新建图谱
         </button>
       </div>
 
@@ -277,11 +277,11 @@ export function AtlasSidebarMenu({
           <>
             {/* Today's Top-3 Movers Spotlight */}
             {topMovers.length > 0 && (
-              <div className="rounded-lg border border-up/25 bg-up/[0.04] p-1.5">
+              <div className="px-1 py-1">
                 <div className="mb-1 flex items-center justify-between px-1 text-[10px] font-bold text-up">
                   <span className="flex items-center gap-1">
                     <Sparkles className="h-3 w-3" />
-                    今日异动领涨
+                    当日强势
                   </span>
                   <span className="font-mono-num text-[9px] text-ink3">涨幅+涨停</span>
                 </div>
@@ -301,13 +301,13 @@ export function AtlasSidebarMenu({
 
             {/* Unmapped Emerging Theme Radar */}
             {emergingRadar.length > 0 && (
-              <div className="rounded-lg border border-gold/30 bg-gold/[0.05] p-1.5">
+              <div className="rounded-xl bg-subtle/55 p-2">
                 <div className="mb-1 flex items-center justify-between px-1 text-[10px] font-bold text-gold">
                   <span className="flex items-center gap-1">
                     <Radar className="h-3 w-3" />
-                    未收录异动新题材
+                    待拆解题材
                   </span>
-                  <span className="text-[9px] text-ink3">点按AI建图</span>
+                  <span className="text-[9px] text-ink3">点选建图</span>
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {emergingRadar.slice(0, 4).map((item) => (
@@ -321,13 +321,13 @@ export function AtlasSidebarMenu({
                           catalyst: item.catalyst_note,
                         })
                       }
-                      className="flex items-center gap-1 rounded-md border border-gold/35 bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-ink1 transition-colors hover:border-gold hover:text-gold"
+                      className="flex items-center gap-1 rounded-lg bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-ink1 transition-colors hover:border-gold hover:text-gold"
                     >
                       <Plus className="h-2.5 w-2.5 text-gold" />
                       <span>{item.theme_name}</span>
                       <span
                         className={`font-mono-num text-[9.5px] font-bold ${
-                          safeNum(item.pct_chg) >= 0 ? "text-up" : "text-down"
+                          item.pct_chg == null || item.pct_chg === 0 ? "text-ink2" : item.pct_chg > 0 ? "text-up" : "text-down"
                         }`}
                       >
                         {fmtPct(item.pct_chg)}
@@ -419,9 +419,9 @@ export function AtlasSidebarMenu({
       </div>
 
       {/* Footer Status */}
-      <div className="flex shrink-0 items-center justify-between border-t border-hairline bg-rail/60 px-3 py-1.5 text-[10px] text-ink3">
+      <div className="flex shrink-0 items-center justify-between  px-3 py-1.5 text-[10px] text-ink3">
         <span>共 {tracks.length} 条全景图谱</span>
-        <span>实时热力联动</span>
+        <span>按所选日期联动</span>
       </div>
     </aside>
   );
@@ -439,15 +439,16 @@ function TrackMenuRow({
   onClick: () => void;
 }) {
   const Icon = TRACK_ICON_MAP[track.track_key] ?? (track.kind === "geo_map" ? Globe2 : Compass);
-  const up = safeNum(track.pct_chg) >= 0;
+  const up = track.pct_chg != null && track.pct_chg > 0;
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`group flex w-full items-center justify-between gap-1.5 rounded-md border-l-2 px-2 py-1.5 text-left transition-all ${
+      aria-pressed={active}
+      className={`group flex w-full items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-left transition-all ${
         active
-          ? "border-l-optic bg-optic/12 text-optic font-bold"
-          : "border-l-transparent text-ink2 hover:bg-subtle/80 hover:text-ink1"
+          ? "bg-optic/15 text-optic font-bold"
+          : "text-ink2 hover:bg-subtle/80 hover:text-ink1"
       }`}
     >
       <div className="flex min-w-0 items-center gap-1.5">
@@ -472,7 +473,7 @@ function TrackMenuRow({
         )}
         <span
           className={`font-mono-num w-[44px] text-right text-[10.5px] font-bold ${
-            up ? "text-up" : "text-down"
+            track.pct_chg == null || track.pct_chg === 0 ? "text-ink2" : up ? "text-up" : "text-down"
           }`}
         >
           {fmtPct(track.pct_chg)}

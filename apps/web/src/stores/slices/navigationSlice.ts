@@ -1,3 +1,7 @@
+import { isLocalDay } from "@/lib/decisionSource";
+import { closedPreview, previewSymbol, previewList } from "../stockPreview";
+import { distinctQuad, otherStock, replaceCell } from "../compareSymbols";
+import { atWatch, changeScene, chartForStock, routeWatch } from "../watchScenes";
 import type { StateCreator } from "zustand";
 import type {
   ChartLayoutMode,
@@ -7,7 +11,7 @@ import type {
   WorkstationView,
 } from "@/types/terminal";
 import type { TerminalStore } from "../useTerminalStore";
-import { DEFAULT_QUAD_SYMBOLS, upsertRecent } from "./helpers";
+import { upsertRecent } from "./helpers";
 
 export type ReviewLeftTab =
   | "mainline"
@@ -20,6 +24,7 @@ export type ReviewLeftTab =
 export type ReviewRightTab = "plan" | "clip" | "auction" | "slots" | "ledger";
 
 export interface QuickViewQueueContext {
+  day?: string;
   title: string;
   items: QuickViewQueueItem[];
 }
@@ -28,12 +33,16 @@ export interface NavigationSlice {
   activeView: WorkstationView;
   previousView: WorkstationView | null;
   quickViewSymbol: string | null;
+  previewOrigin: string | null;
+  quickViewDay: string | null;
   quickViewQueue: QuickViewQueueItem[];
   quickViewQueueTitle: string;
   quickViewIndex: number;
   recentSymbols: RecentStockEntry[];
   pendingAgentQuestion: string | null;
+  questionSymbol:string|null;
   targetThemeQuery: string | null;
+  pendingTabSearch: string | null;
   reviewLeftTab: ReviewLeftTab;
   reviewRightTab: ReviewRightTab;
 
@@ -46,7 +55,7 @@ export interface NavigationSlice {
   closeQuickView: () => void;
   openFullWatch: (
     symbol?: string,
-    opts?: { rightTab?: RightPaneTab; question?: string; layoutMode?: ChartLayoutMode }
+    opts?: { rightTab?: RightPaneTab; question?: string; layoutMode?: ChartLayoutMode; alertPlan?: {id:string;version?:string} }
   ) => void;
   openDualCompare: (otherSymbol: string) => void;
   loadIntoQuad: (symbol: string, slotIdx?: number, jumpToQuad?: boolean) => void;
@@ -63,37 +72,29 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
 ) => ({
   activeView: "watch",
   previousView: null,
-  quickViewSymbol: null,
-  quickViewQueue: [],
-  quickViewQueueTitle: "",
-  quickViewIndex: -1,
+  ...closedPreview,
   recentSymbols: [],
   pendingAgentQuestion: null,
+  questionSymbol:null,
   targetThemeQuery: null,
+  pendingTabSearch: null,
   reviewLeftTab: "mainline",
   reviewRightTab: "plan",
 
   setActiveView: (v) =>
     set((st) => ({
+      ...routeWatch(st, v),
+      pendingTabSearch: null,
       activeView: v,
       previousView: v === "watch" || v === "theme" ? st.previousView : null,
-      quickViewSymbol: null,
+      ...closedPreview,
       stockContextMenu: null,
       pickMode: null,
     })),
 
-  syncViewFromRoute: (v) =>
-    set((st) =>
-      st.activeView === v
-        ? st
-        : {
-            activeView: v,
-            previousView: v === "watch" || v === "theme" ? st.previousView : null,
-            quickViewSymbol: null,
-            stockContextMenu: null,
-            pickMode: null,
-          }
-    ),
+  syncViewFromRoute: v => {
+    if (get().activeView !== v) get().setActiveView(v);
+  },
 
   setReviewLeftTab: (tab) => set({ reviewLeftTab: tab }),
   setReviewRightTab: (tab) => set({ reviewRightTab: tab }),
@@ -104,46 +105,27 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
     })),
 
   openQuickView: (symbol, queueCtx) => {
-    const clean = symbol.trim().toUpperCase();
-    if (!clean) return;
     const st = get();
-    let nextQueue = st.quickViewQueue;
-    let nextTitle = st.quickViewQueueTitle;
-    let nextIndex = st.quickViewIndex;
-    let matchedName: string | undefined;
-
-    if (queueCtx && queueCtx.items.length > 0) {
-      const deduped: QuickViewQueueItem[] = [];
-      const seen = new Set<string>();
-      for (const item of queueCtx.items) {
-        const s = item.symbol.trim().toUpperCase();
-        if (!s || seen.has(s)) continue;
-        seen.add(s);
-        deduped.push({ ...item, symbol: s });
-      }
-      nextQueue = deduped;
-      nextTitle = queueCtx.title;
-      nextIndex = deduped.findIndex((x) => x.symbol === clean);
-      matchedName = nextIndex >= 0 ? deduped[nextIndex].name : undefined;
-    } else {
-      const idx = st.quickViewQueue.findIndex((x) => x.symbol === clean);
-      if (idx >= 0) {
-        nextIndex = idx;
-        matchedName = st.quickViewQueue[idx].name;
-      } else {
-        nextQueue = [];
-        nextTitle = "";
-        nextIndex = -1;
-      }
+    const clean = previewSymbol(symbol,st.marketMode);
+    if (!clean || st.hideSymbols) return;
+    const us = st.marketMode === "US";
+    if (us && (queueCtx?.day || st.hideResearch || !st.activeView.startsWith("us_"))) return;
+    if (queueCtx?.day != null && !isLocalDay(queueCtx.day)) return;
+    if (st.hideResearch) {
+      if (queueCtx?.day) return;
+      st.openFullWatch(clean);
+      return;
     }
-
+    const list = previewList(clean, queueCtx,st.marketMode);
+    // Highlight the screener row during inspection. A preview must never move
+    // the actual chart, change a trading form or rebind a research page.
     set({
-      activeSymbol: clean,
+      ...list,
+      quickViewDay: queueCtx?.day ?? null,
+      previewOrigin: st.quickViewSymbol ? st.previewOrigin : st.activeSymbol,
+      ...(st.activeView === "screener" ? { activeSymbol: clean } : {}),
       quickViewSymbol: clean,
-      quickViewQueue: nextQueue,
-      quickViewQueueTitle: nextTitle,
-      quickViewIndex: nextIndex,
-      recentSymbols: upsertRecent(st.recentSymbols, clean, matchedName),
+      recentSymbols: us ? st.recentSymbols : upsertRecent(st.recentSymbols, clean, list.quickViewQueue[list.quickViewIndex]?.name),
       stockContextMenu: null,
       pickMode: null,
     });
@@ -162,33 +144,41 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
     const target = q[nextIdx];
     if (!target) return;
     set({
-      activeSymbol: target.symbol,
+      ...(st.activeView === "screener" ? { activeSymbol: target.symbol } : {}),
       quickViewSymbol: target.symbol,
       quickViewIndex: nextIdx,
-      recentSymbols: upsertRecent(st.recentSymbols, target.symbol, target.name),
+      recentSymbols: st.marketMode === "US" ? st.recentSymbols : upsertRecent(st.recentSymbols, target.symbol, target.name),
       pickMode: null,
     });
   },
 
-  closeQuickView: () => set({ quickViewSymbol: null, pickMode: null }),
+  closeQuickView: () => set(st => !st.quickViewSymbol ? st : ({
+    ...closedPreview,
+    ...(st.activeView === "screener" && st.previewOrigin && st.activeSymbol === st.quickViewSymbol
+      ? { activeSymbol: st.previewOrigin } : {}),
+  })),
 
   openFullWatch: (symbol, opts) => {
     const st = get();
     const clean = (symbol || st.activeSymbol).trim().toUpperCase();
     const origin = st.activeView !== "watch" ? st.activeView : st.previousView;
     const needsRightPane = Boolean(opts?.rightTab || opts?.question);
+    const base = atWatch(st);
+    const chart = chartForStock(base, clean, opts?.layoutMode ?? "single");
     set({
-      activeSymbol: clean,
-      activeView: "watch",
-      previousView: origin,
-      quickViewSymbol: null,
-      stockContextMenu: null,
-      pickMode: null,
-      chartLayoutMode: opts?.layoutMode ?? st.chartLayoutMode,
-      rightTab: opts?.rightTab ?? st.rightTab,
-      rightPaneCollapsed: needsRightPane ? false : st.rightPaneCollapsed,
-      focusMode: needsRightPane ? false : st.focusMode,
-      pendingAgentQuestion: opts?.question ?? st.pendingAgentQuestion,
+      ...(st.parkedWatch ?? {}),
+      ...chart, parkedWatch: null,
+      ...(opts?.alertPlan ? {
+        chartPlan: "book:"+opts.alertPlan.id, chartAlertVersion: opts.alertPlan.version ?? "",
+        klinePeriod: "day" as const, klineAdjustMode: "none" as const, showRiskSandbox: false,
+      } : {}),
+      activeView: "watch", previousView: origin,
+      mobileWatchPane: needsRightPane ? "assistant" : "chart",
+      rightTab: opts?.rightTab ?? chart.rightTab ?? base.rightTab,
+      rightPaneCollapsed: needsRightPane ? false : chart.rightPaneCollapsed ?? base.rightPaneCollapsed,
+      focusMode: needsRightPane ? false : chart.focusMode ?? base.focusMode,
+      questionSymbol:opts?.question?clean:null,
+      pendingAgentQuestion: opts?.question ?? null,
       recentSymbols: upsertRecent(st.recentSymbols, clean),
     });
   },
@@ -198,14 +188,20 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
     if (!clean) return;
     const st = get();
     const origin = st.activeView !== "watch" ? st.activeView : st.previousView;
-    const primary = st.activeSymbol === clean ? st.compareSymbol || "600410.SH" : st.activeSymbol;
+    const base = atWatch(st);
+    const primary = otherStock(clean, [base.activeSymbol, base.compareSymbol, ...base.quadSymbols]);
     set({
+      ...(st.parkedWatch ?? {}),
+      ...chartForStock(base, primary, "dual"),
+      parkedWatch: null,
       activeView: "watch",
+      watchPanel: "chart",
       previousView: origin,
       activeSymbol: primary,
+      mobileWatchPane: "chart",
       compareSymbol: clean,
       chartLayoutMode: "dual",
-      quickViewSymbol: null,
+      ...closedPreview,
       stockContextMenu: null,
       recentSymbols: upsertRecent(st.recentSymbols, clean),
     });
@@ -215,26 +211,25 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
     const clean = symbol.trim().toUpperCase();
     if (!clean) return;
     const st = get();
-    const next = [...st.quadSymbols];
-    while (next.length < 4) next.push(DEFAULT_QUAD_SYMBOLS[next.length]);
-
-    if (typeof slotIdx === "number" && slotIdx >= 0 && slotIdx < 4) {
-      next[slotIdx] = clean;
-    } else {
-      const existing = next.indexOf(clean);
-      if (existing < 0) {
-        const replaceIdx = next.findIndex((s) => s !== st.activeSymbol);
-        next[replaceIdx >= 0 ? replaceIdx : 3] = clean;
-      }
-    }
+    const base = atWatch(st);
+    const scene = jumpToQuad ? changeScene(base, "quad") : {};
+    const previous = distinctQuad(scene.quadSymbols ?? base.quadSymbols);
+    const focused = scene.activeSymbol ?? base.activeSymbol;
+    const slot = (typeof slotIdx === "number" && Number.isInteger(slotIdx) && slotIdx >= 0 && slotIdx < 4)
+      ? slotIdx : previous.includes(clean) ? previous.indexOf(clean) : previous.findIndex(s => s !== focused);
+    const next = replaceCell(previous,slot,clean);
 
     const origin = jumpToQuad && st.activeView !== "watch" ? st.activeView : st.previousView;
     set({
+      ...(jumpToQuad ? { ...st.parkedWatch, ...scene, parkedWatch: null } : {}),
       quadSymbols: next,
+      ...(jumpToQuad && !next.includes(focused) ? {activeSymbol:clean, chartPlan:null, chartAlertVersion:null,mainline:null} : {}),
+      mobileWatchPane: jumpToQuad ? "chart" : st.mobileWatchPane,
+      watchPanel: jumpToQuad ? "chart" : st.watchPanel,
       activeView: jumpToQuad ? "watch" : st.activeView,
       previousView: origin,
       chartLayoutMode: jumpToQuad ? "quad" : st.chartLayoutMode,
-      quickViewSymbol: jumpToQuad ? null : st.quickViewSymbol,
+      ...(jumpToQuad ? closedPreview : {}),
       stockContextMenu: null,
       recentSymbols: upsertRecent(st.recentSymbols, clean),
     });
@@ -246,10 +241,11 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
     const st = get();
     const origin = st.activeView !== "theme" ? st.activeView : st.previousView;
     set({
+      ...routeWatch(st, "theme"),
       activeView: "theme",
       previousView: origin,
       targetThemeQuery: q,
-      quickViewSymbol: null,
+      ...closedPreview,
       stockContextMenu: null,
     });
   },
@@ -260,13 +256,14 @@ export const createNavigationSlice: StateCreator<TerminalStore, [], [], Navigati
     const prev = get().previousView;
     if (!prev) return;
     set({
+      ...routeWatch(get(),prev),
       activeView: prev,
       previousView: null,
-      quickViewSymbol: null,
+      ...closedPreview,
       stockContextMenu: null,
       pickMode: null,
     });
   },
 
-  consumePendingAgentQuestion: () => set({ pendingAgentQuestion: null }),
+  consumePendingAgentQuestion: () => set({ pendingAgentQuestion: null,questionSymbol:null }),
 });

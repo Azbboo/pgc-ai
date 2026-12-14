@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import ssl
 from collections.abc import AsyncIterator
 from contextvars import ContextVar
 from typing import Any
@@ -98,23 +99,22 @@ async def call_openai_chat_metered(
             "messages": messages,
         }
         try:
-            async with httpx.AsyncClient(timeout=timeout, verify=certifi.where()) as client:
+            async with httpx.AsyncClient(timeout=timeout, verify=ssl.create_default_context(cafile=certifi.where())) as client:
                 resp = await client.post(url, headers=headers, json=payload)
                 if resp.status_code != 200:
                     if idx + 1 < len(attempts):
                         logger.warning(
-                            "LLM provider %s (%s) returned HTTP %s; failing over to next route.",
-                            cur_url,
-                            cur_model,
-                            resp.status_code,
+                            "Model route %d unavailable (status %d), retrying.", idx + 1, resp.status_code,
                         )
                     continue
                 data = resp.json()
                 choices = data.get("choices") or []
                 if not choices:
                     continue
-                text = str(choices[0].get("message", {}).get("content") or "").strip() or None
-                if not text:
+                if choices[0].get("finish_reason") not in (None, "stop"):
+                    continue
+                text = choices[0].get("message", {}).get("content")
+                if not isinstance(text, str) or not (text := text.strip()):
                     continue
                 p_tok, c_tok, _ = extract_usage_from_response(
                     data, prompt_chars=prompt_chars, completion_chars=len(text)
@@ -124,9 +124,7 @@ async def call_openai_chat_metered(
         except Exception:
             if idx + 1 < len(attempts):
                 logger.warning(
-                    "LLM provider %s (%s) request failed; failing over to next route.",
-                    cur_url,
-                    cur_model,
+                    "Model route %d failed, retrying.", idx + 1,
                 )
             continue
     return None, 0, 0
@@ -147,7 +145,7 @@ async def stream_openai_chat_metered(
     if usage_out is not None:
         usage_out.setdefault("prompt_tokens", 0)
         usage_out.setdefault("completion_tokens", 0)
-        usage_out.setdefault("used_llm", False)
+        usage_out.update(used_llm=False, incomplete=False)
     attempts = _build_route_attempts(base_url, model, api_key, fallback_routes)
     if not attempts or not is_current_request_llm_allowed():
         return
@@ -167,13 +165,13 @@ async def stream_openai_chat_metered(
             if include_usage:
                 payload["stream_options"] = {"include_usage": True}
 
-            yielded = False
+            yielded = complete = meaningful = False
             completion_chars = 0
             raw_usage: dict[str, Any] | None = None
             retry_without_stream_opts = False
 
             try:
-                async with httpx.AsyncClient(timeout=timeout, verify=certifi.where()) as client:
+                async with httpx.AsyncClient(timeout=timeout, verify=ssl.create_default_context(cafile=certifi.where())) as client:
                     async with client.stream("POST", url, headers=headers, json=payload) as resp:
                         if resp.status_code == 400 and include_usage:
                             retry_without_stream_opts = True
@@ -182,27 +180,41 @@ async def stream_openai_chat_metered(
                                 if not line.startswith("data:"):
                                     continue
                                 chunk = line[5:].strip()
-                                if chunk == "[DONE]":
-                                    break
-                                try:
-                                    obj = json.loads(chunk)
-                                    if isinstance(obj.get("usage"), dict):
-                                        raw_usage = obj["usage"]
-                                    delta = (obj.get("choices") or [{}])[0].get("delta", {}).get("content")
-                                    if delta:
-                                        s_delta = str(delta)
-                                        yielded = True
-                                        completion_chars += len(s_delta)
-                                        yield s_delta
-                                except Exception:
+                                if not chunk:
                                     continue
+                                if chunk == "[DONE]":
+                                    complete = True
+                                    break
+                                obj = json.loads(chunk)
+                                if obj.get("error"):
+                                    raise ValueError("Stream error")
+                                if isinstance(obj.get("usage"), dict):
+                                    raw_usage = obj["usage"]
+                                choice = (obj.get("choices") or [{}])[0]
+                                if choice.get("finish_reason") not in (None, "stop"):
+                                    raise ValueError("Truncated reply")
+                                if choice.get("finish_reason") == "stop":
+                                    complete = True
+                                delta = (choice.get("delta") or {}).get("content")
+                                if delta is not None and not isinstance(delta, str):
+                                    raise ValueError("Malformed reply")
+                                if delta:
+                                    yielded = True
+                                    meaningful = meaningful or bool(delta.strip())
+                                    completion_chars += len(delta)
+                                    yield delta
             except Exception:
-                break
+                complete = False
 
             if retry_without_stream_opts:
                 continue
 
             if yielded:
+                # A partial answer must never be joined to a retry or counted as a delivery.
+                if not complete or not meaningful:
+                    if usage_out is not None:
+                        usage_out["incomplete"] = True
+                    return
                 p_tok, c_tok, _ = extract_usage_from_response(
                     {"usage": raw_usage} if raw_usage else None,
                     prompt_chars=prompt_chars,
@@ -217,7 +229,5 @@ async def stream_openai_chat_metered(
             break
         if idx + 1 < len(attempts):
             logger.warning(
-                "Streaming LLM provider %s (%s) yielded no chunks; failing over to next route.",
-                cur_url,
-                cur_model,
+                "Streaming model route %d returned no reply, retrying.", idx + 1,
             )

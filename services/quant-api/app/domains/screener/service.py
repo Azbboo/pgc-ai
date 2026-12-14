@@ -5,10 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from app.domains.audit.logger import write_audit_log
+from app.domains.membership.entitlement import get_user_quota_lock
 from app.domains.screener.lifecycle_service import (
     advance_user_research_pool_lifecycle,
     transition_research_pool_item,
 )
+from app.domains.screener.pool_records import remove_manual
+from app.domains.trading_agent.profile_service import lock_member
 from app.services.research_pool_service import add_and_analyze_pool, list_research_pool
 from app.services.strategy_evolution_service import audit_user_battle_plan
 from app.storage.duckdb_client import DuckDBClient
@@ -35,6 +38,8 @@ def reanalyze_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, An
         return []
     syms: list[str] = []
     for item in existing:
+        if item.get("plan_status") == "AI_PENDING":
+            continue
         syms.append(str(item["symbol"]))
         add_and_analyze_pool(
             db,
@@ -42,6 +47,8 @@ def reanalyze_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, An
             symbols=[item["symbol"]],
             source_tag=item["source_tag"],
             emit_audit=False,
+            refresh_list=False,
+            refresh_only=True,
         )
     advance_user_research_pool_lifecycle(db, user_id)
     write_audit_log(
@@ -65,11 +72,12 @@ __all__ = [
 ]
 
 
-def remove_research_pool_entry(db: DuckDBClient, user_id: str, pool_id: str) -> list[dict[str, Any]]:
-    db.execute(
-        "DELETE FROM user_research_pool WHERE pool_id = ? AND user_id = ?",
-        [pool_id, user_id],
-    )
+def remove_research_pool_entry(
+    db: DuckDBClient, user_id: str, pool_id: str, expected: str | None = None,
+) -> list[dict[str, Any]]:
+    with get_user_quota_lock(user_id), db.oltp_transaction() as tx:
+        lock_member(tx,user_id)
+        remove_manual(tx,user_id,pool_id,expected)
     write_audit_log(
         db,
         category="user_action",

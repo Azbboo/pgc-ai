@@ -82,7 +82,7 @@ def test_strategy_evolution_proposal_writeback_matches_schema(m1_db: DuckDBClien
         ) VALUES (?, 'run_1', '', '', 'CN_A', 'EQUITY', '', '首板回头', 'STRATEGY_EVOLUTION',
                   '收紧缩量门槛影子提案', '近30日大面多来自放量分歧', ?, '{"passed":true}', 'PENDING', '', ?, ?)
         """,
-        [pid, json.dumps(payload, ensure_ascii=False), now, now],
+        [pid, json.dumps(payload, ensure_ascii=False), now + timedelta(hours=1), now],
     )
 
     resolved = resolve_proposal(
@@ -178,7 +178,7 @@ def test_vol_spike_real_computation_and_worker_evaluation(m1_db: DuckDBClient) -
         date(2026, 12, 2),
         date(2026, 12, 3),
         date(2026, 12, 4),
-        date(2026, 12, 5),
+        date(2026, 12, 7),
         date(2026, 12, 8),
     ]
     for i, td in enumerate(dates):
@@ -211,7 +211,7 @@ def test_vol_spike_real_computation_and_worker_evaluation(m1_db: DuckDBClient) -
     hits = evaluate_rules_for_ticks(m1_db, uid, {"600410.SH": {"price": 14.6, "pct_chg": 4.29, "vol_mult": 3.0}})
     assert len(hits) == 1
     assert hits[0]["rule_type"] == "VOL_SPIKE"
-    assert "3.00倍" in hits[0]["message"]
+    assert hits[0]["message"] == "华胜天成 量比 3.00 倍，符合量比 ≥ 2.50 倍"
 
     # Worker evaluator integration
     worker_root = str(Path(__file__).resolve().parents[2] / "quant-worker")
@@ -224,7 +224,16 @@ def test_vol_spike_real_computation_and_worker_evaluation(m1_db: DuckDBClient) -
     rt.publish_event = lambda payload, channel="": published.append((channel, payload)) or True  # type: ignore[method-assign]
     reset_redis_runtime(rt)
 
-    res = evaluate_all_active_rules_from_latest_snapshot(m1_db)
+    sample_time = datetime.fromisoformat("2026-12-08T15:00:00+08:00")
+    m1_db.execute(
+        "UPDATE monitor_rules SET created_at=? WHERE user_id=?",
+        [(sample_time-timedelta(hours=1)).astimezone(UTC).replace(tzinfo=None),uid],
+    )
+    rt.set_json("pgc:screener:last_sync:2026-12-08", {
+        "trade_date": "2026-12-08", "ts": sample_time.timestamp(), "is_closed_final": False,
+        "verified_symbols": ["600410.SH"],
+    })
+    res = evaluate_all_active_rules_from_latest_snapshot(m1_db, now_cn=sample_time)
     assert res["alerts_triggered"] >= 1
     assert any(
         ch == INTRADAY_EVENTS_CHANNEL and p.get("rule_type") == "VOL_SPIKE" and p.get("target_user_id") == uid
@@ -378,8 +387,9 @@ def test_auction_strategy_uses_open_entry_and_catches_t0_bloodbath() -> None:
 
 def test_pipeline_zt20d_strict_window_and_0926_consumes_frozen_matrix(m1_db: DuckDBClient) -> None:
     """R1: zt_count_20d excludes >20d old limit-ups; AUCTION_0926 consumes frozen 09:25 matrix first."""
-    base_day = date(2026, 10, 1)
-    tds = [base_day + timedelta(days=i) for i in range(26)]
+    # 26 pre-holiday open sessions. Closed dates are not lookback samples.
+    base_day = date(2026, 11, 2)
+    tds = [base_day + timedelta(days=i) for i in range(36) if i%7 < 5]
     for td in tds:
         m1_db.execute(
             """
@@ -405,7 +415,7 @@ def test_pipeline_zt20d_strict_window_and_0926_consumes_frozen_matrix(m1_db: Duc
 
     # Seed frozen 09:25 matrix and verify evaluate_auction_verdicts consumes it directly
     td_live = date(2026, 12, 9)
-    now = datetime.now(UTC).replace(tzinfo=None)
+    now = datetime(2026, 12, 9, 1, 25, 20)  # UTC 09:25:20 in Shanghai
     m1_db.execute(
         """
         INSERT OR REPLACE INTO daily_auction

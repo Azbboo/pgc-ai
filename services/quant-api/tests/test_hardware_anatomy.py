@@ -50,7 +50,7 @@ def test_resolve_track_key_matches_all_twenty_panoramic_tracks() -> None:
     assert sum(1 for t in ANATOMY_TRACK_SPECS if t.kind == "macro_flow") == 8
 
 
-def test_hardware_anatomy_aggregates_real_5d_and_flags_high_chasing(tmp_path) -> None:
+def test_hardware_anatomy_aggregates_real_5d_and_flags_high_chasing(public_workspace, tmp_path) -> None:
     db = DuckDBClient(tmp_path / "anatomy.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
@@ -106,6 +106,17 @@ def test_hardware_anatomy_aggregates_real_5d_and_flags_high_chasing(tmp_path) ->
     assert by_sym["688322.SH"]["role_type"] == "HIGH"
     assert by_sym["002415.SZ"]["role_type"] == "CATCHUP"
     assert by_sym["688088.SH"]["role_type"] == "LURK"
+    assert by_sym["688322.SH"]["cum_5d_pct"] == 30
+    assert by_sym["002415.SZ"]["vol_mult_5d"] is None
+    assert by_sym["002415.SZ"]["vol_mult_1d"] == 2
+    assert "上一交易日" in by_sym["002415.SZ"]["reason"]
+    assert head["cum_20d_pct"] is None and head["sample_20d"] == 0
+    assert head["sample_5d"] == 4
+    assert at["strongest_part_code"] == head["code"]
+    earlier = build_hardware_anatomy_payload(db, track_key="humanoid_robot", trade_date="1990-01-01")
+    assert not earlier["has_live_quotes"] and earlier["emerging_radar"] == []
+    assert earlier["active_track"]["cum_5d_pct"] is None
+    assert all(p["stage_key"] == "UNKNOWN" for p in earlier["active_track"]["parts"])
 
     # Zero forbidden tech jargon check across all 20 tracks (AGENTS.md Redline 2)
     for spec in ANATOMY_TRACK_SPECS:
@@ -234,3 +245,28 @@ def test_dynamic_track_anti_hallucination_isolation_and_fallback(tmp_path) -> No
     assert delete_public_track(db, "admin_root", pub["track_key"]) is True
     assert len(build_hardware_anatomy_payload(db, trade_date=td, user_id="user_alpha")["tracks_index"]) == 23
     reset_db_singleton(None)
+
+
+def test_missing_day_does_not_shift_anatomy_windows_or_infer_limits(tmp_path):
+    from app.domains.review.panoramic.anatomy_quotes import load_snapshots
+    db = DuckDBClient(tmp_path / "periods.duckdb", DEFAULT_SCHEMA_PATH)
+    db.init_schema()
+    base = date(2026, 11, 1)
+    symbols = ["688400.SH", "688322.SH", "002415.SZ"]
+    rows = [
+        (base+timedelta(days=i), s, "样本", 100+i,100+i, 99+i,100+i, 99+i, 12, 200 if i==20 else 100, 1)
+        for i in range(21) for s in symbols
+        if not (s==symbols[1] and i==17 or s==symbols[2] and i==15)
+    ]
+    db.executemany("""INSERT INTO screener_daily_snapshot
+        (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,vol,amount_yi)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)""", rows)
+    out = load_snapshots(db, str(base+timedelta(days=20)), symbols)
+    assert out[symbols[0]]["cum_20d_pct"]==20
+    assert out[symbols[0]]["vol_mult_5d"]==2
+    assert out[symbols[0]]["boards"]==0
+    assert out[symbols[1]]["cum_5d_pct"] is None
+    assert out[symbols[2]]["cum_5d_pct"]==4.35
+    assert out[symbols[2]]["vol_mult_5d"] is None
+    assert out[symbols[2]]["cum_20d_pct"] is None
+    db.close()

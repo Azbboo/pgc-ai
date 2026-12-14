@@ -66,12 +66,12 @@ US_OLAP_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS us_underlying_daily (
     trade_date DATE NOT NULL,
     symbol VARCHAR(16) NOT NULL,
-    open DOUBLE NOT NULL,
-    high DOUBLE NOT NULL,
-    low DOUBLE NOT NULL,
+    open DOUBLE,
+    high DOUBLE,
+    low DOUBLE,
     close DOUBLE NOT NULL,
-    prev_close DOUBLE NOT NULL,
-    pct_chg DOUBLE NOT NULL,
+    prev_close DOUBLE,
+    pct_chg DOUBLE,
     volume BIGINT DEFAULT 0,
     vwap DOUBLE DEFAULT 0.0,
     transactions INTEGER DEFAULT 0,
@@ -365,6 +365,11 @@ class UsDuckDBClient:
             return
         with self._lock:
             self._conn.execute(US_OLAP_SCHEMA_SQL)
+            # Older archives forced a made-up candle for a close-only observation.
+            columns = self._conn.execute("PRAGMA table_info('us_underlying_daily')").fetchall()
+            for name in ("open", "high", "low", "prev_close", "pct_chg"):
+                if any(r[1] == name and r[3] for r in columns):
+                    self._conn.execute(f"ALTER TABLE us_underlying_daily ALTER COLUMN {name} DROP NOT NULL")
 
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> None:
         if self.read_only:

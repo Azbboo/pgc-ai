@@ -81,11 +81,11 @@ def compute_v3_defense_levels(
         ma_floor = round(trail_ma_raw * 0.992, 2) if trail_ma_raw > 0 else be_floor
         dd_floor = round(peak * (1.0 - trail_dd), 2)
         trailing_stop = round(max(be_floor, ma_floor, dd_floor), 2)
-        note = f"已触达分批止盈位 {tp1_price:.2f}（锁半仓），余仓防守线上移至 {trailing_stop:.2f}（保本之上移动跟踪）"
+        note = f"曾触及第一目标 {tp1_price:.2f}，移动防守参考 {trailing_stop:.2f}，请核对实际持仓"
     else:
         trailing_stop = struct_stop
         note = (
-            f"分批止盈目标 {tp1_price:.2f}（+{int(tp1_pct * 100)}%锁半仓）；"
+            f"分批止盈目标 {tp1_price:.2f}（+{int(tp1_pct * 100)}%），"
             f"收盘结构防守 {struct_stop:.2f}（防盘中假洗出），极端硬止损 {hard_stop:.2f}"
         )
 
@@ -111,13 +111,15 @@ def evaluate_v3_pool_state(
     ma5: float = 0.0,
     ma10: float = 0.0,
     ma20: float = 0.0,
-    vol_mult: float = 1.0,
+    vol_mult: float | None = None,
     auc_pct: float | None = None,
     auc_vol_ratio: float | None = None,
-    market_above_ma10: bool = True,
+    market_above_ma10: bool | None = None,
     theme_above_ma10: bool | None = None,
     theme_mf_net_yi: float | None = None,
     high_since_entry: float = 0.0,
+    prior_high_since_entry: float | None = None,
+    prior_defense: float = 0.0,
     struct_low: float | None = None,
     can_exit_today: bool = True,
 ) -> dict[str, Any]:
@@ -134,45 +136,77 @@ def evaluate_v3_pool_state(
     l_px = safe_float(bar.get("low"), o)
     c = safe_float(bar.get("close"), o)
     pct = safe_float(bar.get("pct_chg"), 0.0)
-    vm = safe_float(vol_mult, 1.0)
-    m5 = safe_float(ma5, c)
-    m10 = safe_float(ma10, c)
-    m20 = safe_float(ma20, c)
+    vm = safe_float(vol_mult, 0.0)
+    m5 = safe_float(ma5, 0.0)
+    m10 = safe_float(ma10, 0.0)
+    m20 = safe_float(ma20, 0.0)
     ref_px = safe_float(entry_ref_price, c) if safe_float(entry_ref_price, 0.0) > 0 else c
     cpos = safe_div(c - l_px, max(h - l_px, 0.01), 0.5) if h > l_px else 0.5
     s_low = safe_float(struct_low, min(l_px, m10 * 0.985))
 
-    # V3 Triple Gate (step6c core edition)
+    has_prices = all(safe_float(bar.get(field), 0.0) > 0 for field in ("open", "high", "low", "close")) and (
+        l_px <= min(o, c) <= max(o, c) <= h
+    )
+    trend_ok = has_prices and m20 > 0 and c >= m20 * 0.995
+    trend_text = (
+        "价格资料不完整"
+        if not has_prices
+        else "可用日线不足，二十日均线待补"
+        if not m20 > 0
+        else f"收盘 {c:.2f}，二十日线 {m20:.2f}，允许低于均线 0.5%"
+    )
+
     gate_checks: list[dict[str, Any]] = [
         {
             "ok": bool(market_above_ma10),
-            "label": "大盘多头门控",
-            "detail": "大盘情绪站稳防守线，允许择机出手" if market_above_ma10 else "大盘偏弱/退潮，暂缓追买严控仓位",
+            "label": "市场环境",
+            "detail": (
+                "大盘状态待补，暂缓确认"
+                if market_above_ma10 is None
+                else "大盘情绪平稳"
+                if market_above_ma10
+                else "大盘偏弱或处于退潮期"
+            ),
         },
         {
-            "ok": bool(c >= m20 * 0.995 if m20 > 0 else True),
-            "label": "20日趋势生命线",
-            "detail": f"现价 {c:.2f} 站稳20日线 {m20:.2f}" if c >= m20 * 0.995 else f"现价 {c:.2f} 跌破20日线 {m20:.2f}，趋势走弱",
+            "ok": trend_ok,
+            "label": "二十日趋势",
+            "detail": trend_text,
         },
     ]
-    if theme_above_ma10 is not None or theme_mf_net_yi is not None:
-        th_ok = (theme_above_ma10 is not False) and (theme_mf_net_yi is None or safe_float(theme_mf_net_yi) > 0.0)
-        net_txt = f"主力净流入 {safe_float(theme_mf_net_yi):+.2f}亿" if theme_mf_net_yi is not None else "主线资金共振"
-        gate_checks.append(
-            {
-                "ok": th_ok,
-                "label": "主线题材资金门控",
-                "detail": f"所属题材趋势向上且{net_txt}" if th_ok else f"题材走弱或资金流出（{net_txt}），暂不触发买点",
-            }
-        )
+    th_ok = theme_above_ma10 is True and theme_mf_net_yi is not None and safe_float(theme_mf_net_yi) > 0
+    net = (
+        f"主力净流入 {safe_float(theme_mf_net_yi):+.2f} 亿" if theme_mf_net_yi is not None else "资金数据待补"
+    )
+    trend = (
+        "十日均线待补" if theme_above_ma10 is None else ("站上十日线" if theme_above_ma10 else "低于十日线")
+    )
+    gate_checks.append({"ok": th_ok, "label": "题材趋势与资金", "detail": f"{trend}，{net}"})
+    if mode == "AUC_CONFIRM":
+        ready = auc_pct is not None and safe_float(auc_vol_ratio) > 0
+        detail = "竞价涨幅或量比待补"
+    elif mode == "BREAKOUT_RETEST":
+        previous_open = safe_float((prev_bar or {}).get("open"))
+        previous_close = safe_float((prev_bar or {}).get("close"))
+        ready = m5 > 0 and vm > 0 and 0 < previous_close < previous_open
+        detail = "需前一日收阴、可用的五日线和量比"
+    else:
+        ready = m10 > 0 and vm > 0
+        detail = "十日线或量比待补"
+    if not ready:
+        gate_checks.append({"ok": False, "label": ENTRY_MODE_LABELS_CN[mode], "detail": detail})
     v3_gate_passed = all(g["ok"] for g in gate_checks)
 
-    anchor_entry = safe_float(entry_price, 0.0) if (entry_price is not None and safe_float(entry_price, 0.0) > 0) else c
+    anchor_entry = (
+        safe_float(entry_price, 0.0) if (entry_price is not None and safe_float(entry_price, 0.0) > 0) else c
+    )
     defense = compute_v3_defense_levels(
         entry_price=anchor_entry,
         struct_low=s_low,
         entry_mode=mode,
-        high_since_entry=max(safe_float(high_since_entry, 0.0), h if (stage == "HOLDING" and can_exit_today) else 0.0),
+        high_since_entry=max(
+            safe_float(high_since_entry, 0.0), h if (stage == "HOLDING" and can_exit_today) else 0.0
+        ),
         ma5=m5,
         ma10=m10,
     )
@@ -181,7 +215,9 @@ def evaluate_v3_pool_state(
     exit_reason = ""
     action_hint = defense["defense_note"]
 
-    if stage in ("WATCHING", "TRIGGERED"):
+    if not has_prices:
+        action_hint = "价格资料不完整，保留原观察状态"
+    elif stage in ("WATCHING", "TRIGGERED"):
         max_watch = 5 if mode in ("BREAKOUT_RETEST", "AUC_CONFIRM") else 8
         # 1. Elimination checks (prevent buying broken/climax/runaway stocks)
         if m10 > 0 and c < m10 * 0.965 and c < s_low * 0.97:
@@ -205,14 +241,13 @@ def evaluate_v3_pool_state(
             triggered = False
             trigger_note = ""
             if v3_gate_passed:
-                if mode == "AUC_CONFIRM" and auc_pct is not None:
-                    vr_ok = auc_vol_ratio is None or safe_float(auc_vol_ratio, 0.0) >= 1.2
+                if mode == "AUC_CONFIRM":
+                    vr_ok = safe_float(auc_vol_ratio, 0.0) >= 1.2
                     if 0.5 <= safe_float(auc_pct, -99.0) <= 4.5 and vr_ok:
                         triggered = True
-                        trigger_note = f"早盘竞价温和强承接（{safe_float(auc_pct):+.2f}%），三重趋势门控通过，可择机介入"
+                        trigger_note = f"早盘竞价温和强承接（{safe_float(auc_pct):+.2f}%），竞价量比 {safe_float(auc_vol_ratio):.2f} 倍，待核对"
                 elif mode == "BREAKOUT_RETEST":
-                    p_hi = max(safe_float((prev_bar or {}).get("open"), 0.0), safe_float((prev_bar or {}).get("close"), 0.0))
-                    reclaim_ok = (p_hi <= 0) or (c >= p_hi * 0.998)
+                    reclaim_ok = c >= previous_open * 0.998
                     if (
                         c > o
                         and cpos >= 0.65
@@ -222,17 +257,15 @@ def evaluate_v3_pool_state(
                         and reclaim_ok
                     ):
                         triggered = True
-                        trigger_note = f"首阴后右侧反包确认（涨 {pct:+.2f}%、量比 {vm:.2f}倍），站稳5日线触发买点"
+                        trigger_note = (
+                            f"首阴后右侧反包确认（涨 {pct:+.2f}%、量比 {vm:.2f}倍），站稳5日线触发买点"
+                        )
                 else:  # RIGHT_DIP
-                    if (
-                        c > o
-                        and cpos >= 0.60
-                        and 0.5 <= pct <= 7.0
-                        and vm <= 1.35
-                        and c >= m10 * 0.985
-                    ):
+                    if c > o and cpos >= 0.60 and 0.5 <= pct <= 7.0 and vm <= 1.35 and c >= m10 * 0.985:
                         triggered = True
-                        trigger_note = f"缩量回踩后右侧翻红确认（涨 {pct:+.2f}%、量比 {vm:.2f}倍），守稳10日线触发买点"
+                        trigger_note = (
+                            f"缩量回踩后右侧翻红确认（涨 {pct:+.2f}%、量比 {vm:.2f}倍），守稳10日线触发买点"
+                        )
 
             if triggered:
                 next_stage = "TRIGGERED"
@@ -240,28 +273,36 @@ def evaluate_v3_pool_state(
             else:
                 next_stage = "WATCHING"
                 action_hint = (
-                    "三重门控已通过，耐心等待右侧缩量企稳或竞价承接确认再出手，切忌左侧盲目接飞刀"
+                    "市场、个股和题材条件已满足，仍待入场条件确认"
                     if v3_gate_passed
-                    else "当前未满足三重趋势门控，继续观察暂不贸然建仓"
+                    else "趋势或资金条件尚未确认，继续观察"
                 )
 
     elif stage == "HOLDING" and can_exit_today:
-        active_hard = max(defense["hard_stop_price"], round(anchor_entry * 1.003, 2)) if defense["tp1_hit"] else defense["hard_stop_price"]
+        # Today's high cannot retroactively move the protection level for today's low.
+        earlier_peak = high_since_entry if prior_high_since_entry is None else prior_high_since_entry
+        protected = safe_float(earlier_peak) >= defense["tp1_price"]
+        active_hard = (
+            max(defense["hard_stop_price"], round(anchor_entry * 1.003, 2))
+            if protected
+            else defense["hard_stop_price"]
+        )
+        defense["trailing_stop"] = max(defense["trailing_stop"], safe_float(prior_defense))
         if l_px > 0 and l_px <= active_hard:
             next_stage = "EXITED"
             exit_reason = (
-                f"回踩保本防守线 {active_hard:.2f}，余仓保本兑现"
-                if defense["tp1_hit"]
-                else f"触发盘中极端硬止损 {active_hard:.2f}，严守纪律离场"
+                f"盘中触及保本防守线 {active_hard:.2f}，请核对持仓"
+                if protected
+                else f"触发盘中极端硬止损 {active_hard:.2f}，请核对持仓"
             )
             action_hint = exit_reason
         elif not defense["tp1_hit"] and c > 0 and c < defense["struct_stop_price"]:
             next_stage = "EXITED"
-            exit_reason = f"收盘有效跌破结构防守线 {defense['struct_stop_price']:.2f}，按纪律止损离场"
+            exit_reason = f"收盘有效跌破结构防守线 {defense['struct_stop_price']:.2f}，请核对持仓"
             action_hint = exit_reason
         elif defense["tp1_hit"] and c > 0 and c < defense["trailing_stop"]:
             next_stage = "EXITED"
-            exit_reason = f"分批止盈后收盘跌破移动防守线 {defense['trailing_stop']:.2f}，余仓锁定利润"
+            exit_reason = f"分批止盈后收盘跌破移动防守线 {defense['trailing_stop']:.2f}，请核对持仓"
             action_hint = exit_reason
 
     return {

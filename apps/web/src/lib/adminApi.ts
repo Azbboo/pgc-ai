@@ -1,5 +1,6 @@
 import type {
   ApiAdminAiUsageResponse,
+  ApiMemberCycles,
   ApiAdminAnnouncementItem,
   ApiAdminAnnouncementsListResponse,
   ApiAdminCodeItem,
@@ -48,12 +49,10 @@ import type {
   AdminTriggerSyncResponse,
   AdminUserDetailTyped,
 } from "@/components/admin/adminTypes";
-import { API_BASE, ApiError } from "@/lib/httpClient";
+import { API_BASE, ApiError, checkingRetry, requestOwner, requireRequestOwner, silentRefreshAccessToken } from "@/lib/httpClient";
 import { performLocalLogout, useAuthStore } from "@/stores/useTerminalStore";
-import type { AuthUser } from "@/types/core";
 import type { StrategyEvolutionPayload } from "@/types/screener";
 
-let refreshInFlight: Promise<string | null> | null = null;
 
 function buildQuery(params: Record<string, string | number | boolean | null | undefined>): string {
   const qs = new URLSearchParams();
@@ -78,42 +77,7 @@ async function parseErrorDetail(res: Response, fallback: string): Promise<string
   return fallback;
 }
 
-/**
- * Single-flight silent session refresh for `/admin` routes.
- * Updates `useAuthStore` on success; clears local session on failure.
- */
-export async function refreshAdminSession(): Promise<string | null> {
-  if (refreshInFlight) return refreshInFlight;
-
-  refreshInFlight = (async () => {
-    try {
-      const res = await fetch(`${API_BASE}/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        cache: "no-store",
-      });
-      if (!res.ok) {
-        performLocalLogout();
-        return null;
-      }
-      const data = (await res.json()) as { access_token?: string; user?: AuthUser };
-      if (!data?.access_token || !data?.user) {
-        performLocalLogout();
-        return null;
-      }
-      useAuthStore.getState().setAuth(data.user, data.access_token);
-      return data.access_token;
-    } catch {
-      performLocalLogout();
-      return null;
-    } finally {
-      refreshInFlight = null;
-    }
-  })();
-
-  return refreshInFlight;
-}
+export const refreshAdminSession = silentRefreshAccessToken;
 
 function resolveToken(explicitToken?: string | null): string | null {
   return explicitToken ?? useAuthStore.getState().accessToken;
@@ -125,6 +89,7 @@ export async function adminRequest<T>(
   retried = false
 ): Promise<T> {
   const { token: explicitToken, headers, ...rest } = options;
+  const owner=requestOwner();
   const token = resolveToken(explicitToken);
   const finalHeaders: Record<string, string> = {
     "Content-Type": "application/json",
@@ -141,14 +106,16 @@ export async function adminRequest<T>(
     cache: "no-store",
   });
 
+  requireRequestOwner(owner);
   if (res.status === 401) {
-    if (!retried) {
-      const nextToken = await refreshAdminSession();
+    if (!retried && owner.user) {
+      const nextToken = await refreshAdminSession(owner);
       if (nextToken) {
+        checkingRetry(owner,nextToken);
         return adminRequest<T>(path, { ...options, token: nextToken }, true);
       }
     }
-    performLocalLogout();
+    if (retried) performLocalLogout();
     throw new ApiError("登录状态已失效，请重新登录", 401);
   }
 
@@ -161,7 +128,9 @@ export async function adminRequest<T>(
     throw new ApiError(detail, res.status);
   }
 
-  return (await res.json()) as T;
+  const data=await res.json();
+  requireRequestOwner(owner);
+  return data as T;
 }
 
 export function extractCsvFilename(contentDisposition: string | null): string {
@@ -214,6 +183,7 @@ export async function exportLogsCsv(
     end_at: params.end_at,
     limit: params.limit ?? 5000,
   });
+  const owner=requestOwner();
   const token = resolveToken(tokenOverride);
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -225,14 +195,16 @@ export async function exportLogsCsv(
     cache: "no-store",
   });
 
+  requireRequestOwner(owner);
   if (res.status === 401) {
-    if (!retried) {
-      const nextToken = await refreshAdminSession();
+    if (!retried && owner.user) {
+      const nextToken = await refreshAdminSession(owner);
       if (nextToken) {
+        checkingRetry(owner,nextToken);
         return exportLogsCsv(params, nextToken, true);
       }
     }
-    performLocalLogout();
+    if (retried) performLocalLogout();
     throw new ApiError("登录状态已失效，请重新登录", 401);
   }
 
@@ -246,12 +218,16 @@ export async function exportLogsCsv(
   }
 
   const blob = await res.blob();
+  requireRequestOwner(owner);
   const filename = extractCsvFilename(res.headers.get("content-disposition"));
   return { blob, filename };
 }
 
 export const adminApi = {
   // Module 1: Overview
+  getCycles: (weeks = 8) =>
+    adminRequest<ApiMemberCycles>(`/admin/research-cycles${buildQuery({ weeks })}`),
+
   getOverview: (days = 14) =>
     adminRequest<AdminOverviewTyped>(`/admin/overview${buildQuery({ days })}`),
 

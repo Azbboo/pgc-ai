@@ -71,8 +71,9 @@ export function formatOccSymbol(
   if (!isValidCalendarDate(year, month, day)) return "";
   const yymmdd = `${expMatch[1].slice(2)}${expMatch[2]}${expMatch[3]}`;
   const cp = String(optionType).trim().toLowerCase().startsWith("p") ? "P" : "C";
-  const k = Number.isFinite(strike) && strike > 0 ? strike : 100;
-  const strikeInt = Math.max(1, Math.min(99999999, Math.round(k * 1000)));
+  if(!["call","put","c","p"].includes(String(optionType).trim().toLowerCase())) return "";
+  const strikeInt = Math.round(strike * 1000);
+  if(!Number.isFinite(strike) || strikeInt<1 || strikeInt>99999999 || Math.abs(strikeInt/1000-strike)>1e-9) return "";
   const strikePad = String(strikeInt).padStart(8, "0");
   return `O:${ul}${yymmdd}${cp}${strikePad}`;
 }
@@ -163,13 +164,13 @@ export function pairChainRows(
   >();
 
   for (const c of calls) {
-    if (!Number.isFinite(c.strike)) continue;
+    if (!Number.isFinite(c.strike) || c.strike<=0) continue;
     const prev = strikeMap.get(c.strike) ?? { call: null, put: null };
     prev.call = c;
     strikeMap.set(c.strike, prev);
   }
   for (const p of puts) {
-    if (!Number.isFinite(p.strike)) continue;
+    if (!Number.isFinite(p.strike) || p.strike<=0) continue;
     const prev = strikeMap.get(p.strike) ?? { call: null, put: null };
     prev.put = p;
     strikeMap.set(p.strike, prev);
@@ -197,7 +198,7 @@ export function pairChainRows(
       strike,
       call: pair.call,
       put: pair.put,
-      isAtm: strike === atmStrike,
+      isAtm: spot>0 && strike === atmStrike,
     };
   });
 }
@@ -287,7 +288,7 @@ export function normalizeUsBarsForChart(
       open <= 0 ||
       high <= 0 ||
       low <= 0 ||
-      close <= 0
+      close <= 0 || low > Math.min(open,close) || high < Math.max(open,close)
     ) {
       continue;
     }

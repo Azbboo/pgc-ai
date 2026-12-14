@@ -15,19 +15,11 @@ import json
 from typing import Any
 
 from app.domains.echelon.safety_space_service import compute_single_stock_safety
+from app.domains.market.emotion_cycle import EMOTION_CAP_MAP as _STAGE_CAP
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.engines.unified_selection.models import Layer1GateResult
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
-
-_STAGE_CAP = {
-    "ebb": 15,
-    "ice": 20,
-    "diverge": 40,
-    "climax": 45,
-    "start": 50,
-    "ferment": 70,
-}
 
 _SEVERE_FORECAST_TYPES = ("首亏", "续亏", "略减", "预减", "不确定")
 _SEVERE_RISK_KEYWORDS = ("减持", "立案", "退市", "停牌核查", "警示函", "违约", "ST")
@@ -130,8 +122,8 @@ def evaluate_layer1_gate(
 
     emo = emotion_ctx or get_latest_market_emotion(db, trade_date=trade_date)
     td = str(trade_date or emo.get("trade_date") or "")[:10]
-    stage = str(emo.get("emotion_stage") or "ferment")
-    emo_score = int(emo.get("emotion_score") or 50)
+    stage = str(emo.get("emotion_stage") or "unknown")
+    emo_score = int(emo["emotion_score"]) if emo.get("emotion_score") is not None else None
     idx_regime = str(emo.get("index_regime") or "NEUTRAL")
 
     # Anomaly safety space
@@ -223,8 +215,8 @@ def evaluate_layer1_gate(
             allow_new_buy = True
     else:
         # Short-term track preserves exact ADR-006 iron gate
-        cap = _STAGE_CAP.get(stage, 50)
-        allow_new_buy = stage != "ebb"
+        cap = _STAGE_CAP.get(stage, 0)
+        allow_new_buy = stage in _STAGE_CAP and stage != "ebb"
         if idx_regime == "BEAR":
             cap = min(cap, 25)
             if stage in ("ebb", "ice"):

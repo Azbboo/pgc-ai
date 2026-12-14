@@ -19,6 +19,7 @@ class HealthResponse(BaseModel):
 class RollingDayPulse(BaseModel):
     d: str
     iso: str
+    missingFields: list[str] = Field(default_factory=list)
     shClose: float
     zt: int
     dt: int
@@ -169,7 +170,8 @@ class PositionSlot(BaseModel):
     note: str = ""
     status: str = "EMPTY"
     locked_at: str | None = None
-    # Server-enriched real-time tracking fields
+    # Server-enriched quotes include the market day, never the moment the user opened the page.
+    quote_day: str | None = None
     live_price: float | None = None
     live_chg_pct: float | None = None
     dist_to_trig_pct: float | None = None
@@ -191,6 +193,7 @@ class TradeMirrorEntry(BaseModel):
 
 
 class RiskBookPayload(BaseModel):
+    revision: int | None = Field(default=None, ge=0)
     sop_regime: str = ""
     sop_theme: str = ""
     sop_picks: list[str] = Field(default_factory=list)
@@ -199,6 +202,8 @@ class RiskBookPayload(BaseModel):
 
 
 class ConvertSlotToLogRequest(BaseModel):
+    expected_symbol: str | None = Field(default=None, max_length=16)
+    expected_locked_at: str | None = Field(default=None, max_length=64)
     mode: Literal["A_CORE_PULLBACK", "B_CHASE_LAGGARD"] = "A_CORE_PULLBACK"
     entry_price: float = Field(..., gt=0)
     exit_price: float = Field(..., gt=0)

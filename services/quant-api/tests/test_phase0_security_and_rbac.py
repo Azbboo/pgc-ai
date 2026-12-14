@@ -13,7 +13,7 @@ from app.storage.seed_loader import seed_database_if_empty
 
 
 @pytest.fixture()
-def sec_client(tmp_path):
+def sec_client(public_workspace, tmp_path):
     db = DuckDBClient(tmp_path / "phase0_sec.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
@@ -64,7 +64,7 @@ def test_guest_read_only_isolation_zero_demo_data_leak(sec_client) -> None:
     assert client.delete("/api/v1/intel/clips/nonexistent").status_code == 401
 
 
-def test_admin_rbac_guards_all_platform_mutations(sec_client) -> None:
+def test_admin_rbac_guards_all_platform_mutations(demo_market_data, sec_client) -> None:
     client, db = sec_client
 
     # 1. Anonymous requests to admin endpoints MUST return 401

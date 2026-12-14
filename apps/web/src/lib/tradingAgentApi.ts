@@ -1,5 +1,8 @@
 import {
   API_BASE,
+  checkingRetry,
+  requestOwner,
+  requireRequestOwner,
   ApiError,
   notifySessionExpired,
   request,
@@ -8,6 +11,10 @@ import {
 import { useAuthStore } from "@/stores/useAuthStore";
 import type {
   AdminAgentOpsConfig,
+  AdvisorDecision,
+  AdvisorProfileEdit,
+  ObservationAction,
+  ObservationResult,
   AgentBriefingsBundle,
   AgentEpisodicMemory,
   AgentLedgerScorecard,
@@ -36,11 +43,16 @@ function parseSseBlock(blk: string, onEvent: (pkt: SseEventPacket) => void): voi
   }
   const raw = dataLines.join("\n");
   if (!raw) return;
+  let data:unknown;
   try {
-    onEvent({ event: evt, data: JSON.parse(raw) as Record<string, unknown> });
+    data=JSON.parse(raw);
   } catch {
-    onEvent({ event: evt, data: { text: raw } });
+    throw new ApiError("参谋回答不完整，请稍后重试。",502);
   }
+  if(!data||typeof data!=="object"||Array.isArray(data)||evt==="error"){
+    throw new ApiError("参谋回答不完整，请稍后重试。",502);
+  }
+  onEvent({event:evt,data:data as Record<string,unknown>});
 }
 
 export async function consumeSsePost(
@@ -60,6 +72,7 @@ export async function consumeSsePost(
     return h;
   };
 
+  const owner = requestOwner();
   const effectiveToken = token ?? useAuthStore.getState().accessToken;
   let res = await fetch(`${API_BASE}${path}`, {
     method: "POST",
@@ -71,9 +84,11 @@ export async function consumeSsePost(
   });
 
   // Seamless 401 silent token refresh & single retry (matches REST httpClient behavior)
+  requireRequestOwner(owner);
   if (res.status === 401) {
-    const freshToken = await silentRefreshAccessToken();
+    const freshToken = owner.user && await silentRefreshAccessToken(owner);
     if (freshToken) {
+      checkingRetry(owner, freshToken);
       res = await fetch(`${API_BASE}${path}`, {
         method: "POST",
         headers: buildHeaders(freshToken),
@@ -84,7 +99,10 @@ export async function consumeSsePost(
       });
     }
     if (res.status === 401) {
-      notifySessionExpired();
+      if (freshToken) {
+        requireRequestOwner(owner);
+        notifySessionExpired();
+      }
       throw new ApiError("登录状态已过期，请重新登录后开启参谋对话", 401);
     }
   }
@@ -108,6 +126,10 @@ export async function consumeSsePost(
   try {
     while (true) {
       const { value, done } = await reader.read();
+      if (owner.generation!==useAuthStore.getState().generation) {
+        await reader.cancel().catch(()=>{});
+        requireRequestOwner(owner);
+      }
       if (done) {
         buffer += decoder.decode();
         const tail = buffer.replace(/\r\n/g, "\n").trim();
@@ -126,6 +148,9 @@ export async function consumeSsePost(
         parseSseBlock(blk, onEvent);
       }
     }
+  } catch(error) {
+    await reader.cancel().catch(()=>{});
+    throw error;
   } finally {
     reader.releaseLock();
   }
@@ -170,8 +195,9 @@ export const tradingAgentApi = {
     signal?: AbortSignal
   ) => consumeSsePost("/trading-agent/chat/stream", payload, token, onEvent, signal),
 
-  getStockVerdict: (symbol: string, token?: string | null) =>
-    request<StockAgentVerdictPayload>(`/trading-agent/stock/${encodeURIComponent(symbol)}/verdict`, { token }),
+  getStockVerdict: (symbol: string, token?: string | null, pickId?: string) =>
+    request<StockAgentVerdictPayload>(`/trading-agent/stock/${encodeURIComponent(symbol)}/verdict` +
+      (pickId ? "?pick_id=" + encodeURIComponent(pickId) : ""), { token }),
 
   getAtlasOverlays: (tradeDate?: string) =>
     request<AtlasOverlaysPayload>(
@@ -184,30 +210,40 @@ export const tradingAgentApi = {
       { token }
     ),
 
+  observe: (symbol: string, action: ObservationAction, token: string) =>
+    request<ObservationResult>("/trading-agent/observe", {
+      method: "POST", body: JSON.stringify({ symbol, action }), token,
+    }),
+
   pickAction: (
     pickId: string,
     body: {
-      action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "CONFIRM_PENDING" | "DISMISS";
+      action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "CONFIRM_PENDING" | "DISMISS" | "RESTORE";
       group_name?: string;
       planned_pct?: number;
     },
     token?: string | null
   ) =>
-    request<Record<string, unknown>>(`/trading-agent/picks/${encodeURIComponent(pickId)}/action`, {
+    request<ObservationResult>(`/trading-agent/picks/${encodeURIComponent(pickId)}/action`, {
       method: "POST",
       body: JSON.stringify(body),
       token,
     }),
 
-  listProposals: (status?: string, token?: string | null) =>
+  hiddenPicks: (token: string | null, offset = 0) =>
+    request<Pick<AgentPickItem, "pick_id" | "symbol" | "name" | "trade_date">[]>(
+      "/trading-agent/hidden-picks?offset=" + offset, { token }),
+
+  listProposals: (status?: string, token?: string | null, offset = 0) =>
     request<AgentProposalItem[]>(
-      `/trading-agent/proposals${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+      `/trading-agent/proposals${status ? `?status=${encodeURIComponent(status)}` : ""}` +
+      (offset ? (status ? "&" : "?") + "offset=" + offset : ""),
       { token }
     ),
 
   resolveProposal: (
     proposalId: string,
-    body: { decision: "ACCEPT" | "MODIFY_ACCEPT" | "REJECT"; payload_override?: Record<string, unknown>; note?: string },
+    body: { decision: AdvisorDecision; payload_override?: Record<string, unknown>; note?: string },
     token?: string | null
   ) =>
     request<AgentProposalItem>(`/trading-agent/proposals/${encodeURIComponent(proposalId)}/resolve`, {
@@ -235,7 +271,10 @@ export const tradingAgentApi = {
   getProfile: (token?: string | null) =>
     request<UserTradingProfile>("/trading-agent/profile", { token }),
 
-  updateProfile: (body: Partial<UserTradingProfile>, token?: string | null) =>
+  profileHistory: (token: string | null) =>
+    request<AdvisorProfileEdit[]>("/trading-agent/profile/history", { token }),
+
+  updateProfile: (body: Partial<UserTradingProfile> & { revision: number; sync_confirmed?: boolean }, token?: string | null) =>
     request<UserTradingProfile>("/trading-agent/profile", {
       method: "PUT",
       body: JSON.stringify(body),

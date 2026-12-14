@@ -9,6 +9,7 @@ import type {
 } from "@/types/terminal";
 
 const STAGE_LABELS: Record<EmotionStageKey, string> = {
+  unknown: "待补",
   ice: "冰点",
   start: "启动",
   ferment: "发酵",

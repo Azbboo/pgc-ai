@@ -19,9 +19,9 @@ export interface ColorModeOption {
 export const ATLAS_COLOR_MODES: ColorModeOption[] = [
   {
     key: "today_pct",
-    label: "今日涨幅热力",
-    shortLabel: "今日热力",
-    desc: "按部位今日实时均值涨幅连续着色，直观定位当日领涨与分歧环节",
+    label: "当日涨幅热力",
+    shortLabel: "当日热力",
+    desc: "按部位当日均值涨幅连续着色，直观定位当日领涨与分歧环节",
   },
   {
     key: "cum_5d",
@@ -31,9 +31,9 @@ export const ATLAS_COLOR_MODES: ColorModeOption[] = [
   },
   {
     key: "laggard_ambush",
-    label: "滞涨埋伏高亮",
+    label: "相对滞涨高亮",
     shortLabel: "滞涨高亮",
-    desc: "高亮相对主线明显落后、具备补涨赔率的低位环节，压暗已高潮部位",
+    desc: "高亮五日涨幅明显落后赛道均值的环节",
   },
   {
     key: "structural",
@@ -99,9 +99,14 @@ export function computePartHeatStyle(
   colorScheme: ColorScheme,
   isDark: boolean
 ): PartHeatStyle {
-  const pct = Number.isFinite(part.pct_chg) ? part.pct_chg : 0;
-  const cum5 = Number.isFinite(part.cum_5d_pct) ? part.cum_5d_pct : 0;
-  const lag5 = Number.isFinite(part.lag_vs_track_5d) ? part.lag_vs_track_5d : 0;
+  const metric = mode === "today_pct" ? part.pct_chg : mode === "cum_5d" ? part.cum_5d_pct : part.lag_vs_track_5d;
+  if (mode !== "structural" && !Number.isFinite(metric)) {
+    const hex = isDark ? "#64748B" : "#94A3B8";
+    return { hex, glowHex: hex, emissiveIntensity: 0, opacityDim: 0.6, metricTag: "待核验", tierHint: "当前周期样本不足" };
+  }
+  const pct = part.pct_chg ?? 0;
+  const cum5 = part.cum_5d_pct ?? 0;
+  const lag5 = part.lag_vs_track_5d ?? 0;
 
   if (mode === "structural") {
     const hex = structuralHex(part.accent, isDark);
@@ -123,7 +128,7 @@ export function computePartHeatStyle(
         emissiveIntensity: 0.96,
         opacityDim: 1,
         metricTag: `滞涨 ${lag5.toFixed(1)}%`,
-        tierHint: "重点低位埋伏",
+        tierHint: "落后赛道较多",
       };
     }
     if (lag5 >= 0.8) {
@@ -133,7 +138,7 @@ export function computePartHeatStyle(
         emissiveIntensity: 0.72,
         opacityDim: 0.94,
         metricTag: `滞涨 ${lag5.toFixed(1)}%`,
-        tierHint: "具备补涨空间",
+        tierHint: "落后赛道",
       };
     }
     return {
@@ -142,13 +147,13 @@ export function computePartHeatStyle(
       emissiveIntensity: 0.16,
       opacityDim: 0.42,
       metricTag: lag5 < 0 ? `超涨 ${Math.abs(lag5).toFixed(1)}%` : "基本同步",
-      tierHint: "已高潮勿追",
+      tierHint: "同步或领先赛道",
     };
   }
 
   if (mode === "cum_5d") {
     const { hex, intensity } = divergingRamp(cum5, -8, 24, colorScheme, isDark);
-    const sign = cum5 >= 0 ? "+" : "";
+    const sign = cum5 > 0 ? "+" : "";
     return {
       hex,
       glowHex: hex,
@@ -161,7 +166,7 @@ export function computePartHeatStyle(
 
   // Default: today_pct
   const { hex, intensity } = divergingRamp(pct, -3.5, 4.5, colorScheme, isDark);
-  const sign = pct >= 0 ? "+" : "";
+  const sign = pct > 0 ? "+" : "";
   return {
     hex,
     glowHex: hex,
@@ -190,7 +195,7 @@ export function getAtlasLegend(
   }
   if (mode === "laggard_ambush") {
     return {
-      title: "相对赛道 5 日滞涨埋伏热力",
+      title: "5日涨幅与赛道差距",
       gradientCss: "linear-gradient(90deg, #64748B 0%, #F59E0B 52%, #38BDF8 100%)",
       labels: ["已超涨(压暗)", "小幅滞涨", "显著滞涨(高亮)"],
     };
@@ -203,7 +208,7 @@ export function getAtlasLegend(
     };
   }
   return {
-    title: "今日实时涨幅色阶",
+    title: "当日涨幅色阶",
     gradientCss: `linear-gradient(90deg, ${downHex} 0%, #94A3B8 42%, ${midWarm} 72%, ${upHex} 100%)`,
     labels: ["-3.5% 走弱", "0% 平盘", "+4.5%+ 领涨"],
   };

@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.config import Settings, get_settings
+from app.domains.strategy import impact, tracking
 from app.domains.strategy.repository import (
     _parse_json,
     _persist_version_picks_and_outcomes,
@@ -20,6 +21,7 @@ from app.domains.strategy.verification_service import (
 )
 from app.engines.strategy_arena import get_strategy_track
 from app.infra.redis_client import get_redis_runtime
+from app.infra.worker_commands import dispatch
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -74,9 +76,16 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
     active_versions = [v for v in versions if v["status"] == "ACTIVE"]
     shadow_versions = [v for v in versions if v["status"] == "SHADOW"]
 
+    if shadow_versions:
+        sessions = tracking.observations(db, latest_td)
+        for version in shadow_versions:
+            version["summary"] = {
+                **version["summary"], "shadow_forward": tracking.shadow_verdict(sessions, version),
+            }
+
     # Build top-level Agent executive reflection summary
     ranked_active = sorted(
-        active_versions,
+        [v for v in active_versions if (v.get("summary") or {}).get("verified_picks")],
         key=lambda v: safe_float((v.get("summary") or {}).get("portfolio_return_pct"), -999.0),
         reverse=True,
     )
@@ -95,10 +104,10 @@ def get_strategy_evolution_payload(db: DuckDBClient) -> dict[str, Any]:
                 if worst_v
                 else ""
             )
-            + f"选股进化助手已完成吃肉/吃面归因并生成 {pending_cnt} 项经历史 A/B 实测的升级提案，支持一键升级或先放进影子池跟测。"
+            + f"有 {pending_cnt} 项调整建议待审。可先比较样本内外结果，再决定是否加入跟测。"
         )
     else:
-        overall_brief = "暂未积累足够历史行情，请先点击「立即验真进化」生成全市场策略验真账本。"
+        overall_brief = f"当前 {len(active_versions)} 套选股策略中暂无已验真的历史样本，待完成历史验真后展示战绩。"
 
     return {
         "latest_trade_date": latest_td,
@@ -142,7 +151,7 @@ def _rescan_or_enqueue_version(
     """
     if getattr(db, "read_only", False):
         cfg = settings or get_settings()
-        get_redis_runtime(cfg).enqueue_worker_command(
+        dispatch(get_redis_runtime(cfg),
             "rescan_strategy_version",
             {"version_id": version_id, "force_rescan": force_rescan},
         )
@@ -150,6 +159,8 @@ def _rescan_or_enqueue_version(
     bundle = load_market_history_bundle(db)
     versions = list_strategy_versions(db)
     ver_obj = next((v for v in versions if v["version_id"] == version_id), None)
+    if not ver_obj or not bundle.dates:
+        raise ValueError("暂无可复核的行情或版本")
     if ver_obj and bundle.dates:
         res = _persist_version_picks_and_outcomes(db, bundle, ver_obj, force_rescan=force_rescan)
         if ver_obj["status"] == "SHADOW":
@@ -172,24 +183,59 @@ def _rescan_or_enqueue_version(
     return False
 
 
+def _after_change(db: DuckDBClient,result:dict[str,Any],*,force:bool,settings:Settings|None) -> dict[str,Any]:
+    """The transaction committed already. A rescan failure is not a failed promotion."""
+    if not result.get("version_id"):
+        return result
+    try:
+        queued=_rescan_or_enqueue_version(db,result["version_id"],force_rescan=force,settings=settings)
+    except Exception:
+        result.update(queued_rescan=False,rescan_state="failed")
+        result["message"] += "。历史复核未完成，请在策略管理重新验证"
+    else:
+        result.update(queued_rescan=queued,rescan_state="queued" if queued else "done")
+        if queued:
+            result["message"]+="。历史复核已排队"
+    return result
+
+
 def act_on_proposal(
     db: DuckDBClient,
     proposal_id: str,
     action: str,
     *,
+    review_key: str | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Handle user decision on an Agent proposal: adopt (promote active) | shadow (spawn shadow test) | dismiss."""
-    row = db.fetchone_dict(
-        "SELECT * FROM strategy_evolution_proposals WHERE proposal_id = ?",
+    with db.oltp_transaction() as tx:
+        result = _resolve(tx, proposal_id, action, review_key)
+    return _after_change(db,result,force=True,settings=settings)
+
+
+def _resolve(db: DuckDBClient, proposal_id: str, action: str, review_key: str | None) -> dict[str, Any]:
+    row = db.execute_returning_one(
+        "UPDATE strategy_evolution_proposals SET status = 'REVIEWING' WHERE status = 'PROPOSED' "
+        "AND proposal_id = ? RETURNING *",
         [proposal_id],
     )
     if not row:
-        raise ValueError("未找到该进化提案")
+        raise ValueError("提案不存在或已处理，请刷新后核对")
 
     sid = str(row["strategy_id"])
     sname = str(row["strategy_name"])
     base_vid = str(row["base_version_id"])
+    if action != "dismiss":
+        current = db.execute_returning_one(
+            """UPDATE strategy_versions SET status='ACTIVE'
+               WHERE strategy_id=? AND version_id=? AND status='ACTIVE' RETURNING version_id""",
+            [sid, base_vid],
+        )
+        if not current:
+            raise ValueError("策略基础版本已变化，请重新验证")
+    impact.verify(db, proposal_id, action, review_key, locked={**row, "status": "PROPOSED"})
+    if action == "adopt" and not impact.validated(row):
+        raise ValueError("尚无通过样本内外检验的记录，可先加入影子跟测")
     new_tag = str(row["proposed_version_tag"])
     new_params = _parse_json(row.get("proposed_params_json"), {})
     title = str(row["title"])
@@ -223,7 +269,6 @@ def act_on_proposal(
                 track,
             ],
         )
-        queued = _rescan_or_enqueue_version(db, new_vid, force_rescan=True, settings=settings)
         db.execute(
             "UPDATE strategy_evolution_proposals SET status = 'ADOPTED', resolved_at = ? WHERE proposal_id = ?",
             [now, proposal_id],
@@ -232,9 +277,7 @@ def act_on_proposal(
             "ok": True,
             "action": "adopt",
             "version_id": new_vid,
-            "queued_rescan": queued,
-            "message": f"「{sname}」已升级至 {new_tag} 并生效"
-            + ("（已通知后台重算历史净值）" if queued else ""),
+            "message": f"「{sname}」已升级至 {new_tag} 并生效",
         }
 
     if action == "shadow":
@@ -274,7 +317,6 @@ def act_on_proposal(
                 track,
             ],
         )
-        queued = _rescan_or_enqueue_version(db, shadow_vid, force_rescan=True, settings=settings)
         db.execute(
             "UPDATE strategy_evolution_proposals SET status = 'SHADOW', shadow_version_id = ?, resolved_at = ? WHERE proposal_id = ?",
             [shadow_vid, now, proposal_id],
@@ -283,8 +325,7 @@ def act_on_proposal(
             "ok": True,
             "action": "shadow",
             "version_id": shadow_vid,
-            "queued_rescan": queued,
-            "message": f"「{sname}」已加入影子赛马池持续跟测（满 5 日产出转正/淘汰结论）",
+            "message": f"「{sname}」已加入影子赛马池持续跟测（至少 5 个可比日、20 笔留档后评估）",
         }
 
     if action == "dismiss":
@@ -302,39 +343,66 @@ def rollback_strategy_version(
     version_id: str,
     *,
     settings: Settings | None = None,
+    review_key: str | None = None,
 ) -> dict[str, Any]:
-    """Promote any archived or shadow version to become the active strategy version."""
-    target = db.fetchone_dict("SELECT * FROM strategy_versions WHERE version_id = ?", [version_id])
-    if not target:
-        raise ValueError("未找到目标策略版本")
-
-    sid = str(target["strategy_id"])
-    sname = str(target["strategy_name"])
-    vtag = str(target["version_tag"])
-    now = datetime.now(UTC).replace(tzinfo=None)
-
-    db.execute(
-        "UPDATE strategy_versions SET status = 'ARCHIVED' WHERE strategy_id = ? AND status = 'ACTIVE'",
-        [sid],
-    )
-    db.execute(
-        "UPDATE strategy_versions SET status = 'ACTIVE', promoted_at = ? WHERE version_id = ?",
-        [now, version_id],
-    )
-    queued = _rescan_or_enqueue_version(db, version_id, force_rescan=False, settings=settings)
-    return {
-        "ok": True,
-        "version_id": version_id,
-        "queued_rescan": queued,
-        "message": f"「{sname}」已切换/回滚至版本 {vtag}",
-    }
+    """Promote only verified shadows, or restore a previously active strategy."""
+    with db.oltp_transaction() as tx:
+        target = tx.fetchone_dict("SELECT * FROM strategy_versions WHERE version_id=?", [version_id])
+        if not target:
+            raise ValueError("未找到目标策略版本")
+        sid, sname, vtag = target["strategy_id"], target["strategy_name"], target["version_tag"]
+        now = datetime.now(UTC).replace(tzinfo=None)
+        if review_key:
+            tx.execute("UPDATE strategy_versions SET status=status WHERE strategy_id=? AND status='ACTIVE'", [sid])
+            impact.verify(tx, version_id, "rollback", review_key)
+        # A retry after a successful activation must never archive the live version again.
+        if target["status"] == "ACTIVE":
+            return {
+                "ok": True, "unchanged": True, "version_id": version_id,
+                "queued_rescan": False, "message": f"「{sname}」{vtag} 已在使用，未更改版本",
+            }
+        current = tx.execute_returning_one(
+            "UPDATE strategy_versions SET status='ARCHIVED' WHERE strategy_id=? AND status='ACTIVE' RETURNING version_id",
+            [sid],
+        )
+        if not current:
+            raise ValueError("当前版本已变化，请刷新后核对")
+        if target["status"] == "SHADOW":
+            history = tracking.observations(tx, datetime.now(tracking.CN).date().isoformat())
+            if (current["version_id"] != target["parent_version_id"]
+                    or tracking.shadow_verdict(history, target)["verdict"] != "READY_TO_PROMOTE"):
+                raise ValueError("影子版本尚未通过同一基础版本的收盘跟测")
+            tx.execute(
+                """UPDATE strategy_evolution_proposals SET status='ADOPTED', resolved_at=?
+                   WHERE shadow_version_id=? AND status='SHADOW'""", [now, version_id],
+            )
+        elif target["status"] != "ARCHIVED" or (not target.get("promoted_at") and "@shadow-" in version_id):
+            raise ValueError("未启用过的影子版本不能通过回滚启用")
+        if not tx.execute_returning_one(
+            "UPDATE strategy_versions SET status='ACTIVE', promoted_at=? WHERE version_id=? AND status=? RETURNING version_id",
+            [now, version_id, target["status"]],
+        ):
+            raise ValueError("目标版本已变化，请重新核对")
+    return _after_change(db,{
+        "ok":True,
+        "version_id":version_id,
+        "message":f"「{sname}」已切换至版本 {vtag}",
+    },force=False,settings=settings)
 
 
 def retire_strategy_version(
     db: DuckDBClient,
     version_id: str,
+    *,
+    review_key: str | None = None,
 ) -> dict[str, Any]:
     """Retire and archive a SHADOW strategy version cleanly without affecting ACTIVE."""
+    with db.oltp_transaction() as tx:
+        impact.verify(tx, version_id, "retire", review_key)
+        return _retire(tx, version_id)
+
+
+def _retire(db: DuckDBClient, version_id: str) -> dict[str, Any]:
     target = db.fetchone_dict("SELECT * FROM strategy_versions WHERE version_id = ?", [version_id])
     if not target:
         raise ValueError("未找到目标策略版本")
@@ -344,10 +412,11 @@ def retire_strategy_version(
     sname = str(target["strategy_name"])
     vtag = str(target["version_tag"])
     now = datetime.now(UTC).replace(tzinfo=None)
-    db.execute(
-        "UPDATE strategy_versions SET status = 'ARCHIVED' WHERE version_id = ?",
+    if not db.execute_returning_one(
+        "UPDATE strategy_versions SET status='ARCHIVED' WHERE version_id=? AND status='SHADOW' RETURNING version_id",
         [version_id],
-    )
+    ):
+        raise ValueError("目标版本已变化，请重新核对")
     db.execute(
         "UPDATE strategy_evolution_proposals SET status = 'DISMISSED', resolved_at = ? WHERE shadow_version_id = ? AND status = 'SHADOW'",
         [now, version_id],

@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+
 from helpers.auth_helpers import login_admin
 from helpers.contract_helpers import (
     assert_no_nan_inf,
@@ -579,6 +580,7 @@ def _build_massive_mock_client(expirations: list[str] | None = None) -> httpx.Cl
     quotes_fx = load_fixture("massive_starter_quotes.json")
     chain_fx = load_fixture("massive_starter_chain_nvda.json")
     assert isinstance(quotes_fx, dict) and isinstance(chain_fx, dict)
+    sample_ns = int(datetime.fromisoformat(quotes_fx["as_of_utc"]).timestamp()) * 1_000_000_000
 
     ny_today = datetime.now(ZoneInfo("America/New_York")).date()
     if expirations is None:
@@ -604,11 +606,11 @@ def _build_massive_mock_client(expirations: list[str] | None = None) -> httpx.Cl
                         "ticker": sym,
                         "todaysChange": q["change"],
                         "todaysChangePerc": q["change_pct"],
-                        "updated": 1764604800000000000,
+                        "updated": sample_ns,
                         "day": {"o": q["open"], "h": q["high"], "l": q["low"], "c": q["price"], "v": q["volume"]},
                         "prevDay": {"c": q["prev_close"]},
-                        "lastTrade": {"p": q["price"], "t": 1764604800000000000},
-                        "lastQuote": {"p": q["price"] - 0.02, "P": q["price"] + 0.02, "t": 1764604800000000000},
+                        "lastTrade": {"p": q["price"], "t": sample_ns},
+                        "lastQuote": {"p": q["price"] - 0.02, "P": q["price"] + 0.02, "t": sample_ns},
                     },
                 },
             )
@@ -646,19 +648,20 @@ def _build_massive_mock_client(expirations: list[str] | None = None) -> httpx.Cl
             ul = path.rsplit("/", 1)[-1].upper()
             exp_param = str(request.url.params.get("expiration_date") or expirations[0])
             results = []
+            expiry_code = datetime.fromisoformat(exp_param).strftime("%y%m%d")
             for c in chain_fx["contracts"]:
                 results.append(
                     {
                         "details": {
-                            "ticker": c["occ_symbol"].replace("NVDA", ul) if ul != "NVDA" else c["occ_symbol"],
+                            "ticker": f"O:{ul}{expiry_code}{c['occ_symbol'][-9:]}",
                             "contract_type": c["option_type"],
                             "expiration_date": exp_param,
                             "strike_price": c["strike"],
                         },
                         "underlying_asset": {"ticker": ul, "price": chain_fx["spot_price"]},
                         "day": {"close": c["last"], "volume": c["volume"]},
-                        "last_quote": {"bid": c["bid"], "ask": c["ask"], "last_updated": 1764604800000000000},
-                        "last_trade": {"price": c["last"], "sip_timestamp": 1764604800000000000},
+                        "last_quote": {"bid": c["bid"], "ask": c["ask"], "last_updated": sample_ns},
+                        "last_trade": {"price": c["last"], "sip_timestamp": sample_ns},
                         "open_interest": c["open_interest"],
                         "implied_volatility": c["iv"],
                         "greeks": {"delta": c["delta"], "gamma": c["gamma"], "theta": c["theta"], "vega": c["vega"]},
@@ -1086,7 +1089,10 @@ def test_t1_f_u1_06_05_worker_eod_archive_and_compose_service(e2e_tmp_env: dict[
         quote = adapter.get_underlying_quote("NVDA")
         exps = adapter.get_option_expirations("NVDA")
         chain = adapter.get_option_chain("NVDA", exps[0].expiration)
-        counts = _archive_eod_snapshot(us_db, "2026-12-01", [quote], [chain])
+        wrong = _archive_eod_snapshot(us_db, "2026-12-02", [quote], [chain])
+        assert wrong["daily_rows"] == wrong["chain_rows"] == 0
+        assert quote.timestamp_et[:10] == chain.trade_date == "2026-12-01"
+        counts = _archive_eod_snapshot(us_db, "2026-12-01", [quote], [chain], adapter=adapter)
         assert counts["daily_rows"] == 1
         assert counts["chain_rows"] >= 4
         parquet_files = list(Path(e2e_tmp_env["us_parquet_dir"]).rglob("*.parquet"))

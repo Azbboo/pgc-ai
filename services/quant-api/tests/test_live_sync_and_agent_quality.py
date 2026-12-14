@@ -157,3 +157,27 @@ def test_domestic_catalyst_leads_overseas_and_source_labels_localized(tmp_path: 
     catalysts = build_structured_catalysts(db, "run_test", "2026-12-03", raw)
     assert len(catalysts) == 1
     assert "普洛斯算力中心" in catalysts[0]["title"]
+
+
+def test_pulse_missing_fields_and_true_zero_survive_import(tmp_path: Path) -> None:
+    import json
+
+    from app.connectors.pulse_snapshot import daily_observations, store_pulse
+    from app.connectors.sync_meoz_daily import import_local_snapshot
+
+    db = _make_db(tmp_path, "incomplete.duckdb")
+    row = daily_observations(
+        [{"symbol": "000001.SH", "close": 3587.5, "pct_chg": 0}],
+        {"limit_up_cnt": 0, "limit_down_cnt": 0, "seal_rate": 0, "turnover_yi": float("nan")},
+    )
+    assert store_pulse(db, "2026-12-04", row)
+    assert not store_pulse(db, "2026-12-04", {"cy_pct": 1.4})
+    import_local_snapshot(db, {"market_pulse_daily": [
+        {"trade_date": "2026-12-02", "promotion_rate": 0}, {"trade_date": "2026-12-03"},
+    ]})
+    imported, synced = db.fetchall_dicts("SELECT * FROM market_pulse_daily ORDER BY trade_date")
+    missing = set(json.loads(synced["missing_fields_json"]))
+    assert missing == {"amtYi", "temp", "consecTotal", "promRate", "ceil", "cyPct", "kcPct"}
+    assert synced["sh_close"] == 3587.5 and synced["sh_pct"] == 0 and synced["regime_label"] == "待补齐"
+    assert "promRate" not in json.loads(imported["missing_fields_json"])
+    assert {"shClose", "amtYi"}.issubset(json.loads(imported["missing_fields_json"]))

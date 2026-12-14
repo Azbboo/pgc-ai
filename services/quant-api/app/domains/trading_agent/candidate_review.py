@@ -1,0 +1,369 @@
+"""Require dated prices and separate incomplete observations from genuine zeros."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from app.domains.market.pulse_fields import observed
+from app.domains.trading_agent.personas_loader import with_stock_limits
+from app.domains.trading_agent.stock_evidence import price_evidence
+from app.engines.driver_attribution import attribute_stock_drivers
+from app.engines.unified_selection import evaluate_unified_stock
+from app.services.intel_service import get_stock_intel_dossier
+from app.services.market_data_service import get_universal_kline, normalize_symbol
+from app.storage.duckdb_client import DuckDBClient
+from app.utils.math_safe import safe_div, safe_float
+
+_STYLE_LABELS: dict[str, str] = {
+    "short_mainline": "短线主线与分歧低吸",
+    "trend_leader": "趋势中军波段",
+    "event_lurk": "公告与事件潜伏",
+}
+
+
+def _evaluate_candidate_quant(
+    db: DuckDBClient,
+    symbol: str,
+    catalyst: dict[str, Any],
+    *,
+    style_mode: str,
+    market_gate: dict[str, Any],
+    trade_date: str,
+) -> dict[str, Any] | None:
+    """Stage 3: Deterministic quant verification & Layer-1 hard-risk check for one symbol."""
+    sym = normalize_symbol(symbol)
+    if not sym:
+        return None
+
+    # Whitelist check: prevent hallucinated/unknown tickers
+    dir_row = db.fetchone_dict(
+        "SELECT symbol, name, industry FROM stock_directory WHERE UPPER(symbol) = ?", [sym.upper()]
+    )
+    if not dir_row:
+        return None
+
+    try:
+        kdata = get_universal_kline(db, sym, period="day", range_key="6m", adjust="none")
+    except Exception:
+        return None
+
+    if kdata.get("symbol") != sym or kdata.get("adj_applied"):
+        return None
+    quote = price_evidence(kdata)
+    if quote["as_of"] != trade_date[:10] or quote["observations"] < 10:
+        return None
+    price, pct_chg = quote["price"], quote["pct_chg"]
+    ma5, ma10, ma20, ma60 = (quote[k] for k in ("ma5", "ma10", "ma20", "ma60"))
+    if not price or not ma5 or not ma10 or pct_chg is None:
+        return None
+    vol_mult = quote["vol_mult"] or 0
+    turnover_yi = quote["turnover_yi"]
+    peak_chip = quote["peak_chip_price"]
+    ret_5d, ret_10d = quote["ret_5d"], quote["ret_10d"]
+    ind = str(dir_row.get("industry") or kdata.get("industry") or "")
+    sec_zt = 0
+    has_pool = bool(
+        ind
+        and ind != "A股个股"
+        and db.fetch_scalar(
+            "SELECT 1 FROM limit_pool_history WHERE trade_date=? AND limit_type='u' LIMIT 1", [trade_date]
+        )
+    )
+    if has_pool:
+        sec_zt = int(
+            db.fetch_scalar(
+                """SELECT COUNT(DISTINCT lp.symbol) FROM limit_pool_history lp
+            JOIN stock_directory d ON UPPER(d.symbol) = UPPER(lp.symbol)
+            WHERE lp.trade_date = ? AND lp.limit_type = 'u' AND lp.is_break = FALSE AND d.industry = ?""",
+                [trade_date, ind],
+            )
+            or 0
+        )
+
+    # Intel dossier (LHB, crowding, anomaly redline)
+    try:
+        dossier = get_stock_intel_dossier(db, sym, as_of=trade_date)
+    except Exception:
+        dossier = {}
+    lhb_latest = (dossier.get("lhb") or {}).get("latest") or {}
+    crowd = dossier.get("crowding") or {}
+    anom = dossier.get("anomaly") or {}
+
+    if lhb_latest.get("trade_date") != trade_date:
+        lhb_latest = {}
+    if anom.get("trade_date") != trade_date:
+        anom = {}
+    if dossier.get("quote_day") != trade_date:
+        crowd = {}
+    crowd_score = observed(crowd.get("crowd_score"))
+    crowd_label = str(crowd.get("signal_label") or "待核验")
+    lhb_profile = str(lhb_latest.get("seat_profile") or "")
+    lhb_net_yi = safe_float(lhb_latest.get("net_yi"), 0.0)
+    anomaly_risk = str(anom.get("risk_level") or "")
+    anomaly_room = observed(anom.get("room_to_trigger_pct"))
+    dev_10d = max(ret_10d or 0, safe_float(anom.get("dev_10d_pct"), 0.0))
+
+    # Metaphysics check — strictly excludes 688/300 per AGENTS.md redline #4
+    drv = attribute_stock_drivers(
+        symbol=sym,
+        name=str(dir_row.get("name") or kdata.get("name") or sym),
+        has_hard_tech_orders=(sec_zt >= 2 or (turnover_yi or 0) >= 8.0 or catalyst.get("strength") == "HIGH"),
+        consec_boards=0,
+    )
+    meta_pct = int(getattr(drv, "meta_pct", 0) or (drv.get("meta_pct", 0) if isinstance(drv, dict) else 0))
+
+    # Stock-level Layer-1 hard risk gate
+    stock_gate = with_stock_limits(market_gate,
+        emotion_stage=str(market_gate.get("emotion_stage") or "混沌"),
+        index_regime=str(market_gate.get("index_regime") or "震荡分化"),
+        capital_tier=str(market_gate.get("capital_tier") or "MID"),
+        stock_ret_10d=dev_10d,
+        anomaly_risk=anomaly_risk,
+        anomaly_room_pct=anomaly_room,
+        crowd_score=crowd_score,
+        crowd_label=crowd_label,
+        lhb_profile=lhb_profile,
+        zt_cnt=int(market_gate.get("zt_cnt") or 0),
+        dt_cnt=int(market_gate.get("dt_cnt") or 0),
+        break_rate=safe_float(market_gate.get("break_rate"), 0.0),
+    )
+
+    quant_score = 52.0
+    bull_points: list[dict[str, Any]] = []
+    risk_points: list[str] = list(stock_gate["hard_vetoes"])
+    ev_ids = list(catalyst.get("evidence_item_ids") or [])[:4]
+
+    if not has_pool:
+        risk_points.append("当日涨停名单不足，暂不能判断板块协同")
+    if not vol_mult:
+        risk_points.append("前五日成交量不完整，暂不评价放量情况")
+    if catalyst.get("direction") == "BEAR":
+        quant_score -= 32.0
+        risk_points.append(f"命中利空排雷催化：{catalyst.get('title', '')}")
+    else:
+        bull_points.append(
+            {
+                "label": f"{catalyst.get('event_type', '主线催化')}驱动",
+                "detail": f"{catalyst.get('title', '')}（催化强度：{catalyst.get('strength', 'MEDIUM')}）",
+                "evidence_ids": ev_ids,
+            }
+        )
+
+    # Style-specific quantitative scoring
+    if style_mode == "trend_leader":
+        if (turnover_yi or 0) >= 8.0:
+            quant_score += 14.0
+            bull_points.append(
+                {
+                    "label": f"容量充沛({turnover_yi:.1f}亿)",
+                    "detail": "日成交额具备大资金承接流动性，抗小盘量化收割。",
+                    "evidence_ids": [],
+                }
+            )
+        if ma20 and ma60 and price >= ma20 >= ma60:
+            quant_score += 14.0
+            bull_points.append(
+                {
+                    "label": "中线多头排列",
+                    "detail": f"现价稳居20日线({ma20:.2f})与60日线({ma60:.2f})上方，趋势结构完整。",
+                    "evidence_ids": [],
+                }
+            )
+        elif ma20 and price < ma20:
+            quant_score -= 12.0
+            risk_points.append(f"现价低于20日均线({ma20:.2f})，中线趋势尚未转强")
+        if pct_chg >= 5.5 and vol_mult >= 2.2:
+            quant_score -= 10.0
+            risk_points.append("大容量中军当日放量大涨，遵循只买缩量回踩纪律，严禁脉冲追高")
+        if "机构" in lhb_profile or "共振" in lhb_profile:
+            quant_score += 12.0
+            bull_points.append(
+                {
+                    "label": lhb_profile,
+                    "detail": f"龙虎榜净额 {lhb_net_yi:+.2f} 亿，机构/北向合力承接。",
+                    "evidence_ids": [],
+                }
+            )
+    elif style_mode == "event_lurk":
+        if catalyst.get("event_type") == "公告订单":
+            quant_score += 18.0
+            bull_points.append(
+                {
+                    "label": "正式公告事件落地",
+                    "detail": "具备交易所公告/订单硬支撑，逻辑辨识度高。",
+                    "evidence_ids": ev_ids,
+                }
+            )
+        if peak_chip and ret_5d is not None and 1.2 <= vol_mult <= 3.2 and -1.0 <= ret_5d <= 15.0:
+            quant_score += 14.0
+            bull_points.append(
+                {
+                    "label": f"低位温和启动(量比{vol_mult:.2f})",
+                    "detail": f"近5日涨幅 {ret_5d:+.1f}% 未透支，筹码峰位于 {peak_chip:.2f} 元附近。",
+                    "evidence_ids": [],
+                }
+            )
+        elif ret_5d is not None and ret_5d > 22.0:
+            quant_score -= 15.0
+            risk_points.append(f"近5日已大涨 {ret_5d:+.1f}%，事件明牌透支风险偏高")
+    else:  # short_mainline (default)
+        if sec_zt >= 3:
+            quant_score += 14.0
+            bull_points.append(
+                {
+                    "label": f"板块有梯队({sec_zt}家涨停)",
+                    "detail": f"所属「{ind}」具备主线活口保护，非孤立独苗。",
+                    "evidence_ids": [],
+                }
+            )
+        elif has_pool and sec_zt == 0 and catalyst.get("strength") != "HIGH":
+            quant_score -= 6.0
+            risk_points.append("当前板块涨停助攻偏弱，需留意次日板块协同力度")
+        if price >= ma5 * 0.985 >= ma10 * 0.97:
+            quant_score += 12.0
+            bull_points.append(
+                {
+                    "label": "均线承接扎实",
+                    "detail": f"站稳5日线({ma5:.2f})/10日线({ma10:.2f})，具备分歧低吸结构。",
+                    "evidence_ids": [],
+                }
+            )
+        elif price < ma10:
+            quant_score -= 12.0
+            risk_points.append(f"跌破10日均线({ma10:.2f})，防左侧急跌接飞刀")
+        if "游资" in lhb_profile or "共振" in lhb_profile:
+            quant_score += 12.0
+            bull_points.append(
+                {
+                    "label": lhb_profile,
+                    "detail": f"龙虎榜净额 {lhb_net_yi:+.2f} 亿，核心资金合力显著。",
+                    "evidence_ids": [],
+                }
+            )
+
+    if meta_pct >= 65:
+        quant_score -= 18.0
+        risk_points.append(f"玄学/纯情绪炒作占比偏高({meta_pct}%)，退潮阶段极易失速")
+
+    # Layer-1 hard veto penalties (cannot be bypassed by LLM!)
+    has_stock_hard_veto = (
+        dev_10d >= 75.0
+        or anomaly_risk == "DANGER"
+        or (anomaly_room is not None and anomaly_room <= 15.0)
+        or (crowd_score is not None and crowd_score >= 82)
+        or "拉萨" in lhb_profile
+        or "接盘" in lhb_profile
+        or catalyst.get("direction") == "BEAR"
+    )
+    if has_stock_hard_veto:
+        quant_score = min(quant_score - 28.0, 42.0)
+
+    cat_score = float(catalyst.get("score") or 65.0)
+    if catalyst.get("direction") == "BEAR":
+        cat_score = 20.0
+    composite = round(max(0.0, min(100.0, quant_score * 0.6 + cat_score * 0.4)), 1)
+
+    unified = evaluate_unified_stock(
+        db,
+        sym,
+        base_score=composite,
+        trade_date=trade_date,
+        catalyst_stance=str(catalyst.get("direction") or ""),
+    )
+    for vr in unified.veto_reasons:
+        if vr not in risk_points:
+            risk_points.append(vr)
+    composite = unified.objective_score
+    if not unified.gate_passed:
+        has_stock_hard_veto = True
+        quant_score = min(quant_score - 28.0, 42.0)
+
+    # Deterministic price anchors (zero-div safe, strictly anchored to real K-line)
+    anchor_low = round(min(price, ma5) * 0.985, 2)
+    anchor_high = round(max(ma5, min(price * 1.01, ma5 * 1.02)), 2)
+    if anchor_high < anchor_low:
+        anchor_high = round(anchor_low * 1.02, 2)
+    stop_price = round(min(ma10 * 0.96, anchor_low * 0.94), 2)
+    if stop_price <= 0 or stop_price >= anchor_low:
+        stop_price = round(max(0.01, anchor_low * 0.94), 2)
+    target_price = round(price * (1.18 if style_mode == "trend_leader" else 1.15), 2)
+    rr_ratio = round(safe_div(target_price - anchor_high, max(anchor_high - stop_price, 0.01), 2.0), 2)
+
+    # Determine final grade under Layer-1 constraints
+    if has_stock_hard_veto or not unified.gate_passed or composite < 48.0:
+        grade = "AVOID"
+    elif composite >= 80.0 and quant_score >= 68.0 and stock_gate["allow_new_buy"] and unified.allow_new_buy:
+        grade = "S"
+    elif composite >= 64.0:
+        grade = "A"
+    else:
+        grade = "B"
+
+    # Under ARB_01/ARB_02 market lockdown, cap new S auto-sync unless explicitly allowed
+    auto_sync_eligible = grade == "S" and bool(stock_gate["allow_new_buy"])
+
+    style_cn = _STYLE_LABELS.get(style_mode, "短线主线与分歧低吸")
+    if grade == "AVOID":
+        summary = (
+            f"【排雷回避】{dir_row['name']} 触发风控红线（{risk_points[0] if risk_points else '量价结构转弱'}），"
+            f"在当前「{stock_gate['emotion_stage']}」周期下建议坚决回避，不抄底不追高。"
+        )
+    else:
+        summary = (
+            f"【{grade}级 · {style_cn}】关联「{catalyst.get('title', '')[:32]}」，{trade_date} 行情参考 {price:.2f}（{pct_chg:+.2f}%），"
+            f"参考低吸区 {anchor_low:.2f}~{anchor_high:.2f}，纪律止损 {stop_price:.2f}（盈亏比 {rr_ratio:.1f}:1）；"
+            f"当前天时「{stock_gate['emotion_stage']}」仓位硬顶 {stock_gate['position_cap_pct']}%。"
+        )
+
+    return {
+        "pick_id": f"pk_{uuid.uuid4().hex[:12]}",
+        "catalyst_id": str(catalyst["catalyst_id"]),
+        "market": "CN_A",
+        "trade_date": trade_date,
+        "symbol": sym,
+        "name": str(dir_row["name"]),
+        "industry": ind,
+        "style_mode": style_mode,
+        "grade": grade,
+        "composite_score": composite,
+        "quant_score": round(max(0.0, min(100.0, quant_score)), 1),
+        "catalyst_score": round(cat_score, 1),
+        "conviction_summary": summary[:580],
+        "bull_points": bull_points[:4],
+        "risk_counterpoints": list(dict.fromkeys(risk_points))[:4]
+        or ["留意次日早盘竞价承接与板块活口持续性，跌破止损位果断离场"],
+        "quant_facts": {
+            "price": round(price, 2),
+            "pct_chg": round(pct_chg, 2),
+            "vol_mult": round(vol_mult, 2) if vol_mult > 0 else None,
+            "turnover_yi": round(turnover_yi, 2) if turnover_yi is not None else None,
+            "ma5": round(ma5, 2),
+            "ma10": round(ma10, 2),
+            "ma20": round(ma20, 2) if ma20 else None,
+            "peak_chip": round(peak_chip, 2) if peak_chip else None,
+            "ret_5d": ret_5d,
+            "ret_10d": ret_10d,
+            "sec_zt": sec_zt if has_pool else None,
+            "crowd_score": crowd_score if crowd else None,
+            "crowd_label": crowd_label,
+            "lhb_profile": lhb_profile,
+            "lhb_net_yi": round(lhb_net_yi, 2),
+            "anomaly_risk": anomaly_risk if anom else None,
+            "anomaly_room_pct": round(anomaly_room, 1)
+            if anomaly_room is not None
+            else None,
+            "meta_pct": meta_pct,
+            "position_cap_pct": stock_gate["position_cap_pct"],
+        },
+        "strike_low": anchor_low,
+        "strike_high": anchor_high,
+        "stop_price": stop_price,
+        "target_price": target_price,
+        "rr_ratio": rr_ratio,
+        "atlas_track_key": str(catalyst.get("atlas_track_key") or ""),
+        "atlas_part_id": str(catalyst.get("atlas_part_id") or ""),
+        "arbitration_rule_id": str(stock_gate["arbitration_rule_id"]),
+        "auto_sync_eligible": auto_sync_eligible,
+        "_has_hard_veto": has_stock_hard_veto,
+    }

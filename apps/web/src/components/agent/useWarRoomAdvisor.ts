@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {useThread,patchThread,addQuestion} from "@/stores/advisorThreads";
+import {useAuthStore} from "@/stores/useAuthStore";
+import { ApiError } from "@/lib/httpClient";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import type {
   AgentCatalystItem,
@@ -32,17 +35,17 @@ export function useWarRoomAdvisor({
 }: UseWarRoomAdvisorOptions) {
   const [advisorOpen, setAdvisorOpen] = useState(false);
   const [deepConsult, setDeepConsult] = useState(true);
-  const [chatInput, setChatInput] = useState("");
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const {owner,draft:chatInput,setChatInput,sessionId,setSessionId,turns,setTurns}=useThread(focusedSymbol);
   const [streaming, setStreaming] = useState(false);
-  const [turns, setTurns] = useState<WarRoomChatTurn[]>([]);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    setStreaming(false);
     return () => {
       abortRef.current?.abort();
+      abortRef.current=null;
     };
-  }, []);
+  }, [focusedSymbol,owner]);
 
   const handleSendMessage = useCallback(
     async (overrideText?: string, overrideSymbol?: string) => {
@@ -52,9 +55,18 @@ export function useWarRoomAdvisor({
       }
       const text = (overrideText ?? chatInput).trim();
       if (!text || streaming) return;
+      if (Array.from(text).length > 800) {
+        onErrorToast("问题较长，请分次发送");
+        return;
+      }
 
       const targetSym = (overrideSymbol !== undefined ? overrideSymbol : focusedSymbol).trim();
-      abortRef.current?.abort();
+      if(targetSym!==focusedSymbol){
+        patchThread(owner,targetSym,t=>({...t,draft:addQuestion(t.draft,text)}));
+        onSyncFocusSymbol(targetSym);
+        return;
+      }
+      if(abortRef.current)return;
       const ctrl = new AbortController();
       abortRef.current = ctrl;
 
@@ -68,7 +80,7 @@ export function useWarRoomAdvisor({
           role: "advisor",
           text: "",
           isStreaming: true,
-          statusLabel: "正在连接参谋并校验今日盘面水位...",
+          statusLabel: "正在核对行情日期和资料来源…",
           tools: [],
           personas: [],
           picks: [],
@@ -78,6 +90,7 @@ export function useWarRoomAdvisor({
       if (overrideText === undefined) setChatInput("");
       setStreaming(true);
 
+      let completed=false;
       try {
         await tradingAgentApi.streamAdvisorChat(
           {
@@ -88,15 +101,17 @@ export function useWarRoomAdvisor({
           },
           accessToken,
           (pkt) => {
-            if (pkt.event === "status") {
+            if(completed||ctrl.signal.aborted||ctrl!==abortRef.current||useAuthStore.getState().authUser?.user_id!==owner)return;
+            if (pkt.event === "reset") {
+              setTurns(prev=>prev.map(t=>t.id===advId?{...t,text:"",replaced:true,statusLabel:"模型解读未完成，正在改用规则核验…"}:t));
+            } else if (pkt.event === "status") {
               const lbl = String(pkt.data.label ?? "");
               setTurns((prev) =>
                 prev.map((t) => (t.id === advId ? { ...t, statusLabel: lbl } : t))
               );
             } else if (pkt.event === "gate") {
               if (pkt.data.session_id) setSessionId(String(pkt.data.session_id));
-              const resolved = String(pkt.data.resolved_symbol ?? "");
-              if (resolved && !focusedSymbol) onSyncFocusSymbol(resolved);
+              // A result may mention other stocks. Only a user action switches the active conversation.
             } else if (pkt.event === "tool_result") {
               const tr = {
                 tool: String(pkt.data.tool ?? ""),
@@ -118,9 +133,7 @@ export function useWarRoomAdvisor({
             } else if (pkt.event === "picks") {
               const pks = (pkt.data.picks as AgentPickItem[]) ?? [];
               const cats = (pkt.data.catalysts as AgentCatalystItem[]) ?? [];
-              if (pks.length > 0 || cats.length > 0) {
-                onDiscoverPicks(pks, cats);
-              }
+              onDiscoverPicks(pks, cats);
               setTurns((prev) =>
                 prev.map((t) => (t.id === advId ? { ...t, picks: pks } : t))
               );
@@ -129,7 +142,7 @@ export function useWarRoomAdvisor({
               setTurns((prev) =>
                 prev.map((t) =>
                   t.id === advId
-                    ? { ...t, text: t.text + chunk, statusLabel: "正在实时输出会诊结论..." }
+                    ? { ...t, text: t.text + chunk, statusLabel: "正在整理结论…" }
                     : t
                 )
               );
@@ -144,7 +157,10 @@ export function useWarRoomAdvisor({
               );
               onNewProposal(prop);
             } else if (pkt.event === "done") {
-              const engine = String(pkt.data.engine_mode ?? "");
+              const reply = pkt.data.reply;
+              if(typeof reply!=="string"||!reply.trim())return;
+              const engine = typeof pkt.data.engine_mode==="string"?pkt.data.engine_mode:undefined;
+              completed=true;
               const rawCard = pkt.data.verdict_card as Record<string, unknown> | undefined;
               const verdictCard =
                 rawCard && typeof rawCard === "object"
@@ -157,26 +173,30 @@ export function useWarRoomAdvisor({
                   : undefined;
               setTurns((prev) =>
                 prev.map((t) =>
-                  t.id === advId ? { ...t, isStreaming: false, engineMode: engine, verdictCard } : t
+                  t.id === advId ? { ...t, text:reply, isStreaming: false, engineMode: engine, verdictCard,
+                    replaced: t.replaced||pkt.data.replaced===true } : t
                 )
               );
             }
           },
           ctrl.signal
         );
+        if(!completed)throw new Error("Incomplete reply");
       } catch (err) {
-        if ((err as Error).name === "AbortError") {
+        if(completed)return;
+        if (ctrl.signal.aborted||(err as Error).name === "AbortError") {
           setTurns((prev) =>
             prev.map((t) =>
               t.id === advId ? { ...t, isStreaming: false, stopped: true } : t
             )
           );
         } else {
-          const msg = err instanceof Error ? err.message : "连接参谋失败，请稍后重试";
+          const msg = err instanceof ApiError && err.status===429 ? "当前额度或请求次数已达上限，请稍后再试。" :
+            err instanceof ApiError && err.status===401 ? "请重新登录后提问。" : "本次回答未收完整，请稍后重试。";
           setTurns((prev) =>
             prev.map((t) =>
               t.id === advId
-                ? { ...t, isStreaming: false, text: t.text || `对话中断：${msg}` }
+                ? { ...t, isStreaming: false, interrupted:true, text: t.text || msg }
                 : t
             )
           );
@@ -186,11 +206,11 @@ export function useWarRoomAdvisor({
         setTurns((prev) =>
           prev.map((t) => (t.id === advId ? { ...t, isStreaming: false } : t))
         );
-        setStreaming(false);
+        if(abortRef.current===ctrl){abortRef.current=null;setStreaming(false);}
       }
     },
     [
-      authenticated,
+      authenticated,owner,setTurns,setChatInput,setSessionId,
       onRequireLogin,
       chatInput,
       streaming,
@@ -207,13 +227,12 @@ export function useWarRoomAdvisor({
 
   const openWithPrompt = useCallback(
     (prompt: string, sym?: string, name?: string) => {
-      if (sym !== undefined) {
-        onSyncFocusSymbol(sym, name);
-      }
+      if(!authenticated){onRequireLogin("登录后可向副驾驶提问");return;}
+      const key=sym??focusedSymbol;
+      if(sym!==undefined)onSyncFocusSymbol(sym,name);
+      patchThread(owner,key,t=>({...t,draft:addQuestion(t.draft,prompt)}));
       setAdvisorOpen(true);
-      void handleSendMessage(prompt, sym);
-    },
-    [handleSendMessage, onSyncFocusSymbol]
+    },[authenticated,focusedSymbol,onRequireLogin,onSyncFocusSymbol,owner]
   );
 
   const stopStreaming = useCallback(() => {
@@ -221,9 +240,11 @@ export function useWarRoomAdvisor({
   }, []);
 
   const clearTurns = useCallback(() => {
+    abortRef.current?.abort();
     setTurns([]);
     setSessionId(null);
-  }, []);
+    onDiscoverPicks([], []);
+  }, [setTurns, setSessionId, onDiscoverPicks]);
 
   return {
     advisorOpen,

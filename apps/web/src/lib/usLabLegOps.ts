@@ -1,5 +1,6 @@
+import { contractInputs } from "./usContractInputs";
 import type { ApiUsOptionContractItem } from "@pgc-ai/api-contract";
-import { computeDteFromExpiration, defaultExpirationDate, type EditableLabLeg } from "./usLabHelpers";
+import { computeDteFromExpiration, type EditableLabLeg } from "./usLabHelpers";
 import { formatOccSymbol } from "./usOptionsHelpers";
 
 export function createBlankLabLeg(
@@ -8,8 +9,8 @@ export function createBlankLabLeg(
   activeExpiration: string
 ): EditableLabLeg {
   const step = baseSpot >= 200 ? 5 : 2;
-  const strike = Math.max(1, Math.round(baseSpot / step) * step);
-  const exp = activeExpiration || defaultExpirationDate();
+  const strike = baseSpot > 0 ? Math.max(1, Math.round(baseSpot / step) * step) : 0;
+  const exp = activeExpiration;
   return {
     id: `leg-add-${Date.now().toString(36)}`,
     underlying,
@@ -19,8 +20,9 @@ export function createBlankLabLeg(
     strike,
     expiration: exp,
     contracts: 1,
-    entry_price: 2.5,
-    iv: 0.38,
+    assumed: true,
+    entry_price: 0,
+    iv: 0,
     dte: computeDteFromExpiration(exp),
   };
 }
@@ -28,10 +30,9 @@ export function createBlankLabLeg(
 export function createLabLegFromContract(
   found: ApiUsOptionContractItem,
   fallbackUnderlying: string
-): EditableLabLeg {
-  const entry = found.mid && found.mid > 0 ? found.mid : found.ask || found.last || 1.5;
-  const ivRaw = found.iv ?? found.implied_volatility ?? 0.38;
-  const iv = ivRaw > 5 ? ivRaw / 100 : ivRaw > 0 ? ivRaw : 0.38;
+): EditableLabLeg | null {
+  const inputs = contractInputs(found);
+  if (!inputs) return null;
   const ul = found.underlying || fallbackUnderlying;
   return {
     id: `leg-chain-${Date.now().toString(36)}`,
@@ -42,8 +43,7 @@ export function createLabLegFromContract(
     strike: found.strike,
     expiration: found.expiration,
     contracts: 1,
-    entry_price: Number(entry.toFixed(2)),
-    iv: Number(iv.toFixed(4)),
+    ...inputs,
     dte: computeDteFromExpiration(found.expiration),
   };
 }
@@ -53,6 +53,16 @@ export function patchEditableLabLeg(
   patch: Partial<EditableLabLeg>
 ): EditableLabLeg {
   const next = { ...leg, ...patch };
+  const changed = next.option_type !== leg.option_type || next.strike !== leg.strike || next.expiration !== leg.expiration;
+  if (changed && !leg.assumed) {
+    // A quoted premium and IV belong only to the original contract.
+    next.entry_price = 0;
+    next.iv = 0;
+  }
+  if (changed || patch.entry_price != null || patch.iv != null) {
+    next.assumed = true;
+    next.reference = undefined;
+  }
   next.occ_symbol = formatOccSymbol(next.underlying, next.expiration, next.option_type, next.strike);
   next.dte = computeDteFromExpiration(next.expiration);
   return next;

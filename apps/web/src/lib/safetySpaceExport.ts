@@ -72,9 +72,9 @@ export function exportSafetySpacePoster(
   // Title & subtitle
   ctx.fillStyle = theme.ink1;
   ctx.font = `700 24px ${sans}`;
-  ctx.fillText(`未来十日安全空间（${payload.pool_label}）`, padX, 38);
+  ctx.fillText(`未来十日异动推演（${payload.pool_label}）`, padX, 38);
 
-  const modeTxt = payload.mode === "EXACT" ? "精确扣指数偏离" : "简化纯涨幅估算";
+  const modeTxt = payload.mode === "EXACT" ? "参考指数偏离" : "简化纯涨幅估算";
   const idxTxt =
     payload.mode === "EXACT" && payload.assumed_index_pct !== 0
       ? ` · 大盘假设 ${payload.assumed_index_pct >= 0 ? "+" : ""}${payload.assumed_index_pct.toFixed(1)}%/日`
@@ -86,12 +86,12 @@ export function exportSafetySpacePoster(
   // Legend pills
   const legends: Array<{ label: string; bg: string; border: string }> = [
     {
-      label: "可涨停",
+      label: "模拟涨停",
       bg: isLight ? "#FBBF24" : "rgba(245, 158, 11, 0.85)",
       border: "#F59E0B",
     },
     {
-      label: "可涨",
+      label: "有余量",
       bg: isLight ? "#FEF3C7" : "rgba(245, 158, 11, 0.22)",
       border: "rgba(245, 158, 11, 0.45)",
     },
@@ -148,7 +148,7 @@ export function exportSafetySpacePoster(
   ctx.textAlign = "right";
   ctx.fillStyle = theme.ink1;
   ctx.font = `600 13px ${sans}`;
-  ctx.fillText("T+10累计可涨", W - padX - 12, headY + 29);
+  ctx.fillText("T+10模拟涨幅", W - padX - 12, headY + 29);
   ctx.textAlign = "left";
 
   // Rows
@@ -207,13 +207,13 @@ export function exportSafetySpacePoster(
   ctx.fillStyle = theme.ink2;
   ctx.font = `500 11px ${sans}`;
   ctx.fillText(
-    "PGC-AI 监管异动安全空间推演矩阵 · 严格按10日100% / 30日200%红线与分位四舍五入测算，仅供盘前推演参考",
+    "PGC-AI 异动推演 · 仅比较设定假设下的路径，实际异动认定以交易所公告为准",
     padX,
     H - 16
   );
 
   const link = document.createElement("a");
-  link.download = `PGC-安全空间-${payload.pool_label}-${payload.trade_date}.png`;
+  link.download = `PGC-异动推演-${payload.pool_label}-${payload.trade_date}.png`;
   link.href = canvas.toDataURL("image/png");
   link.click();
 }

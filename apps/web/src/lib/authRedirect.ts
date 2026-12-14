@@ -1,4 +1,4 @@
-import { viewToPath } from "@/lib/routes";
+import { instrumentKey, viewToPath } from "@/lib/routes";
 import type { WorkstationView } from "@/types/terminal";
 
 /** Build a clean /login redirect URL preserving the user's current route, stock symbol, and prompt reason. */
@@ -10,7 +10,7 @@ export function buildLoginUrl(opts?: {
 }): string {
   const basePath = opts?.view ? viewToPath(opts.view) : "/";
   const ret = new URLSearchParams();
-  if (opts?.symbol) ret.set("symbol", opts.symbol);
+  if (opts?.symbol) ret.set(instrumentKey(opts.view), opts.symbol);
   const nextPath = ret.toString() ? `${basePath}?${ret.toString()}` : basePath;
 
   const qs = new URLSearchParams();

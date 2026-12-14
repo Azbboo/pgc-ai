@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Check, Copy, Download, X } from "lucide-react";
 import {
   buildPlaintextCodesCsv,

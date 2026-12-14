@@ -282,11 +282,11 @@ def _seed_5d_auction_fixture(db: DuckDBClient) -> tuple[list[str], list[str]]:
     )
     db.execute(
         "INSERT OR REPLACE INTO theme_daily_flow (trade_date, theme_code, theme_name) VALUES (?, ?, ?)",
-        [date(2026, 12, 10), "801999k", "商业航天"],
+        [date(2026, 12, 7), "801999k", "商业航天"],
     )
     db.execute(
         "INSERT OR REPLACE INTO theme_members_cache (trade_date, theme_symbol, symbols_json) VALUES (?, ?, ?)",
-        [date(2026, 12, 10), "801999k", json.dumps(codes)],
+        [date(2026, 12, 7), "801999k", json.dumps(codes)],
     )
 
     auc_batch = []
@@ -433,7 +433,7 @@ def test_backfill_live_overlay_and_sector_supplement(tmp_path: Path) -> None:
         db.close()
 
 
-def test_auction_v2_routes_and_readonly_worker_handoff(tmp_path: Path, monkeypatch: Any) -> None:
+def test_auction_v2_routes_and_readonly_worker_handoff(public_workspace, tmp_path: Path, monkeypatch: Any) -> None:
     db = DuckDBClient(tmp_path / "auc_v2_routes.duckdb", DEFAULT_SCHEMA_PATH)
     try:
         reset_db_singleton(db)
@@ -474,10 +474,11 @@ def test_auction_v2_routes_and_readonly_worker_handoff(tmp_path: Path, monkeypat
             monkeypatch.setattr(rt, "enqueue_worker_command", lambda act, p=None: enqueued.append((act, dict(p or {}))) or True)
             db.read_only = True
             try:
-                r_run = client.post("/api/v1/auction/run", headers=hdr, json={"is_frozen": True, "run_dual_ai": False})
+                r_run = client.post("/api/v1/auction/run", headers=hdr, json={"trade_date": "2026-12-11", "is_frozen": True, "run_dual_ai": False})
                 assert r_run.status_code == 200
                 assert r_run.json()["ok"] is True and r_run.json()["queued"] is True
                 assert enqueued and enqueued[0][0] == "auction_run"
+                assert enqueued[0][1]["trade_date"] == "2026-12-11"
             finally:
                 db.read_only = False
     finally:

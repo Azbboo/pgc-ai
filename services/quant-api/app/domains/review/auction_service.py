@@ -1,64 +1,96 @@
-"""09:25 Call Auction 3-factor deterministic scenario matching & live anchor auto-fill service."""
+"""Auction scenarios. Missing observations require manual assumptions and produce no automatic match."""
 
 from __future__ import annotations
 
+from datetime import date
+from statistics import median
 from typing import Any, Literal
 
-from app.config import Settings, get_settings
+from app.config import Settings
+from app.domains.auction.time_rules import before, request_day
 from app.domains.market.directory_service import normalize_symbol
-from app.domains.market.radar_service import get_market_auction_map
+from app.domains.market.pulse_fields import local_pulses
+from app.domains.market.radar_service import auction_map_for_day, get_market_auction_map
+from app.domains.market.sessions import now_cn, opening_limit, session_day
 from app.schemas import AuctionJudgeRequest, AuctionJudgeResponse
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_float
+from app.utils.auction_observations import value_of
 
 FactorLevel = Literal["strong", "mid", "nuke"]
 
 
 def evaluate_auction_scenario(body: AuctionJudgeRequest) -> AuctionJudgeResponse:
-    score_map = {"strong": 2, "mid": 1, "nuke": -2}
-    total = (
-        score_map[body.high_leader_open]
-        + score_map[body.core_undertake]
-        + score_map[body.est_turnover]
-    )
-
-    if body.high_leader_open == "nuke" or body.core_undertake == "nuke" or total <= 0:
+    """The numeric ceilings are retained in the legacy response for compatibility only."""
+    points = {"strong": 2, "mid": 1, "nuke": -2}
+    total = sum(points[level] for level in (body.high_leader_open, body.core_undertake, body.est_turnover))
+    if "nuke" in (body.high_leader_open, body.core_undertake) or total <= 0:
         return AuctionJudgeResponse(
             matched_scenario="bear",
-            scenario_title="剧本 C · 退潮核按钮防守（空仓/冰点防守）",
+            scenario_title="承接偏弱",
             max_position_pct=15,
-            directive="高标竞价核按钮或核心承接溃散！严禁抄底任何高位与后排，保留 85% 以上现金，仅观察唯一逆势活口。",
+            directive="所选条件中存在偏弱信号。先区分成交不足和个股分歧，再核对原计划的失效条件。",
             action_checklist=[
-                "撤销全部高开追涨计划，严防开盘 15 分钟踩踏",
-                "对已持仓破位标的按止损价无条件纪律清仓",
-                "静待 10:30 后大盘分歧出清再决定是否轻仓试错",
+                "低开是否集中在少数股票",
+                "核心股是否回到原观察区间",
+                "已有计划的防守条件是否出现",
             ],
         )
-
     if total >= 5 and body.est_turnover == "strong":
         return AuctionJudgeResponse(
             matched_scenario="bull",
-            scenario_title="剧本 B · 弱转强放量共振（顺势进攻主升）",
+            scenario_title="量价同步走强",
             max_position_pct=70,
-            directive="高标一字/高开示范 + 核心承接强劲 + 预估成交放量！锁定早盘先手主线龙一分歧承接或容量中军回踩均价黄线加仓。",
+            directive="成交估计较高，两个观察对象中至少一个竞价偏强。开盘后需核对成交是否延续。",
             action_checklist=[
-                "09:30—09:45 盯紧前排核心开盘承接，优先执行已锁定盯盘计划",
-                "持仓沿 5 日均线格局锁仓，不轻易被盘中洗盘震出",
-                "14:00 后情绪若再现高潮，严禁追买午后被动跟风补涨后排",
+                "领涨股与核心股是否同步",
+                "板块内有多少股票延续强势",
+                "剔除少数大额成交后，判断是否仍成立",
             ],
         )
-
     return AuctionJudgeResponse(
         matched_scenario="base",
-        scenario_title="剧本 A · 高潮次日强分歧（去弱留强·核心回踩低吸）",
+        scenario_title="强弱分化",
         max_position_pct=50,
-        directive="情绪高潮后的良性强分歧标准剧本！坚决淘汰后排跟风，只守候主线前排真核回踩 5 日线/分时均价线低吸。",
-        action_checklist=[
-            "严格执行「买阴不买阳」，现价未进入回踩低吸区间前绝不提前追高 +5%",
-            "单笔风险预算严控在 1.5%~2.5%，总仓位上限 <= 50%",
-            "对玄学退潮与破位独苗保持零抄底红线",
-        ],
+        directive="三项条件尚未同时走强。可以把分歧记下来，等日内数据补齐再核实。",
+        action_checklist=["差异来自价格还是成交", "是否有公告或停复牌影响", "原计划中哪些条件仍需观察"],
     )
+
+
+def estimate_turnover(db: DuckDBClient, td: str) -> dict[str, Any]:
+    """Compare today's observed auction with earlier sessions of similar coverage only."""
+    rows = db.fetchall_dicts(
+        """
+      WITH volumes AS (
+        SELECT trade_date,COUNT(*) AS n,SUM(auc_amt)/1e8 AS auction_yi FROM daily_auction
+        WHERE trade_date<=? AND m_price>0 AND auc_vol>0 AND auc_amt>0 AND isfinite(auc_amt)
+        GROUP BY trade_date ORDER BY trade_date DESC LIMIT 21
+      )
+      SELECT * FROM volumes ORDER BY trade_date DESC
+    """,
+        [td],
+    )
+    observed = rows[0] if rows and str(rows[0]["trade_date"])[:10] == td else {}
+    count = int(observed.get("n", 0))
+    amount = value_of(observed.get("auction_yi"))
+    samples = []
+    if count >= 1000 and amount and amount > 0:
+        daily_amounts = {i["iso"]: i["amtYi"] for i in local_pulses(db, 20, until=before(td))}
+        for row in rows[1:]:
+            daily = value_of(daily_amounts.get(str(row["trade_date"])))
+            auction = value_of(row["auction_yi"])
+            if not daily or not auction or not 0 < auction < daily:
+                continue
+            if row["n"] >= 1000 and 0.9 <= row["n"] / count <= 1.1 and session_day(row["trade_date"]):
+                samples.append(auction / daily)
+    share = median(samples) if len(samples) >= 5 else None
+    estimate = value_of(amount / share / 10000) if amount and share and share > 0 else None
+    return {
+        "count": count,
+        "auction_yi": round(amount, 2) if amount else None,
+        "history_days": len(samples),
+        "median_share_pct": round(share * 100, 3) if share else None,
+        "estimate": round(estimate, 2) if estimate else None,
+    }
 
 
 def compute_live_auction_factors(
@@ -66,70 +98,51 @@ def compute_live_auction_factors(
     *,
     dragon_symbol: str | None = None,
     core_symbol: str | None = None,
+    trade_date: str | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
-    """Auto-infer 09:25 3-factor scenario levels from real auction quotes of Space Dragon & Capacity Core."""
-    cfg = settings or get_settings()
-    auc_map = get_market_auction_map(db, symbols=None, settings=cfg)
-
-    d_sym = normalize_symbol(dragon_symbol or "").upper() if dragon_symbol else ""
-    c_sym = normalize_symbol(core_symbol or "").upper() if core_symbol else ""
-
-    dragon_auc = auc_map.get(d_sym) if d_sym else None
-    core_auc = auc_map.get(c_sym) if c_sym else None
-
-    # Factor 1: Space Dragon open gap
-    high_leader_open: FactorLevel = "mid"
-    if dragon_auc is not None:
-        dp = safe_float(dragon_auc.get("aucPct"), 0.0)
-        if dp >= 4.5:
-            high_leader_open = "strong"
-        elif dp <= -3.5:
-            high_leader_open = "nuke"
-        else:
-            high_leader_open = "mid"
-
-    # Factor 2: Capacity Core undertaking
-    core_undertake: FactorLevel = "mid"
-    if core_auc is not None:
-        cp = safe_float(core_auc.get("aucPct"), 0.0)
-        cs = int(core_auc.get("aucStrength") or 50)
-        if cp >= 1.2 or cs >= 68:
-            core_undertake = "strong"
-        elif cp <= -2.5 or cs < 35:
-            core_undertake = "nuke"
-        else:
-            core_undertake = "mid"
-
-    # Factor 3: Estimated full-market turnover (scaled from call-auction turnover or latest market_pulse_daily)
-    total_auc_yi = sum(safe_float(v.get("aucAmtYi"), 0.0) for v in auc_map.values())
-    est_turnover_wan_yi = 0.0
-    if total_auc_yi >= 30.0 and len(auc_map) >= 1000:
-        est_turnover_wan_yi = round((total_auc_yi / 0.0125) / 10000.0, 2)
+    leader = normalize_symbol(dragon_symbol or "")
+    core = normalize_symbol(core_symbol or "")
+    symbols = list(filter(None, {leader, core}))
+    if trade_date:
+        td = request_day(trade_date).isoformat()
+        quotes = auction_map_for_day(db, td, symbols)
     else:
-        latest_t = db.fetch_scalar(
-            "SELECT turnover_yi FROM market_pulse_daily ORDER BY trade_date DESC LIMIT 1"
-        )
-        est_turnover_wan_yi = round(safe_float(latest_t, 16500.0) / 10000.0, 2)
-
-    est_turnover: FactorLevel = (
-        "strong" if est_turnover_wan_yi >= 2.0 else ("nuke" if est_turnover_wan_yi < 1.4 else "mid")
+        quotes = get_market_auction_map(db, symbols=symbols, settings=settings)
+        td = next((r["tradeDate"] for r in quotes.values()), "")
+    dragon = quotes.get(leader)
+    anchor = quotes.get(core) if core != leader else None
+    high: FactorLevel | None = None
+    undertake: FactorLevel | None = None
+    turnover: FactorLevel | None = None
+    if dragon:
+        high = "strong" if dragon["aucPct"] >= 4.5 else "nuke" if dragon["aucPct"] <= -3.5 else "mid"
+    if anchor:
+        pct = anchor["aucPct"]
+        score = anchor["aucStrength"]
+        undertake = "nuke" if pct <= -2.5 or score < 35 else "strong" if pct >= 1.2 or score >= 68 else "mid"
+    basis = (
+        estimate_turnover(db, td)
+        if td and td <= opening_limit(now_cn()).isoformat() and session_day(date.fromisoformat(td))
+        else None
     )
-
-    judge = evaluate_auction_scenario(
-        AuctionJudgeRequest(
-            high_leader_open=high_leader_open,
-            core_undertake=core_undertake,
-            est_turnover=est_turnover,
-        )
-    )
+    amount = basis["estimate"] if basis else None
+    if amount is not None:
+        turnover = "strong" if amount >= 2 else "nuke" if amount < 1.4 else "mid"
+    scenario = None
+    if high and undertake and turnover:
+        scenario = evaluate_auction_scenario(
+            AuctionJudgeRequest(high_leader_open=high, core_undertake=undertake, est_turnover=turnover)
+        ).model_dump()
     return {
-        "auto_detected": bool(dragon_auc or core_auc),
-        "high_leader_open": high_leader_open,
-        "core_undertake": core_undertake,
-        "est_turnover": est_turnover,
-        "est_turnover_wan_yi": est_turnover_wan_yi,
-        "dragon_auc": dragon_auc,
-        "core_auc": core_auc,
-        "scenario": judge.model_dump(),
+        "auto_detected": scenario is not None,
+        "trade_date": td,
+        "high_leader_open": high,
+        "core_undertake": undertake,
+        "est_turnover": turnover,
+        "est_turnover_wan_yi": amount,
+        "basis": basis,
+        "dragon_auc": dragon,
+        "core_auc": anchor,
+        "scenario": scenario,
     }

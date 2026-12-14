@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CategoryScale,
   Chart,
@@ -11,6 +11,9 @@ import {
   PointElement,
   Tooltip,
 } from "chart.js";
+import { HorizonTabs, type ThemeHorizonKey } from "./HorizonTabs";
+import { SectorMinutes } from "./SectorMinutes";
+import { RotationTable } from "./RotationTable";
 import { fmtPct } from "@/lib/formatters";
 import type { MainlinesComparePayload } from "@/lib/sectorResonanceApi";
 import { getThemeColors } from "@/lib/themeColors";
@@ -21,25 +24,30 @@ Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointEle
 interface ThemeMainlineCompareChartProps {
   data: MainlinesComparePayload | null;
   loading: boolean;
-  days: number;
+  horizon: ThemeHorizonKey;
+  stamp: string;
   selectedCode: string;
-  onChangeDays: (days: number) => void;
+  onChangeHorizon: (value: ThemeHorizonKey) => void;
   onSelectSector: (code: string) => void;
+  onOpenDay: (day:string,code:string,at?:string)=>void;
 }
 
 /** Synchronized Multi-Mainline Rotation Comparison Chart (dynamic Top 5~6 market mainlines). */
 export function ThemeMainlineCompareChart({
   data,
   loading,
-  days,
+  horizon,
+  stamp,
   selectedCode,
-  onChangeDays,
+  onChangeHorizon,
   onSelectSector,
+  onOpenDay,
 }: ThemeMainlineCompareChartProps) {
+  const [panel,setPanel]=useState("走势");
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const chartRef = useRef<Chart | null>(null);
+  const chartRef = useRef<Pick<Chart, "destroy"> | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -59,7 +67,7 @@ export function ThemeMainlineCompareChart({
         pointHoverRadius: 4,
         tension: 0.22,
       })),
-      {
+      ...(data.has_benchmark === false ? [] : [{
         label: `${data.benchmark_name}(基准)`,
         data: data.benchmark_series,
         borderColor: pal.axisText,
@@ -67,7 +75,7 @@ export function ThemeMainlineCompareChart({
         borderWidth: 1.3,
         pointRadius: 0,
         tension: 0.2,
-      },
+      }]),
     ];
 
     chartRef.current = new Chart(canvas, {
@@ -113,50 +121,45 @@ export function ThemeMainlineCompareChart({
       chartRef.current?.destroy();
       chartRef.current = null;
     };
-  }, [data, selectedCode, opticTheme, colorScheme]);
+  }, [data, selectedCode, opticTheme, colorScheme, panel, horizon]);
 
   return (
-    <section className="panel-card p-3">
+    <section aria-label="板块轮动对比" className="p-2 sm:p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="text-xs font-bold text-ink1">当下真主线轮动走势对比（点击图例直接切换右侧深钻）</div>
-          <div className="text-[10.5px] text-ink2">起点归零同图对比，一眼看清近期谁在起势接棒、谁在高位退潮</div>
+        <div className="flex flex-wrap gap-1 rounded-xl bg-subtle p-1" role="group" aria-label="板块对比方式">
+          {["走势","强弱矩阵","轮动线索"].map(key=><button type="button" key={key} aria-pressed={panel===key}
+            className="min-h-8 rounded-lg px-2 text-xs text-ink2 aria-pressed:bg-panel aria-pressed:text-optic"
+            onClick={()=>setPanel(key)}>{key}</button>)}
         </div>
-        <div className="inline-flex items-center rounded-md border border-hairline bg-subtle p-0.5 text-[10.5px]">
-          {[5, 10, 20, 40].map((d) => (
-            <button
-              key={d}
-              type="button"
-              onClick={() => onChangeDays(d)}
-              className={`rounded px-2 py-0.5 font-medium transition-colors ${
-                days === d ? "bg-optic font-semibold text-slate-950" : "text-ink2 hover:text-ink1"
-              }`}
-            >
-              近{d}日
-            </button>
-          ))}
-        </div>
+        <HorizonTabs value={horizon} onChange={onChangeHorizon} label="多板块对比周期"/>
       </div>
 
+      {horizon==="intraday" ? data ? (
+        <SectorMinutes data={data} selected={selectedCode} stamp={stamp} panel={panel}
+          jump={onSelectSector} open={(time,code)=>onOpenDay(data.trade_date,code,time)}/>
+      ) : <p role="status" className="p-4 text-xs text-ink2">{loading ? "正在核对分时…" : "当天分时读取失败"}</p> : <>
+      {data && data.mmdd_labels.length>0 && data.mmdd_labels.length<Number(horizon) && (
+        <p className="font-mono-num mb-2 text-[11px] text-gold">实际 {data.mmdd_labels.length} / {horizon} 日 · 仅对比已收录的交易日</p>
+      )}
       {data && data.mainlines.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        <div className="mb-2 flex items-center gap-1.5 overflow-x-auto">
           {data.mainlines.map((m) => {
             const active = m.sector_code === selectedCode;
             return (
               <button
                 key={m.sector_code}
                 type="button"
-                onClick={() => onSelectSector(m.sector_code)}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                aria-pressed={active} onClick={() => onSelectSector(m.sector_code)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs transition-colors ${
                   active
-                    ? "border-optic bg-optic/15 font-semibold text-ink1"
-                    : "border-hairline bg-subtle/70 text-ink2 hover:border-optic/50 hover:text-ink1"
+                    ? "bg-optic/15 font-semibold text-ink1"
+                    : "bg-subtle/70 text-ink2 hover:bg-subtle hover:text-ink1"
                 }`}
               >
                 <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: m.color }} />
                 <span>{m.sector_name}</span>
-                <span className={`font-mono-num font-bold ${m.cum_window_pct >= 0 ? "text-up" : "text-down"}`}>
-                  {fmtPct(m.cum_window_pct)}
+                <span className={`font-mono-num font-bold ${m.cum_window_pct == null ? "text-ink2" : m.cum_window_pct >= 0 ? "text-up" : "text-down"}`}>
+                  {m.cum_window_pct == null ? "样本不足" : fmtPct(m.cum_window_pct)}
                 </span>
               </button>
             );
@@ -164,13 +167,19 @@ export function ThemeMainlineCompareChart({
         </div>
       )}
 
+      {panel!=="走势" && data ? <RotationTable data={data} matrix={panel==="强弱矩阵"} openDay={onOpenDay} /> :
       <div className="h-[195px] w-full">
         {loading && !data ? (
           <div className="flex h-full items-center justify-center text-xs text-ink2">正在生成多主线轮动走势...</div>
         ) : (
-          <canvas ref={canvasRef} />
+          data?.mainlines.length ? <canvas aria-label="主线轮动对比" ref={canvasRef} /> : (
+            <div role="status" className="flex h-full items-center justify-center text-xs text-ink2">
+              暂无对比数据，请切换周期或刷新题材行情。
+            </div>
+          )
         )}
-      </div>
+      </div>}
+      </>}
     </section>
   );
 }

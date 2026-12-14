@@ -302,3 +302,24 @@ export function localDateTimeInputToIso(val: string | null | undefined): string 
   const d = new Date(trimmed);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
+
+export function syncSource(value?:string|null) {
+  switch (value?.toLowerCase()) {
+    case "meoz_live": return "市场行情";
+    case "seed":
+    case "demo":
+    case "demo_seed": return "样例";
+    case "offline":
+    case "cached": return "本地记录";
+    default: return "待核对";
+  }
+}
+export function syncStatus(value?:string|null) {
+  switch (value?.toLowerCase()) {
+    case "success": return "成功";
+    case "failed": return "失败";
+    case "running": return "进行中";
+    case "partial": return "部分完成";
+    default: return "待核对";
+  }
+}

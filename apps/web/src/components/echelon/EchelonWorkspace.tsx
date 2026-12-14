@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FolderPlus, GitBranch, Layers, Network, TrendingUp } from "lucide-react";
+import { FolderPlus, Layers, Network, TrendingUp } from "lucide-react";
 import { api } from "@/lib/api";
 import { persistSopPicks } from "@/lib/sopSync";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
@@ -17,10 +17,10 @@ import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 
 const ECHELON_TABS: UnderlineTabItem<"FUNNEL" | "TODAY" | "EVO" | "SAFETY">[] = [
-  { key: "FUNNEL", label: "晋级漏斗图谱", tone: "up" },
-  { key: "TODAY", label: "卡片明细墙", tone: "optic" },
-  { key: "EVO", label: "近 5 日晋级演化", tone: "optic" },
-  { key: "SAFETY", label: "十日安全空间", tone: "gold" },
+  { key: "FUNNEL", label: "晋级漏斗", tone: "up" },
+  { key: "TODAY", label: "连板明细", tone: "optic" },
+  { key: "EVO", label: "五日晋级", tone: "optic" },
+  { key: "SAFETY", label: "异动推演", tone: "gold" },
 ];
 
 function drvBadgeStyle(drvClass: string) {
@@ -52,22 +52,28 @@ export function EchelonWorkspace() {
     }
     try {
       const updated = await api.addResearchPool(accessToken, [symbol], "连板梯队加入");
+      if (useAuthStore.getState().accessToken !== accessToken) return;
       setResearchPool(updated);
       const clean = symbol.toUpperCase();
       if (!sopPicks.includes(clean)) {
-        await persistSopPicks(accessToken, [...sopPicks, clean]);
+        if (!(await persistSopPicks(accessToken, [clean]))) {
+        pushToast({title:"观察池已更新，明日观察未能保存，请重试",tone:"warn"});
+        return;
       }
-      pushToast({ title: `已加入「明日作战池」并完成量化风控评级：${name}`, tone: "success" });
+      }
+      pushToast({ title: `已加入明日观察 · ${name}`, tone: "success" });
     } catch (err) {
       pushToast({ title: "入池失败", description: String(err), tone: "danger" });
     }
   };
 
-  const [data, setData] = useState<EchelonResponse | null>(null);
+  const [loaded, setData] = useState<EchelonResponse | null>(null);
   const [sectorSort, setSectorSort] = useState<"resonance" | "turnover">("resonance");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadSeq, setReloadSeq] = useState(0);
-  const tradeDate = rollingDays[dayIdx]?.iso || "2026-11-27";
+  const tradeDate = rollingDays[dayIdx]?.iso ?? "";
+  const data = loaded?.trade_date === tradeDate ? loaded : null;
+  const day = dayIdx < rollingDays.length - 1 ? tradeDate : undefined;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -79,11 +85,21 @@ export function EchelonWorkspace() {
 
   useEffect(() => {
     let active = true;
+    setData(null);
+    if (!tradeDate) {
+      setLoadError("暂无可核对的交易日，请在日历中选择有行情的日期。");
+      return;
+    }
+    if (echelonMode === "SAFETY") return;
     setLoadError(null);
     api
       .echelonBoardLadder(tradeDate, sectorSort)
       .then((res) => {
         if (!active) return;
+        if (res.trade_date !== tradeDate) {
+          setLoadError("未取得所选日期的梯队记录");
+          return;
+        }
         setData(res);
         setLoadError(null);
       })
@@ -94,22 +110,16 @@ export function EchelonWorkspace() {
     return () => {
       active = false;
     };
-  }, [tradeDate, sectorSort, reloadSeq]);
+  }, [tradeDate, sectorSort, reloadSeq, echelonMode]);
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col" data-preview-day={day}>
       <div className="bg-panel px-4">
         <UnderlineTabs
           ariaLabel="连板梯队视角切换"
           items={ECHELON_TABS}
           activeKey={echelonMode}
           onChange={setEchelonMode}
-          leftSlot={
-            <div className="flex items-center gap-2 text-xs font-semibold text-ink1">
-              <GitBranch className="h-4 w-4 text-gold" />
-              <span>连板梯队</span>
-            </div>
-          }
           rightSlot={<TradingCalendarPicker align="right" />}
         />
       </div>
@@ -117,7 +127,7 @@ export function EchelonWorkspace() {
       <div className="mx-auto w-full max-w-[1680px] space-y-3 p-3">
 
       {echelonMode === "SAFETY" ? (
-        <SafetySpaceMatrix tradeDate={tradeDate} />
+        <SafetySpaceMatrix key={tradeDate} tradeDate={tradeDate} />
       ) : !data ? (
         loadError ? (
           <div className="mx-auto max-w-md rounded-xl border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
@@ -144,7 +154,7 @@ export function EchelonWorkspace() {
           data={data}
           onSelectStock={(sym) =>
             selectStock(sym, true, {
-              title: "连板梯队晋级图谱",
+              title: "连板梯队晋级图谱", day,
               items: data.ladder_tiers.flatMap((t) =>
                 t.stocks.map((s) => ({
                   symbol: s.symbol,
@@ -164,7 +174,7 @@ export function EchelonWorkspace() {
         <section className="space-y-2.5">
           {(data?.ladder_tiers ?? []).map((tier) => {
             const ladderQueue = {
-              title: "今日连板梯队",
+              title: "连板梯队", day,
               items: (data?.ladder_tiers ?? []).flatMap((t) =>
                 t.stocks.map((s) => ({
                   symbol: s.symbol,
@@ -187,6 +197,7 @@ export function EchelonWorkspace() {
                   <button
                     key={st.symbol}
                     type="button"
+                    data-preview-symbol={st.symbol} data-stock-name={st.name}
                     onClick={() => selectStock(st.symbol, true, ladderQueue)}
                     onContextMenu={(e) => {
                       e.preventDefault();
@@ -255,10 +266,10 @@ export function EchelonWorkspace() {
               <tbody className="divide-y divide-hairline">
                 {(data?.evo_matrix ?? []).map((row) => (
                   <tr
-                    key={row.symbol}
+                    key={row.symbol} tabIndex={0} data-preview-symbol={row.symbol} data-stock-name={row.name}
                     onClick={() =>
                       selectStock(row.symbol, true, {
-                        title: "近5日晋级演化",
+                        title: "近5日晋级演化", day,
                         items: (data?.evo_matrix ?? []).map((r) => ({
                           symbol: r.symbol,
                           name: r.name,
@@ -329,7 +340,7 @@ export function EchelonWorkspace() {
             <CapitalSankeyChart
               sankey={data.sankey}
               opticTheme={opticTheme}
-              onSelectSymbol={(sym) => selectStock(sym, true)}
+              onSelectSymbol={sym => selectStock(sym,true,{day,title:"连板梯队",items:[]})}
             />
           </div>
 
@@ -363,7 +374,7 @@ export function EchelonWorkspace() {
             <SectorTreemapChart
               treemap={data.treemap}
               opticTheme={opticTheme}
-              onSelectSymbol={(sym) => selectStock(sym, true)}
+              onSelectSymbol={sym => selectStock(sym,true,{day,title:"连板梯队",items:[]})}
             />
           </div>
         </section>

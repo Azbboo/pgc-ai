@@ -315,7 +315,7 @@ def simulate_multiday_slot_portfolio(
         d_idx = bundle.date_to_idx.get(td, 0)
         prev_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx - 1]) if d_idx > 0 else None
         stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
-        pos_cap = EMOTION_CAP_MAP.get(stage_key, 40)
+        pos_cap = EMOTION_CAP_MAP.get(stage_key, 0)
 
         nxt_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx + 1]) if (d_idx + 1) < len(bundle.dates) else None
         sh_eq *= max(0.5, 1.0 + safe_float((nxt_pulse or {}).get("sh_pct"), 0.0) / 100.0)
@@ -398,7 +398,7 @@ def simulate_multiday_slot_portfolio(
                 "trade_date": td,
                 "mmdd": td[5:],
                 "stage_key": stage_key,
-                "stage_label": EMOTION_LABEL_MAP.get(stage_key, "启动"),
+                "stage_label": EMOTION_LABEL_MAP.get(stage_key, "待补"),
                 "temp": temp,
                 "pos_cap_pct": pos_cap,
                 "picks_count": len(day_picks),

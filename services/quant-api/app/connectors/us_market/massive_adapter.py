@@ -372,7 +372,6 @@ class MassiveAdapter(USMarketAdapter):
         price = _first_positive_float(
             last_trade.get("p"),
             day.get("c"),
-            prev_close,
             default=0.0,
         )
         change = _safe_float(
@@ -430,22 +429,18 @@ class MassiveAdapter(USMarketAdapter):
         results = body.get("results") or []
         row = results[0] if results and isinstance(results[0], dict) else {}
         close_px = _safe_float(row.get("c"), 0.0)
-        open_px = _safe_float(row.get("o"), close_px)
-        change = close_px - open_px if open_px > 0 and close_px > 0 else 0.0
-        pct_chg = (change / open_px * 100.0) if open_px > 0 and close_px > 0 else 0.0
+        # A single prior daily aggregate contains no comparative close.
         ts_et, ts_ms = _epoch_to_et_str(row.get("t"))
         mode: SourceMode = "starter_delayed" if force_delayed else self.effective_source_mode
         return UsQuoteSnapshot(
             symbol=ticker,
             price=round(close_px, 4),
-            prev_close=round(open_px, 4),
-            change=round(change, 4),
-            pct_chg=round(pct_chg, 4),
+            historical=True,
             volume=_safe_int(row.get("v"), 0),
             timestamp_et=ts_et,
             updated_ts_ms=ts_ms,
-            is_delayed=(mode == "starter_delayed"),
-            delay_minutes=15 if mode == "starter_delayed" else 0,
+            is_delayed=True,
+            delay_minutes=15,
             source_mode=mode,
         )
 
@@ -608,9 +603,11 @@ class MassiveAdapter(USMarketAdapter):
             else:
                 mid = 0.0
 
-            _, q_ms = _epoch_to_et_str(last_quote.get("last_updated") or last_trade.get("sip_timestamp"))
-            if q_ms > latest_ts_ms:
-                latest_ts_ms = q_ms
+            quote_at, q_ms = _epoch_to_et_str(last_quote.get("last_updated"))
+            traded_at, t_ms = _epoch_to_et_str(last_trade.get("sip_timestamp"))
+            latest_ts_ms=max(latest_ts_ms,q_ms,t_ms)
+            missing=[key for key,value in [("volume",day.get("volume")),("open_interest",item.get("open_interest"))]
+                     if _safe_int(value,-1)<0]
 
             contract = UsOptionContract(
                 occ_symbol=occ_symbol,
@@ -624,6 +621,7 @@ class MassiveAdapter(USMarketAdapter):
                 last=round(last, 4),
                 volume=_safe_int(day.get("volume"), 0),
                 open_interest=_safe_int(item.get("open_interest"), 0),
+                missing_fields=missing, quoted_at=quote_at,traded_at=traded_at,
                 implied_volatility=_safe_opt_float(item.get("implied_volatility")),
                 delta=_safe_opt_float(greeks.get("delta")),
                 gamma=_safe_opt_float(greeks.get("gamma")),
@@ -641,14 +639,14 @@ class MassiveAdapter(USMarketAdapter):
         calls.sort(key=lambda c: c.strike)
         puts.sort(key=lambda p: p.strike)
         as_of_et, _ = _epoch_to_et_str(latest_ts_ms)
-        if not as_of_et:
-            as_of_et = datetime.now(_NY_TZ).isoformat()
+
 
         return UsOptionChainSnapshot(
             underlying=ul,
             expiration=exp,
             spot_price=round(spot_price, 4),
             as_of=as_of_et,
+            trade_date=as_of_et[:10],
             is_delayed=is_delayed,
             delay_minutes=delay_minutes,
             source_mode=mode,

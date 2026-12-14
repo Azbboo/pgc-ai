@@ -75,7 +75,7 @@ def isolated_db(tmp_path) -> DuckDBClient:
 
 
 @pytest.fixture
-def client(isolated_db: DuckDBClient):
+def client(public_workspace, isolated_db: DuckDBClient):
     app_inst = create_app()
     with TestClient(app_inst) as tc:
         yield tc
@@ -203,7 +203,7 @@ def test_golden_05_anti_hallucination_whitelist_and_price_clamp(isolated_db: Duc
 
 
 @pytest.mark.asyncio
-async def test_golden_06_offline_zero_key_postmarket_and_intraday_gate(isolated_db: DuckDBClient) -> None:
+async def test_golden_06_offline_zero_key_postmarket_and_intraday_gate(demo_market_data, isolated_db: DuckDBClient) -> None:
     """Golden 6: Full offline zero-key Engine B postmarket run succeeds; noise intraday skips LLM."""
     res = await run_scheduled_slot(
         isolated_db,
@@ -261,6 +261,24 @@ def test_golden_07_silent_auto_sync_anti_clobber_quota_exempt_and_rolling_archiv
     # Demo account MUST be skipped
     demo_res = sync_s_grade_picks_for_user(isolated_db, user_id=demo_uid, run_id=run1, trade_date=day1.isoformat())
     assert demo_res["skipped"] is True
+
+    # A profile created by the old implicit defaults cannot authorize a write.
+    from app.domains.trading_agent.profile_service import update_trading_profile
+
+    isolated_db.execute("INSERT INTO user_trading_profiles(user_id,auto_sync_enabled) VALUES (?,TRUE)", [uid])
+    before = sync_s_grade_picks_for_user(isolated_db, user_id=uid, run_id=run1, trade_date=day1.isoformat())
+    assert before["skipped"] and not isolated_db.fetch_scalar(
+        "SELECT COUNT(*) FROM user_watchlists WHERE user_id=? AND symbol=?", [uid, auto_sym],
+    )
+    update_trading_profile(isolated_db, uid, {
+        "auto_sync_enabled":True, "sync_confirmed":True, "sync_watchlist":True, "sync_research_pool":True,
+    })
+    for run_id, td in [(run1,day1), ("run_day2",day2)]:
+        isolated_db.execute(
+            """INSERT INTO agent_runs(run_id,trade_date,run_kind,status,finished_at)
+               VALUES (?,?,'SCHEDULED_POSTMARKET','COMPLETED',?)""",
+            [run_id,td,datetime.now(UTC).replace(tzinfo=None)],
+        )
 
     # Real user sync on Day 1
     res1 = sync_s_grade_picks_for_user(isolated_db, user_id=uid, run_id=run1, trade_date=day1.isoformat())
@@ -351,7 +369,7 @@ def test_golden_08_multi_tenant_isolation_rbac_and_secret_redaction(
     )
     assert r_bob.status_code == 403
 
-    # Alice resolves her own proposal cleanly -> writes to research_pool
+    # Alice confirms an independent first version without touching existing pool records
     r_alice = client.post(
         f"/api/v1/trading-agent/proposals/{prop['proposal_id']}/resolve",
         headers={"Authorization": f"Bearer {tok_a}"},
@@ -359,6 +377,8 @@ def test_golden_08_multi_tenant_isolation_rbac_and_secret_redaction(
     )
     assert r_alice.status_code == 200
     assert r_alice.json()["status"] == "ACCEPTED"
+    assert r_alice.json()["target_ref_id"].startswith("book:")
+    assert isolated_db.fetch_scalar("SELECT COUNT(*) FROM user_plan_versions WHERE user_id=?", [uid_a]) == 1
     assert uid_b != uid_a
 
 
@@ -368,7 +388,7 @@ def test_golden_09_ledger_settlement_avoidance_rate_and_anti_drift(isolated_db: 
 
     # Insert deterministic 2-day quotes for 2 symbols
     d0 = date(2026, 11, 20)
-    d1 = date(2026, 11, 21)
+    d1 = date(2026, 11, 23)  # Session after Friday
     sym_veto = "600410.SH"
     sym_loss = "300502.SZ"
     isolated_db.execute(
@@ -491,7 +511,12 @@ def test_golden_10_sse_mission_chat_and_cross_view_endpoints(
         json={"message": "帮我从今天催化里选股，筛出算力液冷核心股", "deep_consult": True},
     )
     assert r_pick_chat.status_code == 200
-    assert "event: picks" in r_pick_chat.text
+    assert r_pick_chat.text.count("event: picks") == 1
+    found = json.loads(r_pick_chat.text.split("event: picks\ndata: ")[1].splitlines()[0])
+    assert found["state"] in {"empty", "matched"}
+    assert isinstance(found["picks"], list)
+    assert bool(found["picks"]) == (found["state"] == "matched")
+    assert found["note"]
     assert "event: done" in r_pick_chat.text
 
     # 5. Stock verdict endpoint returns cleanly without error

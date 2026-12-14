@@ -58,8 +58,10 @@ function collectTsxFiles(dir: string): string[] {
 }
 
 describe("M6 admin components SSR & compliance", () => {
-  it("renders AdminSidebar with all 7 navigation modules and active state matching", () => {
-    expect(ADMIN_NAV_ITEMS).toHaveLength(7);
+  it("renders AdminSidebar with all 8 management centers and active state matching", () => {
+    expect(ADMIN_NAV_ITEMS).toHaveLength(8);
+    expect(isAdminNavActive("/admin/logs", "/admin/ops")).toBe(true);
+    expect(isAdminNavActive("/admin/data/sync", "/admin/data")).toBe(true);
     expect(isAdminNavActive("/admin", "/admin")).toBe(true);
     expect(isAdminNavActive("/admin/users", "/admin")).toBe(false);
     expect(isAdminNavActive("/admin/users", "/admin/users")).toBe(true);
@@ -78,7 +80,7 @@ describe("M6 admin components SSR & compliance", () => {
     }
   });
 
-  it("renders all 7 admin module panels cleanly in SSR without sentinel tokens or forbidden terms", () => {
+  it("renders legacy admin module panels cleanly in SSR without sentinel tokens or forbidden terms", () => {
     const panels = [
       ["OverviewPanel", OverviewPanel],
       ["UsersPanel", UsersPanel],
@@ -120,6 +122,7 @@ describe("M6 admin components SSR & compliance", () => {
   it("renders OpsConfigAndSyncCard with neutral placeholder (zero API jargon in attributes)", () => {
     const html = renderToStaticMarkup(
       React.createElement(OpsConfigAndSyncCard, {
+        section:"model",
         overview: null,
         loading: false,
         onRefresh: async () => {},

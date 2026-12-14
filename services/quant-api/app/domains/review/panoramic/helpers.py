@@ -19,8 +19,9 @@ from typing import Any
 
 from app.config import Settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.domains.market.emotion_cycle import _compute_day_temp_and_stage as _compute_day_temp_and_stage
 from app.domains.review.seat_registry import normalize_seat_pattern, resolve_seat_identity
-from app.utils.math_safe import clamp, safe_div, safe_float
+from app.utils.math_safe import safe_float
 
 _panoramic_cache_lock = threading.Lock()
 _panoramic_cache: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -198,97 +199,6 @@ def _fetch_theme_window_10d(
             "has_history": len(valid_isos) >= 4,
         }
     return stats
-
-
-def _compute_day_temp_and_stage(
-    *,
-    up_cnt: int,
-    down_cnt: int,
-    zt_cnt: int,
-    dt_cnt: int,
-    break_rate: float,
-    max_board: int,
-    l2_up_rate: float,
-    deep_retrace: int,
-    prev_temp: int | None = None,
-    prev_dt: int | None = None,
-    prev_zt: int | None = None,
-) -> tuple[int, str, str, int, str]:
-    """Classify A-share short-term emotion cycle into 6 classic stages + inflection label."""
-    total_cnt = max(1, up_cnt + down_cnt)
-    red_ratio = safe_div(up_cnt, total_cnt, 0.5) * 100.0
-
-    raw_temp = (
-        22.0
-        + red_ratio * 0.42
-        + min(24.0, zt_cnt * 0.16)
-        + min(12.0, max_board * 1.8)
-        + (l2_up_rate - 35.0) * 0.14
-        - min(26.0, dt_cnt * 1.1)
-        - max(0.0, break_rate - 25.0) * 0.36
-        - min(14.0, deep_retrace * 0.28)
-    )
-    temp = int(round(clamp(raw_temp, 6.0, 99.0)))
-
-    # Determine 6-stage emotion position faithfully like veteran short-term traders
-    if (red_ratio < 24.0 and dt_cnt >= 15) or (red_ratio < 16.0) or (dt_cnt >= 30) or (zt_cnt <= 26 and red_ratio < 30.0):
-        stage_key, stage_label, stage_idx = "ice", "冰点", 0
-    elif (break_rate >= 42.0 or deep_retrace >= 25) and dt_cnt < 15:
-        stage_key, stage_label, stage_idx = "diverge", "分歧", 4
-    elif dt_cnt >= 15 or (prev_temp is not None and prev_temp >= 65 and temp <= 38 and dt_cnt >= 10):
-        stage_key, stage_label, stage_idx = "ebb", "退潮", 5
-    elif temp >= 80 and red_ratio >= 72.0 and break_rate <= 22.0:
-        stage_key, stage_label, stage_idx = "climax", "高潮", 3
-    elif (
-        prev_temp is not None
-        and prev_temp <= 42
-        and temp >= prev_temp + 12
-        and red_ratio >= 30.0
-    ) or (
-        prev_dt is not None
-        and prev_dt >= 18
-        and dt_cnt <= max(8, prev_dt // 3)
-        and temp >= 38
-    ):
-        stage_key, stage_label, stage_idx = "start", "启动", 1
-    elif temp >= 64 and break_rate <= 32.0:
-        stage_key, stage_label, stage_idx = "ferment", "发酵", 2
-    elif break_rate >= 34.0 or deep_retrace >= 18 or (prev_temp is not None and temp < prev_temp - 10):
-        stage_key, stage_label, stage_idx = "diverge", "分歧", 4
-    elif temp >= 46:
-        stage_key, stage_label, stage_idx = "start", "启动", 1
-    else:
-        stage_key, stage_label, stage_idx = "ebb", "退潮", 5
-
-    # Inflection nuance comparing today vs yesterday
-    if stage_key == "climax":
-        if prev_temp is not None and prev_temp <= 48:
-            inflection = "冰点后强反攻高潮 · 明早必迎强分歧"
-        else:
-            inflection = "主线全面加速高潮 · 谨防次日一致转分歧"
-    elif stage_key == "ferment":
-        if prev_temp is not None and prev_temp < temp:
-            inflection = "主线持续发酵加强 · 顺势聚焦前排"
-        else:
-            inflection = "主线高位震荡发酵 · 去弱留强"
-    elif stage_key == "start":
-        if prev_dt is not None and prev_dt >= 15:
-            inflection = "大退潮后企稳试错 · 寻找新周期活口"
-        else:
-            inflection = "情绪回暖启动 · 先手试错主线前排"
-    elif stage_key == "diverge":
-        if prev_temp is not None and prev_temp >= 75:
-            inflection = "高潮次日剧烈分歧 · 淘汰后排看真核承接"
-        elif prev_zt is not None and zt_cnt < prev_zt * 0.7:
-            inflection = "接力分歧加大 · 炸板大面增多严控追高"
-        else:
-            inflection = "良性分歧换手 · 只低吸主线前排核心"
-    elif stage_key == "ebb":
-        inflection = "退潮亏钱效应扩散 · 管住手严防补跌"
-    else:
-        inflection = "情绪极致冰点 · 熬过恐慌静待反攻信号"
-
-    return temp, stage_key, stage_label, stage_idx, inflection
 
 
 def _match_theme_catalyst(theme_name: str, reasons_map: list[tuple[str, str]]) -> str:

@@ -9,18 +9,6 @@ from app.services.market_data_service import fmt_hhmm, normalize_symbol
 from app.utils.math_safe import safe_div, safe_float
 
 
-def _derive_feel_tag(stage_key: str, red_ratio_pct: float, yes_zt_avg_pct: float, big_noodle_cnt: int) -> str:
-    if stage_key == "climax" or (red_ratio_pct >= 75 and yes_zt_avg_pct >= 4.0):
-        return "普涨大肉"
-    if stage_key == "ice":
-        return "冰点窒息"
-    if stage_key == "ebb":
-        return "退潮核按钮"
-    if stage_key == "diverge" or big_noodle_cnt >= 20 or yes_zt_avg_pct < 0.0:
-        return "分歧吃面"
-    return "主线赚钱"
-
-
 def _format_space_dragons(sealed_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not sealed_rows:
         return []
@@ -121,18 +109,6 @@ def _compute_ladder_gaps(sealed_rows: list[dict[str, Any]]) -> tuple[list[dict[s
     return gaps, alert
 
 
-def _pick_local_roles_for_theme(
-    snap_rows: list[dict[str, Any]],
-    sealed_rows: list[dict[str, Any]],
-    theme_name: str,
-) -> list[dict[str, Any]]:
-    zt_map = {normalize_symbol(str(r["symbol"])): r for r in sealed_rows}
-    cands = [r for r in snap_rows if theme_name[:2] in str(r.get("industry") or "")]
-    if not cands:
-        cands = sorted(snap_rows, key=lambda x: -safe_float(x.get("pct_chg"), 0.0))[:6]
-    return _dissect_theme_roles(cands, zt_map, {})
-
-
 def _dissect_theme_roles(
     members: list[dict[str, Any]],
     zt_by_sym: dict[str, dict[str, Any]],
@@ -220,7 +196,7 @@ def _dissect_theme_roles(
         cap = cap_cands[0]
         sym = normalize_symbol(str(cap["symbol"]))
         used.add(sym)
-        roles.append(_make_item(cap, "容量中军", "gold", f"成交{safe_float(cap.get('amount_yi')):.1f}亿大资金承载"))
+        roles.append(_make_item(cap, "容量中军", "gold", f"成交{safe_float(cap.get('amount_yi')):.1f}亿"))
 
     # 5. 跟风警示 (broken limit-up or afternoon late weak follower)
     brk_cands = [m for m in members if normalize_symbol(str(m["symbol"])) in brk_by_sym and normalize_symbol(str(m["symbol"])) not in used]
@@ -229,7 +205,7 @@ def _dissect_theme_roles(
         bk = brk_cands[0]
         sym = normalize_symbol(str(bk["symbol"]))
         used.add(sym)
-        roles.append(_make_item(bk, "炸板警示", "down", "盘中炸板谨防次日核按钮"))
+        roles.append(_make_item(bk, "炸板警示", "down", "盘中触及涨停后开板"))
     elif len(roles) < 4:
         # Add one more active front runner if available
         rest = [m for m in members if normalize_symbol(str(m["symbol"])) not in used]
@@ -252,25 +228,12 @@ def _compose_theme_battle_summary(
     tier_tag: str = "支线轮动",
     trend_pos: str = "震荡整理",
 ) -> str:
-    has_height = any(r["role"] == "空间高度" for r in roles)
-    has_cap = any(r["role"] == "容量中军" for r in roles)
-    has_brk = any(r["role"] == "炸板警示" for r in roles)
-    if tier_tag == "超跌反抽":
-        return (
-            f"「{theme_name}」虽单日走强（{pct_chg:+.1f}%），但多日仍处「{trend_pos}」属于超跌反抽，"
-            "切忌当成大主升主线无脑格局，按反弹轮动快进快出、冲高不追。"
-        )
-    if tier_tag == "持续主线" and (has_height or has_cap):
-        return f"「{theme_name}」多日右侧趋势与资金持续共振，是全场真主线；次日分歧只看前排核心与中军回踩，绝不碰后排杂毛。"
-    if tier_tag == "主线发酵":
-        if trend_pos == "超跌修复":
-            return f"「{theme_name}」连续多日大资金承接正从前期深跌中修复转势，若明日能放量站稳再进一步确认主线地位，分歧看核心不追高。"
-        return f"「{theme_name}」资金连续多日聚焦发酵，梯队逐步成形，顺势紧盯前排换手晋级与大容量核心。"
-    if tier_tag == "新启动试错":
-        return f"「{theme_name}」低位首日放量启动，明天重点验证能否走出持续性与梯队助攻，切防一日游套人。"
-    if has_brk:
-        return f"「{theme_name}」板块分化显现，后排已有炸板兑现；只保留最先上板的真龙或核心中军，去弱留强。"
-    return f"「{theme_name}」属场内支线轮动，关注成交放大的核心能否走出趋势延续，无持续性则高抛不恋战。"
+    summary = f"「{theme_name}」当日 {pct_chg:+.1f}%，阶段判断为{tier_tag}，多日走势为{trend_pos}。"
+    if not roles:
+        return summary + "缺少可核对的成员表现。"
+    if any(r["role"] == "炸板警示" for r in roles):
+        return summary + "有成分股盘中开板，关注次日分化。"
+    return summary + "对照领涨股与板块的次日表现，检查强度能否延续。"
 
 
 def _scan_noodles(
@@ -377,10 +340,10 @@ def _scan_noodles(
             drv = attribute_stock_drivers(symbol=sym, name=name, has_hard_tech_orders=(amt >= 10.0), consec_boards=0)
             meta_warn = drv.meta_pct >= 50
             trap_reason = (
-                f"盘中一度冲高至 +{hi_pct:.1f}%，收盘回落至 {safe_float(sr.get('pct_chg')):+.1f}%（高点回撤 {abs(dd_pct):.1f}%），追高盘全线套牢。"
+                f"盘中一度冲高至 +{hi_pct:.1f}%，收盘回落至 {safe_float(sr.get('pct_chg')):+.1f}%（高点回撤 {abs(dd_pct):.1f}%）。"
             )
             if meta_warn:
-                trap_reason += " 叠加情绪/玄学博弈偏重，谨防A杀。"
+                trap_reason += " 名称联想仅作线索。"
             deep_retrace_traps.append(
                 {
                     "symbol": sym,

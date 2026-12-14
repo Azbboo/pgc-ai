@@ -308,7 +308,7 @@ export function ThemeQuadrantSvg({
             onMouseEnter={() => onHover(t)}
             onClick={() => onSelectTheme(t.theme_symbol)}
           >
-            {(activeStar || t.zt_count >= 3) && (
+            {(activeStar || (t.zt_count ?? 0) >= 3) && (
               <circle
                 cx={cx}
                 cy={cy}
@@ -328,7 +328,7 @@ export function ThemeQuadrantSvg({
               fill={`url(#${idPrefix}-star-${quadKey})`}
               stroke={isSel ? "#ffffff" : activeStar ? pal.ink : "rgba(255,255,255,0.28)"}
               strokeWidth={isSel ? 1.8 : 0.85}
-              filter={activeStar || t.zt_count >= 3 ? `url(#${idPrefix}-glow)` : undefined}
+              filter={activeStar || (t.zt_count ?? 0) >= 3 ? `url(#${idPrefix}-glow)` : undefined}
             />
             <circle
               cx={cx - drawR * 0.32}
@@ -338,7 +338,7 @@ export function ThemeQuadrantSvg({
               fillOpacity="0.58"
               pointerEvents="none"
             />
-            {drawR >= 9.5 && t.zt_count > 0 && (
+            {drawR >= 9.5 && (t.zt_count ?? 0) > 0 && (
               <text
                 x={cx}
                 y={cy + 3.1}
@@ -413,7 +413,7 @@ export function ThemeQuadrantSvg({
         hoveredNode &&
         (() => {
           const l1 = `${hovered.theme_name}  ${fmtPct(hovered.pct_chg)}`;
-          const l2 = `5日 ${fmtPct(hovered.cum_5d_pct ?? hovered.pct_chg)} · 净流 ${hovered.main_net_yi >= 0 ? "+" : ""}${hovered.main_net_yi.toFixed(1)}亿 · ${hovered.zt_count}涨停`;
+          const l2 = `5日 ${fmtPct(hovered.cum_5d_pct)} · 净流 ${hovered.main_net_yi == null ? "—" : (hovered.main_net_yi > 0 ? "+" : "") + hovered.main_net_yi.toFixed(1) + "亿"} · ${hovered.zt_count}涨停`;
           const bw = Math.max(178, Math.max(l1.length * 8.2, l2.length * 6.9) + 22);
           const bh = 40;
           const bx = Math.max(c.padL + 6, Math.min(c.padL + c.innerW - bw - 6, hoveredNode.cx - bw / 2));
@@ -439,7 +439,7 @@ export function ThemeQuadrantSvg({
               <rect x={bx} y={by + 6} width={3} height={bh - 12} rx={1.5} fill={accent} />
               <text x={bx + 10} y={by + 16} fill="#f8fafc" fontSize="10.5" fontWeight="700">
                 {hovered.theme_name}{" "}
-                <tspan fill={hovered.pct_chg >= 0 ? pal.upLight : pal.downLight} fontFamily="'JetBrains Mono', monospace">
+                <tspan fill={hovered.pct_chg == null ? pal.axis : hovered.pct_chg >= 0 ? pal.upLight : pal.downLight} fontFamily="'JetBrains Mono', monospace">
                   {fmtPct(hovered.pct_chg)}
                 </tspan>
               </text>

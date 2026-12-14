@@ -23,6 +23,7 @@ from __future__ import annotations
 from statistics import median
 from typing import Any
 
+from app.engines.sector_decision import assess, describe_phase
 from app.utils.math_safe import clamp, safe_div, safe_float
 
 LIFECYCLE_LABELS_CN: dict[str, str] = {
@@ -85,10 +86,10 @@ def _build_reason_brief(rec: dict[str, Any]) -> str:
     elif zt >= 2:
         parts.append(f"{zt}家涨停领涨")
     if vr >= 1.15:
-        parts.append(f"量能较5日均量温和放大 {vr:.2f} 倍")
-    if etf5 > 0.2:
-        parts.append(f"近5日行业ETF净申购 {etf5:+.2f} 亿")
-    elif mf5 > 1.0:
+        parts.append(f"成交额为近五日均值的 {vr:.2f} 倍")
+    if rec.get("has_etf_5d") and etf5 > 0.2:
+        parts.append(f"近5日行业基金估算净流入 {etf5:+.2f} 亿")
+    elif rec.get("has_mf_5d") and mf5 > 1.0:
         parts.append(f"近5日主力净流入 {mf5:+.1f} 亿")
     if cat >= 1:
         parts.append(f"近3日政策/行业催化 {cat} 条")
@@ -107,14 +108,16 @@ def compute_sector_universe_series(
     etf_flow_by_date: dict[str, list[dict[str, Any]]] | None = None,
     theme_flow_by_date: dict[str, dict[str, dict[str, Any]]] | None = None,
     catalyst_counts_by_date: dict[str, dict[str, int]] | None = None,
+    definitions: dict[str, dict[str, dict[str, Any]]] | None = None,
     min_members: int = 5,
+    industries_by_date: dict[str, dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Compute strictly causal (zero-future-leakage) daily resonance rows for one sector level.
 
     `sector_defs` maps `sector_code -> {sector_name, parent_sector_id, members: set[str]}`.
     """
     ordered_dates = sorted(set(dates))
-    if not ordered_dates or not sector_defs:
+    if not ordered_dates or (not sector_defs and not definitions):
         return []
 
     cf_by_d = capital_flow_by_date or {}
@@ -135,9 +138,14 @@ def compute_sector_universe_series(
     sec_red_hist: dict[str, list[float]] = {}
     sec_vr_hist: dict[str, list[float]] = {}
 
+    mf_coverage: dict[str, list[bool]] = {}
+    etf_coverage: dict[str, list[bool]] = {}
+    previous: dict[str, dict[str, Any]] = {}
+    last_seen: dict[str, int] = {}
     all_rows: list[dict[str, Any]] = []
 
-    for td in ordered_dates:
+    for position, td in enumerate(ordered_dates):
+        industries = industries_by_date.get(td, {}) if industries_by_date is not None else industry_map
         day_bars = bars_by_date.get(td, [])
         if not day_bars:
             continue
@@ -189,13 +197,20 @@ def compute_sector_universe_series(
                 etf_today_by_super[sid] = etf_today_by_super.get(sid, 0.0) + safe_float(er.get("est_net_inflow_yi"), 0.0)
 
         day_candidates: list[dict[str, Any]] = []
-        for scode, sdef in sector_defs.items():
+        available = definitions.get(td, {}) if definitions is not None else sector_defs
+        for scode, sdef in available.items():
             members = sdef.get("members") or set()
-            matched_syms = [s for s in members if s in non_st_bars]
+            matched_syms = sorted(s for s in members if s in non_st_bars)
             n = len(matched_syms)
             if n < min_members:
                 continue
 
+            if last_seen.get(scode, position - 1) != position - 1:
+                # Missing sessions invalidate lookbacks, including the comparison to market.
+                for history in (sec_idx, sec_idx_hist, sec_amt_hist, sec_share_hist, sec_mf_hist, sec_etf_hist,
+                                sec_rank_hist, sec_red_hist, sec_vr_hist, previous, mf_coverage, etf_coverage):
+                    history.pop(scode, None)
+            last_seen[scode] = position
             pcts = [safe_float(non_st_bars[s].get("pct_chg"), 0.0) for s in matched_syms]
             amts = [max(0.0, safe_float(non_st_bars[s].get("amount_yi"), 0.0)) for s in matched_syms]
             adv_cnt = sum(1 for p in pcts if p > 0.0)
@@ -208,11 +223,11 @@ def compute_sector_universe_series(
 
             sec_zt_syms = [s for s in matched_syms if s in zt_syms]
             zt_cnt = len(sec_zt_syms)
-            zt_inds = {industry_map.get(s, "") for s in sec_zt_syms if industry_map.get(s, "")}
+            zt_inds = {industries.get(s, "") for s in sec_zt_syms if industries.get(s, "")}
             strong_inds = {
-                industry_map.get(s, "")
+                industries.get(s, "")
                 for s in matched_syms
-                if safe_float(non_st_bars[s].get("pct_chg"), 0.0) >= 3.0 and industry_map.get(s, "")
+                if safe_float(non_st_bars[s].get("pct_chg"), 0.0) >= 3.0 and industries.get(s, "")
             }
             zt_sub_industries = len(zt_inds)
 
@@ -251,19 +266,21 @@ def compute_sector_universe_series(
             sh_hist.append(amt_share)
 
             # Capital flow & ETF flow
-            mf_today = 0.0
-            if day_cf:
-                mf_today = round(sum(safe_float((day_cf.get(s) or {}).get("main_net_yi"), 0.0) for s in matched_syms), 3)
-            elif level == "CONCEPT":
-                tf_hit = day_tf.get(scode)
-                if tf_hit:
-                    mf_today = round(safe_float(tf_hit.get("mf_net_yi"), 0.0), 3)
+            flows = [day_cf[s]["main_net_yi"] for s in matched_syms
+                     if s in day_cf and day_cf[s].get("main_net_yi") is not None]
+            theme_total = (day_tf.get(scode) or {}).get("mf_net_yi") if level == "CONCEPT" else None
+            use_theme = theme_total is not None and len(flows) < n
+            mf_today = round(safe_float(theme_total) if use_theme else sum(safe_float(v) for v in flows), 3)
+            mf_days = mf_coverage.setdefault(scode, [])
+            mf_days.append(use_theme or len(flows) == n)
             mf_h = sec_mf_hist.setdefault(scode, [])
             mf_h.append(mf_today)
             mf_5d = round(sum(mf_h[-5:]), 3)
 
             parent_id = str(sdef.get("parent_sector_id") or (scode if level == "SUPER" else ""))
             etf_today = round(etf_today_by_super.get(parent_id, 0.0), 3) if parent_id else 0.0
+            etf_days = etf_coverage.setdefault(scode, [])
+            etf_days.append(bool(parent_id and parent_id in etf_today_by_super))
             etf_h = sec_etf_hist.setdefault(scode, [])
             etf_h.append(etf_today)
             etf_5d = round(sum(etf_h[-5:]), 3)
@@ -294,6 +311,15 @@ def compute_sector_universe_series(
                     "sector_name": str(sdef.get("sector_name") or scode),
                     "parent_sector_id": parent_id,
                     "member_count": n,
+                    "member_date": sdef.get("member_date"),
+                    "member_source": sdef.get("source", "directory"),
+                    "member_total": len(members),
+                    "consecutive_days": len(idx_h),
+                    "has_limits": bool(day_lims),
+                    "has_mf": use_theme or bool(flows),
+                    "mf_covered": n if use_theme else len(flows),
+                    "has_mf_5d": len(mf_days) >= 5 and all(mf_days[-5:]),
+                    "has_etf_5d": len(etf_days) >= 5 and all(etf_days[-5:]),
                     "adv_count": adv_cnt,
                     "red_ratio_pct": red_ratio,
                     "avg_pct": avg_pct,
@@ -331,13 +357,11 @@ def compute_sector_universe_series(
         bdiffs = [c["_breadth_diff"] for c in day_candidates]
         rs1s = [c["rs_1d_pct"] for c in day_candidates]
         rs5s = [c["rs_5d_pct"] for c in day_candidates]
-        mf5s = [c["mf_net_5d_yi"] for c in day_candidates]
-        etf5s = [c["etf_net_5d_yi"] for c in day_candidates]
+        mf5s = [c["mf_net_5d_yi"] for c in day_candidates if c["has_mf_5d"]]
+        etf5s = [c["etf_net_5d_yi"] for c in day_candidates if c["has_etf_5d"]]
         sh_deltas = [c["_share_delta_5d"] for c in day_candidates]
         cats = [float(c["catalyst_cnt_72h"]) for c in day_candidates]
 
-        has_real_mf = any(abs(v) > 1e-4 for v in mf5s)
-        has_real_etf = any(abs(v) > 1e-4 for v in etf5s)
         has_any_cat = any(c["catalyst_cnt_72h"] > 0 for c in day_candidates)
 
         # Preliminary rank delta using prior 3-day rank history
@@ -356,6 +380,8 @@ def compute_sector_universe_series(
             )
             v_sweet = _vol_sweet_score(c["vol_ratio_5d"])
             sh_p = _pctile_rank(sh_deltas, c["_share_delta_5d"])
+            has_real_mf = c["has_mf_5d"]
+            has_real_etf = c["has_etf_5d"]
             if has_real_mf and has_real_etf:
                 s_vol = 0.45 * v_sweet + 0.35 * _pctile_rank(mf5s, c["mf_net_5d_yi"]) + 0.20 * _pctile_rank(etf5s, c["etf_net_5d_yi"])
             elif has_real_mf:
@@ -391,7 +417,7 @@ def compute_sector_universe_series(
                 raw_score = (0.32 * c["_s_breadth"] + 0.34 * s_trend + 0.34 * c["_s_vol"]) * 100.0
             c["resonance_score"] = round(clamp(raw_score, 0.0, 99.5), 1)
 
-        day_candidates.sort(key=lambda x: (-x["resonance_score"], -x["rs_5d_pct"], -x["zt_cnt"]))
+        day_candidates.sort(key=lambda x: (-x["resonance_score"], -x["rs_5d_pct"], -x["zt_cnt"], x["sector_code"]))
         for rank_idx, c in enumerate(day_candidates, start=1):
             c["rank_today"] = rank_idx
             # Re-compute exact rank_delta_3d against final rank
@@ -403,49 +429,10 @@ def compute_sector_universe_series(
             sec_red_hist.setdefault(c["sector_code"], []).append(c["red_ratio_pct"])
             sec_vr_hist.setdefault(c["sector_code"], []).append(c["vol_ratio_5d"])
 
-            # Deterministic 4-stage lifecycle classification
-            is_crowded = bool(
-                c["rs_20d_pct"] >= 18.0
-                or (
-                    c["vol_ratio_5d"] >= 2.6
-                    and c["mkt_amt_share_pct"] >= c["_prev20_sh_max"] * 0.90
-                    and c["rs_5d_pct"] >= 6.0
-                )
-                or (c["_had_recent_climax"] and c["red_ratio_pct"] < 35.0 and c["avg_pct"] <= -1.0)
-            )
-            is_fermenting = bool(
-                not is_crowded
-                and rank_idx <= 5
-                and c["resonance_score"] >= 64.0
-                and c["above_ma10"]
-                and (c["rs_5d_pct"] >= 1.0 or c["_s_ret_5d"] >= 3.0)
-                and (c["zt_sub_industries"] >= 4 or c["red_ratio_pct"] >= 65.0 or c["mf_net_5d_yi"] > 0 or c["etf_net_5d_yi"] > 0)
-            )
-            is_emerging = bool(
-                not is_crowded
-                and not is_fermenting
-                and rank_idx <= 5
-                and c["resonance_score"] >= 54.0
-                and c["rs_20d_pct"] < 14.0
-                and (
-                    c["rank_delta_3d"] >= 2
-                    or c["rs_1d_pct"] >= 0.8
-                    or (c["red_ratio_pct"] >= 65.0 and c["zt_sub_industries"] >= 3)
-                    or (c["rs_5d_pct"] >= 0.5 and c["vol_ratio_5d"] >= 1.05)
-                    or c["etf_net_5d_yi"] > 0.0
-                    or c["zt_sub_industries"] >= 4
-                )
-            )
-            if is_crowded:
-                stage = "CROWDED"
-            elif is_fermenting:
-                stage = "FERMENTING"
-            elif is_emerging:
-                stage = "EMERGING"
-            else:
-                stage = "NEUTRAL"
-
+            stage, c["decision"] = assess(c)
             c["lifecycle_stage"] = stage
+            c["phase"] = describe_phase(c, previous.get(c["sector_code"]))
+            previous[c["sector_code"]] = c
             c["lifecycle_label"] = LIFECYCLE_LABELS_CN[stage]
             c["reason_brief"] = _build_reason_brief(c)
             all_rows.append({k: v for k, v in c.items() if not k.startswith("_")})

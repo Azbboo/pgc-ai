@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Archive, Megaphone, Pencil, Plus, RefreshCw, Search, Send, Trash2 } from "lucide-react";
 import type { ApiAdminAnnouncementItem } from "@pgc-ai/api-contract";
 import {
@@ -106,10 +106,6 @@ export function AnnouncementsPanel() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-ink1">系统公告与站内通知</h1>
-          <p className="text-xs text-ink2">发布顶栏重要横幅与个人中心站内信，支持按会员等级定向推送与定时上下线</p>
-        </div>
         <div className="flex items-center gap-2">
           <button
             type="button"

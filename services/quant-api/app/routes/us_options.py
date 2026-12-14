@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from app.auth.owner import private_owner
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
 from app.connectors.us_market.us_events_calendar import get_us_symbol_events_bundle
@@ -72,6 +73,7 @@ from app.domains.us_options.schemas import (
     UsUniversePatchRequest,
     UsUniverseSymbolItem,
 )
+from app.domains.us_options.stress import StressRequest, StressResponse, compare
 from app.domains.us_options.universe_service import (
     delete_us_universe_symbol,
     list_us_universe,
@@ -260,6 +262,11 @@ def get_us_flow(
 # --- 4. Payoff Sandbox & Saved Strategy Templates ---
 
 
+@router.post("/lab/compare", response_model=StressResponse)
+def post_lab_compare(body: StressRequest) -> StressResponse:
+    return compare(body)
+
+
 @router.post("/lab/simulate", response_model=UsLabSimulateResponse)
 def post_lab_simulate(
     body: UsLabSimulateRequest,
@@ -368,6 +375,7 @@ def get_us_rules(
 @router.post("/monitor/rules", response_model=UsMonitorRuleItem)
 def post_us_rule(
     body: UsMonitorRuleCreateRequest,
+    _owner: str = Depends(private_owner),
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
@@ -378,6 +386,7 @@ def post_us_rule(
 def patch_us_rule(
     rule_id: str,
     body: UsMonitorRulePatchRequest,
+    _owner: str = Depends(private_owner),
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
@@ -387,6 +396,7 @@ def patch_us_rule(
 @router.delete("/monitor/rules/{rule_id}")
 def delete_us_rule(
     rule_id: str,
+    _owner: str = Depends(private_owner),
     user: AuthUser = Depends(get_current_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
@@ -415,7 +425,9 @@ async def post_copilot_analyze(
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    enforce_copilot_quota(request, user, settings, db=db, agent_role="us_options_copilot", symbol=body.underlying)
+    enforce_copilot_quota(
+        request, user, settings, db=db, agent_role="us_options_copilot", symbol=body.underlying
+    )
     uid = user.user_id if user else ""
     return await run_us_copilot_analyze(db, uid, body.underlying, body.question, settings=settings)
 
@@ -428,7 +440,9 @@ async def post_copilot_strategy_draft(
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> OptionStrategyDraft:
-    enforce_copilot_quota(request, user, settings, db=db, agent_role="us_options_draft", symbol=body.underlying)
+    enforce_copilot_quota(
+        request, user, settings, db=db, agent_role="us_options_draft", symbol=body.underlying
+    )
     uid = user.user_id if user else ""
     return await run_us_copilot_strategy_draft(
         db,

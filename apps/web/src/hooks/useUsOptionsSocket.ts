@@ -1,5 +1,9 @@
 "use client";
 
+import { initialMarketFrame, marketWindow } from "./marketWindow";
+import { useQueryClient } from "@tanstack/react-query";
+import { allowsInterruption,localTime } from "@/components/alerts/memberAlerts";
+import { signalAlert } from "@/components/alerts/channels";
 import { useEffect, useRef } from "react";
 import type { ApiUsFlowEventItem, ApiUsQuoteBundleResponse } from "@pgc-ai/api-contract";
 import { resolveUsWsUrl } from "@/lib/usApi";
@@ -19,6 +23,7 @@ import {
 
 /** Real-time US options & quotes stream hook, strictly gated on US market mode. */
 export function useUsOptionsSocket(enabled: boolean) {
+  const cache=useQueryClient();
   const streamMode = useRealtimeTickStore((s) => s.streamMode);
   const accessToken = useAuthStore((s) => s.accessToken);
   const authUserId = useAuthStore((s) => s.authUser?.user_id ?? null);
@@ -80,10 +85,10 @@ export function useUsOptionsSocket(enabled: boolean) {
     };
 
     const connect = () => {
+      let awaitingViewer = true;
       if (!alive || localForceLoggedOut || forceLoggedOutRef.current) return;
       try {
-        void authUserId;
-        ws = new WebSocket(resolveUsWsUrl(accessToken));
+        ws = new WebSocket(resolveUsWsUrl());
       } catch {
         setUsWsStatus(false);
         return;
@@ -104,7 +109,17 @@ export function useUsOptionsSocket(enabled: boolean) {
       };
 
       ws.onmessage = (evt) => {
-        if (!alive) return;
+        if (!alive || (useAuthStore.getState().authUser?.user_id ?? null)!==authUserId) return;
+        if (awaitingViewer) {
+          const state=initialMarketFrame(evt.data,authUserId);
+          if (state==="mismatch") {
+            closeForUnload();
+            setUsWsStatus(false);
+            pushToast({title:"已暂停行情推送",description:"请刷新页面，核对当前登录的账户。",tone:"warn"});
+            return;
+          }
+          awaitingViewer=false;
+        }
         try {
           const msg = JSON.parse(String(evt.data)) as Record<string, unknown>;
           const msgType = String(msg.type || "");
@@ -124,32 +139,32 @@ export function useUsOptionsSocket(enabled: boolean) {
           } else if (msgType === "us_flow" && msg.payload && typeof msg.payload === "object") {
             pushUsFlowEvent(msg.payload as ApiUsFlowEventItem);
           } else if (msgType === "rule_triggered" && msg.payload && typeof msg.payload === "object") {
-            const p = msg.payload as Record<string, unknown>;
-            const ruleId = String(p.rule_id || "");
-            const symbol = String(p.symbol || "");
-            const message = String(p.message || "期权盯盘规则已触发");
-            const now = Date.now();
-            pushUsRuleAlert({
-              id: `us-ra-${now}-${ruleId}`,
-              rule_id: ruleId,
-              symbol,
-              underlying_symbol: p.underlying_symbol ? String(p.underlying_symbol) : undefined,
-              name: String(p.name || symbol),
-              rule_type: String(p.rule_type || ""),
-              threshold: Number(p.threshold || 0),
-              price: typeof p.price === "number" ? p.price : null,
-              iv: typeof p.iv === "number" ? p.iv : null,
-              message,
-              triggered_at: String(p.triggered_at || new Date().toLocaleTimeString("zh-CN", { hour12: false })),
-            });
-            const key = `${ruleId}-${symbol}`;
-            if (!lastToastRef.current[key] || now - lastToastRef.current[key] > 45000) {
-              lastToastRef.current[key] = now;
-              pushToast({
-                title: `美股盯盘触发 · ${symbol}`,
-                description: message,
-                tone: "warn",
+            const p=msg.payload as Record<string,unknown>;
+            const store=useTerminalStore.getState();
+            const hidden=store.privacyMode||store.hideSymbols||store.hideResearch;
+            if(!authUserId||useAuthStore.getState().authUser?.user_id!==authUserId||hidden||store.marketMode!=="US"||p.market!=="US")return;
+            void cache.invalidateQueries({queryKey:["member-inbox",authUserId,"US"]});
+            void cache.invalidateQueries({queryKey:["us-night",authUserId]});
+            const eventId=String(p.event_id??"");
+            const now=Date.now();
+            const time=Date.parse(String(p.triggered_at??""));
+            if(!eventId||!Number.isFinite(time)||now-time>90_000||now<time-30_000)return;
+            const frame={market:"US",priority:Number(p.priority),interrupt:p.interrupt===true,is_delayed:p.is_delayed!==false};
+            if(!allowsInterruption(frame,hidden,store.marketMode))return;
+            const ruleId=String(p.rule_id??"");
+            const symbol=String(p.symbol??"");
+            const message=String(p.message??"请核对个人提醒");
+            if(!lastToastRef.current[ruleId]||now-lastToastRef.current[ruleId]>45000){
+              lastToastRef.current[ruleId]=now;
+              pushUsRuleAlert({
+                id:eventId,rule_id:ruleId,symbol,
+                underlying_symbol:p.underlying_symbol?String(p.underlying_symbol):undefined,
+                name:String(p.name||symbol),rule_type:String(p.rule_type||""),threshold:Number(p.threshold||0),
+                price:typeof p.price==="number"?p.price:null,iv:typeof p.iv==="number"?p.iv:null,
+                message,triggered_at:localTime(String(p.triggered_at)),
               });
+              signalAlert({event_id:eventId,sound:p.sound===true,desktop:p.desktop===true});
+              pushToast({title:"美股盯盘提醒 · "+symbol,description:message,tone:"warn"});
             }
           } else if (msgType === "force_logout") {
             const reason =
@@ -198,14 +213,18 @@ export function useUsOptionsSocket(enabled: boolean) {
       }
     };
 
-    window.addEventListener("pagehide", closeForUnload);
+    const dispose = marketWindow(closeForUnload,()=>{
+      if ((useAuthStore.getState().authUser?.user_id ?? null)!==authUserId) return;
+      alive=true;
+      connect();
+    });
     connect();
     return () => {
-      window.removeEventListener("pagehide", closeForUnload);
-      closeForUnload();
+      dispose();
       setUsWsStatus(false);
     };
   }, [
+    cache,
     enabled,
     streamMode,
     accessToken,

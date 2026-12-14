@@ -17,16 +17,16 @@ const POOL_TABS: UnderlineTabItem<SafetySpacePoolKey>[] = [
   { key: "limit_20", label: "20%双创池", tone: "up" },
   { key: "limit_30", label: "30%北交所", tone: "up" },
   { key: "ladder_2plus", label: "连板高标池", tone: "up" },
-  { key: "hot_10d", label: "近10日牛股池", tone: "up" },
-  { key: "watchlist", label: "我的自选/作战池", tone: "up" },
+  { key: "hot_10d", label: "十日或三十日强势", tone: "up" },
+  { key: "watchlist", label: "我的观察", tone: "up" },
 ];
 
 const SORT_OPTIONS: Array<{ key: SafetySpaceSortKey; label: string }> = [
-  { key: "cum_10d", label: "按 T+10 累计可涨" },
-  { key: "t1_pct", label: "按明日安全空间" },
+  { key: "cum_10d", label: "按 T+10 模拟涨幅" },
+  { key: "t1_pct", label: "按次日模拟涨幅" },
   { key: "consec_limit", label: "按可连续涨停天数" },
   { key: "boards", label: "按当前连板数" },
-  { key: "danger_first", label: "高危逼近红线优先" },
+  { key: "danger_first", label: "高危接近阈值优先" },
 ];
 
 const INDEX_ASSUMPTIONS: Array<{ val: number; label: string }> = [
@@ -94,7 +94,7 @@ export function SafetySpaceToolbar({
   return (
     <div className="panel-card space-y-2.5 p-3">
       <UnderlineTabs
-        ariaLabel="安全空间股票池"
+        ariaLabel="异动推演股票池"
         items={POOL_TABS}
         activeKey={pool}
         onChange={onPoolChange}
@@ -104,11 +104,11 @@ export function SafetySpaceToolbar({
             <div className="flex items-center gap-2 text-ink2">
               <span className="flex items-center gap-1">
                 <i className="inline-block h-3 w-4 rounded-sm border border-amber-500/80 bg-amber-400/90" />
-                可涨停
+                模拟涨停
               </span>
               <span className="flex items-center gap-1">
                 <i className="inline-block h-3 w-4 rounded-sm border border-gold/40 bg-gold/15" />
-                可涨
+                有余量
               </span>
               <span className="flex items-center gap-1">
                 <i className="inline-block h-3 w-4 rounded-sm border border-optic/25 bg-optic/10" />
@@ -140,16 +140,16 @@ export function SafetySpaceToolbar({
               onChange={(e) => onModeChange(e.target.value as SafetySpaceMode)}
               className="rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"
             >
-              <option value="EXACT">精确扣指数</option>
-              <option value="SIMPLE">简化纯涨幅</option>
+              <option value="EXACT">参考指数偏离</option>
+              <option value="SIMPLE">纯涨幅</option>
             </select>
           </label>
 
           {mode === "EXACT" && (
             <label className="flex items-center gap-1.5 text-ink2">
-              <span>大盘假设</span>
+              <span>每日指数假设</span>
               <select
-                aria-label="未来大盘假设"
+                aria-label="未来每日指数假设"
                 value={String(assumedIdx)}
                 onChange={(e) => onAssumedIdxChange(Number(e.target.value))}
                 className="font-mono-num rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"
@@ -172,8 +172,8 @@ export function SafetySpaceToolbar({
               className="rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"
             >
               <option value="all">全部标的</option>
-              <option value="t1_limit_up">明日可涨停</option>
-              <option value="near_redline">逼近红线</option>
+              <option value="t1_limit_up">次日模拟涨停</option>
+              <option value="near_redline">接近阈值</option>
             </select>
           </label>
 
@@ -235,21 +235,21 @@ export function SafetySpaceToolbar({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-subtle/70 px-2.5 py-1.5 text-[11px]">
         <div className="flex flex-wrap items-center gap-3 text-ink2">
           <span>
-            基准交易日：<b className="font-mono-num text-ink1">{data?.trade_date || tradeDate}</b>
+            基准交易日：<b className="font-mono-num text-ink1">{data?.trade_date || tradeDate || "—"}</b>
           </span>
           <span>
-            池内标的：<b className="font-mono-num text-ink1">{data?.summary.total_count ?? 0}</b> 只
+            池内标的：<b className="font-mono-num text-ink1">{data?.summary.total_count ?? "—"}</b> 只
           </span>
           <span>
-            明日可涨停：<b className="font-mono-num text-gold">{data?.summary.t1_limit_up_count ?? 0}</b> 只
+            次日模拟涨停：<b className="font-mono-num text-gold">{data?.summary.t1_limit_up_count ?? "—"}</b> 只
           </span>
           <span>
-            逼近红线：<b className="font-mono-num text-purpleWarn">{data?.summary.near_redline_count ?? 0}</b> 只
+            接近阈值：<b className="font-mono-num text-purpleWarn">{data?.summary.near_redline_count ?? "—"}</b> 只
           </span>
           <span>
-            平均十日空间：
+            平均模拟涨幅：
             <b className="font-mono-num text-up">
-              {fmtSigned(data?.summary.avg_cum_10d_pct ?? 0)}
+              {data?.summary.avg_cum_10d_pct == null ? "—" : fmtSigned(data.summary.avg_cum_10d_pct)}
             </b>
           </span>
         </div>
@@ -261,7 +261,7 @@ export function SafetySpaceToolbar({
               <span className="text-optic">
                 {hoveredCell.cell.label} ({hoveredCell.cell.mmdd})
               </span>
-              <span>安全上限 ¥{hoveredCell.cell.safe_cap_price.toFixed(2)}</span>
+              <span>模拟上限 ¥{hoveredCell.cell.safe_cap_price.toFixed(2)}</span>
               <span className="text-purpleWarn">
                 触线 ¥{hoveredCell.cell.trigger_price.toFixed(2)} ({fmtSigned(hoveredCell.cell.trigger_pct)})
               </span>
@@ -273,7 +273,7 @@ export function SafetySpaceToolbar({
               )}
             </span>
           ) : (
-            <span>悬停任意格子查看安全上限价与释放原因 · 点击行展开控异动沙盘</span>
+            <span>悬停任意格子查看模拟上限价与释放原因 · 点击行展开沙盘</span>
           )}
         </div>
       </div>

@@ -3,56 +3,69 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity,
-  Bot,
-  Crown,
-  FileText,
-  LayoutDashboard,
-  Megaphone,
-  ServerCog,
-  ShieldCheck,
-  Users,
+  ArrowLeft, Bot, ChartNoAxesCombined, Crown, DatabaseZap, Gauge, Megaphone, Moon,
+  Palette, Settings2, Sun, Users, X, type LucideIcon,
 } from "lucide-react";
+import { PgcBrandMark } from "@/components/shared/PgcBrandMark";
+import { useTerminalStore } from "@/stores/useTerminalStore";
+import css from "./admin.module.css";
 
-export interface AdminNavItem {
-  href: string;
-  label: string;
+interface Section { href: string; label: string }
+export interface AdminNavItem extends Section {
   subtitle: string;
-  iconKey: "overview" | "users" | "membership" | "logs" | "ai" | "announcements" | "ops";
+  icon: LucideIcon;
+  pages?: Section[];
 }
 
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
-  { href: "/admin", label: "运营总览", subtitle: "活跃与健康态", iconKey: "overview" },
-  { href: "/admin/users", label: "用户与会话", subtitle: "管控与设备踢出", iconKey: "users" },
-  { href: "/admin/membership", label: "会员与卡密", subtitle: "套餐/兑换码/台账", iconKey: "membership" },
-  { href: "/admin/logs", label: "操作与审计", subtitle: "变更对比与导出", iconKey: "logs" },
-  { href: "/admin/ai-usage", label: "智能用量", subtitle: "调用统计与限流", iconKey: "ai" },
-  { href: "/admin/announcements", label: "系统公告", subtitle: "横幅与站内通知", iconKey: "announcements" },
-  { href: "/admin/ops", label: "平台与运维", subtitle: "同步/模型/准入/策略", iconKey: "ops" },
+  { href: "/admin", label: "运营总览", subtitle: "研究流程与留存", icon: Gauge, pages: [
+    {href:"/admin",label:"研究周报"},
+    {href:"/admin/activity",label:"账号与活跃"},
+  ] },
+  { href: "/admin/users", label: "用户管理", subtitle: "账号、权限与设备", icon: Users },
+  { href: "/admin/membership", label: "商业管理", subtitle: "会员、兑换与台账", icon: Crown },
+  { href: "/admin/ai-usage", label: "AI 管理", subtitle: "研究质量与用量", icon: Bot, pages: [
+    {href:"/admin/ai-usage",label:"用量与预算"},
+    {href:"/admin/ai-usage/queue",label:"任务积压"},
+    {href:"/admin/ai-usage/quality",label:"质量评测"},
+    {href:"/admin/ai-usage/models",label:"模型服务"},
+  ] },
+  { href: "/admin/data", label: "数据管理", subtitle: "质量检查与采集", icon: DatabaseZap, pages:[
+    {href:"/admin/data",label:"质量检查"},
+    {href:"/admin/data/sync",label:"行情同步"},
+    {href:"/admin/data/universe",label:"美股标的池"},
+  ] },
+  { href: "/admin/strategy", label: "策略管理", subtitle: "验证、审批与版本", icon: ChartNoAxesCombined },
+  { href: "/admin/announcements", label: "内容管理", subtitle: "公告与站内通知", icon: Megaphone },
+  { href: "/admin/ops", label: "系统管理", subtitle: "准入与操作记录", icon: Settings2, pages:[
+    {href:"/admin/ops",label:"注册与访问"},
+    {href:"/admin/logs",label:"操作与审计"},
+  ] },
 ];
 
-function NavIcon({ iconKey, className }: { iconKey: AdminNavItem["iconKey"]; className?: string }) {
-  switch (iconKey) {
-    case "overview":
-      return <LayoutDashboard className={className} />;
-    case "users":
-      return <Users className={className} />;
-    case "membership":
-      return <Crown className={className} />;
-    case "logs":
-      return <FileText className={className} />;
-    case "ai":
-      return <Bot className={className} />;
-    case "announcements":
-      return <Megaphone className={className} />;
-    case "ops":
-      return <ServerCog className={className} />;
-  }
+export function isAdminNavActive(pathname: string, href: string): boolean {
+  if (href === "/admin") return pathname === "/admin" || pathname === "/admin/activity";
+  if (href === "/admin/ops" && pathname === "/admin/logs") return true;
+  return pathname === href || pathname.startsWith(href+"/");
 }
 
-export function isAdminNavActive(pathname: string, href: string): boolean {
-  if (href === "/admin") return pathname === "/admin";
-  return pathname === href || pathname.startsWith(`${href}/`);
+export function SectionLinks({onMenu}:{onMenu:()=>void}) {
+  const path=usePathname();
+  const section=ADMIN_NAV_ITEMS.find(x=>isAdminNavActive(path,x.href));
+  return <>
+    <h1 className="sr-only">{section?.label ?? "管理后台"}</h1>
+    <div className={css.bar+" "+(!section?.pages?css.solo:"")}>
+      <button type="button" aria-label="打开管理导航" onClick={onMenu} className={css.mobile}>
+        <PgcBrandMark size={25}/>
+        <span>{section?.pages ? "菜单" : section?.label}</span>
+      </button>
+      {section?.pages && <nav aria-label={section.label} className={css.pages}>
+        {section.pages.map(p=><Link aria-current={p.href===path?"page":undefined} key={p.href} href={p.href}>
+          {p.label}
+        </Link>)}
+      </nav>}
+    </div>
+  </>;
 }
 
 interface AdminSidebarProps {
@@ -64,77 +77,38 @@ interface AdminSidebarProps {
 }
 
 export function AdminSidebar({
-  currentPath,
-  adminDisplayName,
-  adminUsername,
-  mobileOpen = false,
-  onNavigate,
+  currentPath, adminDisplayName, adminUsername, mobileOpen = false, onNavigate,
 }: AdminSidebarProps) {
   const hookPath = usePathname();
   const pathname = currentPath ?? hookPath ?? "/admin";
-
+  const optic = useTerminalStore(s=>s.opticTheme);
+  const color = useTerminalStore(s=>s.colorScheme);
+  const toggleOptic = useTerminalStore(s=>s.toggleOpticTheme);
+  const toggleColor = useTerminalStore(s=>s.toggleColorScheme);
   return (
-    <aside
-      className={`${
-        mobileOpen ? "fixed inset-y-0 left-0 z-40 flex" : "hidden lg:flex"
-      } w-60 shrink-0 flex-col border-r border-hairline bg-rail`}
-    >
-      <div className="flex h-12 items-center gap-2 border-b border-hairline px-4">
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-optic/15 text-optic">
-          <ShieldCheck className="h-4 w-4" />
-        </span>
-        <div className="min-w-0">
-          <div className="truncate text-xs font-bold tracking-tight text-ink1">PGC-AI 管理控制台</div>
-          <div className="flex items-center gap-1 text-[10px] text-ink2">
-            <Activity className="h-2.5 w-2.5 text-down" />
-            <span>平台治理与运营中枢</span>
-          </div>
-        </div>
+    <aside className={css.rail+" "+(mobileOpen?css.open:"")}>
+      <div className={css.brand}>
+        <PgcBrandMark size={32} /><span>PGC 管理后台</span>
+        {mobileOpen && <button type="button" aria-label="收起导航" onClick={onNavigate} className="desk-button ml-auto"><X size={17} /></button>}
       </div>
-
-      <nav aria-label="管理后台模块导航" className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3">
-        {ADMIN_NAV_ITEMS.map((item) => {
-          const active = isAdminNavActive(pathname, item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onNavigate}
-              className={`group flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                active
-                  ? "border-optic/50 bg-optic/12 text-ink1"
-                  : "border-transparent text-ink2 hover:border-hairline hover:bg-subtle/60 hover:text-ink1"
-              }`}
-            >
-              <span
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${
-                  active ? "bg-optic text-slate-950" : "bg-subtle text-ink2 group-hover:text-ink1"
-                }`}
-              >
-                <NavIcon iconKey={item.iconKey} className="h-3.5 w-3.5" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-semibold">{item.label}</span>
-                <span className="block truncate text-[10px] text-ink2">{item.subtitle}</span>
-              </span>
-            </Link>
-          );
-        })}
+      <nav aria-label="管理后台模块导航" className={css.links}>
+        {ADMIN_NAV_ITEMS.map(({icon: Icon, ...item})=> (
+          <Link key={item.href} href={item.href} aria-current={isAdminNavActive(pathname,item.href)?"page":undefined}
+            onClick={onNavigate}>
+            <Icon size={18} strokeWidth={1.75}/>
+            <span><b>{item.label}</b><small>{item.subtitle}</small></span>
+          </Link>
+        ))}
       </nav>
-
-      <div className="border-t border-hairline px-3 py-2.5 text-[11px]">
-        <div className="subtle-card flex items-center justify-between px-2.5 py-2">
-          <div className="min-w-0">
-            <div className="truncate font-semibold text-ink1">{adminDisplayName || "管理员"}</div>
-            <div className="font-mono-num truncate text-[10px] text-ink2">
-              {adminUsername ? `@${adminUsername}` : "系统管理员"}
-            </div>
-          </div>
-          <span className="rounded border border-gold/40 bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold">
-            管理员
-          </span>
-        </div>
+      <div className={css.actions}>
+        <div className="min-w-0 flex-1 truncate text-xs" title={adminUsername}>{adminDisplayName||adminUsername||"管理员"}</div>
+        <button className="desk-button" onClick={toggleColor} aria-label="切换涨跌配色"
+          title={"当前"+(color==="red-up"?"红涨绿跌":"绿涨红跌")+"，点击切换"}><Palette size={15}/></button>
+        <button className="desk-button" onClick={toggleOptic} aria-label="切换深浅色主题" title="切换深浅色主题">
+          {optic==="midnight"?<Sun size={15}/>:<Moon size={15}/>}
+        </button>
       </div>
+      <Link href="/" className={css.back} onClick={onNavigate}><ArrowLeft size={15}/>返回看盘终端</Link>
     </aside>
   );
 }

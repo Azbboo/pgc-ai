@@ -1,0 +1,313 @@
+"use client";
+
+import {canReference} from "@/lib/researchSource";
+
+import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { stockFromLink } from "@/lib/decisionSource";
+import { PlanButton } from "@/components/trade/PlanDialog";
+import { replayHref } from "@/components/replay/model";
+import { bookmark } from "@/components/replay/journal/journal";
+import { shanghaiDay, useResearchDraft, useResearchDrafts } from "@/stores/researchDrafts";
+import { CircleFeed } from "./CircleFeed";
+import { MyShares, ShareEditor } from "./Sharing";
+import { CheckHistory } from "./CheckHistory";
+import { challengeBackground, draftKey, filterNotes, followUp, horizons, periods, type Filter } from "./notebookModel";
+import { publishMemberChange } from "@/hooks/useMemberChanges";
+import { EventSource, labels, ThesisVersions } from "./ThesisVersions";
+import {useStudy} from "@/hooks/useStudy";
+import { setFilters } from "@/components/theme/discoveryRoute";
+import { ArchiveText, findNotes, FindArchive, noFilter } from "./ArchiveText";
+import { useSheetField } from "@/hooks/useSheetField";
+import { useNotebook } from "@/hooks/useNotebook";
+import { useQueryClient } from "@tanstack/react-query";
+import { Archive, ArrowRight, BellRing, Check, Clock3, LockKeyhole, RefreshCw, Share2 } from "lucide-react";
+import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { type ResearchHorizon, type ResearchNote, type ResearchNotebook, type ShareDraft, type ShareScope, researchNotesApi } from "@/lib/researchNotesApi";
+import { ApiError } from "@/lib/httpClient";
+
+type View = "compose" | "mine" | "tasks" | "circle";
+
+function ReturnToReplay({ note }: { note: ResearchNote }) {
+  const point = bookmark(note);
+  return point && <Link className="desk-button !text-optic" prefetch={false}
+    href={replayHref(point.symbols, point.day, point.selected, point.period)}>
+    回到当日轨迹<ArrowRight size={14}/>
+  </Link>;
+}
+
+const field = "mt-1.5 block w-full rounded-md border border-line-strong bg-rail px-3 py-2 text-[13px] text-ink1 placeholder:text-ink2/70 focus:border-optic focus:outline-none";
+const primary = "inline-flex min-h-9 items-center justify-center gap-2 rounded-md bg-[#2864d9] px-3 text-xs font-semibold text-white hover:bg-[#3574ec] disabled:opacity-50";
+
+export function Notebook({ symbol, evidence, sourceEvidence, view, onView, period, choosePeriod, common, makeCommon }: {
+  period:ResearchHorizon; choosePeriod:(p:ResearchHorizon)=>void;
+  common?:ResearchHorizon; makeCommon?:()=>void;
+  sourceEvidence?: string;
+  symbol: string;
+  evidence: string;
+  view: View;
+  onView: (view: View) => void;
+}) {
+  const token = useAuthStore(s => s.accessToken);
+  const owner = useAuthStore(s => s.authUser?.user_id);
+  const push = useTerminalStore(s => s.pushToast);
+  const gate = useGuestAuthGate();
+  const study=useStudy();
+  const client = useQueryClient();
+  const book = useNotebook();
+  const router=useRouter();
+  const params = useSearchParams();
+  const filter:Filter=horizons.find(h=>params.get("bookPeriod")===h)??"all";
+  const setFilter=(h:Filter)=>setFilters({bookPeriod:h==="all"?null:h});
+  const currentOnly=params.get("bookScope")==="this"||(
+    params.get("bookScope")!=="all"&&(view==="tasks"||view==="mine")&&stockFromLink(params)===symbol);
+  const setCurrentOnly=(only:boolean)=>setFilters({bookScope:only?"this":"all"});
+  const [saving, setSaving] = useState(false);
+  const [mine, setMine] = useState(false);
+  const hiddenIdentity = useTerminalStore(s => s.privacyMode || s.hideIdentity);
+  const [sharing, setSharing] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const act = async (run: (auth: string) => Promise<ResearchNotebook>, message: string, after?: () => void) => {
+    if (!token || !owner) { gate("登录后可以保存个人研究档案"); return; }
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const key = ["user", owner, "notebook"];
+      await client.cancelQueries({ queryKey: key });
+      const result = await run(token);
+      if (owner !== useAuthStore.getState().authUser?.user_id) return;
+      client.setQueryData(key, result);
+      void client.invalidateQueries({queryKey:["research-events",owner]});
+      void client.invalidateQueries({queryKey:["user",owner,"tracking-updates"]});
+      publishMemberChange(owner,"research");
+      after?.();
+      push({ title: message, tone: "success" });
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 409 ? "来源或分享已变化，请重新核对后重试。"
+        : err instanceof ApiError && err.status === 400 ? "无法分享，请核对成员用户名，勿填本人。"
+        : err instanceof ApiError && err.status === 422
+        ? "请检查必填内容、日期及长度。分享内容中请移除联系方式、账户和交易金额。"
+        : "暂时未能保存，输入内容已保留。请稍后重试。");
+    } finally { setSaving(false); }
+  };
+  const own = book.data?.notes ?? [];
+  const target = params.get("note");
+  const focus = (view==="tasks"||view==="mine") && params.get("tab")===view && stockFromLink(params)===symbol && target && /^[\da-f-]{36}$/i.test(target)
+    ? target : undefined;
+  const section=["archive",owner,symbol].join("/");
+  const [criteria,change]=useSheetField(section+"/search",noFilter);
+  const [count,limit]=useSheetField(section+"/count",20);
+  const reset=()=>{ change(noFilter); limit(20); };
+  const visible = filterNotes(own, view === "tasks", focus ? "all" : filter, currentOnly || focus ? symbol : null, focus);
+  const notes=focus?visible:findNotes(visible,criteria);
+  const searched=!!criteria.term||criteria.state!=="all";
+  const filtered = filter !== "all" || currentOnly || searched;
+  const openStock = (code: string, horizon: ResearchHorizon = period) => {
+    if(code===symbol) {
+      choosePeriod(horizon);
+      onView("compose");
+      return;
+    }
+    router.push("/research?"+new URLSearchParams({symbol:code,cycle:horizon}));
+  };
+  const follow = (note: ResearchNote) => {
+    const active = !note.tracking?.active;
+    void act(t => researchNotesApi.track(t, note.id, active),
+      active ? "已开始跟踪，等待收盘数据" : "已停止跟踪", () => {reset();onView("tasks");});
+  };
+  const share = (id: string, draft: ShareDraft | null, target?: ShareScope, expected?: string | null) => {
+    void act(t => researchNotesApi.share(t, id, draft, target, expected), draft ? "已分享摘要" : "已撤回摘要", () => {
+      setSharing(null);
+      void client.invalidateQueries({ queryKey: ["user",owner,"my-shares"] });
+      void client.invalidateQueries({ queryKey: ["user",owner,"summary-feed"] });
+    });
+  };
+
+  return (
+    <div className="text-xs">
+      {error && <p role="alert" className="mb-3 rounded-lg bg-gold/10 p-3 leading-5 text-gold">{error}</p>}
+      <div hidden={view !== "compose"}>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <span className="mr-auto font-medium">研究周期</span>
+          {common&&common===period?<span className="text-ink2">常用</span>:makeCommon?
+            <button className="text-optic" type="button" onClick={makeCommon}>设为常用</button>:null}
+          <div role="group" aria-label="研究周期" className="inline-flex rounded-lg bg-app p-1">
+            {horizons.map(h => <button type="button" className="desk-button" key={h}
+              disabled={saving} aria-pressed={h === period} onClick={() => choosePeriod(h)}>{periods[h]}</button>)}
+          </div>
+        </div>
+        <ResearchForm key={draftKey(symbol, period)} symbol={symbol} horizon={period}
+          keepPeriod={()=>choosePeriod(period)} sourceEvidence={sourceEvidence} evidence={evidence} busy={saving} onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const data = new FormData(form);
+          const text = (key: string) => String(data.get(key) ?? "").trim();
+          const draft = { symbol, horizon: period, title: text("title"), thesis: text("thesis"), counter: text("counter"),
+            evidence: text("evidence"), opposing:text("opposing"),references:useResearchDrafts.getState().bySymbol[draftKey(symbol,period)]?.sources?.map(s=>s.id)??[],deadline: text("deadline") || null };
+          const key=draftKey(symbol,period);
+          const saved=useResearchDrafts.getState().bySymbol[key];
+          void act(t => researchNotesApi.create(t, draft), "已存入个人档案", () => {
+            const drafts=useResearchDrafts.getState();
+            if(drafts.bySymbol[key]!==saved)return;
+            drafts.remove(key);
+            if (useTerminalStore.getState().activeSymbol !== symbol) return;
+            reset();
+            setFilter(period === "general" ? "all" : period);
+            onView("mine");
+          });
+        }} />
+      </div>
+      {view !== "compose" && (!token ? (
+        <div className="space-y-4 py-10 text-center"><LockKeyhole className="mx-auto text-optic" />
+          <p>登录后查看研究档案、跟踪任务与圈内分享</p>
+          <button className={primary} onClick={() => gate("仅成员可访问研究档案")}>登录</button>
+        </div>
+      ) : (
+        <>
+          {view === "circle" && <div role="group" aria-label="分享列表" className="mb-3 flex rounded-lg bg-app p-1">
+            <button className="desk-button flex-1" aria-pressed={!mine} onClick={() => setMine(false)}>圈内动态</button>
+            <button className="desk-button flex-1" aria-pressed={mine} onClick={() => setMine(true)}>我的分享</button>
+          </div>}
+          {view === "circle" ? hiddenIdentity ? <p className="text-ink2">隐私遮挡已开启，暂不显示成员分享记录。</p> : mine ?
+            <MyShares revoke={(id,expected) => share(id,null,undefined,expected)} busy={saving}/> :
+            <CircleFeed mine={()=>setMine(true)}/> : <>
+          <div className="mb-3 flex items-center justify-between gap-2 text-ink2">
+            <p className="leading-5">{view === "tasks"
+              ? "按收盘快照核对，优先复查到期判断。停用后保留原记录。"
+              : "仅自己可见 · 各周期独立存档"}</p>
+            <button className="desk-button" title="刷新档案" aria-label="刷新档案" onClick={() => void book.refetch()}><RefreshCw size={14} className={book.isFetching ? "animate-spin" : ""} /></button>
+          </div>
+          {focus ? <div className="mb-3 flex items-center gap-2 rounded-xl bg-optic/10 px-3 py-2">
+            <span>{view==="tasks"?"消息中的判断":"已定位到这份档案"}</span>
+            <Link className="ml-auto text-optic" href={view==="tasks"?"/research?tab=tasks":"/research?tab=mine&symbol="+symbol} replace>{view==="tasks"?"查看全部跟踪":"查看全部档案"}</Link>
+          </div> : !!own.length && <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <div role="group" aria-label="筛选研究周期" className="inline-flex rounded-lg bg-app p-1">
+              {(["all", ...horizons] as const).map(h => <button type="button" key={h}
+                className="desk-button" aria-pressed={h === filter} onClick={() => setFilter(h)}>
+                {h === "all" ? "全部" : periods[h]}
+              </button>)}
+            </div>
+            <button className="desk-button ml-auto" aria-pressed={currentOnly} onClick={() => setCurrentOnly(!currentOnly)}>
+              只看 <span className="font-mono-num">{symbol.split(".")[0]}</span>
+            </button>
+          </div>}
+          {!focus&&(own.length>1||searched)&&<FindArchive count={notes.length} value={criteria}
+            set={value=>{change(value);limit(20);}}/>}
+          {book.isError && <p role="alert" className="text-gold">档案暂时无法更新，请点击刷新重试。</p>}
+          {book.isPending && <p className="text-ink2">正在读取研究档案…</p>}
+          {!book.isError && !book.isPending && !notes.length && <div className="grid justify-items-center gap-3 py-12 text-ink2">
+            <Archive size={26} />
+            {focus ? <p>这条记录已不可用，请返回完整列表。</p> : filtered && own.length ? <>
+              <p>当前筛选下暂无记录</p>
+              <button className="desk-button !text-optic" onClick={() => {reset(); setFilters({bookScope:"all",bookPeriod:null});}}>清除筛选</button>
+            </> : <>
+            <p>{view === "tasks" ? "在个人档案里选择一项判断，开始跟踪。" : "写下第一条判断和推翻它的条件。"}</p>
+            <button className="desk-button !text-optic" onClick={() => view === "mine" ? openStock(symbol) : onView("mine")}>
+              {view === "mine" ? "写研究笔记" : "查看个人档案"}<ArrowRight size={14}/>
+            </button>
+            </>}
+          </div>}
+          {notes.slice(0,count).map(note =>
+            <article key={note.id} data-research-symbols={note.symbol} className="mb-3 space-y-2 rounded-xl bg-app/60 p-3.5">
+              <div className="flex flex-wrap items-center gap-2 text-ink2">
+                {note.current_name&&<strong className="text-ink1" title="当前股票简称">{note.current_name}</strong>}
+                <button className="font-mono-num text-optic" data-preview-symbol={note.symbol} data-stock-name={note.current_name||undefined}
+                                                             onClick={() => openStock(note.symbol, note.horizon ?? "general")}>{note.symbol.split(".")[0]} ↗</button>
+                <span className="rounded-md bg-subtle px-2 py-1">{periods[note.horizon ?? "general"]}</span>
+                <span className="text-optic">{labels[note.state??"new"]}</span>
+                <time className="font-mono-num">{shanghaiDay(note.updated_at??note.created_at)}</time>
+                <span>第 {note.revision??1} 版</span>
+                {note.shared && <span className="ml-auto text-optic">摘要已分享</span>}
+              </div>
+              <h3 className="break-words text-[15px] font-semibold">{note.title}</h3>
+              <ArchiveText key={note.revision} note={note}/>
+              {note.deadline && <p className="flex items-center gap-1.5 text-ink2"><Clock3 size={13}/>复核日期 <time>{note.deadline}</time></p>}
+              <CheckHistory note={note}/>
+              <div className="flex flex-wrap gap-1">
+                <ThesisVersions note={note}/>
+                <button className="desk-button" onClick={()=>study({symbols:[note.symbol],focus:note.symbol,source:"个人档案 · 第 "+(note.revision??1)+" 版",
+                  question:"核对这条判断的证据、反证与失效条件。",...challengeBackground(note),
+                  challenge:true,period:periods[note.horizon??"general"]})}>挑战判断</button>
+                <ReturnToReplay note={note}/>
+                <PlanButton note={note}>制定预案</PlanButton>
+                <button className="desk-button" disabled={saving} onClick={() => follow(note)}><BellRing size={14}/>{note.tracking?.active ? "停止跟踪" : note.tracking ? "恢复跟踪" : "开始跟踪"}</button>
+                <button className="desk-button" onClick={() => useTerminalStore.getState().openFullWatch(note.symbol,
+                  { rightTab: "copilot", question: followUp(note) })}>向副驾驶追问</button>
+                <button className="desk-button" disabled={saving || hiddenIdentity} title={hiddenIdentity?"请先关闭身份遮挡":undefined} onClick={() => note.shared ? share(note.id, null, undefined, note.share_id) : setSharing(note.id)}>
+                  <Share2 size={14}/>{note.shared ? "撤回分享" : "分享摘要"}
+                </button>
+              </div>
+              {note.shared && !hiddenIdentity && <details className="text-ink2"><summary className="cursor-pointer">查看已分享内容</summary>
+                <p className="mt-1 break-words">{note.share_members?.length ? "指定成员 · " + note.share_members.join("、") : "所有圈内成员"}</p>
+                <p className="mt-2 break-words leading-5">{note.shared.title} · {note.shared.summary}</p></details>}
+              {!hiddenIdentity && sharing === note.id && !note.shared && <ShareEditor key={owner} busy={saving}
+                cancel={() => {setSharing(null); setError("");}}
+                save={(draft,target) => share(note.id,draft,target)}/>}
+            </article>)}
+          {notes.length>count&&<button className="desk-button w-full" onClick={()=>limit(count+20)}>再看 {Math.min(20,notes.length-count)} 份档案</button>}
+          </>}
+        </>
+      ))}
+    </div>
+  );
+}
+
+function ResearchForm({ symbol, horizon, keepPeriod, evidence, sourceEvidence, busy, onSubmit }: {
+  keepPeriod:()=>void;
+  horizon: ResearchHorizon; sourceEvidence?: string;
+  symbol: string; evidence: string; busy: boolean; onSubmit: (e: FormEvent<HTMLFormElement>) => void;
+}) {
+  const answer = useTerminalStore(s => s.agentMessages.findLast(m =>
+    m.symbol === symbol && m.role === "assistant" && m.content && canReference(m)));
+  const key = draftKey(symbol, horizon);
+  const draft = useResearchDraft(key);
+  const update = useResearchDrafts(s => s.update);
+
+  const [limitMessage, setLimitMessage] = useState("");
+  const setSource = (evidence: string) => {
+    setLimitMessage("");
+    update(key, { evidence });
+  };
+  const append = (source: string) => {
+    const text = [draft.evidence, source].filter(Boolean).join("\n");
+    if (text.length > 2000) {
+      setLimitMessage("本次引用会超过 2000 字，请精简已有内容或手动摘录。");
+      return;
+    }
+    setSource(text);
+  };
+  return <form onFocusCapture={keepPeriod} onSubmit={onSubmit}>
+    <fieldset disabled={busy} className="min-w-0 space-y-3.5">
+    {sourceEvidence && <div className="rounded-lg bg-subtle p-3 text-ink2">
+      <p className="break-words leading-5">{sourceEvidence}</p>
+      <button className="mt-1 text-optic disabled:text-ink2" type="button"
+        disabled={draft.evidence.includes(sourceEvidence)}
+        onClick={() => append(sourceEvidence)}>
+        {draft.evidence.includes(sourceEvidence) ? "已引用来源" : "引用带入线索"}
+      </button>
+    </div>}
+    <label className="block font-medium">研究标题<input name="title" value={draft.title} onChange={e => update(key, { title: e.target.value })} className={field} required maxLength={80} placeholder="例如，放量突破能否延续" /></label>
+    <label className="block font-medium">我的判断<textarea name="thesis" value={draft.thesis} onChange={e => update(key, { thesis: e.target.value })} rows={3} className={field} required maxLength={2000} placeholder="写下逻辑、预期和待验证的问题" /></label>
+    <label className="block font-medium">已知反证<textarea name="opposing" value={draft.opposing??""} onChange={e=>update(key,{opposing:e.target.value})} rows={2} maxLength={2000} className={field} placeholder="与判断矛盾的事实或数据"/></label>
+    <label className="block font-medium">什么情况会推翻判断<textarea name="counter" value={draft.counter} onChange={e => update(key, { counter: e.target.value })} rows={2} maxLength={2000} className={field} placeholder="可观察的反例或失效条件" /></label>
+    <div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="mr-auto font-medium" htmlFor="research-evidence">研究依据</label>
+        <button type="button" className="text-optic disabled:text-ink2" disabled={!evidence} onClick={() => append(evidence)}>引用行情</button>
+        {answer && <button type="button" className="text-optic" onClick={() => append("副驾驶观点 · " + answer.ts + "（待核验）\n" + answer.content)}>引用最近回答</button>}
+      </div>
+      {limitMessage && <p role="status" className="mt-1 text-gold">{limitMessage}</p>}
+      <textarea id="research-evidence" className={field} value={draft.evidence} onChange={e => setSource(e.target.value)} name="evidence" maxLength={2000} rows={3} placeholder="记录来源、交易日和口径" />
+    </div>
+    {draft.sources?.map(s=><EventSource key={s.id} item={s} onRemove={()=>update(key,{sources:draft.sources?.filter(v=>v.id!==s.id)})}/>)}
+    <label className="block font-medium">复核日期（可选）<input name="deadline" value={draft.deadline} onChange={e => update(key, { deadline: e.target.value })} type="date" className={field + " font-mono-num"}/></label>
+    <div className="flex items-center justify-between gap-2">
+      <span className="flex items-center gap-1 text-ink2" title="切换股票时保留草稿，刷新或退出后清除"><LockKeyhole size={13}/>仅自己可见</span>
+      <button type="submit" className={primary} disabled={busy}><Check size={14}/>{busy ? "保存中…" : "保存研究档案"}</button>
+    </div>
+    </fieldset>
+  </form>;
+}

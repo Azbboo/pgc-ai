@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+from datetime import date
 from typing import Any
 
 from worker.config import WorkerSettings, ensure_quant_api_importable
@@ -115,6 +116,8 @@ def _extract_atm_iv(chain: UsOptionChainSnapshot) -> float | None:
     ]
     if not valid:
         return None
+    if spot <= 0:
+        return None
     if spot > 0:
         valid.sort(key=lambda c: abs(safe_float(c.strike, 0.0) - spot))
     top_k = valid[:4]
@@ -127,7 +130,7 @@ def _compute_iv_rank_and_percentile(
     underlying: str,
     trade_date: str,
     atm_iv: float,
-) -> tuple[float, float]:
+) -> tuple[float | None, float | None]:
     """Compute 252-day IV Rank and IV Percentile using prior history + today's observation."""
     try:
         rows = target_db.fetchall_dicts(
@@ -146,11 +149,11 @@ def _compute_iv_rank_and_percentile(
     hist_ivs = [v for v in hist_ivs if v > 0]
     series = [*hist_ivs, atm_iv]
     if len(series) < 2:
-        return 50.0, 50.0
+        return None, None
     iv_low = min(series)
     iv_high = max(series)
     if iv_high <= iv_low:
-        return 50.0, 50.0
+        return None, None
     ivr = 100.0 * safe_div(atm_iv - iv_low, iv_high - iv_low, 0.5)
     below_cnt = sum(1 for v in series if v <= atm_iv)
     ivp = 100.0 * safe_div(below_cnt, len(series), 0.5)
@@ -169,7 +172,6 @@ def archive_us_eod_snapshot(
     """Persist real daily OHLC, option chains, 252d IV history & GEX history to US DuckDB + Parquet."""
     daily_rows: list[tuple[Any, ...]] = []
     hv_by_symbol: dict[str, float | None] = {}
-    quote_by_symbol = {q.symbol.upper(): q for q in quotes if q.price > 0}
 
     for q in quotes:
         if q.price <= 0:
@@ -185,47 +187,52 @@ def archive_us_eod_snapshot(
                         if str(b.timestamp)[:10] == trade_date:
                             matched_bar = b
                             break
-                    if matched_bar is None and bars[-1].close > 0:
-                        matched_bar = bars[-1]
             except Exception as exc:
-                logger.debug("US EOD daily bars fallback to quote for %s: %s", sym, type(exc).__name__)
+                logger.debug("Daily candles unavailable for %s (%s)", sym, type(exc).__name__)
 
-        if matched_bar is not None and matched_bar.open > 0 and matched_bar.high > 0 and matched_bar.low > 0:
-            open_px = matched_bar.open
-            high_px = max(matched_bar.high, q.price)
-            low_px = min(matched_bar.low, q.price)
-            close_px = matched_bar.close if matched_bar.close > 0 else q.price
-            vol = matched_bar.volume if matched_bar.volume > 0 else q.volume
-            vwap_px = matched_bar.vwap if matched_bar.vwap > 0 else close_px
+        old = bool(
+            q.historical
+            or q.source_mode == "historical"
+            or (q.timestamp_et and q.timestamp_et[:10] != trade_date)
+        )
+        if (
+            matched_bar is not None
+            and all(
+                math.isfinite(v) and v > 0
+                for v in (matched_bar.open, matched_bar.high, matched_bar.low, matched_bar.close)
+            )
+            and matched_bar.low
+            <= min(matched_bar.open, matched_bar.close)
+            <= max(matched_bar.open, matched_bar.close)
+            <= matched_bar.high
+        ):
+            open_px, high_px, low_px, close_px = (
+                matched_bar.open,
+                matched_bar.high,
+                matched_bar.low,
+                matched_bar.close,
+            )
+            vol = matched_bar.volume
+            vwap_px = matched_bar.vwap if matched_bar.vwap and matched_bar.vwap > 0 else None
             tx_cnt = matched_bar.transactions
-        else:
-            open_px = q.prev_close if q.prev_close > 0 else q.price
-            high_px = max(q.price, open_px)
-            low_px = min(q.price, open_px)
+        elif not old:
+            open_px = high_px = low_px = vwap_px = tx_cnt = None
             close_px = q.price
             vol = q.volume
-            vwap_px = q.price
-            tx_cnt = 0
-
+        else:
+            continue
+        prev = q.prev_close if not old and q.prev_close > 0 else None
+        change = round((close_px / prev - 1) * 100, 4) if prev else None
         daily_rows.append(
-            (
-                trade_date,
-                q.symbol,
-                open_px,
-                high_px,
-                low_px,
-                close_px,
-                q.prev_close,
-                q.pct_chg,
-                vol,
-                vwap_px,
-                tx_cnt,
-            )
+            (trade_date, q.symbol, open_px, high_px, low_px, close_px, prev, change, vol, vwap_px, tx_cnt)
         )
 
     chain_rows: list[tuple[Any, ...]] = []
     primary_chain_by_ul: dict[str, UsOptionChainSnapshot] = {}
     for ch in chains:
+        day = ch.trade_date or ch.as_of[:10]
+        if day and day != trade_date:
+            continue
         ul = ch.underlying.upper()
         if ul not in primary_chain_by_ul:
             primary_chain_by_ul[ul] = ch
@@ -240,10 +247,10 @@ def archive_us_eod_snapshot(
                     c.strike,
                     c.bid,
                     c.ask,
-                    c.mid,
+                    round((c.bid + c.ask) / 2, 4) if c.ask >= c.bid > 0 else None,
                     c.last,
-                    c.volume,
-                    c.open_interest,
+                    c.volume if "volume" not in c.missing_fields else None,
+                    c.open_interest if "open_interest" not in c.missing_fields else None,
                     c.implied_volatility,
                     c.delta,
                     c.gamma,
@@ -275,15 +282,30 @@ def archive_us_eod_snapshot(
         iv_rows: list[tuple[Any, ...]] = []
         gex_rows: list[tuple[Any, ...]] = []
         for ul, ch in primary_chain_by_ul.items():
-            spot = ch.spot_price if ch.spot_price > 0 else safe_float(getattr(quote_by_symbol.get(ul), "price", 0.0))
+            spot = ch.spot_price
             atm_iv = _extract_atm_iv(ch)
             if atm_iv is not None:
                 ivr, ivp = _compute_iv_rank_and_percentile(target_db, ul, trade_date, atm_iv)
                 iv_rows.append((trade_date, ul, atm_iv, ivr, ivp, hv_by_symbol.get(ul), spot))
 
             contracts = [*ch.calls, *ch.puts]
-            if spot > 0 and contracts:
-                struct = compute_gex_structure(spot, contracts, expiration_filter=ch.expiration)
+            if (
+                spot > 0
+                and contracts
+                and all("open_interest" not in c.missing_fields for c in contracts)
+                and all(
+                    not c.open_interest
+                    or (c.gamma is not None and c.gamma > 0)
+                    or (c.implied_volatility and c.implied_volatility > 0 and c.expiration > trade_date)
+                    for c in contracts
+                )
+            ):
+                struct = compute_gex_structure(
+                    spot,
+                    contracts,
+                    expiration_filter=ch.expiration,
+                    as_of_date=date.fromisoformat(trade_date),
+                )
                 call_oi = sum(max(0, int(c.open_interest or 0)) for c in ch.calls)
                 put_oi = sum(max(0, int(p.open_interest or 0)) for p in ch.puts)
                 gex_rows.append(

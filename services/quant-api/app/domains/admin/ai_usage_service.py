@@ -10,6 +10,7 @@ from typing import Any
 
 from app.domains.audit.redaction import redact_sensitive
 from app.domains.membership.entitlement import _parse_dt
+from app.domains.membership.schedule import active_term
 from app.storage.duckdb_client import DuckDBClient
 
 logger = logging.getLogger("pgc_ai.ai_usage")
@@ -138,11 +139,12 @@ def _resolve_user_plans(db: DuckDBClient, user_ids: list[str], now: datetime) ->
 
     placeholders = ", ".join("?" for _ in user_ids)
     mem_rows = db.fetchall_dicts(
-        f"SELECT user_id, plan_code, status, expires_at FROM user_memberships WHERE user_id IN ({placeholders})",
+        f"SELECT user_id, plan_code, status, expires_at, resume_json FROM user_memberships WHERE user_id IN ({placeholders})",
         user_ids,
     )
     out = {uid: "free" for uid in user_ids}
-    for m in mem_rows:
+    for original in mem_rows:
+        m = active_term(original, now)
         uid = str(m.get("user_id") or "")
         if not uid:
             continue

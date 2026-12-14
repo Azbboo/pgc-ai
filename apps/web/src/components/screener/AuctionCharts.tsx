@@ -75,7 +75,7 @@ export function AuctionIntradayTickChart({ ticks }: { ticks: AuctionTickPoint[] 
     const pal = getThemeColors(opticTheme, colorScheme);
     const labels = ticks.map((t) => t.time.slice(0, 8));
     const splitIdx = ticks.findIndex((t) => t.time >= "09:20:00");
-    const umData = ticks.map((t) => (t.um_side === "s" ? -Math.abs(t.unmatched_vol) : Math.abs(t.unmatched_vol)));
+    const umData = ticks.map((t) => (t.um_side === "s" ? -Math.abs(t.unmatched_vol) : t.um_side==="b" ? Math.abs(t.unmatched_vol) : null));
     const umColors = ticks.map((t) => (t.um_side === "s" ? pal.downRgba(0.65) : pal.upRgba(0.65)));
 
     const chart = new Chart(el, {

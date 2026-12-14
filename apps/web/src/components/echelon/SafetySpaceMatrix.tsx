@@ -40,9 +40,9 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
+  const day = useTerminalStore(s => s.dayIdx < s.rollingDays.length-1 ? tradeDate : undefined);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
-  const pushToast = useTerminalStore((s) => s.pushToast);
   const focusSymbol = useTerminalStore((s) => s.safetySpaceFocusSymbol);
   const setFocusSymbol = useTerminalStore((s) => s.setSafetySpaceFocusSymbol);
   const redirectToLogin = useAuthRedirect();
@@ -55,6 +55,8 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
   const [pinnedSymbols, setPinnedSymbols] = useState<string[]>([]);
 
   const [data, setData] = useState<SafetySpaceMatrixResponse | null>(null);
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [expandedSymbol, setExpandedSymbol] = useState<string | null>(null);
   const [hoveredCell, setHoveredCell] = useState<{
@@ -74,6 +76,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
 
   useEffect(() => {
     const q = searchQ.trim();
+    setSearchHits([]);
     if (!q) {
       setSearchHits([]);
       return;
@@ -93,6 +96,9 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
 
   const loadMatrix = useCallback(() => {
     let active = true;
+    setData(null);
+    setHoveredCell(null);
+    setError(false);
     setLoading(true);
     api
       .echelonSafetySpace(
@@ -112,7 +118,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
         if (active) setData(res);
       })
       .catch(() => {
-        if (active) pushToast({ title: "安全空间矩阵加载失败", tone: "warn" });
+        if (active) setError(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -120,11 +126,11 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
     return () => {
       active = false;
     };
-  }, [tradeDate, pool, mode, assumedIdx, sortBy, filterMode, pinnedSymbols, accessToken, pushToast]);
+  }, [tradeDate, pool, mode, assumedIdx, sortBy, filterMode, pinnedSymbols, accessToken]);
 
   useEffect(() => {
     return loadMatrix();
-  }, [loadMatrix]);
+  }, [loadMatrix, retry]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const queueItems = useMemo(
@@ -172,24 +178,45 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
         onExportPoster={() => data && exportSafetySpacePoster(data, opticTheme, colorScheme)}
       />
 
+      {data && !data.requires_login && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-xs text-ink2" role="status">
+          <span>按设定阈值模拟价格路径，仅供比较。实际异动认定以交易所公告为准。</span>
+          {!!data.missing.history.length && <span>近 31 个开市日行情不齐 · {data.missing.history.length} 只</span>}
+          {!!data.missing.index.length && <button type="button" className="rounded-lg bg-optic/10 px-2 py-1 text-optic hover:bg-optic/20"
+            onClick={() => setMode("SIMPLE")}>指数待补 {data.missing.index.length} 只 · 改用纯涨幅</button>}
+          {pinnedSymbols.filter(symbol => !rows.some(r => r.symbol === symbol)).map(symbol => (
+            <button type="button" key={symbol} className="inline-flex items-center gap-1 text-gold"
+              aria-label={"移除对比 " + symbol}
+              onClick={() => setPinnedSymbols(prev => prev.filter(s => s !== symbol))}>
+              {symbol.slice(0,6)} 待补 <X className="size-3" />
+            </button>
+          ))}
+        </div>
+      )}
       <div className="panel-card overflow-hidden">
         {data?.requires_login && pool === "watchlist" ? (
           <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-xs text-ink2">
             <Lock className="h-6 w-6 text-optic" />
-            <p>登录后即可查看个人「自选股与明日作战池」的未来十日安全空间推演</p>
+            <p>登录后即可查看个人「自选股与明日作战池」的未来十日异动推演</p>
             <button
               type="button"
-              onClick={() => redirectToLogin("登录后查看个人自选股十日安全空间")}
+              onClick={() => redirectToLogin("登录后查看个人自选股十日异动推演")}
               className="rounded bg-optic px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
             >
               立即登录
             </button>
           </div>
         ) : loading && !data ? (
-          <div className="py-12 text-center text-xs text-ink2">正在推演全市场未来十日安全空间...</div>
+          <div className="py-12 text-center text-xs text-ink2">正在推演全市场未来十日异动推演...</div>
+        ) : error ? (
+          <div className="py-10 text-center text-xs text-ink2" role="alert">未能载入推演
+            <button type="button" onClick={() => setRetry(n => n + 1)} className="ml-2 text-optic">重试</button>
+          </div>
+        ) : !data?.trade_date ? (
+          <div className="py-10 text-center text-xs text-ink2">暂无已收盘行情，请换一个交易日。</div>
         ) : rows.length === 0 ? (
           <div className="py-12 text-center text-xs text-ink2">
-            当前筛选条件下暂无标的，可切换上方股票池或使用右上角搜索加入对比个股。
+            当前条件下暂无可推演标的，可切换股票池或搜索个股进行对比。
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -197,7 +224,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
               <thead>
                 <tr className="border-b border-hairline bg-up/10 text-[11px] text-ink1">
                   <th className="sticky left-0 z-10 min-w-[195px] bg-panel/95 px-3 py-2.5 font-semibold backdrop-blur">
-                    股票 / 明日安全上限价
+                    股票 / 次日模拟上限
                   </th>
                   {(data?.future_dates ?? []).map((fd) => (
                     <th key={fd.label} className="font-mono-num px-1.5 py-2 text-center font-medium">
@@ -213,7 +240,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                   const isExpanded = expandedSymbol === row.symbol;
                   return (
                     <Fragment key={row.symbol}>
-                      <tr
+                      <tr data-preview-symbol={row.symbol} data-stock-name={row.name}
                         onClick={() =>
                           setExpandedSymbol((cur) => (cur === row.symbol ? null : row.symbol))
                         }
@@ -278,7 +305,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                 ) : row.risk_level === "SAFE" ? (
                                   <span className="inline-flex items-center gap-0.5 text-optic">
                                     <ShieldCheck className="h-2.5 w-2.5" />
-                                    安全
+                                    未触及
                                   </span>
                                 ) : null}
                               </div>
@@ -287,12 +314,12 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                             <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
-                                title="打开 K 线图"
+                                title="打开 K 线图" data-preview-target
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   selectStock(row.symbol, true, {
-                                    title: `安全空间 · ${data?.pool_label || ""}`,
-                                    items: queueItems,
+                                    title: `异动推演 · ${data?.pool_label || ""}`,
+                                    items: queueItems, day,
                                   });
                                 }}
                                 className="rounded p-1 text-ink2 hover:bg-subtle hover:text-optic"
@@ -301,7 +328,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                               </button>
                               <button
                                 type="button"
-                                title="控异动沙盘"
+                                title="变更推演假设" aria-expanded={isExpanded}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setExpandedSymbol((cur) =>
@@ -325,7 +352,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                             <div
                               onMouseEnter={() => setHoveredCell({ name: row.name, cell })}
                               onMouseLeave={() => setHoveredCell(null)}
-                              title={`${row.name} ${cell.label} (${cell.trade_date})\n安全涨幅: ${fmtSigned(cell.pct_chg)} | 上限价: ¥${cell.safe_cap_price.toFixed(2)}\n触线价: ¥${cell.trigger_price.toFixed(2)} (${fmtSigned(cell.trigger_pct)})\n${bottleneckLabel(cell.bottleneck)}${
+                              title={`${row.name} ${cell.label} (${cell.trade_date || cell.mmdd})\n模拟涨幅: ${fmtSigned(cell.pct_chg)} | 上限价: ¥${cell.safe_cap_price.toFixed(2)}\n触线价: ¥${cell.trigger_price.toFixed(2)} (${fmtSigned(cell.trigger_pct)})\n${bottleneckLabel(cell.bottleneck)}${
                                 cell.window_released && cell.rolled_off_date
                                   ? `\n滚出 ${cell.rolled_off_date} (收¥${cell.rolled_off_close.toFixed(2)}) 释放空间`
                                   : ""
@@ -368,11 +395,12 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                               row={row}
                               tradeDate={data?.trade_date || tradeDate}
                               mode={mode}
+                              isLatestClose={data.is_latest_close}
                               assumedIndexPct={assumedIdx}
                               onClose={() => setExpandedSymbol(null)}
                               onSelectKline={(sym) =>
                                 selectStock(sym, true, {
-                                  title: `安全空间 · ${data?.pool_label || ""}`,
+                                  title: `异动推演 · ${data?.pool_label || ""}`,
                                   items: queueItems,
                                 })
                               }

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-import json
+import re
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
@@ -12,9 +14,9 @@ from app.domains.market.broken_board_rebound import build_postmarket_broken_watc
 from app.domains.review.panoramic.assembler import _assemble_final_payload
 from app.domains.review.panoramic.diffusion_map import build_diffusion_map, load_stock_5d_metrics
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
+from app.domains.review.panoramic.evidence import classify_days, connected_day, high_feedback
 from app.domains.review.panoramic.flow_map import _build_flow_map
 from app.domains.review.panoramic.helpers import (
-    _compute_day_temp_and_stage,
     _fetch_theme_window_10d,
     _iso_from_compact,
     _load_hotmoney_seat_dict,
@@ -23,17 +25,17 @@ from app.domains.review.panoramic.helpers import (
 from app.domains.review.panoramic.ladder_and_noodles import (
     _compose_theme_battle_summary,
     _compute_ladder_gaps,
-    _derive_feel_tag,
     _dissect_theme_roles,
     _format_space_dragons,
     _scan_noodles,
 )
 from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic
+from app.domains.sector.membership import member_lists
 from app.engines.seat_authenticity import classify_theme_multiday
 from app.infra.redis_client import get_redis_runtime
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_div, safe_float
+from app.utils.math_safe import safe_float
 
 
 def get_hotmoney_panoramic_review(
@@ -45,14 +47,14 @@ def get_hotmoney_panoramic_review(
     cfg = settings or get_settings()
     latest_snap = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
     latest_pulse = db.fetch_scalar("SELECT MAX(trade_date) FROM market_pulse_daily")
-    default_td = str(latest_snap or latest_pulse or "2026-11-27")
+    default_td = str(latest_snap or latest_pulse or datetime.now(ZoneInfo("Asia/Shanghai")).date())
     target_td = (trade_date or default_td)[:10]
 
     if not cfg.has_meoz_api_key():
         return _build_offline_panoramic(db, target_td)
 
     rt = get_redis_runtime(cfg)
-    cache_key = f"pgc:review:panoramic:{target_td}"
+    cache_key = f"pgc:review:panoramic:v2:{target_td}"
     cached_hit = rt.get_json(cache_key)
     if isinstance(cached_hit, dict) and cached_hit.get("trade_date"):
         return cached_hit
@@ -97,12 +99,7 @@ def get_hotmoney_panoramic_review(
         return _build_offline_panoramic(db, target_td)
 
     # Local DuckDB lookups (full-market daily snapshot, limit_pool_history, theme members, stock directory)
-    snap_dates = {
-        str(r["trade_date"])
-        for r in db.fetchall_dicts("SELECT DISTINCT trade_date FROM screener_daily_snapshot")
-    }
-    quote_td = target_td if target_td in snap_dates else (max(snap_dates) if snap_dates else target_td)
-
+    quote_td = target_td
     dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS sym, name, industry FROM stock_directory")
     dir_map = {str(r["sym"]): r for r in dir_rows}
 
@@ -201,129 +198,20 @@ def get_hotmoney_panoramic_review(
         if iso_sel:
             emo_by_iso[iso_sel] = emo_day_raw[0]
 
-    ordered_isos = sorted(emo_by_iso.keys())
-    cycle_15d: list[dict[str, Any]] = []
-    prev_t: int | None = None
-    prev_d: int | None = None
-    prev_z: int | None = None
-
-    selected_state: tuple[int, str, str, int, str, dict[str, Any]] | None = None
-    for iso in ordered_isos:
-        er = emo_by_iso[iso]
-        up_c = int(safe_float(er.get("s2"), 2500))
-        dn_c = int(safe_float(er.get("s6"), 2500))
-        zt_c = int(safe_float(er.get("u5"), 0))
-        brk_c = int(safe_float(er.get("u12"), 0))
-        dt_c = int(safe_float(er.get("d3"), 0))
-        brk_rate = round(safe_float(er.get("fp108"), safe_div(brk_c, max(1, zt_c + brk_c), 0.2) * 100.0), 1)
-        max_b = int(safe_float(er.get("l17"), 3))
-        l2_r = round(safe_float(er.get("l2up_rate"), 35.0), 1)
-        dr_c = int(safe_float(er.get("deep_retrace_count"), 0))
-        amt_yi = round(safe_float(er.get("am"), 0.0) / 1e8, 0)
-
-        t, sk, sl, si, infl = _compute_day_temp_and_stage(
-            up_cnt=up_c,
-            down_cnt=dn_c,
-            zt_cnt=zt_c,
-            dt_cnt=dt_c,
-            break_rate=brk_rate,
-            max_board=max_b,
-            l2_up_rate=l2_r,
-            deep_retrace=dr_c,
-            prev_temp=prev_t,
-            prev_dt=prev_d,
-            prev_zt=prev_z,
-        )
-        cycle_15d.append(
-            {
-                "iso": iso,
-                "mmdd": iso[5:],
-                "temp": t,
-                "stage_key": sk,
-                "stage_label": sl,
-                "zt_count": zt_c,
-                "dt_count": dt_c,
-                "max_board": max_b,
-                "break_rate": brk_rate,
-                "deep_retrace": dr_c,
-                "turnover_yi": amt_yi,
-                "up_count": up_c,
-                "down_count": dn_c,
-            }
-        )
-        if iso == target_td or (selected_state is None and iso == ordered_isos[-1]):
-            selected_state = (t, sk, sl, si, infl, er)
-        prev_t, prev_d, prev_z = t, dt_c, zt_c
-
-    # Keep last 15 days in chart
-    cycle_15d = cycle_15d[-15:]
-    if selected_state is None:
+    ordered_isos = sorted(iso for iso in emo_by_iso if iso <= target_td)[-15:]
+    if target_td not in emo_by_iso:
         return _build_offline_panoramic(db, target_td)
-
-    temperature, stage_key, stage_label, stage_idx, inflection_tag, sel_er = selected_state
+    observations = [connected_day(iso, emo_by_iso[iso]) for iso in ordered_isos]
 
     # 2. Yesterday limit-up today performance (limit_pool_yes)
     lpy_clean = [
         r for r in lpy_raw
         if "ST" not in str(r.get("name") or "").upper() and "退" not in str(r.get("name") or "")
     ]
-    yes_pcts = [safe_float(r.get("pct_chg_pub"), 0.0) for r in lpy_clean if r.get("pct_chg_pub") is not None]
-    yes_aucs = [safe_float(r.get("auc_pct_chg"), 0.0) for r in lpy_clean if r.get("auc_pct_chg") is not None]
-    yes_red_cnt = sum(1 for p in yes_pcts if p > 0)
-    yes_zt_avg_pct = round(safe_div(sum(yes_pcts), len(yes_pcts), 0.0), 2) if yes_pcts else 0.0
-    yes_zt_open_pct = round(safe_div(sum(yes_aucs), len(yes_aucs), 0.0), 2) if yes_aucs else 0.0
-    yes_zt_red_rate = round(safe_div(yes_red_cnt, len(yes_pcts), 0.0) * 100.0, 1) if yes_pcts else 0.0
-
-    # Yesterday >=2 boards detailed feedback
-    yes_high_raw = [r for r in lpy_clean if int(safe_float(r.get("pre_limit_times"), 0)) >= 2]
-    yes_high_raw.sort(key=lambda r: (-int(safe_float(r.get("pre_limit_times"), 0)), -safe_float(r.get("pct_chg_pub"), -99)))
-    yes_high_pcts = [safe_float(r.get("pct_chg_pub"), 0.0) for r in yes_high_raw if r.get("pct_chg_pub") is not None]
-    yes_high_avg_pct = round(safe_div(sum(yes_high_pcts), len(yes_high_pcts), yes_zt_avg_pct), 2) if yes_high_pcts else yes_zt_avg_pct
-
     sealed_rows = [r for r in lp_rows if r.get("limit_type") == "u" and not r.get("is_break")]
     sealed_syms = {normalize_symbol(str(r["symbol"])) for r in sealed_rows}
 
-    yesterday_high_feedback: list[dict[str, Any]] = []
-    for r in yes_high_raw[:10]:
-        sym = normalize_symbol(str(r.get("symbol") or ""))
-        pre_b = int(safe_float(r.get("pre_limit_times"), 2))
-        auc_p = round(safe_float(r.get("auc_pct_chg"), 0.0), 2)
-        cls_p = round(safe_float(r.get("pct_chg_pub"), 0.0), 2)
-        is_brk = bool(r.get("is_break"))
-        promoted = sym in sealed_syms or (cls_p >= 9.5 and not is_brk)
-        hot_rank_val = r.get("hot_ths_normal_rank")
-        hot_rank = int(hot_rank_val) if hot_rank_val is not None and str(hot_rank_val).isdigit() else None
-
-        if promoted and auc_p >= 9.0:
-            ftag, ftone = "一字晋级", "up"
-        elif promoted and auc_p <= 1.5:
-            ftag, ftone = "弱转强晋级", "up"
-        elif promoted:
-            ftag, ftone = "换手晋级", "up"
-        elif is_brk:
-            ftag, ftone = "炸板大面", "down"
-        elif cls_p <= -4.0:
-            ftag, ftone = "断板核按钮", "down"
-        elif cls_p >= 0:
-            ftag, ftone = "良性红盘断板", "gold"
-        else:
-            ftag, ftone = "温和断板分歧", "optic"
-
-        yesterday_high_feedback.append(
-            {
-                "symbol": sym,
-                "code": sym.split(".")[0],
-                "name": str(r.get("name") or sym),
-                "pre_boards": pre_b,
-                "auc_pct": auc_p,
-                "close_pct": cls_p,
-                "is_break": is_brk,
-                "promoted": promoted,
-                "hot_rank": hot_rank,
-                "feedback_tag": ftag,
-                "feedback_tone": ftone,
-            }
-        )
+    yesterday_high_feedback = high_feedback(lpy_clean, sealed_syms)
 
     # 3. Space dragons & ladder gaps
     space_dragons = _format_space_dragons(sealed_rows)
@@ -341,16 +229,7 @@ def get_hotmoney_panoramic_review(
         for r in reasons_raw
         if r.get("name") and r.get("reason")
     ]
-    latest_tm_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_members_cache")
-    mem_map: dict[str, list[str]] = {}
-    if latest_tm_td:
-        for mr in db.fetchall_dicts(
-            "SELECT theme_symbol, symbols_json FROM theme_members_cache WHERE trade_date = ?",
-            [str(latest_tm_td)],
-        ):
-            syms = json.loads(mr["symbols_json"]) if isinstance(mr["symbols_json"], str) else (mr["symbols_json"] or [])
-            mem_map[str(mr["theme_symbol"])] = [normalize_symbol(str(s)) for s in syms]
-
+    mem_map = member_lists(db, target_td)
     snap_by_sym = {normalize_symbol(str(r["symbol"])): r for r in snap_rows}
     zt_by_sym = {normalize_symbol(str(r["symbol"])): r for r in sealed_rows}
     brk_by_sym = {
@@ -375,7 +254,7 @@ def get_hotmoney_panoramic_review(
             # Fallback to real fengk_kp wind-mouth leaders tagged with this theme
             for fk in fengk_raw:
                 st_themes = str(fk.get("selected_themes") or "")
-                if tname in st_themes or (len(tname) >= 2 and tname[:2] in st_themes):
+                if tname in re.split(r"[,，、|;/；\s]+", st_themes):
                     fsym = normalize_symbol(str(fk.get("symbol") or ""))
                     members.append(
                         {
@@ -392,7 +271,7 @@ def get_hotmoney_panoramic_review(
         if zt_cnt_theme == 0:
             zt_cnt_theme = sum(1 for rl in roles if rl["boards"] >= 1)
         catalyst = _match_theme_catalyst(tname, reasons_list) or (
-            f"主力净流入 {net_yi:+.1f} 亿，{zt_cnt_theme} 家涨停资金合力驱动" if zt_cnt_theme >= 2 else "资金轮动异动拉升"
+            "尚无可核对的催化消息"
         )
         t10 = theme_10d_stats.get(tsym) or {}
         cls = classify_theme_multiday(
@@ -468,51 +347,10 @@ def get_hotmoney_panoramic_review(
         sealed_syms=sealed_syms,
     )
 
-    up_cnt = int(safe_float(sel_er.get("s2"), 0))
-    dn_cnt = int(safe_float(sel_er.get("s6"), 0))
-    flat_cnt = int(safe_float(sel_er.get("s10"), 0))
-    red_ratio_pct = round(safe_div(up_cnt, max(1, up_cnt + dn_cnt), 0.5) * 100.0, 1)
-    zt_cnt = int(safe_float(sel_er.get("u5"), len(sealed_rows)))
-    brk_cnt = int(safe_float(sel_er.get("u12"), len(broken_boards)))
-    dt_cnt = int(safe_float(sel_er.get("d3"), 0))
-    brk_rate = round(safe_float(sel_er.get("fp108"), safe_div(brk_cnt, max(1, zt_cnt + brk_cnt), 0.0) * 100.0), 1)
-    dr_cnt = int(safe_float(sel_er.get("deep_retrace_count"), len(deep_retrace_traps)))
-
-    pulse_metrics = {
-        "up_count": up_cnt,
-        "down_count": dn_cnt,
-        "flat_count": flat_cnt,
-        "red_ratio_pct": red_ratio_pct,
-        "turnover_yi": round(safe_float(sel_er.get("am"), 0.0) / 1e8, 0),
-        "turnover_diff_yi": round(safe_float(sel_er.get("am_diff"), 0.0) / 1e8, 0),
-        "main_net_yi": round(safe_float(sel_er.get("mf_main"), 0.0) / 1e8, 1),
-        "zt_count": zt_cnt,
-        "break_count": brk_cnt,
-        "break_rate_pct": brk_rate,
-        "dt_count": dt_cnt,
-        "max_board": int(safe_float(sel_er.get("l17"), space_dragons[0]["boards"] if space_dragons else 0)),
-        "one_word_count": int(safe_float(sel_er.get("owfd_0925_count"), 0)),
-        "one_word_yi": round(safe_float(sel_er.get("owfd_0925"), 0.0) / 1e8, 1),
-        "yes_zt_avg_pct": yes_zt_avg_pct,
-        "yes_zt_open_pct": yes_zt_open_pct,
-        "yes_zt_red_rate": yes_zt_red_rate,
-        "yes_high_avg_pct": yes_high_avg_pct,
-        "l1_to_2_rate": round(safe_float(sel_er.get("l21"), 0.0), 1),
-        "l2_up_rate": round(safe_float(sel_er.get("l2up_rate"), 0.0), 1),
-        "big_noodle_count": dr_cnt,
-        "feel_tag": _derive_feel_tag(stage_key, red_ratio_pct, yes_zt_avg_pct, dr_cnt),
-    }
-
     payload = _assemble_final_payload(
         target_td=target_td,
         quote_td=quote_td,
-        stage_key=stage_key,
-        stage_label=stage_label,
-        stage_idx=stage_idx,
-        inflection_tag=inflection_tag,
-        temperature=temperature,
-        pulse_metrics=pulse_metrics,
-        cycle_15d=cycle_15d,
+        **classify_days(observations, target_td, lpy_clean, local=False),
         mainlines=mainlines,
         space_dragons=space_dragons,
         yesterday_high_feedback=yesterday_high_feedback,

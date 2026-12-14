@@ -1,19 +1,16 @@
-import { api } from "@/lib/api";
 import { useTerminalStore } from "@/stores/useTerminalStore";
+import { editBook } from "@/lib/bookEdits";
 
-/** Update `sopPicks` in Zustand and immediately persist to the user's backend risk book. */
-export async function persistSopPicks(accessToken: string, nextPicks: string[]): Promise<boolean> {
-  const st = useTerminalStore.getState();
-  st.setSopFields({ sopPicks: nextPicks });
+/** Change only the symbols the user just selected, even when another window is open. */
+export async function persistSopPicks(
+  accessToken: string, add: string[], remove: string[] = []
+): Promise<boolean> {
   try {
-    const updated = await api.saveRiskBook(accessToken, {
-      sop_regime: st.sopRegime,
-      sop_theme: st.sopTheme,
-      sop_picks: nextPicks,
-      slots: st.slots,
-      trade_logs: st.tradeLogs,
-    });
-    st.applyRiskBook(updated);
+    if (!await editBook(accessToken, {kind: "picks", add, remove})) return false;
+    const st=useTerminalStore.getState();
+    if (remove.some(symbol => st.sopPicks.includes(symbol))) {
+      st.setSopFields({sopPicks: st.sopPicks.filter(symbol => !remove.includes(symbol))});
+    }
     return true;
   } catch {
     return false;

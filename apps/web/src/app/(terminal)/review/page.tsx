@@ -8,7 +8,7 @@ const DeductionWorkspace = dynamic(
     ssr: false,
     loading: () => (
       <div className="flex h-full min-h-[240px] items-center justify-center text-xs text-ink2">
-        正在载入盘后复盘推演室...
+        正在读取复盘…
       </div>
     ),
   }

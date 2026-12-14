@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo
 import certifi
 import httpx
 
+from app.utils.market_symbols import normalize_symbol
+
 logger = logging.getLogger("pgc_ai.kol_forum_sources")
 CN_TZ = ZoneInfo("Asia/Shanghai")
 
@@ -53,9 +55,11 @@ def clean_forum_text(raw: Any, max_len: int = 800) -> str:
 
 def symbol_to_market_codes(symbol: str) -> tuple[str, str, str]:
     raw = str(symbol or "").strip().upper()
+    if raw[:2] in ("SH", "SZ", "BJ") or "." in raw:
+        raw = normalize_symbol(symbol)
     m = re.search(r"(\d{6})", raw)
     code = m.group(1) if m else ""
-    if raw.endswith(".SH") or code.startswith(("5", "6", "9")):
+    if raw.endswith(".SH") or (not raw.endswith((".BJ", ".SZ")) and code.startswith(("5", "6", "90"))):
         return code, f"sh{code}", f"SH{code}"
     if raw.endswith(".BJ") or code.startswith(("4", "8", "92")):
         return code, f"bj{code}", f"BJ{code}"

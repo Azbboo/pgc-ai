@@ -1,276 +1,139 @@
 "use client";
 
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowRightLeft, CheckSquare, Radio, ShieldAlert, Trash2, X } from "lucide-react";
+import * as Dialog from "@/components/shared/ControlledDialog";
+import { SlotPlan, openSandbox } from "./SlotPlan";
+import css from "./SlotPlan.module.css";
+import { usePlans } from "@/components/trade/usePlans";
+import { Calculator, ShieldAlert, X } from "lucide-react";
+import { SlotChangeDialog } from "@/components/shared/SlotChangeDialog";
+import { editBook, receiveChange, slotIdentity } from "@/lib/bookEdits";
 import { api } from "@/lib/api";
-import { fmtPct, fmtPrice, safeDiv } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
-import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
+import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
 import type { PositionSlot } from "@/types/terminal";
 
-const THREE_QUESTIONS = [
-  "① 属于当日主线前排核心（非午后跟风杂毛）",
-  "② 买点位于回踩均线低吸带（绝不追高 +5%）",
-  "③ 止损位明确且低吸盈亏比 ≥ 2 : 1",
-];
-
-function signalMeta(signal: string) {
-  if (signal === "STOP_BREACHED") return { label: "跌破止损", cls: "border-statusDanger/60 bg-statusDanger/15 text-statusDanger" };
-  if (signal === "IN_STRIKE") return { label: "进入低吸带", cls: "border-gold/60 bg-gold/15 text-gold" };
-  if (signal === "TARGET_HIT") return { label: "触及目标", cls: "border-statusSuccess/60 bg-statusSuccess/15 text-statusSuccess" };
-  if (signal === "WAITING") return { label: "盯盘守候", cls: "border-optic/40 bg-optic/10 text-optic" };
-  return { label: "空闲", cls: "border-hairline bg-subtle text-ink2" };
+export function PositionSlotTracker() {
+  const hidden = useTerminalStore(s=>s.privacyMode || s.hideSymbols || s.hideResearch);
+  const owner = useAuthStore(s=>s.authUser?.user_id);
+  if (hidden) return <p className="p-3 text-xs text-ink2">已隐藏核心计划</p>;
+  return <MemberPlans key={owner}/>;
 }
 
-/** High-density 5-Slot Watch Plan tailored for the Right Action Cockpit. */
-export function PositionSlotTracker() {
+function MemberPlans() {
   const slots = useTerminalStore((s) => s.slots);
-  const liveTicks = useRealtimeTickStore((s) => s.liveTicks);
-  const sopRegime = useTerminalStore((s) => s.sopRegime);
-  const sopTheme = useTerminalStore((s) => s.sopTheme);
-  const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const tradeLogs = useTerminalStore((s) => s.tradeLogs);
+  const entries = usePlans(false,slots.some(s=>!!s.symbol),true);
   const accessToken = useAuthStore((s) => s.accessToken);
-  const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
-  const selectStock = useTerminalStore((s) => s.selectStock);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const redirectToLogin = useAuthRedirect();
 
-  const [checks, setChecks] = useState<[boolean, boolean, boolean]>([false, false, false]);
+  const [saving, setSaving] = useState(false);
   const [settleSlot, setSettleSlot] = useState<PositionSlot | null>(null);
   const [settleMode, setSettleMode] = useState<"A_CORE_PULLBACK" | "B_CHASE_LAGGARD">("A_CORE_PULLBACK");
   const [entryPx, setEntryPx] = useState("");
   const [exitPx, setExitPx] = useState("");
   const [settleNote, setSettleNote] = useState("");
 
-  const allChecked = checks.every(Boolean);
+  const [clearing, setClearing] = useState<PositionSlot | null>(null);
 
-  const handleClearSlot = async (slotIdx: number) => {
+  const handleClearSlot = async (slot: PositionSlot) => {
+    const slotIdx = slot.slot_idx;
     if (!accessToken) {
       redirectToLogin("登录后可编辑和保存你的五格盯盘计划");
       return;
     }
-    const next = slots.map((s) =>
-      s.slot_idx === slotIdx
-        ? {
-            slot_idx: slotIdx,
-            symbol: "",
-            name: "",
-            theme: "",
-            trig: 0,
-            stop: 0,
-            target: 0,
-            planned_pct: 0,
-            note: "",
-            status: "EMPTY",
-            track_signal: "EMPTY",
-          }
-        : s
-    );
+    if (!slot.symbol || saving) return;
+    setSaving(true);
     try {
-      const updated = await api.saveRiskBook(accessToken, {
-        sop_regime: sopRegime,
-        sop_theme: sopTheme,
-        sop_picks: sopPicks,
-        slots: next,
-        trade_logs: tradeLogs,
-      });
-      applyRiskBook(updated);
+      if (!await editBook(accessToken, {
+        kind: "slot", index: slotIdx, ...slotIdentity(slot), value: null
+      })) return;
       pushToast({ title: `已清空盯盘计划 ${slotIdx + 1}`, tone: "info" });
     } catch (err) {
-      pushToast({ title: "清空失败", description: String(err), tone: "danger" });
+      if (accessToken === useAuthStore.getState().accessToken) pushToast({title:"清空失败",description:err instanceof Error ? err.message : undefined,tone:"danger"});
+    } finally {
+      setClearing(null);
+      setSaving(false);
     }
   };
 
-  const openSettleModal = (slot: PositionSlot, livePx: number) => {
+  const openSettleModal = (slot: PositionSlot) => {
     setSettleSlot(slot);
     setSettleMode("A_CORE_PULLBACK");
-    setEntryPx(String(slot.trig || livePx));
-    setExitPx(String(livePx || slot.target));
-    setSettleNote(`盯盘计划 ${slot.slot_idx + 1} 结算`);
+    setEntryPx("");
+    setExitPx("");
+    setSettleNote("");
   };
 
   const submitConvert = async () => {
-    if (!settleSlot) return;
+    if (!settleSlot || saving) return;
+    if (![entryPx, exitPx].every(p => Number.isFinite(Number(p)) && Number(p) > 0)) {
+      pushToast({title: "请手动填写有效的买入价和卖出价", tone: "warn"});
+      return;
+    }
     if (!accessToken) {
       setSettleSlot(null);
       redirectToLogin("登录后可结算盯盘计划并写入交易纠偏账本");
       return;
     }
+    setSaving(true);
     try {
       const updated = await api.convertSlotToLog(accessToken, settleSlot.slot_idx, {
+        ...slotIdentity(settleSlot),
         mode: settleMode,
         entry_price: Number(entryPx),
         exit_price: Number(exitPx),
         note: settleNote,
-        clear_slot: true,
+        clear_slot: false,
       });
-      applyRiskBook(updated);
+      if (!receiveChange(accessToken,updated)) return;
       setSettleSlot(null);
-      pushToast({ title: "已结算转入交割账本并更新收益曲线", tone: "success" });
-    } catch (err) {
-      pushToast({ title: "结算失败", description: String(err), tone: "danger" });
+      pushToast({ title: "已加入行为复盘，原计划已保留", tone: "success" });
+    } catch {
+      if (accessToken === useAuthStore.getState().accessToken) pushToast({ title: "结算失败", description: "未能记录，请重新核对计划与价格", tone: "danger" });
+    } finally {
+      setSaving(false);
     }
   };
 
+  const active = slots.filter(s=>s.symbol);
   return (
-    <div className="space-y-3 text-xs">
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 font-bold text-ink1">
-          <Radio className="h-3.5 w-3.5 text-gold" />
-          五格盯盘计划（现价偏离与止损监控）
-        </span>
-        <span
-          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-            allChecked ? "border-down/50 bg-down/15 text-down" : "border-gold/50 bg-gold/10 text-gold"
-          }`}
-        >
-          {allChecked ? "买前三问已通过" : "下单前勾选三问"}
-        </span>
-      </div>
-
-      {/* Discipline Checklist */}
-      <div className="space-y-1.5 panel-card p-2.5">
-        {THREE_QUESTIONS.map((q, i) => (
-          <label key={i} className="flex cursor-pointer items-center gap-2 text-[11px] text-ink1">
-            <input
-              type="checkbox"
-              checked={checks[i]}
-              onChange={(e) => {
-                const next: [boolean, boolean, boolean] = [...checks] as [boolean, boolean, boolean];
-                next[i] = e.target.checked;
-                setChecks(next);
-              }}
-              className="accent-optic"
-            />
-            <span>{q}</span>
-          </label>
-        ))}
-      </div>
-
-      {/* 5 High-Density Vertical Cards */}
-      <div className="space-y-2">
-        {slots.map((slot) => {
-          const tick = slot.symbol ? liveTicks[slot.symbol.toUpperCase()] : undefined;
-          const livePx = tick?.price ?? slot.live_price ?? slot.trig;
-          const liveChg = tick?.pct_chg ?? slot.live_chg_pct ?? 0;
-
-          let signal = slot.track_signal || "EMPTY";
-          let distTrig = slot.dist_to_trig_pct ?? 0;
-          let distStop = slot.dist_to_stop_pct ?? 0;
-          if (slot.symbol && livePx > 0) {
-            distTrig = Number((safeDiv(livePx - slot.trig, slot.trig, 0) * 100).toFixed(2));
-            distStop = Number((safeDiv(livePx - slot.stop, slot.stop, 0) * 100).toFixed(2));
-            if (slot.stop > 0 && livePx <= slot.stop) signal = "STOP_BREACHED";
-            else if (slot.target > 0 && livePx >= slot.target) signal = "TARGET_HIT";
-            else if (slot.trig > 0 && Math.abs(distTrig) <= 2.5) signal = "IN_STRIKE";
-            else signal = "WAITING";
-          }
-          const sm = signalMeta(signal);
-
-          return (
-            <div key={slot.slot_idx} className="panel-card p-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
-                    计划 {slot.slot_idx + 1}
-                  </span>
-                  {slot.symbol ? (
-                    <button
-                      type="button"
-                      onClick={() => selectStock(slot.symbol, true)}
-                      className="font-bold text-ink1 hover:text-optic"
-                    >
-                      {slot.name}{" "}
-                      <span className="font-mono-num text-[10px] font-normal text-ink2">
-                        {slot.symbol.split(".")[0]}
-                      </span>
-                    </button>
-                  ) : (
-                    <span className="flex items-center gap-1 text-[11px] text-ink2">
-                      <CheckSquare className="h-3 w-3 opacity-50" />
-                      空仓位计划
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  {slot.symbol && (
-                    <span className="font-mono-num text-xs font-bold text-ink1">
-                      {fmtPrice(livePx)}{" "}
-                      <span className={liveChg >= 0 ? "text-[11px] text-up" : "text-[11px] text-down"}>
-                        {fmtPct(liveChg)}
-                      </span>
-                    </span>
-                  )}
-                  <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${sm.cls}`}>
-                    {sm.label}
-                  </span>
-                </div>
-              </div>
-
-              {slot.symbol && (
-                <>
-                  <div className="font-mono-num mt-2 grid grid-cols-3 gap-1.5 rounded bg-subtle px-2 py-1.5 text-[10px]">
-                    <div>
-                      <span className="text-ink2">低吸 </span>
-                      <b className="text-gold">{fmtPrice(slot.trig)}</b>
-                      <span className="ml-1 text-ink2">({fmtPct(distTrig)})</span>
-                    </div>
-                    <div>
-                      <span className="text-ink2">止损 </span>
-                      <b className="text-down">{fmtPrice(slot.stop)}</b>
-                      <span className="ml-1 text-ink2">({fmtPct(distStop)})</span>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-ink2">目标 </span>
-                      <b className="text-optic">{fmtPrice(slot.target)}</b>
-                      <span className="ml-1 text-ink2">≤{slot.planned_pct}%</span>
-                    </div>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    <span className="truncate text-[10.5px] text-ink2">{slot.note || "按计划耐心等回踩"}</span>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openSettleModal(slot, livePx)}
-                        className="flex items-center gap-1 rounded bg-optic/15 px-2 py-1 text-[10px] font-semibold text-optic hover:bg-optic/25"
-                      >
-                        <ArrowRightLeft className="h-3 w-3" />
-                        转账本
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleClearSlot(slot.slot_idx)}
-                        title="清空"
-                        className="rounded border border-hairline p-1 text-ink2 hover:text-up"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          );
-        })}
-      </div>
+    <div className={css.list+" text-xs"}>
+      {active.map(slot=><SlotPlan key={[slot.slot_idx,slot.symbol,slot.locked_at].join("/")}
+        slot={slot} entries={entries} settle={()=>openSettleModal(slot)} clear={()=>setClearing(slot)}/>)}
+      {active.length<5 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-subtle/50 p-4">
+        <div className="min-w-0">
+          <span className="flex items-center gap-2 font-semibold text-ink1">
+            <span className="flex gap-1" aria-hidden>{Array.from({length:5},(_,i)=>
+              <span key={i} className={"h-2 w-2 rounded-full "+(i<active.length?"bg-optic":"bg-ink2/30")}/>)}</span>
+            {active.length ? "还可跟踪 "+(5-active.length)+" 只" : "选择第一只重点跟踪的股票"}
+          </span>
+          <p className="mt-1 text-ink2">在主图试算价位和仓位，确认后写入核心计划。</p>
+        </div>
+        <button type="button" className="desk-button gap-1 !bg-optic/10 !text-optic" onClick={()=>openSandbox()}>
+          <Calculator size={14}/>去看盘试算
+        </button>
+      </div>}
 
       {/* Settlement Dialog */}
-      <Dialog.Root open={settleSlot !== null} onOpenChange={(open) => !open && setSettleSlot(null)}>
+      {clearing && <SlotChangeDialog slots={[clearing]} saving={saving}
+        onCancel={() => setClearing(null)} onConfirm={handleClearSlot} />}
+      <Dialog.Root open={settleSlot !== null} onOpenChange={(open) => !open && !saving && setSettleSlot(null)}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm" />
-          <Dialog.Content className="fixed left-1/2 top-24 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-xl border border-hairline bg-panel p-5 shadow-2xl outline-none">
-            <div className="flex items-center justify-between border-b border-hairline pb-3">
+          <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/65 backdrop-blur-sm" />
+          <Dialog.Content className="desk-scroll fixed left-1/2 top-1/2 z-[121] max-h-[92dvh] w-[94vw] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-panel p-4 shadow-2xl outline-none">
+            <div className="flex items-center justify-between gap-2">
               <Dialog.Title className="flex items-center gap-2 text-sm font-bold text-ink1">
                 <ShieldAlert className="h-4 w-4 text-optic" />
-                结算转入交易账本
+                记录行为复盘
               </Dialog.Title>
-              <Dialog.Close className="rounded p-1 text-ink2 hover:text-ink1">
+              <Dialog.Close disabled={saving} aria-label="关闭复盘" className="rounded p-2 text-ink2 hover:text-ink1">
                 <X className="h-4 w-4" />
               </Dialog.Close>
             </div>
+            <Dialog.Description className="mt-3 text-xs leading-5 text-ink2">
+              仅用于比较交易行为，保留原盯盘计划。真实持仓请在「我的交易」单独记账。
+            </Dialog.Description>
             {settleSlot && (
               <div className="mt-3 space-y-3 text-xs">
                 <div className="subtle-card p-2.5">
@@ -307,30 +170,30 @@ export function PositionSlotTracker() {
                     step="0.01"
                     value={entryPx}
                     onChange={(e) => setEntryPx(e.target.value)}
-                    placeholder="买入价"
-                    className="font-mono-num rounded border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+                    aria-label="买入价" placeholder="买入价"
+                    className="font-mono-num min-h-10 min-w-0 rounded-lg bg-subtle px-2.5 py-1.5 text-xs text-ink1"
                   />
                   <input
                     type="number"
                     step="0.01"
                     value={exitPx}
                     onChange={(e) => setExitPx(e.target.value)}
-                    placeholder="卖出价"
-                    className="font-mono-num rounded border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
+                    aria-label="卖出价" placeholder="卖出价"
+                    className="font-mono-num min-h-10 min-w-0 rounded-lg bg-subtle px-2.5 py-1.5 text-xs text-ink1"
                   />
                 </div>
                 <input
                   value={settleNote}
                   onChange={(e) => setSettleNote(e.target.value)}
-                  placeholder="操作备注"
+                  aria-label="操作备注" placeholder="操作备注"
                   className="w-full rounded border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
                 />
                 <button
                   type="button"
-                  onClick={submitConvert}
+                  onClick={submitConvert} disabled={saving}
                   className="w-full rounded-lg bg-optic py-2 text-xs font-semibold text-slate-950"
                 >
-                  确认结算并更新收益对比曲线
+                  {saving ? "保存中…" : "保存复盘并更新对比曲线"}
                 </button>
               </div>
             )}

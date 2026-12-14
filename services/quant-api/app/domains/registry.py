@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
+from app.auth.security import AuthUser, get_current_user, get_optional_user
+from app.domains.admin.settings_store import guest_workspace_enabled
 from app.routes import (
     account,
     admin,
     admin_ops,
+    admin_quality,
+    admin_research,
     agents,
     announcements,
     auction,
     auth,
+    capital,
     deduction,
     deduction_tracks,
     echelon,
@@ -20,6 +25,10 @@ from app.routes import (
     market,
     monitor,
     overview,
+    personal_trades,
+    research_jobs,
+    research_library,
+    research_notes,
     screener,
     strategy,
     system,
@@ -27,16 +36,23 @@ from app.routes import (
     themes,
     trading_agent,
     us_options,
+    us_research,
     watchlist,
+    workspace,
 )
+from app.storage.duckdb_client import DuckDBClient, get_db
 from app.ws import intraday_flash, us_options_ws
 
 API_V1_ROUTERS = (
     auth.router,
+    capital.router,
     account.router,
+    workspace.router,
     announcements.router,
     admin.router,
     admin_ops.router,
+    admin_quality.router,
+    admin_research.router,
     overview.router,
     themes.router,
     theme_live.router,
@@ -44,6 +60,10 @@ API_V1_ROUTERS = (
     strategy.router,
     echelon.router,
     deduction.router,
+    personal_trades.router,
+    research_jobs.router,
+    research_library.router,
+    research_notes.router,
     deduction_tracks.router,
     system.router,
     market.router,
@@ -55,12 +75,23 @@ API_V1_ROUTERS = (
     trading_agent.router,
     auction.router,
     us_options.router,
+    us_research.router,
 )
+
+
+def require_workspace_access(
+    user: AuthUser | None = Depends(get_optional_user),
+    db: DuckDBClient = Depends(get_db),
+) -> None:
+    """The whole terminal is private unless guest access was explicitly enabled."""
+    if user is None and not guest_workspace_enabled(db):
+        get_current_user(user)
 
 
 def register_domain_routers(app: FastAPI, *, api_prefix: str = "/api/v1") -> None:
     """Attach all domain HTTP routers and WebSocket endpoints onto the FastAPI app."""
     for router in API_V1_ROUTERS:
-        app.include_router(router, prefix=api_prefix)
+        dependencies = [] if router is auth.router else [Depends(require_workspace_access)]
+        app.include_router(router, prefix=api_prefix, dependencies=dependencies)
     app.include_router(intraday_flash.router)
     app.include_router(us_options_ws.router)

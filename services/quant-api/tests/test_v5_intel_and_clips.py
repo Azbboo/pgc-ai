@@ -91,7 +91,7 @@ def test_crowding_and_resonance_engine() -> None:
     assert low_ignite.signal_label == "低位人气启动"
 
 
-def test_intel_routes_dossier_lhb_and_ai_grounding(tmp_path) -> None:
+def test_intel_routes_dossier_lhb_and_ai_grounding(demo_market_data, public_workspace, tmp_path) -> None:
     client, _db = _make_client(tmp_path)
     with client:
         hot_resp = client.get("/api/v1/intel/hot-ranks?source=ALL&limit=20")
@@ -149,7 +149,7 @@ def test_intel_routes_dossier_lhb_and_ai_grounding(tmp_path) -> None:
             assert "hot_stocks" in detail_data
 
 
-def test_clip_parse_crosscheck_screenshot_fallback_and_scorecard(tmp_path) -> None:
+def test_clip_parse_crosscheck_screenshot_fallback_and_scorecard(public_workspace, tmp_path) -> None:
     client, db = _make_client(tmp_path)
     with client:
         # Insert deterministic future closes so 3-day hindsight return is verifiable

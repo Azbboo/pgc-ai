@@ -26,10 +26,12 @@ function markerChipTone(kind: KlineMarkerItem["kind"]): string {
  * - Clicking any famous trader name inside the postcard opens their full Seat Dossier Drawer!
  */
 export function KlineMarkerCard({
+  inline = false,
   payload,
   selectedMarker,
   onSelectMarker,
 }: {
+  inline?: boolean;
   payload: KlineMarkersPayload | null;
   selectedMarker: KlineMarkerItem | null;
   onSelectMarker: (m: KlineMarkerItem | null) => void;
@@ -43,7 +45,9 @@ export function KlineMarkerCard({
   return (
     <>
       {/* Slim DNA Ribbon anchored cleanly at top-left of chart */}
-      <div className="pointer-events-auto absolute left-2.5 top-2 z-20 flex max-w-[calc(100%-86px)] flex-wrap items-center gap-1 rounded-lg border border-hairline bg-panel/90 px-2 py-1 text-[10.5px] shadow-md backdrop-blur-sm">
+      <div className={inline
+        ? "flex h-9 shrink-0 items-center gap-2 overflow-x-auto whitespace-nowrap border-t border-hairline bg-panel px-3 text-[11px] [scrollbar-width:thin]"
+        : "pointer-events-auto absolute left-2.5 top-2 z-20 flex max-w-[calc(100%-86px)] items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg border border-hairline bg-panel/90 px-2 py-1 text-[10.5px] shadow-md backdrop-blur-sm"}>
         <span className="flex items-center gap-1 font-bold text-ink1">
           <Dna className="h-3 w-3 text-gold" />
           游资基因
@@ -53,9 +57,9 @@ export function KlineMarkerCard({
           {payload.summary.lhb_count > 0 ? ` / ${payload.summary.lhb_count}龙虎` : ""}
         </span>
         <span className="mx-0.5 h-3 w-px bg-hairline" />
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {recent.map((m) => {
-            const active = selectedMarker?.date === m.date;
+            const active = selectedMarker?.date === m.date && selectedMarker.kind === m.kind;
             return (
               <button
                 key={`${m.date}-${m.kind}`}
@@ -75,7 +79,7 @@ export function KlineMarkerCard({
 
       {/* Expandable Dragon-Tiger DNA Postcard */}
       {selectedMarker && (
-        <div className="glass-surface pgc-pop-in pointer-events-auto absolute left-2.5 top-11 z-30 w-[min(360px,calc(100%-24px))] rounded-xl border border-line-strong p-3 text-xs shadow-2xl">
+        <div className="glass-surface pgc-pop-in pointer-events-auto absolute left-2.5 top-11 z-30 max-h-[calc(100%-48px)] w-[min(360px,calc(100%-24px))] overflow-auto rounded-xl border border-line-strong p-3 text-xs shadow-2xl">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -100,6 +104,7 @@ export function KlineMarkerCard({
             </div>
             <button
               type="button"
+              aria-label="关闭席位详情"
               onClick={() => onSelectMarker(null)}
               className="rounded p-1 text-ink2 hover:bg-subtle hover:text-ink1"
             >

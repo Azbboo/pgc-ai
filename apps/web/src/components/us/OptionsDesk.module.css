@@ -1,0 +1,67 @@
+.quotes {
+  container: quotes / inline-size;
+}
+
+.plot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.withProfile {
+  grid-template-columns: minmax(0, 2.1fr) minmax(155px, 1fr);
+}
+.balanced {
+  height: clamp(148px, 26dvh, 335px);
+  flex-shrink: 0;
+}
+
+@container quotes (width < 515px) {
+  .profile,
+  .company {
+    display: none;
+  }
+  .withProfile {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .identity {
+    column-gap: 8px;
+    padding-inline: 9px;
+  }
+  .stamp {
+    order: 2;
+    font-size: 11px;
+  }
+  .tools {
+    order: 3;
+  }
+  .settings {
+    gap: 3px 8px;
+  }
+  .settings > div[role="group"] > button {
+    padding-inline: 8px;
+  }
+}
+
+@container quotes (width < 365px) {
+  .settings {
+    column-gap: 3px;
+  }
+  .settings > div[role="group"] > button {
+    padding-inline: 5px;
+  }
+  .settings > div[aria-label="定位结构价位"] {
+    gap: 3px;
+    font-size: 11px;
+  }
+}
+
+@media (max-height: 700px) {
+  .balanced {
+    height: 146px;
+  }
+}
+@media (max-height: 640px) and (max-width: 767px) {
+  .balanced {
+    height: 132px;
+  }
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, date, time
 from typing import Any
 
 from app.config import Settings, get_settings
@@ -15,11 +16,15 @@ from app.domains.auction.pipeline_service import (
 )
 from app.domains.auction.sector_members_helper import load_theme_members_for_date
 from app.domains.market.directory_service import normalize_symbol
-from app.domains.market.emotion_service import get_latest_market_emotion
+from app.domains.market.sessions import CONFIRMED
 from app.engines.call_auction import compute_sector_strength_v3
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
+
+from .outcomes import get_auction_outcomes_summary as get_auction_outcomes_summary
+from .pipeline_service import opening_context
+from .time_rules import frozen_at_call, opening_limit, request_day, session_day
 
 _STRATEGY_META = {
     "r08_weak_to_strong": "主线分歧弱转强",
@@ -31,18 +36,17 @@ _STRATEGY_META = {
 
 def _current_auction_phase() -> tuple[str, str]:
     cn = _cst_now()
-    if cn.weekday() >= 5:
-        return "AFTER_MARKET", "非交易时段·显示最近竞价定格"
-    hhmm = cn.hour * 60 + cn.minute
-    if hhmm < 9 * 60 + 15:
-        return "PRE_0915", "盘前准备·等待09:15开盘竞价"
-    if hhmm < 9 * 60 + 20:
-        return "CANCELABLE_0915_0920", "09:15-09:20 可撤单试盘（谨防虚假诱多骗炮）"
-    if hhmm < 9 * 60 + 25:
-        return "PREVIEW_0920_0925", "09:20-09:25 试盘未定格（每15秒实时预览）"
-    if hhmm <= 15 * 60:
-        return "FROZEN_0925", "09:25 竞价已定格落盘"
-    return "AFTER_MARKET", "盘后复盘·今日竞价定格档案"
+    if not session_day(cn.date()):
+        return "AFTER_MARKET", "今日开市状态待核"
+    if cn.time() < time(9,15):
+        return "PRE_0915", "盘前准备 · 等待 09:15"
+    if cn.time() < time(9,20):
+        return "CANCELABLE_0915_0920", "09:15–09:20 · 试盘中"
+    if cn.time() < time(9,25):
+        return "PREVIEW_0920_0925", "09:20–09:25 · 试盘未定格"
+    if cn.time() < time(15):
+        return "FROZEN_0925", "09:25 后 · 等待记录"
+    return "AFTER_MARKET", "盘后核对"
 
 
 def _format_matrix_response(
@@ -59,6 +63,7 @@ def _format_matrix_response(
     bellwethers: list[dict[str, Any]],
     strategy: str,
     db: DuckDBClient,
+    allow_daily:bool=True,
 ) -> dict[str, Any]:
     counts: dict[str, int] = {"all": len(candidates)}
     for sid in _STRATEGY_META:
@@ -73,15 +78,15 @@ def _format_matrix_response(
     else:
         filtered = candidates
 
-    nuke_rows = db.fetchall_dicts(
-        "SELECT UPPER(symbol) AS symbol, name, auc_pct_chg, auc_amt FROM daily_auction WHERE trade_date = ? AND kp_nuke_flag = TRUE ORDER BY auc_pct_chg ASC LIMIT 8",
+    nuke_rows = [] if not allow_daily else db.fetchall_dicts(
+        "SELECT UPPER(symbol) AS symbol, name, auc_pct_chg, auc_amt FROM daily_auction WHERE trade_date = ? AND m_price>0 AND auc_vol>0 AND auc_amt>0 AND auc_pct_chg IS NOT NULL AND kp_nuke_flag = TRUE ORDER BY auc_pct_chg ASC LIMIT 8",
         [td],
     )
-    overheat_rows = db.fetchall_dicts(
-        "SELECT UPPER(symbol) AS symbol, name, auc_pct_chg, auc_amt FROM daily_auction WHERE trade_date = ? AND auc_pct_chg >= 6.0 ORDER BY auc_amt DESC LIMIT 8",
+    overheat_rows = [] if not allow_daily else db.fetchall_dicts(
+        "SELECT UPPER(symbol) AS symbol, name, auc_pct_chg, auc_amt FROM daily_auction WHERE trade_date = ? AND m_price>0 AND auc_vol>0 AND auc_amt>0 AND auc_pct_chg >= 6.0 ORDER BY auc_amt DESC LIMIT 8",
         [td],
     )
-    cal_map = get_latest_calibration_map(db)
+    cal_map = get_latest_calibration_map(db,opening_day=td)
     engine_mode = str(candidates[0].get("engine_mode") or "量化规则视图") if candidates else "量化规则视图"
     return {
         "trade_date": td,
@@ -115,7 +120,7 @@ def _format_matrix_response(
         "strategy_counts": counts,
         "candidates": [
             {
-                **c,
+                **{k:v for k,v in c.items() if k not in ("trace_payload","similar_cases")},
                 "strategy_labels": c.get("strategy_labels") or [_STRATEGY_META.get(t, t) for t in (c.get("strategy_tags") or [])],
             }
             for c in filtered
@@ -136,21 +141,26 @@ def get_auction_matrix_payload(
     """Serve unified 09:25 call-auction matrix with live post-auction gain overlay & fast Redis cache."""
     cfg = settings or get_settings()
     td = _resolve_target_trade_date(db, cfg, trade_date)
-    today_iso = _cst_now().date().isoformat()
-    is_live_today = td == today_iso
-    phase, phase_label = _current_auction_phase() if is_live_today else ("AFTER_MARKET", f"历史复盘 · {td} 竞价与当日兑现")
-    emo = get_latest_market_emotion(db, trade_date=td)
+    at=_cst_now()
+    is_live_today=td==at.date().isoformat() and session_day(at.date())
+    phase, phase_label = _current_auction_phase() if is_live_today else ("AFTER_MARKET", "历史回看")
+    emo = opening_context(db, td)
+    waiting=date.fromisoformat(td)>opening_limit(at) or (td==at.date().isoformat() and not is_live_today)
+    if date.fromisoformat(td).year in CONFIRMED and not session_day(date.fromisoformat(td)):
+        phase_label="当日休市"
+        waiting=True
     rt = get_redis_runtime(cfg)
 
-    cand_rows = db.fetchall_dicts(
-        "SELECT * FROM auction_candidates_daily WHERE trade_date = ? ORDER BY dual_ai_prob DESC, hunter_score DESC",
-        [td],
-    )
-    is_frozen = any(bool(r.get("is_frozen")) for r in cand_rows)
-
+    cand_rows=[] if waiting else db.fetchall_dicts(
+        """SELECT * FROM auction_candidates_daily WHERE trade_date=? AND updated_at<=?
+        ORDER BY dual_ai_prob DESC,hunter_score DESC""",[td,at.astimezone(UTC).replace(tzinfo=None)])
+    original=[r for r in cand_rows if r.get("is_frozen") and frozen_at_call(td,r.get("updated_at"),at)]
+    if original:
+        cand_rows=original
+    is_frozen=bool(original)
     if is_live_today and not is_frozen and include_preview and phase == "PREVIEW_0920_0925" and cfg.has_meoz_api_key():
         preview = rt.single_flight(
-            f"pgc:auction:preview:{td}",
+            f"pgc:auction:preview:v3:{td}",
             lambda: run_matrix_computation(db, cfg, td, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=True),
             ttl_seconds=15.0,
             cache_predicate=lambda v: bool(isinstance(v, dict) and (v.get("candidates") or v.get("themes"))),
@@ -179,20 +189,36 @@ def get_auction_matrix_payload(
                 candidates=c_out,
                 bellwethers=b_out,
                 strategy=strategy,
-                db=db,
+                db=db,allow_daily=False,
             )
+
+    if waiting:
+        return _format_matrix_response(td=td,phase=phase,phase_label=phase_label,is_frozen=False,is_historical_replay=not is_live_today,
+            active_sector_filter=sector,emo=emo,themes=[],candidates=[],bellwethers=[],strategy=strategy,db=db,allow_daily=False)
 
     themes = db.fetchall_dicts(
         "SELECT * FROM theme_auction_daily WHERE trade_date = ? ORDER BY sector_score DESC, auc_net DESC, strong_cnt DESC",
         [td],
     )
-    auc_map = {str(r["symbol"]).upper(): r for r in db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date = ?", [td])}
-    trace_map = {str(r["symbol"]).upper(): r for r in db.fetchall_dicts("SELECT * FROM auction_ai_score_traces WHERE trade_date = ?", [td])}
+    auc_map = {str(r["symbol"]).upper():r for r in db.fetchall_dicts(
+        "SELECT * FROM daily_auction WHERE trade_date=? AND m_price>0 AND auc_vol>0 AND auc_amt>0 AND auc_pct_chg IS NOT NULL",[td])}
+    cand_rows=[r for r in cand_rows if str(r["symbol"]).upper() in auc_map]
+    is_frozen=is_frozen and bool(cand_rows)
+    if is_frozen:
+        phase_label=("历史回看 · " if not is_live_today else "")+"09:25 已定格"
+    elif auc_map:
+        phase_label="当日资料复算 · 无开盘前定格" if is_live_today else "历史资料复算 · 无开盘前定格"
+    else:
+        themes=[]
+        phase_label="缺少当日竞价量价记录"
+    trace_map = {str(r["symbol"]).upper(): r for r in db.fetchall_dicts(
+        "SELECT * FROM auction_ai_score_traces WHERE trade_date = ? AND created_at<=?", [td,at.astimezone(UTC).replace(tzinfo=None)])
+        if not is_frozen or frozen_at_call(td,r.get("created_at"),at)}
 
     if not cand_rows and auc_map:
         # Pure local DuckDB fast computation (zero remote network roundtrips) cached in Redis
         computed = rt.single_flight(
-            f"pgc:auction:localmtx:v2:{td}",
+            f"pgc:auction:localmtx:v4:{td}",
             lambda: run_matrix_computation(db, cfg, td, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=False),
             ttl_seconds=60.0 if is_live_today else 600.0,
             cache_predicate=lambda v: bool(isinstance(v, dict) and (v.get("candidates") or v.get("themes"))),
@@ -251,7 +277,8 @@ def get_auction_matrix_payload(
             routing = json.loads(str(trc.get("model_routing_json") or "{}"))
         except Exception:
             routing = {}
-        engine_mode = "大模型双通道" if routing.get("pro_model") else "量化规则视图"
+        mode=routing.get("mode")
+        engine_mode=mode if mode in ("大模型双通道","大模型单通道降级") else "量化规则视图"
         row_out = {
             "symbol": sym,
             "code": sym.split(".")[0],
@@ -314,56 +341,21 @@ def get_auction_matrix_payload(
     )
 
 
-def get_auction_outcomes_summary(db: DuckDBClient, *, days: int = 30) -> dict[str, Any]:
-    rows = db.fetchall_dicts(
-        """
-        SELECT CAST(trade_date AS VARCHAR) AS trade_date, symbol, entry_strategy,
-               ai_prob, hunter_score, sector_score, t0_o2c_pct, t1_open_pct,
-               t1_high_pct, t1_close_pct, is_t0_zt, is_big_meat
-        FROM auction_ai_outcomes
-        ORDER BY trade_date DESC
-        LIMIT 300
-        """
-    )
-    if not rows:
-        return {"days": days, "total": 0, "big_meat_rate": 0.0, "avg_t0_o2c": 0.0, "avg_t1_close": 0.0, "items": [], "bands": []}
-
-    settled = [r for r in rows if r.get("t1_close_pct") is not None]
-    total = len(settled)
-    meat_rate = round((sum(1 for r in settled if r.get("is_big_meat")) / float(total)) * 100.0, 1) if total else 0.0
-    avg_o2c = round(sum(safe_float(r.get("t0_o2c_pct"), 0.0) for r in settled) / float(total), 2) if total else 0.0
-    avg_t1 = round(sum(safe_float(r.get("t1_close_pct"), 0.0) for r in settled) / float(total), 2) if total else 0.0
-    latest_cal = db.fetch_scalar("SELECT MAX(as_of_date) FROM auction_calibration_bands")
-    bands = (
-        db.fetchall_dicts(
-            "SELECT band_key, sample_count, empirical_win_rate, band_adjust FROM auction_calibration_bands WHERE as_of_date = ?",
-            [str(latest_cal)[:10]],
-        )
-        if latest_cal
-        else []
-    )
-    return {
-        "days": days,
-        "total": total,
-        "big_meat_rate": meat_rate,
-        "avg_t0_o2c": avg_o2c,
-        "avg_t1_close": avg_t1,
-        "items": rows[:40],
-        "bands": bands,
-    }
-
-
 def get_auction_trace_detail(db: DuckDBClient, symbol: str, *, trade_date: str | None = None) -> dict[str, Any] | None:
     sym = normalize_symbol(symbol)
+    at=_cst_now()
+    bound=opening_limit(at)
     if trade_date:
+        if request_day(trade_date,at)>bound:
+            return None
         row = db.fetchone_dict(
-            "SELECT * FROM auction_ai_score_traces WHERE UPPER(symbol) = ? AND trade_date = ? ORDER BY created_at DESC LIMIT 1",
-            [sym, trade_date[:10]],
+            "SELECT * FROM auction_ai_score_traces WHERE UPPER(symbol) = ? AND trade_date = ? AND created_at<=? ORDER BY created_at DESC LIMIT 1",
+            [sym, trade_date,at.astimezone(UTC).replace(tzinfo=None)],
         )
     else:
         row = db.fetchone_dict(
-            "SELECT * FROM auction_ai_score_traces WHERE UPPER(symbol) = ? ORDER BY trade_date DESC, created_at DESC LIMIT 1",
-            [sym],
+            "SELECT * FROM auction_ai_score_traces WHERE UPPER(symbol) = ? AND trade_date<=? AND created_at<=? ORDER BY trade_date DESC, created_at DESC LIMIT 1",
+            [sym,bound,at.astimezone(UTC).replace(tzinfo=None)],
         )
     if not row:
         return None

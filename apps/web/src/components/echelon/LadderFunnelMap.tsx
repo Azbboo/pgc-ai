@@ -212,6 +212,7 @@ export function LadderFunnelMap({
                   <button
                     key={st.symbol}
                     type="button"
+                    data-preview-symbol={st.symbol} data-stock-name={st.name}
                     onClick={() => onSelectStock(st.symbol)}
                     onContextMenu={(e) => onContextMenuStock(e, st.symbol, st.name)}
                     className="flex items-center gap-1.5 rounded border border-optic/40 bg-panel px-2 py-1 text-[11px] hover:border-optic"
@@ -247,6 +248,7 @@ export function LadderFunnelMap({
                   <button
                     key={r.symbol}
                     type="button"
+                    data-preview-symbol={r.symbol} data-stock-name={r.name}
                     onClick={() => onSelectStock(r.symbol)}
                     className="flex w-full items-center justify-between gap-2 rounded border border-down/35 bg-down/5 px-2.5 py-1.5 text-left hover:border-down"
                   >

@@ -227,12 +227,12 @@ export function ThemeConstituentsTable({
                         </span>
                       </td>
                       <td className="font-mono-num px-3 py-2 text-right text-ink2">
-                        {c.amountYi.toFixed(1)}亿
+                        {c.amountYi == null ? "—" : c.amountYi.toFixed(1) + "亿"}
                       </td>
                       <td className="font-mono-num px-3 py-2 text-right text-[11px]">
                         {c.boards > 0 ? (
                           <span className="font-semibold text-up">
-                            {c.boards}板 · {c.firstTime || "—"} · 封{c.fdAmountYi.toFixed(1)}亿
+                            {c.boards}板 · {c.firstTime || "—"} · 封{c.fdAmountYi == null ? "—" : c.fdAmountYi.toFixed(1) + "亿"}
                           </span>
                         ) : c.isBreak ? (
                           <span className="text-purpleWarn">盘中炸板</span>

@@ -15,6 +15,8 @@ from fastapi import HTTPException, Response, status
 from pydantic import BaseModel
 
 from app.config import Settings, get_settings
+from app.domains.admin.settings_store import guest_workspace_enabled
+from app.domains.membership.schedule import get_membership, parse_datetime
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 
@@ -113,36 +115,28 @@ def decode_access_token(token: str, settings: Settings | None = None) -> AuthUse
     return claims[0] if claims is not None else None
 
 
-def resolve_user_plan_code(db: DuckDBClient, user_id: str) -> str:
+def resolve_user_plan(db: DuckDBClient, user_id: str) -> tuple[str, str | None]:
     try:
-        row = db.fetchone_dict(
-            """
-            SELECT m.plan_code, m.status, m.expires_at, p.enabled AS plan_enabled
-            FROM user_memberships m
-            LEFT JOIN membership_plans p ON p.plan_code = m.plan_code
-            WHERE m.user_id = ?
-            """,
-            [user_id],
-        )
-        if not row:
-            return "free"
-        if str(row.get("status") or "ACTIVE").upper() != "ACTIVE":
-            return "free"
-        if row.get("plan_enabled") is not None and not bool(row.get("plan_enabled")):
-            return "free"
-        exp = row.get("expires_at")
-        if isinstance(exp, str):
-            exp = datetime.fromisoformat(exp.replace("Z", "+00:00"))
-            if exp.tzinfo is not None:
-                exp = exp.astimezone(UTC).replace(tzinfo=None)
-        elif isinstance(exp, datetime) and exp.tzinfo is not None:
-            exp = exp.astimezone(UTC).replace(tzinfo=None)
-        if exp is not None and exp <= datetime.now(UTC).replace(tzinfo=None):
-            return "free"
+        now = datetime.now(UTC).replace(tzinfo=None)
+        row = get_membership(db, user_id, now)
+        if not row or str(row.get("status") or "ACTIVE").upper() != "ACTIVE":
+            return "free", None
+        exp = parse_datetime(row.get("expires_at"))
+        if exp is not None and exp <= now:
+            return "free", None
         plan_code = str(row.get("plan_code") or "free").strip().lower()
-        return plan_code or "free"
+        if plan_code == "free":
+            return "free", None
+        plan = db.fetchone_dict("SELECT enabled FROM membership_plans WHERE plan_code = ?", [plan_code])
+        if not plan or not plan["enabled"]:
+            return "free", None
+        return plan_code, exp.isoformat() if exp else None
     except Exception:
-        return "free"
+        return "free", None
+
+
+def resolve_user_plan_code(db: DuckDBClient, user_id: str) -> str:
+    return resolve_user_plan(db, user_id)[0]
 
 
 def _hash_refresh_token(raw_token: str) -> str:
@@ -255,6 +249,7 @@ def rotate_refresh_token(
     if (
         not u_row
         or user_status != "active"
+        or (row["user_id"] == "user-demo-trader" and not guest_workspace_enabled(db))
         or raw_ver is None
         or isinstance(raw_ver, bool)
         or int(raw_ver) < 1

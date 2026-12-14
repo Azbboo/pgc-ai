@@ -1,3 +1,5 @@
+import { presetStrikes } from "./usPresetStrikes";
+import { contractInputs, flowInputs } from "./usContractInputs";
 import type {
   ApiUsFlowEventItem,
   ApiUsLabLegInput,
@@ -39,6 +41,8 @@ export interface EditableLabLeg {
   strike: number;
   expiration: string;
   contracts: number;
+  assumed?: boolean;
+  reference?: { id: string; label: string };
   entry_price: number;
   iv: number;
   dte: number;
@@ -96,6 +100,8 @@ export function parseSortOrderInput(raw: string): number {
 
 export function matchStrategyPreset(strategyType: string | undefined | null): UsStrategyPresetId {
   const upperType = (strategyType || "CUSTOM").trim().toUpperCase();
+  if (["BULL_CALL_SPREAD","BEAR_PUT_SPREAD"].includes(upperType)) return "VERTICAL_SPREAD";
+  if (/^(LONG|SHORT)_(PUT|CALL)$/.test(upperType)) return "SINGLE";
   return US_STRATEGY_PRESETS.find((p) => p.id === upperType)?.id ?? "CUSTOM";
 }
 
@@ -163,18 +169,13 @@ export function flowEventToLabDraft(ev: ApiUsFlowEventItem): {
   legs: ApiUsLabLegInput[];
 } {
   const occ = ev.occ_symbol || ev.option_symbol || formatOccSymbol(ev.underlying, ev.expiration, ev.option_type, ev.strike);
-  const price = safeNum(ev.last_price, 0) > 0
-    ? ev.last_price
-    : safeNum(ev.ask, 0) > 0
-    ? ev.ask
-    : Math.max(0.5, safeNum(ev.bid, 0.5));
-  const ivRaw = safeNum(ev.iv, 0.38);
-  const iv = ivRaw > 5 ? ivRaw / 100 : ivRaw > 0 ? ivRaw : 0.38;
+  const inputs = flowInputs(ev);
+  if (!inputs) throw new Error("缺少有效权利金或隐含波动率");
 
   return {
     draftId: `flow-${ev.event_id}`,
     underlying: ev.underlying.toUpperCase(),
-    strategyName: `${ev.underlying.toUpperCase()} ${ev.strike}${ev.option_type === "call" ? "C" : "P"} 异动跟单`,
+    strategyName: `${ev.underlying.toUpperCase()} ${ev.strike}${ev.option_type === "call" ? "C" : "P"} 异动推演`,
     strategyType: "CUSTOM",
     legs: [
       {
@@ -189,8 +190,7 @@ export function flowEventToLabDraft(ev: ApiUsFlowEventItem): {
         dte: ev.dte,
         contracts: 1,
         quantity: 1,
-        entry_price: Number(price.toFixed(2)),
-        iv: Number(iv.toFixed(4)),
+        ...inputs,
       },
     ],
   };
@@ -206,14 +206,13 @@ export function normalizeLabLeg(
   const parsed = raw.occ_symbol || raw.option_symbol ? parseOccSymbol(raw.occ_symbol || raw.option_symbol || "") : null;
   const optRaw = (raw.option_type || raw.contract_type || parsed?.optionType || "call").toLowerCase();
   const optionType: "call" | "put" = optRaw.startsWith("p") ? "put" : "call";
-  const strike = Math.max(0.5, safeNum(raw.strike, parsed?.strike ?? 100));
-  const expiration = (raw.expiration || parsed?.expiration || fallbackExpiration || defaultExpirationDate()).slice(0, 10);
-  const contracts = Math.max(1, Math.round(safeNum(raw.contracts ?? raw.quantity, 1)));
-  const entryPrice = Math.max(0.01, safeNum(raw.entry_price, 2.5));
-  const ivRaw = safeNum(raw.iv, 0.38);
-  const iv = ivRaw > 5 ? Math.min(5, ivRaw / 100) : ivRaw > 0 && ivRaw <= 5 ? ivRaw : 0.38;
+  const strike = safeNum(raw.strike, parsed?.strike ?? 0);
+  const expiration = (raw.expiration || parsed?.expiration || fallbackExpiration).slice(0, 10);
+  const contracts = safeNum(raw.contracts ?? raw.quantity, 1);
+  const entryPrice = safeNum(raw.entry_price, 0);
+  const iv = safeNum(raw.iv, 0);
   const dte = raw.dte != null && Number.isFinite(raw.dte) && raw.dte >= 0 ? Math.round(raw.dte) : computeDteFromExpiration(expiration);
-  const occ = formatOccSymbol(ul, expiration, optionType, strike);
+  const occ = raw.occ_symbol || raw.option_symbol || formatOccSymbol(ul, expiration, optionType, strike);
 
   return {
     id: `leg-${index}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -221,9 +220,10 @@ export function normalizeLabLeg(
     occ_symbol: occ,
     option_type: optionType,
     side: raw.side === "SELL" ? "SELL" : "BUY",
-    strike: Number(strike.toFixed(2)),
+    strike,
     expiration,
     contracts,
+    assumed: !contractInputs({ mid: raw.entry_price ?? undefined, iv: raw.iv }),
     entry_price: Number(entryPrice.toFixed(2)),
     iv: Number(iv.toFixed(4)),
     dte,
@@ -238,23 +238,6 @@ export function normalizeLabLegs(
   return legs.map((l, idx) => normalizeLabLeg(l, fallbackUnderlying, fallbackExpiration, idx));
 }
 
-function pickNearestContract(
-  contracts: ApiUsOptionContractItem[],
-  targetStrike: number
-): ApiUsOptionContractItem | null {
-  if (contracts.length === 0) return null;
-  let best = contracts[0];
-  let bestDiff = Math.abs(best.strike - targetStrike);
-  for (const c of contracts) {
-    const d = Math.abs(c.strike - targetStrike);
-    if (d < bestDiff) {
-      best = c;
-      bestDiff = d;
-    }
-  }
-  return best;
-}
-
 function contractToLeg(
   c: ApiUsOptionContractItem | null,
   side: "BUY" | "SELL",
@@ -265,12 +248,7 @@ function contractToLeg(
   idx: number
 ): EditableLabLeg {
   if (c) {
-    const mid = safeNum(c.mid, 0);
-    const ask = safeNum(c.ask, 0);
-    const last = safeNum(c.last, 0);
-    const entry = mid > 0 ? mid : ask > 0 ? ask : last > 0 ? last : 2.5;
-    const ivRaw = safeNum(c.iv ?? c.implied_volatility, 0.38);
-    const iv = ivRaw > 5 ? ivRaw / 100 : ivRaw > 0 ? ivRaw : 0.38;
+    const inputs = contractInputs(c);
     return {
       id: `leg-${idx}-${c.occ_symbol}`,
       underlying: c.underlying || underlying,
@@ -280,12 +258,11 @@ function contractToLeg(
       strike: c.strike,
       expiration: c.expiration || expiration,
       contracts: 1,
-      entry_price: Number(entry.toFixed(2)),
-      iv: Number(iv.toFixed(4)),
+      ...(inputs ?? { assumed: true, entry_price: 0, iv: 0 }),
       dte: computeDteFromExpiration(c.expiration || expiration),
     };
   }
-  const strike = Math.max(1, Math.round(fallbackStrike));
+  const strike = fallbackStrike;
   return {
     id: `leg-${idx}-${optionType}-${strike}`,
     underlying,
@@ -295,8 +272,9 @@ function contractToLeg(
     strike,
     expiration,
     contracts: 1,
-    entry_price: 2.5,
-    iv: 0.38,
+    assumed: true,
+    entry_price: 0,
+    iv: 0,
     dte: computeDteFromExpiration(expiration),
   };
 }
@@ -310,49 +288,9 @@ export function buildPresetLegs(
   puts: ApiUsOptionContractItem[] = []
 ): EditableLabLeg[] {
   const ul = underlying.trim().toUpperCase() || "NVDA";
-  const spot = Number.isFinite(spotPrice) && spotPrice > 0 ? spotPrice : 130;
-  const step = spot >= 300 ? 10 : spot >= 100 ? 5 : 2;
-  const atm = Math.round(spot / step) * step;
-
-  if (preset === "VERTICAL_SPREAD") {
-    const longC = pickNearestContract(calls, atm);
-    const shortC = pickNearestContract(calls, atm + step * 2);
-    return [
-      contractToLeg(longC, "BUY", "call", ul, atm, expiration, 0),
-      contractToLeg(shortC, "SELL", "call", ul, atm + step * 2, expiration, 1),
-    ];
-  }
-  if (preset === "STRADDLE") {
-    const c = pickNearestContract(calls, atm);
-    const p = pickNearestContract(puts, atm);
-    return [
-      contractToLeg(c, "BUY", "call", ul, atm, expiration, 0),
-      contractToLeg(p, "BUY", "put", ul, atm, expiration, 1),
-    ];
-  }
-  if (preset === "STRANGLE") {
-    const c = pickNearestContract(calls, atm + step * 2);
-    const p = pickNearestContract(puts, Math.max(1, atm - step * 2));
-    return [
-      contractToLeg(c, "BUY", "call", ul, atm + step * 2, expiration, 0),
-      contractToLeg(p, "BUY", "put", ul, Math.max(1, atm - step * 2), expiration, 1),
-    ];
-  }
-  if (preset === "IRON_CONDOR") {
-    const pLong = pickNearestContract(puts, Math.max(1, atm - step * 4));
-    const pShort = pickNearestContract(puts, Math.max(2, atm - step * 2));
-    const cShort = pickNearestContract(calls, atm + step * 2);
-    const cLong = pickNearestContract(calls, atm + step * 4);
-    return [
-      contractToLeg(pLong, "BUY", "put", ul, Math.max(1, atm - step * 4), expiration, 0),
-      contractToLeg(pShort, "SELL", "put", ul, Math.max(2, atm - step * 2), expiration, 1),
-      contractToLeg(cShort, "SELL", "call", ul, atm + step * 2, expiration, 2),
-      contractToLeg(cLong, "BUY", "call", ul, atm + step * 4, expiration, 3),
-    ];
-  }
-
-  const singleC = pickNearestContract(calls, atm);
-  return [contractToLeg(singleC, "BUY", "call", ul, atm, expiration, 0)];
+  return presetStrikes(preset, ul, spotPrice, expiration, calls, puts).map(
+    ({quote, side, kind, strike}, index) => contractToLeg(quote, side, kind, ul, strike, expiration, index)
+  );
 }
 
 export function clampSpotShiftPct(val: number): number {
@@ -398,12 +336,12 @@ export function buildSimulateRequest(
       option_type: l.option_type,
       contract_type: l.option_type,
       side: l.side,
-      strike: Math.max(0.5, safeNum(l.strike, 100)),
+      strike: safeNum(l.strike, 0),
       expiration: l.expiration,
       contracts: Math.max(1, Math.round(safeNum(l.contracts, 1))),
       quantity: Math.max(1, Math.round(safeNum(l.contracts, 1))),
       entry_price: Math.max(0, safeNum(l.entry_price, 0)),
-      iv: Math.max(0.01, Math.min(5, safeNum(l.iv, 0.38))),
+      iv: safeNum(l.iv, 0),
       dte: Math.max(0, Math.round(safeNum(l.dte, 14))),
     })),
   };
@@ -463,7 +401,7 @@ export function legsToPositionPayload(
     review_note: strategyName,
     legs: legs.map((l) => {
       const occ = formatOccSymbol(underlying, l.expiration, l.option_type, l.strike);
-      const safeEntry = Number.isFinite(l.entry_price) && l.entry_price >= 0 ? l.entry_price : 1;
+      if (!Number.isFinite(l.entry_price) || l.entry_price <= 0) throw new Error("请先核对入场价");
       return {
         underlying,
         occ_symbol: occ,
@@ -474,7 +412,7 @@ export function legsToPositionPayload(
         expiration: l.expiration,
         contracts: Math.max(1, Math.round(l.contracts)),
         quantity: Math.max(1, Math.round(l.contracts)),
-        entry_price: safeEntry,
+        entry_price: l.entry_price,
         strategy_group_id: groupId,
       };
     }),

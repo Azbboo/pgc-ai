@@ -23,6 +23,7 @@ from app.domains.auth.service import (
     refresh_user_session,
     register_trader_account,
 )
+from app.domains.membership import trial
 from app.schemas import LoginRequest, RegisterRequest
 from app.storage.duckdb_client import DuckDBClient, get_db
 
@@ -32,6 +33,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 class PublicAuthConfigResponse(BaseModel):
     registration_mode: str
     invite_required: bool
+    allow_guest_workspace: bool = False
 
 
 class UsernameCheckResponse(BaseModel):
@@ -60,6 +62,13 @@ class LogoutResponse(BaseModel):
 def public_config(db: DuckDBClient = Depends(get_db)) -> dict[str, object]:
     """Read-only registration mode config for login/register screen."""
     return get_public_auth_config_payload(db)
+
+
+@router.get("/signup-benefit")
+def signup_benefit(db:DuckDBClient=Depends(get_db))->dict[str,int|str]:
+    current=trial.status(db)
+    return {"days": current.days if current.enabled and current.available else 0,
+        "name":current.plan_name if current.enabled and current.available else ""}
 
 
 @router.get("/check-username", response_model=UsernameCheckResponse)

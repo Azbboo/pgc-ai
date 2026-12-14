@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Download, Filter, Maximize2, Plus, Sparkles, X } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { exportSvgElementToPng } from "@/lib/svgExport";
@@ -82,7 +82,7 @@ export function ScreenerQuadrantChart({
     [fullscreen, visibleItems, items, quadrant, tall]
   );
 
-  const activeItem = hovered ?? visibleItems[0] ?? null;
+  const activeItem = visibleItems.find(item => item.symbol === hovered?.symbol) ?? visibleItems[0] ?? null;
 
   const handleExportPng = async () => {
     const svgEl = fullscreen ? fullSvgRef.current : svgRef.current;
@@ -97,7 +97,7 @@ export function ScreenerQuadrantChart({
         bgFill: pal.bgEnd,
         title: `PGC ${strategyName} · 战略象限图`,
         titleColor: pal.ink,
-        subtitle: `黄金甜区：${quadrant.sweet_label}（共 ${sweetCount} 只命中）`,
+        subtitle: `${quadrant.sweet_label}（共 ${sweetCount} 只命中）`,
         subtitleColor: pal.gold,
         filename: `PGC_${strategyName}_战略象限图.png`,
       });
@@ -128,7 +128,7 @@ export function ScreenerQuadrantChart({
           <button
             type="button"
             onClick={() => setSweetOnly((v) => !v)}
-            title="点击仅看落在黄金甜区的高胜率标的"
+            title="仅在图中显示落入当前区间的标的"
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
               sweetOnly
                 ? "border-gold bg-gold text-slate-950"
@@ -138,7 +138,7 @@ export function ScreenerQuadrantChart({
             <Filter className="h-2.5 w-2.5" />
             {sweetOnly
               ? `已筛选黄金甜区 (${sweetCount})`
-              : `黄金甜区：${quadrant.sweet_label} (${sweetCount}只)`}
+              : `${quadrant.sweet_label} (${sweetCount}只)`}
           </button>
         </div>
 
@@ -148,21 +148,21 @@ export function ScreenerQuadrantChart({
               <path d="M6 1 L11 6 L6 11 L1 6 Z" className="fill-up/20 stroke-up" strokeWidth="1.2" />
               <path d="M6 3.2 L8.8 6 L6 8.8 L3.2 6 Z" className="fill-up" />
             </svg>
-            S级核心
+            高分
           </span>
           <span className="hidden items-center gap-1 sm:inline-flex">
             <svg viewBox="0 0 12 12" className="h-3 w-3 shrink-0" aria-hidden="true">
               <circle cx="6" cy="6" r="4.6" className="fill-gold/20 stroke-gold" strokeWidth="1" />
               <circle cx="6" cy="6" r="2.4" className="fill-gold" />
             </svg>
-            A级关注
+            关注
           </span>
           <span className="hidden items-center gap-1 sm:inline-flex">
             <svg viewBox="0 0 12 12" className="h-3 w-3 shrink-0" aria-hidden="true">
               <circle cx="6" cy="6" r="4.2" className="fill-none stroke-optic" strokeWidth="1.5" />
               <circle cx="6" cy="6" r="1.3" className="fill-optic" />
             </svg>
-            B级观察
+            观察
           </span>
 
           {items.length > 16 && !sweetOnly && (
@@ -315,7 +315,7 @@ export function ScreenerQuadrantChart({
                 <Sparkles className="h-4 w-4 text-gold" />
                 {strategyName} · 全屏战略象限图
                 <span className="rounded border border-gold/45 bg-gold/12 px-2 py-0.5 text-[11px] font-semibold text-gold">
-                  黄金甜区：{quadrant.sweet_label}
+                  {quadrant.sweet_label}
                 </span>
               </Dialog.Title>
               <div className="flex items-center gap-2">

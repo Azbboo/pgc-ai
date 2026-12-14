@@ -27,6 +27,7 @@ from app.engines.strategy_arena.feedback_bridge import (
 )
 from app.engines.strategy_arena.models import STRATEGY_BY_ID
 from app.infra.redis_client import RedisRuntime, reset_redis_runtime
+from app.services.market_data_service import ensure_starter_directory
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
 from app.storage.seed_loader import seed_database_if_empty
 
@@ -39,6 +40,8 @@ def r3_db(tmp_path):
     reset_db_singleton(db)
     reset_redis_runtime(RedisRuntime(""))
     seed_database_if_empty(db, force=True)
+    # Mirror application startup. Reading arena signals no longer populates the ticker whitelist.
+    ensure_starter_directory(db)
     ensure_default_strategy_versions(db)
     yield db
     reset_redis_runtime(None)
@@ -163,7 +166,10 @@ def test_r3_three_new_agent_tools_and_human_in_the_loop_guards(r3_db: DuckDBClie
         assert expected in tool_names
         assert expected in TOOL_DISPLAY_LABELS
 
-    sym = str(r3_db.fetch_scalar("SELECT symbol FROM daily_quotes LIMIT 1") or "600410.SH")
+    sym = r3_db.fetch_scalar(
+        "SELECT MIN(symbol) FROM daily_quotes WHERE close > 0 AND symbol IN (SELECT symbol FROM stock_directory)"
+    )
+    assert sym, "Expected a quoted symbol in the startup directory"
     user_id = f"usr_{uuid.uuid4().hex[:8]}"
     bull_gate = {
         "emotion_stage": "主升",
@@ -203,6 +209,7 @@ def test_r3_three_new_agent_tools_and_human_in_the_loop_guards(r3_db: DuckDBClie
         market_gate=bear_gate,
     )
     assert blk_res.get("blocked") is True
+    assert "风控红线" in blk_res["reason"]
     assert blk_prop is None
 
     # 3. propose_risk_book_slot anchors hallucinated price & writes to fresh user_risk_book via MODIFY_ACCEPT
@@ -214,7 +221,7 @@ def test_r3_three_new_agent_tools_and_human_in_the_loop_guards(r3_db: DuckDBClie
         run_id="run_t3",
         market_gate=bull_gate,
     )
-    assert rb_prop is not None
+    assert rb_prop is not None, rb_res.get("reason")
     assert rb_prop["proposal_type"] == "RISK_BOOK_PLAN"
     assert rb_prop["payload"]["planned_pct"] == 20  # clamped to single_pos_cap_pct
     assert rb_prop["payload"]["strike_low"] < 9999.0  # anchored against spot price
@@ -247,6 +254,12 @@ def test_r3_three_new_agent_tools_and_human_in_the_loop_guards(r3_db: DuckDBClie
     assert bad_evo.get("blocked") is True
     assert bad_prop is None
 
+    blocked, proposal = execute_tool_call(
+        r3_db, tool_name="propose_strategy_evolution_shadow", user_id="", run_id="run_public",
+        arguments={"strategy_id": "r08_weak_to_strong", "proposed_params": {"min_sector_score": 16}},
+        market_gate=bull_gate,
+    )
+    assert blocked["blocked"] and proposal is None
     before_active = {v["strategy_id"]: v["version_id"] for v in list_strategy_versions(r3_db, status_filter="ACTIVE")}
     evo_res, evo_prop = execute_tool_call(
         r3_db,
@@ -258,7 +271,8 @@ def test_r3_three_new_agent_tools_and_human_in_the_loop_guards(r3_db: DuckDBClie
             "proposed_params": {"min_sector_score": 16, "max_open_pct": 4.2},
             "diff_items": [{"field": "主线题材强度", "old": "≥14", "new": "≥16"}],
         },
-        user_id=user_id,
+        user_id="",
+        platform_admin=True,
         run_id="run_t5",
         market_gate=bull_gate,
     )
@@ -296,3 +310,38 @@ def test_r3_modified_modules_stay_under_500_lines() -> None:
     ):
         line_cnt = len((QUANT_API_ROOT / rel).read_text(encoding="utf-8").splitlines())
         assert line_cnt < 500, f"{rel} exceeds 500 lines ({line_cnt})"
+
+def test_personal_examples_never_feed_shared_analytics_or_implicit_model_context(r3_db, monkeypatch):
+    import asyncio
+
+    from app.domains.trading_agent import copilot_bridge
+    from app.domains.trading_agent import ledger_memory_service as ledger
+    from app.engines.unified_selection import scorer
+    from app.engines.unified_selection.scorer import build_layer3_overlay
+
+    fixed = datetime(2026,12,10,10)
+    monkeypatch.setattr(copilot_bridge, "now_cn", lambda: fixed)
+    monkeypatch.setattr(scorer, "now_cn", lambda: fixed)
+    db = r3_db
+    _seed_three_island_feedback(db)
+    db.execute("UPDATE agent_decision_ledger SET user_id='owner' WHERE decision_id IN ('dec_r3_0','dec_r3_2')")
+    db.execute("UPDATE agent_episodic_memories SET scope='USER',user_id='owner',title='私人000000',source_decision_id='dec_r3_0' WHERE memory_id='mem_r3_0'")
+    db.execute("UPDATE agent_episodic_memories SET title='公开000000',source_decision_id='dec_r3_1' WHERE memory_id='mem_r3_1'")
+    feedback = load_evolution_feedback_context(db)
+    assert feedback["ledger_veto_saved"] == 0
+    assert feedback["ledger_loss_stages"]["diverge"]["count"] == 1
+    assert feedback["mistake_memories_by_stage"]["climax"] == 1
+    assert len(ledger.list_episodic_memories(db,user_id="owner")) == 2
+    assert [r["title"] for r in ledger.list_episodic_memories(db,user_id="another")] == ["公开000000"]
+    assert [r["title"] for r in copilot_bridge._load_top_memories(db,"高潮")] == ["公开000000"]
+    today = fixed.date().isoformat()
+    overlay = build_layer3_overlay(db,"000000.SZ",trade_date=today,user_id="owner")
+    assert overlay.personal_memory_alerts == ["公开复盘 · 公开000000"]
+    replay = build_layer3_overlay(db,"000000.SZ",trade_date="2026-12-09",user_id="owner")
+    assert not replay.personal_memory_alerts
+    # Even a legacy public row linked to a personal decision must not be enriched.
+    db.execute("UPDATE agent_episodic_memories SET source_decision_id='dec_r3_2' WHERE memory_id='mem_r3_1'")
+    monkeypatch.setattr(ledger,"resolve_llm_for_tier",lambda *a,**k: (None,None,True))
+    monkeypatch.setattr(ledger,"should_degrade_llm_for_budget",lambda *a,**k:(False,{}))
+    monkeypatch.setattr(ledger.httpx,"AsyncClient",lambda *a,**k:pytest.fail("Unexpected model request"))
+    assert asyncio.run(ledger.enrich_postmarket_memories_with_llm(db))["enriched"] == 0

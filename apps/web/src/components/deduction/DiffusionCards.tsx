@@ -19,12 +19,20 @@ export function safeNum(v: number | undefined | null, fallback = 0): number {
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
 }
 
-export function stageAccent(stage: DiffusionStageKey): {
+export function stageAccent(stage: DiffusionStageKey | "UNKNOWN"): {
   border: string;
   pill: string;
   stroke: string;
   dashed: boolean;
 } {
+  if (stage === "UNKNOWN") {
+    return {
+      border: "border-l-hairline",
+      pill: "border-transparent bg-subtle text-ink2",
+      stroke: "#64748B",
+      dashed: true,
+    };
+  }
   if (stage === "IGNITING") {
     return {
       border: "border-l-gold",

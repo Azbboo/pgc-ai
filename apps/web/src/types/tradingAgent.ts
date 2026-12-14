@@ -20,9 +20,13 @@ export interface MarketGateSnapshot {
   explicit_conflict_disclosure: string;
   hard_vetoes: string[];
   allow_new_buy: boolean;
-  zt_cnt?: number;
-  dt_cnt?: number;
-  break_rate?: number;
+  market_stage?: string;
+  market_temp?: number | null;
+  market_known?: boolean;
+  market_cap_pct?: number | null;
+  zt_cnt?: number | null;
+  dt_cnt?: number | null;
+  break_rate?: number | null;
   trade_date?: string;
 }
 
@@ -66,6 +70,7 @@ export interface AgentPickBullPoint {
 }
 
 export interface AgentPickItem {
+  synced?: boolean;
   pick_id: string;
   run_id: string;
   catalyst_id: string;
@@ -109,7 +114,21 @@ export interface AgentDailyBriefItem {
   created_at: string;
 }
 
+export type AdvisorDecision = "ACCEPT" | "MODIFY_ACCEPT" | "REJECT" | "UNDO";
+export type ResolveSuggestion = (
+  id: string, decision: AdvisorDecision, overrides?: Record<string, unknown>
+) => Promise<void>;
+export type ObservationAction = "ADD_RESEARCH_POOL" | "ADD_WATCHLIST";
+export interface ObservationResult {
+  symbol: string;
+  existing?: boolean;
+  group_name?: string;
+  retained?: boolean;
+  plan_status?: string;
+}
 export interface UserTradingProfile {
+  revision: number;
+  authorized_at: string | null;
   user_id: string;
   capital_tier: AgentCapitalTier | string;
   primary_style: string;
@@ -125,6 +144,16 @@ export interface UserTradingProfile {
   watchlist_retention_days: number;
   last_synced_run_id: string;
   last_synced_trade_date: string | null;
+}
+
+export type AdvisorPreferences = Pick<UserTradingProfile, "capital_tier" | "max_single_pos_pct"
+  | "sync_watchlist" | "sync_research_pool" | "sync_review_plan" | "watchlist_retention_days" | "auto_sync_enabled">;
+export interface AdvisorProfileEdit {
+  before: AdvisorPreferences;
+  after: AdvisorPreferences;
+  revision: number;
+  at: string;
+  authorized_at: string | null;
 }
 
 export interface AgentBriefingsBundle {
@@ -159,7 +188,7 @@ export interface AgentProposalItem {
   rationale: string;
   payload: Record<string, unknown>;
   risk_check: Record<string, unknown>;
-  status: "PENDING" | "ACCEPTED" | "MODIFIED_ACCEPTED" | "REJECTED" | "EXPIRED" | string;
+  status: "PENDING" | "ACCEPTED" | "MODIFIED_ACCEPTED" | "REJECTED" | "EXPIRED" | "REVERSED" | string;
   target_ref_id: string;
   expires_at: string | null;
   resolved_at: string | null;
@@ -167,6 +196,7 @@ export interface AgentProposalItem {
 }
 
 export interface AgentLedgerItem {
+  scope?:"PLATFORM" | "USER";
   decision_id: string;
   trade_date: string;
   symbol: string;
@@ -186,15 +216,16 @@ export interface AgentLedgerItem {
 }
 
 export interface AgentLedgerScorecard {
+  t3_count:number;
   total_decisions: number;
   settled_count: number;
   attack_count: number;
-  attack_win_rate_pct: number;
-  avg_t1_return_pct: number;
-  avg_t3_return_pct: number;
+  attack_win_rate_pct: number | null;
+  avg_t1_return_pct: number | null;
+  avg_t3_return_pct: number | null;
   veto_count: number;
   veto_saved_count: number;
-  veto_avoidance_rate_pct: number;
+  veto_avoidance_rate_pct: number | null;
   items: AgentLedgerItem[];
 }
 
@@ -213,6 +244,7 @@ export interface AgentEpisodicMemory {
 }
 
 export interface StockAgentVerdictPayload {
+  run_kind?: string;
   symbol: string;
   has_verdict: boolean;
   engine_mode?: string;

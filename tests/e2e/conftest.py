@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+
 from helpers.server_harness import get_api_url, get_web_url, get_ws_us_options_url
 
 
@@ -60,6 +61,11 @@ def _isolate_e2e_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
+    # The old endpoint catalog explicitly exercises a public guest desk. The
+    # production default and the invitation journeys exercise the private mode.
+    monkeypatch.setenv("PGC_DEFAULT_REGISTRATION_MODE", "open")
+    monkeypatch.setenv("PGC_ALLOW_GUEST_WORKSPACE", "true")
+    monkeypatch.setenv("JWT_SECRET_KEY", uuid.uuid4().hex + uuid.uuid4().hex)
 
     for env_key in ("MEOZ_API_KEY", "MASSIVE_API_KEY", "DATABASE_URL", "REDIS_URL", "LLM_API_KEY"):
         monkeypatch.delenv(env_key, raising=False)
@@ -67,6 +73,7 @@ def _isolate_e2e_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     if _module_available("app.config"):
         import app.config as cfg_mod
 
+        monkeypatch.setitem(cfg_mod.Settings.model_config, "env_file", None)
         monkeypatch.setattr(cfg_mod, "_load_meoz_key_from_home_config", lambda: None)
 
     _clear_app_caches()
@@ -89,7 +96,7 @@ def e2e_tmp_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, An
     monkeypatch.setenv("US_DUCKDB_PATH", str(us_duckdb_path))
     monkeypatch.setenv("US_PARQUET_DIR", str(us_parquet_dir))
     monkeypatch.setenv("PGC_ENV", "development")
-    monkeypatch.setenv("AUTO_SEED_FALLBACK", "true")
+    monkeypatch.setenv("AUTO_SEED_FALLBACK", "false")
     monkeypatch.setenv("ENABLE_EMBEDDED_SCHEDULERS", "false")
     monkeypatch.setenv("ADMIN_BOOTSTRAP_USERNAME", admin_user)
     monkeypatch.setenv("ADMIN_BOOTSTRAP_PASSWORD", admin_pass)
@@ -106,6 +113,24 @@ def e2e_tmp_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, An
 
 
 @pytest.fixture
+def rule_clock(monkeypatch):
+    from app.domains.us_options import rule_options, rules_service
+
+    from helpers.trading_day import DecisionClock
+
+    monkeypatch.setattr(rules_service, "datetime", DecisionClock)
+    monkeypatch.setattr(rule_options, "datetime", DecisionClock)
+
+
+@pytest.fixture
+def sample_chains(e2e_tmp_env):
+    from tests._us_test_helpers import seed_test_us_symbol
+
+    for symbol in ("NVDA", "SPY"):
+        seed_test_us_symbol(e2e_tmp_env["us_duckdb_path"], e2e_tmp_env["us_parquet_dir"], symbol)
+
+
+@pytest.fixture
 def e2e_api_client(e2e_tmp_env: dict[str, Any]) -> Iterator[Any]:
     """Provide an isolated ASGI TestClient or live httpx.Client when PGC_E2E_API_URL is set."""
     live_api_url = os.environ.get("PGC_E2E_API_URL", "").strip()
@@ -116,8 +141,11 @@ def e2e_api_client(e2e_tmp_env: dict[str, Any]) -> Iterator[Any]:
 
     from app.main import create_app
     from fastapi.testclient import TestClient
+    from tests._us_test_helpers import seed_test_us_symbol
 
     _clear_app_caches()
+    for symbol in ("NVDA", "SPY"):
+        seed_test_us_symbol(e2e_tmp_env["us_duckdb_path"], e2e_tmp_env["us_parquet_dir"], symbol)
     app = create_app()
     with TestClient(app) as client:
         yield client

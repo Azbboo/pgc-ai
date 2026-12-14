@@ -119,8 +119,10 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
                 "emotion_temp": ctx.temp,
                 "sector_zt_count": ctx.ind_zt_map.get(ind, 0),
                 "strategy_track": "TREND_ROTATION",
-                "signal_tag": f"趋势中军回踩 · 距20日线{ma20_dev:+.1f}%",
-                "reason_brief": f"10/20/60日均线多头排列，近20日稳步走强 +{ret_20d:.1f}%，今日缩量（量比 {vm:.2f} 倍）回踩20日线({ma20:.2f})支撑带。",
+                "signal_tag": f"趋势回踩 · 距{min(st['bar_depth'], 20)}日线 {ma20_dev:+.1f}%",
+                "reason_brief": (f"近 {min(st['bar_depth'] - 1, 20)} 日涨跌 {ret_20d:+.1f}%，量比 {vm:.2f} 倍，"
+                                 f"距 {min(st['bar_depth'], 20)} 日均价 {ma20:.2f} 元 {ma20_dev:+.1f}%。"),
+                "insufficient_history": st["bar_depth"] < 21,
                 "quadrant": {"x": ma20_dev, "y": ret_20d, "size": round(amt, 2), "sweet": sweet},
                 "factors": {
                     "ma10_dev_pct": ma10_dev,

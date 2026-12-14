@@ -55,7 +55,7 @@ def _set_override(db: DuckDBClient, rt: RedisRuntime, user_id: str, key: str, va
     invalidate_user_membership_caches(user_id, rt)
 
 
-def test_dual_window_ai_quota_atomic_consumption_and_429_audit(tmp_path) -> None:
+def test_dual_window_ai_quota_atomic_consumption_and_429_audit(public_workspace, tmp_path) -> None:
     rt = RedisRuntime("")
     # Hour limit blocks before touching day bucket; day limit blocks without burning hour bucket
     for _ in range(2):
@@ -98,7 +98,7 @@ def test_dual_window_ai_quota_atomic_consumption_and_429_audit(tmp_path) -> None
         reset_db_singleton(None)
 
 
-def test_watchlist_monitor_research_pool_and_clips_gates(tmp_path) -> None:
+def test_watchlist_monitor_research_pool_and_clips_gates(public_workspace, tmp_path) -> None:
     client, db, rt = _make_m2_env(tmp_path)
     try:
         with client:
@@ -169,7 +169,7 @@ def test_watchlist_monitor_research_pool_and_clips_gates(tmp_path) -> None:
         reset_db_singleton(None)
 
 
-def test_downgrade_soft_limit_zero_deletion_over_limit_paused_and_worker_eval(tmp_path) -> None:
+def test_downgrade_soft_limit_zero_deletion_over_limit_paused_and_worker_eval(public_workspace, tmp_path) -> None:
     client, db, rt = _make_m2_env(tmp_path)
     try:
         with client:
@@ -242,7 +242,16 @@ def test_downgrade_soft_limit_zero_deletion_over_limit_paused_and_worker_eval(tm
                 sys.path.insert(0, worker_root)
             from worker.rule_evaluator import evaluate_all_active_rules_from_latest_snapshot
 
-            worker_res = evaluate_all_active_rules_from_latest_snapshot(db)
+            sample_time = datetime.fromisoformat("2026-11-27T10:00:00+08:00")
+            # The fixture's eight ordered activations must predate its historical observation.
+            for i,rid in enumerate(created_ids):
+                db.execute("UPDATE monitor_rules SET created_at=? WHERE user_id=? AND rule_id=?",
+                    [(sample_time-timedelta(minutes=15-i)).astimezone(UTC).replace(tzinfo=None), uid, rid])
+            rt.set_json("pgc:screener:last_sync:2026-11-27", {
+                "trade_date": "2026-11-27", "ts": sample_time.timestamp(), "is_closed_final": False,
+                "verified_symbols": _SYMBOLS[:8],
+            })
+            worker_res = evaluate_all_active_rules_from_latest_snapshot(db, now_cn=sample_time)
             assert worker_res["users_checked"] >= 1
             assert worker_res["alerts_triggered"] == 5
 

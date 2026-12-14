@@ -153,8 +153,8 @@ def test_bug_a_live_intraday_preserves_adr006_and_adr007_wide_tables(tmp_path) -
 def test_bug_b_theme_daily_flow_synthesizes_close_idx_and_true_above_ma10(tmp_path) -> None:
     """Regression for Bug B1: missing `close` in themedaily_jx must synthesize close_idx for real above_ma10."""
     db = DuckDBClient(tmp_path / "theme_ma10.duckdb", DEFAULT_SCHEMA_PATH)
-    base_d = date(2026, 11, 10)
-    dates = [(base_d + timedelta(days=i)).isoformat() for i in range(10)]
+    base_d = date(2026, 11, 9)
+    dates = [(base_d + timedelta(days=i)).isoformat() for i in range(12) if i % 7 < 5]
 
     # Theme UP: +2% for 9 days, then mild -0.5% pullback on day 10 -> MUST remain above_ma10=True!
     # Theme DN: -2% for 9 days, then dead-cat +0.3% bounce on day 10 -> MUST remain above_ma10=False!
@@ -162,8 +162,8 @@ def test_bug_b_theme_daily_flow_synthesizes_close_idx_and_true_above_ma10(tmp_pa
         def fetch_themedaily_jx(self, td_iso: str, task_id: str = "") -> list[dict[str, Any]]:
             idx = dates.index(td_iso)
             return [
-                {"theme_symbol": "BK_UP", "theme_name": "商业百货", "pct_chg": -0.5 if idx == 9 else 2.0, "main_net_amount": 3e8, "amount": 50e8},
-                {"theme_symbol": "BK_DN", "theme_name": "弱势题材", "pct_chg": 0.3 if idx == 9 else -2.0, "main_net_amount": -2e8, "amount": 20e8},
+                {"tradedate": td_iso, "theme_symbol": "BK_UP", "theme_name": "商业百货", "pct_chg": -0.5 if idx == 9 else 2.0, "main_net_amount": 3e8, "amount": 50e8},
+                {"tradedate": td_iso, "theme_symbol": "BK_DN", "theme_name": "弱势题材", "pct_chg": 0.3 if idx == 9 else -2.0, "main_net_amount": -2e8, "amount": 20e8},
             ]
 
         def fetch_themefundflow_jx(self, td_iso: str, task_id: str = "") -> list[dict[str, Any]]:
@@ -325,7 +325,7 @@ def test_dual_engine_hydrators_403_downgrade_and_consumer_super_sector_rollup(tm
     d_obj = date.fromisoformat(td)
 
     db.executemany(
-        "INSERT INTO stock_directory (symbol, code, name, cnspell, industry, market, exchange, list_status) VALUES (?, ?, ?, ?, ?, ?, ?, 'L')",
+        "INSERT INTO stock_directory (symbol, code, name, cnspell, industry, market, exchange, list_status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'L', '2026-11-24 01:30')",
         [
             ("600467.SH", "600467", "好当家", "hdj", "渔业", "SH", "SSE"),
             ("000721.SZ", "000721", "西安饮食", "xays", "酒店餐饮", "SZ", "SZSE"),

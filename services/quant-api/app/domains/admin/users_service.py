@@ -147,6 +147,7 @@ def patch_admin_user(
     phone: str | None = None,
     role: str | None = None,
     admin_note: str | None = None,
+    is_test: bool | None = None,
     ip_address: str = "",
     settings: Settings | None = None,
     rt: RedisRuntime | None = None,
@@ -178,6 +179,7 @@ def patch_admin_user(
         "phone": cur.get("phone"),
         "role": cur.get("role") or "trader",
         "admin_note": cur.get("admin_note") or "",
+        "is_test": bool(cur.get("is_test")),
     }
     after = {
         "display_name": next_dn,
@@ -185,15 +187,25 @@ def patch_admin_user(
         "phone": next_phone,
         "role": next_role,
         "admin_note": next_note,
+        "is_test": bool(cur.get("is_test")) if is_test is None else is_test,
     }
-    db.execute(
-        """
-        UPDATE users
-        SET display_name = ?, email = ?, phone = ?, role = ?, admin_note = ?
-        WHERE user_id = ?
-        """,
-        [next_dn, next_email, next_phone, next_role, next_note, user_id],
-    )
+    with db.oltp_transaction() as tx:
+        tx.execute(
+            """
+            UPDATE users
+            SET display_name = ?, email = ?, phone = ?, role = ?, admin_note = ?
+            WHERE user_id = ?
+            """,
+            [next_dn, next_email, next_phone, next_role, next_note, user_id],
+        )
+        if is_test is True:
+            tx.execute(
+                """INSERT INTO admin_metric_exclusions(user_id,changed_by,recorded_at) VALUES (?,?,?)
+                   ON CONFLICT(user_id) DO UPDATE SET changed_by=excluded.changed_by,recorded_at=excluded.recorded_at""",
+                [user_id, actor.user_id, now_utc_naive()],
+            )
+        elif is_test is False:
+            tx.execute("DELETE FROM admin_metric_exclusions WHERE user_id=?", [user_id])
     role_changed = next_role != str(cur.get("role") or "trader")
     if role_changed:
         invalidate_user_membership_caches(user_id, rt)

@@ -110,16 +110,16 @@ export function getThemeColors(
   const upRgb = rgbTripletToComma(readCssVar(styles, "--up-rgb", fallbackUpRgb), fallbackUpRgb);
   const downRgb = rgbTripletToComma(readCssVar(styles, "--down-rgb", fallbackDownRgb), fallbackDownRgb);
   const gold = readCssVar(styles, "--gold", isLight ? "#d97706" : "#f59e0b");
-  const optic = readCssVar(styles, "--optic", isLight ? "#0284c7" : "#38bdf8");
+  const optic = readCssVar(styles, "--optic", isLight ? "#2563d7" : "#72aaff");
   const purple = readCssVar(styles, "--purple", isLight ? "#9333ea" : "#c084fc");
-  const bgApp = readCssVar(styles, "--bg-app", isLight ? "#f4f6fa" : "#070a0f");
-  const panelBg = readCssVar(styles, "--bg-panel", isLight ? "#ffffff" : "#0e131c");
-  const subtleBg = readCssVar(styles, "--bg-subtle", isLight ? "#f1f5f9" : "#161e2c");
+  const bgApp = readCssVar(styles, "--bg-app", isLight ? "#eff3f9" : "#0c1017");
+  const panelBg = readCssVar(styles, "--bg-panel", isLight ? "#ffffff" : "#141923");
+  const subtleBg = readCssVar(styles, "--bg-subtle", isLight ? "#f1f5f9" : "#1e2634");
   const ink1 = readCssVar(styles, "--ink-1", isLight ? "#0f172a" : "#f1f5f9");
-  const ink2 = readCssVar(styles, "--ink-2", isLight ? "#475569" : "#94a3b8");
+  const ink2 = readCssVar(styles, "--ink-2", isLight ? "#475569" : "#9eadc3");
 
   const goldRgb = isLight ? "217, 119, 6" : "245, 158, 11";
-  const opticRgb = isLight ? "2, 132, 199" : "56, 189, 248";
+  const opticRgb = isLight ? "37, 99, 215" : "114, 170, 255";
   const purpleRgb = isLight ? "147, 51, 234" : "192, 132, 252";
 
   return {
@@ -142,7 +142,7 @@ export function getThemeColors(
     opticDeep: isLight ? "#075985" : "#0369a1",
     purple,
     bgApp,
-    chartBg: isLight ? "#ffffff" : "#0b0f17",
+    chartBg: isLight ? "#ffffff" : opticTheme === "oled" ? "#030506" : "#141922",
     panelBg,
     subtleBg,
     ink1,

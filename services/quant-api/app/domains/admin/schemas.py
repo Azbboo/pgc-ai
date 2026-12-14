@@ -47,6 +47,7 @@ class AdminUserSummary(BaseModel):
     last_active_at: str | None = None
     created_at: str | None = None
     admin_note: str = ""
+    is_test: bool = False
     plan_code: str = "free"
     plan_expires_at: str | None = None
     is_online: bool = False
@@ -79,6 +80,7 @@ class AdminUserPatchRequest(BaseModel):
     phone: str | None = Field(default=None, max_length=32)
     role: Literal["trader", "admin"] | None = None
     admin_note: str | None = Field(default=None, max_length=512)
+    is_test: bool | None = Field(default=None, strict=True)
 
 
 class AdminUserStatusRequest(BaseModel):

@@ -48,7 +48,7 @@ export function EmotionLifelineChart({
 }: EmotionLifelineChartProps) {
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const chartRef = useRef<Chart | null>(null);
+  const chartRef = useRef<Pick<Chart, "destroy"> | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -58,6 +58,7 @@ export function EmotionLifelineChart({
 
     const pal = getThemeColors(opticTheme, colorScheme);
     const stageBandBg: Record<EmotionStageKey, string> = {
+      unknown: "transparent",
       ice: pal.downRgba(0.16),
       ebb: pal.downRgba(0.09),
       diverge: pal.opticRgba(0.09),
@@ -170,7 +171,7 @@ export function EmotionLifelineChart({
           {
             type: "bar",
             label: "跌停家数",
-            data: bars.map((b) => -b.dt_count),
+            data: bars.map((b) => b.dt_count == null ? null : -b.dt_count),
             yAxisID: "yCnt",
             backgroundColor: pal.downRgba(0.55),
             borderRadius: 2,

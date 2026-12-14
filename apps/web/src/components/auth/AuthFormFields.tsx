@@ -40,9 +40,9 @@ export interface AuthFormFieldsProps {
 
 export function AuthFormFields(p: AuthFormFieldsProps) {
   return (
-    <form onSubmit={p.onSubmit} className="space-y-4">
+    <form onSubmit={p.onSubmit} aria-busy={p.busy} className="space-y-5">
       <div>
-        <label htmlFor="pgc-auth-username" className="mb-1.5 block text-xs font-medium text-ink1">
+        <label htmlFor="pgc-auth-username" className="mb-1.5 block text-[13px] font-semibold text-ink1">
           用户名
         </label>
         <div className="relative">
@@ -50,17 +50,21 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
           <input
             id="pgc-auth-username"
             name="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            aria-invalid={p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid")}
+            aria-describedby={p.mode === "register" && p.unameHint ? "username-hint" : undefined}
             autoComplete="username"
             disabled={p.registrationClosed}
             value={p.username}
             onChange={(e) => p.onUsernameChange(e.target.value)}
-            placeholder={p.mode === "login" ? "请输入登录用户名" : "3~32 位字母、数字或下划线"}
-            className={`h-10 w-full rounded-lg border bg-app/70 pl-9 pr-9 text-sm text-ink1 outline-none transition-all placeholder:text-ink2/55 focus:ring-2 disabled:opacity-50 ${
+            placeholder={p.mode === "login" ? "输入用户名" : "3~32 位字母、数字或下划线"}
+            className={`h-11 w-full rounded-lg border bg-panel pl-9 pr-9 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2/75 focus:ring-2 disabled:opacity-50 ${
               p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid")
                 ? "border-statusDanger focus:border-statusDanger focus:ring-statusDanger/20"
                 : p.mode === "register" && p.unameStatus === "available"
                 ? "border-statusSuccess/70 focus:border-statusSuccess focus:ring-statusSuccess/20"
-                : "border-hairline focus:border-optic focus:ring-optic/20"
+                : "border-line-strong focus:border-optic focus:ring-optic/20"
             }`}
           />
           {p.mode === "register" && p.unameStatus !== "idle" && (
@@ -75,7 +79,9 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
         </div>
         {p.mode === "register" && p.unameHint && (
           <p
-            className={`mt-1 text-[11px] ${
+            id="username-hint"
+            role="status"
+            className={`mt-1 text-xs ${
               p.unameStatus === "available"
                 ? "text-statusSuccess"
                 : p.unameStatus === "taken" || p.unameStatus === "invalid"
@@ -90,24 +96,25 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
 
       {p.mode === "register" && (
         <div>
-          <label htmlFor="pgc-auth-nickname" className="mb-1.5 block text-xs font-medium text-ink1">
+          <label htmlFor="pgc-auth-nickname" className="mb-1.5 block text-[13px] font-semibold text-ink1">
             交易昵称 <span className="font-normal text-ink2">（选填）</span>
           </label>
           <input
             id="pgc-auth-nickname"
             name="display_name"
+            autoComplete="nickname"
             disabled={p.registrationClosed}
             value={p.displayName}
             onChange={(e) => p.onDisplayNameChange(e.target.value)}
-            placeholder="例如：主线龙头猎手"
+            placeholder="显示在个人中心的昵称"
             maxLength={32}
-            className="h-10 w-full rounded-lg border border-hairline bg-app/70 px-3 text-sm text-ink1 outline-none transition-all placeholder:text-ink2/55 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
+            className="h-11 w-full rounded-lg border border-line-strong bg-panel px-3 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2/75 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
           />
         </div>
       )}
 
       <div>
-        <label htmlFor="pgc-auth-password" className="mb-1.5 block text-xs font-medium text-ink1">
+        <label htmlFor="pgc-auth-password" className="mb-1.5 block text-[13px] font-semibold text-ink1">
           {p.mode === "login" ? "登录密码" : "设置密码"}
         </label>
         <div className="relative">
@@ -120,14 +127,14 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             disabled={p.registrationClosed}
             value={p.password}
             onChange={(e) => p.onPasswordChange(e.target.value)}
-            placeholder={p.mode === "login" ? "请输入登录密码" : "至少 6 位，建议字母+数字组合"}
-            className="h-10 w-full rounded-lg border border-hairline bg-app/70 pl-9 pr-10 text-sm text-ink1 outline-none transition-all placeholder:text-ink2/55 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
+            placeholder={p.mode === "login" ? "输入密码" : "至少 6 位，可用字母和数字"}
+            className="h-11 w-full rounded-lg border border-line-strong bg-panel pl-9 pr-10 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2/75 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
           />
           <button
             type="button"
             onClick={p.onToggleShowPwd}
             aria-label={p.showPwd ? "隐藏密码" : "显示密码"}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-ink2 transition-colors hover:text-ink1"
+            className="absolute right-0 top-1/2 -translate-y-1/2 rounded p-3 text-ink2 transition-colors hover:text-ink1"
           >
             {p.showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>
@@ -154,24 +161,24 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
       </div>
 
       {p.mode === "login" && (
-        <div className="flex items-center justify-between text-[11.5px]">
+        <div className="flex items-center justify-between text-[13px]">
           <label className="inline-flex cursor-pointer select-none items-center gap-2 text-ink2 hover:text-ink1">
             <input
               type="checkbox"
               checked={p.rememberUsername}
               onChange={(e) => p.onRememberUsernameChange(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-hairline accent-optic"
+              className="h-4 w-4 rounded border-line-strong accent-optic"
             />
             <span>记住用户名</span>
           </label>
-          <span className="text-[11px] text-ink2/80">仅记录账号名，绝不保存密码</span>
+          <span className="text-xs text-ink2">仅保存在此设备</span>
         </div>
       )}
 
       {p.showInviteInput && (
         <div>
-          <label htmlFor="pgc-auth-invite" className="mb-1.5 block text-xs font-medium text-ink1">
-            注册邀请码 <span className="text-up">*</span>
+          <label htmlFor="pgc-auth-invite" className="mb-1.5 block text-[13px] font-semibold text-ink1">
+            注册邀请码 <span className="text-statusDanger">*</span>
           </label>
           <div className="relative">
             <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gold" />
@@ -183,7 +190,7 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
               onChange={(e) => p.onInviteCodeChange(e.target.value)}
               placeholder="请输入内测邀请码"
               maxLength={64}
-              className="font-mono-num h-10 w-full rounded-lg border border-hairline bg-app/70 pl-9 pr-3 text-sm text-ink1 outline-none transition-all placeholder:text-ink2/55 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
+              className="font-mono-num h-11 w-full rounded-lg border border-line-strong bg-panel pl-9 pr-3 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2/75 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
             />
           </div>
         </div>
@@ -197,7 +204,7 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
           (p.mode === "login" && p.cooldownSec > 0) ||
           (p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid"))
         }
-        className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-optic text-sm font-bold text-slate-950 shadow-sm transition-all hover:brightness-105 disabled:opacity-45"
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#326deb] text-sm font-semibold text-white transition-colors hover:bg-[#245fd8] disabled:opacity-45"
       >
         {p.busy ? (
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -216,8 +223,8 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             : p.registrationClosed
             ? "当前已关闭公开注册"
             : p.mode === "login"
-            ? "登录进入工作台"
-            : "创建账户并进入工作台"}
+            ? "登录"
+            : "注册并进入工作台"}
         </span>
       </button>
     </form>

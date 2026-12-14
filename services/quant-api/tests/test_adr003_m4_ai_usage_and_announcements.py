@@ -23,7 +23,7 @@ from tests._us_test_helpers import seed_test_us_symbol
 
 
 @pytest.fixture()
-def client_and_db(tmp_path, monkeypatch: pytest.MonkeyPatch):
+def client_and_db(public_workspace, tmp_path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("US_DUCKDB_PATH", str(tmp_path / "m4_us.duckdb"))
     monkeypatch.setenv("US_PARQUET_DIR", str(tmp_path / "m4_us_pq"))
     get_settings.cache_clear()
@@ -154,7 +154,7 @@ def test_m4_ai_usage_telemetry_for_all_copilots_and_fallback_ok(client_and_db) -
         client.put("/api/v1/admin/settings", headers=admin_h, json={"llm_config": {"api_key": ""}})
 
 
-def test_m4_ai_usage_rate_limited_and_error_recording(client_and_db) -> None:
+def test_m4_ai_usage_rate_limited_and_error_recording(public_workspace, client_and_db) -> None:
     client, db = client_and_db
     uid, trader_h = _create_user_and_headers(db, username="trader_429", role="trader")
     _, admin_h = _create_user_and_headers(db, username="admin_429", role="admin")

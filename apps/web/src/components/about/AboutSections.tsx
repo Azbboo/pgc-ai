@@ -440,7 +440,7 @@ export function AboutSections({ authenticated }: { authenticated: boolean }) {
                     准备好把每一笔交易纳入清晰纪律了吗？
                   </h2>
                   <p className="text-xs leading-relaxed text-ink2 sm:text-[13px]">
-                    未登录即可直接以游客身份浏览全市场行情、选股雷达与盘后复盘；登录或受邀注册后，个人自选分组、到价/量比盯盘规则、研选作战池与交易参谋错题记忆将自动随账号加密同步。
+                    使用个人账号进入投研工作台。自选、盯盘规则和复盘记录分别保存在你的账户中。首次受邀使用时，请向管理员获取注册邀请码。
                   </p>
                 </div>
 

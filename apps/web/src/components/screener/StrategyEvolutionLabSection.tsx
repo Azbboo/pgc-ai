@@ -71,8 +71,8 @@ export function StrategyEvolutionLabSection({
     [evo.version_tree, focusedStrategy]
   );
 
-  const toggleGroup = (sid: string) =>
-    setExpandedGroups((prev) => ({ ...prev, [sid]: !prev[sid] }));
+  const toggleGroup = (sid: string,open:boolean) =>
+    setExpandedGroups((prev) => ({ ...prev, [sid]: !open }));
 
   return (
     <div className="space-y-3">
@@ -82,7 +82,7 @@ export function StrategyEvolutionLabSection({
           <div className="flex flex-wrap items-center gap-2">
             <Sparkles className="h-3.5 w-3.5 text-gold" />
             <span className="text-xs font-bold text-ink1">
-              {isAdmin ? "待审进化提案（A/B 实测对照）" : "近期进化提案与动态"}
+              {isAdmin ? "待审提案与历史对照" : "近期进化提案与动态"}
             </span>
             {pendingProposals.length > 0 && (
               <span className="font-mono-num rounded bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up">
@@ -106,8 +106,8 @@ export function StrategyEvolutionLabSection({
             {focusedStrategy !== "ALL"
               ? "当前选中策略暂无待审提案，可点击左栏「全部策略总览」查看其他策略动态。"
               : isAdmin
-                ? "所有进化提案已处理完毕，可点击右上角「立即验真进化」扫描最新行情归因。"
-                : "当前全部策略运行平稳，暂无新的待审参数调整提案。"}
+                ? "暂无待审建议。完成策略验证后，新提案会出现在这里。"
+                : "暂无待审的参数调整提案。"}
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -147,18 +147,17 @@ export function StrategyEvolutionLabSection({
           <div className="space-y-1.5">
             {versionGroups.map((grp, grpIdx) => {
               const isOpen =
-                focusedStrategy !== "ALL" ||
-                expandedGroups[grp.strategy_id] === true ||
-                (expandedGroups[grp.strategy_id] === undefined && grpIdx === 0);
+                expandedGroups[grp.strategy_id] ?? (focusedStrategy !== "ALL" || grpIdx === 0);
               return (
                 <div
                   key={grp.strategy_id}
-                  className="overflow-hidden rounded-md border border-hairline bg-rail/70"
+                  className="overflow-hidden rounded-xl bg-subtle/60"
                 >
                   <button
                     type="button"
-                    onClick={() => toggleGroup(grp.strategy_id)}
-                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-subtle/60"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleGroup(grp.strategy_id,isOpen)}
+                    className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-3 text-left transition-colors hover:bg-subtle/60"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       {isOpen ? (
@@ -184,7 +183,7 @@ export function StrategyEvolutionLabSection({
                   </button>
 
                   {isOpen && (
-                    <div className="border-t border-hairline/70 bg-panel/70 px-3 py-2">
+                    <div className="bg-panel/70 px-3 py-2">
                       <ol className="relative space-y-2 border-l border-hairline pl-4">
                         {grp.versions.map((v) => {
                           const summ = v.summary as Record<string, unknown>;
@@ -231,13 +230,13 @@ export function StrategyEvolutionLabSection({
                                         ? "影子跟测"
                                         : "已归档"}
                                   </span>
-                                  {Number.isFinite(portRet) && (
+                                  {Number.isFinite(portRet) && Number(summ?.verified_picks)>0 && (
                                     <span className="font-mono-num text-[10px] text-ink2">
                                       模拟{" "}
                                       <b className={pctTone(portRet)}>
                                         {fmtPct(portRet)}
                                       </b>
-                                      {" · "}胜率 {Number.isFinite(winRate) ? winRate.toFixed(1) : "0.0"}%
+                                      {" · "}回测胜率 {Number.isFinite(winRate) && Number(summ?.verified_picks)>0 ? winRate.toFixed(1)+"%" : "待验证"}
                                     </span>
                                   )}
                                 </div>
@@ -253,8 +252,8 @@ export function StrategyEvolutionLabSection({
                                     </span>
                                     {shadowFwd.forward_picks > 0 && (
                                       <span className="font-mono-num text-[9.5px] text-ink2">
-                                        前瞻胜率 {Number(shadowFwd.shadow_win_rate ?? 0).toFixed(1)}% ·
-                                        均益 {fmtPct(Number(shadowFwd.shadow_avg_close_pct ?? 0))} ·
+                                        可比日上涨占比 {Number(shadowFwd.shadow_win_rate ?? 0).toFixed(1)}% ·
+                                        平均涨跌 {fmtPct(Number(shadowFwd.shadow_avg_close_pct ?? 0))} ·
                                         超额 {Number(shadowFwd.excess_avg_close_pct ?? 0) >= 0 ? "+" : ""}
                                         {Number(shadowFwd.excess_avg_close_pct ?? 0).toFixed(2)}%
                                       </span>
@@ -268,11 +267,12 @@ export function StrategyEvolutionLabSection({
                                   <button
                                     type="button"
                                     disabled={actingId === v.version_id}
+                                    title={shadowFwd?.verdict_label}
                                     onClick={() => onRollback(v.version_id)}
                                     className="flex items-center gap-1 rounded bg-up px-2 py-1 text-[10px] font-bold text-white hover:opacity-90 disabled:opacity-40"
                                   >
                                     <CheckCircle2 className="h-3 w-3" />
-                                    转正启用
+                                    {shadowFwd?.verdict==="READY_TO_PROMOTE"?"转正启用":"核对转正条件"}
                                   </button>
                                   <button
                                     type="button"
@@ -286,7 +286,7 @@ export function StrategyEvolutionLabSection({
                                 </div>
                               )}
 
-                              {isAdmin && v.status === "ARCHIVED" && (
+                              {isAdmin && v.status === "ARCHIVED" && (!v.version_id.includes("@shadow-") || v.promoted_at) && (
                                 <button
                                   type="button"
                                   disabled={actingId === v.version_id}

@@ -31,7 +31,18 @@ const AUTH_NO_REFRESH_PATHS = new Set([
   "/auth/public-config",
 ]);
 
-let refreshInFlight: Promise<string | null> | null = null;
+export function requestOwner() {
+  const {authUser,generation} = useAuthStore.getState();
+  return {user:authUser?.user_id, generation};
+}
+type Owner = ReturnType<typeof requestOwner>;
+export function requireRequestOwner(owner: Owner) {
+  if (owner.generation!==useAuthStore.getState().generation) {
+    throw new ApiError("账户已切换，本次操作已停止，请核对当前账户。",409);
+  }
+}
+
+let refreshInFlight: {generation:number; task:Promise<string|null>} | null = null;
 let sessionExpiredHandler: (() => void) | null = null;
 
 /** Register a callback invoked when silent token refresh fails (e.g., performLocalLogout). */
@@ -130,41 +141,46 @@ export function notifySessionExpired(): void {
   handleSessionExpired();
 }
 
-export async function silentRefreshAccessToken(): Promise<string | null> {
-  if (refreshInFlight) return refreshInFlight;
-
-  refreshInFlight = (async () => {
-    try {
-      const res = await fetch(`${API_BASE}/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        cache: "no-store",
-      });
-      if (!res.ok) {
-        handleSessionExpired();
-        return null;
-      }
-      const payload = (await res.json()) as { access_token?: string; user?: AuthUser };
-      if (!payload?.access_token || !payload?.user) {
-        handleSessionExpired();
-        return null;
-      }
-      useAuthStore.getState().setAuth(payload.user, payload.access_token);
-      setSessionHint(true);
-      return payload.access_token;
-    } catch {
+async function refreshFor(owner:Owner):Promise<string|null> {
+  try {
+    const res=await fetch(`${API_BASE}/auth/refresh`, {
+      method:"POST", headers:{"Content-Type":"application/json"}, credentials:"include", cache:"no-store",
+    });
+    const data: { access_token?:string; user?:AuthUser } | undefined = res.ok ? await res.json() : undefined;
+    if (owner.generation!==useAuthStore.getState().generation) return null;
+    // Browser cookies can have changed in another window. Never transfer the pending
+    // action (or its response) to the account returned by that window.
+    if (!data?.user?.user_id || !data.access_token || (owner.user && data.user.user_id!==owner.user)) {
       handleSessionExpired();
       return null;
-    } finally {
-      refreshInFlight = null;
     }
-  })();
+    useAuthStore.getState().setAuth(data.user,data.access_token);
+    return data.access_token;
+  } catch {
+    if (owner.generation===useAuthStore.getState().generation) handleSessionExpired();
+    return null;
+  }
+}
 
-  return refreshInFlight;
+export async function silentRefreshAccessToken(owner=requestOwner()):Promise<string|null> {
+  requireRequestOwner(owner);
+  if (refreshInFlight?.generation===owner.generation) return refreshInFlight.task;
+  const task=refreshFor(owner);
+  refreshInFlight={generation:owner.generation,task};
+  try { return await task; }
+  finally { if (refreshInFlight?.task===task) refreshInFlight=null; }
+}
+
+export function checkingRetry(owner:Owner, freshToken:string) {
+  if (owner.user) requireRequestOwner(owner);
+  if (useAuthStore.getState().accessToken!==freshToken) {
+    throw new ApiError("登录信息已更新，请重新核对操作。",409);
+  }
+  return requestOwner();
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const owner=requestOwner();
   const { token, skipAuthRefresh = false, headers, ...rest } = options;
   const finalHeaders = new Headers(headers);
   if (!finalHeaders.has("Content-Type") && !(rest.body instanceof FormData)) {
@@ -182,11 +198,14 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     cache: "no-store",
   });
 
+  if (owner.user) requireRequestOwner(owner);
   if (res.status === 401 && !skipAuthRefresh) {
     const cleanPath = path.split("?")[0];
-    if (!AUTH_NO_REFRESH_PATHS.has(cleanPath)) {
-      const freshToken = await silentRefreshAccessToken();
+    const read=["GET","HEAD"].includes((rest.method??"GET").toUpperCase());
+    if (!AUTH_NO_REFRESH_PATHS.has(cleanPath) && (owner.user || read)) {
+      const freshToken = await silentRefreshAccessToken(owner);
       if (freshToken) {
+        const retryOwner=checkingRetry(owner,freshToken);
         const retryHeaders = new Headers(finalHeaders);
         retryHeaders.set("Authorization", `Bearer ${freshToken}`);
         const retryRes = await fetch(`${API_BASE}${path}`, {
@@ -195,8 +214,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
           credentials: "include",
           cache: "no-store",
         });
+        requireRequestOwner(retryOwner);
         if (retryRes.ok) {
-          return (await retryRes.json()) as T;
+          const data=await retryRes.json();
+          requireRequestOwner(retryOwner);
+          return data as T;
         }
         if (retryRes.status === 401) {
           handleSessionExpired();
@@ -209,5 +231,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (!res.ok) {
     throw await parseErrorResponse(res);
   }
-  return (await res.json()) as T;
+  const data=await res.json();
+  if (owner.user) requireRequestOwner(owner);
+  return data as T;
 }

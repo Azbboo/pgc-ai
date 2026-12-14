@@ -22,12 +22,14 @@ export function AuctionWindVaneStrip({
 }: AuctionWindVaneStripProps) {
   const [openTab, setOpenTab] = useState<WindVaneTab | null>(null);
 
+  if (!bellwethers.length && !nuclearWarnings.length && !overheatWarnings.length) return null;
+
   const toggleTab = (tab: WindVaneTab) => {
     setOpenTab((cur) => (cur === tab ? null : tab));
   };
 
   return (
-    <div className="shrink-0 border-b border-hairline bg-panel/75 px-3 py-1.5 text-[11px]">
+    <div className="mt-1.5 shrink-0 rounded-xl bg-panel/75 px-3 py-1.5 text-[11px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <button
@@ -78,7 +80,7 @@ export function AuctionWindVaneStrip({
             }`}
           >
             <ShieldAlert className="h-3 w-3" />
-            <span>核按钮预警</span>
+            <span>竞价低开</span>
             <span className="font-mono-num">({nuclearWarnings.length})</span>
             {nuclearWarnings.length > 0 &&
               (openTab === "nuclear" ? (
@@ -116,7 +118,7 @@ export function AuctionWindVaneStrip({
             }`}
           >
             <TrendingUp className="h-3 w-3" />
-            <span>高开防坑</span>
+            <span>大幅高开</span>
             <span className="font-mono-num">({overheatWarnings.length})</span>
             {overheatWarnings.length > 0 &&
               (openTab === "overheat" ? (
@@ -149,8 +151,8 @@ export function AuctionWindVaneStrip({
               {openTab === "bellwethers"
                 ? "一字涨停封死风向标（不可买，仅观测板块高度与情绪标杆）"
                 : openTab === "nuclear"
-                  ? "早盘跌停级核按钮预警（谨防情绪传导与板块补跌）"
-                  : "一致高开防坑清单（高开幅过大，谨防兑现回落）"}
+                  ? "早盘跌停级竞价低开（谨防情绪传导与板块补跌）"
+                  : "一致大幅高开清单（高开幅过大，谨防兑现回落）"}
             </span>
             <button
               type="button"

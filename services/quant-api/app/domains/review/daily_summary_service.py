@@ -206,7 +206,9 @@ def build_daily_review_summary(
     )
     rp_rows = (
         db.fetchall_dicts(
-            "SELECT symbol, name, ai_grade, pattern_label FROM user_research_pool WHERE user_id = ? ORDER BY analyzed_at DESC",
+            """SELECT symbol, name, ai_grade, pattern_label FROM user_research_pool p WHERE user_id = ?
+               AND NOT EXISTS (SELECT 1 FROM user_battle_plan_meta m WHERE m.user_id=p.user_id AND m.symbol=p.symbol
+                  AND m.plan_status IN ('AI_PENDING','AI_ARCHIVED')) ORDER BY analyzed_at DESC""",
             [user_id],
         )
         if user_id

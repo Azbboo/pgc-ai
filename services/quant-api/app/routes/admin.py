@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.auth.security import AuthUser, require_admin
 from app.config import Settings, get_settings
+from app.domains.admin import cycles
 from app.domains.admin.logs_service import export_audit_logs_csv, query_audit_logs
 from app.domains.admin.membership_admin_service import (
     admin_grant_membership,
@@ -58,6 +59,7 @@ from app.domains.admin.users_service import (
     set_admin_user_status,
 )
 from app.domains.audit.logger import extract_client_context
+from app.domains.membership import trial
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -71,6 +73,17 @@ def admin_overview(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     return get_admin_overview(db, settings, days=days)
+
+
+@router.get("/research-cycles", response_model=cycles.MemberCycles)
+def member_cycles(
+    response: Response,
+    weeks: int = Query(default=8, ge=1, le=13),
+    _admin: AuthUser = Depends(require_admin),
+    db: DuckDBClient = Depends(get_db),
+) -> cycles.MemberCycles:
+    response.headers["Cache-Control"] = "private, no-store"
+    return cycles.report(db, weeks)
 
 
 @router.get("/users", response_model=AdminUsersListResponse)
@@ -155,6 +168,7 @@ def admin_patch_user(
         phone=body.phone,
         role=body.role,
         admin_note=body.admin_note,
+        is_test=body.is_test,
         ip_address=ctx["ip_address"],
         settings=settings,
     )
@@ -241,6 +255,16 @@ def admin_reset_user_password(
         ip_address=ctx["ip_address"],
         settings=settings,
     )
+
+
+@router.get("/membership/trial")
+def get_trial_policy(admin:AuthUser=Depends(require_admin),db:DuckDBClient=Depends(get_db))->trial.TrialStatus:
+    return trial.status(db)
+
+
+@router.put("/membership/trial")
+def configure_trial(body:trial.TrialPolicy,admin:AuthUser=Depends(require_admin),db:DuckDBClient=Depends(get_db))->trial.TrialStatus:
+    return trial.change(db,body,admin.user_id)
 
 
 @router.get("/plans", response_model=AdminPlansListResponse)

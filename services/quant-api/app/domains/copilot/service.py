@@ -8,6 +8,7 @@ from fastapi import Request
 
 from app.auth.security import AuthUser
 from app.config import Settings
+from app.domains.copilot.delivery import attach
 from app.domains.copilot.metering import reserve_ai_credits, set_active_ai_reservation
 from app.storage.duckdb_client import DuckDBClient
 
@@ -54,6 +55,8 @@ def enforce_copilot_quota(
         symbol=symbol,
         resolved_role=resolved_role,
     )
+    if request is not None:
+        attach(request.scope,reservation,db,settings)
     set_active_ai_reservation(reservation)
     return {
         "remaining": reservation.remaining,

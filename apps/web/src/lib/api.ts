@@ -1,3 +1,4 @@
+import { saveMemberList } from "./memberChanges";
 import type {
   ApiPublicAuthConfigResponse,
   components as ApiContractComponents,
@@ -150,42 +151,53 @@ export const api = {
   // Personal Watchlist
   getWatchlist: (token?: string | null) => request<WatchlistPayload>("/watchlist", { token }),
   addWatchlist: (token: string, symbol: string, group_name = "默认自选") =>
-    request<WatchlistPayload>("/watchlist", {
+    saveMemberList<WatchlistPayload>("/watchlist", {
       method: "POST",
       token,
       body: JSON.stringify({ symbol, group_name }),
     }),
   removeWatchlist: (token: string, symbol: string) =>
-    request<WatchlistPayload>(`/watchlist/${encodeURIComponent(symbol)}`, {
+    saveMemberList<WatchlistPayload>(`/watchlist/${encodeURIComponent(symbol)}`, {
       method: "DELETE",
       token,
     }),
 
   // Real-Time Monitor Rules
   getMonitorRules: (token?: string | null) => request<MonitorRule[]>("/monitor/rules", { token }),
+  savePricePair: (
+    token: string,
+    payload: {symbol:string;name:string;stop:number;entry:number;source:"pool"|"sandbox";pool_id?:string;version?:string}
+  ) => saveMemberList<{created:number; rules:MonitorRule[]; watchlist:WatchlistPayload|null}>(
+    "/monitor/price-pair", {method:"POST",token,body:JSON.stringify(payload)}
+  ),
   createMonitorRule: (
     token: string,
     payload: {
       symbol: string;
       name: string;
       rule_type: MonitorRule["rule_type"];
+      plan_link?: import("@pgc-ai/api-contract").ApiPlanLink;
       threshold: number;
       note: string;
     }
   ) =>
-    request<MonitorRule>("/monitor/rules", {
+    saveMemberList<MonitorRule>("/monitor/rules", {
       method: "POST",
       token,
       body: JSON.stringify(payload),
     }),
+  repriceMonitorRule: (token: string, ruleId: string, previous: number, threshold: number) =>
+    saveMemberList<MonitorRule[]>(`/monitor/rules/${encodeURIComponent(ruleId)}/price`, {
+      method:"PUT", token, body: JSON.stringify({ previous, threshold, confirmed:true }),
+    }),
   toggleMonitorRule: (token: string, ruleId: string, enabled: boolean) =>
-    request<MonitorRule[]>(`/monitor/rules/${encodeURIComponent(ruleId)}`, {
+    saveMemberList<MonitorRule[]>(`/monitor/rules/${encodeURIComponent(ruleId)}`, {
       method: "PATCH",
       token,
       body: JSON.stringify({ enabled }),
     }),
   deleteMonitorRule: (token: string, ruleId: string) =>
-    request<MonitorRule[]>(`/monitor/rules/${encodeURIComponent(ruleId)}`, {
+    saveMemberList<MonitorRule[]>(`/monitor/rules/${encodeURIComponent(ruleId)}`, {
       method: "DELETE",
       token,
     }),
@@ -277,9 +289,14 @@ export const api = {
   me: (token?: string | null) => request<{ user: AuthUser }>("/auth/me", { token }),
   ...accountApi,
   getRiskBook: (token: string) => request<RiskBookResponse>("/user/risk-book", { token }),
+  editRiskBook: (token: string, change: import("./bookEdits").BookChange) =>
+    request<RiskBookResponse>("/user/risk-book", {
+      method: "PATCH", token, body: JSON.stringify(change),
+    }),
   saveRiskBook: (
     token: string,
     payload: {
+      revision: number;
       sop_regime: string;
       sop_theme: string;
       sop_picks: string[];
@@ -301,6 +318,8 @@ export const api = {
       exit_price: number;
       note: string;
       clear_slot: boolean;
+      expected_symbol: string;
+      expected_locked_at: string | null;
     }
   ) =>
     request<RiskBookResponse>(`/user/slots/${slotIdx}/convert-log`, {
@@ -349,6 +368,7 @@ export const api = {
       raw_text: string;
       image_base64?: string | null;
       trade_date?: string;
+      use_model?: boolean;
     }
   ) =>
     request<IntelClipItem>("/intel/clips/parse", {
@@ -432,7 +452,7 @@ export const api = {
           days: opts?.days ?? 45,
           force_rescan: opts?.force_rescan ?? false,
           hydrate_remote: opts?.hydrate_remote ?? true,
-          polish_with_llm: true,
+          polish_with_llm: false,
         }),
       }
     ),

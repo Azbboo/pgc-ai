@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
@@ -28,12 +29,15 @@ from app.connectors.meoz_adapter import (
     get_meoz_adapter,
     normalize_limit_pool_rows,
 )
+from app.connectors.pulse_snapshot import daily_observations, store_pulse
+from app.domains.market.minute_quotes import minute_key
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.funnel_screener import run_daily_selection_funnel
 from app.engines.pullback_validator import evaluate_pullback_4d
 from app.storage.duckdb_client import DuckDBClient, get_db
 from app.storage.seed_loader import seed_database_if_empty
-from app.utils.math_safe import clamp, safe_float, safe_pct_change
+from app.utils.market_symbols import normalize_symbol as _normalize_symbol
+from app.utils.math_safe import safe_float, safe_pct_change
 
 
 def _compute_daily_quote_indicators(
@@ -78,22 +82,6 @@ def _compute_daily_quote_indicators(
 logger = logging.getLogger("pgc_ai.sync_meoz")
 
 
-def _normalize_symbol(raw_symbol: str) -> str:
-    s = str(raw_symbol or "").strip().upper()
-    if "." in s:
-        return s
-    for prefix in ("SH", "SZ", "BJ"):
-        if s.startswith(prefix) and len(s) == 8 and s[2:].isdigit():
-            return f"{s[2:]}.{prefix}"
-    if s.startswith(("92", "8", "43")):
-        return f"{s}.BJ"
-    if s.startswith(("6", "90")):
-        return f"{s}.SH"
-    if s.startswith(("0", "3", "20")):
-        return f"{s}.SZ"
-    return s
-
-
 def _fmt_iso_date(yyyymmdd: str) -> str:
     clean = str(yyyymmdd).replace("-", "").strip()[:8]
     if len(clean) == 8 and clean.isdigit():
@@ -133,21 +121,25 @@ def sync_rolling_20d_from_meoz(
 ) -> dict[str, Any]:
     """Execute a full rolling 20-trading-day sync from MeoZ into DuckDB."""
     cfg = settings or get_settings()
-    client = adapter or get_meoz_adapter(cfg)
     job_id = str(uuid.uuid4())
     task_id = f"sync20d-{job_id[:8]}"
     started = datetime.now(UTC)
 
     if not cfg.has_meoz_api_key():
+        if not cfg.allow_market_demo_seed():
+            summary = {"mode": "unavailable", "reason": "行情源未配置，保留现有资料"}
+            _record_sync_run(db, job_id, "unavailable", None, None, "failed", summary, started)
+            return {"job_id": job_id, "status": "failed", **summary}
         seed_res = seed_database_if_empty(db, force=False)
         summary = {
             "mode": "seed_fallback",
-            "reason": "MEOZ_API_KEY 未配置，已自动保持本地 20 日实证数据集",
+            "reason": "开发演示模式，使用本地样例数据",
             "seed_result": seed_res,
         }
         _record_sync_run(db, job_id, "seed_fallback", None, None, "partial", summary, started)
         return {"job_id": job_id, "status": "partial", **summary}
 
+    client = adapter or get_meoz_adapter(cfg)
     manifest_info = client.sync_manifest()
     manifest_rev = manifest_info.get("revision")
     warnings: list[str] = []
@@ -172,9 +164,8 @@ def sync_rolling_20d_from_meoz(
         # Step 2: Sync market pulse (indexdaily + emoindic_daily) for 20 days
         for td in trade_dates:
             td_compact = td.replace("-", "")
-            sh_close, sh_pct, cy_pct, kc_pct = 3300.0, 0.0, 0.0, 0.0
-            amt_yi, zt_cnt, dt_cnt, seal_rate, max_board, cb_total, prom_rate = 15000.0, 80, 10, 72.0, 4, 15, 35.0
-
+            idx_rows: list[dict[str, Any]] = []
+            emo_rows: list[dict[str, Any]] = []
             try:
                 idx_rows = client.query(
                     "indexdaily",
@@ -182,15 +173,6 @@ def sync_rolling_20d_from_meoz(
                     fields="tradedate,symbol,close,pct_chg,amount",
                     task_id=task_id,
                 )
-                for ir in idx_rows:
-                    sym = str(ir.get("symbol", ""))
-                    if "000001" in sym:
-                        sh_close = safe_float(ir.get("close"), sh_close)
-                        sh_pct = safe_float(ir.get("pct_chg"), 0.0)
-                    elif "399006" in sym:
-                        cy_pct = safe_float(ir.get("pct_chg"), 0.0)
-                    elif "000688" in sym:
-                        kc_pct = safe_float(ir.get("pct_chg"), 0.0)
             except MeoZForbiddenError as e:
                 warnings.append(str(e))
             except MeoZError as e:
@@ -202,60 +184,20 @@ def sync_rolling_20d_from_meoz(
                     params={"tradedate": td_compact},
                     task_id=task_id,
                 )
-                if emo_rows:
-                    er = emo_rows[0]
-                    zt_cnt = int(safe_float(er.get("u5") or er.get("limit_up_cnt") or er.get("zt_count"), zt_cnt))
-                    dt_cnt = int(safe_float(er.get("d3") or er.get("limit_down_cnt") or er.get("dt_count"), dt_cnt))
-                    brk_rate = safe_float(er.get("fp108"), 100.0 - seal_rate)
-                    seal_rate = round(max(0.0, min(100.0, safe_float(er.get("seal_rate"), 100.0 - brk_rate))), 1)
-                    max_board = int(safe_float(er.get("l17") or er.get("max_board") or er.get("highest_board"), max_board))
-                    raw_am = safe_float(er.get("am"), 0.0)
-                    amt_yi = round(raw_am / 1e8, 1) if raw_am > 1e6 else safe_float(er.get("turnover_yi") or er.get("total_amount_yi"), amt_yi)
-                    prom_rate = round(safe_float(er.get("l21") or er.get("l2up_rate") or er.get("promotion_rate"), prom_rate), 1)
             except MeoZForbiddenError as e:
                 warnings.append(str(e))
             except MeoZError as e:
                 warnings.append(f"emoindic_daily({td}): {e}")
 
-            temp = int(
-                clamp(
-                    35.0
-                    + min(35.0, zt_cnt * 0.14)
-                    - min(25.0, dt_cnt * 0.8)
-                    + (seal_rate - 65.0) * 0.45
-                    + max_board * 2.2,
-                    8.0,
-                    98.0,
+            pulse = daily_observations(idx_rows, emo_rows[0] if emo_rows else {})
+            if "sentiment_temp" in pulse:
+                pulse["regime_label"] = _compute_regime_label(
+                    pulse["sentiment_temp"], int(pulse["limit_up_cnt"]), int(pulse["limit_down_cnt"])
                 )
-            )
-            regime = _compute_regime_label(temp, zt_cnt, dt_cnt)
-            db.execute(
-                """
-                INSERT OR REPLACE INTO market_pulse_daily
-                (trade_date, mmdd_label, sh_close, sh_pct, cy_pct, kc50_pct, turnover_yi,
-                 limit_up_cnt, limit_down_cnt, seal_rate, max_board, consec_board_total,
-                 promotion_rate, sentiment_temp, regime_label)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    date.fromisoformat(td),
-                    td[5:],
-                    sh_close,
-                    sh_pct,
-                    cy_pct,
-                    kc_pct,
-                    amt_yi,
-                    zt_cnt,
-                    dt_cnt,
-                    seal_rate,
-                    max_board,
-                    cb_total,
-                    prom_rate,
-                    temp,
-                    regime,
-                ],
-            )
-            synced_pulse += 1
+            if store_pulse(db, td, pulse):
+                synced_pulse += 1
+            else:
+                warnings.append(f"{td} 缺少完整市场数据，保留已有记录")
 
         # Step 3: Fetch latest trading day daily quotes + limit_pool + longhubang (history isolated)
         latest_compact = latest_td.replace("-", "")
@@ -465,8 +407,7 @@ def sync_rolling_20d_from_meoz(
         _record_sync_run(db, job_id, "meoz_live", None, manifest_rev, "failed", summary, started)
         return {"job_id": job_id, "status": "failed", **summary}
     except Exception as exc:
-        seed_database_if_empty(db, force=False)
-        summary = {"mode": "meoz_live", "error": f"{type(exc).__name__}: {exc}", "fallback": "保留本地 DuckDB 快照"}
+        summary = {"mode": "meoz_live", "error": type(exc).__name__, "fallback": "保留本地行情快照"}
         _record_sync_run(db, job_id, "meoz_live", None, manifest_rev, "failed", summary, started)
         return {"job_id": job_id, "status": "failed", **summary}
 
@@ -481,33 +422,8 @@ def import_local_snapshot(db: DuckDBClient, payload: dict[str, Any]) -> dict[str
         td = _fmt_iso_date(str(row.get("trade_date", "")))
         if not td:
             continue
-        db.execute(
-            """
-            INSERT OR REPLACE INTO market_pulse_daily
-            (trade_date, mmdd_label, sh_close, sh_pct, cy_pct, kc50_pct, turnover_yi,
-             limit_up_cnt, limit_down_cnt, seal_rate, max_board, consec_board_total,
-             promotion_rate, sentiment_temp, regime_label)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                date.fromisoformat(td),
-                row.get("mmdd_label") or td[5:],
-                safe_float(row.get("sh_close"), 3300.0),
-                safe_float(row.get("sh_pct"), 0.0),
-                safe_float(row.get("cy_pct"), 0.0),
-                safe_float(row.get("kc50_pct"), 0.0),
-                safe_float(row.get("turnover_yi"), 15000.0),
-                int(safe_float(row.get("limit_up_cnt"), 0)),
-                int(safe_float(row.get("limit_down_cnt"), 0)),
-                safe_float(row.get("seal_rate"), 0.0),
-                int(safe_float(row.get("max_board"), 1)),
-                int(safe_float(row.get("consec_board_total"), 0)),
-                safe_float(row.get("promotion_rate"), 0.0),
-                int(safe_float(row.get("sentiment_temp"), 50)),
-                str(row.get("regime_label") or "盘后快照导入")[:128],
-            ],
-        )
-        inserted["market_pulse_daily"] += 1
+        if store_pulse(db, td, row):
+            inserted["market_pulse_daily"] += 1
 
     for row in payload.get("sector_anomalies", []):
         td = _fmt_iso_date(str(row.get("trade_date", "")))
@@ -538,23 +454,25 @@ def import_local_snapshot(db: DuckDBClient, payload: dict[str, Any]) -> dict[str
         inserted["sector_anomalies"] += 1
 
     for row in payload.get("intraday_vwap_bars", []):
-        td = _fmt_iso_date(str(row.get("trade_date", "")))
-        if not td or not row.get("symbol") or not row.get("minute_label"):
+        try:
+            td = date.fromisoformat(str(row.get("trade_date", "")))
+        except ValueError:
             continue
+        symbol = _normalize_symbol(str(row.get("symbol") or ""))
+        label = minute_key(str(row.get("minute_label", "")))
+        if not label or not re.fullmatch(r"[0-9]{6}[.](SH|SZ|BJ)", symbol):
+            continue
+        price, avg = safe_float(row.get("price")), safe_float(row.get("vwap_price"))
+        if td.weekday() > 4 or min(price, avg) <= 0 or not all(map(math.isfinite, (price, avg))):
+            continue
+        ratio = safe_float(row.get("vol_ratio"), -1)
         db.execute(
             """
             INSERT OR REPLACE INTO intraday_vwap_bars
-            (trade_date, symbol, minute_label, price, vwap_price, vol_ratio)
-            VALUES (?, ?, ?, ?, ?, ?)
+            (trade_date, symbol, minute_label, price, vwap_price, vol_ratio, import_batch)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            [
-                date.fromisoformat(td),
-                _normalize_symbol(row["symbol"]),
-                str(row["minute_label"])[:8],
-                safe_float(row.get("price"), 0.0),
-                safe_float(row.get("vwap_price"), 0.0),
-                safe_float(row.get("vol_ratio"), 1.0),
-            ],
+            [td, symbol, label, price, avg, ratio if math.isfinite(ratio) and ratio >= 0 else None, job_id],
         )
         inserted["intraday_vwap_bars"] += 1
 

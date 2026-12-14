@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from app.domains.market.sessions import now_cn
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.unified_selection.models import Layer2ObjectiveBreakdown, Layer3OverlaySummary
 from app.storage.duckdb_client import DuckDBClient
@@ -108,7 +109,9 @@ def compute_layer2_objective(
             tf = tf_map.get(tcode) or tf_map.get(raw_code) or (tf_map.get(f"NAME:{nk}") if nk else None)
             if not tf:
                 continue
-            above_ma10 = bool(tf.get("above_ma10"))
+            if tf.get("above_ma10") is None:
+                continue
+            above_ma10 = bool(tf["above_ma10"])
             mf_net = safe_float(tf.get("mf_net_yi"), 0.0)
             disp_name = str(tf.get("theme_name") or tname)
             if above_ma10 and mf_net > 0:
@@ -303,35 +306,22 @@ def build_layer3_overlay(
             elif bears >= 1 and bears >= bulls:
                 kol_badge = f"KOL分歧预警({bears}偏空)"
 
-    # 3. Personal & platform episodic memory alerts (pure OLTP, strictly tenant-isolated)
+    # The general stock diagnosis can be reused across workspaces. Personal case
+    # notes and journal entries are never authorized by choosing a stock.
     mem_alerts: list[str] = []
-    if user_id:
+    if user_id and trade_date == now_cn().date().isoformat():
         mem_rows = db.fetchall_dicts(
             """
-            SELECT lesson_type, title, lesson_text
+            SELECT title
             FROM agent_episodic_memories
-            WHERE is_active = TRUE
-              AND (scope = 'PLATFORM' OR user_id = ?)
-              AND (pattern_tag LIKE ? OR title LIKE ?)
+            WHERE is_active=TRUE AND market='CN_A' AND scope='PLATFORM' AND user_id=''
+              AND trade_date<=? AND (pattern_tag LIKE ? OR title LIKE ?)
             ORDER BY weight DESC, created_at DESC
             LIMIT 3
             """,
-            [user_id, f"%{sym_short}%", f"%{sym_short}%"],
+            [trade_date, f"%{sym_short}%", f"%{sym_short}%"],
         )
-        for mr in mem_rows:
-            mem_alerts.append(f"{mr.get('lesson_type', 'MEM')}: {str(mr.get('title') or '')[:60]}")
-
-        rb_row = db.fetchone_dict(
-            "SELECT slots_json, trade_logs_json FROM user_risk_book WHERE user_id = ?",
-            [user_id],
-        )
-        if rb_row:
-            for lg in _parse_json_list(rb_row.get("trade_logs_json"))[:20]:
-                if isinstance(lg, dict) and str(lg.get("symbol") or "").upper() == sym:
-                    pnl = safe_float(lg.get("pnl_pct") or lg.get("realized_pnl_pct"), 0.0)
-                    if pnl <= -4.5:
-                        mem_alerts.append(f"个人账本曾在该标的发生大亏({pnl:+.1f}%)")
-                        break
+        mem_alerts = ["公开复盘 · " + str(mr["title"])[:60] for mr in mem_rows if mr.get("title")]
 
     return Layer3OverlaySummary(
         catalyst_tags=catalyst_tags,

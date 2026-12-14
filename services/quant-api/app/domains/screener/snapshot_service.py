@@ -15,6 +15,8 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
+from app.domains.market.theme_observations import symbols as theme_symbols
+from app.domains.screener.daily_batch import daily_batch, matching_day, save_batch
 from app.domains.screener.dual_engine_hydrator import hydrate_dual_engine_wide_tables
 from app.domains.screener.wide_table_hydrator import (
     hydrate_daily_auction,
@@ -30,7 +32,8 @@ from app.services.market_data_service import (
     normalize_symbol,
 )
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_float, safe_pct_change
+from app.utils.auction_observations import session_matches
+from app.utils.math_safe import safe_float
 
 _sync_lock = threading.Lock()
 _last_today_sync_meta: dict[str, Any] = {"trade_date": "", "ts": 0.0, "is_closed_final": False}
@@ -123,7 +126,8 @@ def ensure_screener_window(
         if force and latest_td not in missing_pulse:
             missing_pulse.append(latest_td)
 
-        def _fetch_daily_day(td_iso: str) -> tuple[str, list[dict[str, Any]]]:
+        def _fetch_daily_day(td_iso: str) -> tuple[str, list[dict[str, Any]], float, float]:
+            started = time.time()
             ad = get_meoz_adapter(cfg)
             try:
                 rows = ad.query(
@@ -132,9 +136,9 @@ def ensure_screener_window(
                     params={"tradedate": td_iso.replace("-", "")},
                     task_id=f"scr-daily-{td_iso}",
                 )
-                return td_iso, rows
+                return td_iso, rows, started, time.time()
             except MeoZError:
-                return td_iso, []
+                return td_iso, [], started, time.time()
             finally:
                 ad.close()
 
@@ -147,49 +151,33 @@ def ensure_screener_window(
                     params={"tradedate": td_compact if (td_compact := td_iso.replace("-", "")) else "", "type": ["u", "d", "ub"]},
                     task_id=f"scr-limit-{td_iso}",
                 )
-                return td_iso, normalize_limit_pool_rows(rows)
+                return td_iso, normalize_limit_pool_rows([r for r in rows if matching_day(r, td_iso)])
             except MeoZError:
                 return td_iso, []
             finally:
                 ad.close()
 
+        verified_symbols: set[str] = set()
+        daily_synced = 0
+        received_at = 0.0
         if missing_daily:
+            # Invalidate the previous batch even if this refresh fails or returns no rows.
+            if latest_td in missing_daily:
+                _last_today_sync_meta.clear()
+                get_redis_runtime(cfg).delete_key(f"pgc:screener:last_sync:{latest_td}")
             with ThreadPoolExecutor(max_workers=4) as pool:
                 results = list(pool.map(_fetch_daily_day, missing_daily))
-            for td_iso, rows in results:
-                if not rows:
+            for td_iso, rows, started, received in results:
+                daily = daily_batch(td_iso, rows)
+                save_batch(db, daily, started=started, received=received,
+                           is_close=mark_closed_final if td_iso == latest_td else True)
+                if not daily.rows:
                     continue
-                d_obj = date.fromisoformat(td_iso)
-                batch = []
-                for r in rows:
-                    c = safe_float(r.get("close"), 0.0)
-                    if c <= 0:
-                        continue
-                    sym = normalize_symbol(str(r.get("symbol", "")))
-                    pre = safe_float(r.get("pre_close") or r.get("preclose"), c)
-                    raw_amt = safe_float(r.get("amount"), 0.0)
-                    amt_yi = round(raw_amt / 1e8, 3)
-                    batch.append((
-                        d_obj,
-                        sym,
-                        str(r.get("name") or sym)[:32],
-                        safe_float(r.get("open"), c),
-                        safe_float(r.get("high"), c),
-                        safe_float(r.get("low"), c),
-                        c,
-                        pre,
-                        round(safe_float(r.get("pct_chg"), safe_pct_change(c, pre)), 2),
-                        safe_float(r.get("vol"), 0.0),
-                        amt_yi,
-                    ))
-                db.executemany(
-                    """
-                    INSERT OR REPLACE INTO screener_daily_snapshot
-                    (trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    batch,
-                )
+                if td_iso == latest_td:
+                    # Alert expiry starts at request time, before slow secondary backfills.
+                    received_at = started
+                    verified_symbols = daily.verified
+                daily_synced += 1
 
         if missing_limit:
             with ThreadPoolExecutor(max_workers=4) as pool:
@@ -219,16 +207,17 @@ def ensure_screener_window(
                     ))
                 if not batch:
                     continue
-                db.execute("DELETE FROM limit_pool_history WHERE trade_date = ?", [d_obj])
-                db.executemany(
-                    """
-                    INSERT OR REPLACE INTO limit_pool_history
-                    (trade_date, symbol, name, limit_type, is_break, limit_times,
-                     fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    batch,
-                )
+                with getattr(db, "olap", db).oltp_transaction() as tx:
+                    tx.execute("DELETE FROM limit_pool_history WHERE trade_date = ?", [d_obj])
+                    tx.executemany(
+                        """
+                        INSERT OR REPLACE INTO limit_pool_history
+                        (trade_date, symbol, name, limit_type, is_break, limit_times,
+                         fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        batch,
+                    )
 
         # Cache latest thememembers_jx (276 real themes -> symbols)
         has_members = int(
@@ -241,14 +230,16 @@ def ensure_screener_window(
                 if m_rows:
                     d_obj = date.fromisoformat(latest_td)
                     m_batch = [
-                        (d_obj, str(r.get("theme_symbol")), json.dumps(r.get("symbols") or []))
+                        (d_obj, str(r["theme_symbol"]), json.dumps(members))
                         for r in m_rows
-                        if r.get("theme_symbol")
+                        if r.get("theme_symbol") and session_matches(r, latest_td)
+                        and (members := theme_symbols(r.get("symbols")))
                     ]
-                    db.executemany(
-                        "INSERT OR REPLACE INTO theme_members_cache (trade_date, theme_symbol, symbols_json) VALUES (?, ?, ?)",
-                        m_batch,
-                    )
+                    if m_batch:
+                        db.executemany(
+                            "INSERT OR REPLACE INTO theme_members_cache (trade_date, theme_symbol, symbols_json) VALUES (?, ?, ?)",
+                            m_batch,
+                        )
             except MeoZError:
                 pass
             finally:
@@ -303,10 +294,11 @@ def ensure_screener_window(
         finally:
             ad_wide.close()
 
-        if latest_td in missing_daily or force:
+        if verified_symbols:
             sync_meta = {
                 "trade_date": latest_td,
-                "ts": time.time(),
+                "ts": received_at,
+                "verified_symbols": sorted(verified_symbols),
                 "is_closed_final": bool(mark_closed_final),
             }
             _last_today_sync_meta.update(sync_meta)
@@ -317,9 +309,9 @@ def ensure_screener_window(
             )
 
         return {
-            "synced": True,
+            "synced": latest_td not in missing_daily or bool(verified_symbols),
             "latest_trade_date": latest_td,
-            "daily_days_fetched": len(missing_daily),
+            "daily_days_fetched": daily_synced,
             "limit_days_fetched": len(missing_limit),
             "pulse_days_backfilled": len(missing_emo),
             "dual_engine_wide": dual_summary,
@@ -327,74 +319,17 @@ def ensure_screener_window(
 
 
 def ensure_offline_screener_baseline(db: DuckDBClient) -> int:
-    """When offline & `screener_daily_snapshot` is empty, hydrate it deterministically from `daily_quotes` so 6 strategies & 20d+ backtests work seamlessly."""
-    if getattr(db, "read_only", False):
-        return int(db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot") or 0)
+    """Backfill observed prices only. A ratio cannot reconstruct volume or limit-pool facts."""
     existing = int(db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot") or 0)
-    if existing > 0:
+    if existing or getattr(db, "read_only", False):
         return existing
-
-    dq_rows = db.fetchall_dicts(
+    db.execute(
         """
-        SELECT trade_date, symbol, name, open, high, low, close, prev_close, pct_chg,
-               turnover_yi, vol_mult_5d, consec_boards
+        INSERT OR IGNORE INTO screener_daily_snapshot
+            (trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi)
+        SELECT trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, NULL, turnover_yi
         FROM daily_quotes
-        ORDER BY trade_date ASC, symbol ASC
+        WHERE isfinite(close) AND close > 0
         """
     )
-    if not dq_rows:
-        return 0
-
-    snap_batch = []
-    limit_batch = []
-    for r in dq_rows:
-        td = r["trade_date"]
-        sym = normalize_symbol(str(r["symbol"]))
-        name = str(r["name"])
-        o = safe_float(r["open"])
-        h = safe_float(r["high"])
-        lo = safe_float(r["low"])
-        c = safe_float(r["close"])
-        pre = safe_float(r["prev_close"], c)
-        pct = safe_float(r["pct_chg"])
-        amt_yi = safe_float(r["turnover_yi"], 5.0)
-        vm = max(0.3, safe_float(r["vol_mult_5d"], 1.0))
-        # Derive deterministic synthetic volume proportional to vol_mult_5d so rolling 5d vol ratio matches
-        vol = round(100000.0 * vm * max(0.6, min(2.4, amt_yi / 8.0)), 1)
-        snap_batch.append((td, sym, name, o, h, lo, c, pre, pct, vol, amt_yi))
-
-        boards = int(r.get("consec_boards") or 0)
-        if pct >= 9.6 or boards >= 1:
-            is_laggard = sym in ("600839.SH", "300703.SZ")
-            ftime = "14:18" if is_laggard else ("09:42" if boards >= 2 or pct >= 9.95 else "10:12")
-            open_t = 2 if is_laggard else 0
-            fd_yi = round(0.45 if is_laggard else max(1.2, amt_yi * 0.16), 2)
-            limit_batch.append(
-                (td, sym, name, "u", False, max(1, boards), fd_yi, ftime, open_t, c, pct, amt_yi)
-            )
-        elif pct <= -9.5:
-            limit_batch.append((td, sym, name, "d", False, 1, 0.8, "10:35", 0, c, pct, amt_yi))
-        elif h > 0 and pre > 0 and safe_pct_change(h, pre, 0.0) >= 9.4 and pct < 6.0:
-            limit_batch.append((td, sym, name, "u", True, 1, 0.0, "10:28", 1, c, pct, amt_yi))
-
-    db.executemany(
-        """
-        INSERT OR REPLACE INTO screener_daily_snapshot
-        (trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        snap_batch,
-    )
-    if limit_batch:
-        db.executemany(
-            """
-            INSERT OR IGNORE INTO limit_pool_history
-            (trade_date, symbol, name, limit_type, is_break, limit_times,
-             fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            limit_batch,
-        )
-    return len(snap_batch)
-
-
+    return int(db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot") or 0)

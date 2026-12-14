@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Plus, RefreshCw, Send, ShieldCheck, Trash2, Trophy } from "lucide-react";
 import { kolApi } from "@/lib/kolApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";

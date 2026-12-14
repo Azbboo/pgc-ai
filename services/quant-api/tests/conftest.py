@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 import app.config as cfg_mod
@@ -11,14 +13,22 @@ from app.storage.us_duckdb_client import reset_us_duckdb_singleton
 
 
 @pytest.fixture(autouse=True)
-def _isolate_home_meoz_config(monkeypatch: pytest.MonkeyPatch) -> None:
+def _isolate_home_meoz_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # Local deployment settings must never affect test data or workspace access.
+    monkeypatch.setitem(cfg_mod.Settings.model_config, "env_file", None)
+    monkeypatch.delenv("AUTO_SEED_FALLBACK", raising=False)
+    monkeypatch.delenv("PGC_ENV", raising=False)
+    monkeypatch.delenv("PGC_DEFAULT_REGISTRATION_MODE", raising=False)
+    monkeypatch.delenv("PGC_ALLOW_GUEST_WORKSPACE", raising=False)
     monkeypatch.setattr(cfg_mod, "_load_meoz_key_from_home_config", lambda: None)
     monkeypatch.delenv("MEOZ_API_KEY", raising=False)
     monkeypatch.delenv("MASSIVE_API_KEY", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.delenv("US_DUCKDB_PATH", raising=False)
-    monkeypatch.delenv("US_PARQUET_DIR", raising=False)
+    monkeypatch.setenv("DUCKDB_PATH", str(tmp_path / "isolated-cn.duckdb"))
+    monkeypatch.setenv("US_DUCKDB_PATH", str(tmp_path / "isolated-us.duckdb"))
+    monkeypatch.setenv("US_PARQUET_DIR", str(tmp_path / "isolated-us"))
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
     cfg_mod.get_settings.cache_clear()
     reset_redis_runtime(None)
     close_shared_massive_adapter()
@@ -27,4 +37,20 @@ def _isolate_home_meoz_config(monkeypatch: pytest.MonkeyPatch) -> None:
     close_shared_massive_adapter()
     reset_us_duckdb_singleton(None)
     reset_redis_runtime(None)
+    cfg_mod.get_settings.cache_clear()
+
+
+@pytest.fixture()
+def public_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Explicitly exercise the supported open-registration / guest-reading deployment."""
+    monkeypatch.setenv("PGC_DEFAULT_REGISTRATION_MODE", "open")
+    monkeypatch.setenv("PGC_ALLOW_GUEST_WORKSPACE", "true")
+    cfg_mod.get_settings.cache_clear()
+
+
+@pytest.fixture()
+def demo_market_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Explicit opt-in only for tests exercising offline sample data or reseed."""
+    monkeypatch.setenv("PGC_ENV", "development")
+    monkeypatch.setenv("AUTO_SEED_FALLBACK", "true")
     cfg_mod.get_settings.cache_clear()

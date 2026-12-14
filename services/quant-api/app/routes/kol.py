@@ -30,6 +30,7 @@ from app.domains.kol.review_service import get_stock_kol_reviews, refresh_or_ana
 from app.domains.kol.scorecard_service import backfill_kol_outcomes_and_scorecards
 from app.domains.kol.seed_authors import ensure_seed_kol_authors
 from app.infra.redis_client import get_redis_runtime
+from app.infra.worker_commands import dispatch
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/kol", tags=["kol"])
@@ -336,8 +337,8 @@ def trigger_kol_sync(
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
     if getattr(db, "read_only", False):
-        cmd = get_redis_runtime(settings).enqueue_worker_command("kol_sync", {"max_symbols": max_symbols})
-        res: dict[str, Any] = {"synced": True, "queued": True, "action": "kol_sync", "command": cmd}
+        cmd = dispatch(get_redis_runtime(settings), "kol_sync", {"max_symbols": max_symbols})
+        res: dict[str, Any] = {"synced": False, "queued": True, "action": "kol_sync", "command": cmd}
     else:
         res = sync_kol_public_reviews(db, max_symbols=max_symbols, settings=settings)
     write_audit_log(
@@ -367,10 +368,10 @@ def trigger_kol_scorecard_backfill(
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
     if getattr(db, "read_only", False):
-        cmd = get_redis_runtime(settings).enqueue_worker_command(
+        cmd = dispatch(get_redis_runtime(settings),
             "kol_backfill", {"window_days": window_days, "recompute_all": recompute_all}
         )
-        res: dict[str, Any] = {"synced": True, "queued": True, "action": "kol_backfill", "command": cmd}
+        res: dict[str, Any] = {"synced": False, "queued": True, "action": "kol_backfill", "command": cmd}
     else:
         res = backfill_kol_outcomes_and_scorecards(
             db, window_days=window_days, recompute_all=recompute_all

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { Compass, Flame, MessageSquare, Search, Sparkles, X } from "lucide-react";
+import { BriefingEvidence } from "./BriefingEvidence";
+import { useScrollPlace } from "@/hooks/useScrollPlace";
+import { ExternalLink, Compass, Flame, MessageSquare, Search, X } from "lucide-react";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { AgentCatalystItem, AgentRawIntelItem } from "@/types/tradingAgent";
 import { catalystStrengthMeta, formatFeedTime, shortCode } from "./warRoomFormat";
@@ -25,7 +26,11 @@ interface WarRoomFeedTabProps {
   onAskAboutCatalyst: (cat: AgentCatalystItem) => void;
   onAskGeneralPrompt: (prompt: string) => void;
   onInspectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
-  onJumpWatchChart: (symbol: string) => void;
+  onSwitch: (tab: "kol" | "feed") => void;
+  day?: string;
+  keyword: string;
+  failed: boolean;
+  setKeyword: (keyword: string) => void;
 }
 
 export function WarRoomFeedTab({
@@ -38,35 +43,23 @@ export function WarRoomFeedTab({
   onAskAboutCatalyst,
   onAskGeneralPrompt,
   onInspectStock,
-  onJumpWatchChart: _onJumpWatchChart,
+  day, onSwitch, keyword, setKeyword, failed,
 }: WarRoomFeedTabProps) {
-  const [keyword, setKeyword] = useState("");
-
-  const filteredFeed = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
-    if (!q) return feedItems;
-    return feedItems.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.summary.toLowerCase().includes(q) ||
-        item.source_name.toLowerCase().includes(q) ||
-        item.themes.some((t) => t.toLowerCase().includes(q)) ||
-        item.symbols.some((s) => s.toLowerCase().includes(q))
-    );
-  }, [feedItems, keyword]);
+  const { element: list } = useScrollPlace("agent/feed/"+feedCat+"/"+keyword.trim());
+  const { element: themes } = useScrollPlace("agent/feed/themes");
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12">
+    <div className="pgc-section-row grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 lg:overflow-hidden">
       {/* Left 7 Cols: Wide Telegraph News Timeline */}
-      <section className="flex min-h-0 flex-col border-r border-hairline bg-canvas lg:col-span-7">
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline bg-panel px-4 py-2.5">
+      <section className="pgc-surface flex min-h-0 flex-col lg:col-span-7">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {FEED_FILTERS.map((f) => (
               <button
                 key={f.id}
                 type="button"
-                onClick={() => onChangeFeedCat(f.id)}
-                className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                aria-pressed={feedCat === f.id} onClick={() => onChangeFeedCat(f.id)}
+                className={`rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors ${
                   feedCat === f.id
                     ? "border-optic/55 bg-optic/15 text-optic"
                     : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -77,14 +70,14 @@ export function WarRoomFeedTab({
             ))}
           </div>
 
-          <div className="relative w-52">
-            <Search className="pointer-events-none absolute left-2.5 top-1.5 h-3.5 w-3.5 text-ink2" />
+          <div className="relative w-full sm:w-52">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-ink2" />
             <input
               type="text"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              placeholder="搜快讯关键词、题材或代码"
-              className="w-full rounded-md border border-hairline bg-subtle py-1 pl-8 pr-7 text-[11px] text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
+              maxLength={80} aria-label="搜索快讯" placeholder="搜快讯关键词、题材或代码"
+              className="w-full rounded-xl bg-subtle py-2 pl-8 pr-7 text-xs text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none"
             />
             {keyword && (
               <button
@@ -99,27 +92,39 @@ export function WarRoomFeedTab({
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {filteredFeed.length === 0 ? (
-            <div className="p-8 text-center text-xs text-ink2">
-              {loading
-                ? "正在聚合最新市场催化快讯..."
-                : keyword
-                ? "未找到匹配该关键词的快讯，试试清空搜索词"
-                : "当前分类暂无催化快讯"}
+        <div ref={list} className="min-h-0 flex-1 overflow-y-auto max-lg:max-h-[56dvh]">
+          {feedItems.length === 0 ? (
+            <div role="status" className="flex flex-col items-center gap-3 px-6 py-8 text-center text-xs text-ink2">
+              <Search size={22} aria-hidden className="text-optic"/>
+              <strong className="text-sm font-semibold text-ink1">
+                {loading ? "正在检索快讯…" : failed ? "暂时无法核对快讯" :
+                  keyword.trim() ? "没有找到匹配的快讯" : feedCat === "ALL" ? "还没有可展示的快讯" : "该分类还没有快讯"}
+              </strong>
+              {!loading && !failed && (keyword || feedCat !== "ALL" ? <button className="desk-button bg-subtle"
+                onClick={() => {setKeyword(""); onChangeFeedCat("ALL");}}>清除筛选，查看全部</button> :
+                <p className="leading-6">可先查看已收录的个股资料，或从当日行情寻找线索。</p>)}
+              {!loading && <div className="flex flex-wrap justify-center gap-2">
+                <Link href="/theme" className="desk-button !text-optic">板块行情</Link>
+                <Link href="/research" className="desk-button">个股研究</Link>
+              </div>}
             </div>
           ) : (
-            <div className="divide-y divide-hairline/70">
-              {filteredFeed.map((item) => {
+            <div className="space-y-1.5 px-2 pb-3">
+              {feedItems.map((item) => {
                 const timeStr = formatFeedTime(item.published_at, item.trade_date);
+                const href = /^https?:\/\/[^\s/]+/i.test(item.url || "") ? item.url : "";
+                const dated = !!item.published_at && timeStr.includes(":");
+                const date = (dated ? item.published_at.slice(0,10) : item.trade_date).slice(5,10);
                 const isMajor = item.importance_score >= 80;
                 return (
                   <article
                     key={item.item_id}
-                    className="group flex gap-3.5 px-4 py-3 transition-colors hover:bg-panel/60"
+                    className="group flex gap-2.5 rounded-2xl bg-rail px-3 py-3 transition-colors hover:bg-subtle"
                   >
                     <div className="font-mono-num w-12 shrink-0 pt-0.5 text-[11px] text-ink2">
-                      {timeStr}
+                      <time title={dated ? "发布时间 · 北京时间" : "记录日期，发布时间待核"}>
+                        {date || "待核"}{dated && <b className="block text-xs text-ink1">{timeStr}</b>}
+                      </time>
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-1.5">
@@ -128,6 +133,9 @@ export function WarRoomFeedTab({
                           <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink2">
                             {item.source_name}
                           </span>
+                          {href && <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-7 items-center gap-1 rounded-lg px-2 text-xs text-optic hover:bg-subtle">
+                            原文 <ExternalLink size={12}/>
+                          </a>}
                           {isMajor && (
                             <span className="rounded border border-up/45 bg-up/15 px-1.5 py-0.5 text-[10px] font-bold text-up">
                               重磅催化
@@ -140,7 +148,7 @@ export function WarRoomFeedTab({
                           className="inline-flex shrink-0 items-center gap-1 rounded border border-optic/40 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic transition-colors hover:bg-optic hover:text-slate-950"
                         >
                           <MessageSquare className="h-3 w-3" />
-                          问参谋深挖
+                          追问
                         </button>
                       </div>
 
@@ -203,33 +211,18 @@ export function WarRoomFeedTab({
       </section>
 
       {/* Right 5 Cols: Clustered Mainline Catalysts */}
-      <section className="flex min-h-0 flex-col bg-rail lg:col-span-5">
-        <div className="flex shrink-0 items-center justify-between border-b border-hairline bg-panel px-4 py-2.5">
+      <section className="pgc-surface flex min-h-0 flex-col lg:col-span-5">
+        {catalysts.length > 0 && <div className="flex shrink-0 items-center justify-between px-4 py-2.5">
           <div className="flex items-center gap-1.5 text-xs font-bold text-ink1">
             <Flame className="h-4 w-4 text-up" />
-            今日主线催化聚类
+            相关主线
           </div>
           <span className="font-mono-num text-[11px] text-ink2">{catalysts.length} 条主线</span>
-        </div>
+        </div>}
 
-        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3.5">
+        <div ref={themes} className={"min-h-0 flex-1 space-y-2.5 overflow-y-auto" + (catalysts.length ? " p-3.5" : "")}>
           {catalysts.length === 0 ? (
-            <div className="space-y-3 rounded-2xl border border-hairline bg-panel p-5 text-center">
-              <div className="text-xs font-bold text-ink1">暂无结构化主线聚类</div>
-              <p className="text-[11.5px] leading-relaxed text-ink2">
-                盘前定调与盘后剧本会自动把碎片电报聚合成主线催化，现在也可以直接让参谋帮你梳理。
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  onAskGeneralPrompt("请结合最新市场快讯，帮我提炼今日最强 3 条催化主线及核心受益股")
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-optic px-3 py-1.5 text-xs font-bold text-slate-950 hover:opacity-90"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                让参谋梳理今日主线
-              </button>
-            </div>
+            <BriefingEvidence day={day} feed onInspect={onInspectStock} onSwitch={onSwitch} onAsk={onAskGeneralPrompt}/>
           ) : (
             catalysts.map((cat) => {
               const sMeta = catalystStrengthMeta(cat.strength);

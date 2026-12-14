@@ -153,6 +153,7 @@ def evaluate_unified_batch(
     user_id: str = "",
     strategy_track: str = "SHORT_TERM",
     settings: Settings | None = None,
+    point_in_time: bool = False,
 ) -> dict[str, UnifiedSelectionVerdict]:
     """Batch-evaluate candidates with shared preloaded OLAP/Redis context (zero N+1 queries)."""
     if not items:
@@ -356,7 +357,7 @@ def evaluate_unified_batch(
                 for it in items
                 if str(it.get("symbol") or "").upper() and str(it.get("symbol") or "").upper() not in sector_by_sym
             ]
-            if missing_syms:
+            if missing_syms and not point_in_time:
                 for dr in _safe_fetchall(
                     db,
                     "SELECT UPPER(symbol) AS symbol, COALESCE(industry, '') AS industry FROM stock_directory",
@@ -369,7 +370,7 @@ def evaluate_unified_batch(
                             sector_by_sym[s] = super_by_code[sup_id]
 
     try:
-        sw_map = get_cached_trader_winrate_map(db, days=30, settings=settings)
+        sw_map = {} if point_in_time else get_cached_trader_winrate_map(db, days=30, settings=settings)
     except Exception:
         sw_map = {}
 

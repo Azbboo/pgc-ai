@@ -7,131 +7,29 @@ from typing import Any
 from app.domains.market.broken_board_rebound import build_postmarket_broken_watch
 from app.domains.review.panoramic.assembler import _assemble_final_payload
 from app.domains.review.panoramic.diffusion_map import build_diffusion_map, load_stock_5d_metrics
+from app.domains.review.panoramic.evidence import classify_days, high_feedback, local_days, previous_pool
 from app.domains.review.panoramic.flow_map import _build_flow_map
-from app.domains.review.panoramic.helpers import _compute_day_temp_and_stage
+from app.domains.review.panoramic.group_review import industry_sample, theme_window
 from app.domains.review.panoramic.ladder_and_noodles import (
     _compose_theme_battle_summary,
     _compute_ladder_gaps,
-    _derive_feel_tag,
+    _dissect_theme_roles,
     _format_space_dragons,
-    _pick_local_roles_for_theme,
     _scan_noodles,
 )
+from app.domains.sector.membership import member_lists
 from app.engines.seat_authenticity import classify_theme_multiday
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import clamp, safe_div, safe_float
+from app.utils.math_safe import safe_float
 
 
 def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]:
     """Deterministic fallback built purely from DuckDB tables (for offline mode & pytest)."""
-    pulse_rows = db.fetchall_dicts(
-        """
-        SELECT trade_date, mmdd_label, sh_close, sh_pct, cy_pct, turnover_yi,
-               limit_up_cnt, limit_down_cnt, seal_rate, max_board, consec_board_total,
-               promotion_rate, sentiment_temp, regime_label
-        FROM market_pulse_daily
-        WHERE trade_date <= ?
-        ORDER BY trade_date DESC
-        LIMIT 15
-        """,
-        [target_td],
-    )
-    if not pulse_rows:
-        pulse_rows = db.fetchall_dicts(
-            """
-            SELECT trade_date, mmdd_label, sh_close, sh_pct, cy_pct, turnover_yi,
-                   limit_up_cnt, limit_down_cnt, seal_rate, max_board, consec_board_total,
-                   promotion_rate, sentiment_temp, regime_label
-            FROM market_pulse_daily
-            ORDER BY trade_date DESC
-            LIMIT 15
-            """
-        )
-    pulse_rows = list(reversed(pulse_rows))
-
-    snap_dates = [
-        str(r["trade_date"])
-        for r in db.fetchall_dicts(
-            "SELECT DISTINCT trade_date FROM screener_daily_snapshot ORDER BY trade_date DESC LIMIT 10"
-        )
-    ]
-    quote_td = target_td if target_td in snap_dates else (snap_dates[0] if snap_dates else target_td)
-
-    cycle_15d: list[dict[str, Any]] = []
-    prev_t: int | None = None
-    prev_d: int | None = None
-    prev_z: int | None = None
-    cur_stage = ("ferment", "发酵", 2, "主线震荡走强 · 聚焦前排")
-    cur_temp = 66
-    latest_pulse = pulse_rows[-1] if pulse_rows else None
-
-    for pr in pulse_rows:
-        iso = str(pr["trade_date"])
-        zt = int(pr.get("limit_up_cnt") or 0)
-        dt = int(pr.get("limit_down_cnt") or 0)
-        seal = safe_float(pr.get("seal_rate"), 75.0)
-        brk_rate = round(max(0.0, 100.0 - seal), 1)
-        max_b = int(pr.get("max_board") or 3)
-        prom = safe_float(pr.get("promotion_rate"), 35.0)
-        sh_pct = safe_float(pr.get("sh_pct"), 0.0)
-        up_est = int(clamp(2600 + sh_pct * 950 + (zt - 60) * 14, 450, 5000))
-        dn_est = max(120, 5300 - up_est)
-        dr_est = int(max(1, brk_rate * 0.45))
-        t, sk, sl, si, infl = _compute_day_temp_and_stage(
-            up_cnt=up_est,
-            down_cnt=dn_est,
-            zt_cnt=zt,
-            dt_cnt=dt,
-            break_rate=brk_rate,
-            max_board=max_b,
-            l2_up_rate=prom,
-            deep_retrace=dr_est,
-            prev_temp=prev_t,
-            prev_dt=prev_d,
-            prev_zt=prev_z,
-        )
-        cycle_15d.append(
-            {
-                "iso": iso,
-                "mmdd": iso[5:],
-                "temp": t,
-                "stage_key": sk,
-                "stage_label": sl,
-                "zt_count": zt,
-                "dt_count": dt,
-                "max_board": max_b,
-                "break_rate": brk_rate,
-                "deep_retrace": dr_est,
-                "turnover_yi": round(safe_float(pr.get("turnover_yi"), 16000.0), 0),
-                "up_count": up_est,
-                "down_count": dn_est,
-            }
-        )
-        prev_t, prev_d, prev_z = t, dt, zt
-        cur_temp = t
-        cur_stage = (sk, sl, si, infl)
-
-    latest_c = cycle_15d[-1] if cycle_15d else {
-        "up_count": 3200,
-        "down_count": 2000,
-        "zt_count": 72,
-        "dt_count": 4,
-        "max_board": 5,
-        "break_rate": 24.0,
-        "deep_retrace": 9,
-        "turnover_yi": 17500.0,
-    }
-    prev_c = cycle_15d[-2] if len(cycle_15d) >= 2 else latest_c
-    amt_diff = round(safe_float(latest_c["turnover_yi"]) - safe_float(prev_c["turnover_yi"]), 0)
-    up_cnt = int(latest_c["up_count"])
-    dn_cnt = int(latest_c["down_count"])
-    zt_cnt = int(latest_c["zt_count"])
-    dt_cnt = int(latest_c["dt_count"])
-    brk_rate = safe_float(latest_c["break_rate"], 22.0)
-    brk_cnt = int(round(safe_div(zt_cnt * brk_rate, max(1.0, 100.0 - brk_rate), 12.0)))
-    max_b = int(latest_c["max_board"])
-    l2_rate = safe_float((latest_pulse or {}).get("promotion_rate"), 36.0)
-    dr_cnt = int(latest_c["deep_retrace"])
+    quote_td = target_td
+    days = local_days(db, target_td)
+    prior = next((day["iso"] for day in reversed(days) if day["iso"] < target_td), None)
+    feedback = previous_pool(db, target_td, prior)
+    header = classify_days(days, target_td, feedback, local=True)
 
     # Pull local limit_pool_history & screener_daily_snapshot for space dragons, mainlines & noodles
     lp_rows = db.fetchall_dicts(
@@ -141,7 +39,7 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
                COALESCE(d.industry, '核心板块') AS industry
         FROM limit_pool_history lp
         LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(lp.symbol)
-        WHERE lp.trade_date = ? AND UPPER(lp.name) NOT LIKE '%ST%'
+        WHERE lp.trade_date = ? AND UPPER(lp.name) NOT LIKE '%ST%' AND lp.name NOT LIKE '%退%'
         ORDER BY lp.limit_times DESC, lp.first_time ASC
         """,
         [quote_td],
@@ -152,7 +50,7 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
                COALESCE(d.industry, '核心板块') AS industry
         FROM screener_daily_snapshot s
         LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(s.symbol)
-        WHERE s.trade_date = ? AND UPPER(s.name) NOT LIKE '%ST%'
+        WHERE s.trade_date = ? AND UPPER(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'
         """,
         [quote_td],
     )
@@ -166,7 +64,7 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
                    seal_time AS first_time, seal_amount_yi AS fd_amount_yi,
                    pct_chg, turnover_yi AS amount_yi, promotion_status
             FROM echelon_ladder_daily
-            WHERE trade_date = (SELECT MAX(trade_date) FROM echelon_ladder_daily WHERE trade_date <= ?)
+            WHERE trade_date = ?
               AND board_count >= 1
             ORDER BY board_count DESC, pct_chg DESC
             """,
@@ -186,19 +84,24 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
         """
         SELECT theme_id, theme_name, heat_score, sector_gain_pct, net_inflow_yi, catalyst_note
         FROM theme_rotation_daily
-        WHERE trade_date = (SELECT MAX(trade_date) FROM theme_rotation_daily WHERE trade_date <= ?)
+        WHERE trade_date = ?
         ORDER BY heat_score DESC, net_inflow_yi DESC
         LIMIT 6
         """,
         [target_td],
     )
     mainlines: list[dict[str, Any]] = []
+    memberships = member_lists(db, target_td) if tr_rows else {}
+    by_symbol = {str(r["symbol"]).upper(): r for r in snap_rows}
+    sealed_map = {str(r["symbol"]).upper(): r for r in sealed}
+    failed_map = {str(r["symbol"]).upper(): r for r in lp_rows if r.get("is_break") and r.get("limit_type") == "u"}
     for idx, tr in enumerate(tr_rows):
         tname = str(tr["theme_name"])
         pct_c = round(safe_float(tr.get("sector_gain_pct"), 0.0), 2)
         net_yi = round(safe_float(tr.get("net_inflow_yi"), 0.0), 1)
-        roles = _pick_local_roles_for_theme(snap_rows, sealed, tname)
-        zt_c = sum(1 for r in roles if r["boards"] >= 1)
+        symbols = memberships.get(str(tr["theme_id"]), [])
+        roles = _dissect_theme_roles([by_symbol[s] for s in symbols if s in by_symbol], sealed_map, failed_map)
+        zt_c = sum(1 for s in symbols if s in sealed_map)
         # Query multi-day history from theme_rotation_daily if available
         hist_rows = db.fetchall_dicts(
             """
@@ -246,39 +149,15 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
                 "pct_chg": pct_c,
                 "main_net_yi": net_yi,
                 "zt_count": zt_c,
-                "strength": round(safe_float(tr.get("heat_score"), 1.0) * 20000, 0),
-                "catalyst_reason": str(tr.get("catalyst_note") or "主线资金回流共振"),
+                "strength": round(safe_float(tr.get("heat_score")), 2),
+                "catalyst_reason": str(tr.get("catalyst_note") or "尚无可核对的催化消息"),
                 "battle_summary": _compose_theme_battle_summary(tname, idx, roles, pct_c, cls["tier_tag"], cls["trend_pos"]),
                 "roles": roles,
             }
         )
 
-    broken_boards, limit_downs_and_nukes, deep_retrace_traps = _scan_noodles(lp_rows, snap_rows, [])
-
-    pulse_metrics = {
-        "up_count": up_cnt,
-        "down_count": dn_cnt,
-        "flat_count": max(0, 5350 - up_cnt - dn_cnt),
-        "red_ratio_pct": round(safe_div(up_cnt, max(1, up_cnt + dn_cnt), 0.5) * 100.0, 1),
-        "turnover_yi": round(safe_float(latest_c["turnover_yi"], 16000.0), 0),
-        "turnover_diff_yi": amt_diff,
-        "main_net_yi": round(amt_diff * 0.12, 1),
-        "zt_count": zt_cnt,
-        "break_count": brk_cnt,
-        "break_rate_pct": round(brk_rate, 1),
-        "dt_count": dt_cnt,
-        "max_board": max_b,
-        "one_word_count": min(10, max(1, zt_cnt // 12)),
-        "one_word_yi": round(max(1.5, zt_cnt * 0.18), 1),
-        "yes_zt_avg_pct": round((cur_temp - 48) * 0.12, 2),
-        "yes_zt_open_pct": round((cur_temp - 50) * 0.08, 2),
-        "yes_zt_red_rate": round(clamp(cur_temp * 0.85, 18.0, 92.0), 1),
-        "yes_high_avg_pct": round((cur_temp - 45) * 0.15, 2),
-        "l1_to_2_rate": round(l2_rate * 0.85, 1),
-        "l2_up_rate": round(l2_rate, 1),
-        "big_noodle_count": max(dr_cnt, len(deep_retrace_traps)),
-        "feel_tag": _derive_feel_tag(cur_stage[0], round(safe_div(up_cnt, max(1, up_cnt + dn_cnt), 0.5) * 100.0, 1), round((cur_temp - 48) * 0.12, 2), dr_cnt),
-    }
+    high_rows = high_feedback(feedback, {str(r["symbol"]).upper() for r in sealed})
+    broken_boards, limit_downs_and_nukes, deep_retrace_traps = _scan_noodles(lp_rows, snap_rows, high_rows)
 
     dragon_tiger = {
         "data_date": target_td,
@@ -302,37 +181,32 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
         for r in lp_rows
         if r.get("limit_type") == "u" and not r.get("is_break")
     }
-    stock_5d_map = load_stock_5d_metrics(db, quote_td)
+    stock_5d_map = load_stock_5d_metrics(db, quote_td) if memberships else {}
+    themes, history = theme_window(db, target_td) if memberships else ([], {})
     diffusion_map = build_diffusion_map(
         target_td=target_td,
         mainlines=mainlines,
-        all_themes_today=[],
-        theme_10d_stats={},
-        mem_map={},
+        all_themes_today=themes,
+        theme_10d_stats=history,
+        mem_map=memberships,
         snap_by_sym=snap_by_sym,
         zt_by_sym=zt_by_sym,
         stock_5d_map=stock_5d_map,
     )
     broken_board_watch = build_postmarket_broken_watch(
-        yesterday_high_feedback=[],
+        yesterday_high_feedback=high_rows,
         broken_boards=broken_boards,
-        lpy_clean=[],
+        lpy_clean=feedback,
         sealed_syms=set(zt_by_sym.keys()),
     )
 
-    return _assemble_final_payload(
+    result = _assemble_final_payload(
         target_td=target_td,
         quote_td=quote_td,
-        stage_key=cur_stage[0],
-        stage_label=cur_stage[1],
-        stage_idx=cur_stage[2],
-        inflection_tag=cur_stage[3],
-        temperature=cur_temp,
-        pulse_metrics=pulse_metrics,
-        cycle_15d=cycle_15d,
+        **header,
         mainlines=mainlines,
         space_dragons=space_dragons,
-        yesterday_high_feedback=[],
+        yesterday_high_feedback=high_rows,
         ladder_gaps=ladder_gaps,
         gap_alert=gap_alert,
         dragon_tiger=dragon_tiger,
@@ -343,5 +217,6 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
         limit_downs_and_nukes=limit_downs_and_nukes,
         deep_retrace_traps=deep_retrace_traps,
     )
-
-
+    if not mainlines:
+        result["industry_sample"] = industry_sample(snap_rows)
+    return result

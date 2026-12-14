@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { tradeTime } from "@/components/trade/journal";
 import {
   CategoryScale,
   Chart,
@@ -12,7 +14,7 @@ import {
   Tooltip,
 } from "chart.js";
 import { Plus, Scale, Trash2 } from "lucide-react";
-import { api } from "@/lib/api";
+import { editBook, type BookChange } from "@/lib/bookEdits";
 import { fmtPct, fmtPrice, safeDiv } from "@/lib/formatters";
 import { getThemeColors } from "@/lib/themeColors";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
@@ -23,14 +25,9 @@ Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointEle
 
 /** Compact Behavioral Discipline Trade Ledger tailored for the Right Action Cockpit (Zero Native Selects). */
 export function TradeMirrorLedger() {
+  const hidden = useTerminalStore(s=>s.privacyMode);
   const tradeLogs = useTerminalStore((s) => s.tradeLogs);
-  const slots = useTerminalStore((s) => s.slots);
-  const sopRegime = useTerminalStore((s) => s.sopRegime);
-  const sopTheme = useTerminalStore((s) => s.sopTheme);
-  const sopPicks = useTerminalStore((s) => s.sopPicks);
   const accessToken = useAuthStore((s) => s.accessToken);
-  const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
-  const setTradeLogsLocal = useTerminalStore((s) => s.setTradeLogsLocal);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const pushToast = useTerminalStore((s) => s.pushToast);
@@ -44,7 +41,7 @@ export function TradeMirrorLedger() {
   const [note, setNote] = useState("");
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const chartRef = useRef<Chart | null>(null);
+  const chartRef = useRef<Pick<Chart, "destroy"> | null>(null);
 
   const analytics = useMemo(() => {
     const aLogs = tradeLogs.filter((l) => l.mode === "A_CORE_PULLBACK");
@@ -80,7 +77,7 @@ export function TradeMirrorLedger() {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || hidden) return;
     chartRef.current?.destroy();
     const pal = getThemeColors(opticTheme, colorScheme);
     const gridColor = pal.grid;
@@ -141,29 +138,24 @@ export function TradeMirrorLedger() {
       chart.destroy();
       chartRef.current = null;
     };
-  }, [analytics, opticTheme, colorScheme]);
+  }, [analytics, opticTheme, colorScheme, hidden]);
 
-  const persistLogs = async (nextLogs: TradeMirrorEntry[]): Promise<boolean> => {
+  const [saving, setSaving] = useState(false);
+  const persistLogs = async (change: Extract<BookChange, {kind:"add_log" | "remove_log"}>): Promise<boolean> => {
     if (!accessToken) {
-      openGuestAuthGate("登录后可永久保存你的个人交割纠偏账本");
+      openGuestAuthGate("登录后可保存个人交割日志");
       return false;
     }
-    const prevLogs = tradeLogs;
-    setTradeLogsLocal(nextLogs);
+    if (saving) return false;
+    setSaving(true);
     try {
-      const updated = await api.saveRiskBook(accessToken, {
-        sop_regime: sopRegime,
-        sop_theme: sopTheme,
-        sop_picks: sopPicks,
-        slots,
-        trade_logs: nextLogs,
-      });
-      applyRiskBook(updated);
-      return true;
+      return await editBook(accessToken, change);
     } catch (err) {
-      setTradeLogsLocal(prevLogs);
-      pushToast({ title: "保存交割日志失败", description: String(err), tone: "danger" });
+      if (useAuthStore.getState().accessToken === accessToken)
+        pushToast({title:"保存交割日志失败",description:err instanceof Error ? err.message : undefined,tone:"danger"});
       return false;
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -186,7 +178,7 @@ export function TradeMirrorLedger() {
     const pnl = Number((safeDiv(ex - en, en, 0) * 100).toFixed(2));
     const entry: TradeMirrorEntry = {
       id: `log-${Date.now().toString(36)}`,
-      trade_date: new Date().toISOString().slice(0, 10),
+      trade_date: tradeTime().slice(0, 10),
       symbol: symbol.trim().toUpperCase(),
       name: name.trim() || symbol.trim().toUpperCase(),
       mode,
@@ -195,7 +187,7 @@ export function TradeMirrorLedger() {
       pnl_pct: pnl,
       note: note.trim() || (mode === "A_CORE_PULLBACK" ? "击球带回踩低吸" : "情绪高潮追买后排"),
     };
-    const ok = await persistLogs([...tradeLogs, entry]);
+    const ok = await persistLogs({kind:"add_log",entry});
     if (ok) {
       setSymbol("");
       setName("");
@@ -207,19 +199,24 @@ export function TradeMirrorLedger() {
   };
 
   const handleDelete = async (id: string) => {
-    const ok = await persistLogs(tradeLogs.filter((x) => x.id !== id));
+    const ok = await persistLogs({kind:"remove_log",id});
     if (ok) {
       pushToast({ title: "已删除该条交割记录", tone: "info" });
     }
   };
 
+  if (hidden) return <p className="p-3 text-xs text-ink2">已隐藏行为复盘</p>;
   return (
     <div className="space-y-3 text-xs">
       <div>
         <div className="flex items-center gap-1.5 font-bold text-ink1">
           <Scale className="h-3.5 w-3.5 text-up" />
-          交易纠偏账本 · A类核心低吸 vs B类追后排
+          交易纠偏账本 · 两类行为对比
         </div>
+        <p className="mt-2 leading-5 text-ink2">
+          按两类样本分别复利计算，仅用于行为复盘。查看实际成交与盈亏，请到
+          <Link href="/trade" className="text-optic">我的交易</Link>。
+        </p>
         <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11px]">
           <div className="rounded-md border border-up/40 bg-up/10 px-2.5 py-1.5">
             <div className="text-[10px] text-ink2">A类 · 核心低吸</div>
@@ -309,7 +306,7 @@ export function TradeMirrorLedger() {
           className="w-full rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         />
         <button
-          type="submit"
+          type="submit" disabled={saving}
           className="flex w-full items-center justify-center gap-1 rounded-md bg-optic py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
         >
           <Plus className="h-3.5 w-3.5" />

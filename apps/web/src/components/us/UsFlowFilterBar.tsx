@@ -1,5 +1,6 @@
 "use client";
 
+import { RotateCcw } from "lucide-react";
 import type { UsFlowSentimentFilter, UsFlowTagFilter } from "@/lib/usLabHelpers";
 import { OptionTermTooltip } from "./OptionTermTooltip";
 
@@ -20,6 +21,8 @@ const FLOW_TAG_OPTIONS: Array<{ id: UsFlowTagFilter; label: string }> = [
 ];
 
 interface UsFlowFilterBarProps {
+  reset: () => void;
+  filtered: boolean;
   underlying: string;
   setUnderlying: (val: string) => void;
   universeSymbols: string[];
@@ -38,6 +41,8 @@ interface UsFlowFilterBarProps {
 }
 
 export function UsFlowFilterBar({
+  reset,
+  filtered,
   underlying,
   setUnderlying,
   universeSymbols,
@@ -55,14 +60,14 @@ export function UsFlowFilterBar({
   setFlowTag,
 }: UsFlowFilterBarProps) {
   return (
-    <div className="panel-card flex shrink-0 flex-wrap items-center gap-2 px-3 py-2 text-[11px]">
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-[var(--desk-round)] bg-panel px-3 py-2 [&_select]:h-8 [&_input]:h-8">
       <label className="flex items-center gap-1.5 text-ink2">
-        <span>标的</span>
+        <span className="sr-only">标的</span>
         <select
           aria-label="标的筛选"
           value={underlying}
           onChange={(e) => setUnderlying(e.target.value)}
-          className="font-mono-num rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="font-mono-num rounded-lg bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         >
           <option value="ALL">全部标的</option>
           {universeSymbols.map((sym) => (
@@ -74,12 +79,12 @@ export function UsFlowFilterBar({
       </label>
 
       <label className="flex items-center gap-1.5 text-ink2">
-        <span>最小权利金</span>
+        <span className="sr-only">最小权利金</span>
         <select
           aria-label="最小权利金筛选"
           value={String(minPremium)}
           onChange={(e) => setMinPremium(Number(e.target.value) || 0)}
-          className="font-mono-num rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="font-mono-num rounded-lg bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         >
           {MIN_PREMIUM_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -90,21 +95,21 @@ export function UsFlowFilterBar({
       </label>
 
       <label className="flex items-center gap-1.5 text-ink2">
-        <span>方向</span>
+        <span className="sr-only">方向</span>
         <select
           aria-label="方向情绪筛选"
           value={sentiment}
           onChange={(e) => setSentiment(e.target.value as UsFlowSentimentFilter)}
-          className="rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="rounded-lg bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         >
           <option value="ALL">全部方向</option>
           <option value="BULLISH">看涨</option>
           <option value="BEARISH">看跌</option>
-          <option value="NEUTRAL">中性</option>
+          <option value="NEUTRAL">中性或待核</option>
         </select>
       </label>
 
-      <div className="flex items-center gap-1 text-ink2">
+      <div className="flex flex-wrap items-center gap-1 text-ink2">
         <span>
           <OptionTermTooltip term="DTE" />
         </span>
@@ -116,7 +121,7 @@ export function UsFlowFilterBar({
           onChange={(e) => setMinDteInput(e.target.value)}
           placeholder="最小"
           aria-label="最小剩余天数"
-          className="font-mono-num w-14 rounded border border-hairline bg-subtle px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="font-mono-num w-14 rounded-lg bg-subtle px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
         />
         <span>-</span>
         <input
@@ -127,44 +132,33 @@ export function UsFlowFilterBar({
           onChange={(e) => setMaxDteInput(e.target.value)}
           placeholder="最大"
           aria-label="最大剩余天数"
-          className="font-mono-num w-14 rounded border border-hairline bg-subtle px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
+          className="font-mono-num w-14 rounded-lg bg-subtle px-1.5 py-1 text-xs text-ink1 outline-none focus:border-optic"
         />
-        <button
-          type="button"
-          onClick={() => {
-            setMinDteInput("0");
-            setMaxDteInput("0");
-          }}
-          className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] hover:border-optic hover:text-ink1"
-        >
-          0DTE
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMinDteInput("0");
-            setMaxDteInput("7");
-          }}
-          className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] hover:border-optic hover:text-ink1"
-        >
-          7日内
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMinDteInput("");
-            setMaxDteInput("");
-          }}
-          className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] hover:border-optic hover:text-ink1"
-        >
-          不限
-        </button>
+        {[
+          { min: "", max: "", label: "不限" },
+          { min: "0", max: "0", label: "0DTE" },
+          { min: "0", max: "7", label: "7日内" },
+        ].map(({ min, max, label }) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={minDteInput === min && maxDteInput === max}
+            onClick={() => {
+              setMinDteInput(min);
+              setMaxDteInput(max);
+            }}
+            className="h-8 rounded-md px-1.5 hover:bg-subtle hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:text-optic"
+          >
+            {label === "0DTE" ? <OptionTermTooltip term="0DTE" /> : label}
+          </button>
+        ))}
       </div>
 
       <button
         type="button"
+        aria-pressed={volGtOiOnly}
         onClick={() => setVolGtOiOnly((v) => !v)}
-        className={`rounded border px-2 py-1 text-[11px] font-semibold transition-colors ${
+        className={`h-8 rounded-md border px-2 font-semibold transition-colors ${
           volGtOiOnly
             ? "border-gold/60 bg-gold/15 text-gold"
             : "border-hairline bg-subtle text-ink2 hover:text-ink1"
@@ -173,22 +167,27 @@ export function UsFlowFilterBar({
         <OptionTermTooltip term="Vol" /> &gt; <OptionTermTooltip term="OI" />
       </button>
 
-      <div className="flex items-center gap-1 rounded border border-hairline bg-subtle/60 p-0.5">
+      <div className="flex flex-wrap items-center gap-1 max-sm:order-last">
         {FLOW_TAG_OPTIONS.map((tag) => (
           <button
             key={tag.id}
             type="button"
+            aria-pressed={flowTag === tag.id}
             onClick={() => setFlowTag(tag.id)}
-            className={`rounded px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+            className={`h-8 rounded-md px-2 font-medium transition-colors ${
               flowTag === tag.id
-                ? "bg-panel font-semibold text-optic shadow-sm"
+                ? "bg-optic/15 font-semibold text-optic"
                 : "text-ink2 hover:text-ink1"
             }`}
           >
-            {tag.label}
+            {tag.id === "SWEEP" || tag.id === "BLOCK" ? <OptionTermTooltip term={tag.label} /> : tag.label}
           </button>
         ))}
       </div>
+      <button type="button" disabled={!filtered} onClick={reset}
+        className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-optic hover:bg-optic/10 disabled:text-ink2 disabled:opacity-50">
+        <RotateCcw size={14} /> 重置
+      </button>
     </div>
   );
 }

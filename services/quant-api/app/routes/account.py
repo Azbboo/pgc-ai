@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
+from app.auth.owner import Owner
 from app.auth.security import AuthUser, extract_current_session_id, get_current_user
 from app.config import Settings, get_settings
 from app.domains.account.service import (
@@ -18,7 +19,9 @@ from app.domains.account.service import (
     update_account_profile,
 )
 from app.domains.audit.logger import extract_client_context
-from app.domains.membership.codes_service import redeem_membership_code
+from app.domains.membership.activation import CodePreview
+from app.domains.membership.codes_service import preview, redeem_membership_code
+from app.domains.research import connections, usage
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/account", tags=["account"])
@@ -35,8 +38,13 @@ class AccountPasswordChangeRequest(BaseModel):
     new_password: str = Field(..., min_length=6, max_length=128)
 
 
-class AccountRedeemRequest(BaseModel):
-    code: str = Field(..., max_length=64)
+class CodeRequest(BaseModel):
+    code: str = Field(..., max_length=64, repr=False)
+
+
+class AccountRedeemRequest(CodeRequest):
+    receipt: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
+    queue: bool = Field(False, strict=True)
 
 
 class AccountProfileResponse(BaseModel):
@@ -104,6 +112,22 @@ class MembershipLedgerItem(BaseModel):
     created_at: str | None = None
 
 
+class AccountPlan(BaseModel):
+    plan_code: str
+    name: str
+    description: str
+    tier_rank: int
+    quotas: dict[str, int]
+    features: dict[str, bool]
+
+
+class ScheduledPlan(BaseModel):
+    plan_code: str
+    plan_name: str
+    starts_at: str
+    expires_at: str | None = None
+
+
 class AccountMembershipResponse(BaseModel):
     plan_code: str
     plan_name: str
@@ -120,6 +144,8 @@ class AccountMembershipResponse(BaseModel):
     usage: AccountUsageSnapshot
     ledger: list[MembershipLedgerItem]
     recent_ledger: list[MembershipLedgerItem]
+    available_plans: list[AccountPlan] = Field(default_factory=list)
+    scheduled_plans: list[ScheduledPlan] = Field(default_factory=list)
 
 
 class AccountRedeemResponse(BaseModel):
@@ -209,6 +235,23 @@ def delete_session(
     )
 
 
+@router.get("/research-usage")
+def research_statement(owner: Owner, db: DuckDBClient = Depends(get_db)) -> usage.ResearchStatement:
+    return usage.statement(db, owner)
+
+
+@router.get("/personal-service")
+def get_personal_connection(owner: Owner, db: DuckDBClient = Depends(get_db)) -> connections.ServiceAccess:
+    return connections.status(db, owner)
+
+
+@router.put("/personal-service")
+def update_personal_connection(
+    body: connections.Permission, owner: Owner, db: DuckDBClient = Depends(get_db)
+) -> connections.ServiceAccess:
+    return connections.update(db, owner, body)
+
+
 @router.get("/membership", response_model=AccountMembershipResponse)
 def get_membership(
     user: AuthUser = Depends(get_current_user),
@@ -217,18 +260,25 @@ def get_membership(
     return get_account_membership_summary(db, user.user_id, role=user.role)
 
 
+@router.post("/redeem/preview")
+def check_redemption(body: CodeRequest, user: Owner, db: DuckDBClient = Depends(get_db)) -> CodePreview:
+    return preview(db, user, body.code)
+
+
 @router.post("/redeem", response_model=AccountRedeemResponse)
 def post_redeem(
     body: AccountRedeemRequest,
     request: Request,
-    user: AuthUser = Depends(get_current_user),
+    user: Owner,
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     ctx = extract_client_context(request, settings=settings)
     return redeem_membership_code(
         db,
-        user.user_id,
+        user,
         body.code,
+        receipt=body.receipt,
+        queue=body.queue,
         ip_address=ctx["ip_address"],
     )

@@ -1,0 +1,188 @@
+.pane {
+  container-type: inline-size;
+}
+
+.columns {
+  --names: minmax(0, 1fr);
+  --price: clamp(calc(54px + var(--type-step) * 4), 23cqi, 88px);
+  --change: clamp(calc(65px + var(--type-step) * 4), 28cqi, 92px);
+  display: grid;
+  grid-template-columns: var(--names) var(--price) var(--change);
+  align-items: center;
+  column-gap: 4px;
+}
+
+.columns > span:not(:first-child) { white-space: nowrap }
+
+.columns[data-change-first="true"] {
+  grid-template-columns: var(--names) var(--change) var(--price);
+}
+
+.row,
+.heading {
+  padding-inline: clamp(9px, 4.5cqi, 16px);
+}
+
+.row {
+  display: block;
+  width: 100%;
+  position: relative;
+  padding-block: clamp(6px, .94vh, 10px);
+  isolation: isolate;
+  font-size: max(10px, calc(13px + var(--type-step)));
+  line-height: 19px;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.row::before {
+  content: "";
+  position: absolute;
+  inset: 1px 4px;
+  z-index: -1;
+  border-radius: 9px;
+  transition: background-color 110ms ease;
+}
+
+.row:hover::before { background-color: var(--bg-subtle) }
+.row[aria-current="true"]::before {
+  background-color: rgb(var(--control-rgb) / .10);
+  background-image: linear-gradient(102deg, rgb(var(--control-rgb) / .09), transparent);
+}
+.row[aria-current="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 4px;
+  inset-block-start: 50%;
+  width: 3px;
+  height: 36%;
+  border-radius: 2px;
+  transform: translateY(-50%);
+  background: var(--optic);
+}
+@media (min-width: 1024px) {
+  .row:not(:has(.detail)) { min-height: 36px; padding-block: 7px }
+  :global(html[data-density="compact"]) .row { min-height: 28px; padding-block: 4px }
+  :global(html[data-density="relaxed"]) .row { min-height: 44px; padding-block: 11px }
+}
+
+.row:focus-visible {
+  outline-offset: -2px;
+}
+
+.heading {
+  font-size: max(10px, calc(11px + var(--type-step)));
+  line-height: 1.25;
+}
+
+.detail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  color: var(--ink-2);
+  font-size: max(10px, calc(11px + var(--type-step)));
+  line-height: 16px;
+}
+
+/* Without the second line, keep the watchlist remove action clear of prices. */
+.row:not(:has(.detail)) + [data-watchlist-remove] {
+  inset: 50% auto auto 1px;
+  transform: translateY(-50%);
+  background-color: var(--bg-subtle);
+}
+
+@media (max-width: 1023px) {
+  .row:not(:has(.detail)):has(+ [data-watchlist-remove]) .columns > span:first-child {
+    padding-inline-start: 18px;
+  }
+}
+
+@container (width < 248px) {
+  .scoreUnit {
+    display: none;
+  }
+
+  .row,
+  .tab {
+    font-size: max(10px, calc(12px + var(--type-step)));
+  }
+
+  .heading {
+    font-size: max(10px, calc(10.5px + var(--type-step)));
+  }
+
+  .columns {
+    column-gap: 2px;
+    --price: calc(51px + var(--type-step) * 4);
+    --change: calc(61px + var(--type-step) * 4);
+  }
+
+  .detail {
+    gap: 4px;
+    font-size: max(10px, calc(10.5px + var(--type-step)));
+  }
+}
+
+@container (width >= 320px) {
+  .row,
+  .tab {
+    font-size: max(10px, calc(14px + var(--type-step)));
+  }
+
+  .detail,
+  .heading {
+    font-size: max(10px, calc(12px + var(--type-step)));
+  }
+}
+
+@media (min-width: 1024px) {
+
+  :global(html[data-density="compact"]) .row .detail:not([data-visible]) { display: none; }
+  :global(html[data-density="compact"]) .row:has(.detail:not([data-visible])) + [data-watchlist-remove] {
+    inset: 50% auto auto 1px;
+    transform: translateY(-50%);
+    background-color: var(--bg-subtle);
+  }
+
+}
+
+.spark {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+  font-size: max(10px, calc(11px + var(--type-step)));
+  white-space: nowrap;
+}
+@container (width >= 264px) {
+  .spark { display: flex; min-height: 15px }
+  .columns:has(> .spark) {
+    --names: minmax(min(79px, 28cqi), 1fr) minmax(30px, .73fr);
+    --price: minmax(calc(55px + var(--type-step) * 4), .81fr);
+    --change: minmax(calc(62px + var(--type-step) * 5), .86fr);
+    gap: 4px;
+  }
+  .row, .heading { padding-inline: clamp(9px, 3.8cqi, 16px) }
+  .row .columns:has(> .spark) { height: 20px }
+  .row .spark { transform: translateY(2px) }
+}
+@container (264px <= width < 305px) {
+  .columns:has(> .spark) { --price: minmax(calc(51px + var(--type-step) * 4),.81fr); --change: minmax(calc(58px + var(--type-step) * 5),.86fr); }
+  .row .columns:has(> .spark) { font-size: 12px }
+  .heading > div { gap: 3px }
+  .row .columns:has(> .spark) > span:first-child { gap: 3px }
+}
+
+@container (width >= 320px) {
+  .columns:has(> .spark) {
+    --price: minmax(calc(59px + var(--type-step) * 4), .81fr);
+    --change: minmax(calc(67px + var(--type-step) * 5), .86fr);
+  }
+}
+@media (max-width: 1023px) {
+  .row { min-height: 46px; padding-block: 10px; }
+  :global(html[data-density="compact"]) .row { min-height: 42px; padding-block: 6px; }
+  :global(html[data-density="relaxed"]) .row { min-height: 53px; padding-block: 14px; }
+  .heading button { min-height: 40px; }
+}

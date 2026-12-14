@@ -1,0 +1,38 @@
+.panel { display: grid; gap: 14px; padding: 14px 16px 18px; }
+.tools, .date, .figures, .decision, .decision > div {
+  display: flex;
+  align-items: center;
+}
+.tools, .figures, .decision { flex-wrap: wrap; gap: 6px 10px; }
+.tools select, .date, .decision > div { background: var(--bg-rail); border-radius: 12px; }
+.tools select { height: 34px; padding-inline: 8px; width: 94px; color: var(--ink-2); }
+.date input { appearance: none; background: transparent; padding-inline: 3px; max-width: 147px; min-width: 0; }
+.date button { display:grid; place-items:center; height:34px; width:32px; color:var(--ink-2); border-radius:12px; }
+.date button:disabled { opacity:.4; }
+.date button:enabled:hover { background:var(--control-selected); color:var(--optic); }
+.context, .versions article { border-radius: 16px; background:var(--bg-subtle); padding:10px 14px; }
+.context { display:grid; gap:4px; line-height:1.6; }
+.figures { color:var(--ink-2); }
+.figures strong, .figures b { color:var(--ink-1); }
+.notes { display:grid; gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.notes textarea { min-height:64px; }
+.decision { justify-content: space-between; }
+.decision > div { padding:3px; gap:2px; }
+.decision button { min-width:86px; height:31px; border-radius:9px; color:var(--ink-2); transition: background-color .14s,color .14s; }
+.decision button:hover { color:var(--ink-1); }
+.decision button[aria-pressed="true"] { color:var(--optic); background:var(--control-selected); font-weight:600; }
+.versions summary { cursor:pointer; color:var(--optic); padding-block:6px; }
+.versions article { margin-top:6px; }
+@container (max-width:520px) {
+  .panel { padding-inline:12px; }
+  .notes { grid-template-columns: minmax(0,1fr); }
+  .tools { gap:5px; }
+  .tools select { width:86px; }
+  .decision button { min-width:72px; min-height:36px; }
+  .date button, .tools select { min-height:36px; }
+  .context { padding-inline:11px; }
+}
+@container (max-width:306px) {
+  .decision > div { width:100%; }
+  .decision button { flex:1; }
+}

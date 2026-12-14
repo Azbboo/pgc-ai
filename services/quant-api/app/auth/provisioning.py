@@ -154,16 +154,17 @@ def ensure_user_risk_book(db: DuckDBClient, user_id: str, seed_demo: bool = Fals
     logs = default_demo_trade_logs() if seed_demo else []
     db.execute(
         """
-        INSERT INTO user_risk_book (user_id, sop_regime, sop_theme, sop_picks_json, slots_json, trade_logs_json)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO user_risk_book (user_id, sop_regime, sop_theme, sop_picks_json, slots_json, trade_logs_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id) DO NOTHING
         """,
         [
             user_id,
-            "主升强分歧·去弱留强（控仓<=50%，严禁追午后后排）",
-            "芯片半导体 + 华为智算 + CPO光模块",
-            json.dumps(["600410.SH", "300502.SZ", "688256.SH"], ensure_ascii=False),
+            "主升强分歧·去弱留强（控仓<=50%，严禁追午后后排）" if seed_demo else "",
+            "芯片半导体 + 华为智算 + CPO光模块" if seed_demo else "",
+            json.dumps(["600410.SH", "300502.SZ", "688256.SH"] if seed_demo else [], ensure_ascii=False),
             json.dumps(slots, ensure_ascii=False),
             json.dumps(logs, ensure_ascii=False),
+            datetime.now(UTC).replace(tzinfo=None),
         ],
     )
 
@@ -293,7 +294,7 @@ def ensure_bootstrap_admin(db: DuckDBClient, settings: Settings | None = None) -
             plan_code="free",
         )
 
-    uid = f"admin-{uuid.uuid4()}"
+    uid = str(uuid.uuid4())
     db.execute(
         """
         INSERT INTO users (user_id, username, display_name, password_hash, role, status, token_version, must_change_password)

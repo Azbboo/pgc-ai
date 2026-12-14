@@ -37,7 +37,7 @@ def _seed_theme_db() -> DuckDBClient:
     ]
     for sym, nm, ind in stocks:
         db.execute(
-            "INSERT INTO stock_directory (symbol, code, name, industry) VALUES (?, ?, ?, ?)",
+            "INSERT INTO stock_directory (symbol, code, name, industry, updated_at) VALUES (?, ?, ?, ?, '2026-11-01 01:00')",
             [sym, sym.split(".")[0], nm, ind],
         )
 
@@ -182,5 +182,156 @@ def test_concept_dedup_and_rmb_capital_flow_sanitization() -> None:
         mems = get_sector_constituents(db, "KPL:803041k", level="CONCEPT", limit=20)
         corrupted = next(i for i in mems["items"] if i["symbol"] == "300502.SZ")
         assert abs(corrupted["mf_net_yi"]) < 1.0
+    finally:
+        db.close()
+
+
+def test_membership_is_causal_and_equal_labels_do_not_merge() -> None:
+    from app.domains.sector.membership import membership_timeline, resolve_sector_def
+
+    db = _seed_theme_db()
+    try:
+        d1, d2 = "2026-11-15", "2026-11-16"
+        before = get_sector_history_payload(db, "803041k", level="CONCEPT", days=15, trade_date=d1)
+        db.execute("DELETE FROM sector_member_map WHERE sector_code='803041k' AND trade_date=?", [d2])
+        db.execute("""INSERT INTO sector_member_map
+                      SELECT trade_date, level, '803041k', '更新名称', parent_sector_id, symbol, source
+                      FROM sector_member_map WHERE trade_date=? AND sector_name='商业航天'""", [d2])
+        db.execute("""INSERT INTO sector_member_map
+                      SELECT trade_date, level, 'OTHER', '更新名称', parent_sector_id, symbol, source
+                      FROM sector_member_map WHERE trade_date=? AND sector_name='端侧AI芯片'""", [d2])
+        dated = membership_timeline(db, [d1, d2])
+        assert dated[d1]["803041k"]["sector_name"] == "光通信"
+        assert "OTHER" not in dated[d1] and dated[d1]["803041k"]["members"].isdisjoint(dated[d2]["803041k"]["members"])
+        assert resolve_sector_def({"CONCEPT": dated[d2]}, "更新名称", "CONCEPT")[2] is None
+        after = get_sector_history_payload(db, "803041k", level="CONCEPT", days=15, trade_date=d2)
+        assert before["series"] and before["series"] == after["series"][:-1]
+    finally:
+        db.close()
+
+
+def test_verified_close_cannot_be_rewritten_and_review_is_personal() -> None:
+    from datetime import datetime
+    from types import SimpleNamespace
+    from zoneinfo import ZoneInfo
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.auth.security import get_current_user
+    from app.domains.sector.archive import capture_close
+    from app.routes.themes import router
+    from app.routes.workspace import router as workspace
+    from app.storage.duckdb_client import get_db
+    db = _seed_theme_db()
+    app = FastAPI()
+    app.include_router(router)
+    app.include_router(workspace)
+    user = SimpleNamespace(user_id="owner-1", role="user")
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: user
+    td = "2026-11-16"
+    at = datetime(2026, 11, 16, 15, 20, tzinfo=ZoneInfo("Asia/Shanghai"))
+    codes = {r[0] for r in db.fetchall_tuples("SELECT symbol FROM stock_directory")}
+    params = {"level": "CONCEPT", "sector_code": "803041k", "trade_date": td}
+    url = "/user/workspace/sector-cases"
+    try:
+        with TestClient(app) as client:
+            replay = client.get("/themes/decision", params=params).json()
+            assert not replay["archived"]
+            assert replay["decision"]["confirmed"][0]["state"] == "unknown"
+            assert not capture_close(db, at, {"300308.SZ"})
+            assert capture_close(db, at, codes) >= 2
+            original = client.get("/themes/decision", params=params).json()
+            assert original["archived"] and original["member_date"] == td
+            assert original["digest"] != replay["digest"]
+            db.execute("UPDATE screener_daily_snapshot SET pct_chg=-9.9 WHERE trade_date=?", [td])
+            assert not capture_close(db, at, codes)
+            fresh = client.get("/themes/decision", params=params).json()
+            assert original == fresh
+            review = {**params, "revision": 0, "outcome": "miss", "reason": "threshold", "note": "当时广度不足"}
+            assert client.post(url, json={**review, "digest": replay["digest"]}).status_code == 409
+            review["digest"] = original["digest"]
+            assert client.post(url, json=review).status_code == 200
+            assert client.post(url, json=review).status_code == 409
+            assert client.post(url, json={**review, "revision": 1, "outcome": "confirmed"}).status_code == 200
+            assert client.get(url, params=params).json()[1]["snapshot"] == original
+            user.user_id = "owner-2"
+            assert client.get(url).json() == []
+            assert client.post(url, json={**review, "user_id": "owner-1"}).status_code == 422
+            user.user_id = "user-demo-trader"
+            assert client.post(url, json=review).status_code == 403
+    finally:
+        db.close()
+
+
+def test_archived_ranking_curve_and_members_survive_a_late_revision() -> None:
+    from datetime import UTC, datetime
+
+    from app.domains.sector.archive import capture_close, read_closes, read_universe
+    from app.domains.sector.audit import audit
+
+    db = _seed_theme_db()
+    td, code = "2026-11-16", "803041k"
+    at = datetime(2026, 11, 16, 7, 5, tzinfo=UTC)
+    try:
+        symbols = {r[0] for r in db.fetchall_tuples("SELECT symbol FROM stock_directory")}
+        assert capture_close(db, at - timedelta(seconds=1), symbols) == 0
+        assert capture_close(db, at - timedelta(days=1), symbols) == 0
+        assert capture_close(db, at.replace(tzinfo=None), symbols) == 0
+        assert not read_universe(db, td)
+        assert capture_close(db, at, symbols)
+        assert read_closes(db, td, td, "CONCEPT", only="missing") == {td: {}}
+
+        def read():
+            board = get_dual_engine_sector_board(db, trade_date=td)
+            sector = next(s for s in board["sectors"] if s["sector_code"] == code)
+            history = get_sector_history_payload(db, code, trade_date=td, days=15)
+            assert history["series"][-1]["archived"]
+            assert history["series"][-1]["pct_chg"] == sector["avg_pct"]
+            assert sector["sparkline"] == [r["cum_pct"] for r in history["series"]]
+            members = get_sector_constituents(db, "光通信", trade_date=td)
+            assert members["eligible_count"] == len(members["items"]) == 5
+            assert members["items"][0]["price"] == sector["core_leaders"][0]["price"]
+            return history["series"], members, audit(db, "CONCEPT", code, date.fromisoformat(td))
+
+        original = read()
+        db.execute("UPDATE screener_daily_snapshot SET close=3,pct_chg=-8 WHERE trade_date=?", [td])
+        db.execute("UPDATE stock_capital_flow_daily SET main_net_yi=NULL WHERE trade_date=?", [td])
+        db.execute("UPDATE sector_member_map SET sector_name='修订名称' WHERE trade_date=?", [td])
+        db.execute("DELETE FROM sector_member_map WHERE trade_date=? AND symbol='603083.SH'", [td])
+        db.execute("UPDATE stock_directory SET industry='后来的行业'")
+        assert not capture_close(db, at, symbols)
+        assert read() == original
+    finally:
+        db.close()
+
+
+def test_member_lookback_cannot_skip_a_missing_session() -> None:
+    db = _seed_theme_db()
+    try:
+        symbol = "300308.SZ"
+        db.execute("DELETE FROM screener_daily_snapshot WHERE trade_date='2026-11-13' AND symbol=?", [symbol])
+        members = get_sector_constituents(db, "803041k", focus=[symbol])
+        assert members["eligible_count"] == 5 and len(members["items"]) == 1
+        row = members["items"][0]
+        assert not row["has_ret_5d"] and not row["has_vol_5d"]
+    finally:
+        db.close()
+
+
+def test_latest_board_and_exact_time_machine_do_not_share_date_fallback() -> None:
+    db = _seed_theme_db()
+    try:
+        day, after = "2026-11-16", "2026-11-17"
+        latest = get_dual_engine_sector_board(db, as_of=after, include_members=True)
+        assert latest["trade_date"] == day and latest["membership"]
+        earlier = get_dual_engine_sector_board(db, as_of="2026-11-13")
+        assert earlier["trade_date"] == "2026-11-13" and earlier["sectors"]
+        assert not get_dual_engine_sector_board(db, as_of="2026-11-13", trade_date=day)["sectors"]
+        assert not get_dual_engine_sector_board(db, trade_date=after)["sectors"]
+        assert not get_mainlines_compare_payload(db, trade_date=after)["mainlines"]
+        assert not get_sector_history_payload(db, "803041k", trade_date=after)["series"]
+        assert not get_sector_constituents(db, "803041k", trade_date=after)["items"]
     finally:
         db.close()

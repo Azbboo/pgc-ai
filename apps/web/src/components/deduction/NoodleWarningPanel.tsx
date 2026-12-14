@@ -1,5 +1,6 @@
 "use client";
 
+import { reviewMetric } from "@/lib/reviewMetric";
 import { AlertTriangle, Bomb, FlameKindling, ShieldAlert, TrendingDown } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -39,16 +40,16 @@ export function NoodleWarningPanel({
           </div>
           <div className="font-mono-num flex flex-wrap items-center gap-1.5 text-[10.5px]">
             <span className="rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-gold">
-              炸板 {st.broken_count}家
+              炸板 {reviewMetric(st.broken_count, 0, "家")}
             </span>
             <span className="rounded border border-down/50 bg-down/15 px-1.5 py-0.5 text-down">
-              跌停 {st.dt_count}家
+              跌停 {reviewMetric(st.dt_count, 0, "家")}
             </span>
             <span className="rounded border border-down/40 bg-down/10 px-1.5 py-0.5 text-down">
               高标核按钮 {st.high_nuke_count}家
             </span>
             <span className="rounded border border-purpleWarn/45 bg-purpleWarn/10 px-1.5 py-0.5 text-purpleWarn">
-              冲高深面 {st.deep_retrace_count}家
+              冲高深面 {reviewMetric(st.deep_retrace_count, 0, "家")}
             </span>
           </div>
         </div>
@@ -85,6 +86,7 @@ export function NoodleWarningPanel({
                     <div className="flex min-w-0 items-center gap-1.5">
                       <button
                         type="button"
+                        data-preview-symbol={item.symbol} data-stock-name={item.name}
                         onClick={() => onSelectStock(item.symbol)}
                         className="truncate font-bold text-ink1 hover:text-optic"
                       >
@@ -168,6 +170,7 @@ export function NoodleWarningPanel({
                     <div className="flex min-w-0 items-center gap-1.5">
                       <button
                         type="button"
+                        data-preview-symbol={item.symbol} data-stock-name={item.name}
                         onClick={() => onSelectStock(item.symbol)}
                         className="truncate font-bold text-ink1 hover:text-optic"
                       >
@@ -239,6 +242,7 @@ export function NoodleWarningPanel({
                     <div className="flex min-w-0 items-center gap-1.5">
                       <button
                         type="button"
+                        data-preview-symbol={item.symbol} data-stock-name={item.name}
                         onClick={() => onSelectStock(item.symbol)}
                         className="truncate font-bold text-ink1 hover:text-optic"
                       >

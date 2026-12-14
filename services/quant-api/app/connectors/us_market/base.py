@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-SourceMode = Literal["starter_delayed", "advanced_live", "unavailable"]
+SourceMode = Literal["starter_delayed", "advanced_live", "historical", "unavailable"]
 
 
 class UsQuoteSnapshot(BaseModel):
@@ -22,6 +22,7 @@ class UsQuoteSnapshot(BaseModel):
     ask: float | None = None
     volume: int = 0
     timestamp_et: str = ""
+    historical: bool = False
     updated_ts_ms: int = 0
     is_delayed: bool = True
     delay_minutes: int = 15
@@ -61,6 +62,9 @@ class UsOptionContract(BaseModel):
     last: float = 0.0
     volume: int = 0
     open_interest: int = 0
+    missing_fields: list[str] = Field(default_factory=list)
+    quoted_at: str = ""
+    traded_at: str = ""
     implied_volatility: float | None = None
     delta: float | None = None
     gamma: float | None = None
@@ -76,6 +80,7 @@ class UsOptionChainSnapshot(BaseModel):
     expiration: str
     spot_price: float = 0.0
     as_of: str = ""
+    trade_date: str = ""
     is_delayed: bool = True
     delay_minutes: int = 15
     source_mode: SourceMode = "starter_delayed"

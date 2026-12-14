@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import * as d3 from "d3";
 import { Download, Maximize2, X } from "lucide-react";
 import { exportSvgToPng } from "@/lib/svgExport";

@@ -413,6 +413,7 @@ export function HotmoneyHoldingsPanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        data-preview-symbol={activeStock.symbol}
                         onClick={() => onSelectStock(activeStock.symbol, stocksQueue)}
                         className="text-base font-extrabold text-ink1 hover:text-optic hover:underline"
                       >
@@ -435,6 +436,7 @@ export function HotmoneyHoldingsPanel({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
+                        data-preview-symbol={activeStock.symbol}
                         onClick={() => onSelectStock(activeStock.symbol, stocksQueue)}
                         className="inline-flex items-center gap-1 rounded border border-optic/50 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
                       >
@@ -629,6 +631,7 @@ export function HotmoneyHoldingsPanel({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
+                            data-preview-symbol={pos.symbol}
                             onClick={() => onSelectStock(pos.symbol, traderPositionsQueue)}
                             className="text-[13px] font-bold text-optic hover:underline"
                           >

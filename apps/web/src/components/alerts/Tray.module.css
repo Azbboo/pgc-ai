@@ -1,0 +1,71 @@
+.tray {
+  --inset-x: max(10px, env(safe-area-inset-right));
+  top: max(10px, env(safe-area-inset-top));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  right: var(--inset-x);
+  width: min(428px, calc(100vw - var(--inset-x) - 10px));
+  border-radius: 23px;
+  overflow: hidden;
+  isolation: isolate;
+}
+.tray[data-state="open"] { animation: showTray 180ms cubic-bezier(.18,.83,.23,1); }
+@keyframes showTray { from { opacity: .45; transform: translateX(18px) } }
+.tray button { touch-action: manipulation }
+.header, .actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.header { padding: 8px 12px; }
+.header .manage { color: var(--optic); margin-left: auto; }
+.header button, .actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  min-width: 36px;
+  border-radius: 12px;
+  padding: 0 6px;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--ink-2);
+  transition: color .15s, background-color .15s;
+}
+.header button:disabled, .actions button:disabled { opacity: .55 }
+.actions button[aria-expanded="true"],
+.actions button[aria-pressed="true"] { color: var(--optic); background: var(--control-selected); }
+.tray .actions .primary {
+  padding-inline: 12px;
+  font-weight: 650;
+  color: var(--optic);
+  background: var(--control-selected);
+}
+.tray .actions .return {
+  color: var(--control-ink);
+  background: var(--optic);
+}
+@media (hover:hover){
+  .header button:hover, .actions button:hover { color: var(--ink-1); background: var(--bg-subtle); }
+  .tray .actions .primary:hover { color: var(--control-ink); background: var(--optic); }
+}
+@media (max-width:480px), (pointer:coarse) {
+  .tray { --inset-x: max(6px, env(safe-area-inset-right)); width:min(428px, calc(100vw - var(--inset-x) - 6px)) }
+  .tray button, .tray summary { min-height: 38px }
+  .tray summary { padding-block: 8px }
+  .tray .actions button { min-width: 38px; padding-inline:5px; }
+}
+@media (max-width:390px) {
+  .actions button .short, .header .short { display: none }
+  .actions { gap: 1px }
+  .actions .primary { margin-right: auto }
+}
+@media (max-width:355px) {
+  .tray .actions .primary { padding-inline: 9px; }
+  .tray .actions button { min-width: 34px }
+}
+@media (prefers-reduced-motion:reduce) {
+  .tray[data-state="open"] { animation:none }
+  .tray button { transition:none }
+}

@@ -13,6 +13,8 @@ from typing import Any
 from fastapi import HTTPException, status
 
 from app.domains.membership.plans_service import get_plan, get_plan_or_default
+from app.domains.membership.schedule import get_membership, scheduled_terms
+from app.domains.membership.schedule import parse_datetime as _parse_dt
 from app.infra.redis_client import RedisRuntime, get_redis_runtime
 from app.infra.redis_keys import llm_day_quota_key, llm_hour_quota_key
 from app.storage.duckdb_client import DuckDBClient
@@ -57,21 +59,6 @@ def get_user_async_quota_lock(user_id: str) -> asyncio.Lock:
 
 def _now_utc_naive() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
-
-
-def _parse_dt(val: Any) -> datetime | None:
-    if val is None:
-        return None
-    if isinstance(val, datetime):
-        return val.astimezone(UTC).replace(tzinfo=None) if val.tzinfo is not None else val
-    txt = str(val).strip()
-    if not txt:
-        return None
-    try:
-        dt = datetime.fromisoformat(txt.replace("Z", "+00:00"))
-        return dt.astimezone(UTC).replace(tzinfo=None) if dt.tzinfo is not None else dt
-    except Exception:
-        return None
 
 
 def _month_start_utc_naive(now: datetime | None = None) -> datetime:
@@ -132,14 +119,7 @@ def get_user_entitlement(
         if cached is not None and _is_cached_entitlement_fresh(cached, is_admin_bypass, now):
             return cached
 
-    mem_row = (
-        db.fetchone_dict(
-            "SELECT plan_code, status, starts_at, expires_at, source FROM user_memberships WHERE user_id = ?",
-            [uid],
-        )
-        if uid
-        else None
-    )
+    mem_row = get_membership(db, uid, now) if uid else None
 
     effective_plan_code = "free"
     effective_status = "ACTIVE"
@@ -228,7 +208,20 @@ def get_user_entitlement(
             }
         )
 
+    scheduled_plans = []
+    if mem_row and effective_status == "ACTIVE":
+        for term in scheduled_terms(mem_row):
+            upcoming = get_plan(db, term["plan_code"])
+            if not upcoming or not upcoming["enabled"]:
+                continue
+            scheduled_plans.append({
+                "plan_code": term["plan_code"], "plan_name": upcoming["name"],
+                "starts_at": term["starts_at"].isoformat(),
+                "expires_at": term["expires_at"].isoformat() if term["expires_at"] else None,
+            })
+
     payload = {
+        "scheduled_plans": scheduled_plans,
         "plan_code": str(plan_info["plan_code"]),
         "plan_name": str(plan_info["name"]),
         "tier_rank": int(plan_info["tier_rank"]),
@@ -332,18 +325,14 @@ def get_user_usage_snapshot(
         db.fetch_scalar(
             "SELECT COUNT(*) FROM user_watchlists "
             "WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A' "
-            "AND COALESCE(origin_type, 'MANUAL') <> 'AGENT_AUTO'",
+            "AND COALESCE(origin_type, 'MANUAL') NOT IN ('AGENT_AUTO','STARTER')",
             [user_id],
         )
         or 0
     )
-    monitor_rules_used = int(
-        db.fetch_scalar(
-            "SELECT COUNT(*) FROM monitor_rules WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'",
-            [user_id],
-        )
-        or 0
-    )
+    from app.domains.monitor.quota_order import used
+
+    monitor_rules_used = used(db, user_id, "CN_A")
     return {
         "ai_calls_hour_used": int(hour_used),
         "ai_calls_day_used": int(day_used),

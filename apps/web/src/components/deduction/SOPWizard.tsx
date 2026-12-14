@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Check,
   ClipboardCopy,
@@ -14,13 +15,15 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { editBook } from "@/lib/bookEdits";
+import { reviewEdits } from "@/stores/bookState";
 import { api } from "@/lib/api";
 import { copyTextSafe, fmtPct, fmtPrice } from "@/lib/formatters";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { persistSopPicks } from "@/lib/sopSync";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
-import type { AgentPickItem, PlayScriptData } from "@/types/terminal";
+import type { PlayScriptData } from "@/types/terminal";
 
 const REGIME_PRESETS = [
   "高潮次日强分歧·去弱留强（控仓<=50%，严禁追高开一致后排）",
@@ -45,25 +48,22 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   const sopPicks = useTerminalStore((s) => s.sopPicks);
   const setSopFields = useTerminalStore((s) => s.setSopFields);
   const slots = useTerminalStore((s) => s.slots);
-  const tradeLogs = useTerminalStore((s) => s.tradeLogs);
   const accessToken = useAuthStore((s) => s.accessToken);
-  const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const openGuestAuthGate = useGuestAuthGate();
 
   const [aiDraft, setAiDraft] = useState("");
   const [generating, setGenerating] = useState(false);
-  const [aiReviewPicks, setAiReviewPicks] = useState<AgentPickItem[]>([]);
-
-  // Reset custom AI draft when switching review date so the new day's real script shows immediately
-  useEffect(() => {
-    setAiDraft("");
-    tradingAgentApi
-      .getReviewPicks(tradeDate, accessToken)
-      .then((res) => setAiReviewPicks(res.items ?? []))
-      .catch(() => setAiReviewPicks([]));
-  }, [tradeDate, accessToken]);
+  const owner = useAuthStore(s => s.authUser?.user_id);
+  const candidates = useQuery({
+    queryKey:["advisor",owner,"review",tradeDate], enabled:!!tradeDate, gcTime:0, retry:false,
+    queryFn:()=>tradingAgentApi.getReviewPicks(tradeDate,accessToken),
+  });
+  const aiReviewPicks = candidates.data?.trade_date === tradeDate ? candidates.data.items : [];
+  const context = useRef({owner,tradeDate});
+  context.current = {owner, tradeDate};
+  useEffect(()=>{setAiDraft(""); setGenerating(false);},[owner,tradeDate]);
 
   const buildPlanText = () => {
     if (aiDraft.trim()) return aiDraft;
@@ -102,7 +102,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   const handleSyncFromScript = () => {
     if (!playScript) return;
     const anchorSyms = playScript.anchors.map((a) => a.symbol.toUpperCase());
-    const mergedPicks = Array.from(new Set([...anchorSyms, ...sopPicks])).slice(0, 12);
+    const mergedPicks = Array.from(new Set([...sopPicks, ...anchorSyms]));
     setSopFields({
       sopRegime: playScript.regime_preset,
       sopTheme: playScript.main_theme_line,
@@ -110,7 +110,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
     });
     setAiDraft("");
     pushToast({
-      title: "已同步今日游资复盘定性与锚定风向标到明日计划",
+      title: "已填入明日计划草稿，请核对后保存",
       tone: "success",
     });
   };
@@ -120,18 +120,20 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
       openGuestAuthGate("登录后可调用专属智能参谋生成盘后复盘与明日剧本");
       return;
     }
+    const current=()=>context.current.owner===owner && context.current.tradeDate===tradeDate;
     setGenerating(true);
     try {
       const res = await api.dailyReview(accessToken, tradeDate);
+      if (!current()) return;
       setAiDraft(res.content);
       pushToast({
         title: `${res.engine}已生成《${tradeDate} 游资复盘与明日剧本》`,
         tone: "success",
       });
     } catch {
-      pushToast({ title: "生成失败，请稍后重试", tone: "danger" });
+      if (current()) pushToast({ title: "生成失败，请稍后重试", tone: "danger" });
     } finally {
-      setGenerating(false);
+      if (current()) setGenerating(false);
     }
   };
 
@@ -149,14 +151,8 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
       return;
     }
     try {
-      const updated = await api.saveRiskBook(accessToken, {
-        sop_regime: sopRegime,
-        sop_theme: sopTheme,
-        sop_picks: sopPicks,
-        slots,
-        trade_logs: tradeLogs,
-      });
-      applyRiskBook(updated);
+      const change = reviewEdits(useTerminalStore.getState());
+      if (!await editBook(accessToken, change)) return;
       pushToast({ title: "复盘计划已保存至你的账户", tone: "success" });
     } catch (err) {
       pushToast({ title: "保存失败", description: String(err), tone: "danger" });
@@ -173,7 +169,10 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
       pushToast({ title: `${name} 已在明日关注池`, tone: "info" });
       return;
     }
-    await persistSopPicks(accessToken, [...sopPicks, clean]);
+    if (!(await persistSopPicks(accessToken, [clean]))) {
+        pushToast({title:"明日观察未能保存，请刷新后重试",tone:"warn"});
+        return;
+      }
     pushToast({ title: `已加入并保存明日关注：${name}`, tone: "success" });
   };
 
@@ -182,10 +181,10 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
       setSopFields({ sopPicks: sopPicks.filter((x) => x !== sym) });
       return;
     }
-    await persistSopPicks(
-      accessToken,
-      sopPicks.filter((x) => x !== sym)
-    );
+    if (!(await persistSopPicks(accessToken, [], [sym]))) {
+        pushToast({title:"明日观察未能保存，请刷新后重试",tone:"warn"});
+        return;
+      }
   };
 
   return (
@@ -221,30 +220,33 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
       </div>
 
       {/* Non-clobbering AI Tomorrow Picks Strip (synced from 17:30 postmarket Agent) */}
+      {candidates.isError && <button className="desk-button" onClick={()=>void candidates.refetch()}>备选暂未载入，点击重试</button>}
       {aiReviewPicks.length > 0 && (
         <div className="panel-card space-y-1.5 border border-optic/30 bg-optic/5 p-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1 text-[11px] font-bold text-optic">
               <Sparkles className="h-3 w-3" />
-              情报研判 · 明日备选待审（{aiReviewPicks.length} 只，不覆盖已锁槽位）
+              公开研判 · 明日备选 {aiReviewPicks.length} 只
             </span>
             <Link href="/agent?mode=intel" className="text-[10px] text-optic hover:underline">
-              打开作战室 ➔
+              查看研判 →
             </Link>
           </div>
           <div className="space-y-1">
-            {aiReviewPicks.slice(0, 4).map((pk) => (
+            {aiReviewPicks.map((pk) => (
               <div
                 key={pk.pick_id}
-                className="flex items-center justify-between gap-2 rounded-md border border-hairline bg-panel px-2 py-1 text-[10.5px]"
+                className="flex items-center justify-between gap-2 rounded-xl bg-panel px-2 py-2 text-xs"
               >
                 <div className="min-w-0 flex-1">
                   <button
                     type="button"
+                    data-preview-symbol={pk.symbol} data-stock-name={pk.name}
                     onClick={() => selectStock(pk.symbol, true)}
                     className="font-bold text-ink1 hover:text-optic"
                   >
-                    [{pk.grade}] {pk.name}
+                    {pk.grade==="S" ? "重点" : "关注"}　{pk.name}
+                    {pk.synced && <span className="ml-1 rounded bg-optic/10 px-1 text-optic">已同步</span>}
                   </button>
                   <span className="font-mono-num ml-1.5 text-[10px] text-ink2">
                     低吸 {fmtPrice(pk.strike_low)}~{fmtPrice(pk.strike_high)} · 止损 {fmtPrice(pk.stop_price)}
@@ -313,6 +315,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
                           </span>
                           <button
                             type="button"
+                            data-preview-symbol={anc.symbol} data-stock-name={anc.name}
                             onClick={() => selectStock(anc.symbol, true)}
                             className="truncate font-bold text-ink1 hover:text-optic"
                           >
@@ -382,7 +385,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
             ))}
           </div>
           <input
-            value={sopRegime}
+            maxLength={128} value={sopRegime}
             onChange={(e) => setSopFields({ sopRegime: e.target.value })}
             placeholder="大盘情绪定性与明日总仓位上限"
             className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
@@ -390,7 +393,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
         </div>
 
         <input
-          value={sopTheme}
+          maxLength={128} value={sopTheme}
           onChange={(e) => setSopFields({ sopTheme: e.target.value })}
           placeholder="明日聚焦核心主线（如：芯片 + 算力 + 机器人）"
           className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
@@ -413,7 +416,8 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
                   key={sym}
                   className="font-mono-num inline-flex items-center gap-1 rounded border border-optic/35 bg-optic/10 px-1.5 py-0.5 text-[10.5px] font-medium text-optic"
                 >
-                  <button type="button" onClick={() => selectStock(sym, true)} className="hover:underline">
+                  <button type="button" data-preview-symbol={sym}
+                                        onClick={() => selectStock(sym, true)} className="hover:underline">
                     {sym}
                   </button>
                   <button

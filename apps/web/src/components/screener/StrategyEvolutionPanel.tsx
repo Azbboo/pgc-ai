@@ -23,6 +23,7 @@ import type {
   StrategyPerformancePayload,
 } from "@/types/terminal";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
+import { StrategyReport } from "./StrategyReport";
 import { EmotionStrategyMatrix } from "./EmotionStrategyMatrix";
 import { StrategyEquityChart } from "./StrategyEquityChart";
 import { StrategyEvolutionLabSection } from "./StrategyEvolutionLabSection";
@@ -37,6 +38,8 @@ import {
   type EvolutionSortKey,
   type EvolutionSubTab,
 } from "./strategyEvolutionUtils";
+
+import { StrategyReviewDialog, type ReviewTarget } from "./StrategyReviewDialog";
 
 interface StrategyEvolutionPanelProps {
   initialFocusStrategy?: StrategyId | null;
@@ -77,7 +80,7 @@ export function StrategyEvolutionPanel({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [runningEvo, setRunningEvo] = useState(false);
-  const [actingId, setActingId] = useState<string | null>(null);
+  const [review,setReview]=useState<ReviewTarget>();
 
   useEffect(() => {
     if (initialFocusStrategy) {
@@ -161,65 +164,14 @@ export function StrategyEvolutionPanel({
       await loadAll();
       onEvolutionChanged?.();
       pushToast({
-        title: "选股次日验真与策略进化复盘已完成",
-        description: `已刷新 ${res.evolution.history_days} 日历史账本，生成 ${res.evolution.pending_count} 项可验证进化提案`,
-        tone: "success",
+        title: res.queued?"验证已提交，等待收盘数据处理":res.ok?"已核对策略历史表现":"缺少验证依据，请先核对行情",
+        description:typeof res.outcome_note==="string"?res.outcome_note:undefined,
+        tone:res.queued?"info":res.outcome==="done"?"success":"warn",
       });
     } catch (err) {
       pushToast({ title: "验真进化失败", description: String(err), tone: "danger" });
     } finally {
       setRunningEvo(false);
-    }
-  };
-
-  const handleProposalAction = async (
-    proposalId: string,
-    action: "adopt" | "shadow" | "dismiss"
-  ) => {
-    if (!isAdmin) return;
-    setActingId(proposalId);
-    try {
-      const res = await api.actOnEvolutionProposal(proposalId, action, accessToken);
-      setEvo(res.evolution);
-      await loadAll();
-      onEvolutionChanged?.();
-      pushToast({ title: res.message, tone: action === "dismiss" ? "info" : "success" });
-    } catch (err) {
-      pushToast({ title: "操作失败", description: String(err), tone: "danger" });
-    } finally {
-      setActingId(null);
-    }
-  };
-
-  const handleRollback = async (versionId: string) => {
-    if (!isAdmin) return;
-    setActingId(versionId);
-    try {
-      const res = await api.rollbackStrategyVersion(versionId, accessToken);
-      setEvo(res.evolution);
-      await loadAll();
-      onEvolutionChanged?.();
-      pushToast({ title: res.message, tone: "success" });
-    } catch (err) {
-      pushToast({ title: "切换版本失败", description: String(err), tone: "danger" });
-    } finally {
-      setActingId(null);
-    }
-  };
-
-  const handleRetireShadow = async (versionId: string) => {
-    if (!isAdmin) return;
-    setActingId(versionId);
-    try {
-      const res = await api.retireStrategyVersion(versionId, accessToken);
-      setEvo(res.evolution);
-      await loadAll();
-      onEvolutionChanged?.();
-      pushToast({ title: res.message, tone: "info" });
-    } catch (err) {
-      pushToast({ title: "淘汰影子版本失败", description: String(err), tone: "danger" });
-    } finally {
-      setActingId(null);
     }
   };
 
@@ -238,6 +190,8 @@ export function StrategyEvolutionPanel({
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden bg-app text-xs">
+      {isAdmin&&review&&<StrategyReviewDialog target={review} close={()=>setReview(undefined)}
+        onSaved={result=>{setEvo(result.evolution);void loadAll();onEvolutionChanged?.();}}/>}
       {/* Left Rail: Compact Strategy Leaderboard */}
       <StrategyEvolutionSidebar
         leaderboard={perf?.leaderboard ?? []}
@@ -267,13 +221,14 @@ export function StrategyEvolutionPanel({
                 策略榜
               </button>
 
-              <span className="truncate text-xs font-bold text-ink1">{kpis.scopeTitle}</span>
+              <StrategyReport strategies={arenaStrategies ?? []} active={focusedStrategy}/>
+              <span className="truncate text-xs font-bold text-ink1">回测 · {kpis.scopeTitle}</span>
               <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
                 {kpis.scopeBadge}
               </span>
               {evo?.latest_trade_date && (
                 <span className="font-mono-num hidden text-[10.5px] text-ink2 sm:inline">
-                  验真至 {evo.latest_trade_date} · 近 {evo.history_days} 交易日
+                  回测至 {evo.latest_trade_date} · 近 {evo.history_days} 交易日
                 </span>
               )}
               {evo?.overall_brief && (
@@ -441,11 +396,11 @@ export function StrategyEvolutionPanel({
                 evo={evo}
                 focusedStrategy={focusedStrategy}
                 isAdmin={isAdmin}
-                actingId={actingId}
+                actingId={review?.ref??null}
                 onClearFocus={() => setFocusedStrategy("ALL")}
-                onProposalAction={handleProposalAction}
-                onRollback={handleRollback}
-                onRetireShadow={handleRetireShadow}
+                onProposalAction={(ref,action)=>setReview({ref,action})}
+                onRollback={ref=>setReview({ref,action:"rollback"})}
+                onRetireShadow={ref=>setReview({ref,action:"retire"})}
               />
             )
           )}

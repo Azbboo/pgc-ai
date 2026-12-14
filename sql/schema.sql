@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS market_pulse_daily (
     regime_label VARCHAR(128) NOT NULL
 );
 
+-- NULL identifies legacy records, [] identifies a checked day with all fields available.
+ALTER TABLE market_pulse_daily ADD COLUMN IF NOT EXISTS missing_fields_json VARCHAR;
+
 CREATE TABLE IF NOT EXISTS daily_quotes (
     trade_date DATE NOT NULL,
     symbol VARCHAR(12) NOT NULL,
@@ -52,6 +55,7 @@ CREATE TABLE IF NOT EXISTS intraday_vwap_bars (
     vol_ratio DOUBLE DEFAULT 1.0,
     PRIMARY KEY (trade_date, symbol, minute_label)
 );
+ALTER TABLE intraday_vwap_bars ADD COLUMN IF NOT EXISTS import_batch VARCHAR(40);
 
 CREATE TABLE IF NOT EXISTS sector_anomalies (
     trade_date DATE NOT NULL,
@@ -114,6 +118,15 @@ CREATE TABLE IF NOT EXISTS stock_selection_pool (
     PRIMARY KEY (trade_date, symbol)
 );
 
+CREATE TABLE IF NOT EXISTS user_trade_journal (
+    user_id VARCHAR(64) NOT NULL,
+    account VARCHAR(12) NOT NULL CHECK (account IN ('actual','paper')),
+    seq BIGINT NOT NULL,
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, account, seq)
+);
+
 CREATE TABLE IF NOT EXISTS user_risk_book (
     user_id VARCHAR(32) PRIMARY KEY,
     sop_regime VARCHAR(128),
@@ -121,8 +134,10 @@ CREATE TABLE IF NOT EXISTS user_risk_book (
     sop_picks_json JSON,
     slots_json JSON NOT NULL,
     trade_logs_json JSON NOT NULL,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    revision BIGINT NOT NULL DEFAULT 0
 );
+ALTER TABLE user_risk_book ADD COLUMN IF NOT EXISTS revision BIGINT DEFAULT 0;
 
 -- ==============================================================================
 -- PGC-AI v2.0 Extensions (Multi-User Auth, Intraday Seesaw, Echelon & Sync Audit)
@@ -216,6 +231,15 @@ CREATE TABLE IF NOT EXISTS stock_directory (
     exchange VARCHAR(12) DEFAULT '',
     list_status VARCHAR(4) DEFAULT 'L',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Industry changes as observed by the directory sync, UTC. Unchanged daily refreshes
+-- retain the original observation time. Historical read paths never backdate a revision.
+CREATE TABLE IF NOT EXISTS stock_industry_history (
+    symbol VARCHAR(12) NOT NULL,
+    observed_at TIMESTAMP NOT NULL,
+    industry VARCHAR(64) NOT NULL,
+    PRIMARY KEY (symbol, observed_at)
 );
 
 CREATE TABLE IF NOT EXISTS kline_cache (
@@ -699,6 +723,7 @@ CREATE TABLE IF NOT EXISTS user_memberships (
     source VARCHAR(24) NOT NULL DEFAULT 'DEFAULT',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE user_memberships ADD COLUMN IF NOT EXISTS resume_json VARCHAR;
 CREATE INDEX IF NOT EXISTS ix_user_memberships_plan_status ON user_memberships (plan_code, status);
 
 CREATE TABLE IF NOT EXISTS membership_ledger (
@@ -898,7 +923,7 @@ CREATE TABLE IF NOT EXISTS user_trading_profiles (
     max_drawdown_alert_pct DOUBLE DEFAULT 10.0,
     enable_intraday_sentinel BOOLEAN DEFAULT TRUE,
     enable_auction_check BOOLEAN DEFAULT TRUE,
-    auto_sync_enabled BOOLEAN DEFAULT TRUE,
+    auto_sync_enabled BOOLEAN DEFAULT FALSE,
     sync_watchlist BOOLEAN DEFAULT TRUE,
     sync_research_pool BOOLEAN DEFAULT TRUE,
     sync_review_plan BOOLEAN DEFAULT TRUE,
@@ -906,6 +931,12 @@ CREATE TABLE IF NOT EXISTS user_trading_profiles (
     last_synced_run_id VARCHAR(36) DEFAULT '',
     last_synced_trade_date DATE,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_advisor_profile_versions (
+    user_id VARCHAR(64) NOT NULL, revision INTEGER NOT NULL,
+    payload TEXT NOT NULL, recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY(user_id,revision)
 );
 
 CREATE TABLE IF NOT EXISTS user_agent_sync_log (
@@ -1248,13 +1279,13 @@ CREATE TABLE IF NOT EXISTS theme_daily_flow (
     trade_date DATE NOT NULL,
     theme_code VARCHAR(64) NOT NULL,
     theme_name VARCHAR(128) DEFAULT '',
-    close_idx DOUBLE DEFAULT 0.0,
-    pct_chg DOUBLE DEFAULT 0.0,
-    mf_net_yi DOUBLE DEFAULT 0.0,
-    amount_yi DOUBLE DEFAULT 0.0,
-    above_ma10 BOOLEAN DEFAULT FALSE,
-    zt_cnt INTEGER DEFAULT 0,
-    cum_5d_pct DOUBLE DEFAULT 0.0,
+    close_idx DOUBLE,
+    pct_chg DOUBLE,
+    mf_net_yi DOUBLE,
+    amount_yi DOUBLE,
+    above_ma10 BOOLEAN,
+    zt_cnt INTEGER,
+    cum_5d_pct DOUBLE,
     PRIMARY KEY (trade_date, theme_code)
 );
 CREATE INDEX IF NOT EXISTS ix_theme_daily_flow_name ON theme_daily_flow (trade_date, theme_name);
@@ -1485,3 +1516,466 @@ CREATE TABLE IF NOT EXISTS sector_universe_daily (
     PRIMARY KEY (trade_date, level, sector_code)
 );
 CREATE INDEX IF NOT EXISTS ix_sector_universe_rank ON sector_universe_daily (trade_date, level, resonance_score);
+
+CREATE TABLE IF NOT EXISTS user_research_notes (
+    note_id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL,
+    symbol VARCHAR(12) NOT NULL,
+    title VARCHAR(80) NOT NULL,
+    thesis TEXT NOT NULL,
+    counter_evidence TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    deadline DATE,
+    created_at TIMESTAMP NOT NULL,
+    share_id VARCHAR(36) UNIQUE,
+    share_title VARCHAR(80),
+    share_summary VARCHAR(300),
+    shared_at TIMESTAMP,
+    tracking BOOLEAN,
+    track_date DATE,
+    track_status VARCHAR(16),
+    track_evidence TEXT
+);
+
+-- 0015. Existing notes remain unclassified until a horizon is explicitly chosen on a new entry.
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS horizon VARCHAR(12) DEFAULT 'general';
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS check_history TEXT;
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS check_count INTEGER DEFAULT 0;
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS check_day DATE;
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS checked_at TIMESTAMP;
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS check_issue VARCHAR(24);
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS track_generation INTEGER DEFAULT 0;
+
+-- 0016. Addressed copies must never populate legacy circle-visible fields.
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS direct_share_id VARCHAR(36);
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS direct_title VARCHAR(80);
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS direct_summary VARCHAR(300);
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS direct_at TIMESTAMP;
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS direct_members VARCHAR[];
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS direct_handles VARCHAR[];
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS share_archive TEXT;
+
+-- 0017. Confirmed plans and signed-off conditions are private, append-only records.
+CREATE TABLE IF NOT EXISTS user_plan_versions (
+    user_id VARCHAR(64) NOT NULL,
+    plan_id VARCHAR(32) NOT NULL,
+    revision BIGINT NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    action VARCHAR(16) NOT NULL,
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, plan_id, revision)
+);
+
+-- 0018. Keep member alert preferences and market-specific notification history.
+CREATE TABLE IF NOT EXISTS user_alert_preferences (
+    user_id VARCHAR(64) NOT NULL,
+    market VARCHAR(8) NOT NULL,
+    revision BIGINT NOT NULL,
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, market, revision)
+);
+
+CREATE TABLE IF NOT EXISTS user_alert_history (
+    user_id VARCHAR(64) NOT NULL,
+    market VARCHAR(8) NOT NULL,
+    event_id VARCHAR(32) NOT NULL,
+    fingerprint VARCHAR(32) NOT NULL,
+    symbol VARCHAR(32) NOT NULL,
+    priority SMALLINT NOT NULL,
+    payload TEXT NOT NULL,
+    first_at TIMESTAMP NOT NULL,
+    last_at TIMESTAMP NOT NULL,
+    hits INTEGER NOT NULL DEFAULT 1,
+    read_at TIMESTAMP,
+    snooze_until TIMESTAMP,
+    feedback VARCHAR(12),
+    PRIMARY KEY (user_id, market, event_id)
+);
+CREATE INDEX IF NOT EXISTS ix_alert_recent ON user_alert_history (user_id, market, last_at);
+CREATE INDEX IF NOT EXISTS ix_alert_source ON user_alert_history (user_id, market, fingerprint);
+
+-- 0019. Source timestamps, personal discovery receipts and versioned workspace choices.
+CREATE TABLE IF NOT EXISTS intel_release_times (
+    item_id VARCHAR(64) NOT NULL,
+    content_hash VARCHAR(64) NOT NULL,
+    released_at TIMESTAMP NOT NULL,
+    first_seen TIMESTAMP NOT NULL,
+    PRIMARY KEY (item_id, content_hash)
+);
+CREATE TABLE IF NOT EXISTS user_discovery_decisions (
+    user_id VARCHAR(64) NOT NULL,
+    market VARCHAR(8) NOT NULL,
+    event_id VARCHAR(32) NOT NULL,
+    revision BIGINT NOT NULL,
+    choice VARCHAR(16) NOT NULL,
+    comment_text TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, market, event_id, revision)
+);
+CREATE INDEX IF NOT EXISTS ix_discovery_decisions ON user_discovery_decisions(user_id, market, recorded_at);
+CREATE TABLE IF NOT EXISTS user_workspace_profiles (
+    user_id VARCHAR(64) NOT NULL,
+    market VARCHAR(8) NOT NULL,
+    profile_id VARCHAR(32) NOT NULL,
+    revision BIGINT NOT NULL,
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, market, profile_id, revision)
+);
+
+-- 0020. Immutable personal reviews of sector decisions.
+CREATE TABLE IF NOT EXISTS user_sector_reviews (
+    user_id VARCHAR(64) NOT NULL,
+    trade_date DATE NOT NULL,
+    level VARCHAR(16) NOT NULL,
+    sector_code VARCHAR(96) NOT NULL,
+    revision INTEGER NOT NULL,
+    outcome VARCHAR(24) NOT NULL,
+    reason VARCHAR(24) NOT NULL,
+    note TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, trade_date, level, sector_code, revision)
+);
+
+-- Append-only analytic close, written exclusively by the quant worker on a verified final publication.
+CREATE TABLE IF NOT EXISTS sector_close_archive (
+    trade_date DATE NOT NULL,
+    level VARCHAR(16) NOT NULL,
+    ruleset VARCHAR(32) NOT NULL,
+    payload JSON NOT NULL,
+    published_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (trade_date, level)
+);
+
+-- Original end-of-day strategy scans. No backfills from research results.
+CREATE TABLE IF NOT EXISTS strategy_close_archive (
+    trade_date DATE PRIMARY KEY,
+    picks JSON NOT NULL,
+    ruleset VARCHAR(32) NOT NULL,
+    payload JSON NOT NULL,
+    published_at TIMESTAMP NOT NULL
+);
+
+-- 0021. Member strategy experiments and optional personalized ranking.
+CREATE TABLE IF NOT EXISTS user_strategy_experiments (
+    user_id VARCHAR(64) NOT NULL,
+    experiment_id VARCHAR(32) NOT NULL,
+    revision BIGINT NOT NULL,
+    label VARCHAR(48) NOT NULL,
+    archived BOOLEAN NOT NULL DEFAULT FALSE,
+    specification TEXT NOT NULL,
+    result TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, experiment_id, revision)
+);
+
+CREATE TABLE IF NOT EXISTS user_screen_preferences (
+    user_id VARCHAR(64) NOT NULL,
+    revision BIGINT NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    exclusions TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, revision)
+);
+
+-- 0022. Private thesis changes, opt-in research defaults and tracking start time.
+CREATE TABLE IF NOT EXISTS user_thesis_versions (
+    user_id VARCHAR(64) NOT NULL,
+    note_id VARCHAR(36) NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision>0),
+    state VARCHAR(20) NOT NULL,
+    reason TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY(user_id,note_id,revision)
+);
+CREATE INDEX IF NOT EXISTS idx_thesis_dates ON user_thesis_versions(user_id,recorded_at);
+CREATE TABLE IF NOT EXISTS user_research_preferences (
+    user_id VARCHAR(64) NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision>0),
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY(user_id,revision)
+);
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS tracking_since TIMESTAMP;
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS news_checked_at TIMESTAMP;
+
+-- 0023. Member library, editable memory and versioned research methods.
+CREATE TABLE IF NOT EXISTS user_research_materials (
+    user_id VARCHAR(64) NOT NULL,
+    material_id VARCHAR(32) NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision>0),
+    title VARCHAR(140) NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    symbol VARCHAR(16),
+    archived BOOLEAN NOT NULL DEFAULT FALSE,
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY(user_id,material_id,revision)
+);
+CREATE TABLE IF NOT EXISTS user_method_versions (
+    user_id VARCHAR(64) NOT NULL,
+    method_id VARCHAR(32) NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision>0),
+    title VARCHAR(140) NOT NULL,
+    material_id VARCHAR(32) NOT NULL,
+    material_revision INTEGER NOT NULL,
+    active BOOLEAN NOT NULL DEFAULT FALSE,
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY(user_id,method_id,revision)
+);
+CREATE TABLE IF NOT EXISTS user_research_memories (
+    user_id VARCHAR(64) NOT NULL,
+    memory_id VARCHAR(32) NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision>0),
+    category VARCHAR(20) NOT NULL,
+    symbol VARCHAR(16),
+    content TEXT NOT NULL,
+    evidence_kind VARCHAR(16) NOT NULL,
+    confirmed_at TIMESTAMP,
+    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY(user_id,memory_id)
+);
+
+-- 0024. Member-authorized research queue, run receipts, delivery versions and action history.
+CREATE TABLE IF NOT EXISTS user_research_jobs (
+    user_id VARCHAR(64) NOT NULL,
+    job_id VARCHAR(32) NOT NULL,
+    revision INTEGER NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    priority INTEGER NOT NULL,
+    scheduled_at TIMESTAMP NOT NULL,
+    expires_at TIMESTAMP NOT NULL,
+    lease_until TIMESTAMP,
+    attempt_id VARCHAR(32),
+    issue VARCHAR(40),
+    finished INTEGER NOT NULL DEFAULT 0,
+    spent INTEGER NOT NULL DEFAULT 0,
+    spec TEXT NOT NULL,
+    digest VARCHAR(64) NOT NULL,
+    authorized_cost INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    PRIMARY KEY(user_id,job_id)
+);
+CREATE INDEX IF NOT EXISTS idx_research_poll ON user_research_jobs(status,priority,scheduled_at);
+CREATE TABLE IF NOT EXISTS user_research_actions (
+    user_id VARCHAR(64) NOT NULL,
+    job_id VARCHAR(32) NOT NULL,
+    revision INTEGER NOT NULL,
+    action VARCHAR(20) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    issue VARCHAR(40),
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY(user_id,job_id,revision)
+);
+CREATE TABLE IF NOT EXISTS user_research_reports (
+    user_id VARCHAR(64) NOT NULL,
+    job_id VARCHAR(32) NOT NULL,
+    revision INTEGER NOT NULL,
+    attempt_id VARCHAR(32) NOT NULL UNIQUE,
+    digest VARCHAR(64) NOT NULL,
+    cost INTEGER NOT NULL,
+    provider VARCHAR(16) NOT NULL,
+    captured_at TIMESTAMP NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY(user_id,job_id,revision)
+);
+CREATE INDEX IF NOT EXISTS idx_research_reuse ON user_research_reports(user_id,digest,recorded_at);
+CREATE TABLE IF NOT EXISTS user_research_billing (
+    user_id VARCHAR(64) NOT NULL,
+    job_id VARCHAR(32) NOT NULL,
+    attempt_id VARCHAR(32) NOT NULL UNIQUE,
+    provider VARCHAR(16) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    reserved INTEGER NOT NULL,
+    settled INTEGER NOT NULL DEFAULT 0,
+    issue VARCHAR(40),
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    PRIMARY KEY(user_id,job_id,attempt_id)
+);
+
+-- 0025. Versioned member books, dated currency references and separate US execution records.
+CREATE TABLE IF NOT EXISTS user_capital_events (
+    user_id VARCHAR(64) NOT NULL,
+    revision BIGINT NOT NULL CHECK (revision > 0),
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, revision)
+);
+CREATE TABLE IF NOT EXISTS user_us_journal (
+    user_id VARCHAR(64) NOT NULL,
+    book_id VARCHAR(32) NOT NULL,
+    seq BIGINT NOT NULL CHECK (seq > 0),
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, book_id, seq)
+);
+
+-- 0026. Per-member immutable cross-market observations and dated reviews.
+CREATE TABLE IF NOT EXISTS user_market_studies (
+    user_id VARCHAR(128) NOT NULL,
+    study_id VARCHAR(32) NOT NULL,
+    revision INTEGER NOT NULL CHECK(revision>0),
+    us_symbol VARCHAR(16) NOT NULL,
+    cn_symbol VARCHAR(12) NOT NULL,
+    action VARCHAR(16) NOT NULL,
+    payload TEXT NOT NULL,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY(user_id, study_id, revision)
+);
+CREATE INDEX IF NOT EXISTS idx_market_study_owner ON user_market_studies(user_id, recorded_at);
+
+-- 0027. History of owner authorization for a server-managed personal research service.
+CREATE TABLE IF NOT EXISTS user_research_access (
+    user_id VARCHAR(64) NOT NULL,
+    revision INTEGER NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    service_type VARCHAR(16) NOT NULL,
+    route_fingerprint VARCHAR(64),
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY(user_id,revision)
+);
+
+-- Worker-only OLAP history. Retain original rows for each verified exchange-code correction.
+CREATE TABLE IF NOT EXISTS market_symbol_corrections (
+    run_id VARCHAR(36) NOT NULL,
+    relation_name VARCHAR NOT NULL,
+    trade_date DATE NOT NULL,
+    period VARCHAR NOT NULL,
+    original_symbol VARCHAR NOT NULL,
+    canonical_symbol VARCHAR NOT NULL,
+    original_row VARCHAR NOT NULL,
+    corrected_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (run_id, relation_name, trade_date, period, original_symbol)
+);
+
+-- Dated collection evidence is local to the market writer, alongside the raw observations.
+CREATE TABLE IF NOT EXISTS market_feed_receipts (
+    receipt_id VARCHAR(36) PRIMARY KEY,
+    trade_date DATE NOT NULL,
+    requested_at TIMESTAMPTZ NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL,
+    is_close BOOLEAN NOT NULL,
+    submitted INTEGER NOT NULL,
+    accepted INTEGER NOT NULL,
+    rejected INTEGER NOT NULL,
+    conflicts INTEGER NOT NULL,
+    missing_fields INTEGER NOT NULL,
+    examples VARCHAR NOT NULL
+);
+
+-- 0028. Immutable quality reports and tracked exceptions.
+CREATE TABLE IF NOT EXISTS admin_quality_runs (
+    run_id VARCHAR(36) PRIMARY KEY,
+    actor_id VARCHAR(36) NOT NULL,
+    captured_at TIMESTAMP NOT NULL,
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_quality_runs_time ON admin_quality_runs (captured_at);
+CREATE TABLE IF NOT EXISTS admin_quality_cases (
+    case_id VARCHAR(36) PRIMARY KEY,
+    check_key VARCHAR(64) NOT NULL,
+    first_run VARCHAR(36) NOT NULL REFERENCES admin_quality_runs(run_id),
+    last_run VARCHAR(36) NOT NULL REFERENCES admin_quality_runs(run_id),
+    opened_by VARCHAR(36) NOT NULL,
+    opened_at TIMESTAMP NOT NULL,
+    reviewed_at TIMESTAMP,
+    reviewed_by VARCHAR(36),
+    revision INTEGER NOT NULL DEFAULT 1,
+    state VARCHAR(16) NOT NULL,
+    active_key VARCHAR(64) UNIQUE
+);
+
+-- 0029. Store explicit plan outcomes without personal prompts, account details or amounts.
+CREATE TABLE IF NOT EXISTS admin_metric_exclusions (
+    user_id VARCHAR(64) PRIMARY KEY,
+    changed_by VARCHAR(64) NOT NULL,
+    recorded_at TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_plan_measures (
+    user_id VARCHAR(64) NOT NULL,
+    plan_id VARCHAR(32) NOT NULL,
+    revision INTEGER NOT NULL,
+    generation INTEGER NOT NULL,
+    scenario INTEGER,
+    discovered_at TIMESTAMP,
+    confirmed_at TIMESTAMP NOT NULL,
+    tracked_at TIMESTAMP,
+    recorded_at TIMESTAMP NOT NULL,
+    conclusive BOOLEAN,
+    observed VARCHAR(12),
+    alert_field VARCHAR(12),
+    alert_result VARCHAR(12),
+    PRIMARY KEY(user_id, plan_id, revision)
+);
+CREATE INDEX IF NOT EXISTS ix_plan_measures_period ON user_plan_measures(recorded_at,user_id);
+
+-- 0030. Versioned research evaluation runs on fixed public cases.
+CREATE TABLE IF NOT EXISTS admin_research_assessments (
+    run_id VARCHAR(36) PRIMARY KEY,
+    actor_id VARCHAR(64) NOT NULL,
+    version INT NOT NULL DEFAULT 1,
+    slot_id INTEGER UNIQUE,
+    state VARCHAR(16) NOT NULL,
+    submitted_at TIMESTAMP NOT NULL,
+    expires_at TIMESTAMP NOT NULL,
+    lease_until TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL,
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_assessment_created ON admin_research_assessments (submitted_at);
+
+-- 0033. A deleted memory cannot later authorize different content under the same id.
+CREATE TABLE IF NOT EXISTS user_issued_memory_keys (
+    user_id VARCHAR(64) NOT NULL,
+    memory_id VARCHAR(32) NOT NULL,
+    PRIMARY KEY (user_id,memory_id)
+);
+INSERT INTO user_issued_memory_keys (user_id,memory_id)
+    SELECT user_id,memory_id FROM user_research_memories
+    UNION
+    SELECT actor_user_id,resource_id FROM audit_logs
+    WHERE resource_type='personal_research' AND action='memory_delete'
+      AND actor_user_id IS NOT NULL AND length(resource_id)=32
+    ON CONFLICT DO NOTHING;
+
+-- 0034. An acknowledgement follows the private note. Repeated initialization is safe.
+ALTER TABLE user_research_notes ADD COLUMN IF NOT EXISTS check_read_count INTEGER DEFAULT 0;
+
+-- 0035. Save the state a member acted on, even if a later observation changes the inbox row.
+CREATE TABLE IF NOT EXISTS user_alert_actions (
+    user_id VARCHAR(64) NOT NULL,
+    market VARCHAR(8) NOT NULL,
+    action_id VARCHAR(32) NOT NULL,
+    event_id VARCHAR(32) NOT NULL,
+    symbol VARCHAR(32) NOT NULL,
+    action VARCHAR(12) NOT NULL,
+    observed_at TIMESTAMP NOT NULL,
+    hits INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    snooze_until TIMESTAMP,
+    recorded_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, market, action_id)
+);
+CREATE INDEX IF NOT EXISTS ix_alert_actions_symbol ON user_alert_actions (user_id, market, symbol, recorded_at);
+
+-- 0036 · simulated US entries and user-scoped submission receipts
+ALTER TABLE us_option_positions ADD COLUMN IF NOT EXISTS entry_note VARCHAR(512) DEFAULT '';
+CREATE TABLE IF NOT EXISTS user_us_position_receipts (
+    user_id VARCHAR(64) NOT NULL,
+    request_id VARCHAR(32) NOT NULL,
+    digest VARCHAR(64) NOT NULL,
+    position_ids TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, request_id)
+);

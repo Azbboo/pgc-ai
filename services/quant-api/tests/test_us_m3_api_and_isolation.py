@@ -30,7 +30,7 @@ def _assert_finite_json(obj: Any, path: str = "root") -> None:
 
 
 @pytest.fixture()
-def m3_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def m3_client(public_workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("DUCKDB_PATH", str(tmp_path / "cn_test.duckdb"))
     monkeypatch.setenv("US_DUCKDB_PATH", str(tmp_path / "us_test.duckdb"))
     monkeypatch.setenv("US_PARQUET_DIR", str(tmp_path / "us_parquet"))
@@ -89,7 +89,7 @@ def test_zero_raw_sql_and_zero_secret_leaks_in_m3_routes() -> None:
     assert "MASSIVE_API_KEY" not in src
 
 
-def test_us_universe_rbac_and_market_endpoints(m3_client: TestClient) -> None:
+def test_us_universe_rbac_and_market_endpoints(public_workspace, m3_client: TestClient) -> None:
     with TestClient(m3_client.app) as guest_client:
         assert guest_client.post("/api/v1/us/universe", json={"symbol": "ORCL", "name_cn": "甲骨文"}).status_code == 401
 
@@ -172,7 +172,7 @@ def test_cn_a_isolation_and_occ_rule_persistence(m3_client: TestClient) -> None:
     )
 
 
-def test_us_lab_and_positions_ledger_mtm_bsm_fallback_double_close(m3_client: TestClient) -> None:
+def test_us_lab_and_positions_ledger_mtm_bsm_fallback_double_close(public_workspace, m3_client: TestClient) -> None:
     # Guest isolation (fresh unauthenticated client)
     with TestClient(m3_client.app) as guest_client:
         assert guest_client.get("/api/v1/us/positions").json()["positions"] == []

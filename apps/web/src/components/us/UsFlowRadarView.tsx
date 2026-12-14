@@ -1,149 +1,95 @@
 "use client";
 
+
+import { useUsDay } from "./useUsDay";
+
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Play, Radar, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
-import type { ApiUsFlowEventItem } from "@pgc-ai/api-contract";
-import { fmtRatio } from "@/lib/formatters";
+import { useSearchParams } from "next/navigation";
+import { validTicker } from "@/lib/routes";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useSheetField } from "@/hooks/useSheetField";
+import { useScrollPlace } from "@/hooks/useScrollPlace";
+import { ArrowLeft, ListFilter, Radar, RefreshCw, RotateCcw } from "lucide-react";
 import { usApi } from "@/lib/usApi";
 import {
-  FLOW_TAG_LABELS,
-  flowEventToLabDraft,
   mergeAndFilterFlowEvents,
   parseIntegerDteInput,
   type UsFlowFilterState,
   type UsFlowSentimentFilter,
   type UsFlowTagFilter,
 } from "@/lib/usLabHelpers";
-import { fmtIvPct, fmtIntCount, fmtUsd } from "@/lib/usOptionsHelpers";
 import { useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
-import { OptionTermTooltip } from "./OptionTermTooltip";
+import { flowStatus } from "./flowStatus";
+import { useQuoteClock } from "./useQuoteClock";
 import { UsFlowFilterBar } from "./UsFlowFilterBar";
 
-function fmtEventTime(ts: string): string {
-  if (!ts) return "--";
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return ts.slice(11, 19) || ts.slice(0, 16);
-  try {
-    return `${d.toLocaleTimeString("zh-CN", {
-      timeZone: "Asia/Shanghai",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    })} BJT`;
-  } catch {
-    return d.toISOString().slice(11, 19);
-  }
-}
-
-function sentimentLabel(sentiment: string): { text: string; cls: string } {
-  const s = sentiment.toUpperCase();
-  if (s.includes("BULL")) return { text: "看涨", cls: "bg-up/15 text-up" };
-  if (s.includes("BEAR")) return { text: "看跌", cls: "bg-down/15 text-down" };
-  return { text: "中性", cls: "bg-subtle text-ink2" };
-}
-
-function aggressorLabel(aggressor: string): string {
-  if (aggressor === "BUY_ASK") return "主动买盘";
-  if (aggressor === "SELL_BID") return "主动卖盘";
-  if (aggressor === "MID") return "中间价";
-  return "快照增量";
-}
+import {FlowBoard} from "./FlowBoard";
 
 export function UsFlowRadarView() {
-  const usUniverse = useTerminalStore((s) => s.usUniverse);
+  const now = useQuoteClock();
+  const today = useUsDay();
+  const [expanded, expand] = useState(false);
   const setUsUniverse = useTerminalStore((s) => s.setUsUniverse);
-  const setActiveView = useTerminalStore((s) => s.setActiveView);
-  const setUsSelectedSymbol = useTerminalStore((s) => s.setUsSelectedSymbol);
-  const setUsSelectedExpiration = useTerminalStore((s) => s.setUsSelectedExpiration);
-  const loadUsLabDraft = useTerminalStore((s) => s.loadUsLabDraft);
-  const pushToast = useTerminalStore((s) => s.pushToast);
+  const search = useSearchParams();
+  const selected = search.get("us")?.trim().toUpperCase();
 
   const wsFlowEvents = useRealtimeTickStore((s) => s.usFlowEvents);
-  const usDelayMeta = useRealtimeTickStore((s) => s.usDelayMeta);
 
-  const [underlying, setUnderlying] = useState("ALL");
-  const [minPremium, setMinPremium] = useState(0);
-  const [sentiment, setSentiment] = useState<UsFlowSentimentFilter>("ALL");
-  const [minDteInput, setMinDteInput] = useState("");
-  const [maxDteInput, setMaxDteInput] = useState("");
-  const [volGtOiOnly, setVolGtOiOnly] = useState(false);
-  const [flowTag, setFlowTag] = useState<UsFlowTagFilter>("ALL");
+  const [saved, remember] = useSheetField("us/flow/underlying", "ALL");
+  const underlying = validTicker(selected,"US") ? selected : saved;
+  function setUnderlying(symbol:string) {
+    remember(symbol);
+    const url = new URL(window.location.href);
+    if (symbol === "ALL") url.searchParams.delete("us");
+    else url.searchParams.set("us", symbol);
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }
+  const [minPremium, setMinPremium] = useSheetField("us/flow/minPremium", 0);
+  const [sentiment, setSentiment] = useSheetField<UsFlowSentimentFilter>("us/flow/sentiment", "ALL");
+  const [minDteInput, setMinDteInput] = useSheetField("us/flow/minDteInput", "");
+  const [maxDteInput, setMaxDteInput] = useSheetField("us/flow/maxDteInput", "");
+  const [volGtOiOnly, setVolGtOiOnly] = useSheetField("us/flow/volGtOiOnly", false);
+  const [flowTag, setFlowTag] = useSheetField<UsFlowTagFilter>("us/flow/flowTag", "ALL");
 
-  const [restEvents, setRestEvents] = useState<ApiUsFlowEventItem[]>([]);
-  const [restMeta, setRestMeta] = useState<{
-    isDelayed: boolean;
-    delayMinutes: number;
-    sourceMode?: string;
-    unavailableReason?: string | null;
-  }>({
-    isDelayed: usDelayMeta.isDelayed,
-    delayMinutes: usDelayMeta.delayMinutes,
-  });
-  const [loading, setLoading] = useState(false);
-  const [fetchWarning, setFetchWarning] = useState<string | null>(null);
-
+  const universe = useQuery({queryKey:["us","universe"],queryFn:()=>usApi.universe()});
+  const symbols = useMemo(() => (universe.data ?? []).filter(u=>u.enabled!==false).map(u=>u.symbol),[universe.data]);
+  const blocked = underlying !== "ALL" && !symbols.includes(underlying);
   useEffect(() => {
-    if (usUniverse.length > 0) return;
-    let alive = true;
-    usApi
-      .universe()
-      .then((items) => {
-        if (alive) setUsUniverse(items);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [usUniverse.length, setUsUniverse]);
+    if (universe.data) setUsUniverse(universe.data);
+  },[universe.data, setUsUniverse]);
 
   const parsedMinDte = parseIntegerDteInput(minDteInput);
   const parsedMaxDte = parseIntegerDteInput(maxDteInput);
 
-  const fetchFlow = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await usApi.flow({
-        underlying: underlying === "ALL" ? undefined : underlying,
-        min_premium: minPremium > 0 ? minPremium : undefined,
-        sentiment: sentiment === "ALL" ? undefined : sentiment,
-        min_dte: parsedMinDte !== null ? parsedMinDte : undefined,
-        max_dte: parsedMaxDte !== null ? parsedMaxDte : undefined,
-        vol_gt_oi_only: volGtOiOnly || undefined,
-        limit: 120,
-      });
-      setFetchWarning(null);
-      setRestEvents(res.events ?? []);
-      setRestMeta({
-        isDelayed: Boolean(res.is_delayed ?? usDelayMeta.isDelayed),
-        delayMinutes: res.delay_minutes ?? usDelayMeta.delayMinutes ?? 15,
-        sourceMode: res.source_mode,
-        unavailableReason: res.unavailable_reason ?? null,
-      });
-    } catch (err) {
-      const msg = err instanceof Error && err.message ? err.message : "异动流拉取失败，请检查网络或筛选条件";
-      setFetchWarning(msg);
-      setRestEvents([]);
-      pushToast({ title: "异动流拉取异常", description: msg, tone: "warn" });
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    underlying,
-    minPremium,
-    sentiment,
-    parsedMinDte,
-    parsedMaxDte,
-    volGtOiOnly,
-    usDelayMeta.isDelayed,
-    usDelayMeta.delayMinutes,
-    pushToast,
-  ]);
+  const invalidRange = [minDteInput, maxDteInput].some((d) => d !== "" && (!Number.isInteger(Number(d)) || Number(d) < 0))
+    || (parsedMinDte !== null && parsedMaxDte !== null && parsedMinDte > parsedMaxDte);
+  const params = {
+    underlying: underlying === "ALL" ? undefined : underlying,
+    min_premium: minPremium > 0 ? minPremium : undefined,
+    sentiment: sentiment === "ALL" ? undefined : sentiment,
+    min_dte: parsedMinDte ?? undefined,
+    max_dte: parsedMaxDte ?? undefined,
+    vol_gt_oi_only: volGtOiOnly || undefined,
+    limit: 120,
+  };
+  const flow = useQuery({
+    queryKey: ["us", "flow", params],
+    queryFn: () => usApi.flow(params),
+    enabled: !invalidRange && !blocked,
+  });
 
-  useEffect(() => {
-    void fetchFlow();
-  }, [fetchFlow]);
+  const reset = () => {
+    setUnderlying("ALL");
+    setMinPremium(0);
+    setSentiment("ALL");
+    setMinDteInput("");
+    setMaxDteInput("");
+    setVolGtOiOnly(false);
+    setFlowTag("ALL");
+  };
+  const filtered = Boolean(underlying !== "ALL" || minPremium || sentiment !== "ALL" ||
+    minDteInput || maxDteInput || volGtOiOnly || flowTag !== "ALL");
 
   const filterState: UsFlowFilterState = useMemo(
     () => ({
@@ -159,100 +105,51 @@ export function UsFlowRadarView() {
   );
 
   const events = useMemo(
-    () => mergeAndFilterFlowEvents(wsFlowEvents, restEvents, filterState),
-    [wsFlowEvents, restEvents, filterState]
+    () => invalidRange || blocked ? [] : mergeAndFilterFlowEvents(wsFlowEvents, flow.data?.events ?? [], filterState)
+      .filter(event=>symbols.includes(event.underlying)),
+    [wsFlowEvents, flow.data, filterState, invalidRange, blocked, symbols]
   );
 
-  const universeSymbols = useMemo(() => {
-    const syms = usUniverse.map((u) => u.symbol.toUpperCase());
-    for (const fallback of ["SPY", "QQQ", "NVDA", "TSLA", "AAPL"]) {
-      if (!syms.includes(fallback)) syms.push(fallback);
-    }
-    return syms;
-  }, [usUniverse]);
+  const universeSymbols = blocked ? [underlying, ...symbols] : symbols;
 
-  const summary = useMemo(() => {
-    let totalNotional = 0;
-    let bullishCount = 0;
-    let bearishCount = 0;
-    for (const ev of events) {
-      totalNotional += Number.isFinite(ev.notional_usd) ? ev.notional_usd : 0;
-      const s = ev.side_sentiment.toUpperCase();
-      if (s.includes("BULL")) bullishCount += 1;
-      else if (s.includes("BEAR")) bearishCount += 1;
-    }
-    return { totalNotional, bullishCount, bearishCount };
-  }, [events]);
-
-  const isDelayed = restMeta.isDelayed ?? usDelayMeta.isDelayed;
-  const delayMins = restMeta.delayMinutes || usDelayMeta.delayMinutes || 15;
-  const flowUnavailable = restMeta.sourceMode === "unavailable" && events.length === 0;
-
-  const handleOpenChain = (ev: ApiUsFlowEventItem) => {
-    setUsSelectedSymbol(ev.underlying);
-    setUsSelectedExpiration(ev.expiration);
-    setActiveView("us_options");
-  };
+  const noFeed = universe.isError || flow.isError || flow.data?.source_mode === "unavailable";
+  const status = blocked ? universe.isPending ? "核对核心池…" : universe.isError ? "核心池读取失败" : underlying+" 暂未开放异动行情"
+    : noFeed && !events.length ? "异动行情待补" : flowStatus(events,now);
+  const activeFilters=[underlying!=="ALL",minPremium>0,sentiment!=="ALL",minDteInput||maxDteInput,volGtOiOnly,flowTag!=="ALL"].filter(Boolean).length;
+  const canReset=invalidRange||filtered;
+  const {element:scroll} = useScrollPlace("us/flow/filter");
+  const scope = [underlying,minPremium,sentiment,minDteInput,maxDteInput,volGtOiOnly,flowTag].join("/");
 
   return (
-    <div className="flex min-h-[calc(100vh-44px)] flex-col gap-2.5 overflow-hidden bg-app p-3 text-xs lg:h-full lg:min-h-0">
-      {/* Header Bar */}
-      <div className="panel-card flex shrink-0 flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+    <div ref={scroll} className="flex h-[calc(100dvh-100px)] flex-col gap-1 overflow-auto bg-app text-xs md:h-[calc(100dvh-44px)] lg:h-full">
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--desk-round)] bg-panel px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <Radar className="h-4 w-4 text-up" />
-          <h1 className="text-sm font-bold text-ink1">美股期权异动雷达</h1>
-          <span
-            className={`rounded border px-2 py-0.5 text-[10.5px] font-medium ${
-              flowUnavailable
-                ? "border-hairline bg-subtle text-ink2"
-                : isDelayed
-                  ? "border-gold/45 bg-gold/10 text-gold"
-                  : "border-optic/45 bg-optic/10 text-optic"
-            }`}
-          >
-            {flowUnavailable
-              ? "行情未启用"
-              : isDelayed
-                ? `${delayMins}分钟延迟行情 · 快照增量`
-                : "实时行情"}
-          </span>
-          <div className="font-mono-num hidden items-center gap-3 text-[11px] text-ink2 md:flex">
-            <span>
-              命中 <b className="text-ink1">{events.length}</b> 笔
+          <Radar size={18} className="hidden text-optic sm:block" />
+          <h1 className="sr-only">期权异动雷达</h1>
+          {!invalidRange && (
+            <span role="status" className="font-mono-num text-ink2">
+              {!blocked && flow.isPending && !events.length ? "读取中…" : status}
             </span>
-            <span>
-              名义权利金 <b className="text-gold">{fmtUsd(summary.totalNotional, 0)}</b>
-            </span>
-            <span className="inline-flex items-center gap-1 text-up">
-              <TrendingUp className="h-3 w-3" /> 看涨 {summary.bullishCount}
-            </span>
-            <span className="inline-flex items-center gap-1 text-down">
-              <TrendingDown className="h-3 w-3" /> 看跌 {summary.bearishCount}
-            </span>
-          </div>
+          )}
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void fetchFlow()}
-            className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2.5 py-1 text-ink1 hover:border-optic disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
-            刷新流
+        <div className="flex items-center gap-1">
+          <button type="button" className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-subtle px-2 text-ink2 aria-expanded:bg-optic/15 aria-expanded:text-optic md:hidden"
+            aria-controls="flow-filters" aria-expanded={expanded} aria-label="筛选异动" onClick={()=>expand(!expanded)}>
+            <ListFilter size={15}/>{expanded?"收起":underlying==="ALL"?"筛选":underlying}
+            {activeFilters>0&&<b className="font-mono-num text-optic">{activeFilters}</b>}
           </button>
-          <Link
-            href="/us/options"
-            onClick={() => setActiveView("us_options")}
-            className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2.5 py-1 text-ink1 hover:border-optic"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回期权工作台
+          <button type="button" aria-label="刷新" disabled={flow.isFetching || invalidRange || universe.isFetching} onClick={() => void (blocked || universe.isError ? universe.refetch() : flow.refetch())}
+            className="inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg bg-subtle px-2 hover:text-optic disabled:opacity-50">
+            <RefreshCw size={14} className={flow.isFetching ? "animate-spin" : ""} /><span className="hidden sm:inline">刷新</span>
+          </button>
+          <Link href={underlying==="ALL"||blocked ? "/us/options":"/us/options?us="+underlying}
+            className="hidden h-8 items-center gap-1.5 rounded-md px-2 text-ink2 sm:inline-flex hover:bg-subtle hover:text-ink1">
+            <ArrowLeft size={14} /> 期权看盘
           </Link>
         </div>
       </div>
 
+      <div id="flow-filters" className={expanded?"shrink-0":"hidden shrink-0 md:block"}>
       <UsFlowFilterBar
         underlying={underlying}
         setUnderlying={setUnderlying}
@@ -267,151 +164,44 @@ export function UsFlowRadarView() {
         setMaxDteInput={setMaxDteInput}
         volGtOiOnly={volGtOiOnly}
         setVolGtOiOnly={setVolGtOiOnly}
+        reset={reset}
+        filtered={filtered}
         flowTag={flowTag}
         setFlowTag={setFlowTag}
       />
+      </div>
 
-      {fetchWarning && (
-        <div
-          role="status"
-          className="shrink-0 rounded border border-gold/45 bg-gold/10 px-3 py-1.5 text-[11px] text-gold"
-        >
-          异动流同步提示：{fetchWarning}
-        </div>
-      )}
-
-      {/* Dense Flow Table */}
-      <div className="panel-card min-h-0 flex-1 overflow-auto">
-        {loading && events.length === 0 ? (
+      <div className="min-h-[310px] flex-1 overflow-auto">
+        {(universe.isPending || (flow.isPending && !blocked)) && !invalidRange && events.length === 0 ? (
           <div className="space-y-2 p-3">
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="pgc-skeleton h-8 w-full" />
             ))}
           </div>
         ) : events.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center p-6 text-center">
-            <Radar className="h-7 w-7 text-ink2/60" />
-            <div className="mt-2 text-xs font-semibold text-ink1">
-              {flowUnavailable
-                ? "美股期权异动暂未启用"
-                : "暂无符合筛选条件的期权异动大单"}
+          <div className="flex h-full min-h-[280px] rounded-[var(--desk-round)] bg-panel flex-col items-center justify-center px-6 py-8 text-center">
+            <div className="grid size-24 place-items-center rounded-full border border-optic/10 bg-optic/5 text-optic">
+              <div className="grid size-16 place-items-center rounded-full border border-optic/15 bg-optic/5">
+                <Radar size={36} strokeWidth={1.4} />
+              </div>
             </div>
-            <div className="mt-1 text-[11px] text-ink2">
-              {restMeta.unavailableReason === "missing_api_key"
-                ? "美股期权异动通道暂未开通，当前可先浏览 A 股实盘看盘或切换其他标的分析。"
-                : flowUnavailable
-                  ? "当前美股实时异动行情暂不可用，请稍后刷新重试。"
-                  : "可放宽权利金门槛、剩余天数或切换“全部标的”查看更多异动记录。"}
-            </div>
+            <h2 role="status" className="mt-5 text-base font-semibold">
+              {invalidRange ? "请检查剩余天数" : blocked ? status : noFeed ? "暂无实时异动行情" : filtered ? "没有符合条件的异动" : "暂无期权异动"}
+            </h2>
+            <p className="mt-2 max-w-xs text-[13px] leading-relaxed text-ink2">
+              {invalidRange
+                ? "天数须为非负整数，最小值不能超过最大值。"
+                : blocked ? "请选择其他核心标的或清空筛选。" : noFeed
+                  ? "当前无法读取美股期权异动，请稍后刷新。"
+                  : filtered ? "试试放宽权利金门槛或扩大到期范围。" : "出现符合条件的异动后会在这里列出。"}
+            </p>
+            <button type="button" onClick={canReset ? reset : () => void (universe.isError ? universe.refetch() : flow.refetch())}
+              className="mt-5 inline-flex h-9 items-center gap-2 rounded-md bg-optic/10 px-4 font-semibold text-optic hover:bg-optic/20">
+              {canReset ? <><RotateCcw size={14} /> 清空筛选</> : <><RefreshCw size={14} /> 重新载入</>}
+            </button>
           </div>
         ) : (
-          <table className="w-full border-collapse text-[11px]">
-            <thead className="sticky top-0 z-10 border-b border-hairline bg-rail text-[10.5px] font-semibold text-ink2">
-              <tr>
-                <th className="px-2.5 py-2 text-left">时间</th>
-                <th className="px-2 py-2 text-left">标的</th>
-                <th className="px-2 py-2 text-left">
-                  <OptionTermTooltip term="Call" />/<OptionTermTooltip term="Put" />
-                </th>
-                <th className="px-2 py-2 text-right">行权价</th>
-                <th className="px-2 py-2 text-right">
-                  到期日 (<OptionTermTooltip term="DTE" />)
-                </th>
-                <th className="px-2 py-2 text-center">方向</th>
-                <th className="px-2 py-2 text-left">
-                  形态 (<OptionTermTooltip term="Sweep" />/<OptionTermTooltip term="Block" />)
-                </th>
-                <th className="px-2 py-2 text-right">张数 @ 成交价</th>
-                <th className="px-2 py-2 text-right">名义权利金</th>
-                <th className="px-2 py-2 text-right">
-                  <OptionTermTooltip term="Bid" />/<OptionTermTooltip term="Ask" />
-                </th>
-                <th className="px-2 py-2 text-right">
-                  <OptionTermTooltip term="IV" />
-                </th>
-                <th className="px-2 py-2 text-right">
-                  <OptionTermTooltip term="Vol" />/<OptionTermTooltip term="OI" />
-                </th>
-                <th className="px-2.5 py-2 text-center">操作</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-hairline/60">
-              {events.map((ev) => {
-                const sent = sentimentLabel(ev.side_sentiment);
-                const isCall = ev.option_type === "call";
-                return (
-                  <tr key={ev.event_id} data-flow-row className="transition-colors hover:bg-subtle/50">
-                    <td className="font-mono-num px-2.5 py-1.5 text-ink2">{fmtEventTime(ev.ts)}</td>
-                    <td className="font-mono-num px-2 py-1.5 font-bold text-ink1">{ev.underlying}</td>
-                    <td className="px-2 py-1.5">
-                      <span
-                        className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                          isCall ? "bg-up/15 text-up" : "bg-down/15 text-down"
-                        }`}
-                      >
-                        {isCall ? "Call" : "Put"}
-                      </span>
-                    </td>
-                    <td className="font-mono-num px-2 py-1.5 text-right font-semibold text-ink1">
-                      {fmtUsd(ev.strike, ev.strike % 1 === 0 ? 0 : 2)}
-                    </td>
-                    <td className="font-mono-num px-2 py-1.5 text-right text-ink2">
-                      {ev.expiration} ({ev.dte}d)
-                    </td>
-                    <td className="px-2 py-1.5 text-center">
-                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${sent.cls}`}>
-                        {sent.text}
-                      </span>
-                    </td>
-                    <td className="px-2 py-1.5 text-ink2">
-                      <span className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink1">
-                        {FLOW_TAG_LABELS[ev.flow_tag] || ev.flow_tag}
-                      </span>
-                      <span className="ml-1 text-[10px] text-ink2">{aggressorLabel(ev.aggressor)}</span>
-                    </td>
-                    <td className="font-mono-num px-2 py-1.5 text-right text-ink1">
-                      {fmtIntCount(ev.size)} @ {fmtUsd(ev.last_price)}
-                    </td>
-                    <td className="font-mono-num px-2 py-1.5 text-right font-bold text-gold">
-                      {fmtUsd(ev.notional_usd, 0)}
-                    </td>
-                    <td className="font-mono-num px-2 py-1.5 text-right text-ink2">
-                      {fmtUsd(ev.bid)} / {fmtUsd(ev.ask)}
-                    </td>
-                    <td className="font-mono-num px-2 py-1.5 text-right text-optic">
-                      {fmtIvPct(ev.iv)}
-                    </td>
-                    <td
-                      className={`font-mono-num px-2 py-1.5 text-right ${
-                        ev.vol_gt_oi ? "font-bold text-gold" : "text-ink2"
-                      }`}
-                    >
-                      {fmtIntCount(ev.volume)}/{fmtIntCount(ev.open_interest)} ({fmtRatio(ev.vol_oi_ratio, 1)})
-                    </td>
-                    <td className="px-2.5 py-1.5 text-center">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => loadUsLabDraft(flowEventToLabDraft(ev))}
-                          className="inline-flex items-center gap-0.5 rounded border border-optic/50 bg-optic/10 px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
-                        >
-                          <Play className="h-2.5 w-2.5" />
-                          进入沙盘
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenChain(ev)}
-                          className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink2 hover:border-gold/60 hover:text-gold"
-                        >
-                          查看期权链
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <FlowBoard scope={scope} rows={events} today={today}/>
         )}
       </div>
     </div>

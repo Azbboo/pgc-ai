@@ -1,30 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  Flame,
-  PanelLeftClose,
-  Search,
-  Sparkles,
-  Star,
-  X,
-} from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useEffect, useMemo, useRef } from "react";
+import { Aperture, ChevronRight, Flame, PanelLeftClose, Search, Sparkles, Star, X } from "lucide-react";
+import { useScrollPlace } from "@/hooks/useScrollPlace";
+import { useSheetField } from "@/hooks/useSheetField";
 import { fmtPct } from "@/lib/formatters";
 import type {
-  StrategyArenaSelectionId,
-  StrategyArenaSummaryItem,
-  StrategyCategoryMeta,
-  StrategyId,
-  StrategyResonanceSummary,
+  StrategyArenaSelectionId, StrategyArenaSummaryItem, StrategyCategoryMeta, StrategyResonanceSummary,
 } from "@/types/terminal";
 import { buildStrategySidebarModel, suitabilityPillClass } from "./strategyNavUtils";
-
-const PIN_STORAGE_KEY = "pgc_screener_pinned_strategies";
+import { usePinnedStrategies } from "./usePinnedStrategies";
 
 interface StrategyNavSidebarProps {
   strategies: StrategyArenaSummaryItem[];
+  loading: boolean;
   categories?: StrategyCategoryMeta[];
   resonanceSummary?: StrategyResonanceSummary;
   selectedId: StrategyArenaSelectionId;
@@ -34,282 +24,164 @@ interface StrategyNavSidebarProps {
   onSelect: (id: StrategyArenaSelectionId) => void;
 }
 
-export function StrategyNavSidebar({
-  strategies,
-  categories,
-  resonanceSummary,
-  selectedId,
-  mobileOpen,
-  onCloseMobile,
-  onCollapseDesktop,
-  onSelect,
-}: StrategyNavSidebarProps) {
-  const [query, setQuery] = useState("");
-  const [onlyRecommended, setOnlyRecommended] = useState(false);
-  const [pinnedIds, setPinnedIds] = useState<StrategyId[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = window.localStorage.getItem(PIN_STORAGE_KEY);
-      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-      return Array.isArray(parsed) ? (parsed.filter((x) => typeof x === "string") as StrategyId[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({
-    observation: true,
-  });
-
+export function StrategyNavSidebar(props: StrategyNavSidebarProps) {
+  const { mobileOpen, onCloseMobile } = props;
+  const origin = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(PIN_STORAGE_KEY, JSON.stringify(pinnedIds));
-    } catch {
-      // ignore storage errors
-    }
-  }, [pinnedIds]);
+    if (!mobileOpen) return;
+    const screen = window.matchMedia("(min-width: 1024px)");
+    const closeIfWide = () => { if (screen.matches) onCloseMobile(); };
+    closeIfWide();
+    screen.addEventListener("change", closeIfWide);
+    return () => screen.removeEventListener("change", closeIfWide);
+  }, [mobileOpen, onCloseMobile]);
 
-  const togglePin = (id: StrategyId) => {
-    setPinnedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
+  return <>
+    <aside aria-label="策略目录" className="pgc-surface hidden w-[252px] shrink-0 lg:block">
+      {!mobileOpen && <StrategyList {...props}/>}
+    </aside>
+    <Dialog.Root open={mobileOpen} onOpenChange={open => { if (!open) onCloseMobile(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[110] bg-black/50 backdrop-blur-[2px]"/>
+        <Dialog.Content aria-describedby={undefined}
+          onOpenAutoFocus={e => {
+            e.preventDefault();
+            origin.current = document.activeElement as HTMLElement;
+            (e.target as HTMLElement).querySelector<HTMLElement>('[aria-label="关闭策略目录"]')?.focus();
+          }}
+          onCloseAutoFocus={e => {
+            e.preventDefault();
+            const fallback = document.getElementById("screener-nav-button");
+            ((origin.current?.isConnected && origin.current !== document.body) ? origin.current : fallback)?.focus();
+          }}
+          className="fixed inset-y-0 left-0 z-[111] w-80 max-w-[90vw] overflow-hidden rounded-r-3xl bg-rail py-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl outline-none">
+          <Dialog.Title className="sr-only">策略目录</Dialog.Title>
+          <StrategyList {...props}/>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  </>;
+}
 
-  const toggleGroup = (key: string, defaultCollapsed: boolean) => {
-    setCollapsedGroups((prev) => {
-      const cur = prev[key] ?? defaultCollapsed;
-      return { ...prev, [key]: !cur };
-    });
-  };
-
-  const { pinnedItems, groups, totalMatched } = useMemo(
-    () =>
-      buildStrategySidebarModel({
-        strategies,
-        categories,
-        pinnedIds,
-        query,
-        onlyRecommended,
-      }),
-    [strategies, categories, pinnedIds, query, onlyRecommended]
-  );
-
-  const recommendedCount = useMemo(
-    () => strategies.filter((s) => s.suitability === "今日主推").length,
-    [strategies]
-  );
-
-  const handleChoose = (id: StrategyArenaSelectionId) => {
+function StrategyList({
+  strategies, loading, categories, resonanceSummary, selectedId,
+  mobileOpen, onCloseMobile, onCollapseDesktop, onSelect,
+}: StrategyNavSidebarProps) {
+  const [query, setQuery] = useSheetField("screener/search", "");
+  const [onlyRecommended, setOnlyRecommended] = useSheetField("screener/recommended", false);
+  const [collapsed, setCollapsed] = useSheetField<Record<string, boolean>>("screener/groups", { observation: true });
+  const { pinnedIds, togglePin } = usePinnedStrategies();
+  const { element } = useScrollPlace("screener/nav/" + onlyRecommended + "/" + query.trim());
+  const { pinnedItems, groups, totalMatched } = useMemo(() => buildStrategySidebarModel({
+    strategies, categories, pinnedIds, query, onlyRecommended,
+  }), [strategies, categories, pinnedIds, query, onlyRecommended]);
+  const recommended = strategies.filter(s => s.suitability === "今日主推").length;
+  const filterActive = query.trim() !== "" || onlyRecommended;
+  const choose = (id: StrategyArenaSelectionId) => {
     onSelect(id);
-    onCloseMobile();
+    if (mobileOpen) onCloseMobile();
   };
-
-  const renderStrategyRow = (st: StrategyArenaSummaryItem) => {
+  const row = (st: StrategyArenaSummaryItem) => {
     const active = selectedId === st.strategy_id;
     const pinned = pinnedIds.includes(st.strategy_id);
-    const hitCnt = st.today_hit_count ?? 0;
+    const track = st.tracking;
     return (
-      <div
-        key={st.strategy_id}
-        className={`group relative flex items-start gap-1 rounded-md border px-2 py-1.5 transition-colors ${
-          active
-            ? "border-optic/60 bg-optic/10"
-            : "border-transparent hover:border-hairline hover:bg-subtle/70"
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => handleChoose(st.strategy_id)}
-          className="min-w-0 flex-1 text-left"
-        >
-          <div className="flex items-center justify-between gap-1">
-            <span className="truncate text-[11.5px] font-bold text-ink1">{st.short_name}</span>
-            <div className="flex shrink-0 items-center gap-1">
-              <span
-                className={`font-mono-num rounded px-1 py-0.5 text-[9.5px] font-semibold ${
-                  hitCnt > 0 ? "bg-panel text-ink1" : "bg-panel/50 text-ink2"
-                }`}
-                title="今日命中标的数量"
-              >
-                {hitCnt}只
-              </span>
-              <span
-                className={`rounded border px-1 py-0.5 text-[9px] font-bold ${suitabilityPillClass(
-                  st.suit_tone
-                )}`}
-              >
+      <div key={st.strategy_id} data-active={active}
+        className="group flex items-center gap-0.5 rounded-xl pl-2 pr-0.5 transition-colors hover:bg-subtle data-[active=true]:bg-optic/10">
+        <button type="button" aria-pressed={active} onClick={() => choose(st.strategy_id)}
+          title={st.name + " · " + st.version_tag + (track?.samples || st.verified_picks ? "" : " · 暂无跟踪样本")}
+          className="min-h-10 min-w-0 flex-1 rounded-lg py-1 text-left text-xs text-ink1 aria-pressed:text-optic">
+          <span className="flex items-center gap-1">
+            <span className="truncate font-semibold">{st.short_name}</span>
+            <span className="font-mono-num ml-auto shrink-0 text-[11px] text-ink2" title="当日命中数量">
+              {st.today_hit_count == null ? "—" : st.today_hit_count + "只"}
+            </span>
+            {st.suitability !== "历史待验" &&
+              <span className={"shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] " + suitabilityPillClass(st.suit_tone)}>
                 {st.suitability}
-              </span>
-            </div>
-          </div>
-          <div className="font-mono-num mt-1 flex items-center justify-between text-[10px] text-ink2">
-            <span>
-              胜 <b className="text-ink1">{st.win_rate.toFixed(0)}%</b> · {st.version_tag}
+              </span>}
+          </span>
+          {track?.samples ? <span className="font-mono-num mt-1 flex justify-between text-[11px] text-ink2">
+            跟踪 {track.samples} 笔
+            <span className={(track.mean_pct ?? 0) > 0 ? "text-up" : (track.mean_pct ?? 0) < 0 ? "text-down" : ""}>
+              {track.mean_pct == null ? "—" : fmtPct(track.mean_pct)}
             </span>
-            <span className={st.avg_close_pct >= 0 ? "font-semibold text-up" : "font-semibold text-down"}>
-              {fmtPct(st.avg_close_pct)}
-            </span>
-          </div>
+          </span> : st.verified_picks > 0 && <span className="font-mono-num mt-1 block text-[11px] text-ink2">回测 {st.verified_picks} 笔</span>}
         </button>
-        <button
-          type="button"
-          onClick={() => togglePin(st.strategy_id)}
+        <button type="button" onClick={() => togglePin(st.strategy_id)} aria-pressed={pinned}
           title={pinned ? "取消常用置顶" : "星标置顶到常用"}
-          aria-label={pinned ? `取消置顶${st.short_name}` : `置顶${st.short_name}`}
-          className={`mt-0.5 shrink-0 rounded p-0.5 transition-opacity ${
-            pinned
-              ? "text-gold opacity-100"
-              : "text-ink2 opacity-0 hover:text-gold group-hover:opacity-100"
-          }`}
-        >
-          <Star className={`h-3 w-3 ${pinned ? "fill-gold" : ""}`} />
+          aria-label={(pinned ? "取消置顶" : "置顶") + st.short_name}
+          className="grid size-8 shrink-0 place-items-center rounded-xl text-ink2 opacity-70 transition-opacity hover:bg-panel hover:text-gold focus-visible:opacity-100 aria-pressed:text-gold aria-pressed:opacity-100 lg:size-7 lg:opacity-40 lg:group-hover:opacity-100">
+          <Star size={15} className={pinned ? "fill-current" : ""}/>
         </button>
       </div>
     );
   };
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col bg-rail">
-      <div className="flex items-center justify-between border-b border-hairline bg-panel px-3 py-2">
-        <span className="text-[11.5px] font-bold text-ink1">
-          选股战法目录 <span className="font-mono-num text-ink2">({strategies.length})</span>
-        </span>
-        <button
-          type="button"
-          onClick={mobileOpen ? onCloseMobile : onCollapseDesktop}
-          title="收起策略导航栏"
-          className="rounded p-1 text-ink2 hover:bg-subtle hover:text-ink1"
-        >
-          {mobileOpen ? <X className="h-3.5 w-3.5" /> : <PanelLeftClose className="h-3.5 w-3.5" />}
+  return <div className="flex h-full flex-col bg-rail text-xs text-ink2">
+    <div className="space-y-2 p-2.5 pb-1">
+      <div className="flex items-center gap-1">
+        <label className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" size={14}/>
+          <input type="text" aria-label="搜索策略" value={query} maxLength={50}
+            onChange={e => setQuery(e.target.value)} placeholder="搜策略或关键词"
+            className="h-9 w-full rounded-xl bg-subtle pl-8 pr-7 text-xs text-ink1 placeholder:text-ink2 focus-visible:outline-optic max-sm:text-base"/>
+          {query && <button type="button" onClick={() => setQuery("")} aria-label="清空搜索"
+            className="absolute right-0 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-xl hover:text-ink1">
+            <X size={14}/></button>}
+        </label>
+        <button type="button" onClick={mobileOpen ? onCloseMobile : onCollapseDesktop}
+          aria-label={mobileOpen ? "关闭策略目录" : "收起策略导航栏"} title="收起策略导航栏"
+          className="grid size-8 place-items-center rounded-xl hover:bg-subtle hover:text-ink1">
+          {mobileOpen ? <X size={17}/> : <PanelLeftClose size={16}/>}
         </button>
       </div>
-
-      <div className="space-y-2 border-b border-hairline p-2.5">
-        <button
-          type="button"
-          onClick={() => handleChoose("resonance")}
-          className={`w-full rounded-lg border px-2.5 py-2 text-left transition-colors ${
-            selectedId === "resonance"
-              ? "border-gold/70 bg-gold/12"
-              : "border-hairline bg-panel hover:border-gold/45 hover:bg-subtle"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="flex items-center gap-1.5 text-[11.5px] font-bold text-ink1">
-              <Sparkles className="h-3.5 w-3.5 text-gold" />
-              多策略共振精选
-            </span>
-            <span className="font-mono-num rounded border border-gold/45 bg-gold/15 px-1.5 py-0.5 text-[10px] font-bold text-gold">
-              {resonanceSummary?.count ?? 0}只
-            </span>
-          </div>
-          <div className="mt-0.5 text-[10px] text-ink2">
-            ≥2 套主战策略同时命中（已过滤观察与空仓策略）
-          </div>
+      <div>
+        <button type="button" onClick={() => choose("opportunities")} aria-pressed={selectedId === "opportunities"}
+          className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 font-semibold text-ink1 hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic">
+          <Aperture size={16}/>全部机会
+          <span className="ml-auto text-[11px] font-normal text-ink2">跨策略合并</span>
         </button>
-
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-ink2" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜战法名称 / 关键词..."
-            className="w-full rounded border border-hairline bg-panel py-1 pl-6 pr-6 text-[11px] text-ink1 placeholder:text-ink2/70 focus:border-optic focus:outline-none"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              aria-label="清空搜索"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink2 hover:text-ink1"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setOnlyRecommended((v) => !v)}
-          className={`flex w-full items-center justify-between rounded border px-2 py-1 text-[10.5px] font-medium transition-colors ${
-            onlyRecommended
-              ? "border-up/50 bg-up/12 text-up"
-              : "border-hairline bg-panel text-ink2 hover:text-ink1"
-          }`}
-        >
-          <span className="flex items-center gap-1">
-            <Flame className="h-3 w-3" />
-            仅看今日主推
-          </span>
-          <span className="font-mono-num">{recommendedCount}</span>
+        <button type="button" onClick={() => choose("resonance")} aria-pressed={selectedId === "resonance"}
+          title="至少两套主战策略同时命中，已过滤观察与空仓策略"
+          className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 font-semibold text-ink1 hover:bg-subtle aria-pressed:bg-gold/10 aria-pressed:text-gold">
+          <Sparkles size={16} className="text-gold"/>多策略共振
+          <span className="font-mono-num ml-auto font-medium text-gold">{resonanceSummary ? resonanceSummary.count + "只" : "—"}</span>
         </button>
       </div>
-
-      <div className="flex-1 space-y-2.5 overflow-y-auto p-2">
-        {pinnedItems.length > 0 && (
-          <div>
-            <div className="mb-1 flex items-center justify-between px-1.5 text-[10px] font-semibold text-gold">
-              <span className="flex items-center gap-1">
-                <Star className="h-3 w-3 fill-gold" />
-                我的常用
-              </span>
-              <span className="font-mono-num">{pinnedItems.length}</span>
-            </div>
-            <div className="space-y-1">{pinnedItems.map(renderStrategyRow)}</div>
-          </div>
-        )}
-
-        {totalMatched === 0 ? (
-          <div className="rounded border border-dashed border-hairline bg-panel/60 px-3 py-6 text-center text-[11px] text-ink2">
-            没有找到匹配的策略，请清空搜索或取消「仅看今日主推」。
-          </div>
-        ) : (
-          groups.map((grp) => {
-            const isSearching = query.trim().length > 0 || onlyRecommended;
-            const collapsed = isSearching ? false : (collapsedGroups[grp.key] ?? grp.defaultCollapsed);
-            return (
-              <div key={grp.key}>
-                <button
-                  type="button"
-                  onClick={() => toggleGroup(grp.key, grp.defaultCollapsed)}
-                  className="mb-1 flex w-full items-center justify-between rounded px-1.5 py-0.5 text-[10.5px] font-semibold text-ink2 hover:bg-subtle hover:text-ink1"
-                >
-                  <span className="flex items-center gap-1">
-                    {collapsed ? (
-                      <ChevronRight className="h-3 w-3" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3" />
-                    )}
-                    {grp.label}
-                  </span>
-                  <span className="font-mono-num text-[10px]">{grp.items.length}</span>
-                </button>
-                {!collapsed && <div className="space-y-1">{grp.items.map(renderStrategyRow)}</div>}
-              </div>
-            );
-          })
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-x-1 pl-2 text-[11px]">
+        <span>策略目录 <span className="font-mono-num">{loading ? "…" : totalMatched}</span></span>
+        <button type="button" aria-pressed={onlyRecommended} onClick={() => setOnlyRecommended(v => !v)}
+          className="flex min-h-8 items-center gap-1 rounded-lg px-2 hover:bg-subtle hover:text-ink1 aria-pressed:bg-up/10 aria-pressed:text-up">
+          <Flame size={13}/>仅看今日主推 <span className="font-mono-num">{loading ? "…" : recommended}</span>
+        </button>
       </div>
     </div>
-  );
-
-  return (
-    <>
-      <aside className="hidden w-[252px] shrink-0 border-r border-hairline lg:block">
-        {sidebarContent}
-      </aside>
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="w-[272px] max-w-[82vw] border-r border-hairline bg-rail shadow-2xl">
-            {sidebarContent}
-          </div>
-          <button
-            type="button"
-            aria-label="关闭策略目录"
-            onClick={onCloseMobile}
-            className="flex-1 bg-black/60"
-          />
-        </div>
-      )}
-    </>
-  );
+    <div ref={element} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-2 pt-0">
+      {pinnedItems.length > 0 && <div>
+        <div className="flex h-8 items-center gap-1 px-2 text-[11px] font-semibold text-gold"><Star size={12} className="fill-current"/>我的常用</div>
+        {pinnedItems.map(row)}
+      </div>}
+      {loading ? <div role="status" className="space-y-2 p-2 motion-safe:animate-pulse">
+        <span className="sr-only">正在读取策略目录</span>
+        {[0, 1, 2, 3, 4].map(n => <div key={n} className="h-9 rounded-xl bg-subtle"/>)}
+      </div> : totalMatched === 0 ? <div className="space-y-3 rounded-2xl bg-panel/60 px-3 py-6 text-center">
+        <p>{!strategies.length ? "暂时读不到策略目录" : onlyRecommended && !recommended ? "当日暂无主推策略" : "没有匹配的策略"}</p>
+        {filterActive && <button className="desk-button" onClick={() => { setQuery(""); setOnlyRecommended(false); }}>清空筛选</button>}
+      </div> : groups.map(g => {
+        const folded = !filterActive && (collapsed[g.key] ?? g.defaultCollapsed);
+        return <div key={g.key}>
+          <button type="button" onClick={() => setCollapsed(prev => ({ ...prev, [g.key]: !folded }))}
+            disabled={filterActive} aria-expanded={!folded}
+            className="flex min-h-8 w-full items-center gap-1 rounded-lg px-1.5 text-[11px] font-medium enabled:hover:bg-subtle enabled:hover:text-ink1">
+            {!filterActive && <ChevronRight className={folded ? "" : "rotate-90"} size={13}/>}
+            {g.label}<span className="font-mono-num ml-auto">{g.items.length}</span>
+          </button>
+          {!folded && g.items.map(row)}
+        </div>;
+      })}
+    </div>
+    {!!strategies.length && !strategies.some(s => s.tracking?.samples || s.verified_picks) &&
+      <p className="px-4 pb-3 pt-1 text-[11px]">暂无跟踪样本，仅展示当日筛选。</p>}
+  </div>;
 }

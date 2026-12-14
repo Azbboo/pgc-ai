@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import ssl
 import time
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import certifi
@@ -20,21 +21,27 @@ import httpx
 
 from app.config import Settings
 from app.domains.copilot.metering import (
-    extract_usage_from_response,
     finalize_ai_usage,
     is_current_request_llm_allowed,
 )
 from app.domains.intel.baseline_seed import _latest_db_trade_date
-from app.domains.trading_agent.collector_service import collect_multilayer_intel
-from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
-from app.domains.trading_agent.personas_loader import evaluate_hard_risk_gate
+from app.domains.trading_agent import advisor_actions
+from app.domains.trading_agent.advisor_context import _get_or_create_session, _load_session_history_messages
+from app.domains.trading_agent.advisor_screen import _has_stock_picking_intent, screen_for_chat
+from app.domains.trading_agent.advisor_stream import _stream_llm_step
+from app.domains.trading_agent.advisor_views import (
+    _build_engine_b_four_section_reply,
+    _build_persona_debate_views,
+    _build_structured_verdict_card,
+    _format_gate_for_llm,
+)
+from app.domains.trading_agent.funnel_engine import get_current_market_gate
+from app.domains.trading_agent.personas_loader import with_stock_limits
 from app.domains.trading_agent.playbook_loader import format_playbooks_prompt_block
 from app.domains.trading_agent.tool_registry import (
     TOOL_DISPLAY_LABELS,
-    create_validated_proposal,
     execute_tool_call,
     get_openai_tool_schemas,
-    humanize_arb_rule_id,
     infer_symbol_from_text,
 )
 from app.services.llm_config_service import resolve_llm_for_tier
@@ -44,431 +51,9 @@ from app.utils.math_safe import safe_float
 
 MAX_REACT_STEPS = 6
 
-_PICKING_INTENT_KEYWORDS = (
-    "选股",
-    "找票",
-    "好票",
-    "推荐",
-    "哪些股",
-    "哪些票",
-    "什么票",
-    "什么股",
-    "核心股",
-    "前排股",
-    "标的",
-    "深挖",
-    "受益",
-    "筛出",
-    "筛选",
-    "主线",
-    "催化",
-    "算力",
-    "液冷",
-    "光模块",
-    "固态",
-    "机器人",
-    "芯片",
-    "半导体",
-    "华为",
-    "低空",
-    "消费电子",
-    "医药",
-    "大消费",
-    "消费",
-    "百货",
-    "零售",
-    "商超",
-    "食品",
-    "白酒",
-    "餐饮",
-    "旅游",
-    "免税",
-    "水产",
-    "渔业",
-    "红利",
-    "高股息",
-)
-
 
 def _sse_pack(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-
-
-def _has_stock_picking_intent(message: str) -> bool:
-    txt = (message or "").strip()
-    return any(k in txt for k in _PICKING_INTENT_KEYWORDS)
-
-
-def _format_gate_for_llm(market_gate: dict[str, Any]) -> dict[str, Any]:
-    """Sanitize market_gate into pure Chinese keys/values so LLM never echoes internal ARB codes."""
-    return {
-        "情绪阶段": market_gate.get("emotion_stage", "混沌"),
-        "指数环境": market_gate.get("index_regime", ""),
-        "风控纪律": humanize_arb_rule_id(str(market_gate.get("arbitration_rule_id") or "")),
-        "建议总仓上限": f"{market_gate.get('position_cap_pct', 30)}%",
-        "单票仓位上限": f"{market_gate.get('single_pos_cap_pct', 25)}%",
-        "允许新开买点": "是" if market_gate.get("allow_new_buy", True) else "否（防守控仓）",
-        "操盘总基调": market_gate.get("arbitration_decision", ""),
-        "硬性排雷警示": list(market_gate.get("hard_vetoes") or []),
-    }
-
-
-def _build_persona_debate_views(
-    market_gate: dict[str, Any],
-    stock_dossier: dict[str, Any] | None,
-    *,
-    deep_consult: bool = False,
-) -> list[dict[str, Any]]:
-    """Build grounded Dual-Perspective Hard-Core Debate Views (Attack vs Cold-Blooded Risk)."""
-    stage = str(market_gate.get("emotion_stage") or "混沌")
-    cap = int(market_gate.get("position_cap_pct") or 30)
-    allow_buy = bool(market_gate.get("allow_new_buy", True))
-    vetoes = list(market_gate.get("hard_vetoes") or [])
-
-    if stock_dossier and not stock_dossier.get("error"):
-        nm = str(stock_dossier.get("name") or "")
-        code = str(stock_dossier.get("symbol") or "").split(".")[0]
-        px = safe_float(stock_dossier.get("price"), 0.0)
-        chg = safe_float(stock_dossier.get("pct_chg"), 0.0)
-        ma5 = safe_float(stock_dossier.get("ma5"), px)
-        ma10 = safe_float(stock_dossier.get("ma10"), px)
-        ret10 = safe_float(stock_dossier.get("ret_10d"), 0.0)
-        crowd = str(stock_dossier.get("crowd_label") or "常态关注")
-        lhb = str(stock_dossier.get("lhb_profile") or "暂无最新龙虎榜")
-        anom_risk = str(stock_dossier.get("anomaly_risk") or "SAFE")
-        sym_lbl = f"{nm}({code})"
-        auc = stock_dossier.get("auction_snapshot") or {}
-        auc_txt = (
-            f"，早盘竞价 {safe_float(auc.get('auc_pct_chg')):+.2f}% / 量比 {safe_float(auc.get('auc_vol_ratio')):.1f}倍"
-            if auc
-            else ""
-        )
-        bull_view = (
-            f"{sym_lbl} 现价 {px:.2f}（{chg:+.2f}%）{auc_txt}。"
-            + (
-                f"若次日早盘温和承接并站稳 5 日线 {ma5:.2f} 上方，可控制总仓 {cap}% 内分批低吸博弈。"
-                if allow_buy
-                else f"当前「{stage}」周期仓位上限 {cap}%，仅作为核心主线承接观察样本，不重仓盲目出手。"
-            )
-        )
-        bear_risk = (
-            f"10日涨幅 {ret10:+.1f}% · 异动风险 {anom_risk} · 舆情「{crowd}」 · 龙虎榜「{lhb}」。"
-            + (f"触发硬风控：{'；'.join(vetoes[:2])}。" if vetoes else f"一旦有效跌破 10 日线 {ma10:.2f} 或竞价高开超 6% 乏力，严禁接飞刀。")
-        )
-    else:
-        bull_view = f"当前处于「{stage}」周期（总仓上限 {cap}%），" + (
-            "聚焦主线核心前排与竞价 +1%~+4.5% 温和放量弱转强承接。"
-            if allow_buy
-            else "以防守控仓为主，仅观察高辨识度活口分歧承接，严禁追高。"
-        )
-        bear_risk = (
-            f"警惕风险：{'；'.join(vetoes[:2])}"
-            if vetoes
-            else "防范后排无带动性杂毛冲高回落与高位一致高开砸盘，严格执行单票 <= 25% 与破位止损。"
-        )
-
-    views = [
-        {
-            "persona_id": "bull_attack",
-            "display_name": "多头进攻视角（主线与赔率）",
-            "archetype_label": "量化触发 · 温和承接",
-            "stance": "聚焦试错" if allow_buy else "谨慎观察",
-            "view": bull_view,
-        },
-        {
-            "persona_id": "bear_defense",
-            "display_name": "冷血风控视角（反方排雷与证伪）",
-            "archetype_label": "异动红线 · 对手盘证伪",
-            "stance": "坚决回避" if vetoes or not allow_buy else "严控止损",
-            "view": bear_risk,
-        },
-    ]
-    if deep_consult:
-        views[0]["stance"] = "主线精选" if allow_buy else "防守控仓"
-    return views
-
-
-def _build_structured_verdict_card(
-    market_gate: dict[str, Any],
-    stock_dossier: dict[str, Any] | None,
-    matched_picks: list[dict[str, Any]],
-) -> dict[str, str]:
-    """Return structured 4-element verdict card (`stance/trigger_zone/invalidation_rule/bear_risk`)."""
-    allow_buy = bool(market_gate.get("allow_new_buy", True))
-    vetoes = list(market_gate.get("hard_vetoes") or [])
-    stage = str(market_gate.get("emotion_stage") or "混沌")
-
-    if vetoes or not allow_buy:
-        stance = "回避" if vetoes else "观望"
-    elif stock_dossier and not stock_dossier.get("error"):
-        px = safe_float(stock_dossier.get("price"), 0.0)
-        ma10 = safe_float(stock_dossier.get("ma10"), px)
-        stance = "做" if px >= ma10 > 0 else "观望"
-    elif matched_picks:
-        stance = "做" if matched_picks[0].get("grade") in ("S", "A") else "观望"
-    else:
-        stance = "观望"
-
-    if stock_dossier and not stock_dossier.get("error"):
-        px = safe_float(stock_dossier.get("price"), 0.0)
-        ma5 = safe_float(stock_dossier.get("ma5"), px)
-        ma10 = safe_float(stock_dossier.get("ma10"), px)
-        lo = round(min(ma5, ma10) * 0.99, 2) if px > 0 else 0.0
-        hi = round(max(ma5, px * 1.01), 2) if px > 0 else 0.0
-        trigger_zone = f"低吸区间 {lo:.2f}~{hi:.2f} / 次日竞价 +1.0%~+4.5% 放量承接" if lo > 0 else "次日竞价温和放量承接确认"
-        invalidation_rule = f"有效跌破 {round(ma10 * 0.97, 2):.2f} 或早盘高开>6%放量砸破分时均价线" if ma10 > 0 else "跌破分时均价线且30分钟无法收回"
-        bear_risk = (
-            "；".join(vetoes[:2])
-            if vetoes
-            else f"当前舆情「{stock_dossier.get('crowd_label') or '常态'}」，10日累计 {safe_float(stock_dossier.get('ret_10d')):+.1f}%，严防一致性兑现砸盘。"
-        )
-    elif matched_picks:
-        p0 = matched_picks[0]
-        trigger_zone = f"{p0.get('name', '')} 低吸区间 {safe_float(p0.get('strike_low')):.2f}~{safe_float(p0.get('strike_high')):.2f}"
-        invalidation_rule = f"跌破止损线 {safe_float(p0.get('stop_price')):.2f} 无条件离场"
-        bear_risk = str((p0.get("risk_counterpoints") or ["注意板块持续性与次日承接强度"])[0])
-    else:
-        trigger_zone = f"等待「{stage}」周期确认且主线核心温和放量转强"
-        invalidation_rule = "主线前排炸板率飙升或跌破10日均线"
-        bear_risk = "；".join(vetoes[:2]) if vetoes else "无板块带动度的孤立脉冲极易次日低开埋人"
-
-    return {
-        "stance": stance,
-        "trigger_zone": trigger_zone,
-        "invalidation_rule": invalidation_rule,
-        "bear_risk": bear_risk,
-    }
-
-
-def _load_session_history_messages(
-    db: DuckDBClient,
-    *,
-    session_id: str,
-    user_id: str,
-    limit: int = 6,
-) -> list[dict[str, str]]:
-    """Load recent completed multi-turn Q&A pairs for `session_id` to prevent amnesia."""
-    if not session_id or not user_id:
-        return []
-    rows = db.fetchall_dicts(
-        """
-        SELECT query_text, brief_summary
-        FROM agent_runs
-        WHERE session_id = ? AND owner_user_id = ? AND status = 'COMPLETED'
-          AND TRIM(COALESCE(query_text, '')) != '' AND TRIM(COALESCE(brief_summary, '')) != ''
-        ORDER BY started_at DESC
-        LIMIT ?
-        """,
-        [session_id, user_id, max(1, min(10, limit))],
-    )
-    msgs: list[dict[str, str]] = []
-    for r in reversed(rows):
-        q = str(r.get("query_text") or "").strip()[:400]
-        a = str(r.get("brief_summary") or "").strip()[:900]
-        if q and a:
-            msgs.append({"role": "user", "content": q})
-            msgs.append({"role": "assistant", "content": a})
-    return msgs
-
-
-def _build_engine_b_four_section_reply(
-    *,
-    message: str,
-    market_gate: dict[str, Any],
-    stock_dossier: dict[str, Any] | None,
-    persona_views: list[dict[str, Any]],
-    memories: list[dict[str, Any]],
-    matched_picks: list[dict[str, Any]] | None = None,
-) -> str:
-    """100% deterministic pure-Chinese 4-section consultation reply (zero English ARB codes)."""
-    stage = market_gate["emotion_stage"]
-    idx_reg = market_gate["index_regime"]
-    cap = market_gate["position_cap_pct"]
-    rule_cn = humanize_arb_rule_id(str(market_gate.get("arbitration_rule_id") or ""))
-    decision = market_gate["arbitration_decision"]
-    conflict = market_gate["explicit_conflict_disclosure"]
-    vetoes = market_gate.get("hard_vetoes") or []
-
-    lines = [
-        f"### 【天时定调】{stage} · {idx_reg}（建议总仓 ≤{cap}%）",
-        f"- 当前执行 **{rule_cn}**：{decision}",
-    ]
-    if stock_dossier and not stock_dossier.get("error"):
-        px = safe_float(stock_dossier.get("price"), 0.0)
-        chg = safe_float(stock_dossier.get("pct_chg"), 0.0)
-        ma5 = safe_float(stock_dossier.get("ma5"), px)
-        ma10 = safe_float(stock_dossier.get("ma10"), px)
-        lhb = str(stock_dossier.get("lhb_profile") or "暂无最新龙虎榜")
-        crowd = str(stock_dossier.get("crowd_label") or "常态关注")
-        code_short = str(stock_dossier.get("symbol") or "").split(".")[0]
-        lines.append(
-            f"- 标的盘面核验：**{stock_dossier.get('name')}（{code_short}）** 现价 **{px:.2f}**（{chg:+.2f}%），"
-            f"5日线 {ma5:.2f} / 10日线 {ma10:.2f}，舆情「{crowd}」，龙虎榜「{lhb}」。"
-        )
-
-    lines.append("")
-    lines.append("### 【主派研判】")
-    if matched_picks:
-        for pk in matched_picks[:3]:
-            code_short = str(pk.get("symbol") or "").split(".")[0]
-            grade_lbl = "S级重点" if pk.get("grade") == "S" else "A级关注" if pk.get("grade") == "A" else "观察"
-            lines.append(
-                f"- **{pk.get('name')}（{code_short} · {grade_lbl}）**：{pk.get('conviction_summary', '')} "
-                f"参考低吸 **{safe_float(pk.get('strike_low')):.2f}~{safe_float(pk.get('strike_high')):.2f}**，"
-                f"纪律止损 **{safe_float(pk.get('stop_price')):.2f}**。"
-            )
-    for pv in persona_views[:2]:
-        lines.append(f"- **{pv['display_name']}**：{pv['view']}")
-    if memories:
-        m0 = memories[0]
-        lines.append(f"- **历史复盘参考**：{m0.get('title', '')} — {m0.get('lesson_text', '')}")
-
-    lines.append("")
-    lines.append("### 【流派分歧】")
-    lines.append(f"- {conflict or '进攻弹性与防守确定性存在博弈，优先以当日分时均价线承接与板块涨停活口为准。'}")
-
-    lines.append("")
-    lines.append("### 【风控红线】")
-    if vetoes:
-        for v in vetoes[:3]:
-            lines.append(f"- **硬性风控警示**：{v}")
-    else:
-        lines.append(
-            f"- 单票仓位不超过 **{market_gate.get('single_pos_cap_pct', 25)}%**，次日早盘竞价不及预期或收盘有效跌破10日线果断止损，绝不盲目补仓摊平。"
-        )
-    if "反核" in message and stage in ("退潮", "混沌"):
-        lines.append("- **针对你的提问**：退潮与混沌期严禁水下反核抄底，先管住手等待主升共振信号。")
-
-    return "\n".join(lines)
-
-
-def _get_or_create_session(
-    db: DuckDBClient,
-    *,
-    user_id: str,
-    session_id: str | None,
-    symbol: str,
-    title: str,
-    market: str = "CN_A",
-) -> str:
-    now = datetime.now(UTC).replace(tzinfo=None)
-    if session_id:
-        row = db.fetchone_dict(
-            "SELECT session_id FROM agent_sessions WHERE session_id = ? AND user_id = ?",
-            [session_id, user_id],
-        )
-        if row:
-            db.execute("UPDATE agent_sessions SET last_message_at = ? WHERE session_id = ?", [now, session_id])
-            return session_id
-    sid = f"ses_{uuid.uuid4().hex[:12]}"
-    if user_id:
-        db.execute(
-            """
-            INSERT INTO agent_sessions (session_id, user_id, market, asset_class, symbol, title, active_personas_json, last_message_at, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [sid, user_id, market, "EQUITY", symbol, title[:100], "[]", now, now],
-        )
-    return sid
-
-
-async def _stream_llm_step(
-    client: httpx.AsyncClient,
-    *,
-    url: str,
-    headers: dict[str, str],
-    payload: dict[str, Any],
-) -> AsyncIterator[dict[str, Any]]:
-    """Consume one OpenAI-compatible streaming Chat Completions step, yielding live deltas & assembled tool_calls."""
-    tool_calls_acc: dict[int, dict[str, str]] = {}
-    content_parts: list[str] = []
-    emitted_reasoning_hint = False
-    raw_usage: dict[str, Any] | None = None
-    prompt_chars = sum(len(str(m.get("content") or "")) for m in (payload.get("messages") or []))
-
-    for include_usage in (True, False):
-        req_payload = {**payload, "stream": True}
-        if include_usage:
-            req_payload["stream_options"] = {"include_usage": True}
-
-        retry_no_opts = False
-        async with client.stream("POST", url, headers=headers, json=req_payload) as resp:
-            if resp.status_code == 400 and include_usage:
-                retry_no_opts = True
-            elif resp.status_code != 200:
-                yield {"kind": "http_error", "status_code": resp.status_code}
-                return
-            else:
-                async for raw_line in resp.aiter_lines():
-                    line = raw_line.strip()
-                    if not line.startswith("data:"):
-                        continue
-                    data_str = line[5:].strip()
-                    if not data_str or data_str == "[DONE]":
-                        if data_str == "[DONE]":
-                            break
-                        continue
-                    try:
-                        chunk = json.loads(data_str)
-                    except Exception:
-                        continue
-
-                    if isinstance(chunk.get("usage"), dict):
-                        raw_usage = chunk["usage"]
-
-                    choices = chunk.get("choices") or []
-                    if not choices:
-                        continue
-                    delta = choices[0].get("delta") or {}
-
-                    reasoning_piece = delta.get("reasoning_content")
-                    if reasoning_piece and not emitted_reasoning_hint and not content_parts:
-                        emitted_reasoning_hint = True
-                        yield {"kind": "reasoning_active"}
-
-                    content_piece = delta.get("content")
-                    if content_piece:
-                        txt = str(content_piece)
-                        content_parts.append(txt)
-                        yield {"kind": "delta", "text": txt}
-
-                    tc_deltas = delta.get("tool_calls") or []
-                    for tc in tc_deltas:
-                        idx = int(tc.get("index") or 0)
-                        entry = tool_calls_acc.setdefault(idx, {"id": "", "name": "", "arguments": ""})
-                        if tc.get("id"):
-                            entry["id"] = str(tc["id"])
-                        fn = tc.get("function") or {}
-                        if fn.get("name"):
-                            entry["name"] += str(fn["name"])
-                        if fn.get("arguments"):
-                            entry["arguments"] += str(fn["arguments"])
-        if retry_no_opts:
-            continue
-        break
-
-    assembled_tcs = [
-        {
-            "id": v["id"] or f"tc_{uuid.uuid4().hex[:8]}",
-            "type": "function",
-            "function": {"name": v["name"], "arguments": v["arguments"] or "{}"},
-        }
-        for _, v in sorted(tool_calls_acc.items())
-        if v["name"]
-    ]
-    comp_text = "".join(content_parts)
-    p_tok, c_tok, _ = extract_usage_from_response(
-        {"usage": raw_usage} if raw_usage else None,
-        prompt_chars=prompt_chars,
-        completion_chars=len(comp_text) + sum(len(t["function"]["arguments"]) for t in assembled_tcs),
-    )
-    yield {
-        "kind": "step_complete",
-        "content": comp_text,
-        "tool_calls": assembled_tcs,
-        "prompt_tokens": p_tok,
-        "completion_tokens": c_tok,
-    }
 
 
 async def stream_trading_advisor_chat(
@@ -487,7 +72,7 @@ async def stream_trading_advisor_chat(
     run_id = f"run_{uuid.uuid4().hex[:12]}"
 
     # Flush SSE headers immediately so browser displays live progress without waiting
-    yield _sse_pack("status", {"phase": "init", "label": "正在校验今日盘面水温与仓位风控线..."})
+    yield _sse_pack("status", {"phase": "init", "label": "正在核对市场阶段和个人限制…"})
     await asyncio.sleep(0)
 
     td_iso = _latest_db_trade_date(db, settings)
@@ -514,12 +99,15 @@ async def stream_trading_advisor_chat(
     tool_trace: list[dict[str, Any]] = []
     proposals_created: list[dict[str, Any]] = []
     matched_picks: list[dict[str, Any]] = []
-    matched_catalysts: list[dict[str, Any]] = []
+    picking_note = ""
     total_prompt_tokens = 0
     total_completion_tokens = 0
 
     if norm_sym:
-        yield _sse_pack("status", {"phase": "dossier", "label": f"正在调取 {norm_sym.split('.')[0]} 实时K线、筹码峰与龙虎榜..."})
+        yield _sse_pack(
+            "status",
+            {"phase": "dossier", "label": f"正在调取 {norm_sym.split('.')[0]} 实时K线、筹码峰与龙虎榜..."},
+        )
         await asyncio.sleep(0)
         res_d, _ = execute_tool_call(
             db,
@@ -530,28 +118,26 @@ async def stream_trading_advisor_chat(
             market_gate=market_gate,
         )
         stock_dossier = res_d
-        nm_disp = f"{res_d.get('name', '')}({norm_sym.split('.')[0]})" if "error" not in res_d else norm_sym
-        tr_dossier = {
-            "tool": "get_stock_full_dossier",
-            "label": f"已核验 {nm_disp} 量价均线、龙虎榜与拥挤度",
-            "ok": "error" not in res_d,
-        }
-        tool_trace.append(tr_dossier)
-        if "error" not in res_d:
-            market_gate = evaluate_hard_risk_gate(
-                emotion_stage=market_gate["emotion_stage"],
-                index_regime=market_gate["index_regime"],
-                capital_tier=capital_tier,
-                max_single_pos_pct=max_single,
-                anomaly_risk=str(res_d.get("anomaly_risk") or "SAFE"),
-                anomaly_room_pct=safe_float(res_d.get("anomaly_room_pct"), 100.0),
-                crowd_score=int(res_d.get("crowd_score") or 0),
-                crowd_label=str(res_d.get("crowd_label") or ""),
-                lhb_profile=str(res_d.get("lhb_profile") or ""),
-                zt_cnt=int(market_gate.get("zt_cnt") or 0),
-                dt_cnt=int(market_gate.get("dt_cnt") or 0),
-                break_rate=safe_float(market_gate.get("break_rate"), 0.0),
+        observed_day = res_d.get("as_of")
+        current = bool(observed_day and observed_day == td_iso and res_d.get("quote_available"))
+        name = res_d.get("name") or norm_sym.split(".")[0]
+        label = f"{name} · {observed_day} 日线 {res_d.get('observations')} 根" if observed_day else f"{name} · 日线待补"
+        tool_trace.append({"tool": "get_stock_full_dossier", "label": label, "ok": current})
+        if current:
+            market_gate = with_stock_limits(
+                market_gate, emotion_stage=market_gate["emotion_stage"],
+                index_regime=market_gate["index_regime"], capital_tier=capital_tier,
+                max_single_pos_pct=max_single, stock_ret_10d=res_d.get("ret_10d"),
+                anomaly_risk=str(res_d.get("anomaly_risk") or ""),
+                anomaly_room_pct=res_d.get("anomaly_room_pct"), crowd_score=res_d.get("crowd_score"),
+                crowd_label=str(res_d.get("crowd_label") or ""), lhb_profile=str(res_d.get("lhb_profile") or ""),
+                auction_open_pct=(res_d.get("auction_snapshot") or {}).get("auc_pct_chg"),
             )
+        else:
+            market_gate["allow_new_buy"] = False
+            market_gate["hard_vetoes"] = [
+                "缺少同日个股行情，暂停制定新计划", *(market_gate.get("hard_vetoes") or []),
+            ]
 
     sid = _get_or_create_session(
         db,
@@ -577,49 +163,31 @@ async def stream_trading_advisor_chat(
 
     # Unified Stock-Picking Funnel when user asks to mine themes / pick stocks without a locked single symbol
     if not norm_sym and _has_stock_picking_intent(message):
-        yield _sse_pack("status", {"phase": "picking", "label": "正在扫描多源催化并执行全市场量价风控选股..."})
+        yield _sse_pack("status", {"phase": "picking", "label": "正在核对相关消息、成交和价格…"})
         await asyncio.sleep(0)
-        try:
-            raw_items, _ = await collect_multilayer_intel(
-                db,
-                settings=settings,
-                trade_date=td_iso,
-                query=message,
-                owner_user_id=user_id,
-                include_public_feeds=True,
-                include_web_search=False,
-                include_personal_clips=False,
-                offline_only=True,
-            )
-            funnel = await run_hybrid_funnel(
-                db,
-                run_id=run_id,
-                trade_date=td_iso,
-                raw_items=raw_items,
-                style_mode=style_mode,
-                query=message,
-                capital_tier=capital_tier,
-                max_picks=4,
-                model_tier="fast",
-                owner_user_id=user_id,
-                settings=settings,
-            )
-            matched_catalysts = list(funnel.get("catalysts") or [])
-            matched_picks = list(funnel.get("picks") or [])
-            total_prompt_tokens += int(funnel.get("prompt_tokens") or 0)
-            total_completion_tokens += int(funnel.get("completion_tokens") or 0)
-            tr_pick = {
-                "tool": "screen_catalyst_and_theme_picks",
-                "label": f"已从站内催化与量价漏斗筛出 {len(matched_picks)} 只核心候选股",
-                "ok": True,
-            }
-            tool_trace.append(tr_pick)
-            yield _sse_pack("tool_result", tr_pick)
-            if matched_picks:
-                yield _sse_pack("picks", {"catalysts": matched_catalysts, "picks": matched_picks})
-                await asyncio.sleep(0)
-        except Exception:
-            pass
+        result, prompt_tokens, completion_tokens = await screen_for_chat(
+            db,
+            run_id=run_id,
+            user_id=user_id,
+            td_iso=td_iso,
+            message=message,
+            style_mode=style_mode,
+            capital_tier=capital_tier,
+            settings=settings,
+        )
+        matched_picks = result["picks"]
+        picking_note = result["note"]
+        total_prompt_tokens += prompt_tokens
+        total_completion_tokens += completion_tokens
+        tr_pick = {
+            "tool": "screen_catalyst_and_theme_picks",
+            "label": picking_note,
+            "ok": result["state"] != "unavailable",
+        }
+        tool_trace.append(tr_pick)
+        yield _sse_pack("tool_result", tr_pick)
+        yield _sse_pack("picks", result)
+        await asyncio.sleep(0)
 
     # Retrieve Top-3 anti-drift episodic memories
     mem_res, _ = execute_tool_call(
@@ -633,7 +201,7 @@ async def stream_trading_advisor_chat(
     memories = list(mem_res.get("memories") or [])
     tr_mem = {
         "tool": "search_user_clips_and_memories",
-        "label": f"已比对 {len(memories)} 条历史同周期复盘教训",
+        "label": f"可参考的同阶段公开复盘 {len(memories)} 条",
         "ok": True,
     }
     tool_trace.append(tr_mem)
@@ -676,7 +244,8 @@ async def stream_trading_advisor_chat(
             for p in matched_picks[:4]
         ]
         system_prompt = (
-            "你是 PGC-AI 实盘交易作战室的资深 A 股交易参谋（双视角硬核结构化范式：多头进攻赔率 × 冷血风控排雷）。"
+            "你是 A 股投研助手。区分事实、支持理由、反方检查和证据缺口。标明行情日期，未提供的数据不推测。"
+            "你只能核对资料，不得声称已创建、批准、修改任何计划或提醒。是否生成待确认建议由系统核对用户原话。"
             "必须严格遵守当前盘面仓位上限与排雷警示，绝对不可编造股票代码或虚假价格。"
             "全程使用地道纯股民中文（如5日线、分时均价线、筹码密集峰、缩量回踩、弱转强、封单承接），"
             "严禁出现任何英文研发代号、规则编号或技术缩写词。\n"
@@ -686,10 +255,14 @@ async def stream_trading_advisor_chat(
             f"历史复盘前车之鉴（仅供参考，不得突破硬风控上限）：{json.dumps(memories[:3], ensure_ascii=False)}"
         )
         user_ctx_parts = [
-            f"锁定个股数据：{json.dumps(stock_dossier, ensure_ascii=False)}" if stock_dossier else "当前未单独锁定单只个股",
+            f"锁定个股数据：{json.dumps(stock_dossier, ensure_ascii=False)}"
+            if stock_dossier
+            else "当前未单独锁定单只个股",
         ]
         if picks_brief:
             user_ctx_parts.append(f"站内已核验候选股池：{json.dumps(picks_brief, ensure_ascii=False)}")
+        elif picking_note:
+            user_ctx_parts.append(f"筛选结果：{picking_note} 不得补写候选标的或价格。")
         user_ctx_parts.append(f"用户提问：{message}")
 
         history_msgs = _load_session_history_messages(db, session_id=sid, user_id=user_id, limit=6)
@@ -698,12 +271,13 @@ async def stream_trading_advisor_chat(
             *history_msgs,
             {"role": "user", "content": "\n".join(user_ctx_parts)},
         ]
-        tools = get_openai_tool_schemas(market)
+        tools = [schema for schema in get_openai_tool_schemas(market)
+                 if schema["function"]["name"] in advisor_actions.READERS]
         url = f"{base_url.rstrip('/')}/chat/completions"
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
         try:
-            async with httpx.AsyncClient(timeout=38.0, verify=certifi.where()) as client:
+            async with httpx.AsyncClient(timeout=38.0, verify=ssl.create_default_context(cafile=certifi.where())) as client:
                 for _step in range(MAX_REACT_STEPS):
                     step_payload: dict[str, Any] = {
                         "model": model,
@@ -746,7 +320,7 @@ async def stream_trading_advisor_chat(
                     if not step_tcs:
                         final_reply = step_content.strip()
                         if final_reply:
-                            engine_mode = f"大模型交易参谋({model})"
+                            engine_mode = "大模型交易参谋"
                             model_tier_used = tier.upper()
                         break
 
@@ -764,23 +338,24 @@ async def stream_trading_advisor_chat(
                             targs = json.loads(fn.get("arguments") or "{}")
                         except Exception:
                             targs = {}
-                        cn_label = TOOL_DISPLAY_LABELS.get(tname, "核验盘面关联数据")
-                        yield _sse_pack("status", {"phase": "tool", "label": f"正在{cn_label}..."})
-                        yield _sse_pack("tool_call", {"tool": tname, "label": cn_label, "args": targs})
-                        tres, created_prop = execute_tool_call(
-                            db,
-                            tool_name=tname,
-                            arguments=targs if isinstance(targs, dict) else {},
-                            user_id=user_id,
-                            run_id=run_id,
-                            market_gate=market_gate,
-                        )
-                        tr_item = {"tool": tname, "label": f"已完成：{cn_label}", "ok": "error" not in tres}
-                        tool_trace.append(tr_item)
-                        yield _sse_pack("tool_result", tr_item)
-                        if created_prop:
-                            proposals_created.append(created_prop)
-                            yield _sse_pack("proposal", created_prop)
+                        if tname not in advisor_actions.READERS:
+                            tres = {"error": "对话仅能查阅资料，无法代替用户创建或确认操作"}
+                        else:
+                            cn_label = TOOL_DISPLAY_LABELS[tname]
+                            yield _sse_pack("status", {"phase": "tool", "label": f"正在{cn_label}…"})
+                            yield _sse_pack("tool_call", {"tool": tname, "label": cn_label})
+                            tres, _ = execute_tool_call(
+                                db,
+                                tool_name=tname,
+                                arguments=targs if isinstance(targs, dict) else {},
+                                user_id=user_id,
+                                run_id=run_id,
+                                market_gate=market_gate,
+                            )
+                            ok = "error" not in tres and not tres.get("blocked")
+                            tr_item = {"tool": tname, "label": cn_label if ok else f"{cn_label}未完成", "ok": ok}
+                            tool_trace.append(tr_item)
+                            yield _sse_pack("tool_result", tr_item)
                         messages.append(
                             {
                                 "role": "tool",
@@ -793,50 +368,23 @@ async def stream_trading_advisor_chat(
             if not streamed_any_delta:
                 final_reply = ""
 
-    # Deterministic Proposal Synthesis if user explicitly asked for plan/alert on a valid symbol and none created yet
-    target_prop_sym = norm_sym or (str(matched_picks[0]["symbol"]) if matched_picks else "")
-    if target_prop_sym and user_id and not proposals_created:
-        if any(k in message for k in ("计划", "低吸", "加入", "提案", "买点")):
-            prop = create_validated_proposal(
-                db,
-                run_id=run_id,
-                user_id=user_id,
-                proposal_type="BATTLE_PLAN_UPSERT",
-                symbol=target_prop_sym,
-                title=f"明日作战计划提案 · {target_prop_sym.split('.')[0]}",
-                rationale=f"结合「{market_gate['emotion_stage']}」仓位纪律与均线支撑生成，单票上限 {market_gate['single_pos_cap_pct']}%。",
-                payload={"symbol": target_prop_sym, "planned_pct": min(15, int(market_gate["single_pos_cap_pct"]))},
-                market_gate=market_gate,
-            )
-            if not prop.get("blocked"):
-                proposals_created.append(prop)
-                yield _sse_pack("proposal", prop)
-        if any(k in message for k in ("盯盘", "预警", "止损", "提醒")):
-            prop = create_validated_proposal(
-                db,
-                run_id=run_id,
-                user_id=user_id,
-                proposal_type="MONITOR_RULE_CREATE",
-                symbol=target_prop_sym,
-                title=f"纪律止损预警提案 · {target_prop_sym.split('.')[0]}",
-                rationale="跌破关键均线止损防线自动预警。",
-                payload={
-                    "symbol": target_prop_sym,
-                    "rule_type": "STOP_LOSS",
-                    "threshold": (
-                        safe_float((stock_dossier or {}).get("ma10"), 0.0) * 0.96
-                        if safe_float((stock_dossier or {}).get("ma10"), 0.0) > 0
-                        else safe_float(matched_picks[0].get("stop_price") if matched_picks else 0.0, 9.6)
-                    ),
-                },
-                market_gate=market_gate,
-            )
-            if not prop.get("blocked"):
-                proposals_created.append(prop)
-                yield _sse_pack("proposal", prop)
+    # A model tool call cannot provide consent. Reparse the original member request only.
+    proposed, action_note = advisor_actions.prepare(
+        db, user_id, run_id, message, norm_sym, stock_dossier, market_gate,
+    )
+    if proposed:
+        proposals_created.append(proposed)
+        yield _sse_pack("proposal", proposed)
+    if action_note:
+        entry = {"tool": "member_action", "label": action_note, "ok": proposed is not None}
+        tool_trace.append(entry)
+        yield _sse_pack("tool_result", entry)
 
-    # Engine B progressive streaming fallback when LLM is not configured or returned empty without streaming
-    if not final_reply and not streamed_any_delta:
+    # A partial model answer or interim tool commentary cannot be delivered as a rules report.
+    replaced = not final_reply and streamed_any_delta
+    if not final_reply:
+        if replaced:
+            yield _sse_pack("reset", {"label": "模型解读未完成，改用规则核验。"})
         final_reply = _build_engine_b_four_section_reply(
             message=message,
             market_gate=market_gate,
@@ -844,11 +392,17 @@ async def stream_trading_advisor_chat(
             persona_views=persona_views,
             memories=memories,
             matched_picks=matched_picks,
+            picking_note=picking_note,
         )
         chunk_size = 24
         for i in range(0, len(final_reply), chunk_size):
             yield _sse_pack("delta", {"text": final_reply[i : i + chunk_size]})
             await asyncio.sleep(0.01)
+
+    if action_note:
+        note_text = "\n\n**行动核对** " + action_note
+        final_reply += note_text
+        yield _sse_pack("delta", {"text": note_text})
 
     latency_ms = int((time.perf_counter() - t0) * 1000)
     now = datetime.now(UTC).replace(tzinfo=None)
@@ -887,7 +441,7 @@ async def stream_trading_advisor_chat(
             json.dumps(persona_views, ensure_ascii=False),
             "{}",
             latency_ms,
-            now,
+            now - timedelta(milliseconds=latency_ms),
             now,
         ],
     )
@@ -921,5 +475,6 @@ async def stream_trading_advisor_chat(
             "picks": matched_picks,
             "verdict_card": verdict_card,
             "reply": final_reply,
+            "replaced": replaced,
         },
     )

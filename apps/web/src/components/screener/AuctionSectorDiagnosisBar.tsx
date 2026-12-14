@@ -100,13 +100,13 @@ export function AuctionSectorDiagnosisBar({
               </span>
               {avgLive !== null && (
                 <span>
-                  → 实 <b className={avgLive >= 0 ? "text-up" : "text-down"}>{fmtPct(avgLive)}</b>
+                  → 日内 <b className={avgLive >= 0 ? "text-up" : "text-down"}>{fmtPct(avgLive)}</b>
                 </span>
               )}
               {prem !== null && (
                 <b className={prem >= 0 ? "text-up" : "text-down"}>
-                  (溢{prem >= 0 ? "+" : ""}
-                  {prem.toFixed(2)}%)
+                  ({sector?.paired_count} 只同样本相差 {prem >= 0 ? "+" : ""}
+                  {prem.toFixed(2)} 个百分点)
                 </b>
               )}
             </span>
@@ -143,10 +143,10 @@ export function AuctionSectorDiagnosisBar({
         <div className="mt-2 rounded-md border border-optic/35 bg-panel p-2">
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
             <span className="font-semibold text-ink1">
-              {displayName} · 近 10 日竞价强度与开盘相对竞价溢价演变
+              {displayName} · 近 10 次竞价强度与收盘涨幅差
             </span>
             <span className="text-[10px] text-ink2">
-              红线：09:25 板块强度分（0~100） · 柱状：开盘后相对竞价溢价（金涨绿跌）
+              折线为竞价强度，柱形为同一批股票收盘涨幅减去竞价涨幅，单位为百分点
             </span>
           </div>
           {sectorHistoryLoading ? (

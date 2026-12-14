@@ -45,8 +45,8 @@ export function AiUsageCharts({ dailyTrend, byRole, byEngine }: AiUsageChartsPro
 
   const trendCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const roleCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const trendChartRef = useRef<Chart | null>(null);
-  const roleChartRef = useRef<Chart | null>(null);
+  const trendChartRef = useRef<Pick<Chart, "destroy"> | null>(null);
+  const roleChartRef = useRef<Pick<Chart, "destroy"> | null>(null);
 
   useEffect(() => {
     const canvas = trendCanvasRef.current;

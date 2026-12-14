@@ -118,12 +118,12 @@ def sync_intraday_intel(
                 ],
             )
 
-        if not cfg.has_meoz_api_key():
+        if cfg.allow_market_demo_seed():
             snap_cnt = int(
                 db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot WHERE trade_date = ?", [td_iso]) or 0
             )
             if snap_cnt == 0:
-                ensure_intel_baseline_if_empty(db)
+                ensure_intel_baseline_if_empty(db, settings=cfg)
         _last_intraday_sync_ts = time.time()
         return {
             "synced": True,
@@ -273,12 +273,12 @@ def sync_postmarket_intel(
                 ],
             )
 
-        if not cfg.has_meoz_api_key():
+        if cfg.allow_market_demo_seed():
             snap_cnt = int(
                 db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot WHERE trade_date = ?", [td_iso]) or 0
             )
             if snap_cnt == 0:
-                ensure_intel_baseline_if_empty(db)
+                ensure_intel_baseline_if_empty(db, settings=cfg)
         _last_postmarket_date = td_iso
         return {
             "synced": True,
@@ -323,8 +323,8 @@ class IntelBackgroundScheduler:
         try:
             if self._settings.has_meoz_api_key():
                 sync_postmarket_intel(self._db, settings=self._settings, force=False)
-            else:
-                ensure_intel_baseline_if_empty(self._db)
+            elif self._settings.allow_market_demo_seed():
+                ensure_intel_baseline_if_empty(self._db, settings=self._settings)
         except Exception:
             logger.debug("Initial intel warm-up skipped gracefully")
 

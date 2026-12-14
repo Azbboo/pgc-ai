@@ -1,12 +1,14 @@
 "use client";
 
+import { ResearchStatement } from "./ResearchStatement";
+import { RuleRetention } from "./RuleRetention";
 import type { ApiAccountMembershipResponse } from "@pgc-ai/api-contract";
-import { Gauge, Info, Loader2, ShieldAlert, Sparkles } from "lucide-react";
+import { Gauge, Info, Loader2, Sparkles } from "lucide-react";
 
 const QUOTA_LABELS: Record<string, string> = {
   ai_calls_per_hour: "每小时 AI 算力点",
   ai_calls_per_day: "每日 AI 算力点",
-  max_monitor_rules: "实时盯盘规则数量",
+  max_monitor_rules: "A 股盯盘候选数",
   max_watchlist: "个人自选股收藏数",
   research_pool_monthly: "月度选股研选池入池数",
   clips_monthly: "月度研报剪报解析数",
@@ -41,90 +43,65 @@ export function QuotaUsageTab({
     );
   }
 
-  const quotas = membership?.quotas ?? {};
+  if (!membership) {
+    return <div role="status" className="panel-card p-4 text-xs text-ink2">未能获取额度用量，请稍后重新打开。</div>;
+  }
+  const quotas = membership.quotas;
   const usage = membership?.usage ?? {};
   const overrides = membership?.overrides ?? [];
   const isBypass = Boolean(membership?.is_admin_bypass);
 
   const rows: QuotaRowSpec[] = [
     {
-      key: "ai_calls_per_hour",
-      label: "每小时 AI 算力点",
-      unit: "点",
-      used: safeInt(usage.ai_calls_hour_used),
-      limit: safeInt(quotas.ai_calls_per_hour, 15),
-    },
-    {
-      key: "ai_calls_per_day",
-      label: "每日 AI 算力点",
-      unit: "点",
-      used: safeInt(usage.ai_calls_day_used),
-      limit: safeInt(quotas.ai_calls_per_day, 60),
-    },
-    {
       key: "max_monitor_rules",
       label: "实时盯盘预警规则",
       unit: "条",
       used: safeInt(usage.monitor_rules_used),
-      limit: safeInt(quotas.max_monitor_rules, 5),
+      limit: safeInt(quotas.max_monitor_rules),
     },
     {
       key: "max_watchlist",
-      label: "个人自选股数量",
+      label: "个人自选 · 不含初始示例",
       unit: "只",
       used: safeInt(usage.watchlist_used),
-      limit: safeInt(quotas.max_watchlist, 30),
+      limit: safeInt(quotas.max_watchlist),
     },
     {
       key: "research_pool_monthly",
       label: "本月选股研选池入池",
       unit: "次",
       used: safeInt(usage.research_pool_month_used),
-      limit: safeInt(quotas.research_pool_monthly, 20),
+      limit: safeInt(quotas.research_pool_monthly),
     },
     {
       key: "clips_monthly",
       label: "本月研报剪报解析",
       unit: "次",
       used: safeInt(usage.clips_month_used),
-      limit: safeInt(quotas.clips_monthly, 30),
+      limit: safeInt(quotas.clips_monthly),
     },
   ];
-
-  const rulesExceeded =
-    !isBypass &&
-    safeInt(usage.monitor_rules_used) > Math.max(1, safeInt(quotas.max_monitor_rules, 5));
 
   return (
     <div className="space-y-4">
       {isBypass && (
         <div className="flex items-center gap-2 rounded-lg border border-optic/40 bg-optic/10 px-4 py-2.5 text-xs text-optic">
           <Sparkles className="h-4 w-4 shrink-0" />
-          <span>当前为管理员账号，享有全功能与全额度无限制放行。</span>
+          <span>管理员不受套餐额度限制。</span>
         </div>
       )}
 
-      {rulesExceeded && (
-        <div className="flex items-start gap-2 rounded-lg border border-gold/50 bg-gold/10 px-4 py-3 text-xs text-gold">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-          <div>
-            <div className="font-bold">部分盯盘规则已进入「超额暂停」状态</div>
-            <div className="mt-0.5 text-ink2">
-              您当前已配置 <b className="font-mono-num text-ink1">{safeInt(usage.monitor_rules_used)}</b> 条盯盘规则，超出当前套餐上限（
-              <b className="font-mono-num text-ink1">{safeInt(quotas.max_monitor_rules, 5)}</b> 条）。系统已保留全部规则，最早创建的规则仍正常监控，超出部分标记为「超额暂停」，续费或精简后立即恢复。
-            </div>
-          </div>
-        </div>
-      )}
+      <ResearchStatement />
+      <RuleRetention />
 
       <section className="panel-card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Gauge className="h-4 w-4 text-optic" />
-            <h3 className="text-sm font-bold text-ink1">各项功能额度与实时用量</h3>
+            <h3 className="text-sm font-bold text-ink1">个人工具用量</h3>
           </div>
           <span className="text-[11px] text-ink2">
-            诊股/复盘 1点 · 剪报识图/图谱 2点 · 参谋对话 3点 · 深度调研 5点（未调用大模型或失败自动退还）
+            盯盘名额按市场分别计算。
           </span>
         </div>
 
@@ -132,7 +109,7 @@ export function QuotaUsageTab({
           {rows.map((row) => {
             const denom = Math.max(1, row.limit);
             const pct = isBypass ? 0 : Math.min(100, Math.round((row.used / denom) * 100));
-            const over = !isBypass && row.limit > 0 && row.used >= row.limit;
+            const over = !isBypass && row.used >= row.limit;
             const near = !isBypass && !over && pct >= 80;
             const barColor = over ? "bg-up" : near ? "bg-gold" : "bg-optic";
 
@@ -148,7 +125,7 @@ export function QuotaUsageTab({
                 <div className="h-2 w-full overflow-hidden rounded-full bg-panel">
                   <div
                     className={`h-full rounded-full transition-all ${barColor}`}
-                    style={{ width: `${isBypass ? 12 : pct}%` }}
+                    style={{ width: `${pct}%` }}
                   />
                 </div>
                 <div className="font-mono-num flex items-center justify-between text-[11px] text-ink2">
@@ -195,12 +172,9 @@ export function QuotaUsageTab({
         <div className="flex items-start gap-2.5 text-xs text-ink2">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-optic" />
           <div className="space-y-1 leading-relaxed">
-            <div className="font-semibold text-ink1">会员到期与软限流保护说明</div>
-            <p>
-              当会员到期回落至基础版时，平台绝不会删除您历史保存的自选股分组、复盘账本与盯盘规则。超出当前上限的新增写入将被拦截；存量盯盘规则按创建时间保留前{" "}
-              <b className="font-mono-num text-ink1">{safeInt(quotas.max_monitor_rules, 5)}</b>{" "}
-              条继续监控，其余超出规则自动进入「超额暂停」状态，续费升级或删减规则后立即恢复推送。
-            </p>
+            <div className="font-semibold text-ink1">额度用完后还能做什么</div>
+            <p>研究额度用完时，依赖平台模型的分析会暂停。看盘、记账、价格提醒、个人笔记、已保存的报告与数据导出仍可使用。</p>
+            <p>会员到期后自选、账本和提醒记录全部保留。可在上方调整盯盘顺序，预览接续套餐的运行清单。</p>
           </div>
         </div>
       </section>

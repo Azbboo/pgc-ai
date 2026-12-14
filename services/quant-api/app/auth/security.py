@@ -28,6 +28,7 @@ from app.auth.session_tokens import (
     decode_access_token_claims,
     hash_password,
     issue_refresh_token,
+    resolve_user_plan,
     resolve_user_plan_code,
     revoke_refresh_token,
     rotate_refresh_token,
@@ -35,6 +36,7 @@ from app.auth.session_tokens import (
     verify_password,
 )
 from app.config import Settings, get_settings
+from app.domains.admin.settings_store import guest_workspace_enabled
 from app.domains.audit.presence import record_user_activity
 from app.infra.redis_client import RedisRuntime, get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient, get_db
@@ -91,22 +93,6 @@ def revoke_session_id_in_redis(
     runtime.revoke_session_id(session_id, ttl_seconds=max(60, cfg.jwt_expire_minutes * 60))
 
 
-def _resolve_plan_exp_iso(db: DuckDBClient, user_id: str) -> str | None:
-    try:
-        row = db.fetchone_dict(
-            "SELECT status, expires_at FROM user_memberships WHERE user_id = ?",
-            [user_id],
-        )
-        if not row or str(row.get("status") or "ACTIVE").upper() != "ACTIVE":
-            return None
-        exp = row.get("expires_at")
-        if exp is None:
-            return None
-        return exp.isoformat() if isinstance(exp, datetime) else str(exp)
-    except Exception:
-        return None
-
-
 def _load_live_auth_record(db: DuckDBClient, user_id: str) -> dict[str, Any] | None:
     row = db.fetchone_dict(
         """
@@ -120,6 +106,7 @@ def _load_live_auth_record(db: DuckDBClient, user_id: str) -> dict[str, Any] | N
     if not row:
         return None
     uid = str(row["user_id"])
+    plan_code, plan_expires_at = resolve_user_plan(db, uid)
     return {
         "user_id": uid,
         "username": str(row["username"]),
@@ -130,8 +117,8 @@ def _load_live_auth_record(db: DuckDBClient, user_id: str) -> dict[str, Any] | N
         "must_change_password": bool(row.get("must_change_password") or False),
         "email": row.get("email"),
         "phone": row.get("phone"),
-        "plan_code": resolve_user_plan_code(db, uid),
-        "plan_expires_at": _resolve_plan_exp_iso(db, uid),
+        "plan_code": plan_code,
+        "plan_expires_at": plan_expires_at,
     }
 
 
@@ -147,6 +134,8 @@ def verify_token_session(
     if claims is None:
         return None
     token_user, token_ver, sid = claims
+    if token_user.user_id == "user-demo-trader" and not guest_workspace_enabled(db):
+        return None
     runtime = rt or get_redis_runtime(cfg)
 
     if sid and runtime.is_session_revoked(sid):
@@ -176,7 +165,8 @@ def verify_token_session(
             if exp_dt.tzinfo is not None:
                 exp_dt = exp_dt.astimezone(UTC).replace(tzinfo=None)
             if exp_dt <= datetime.now(UTC).replace(tzinfo=None):
-                plan_code = "free"
+                runtime.invalidate_auth_cache(token_user.user_id)
+                plan_code = resolve_user_plan_code(db, token_user.user_id)
         except Exception:
             pass
 
@@ -234,6 +224,8 @@ def get_optional_user(
 
 
 def get_current_user(user: AuthUser | None = Depends(get_optional_user)) -> AuthUser:
+    if user is not None and (not user.user_id.strip() or user.user_id == "user-demo-trader"):
+        raise HTTPException(status_code=403, detail="请先登录个人账户")
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -2,11 +2,14 @@ import type { MarketMode, WorkstationView } from "@/types/core";
 
 export const VIEW_TO_PATH: Record<WorkstationView, string> = {
   watch: "/",
+  trade: "/trade",
+  research: "/research",
   agent: "/agent",
   screener: "/screener",
   theme: "/theme",
   echelon: "/echelon",
   review: "/review",
+  replay: "/replay",
   atlas: "/atlas",
   us_options: "/us/options",
   us_flow: "/us/flow",
@@ -17,12 +20,15 @@ export const VIEW_TO_PATH: Record<WorkstationView, string> = {
 
 export const PATH_TO_VIEW: Record<string, WorkstationView> = {
   "/": "watch",
+  "/trade": "trade",
+  "/research": "research",
   "/agent": "agent",
   "/intel": "agent",
   "/screener": "screener",
   "/theme": "theme",
   "/echelon": "echelon",
   "/review": "review",
+  "/replay": "replay",
   "/atlas": "atlas",
   "/us": "us_options",
   "/us/options": "us_options",
@@ -34,11 +40,14 @@ export const PATH_TO_VIEW: Record<string, WorkstationView> = {
 
 export const VIEW_LABELS: Record<WorkstationView, string> = {
   watch: "实盘看盘",
-  agent: "情报作战室",
-  screener: "选股入池",
-  theme: "题材异动",
+  trade: "我的交易",
+  research: "个股研究",
+  agent: "投研中心",
+  screener: "智能选股",
+  theme: "市场主线",
   echelon: "连板梯队",
   review: "盘后复盘",
+  replay: "强弱回放",
   atlas: "产业全景",
   us_options: "美股期权",
   us_flow: "异动雷达",
@@ -83,4 +92,13 @@ export function isAdminPath(pathname: string | null | undefined): boolean {
 export function isAboutPath(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
   return pathname === "/about" || pathname.startsWith("/about/");
+}
+
+export function validTicker(value:unknown, market: MarketMode): value is string {
+  return typeof value === "string" && (market==="CN_A"
+    ? /^\d{6}\.(?:SH|SZ|BJ)$/.test(value) : /^[A-Z]{1,6}(?:[.\-][A-Z])?$/.test(value));
+}
+
+export function instrumentKey(view?: WorkstationView) {
+  return view && isUsView(view) && view !== "us_review" ? "us" : "symbol";
 }

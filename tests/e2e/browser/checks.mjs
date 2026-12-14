@@ -151,7 +151,9 @@ export async function checkForbiddenTerms(session, scope = "us", contextLabel = 
         idx = text.search(re);
         matched = idx !== -1;
       } else {
-        idx = text.indexOf(term);
+        // Do not flag exact financial sector names as developer copy.
+        const content = term === "工程" ? text.replace(/建筑工程|工程机械|工程建设|工程咨询|工程服务/g, "    ") : text;
+        idx = content.indexOf(term);
         matched = idx !== -1;
       }
       if (matched) {

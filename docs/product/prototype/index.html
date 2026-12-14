@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PGC 看盘 · 独立交互原型</title>
+<link rel="stylesheet" href="desk.css">
+<header><strong>PGC 看盘</strong><span>历史回放</span><time>2026-12-04</time><small>离线原型 · 不写入账户</small><button id="light">切换明暗</button></header>
+<main>
+<nav aria-label="工作区"></nav>
+<div class="watch"><h3>观察列表 <button id="sort">涨跌排序 ⇅</button></h3><input type="search" id="filter" placeholder="搜索样本名称或代码" aria-label="搜索样本"><div id="symbols"></div></div>
+<section>
+<div id="tabs"></div>
+<div id="title"></div>
+<div id="content"></div>
+</section>
+<aside>
+<h3>✦ 研究笔记</h3><div id="context"></div>
+<div class="line"><b>待核验</b><p>区间上涨有多连续？缩短观察区间，检查相对强弱能否延续。</p><button id="review-thesis">向副驾驶追问 ↗</button></div>
+<div class="line"><label for="memo">我的判断</label><textarea id="memo" placeholder="在这里记录证据与反例"></textarea>
+<button class="action" id="plan"></button><p id="notice" role="status"></p></div>
+</aside>
+</main>
+<script src="../../../apps/web/node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+<script src="analysis.js"></script>
+<script src="desk.js"></script>
+</html>

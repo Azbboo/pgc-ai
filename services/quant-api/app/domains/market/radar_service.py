@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
+from app.domains.market import completed
 from app.domains.market.auction_strength import compute_auction_strength
 from app.domains.market.directory_service import (
     fmt_hhmm,
@@ -14,8 +15,11 @@ from app.domains.market.directory_service import (
     get_latest_real_trade_date,
     normalize_symbol,
 )
+from app.domains.market.pulse_fields import INDEX_KEYS, local_pulses, observed
+from app.domains.market.sessions import now_cn, opening_limit, session_day
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
+from app.utils.auction_observations import has_match, session_symbol, value_of
 from app.utils.math_safe import safe_float, safe_pct_change
 
 _AUCTION_MAP_TTL_SECONDS = 60.0
@@ -24,19 +28,23 @@ _AUCTION_WINDOW_TTL_SECONDS = 15.0
 
 def _current_auction_cache_ttl() -> float:
     """Use 15s TTL during CN A-share 09:15~09:27 call-auction window, 60s otherwise."""
-    cn_now = datetime.fromtimestamp(datetime.now(UTC).timestamp() + 8 * 3600, tz=UTC)
-    if cn_now.weekday() < 5:
+    cn_now = now_cn()
+    if session_day(cn_now.date()):
         hhmm = cn_now.hour * 60 + cn_now.minute
         if 9 * 60 + 15 <= hhmm <= 9 * 60 + 27:
             return _AUCTION_WINDOW_TTL_SECONDS
     return _AUCTION_MAP_TTL_SECONDS
 
 
-def get_real_index_history(db: DuckDBClient, days: int = 60, settings: Settings | None = None) -> list[dict[str, Any]]:
+def get_real_index_history(
+    db: DuckDBClient, days: int = 60, settings: Settings | None = None
+) -> list[dict[str, Any]]:
     """Fetch 20/60/120+ days of REAL index history (上证 / 创业板 / 科创50) from MeoZ `indexdaily`."""
     cfg = settings or get_settings()
     if cfg.has_meoz_api_key():
         anchor_td = get_latest_real_trade_date(cfg)
+        if not anchor_td:
+            return [_index_payload(p) for p in local_pulses(db, days)]
         start_str = (date.fromisoformat(anchor_td) - timedelta(days=int(days * 1.65))).strftime("%Y%m%d")
         adapter = get_meoz_adapter(cfg)
         try:
@@ -49,51 +57,114 @@ def get_real_index_history(db: DuckDBClient, days: int = 60, settings: Settings 
             by_date: dict[str, dict[str, Any]] = {}
             for r in rows:
                 iso = fmt_iso_date(str(r.get("tradedate") or ""))
-                if len(iso) != 10:
+                if not _in_session(iso, anchor_td):
                     continue
                 entry = by_date.setdefault(
                     iso,
-                    {"iso": iso, "d": iso[5:], "shClose": 0.0, "shPct": 0.0, "cyPct": 0.0, "kcPct": 0.0, "amtYi": 0.0},
+                    {
+                        "iso": iso,
+                        "d": iso[5:],
+                        "shClose": None,
+                        "shPct": None,
+                        "cyPct": None,
+                        "kcPct": None,
+                        "amtYi": None,
+                    },
                 )
                 sym = str(r.get("code") or r.get("symbol") or "")
                 c = safe_float(r.get("close"), 0.0)
-                pre = safe_float(r.get("pre_close"), c)
-                pct = safe_float(r.get("pct_chg"), safe_pct_change(c, pre))
+                pre = safe_float(r.get("pre_close"), 0.0)
+                pct = observed(r.get("pct_chg"), safe_pct_change(c, pre) if c > 0 and pre > 0 else None)
                 amt = safe_float(r.get("amount"), 0.0)
                 if "000001" in sym:
-                    entry["shClose"] = round(c, 2)
-                    entry["shPct"] = round(pct, 2)
+                    entry["shClose"] = round(c, 2) if c > 0 else None
+                    entry["shPct"] = round(pct, 2) if pct is not None else None
                     # Live day returns 元 (~9e11), historical days return 千元 (~6e8)
                     if amt >= 1e10:
                         entry["amtYi"] = round(amt / 1e8, 1)
                     elif amt >= 1e6:
                         entry["amtYi"] = round(amt / 1e5, 1)
-                    else:
+                    elif amt > 0:
                         entry["amtYi"] = round(amt, 1)
                 elif "399006" in sym:
-                    entry["cyPct"] = round(pct, 2)
+                    entry["cyPct"] = round(pct, 2) if pct is not None else None
                 elif "000688" in sym:
-                    entry["kcPct"] = round(pct, 2)
+                    entry["kcPct"] = round(pct, 2) if pct is not None else None
             ordered = [by_date[k] for k in sorted(by_date.keys())][-days:]
             if ordered:
-                return ordered
+                return [_index_payload(item) for item in ordered]
         except MeoZError:
             pass
         finally:
             adapter.close()
 
-    # Fallback to DuckDB market_pulse_daily
-    rows = db.fetchall_dicts(
-        "SELECT trade_date AS iso, mmdd_label AS d, sh_close AS shClose, sh_pct AS shPct, cy_pct AS cyPct, kc50_pct AS kcPct, turnover_yi AS amtYi FROM market_pulse_daily ORDER BY trade_date ASC"
+    return [_index_payload(item) for item in local_pulses(db, days)]
+
+
+def _index_payload(item: dict[str, Any]) -> dict[str, Any]:
+    keys = (*INDEX_KEYS, "amtYi")
+    return {
+        "iso": item["iso"],
+        "d": item["d"],
+        **{key: item.get(key) or 0.0 for key in keys},
+        "missingFields": [key for key in keys if item.get(key) is None],
+    }
+
+
+def _in_session(raw: str, upper: str) -> bool:
+    try:
+        return raw <= upper and session_day(date.fromisoformat(raw))
+    except ValueError:
+        return False
+
+
+def _auction_mark(row: dict[str, Any], symbol: str, day: str) -> dict[str, Any] | None:
+    if not has_match(row):
+        return None
+    primary = row.get("auc_to_pre_auc_vol_ratio")
+    ratio = value_of(row.get("auc_vol_ratio") if primary is None or primary == 0 else primary)
+    if ratio is None or ratio <= 0 or round(ratio, 2) <= 0:
+        return None
+    price = round(float(row["m_price"]), 2)
+    amount = round(float(row["auc_amt"]) / 1e8, 3)
+    if price <= 0 or amount <= 0:
+        return None
+    pct = round(float(row["auc_pct_chg"]), 2)
+    prev = value_of(row.get("auc_to_pre_vol_pct"))
+    order = value_of(row.get("open_bid_pct"))
+    score = compute_auction_strength(
+        auc_pct=pct,
+        auc_amt_yi=amount,
+        auc_vol_ratio=ratio,
+        auc_to_pre_vol_pct=prev,
+        open_bid_pct=order,
     )
-    return [{**r, "iso": str(r["iso"])} for r in rows[-days:]]
+    return {
+        "symbol": symbol,
+        "name": row.get("name") or symbol,
+        "tradeDate": day,
+        "matchPrice": price,
+        "aucPct": pct,
+        "aucAmtYi": amount,
+        "aucVolRatio": round(ratio, 2),
+        "aucPrevVolPct": prev,
+        "aucStrength": score.score,
+        "aucTone": score.tone,
+        "signal": score.signal,
+    }
 
 
 def _fetch_remote_auction_map(cfg: Settings) -> dict[str, dict[str, Any]]:
     """Fetch & Redis-cache full-market 09:25 real call-auction map from MeoZ `daily_auc`."""
     if not cfg.has_meoz_api_key():
         return {}
-    td_compact = get_latest_real_trade_date(cfg).replace("-", "")
+    now = now_cn()
+    anchor = get_latest_real_trade_date(cfg)
+    if not _in_session(anchor, opening_limit(now).isoformat()) or (
+        session_day(now.date()) and anchor != now.date().isoformat()
+    ):
+        return {}
+    td_compact = anchor.replace("-", "")
     ttl = _current_auction_cache_ttl()
 
     def _loader() -> dict[str, dict[str, Any]]:
@@ -102,7 +173,7 @@ def _fetch_remote_auction_map(cfg: Settings) -> dict[str, dict[str, Any]]:
             rows = adapter.query(
                 "daily_auc",
                 fields=(
-                    "tradedate,symbol,name,m_price,auc_pct_chg,auc_amt,"
+                    "tradedate,symbol,name,m_price,auc_pct_chg,auc_amt,auc_vol,"
                     "auc_vol_ratio,auc_to_pre_auc_vol_ratio,auc_to_pre_vol_pct,open_bid_pct"
                 ),
                 params={"tradedate": td_compact},
@@ -118,47 +189,13 @@ def _fetch_remote_auction_map(cfg: Settings) -> dict[str, dict[str, Any]]:
 
         auc_map: dict[str, dict[str, Any]] = {}
         for r in rows:
-            m_price = safe_float(r.get("m_price"), 0.0)
-            if m_price <= 0:
-                continue
-            sym = normalize_symbol(str(r.get("symbol") or "")).upper()
-            if not sym:
-                continue
-            name = str(r.get("name") or sym)
-            auc_pct = round(safe_float(r.get("auc_pct_chg"), 0.0), 2)
-            auc_amt_yi = round(safe_float(r.get("auc_amt"), 0.0) / 1e8, 3)
-            raw_vr = r.get("auc_to_pre_auc_vol_ratio")
-            if raw_vr is None:
-                raw_vr = r.get("auc_vol_ratio")
-            auc_vol_ratio = round(safe_float(raw_vr, 1.0), 2)
-            raw_pv = r.get("auc_to_pre_vol_pct")
-            auc_prev_vol_pct = round(safe_float(raw_pv, 0.0), 2) if raw_pv is not None else None
-            raw_ob = r.get("open_bid_pct")
-            open_bid_pct = round(safe_float(raw_ob, 0.0), 2) if raw_ob is not None else None
-
-            res = compute_auction_strength(
-                auc_pct=auc_pct,
-                auc_amt_yi=auc_amt_yi,
-                auc_vol_ratio=auc_vol_ratio,
-                auc_to_pre_vol_pct=auc_prev_vol_pct,
-                open_bid_pct=open_bid_pct,
-            )
-            auc_map[sym] = {
-                "symbol": sym,
-                "name": name,
-                "matchPrice": round(m_price, 2),
-                "aucPct": auc_pct,
-                "aucAmtYi": round(auc_amt_yi, 2),
-                "aucVolRatio": auc_vol_ratio,
-                "aucPrevVolPct": auc_prev_vol_pct,
-                "aucStrength": res.score,
-                "aucTone": res.tone,
-                "signal": res.signal,
-            }
+            sym = session_symbol(r, anchor)
+            if sym and (mark := _auction_mark(r, sym, anchor)):
+                auc_map[sym] = mark
         return auc_map
 
     res = get_redis_runtime(cfg).single_flight(
-        f"pgc:market:auction_map:{td_compact}",
+        f"pgc:market:auction_map:v3:{td_compact}",
         _loader,
         ttl_seconds=ttl,
         cache_predicate=bool,
@@ -171,12 +208,11 @@ def get_market_auction_map(
     symbols: list[str] | None = None,
     settings: Settings | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Return full-market (or subset) call-auction metrics + unified 0~100 strength score.
-
-    Uses live MeoZ `daily_auc` (60s TTL cache) when configured; falls back cleanly to local
-    `screener_daily_snapshot` / `daily_quotes` opening gap when offline or in unit tests.
-    """
+    """Use observed auction records only. Never infer the auction from a full day bar."""
     cfg = settings or get_settings()
+    now = now_cn()
+    if session_day(now.date()) and opening_limit(now) < now.date():
+        return {}
     remote_map = _fetch_remote_auction_map(cfg)
     if remote_map:
         if symbols is None:
@@ -184,89 +220,51 @@ def get_market_auction_map(
         want = {normalize_symbol(s).upper() for s in symbols if s}
         return {k: v for k, v in remote_map.items() if k in want}
 
-    # Offline / test fallback using real opening gap (open vs prev_close) from DuckDB
-    sym_filter_set = {normalize_symbol(s).upper() for s in symbols if s} if symbols is not None else None
+    if symbols is not None and not symbols:
+        return {}
+    latest = completed.latest(db, now)
+    day = completed.latest_from(db, "daily_auction", until_day=opening_limit(now))
+    if (
+        not day
+        or (latest and str(day) < str(latest))
+        or (session_day(now.date()) and str(day) != now.date().isoformat())
+    ):
+        return {}
+    trade_date = str(day)[:10]
+    return auction_map_for_day(db, trade_date, symbols)
 
-    snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
-    rows: list[dict[str, Any]] = []
-    if snap_td is not None:
-        if sym_filter_set:
-            placeholders = ",".join(["?"] * len(sym_filter_set))
-            rows = db.fetchall_dicts(
-                f"""
-                SELECT symbol, name, open, prev_close, amount_yi AS turnover_yi, 1.0 AS vol_mult_5d
-                FROM screener_daily_snapshot
-                WHERE trade_date = ? AND UPPER(symbol) IN ({placeholders})
-                """,
-                [str(snap_td), *sorted(sym_filter_set)],
-            )
-        else:
-            rows = db.fetchall_dicts(
-                """
-                SELECT symbol, name, open, prev_close, amount_yi AS turnover_yi, 1.0 AS vol_mult_5d
-                FROM screener_daily_snapshot
-                WHERE trade_date = ?
-                ORDER BY amount_yi DESC
-                LIMIT 80
-                """,
-                [str(snap_td)],
-            )
-    else:
-        latest_td = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
-        if latest_td is None:
+
+def auction_map_for_day(
+    db: DuckDBClient, trade_date: str, symbols: list[str] | None = None
+) -> dict[str, dict[str, Any]]:
+    day = date.fromisoformat(trade_date)
+    if day > opening_limit(now_cn()) or not session_day(day):
+        return {}
+    params = [trade_date]
+    where = ""
+    if symbols is not None:
+        normalized = sorted({normalize_symbol(s).upper() for s in symbols if s})
+        if not normalized:
             return {}
-        if sym_filter_set:
-            placeholders = ",".join(["?"] * len(sym_filter_set))
-            rows = db.fetchall_dicts(
-                f"""
-                SELECT symbol, name, open, prev_close, turnover_yi, vol_mult_5d
-                FROM daily_quotes
-                WHERE trade_date = ? AND UPPER(symbol) IN ({placeholders})
-                """,
-                [str(latest_td), *sorted(sym_filter_set)],
-            )
-        else:
-            rows = db.fetchall_dicts(
-                """
-                SELECT symbol, name, open, prev_close, turnover_yi, vol_mult_5d
-                FROM daily_quotes
-                WHERE trade_date = ?
-                ORDER BY turnover_yi DESC
-                LIMIT 40
-                """,
-                [str(latest_td)],
-            )
-
-    out: dict[str, dict[str, Any]] = {}
+        where = " AND symbol IN (" + ",".join("?" for _ in normalized) + ")"
+        params.extend(normalized)
+    rows = db.fetchall_dicts(
+        """
+        SELECT symbol, name, m_price, auc_pct_chg, auc_amt,
+               auc_vol, auc_to_pre_auc_vol_ratio, auc_vol_ratio,
+               auc_to_pre_vol_pct, open_bid_pct
+        FROM daily_auction
+        WHERE trade_date = ? AND m_price > 0 AND auc_amt > 0 AND auc_vol>0 AND auc_pct_chg IS NOT NULL
+        """
+        + where,
+        params,
+    )
+    result: dict[str, dict[str, Any]] = {}
     for r in rows:
-        open_px = safe_float(r.get("open"), 0.0)
-        pre_px = safe_float(r.get("prev_close"), 0.0)
-        if open_px <= 0:
-            continue
-        sym = normalize_symbol(str(r.get("symbol") or "")).upper()
-        if not sym:
-            continue
-        auc_pct = round(safe_pct_change(open_px, pre_px, 0.0), 2) if pre_px > 0 else 0.0
-        auc_amt_yi = round(max(0.0, safe_float(r.get("turnover_yi"), 0.0)) * 0.06, 2)
-        auc_vol_ratio = round(max(0.1, safe_float(r.get("vol_mult_5d"), 1.0)), 2)
-        res = compute_auction_strength(
-            auc_pct=auc_pct,
-            auc_amt_yi=auc_amt_yi,
-            auc_vol_ratio=auc_vol_ratio,
-        )
-        out[sym] = {
-            "symbol": sym,
-            "name": str(r.get("name") or sym),
-            "matchPrice": round(open_px, 2),
-            "aucPct": auc_pct,
-            "aucAmtYi": auc_amt_yi,
-            "aucVolRatio": auc_vol_ratio,
-            "aucPrevVolPct": None,
-            "aucStrength": res.score,
-            "aucTone": res.tone,
-            "signal": res.signal,
-        }
-    return out
+        sym = str(r["symbol"])
+        if mark := _auction_mark(r, sym, trade_date):
+            result[sym] = mark
+    return result
 
 
 def get_auction_scan(db: DuckDBClient, settings: Settings | None = None) -> list[dict[str, Any]]:
@@ -297,7 +295,10 @@ def get_limit_radar(db: DuckDBClient, settings: Settings | None = None) -> list[
     """Real Limit-Up / Break / Re-seal Radar from MeoZ `limit_pool` (426+ real stocks)."""
     cfg = settings or get_settings()
     if cfg.has_meoz_api_key():
-        td_compact = get_latest_real_trade_date(cfg).replace("-", "")
+        anchor = get_latest_real_trade_date(cfg)
+        if not anchor:
+            return []
+        td_compact = anchor.replace("-", "")
         adapter = get_meoz_adapter(cfg)
         try:
             raw_rows = adapter.query(
@@ -306,7 +307,7 @@ def get_limit_radar(db: DuckDBClient, settings: Settings | None = None) -> list[
                 params={"tradedate": td_compact, "type": ["u", "d", "ub"]},
                 task_id="real-limit-radar",
             )
-            rows = normalize_limit_pool_rows(raw_rows)
+            rows = normalize_limit_pool_rows([r for r in raw_rows if session_symbol(r, anchor)])
             if rows:
                 non_st = [r for r in rows if "ST" not in str(r.get("name", "")).upper()]
                 ranked = sorted(
@@ -321,19 +322,26 @@ def get_limit_radar(db: DuckDBClient, settings: Settings | None = None) -> list[
                     {
                         "symbol": normalize_symbol(str(r.get("symbol", ""))),
                         "name": str(r.get("name") or r.get("symbol")),
-                        "boards": int(safe_float(r.get("limit_times"), 1)),
+                        "tradeDate": fmt_iso_date(td_compact),
+                        "boards": int(safe_float(r.get("limit_times")))
+                        if r.get("type") == "u" and not r.get("is_break")
+                        else 0,
                         "sealTime": fmt_hhmm(str(r.get("first_time") or "")) or "—",
                         "sealAmtYi": round(safe_float(r.get("fd_amount"), 0.0) / 1e8, 2),
                         "openTimes": int(safe_float(r.get("open_times"), 0)),
-                        "price": round(safe_float(r.get("close"), 0.0), 2),
-                        "pctChg": round(safe_float(r.get("pct_chg"), 0.0), 2),
+                        "price": round(safe_float(r.get("close")), 2)
+                        if observed(r.get("close"), positive=True) is not None
+                        else None,
+                        "pctChg": round(safe_float(r.get("pct_chg")), 2)
+                        if observed(r.get("pct_chg")) is not None
+                        else None,
                         "tag": (
                             "炸板警示"
                             if r.get("is_break")
                             else (
                                 "跌停"
                                 if str(r.get("type", "")).lower() == "d"
-                                else ("换手回封" if int(safe_float(r.get("open_times"), 0)) > 0 else "早盘封死")
+                                else ("换手回封" if int(safe_float(r.get("open_times"), 0)) > 0 else "封板")
                             )
                         ),
                     }
@@ -344,17 +352,24 @@ def get_limit_radar(db: DuckDBClient, settings: Settings | None = None) -> list[
         finally:
             adapter.close()
 
-    # Offline / pytest fallback using DuckDB tables when no MEOZ_API_KEY
-    latest_td = db.fetch_scalar("SELECT MAX(trade_date) FROM echelon_ladder_daily")
+    # A board snapshot supplies status and seal metrics only. Prefer the same
+    # trading day's daily quotes for price and change, matching the main chart.
+    latest_td = completed.latest_from(db, "limit_pool_history")
     if not latest_td:
         return []
     rows = db.fetchall_dicts(
         """
-        SELECT symbol, name, board_count, seal_time, seal_amount_yi, pct_chg, promotion_status
-        FROM echelon_ladder_daily
-        WHERE trade_date = ?
-        ORDER BY board_count DESC, pct_chg DESC
-        LIMIT 15
+        SELECT lp.symbol, lp.name, lp.limit_times, lp.first_time, lp.fd_amount_yi,
+               lp.open_times, lp.is_break,
+               CASE WHEN s.close > 0 THEN s.close ELSE lp.close END AS price,
+               CASE WHEN s.close > 0 AND s.prev_close > 0
+                    THEN (s.close / s.prev_close - 1) * 100
+                    ELSE COALESCE(s.pct_chg, lp.pct_chg) END AS pct_chg
+        FROM limit_pool_history lp
+        LEFT JOIN screener_daily_snapshot s ON lp.trade_date = s.trade_date AND lp.symbol = s.symbol
+        WHERE lp.trade_date = ? AND lp.limit_type IN ('u','ub') AND UPPER(lp.name) NOT LIKE '%ST%'
+        ORDER BY lp.is_break, lp.limit_times DESC, lp.fd_amount_yi DESC, lp.symbol
+        LIMIT 36
         """,
         [str(latest_td)],
     )
@@ -362,13 +377,14 @@ def get_limit_radar(db: DuckDBClient, settings: Settings | None = None) -> list[
         {
             "symbol": str(r["symbol"]),
             "name": str(r["name"]),
-            "boards": int(r.get("board_count") or 0),
-            "sealTime": fmt_hhmm(str(r.get("seal_time") or "")) or "—",
-            "sealAmtYi": round(safe_float(r.get("seal_amount_yi"), 0.0), 2),
-            "openTimes": 1 if r.get("promotion_status") == "BROKEN" else 0,
-            "price": 0.0,
-            "pctChg": round(safe_float(r.get("pct_chg"), 0.0), 2),
-            "tag": "炸板警示" if r.get("promotion_status") in ("BROKEN", "ELIMINATED") else "早盘封死",
+            "tradeDate": str(latest_td),
+            "boards": int(r["limit_times"] or 0) if not r["is_break"] else 0,
+            "sealTime": fmt_hhmm(str(r["first_time"] or "")) or "—",
+            "sealAmtYi": round(safe_float(r["fd_amount_yi"]), 2),
+            "openTimes": int(r["open_times"] or 0),
+            "price": round(safe_float(r["price"]), 2) if safe_float(r["price"]) > 0 else None,
+            "pctChg": round(safe_float(r["pct_chg"]), 2) if observed(r["pct_chg"]) is not None else None,
+            "tag": "炸板警示" if r["is_break"] else ("换手回封" if r["open_times"] else "封板"),
         }
         for r in rows
     ]

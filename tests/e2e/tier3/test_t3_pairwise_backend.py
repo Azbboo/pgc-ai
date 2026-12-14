@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+
 from helpers.auth_helpers import login_admin, register_trader
 from helpers.contract_helpers import (
     assert_no_nan_inf,
@@ -115,8 +116,9 @@ def _open_pubsub_ws_scope(e2e_api_client: Any) -> Any:
         if live_api:
             from app.infra.redis_client import get_redis_runtime
             from app.main import create_app
-            from conftest import _clear_app_caches
             from fastapi.testclient import TestClient
+
+            from conftest import _clear_app_caches
 
             _clear_app_caches()
             app = create_app()
@@ -891,11 +893,14 @@ def test_t3_12_lab_simulate_api_matches_pricing_bsm_iv_crush(e2e_api_client: Any
     """T3-12: POST /api/v1/us/lab/simulate matches simulate_strategy_payoff under -30% IV crush & T+N."""
     from app.engines.us_options.pricing_bsm import simulate_strategy_payoff
 
+    # Both pricing paths must use the same remaining term. The server derives
+    # it from the OCC expiration in New York, regardless of a stale dte field.
+    expiry = datetime.now(ZoneInfo("America/New_York")).date() + timedelta(days=17)
     legs = [
         {
-            "occ_symbol": "O:NVDA261218C00145000",
+            "occ_symbol": f"O:NVDA{expiry:%y%m%d}C00145000",
             "underlying": "NVDA",
-            "expiration": "2026-12-18",
+            "expiration": expiry.isoformat(),
             "strike": 145.0,
             "option_type": "call",
             "side": "BUY",
@@ -905,9 +910,9 @@ def test_t3_12_lab_simulate_api_matches_pricing_bsm_iv_crush(e2e_api_client: Any
             "dte": 17,
         },
         {
-            "occ_symbol": "O:NVDA261218C00155000",
+            "occ_symbol": f"O:NVDA{expiry:%y%m%d}C00155000",
             "underlying": "NVDA",
-            "expiration": "2026-12-18",
+            "expiration": expiry.isoformat(),
             "strike": 155.0,
             "option_type": "call",
             "side": "SELL",

@@ -51,8 +51,8 @@ export function OverviewActivityChart({
 
   const activityCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const planCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const activityChartRef = useRef<Chart | null>(null);
-  const planChartRef = useRef<Chart | null>(null);
+  const activityChartRef = useRef<Pick<Chart, "destroy"> | null>(null);
+  const planChartRef = useRef<Pick<Chart, "destroy"> | null>(null);
 
   useEffect(() => {
     const canvas = activityCanvasRef.current;

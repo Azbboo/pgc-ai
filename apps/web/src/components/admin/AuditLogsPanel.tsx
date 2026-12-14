@@ -100,10 +100,6 @@ export function AuditLogsPanel() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-ink1">操作与审计日志</h1>
-          <p className="text-xs text-ink2">全量脱敏追踪认证安全、用户关键操作与管理员变更前后对比</p>
-        </div>
         <div className="flex items-center gap-2">
           <button
             type="button"

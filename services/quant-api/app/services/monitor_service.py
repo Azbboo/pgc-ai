@@ -5,12 +5,23 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
+from app.domains.market.marks import (
+    compute_snapshot_vol_mult_map as compute_snapshot_vol_mult_map,
+)
+from app.domains.market.marks import (
+    display_marks,
+)
+from app.domains.market.marks import (
+    intraday_elapsed_trading_fraction as intraday_elapsed_trading_fraction,
+)
+from app.domains.market.pulse_fields import observed
 from app.domains.membership.entitlement import get_user_entitlement
+from app.domains.monitor.plan_rules import annotate_rules
+from app.domains.monitor.quota_order import selected
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_div, safe_float, safe_pct_change
+from app.utils.math_safe import safe_float, safe_pct_change
 
 RULE_LABELS: dict[str, str] = {
     "PRICE_BELOW": "到价低吸提醒",
@@ -19,113 +30,6 @@ RULE_LABELS: dict[str, str] = {
     "PCT_SURGE": "盘中急拉异动",
     "VOL_SPIKE": "盘中放量倍增",
 }
-
-_CN_TZ = ZoneInfo("Asia/Shanghai")
-
-
-def intraday_elapsed_trading_fraction(
-    trade_date: str,
-    *,
-    now_cn: datetime | None = None,
-) -> float:
-    """Return elapsed fraction of the 240-minute A-share continuous session (1.0 for closed/historical dates)."""
-    cn = now_cn.astimezone(_CN_TZ) if (now_cn is not None and now_cn.tzinfo is not None) else (
-        now_cn.replace(tzinfo=_CN_TZ) if now_cn is not None else datetime.now(_CN_TZ)
-    )
-    if str(trade_date)[:10] != cn.date().isoformat() or cn.weekday() >= 5:
-        return 1.0
-    hhmm = cn.hour * 60 + cn.minute
-    if hhmm < 9 * 60 + 30 or hhmm >= 15 * 60:
-        return 1.0
-    if hhmm < 11 * 60 + 30:
-        elapsed = max(1, hhmm - (9 * 60 + 30))
-        return elapsed / 240.0
-    if hhmm < 13 * 60:
-        return 120.0 / 240.0
-    elapsed = 120 + (hhmm - 13 * 60)
-    return min(240, max(1, elapsed)) / 240.0
-
-
-def compute_snapshot_vol_mult_map(
-    db: DuckDBClient,
-    trade_date: str,
-    symbols: list[str],
-    *,
-    now_cn: datetime | None = None,
-) -> dict[str, float]:
-    """Compute real 5-day time-normalized volume ratio (`vol_mult`) purely from OLAP tables."""
-    clean_syms = list(dict.fromkeys(str(s).strip().upper() for s in symbols if str(s).strip()))
-    if not clean_syms or not trade_date:
-        return {}
-    td_str = str(trade_date)[:10]
-    session_frac = intraday_elapsed_trading_fraction(td_str, now_cn=now_cn)
-    ph = ",".join(["?"] * len(clean_syms))
-    out: dict[str, float] = {}
-
-    prev_tds = [
-        str(r["td"])[:10]
-        for r in db.fetchall_dicts(
-            """
-            SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
-            FROM screener_daily_snapshot
-            WHERE trade_date < ?
-            ORDER BY trade_date DESC
-            LIMIT 5
-            """,
-            [td_str],
-        )
-    ]
-    if prev_tds:
-        cur_rows = db.fetchall_dicts(
-            f"""
-            SELECT UPPER(symbol) AS sym, vol, amount_yi
-            FROM screener_daily_snapshot
-            WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
-            """,
-            [td_str, *clean_syms],
-        )
-        prev_ph = ",".join(["?"] * len(prev_tds))
-        prev_rows = db.fetchall_dicts(
-            f"""
-            SELECT UPPER(symbol) AS sym, AVG(vol) AS avg_vol, AVG(amount_yi) AS avg_amt
-            FROM screener_daily_snapshot
-            WHERE CAST(trade_date AS VARCHAR) IN ({prev_ph}) AND UPPER(symbol) IN ({ph})
-            GROUP BY UPPER(symbol)
-            """,
-            [*prev_tds, *clean_syms],
-        )
-        prev_map = {str(r["sym"]): r for r in prev_rows}
-        for cr in cur_rows:
-            sym = str(cr["sym"])
-            pr = prev_map.get(sym)
-            if not pr:
-                continue
-            cur_v = safe_float(cr.get("vol"), 0.0)
-            avg_v = safe_float(pr.get("avg_vol"), 0.0) * session_frac
-            if cur_v > 0 and avg_v > 0:
-                out[sym] = round(safe_div(cur_v, avg_v, 0.0), 2)
-                continue
-            cur_a = safe_float(cr.get("amount_yi"), 0.0)
-            avg_a = safe_float(pr.get("avg_amt"), 0.0) * session_frac
-            if cur_a > 0 and avg_a > 0.005:
-                out[sym] = round(safe_div(cur_a, avg_a, 0.0), 2)
-
-    missing = [s for s in clean_syms if s not in out]
-    if missing:
-        m_ph = ",".join(["?"] * len(missing))
-        dq_rows = db.fetchall_dicts(
-            f"""
-            SELECT UPPER(symbol) AS sym, vol_mult_5d
-            FROM daily_quotes
-            WHERE trade_date = ? AND UPPER(symbol) IN ({m_ph})
-            """,
-            [td_str, *missing],
-        )
-        for dr in dq_rows:
-            vm = safe_float(dr.get("vol_mult_5d"), 0.0)
-            if vm > 0:
-                out[str(dr["sym"])] = round(vm, 2)
-    return out
 
 
 def ensure_demo_monitor_rules(db: DuckDBClient, user_id: str) -> None:
@@ -142,10 +46,62 @@ def ensure_demo_monitor_rules(db: DuckDBClient, user_id: str) -> None:
         return
     now = datetime.now(UTC).replace(tzinfo=None)
     demo_rules = [
-        ("rule-demo-1", user_id, "CN_A", "EQUITY", "600410.SH", "华胜天成", "PRICE_BELOW", 13.95, "回踩5日线附近低吸区", True, None, now),
-        ("rule-demo-2", user_id, "CN_A", "EQUITY", "600410.SH", "华胜天成", "STOP_LOSS", 12.10, "跌破强趋势底线无条件风控", True, None, now),
-        ("rule-demo-3", user_id, "CN_A", "EQUITY", "300502.SZ", "新易盛", "PRICE_BELOW", 138.00, "光模块中军回踩均价线低吸", True, None, now),
-        ("rule-demo-4", user_id, "CN_A", "EQUITY", "688256.SH", "寒武纪", "PCT_SURGE", 5.0, "国产算力芯片中军盘中强势拉升", True, None, now),
+        (
+            "rule-demo-1",
+            user_id,
+            "CN_A",
+            "EQUITY",
+            "600410.SH",
+            "华胜天成",
+            "PRICE_BELOW",
+            13.95,
+            "回踩5日线附近低吸区",
+            True,
+            None,
+            now,
+        ),
+        (
+            "rule-demo-2",
+            user_id,
+            "CN_A",
+            "EQUITY",
+            "600410.SH",
+            "华胜天成",
+            "STOP_LOSS",
+            12.10,
+            "跌破强趋势底线无条件风控",
+            True,
+            None,
+            now,
+        ),
+        (
+            "rule-demo-3",
+            user_id,
+            "CN_A",
+            "EQUITY",
+            "300502.SZ",
+            "新易盛",
+            "PRICE_BELOW",
+            138.00,
+            "光模块中军回踩均价线低吸",
+            True,
+            None,
+            now,
+        ),
+        (
+            "rule-demo-4",
+            user_id,
+            "CN_A",
+            "EQUITY",
+            "688256.SH",
+            "寒武纪",
+            "PCT_SURGE",
+            5.0,
+            "国产算力芯片中军盘中强势拉升",
+            True,
+            None,
+            now,
+        ),
     ]
     db.executemany(
         """
@@ -158,72 +114,36 @@ def ensure_demo_monitor_rules(db: DuckDBClient, user_id: str) -> None:
 
 
 def list_monitor_rules(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
-    ensure_demo_monitor_rules(db, user_id)
+    if not user_id or user_id == "user-demo-trader":
+        return []
     rule_rows = db.fetchall_dicts(
         """
         SELECT rule_id, symbol, name, rule_type, threshold, note,
-               enabled, last_triggered_at, created_at
+               enabled, last_triggered_at, created_at, meta_json
         FROM monitor_rules
         WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'
         ORDER BY created_at DESC, rule_id DESC
         """,
         [user_id],
     )
-    quote_map: dict[str, dict[str, Any]] = {}
-    if rule_rows:
-        sym_list = list(dict.fromkeys(str(r["symbol"]).upper() for r in rule_rows if r.get("symbol")))
-        if sym_list:
-            ph = ",".join(["?"] * len(sym_list))
-            snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
-            if snap_td is not None:
-                snap_rows = db.fetchall_dicts(
-                    f"""
-                    SELECT UPPER(symbol) AS sym, close AS live_price, pct_chg AS live_pct
-                    FROM screener_daily_snapshot
-                    WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
-                    """,
-                    [str(snap_td), *sym_list],
-                )
-                vol_map = compute_snapshot_vol_mult_map(db, str(snap_td), sym_list)
-                quote_map = {
-                    str(r["sym"]): {
-                        **r,
-                        "live_vol": vol_map.get(str(r["sym"])),
-                    }
-                    for r in snap_rows
-                }
-            else:
-                latest_td = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
-                if latest_td is not None:
-                    dq_rows = db.fetchall_dicts(
-                        f"""
-                        SELECT UPPER(symbol) AS sym, close AS live_price, pct_chg AS live_pct, vol_mult_5d AS live_vol
-                        FROM daily_quotes
-                        WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
-                        """,
-                        [str(latest_td), *sym_list],
-                    )
-                    quote_map = {str(r["sym"]): r for r in dq_rows}
-    rows = [
-        {
-            **r,
-            "live_price": (quote_map.get(str(r["symbol"]).upper()) or {}).get("live_price"),
-            "live_pct": (quote_map.get(str(r["symbol"]).upper()) or {}).get("live_pct"),
-            "live_vol": (quote_map.get(str(r["symbol"]).upper()) or {}).get("live_vol"),
-        }
-        for r in rule_rows
-    ]
+    annotate_rules(db, user_id, rule_rows)
+    symbols = list(dict.fromkeys(r["symbol"].upper() for r in rule_rows if r.get("symbol")))
+    marks = display_marks(db, symbols)
+    rows = []
+    for r in rule_rows:
+        mark = marks.get(r["symbol"].upper(), {})
+        rows.append(
+            {
+                **r,
+                "live_price": mark.get("price"),
+                "live_vol": mark.get("volMult"),
+                "live_pct": mark.get("chg"),
+                "quote_day": mark.get("quote_day"),
+                "synced_at": mark.get("synced_at"),
+            }
+        )
     ent = get_user_entitlement(db, user_id)
-    is_unlimited = bool(ent.get("is_admin_bypass"))
-    max_rules = max(0, int((ent.get("quotas") or {}).get("max_monitor_rules", 5)))
-    enabled_rows = sorted(
-        (r for r in rows if bool(r["enabled"])),
-        key=lambda r: (str(r.get("created_at") or ""), str(r["rule_id"])),
-    )
-    active_ids = {
-        str(r["rule_id"])
-        for r in (enabled_rows if is_unlimited else enabled_rows[:max_rules])
-    }
+    active_ids = {r["rule_id"] for r in selected(db, user_id, "CN_A", rows, ent)}
 
     out = []
     for r in rows:
@@ -250,9 +170,15 @@ def list_monitor_rules(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
                 "threshold": round(thr, 2),
                 "note": str(r.get("note") or ""),
                 "enabled": is_enabled,
-                "over_limit_paused": is_enabled and (rid not in active_ids),
+                "over_limit_paused": is_enabled and not r.get("plan_stale") and (rid not in active_ids),
+                "plan_link": r.get("plan_link"),
+                "plan_stale": bool(r.get("plan_stale")),
+                "quote_day": r["quote_day"],
+                "synced_at": r["synced_at"],
                 "live_price": round(live_px, 2) if live_px > 0 else None,
-                "live_pct": round(safe_float(r.get("live_pct"), 0.0), 2) if r.get("live_pct") is not None else None,
+                "live_pct": round(safe_float(r.get("live_pct"), 0.0), 2)
+                if r.get("live_pct") is not None
+                else None,
                 "live_vol": live_vol,
                 "dist_pct": dist,
                 "last_triggered_at": str(r["last_triggered_at"]) if r.get("last_triggered_at") else None,
@@ -269,6 +195,8 @@ def create_monitor_rule(
     rule_type: str,
     threshold: float,
     note: str = "",
+    meta_json: str | None = None,
+    *, refresh: bool = True,
 ) -> dict[str, Any]:
     sym = normalize_symbol(symbol)
     rid = f"rule-{uuid.uuid4().hex[:10]}"
@@ -276,17 +204,27 @@ def create_monitor_rule(
     db.execute(
         """
         INSERT INTO monitor_rules
-        (rule_id, user_id, market, asset_class, symbol, name, rule_type, threshold, note, enabled, last_triggered_at, created_at)
-        VALUES (?, ?, 'CN_A', 'EQUITY', ?, ?, ?, ?, ?, TRUE, NULL, ?)
+        (rule_id, user_id, market, asset_class, symbol, name, rule_type, threshold, note, enabled, last_triggered_at, created_at, meta_json)
+        VALUES (?, ?, 'CN_A', 'EQUITY', ?, ?, ?, ?, ?, TRUE, NULL, ?, ?)
         """,
-        [rid, user_id, sym, name.strip() or sym, rule_type, round(safe_float(threshold), 2), note.strip()[:200], now],
+        [
+            rid,
+            user_id,
+            sym,
+            name.strip() or sym,
+            rule_type,
+            round(safe_float(threshold), 2),
+            note.strip()[:200],
+            now,
+            meta_json,
+        ],
     )
+    if not refresh:
+        return {"rule_id":rid}
     rules = list_monitor_rules(db, user_id)
     hit = next((x for x in rules if x["rule_id"] == rid), None)
     if hit is not None:
         return hit
-    if rules:
-        return rules[0]
     return {
         "rule_id": rid,
         "symbol": sym,
@@ -308,51 +246,70 @@ def evaluate_rules_for_ticks(
     db: DuckDBClient,
     user_id: str,
     tick_map: dict[str, dict[str, Any]],
+    *, at:datetime|None=None, checked:list[dict[str, Any]]|None=None,
 ) -> list[dict[str, Any]]:
-    """Evaluate earliest `max_monitor_rules` active monitoring rules against live ticks."""
-    ensure_demo_monitor_rules(db, user_id)
+    """Evaluate the same eligible subset shown on the account and rule pages."""
+    if not user_id or user_id == "user-demo-trader":
+        return []
     rows = db.fetchall_dicts(
-        "SELECT rule_id, symbol, name, rule_type, threshold, note FROM monitor_rules "
+        "SELECT rule_id, symbol, name, rule_type, threshold, note, meta_json, created_at FROM monitor_rules "
         "WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A' AND enabled = TRUE "
         "ORDER BY created_at ASC, rule_id ASC",
         [user_id],
     )
-    ent = get_user_entitlement(db, user_id)
-    if not ent.get("is_admin_bypass"):
-        max_rules = max(0, int((ent.get("quotas") or {}).get("max_monitor_rules", 5)))
-        rows = rows[:max_rules]
+    annotate_rules(db, user_id, rows)
+    rows = selected(db, user_id, "CN_A", rows, get_user_entitlement(db, user_id))
+    # A batch collected before activation or repricing is not evidence for a new rule.
+    moment=at.astimezone(UTC).replace(tzinfo=None) if at and at.tzinfo else at
+    changed=set()
+    if rows and moment:
+        changed={r["resource_id"] for r in db.fetchall_dicts(
+            """SELECT DISTINCT resource_id FROM audit_logs WHERE actor_user_id=?
+               AND created_at>? AND resource_type='monitor_rule'
+               AND action IN ('monitor_rule_toggle','monitor_rule_reprice')""",
+            [user_id,moment])}
     alerts: list[dict[str, Any]] = []
     for r in rows:
+        if moment and (not r.get("created_at") or r["created_at"]>moment or r["rule_id"] in changed):
+            continue
         sym = str(r["symbol"]).upper()
         tick = tick_map.get(sym)
         if not tick:
             continue
         px = safe_float(tick.get("price"), 0.0)
-        pct = safe_float(tick.get("pct_chg"), 0.0)
+        pct = observed(tick.get("pct_chg"))
         thr = safe_float(r["threshold"], 0.0)
         rtype = str(r["rule_type"])
 
+        if px <= 0 or thr <= 0 or rtype not in RULE_LABELS:
+            continue
+        if rtype=="PCT_SURGE" and pct is None:
+            continue
+        if rtype=="VOL_SPIKE" and not observed(tick.get("vol_mult"),positive=True):
+            continue
+        if checked is not None:
+            checked.append(r)
         hit = False
         severity = "gold"
         msg = ""
         if rtype == "PRICE_BELOW" and px > 0 and px <= thr:
             hit = True
-            msg = f"【到价低吸】{r['name']} 现价 {px:.2f} 已到达设定低吸线 {thr:.2f}"
+            msg = f"{r['name']} 观测价 {px:.2f} 元，符合股价 ≤ {thr:.2f} 元"
         elif rtype == "STOP_LOSS" and px > 0 and px <= thr:
             hit = True
             severity = "danger"
-            msg = f"【破位止损】{r['name']} 现价 {px:.2f} 跌破止损线 {thr:.2f}，注意严守纪律"
+            msg = f"{r['name']} 观测价 {px:.2f} 元，符合防守条件 ≤ {thr:.2f} 元"
         elif rtype == "PRICE_ABOVE" and px > 0 and px >= thr:
             hit = True
-            msg = f"【突破预警】{r['name']} 现价 {px:.2f} 突破目标压力位 {thr:.2f}"
-        elif rtype == "PCT_SURGE" and pct >= thr:
+            msg = f"{r['name']} 观测价 {px:.2f} 元，符合股价 ≥ {thr:.2f} 元"
+        elif rtype == "PCT_SURGE" and pct is not None and pct >= thr:
             hit = True
-            msg = f"【盘中急拉】{r['name']} 当前涨幅 {pct:+.2f}% 超过设定阈值 {thr:+.1f}%"
+            msg = f"{r['name']} 涨幅 {pct:+.2f}%，符合涨幅 ≥ {thr:.2f}%"
         elif rtype == "VOL_SPIKE":
             vol_m = safe_float(tick.get("vol_mult"), 0.0)
             if vol_m > 0 and thr > 0 and vol_m >= thr:
                 hit = True
-                msg = f"【盘中放量】{r['name']} 当前量比 {vol_m:.2f}倍 已达设定阈值 {thr:.1f}倍"
+                msg = f"{r['name']} 量比 {vol_m:.2f} 倍，符合量比 ≥ {thr:.2f} 倍"
 
         if hit:
             alert_obj: dict[str, Any] = {
@@ -361,6 +318,10 @@ def evaluate_rules_for_ticks(
                 "name": str(r["name"]),
                 "rule_type": rtype,
                 "severity": severity,
+                "source": "rule",
+                "threshold": thr,
+                "priority": 1 if rtype == "STOP_LOSS" else 2 if r.get("plan_link") else 4,
+                **(r.get("plan_link") or {}),
                 "live_price": px,
                 "live_pct": pct,
                 "message": msg,

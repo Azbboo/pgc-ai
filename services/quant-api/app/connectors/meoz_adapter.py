@@ -30,6 +30,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.config import Settings, get_settings
+from app.utils.market_symbols import normalize_symbol
 
 logger = logging.getLogger("pgc_ai.meoz_adapter")
 
@@ -63,7 +64,7 @@ def normalize_limit_pool_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]
     """Normalize MeoZ `limit_pool` rows (`u`, `d`, `ub`), ensuring sealed `u` precedes `ub`."""
     by_sym: dict[str, tuple[int, dict[str, Any]]] = {}
     for r in rows:
-        raw_sym = str(r.get("symbol") or "").strip().upper()
+        raw_sym = normalize_symbol(r.get("symbol", ""))
         if not raw_sym:
             continue
         raw_type = str(r.get("type") or r.get("limit_type") or "u").strip().lower()

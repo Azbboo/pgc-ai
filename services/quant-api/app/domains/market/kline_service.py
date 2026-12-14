@@ -2,24 +2,27 @@
 
 from __future__ import annotations
 
-import math
 import time
-from datetime import UTC, date, datetime, timedelta
+from calendar import monthrange
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
 from app.connectors.meoz_flagship import apply_qfq_adjustment, fetch_adj_factors
+from app.domains.market import sessions
+from app.domains.market.chart_history import _enrich_ohlc_with_indicators, _load_duckdb_fallback_bars
+from app.domains.market.chart_observations import normalize_rows
 from app.domains.market.directory_service import (
     RANGE_LOOKBACK_DAYS,
     ensure_starter_directory,
-    fmt_iso_date,
     get_latest_real_trade_date,
     normalize_symbol,
 )
+from app.domains.market.minute_quotes import minute_snapshot
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_div, safe_float, safe_pct_change
+from app.utils.math_safe import safe_div, safe_float
 
 _KNOWN_INDEX_NAMES: dict[str, str] = {
     "000001.SH": "上证指数",
@@ -41,190 +44,16 @@ _CLOSED_TTL_SECONDS = 43200.0
 
 
 def _cst_now() -> datetime:
-    return datetime.fromtimestamp(datetime.now(UTC).timestamp() + 8 * 3600, tz=UTC)
+    return sessions.now_cn()
 
 
 def _ashare_session_meta() -> tuple[bool, bool, str]:
-    """Return (is_intraday_session, can_be_closed_final, today_cn_iso)."""
-    cn_now = _cst_now()
-    today_cn = cn_now.date().isoformat()
-    if cn_now.weekday() >= 5:
-        return False, True, today_cn
-    hhmm = cn_now.hour * 60 + cn_now.minute
-    if 9 * 60 + 15 <= hhmm < 15 * 60 + 5:
-        return True, False, today_cn
-    return False, hhmm >= 15 * 60 + 5, today_cn
-
-
-def _compute_ema(values: list[float], period: int) -> list[float]:
-    if not values:
-        return []
-    k = 2.0 / (period + 1.0)
-    out = [values[0]]
-    for v in values[1:]:
-        out.append(v * k + out[-1] * (1.0 - k))
-    return out
-
-
-def _enrich_ohlc_with_indicators(raw_bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if not raw_bars:
-        return []
-    closes = [safe_float(b["close"], 1.0) for b in raw_bars]
-    vols = [max(0.01, safe_float(b.get("vol") or b.get("amount_yi"), 1.0)) for b in raw_bars]
-
-    ema12 = _compute_ema(closes, 12)
-    ema26 = _compute_ema(closes, 26)
-    dif_arr = [a - b for a, b in zip(ema12, ema26, strict=False)]
-    dea_arr = _compute_ema(dif_arr, 9)
-    hist_arr = [2.0 * (d - e) for d, e in zip(dif_arr, dea_arr, strict=False)]
-
-    enriched: list[dict[str, Any]] = []
-    for i, b in enumerate(raw_bars):
-        c = closes[i]
-        ma5 = sum(closes[max(0, i - 4) : i + 1]) / len(closes[max(0, i - 4) : i + 1])
-        ma10 = sum(closes[max(0, i - 9) : i + 1]) / len(closes[max(0, i - 9) : i + 1])
-        ma20 = sum(closes[max(0, i - 19) : i + 1]) / len(closes[max(0, i - 19) : i + 1])
-        ma60 = sum(closes[max(0, i - 59) : i + 1]) / len(closes[max(0, i - 59) : i + 1])
-
-        w20 = closes[max(0, i - 19) : i + 1]
-        m20 = sum(w20) / max(1, len(w20))
-        std20 = math.sqrt(sum((x - m20) ** 2 for x in w20) / max(1, len(w20)))
-
-        prev_vols = vols[max(0, i - 5) : i]
-        avg_prev_vol = sum(prev_vols) / len(prev_vols) if prev_vols else vols[i]
-        v_mult = safe_div(vols[i], avg_prev_vol, 1.0)
-        prev_c = safe_float(b.get("prev_close"), c)
-        o_px = safe_float(b.get("open"), c)
-        h_px = safe_float(b.get("high"), c)
-        l_px = safe_float(b.get("low"), c)
-        if o_px <= 0:
-            o_px = c
-        if h_px <= 0:
-            h_px = max(o_px, c)
-        if l_px <= 0:
-            l_px = min(o_px, c)
-        h_px = max(h_px, o_px, c)
-        l_px = min(l_px, o_px, c)
-
-        enriched.append(
-            {
-                "iso": str(b["iso"]),
-                "o": round(o_px, 2),
-                "h": round(h_px, 2),
-                "l": round(l_px, 2),
-                "c": round(c, 2),
-                "prev": round(prev_c, 2),
-                "pctChg": round(safe_float(b.get("pct_chg"), safe_pct_change(c, prev_c)), 2),
-                "turnoverYi": round(safe_float(b.get("amount_yi"), 0.0), 2),
-                "vMult": round(v_mult, 2),
-                "ma5": round(ma5, 2),
-                "ma10": round(ma10, 2),
-                "ma20": round(ma20, 2),
-                "ma60": round(ma60, 2),
-                "bollU": round(m20 + 2.0 * std20, 2),
-                "bollL": round(max(0.01, m20 - 2.0 * std20), 2),
-                "dif": round(dif_arr[i], 3),
-                "dea": round(dea_arr[i], 3),
-                "macd": round(hist_arr[i], 3),
-            }
-        )
-    return enriched
-
-
-def _aggregate_daily_to_period(daily_bars: list[dict[str, Any]], period: str) -> list[dict[str, Any]]:
-    """Aggregate real daily bars into weekly or monthly bars cleanly without fabricating prices."""
-    if period == "day" or not daily_bars:
-        return daily_bars
-    buckets: dict[tuple[int, int], list[dict[str, Any]]] = {}
-    for b in daily_bars:
-        try:
-            d_obj = date.fromisoformat(str(b["iso"])[:10])
-        except ValueError:
-            continue
-        if period == "week":
-            iso_cal = d_obj.isocalendar()
-            key = (int(iso_cal.year), int(iso_cal.week))
-        else:
-            key = (d_obj.year, d_obj.month)
-        buckets.setdefault(key, []).append(b)
-
-    out: list[dict[str, Any]] = []
-    prev_close = 0.0
-    for key in sorted(buckets.keys()):
-        grp = sorted(buckets[key], key=lambda x: str(x["iso"]))
-        o_px = safe_float(grp[0]["open"], safe_float(grp[0]["close"], 0.0))
-        c_px = safe_float(grp[-1]["close"], 0.0)
-        if c_px <= 0:
-            continue
-        h_px = max(safe_float(x["high"], c_px) for x in grp)
-        l_px = min(safe_float(x["low"], c_px) for x in grp if safe_float(x["low"], 0.0) > 0) if any(
-            safe_float(x["low"], 0.0) > 0 for x in grp
-        ) else c_px
-        base_prev = prev_close if prev_close > 0 else safe_float(grp[0].get("prev_close"), o_px)
-        out.append(
-            {
-                "iso": str(grp[-1]["iso"])[:10],
-                "open": o_px,
-                "high": max(h_px, o_px, c_px),
-                "low": min(l_px, o_px, c_px),
-                "close": c_px,
-                "prev_close": base_prev,
-                "pct_chg": safe_pct_change(c_px, base_prev, 0.0),
-                "vol": sum(safe_float(x.get("vol"), 0.0) for x in grp),
-                "amount_yi": round(sum(safe_float(x.get("amount_yi"), 0.0) for x in grp), 2),
-            }
-        )
-        prev_close = c_px
-    return out
-
-
-def _normalize_meoz_rows(rows: list[dict[str, Any]], *, is_index: bool) -> list[dict[str, Any]]:
-    by_iso: dict[str, dict[str, Any]] = {}
-    for r in rows:
-        iso = fmt_iso_date(str(r.get("tradedate") or ""))
-        if len(iso) != 10:
-            continue
-        c = safe_float(r.get("close"), 0.0)
-        if c <= 0:
-            continue
-        o = safe_float(r.get("open"), c)
-        h = safe_float(r.get("high"), c)
-        lo = safe_float(r.get("low"), c)
-        if o <= 0:
-            o = c
-        if h <= 0:
-            h = max(o, c)
-        if lo <= 0:
-            lo = min(o, c)
-        prev = safe_float(r.get("pre_close") or r.get("preclose"), 0.0)
-        raw_amt = safe_float(r.get("amount"), 0.0)
-        if is_index:
-            if raw_amt >= 1e10:
-                amt_yi = round(raw_amt / 1e8, 2)
-            elif raw_amt >= 1e6:
-                amt_yi = round(raw_amt / 1e5, 2)
-            else:
-                amt_yi = round(raw_amt, 2)
-        else:
-            amt_yi = round(raw_amt / 1e8, 2)
-        by_iso[iso] = {
-            "iso": iso,
-            "open": o,
-            "high": max(h, o, c),
-            "low": min(lo, o, c),
-            "close": c,
-            "prev_close": prev,
-            "pct_chg": safe_float(r.get("pct_chg"), 0.0),
-            "vol": safe_float(r.get("vol"), 0.0),
-            "amount_yi": amt_yi,
-        }
-    parsed = [by_iso[k] for k in sorted(by_iso.keys())]
-    for idx, bar in enumerate(parsed):
-        if bar["prev_close"] <= 0:
-            bar["prev_close"] = parsed[idx - 1]["close"] if idx > 0 else bar["open"]
-        if bar["pct_chg"] == 0.0 and bar["prev_close"] > 0 and bar["close"] != bar["prev_close"]:
-            bar["pct_chg"] = safe_pct_change(bar["close"], bar["prev_close"], 0.0)
-    return parsed
+    now = _cst_now()
+    today = now.date().isoformat()
+    if not sessions.session_day(now.date()):
+        return False, now.year in sessions.CONFIRMED, today
+    minute = now.hour * 60 + now.minute
+    return 555 <= minute < 905, minute >= 905, today
 
 
 def _fetch_real_meoz_kline_uncached(
@@ -267,7 +96,7 @@ def _fetch_real_meoz_kline_uncached(
             params={"symbols": query_symbol, "startdate": start_str},
             task_id=f"real-kline-{query_symbol}-{period}",
         )
-        return _normalize_meoz_rows(rows, is_index=is_index)
+        return normalize_rows(rows, is_index=is_index, symbol=symbol, through=_cst_now().date())
     except MeoZError:
         return []
     finally:
@@ -285,10 +114,12 @@ def _stale_cache_key(sym: str, base_period: str) -> str:
 def _is_entry_closed_final(bars: list[dict[str, Any]], today_cn: str, can_be_closed_final: bool, is_intraday: bool) -> bool:
     if not bars or is_intraday:
         return False
-    latest_iso = str(bars[-1].get("iso") or "")[:10]
-    if latest_iso < today_cn:
-        return True
-    return bool(can_be_closed_final)
+    day = date.fromisoformat(today_cn)
+    last = str(bars[-1].get("iso") or "")[:10]
+    if day.year not in sessions.CONFIRMED:
+        return False
+    expected = today_cn if can_be_closed_final and sessions.session_day(day) else sessions.prior_session(today_cn)
+    return last == expected
 
 
 def _fetch_real_meoz_kline(
@@ -305,22 +136,18 @@ def _fetch_real_meoz_kline(
         return None
     rt = get_redis_runtime(settings)
     is_intraday, can_be_closed_final, today_cn = _ashare_session_meta()
-    ttl = _INTRADAY_TTL_SECONDS if is_intraday else _CLOSED_TTL_SECONDS
-    hot_key = _hot_cache_key(symbol, period, lookback_days)
+    # A 12-hour pre-open entry must not survive the first request after the opening auction.
+    phase = "open" if is_intraday else "close" if can_be_closed_final else "before"
+    if phase == "close" and sessions.session_day(date.fromisoformat(today_cn)) and _cst_now().hour == 15:
+        phase = "settling"
+    ttl = _INTRADAY_TTL_SECONDS if phase in {"open", "settling"} else _CLOSED_TTL_SECONDS
+    hot_key = f"{_hot_cache_key(symbol, period, lookback_days)}:{today_cn}:{phase}"
     stale_key = _stale_cache_key(symbol, period)
 
     bypass_hot = False
     if force_refresh:
         if rt.acquire_single_flight(f"pgc:kline:refresh_db:{symbol}:{period}", ttl_seconds=5.0):
             bypass_hot = True
-    else:
-        existing = rt.get_json(hot_key)
-        if isinstance(existing, dict) and existing.get("bars"):
-            if not is_intraday and can_be_closed_final and not existing.get("is_closed_final", False):
-                bypass_hot = True
-            else:
-                return existing
-
     def _loader() -> dict[str, Any]:
         bars = _fetch_real_meoz_kline_uncached(symbol, period, lookback_days, settings, db=db)
         if not bars:
@@ -331,6 +158,7 @@ def _fetch_real_meoz_kline(
             "bars": bars,
             "fetched_at": fetched_at,
             "is_closed_final": closed_final,
+            "is_current": closed_final or (is_intraday and bars[-1]["iso"] == today_cn),
         }
         rt.set_json(stale_key, payload, ttl_seconds=_STALE_TTL_SECONDS)
         return payload
@@ -349,80 +177,15 @@ def _fetch_real_meoz_kline(
     return None
 
 
-def _load_duckdb_fallback_bars(db: DuckDBClient, sym: str, base_period: str) -> list[dict[str, Any]]:
-    cached = db.fetchall_dicts(
-        """
-        SELECT trade_date AS iso, open, high, low, close, prev_close, pct_chg, vol, amount_yi
-        FROM kline_cache
-        WHERE UPPER(symbol) = ? AND period = ?
-        ORDER BY trade_date ASC
-        """,
-        [sym, base_period],
-    )
-    bars = [{**r, "iso": str(r["iso"])[:10]} for r in cached if safe_float(r.get("close"), 0.0) > 0]
-
-    snap_rows = db.fetchall_dicts(
-        """
-        SELECT trade_date AS iso, open, high, low, close, prev_close, pct_chg, vol, amount_yi
-        FROM screener_daily_snapshot
-        WHERE UPPER(symbol) = ?
-        ORDER BY trade_date ASC
-        """,
-        [sym],
-    )
-    snap_bars = [{**r, "iso": str(r["iso"])[:10]} for r in snap_rows if safe_float(r.get("close"), 0.0) > 0]
-
-    if base_period == "day":
-        if not bars:
-            bars = snap_bars
-        elif snap_bars:
-            last_iso = bars[-1]["iso"]
-            newer = [r for r in snap_bars if r["iso"] > last_iso]
-            if newer:
-                bars = [*bars, *newer]
-    elif not bars and snap_bars:
-        bars = _aggregate_daily_to_period(snap_bars, base_period)
-    elif not bars:
-        day_cached = db.fetchall_dicts(
-            """
-            SELECT trade_date AS iso, open, high, low, close, prev_close, pct_chg, vol, amount_yi
-            FROM kline_cache
-            WHERE UPPER(symbol) = ? AND period = 'day'
-            ORDER BY trade_date ASC
-            """,
-            [sym],
-        )
-        day_bars = [{**r, "iso": str(r["iso"])[:10]} for r in day_cached if safe_float(r.get("close"), 0.0) > 0]
-        if day_bars:
-            bars = _aggregate_daily_to_period(day_bars, base_period)
-
-    if not bars:
-        dq_rows = db.fetchall_dicts(
-            """
-            SELECT trade_date AS iso, open, high, low, close, prev_close, pct_chg,
-                   turnover_yi AS amount_yi, turnover_yi * 10000 AS vol
-            FROM daily_quotes
-            WHERE UPPER(symbol) = ?
-            ORDER BY trade_date ASC
-            """,
-            [sym],
-        )
-        dq_bars = [{**r, "iso": str(r["iso"])[:10]} for r in dq_rows if safe_float(r.get("close"), 0.0) > 0]
-        bars = dq_bars if base_period == "day" else _aggregate_daily_to_period(dq_bars, base_period)
-
-    return bars
-
-
-def _slice_bars_to_range(bars: list[dict[str, Any]], lookback_days: int) -> list[dict[str, Any]]:
-    if not bars:
-        return []
-    latest_iso = str(bars[-1]["iso"])[:10]
-    try:
-        cutoff_iso = (date.fromisoformat(latest_iso) - timedelta(days=lookback_days)).isoformat()
-        sliced = [b for b in bars if str(b["iso"])[:10] >= cutoff_iso]
-        return sliced or bars
-    except ValueError:
+def visible_range(bars: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    """The indicator warm-up is independent of the requested calendar window."""
+    if not bars or key == "all":
         return bars
+    latest = date.fromisoformat(str(bars[-1]["iso"])[:10])
+    months = {"6m": 6, "1y": 12, "3y": 36}[key]
+    year, month = divmod(latest.year * 12 + latest.month - 1 - months, 12)
+    cutoff = date(year, month + 1, min(latest.day, monthrange(year, month + 1)[1]))
+    return [b for b in bars if str(b["iso"])[:10] >= cutoff.isoformat()]
 
 
 def get_universal_kline(
@@ -442,15 +205,12 @@ def get_universal_kline(
     period_norm = period if period in ("intraday", "day", "week", "month") else "day"
     base_period = "day" if period_norm == "intraday" else period_norm
     r_key = range_key if range_key in RANGE_LOOKBACK_DAYS else "1y"
-    adjust_norm = adjust if adjust in ("qfq", "none") else "qfq"
+    adjust_norm = "none" if period_norm == "intraday" or adjust == "none" else "qfq"
     adj_applied = False
 
-    if base_period == "week":
-        lookback_days = max(1120, RANGE_LOOKBACK_DAYS[r_key])
-    elif base_period == "month":
-        lookback_days = max(2100, RANGE_LOOKBACK_DAYS[r_key])
-    else:
-        lookback_days = RANGE_LOOKBACK_DAYS[r_key]
+    # Pull sufficient earlier candles to compute full moving averages even on short ranges.
+    extra = {"day": 112, "week": 460, "month": 1900}[base_period]
+    lookback_days = RANGE_LOOKBACK_DAYS[r_key] + (extra if r_key != "all" else 0)
 
     meta = db.fetchone_dict(
         "SELECT symbol, code, name, industry, market FROM stock_directory WHERE UPPER(symbol) = ?",
@@ -491,7 +251,9 @@ def get_universal_kline(
             raw_bars = list(live_pack["bars"])
             fetched_at = str(live_pack.get("fetched_at") or "") or None
             is_closed_final = bool(live_pack.get("is_closed_final", False))
-            data_origin = "live"
+            data_origin = "live" if live_pack.get("is_current") else "cached"
+            if data_origin == "cached":
+                stale_reason = "previous_session"
             if not getattr(db, "read_only", False):
                 db.executemany(
                     """
@@ -519,45 +281,23 @@ def get_universal_kline(
         else:
             rt = get_redis_runtime(cfg)
             stale_pack = rt.get_json(_stale_cache_key(sym, base_period))
-            if isinstance(stale_pack, dict) and stale_pack.get("bars"):
-                raw_bars = list(stale_pack["bars"])
-                if base_period == "day" and raw_bars:
-                    last_iso = str(raw_bars[-1].get("iso") or "")[:10]
-                    newer_snap = db.fetchall_dicts(
-                        """
-                        SELECT trade_date AS iso, open, high, low, close, prev_close, pct_chg, vol, amount_yi
-                        FROM screener_daily_snapshot
-                        WHERE UPPER(symbol) = ? AND trade_date > ?
-                        ORDER BY trade_date ASC
-                        """,
-                        [sym, last_iso],
-                    )
-                    for r in newer_snap:
-                        if safe_float(r.get("close"), 0.0) > 0:
-                            raw_bars.append({**r, "iso": str(r["iso"])[:10]})
-                fetched_at = str(stale_pack.get("fetched_at") or "") or None
-                is_closed_final = bool(stale_pack.get("is_closed_final", False))
+            stale = stale_pack.get("bars") if isinstance(stale_pack, dict) else None
+            raw_bars = _load_duckdb_fallback_bars(db, sym, base_period, stale)
+            if raw_bars:
+                # The combined observation set has no single verified receipt or closing stamp.
                 data_origin = "cached"
                 stale_reason = "upstream_timeout_or_empty"
             else:
-                db_bars = _load_duckdb_fallback_bars(db, sym, base_period)
-                if db_bars:
-                    raw_bars = db_bars
-                    data_origin = "cached"
-                    stale_reason = "upstream_timeout_or_empty"
-                else:
-                    stale_reason = "no_data"
+                stale_reason = "no_data"
     else:
         db_bars = _load_duckdb_fallback_bars(db, sym, base_period)
         if db_bars:
             raw_bars = db_bars
             data_origin = "offline"
-            is_closed_final = True
         else:
             data_origin = "unavailable"
             stale_reason = "offline_empty"
 
-    raw_bars = _slice_bars_to_range(raw_bars, lookback_days)
     if not raw_bars:
         return {
             "symbol": sym,
@@ -583,7 +323,8 @@ def get_universal_kline(
                 "low": 0.0,
                 "pctChg": 0.0,
                 "turnoverYi": 0.0,
-                "volMult": 1.0,
+                "turnoverKnown": False,
+                "volMult": None,
                 "ma5": 0.0,
                 "ma10": 0.0,
                 "ma20": 0.0,
@@ -598,7 +339,7 @@ def get_universal_kline(
             "curated": None,
         }
 
-    if adjust_norm == "qfq" and sym not in _KNOWN_INDEX_NAMES and cfg.has_meoz_api_key():
+    if period_norm != "intraday" and adjust_norm == "qfq" and sym not in _KNOWN_INDEX_NAMES and cfg.has_meoz_api_key():
         try:
             factors = fetch_adj_factors(sym, str(raw_bars[0]["iso"])[:10], settings=cfg)
             if factors:
@@ -606,10 +347,13 @@ def get_universal_kline(
         except Exception:
             adj_applied = False
 
-    bars = _enrich_ohlc_with_indicators(raw_bars)
+    bars = visible_range(_enrich_ohlc_with_indicators(raw_bars), r_key)
     latest_bar = bars[-1]
-    prev_close = latest_bar["prev"] if latest_bar["prev"] > 0 else latest_bar["o"]
+    prev_close = latest_bar["prev"]
     latest_td = str(latest_bar["iso"])[:10]
+    points = []
+    if period_norm == "intraday" and not cfg.allow_market_demo_seed():
+        points = minute_snapshot(db, sym, latest_td, safe_float(raw_bars[-1].get("prev_close")))
 
     # 16-bin Chip Distribution (筹码分布) over last 60 trading bars
     recent_window = bars[-60:]
@@ -621,12 +365,12 @@ def get_universal_kline(
     for b in recent_window:
         tp = (b["h"] + b["l"] + b["c"]) / 3.0
         idx = min(n_bins - 1, max(0, int(((tp - low_all) / span) * n_bins)))
-        weights[idx] += max(0.1, b["turnoverYi"] or 1.0)
+        weights[idx] += max(0.0, b["turnoverYi"])
     max_w = max(weights) if weights else 1.0
     chip_bins = [
         {"price": round(low_all + (i + 0.5) * (span / n_bins), 2), "weight": round(safe_div(w, max_w, 0.0), 3)}
         for i, w in enumerate(weights)
-    ]
+    ] if max_w > 0 else []
 
     return {
         "symbol": sym,
@@ -639,7 +383,7 @@ def get_universal_kline(
         "adj_applied": adj_applied,
         "bar_count": len(bars),
         "data_origin": data_origin,
-        "intraday_available": False,
+        "intraday_available": bool(points),
         "fetched_at": fetched_at,
         "is_closed_final": is_closed_final,
         "latest_trade_date": latest_td,
@@ -652,6 +396,7 @@ def get_universal_kline(
             "low": latest_bar["l"],
             "pctChg": latest_bar["pctChg"],
             "turnoverYi": latest_bar["turnoverYi"],
+            "turnoverKnown": latest_bar["turnoverKnown"],
             "volMult": latest_bar["vMult"],
             "ma5": latest_bar["ma5"],
             "ma10": latest_bar["ma10"],
@@ -662,7 +407,7 @@ def get_universal_kline(
             "macd": latest_bar["macd"],
         },
         "bars": bars,
-        "intraday_bars": [],
+        "intraday_bars": points,
         "chip_bins": chip_bins,
         "curated": None,
     }

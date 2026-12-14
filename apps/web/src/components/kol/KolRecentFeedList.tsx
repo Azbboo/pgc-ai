@@ -319,6 +319,7 @@ export function KolRecentFeedList({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        data-preview-symbol={activeGroup.symbol} data-stock-name={activeGroup.stockName}
                         onClick={() => inspectStock(activeGroup.symbol, feedStockQueue)}
                         title="点击原地查看个股K线与情报详情"
                         className="text-base font-bold text-ink1 hover:text-optic hover:underline"
@@ -343,6 +344,7 @@ export function KolRecentFeedList({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
+                        data-preview-symbol={activeGroup.symbol} data-stock-name={activeGroup.stockName}
                         onClick={() => inspectStock(activeGroup.symbol, feedStockQueue)}
                         className="inline-flex items-center gap-1 rounded border border-optic/45 bg-optic/10 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
                         title="原地查看个股K线、筹码与情报"
@@ -358,6 +360,7 @@ export function KolRecentFeedList({
                       />
                       <button
                         type="button"
+                        data-preview-symbol={activeGroup.symbol} data-stock-name={activeGroup.stockName}
                         onClick={() => onSelectStock(activeGroup.symbol)}
                         className="hidden items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] font-semibold text-ink2 hover:border-optic hover:text-ink1 xl:inline-flex"
                         title="跳转全屏实盘看盘"

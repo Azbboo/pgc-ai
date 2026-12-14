@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Bot, Play, Send, Sparkles, TriangleAlert } from "lucide-react";
+import { labReference } from "./labReference";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, ChartNoAxesCombined, ScanLine, Send, ShieldCheck, Sparkles } from "lucide-react";
 import type { ApiOptionStrategyDraft } from "@pgc-ai/api-contract";
-import { fmtPrice } from "@/lib/formatters";
+import { ApiError } from "@/lib/httpClient";
+import { UsCopilotDraft } from "./UsCopilotDraft";
 import { usApi } from "@/lib/usApi";
-import { fmtIvPct, fmtUsd } from "@/lib/usOptionsHelpers";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { OptionTermTooltip } from "./OptionTermTooltip";
 
@@ -14,82 +15,94 @@ interface UsCopilotPaneProps {
 }
 
 const QUICK_PROMPTS = [
-  "分析当前 GEX 墙位与多空支撑压力",
-  "生成控制最大亏损的看涨期权策略草案",
-  "生成温和波动区间震荡策略草案",
+  { text: "分析多空支撑和压力位", Icon: ScanLine, query: "分析当前 GEX 墙位与多空支撑压力", draft: false },
+  { text: "构建限定亏损的看涨策略", Icon: ShieldCheck, query: "生成控制最大亏损的看涨期权策略草案", draft: true },
+  { text: "推演区间震荡策略", Icon: ChartNoAxesCombined, query: "生成温和波动区间震荡策略草案", draft: true },
 ];
 
 export function UsCopilotPane({ underlying }: UsCopilotPaneProps) {
-  const accessToken = useAuthStore((s) => s.accessToken);
-  const loadUsLabDraft = useTerminalStore((s) => s.loadUsLabDraft);
-  const pushToast = useTerminalStore((s) => s.pushToast);
+  const generation = useAuthStore(s => s.generation);
+  const hidden = useTerminalStore(s => s.privacyMode || s.hideResearch || s.hideSymbols);
+  return hidden ? <p className="p-4 text-xs leading-5 text-ink2">隐私模式已隐藏期权问题与草案。</p>
+    : <Assistant key={generation + ":" + underlying} underlying={underlying}/>;
+}
 
+function problem(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "登录后可继续使用期权副驾驶。";
+    if (error.status === 429) return error.retryAfter ? `请求较多，请在 ${error.retryAfter} 秒后重试。` : "本次可用次数不足，请稍后再试。";
+    if ([403, 422, 503].includes(error.status) && /^[\u4e00-\u9fff，。；、0-9 ]{5,130}$/.test(error.message)) return error.message;
+  }
+  return "暂时无法完成分析，已保留问题，请稍后重试。";
+}
+
+function Assistant({ underlying }: UsCopilotPaneProps) {
+  const accessToken = useAuthStore(s => s.accessToken);
+  const loadUsLabDraft = useTerminalStore(s => s.loadUsLabDraft);
   const [prompt, setPrompt] = useState("");
-  const [maxLossUsd, setMaxLossUsd] = useState("1000");
+  const [maxLossUsd, setMaxLossUsd] = useState("");
   const [busyMode, setBusyMode] = useState<"analyze" | "draft" | null>(null);
-  const [analysisText, setAnalysisText] = useState<string | null>(null);
-  const [analysisMeta, setAnalysisMeta] = useState<{ engine: string; isDelayed: boolean } | null>(null);
-  const [draft, setDraft] = useState<ApiOptionStrategyDraft | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<{ text: string; engine: string; status: string }>();
+  const [draft, setDraft] = useState<ApiOptionStrategyDraft>();
+  const [expanded, setExpanded] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [errorMsg, setErrorMsg] = useState("");
+  const request = useRef<AbortController | null>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  useEffect(() => () => request.current?.abort(), []);
 
-  // Reset stale AI analysis & strategy draft immediately when switching underlying symbol
-  useEffect(() => {
-    setAnalysisText(null);
-    setAnalysisMeta(null);
-    setDraft(null);
-    setErrorMsg(null);
-  }, [underlying]);
-
-  const handleAnalyze = async (customPrompt?: string) => {
-    const q = (customPrompt ?? prompt).trim() || `请分析 ${underlying} 当前期权结构与 GEX 关键位`;
-    setBusyMode("analyze");
-    setErrorMsg(null);
-    try {
-      const res = await usApi.copilotAnalyze(accessToken, underlying, q);
-      setAnalysisText(res.analysis || res.summary);
-      setAnalysisMeta({
-        engine:
-          res.engine_mode && res.engine_mode.includes("大模型")
-            ? res.engine_mode
-            : "量化规则视图",
-        isDelayed: Boolean(res.is_delayed),
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "智能分析请求暂不可用";
-      setErrorMsg(msg);
-      pushToast({ title: "副驾驶分析受限", description: msg, tone: "warn" });
-    } finally {
-      setBusyMode(null);
+  async function run(isDraft: boolean, question = prompt) {
+    if (request.current) return;
+    setAnalysis(undefined);
+    setDraft(undefined);
+    setErrorMsg("");
+    scroll.current?.scrollTo({top: 0});
+    const budget = maxLossUsd.trim() ? Number(maxLossUsd) : null;
+    if (isDraft && budget != null && (!Number.isFinite(budget) || budget < 0.01)) {
+      setErrorMsg("请填写至少 0.01 美元的预算，或留空。");
+      return;
     }
-  };
-
-  const handleGenerateDraft = async (customPrompt?: string) => {
-    const p = (customPrompt ?? prompt).trim() || `为 ${underlying} 构建一套风险可控的期权策略`;
-    const budget = Number(maxLossUsd);
-    const validBudget = Number.isFinite(budget) && budget > 0 ? budget : null;
-    setBusyMode("draft");
-    setErrorMsg(null);
+    setExpanded(false);
+    setBusyMode(isDraft ? "draft" : "analyze");
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
     try {
-      const res = await usApi.copilotStrategyDraft(accessToken, underlying, p, validBudget);
-      setDraft(res);
-      pushToast({
-        title: `已生成策略草案：${res.strategy_name}`,
-        description: "可点击「载入盈亏沙盘」进行多维度曲线推演",
-        tone: "success",
-      });
+      if (isDraft) {
+        const q = question.trim() || `为 ${underlying} 构建一套风险可控的期权策略`;
+        const res = await usApi.copilotStrategyDraft(accessToken, underlying, q, budget, signal);
+        if (signal.aborted) return;
+        if (res.underlying !== underlying || !res.legs.length || res.legs.some(l => l.underlying !== underlying)) {
+          setErrorMsg("草案与当前标的不一致，请重新生成。");
+        } else setDraft(res);
+      } else {
+        const q = question.trim() || `请分析 ${underlying} 当前期权结构与 GEX 关键位`;
+        const res = await usApi.copilotAnalyze(accessToken, underlying, q, signal);
+        if (signal.aborted) return;
+        if (res.underlying !== underlying) {
+          setErrorMsg("分析标的已变化，请重新提问。");
+          return;
+        }
+        setAnalysis({
+          text: res.analysis || res.summary,
+          engine: res.engine_mode?.includes("大模型") ? "智能分析" : "规则推演",
+          status: res.context?.source_mode === "historical" ? "历史快照" :
+            res.context?.source_mode === "unavailable" ? "缺少行情" : res.is_delayed ? "延迟行情" : "",
+        });
+      }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "策略草案生成失败";
-      setErrorMsg(msg);
-      pushToast({ title: "草案生成提示", description: msg, tone: "warn" });
+      if (!signal.aborted) setErrorMsg(problem(err));
     } finally {
-      setBusyMode(null);
+      request.current = null;
+      if (!signal.aborted) setBusyMode(null);
     }
-  };
+  }
 
   const handleLoadIntoLab = () => {
     if (!draft || !draft.legs.length) return;
     loadUsLabDraft({
       draftId: draft.draft_id,
+      reference: labReference(draft),
       underlying: draft.underlying || underlying,
       strategyName: draft.strategy_name,
       strategyType: draft.strategy_type,
@@ -112,197 +125,84 @@ export function UsCopilotPane({ underlying }: UsCopilotPaneProps) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5 overflow-y-auto p-3 text-xs">
-      <div className="rounded-lg border border-hairline bg-panel p-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 font-bold text-ink1">
-            <Bot className="h-3.5 w-3.5 text-optic" />
-            期权 AI 副驾驶 · {underlying}
-          </span>
-          <span className="text-[10px] text-ink2">
-            融合 <OptionTermTooltip term="GEX" /> / <OptionTermTooltip term="IVR" /> / 异动流
-          </span>
+    <div className="flex h-full min-h-0 flex-col text-xs">
+      <div ref={scroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3.5 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center gap-2">
+          <Sparkles size={18} className="text-purpleWarn"/>
+          <span className="font-mono-num text-sm font-semibold">{underlying}</span>
+          <span className="text-ink2">期权结构 · <OptionTermTooltip term="GEX"/> · <OptionTermTooltip term="IVR"/></span>
         </div>
-
-        <div className="mt-2 flex flex-wrap gap-1">
-          {QUICK_PROMPTS.map((qp) => (
+        <div aria-live="polite" className="empty:hidden">
+          {errorMsg && <p role="alert" className="rounded-lg bg-gold/10 p-3 text-gold">{errorMsg}</p>}
+          {draft && <UsCopilotDraft draft={draft} load={handleLoadIntoLab}/>}
+          {analysis && <section aria-label="结构诊断结论" className="space-y-2">
+            <div className="text-ink2">{analysis.engine}{analysis.status && " · "+analysis.status}</div>
+            <p className="whitespace-pre-wrap text-[13px] leading-[1.8]">{analysis.text}</p>
+          </section>}
+        </div>
+        <div className="space-y-1 rounded-2xl bg-subtle/50 p-1">
+          {QUICK_PROMPTS.map(({ text, query, Icon, draft: isDraft }) => (
             <button
-              key={qp}
+              key={query}
               type="button"
               disabled={busyMode !== null}
               onClick={() => {
-                setPrompt(qp);
-                if (qp.includes("策略")) void handleGenerateDraft(qp);
-                else void handleAnalyze(qp);
+                setPrompt(query);
+                void run(isDraft, query);
               }}
-              className="rounded border border-hairline bg-subtle px-2 py-0.5 text-[10px] text-ink2 hover:border-optic/60 hover:text-ink1"
+              className="group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-3 text-left text-[13px] hover:bg-optic/5 disabled:opacity-60"
             >
-              {qp}
+              <Icon size={16} className="shrink-0 text-ink2 group-hover:text-optic" />
+              {text}
+              <ArrowUpRight size={14} className="ml-auto shrink-0 text-ink2 group-hover:text-optic" />
             </button>
           ))}
         </div>
-
-        <textarea
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          rows={2}
-          placeholder="输入期权策略诉求或提问，如：看多且控制最大亏损的策略草案..."
-          className="mt-2 w-full resize-none rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
-        />
-
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <label className="flex items-center gap-1.5 text-[10.5px] text-ink2">
-            <span>预算上限($)</span>
-            <input
-              type="number"
-              min="50"
-              step="100"
-              value={maxLossUsd}
-              onChange={(e) => setMaxLossUsd(e.target.value)}
-              className="font-mono-num w-20 rounded border border-hairline bg-subtle px-1.5 py-0.5 text-xs text-ink1 outline-none focus:border-optic"
-            />
-          </label>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={busyMode !== null}
-              onClick={() => void handleAnalyze()}
-              className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2.5 py-1 font-semibold text-ink1 hover:border-optic disabled:opacity-50"
-            >
-              <Send className="h-3 w-3 text-optic" />
-              {busyMode === "analyze" ? "分析中..." : "深度分析"}
+      </div>
+      {(analysis || draft) && !expanded && (
+        <button type="button" className="m-2 flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-optic/10 px-3 text-left text-optic lg:hidden"
+          onClick={() => {setExpanded(true); requestAnimationFrame(() => input.current?.focus());}}>
+          <Send size={15}/>继续提问或修改预算
+        </button>
+      )}
+      <div className={((analysis || draft) && !expanded ? "max-lg:hidden " : "") + "shrink-0 space-y-2 p-3 pt-2"}>
+        <label className="flex items-center justify-between gap-2 text-ink2">
+          最大亏损预算（美元）
+          <input
+            type="number"
+            min="0.01"
+            step="any"
+            placeholder="选填"
+            disabled={!!busyMode}
+            value={maxLossUsd}
+            onChange={e => {setDraft(undefined); setMaxLossUsd(e.target.value);}}
+            className="font-mono-num h-8 w-24 rounded-md border border-hairline bg-subtle px-2 text-right text-xs text-ink1 outline-none focus:border-optic"
+          />
+        </label>
+        <div className="rounded-xl border border-line-strong bg-subtle/70 p-2 focus-within:border-optic">
+          <textarea
+            ref={input}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            disabled={!!busyMode}
+            maxLength={400}
+            rows={2}
+            aria-label="期权分析问题"
+            placeholder={`想了解 ${underlying} 的哪些期权机会？`}
+            className="w-full resize-none bg-transparent p-1 text-[13px] leading-relaxed text-ink1 outline-none placeholder:text-ink2"
+          />
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" disabled={busyMode !== null} onClick={() => void run(false)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-2.5 font-medium hover:border-optic disabled:opacity-50">
+              <Send size={13} />{busyMode === "analyze" ? "分析中…" : "深度分析"}
             </button>
-            <button
-              type="button"
-              disabled={busyMode !== null}
-              onClick={() => void handleGenerateDraft()}
-              className="inline-flex items-center gap-1 rounded-md bg-optic px-2.5 py-1 font-bold text-slate-950 hover:opacity-90 disabled:opacity-50"
-            >
-              <Sparkles className="h-3 w-3" />
-              {busyMode === "draft" ? "生成中..." : "生成策略草案"}
+            <button type="button" disabled={busyMode !== null} onClick={() => void run(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-optic px-2.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50">
+              <Sparkles size={13} />{busyMode === "draft" ? "生成中…" : "生成策略草案"}
             </button>
           </div>
         </div>
       </div>
-
-      {errorMsg && (
-        <div className="rounded-lg border border-up/40 bg-up/10 px-3 py-2 text-[11px] text-up">
-          {errorMsg}
-        </div>
-      )}
-
-      {/* Structured OptionStrategyDraft Card */}
-      {draft && (
-        <div className="panel-card space-y-2.5 border-optic/40 p-3">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-1.5 font-bold text-ink1">
-                <span className="rounded bg-optic/15 px-1.5 py-0.5 text-[10px] text-optic">
-                  {draft.market_view}
-                </span>
-                <span>{draft.strategy_name}</span>
-              </div>
-              <div className="font-mono-num mt-0.5 text-[10.5px] text-ink2">
-                现价 {fmtUsd(draft.spot_price)} · 最大亏损{" "}
-                <b className="text-down">
-                  {draft.max_loss_usd != null ? fmtUsd(draft.max_loss_usd) : "--"}
-                </b>
-                {draft.breakevens && draft.breakevens.length > 0 && (
-                  <>
-                    {" "}
-                    · 盈亏平衡{" "}
-                    <b className="text-gold">{draft.breakevens.map((b) => fmtUsd(b)).join(" / ")}</b>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleLoadIntoLab}
-              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-gold px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:opacity-90"
-            >
-              <Play className="h-3 w-3" />
-              载入盈亏沙盘
-            </button>
-          </div>
-
-          <p className="text-[11px] leading-relaxed text-ink2">{draft.rationale}</p>
-
-          <div className="overflow-x-auto rounded border border-hairline bg-subtle/50">
-            <table className="w-full text-[10.5px]">
-              <thead className="border-b border-hairline text-ink2">
-                <tr>
-                  <th className="px-2 py-1 text-left">方向</th>
-                  <th className="px-2 py-1 text-left">类型</th>
-                  <th className="px-2 py-1 text-right">行权价</th>
-                  <th className="px-2 py-1 text-right">到期日</th>
-                  <th className="px-2 py-1 text-right">张数</th>
-                  <th className="px-2 py-1 text-right">参考价</th>
-                  <th className="px-2 py-1 text-right"><OptionTermTooltip term="IV" /></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-hairline/50">
-                {draft.legs.map((leg, i) => (
-                  <tr key={`${leg.occ_symbol}-${i}`}>
-                    <td className={`px-2 py-1 font-bold ${leg.side === "BUY" ? "text-up" : "text-down"}`}>
-                      {leg.side === "BUY" ? "买入" : "卖出"}
-                    </td>
-                    <td className="px-2 py-1 font-mono-num uppercase text-ink1">
-                      {leg.option_type === "call" ? "Call" : "Put"}
-                    </td>
-                    <td className="font-mono-num px-2 py-1 text-right text-ink1">
-                      {fmtPrice(leg.strike, 1)}
-                    </td>
-                    <td className="font-mono-num px-2 py-1 text-right text-ink2">{leg.expiration}</td>
-                    <td className="font-mono-num px-2 py-1 text-right text-ink1">{leg.contracts}</td>
-                    <td className="font-mono-num px-2 py-1 text-right text-ink1">
-                      {fmtUsd(leg.entry_price)}
-                    </td>
-                    <td className="font-mono-num px-2 py-1 text-right text-gold">
-                      {fmtIvPct(leg.iv)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {draft.risk_warnings && draft.risk_warnings.length > 0 && (
-            <div className="space-y-0.5 rounded bg-gold/10 px-2.5 py-1.5 text-[10.5px] text-gold">
-              {draft.risk_warnings.map((w, idx) => (
-                <div key={idx} className="flex items-start gap-1">
-                  <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-                  <span>{w}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Analysis Text Output */}
-      {analysisText && (
-        <div className="panel-card space-y-1.5 p-3">
-          <div className="flex items-center justify-between text-[10.5px] text-ink2">
-            <span className="font-semibold text-ink1">结构诊断结论</span>
-            <span>
-              {analysisMeta?.engine || "量化规则视图"}
-              {analysisMeta?.isDelayed ? " · 15分钟延迟" : ""}
-            </span>
-          </div>
-          <div className="whitespace-pre-wrap text-[11.5px] leading-relaxed text-ink1">
-            {analysisText}
-          </div>
-        </div>
-      )}
-
-      {!draft && !analysisText && !errorMsg && (
-        <div className="rounded-lg border border-dashed border-hairline px-3 py-6 text-center text-[11px] text-ink2">
-          选择上方快捷指令或输入诉求，立即获取 {underlying} 的期权结构诊断与可推演多腿草案。
-        </div>
-      )}
     </div>
   );
 }

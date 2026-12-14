@@ -119,7 +119,7 @@ def test_boards_quote_lookup_computes_real_5d_vol_ratio(tmp_path) -> None:
     assert abs(qmap["600410.SH"]["vol_mult"] - 3.2) < 0.01
 
 
-def test_cross_tenant_clip_isolation_in_hot_ranks_and_dossier(tmp_path) -> None:
+def test_cross_tenant_clip_isolation_in_hot_ranks_and_dossier(demo_market_data, public_workspace, tmp_path) -> None:
     db = DuckDBClient(tmp_path / "tenant_clip.duckdb", DEFAULT_SCHEMA_PATH)
     seed_database_if_empty(db, force=True)
     reset_db_singleton(db)

@@ -65,7 +65,7 @@ def run_market_ingest_once(
     if window_res.get("synced"):
         rt.publish_event(
             {
-                "type": "snapshot_updated",
+                "type": "snapshot_updated" if not publish_path or published else "heartbeat",
                 "trade_date": window_res.get("latest_trade_date"),
                 "daily_days_fetched": window_res.get("daily_days_fetched", 0),
                 "duckdb_published": published,
@@ -73,7 +73,12 @@ def run_market_ingest_once(
             channel=INTRADAY_EVENTS_CHANNEL,
         )
     rt.publish_event(
-        {"type": "heartbeat", "label": "快照已同步", "window": window_res, "duckdb_published": published},
+        {
+            "type": "heartbeat",
+            "label": "行情已更新" if window_res.get("synced") else "本次未更新行情",
+            "trade_date": window_res.get("latest_trade_date"),
+            "duckdb_published": published,
+        },
         channel=INTRADAY_EVENTS_CHANNEL,
     )
     return {
@@ -104,7 +109,9 @@ def run_wide_backfill_once(
     rt = get_redis_runtime(settings)
     rt.publish_event(
         {
-            "type": "snapshot_updated",
+            "type": "snapshot_updated"
+            if window_res.get("synced") and (not publish_path or published)
+            else "heartbeat",
             "action": action_label,
             "target_days": target_days,
             "trade_date": window_res.get("latest_trade_date"),

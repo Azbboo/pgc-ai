@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Plus, Trash2, X } from "lucide-react";
 import {
   BOOLEAN_FEATURE_KEYS,

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_optional_user
@@ -23,7 +23,9 @@ class SafetySimulateRequest(BaseModel):
     trade_date: str | None = Field(default=None, max_length=16)
     mode: Literal["EXACT", "SIMPLE"] = "EXACT"
     assumed_index_pct: float = Field(default=0.0, ge=-10.0, le=10.0)
-    custom_overrides: dict[int, float] = Field(default_factory=dict)
+    custom_overrides: dict[Annotated[int, Field(ge=1, le=10)], Annotated[float, Field(ge=-30, le=30)]] = (
+        Field(default_factory=dict, max_length=10)
+    )
 
 
 @router.get("/board-ladder")
@@ -37,8 +39,11 @@ def get_board_ladder(
 
 @router.get("/safety-space")
 def get_safety_space(
+    response: Response,
     trade_date: str | None = Query(default=None, description="ISO date YYYY-MM-DD"),
-    pool: str = Query(default="limit_10", description="limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist"),
+    pool: str = Query(
+        default="limit_10", description="limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist"
+    ),
     mode: Literal["EXACT", "SIMPLE"] = Query(default="EXACT"),
     assumed_index_pct: float = Query(default=0.0, ge=-10.0, le=10.0),
     sort_by: str = Query(default="cum_10d", description="cum_10d|t1_pct|consec_limit|boards|danger_first"),
@@ -48,6 +53,7 @@ def get_safety_space(
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "private, no-store"
     return build_safety_space_matrix(
         db,
         trade_date=trade_date,

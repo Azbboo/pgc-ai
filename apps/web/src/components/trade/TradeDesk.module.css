@@ -1,0 +1,427 @@
+.desk {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  block-size: 100%;
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-1);
+  background: var(--bg-app);
+  gap: var(--desk-gap);
+  --book-color: var(--control-rgb);
+}
+.desk[data-book="paper"] { --book-color: var(--gold-rgb); }
+.bar, .tools, .practice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.bar {
+  min-height: 47px;
+  flex: none;
+  flex-wrap: wrap;
+  border-radius: var(--desk-round);
+  background: var(--bg-panel);
+  padding: 7px 10px;
+}
+.practice {
+  gap: 4px;
+  color: var(--gold);
+  font-size: 11px;
+}
+.currency { color: var(--ink-2); margin-left: auto; margin-right: 5px; }
+.contents { container-type: inline-size; }
+.contents > :global([data-size]) {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  background: var(--bg-panel);
+}
+.desk[data-book="paper"] .bar { background: linear-gradient(105deg, rgb(var(--gold-rgb) / .09), transparent 45%), var(--bg-panel) }
+.desk[data-book="paper"] .primary { background: rgb(var(--gold-rgb)); color: #31220c; }
+
+.body {
+  display: grid;
+  grid-template-columns: clamp(210px, 18vw, 292px) minmax(0, 1fr) clamp(280px, 22vw, 356px);
+  flex: 1;
+  min-height: 0;
+}
+.body > * {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.body { gap: var(--desk-gap); }
+.body > * {
+  background: var(--bg-panel);
+  border-radius: var(--desk-round);
+  box-shadow: var(--panel-shadow);
+}
+.body > aside:last-child { container-type: inline-size; }
+@media (max-width: 1023px) {
+  .desk { padding: 0 6px 6px; gap: 6px; }
+}
+.segments {
+  display: flex;
+  padding: 3px;
+  background: var(--bg-subtle);
+  gap: 2px;
+  border-radius: 8px;
+}
+.segments button {
+  font-size: 12px;
+  min-height: 27px;
+  padding-inline: 10px;
+  color: var(--ink-2);
+  border-radius: 5px;
+}
+.segments button[aria-pressed="true"] {
+  background: rgb(var(--book-color, var(--control-rgb)) / .15);
+  color: rgb(var(--book-color, var(--control-rgb)));
+  font-weight: 600;
+  box-shadow: 0 1px 3px #0001;
+}
+.secondary,
+.primary {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  min-height: 30px;
+  padding: 4px 10px;
+  justify-content: center;
+}
+.secondary:is(:hover, [aria-pressed="true"]) {
+  color: var(--optic);
+  background: rgb(var(--optic-rgb) / 0.1);
+  border-color: rgb(var(--optic-rgb) / 0.35);
+}
+.primary {
+  flex: 1;
+  background: var(--optic);
+  border-color: transparent;
+  color: var(--bg-app);
+  font-weight: 600;
+  min-height: 36px;
+}
+.primary:hover {
+  filter: brightness(1.06);
+}
+.desk button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 6px;
+  color: var(--ink-2);
+}
+.field :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  color: var(--ink-1);
+  background: var(--bg-rail);
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  padding: 6px 9px;
+}
+.field textarea {
+  height: auto;
+  resize: vertical;
+}
+.field input::placeholder,
+.field textarea::placeholder {
+  color: var(--ink-2);
+}
+.field :is(input, select, textarea):focus {
+  border-color: var(--optic);
+  outline: 1px solid var(--optic);
+}
+.table {
+  overflow-x: auto;
+}
+.table table {
+  width: 100%;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.table :is(th, td) {
+  padding: 10px;
+}
+.table :is(th, td):first-child {
+  text-align: left;
+  padding-left: 16px;
+}
+.table thead {
+  font-size: 11px;
+  background: var(--bg-rail);
+  color: var(--ink-2);
+}
+.table td:not(:first-child),
+.table small {
+  font-family: var(--font-mono), monospace;
+}
+.table small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+.table tbody tr:hover,
+.table tr[aria-current="true"] {
+  background: rgb(var(--optic-rgb) / 0.06);
+}
+.table td:first-child button:hover {
+  color: var(--optic);
+}
+.table tbody tr:nth-child(even):not(:hover, [aria-current="true"]) { background: rgb(var(--ink-2-rgb)/.035) }
+.mobile {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 32vw, 342px);
+  }
+  .body > aside:first-child {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .body > aside:last-child {
+    border-left: 0;
+  }
+  .body:not([data-editing="true"]) > aside:last-child,
+  .body[data-editing="true"] > section {
+    display: none;
+  }
+  .bar {
+    gap: 4px;
+    min-height: 44px;
+    padding: 4px;
+    flex-wrap: nowrap;
+  }
+  .tools { gap: 2px; margin-left: auto; }
+  .tools .privacy, .currency { display: none; }
+  .mobile {
+    display: inline-flex;
+    padding-inline: 9px;
+    background: rgb(var(--book-color)/.14);
+    color: rgb(var(--book-color));
+    border: 0;
+  }
+  .tools button { height: 34px; }
+  .practice { display: none; }
+  .segments button {
+    padding-inline: 6px;
+  }
+  .field :is(input, select, textarea) {
+    font-size: 16px;
+  }
+  .table table,
+  .table tbody {
+    display: block;
+  }
+  .table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+  }
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: 9px;
+    margin: 5px;
+    align-items: center;
+    padding: 6px 12px 12px;
+  }
+  .table table td {
+    border: 0;
+    padding: 6px 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .table table td:first-child {
+    grid-column:1/-1;
+    padding: 5px 44px 5px 4px;
+  }
+  .table td:first-child button {
+    display: flex;
+    flex-wrap:wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .table td:nth-child(2),
+  .table td:nth-child(4) {
+    text-align: left;
+  }
+  .table td:last-child {
+    grid-area: 1/2/2/3;
+    justify-self:end;
+    padding:0;
+  }
+  .table td:last-child button {
+    display:grid;
+    width:40px;
+    height:40px;
+    place-items:center;
+  }
+  .table td:nth-child(2)::before {
+    content: "数量 / 占比";
+  }
+  .table td:nth-child(3)::before {
+    content: "成本 / 收盘";
+  }
+  .table td:nth-child(4)::before {
+    content: "持仓成本";
+  }
+  .table td:nth-child(5)::before {
+    content: "浮动盈亏";
+  }
+  .table td::before {
+    display: block;
+    color: var(--ink-2);
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+  .secondary,
+  .segments button {
+    min-height: 34px;
+  }
+}
+.cycle {
+  border-radius: 10px;
+  background: var(--bg-rail);
+  padding: 0 14px;
+}
+.cycle summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 14px 0;
+  cursor: pointer;
+}
+.cycle summary::-webkit-details-marker { display: none }
+.cycle[open] summary svg { transform: rotate(180deg) }
+.cycle > article {
+  position: relative;
+  padding-left: 17px;
+}
+.cycle > article::before {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  left: 0;
+  top: 18px;
+  border-radius: 100%;
+  background: rgb(var(--control-rgb));
+  box-shadow: 0 0 0 4px var(--bg-subtle);
+}
+
+@media (max-width: 359px) {
+  .desk { padding-inline: 3px; }
+  .tools { gap: 0; }
+  .tools .mobile { padding-inline: 7px; }
+  .bar .segments button { padding-inline: 4px; }
+  .bar .segments { padding-inline: 2px; }
+  .tools button { min-width: 29px; padding-inline: 5px; }
+}
+
+.composer {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: clamp(11px, 1.7vh, 16px);
+  padding: 16px;
+}
+.fillDetails { display: flex; flex-direction: column; min-width: 0; flex-shrink: 0; gap: inherit; }
+.fillDetails:disabled :is(input,select,textarea) { cursor: not-allowed; opacity: .54; }
+.composer .field :is(input,select,textarea) {
+  border-radius: 9px;
+  background: rgb(var(--bg-app-rgb)/.48);
+  border-color: rgb(var(--ink-2-rgb)/.13);
+}
+.composer .field :is(input,select,textarea):hover { border-color: var(--line-strong); }
+.composer .field :is(input,select,textarea):focus {
+  outline-color: rgb(var(--book-color));
+  border-color: transparent;
+}
+.composer .segments { padding: 4px; border-radius: 11px; background: var(--bg-rail); }
+.composer .segments button { min-height: 30px; border-radius: 8px; }
+.composer .segments[data-side="buy"] { --direction: var(--up-rgb); }
+.composer .segments[data-side="sell"] { --direction: var(--down-rgb); }
+.composer .segments button[aria-pressed="true"] {
+  color: color-mix(in srgb, rgb(var(--direction)), var(--ink-1) 35%);
+  background: rgb(var(--direction) / .16);
+}
+.stockField { position: relative; }
+.stockField[data-selected=true] input::placeholder { color: var(--ink-1); font-weight: 550; }
+.stockField svg { position: absolute; right: 10px; bottom: 10px; color: var(--ink-2); pointer-events: none; }
+.results {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 6px);
+  width: 100%;
+  max-height: min(220px, 42dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-panel);
+  box-shadow: 0 8px 24px #0003;
+}
+.results button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 10px;
+  border-radius: 6px;
+  min-height: 35px;
+}
+.results button:hover { background: var(--bg-subtle); }
+.results button[aria-selected=true] { color: rgb(var(--book-color)); background: rgb(var(--book-color)/.12); }
+.estimate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 36px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+}
+.estimate b { overflow-wrap: anywhere; }
+.estimate span { flex: none; }
+.composer .primary { border-radius: 9px; min-height: 39px; }
+@media (max-height: 770px) and (min-width: 768px) {
+  .composer { gap: 9px; padding-block: 12px; }
+  .composer .field { gap: 4px; }
+  .composer .field :is(input,select) { height: 33px; }
+  .composer .estimate { min-height: 32px; padding-block: 5px; }
+  .composer .primary { min-height: 35px; }
+}
+@media (max-width: 767px) {
+  .composer { gap: 14px; padding-inline: 14px; }
+  .composer .field input, .composer .field select { height: 40px; }
+  .stockField svg { bottom: 12px; }
+  .results button, .composer .primary { min-height: 42px; }
+}

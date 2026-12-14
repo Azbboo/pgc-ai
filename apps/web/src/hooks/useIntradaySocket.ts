@@ -1,6 +1,10 @@
 "use client";
 
+import { initialMarketFrame, marketWindow } from "./marketWindow";
 import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { allowsInterruption, localTime } from "@/components/alerts/memberAlerts";
+import { signalAlert } from "@/components/alerts/channels";
 import { WS_BASE } from "@/lib/api";
 import {
   performLocalLogout,
@@ -18,6 +22,7 @@ export { dispatchIntradayWsFrame, processIntradayWsClose, shouldStopReconnectOnC
 
 /** Real-time WebSocket client pushing live quotes, radar flashes, AI Sentinel cards & monitor rule alerts. */
 export function useIntradaySocket(enabled = true) {
+  const cache = useQueryClient();
   const streamMode = useRealtimeTickStore((s) => s.streamMode);
   const activeSymbol = useTerminalStore((s) => s.activeSymbol);
   const authUserId = useAuthStore((s) => s.authUser?.user_id ?? null);
@@ -78,12 +83,11 @@ export function useIntradaySocket(enabled = true) {
     };
 
     const connect = () => {
+      let awaitingViewer = true;
       if (!alive || localForceLoggedOut || forceLoggedOutRef.current) return;
       try {
-        const wsUrl = accessToken
-          ? `${WS_BASE}/intraday-flash?token=${encodeURIComponent(accessToken)}`
-          : `${WS_BASE}/intraday-flash`;
-        ws = new WebSocket(wsUrl);
+        const base=WS_BASE.split(/[?#]/)[0].replace(/\/+$/, "");
+        ws = new WebSocket(base+"/intraday-flash");
       } catch {
         setWsStatus(false);
         return;
@@ -105,24 +109,40 @@ export function useIntradaySocket(enabled = true) {
       };
 
       ws.onmessage = (evt) => {
-        if (!alive) return;
+        if (!alive || (useAuthStore.getState().authUser?.user_id ?? null)!==authUserId) return;
+        if (awaitingViewer) {
+          const state=initialMarketFrame(evt.data,authUserId);
+          if (state==="mismatch") {
+            closeForUnload();
+            setWsStatus(false,"账户待核对");
+            pushToast({title:"已暂停行情推送",description:"请刷新页面，核对当前登录的账户。",tone:"warn"});
+            return;
+          }
+          awaitingViewer=false;
+        }
         const result = dispatchIntradayWsFrame(evt.data, {
           onSessionStatus: (label) => setWsStatus(true, label),
           onTicks: (ticks) => applyLiveTicks(ticks),
           onFlash: (event) => pushLiveFlash(event as never),
           onSentinel: (payload) => pushSentinel(payload),
           onRuleTriggered: (payload) => {
-            const key = `${payload.rule_id}-${payload.symbol}`;
+            if (!authUserId || useAuthStore.getState().authUser?.user_id !== authUserId) return;
+            const store = useTerminalStore.getState();
+            if (store.privacyMode || store.hideSymbols || store.hideResearch || store.marketMode !== "CN_A") return;
+            void cache.invalidateQueries({queryKey:["member-inbox",authUserId,"CN_A"]});
+            const key = `${authUserId}-${payload.rule_id}-${payload.symbol}`;
             const now = Date.now();
             pushRuleAlert({
-              id: `ra-${now}-${payload.rule_id}`,
+              id: payload.event_id || `ra-${now}-${payload.rule_id}`,
               ...payload,
-              ts: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+              ts: localTime(payload.observed_at),
             });
+            if (!allowsInterruption(payload, store.privacyMode, store.marketMode)) return;
             if (!lastToastRef.current[key] || now - lastToastRef.current[key] > 45000) {
+              signalAlert(payload);
               lastToastRef.current[key] = now;
               pushToast({
-                title: payload.severity === "danger" ? "止损预警触发" : "盯盘规则触发",
+                title: payload.priority === 1 ? "个人风险提醒" : "预案条件待核验",
                 description: payload.message,
                 tone: payload.severity === "danger" ? "danger" : "warn",
               });
@@ -174,13 +194,18 @@ export function useIntradaySocket(enabled = true) {
       }
     };
 
-    window.addEventListener("pagehide", closeForUnload);
+    const dispose = marketWindow(closeForUnload,()=>{
+      if ((useAuthStore.getState().authUser?.user_id ?? null)!==authUserId) return;
+      alive=true;
+      connect();
+    });
     connect();
     return () => {
-      window.removeEventListener("pagehide", closeForUnload);
-      closeForUnload();
+      dispose();
+      setWsStatus(false);
     };
   }, [
+    cache,
     enabled,
     streamMode,
     authUserId,

@@ -59,7 +59,7 @@ describe("Unified Trading & Intel Agent frontend routing, SSE & quadrant redesig
     expect(pathToView("/agent")).toBe("agent");
     expect(pathToView("/intel")).toBe("agent");
     expect(viewToPath("agent")).toBe("/agent");
-    expect(VIEW_LABELS.agent).toBe("情报作战室");
+    expect(VIEW_LABELS.agent).toBe("投研中心");
   });
 
   it("keeps user-facing A-share War Room & KOL UI free of vendor/dev jargon", () => {

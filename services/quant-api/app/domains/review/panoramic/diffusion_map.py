@@ -13,7 +13,6 @@ from typing import Any
 from app.domains.review.panoramic.diffusion_stocks import (
     LENS_META,
     STAGE_META,
-    build_offline_fallback_branches,
     classify_relative_stage,
     load_stock_5d_metrics,
     pick_verified_branch_stocks,
@@ -39,14 +38,19 @@ def _build_lens_graph_for_parent(
     mem_map: dict[str, list[str]],
     snap_by_sym: dict[str, dict[str, Any]],
     zt_by_sym: dict[str, dict[str, Any]],
-    stock_5d_map: dict[str, dict[str, float]],
+    stock_5d_map: dict[str, dict[str, float | None]],
 ) -> list[dict[str, Any]]:
     """Discover up to 5 pure sub-segment branches for ONE parent mainline under a specific lens."""
     p_sym = str(pm["theme_symbol"])
     p_name = str(pm["theme_name"])
     te = pm.get("trend_evidence") or {}
     p_cum5 = round(safe_float(te.get("cum_5d_pct"), pm.get("pct_chg", 0.0)), 2)
-    parent_share = max(0.015, len(p_members) / 5300.0) if p_members else 0.03
+    if not p_members or te.get("cum_5d_pct") is None:
+        return []
+    universe = set(snap_by_sym).union(*mem_map.values())
+    parent_share = len(p_members) / max(len(universe), len(p_members))
+    mem_map = {code: pool for code, pool in mem_map.items()
+               if (theme_10d_stats.get(code) or {}).get("cum_5d_pct") is not None}
 
     def _make_branch(
         sub_ts: str,
@@ -137,7 +141,7 @@ def _build_lens_graph_for_parent(
             overlap = len(p_members & sub_set) if p_members else 0
             sub_in_parent = safe_div(overlap, sub_len, 0.0)
             lift = safe_div(sub_in_parent, parent_share, 0.0)
-            purity_pct = int(round(min(99.0, sub_in_parent * 100.0)))
+            purity_pct = int(round(min(100.0, sub_in_parent * 100.0)))
 
             if chain_tier is not None:
                 if p_members and (overlap < 3 or (sub_in_parent < 0.14 and lift < 2.2)):
@@ -155,8 +159,8 @@ def _build_lens_graph_for_parent(
 
             lens_badge = f"纯度 {purity_pct}%" + (f" · {chain_tier[1]}" if chain_tier else "")
             lens_reason = (
-                f"与「{p_name}」重合 {overlap} 股（纯度 {purity_pct}% / 超额关联 {lift:.1f}x），"
-                + (f"近 5 日落后母主线 {lag_5d:.1f}% 存在补涨空间" if lag_5d >= 2.0 else f"近 5 日已同步走强({sub_cum5:+.1f}%)")
+                f"成分与「{p_name}」重合 {overlap} 股（纯度 {purity_pct}% / 超额关联 {lift:.1f}x），"
+                + (f"近 5 日落后母主线 {lag_5d:.1f}% ，能否补涨待核实" if lag_5d >= 2.0 else f"近 5 日已同步走强({sub_cum5:+.1f}%)")
             )
             br = _make_branch(sub_ts, sub_name, sub_members_list, overlap, purity_pct, lift, chain_tier, lens_badge, lens_reason)
             if not br["default_stocks"]:
@@ -227,10 +231,10 @@ def _build_lens_graph_for_parent(
                 and s.split(".")[0].startswith(("300", "688"))
                 and safe_float((snap_by_sym.get(s) or {}).get("pct_chg"), 0.0) >= 5.0
             )
-            purity_pct = int(round(min(99.0, sub_in_parent * 100.0)))
+            purity_pct = int(round(min(100.0, sub_in_parent * 100.0)))
             hit_names = "、".join(leader_name_map[s] for s in hit_leaders[:2])
             lens_badge = f"龙头共现 {len(hit_leaders)} 只 · 新增 {indep_zt} 板"
-            lens_reason = f"由 {hit_names} 第二属性外溢带动，分支今日新增 {indep_zt} 只独立涨停、{strong_20cm} 只 20cm 大阳"
+            lens_reason = f"与 {hit_names} 同属该分支，今日另有 {indep_zt} 只独立涨停、{strong_20cm} 只 20cm 大阳"
             br = _make_branch(sub_ts, sub_name, sub_members_list, overlap, purity_pct, lift, chain_tier, lens_badge, lens_reason)
             if not br["default_stocks"]:
                 continue
@@ -297,10 +301,10 @@ def _build_lens_graph_for_parent(
             if best is not None:
                 _, sub_ts, sub_name, sub_members_list, ov, in_p = best
                 used_ts.add(sub_ts)
-                purity_pct = int(round(min(99.0, max(20.0, in_p * 100.0))))
+                purity_pct = int(round(min(100.0, in_p * 100.0)))
                 lift = safe_div(in_p, parent_share, 1.5)
                 lens_badge = f"产业链 · {tier.tier_label}"
-                lens_reason = f"「{p_name}」{tier.tier_label}核心环节（重合 {ov} 股），按上下游传导顺序跟踪补涨与低吸"
+                lens_reason = f"「{p_name}」{tier.tier_label}名称匹配（重合 {ov} 股），产业链传导为推测，尚未验证订单关系"
                 br = _make_branch(sub_ts, sub_name, sub_members_list, ov, purity_pct, lift, (tier.tier_key, tier.tier_label), lens_badge, lens_reason)
                 if br["default_stocks"]:
                     chain_branches.append(br)
@@ -372,7 +376,7 @@ def build_diffusion_map(
     mem_map: dict[str, list[str]],
     snap_by_sym: dict[str, dict[str, Any]],
     zt_by_sym: dict[str, dict[str, Any]],
-    stock_5d_map: dict[str, dict[str, float]] | None = None,
+    stock_5d_map: dict[str, dict[str, float | None]] | None = None,
 ) -> dict[str, Any]:
     """Build complete 3-lens Diffusion Map payload with backwards-compatible top-level default lens."""
     empty_lens = {
@@ -437,8 +441,6 @@ def build_diffusion_map(
                 zt_by_sym=zt_by_sym,
                 stock_5d_map=s5_map,
             )
-            if not brs and not mem_map:
-                brs = build_offline_fallback_branches(lens_key=lens_key, pm=pm, snap_by_sym=snap_by_sym, stock_5d_map=s5_map)
             lens_branches.extend(brs)
         lenses_out[lens_key] = _assemble_lens_payload(parent_nodes, lens_branches)
 

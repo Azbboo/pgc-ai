@@ -12,7 +12,7 @@ from app.storage.seed_loader import seed_database_if_empty
 
 
 @pytest.fixture()
-def client(tmp_path):
+def client(public_workspace, tmp_path):
     db = DuckDBClient(tmp_path / "api_test.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
@@ -160,3 +160,84 @@ def test_websocket_intraday_flash_stream(client: TestClient) -> None:
         ws.send_json({"type": "ping"})
         msg2 = ws.receive_json()
         assert msg2["type"] == "pong"
+
+def test_partial_book_edits_protect_other_windows_and_other_members(client):
+    from secrets import token_urlsafe
+
+    path = "/api/v1/user/risk-book"
+    assert client.patch(path,json={"kind":"picks","add":["600410.SH"]}).status_code == 401
+    def member(name):
+        res=client.post("/api/v1/auth/register",json={"username":name,"password":token_urlsafe(20)})
+        assert res.status_code==200
+        return {"Authorization": "Bearer "+res.json()["access_token"]}
+    owner,other=member("book_alpha"),member("book_beta")
+    def change(kind,code=200,**attrs):
+        res=client.patch(path,headers=owner,json={"kind":kind,**attrs})
+        assert res.status_code==code
+        if code==200:
+            assert "no-store" in res.headers.get("cache-control","")
+        return res.json()
+
+    initial=client.get(path,headers=owner).json()
+    assert initial["sop_regime"]==initial["sop_theme"]=="" and initial["sop_picks"]==[]
+    assert not initial["trade_logs"] and not any(s["symbol"] for s in initial["slots"])
+    change("picks",422,add=["688256.SZ"])
+    change("picks",422,add=["600410.SH"],slots=[])
+    change("picks",422,add=["600410.SH"],remove=["600410"])
+    first=change("notes",regime="第一版",theme="低空",previous_regime="",previous_theme="",add=["600519"])
+    assert first["revision"] == initial["revision"] + 1 and first["updated_at"] >= initial["updated_at"]
+    assert client.put(path,headers=owner,json=initial).status_code==409
+    change("notes",409,regime="旧窗口",theme="",previous_regime="",previous_theme="")
+    new = dict(index=2,expected_symbol="",expected_locked_at=None,
+        value={"slot_idx":2,"symbol":"600410.SH","name":"华胜天成","trig":12,"stop":10,"target":14,"planned_pct":12})
+    state=change("slot",**new)
+    at=state["slots"][2]["locked_at"]
+    assert state["revision"] == first["revision"] + 1
+    assert at and state["sop_picks"]==["600519.SH","600410.SH"]
+    change("slot",409,**new)
+    change("slot",409,index=2,expected_symbol="",expected_locked_at=None,value=None)
+    entry=dict(id="book-record",trade_date="2026-12-04",symbol="600410.SH",name="样本",
+               mode="A_CORE_PULLBACK",entry_price=10,exit_price=11,pnl_pct=999)
+    change("add_log",entry=entry)
+    change("add_log",entry=entry)
+    change("add_log",409,entry={**entry,"exit_price":8})
+    merged=change("picks",remove=["600519.SH"],add=["688256","688256.SH"])
+    assert merged["sop_picks"]==["600410.SH","688256.SH"]
+    assert merged["sop_regime"]=="第一版" and merged["sop_theme"]=="低空"
+    assert merged["slots"][2]["locked_at"]==at and len(merged["trade_logs"])==1
+    assert merged["trade_logs"][0]["pnl_pct"]==10
+    assert client.post("/api/v1/user/slots/2/convert-log",headers=owner,json={
+        "expected_symbol":"600410.SH","expected_locked_at":"old","entry_price":10,"exit_price":11
+    }).status_code==409
+    empty=change("slot",index=2,expected_symbol="600410.SH",expected_locked_at=at,value=None)
+    assert not empty["slots"][2]["symbol"] and len(empty["trade_logs"])==1
+    assert not change("remove_log",id="book-record")["trade_logs"]
+    assert client.get(path,headers=other).json()["sop_picks"]==[]
+
+
+def test_session_changes_reach_a_connected_workstation(client, monkeypatch):
+    from datetime import datetime
+
+    from app.domains.market import sessions
+
+    now = datetime(2026, 12, 4, 9, 10, tzinfo=sessions.CN)
+    monkeypatch.setattr(sessions, "now_cn", lambda: now)
+    with client.websocket_connect("/ws/v1/intraday-flash") as ws:
+        assert ws.receive_json()["session"] == "PRE_MARKET"
+        for hour, minute, phase, label in [
+            (9, 15, "AUCTION", "集合竞价"),
+            (9, 25, "AUCTION", "等待开盘"),
+            (9, 30, "MORNING", "早盘"),
+            (11, 30, "BREAK", "午休"),
+            (13, 0, "AFTERNOON", "午盘"),
+            (14, 30, "AFTERNOON", "尾盘"),
+            (14, 57, "AFTERNOON", "收盘竞价"),
+            (15, 0, "POST_MARKET", "盘后 · 等待"),
+            (15, 5, "POST_MARKET", "盘后 · 收盘"),
+        ]:
+            now = now.replace(hour=hour, minute=minute)
+            ws.send_json({"type": "ping"})
+            update = ws.receive_json()
+            assert update["type"] == "heartbeat" and update["session"] == phase
+            assert update["label"].startswith(label)
+            assert ws.receive_json()["type"] == "pong"

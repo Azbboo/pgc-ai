@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState, type MouseEvent } from "react";
-import { motion, useMotionValue, useSpring, useTransform } from "motion/react";
+import { motion, useMotionValue, useSpring, useTransform, useReducedMotion } from "motion/react";
 import { RotateCcw, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import type { AnatomyActiveTrack, AtlasColorMode, ColorScheme } from "@/types/terminal";
@@ -37,7 +37,9 @@ export function AtlasStudio25DStage({
   onHoverPart,
 }: AtlasStudio25DStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const [parallaxOn, setParallaxOn] = useState(true);
+  const reduceMotion = useReducedMotion();
+  const [depth, setParallaxOn] = useState(true);
+  const parallaxOn = depth && !reduceMotion;
   const [zoomFocus, setZoomFocus] = useState(false);
 
   // Smooth spring-driven mouse normalized coordinates (-0.5..0.5)
@@ -104,7 +106,7 @@ export function AtlasStudio25DStage({
       onMouseMove={handlePointerMove}
       onMouseLeave={handlePointerLeave}
       style={{ perspective: "1200px" }}
-      className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-xl border border-hairline select-none ${
+      className={`atlas-stage relative flex h-full w-full items-center justify-center overflow-hidden rounded-xl border border-hairline select-none ${
         isDark ? "bg-[#09101D]" : "bg-[#E6ECF4]"
       }`}
     >
@@ -131,6 +133,8 @@ export function AtlasStudio25DStage({
 
         <button
           type="button"
+          aria-pressed={parallaxOn}
+          disabled={!!reduceMotion}
           onClick={() => {
             setParallaxOn((v) => !v);
             rawX.set(0);
@@ -147,7 +151,7 @@ export function AtlasStudio25DStage({
           }`}
         >
           <Sparkles className="h-3 w-3" />
-          2.5D 景深
+          景深
         </button>
 
         {zoomFocus && (
@@ -179,7 +183,7 @@ export function AtlasStudio25DStage({
         }}
         animate={zoomTarget}
         transition={{ type: "spring", stiffness: 150, damping: 24 }}
-        className="relative aspect-[16/9] max-h-full w-full max-w-full"
+        className="atlas-photo relative aspect-[16/9] max-h-full w-full max-w-full"
       >
         {/* High-Resolution Octane/KeyShot Studio Hardware Render */}
         <motion.img
@@ -281,15 +285,16 @@ export function AtlasStudio25DStage({
               onMouseEnter={() => onHoverPart(part.part_id)}
               onMouseLeave={() => onHoverPart(null)}
               onClick={() => onSelectPart(part.part_id)}
+              aria-pressed={isSel}
               aria-label={`选择 ${part.code} ${part.name}`}
-              className={`font-mono-num absolute z-20 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-[11px] font-extrabold text-white shadow-lg transition-transform duration-150 ${
+              className={`atlas-pin font-mono-num absolute z-20 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-[11px] font-extrabold text-white shadow-lg transition-transform duration-150 ${
                 isSel || isHov ? "scale-125 ring-4 ring-white/45" : "hover:scale-110"
               }`}
             >
               {isSel && (
                 <span
                   style={{ borderColor: st.hex }}
-                  className="absolute -inset-1.5 animate-ping rounded-full border-2 opacity-60"
+                  className="absolute -inset-1.5 rounded-full border-2 opacity-60"
                 />
               )}
               <span className="relative z-10">{part.code}</span>
@@ -316,11 +321,12 @@ export function AtlasStudio25DStage({
                 <motion.button
                   key={`pill_${part.part_id}`}
                   type="button"
-                  initial={{ opacity: 0, x: isLeft ? -14 : 14 }}
+                  aria-pressed={isSel}
+                  initial={reduceMotion ? false : { opacity: 0, x: isLeft ? -14 : 14 }}
                   animate={{ opacity: isSel || isHov ? 1 : st.opacityDim, x: 0 }}
                   transition={{ delay: idx * 0.035, type: "spring", stiffness: 260, damping: 24 }}
                   style={{
-                    top: `${cy}%`,
+                    top: `calc(${cy}% + ${cy - 50} * var(--atlas-offset, 0px))`,
                     ...(isLeft ? { right: "68.5%" } : { left: "68.5%" }),
                     borderColor: isSel || isHov ? st.hex : undefined,
                     boxShadow: isSel || isHov ? `0 8px 24px -8px ${st.hex}66` : undefined,
@@ -328,7 +334,7 @@ export function AtlasStudio25DStage({
                   onMouseEnter={() => onHoverPart(part.part_id)}
                   onMouseLeave={() => onHoverPart(null)}
                   onClick={() => onSelectPart(part.part_id)}
-                  className={`pointer-events-auto absolute flex max-w-[30%] -translate-y-1/2 items-center gap-1.5 rounded-full border px-3 py-1.5 backdrop-blur-md transition-shadow ${
+                  className={`atlas-part pointer-events-auto absolute flex max-w-[30%] -translate-y-1/2 items-center gap-1.5 rounded-full border px-3 py-1.5 backdrop-blur-md transition-shadow ${
                     isDark
                       ? isSel || isHov
                         ? "bg-[#101B30]/95 text-white"
@@ -371,13 +377,13 @@ export function AtlasStudio25DStage({
 
       {/* Bottom-Right Subtle Studio Hint */}
       <div
-        className={`pointer-events-none absolute bottom-2.5 right-3 z-20 rounded-md px-2 py-0.5 text-[10px] backdrop-blur-sm ${
+        className={`atlas-hint pointer-events-none absolute bottom-2.5 right-3 z-20 rounded-md px-2 py-0.5 text-[10px] backdrop-blur-sm ${
           isDark ? "bg-black/45 text-slate-400" : "bg-white/75 text-slate-500"
         }`}
       >
         {zoomFocus
           ? "特写锁定中 · 点击「还原全景」恢复全局"
-          : `${track.unit_cost_ref} · 移动鼠标体验 2.5D 景深，点选部位右侧看标的`}
+          : `${track.unit_cost_ref} · 点击部位查看相关股票`}
       </div>
     </div>
   );

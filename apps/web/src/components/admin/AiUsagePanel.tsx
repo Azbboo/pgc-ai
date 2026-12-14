@@ -117,10 +117,6 @@ export function AiUsagePanel() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-ink1">智能用量、算力点数与成本监控</h1>
-          <p className="text-xs text-ink2">追踪按场景加权点数消耗、模型费用核算、全站日预算熔断与高频用户排行</p>
-        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -135,6 +131,9 @@ export function AiUsagePanel() {
             <option value="reviewer">盘后复盘</option>
             <option value="trading_advisor">作战室参谋</option>
             <option value="intel_mission">深度专项调研</option>
+            <option value="research_quick">快速研究任务</option>
+            <option value="research_standard">标准研究任务</option>
+            <option value="research_deep">深度研究任务</option>
             <option value="clip_parser">复盘剪报拆解</option>
             <option value="kol_review">选手点评研判</option>
             <option value="atlas_factory">产业链图谱</option>

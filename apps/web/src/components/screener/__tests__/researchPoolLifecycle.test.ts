@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_CONTRACT_PATHS } from "@pgc-ai/api-contract";
+import { useAuthStore } from "@/stores/useAuthStore";
 import { api } from "@/lib/api";
 
 const WEB_SRC = path.resolve(__dirname, "../../..");
@@ -12,6 +13,8 @@ function readSrc(relPath: string): string {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  useAuthStore.getState().clearAuth();
 });
 
 describe("R2 Research Pool V3 buy-point & defense lifecycle UI/contract", () => {
@@ -26,7 +29,8 @@ describe("R2 Research Pool V3 buy-point & defense lifecycle UI/contract", () => 
       "分批止盈",
       "结构防守",
       "入场价",
-      "三重门控通过",
+      "观察条件符合",
+      "check.detail",
       "确认入场",
       "观察淘汰",
       "标记了结",
@@ -70,6 +74,7 @@ describe("R2 Research Pool V3 buy-point & defense lifecycle UI/contract", () => 
     );
     vi.stubGlobal("fetch", mockFetch);
 
+    useAuthStore.getState().setAuth({user_id:"member",display_name:"甲",username:"one",role:"trader"},"tok-test");
     const res = await api.transitionResearchPool("tok-test", "pool-1", {
       action: "CONFIRM_ENTRY",
       entry_price: 10.0,

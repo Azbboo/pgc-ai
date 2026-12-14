@@ -7,6 +7,7 @@ import gc
 import json
 import threading
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -62,6 +63,8 @@ def audit_user_battle_plan(
     updated = 0
     now = datetime.now(UTC).replace(tzinfo=None)
     for r in rows:
+        if r.get("plan_status") in {"AI_PENDING", "AI_ARCHIVED"}:
+            continue
         td = str(r["added_td"])[:10]
         sym = str(r["symbol"]).upper()
         entry_bar = b.bars_by_sym.get(sym, {}).get(td)
@@ -240,7 +243,11 @@ def sync_and_verify_strategy_arena(
             sync_info = ensure_screener_window(db, days=days, force=False, settings=cfg)
             clear_bundle_cache()
 
-        bundle = load_market_history_bundle(db, max_days=max(45, days), use_cache=not force_rescan)
+        # Share raw bars with the cache without narrowing the cached bundle's own window.
+        bundle = replace(
+            load_market_history_bundle(db, max_days=max(45, days + 20), use_cache=not force_rescan),
+            evaluation_days=days,
+        )
         if not bundle.dates:
             return {"ok": False, "reason": "no_market_data", "sync_info": sync_info}
 
@@ -316,15 +323,25 @@ def sync_and_verify_strategy_arena(
                         [now, dup_pid],
                     )
                     proposals_dismissed += 1
-                db.execute(
+                saved = db.execute_returning_one(
                     """
-                    INSERT OR REPLACE INTO strategy_evolution_proposals
+                    INSERT INTO strategy_evolution_proposals
                     (proposal_id, trade_date, strategy_id, strategy_name, base_version_id,
                      proposed_version_tag, title, diagnosis_text, diff_items_json,
                      proposed_params_json, baseline_metrics_json, proposed_metrics_json,
                      attribution_json, status, shadow_version_id, engine_mode, created_at, resolved_at,
                      strategy_track, eval_horizon)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', '', '量化归因引擎', ?, NULL, ?, ?)
+                    ON CONFLICT (proposal_id) DO UPDATE SET
+                       trade_date=excluded.trade_date, strategy_name=excluded.strategy_name,
+                       base_version_id=excluded.base_version_id, proposed_version_tag=excluded.proposed_version_tag,
+                       title=excluded.title, diagnosis_text=excluded.diagnosis_text, diff_items_json=excluded.diff_items_json,
+                       proposed_params_json=excluded.proposed_params_json, baseline_metrics_json=excluded.baseline_metrics_json,
+                       proposed_metrics_json=excluded.proposed_metrics_json, attribution_json=excluded.attribution_json,
+                       engine_mode=excluded.engine_mode, created_at=excluded.created_at,
+                       strategy_track=excluded.strategy_track, eval_horizon=excluded.eval_horizon
+                    WHERE strategy_evolution_proposals.status='PROPOSED'
+                    RETURNING proposal_id
                     """,
                     [
                         pid,
@@ -345,12 +362,13 @@ def sync_and_verify_strategy_arena(
                         str(prop.get("eval_horizon") or "T1_T3"),
                     ],
                 )
-                proposals_created += 1
+                proposals_created += int(bool(saved))
 
         return {
             "ok": True,
             "latest_trade_date": latest_td,
-            "history_days": len(bundle.dates),
+            "history_days": len(bundle.evaluation_dates),
+            "start_date": bundle.evaluation_dates[0],
             "strategies_verified": len(active_and_shadow),
             "battle_plan_audited": audited_plan_cnt,
             "proposals_generated": proposals_created,
@@ -360,53 +378,13 @@ def sync_and_verify_strategy_arena(
 
 
 def _ensure_arena_bootstrapped(db: DuckDBClient, max_days: int = 60) -> list[str]:
-    """Lightweight readiness check returning sorted recent trade dates without loading the full 1.3GB bundle."""
-    ensure_default_strategy_versions(db)
-    dates = load_recent_trade_dates(db, max_days=max_days)
-    if not dates or getattr(db, "read_only", False):
-        return dates
-    pick_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_daily_picks") or 0)
-    prop_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals") or 0)
-    active_vids = {
-        str(v["version_id"])
-        for v in list_strategy_versions(db, status_filter="ACTIVE")
-        if v.get("version_id")
-    }
-    picked_vids = {
-        str(r["version_id"])
-        for r in db.fetchall_dicts("SELECT DISTINCT version_id FROM strategy_daily_picks")
-        if r.get("version_id")
-    }
-    missing_active = len(active_vids - picked_vids)
-    if pick_cnt == 0 or prop_cnt == 0 or missing_active > 0:
-        sync_and_verify_strategy_arena(db, days=45, run_evolution=True, force_rescan=False, hydrate_remote=False)
-        dates = load_recent_trade_dates(db, max_days=max_days)
-    return dates
+    """Read persisted dates only. Missing picks or proposals are valid after a quiet session."""
+    return load_recent_trade_dates(db, max_days=max_days)
 
 
-def _ensure_arena_ready(db: DuckDBClient) -> MarketHistoryBundle:
-    ensure_default_strategy_versions(db)
-    bundle = load_market_history_bundle(db)
-    if not bundle.dates or getattr(db, "read_only", False):
-        return bundle
-    pick_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_daily_picks") or 0)
-    prop_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM strategy_evolution_proposals") or 0)
-    active_vids = {
-        str(v["version_id"])
-        for v in list_strategy_versions(db, status_filter="ACTIVE")
-        if v.get("version_id")
-    }
-    picked_vids = {
-        str(r["version_id"])
-        for r in db.fetchall_dicts("SELECT DISTINCT version_id FROM strategy_daily_picks")
-        if r.get("version_id")
-    }
-    missing_active = len(active_vids - picked_vids)
-    if pick_cnt == 0 or prop_cnt == 0 or missing_active > 0:
-        sync_and_verify_strategy_arena(db, days=45, run_evolution=True, force_rescan=False, hydrate_remote=False)
-    return bundle
-
-
+def _ensure_arena_ready(db: DuckDBClient, as_of: str | None = None) -> MarketHistoryBundle:
+    """Only prepare input for the requested day's scan. The worker owns historical verification."""
+    return load_market_history_bundle(db, initialize=False, as_of=as_of)
 
 
 class StrategyEvolutionScheduler:

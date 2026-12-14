@@ -11,11 +11,12 @@ from app.engines.call_auction import compute_sector_strength_v3
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
 
+from .time_rules import now_cn, opening_limit, prior_session
+
 
 def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dict[str, Any]]]:
     """Load strictly prior-day (`< td`) OHLC, 5/10/20d returns, limit-up streaks & 20d counts."""
-    prev_td_raw = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot WHERE trade_date < ?", [td])
-    prev_td = str(prev_td_raw)[:10] if prev_td_raw else ""
+    prev_td = prior_session(td)
     if not prev_td:
         return "", {}
 
@@ -23,7 +24,9 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
         "SELECT UPPER(symbol) AS symbol, name, close, prev_close, pct_chg, amount_yi FROM screener_daily_snapshot WHERE trade_date = ?",
         [prev_td],
     )
-    dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, COALESCE(industry, 'A股') AS industry FROM stock_directory")
+    dir_rows = db.fetchall_dicts(
+        "SELECT UPPER(symbol) AS symbol, COALESCE(industry, 'A股') AS industry FROM stock_directory"
+    )
     ind_map = {str(r["symbol"]): str(r["industry"]) for r in dir_rows}
 
     lim_rows = db.fetchall_dicts(
@@ -37,35 +40,32 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
             ind = ind_map.get(sym, "A股")
             sec_zt_cnt[ind] = sec_zt_cnt.get(ind, 0) + 1
 
-    win21_rows = db.fetchall_dicts(
-        "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM screener_daily_snapshot WHERE trade_date <= ? ORDER BY trade_date DESC LIMIT 21",
-        [prev_td],
-    )
-    win21_dates = [str(r["td"])[:10] for r in win21_rows if r.get("td")]
-    min_21d_td = win21_dates[-1] if win21_dates else prev_td
-    min_20d_td = win21_dates[min(19, len(win21_dates) - 1)] if win21_dates else prev_td
-
-    hist_bars = db.fetchall_dicts(
-        """
+    sessions = [prev_td]
+    while len(sessions) < 21:
+        last = prior_session(sessions[-1])
+        if not last:
+            break
+        sessions.append(last)
+    history = db.fetchall_dicts(
+        f"""
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, close
         FROM screener_daily_snapshot
-        WHERE trade_date >= ? AND trade_date <= ?
-        ORDER BY trade_date DESC
+        WHERE trade_date IN ({",".join("?" for _ in sessions)})
         """,
-        [min_21d_td, prev_td],
+        sessions,
     )
-    by_sym_closes: dict[str, list[float]] = {}
-    for hr in hist_bars:
-        by_sym_closes.setdefault(str(hr["symbol"]), []).append(safe_float(hr.get("close"), 0.0))
+    by_sym_closes: dict[str, dict[str, float]] = {}
+    for row in history:
+        by_sym_closes.setdefault(row["symbol"], {})[row["td"]] = safe_float(row["close"])
 
     zt20_rows = db.fetchall_dicts(
-        """
-        SELECT UPPER(symbol) AS symbol, COUNT(*) AS zt_cnt, MAX(limit_times) AS max_b
+        f"""
+        SELECT UPPER(symbol) AS symbol, COUNT(DISTINCT trade_date) AS zt_cnt, MAX(limit_times) AS max_b
         FROM limit_pool_history
-        WHERE trade_date >= ? AND trade_date <= ? AND limit_type = 'u' AND is_break = FALSE
+        WHERE trade_date IN ({",".join("?" for _ in sessions[:20])}) AND limit_type = 'u' AND is_break = FALSE
         GROUP BY UPPER(symbol)
         """,
-        [min_20d_td, prev_td],
+        sessions[:20],
     )
     zt20_map = {str(r["symbol"]): r for r in zt20_rows}
 
@@ -74,12 +74,17 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
         sym = str(b["symbol"]).upper()
         lr = lim_map.get(sym, {})
         ind = ind_map.get(sym, "A股")
-        closes_desc = by_sym_closes.get(sym, [])
+        prices = by_sym_closes.get(sym, {})
+        closes = []
+        for day in sessions:
+            if prices.get(day, 0) <= 0:
+                break
+            closes.append(prices[day])
         c_now = safe_float(b.get("close"), 0.0)
-        ret_5d = safe_pct_change(c_now, closes_desc[5]) if len(closes_desc) > 5 and closes_desc[5] > 0 else 0.0
-        ret_10d = safe_pct_change(c_now, closes_desc[10]) if len(closes_desc) > 10 and closes_desc[10] > 0 else 0.0
-        ret_20d = safe_pct_change(c_now, closes_desc[20]) if len(closes_desc) > 20 and closes_desc[20] > 0 else 0.0
-        ma5 = sum(closes_desc[:5]) / len(closes_desc[:5]) if closes_desc[:5] else c_now
+        if c_now <= 0:
+            continue
+        returns = {n: safe_pct_change(c_now, closes[n]) if len(closes) > n else None for n in (5, 10, 20)}
+        ma5 = sum(closes[:5]) / 5 if len(closes) >= 5 else None
         zt20 = zt20_map.get(sym, {})
         is_u = lr.get("limit_type") == "u"
         prev_broken = bool(is_u and lr.get("is_break"))
@@ -92,11 +97,17 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
             "prev_is_broken": prev_broken,
             "prev_first_time": str(lr.get("first_time") or ""),
             "prev_open_times": int(lr.get("open_times") or 0),
-            "prev_two_day_zt_reclaim": bool(c_now >= ma5 and safe_float(b.get("pct_chg"), 0.0) > 1.5 and int(zt20.get("zt_cnt") or 0) >= 1),
+            "prev_two_day_zt_reclaim": bool(
+                ma5 is not None
+                and c_now >= ma5
+                and safe_float(b.get("pct_chg"), 0.0) > 1.5
+                and int(zt20.get("zt_cnt") or 0) >= 1
+            ),
             "prev_sector_zt": sec_zt_cnt.get(ind, 0),
-            "ret_5d": round(ret_5d, 2),
-            "ret_10d": round(ret_10d, 2),
-            "ret_20d": round(ret_20d, 2),
+            "ret_5d": returns[5],
+            "ret_10d": returns[10],
+            "history_10d": returns[10] is not None,
+            "ret_20d": returns[20],
             "zt_count_20d": int(zt20.get("zt_cnt") or 0),
             "max_board_20d": int(zt20.get("max_b") or prev_boards),
         }
@@ -168,17 +179,17 @@ def analyze_auction_tick_pattern(ticks: list[dict[str, Any]]) -> tuple[str, str]
         max_pre_pct = max(safe_float(t.get("auc_pct_chg"), 0.0) for t in pre)
         p20_pct = safe_float(post[0].get("auc_pct_chg"), 0.0)
         if max_pre_pct >= 5.0 and (max_pre_pct - p20_pct) >= 2.5:
-            return "09:20撤单回落·警惕诱多", "down"
-        if (last_pct - p20_pct) >= 1.5 and last_side != "s":
-            return "09:20后放量抢筹走强", "up"
+            return "09:20 前后回落 · 留意诱多风险", "down"
+        if (last_pct - p20_pct) >= 1.5 and last_side == "b":
+            return "09:20 后走强 · 疑似抢筹", "up"
         if (p20_pct - last_pct) >= 2.0:
             return "09:20后竞价回落承压", "down"
 
     if last_pct >= 9.5 and last_side == "b":
-        return "涨停封单稳固承接", "up"
+        return "高开 · 未匹配买量偏多", "up"
     if last_pct <= -4.0 and last_side == "s":
-        return "竞价砸盘抛压偏重", "down"
-    return "全段竞价平稳承接", "gold"
+        return "低开 · 留意未匹配卖量", "down"
+    return "竞价走势待观察", "gold"
 
 
 def _build_code_to_symbol_map(db: DuckDBClient) -> dict[str, str]:
@@ -186,14 +197,15 @@ def _build_code_to_symbol_map(db: DuckDBClient) -> dict[str, str]:
     return {str(r["symbol"]).split(".")[0]: str(r["symbol"]) for r in rows if r.get("symbol")}
 
 
-def _build_theme_name_map(db: DuckDBClient) -> dict[str, str]:
+def _build_theme_name_map(db: DuckDBClient, td: str) -> dict[str, str]:
     rows = db.fetchall_dicts(
         """
         SELECT theme_code, theme_name
         FROM theme_daily_flow
-        WHERE theme_name IS NOT NULL AND theme_name != ''
+        WHERE theme_name IS NOT NULL AND theme_name != '' AND trade_date<=?
         ORDER BY trade_date DESC
-        """
+        """,
+        [td],
     )
     out: dict[str, str] = {}
     for r in rows:
@@ -208,15 +220,12 @@ def load_theme_members_for_date(
     td: str,
     *,
     code_to_sym: dict[str, str] | None = None,
-    theme_name_map: dict[str, str] | None = None,
 ) -> list[dict[str, str]]:
     """Resolve concept theme -> constituent stock rows for `td` with zero future lookahead.
 
     Resolution priority:
     1. `theme_kpl_members` on `td` (or latest date `<= td`).
-    2. `theme_members_cache` (latest date `<= td`, fallback earliest cached date if all `> td`)
-       joined with `theme_daily_flow` Chinese names.
-    3. `stock_directory.industry` fallback (for minimal offline seed databases).
+    2. Dated membership cache with name evidence available on or before the target date.
     """
     kpl_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_kpl_members WHERE trade_date <= ?", [td])
     if kpl_td:
@@ -236,11 +245,9 @@ def load_theme_members_for_date(
             ]
 
     cache_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_members_cache WHERE trade_date <= ?", [td])
-    if not cache_td:
-        cache_td = db.fetch_scalar("SELECT MIN(trade_date) FROM theme_members_cache")
     if cache_td:
         c_map = code_to_sym if code_to_sym is not None else _build_code_to_symbol_map(db)
-        n_map = theme_name_map if theme_name_map is not None else _build_theme_name_map(db)
+        n_map = _build_theme_name_map(db, td)
         tmc_rows = db.fetchall_dicts(
             "SELECT theme_symbol, symbols_json FROM theme_members_cache WHERE trade_date = ?",
             [str(cache_td)[:10]],
@@ -263,18 +270,7 @@ def load_theme_members_for_date(
         if members:
             return members
 
-    # Offline seed fallback: group by stock_directory industry
-    ind_rows = db.fetchall_dicts(
-        "SELECT UPPER(symbol) AS symbol, industry FROM stock_directory WHERE industry IS NOT NULL AND industry != '' AND industry != 'A股'"
-    )
-    return [
-        {
-            "theme_code": f"IND_{str(r['industry']).strip()}",
-            "theme_name": str(r["industry"]).strip(),
-            "symbol": str(r["symbol"]).upper(),
-        }
-        for r in ind_rows
-    ]
+    return []
 
 
 def backfill_theme_auction_daily(db: DuckDBClient, *, max_days: int = 60) -> dict[str, Any]:
@@ -285,36 +281,36 @@ def backfill_theme_auction_daily(db: DuckDBClient, *, max_days: int = 60) -> dic
     date_rows = db.fetchall_dicts(
         """
         SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
-        FROM daily_auction
+        FROM daily_auction WHERE trade_date<=? AND m_price>0 AND auc_vol>0 AND auc_amt>0
         ORDER BY trade_date DESC
         LIMIT ?
         """,
-        [max(1, min(120, int(max_days)))],
+        [opening_limit(now_cn()), max(1, min(120, int(max_days)))],
     )
     all_dates = [str(r["td"])[:10] for r in date_rows if r.get("td")]
     if not all_dates:
         return {"backfilled_days": 0, "total_dates": 0}
 
-    existing_rows = db.fetchall_dicts("SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM theme_auction_daily")
+    existing_rows = db.fetchall_dicts(
+        "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM theme_auction_daily"
+    )
     existing_set = {str(r["td"])[:10] for r in existing_rows if r.get("td")}
     missing = [d for d in all_dates if d not in existing_set]
     if not missing:
         return {"backfilled_days": 0, "total_dates": len(all_dates)}
 
     code_map = _build_code_to_symbol_map(db)
-    name_map = _build_theme_name_map(db)
-    cached_members: list[dict[str, str]] | None = None
     backfilled = 0
     total_rows = 0
 
     for td in missing:
-        auc_rows = db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date = ?", [td])
+        auc_rows = db.fetchall_dicts(
+            "SELECT * FROM daily_auction WHERE trade_date = ? AND m_price>0 AND auc_vol>0 AND auc_amt>0", [td]
+        )
         if not auc_rows:
             continue
-        members = load_theme_members_for_date(db, td, code_to_sym=code_map, theme_name_map=name_map)
+        members = load_theme_members_for_date(db, td, code_to_sym=code_map)
         if not members:
-            if cached_members is None:
-                cached_members = []
             continue
         sec_res = compute_sector_strength_v3(auc_rows, members, is_live_today=False)
         themes = sec_res.get("themes") or []

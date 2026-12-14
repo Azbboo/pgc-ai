@@ -20,7 +20,7 @@ export interface DailyReviewStockItem {
   name: string;
   industry: string;
   source: string;
-  ai_grade: "S" | "A" | "B" | "AVOID" | null;
+  ai_grade: "S" | "A" | "B" | "AVOID" | "PENDING" | null;
   pattern_label: string;
   price: number | null;
   pct_chg: number | null;
@@ -38,7 +38,7 @@ export interface DailyReviewSummaryPayload {
 
 // --- v5.0 Hot-Money & Veteran Retail Post-Market Review ---
 
-export type EmotionStageKey = "ice" | "start" | "ferment" | "climax" | "diverge" | "ebb";
+export type EmotionStageKey = "ice" | "start" | "ferment" | "climax" | "diverge" | "ebb" | "unknown";
 
 export interface EmotionStageMeta {
   key: EmotionStageKey;
@@ -47,44 +47,47 @@ export interface EmotionStageMeta {
 }
 
 export interface EmotionPulseMetrics {
-  up_count: number;
-  down_count: number;
-  flat_count: number;
-  red_ratio_pct: number;
-  turnover_yi: number;
-  turnover_diff_yi: number;
-  main_net_yi: number;
-  zt_count: number;
-  break_count: number;
-  break_rate_pct: number;
-  dt_count: number;
-  max_board: number;
-  one_word_count: number;
-  one_word_yi: number;
-  yes_zt_avg_pct: number;
-  yes_zt_open_pct: number;
-  yes_zt_red_rate: number;
-  yes_high_avg_pct: number;
-  l1_to_2_rate: number;
-  l2_up_rate: number;
-  big_noodle_count: number;
+  coverage_note: string;
+  yes_sample_count: number;
+  yes_high_count: number;
+  up_count: number | null;
+  down_count: number | null;
+  flat_count: number | null;
+  red_ratio_pct: number | null;
+  turnover_yi: number | null;
+  turnover_diff_yi: number | null;
+  main_net_yi: number | null;
+  zt_count: number | null;
+  break_count: number | null;
+  break_rate_pct: number | null;
+  dt_count: number | null;
+  max_board: number | null;
+  one_word_count: number | null;
+  one_word_yi: number | null;
+  yes_zt_avg_pct: number | null;
+  yes_zt_open_pct: number | null;
+  yes_zt_red_rate: number | null;
+  yes_high_avg_pct: number | null;
+  l1_to_2_rate: number | null;
+  l2_up_rate: number | null;
+  big_noodle_count: number | null;
   feel_tag: string;
 }
 
 export interface EmotionCycleBar {
   iso: string;
   mmdd: string;
-  temp: number;
+  temp: number | null;
   stage_key: EmotionStageKey;
   stage_label: string;
-  zt_count: number;
-  dt_count: number;
-  max_board: number;
-  break_rate: number;
-  deep_retrace: number;
-  turnover_yi: number;
-  up_count: number;
-  down_count: number;
+  zt_count: number | null;
+  dt_count: number | null;
+  max_board: number | null;
+  break_rate: number | null;
+  deep_retrace: number | null;
+  turnover_yi: number | null;
+  up_count: number | null;
+  down_count: number | null;
 }
 
 export interface EmotionHeaderData {
@@ -93,8 +96,8 @@ export interface EmotionHeaderData {
   stage_index: number;
   stages: EmotionStageMeta[];
   inflection_tag: string;
-  temperature: number;
-  position_cap_pct: number;
+  temperature: number | null;
+  position_cap_pct: number | null;
   tomorrow_expectation: string;
   one_liner: string;
   pulse_metrics: EmotionPulseMetrics;
@@ -379,9 +382,9 @@ export interface NoodleRetraceItem {
 export interface NoodleWarningsSection {
   loss_summary: string;
   noodle_stats: {
-    broken_count: number;
-    dt_count: number;
-    deep_retrace_count: number;
+    broken_count: number | null;
+    dt_count: number | null;
+    deep_retrace_count: number | null;
     high_nuke_count: number;
   };
   broken_boards: NoodleBrokenItem[];
@@ -558,9 +561,9 @@ export type AnatomyTrackSource = "builtin" | "public" | "user";
 
 export interface EmergingRadarItem {
   theme_name: string;
-  pct_chg: number;
-  zt_count: number;
-  net_inflow_yi: number;
+  pct_chg: number | null;
+  zt_count: number | null;
+  net_inflow_yi: number | null;
   catalyst_note: string;
   sample_stocks: string[];
 }
@@ -579,15 +582,16 @@ export interface AnatomyStockItem {
   name: string;
   part_note: string;
   price: number;
-  pct_chg: number;
-  cum_5d_pct: number;
-  cum_20d_pct: number;
-  vol_mult_5d: number;
-  ma5_dev_pct: number;
-  amount_yi: number;
+  pct_chg: number | null;
+  cum_5d_pct: number | null;
+  cum_20d_pct: number | null;
+  vol_mult_1d?: number | null;
+  vol_mult_5d: number | null;
+  ma5_dev_pct: number | null;
+  amount_yi: number | null;
   boards: number;
   role: string;
-  role_type: "ANCHOR" | "CATCHUP" | "LURK" | "HIGH";
+  role_type: "ANCHOR" | "CATCHUP" | "LURK" | "HIGH" | "PENDING";
   reason: string;
 }
 
@@ -610,21 +614,24 @@ export interface AnatomyPartItem {
   geo_region?: string;
   causal_bridge?: string;
   causal_effect?: string;
-  pct_chg: number;
-  cum_5d_pct: number;
-  cum_20d_pct: number;
-  lag_vs_track_5d: number;
-  today_accel: number;
-  total_amount_yi: number;
+  pct_chg: number | null;
+  cum_5d_pct: number | null;
+  cum_20d_pct: number | null;
+  lag_vs_track_5d: number | null;
+  today_accel: number | null;
+  total_amount_yi: number | null;
   zt_count: number;
   up_count: number;
   stock_count: number;
-  stage_key: DiffusionStageKey;
+  universe_count: number;
+  sample_5d: number;
+  sample_20d: number;
+  stage_key: DiffusionStageKey | "UNKNOWN";
   stage_label: string;
   stage_tone: string;
   stage_hint: string;
   leader_name: string;
-  leader_pct: number;
+  leader_pct: number | null;
   low_pos_count: number;
   stocks: AnatomyStockItem[];
 }
@@ -638,10 +645,13 @@ export interface AnatomyTrackSummary {
   source?: AnatomyTrackSource;
   part_count: number;
   stock_count: number;
-  pct_chg: number;
-  cum_5d_pct: number;
-  cum_20d_pct: number;
-  total_amount_yi: number;
+  universe_count: number;
+  sample_5d: number;
+  sample_20d: number;
+  pct_chg: number | null;
+  cum_5d_pct: number | null;
+  cum_20d_pct: number | null;
+  total_amount_yi: number | null;
   zt_count: number;
 }
 
@@ -655,10 +665,10 @@ export interface AnatomyActiveTrack extends AnatomyTrackSummary {
   causal_root_sub?: string;
   strongest_part_code: string;
   strongest_part_name: string;
-  strongest_part_pct: number;
+  strongest_part_pct: number | null;
   laggard_part_code: string;
   laggard_part_name: string;
-  laggard_part_lag_5d: number;
+  laggard_part_lag_5d: number | null;
   parts: AnatomyPartItem[];
 }
 
@@ -740,6 +750,13 @@ export interface BrokenBoardWatchItem {
 }
 
 export interface HotmoneyReviewPayload {
+  industry_sample?: {
+    name: string;
+    total: number;
+    rise: number;
+    change: number;
+    leaders: { symbol: string; name: string; pct_chg: number }[];
+  }[];
   trade_date: string;
   quote_date: string;
   emotion_header: EmotionHeaderData;

@@ -4,24 +4,21 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException
 
 from app.config import Settings, get_settings
 from app.domains.audit.logger import write_audit_log
+from app.domains.us_options.lab_inputs import resolve_leg
 from app.domains.us_options.market_service import get_us_quote_and_bars
 from app.domains.us_options.schemas import (
-    UsLabLegInput,
     UsLabSimulateRequest,
     UsStrategyCreateRequest,
 )
 from app.domains.us_options.universe_service import normalize_us_symbol
-from app.engines.us_options.flow_detector import parse_occ_symbol
 from app.engines.us_options.pricing_bsm import (
-    StrategyLegInput,
-    bsm_price_and_greeks,
     simulate_strategy_payoff,
 )
 from app.infra.redis_client import RedisRuntime
@@ -37,51 +34,9 @@ def _build_spot_grid(spot: float, strikes: list[float]) -> list[float]:
     steps = 40
     step_val = (high - low) / steps
     grid = {round(low + i * step_val, 4) for i in range(steps + 1)}
+    grid.update(strikes)
     grid.add(round(spot, 4))
     return sorted(grid)
-
-
-def _resolve_leg_input(leg: UsLabLegInput, default_underlying: str, spot: float, r: float) -> StrategyLegInput:
-    raw_occ = (leg.occ_symbol or leg.option_symbol or "").strip()
-    parsed = parse_occ_symbol(raw_occ) if raw_occ else None
-    if raw_occ and parsed is None and (leg.strike is None or not (leg.option_type or leg.contract_type)):
-        raise HTTPException(status_code=422, detail=f"无效的期权合约代码: {raw_occ}")
-
-    opt_type_raw = (leg.option_type or leg.contract_type or (parsed[2] if parsed else "call")).strip().lower()
-    opt_type = "put" if opt_type_raw in ("p", "put") else "call"
-    strike = safe_float(leg.strike, parsed[3] if parsed else 0.0)
-    if strike <= 0.0:
-        raise HTTPException(status_code=422, detail="期权行权价必须大于 0")
-
-    exp_str = (leg.expiration or (parsed[1] if parsed else "")).strip()
-    if leg.dte is not None:
-        dte = max(0.0, safe_float(leg.dte, 30.0))
-    elif exp_str:
-        try:
-            dte = float(max(0, (date.fromisoformat(exp_str[:10]) - date.today()).days))
-        except ValueError:
-            dte = 30.0
-    else:
-        dte = 30.0
-
-    contracts = leg.quantity if leg.quantity is not None else (leg.contracts or 1)
-    iv = safe_float(leg.iv, 0.42) if leg.iv is not None else 0.42
-    if leg.entry_price is not None:
-        entry_px = safe_float(leg.entry_price, 0.0)
-    else:
-        t_years = max(1.0, dte) / 365.0
-        entry_px = round(bsm_price_and_greeks(spot, strike, t_years, r=r, q=0.0, sigma=iv, option_type=opt_type).price, 4)
-
-    return StrategyLegInput(
-        option_type=opt_type,
-        side=leg.side,
-        strike=strike,
-        contracts=max(1, int(contracts)),
-        entry_price=max(0.0, entry_px),
-        iv=max(0.01, iv),
-        dte=dte,
-        option_symbol=raw_occ.upper() or f"{default_underlying}:{opt_type}:{strike}",
-    )
 
 
 def simulate_us_lab(
@@ -99,12 +54,14 @@ def simulate_us_lab(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     if req.spot_price is not None and req.spot_price > 0:
-        spot = safe_float(req.spot_price, 100.0)
+        spot = req.spot_price
     else:
         quote_bundle = get_us_quote_and_bars(db, sym, settings=cfg, rt=rt)
-        spot = max(0.5, safe_float(quote_bundle.get("price"), 100.0))
+        spot = safe_float(quote_bundle.get("price"), 0.0)
+        if spot <= 0 or quote_bundle.get("source_mode") == "unavailable":
+            raise HTTPException(422, "缺少正股价，请输入假设价格")
 
-    resolved_legs = [_resolve_leg_input(leg, sym, spot, req.r) for leg in req.legs]
+    resolved_legs = [resolve_leg(leg, sym, spot, req.r) for leg in req.legs]
     strikes = [leg.strike for leg in resolved_legs]
     spot_grid = _build_spot_grid(spot, strikes)
 
@@ -121,6 +78,9 @@ def simulate_us_lab(
     return {
         "underlying": sym,
         "spot_price": round(spot, 4),
+        "inferred_iv": [i for i, leg in enumerate(req.legs, 1) if leg.iv is None],
+        "modeled_premium": [i for i, leg in enumerate(req.legs, 1) if leg.entry_price is None],
+        "spot_basis": "input" if req.spot_price else quote_bundle["source_mode"],
         "spot_grid": [round(safe_float(s, 0.0), 4) for s in sim.spot_grid],
         "expiration_payoff": exp_curve,
         "t_plus_n_payoff": tn_curve,

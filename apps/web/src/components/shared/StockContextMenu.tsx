@@ -1,236 +1,104 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import {
-  ArrowUpRight,
-  Columns2,
-  FolderPlus,
-  Grid2x2,
-  History,
-  LineChart,
-  Plus,
-  Sparkles,
-  Star,
-} from "lucide-react";
-import { api } from "@/lib/api";
-import { persistSopPicks } from "@/lib/sopSync";
-import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
-import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
+import { useRouter } from "next/navigation";
+import { stocks } from "@/components/us/research/links";
+import { useEffect, useRef, type KeyboardEvent } from "react";
+import { ArrowUpRight, Bell, BookOpen, Columns2, FolderPlus, Grid2x2, History, LineChart, NotebookPen,
+  Plus, Sparkles, Star, type LucideIcon } from "lucide-react";
+import { updateStockList, type StockList } from "@/lib/stockLists";
+import { stockIntent } from "@/lib/stockIntents";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 
-/**
- * Global Floating Stock Right-Click Context Menu:
- * Triggered by right-clicking any stock card/row across all 5 views.
- * Offers 1-click access to Quick-View, Full Watch, Dual Compare, Quad Monitor, Watchlist, Tomorrow Plan, Research Pool, and AI Copilot.
- */
+type Action = [string, LucideIcon, ()=>unknown, string?];
+
 export function StockContextMenu() {
-  const ctx = useTerminalStore((s) => s.stockContextMenu);
-  const close = useTerminalStore((s) => s.closeStockContextMenu);
-  const selectStock = useTerminalStore((s) => s.selectStock);
-  const openFullWatch = useTerminalStore((s) => s.openFullWatch);
-  const openDualCompare = useTerminalStore((s) => s.openDualCompare);
-  const loadIntoQuad = useTerminalStore((s) => s.loadIntoQuad);
-  const openDrillModal = useTerminalStore((s) => s.openDrillModal);
-  const watchlistItems = useTerminalStore((s) => s.watchlistItems);
-  const setWatchlist = useTerminalStore((s) => s.setWatchlist);
-  const setResearchPool = useTerminalStore((s) => s.setResearchPool);
-  const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const accessToken = useAuthStore((s) => s.accessToken);
-  const pushToast = useTerminalStore((s) => s.pushToast);
-  const openGuestAuthGate = useGuestAuthGate();
+  const router=useRouter();
+  const us=useTerminalStore(s=>s.marketMode==="US");
+  const ctx=useTerminalStore(s=>s.stockContextMenu);
+  const close=useTerminalStore(s=>s.closeStockContextMenu);
+  const inWatch=useTerminalStore(s=>s.watchlistItems.some(w=>w.symbol===ctx?.symbol));
+  const inPlan=useTerminalStore(s=>s.sopPicks.includes(ctx?.symbol??""));
+  const watchName=useTerminalStore(s=>s.watchlistItems.find(w=>w.symbol===ctx?.symbol)?.name);
+  const hidden=useTerminalStore(s=>s.privacyMode||s.hideResearch);
+  const ref=useRef<HTMLDivElement>(null);
+  const store=useTerminalStore.getState;
+  const anchor=useRef<HTMLElement|null>(null);
 
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!ctx) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        close();
-      }
+  useEffect(()=>{
+    if(!ctx)return;
+    const el=ref.current;
+    const prior=document.activeElement;
+    anchor.current=prior instanceof HTMLElement ? prior : null;
+    if(el){
+      const rect=el.getBoundingClientRect();
+      el.style.left=Math.max(8,Math.min(ctx.x,window.innerWidth-rect.width-8))+"px";
+      el.style.top=Math.max(8,Math.min(ctx.y,window.innerHeight-rect.height-8))+"px";
+      el.querySelector("button")?.focus({preventScroll:true});
+    }
+    const outside=(e:Event)=>{if(e.target instanceof Node && !el?.contains(e.target))close();};
+    document.addEventListener("pointerdown",outside);
+    window.addEventListener("scroll",outside,true);
+    window.addEventListener("resize",close);
+    return ()=>{
+      document.removeEventListener("pointerdown",outside);
+      window.removeEventListener("scroll",outside,true);
+      window.removeEventListener("resize",close);
+      if(prior instanceof HTMLElement && prior.isConnected &&
+        (document.activeElement===document.body||el?.contains(document.activeElement)))prior.focus({preventScroll:true});
     };
-    const onScroll = () => close();
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("scroll", onScroll, true);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("scroll", onScroll, true);
-    };
-  }, [ctx, close]);
+  },[ctx,close]);
 
-  if (!ctx) return null;
+  if(!ctx)return null;
+  const symbol=ctx.symbol.toUpperCase();
+  const name=ctx.name||watchName||symbol.split(".")[0];
+  const change = (kind: StockList) => updateStockList(kind,symbol,name);
 
-  const sym = ctx.symbol.toUpperCase();
-  const matchedWatch = watchlistItems.find((w) => w.symbol === sym);
-  const name = ctx.name || matchedWatch?.name || sym.split(".")[0];
-  const inWatch = Boolean(matchedWatch);
-  const inPlan = sopPicks.includes(sym);
+  function move(e:KeyboardEvent) {
+    const options=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
+    const pos=options.indexOf(document.activeElement as HTMLButtonElement);
+    if(e.key==="Tab"){close();return;}
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();close();return;}
+    const index=({ArrowDown:(pos+1)%options.length,ArrowUp:(pos-1+options.length)%options.length,
+      Home:0,End:options.length-1} as Record<string,number>)[e.key];
+    if(index!=null){e.preventDefault();e.stopPropagation();options[index]?.focus();}
+  }
 
-  // Clamp inside viewport cleanly
-  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-  const menuW = 224;
-  const menuH = 315;
-  const left = Math.max(8, Math.min(ctx.x, vw - menuW - 8));
-  const top = Math.max(8, Math.min(ctx.y, vh - menuH - 8));
-
-  const handleToggleWatch = async () => {
-    close();
-    if (!accessToken) {
-      openGuestAuthGate("登录后可同步和管理你的专属自选股");
-      return;
-    }
-    try {
-      const res = inWatch
-        ? await api.removeWatchlist(accessToken, sym)
-        : await api.addWatchlist(accessToken, sym, "主线核心");
-      setWatchlist(res.groups, res.items);
-      pushToast({
-        title: inWatch ? `已移出自选：${name}` : `已加入自选：${name}`,
-        tone: "success",
-      });
-    } catch (err) {
-      pushToast({ title: "自选操作失败", description: String(err), tone: "danger" });
-    }
-  };
-
-  const handleTogglePlan = async () => {
-    close();
-    if (!accessToken) {
-      openGuestAuthGate("登录后可保存并同步《明日博弈计划》观察标的");
-      return;
-    }
-    if (inPlan) {
-      await persistSopPicks(
-        accessToken,
-        sopPicks.filter((s) => s !== sym)
-      );
-      pushToast({ title: `已从明日计划移出：${name}`, tone: "info" });
-    } else {
-      await persistSopPicks(accessToken, [...sopPicks, sym]);
-      pushToast({ title: `已加入并保存《明日博弈计划》：${name}`, tone: "success" });
-    }
-  };
-
-  const handleAddPool = async () => {
-    close();
-    if (!accessToken) {
-      openGuestAuthGate("登录后可将标的加入研选作战池并自动测算低吸与止损位");
-      return;
-    }
-    try {
-      const pool = await api.addResearchPool(accessToken, [sym], "右键加入作战");
-      setResearchPool(pool);
-      pushToast({ title: `已加入研选作战池并完成量化风控评级：${name}`, tone: "success" });
-    } catch (err) {
-      pushToast({ title: "入池失败", description: String(err), tone: "danger" });
-    }
-  };
-
-  return (
-    <div
-      ref={menuRef}
-      style={{ left, top, width: menuW }}
-      onContextMenu={(e) => e.preventDefault()}
-      className="glass-surface pgc-pop-in fixed z-[70] overflow-hidden rounded-xl border border-line-strong py-1.5 text-xs shadow-2xl"
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-hairline px-3 py-1.5">
-        <span className="truncate font-bold text-ink1">{name}</span>
-        <span className="font-mono-num shrink-0 text-[10.5px] text-ink2">{sym}</span>
-      </div>
-
-      {/* Group 1: Viewing & Multi-Screen */}
-      <div className="py-1">
-        <button
-          type="button"
-          onClick={() => {
-            close();
-            selectStock(sym, true);
-          }}
-          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink1 hover:bg-optic/15 hover:text-optic"
-        >
-          <LineChart className="h-3.5 w-3.5 text-optic" />
-          原位查看 K 线与筹码
-        </button>
-        <button
-          type="button"
-          onClick={() => openFullWatch(sym, { layoutMode: "single" })}
-          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink1 hover:bg-optic/15 hover:text-optic"
-        >
-          <ArrowUpRight className="h-3.5 w-3.5 text-optic" />
-          进入全屏实盘盯盘
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            openDualCompare(sym);
-            pushToast({ title: `已开启双图强弱对比：加入 ${name}`, tone: "info" });
-          }}
-          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink1 hover:bg-gold/15 hover:text-gold"
-        >
-          <Columns2 className="h-3.5 w-3.5 text-gold" />
-          设为双图强弱对比股
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            loadIntoQuad(sym, undefined, true);
-            pushToast({ title: `已装入四宫格盯龙台：${name}`, tone: "success" });
-          }}
-          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink1 hover:bg-gold/15 hover:text-gold"
-        >
-          <Grid2x2 className="h-3.5 w-3.5 text-gold" />
-          装入四宫格盯龙台
-        </button>
-        <button
-          type="button"
-          onClick={() => openDrillModal({ symbol: sym, mode: "target" })}
-          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink1 hover:bg-purpleWarn/15 hover:text-purpleWarn"
-        >
-          <History className="h-3.5 w-3.5 text-purpleWarn" />
-          用此股开启时光机练盘
-        </button>
-      </div>
-
-      {/* Group 2: Actions & AI */}
-      <div className="border-t border-hairline py-1">
-        <button
-          type="button"
-          onClick={handleToggleWatch}
-          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink1 hover:bg-subtle"
-        >
-          <Star className={`h-3.5 w-3.5 ${inWatch ? "fill-gold text-gold" : "text-gold"}`} />
-          {inWatch ? "移出我的自选" : "加入我的自选"}
-        </button>
-        <button
-          type="button"
-          onClick={handleTogglePlan}
-          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink1 hover:bg-subtle"
-        >
-          <Plus className="h-3.5 w-3.5 text-up" />
-          {inPlan ? "从明日计划移出" : "加入明日博弈计划"}
-        </button>
-        <button
-          type="button"
-          onClick={handleAddPool}
-          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-ink1 hover:bg-subtle"
-        >
-          <FolderPlus className="h-3.5 w-3.5 text-optic" />
-          加入研究池并量化风控评级
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            openFullWatch(sym, {
-              rightTab: "copilot",
-              question: `请以游资短线视角，结合 ${name}(${sym}) 当前K线形态、龙虎榜席位与板块地位，给出明日强弱分界与低吸止损策略。`,
-            })
-          }
-          className="flex w-full items-center gap-2 px-3 py-1.5 text-left font-medium text-up hover:bg-up/10"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-up" />
-          问 AI 副驾驶深度诊股
-        </button>
-      </div>
+  const main:Action[]=[
+    ["原位快览",LineChart,()=>{anchor.current?.focus({preventScroll:true}); store().openQuickView(symbol,ctx.queue);}],
+    ["进入实盘看盘",ArrowUpRight,()=>stockIntent("view",symbol)],
+    ["打开个股研究",BookOpen,()=>stockIntent("research",symbol)],
+    ["设为对比股",Columns2,()=>stockIntent("compare",symbol)],
+    ["加入四股同看",Grid2x2,()=>store().loadIntoQuad(symbol,undefined,true)],
+    ["用此股练盘",History,()=>store().openDrillModal({symbol,mode:"target"})],
+  ];
+  const abroad:Action[]=[main[0]];
+  if (ctx.queue?.items.some(item => item.symbol === symbol && item.usAccess === "core")) {
+    abroad.push(["正股行情", ArrowUpRight, ()=>router.push(stocks("chart",symbol))],
+      ["查看期权链", Columns2, ()=>{store().setUsSelectedSymbol(symbol);store().setActiveView("us_options");}],
+      ["财报研究",BookOpen,()=>router.push(stocks("financials",symbol))]);
+  }
+  abroad.push(["证券目录",BookOpen,()=>router.push(stocks("directory",symbol))],
+    ["查产业关联",Grid2x2,()=>router.push(stocks("world",symbol))]);
+  const personal:Action[]=[
+    [inWatch?"移出我的自选":"加入我的自选",Star,()=>change("watch"),inWatch?"text-gold":""],
+    ["制定交易预案",NotebookPen,()=>stockIntent("plan",symbol)],
+    ["设置盯盘提醒",Bell,()=>stockIntent("alert",symbol)],
+    [inPlan?"移出明日观察":"加入明日观察",Plus,()=>change("plan")],
+    ["加入研究池",FolderPlus,()=>change("pool")],
+    ["打开个股副驾驶",Sparkles,()=>store().openFullWatch(symbol,{rightTab:"copilot"})],
+  ];
+  return <div ref={ref} role="menu" aria-label={name+"操作"} onKeyDown={move}
+    style={{left:ctx.x,top:ctx.y}} onContextMenu={e=>e.preventDefault()}
+    className="glass-surface fixed z-[110] max-h-[calc(100dvh-16px)] w-[min(220px,93vw)] overflow-y-auto rounded-xl p-1.5 text-xs shadow-2xl">
+    <div className="flex items-center justify-between gap-1 rounded-lg bg-subtle p-2">
+      <strong className="truncate">{name}</strong><span className="font-mono-num text-ink2">{symbol}</span>
     </div>
-  );
+    {[us?abroad:main,(us||hidden)?[]:personal].map((items,i)=>items.length>0&&<div key={i} role="group"
+      aria-label={i?"计划与研究":"行情"} className={"pt-1 "+(i?"mt-1 rounded-lg bg-optic/5 pb-1":"")}>
+      {items.map(([label,Icon,run,tone])=><button key={label} role="menuitem" type="button" tabIndex={-1}
+        onClick={()=>{close();void run();}} className="flex min-h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-ink1 hover:bg-optic/10 focus-visible:bg-optic/15">
+        <Icon size={14} className={tone||"text-optic"}/>{label}
+      </button>)}
+    </div>)}
+  </div>;
 }

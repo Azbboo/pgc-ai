@@ -43,7 +43,8 @@ export function followQueryKey(userId?: string | null) {
   return ["intel-follows", "feed", userId || "guest"] as const;
 }
 
-export function useIntelFollows() {
+export function useIntelFollows(active = true) {
+  const domestic = useTerminalStore(s => s.marketMode === "CN_A" && !s.hideSymbols && !s.hideResearch);
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
@@ -51,7 +52,7 @@ export function useIntelFollows() {
   const queryClient = useQueryClient();
   const [mutatingKey, setMutatingKey] = useState<string>("");
 
-  const enabled = Boolean(authUser && accessToken);
+  const enabled = Boolean(domestic && active && authUser && accessToken);
   const qKey = followQueryKey(authUser?.user_id);
 
   const feedQuery = useQuery({
@@ -62,7 +63,7 @@ export function useIntelFollows() {
     refetchInterval: enabled ? 60_000 : false,
   });
 
-  const data = feedQuery.data ?? EMPTY_FEED;
+  const data = enabled ? feedQuery.data ?? EMPTY_FEED : EMPTY_FEED;
 
   const findFollow = useCallback(
     (targetType: IntelFollowTargetType, targetKey: string): IntelFollowItem | undefined => {
@@ -201,18 +202,18 @@ export function useIntelFollows() {
  * Seeds current unread IDs silently on initial load, and emits Toast alerts
  * whenever subsequent polls discover genuinely new unread events for followed targets.
  */
-export function useIntelFollowAlertPoller(): void {
+export function useIntelFollowAlertPoller(enabled = true): void {
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
-  const { events } = useIntelFollows();
+  const { events } = useIntelFollows(enabled);
   const seenKeysRef = useRef<Set<string> | null>(null);
   const userIdRef = useRef<string>("");
 
   useEffect(() => {
     const uid = authUser?.user_id || "";
-    if (!uid || !accessToken) {
+    if (!enabled || !uid || !accessToken) {
       seenKeysRef.current = null;
       userIdRef.current = "";
       return;
@@ -248,5 +249,5 @@ export function useIntelFollowAlertPoller(): void {
         tone: "warn",
       });
     }
-  }, [authUser?.user_id, accessToken, events, pushToast]);
+  }, [authUser?.user_id, accessToken, events, pushToast, enabled]);
 }

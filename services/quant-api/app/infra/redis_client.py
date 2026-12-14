@@ -21,6 +21,7 @@ import redis
 import redis.asyncio as aioredis
 
 from app.config import Settings, get_settings
+from app.infra.channel_stream import channel_messages
 from app.infra.redis_keys import (
     CONTROL_EVENTS_CHANNEL,
     INTRADAY_EVENTS_CHANNEL,
@@ -46,6 +47,7 @@ from app.infra.redis_keys import (
     user_auth_cache_key,
 )
 from app.infra.redis_ops import RedisSecurityOpsMixin
+from app.infra.worker_commands import WorkerCommandsMixin
 
 logger = logging.getLogger("pgc_ai.redis_runtime")
 
@@ -118,7 +120,7 @@ return redis.call('DECRBY', k, units)
 """
 
 
-class RedisRuntime(RedisSecurityOpsMixin):
+class RedisRuntime(RedisSecurityOpsMixin, WorkerCommandsMixin):
     """Unified Redis / in-memory runtime providing cache, Single-Flight, quota, and Pub/Sub."""
 
     def __init__(self, redis_url: str = "") -> None:
@@ -163,6 +165,26 @@ class RedisRuntime(RedisSecurityOpsMixin):
             return lk
 
     # --- 1. JSON Hot Cache ---
+    def get_json_many(self, keys: list[str]) -> dict[str, Any]:
+        """Read several independent observations with a single timeout budget."""
+        keys = list(dict.fromkeys(keys))
+        if not keys:
+            return {}
+        if self._sync_client is None:
+            return {key: self.get_json(key) for key in keys}
+        try:
+            raw = self._sync_client.mget(keys)
+        except Exception:
+            return {}
+        result = {}
+        for key, value in zip(keys, raw, strict=False):
+            if value is not None:
+                try:
+                    result[key] = json.loads(value)
+                except (TypeError, ValueError):
+                    continue
+        return result
+
     def get_json(self, key: str) -> Any | None:
         if self._sync_client is not None:
             try:
@@ -444,50 +466,6 @@ class RedisRuntime(RedisSecurityOpsMixin):
                 pass
         return delivered
 
-    def enqueue_worker_command(self, action: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Queue a manual sync/refresh command for `quant-worker` via Redis list + Pub/Sub."""
-        msg = {"action": action, **(payload or {}), "queued_at": time.time()}
-        raw = json.dumps(msg, ensure_ascii=False)
-        if self._sync_client is not None:
-            try:
-                self._sync_client.rpush(WORKER_COMMAND_QUEUE_KEY, raw)
-                self._sync_client.ltrim(WORKER_COMMAND_QUEUE_KEY, -64, -1)
-            except Exception:
-                pass
-        else:
-            with self._mem_lock:
-                _, items = self._mem_lists.get(WORKER_COMMAND_QUEUE_KEY, (0.0, []))
-                self._mem_lists[WORKER_COMMAND_QUEUE_KEY] = (time.time() + 3600.0, [*items, raw][-64:])
-        self.publish_event(msg, channel=WORKER_COMMANDS_CHANNEL)
-        return msg
-
-    def pop_worker_command(self, timeout_seconds: float = 1.0) -> dict[str, Any] | None:
-        """Pop the next queued worker command if available."""
-        if self._sync_client is not None:
-            try:
-                if timeout_seconds > 0:
-                    item = self._sync_client.blpop([WORKER_COMMAND_QUEUE_KEY], timeout=max(1, int(timeout_seconds)))
-                    if item and len(item) == 2:
-                        return json.loads(item[1])
-                else:
-                    raw = self._sync_client.lpop(WORKER_COMMAND_QUEUE_KEY)
-                    if raw:
-                        return json.loads(raw)
-                return None
-            except Exception:
-                return None
-        with self._mem_lock:
-            entry = self._mem_lists.get(WORKER_COMMAND_QUEUE_KEY)
-            if not entry or not entry[1]:
-                return None
-            exp_ts, items = entry
-            if time.time() > exp_ts:
-                self._mem_lists.pop(WORKER_COMMAND_QUEUE_KEY, None)
-                return None
-            raw = items.pop(0)
-            self._mem_lists[WORKER_COMMAND_QUEUE_KEY] = (exp_ts, items)
-            return json.loads(raw)
-
     async def subscribe_events(
         self,
         *,
@@ -542,51 +520,11 @@ class RedisRuntime(RedisSecurityOpsMixin):
         poll_timeout: float = 1.0,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         """Yield `(channel, payload)` pairs across multiple channels (Redis Pub/Sub or local queue)."""
-        target_channels = [str(ch) for ch in channels if str(ch).strip()]
-        if not target_channels:
+        if not any(str(ch).strip() for ch in channels):
             return
-
-        if self.redis_url:
-            client = aioredis.from_url(self.redis_url, decode_responses=True)
-            pubsub = client.pubsub()
-            try:
-                await pubsub.subscribe(*target_channels)
-                while True:
-                    msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=poll_timeout)
-                    if msg and msg.get("type") == "message":
-                        try:
-                            data = json.loads(str(msg["data"]))
-                            if isinstance(data, dict):
-                                yield str(msg.get("channel", "")), data
-                        except Exception:
-                            continue
-                    else:
-                        await asyncio.sleep(0.05)
-            finally:
-                try:
-                    await pubsub.unsubscribe(*target_channels)
-                    await pubsub.close()
-                    await client.aclose()
-                except Exception:
-                    pass
-            return
-
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=512)
-        entry = (loop, queue)
-        with self._sub_lock:
-            for ch in target_channels:
-                self._local_multi_subs.setdefault(ch, set()).add(entry)
-        try:
-            while True:
-                ch_name, item = await queue.get()
-                yield ch_name, item
-        finally:
-            with self._sub_lock:
-                for ch in target_channels:
-                    subs = self._local_multi_subs.get(ch)
-                    if subs:
-                        subs.discard(entry)
+        async with channel_messages(self, channels, poll_timeout=poll_timeout) as messages:
+            async for event in messages:
+                yield event
 
     def clear_local_state(self) -> None:
         with self._mem_lock:

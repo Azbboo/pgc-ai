@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
@@ -27,6 +27,12 @@ from app.domains.trading_agent.ledger_memory_service import (
     list_episodic_memories,
     update_episodic_memory_status,
 )
+from app.domains.trading_agent.member_actions import hidden_picks, observe_stock
+from app.domains.trading_agent.profile_service import (
+    get_trading_profile,
+    profile_history,
+    update_trading_profile,
+)
 from app.domains.trading_agent.proposal_service import list_user_proposals, resolve_proposal
 from app.domains.trading_agent.runtime import stream_trading_advisor_chat
 from app.domains.trading_agent.schemas import (
@@ -35,6 +41,7 @@ from app.domains.trading_agent.schemas import (
     AdvisorChatRequest,
     MemoryStatusRequest,
     MissionRunRequest,
+    ObserveStockRequest,
     PickActionRequest,
     ProposalResolveRequest,
     TradingProfileUpdateRequest,
@@ -49,14 +56,21 @@ from app.domains.trading_agent.service import (
     list_agent_runs,
     stream_user_research_mission,
 )
-from app.domains.trading_agent.sync_service import (
-    get_or_create_trading_profile,
-    update_trading_profile,
-)
 from app.services.llm_config_service import get_redacted_llm_status, set_runtime_llm_config
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(tags=["trading-agent"])
+
+
+def _member(
+    user: AuthUser = Depends(get_current_user),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AuthUser:
+    if not user.user_id or user.user_id == "user-demo-trader":
+        raise HTTPException(403, "请先登录个人账户")
+    # Recheck platform authority against the account record before showing or approving shared drafts.
+    return require_admin(user, db, settings) if user.role == "admin" else user
 
 
 @router.get("/trading-agent/feed")
@@ -72,7 +86,7 @@ def trading_agent_intel_feed(
 
 @router.get("/trading-agent/briefings/latest")
 def trading_agent_latest_briefings(
-    market: str = Query(default="CN_A", max_length=8),
+    market: str = Query(default="CN_A", pattern="^CN_A$"),
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
@@ -102,7 +116,7 @@ def trading_agent_run_detail(
 async def trading_agent_mission_stream(
     body: MissionRunRequest,
     request: Request,
-    user: AuthUser = Depends(get_current_user),
+    user: AuthUser = Depends(_member),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> StreamingResponse:
@@ -131,7 +145,7 @@ async def trading_agent_mission_stream(
 async def trading_agent_chat_stream(
     body: AdvisorChatRequest,
     request: Request,
-    user: AuthUser = Depends(get_current_user),
+    user: AuthUser = Depends(_member),
     db: DuckDBClient = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> StreamingResponse:
@@ -159,10 +173,11 @@ async def trading_agent_chat_stream(
 @router.get("/trading-agent/stock/{symbol}/verdict")
 def trading_agent_stock_verdict(
     symbol: str,
+    pick_id: str = Query(default="", max_length=36),
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return get_stock_agent_verdict(db, symbol, user_id=user.user_id if user else "")
+    return get_stock_agent_verdict(db, symbol, user_id=user.user_id if user else "", pick_id=pick_id)
 
 
 @router.get("/trading-agent/atlas-overlays")
@@ -182,11 +197,29 @@ def trading_agent_review_picks(
     return get_review_ai_picks(db, user_id=user.user_id if user else "", trade_date=trade_date)
 
 
+@router.post("/trading-agent/observe")
+def trading_agent_observe_stock(
+    body: ObserveStockRequest,
+    user: AuthUser = Depends(_member),
+    db: DuckDBClient = Depends(get_db),
+) -> dict[str, Any]:
+    return observe_stock(db, user_id=user.user_id, action=body.action, symbol=body.symbol, role=user.role)
+
+
+@router.get("/trading-agent/hidden-picks")
+def trading_agent_hidden_picks(
+    offset: int = Query(default=0, ge=0, le=1_000_000),
+    user: AuthUser = Depends(_member),
+    db: DuckDBClient = Depends(get_db),
+) -> list[dict[str, Any]]:
+    return hidden_picks(db, user.user_id, offset=offset)
+
+
 @router.post("/trading-agent/picks/{pick_id}/action")
 def trading_agent_pick_action(
     pick_id: str,
     body: PickActionRequest,
-    user: AuthUser = Depends(get_current_user),
+    user: AuthUser = Depends(_member),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     return handle_pick_user_action(
@@ -203,18 +236,19 @@ def trading_agent_pick_action(
 @router.get("/trading-agent/proposals")
 def trading_agent_list_proposals(
     status: str | None = Query(default=None, max_length=24),
-    user: AuthUser = Depends(get_current_user),
+    offset: int = Query(default=0, ge=0, le=1_000_000),
+    user: AuthUser = Depends(_member),
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
     is_admin = user.role.strip().lower() == "admin"
-    return list_user_proposals(db, user.user_id, status=status, include_admin_strategy=is_admin)
+    return list_user_proposals(db, user.user_id, status=status, include_admin_strategy=is_admin, offset=offset)
 
 
 @router.post("/trading-agent/proposals/{proposal_id}/resolve")
 def trading_agent_resolve_proposal(
     proposal_id: str,
     body: ProposalResolveRequest,
-    user: AuthUser = Depends(get_current_user),
+    user: AuthUser = Depends(_member),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     return resolve_proposal(
@@ -250,7 +284,7 @@ def trading_agent_memories(
 def trading_agent_update_memory(
     memory_id: str,
     body: MemoryStatusRequest,
-    user: AuthUser = Depends(get_current_user),
+    user: AuthUser = Depends(_member),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     return update_episodic_memory_status(
@@ -265,16 +299,24 @@ def trading_agent_update_memory(
 
 @router.get("/trading-agent/profile")
 def trading_agent_get_profile(
-    user: AuthUser = Depends(get_current_user),
+    user: AuthUser = Depends(_member),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return get_or_create_trading_profile(db, user.user_id)
+    return get_trading_profile(db, user.user_id)
+
+
+@router.get("/trading-agent/profile/history")
+def trading_agent_profile_history(
+    user: AuthUser = Depends(_member),
+    db: DuckDBClient = Depends(get_db),
+) -> list[dict[str, Any]]:
+    return profile_history(db, user.user_id)
 
 
 @router.put("/trading-agent/profile")
 def trading_agent_put_profile(
     body: TradingProfileUpdateRequest,
-    user: AuthUser = Depends(get_current_user),
+    user: AuthUser = Depends(_member),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     return update_trading_profile(db, user.user_id, body.model_dump(exclude_unset=True))

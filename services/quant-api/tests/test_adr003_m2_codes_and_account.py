@@ -11,8 +11,9 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from app.auth.session_tokens import decode_access_token_claims
+from app.auth.session_tokens import decode_access_token_claims, resolve_user_plan_code
 from app.config import DEFAULT_SCHEMA_PATH
+from app.domains.membership.entitlement import invalidate_user_membership_caches
 from app.infra.redis_client import CONTROL_EVENTS_CHANNEL, RedisRuntime, reset_redis_runtime
 from app.main import create_app
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
@@ -71,7 +72,7 @@ def _insert_code(
     return code_id
 
 
-def test_concurrent_code_redemption_race_and_validation_guards(tmp_path) -> None:
+def test_concurrent_code_redemption_race_and_validation_guards(public_workspace, tmp_path) -> None:
     client, db, _rt = _make_m2_env(tmp_path)
     try:
         with client:
@@ -127,7 +128,7 @@ def test_concurrent_code_redemption_race_and_validation_guards(tmp_path) -> None
         reset_db_singleton(None)
 
 
-def test_redeem_extend_upgrade_and_lower_tier_guard(tmp_path) -> None:
+def test_redeem_extend_upgrade_and_lower_tier_guard(public_workspace, tmp_path) -> None:
     client, db, _rt = _make_m2_env(tmp_path)
     try:
         with client:
@@ -159,6 +160,30 @@ def test_redeem_extend_upgrade_and_lower_tier_guard(tmp_path) -> None:
             row_low = db.fetchone_dict("SELECT used_count, status FROM redemption_codes WHERE code_id = ?", [pro_low_id])
             assert row_low is not None and row_low["used_count"] == 0 and row_low["status"] == "ACTIVE"
 
+            # A renewal shifts the recovery date without discarding any of the unused term.
+            summary = client.get("/api/v1/account/membership", headers=hdr).json()
+            starts = datetime.fromisoformat(summary["scheduled_plans"][0]["starts_at"])
+            ends = datetime.fromisoformat(summary["scheduled_plans"][0]["expires_at"])
+            assert starts == datetime.fromisoformat(r3.json()["expires_at"])
+            assert ends - starts == exp2 - datetime.fromisoformat(summary["starts_at"])
+            _insert_code(db, "VIP-RENEW-7", plan_code="vip", duration_days=7)
+            renewal = client.post("/api/v1/account/redeem", headers=hdr, json={"code": "VIP-RENEW-7"})
+            assert renewal.status_code == 200
+            after = client.get("/api/v1/account/membership", headers=hdr).json()
+            restored = after["scheduled_plans"][0]
+            assert restored["plan_code"] == "pro"
+            assert datetime.fromisoformat(restored["expires_at"]) == ends + timedelta(days=7)
+            uid = reg.json()["user"]["user_id"]
+            backdated = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=4)
+            db.execute("UPDATE user_memberships SET expires_at = ? WHERE user_id = ?", [backdated, uid])
+            invalidate_user_membership_caches(uid)
+            assert resolve_user_plan_code(db, uid) == "pro"
+            resumed = client.get("/api/v1/account/membership", headers=hdr).json()
+            assert resumed["plan_code"] == "pro" and resumed["source"] == "RESUMED"
+            assert datetime.fromisoformat(resumed["expires_at"]) == backdated + (ends - starts)
+            assert resumed["scheduled_plans"] == []
+            assert client.get("/api/v1/auth/me", headers=hdr).json()["user"]["plan_code"] == "pro"
+
             # Permanent membership (expires_at IS NULL) rejects same-tier redeem with 409 & refunds code, allows upgrade
             reg_perm = client.post("/api/v1/auth/register", json={"username": "perm_user", "password": "password123"})
             perm_uid = reg_perm.json()["user"]["user_id"]
@@ -181,12 +206,16 @@ def test_redeem_extend_upgrade_and_lower_tier_guard(tmp_path) -> None:
             assert same_row is not None and same_row["used_count"] == 0 and same_row["status"] == "ACTIVE"
             r_upg = client.post("/api/v1/account/redeem", headers=perm_hdr, json={"code": "VIP-PERM-6"})
             assert r_upg.status_code == 200 and r_upg.json()["action"] == "UPGRADE"
+            permanent = client.get("/api/v1/account/membership", headers=perm_hdr).json()
+            assert permanent["scheduled_plans"][0]["expires_at"] is None
+            db.execute("UPDATE user_memberships SET expires_at = ? WHERE user_id = ?", [backdated, perm_uid])
+            assert resolve_user_plan_code(db, perm_uid) == "pro"
     finally:
         reset_redis_runtime(None)
         reset_db_singleton(None)
 
 
-def test_account_profile_password_sessions_and_membership_summary(tmp_path) -> None:
+def test_account_profile_password_sessions_and_membership_summary(public_workspace, tmp_path) -> None:
     client, db, rt = _make_m2_env(tmp_path)
     try:
         with client:

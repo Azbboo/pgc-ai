@@ -6,9 +6,13 @@ import json
 from datetime import UTC, date, datetime
 from typing import Any
 
+from app.domains.market.sessions import closed_through
 from app.engines.call_auction import compute_sector_strength_v3, score_auction_hunter_candidates
 from app.storage.duckdb_client import DuckDBClient
+from app.utils.auction_observations import has_match, value_of
 from app.utils.math_safe import safe_float, safe_pct_change
+
+from .time_rules import frozen_at_call, next_session, now_cn, prior_session, utc_stamp
 
 _BAND_DEFS: list[tuple[str, float, float, float]] = [
     ("0_40", 0.0, 40.0, 30.0),
@@ -27,18 +31,19 @@ def _band_for_prob(prob: float) -> str:
     return "80_100" if prob >= 80.0 else "0_40"
 
 
-def get_latest_calibration_map(db: DuckDBClient) -> dict[str, float]:
+def get_latest_calibration_map(db: DuckDBClient, *, opening_day: str | None = None) -> dict[str, float]:
     """Return latest `{band_key: band_adjust}` from OLTP `auction_calibration_bands`."""
-    latest = db.fetch_scalar("SELECT MAX(as_of_date) FROM auction_calibration_bands")
-    if not latest:
-        return {}
+    day_bound = opening_day or now_cn().date().isoformat()
+    cutoff = utc_stamp(opening_day, 9, 15) if opening_day else datetime.now(UTC).replace(tzinfo=None)
+    op = "<" if opening_day else "<="
     rows = db.fetchall_dicts(
-        """
-        SELECT band_key, sample_count, band_adjust
-        FROM auction_calibration_bands
-        WHERE as_of_date = ?
+        f"""
+        SELECT band_key, sample_count, band_adjust FROM (
+          SELECT band_key, sample_count, band_adjust, DENSE_RANK() OVER (ORDER BY as_of_date DESC) AS pos
+          FROM auction_calibration_bands WHERE as_of_date {op} ? AND updated_at < ?
+        ) latest WHERE pos=1
         """,
-        [str(latest)[:10]],
+        [day_bound, cutoff],
     )
     out: dict[str, float] = {}
     for r in rows:
@@ -52,39 +57,34 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
     if getattr(db, "read_only", False):
         return {"settled": 0, "reason": "read_only"}
 
+    at = now_cn()
+    end = closed_through(at)
+    if trade_date:
+        end = min(end, date.fromisoformat(trade_date))
     cand_rows = db.fetchall_dicts(
         """
         SELECT candidate_id, CAST(trade_date AS VARCHAR) AS td, symbol, strategy_tags_json,
-               hunter_score, sector_score, dual_ai_prob, seal_state, verdict_tier
+               hunter_score, sector_score, dual_ai_prob, seal_state, verdict_tier, updated_at
         FROM auction_candidates_daily
-        WHERE is_frozen = TRUE
+        WHERE is_frozen = TRUE AND trade_date <= ?
           AND verdict_tier != 'LOCKED_LIMIT'
         ORDER BY trade_date DESC
         LIMIT 600
-        """
+        """,
+        [end],
     )
-    if trade_date:
-        cand_rows = [r for r in cand_rows if str(r["td"])[:10] <= trade_date[:10]]
+    cand_rows = [r for r in cand_rows if frozen_at_call(r["td"], r["updated_at"], at)]
     if not cand_rows:
         return {"settled": 0}
-
-    # Fetch ordered OLAP dates & bars in single-layer DuckDB queries
-    snap_dates = [
-        str(r["td"])[:10]
-        for r in db.fetchall_dicts("SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM screener_daily_snapshot ORDER BY trade_date ASC")
-    ]
-    if not snap_dates:
-        return {"settled": 0}
-    date_pos = {d: i for i, d in enumerate(snap_dates)}
 
     min_td = min(str(r["td"])[:10] for r in cand_rows)
     bar_rows = db.fetchall_dicts(
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, open, high, close, prev_close
         FROM screener_daily_snapshot
-        WHERE trade_date >= ?
+        WHERE trade_date >= ? AND trade_date<=?
         """,
-        [min_td],
+        [min_td, end],
     )
     bars_map: dict[tuple[str, str], dict[str, Any]] = {
         (str(r["td"])[:10], str(r["symbol"]).upper()): r for r in bar_rows
@@ -93,13 +93,13 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
         """
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol
         FROM limit_pool_history
-        WHERE trade_date >= ? AND limit_type = 'u' AND is_break = FALSE
+        WHERE trade_date >= ? AND trade_date<=? AND limit_type = 'u' AND is_break = FALSE
         """,
-        [min_td],
+        [min_td, end],
     )
     zt_set = {(str(r["td"])[:10], str(r["symbol"]).upper()) for r in lim_rows}
 
-    now = datetime.now(UTC).replace(tzinfo=None)
+    now = at.astimezone(UTC).replace(tzinfo=None)
     settled = 0
     for c in cand_rows:
         td = str(c["td"])[:10]
@@ -114,12 +114,9 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
         t0_o2c = round(safe_pct_change(c0, o0), 2)
         is_t0_zt = (td, sym) in zt_set
 
-        idx = date_pos.get(td)
-        t1_open = None
-        t1_high = None
-        t1_close = None
-        if idx is not None and idx + 1 < len(snap_dates):
-            td1 = snap_dates[idx + 1]
+        td1 = next_session(td)
+        t1_open = t1_high = t1_close = None
+        if td1 and td1 <= end.isoformat():
             b1 = bars_map.get((td1, sym))
             if b1:
                 o1 = safe_float(b1.get("open"), 0.0)
@@ -135,7 +132,9 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
                 if c1 > 0:
                     t1_close = round(safe_pct_change(c1, t1_base), 2)
 
-        is_big_meat = bool(is_t0_zt or (t1_high is not None and t1_high >= 5.0) or (t1_close is not None and t1_close >= 4.0))
+        is_big_meat = bool(
+            is_t0_zt or (t1_high is not None and t1_high >= 5.0) or (t1_close is not None and t1_close >= 4.0)
+        )
         try:
             tags = json.loads(str(c.get("strategy_tags_json") or "[]"))
         except Exception:
@@ -149,36 +148,37 @@ def settle_auction_outcomes(db: DuckDBClient, *, trade_date: str | None = None) 
             "t0_o2c_pct": t0_o2c,
         }
         d_obj = date.fromisoformat(td)
-        db.execute(
-            "DELETE FROM auction_ai_outcomes WHERE outcome_id = ? OR (trade_date = ? AND symbol = ?)",
-            [oid, d_obj, sym],
-        )
-        db.execute(
-            """
-            INSERT INTO auction_ai_outcomes
-            (outcome_id, trade_date, symbol, entry_strategy, ai_prob, hunter_score, sector_score,
-             t0_o2c_pct, t1_open_pct, t1_high_pct, t1_close_pct, is_t0_zt, is_big_meat,
-             feature_vector_json, audited_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                oid,
-                d_obj,
-                sym,
-                entry_strategy,
-                safe_float(c.get("dual_ai_prob"), 0.0),
-                safe_float(c.get("hunter_score"), 0.0),
-                int(c.get("sector_score") or 10),
-                t0_o2c,
-                t1_open,
-                t1_high,
-                t1_close,
-                is_t0_zt,
-                is_big_meat,
-                json.dumps(fv, ensure_ascii=False),
-                now,
-            ],
-        )
+        with db.oltp_transaction() as tx:
+            tx.execute(
+                "DELETE FROM auction_ai_outcomes WHERE outcome_id = ? OR (trade_date = ? AND symbol = ?)",
+                [oid, d_obj, sym],
+            )
+            tx.execute(
+                """
+                INSERT INTO auction_ai_outcomes
+                (outcome_id, trade_date, symbol, entry_strategy, ai_prob, hunter_score, sector_score,
+                 t0_o2c_pct, t1_open_pct, t1_high_pct, t1_close_pct, is_t0_zt, is_big_meat,
+                 feature_vector_json, audited_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    oid,
+                    d_obj,
+                    sym,
+                    entry_strategy,
+                    safe_float(c.get("dual_ai_prob"), 0.0),
+                    safe_float(c.get("hunter_score"), 0.0),
+                    int(c.get("sector_score") or 10),
+                    t0_o2c,
+                    t1_open,
+                    t1_high,
+                    t1_close,
+                    is_t0_zt,
+                    is_big_meat,
+                    json.dumps(fv, ensure_ascii=False),
+                    now,
+                ],
+            )
         settled += 1
     return {"settled": settled}
 
@@ -187,19 +187,33 @@ def recompute_calibration_bands(db: DuckDBClient, *, as_of_date: str | None = No
     """Calibrate probability bands from settled outcomes (`sample_count >= 20`, conservative upward cap)."""
     if getattr(db, "read_only", False):
         return []
+    at = now_cn()
+    end = closed_through(at)
+    target_td = min(end.isoformat(), as_of_date or end.isoformat())
     rows = db.fetchall_dicts(
         """
-        SELECT ai_prob, hunter_score, sector_score, is_big_meat, t1_close_pct
-        FROM auction_ai_outcomes
-        WHERE t1_close_pct IS NOT NULL
-        ORDER BY trade_date DESC
+        SELECT o.trade_date, o.ai_prob, o.hunter_score, o.sector_score, o.is_big_meat, o.t1_close_pct,
+               o.t0_o2c_pct, c.updated_at
+        FROM auction_ai_outcomes o
+        JOIN auction_candidates_daily c ON c.trade_date=o.trade_date AND c.symbol=o.symbol
+        WHERE o.t1_close_pct IS NOT NULL AND o.trade_date<? AND o.audited_at<=?
+          AND LEFT(o.outcome_id,3)<>'cs_' AND c.is_frozen=TRUE AND c.verdict_tier!='LOCKED_LIMIT'
+        ORDER BY o.trade_date DESC, o.outcome_id
         LIMIT 2000
-        """
+        """,
+        [target_td, at.astimezone(UTC).replace(tzinfo=None)],
     )
+    rows = [
+        r
+        for r in rows
+        if (n := next_session(str(r["trade_date"])[:10]))
+        and n <= target_td
+        and frozen_at_call(str(r["trade_date"])[:10], r["updated_at"], at)
+        and all(value_of(r[k]) is not None for k in ("ai_prob", "t1_close_pct", "t0_o2c_pct"))
+        and 0 <= r["ai_prob"] <= 100
+    ]
     if not rows:
         return []
-
-    target_td = (as_of_date or str(db.fetch_scalar("SELECT MAX(trade_date) FROM auction_ai_outcomes") or date.today().isoformat()))[:10]
     buckets: dict[str, list[dict[str, Any]]] = {k: [] for k, _lo, _hi, _mid in _BAND_DEFS}
     for r in rows:
         bkey = _band_for_prob(safe_float(r.get("ai_prob"), 50.0))
@@ -208,56 +222,65 @@ def recompute_calibration_bands(db: DuckDBClient, *, as_of_date: str | None = No
     # Dynamic statistical factor weights computed from real settled data
     avg_meat_rate = sum(1 for r in rows if r.get("is_big_meat")) / float(len(rows))
     high_sec = [r for r in rows if int(r.get("sector_score") or 10) >= 16]
-    high_sec_rate = (sum(1 for r in high_sec if r.get("is_big_meat")) / float(len(high_sec))) if high_sec else avg_meat_rate
+    high_sec_rate = (
+        (sum(1 for r in high_sec if r.get("is_big_meat")) / float(len(high_sec)))
+        if high_sec
+        else avg_meat_rate
+    )
     dyn_weights = {
         "sector_edge_pct": round((high_sec_rate - avg_meat_rate) * 100.0, 2),
         "sample_total": len(rows),
     }
 
-    now = datetime.now(UTC).replace(tzinfo=None)
+    now = at.astimezone(UTC).replace(tzinfo=None)
     out: list[dict[str, Any]] = []
-    for key, _lo, _hi, mid in _BAND_DEFS:
-        items = buckets[key]
-        cnt = len(items)
-        emp_wr = round((sum(1 for x in items if x.get("is_big_meat")) / float(cnt)) * 100.0, 2) if cnt > 0 else mid
-        if cnt >= 20:
-            raw_diff = emp_wr - mid
-            # Conservative calibration: full downward correction, capped +3.0 upward
-            adj = round(max(-18.0, min(3.0, raw_diff)), 1)
-        else:
-            adj = 0.0
-        cid = f"cal_{target_td}_{key}"
-        as_of_obj = date.fromisoformat(target_td)
-        db.execute(
-            "DELETE FROM auction_calibration_bands WHERE calib_id = ? OR (as_of_date = ? AND band_key = ?)",
-            [cid, as_of_obj, key],
-        )
-        db.execute(
-            """
-            INSERT INTO auction_calibration_bands
-            (calib_id, as_of_date, band_key, sample_count, empirical_win_rate, band_adjust,
-             dynamic_factor_weights_json, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                cid,
-                as_of_obj,
-                key,
-                cnt,
-                emp_wr,
-                adj,
-                json.dumps(dyn_weights, ensure_ascii=False),
-                now,
-            ],
-        )
-        out.append(
-            {
-                "band_key": key,
-                "sample_count": cnt,
-                "empirical_win_rate": emp_wr,
-                "band_adjust": adj,
-            }
-        )
+    with db.oltp_transaction() as tx:
+        for key, _lo, _hi, mid in _BAND_DEFS:
+            items = buckets[key]
+            cnt = len(items)
+            emp_wr = (
+                round((sum(1 for x in items if x.get("is_big_meat")) / float(cnt)) * 100.0, 2)
+                if cnt > 0
+                else 0.0
+            )
+            if cnt >= 20:
+                raw_diff = emp_wr - mid
+                # Conservative calibration: full downward correction, capped +3.0 upward
+                adj = round(max(-18.0, min(3.0, raw_diff)), 1)
+            else:
+                adj = 0.0
+            cid = f"cal_{target_td}_{key}"
+            as_of_obj = date.fromisoformat(target_td)
+            tx.execute(
+                "DELETE FROM auction_calibration_bands WHERE calib_id = ? OR (as_of_date = ? AND band_key = ?)",
+                [cid, as_of_obj, key],
+            )
+            tx.execute(
+                """
+                INSERT INTO auction_calibration_bands
+                (calib_id, as_of_date, band_key, sample_count, empirical_win_rate, band_adjust,
+                 dynamic_factor_weights_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    cid,
+                    as_of_obj,
+                    key,
+                    cnt,
+                    emp_wr,
+                    adj,
+                    json.dumps(dyn_weights, ensure_ascii=False),
+                    now,
+                ],
+            )
+            out.append(
+                {
+                    "band_key": key,
+                    "sample_count": cnt,
+                    "empirical_win_rate": emp_wr,
+                    "band_adjust": adj,
+                }
+            )
     return out
 
 
@@ -269,42 +292,46 @@ def backfill_cold_start_outcomes(db: DuckDBClient, *, max_days: int = 120) -> in
     if existing >= 20:
         return existing
 
+    last_close = closed_through(now_cn()).isoformat()
     auc_dates = [
         str(r["td"])[:10]
         for r in db.fetchall_dicts(
-            "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM daily_auction ORDER BY trade_date DESC LIMIT ?",
-            [max(10, int(max_days))],
+            "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM daily_auction WHERE trade_date<=? ORDER BY trade_date DESC LIMIT ?",
+            [last_close, max(10, int(max_days))],
         )
     ]
     if len(auc_dates) < 2:
         return 0
     auc_dates.sort()
-    snap_dates = [
-        str(r["td"])[:10]
-        for r in db.fetchall_dicts("SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM screener_daily_snapshot ORDER BY trade_date ASC")
-    ]
-    date_pos = {d: i for i, d in enumerate(snap_dates)}
     now = datetime.now(UTC).replace(tzinfo=None)
     written = 0
 
     for td in auc_dates[:-1]:
-        idx = date_pos.get(td)
-        if idx is None or idx == 0 or idx + 1 >= len(snap_dates):
+        prev_td = prior_session(td)
+        next_td = next_session(td)
+        if not prev_td or not next_td or next_td > last_close:
             continue
-        prev_td = snap_dates[idx - 1]
-        next_td = snap_dates[idx + 1]
-        auc_rows = db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date = ?", [td])
+        auc_rows = db.fetchall_dicts(
+            "SELECT * FROM daily_auction WHERE trade_date = ? AND auc_amt>0 AND auc_vol>0 AND m_price>0", [td]
+        )
+        auc_rows = [r for r in auc_rows if has_match(r)]
         if not auc_rows:
             continue
-        kpl_rows = db.fetchall_dicts("SELECT theme_code, theme_name, symbol FROM theme_kpl_members WHERE trade_date = ?", [td])
+        kpl_rows = db.fetchall_dicts(
+            "SELECT theme_code, theme_name, symbol FROM theme_kpl_members WHERE trade_date = ?", [td]
+        )
         sec_res = compute_sector_strength_v3(auc_rows, kpl_rows, is_live_today=False)
-        val_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, circ_mv_yi FROM daily_valuation WHERE trade_date = ?", [td])
+        val_rows = db.fetchall_dicts(
+            "SELECT UPPER(symbol) AS symbol, circ_mv_yi FROM daily_valuation WHERE trade_date = ?", [prev_td]
+        )
         val_map = {str(v["symbol"]): v for v in val_rows}
         prev_bars = db.fetchall_dicts(
             "SELECT UPPER(symbol) AS symbol, name, amount_yi FROM screener_daily_snapshot WHERE trade_date = ?",
             [prev_td],
         )
-        prev_ctx = {str(p["symbol"]): {"name": p["name"], "prev_amount_yi": p["amount_yi"]} for p in prev_bars}
+        prev_ctx = {
+            str(p["symbol"]): {"name": p["name"], "prev_amount_yi": p["amount_yi"]} for p in prev_bars
+        }
         buyable, _bell = score_auction_hunter_candidates(
             auc_rows,
             sector_result=sec_res,
@@ -316,11 +343,17 @@ def backfill_cold_start_outcomes(db: DuckDBClient, *, max_days: int = 120) -> in
             continue
         b0_map = {
             str(r["symbol"]).upper(): r
-            for r in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, open, close FROM screener_daily_snapshot WHERE trade_date = ?", [td])
+            for r in db.fetchall_dicts(
+                "SELECT UPPER(symbol) AS symbol, open, close FROM screener_daily_snapshot WHERE trade_date = ?",
+                [td],
+            )
         }
         b1_map = {
             str(r["symbol"]).upper(): r
-            for r in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, open, high, close, prev_close FROM screener_daily_snapshot WHERE trade_date = ?", [next_td])
+            for r in db.fetchall_dicts(
+                "SELECT UPPER(symbol) AS symbol, open, high, close, prev_close FROM screener_daily_snapshot WHERE trade_date = ?",
+                [next_td],
+            )
         }
         zt_set = {
             str(r["symbol"]).upper()
@@ -339,7 +372,7 @@ def backfill_cold_start_outcomes(db: DuckDBClient, *, max_days: int = 120) -> in
             o1, h1, c1 = safe_float(b1.get("open")), safe_float(b1.get("high")), safe_float(b1.get("close"))
             pc1 = safe_float(b1.get("prev_close"), 0.0)
             t1_base = pc1 if pc1 > 0 else c0
-            if o0 <= 0 or c0 <= 0:
+            if min(o0, c0, c1, h1, o1) <= 0:
                 continue
             t0_o2c = round(safe_pct_change(c0, o0), 2)
             t1_open = round(safe_pct_change(o1, t1_base), 2) if o1 > 0 else 0.0
@@ -353,7 +386,9 @@ def backfill_cold_start_outcomes(db: DuckDBClient, *, max_days: int = 120) -> in
                 "sector_score": cand["sector_score"],
             }
             d_obj = date.fromisoformat(td)
-            if db.fetch_scalar("SELECT 1 FROM auction_ai_outcomes WHERE trade_date = ? AND symbol = ? LIMIT 1", [d_obj, sym]):
+            if db.fetch_scalar(
+                "SELECT 1 FROM auction_ai_outcomes WHERE trade_date = ? AND symbol = ? LIMIT 1", [d_obj, sym]
+            ):
                 continue
             db.execute(
                 """

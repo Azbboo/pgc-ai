@@ -1,6 +1,6 @@
 "use client";
 
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { ClipboardList, ClipboardPaste, Compass, Radio, Scale, X } from "lucide-react";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import type { PlayScriptData } from "@/types/terminal";
@@ -110,7 +110,7 @@ export function ReviewCockpitDrawer({
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {activeTab === "plan" && <SOPWizard tradeDate={tradeDate} playScript={playScript} />}
             {activeTab === "auction" && (
-              <AuctionJudgePanel anchors={playScript?.anchors ?? []} />
+              <AuctionJudgePanel day={tradeDate} anchors={playScript?.anchors ?? []} />
             )}
             {activeTab === "slots" && <PositionSlotTracker />}
             {activeTab === "ledger" && <TradeMirrorLedger />}

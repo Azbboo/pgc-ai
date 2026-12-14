@@ -1,0 +1,102 @@
+.panel {
+  --accent: rgb(var(--control-rgb));
+  --mono: var(--font-mono), "JetBrains Mono", monospace;
+  container-type: inline-size;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+  padding: 14px clamp(12px, 1.5vw, 24px);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  scrollbar-width: thin;
+  color: var(--ink-2);
+}
+.panel header, .date button, .panel header a, .actions, .actions a, .retry {
+  display: flex; align-items: center; gap: 7px;
+}
+.panel header { min-height: 36px; flex-wrap: wrap }
+.personal header { padding-block: 5px; row-gap: 4px }
+.personal header h2 { margin-right: auto }
+.personal header a { margin-left: 4px }
+.panel header a { margin-left: auto; color: var(--accent) }
+.panel h1, .panel h2, .panel b, .panel strong { color: var(--ink-1); font-weight: 600 }
+.panel h1 { font-size: clamp(16px, 3.15cqi, 24px); line-height: 1.55; margin: 4px 0 18px; text-wrap: balance }
+.panel h2 { font-size: 15px }
+.panel p { margin-block: 9px; line-height: 1.8 }
+.date b, .date svg, .date button:last-child { color: var(--accent) }
+.date span { margin-left: auto }
+.date button { justify-content: center; height: 30px; min-width: 26px; border-radius: 7px }
+.date button:disabled { opacity: .32 }
+.date button:enabled:hover, .panel a:hover { background: var(--bg-subtle) }
+.date select { background: var(--bg-subtle); color: var(--ink-1); padding: 5px; border-radius: 6px; cursor: pointer }
+.date select, .panel time { font: 12px var(--mono) }
+.numbers { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 13px }
+.numbers b { display: block; font: 600 clamp(16px, 3cqi, 23px) var(--mono); margin-top: 5px }
+.numbers small { font-size: 11px }
+.numbers small span { font-family: var(--mono); color: var(--ink-1) }
+.curve { display: block; width: 100%; height: 28px; margin-block: 4px; color: var(--accent) }
+.numbers > div:nth-child(2) svg { color: var(--gold) }
+.numbers > div:nth-child(3) svg { color: var(--up) }
+.numbers > div:last-child svg { color: var(--down) }
+.actions { margin: 17px 0; flex-wrap: wrap }
+.actions a { background: var(--bg-subtle); padding: 7px 10px; color: var(--ink-1); border-radius: 7px }
+.actions a:first-child { color: var(--accent); background: var(--control-selected) }
+.actions a:hover { box-shadow: inset 0 0 0 1px var(--accent) }
+.personal { margin: 6px 0 14px; background: color-mix(in srgb,var(--accent) 6%,var(--bg-panel)); border-radius: 11px; padding: 6px 12px }
+.event,.sector { display: grid; align-items: center; min-height: 39px; gap: 9px; border-radius: 6px }
+.event { grid-template-columns: 16px minmax(55px,auto) 1fr auto 14px }
+.sector { grid-template-columns: 20px 1.1fr 15% 1fr 67px 84px 15px; min-height: 44px }
+.sector > * { text-align: right }
+.sector b, .sector small { text-align: left }
+.sector strong,.sector small,.sector span:last-of-type { font: 12px var(--mono) }
+.sector strong:global(.text-up) { color: var(--up) }
+.sector strong:global(.text-down) { color: var(--down) }
+.sector .curve { height: 21px }
+.event > span,.sector > span,.sector b,.memo,.event strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.memo { display:block; padding-block: 7px; color: var(--ink-1) }
+.memo time { color: var(--accent) }
+.retry { color: var(--accent); font-size: 12px }
+@container (max-width: 520px) {
+  .sector { grid-template-columns: 16px 1fr 15% 1fr 61px 14px; gap: 5px }
+  .sector span:last-of-type { display: none }
+  .numbers, .actions { gap: 6px }
+  .actions a { font-size: 11px; padding-inline: 7px }
+  .event { grid-template-columns: 16px 68px 1fr 14px; gap: 5px; padding-block: 5px }
+  .event time { grid-area: 2 / 2 / 3 / 4; font-size: 10px }
+}
+@container (max-width: 418px) {
+  .date span { display:none }
+  .date b { margin-right:auto }
+  .numbers { grid-template-columns: repeat(2,1fr); gap: 14px }
+  .numbers > div { position:relative }
+  .numbers .curve { position:absolute; width:34%; right:5%; top:0; height:18px }
+  .sector { grid-template-columns: 16px 1fr 1fr 62px 14px }
+  .sector .curve { display:none }
+  .actions { display: grid; grid-template-columns: repeat(2,1fr) }
+  .actions a:last-child:nth-child(odd) { grid-column: 1 / -1 }
+  .actions a { justify-content: center; padding-block: 9px; font-size:12px }
+}
+
+button.sector { width:100%; padding-inline:6px; text-align:left; transition:background .14s }
+button.sector[aria-pressed="true"] { background:var(--control-selected) }
+button.sector[aria-pressed="true"] b { color:var(--accent) }
+@media (hover:hover) { button.sector:hover { background:var(--bg-subtle) } }
+
+.event[data-urgent=true] {
+  background: linear-gradient(105deg, rgb(var(--gold-rgb)/.11), rgb(var(--gold-rgb)/.02));
+  padding: 6px 8px;
+  margin: 3px -3px;
+  border-radius: 11px;
+}
+.event[data-urgent=true] > span {
+  color: var(--ink-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+@container (max-width: 520px) {
+  .event[data-urgent=true] { grid-template-columns: 16px minmax(0, 1fr) auto 14px }
+  .event[data-urgent=true] > span { grid-area: 2 / 2 / 3 / 5; }
+  .event[data-urgent=true] time { grid-area: 1 / 3 / 2 / 4; }
+}

@@ -1,0 +1,64 @@
+.flow {
+  container: flow / inline-size;
+  height: 100%;
+  overflow: auto;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at top left, rgb(var(--optic-rgb) / .13), transparent 70%);
+}
+.paths {
+  display: grid;
+  grid-template-columns: minmax(146px, .85fr) minmax(0, 2.1fr);
+  align-items: center;
+  gap: 1.25rem;
+  padding: 12px 10px 18px;
+  min-height: 100%;
+}
+.origin {padding: 12px}
+.branches {position: relative; min-width: 0}
+.branches::before {
+  content: "";
+  position: absolute;
+  inset: 8% auto 8% -9px;
+  width: 1px;
+  background: linear-gradient(transparent, rgb(var(--optic-rgb) / .5) 15% 85%, transparent);
+}
+.branch {
+  position: relative;
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, .8fr) 16px minmax(0, 1.2fr);
+  gap: 6px;
+  align-items: center;
+  padding: 6px;
+  text-align: left;
+  border-radius: 14px;
+  transition: background-color .16s;
+}
+.branch::before {
+  content: "";
+  position: absolute;
+  left: -11px;
+  border-radius: 50%;
+  width: 5px;
+  height: 5px;
+  background: rgb(var(--optic-rgb) / .4);
+}
+.branch[aria-pressed=true]::before {
+  background: rgb(var(--optic-rgb));
+  box-shadow: 0 0 0 5px rgb(var(--optic-rgb) / .16);
+}
+.branch:is([aria-pressed=true], :hover) {background: rgb(var(--optic-rgb) / .08)}
+.arrow {opacity: .7}
+.bridge {display: grid; gap: 3px; padding: 2px 6px}
+.part {min-width: 0; padding: 10px; border-radius: 11px}
+@container flow (max-width: 650px) {
+  .paths {grid-template-columns: minmax(0, 1fr); padding-left: 17px; gap: 4px;}
+  .origin {padding: 8px 6px}
+  .origin h3, .origin p {margin-top: 5px}
+}
+@container flow (max-width: 390px) {
+  .branch {grid-template-columns: minmax(0, 1fr)}
+  .bridge {display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px}
+  .arrow {display:none}
+}
+

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Check, Copy, KeyRound, ShieldAlert, X } from "lucide-react";
 import type { AdminUserDetailTyped } from "@/components/admin/adminTypes";
 import { UserQuotaOverridesDialog } from "@/components/admin/UserQuotaOverridesDialog";
@@ -334,7 +334,7 @@ export function UserDetailActionModals({
                   <span className="text-[11px] text-ink2">变更动作</span>
                   <select
                     value={grantAction}
-                    onChange={(e) => setGrantAction(e.target.value as typeof grantAction)}
+                    onChange={(e) => { setGrantAction(e.target.value as typeof grantAction); if (grantPlan==="free") setGrantPlan("pro"); }}
                     className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-ink1"
                   >
                     <option value="grant">开通 / 授予</option>
@@ -352,12 +352,15 @@ export function UserDetailActionModals({
                     onChange={(e) => setGrantPlan(e.target.value)}
                     className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-ink1 disabled:opacity-50"
                   >
-                    <option value="free">免费版</option>
+                    {(grantAction==="downgrade" || grantAction==="revoke") && <option value="free">免费版</option>}
                     <option value="pro">专业版</option>
                     <option value="vip">旗舰版</option>
                   </select>
                 </label>
               </div>
+              <p className="text-xs text-gold">{grantAction==="revoke" || grantAction==="downgrade"
+                ? "确认后立即替换当前套餐并清除原定接续安排，已有个人记录保留。"
+                : "同档按原到期日顺延，升级会保留原套餐剩余时间。"}</p>
               {grantAction !== "revoke" && grantPlan !== "free" && (
                 <label className="block space-y-1">
                   <span className="text-[11px] text-ink2">变动天数（天）</span>

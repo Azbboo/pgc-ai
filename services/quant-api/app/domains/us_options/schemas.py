@@ -7,11 +7,42 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from .position_schemas import (
+    UsOptionType as UsOptionType,
+)
+from .position_schemas import (
+    UsPortfolioGreeks as UsPortfolioGreeks,
+)
+from .position_schemas import (
+    UsPositionCloseRequest as UsPositionCloseRequest,
+)
+from .position_schemas import (
+    UsPositionCreateRequest as UsPositionCreateRequest,
+)
+from .position_schemas import (
+    UsPositionItem as UsPositionItem,
+)
+from .position_schemas import (
+    UsPositionLegInput as UsPositionLegInput,
+)
+from .position_schemas import (
+    UsPositionPatchRequest as UsPositionPatchRequest,
+)
+from .position_schemas import (
+    UsPositionsCreateResponse as UsPositionsCreateResponse,
+)
+from .position_schemas import (
+    UsPositionsListResponse as UsPositionsListResponse,
+)
+from .position_schemas import (
+    UsSide as UsSide,
+)
+
 UsAssetClass = Literal["EQUITY", "ETF"]
 UsOptionAssetClass = Literal["EQUITY", "ETF", "OPTION"]
-UsSide = Literal["BUY", "SELL"]
-UsOptionType = Literal["call", "put"]
 UsRuleType = Literal[
+    "STOCK_PRICE_ABOVE",
+    "STOCK_PRICE_BELOW",
     "OPTION_PRICE_ABOVE",
     "OPTION_PRICE_BELOW",
     "OPTION_IV_ABOVE",
@@ -77,9 +108,10 @@ class UsQuoteBundleResponse(BaseModel):
     name_cn: str = ""
     asset_class: str = "EQUITY"
     price: float
-    prev_close: float = 0.0
-    change: float = 0.0
-    pct_chg: float = 0.0
+    prev_close: float | None = None
+    change: float | None = None
+    pct_chg: float | None = None
+    trade_date: str = ""
     bid: float | None = None
     ask: float | None = None
     volume: int = 0
@@ -115,12 +147,14 @@ class UsOptionContractItem(BaseModel):
     contract_type: UsOptionType
     option_type: UsOptionType
     strike: float
-    bid: float = 0.0
-    ask: float = 0.0
-    mid: float = 0.0
-    last: float = 0.0
-    volume: int = 0
-    open_interest: int = 0
+    bid: float | None = None
+    ask: float | None = None
+    mid: float | None = None
+    last: float | None = None
+    volume: int | None = None
+    open_interest: int | None = None
+    quoted_at: str = ""
+    traded_at: str = ""
     implied_volatility: float | None = None
     iv: float | None = None
     delta: float | None = None
@@ -137,6 +171,8 @@ class UsOptionChainResponse(BaseModel):
     expiration: str
     spot_price: float
     as_of: str = ""
+    snapshot_id: str = ""
+    trade_date: str = ""
     is_delayed: bool = True
     delay_minutes: int = 15
     source_mode: str = "starter_delayed"
@@ -156,6 +192,16 @@ class UsGexStrikeItem(BaseModel):
 
 
 class UsGexStructureResponse(BaseModel):
+    as_of: str = ""
+    snapshot_id: str = ""
+    trade_date: str = ""
+    contracts_count: int = 0
+    known_interest: int = 0
+    unknown_gamma: int = 0
+    estimated_gamma: int = 0
+    has_gex: bool = False
+    has_walls: bool = False
+    incomplete: list[str] = Field(default_factory=list)
     underlying: str
     expiration: str | None = None
     spot: float
@@ -184,20 +230,29 @@ class UsFlowEventItem(BaseModel):
     strike: float
     expiration: str
     dte: int
-    last_price: float
-    bid: float
-    ask: float
+    last_price: float | None = None
+    bid: float | None = None
+    ask: float | None = None
     size: int
     notional_usd: float
-    volume: int
-    open_interest: int
-    vol_oi_ratio: float
+    volume: int | None = None
+    open_interest: int | None = None
+    vol_oi_ratio: float | None = None
     vol_gt_oi: bool
-    iv: float
+    iv: float | None = None
     side_sentiment: str
     aggressor: str
     flow_tag: str
     is_delayed: bool = True
+    source_mode: str = "unverified"
+    delay_minutes: int = 0
+    observations: Literal["snapshot", "prints", "unknown"] = "unknown"
+    reference: Literal["mid", "last", "trade", "unknown"] = "unknown"
+    interval_start: str | None = None
+    previous_volume: int | None = None
+    reported_at: str | None = None
+    min_size: int | None = None
+    min_notional: float | None = None
 
 
 class UsFlowListResponse(BaseModel):
@@ -209,6 +264,7 @@ class UsFlowListResponse(BaseModel):
 
 
 class UsLabLegInput(BaseModel):
+    model_config = {"allow_inf_nan": False}
     occ_symbol: str = Field(default="", max_length=32)
     option_symbol: str = Field(default="", max_length=32)
     underlying: str = Field(default="", max_length=16)
@@ -230,7 +286,7 @@ class UsLabSimulateRequest(BaseModel):
     iv_shift: float = Field(default=0.0, ge=-2.0, le=2.0)
     dte_offset: float = Field(default=0.0, ge=0.0, le=3650.0)
     r: float = Field(default=0.045, ge=-0.1, le=0.5)
-    legs: list[UsLabLegInput] = Field(..., min_length=1)
+    legs: list[UsLabLegInput] = Field(..., min_length=1, max_length=32)
 
     @field_validator("spot_price", "iv_shift", "dte_offset", "r")
     @classmethod
@@ -247,6 +303,9 @@ class UsLabAggregateGreeks(BaseModel):
 
 
 class UsLabSimulateResponse(BaseModel):
+    inferred_iv: list[int] = Field(default_factory=list)
+    modeled_premium: list[int] = Field(default_factory=list)
+    spot_basis: str = "input"
     underlying: str
     spot_price: float
     spot_grid: list[float]
@@ -283,99 +342,8 @@ class UsStrategyItem(BaseModel):
     updated_at: str
 
 
-class UsPositionLegInput(BaseModel):
-    occ_symbol: str = Field(default="", max_length=32)
-    option_symbol: str = Field(default="", max_length=32)
-    underlying: str = Field(default="", max_length=16)
-    option_type: str | None = None
-    strike: float | None = Field(default=None, gt=0.0)
-    expiration: str = ""
-    side: UsSide = "BUY"
-    quantity: int | None = Field(default=None, ge=1, le=10000)
-    contracts: int | None = Field(default=None, ge=1, le=10000)
-    entry_price: float = Field(..., ge=0.0)
-    strategy_id: str | None = Field(default=None, max_length=36)
-    strategy_group_id: str | None = Field(default=None, max_length=36)
-    review_note: str = Field(default="", max_length=512)
-
-
-class UsPositionCreateRequest(BaseModel):
-    underlying: str = Field(..., min_length=1, max_length=16)
-    strategy_id: str | None = Field(default=None, max_length=36)
-    strategy_group_id: str | None = Field(default=None, max_length=36)
-    occ_symbol: str = Field(default="", max_length=32)
-    option_symbol: str = Field(default="", max_length=32)
-    option_type: str | None = None
-    strike: float | None = Field(default=None, gt=0.0)
-    expiration: str = ""
-    side: UsSide = "BUY"
-    quantity: int | None = Field(default=None, ge=1, le=10000)
-    contracts: int | None = Field(default=None, ge=1, le=10000)
-    entry_price: float | None = Field(default=None, ge=0.0)
-    review_note: str = Field(default="", max_length=512)
-    legs: list[UsPositionLegInput] | None = None
-
-
-class UsPositionCloseRequest(BaseModel):
-    exit_price: float | None = Field(default=None, ge=0.0)
-    close_price: float | None = Field(default=None, ge=0.0)
-    review_note: str = Field(default="", max_length=512)
-
-
-class UsPositionPatchRequest(BaseModel):
-    review_note: str = Field(default="", max_length=512)
-
-
-class UsPositionItem(BaseModel):
-    position_id: str
-    user_id: str
-    strategy_group_id: str = ""
-    strategy_id: str = ""
-    underlying: str
-    contract_symbol: str
-    occ_symbol: str
-    option_type: UsOptionType
-    strike: float
-    expiration: str
-    side: UsSide
-    contracts: int
-    quantity: int
-    entry_price: float
-    close_price: float | None = None
-    exit_price: float | None = None
-    mark_price: float | None = None
-    unrealized_pnl: float = 0.0
-    realized_pnl: float | None = None
-    delta: float = 0.0
-    gamma: float = 0.0
-    theta: float = 0.0
-    vega: float = 0.0
-    status: Literal["OPEN", "CLOSED"]
-    opened_at: str
-    closed_at: str | None = None
-    review_note: str = ""
-
-
-class UsPortfolioGreeks(BaseModel):
-    net_delta: float = 0.0
-    net_gamma: float = 0.0
-    net_theta: float = 0.0
-    net_vega: float = 0.0
-    total_unrealized_pnl: float = 0.0
-
-
-class UsPositionsCreateResponse(BaseModel):
-    position_id: str | None = None
-    position: UsPositionItem | None = None
-    positions: list[UsPositionItem] = Field(default_factory=list)
-
-
-class UsPositionsListResponse(BaseModel):
-    positions: list[UsPositionItem] = Field(default_factory=list)
-    portfolio_greeks: UsPortfolioGreeks
-
-
 class UsMonitorRuleCreateRequest(BaseModel):
+    confirmed_plan: bool = Field(default=False, strict=True)
     symbol: str = Field(..., min_length=1, max_length=32)
     underlying_symbol: str = Field(default="", max_length=16)
     asset_class: UsOptionAssetClass = "OPTION"
@@ -394,12 +362,14 @@ class UsMonitorRuleCreateRequest(BaseModel):
 
 
 class UsMonitorRulePatchRequest(BaseModel):
+    confirmed_plan: bool | None = Field(default=None, strict=True)
     enabled: bool | None = None
     threshold: float | None = Field(default=None, gt=0.0)
     note: str | None = Field(default=None, max_length=256)
 
 
 class UsMonitorRuleItem(BaseModel):
+    confirmed_plan: bool = False
     rule_id: str
     user_id: str
     market: str = "US"
@@ -441,6 +411,7 @@ class UsCopilotDraftRequest(BaseModel):
 
 
 class OptionStrategyLegDraft(BaseModel):
+    reference: str = ""
     occ_symbol: str
     option_symbol: str
     underlying: str
@@ -457,6 +428,9 @@ class OptionStrategyLegDraft(BaseModel):
 
 
 class OptionStrategyDraft(BaseModel):
+    as_of: str = ""
+    source_mode: str = "unverified"
+    snapshot_id: str = ""
     draft_id: str
     underlying: str
     underlying_symbol: str

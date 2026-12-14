@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from app.auth.owner import Owner
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
 from app.domains.audit.logger import extract_client_context, write_audit_log
@@ -16,6 +17,7 @@ from app.domains.review.auction_service import (
     compute_live_auction_factors,
     evaluate_auction_scenario,
 )
+from app.domains.review.book_changes import BookChange, apply_change
 from app.domains.review.daily_summary_service import build_daily_review_summary
 from app.domains.review.diffusion_ai_service import run_diffusion_ai_deepdive
 from app.domains.review.risk_book_service import (
@@ -42,6 +44,7 @@ from app.domains.review.seat_registry import (
     upsert_seat_alias,
 )
 from app.infra.redis_client import get_redis_runtime
+from app.infra.worker_commands import dispatch
 from app.schemas import (
     AuctionJudgeRequest,
     AuctionJudgeResponse,
@@ -65,10 +68,13 @@ def auction_judge(body: AuctionJudgeRequest) -> AuctionJudgeResponse:
 def auction_live_factors(
     dragon_symbol: str | None = Query(default=None, max_length=24),
     core_symbol: str | None = Query(default=None, max_length=24),
+    trade_date: str | None = Query(default=None, max_length=10),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     """Auto-read 09:25 real call-auction strength for Space Dragon & Capacity Core and pre-select scenario."""
-    return compute_live_auction_factors(db, dragon_symbol=dragon_symbol, core_symbol=core_symbol)
+    return compute_live_auction_factors(
+        db, dragon_symbol=dragon_symbol, core_symbol=core_symbol, trade_date=trade_date
+    )
 
 
 class DiffusionDeepDiveRequest(BaseModel):
@@ -99,30 +105,39 @@ async def review_diffusion_ai_deepdive(
 
 @router.get("/user/risk-book")
 def get_user_risk_book(
-    user: AuthUser = Depends(get_current_user),
+    owner: Owner,
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return load_risk_book(db, user.user_id)
+    return load_risk_book(db, owner)
+
+
+@router.patch("/user/risk-book")
+def edit_user_risk_book(
+    body: BookChange,
+    owner: Owner,
+    db: DuckDBClient = Depends(get_db),
+) -> dict[str, Any]:
+    return apply_change(db, owner, body)
 
 
 @router.put("/user/risk-book")
 def update_user_risk_book(
     body: RiskBookPayload,
-    user: AuthUser = Depends(get_current_user),
+    owner: Owner,
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
-    return save_risk_book(db, user.user_id, body)
+    return save_risk_book(db, owner, body)
 
 
 @router.post("/user/slots/{slot_idx}/convert-log")
 def convert_slot_to_trade_log(
     slot_idx: int,
     body: ConvertSlotToLogRequest,
-    user: AuthUser = Depends(get_current_user),
+    owner: Owner,
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     """One-click settle a tracked conditional slot into the behavioral discipline trade ledger."""
-    return settle_slot_to_trade_log(db, user.user_id, slot_idx, body)
+    return settle_slot_to_trade_log(db, owner, slot_idx, body)
 
 
 @router.get("/review/daily-summary")
@@ -157,7 +172,9 @@ def get_review_seat_dossier(
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:
     """Hot-Money Seat Dossier with multi-day real appearances & T+1/T+3 performance stats."""
-    return get_seat_dossier(db, trader_name=trader, trade_date=trade_date, days=days, verified_only=verified_only)
+    return get_seat_dossier(
+        db, trader_name=trader, trade_date=trade_date, days=days, verified_only=verified_only
+    )
 
 
 class SeatAliasCreateRequest(BaseModel):
@@ -354,9 +371,9 @@ def trigger_review_seat_backfill(
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
     if getattr(db, "read_only", False):
-        cmd = get_redis_runtime(settings).enqueue_worker_command("lhb_seat_backfill", {"days": days})
+        cmd = dispatch(get_redis_runtime(settings), "lhb_seat_backfill", {"days": days})
         res: dict[str, Any] = {
-            "synced": True,
+            "synced": False,
             "queued": True,
             "action": "lhb_seat_backfill",
             "command": cmd,

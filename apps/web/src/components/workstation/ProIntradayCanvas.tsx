@@ -33,7 +33,7 @@ export function ProIntradayCanvas({
     if (!canvas || !host || intradayBars.length === 0) return;
 
     const effective =
-      liveTick && intradayBars.length > 0
+      liveTick && !liveTick.is_snapshot && liveTick.vwap != null && liveTick.vwap>0 && liveTick.pct_chg!=null && intradayBars.length > 0
         ? [
             ...intradayBars.slice(0, -1),
             {
@@ -126,11 +126,11 @@ export function ProIntradayCanvas({
       ctx.closePath();
       ctx.fill();
 
-      const maxVol = Math.max(1, ...effective.map((b) => b.volRatio));
+      const maxVol = Math.max(1, ...effective.map((b) => b.volRatio ?? 0));
       const bw = Math.max(2, plotW / Math.max(1, effective.length) - 2.5);
       effective.forEach((b, i) => {
         const prevP = i > 0 ? effective[i - 1].price : base;
-        const bh = (b.volRatio / maxVol) * volH;
+        const bh = ((b.volRatio ?? 0) / maxVol) * volH;
         const isHovered = hoverIdxRef.current === i;
         ctx.fillStyle =
           b.price >= prevP
@@ -219,7 +219,7 @@ export function ProIntradayCanvas({
         const aboveAvg = pt.price >= pt.vwap ? "均线上" : "均线下";
         const hudText = compact
           ? `${pt.time}  ${pt.price.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)  均${pt.vwap.toFixed(2)}`
-          : `${pt.time}  现价 ${pt.price.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)  均价 ${pt.vwap.toFixed(2)} (${aboveAvg})  量比 ${pt.volRatio.toFixed(2)}x`;
+          : `${pt.time}  现价 ${pt.price.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)  均价 ${pt.vwap.toFixed(2)} (${aboveAvg})  量比 ${pt.volRatio?.toFixed(2) ?? "—"}x`;
         ctx.font = compact
           ? "600 10px 'JetBrains Mono', monospace"
           : "600 11px 'JetBrains Mono', monospace";

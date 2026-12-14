@@ -336,7 +336,7 @@ def test_normalize_symbol_repair_bse_index_routing_and_b_share_search_exclusion(
         db.close()
 
 
-def test_massive_desc_sort_vix_mapping_and_honest_us_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_massive_desc_sort_vix_mapping_and_honest_us_unavailable(public_workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen_reqs: list[httpx.Request] = []
 
     def handler(req: httpx.Request) -> httpx.Response:

@@ -13,10 +13,16 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from app.domains.market.pulse_fields import local_pulses
 from app.domains.review.panoramic.diffusion_taxonomy import NOISE_THEME_TOKENS
-from app.domains.sector.radar_service import _load_sector_inputs_from_db
-from app.domains.sector.super_sectors import CURATED_SECTOR_ETFS, normalize_theme_key
-from app.engines.sector_resonance import LIFECYCLE_LABELS_CN, compute_sector_universe_series
+from app.domains.sector.archive import overlay_history, rank_history, read_closes
+from app.domains.sector.catalysts import available_news
+from app.domains.sector.inputs import _load_sector_inputs_from_db
+from app.domains.sector.membership import resolve_sector_def as _resolve_sector_def
+from app.domains.sector.minutes import sector_curves
+from app.domains.sector.rotation import comparison
+from app.domains.sector.super_sectors import CURATED_SECTOR_ETFS
+from app.engines.sector_resonance import LIFECYCLE_LABELS_CN
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -62,27 +68,15 @@ def _load_benchmark_returns(
             [min_td, max_td],
         )
         for r in rows:
-            pct_by_td[str(r["td"])[:10]] = safe_float(r.get("pct_chg"), 0.0)
+            if r.get("pct_chg") is not None:
+                pct_by_td[str(r["td"])[:10]] = safe_float(r.get("pct_chg"), 0.0)
     except Exception:
         pct_by_td = {}
 
-    if len(pct_by_td) < max(2, len(dates) // 2):
+    if not all(d in pct_by_td for d in dates[1:]):
         bench_name = "上证指数"
-        pct_by_td = {}
-        try:
-            rows = db.fetchall_dicts(
-                """
-                SELECT CAST(trade_date AS VARCHAR) AS td, sh_pct
-                FROM market_pulse_daily
-                WHERE trade_date BETWEEN ? AND ?
-                ORDER BY trade_date ASC
-                """,
-                [min_td, max_td],
-            )
-            for r in rows:
-                pct_by_td[str(r["td"])[:10]] = safe_float(r.get("sh_pct"), 0.0)
-        except Exception:
-            pass
+        pct_by_td = {row["iso"]: row["shPct"] for row in local_pulses(db, len(dates), until=max_td)
+                     if row["iso"] in dates and row["shPct"] is not None}
     return bench_name, pct_by_td
 
 
@@ -94,8 +88,9 @@ def _compound_cum_pct_from_daily(dates: list[str], daily_pct: dict[str, float]) 
         if i == 0:
             out[td] = 0.0
             continue
-        r = daily_pct.get(td, 0.0)
-        nav *= max(0.7, min(1.3, 1.0 + r / 100.0))
+        if td not in daily_pct:
+            break
+        nav *= 1.0 + daily_pct[td] / 100.0
         out[td] = round((nav - 1.0) * 100.0, 2)
     return out
 
@@ -237,19 +232,7 @@ def _load_sector_catalysts(
     tokens = [t for t in (sector_name, related_industry) if t and len(t) >= 2]
     if not tokens:
         return []
-    try:
-        rows = db.fetchall_dicts(
-            """
-            SELECT CAST(trade_date AS VARCHAR) AS td, title, themes_json, sentiment_tag
-            FROM intel_catalyst_news
-            WHERE trade_date <= ?
-            ORDER BY trade_date DESC
-            LIMIT 80
-            """,
-            [max_td],
-        )
-    except Exception:
-        return []
+    rows = available_news(db, [max_td])[max_td]
     hits: list[dict[str, str]] = []
     seen: set[str] = set()
     for r in rows:
@@ -271,45 +254,21 @@ def _load_sector_catalysts(
     return hits
 
 
-def _resolve_sector_def(
-    defs_by_level: dict[str, dict[str, dict[str, Any]]],
-    sector_code: str,
-    level: str,
-) -> tuple[str, str, dict[str, Any] | None]:
-    """Resolve sector definition by exact code or Chinese name across CONCEPT / INDUSTRY / SUPER."""
-    target_lvl = str(level or "CONCEPT").upper()
-    order = [target_lvl] + [lv for lv in ("CONCEPT", "INDUSTRY", "SUPER") if lv != target_lvl]
-    norm_q = normalize_theme_key(sector_code)
-    bare_code = sector_code[4:] if sector_code.upper().startswith("KPL:") else sector_code
-    for lv in order:
-        sdefs = defs_by_level.get(lv) or {}
-        if sector_code in sdefs:
-            return lv, sector_code, sdefs[sector_code]
-        if bare_code in sdefs:
-            return lv, bare_code, sdefs[bare_code]
-        if f"IND:{sector_code}" in sdefs:
-            return lv, f"IND:{sector_code}", sdefs[f"IND:{sector_code}"]
-        for code, sd in sdefs.items():
-            nm = str(sd.get("sector_name") or "")
-            if nm == sector_code or (norm_q and normalize_theme_key(nm) == norm_q):
-                return lv, code, sd
-    return target_lvl, sector_code, None
-
-
 def get_sector_history_payload(
     db: DuckDBClient,
     sector_code: str,
     *,
     level: str = "CONCEPT",
     days: int = 60,
+    intraday: bool = True,
     trade_date: str | None = None,
 ) -> dict[str, Any]:
     """Return multi-day trend vs benchmark, daily capital flow, LHB breakdown, catalysts & intraday curve."""
     req_days = max(5, min(90, int(days)))
-    load_days = max(35, req_days + 10)
+    load_days = max(50, req_days + 21)
     inp = _load_sector_inputs_from_db(db, days=load_days, end_trade_date=trade_date)
     dates = inp.get("dates") or []
-    if not dates:
+    if not dates or (trade_date and dates[-1] != trade_date):
         return {"trade_date": trade_date or "", "sector_code": sector_code, "series": [], "intraday_curve": [], "capital_summary": {}, "catalysts": []}
 
     resolved_lvl, resolved_code, sdef = _resolve_sector_def(inp["defs_by_level"], sector_code, level)
@@ -326,46 +285,43 @@ def get_sector_history_payload(
             "catalysts": [],
         }
 
-    computed = compute_sector_universe_series(
-        dates=dates,
-        level=resolved_lvl,
-        sector_defs={resolved_code: sdef},
-        bars_by_date=inp["bars_by_date"],
-        limits_by_date=inp["limits_by_date"],
-        industry_map=inp["industry_map"],
-        capital_flow_by_date=inp["capital_flow_by_date"],
-        etf_flow_by_date=inp["etf_flow_by_date"],
-        theme_flow_by_date=inp["theme_flow_by_date"],
-        catalyst_counts_by_date=inp["catalyst_counts_by_date"],
-    )
-    computed.sort(key=lambda r: r["trade_date"])
-    win_rows = computed[-req_days:] if len(computed) > req_days else computed
+    stored = read_closes(db, dates[-min(req_days,len(dates))], dates[-1], resolved_lvl, only=resolved_code)
+    computed = overlay_history(rank_history(inp, resolved_lvl), stored)
+    sdef = stored.get(dates[-1], {}).get(resolved_code, sdef)
+    # Keep the true cross-sectional rank and only use a contiguous trailing window.
+    rows = {r["trade_date"]: r for r in computed if r["sector_code"] == resolved_code}
+    win_rows: list[dict[str, Any]] = []
+    for td in reversed(dates[-req_days:]):
+        if td not in rows:
+            break
+        win_rows.insert(0, rows[td])
     win_dates = [r["trade_date"] for r in win_rows]
 
     bench_name, bench_daily_pct = _load_benchmark_returns(db, win_dates)
     bench_cum = _compound_cum_pct_from_daily(win_dates, bench_daily_pct)
 
-    base_idx = safe_float(win_rows[0].get("close_idx"), 100.0) if win_rows else 100.0
+    returns = _compound_cum_pct_from_daily(win_dates, {r["trade_date"]: r["avg_pct"] for r in win_rows})
     series: list[dict[str, Any]] = []
     for r in win_rows:
         td = r["trade_date"]
-        c_idx = safe_float(r.get("close_idx"), base_idx)
-        cum_pct = round(((c_idx / base_idx) - 1.0) * 100.0, 2) if base_idx > 0 else 0.0
-        b_cum = bench_cum.get(td, 0.0)
+        cum_pct = returns[td]
+        c_idx = 100.0 + cum_pct
+        b_cum = bench_cum.get(td)
         series.append(
             {
                 "trade_date": td,
                 "mmdd": td[5:],
+                "archived": bool(r.get("archived")), "has_limits": r["has_limits"],
                 "close_idx": round(c_idx, 2),
                 "cum_pct": cum_pct,
                 "bench_cum_pct": b_cum,
-                "excess_pct": round(cum_pct - b_cum, 2),
+                "excess_pct": round(cum_pct - b_cum, 2) if b_cum is not None else None,
                 "pct_chg": round(safe_float(r.get("avg_pct")), 2),
                 "red_ratio_pct": round(safe_float(r.get("red_ratio_pct")), 1),
                 "zt_cnt": int(r.get("zt_cnt") or 0),
                 "amount_yi": round(safe_float(r.get("amount_yi")), 1),
                 "mkt_amt_share_pct": round(safe_float(r.get("mkt_amt_share_pct")), 2),
-                "mf_net_yi": round(safe_float(r.get("mf_net_yi")), 2),
+                "mf_net_yi": round(r["mf_net_yi"], 2) if r["has_mf"] else None,
                 "vol_ratio_5d": round(safe_float(r.get("vol_ratio_5d"), 1.0), 2),
                 "resonance_score": round(safe_float(r.get("resonance_score")), 1),
             }
@@ -396,27 +352,9 @@ def get_sector_history_payload(
     share_now = round(safe_float(latest_r.get("mkt_amt_share_pct")), 2)
     share_5d_ago = round(safe_float(win_rows[-5].get("mkt_amt_share_pct"), share_now), 2) if len(win_rows) >= 5 else share_now
 
-    # Best-effort 5m intraday pulse curve when concept code matches live theme_radar_service
-    intraday_curve: list[dict[str, Any]] = []
-    if resolved_lvl == "CONCEPT":
-        try:
-            from app.services.theme_radar_service import get_theme_radar_detail
-
-            det = get_theme_radar_detail(resolved_code)
-            raw_curve = det.get("intraday_curve") or []
-            if isinstance(raw_curve, list) and raw_curve:
-                intraday_curve = [
-                    {
-                        "time": str(pt.get("time") or ""),
-                        "pct_chg": round(safe_float(pt.get("pct_chg")), 2),
-                        "chg_speed": round(safe_float(pt.get("chg_speed")), 2),
-                        "strength": round(safe_float(pt.get("strength")), 1),
-                    }
-                    for pt in raw_curve
-                    if pt.get("time")
-                ]
-        except Exception:
-            intraday_curve = []
+    curves = sector_curves(
+        db, dates[-1], {resolved_code: members}, archived=dates[-1] in stored,
+    ) if intraday else {}
 
     catalysts = _load_sector_catalysts(db, str(sdef["sector_name"]), related_industry, dates[-1])
     st = str(latest_r.get("lifecycle_stage") or "NEUTRAL")
@@ -432,6 +370,7 @@ def get_sector_history_payload(
         "lifecycle_label": LIFECYCLE_LABELS_CN.get(st, "中性轮动"),
         "reason_brief": str(latest_r.get("reason_brief") or ""),
         "benchmark_name": bench_name,
+        "has_benchmark": len(win_dates) > 1 and all(d in bench_daily_pct for d in win_dates[1:]),
         "pct_1d": round(safe_float(latest_r.get("avg_pct")), 2),
         "pct_5d": round(safe_float(latest_r.get("rs_5d_pct")), 2),
         "pct_20d": round(safe_float(latest_r.get("rs_20d_pct")), 2),
@@ -439,7 +378,7 @@ def get_sector_history_payload(
         "zt_cnt": int(latest_r.get("zt_cnt") or 0),
         "resonance_score": round(safe_float(latest_r.get("resonance_score")), 1),
         "series": series,
-        "intraday_curve": intraday_curve,
+        "intraday_curve": curves.get(resolved_code, []), "intraday_archived": dates[-1] in stored,
         "capital_summary": {
             "mf_1d_yi": mf_1d,
             "mf_5d_yi": mf_5d,
@@ -464,16 +403,18 @@ def get_mainlines_compare_payload(
     level: str = "CONCEPT",
     days: int = 20,
     top_n: int = 6,
+    selected: str | None = None,
+    intraday: bool = False,
     trade_date: str | None = None,
 ) -> dict[str, Any]:
     """Dynamically surface Top 5~6 true market mainlines with synchronized multi-day comparison curves."""
     lvl = str(level or "CONCEPT").upper()
-    if lvl not in ("CONCEPT", "INDUSTRY"):
+    if lvl not in ("CONCEPT", "INDUSTRY", "SUPER"):
         lvl = "CONCEPT"
     req_days = max(5, min(60, int(days)))
-    inp = _load_sector_inputs_from_db(db, days=max(30, req_days + 5), end_trade_date=trade_date)
+    inp = _load_sector_inputs_from_db(db, days=max(50, req_days + 21), end_trade_date=trade_date)
     dates = inp.get("dates") or []
-    if not dates:
+    if not dates or (trade_date and dates[-1] != trade_date):
         return {"trade_date": trade_date or "", "level": lvl, "dates": [], "benchmark": [], "mainlines": []}
 
     sdefs = inp["defs_by_level"].get(lvl) or {}
@@ -483,20 +424,10 @@ def get_mainlines_compare_payload(
             lvl = "INDUSTRY"
             sdefs = inp["defs_by_level"].get("INDUSTRY") or {}
 
-    computed = compute_sector_universe_series(
-        dates=dates,
-        level=lvl,
-        sector_defs=sdefs,
-        bars_by_date=inp["bars_by_date"],
-        limits_by_date=inp["limits_by_date"],
-        industry_map=inp["industry_map"],
-        capital_flow_by_date=inp["capital_flow_by_date"],
-        etf_flow_by_date=inp["etf_flow_by_date"],
-        theme_flow_by_date=inp["theme_flow_by_date"],
-        catalyst_counts_by_date=inp["catalyst_counts_by_date"],
-    )
+    stored = read_closes(db, dates[0], dates[-1], lvl)
+    computed = overlay_history(rank_history(inp, lvl), stored)
     td_iso = dates[-1]
-    today_rows = [r for r in computed if r["trade_date"] == td_iso]
+    today_rows = [r for r in computed if r["trade_date"] == td_iso and r["sector_code"] in sdefs]
     # Dynamic true mainline ranking: resonance + 5D RS + ZT breadth + capital flow
     today_rows.sort(
         key=lambda r: -(
@@ -507,8 +438,14 @@ def get_mainlines_compare_payload(
         )
     )
     picked = today_rows[: max(3, min(8, int(top_n)))]
+    if selected and not any(r["sector_code"] == selected for r in picked):
+        pinned = next((r for r in today_rows if r["sector_code"] == selected), None)
+        if pinned:
+            picked = [pinned, *picked[:-1]]
     picked_codes = {r["sector_code"] for r in picked}
 
+    groups = {c: stored.get(td_iso, sdefs).get(c, {}).get("members", []) for c in picked_codes}
+    curves = sector_curves(db, td_iso, groups, archived=td_iso in stored) if intraday else {}
     win_dates = dates[-req_days:] if len(dates) > req_days else dates
     bench_name, bench_daily = _load_benchmark_returns(db, win_dates)
     bench_cum = _compound_cum_pct_from_daily(win_dates, bench_daily)
@@ -523,20 +460,6 @@ def get_mainlines_compare_payload(
     for idx, row in enumerate(picked):
         code = row["sector_code"]
         day_map = by_code.get(code, {})
-        first_row = next((day_map[d] for d in win_dates if d in day_map), row)
-        base_idx = safe_float(first_row.get("close_idx"), 100.0)
-        cum_series: list[float] = []
-        mf_series: list[float] = []
-        last_cum = 0.0
-        for td in win_dates:
-            dr = day_map.get(td)
-            if dr:
-                c_idx = safe_float(dr.get("close_idx"), base_idx)
-                last_cum = round(((c_idx / base_idx) - 1.0) * 100.0, 2) if base_idx > 0 else 0.0
-                mf_series.append(round(safe_float(dr.get("mf_net_yi")), 2))
-            else:
-                mf_series.append(0.0)
-            cum_series.append(last_cum)
         st = str(row.get("lifecycle_stage") or "NEUTRAL")
         mainlines.append(
             {
@@ -549,25 +472,26 @@ def get_mainlines_compare_payload(
                 "pct_1d": round(safe_float(row.get("avg_pct")), 2),
                 "pct_5d": round(safe_float(row.get("rs_5d_pct")), 2),
                 "pct_20d": round(safe_float(row.get("rs_20d_pct")), 2),
-                "cum_window_pct": cum_series[-1] if cum_series else 0.0,
+                **comparison(day_map, win_dates),
+                "intraday_curve": curves.get(code, []),
                 "mf_1d_yi": round(safe_float(row.get("mf_net_yi")), 2),
                 "mf_5d_yi": round(safe_float(row.get("mf_net_5d_yi")), 2),
                 "mkt_amt_share_pct": round(safe_float(row.get("mkt_amt_share_pct")), 2),
                 "zt_cnt": int(row.get("zt_cnt") or 0),
                 "red_ratio_pct": round(safe_float(row.get("red_ratio_pct")), 1),
                 "resonance_score": round(safe_float(row.get("resonance_score")), 1),
-                "cum_series": cum_series,
-                "mf_series": mf_series,
             }
         )
 
     return {
         "trade_date": td_iso,
         "level": lvl,
+        "intraday_archived": td_iso in stored,
         "days": len(win_dates),
         "dates": win_dates,
         "mmdd_labels": [d[5:] for d in win_dates],
         "benchmark_name": bench_name,
-        "benchmark_series": [bench_cum.get(d, 0.0) for d in win_dates],
+        "has_benchmark": len(win_dates) > 1 and all(d in bench_daily for d in win_dates[1:]),
+        "benchmark_series": [bench_cum.get(d) for d in win_dates],
         "mainlines": mainlines,
     }

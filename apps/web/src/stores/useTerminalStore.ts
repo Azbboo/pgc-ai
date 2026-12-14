@@ -1,5 +1,7 @@
 "use client";
 
+import { closedPreview } from "@/stores/stockPreview";
+import { chainLayout } from "@/lib/usChainLayout";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { registerSessionHandlers } from "@/lib/httpClient";
@@ -96,6 +98,17 @@ export const useTerminalStore = create<TerminalStore>()(
         marketMode: s.marketMode,
         colorScheme: s.colorScheme,
         opticTheme: s.opticTheme,
+        followSystem: s.followSystem,
+        storedLayout: s.storedLayout,
+        quoteColumns: s.quoteColumns,
+        deskStart: s.deskStart,
+        density: s.density,
+        fontLevel: s.fontLevel,
+        privacyMode: s.privacyMode,
+        hideIdentity: s.hideIdentity,
+        hideSymbols: s.hideSymbols,
+        hideResearch: s.hideResearch,
+        professional: s.professional,
         visualStyle: s.visualStyle,
         klinePeriod: s.klinePeriod,
         klineRange: s.klineRange,
@@ -116,9 +129,11 @@ export const useTerminalStore = create<TerminalStore>()(
         compareSymbol: s.compareSymbol,
         recentSymbols: s.recentSymbols,
         activeSymbol: s.activeSymbol,
+        ...chainLayout(s),
         usSelectedSymbol: s.usSelectedSymbol,
       }),
       onRehydrateStorage: () => (state) => {
+        if(state) Object.assign(state,chainLayout(state));
         if (state && state.klinePeriod === "intraday") {
           state.setKlinePeriod("day");
         }
@@ -129,9 +144,28 @@ export const useTerminalStore = create<TerminalStore>()(
 
 /** Atomically clear auth session, user-scoped portfolio state, and live monitor rule alerts. */
 export function performLocalLogout(): void {
+  const signedIn = !!useAuthStore.getState().authUser;
   useAuthStore.getState().clearAuth();
+  if (!signedIn) resetPersonalState();
+}
+
+// A refreshed session or a second sign-in can change the account without a logout click.
+useAuthStore.subscribe((next, prev) => {
+  if (prev.authUser && prev.authUser.user_id !== next.authUser?.user_id) resetPersonalState();
+});
+
+function resetPersonalState() {
+  const defaults = useTerminalStore.getInitialState();
+  useTerminalStore.setState({
+    windowGroup: "off", waitingSymbol: null,planDraft:null,
+    activeSymbol: defaults.activeSymbol, recentSymbols: [], quadSymbols: defaults.quadSymbols,
+    compareSymbol: defaults.compareSymbol, usSelectedSymbol: defaults.usSelectedSymbol,
+    sandboxCapitalWan: defaults.sandboxCapitalWan, sandboxRiskPct: defaults.sandboxRiskPct,
+    ...closedPreview, stockContextMenu: null, pickMode: null, pendingTabSearch: null, watchPanel: "chart",
+  });
   useTerminalStore.getState().resetUserPortfolio();
   useTerminalStore.getState().resetUsUserPortfolio();
+  useRealtimeTickStore.setState({ sentinelPushes: [], liveFlashes: [], liveTicks: {}, tickFlash: {}, usTicks: {}, usTickFlash: {}, usFlowEvents: [] });
   useRealtimeTickStore.getState().clearRuleAlerts();
   useRealtimeTickStore.getState().clearUsRuleAlerts();
 }

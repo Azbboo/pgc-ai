@@ -34,7 +34,7 @@ def _make_m2_env(tmp_path) -> tuple[TestClient, DuckDBClient, RedisRuntime]:
     return client, db, rt
 
 
-def test_default_plans_seeded_idempotently_and_preserve_admin_edits(tmp_path) -> None:
+def test_default_plans_seeded_idempotently_and_preserve_admin_edits(public_workspace, tmp_path) -> None:
     client, db, _rt = _make_m2_env(tmp_path)
     try:
         with client:
@@ -74,7 +74,7 @@ def test_default_plans_seeded_idempotently_and_preserve_admin_edits(tmp_path) ->
         reset_db_singleton(None)
 
 
-def test_entitlement_resolution_overrides_expiry_expiring_soon_and_admin_bypass(tmp_path) -> None:
+def test_entitlement_resolution_overrides_expiry_expiring_soon_and_admin_bypass(public_workspace, tmp_path) -> None:
     client, db, rt = _make_m2_env(tmp_path)
     try:
         with client:
@@ -194,7 +194,7 @@ def test_entitlement_resolution_overrides_expiry_expiring_soon_and_admin_bypass(
         reset_db_singleton(None)
 
 
-def test_llm_config_persisted_in_platform_settings_across_restarts(tmp_path) -> None:
+def test_llm_config_persisted_in_platform_settings_across_restarts(public_workspace, tmp_path) -> None:
     db_path = tmp_path / "m2_llm.duckdb"
     db1 = DuckDBClient(db_path, DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db1)

@@ -34,7 +34,7 @@ REPO_ROOT = QUANT_API_ROOT.parents[1]
 
 
 @pytest.fixture()
-def seat_client(tmp_path: Path):
+def seat_client(public_workspace, tmp_path: Path):
     db = DuckDBClient(tmp_path / "seat_analytics.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)

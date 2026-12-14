@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user, require_admin
 from app.config import Settings, get_settings
+from app.domains.admin.command_results import finish_manual
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.copilot.service import enforce_copilot_quota
 from app.domains.intel.follow_service import (
@@ -25,6 +26,7 @@ from app.domains.membership.entitlement import (
     get_user_async_quota_lock,
 )
 from app.infra.redis_client import get_redis_runtime
+from app.infra.worker_commands import dispatch
 from app.services.clip_service import (
     delete_clip,
     get_author_scorecard,
@@ -46,6 +48,7 @@ router = APIRouter(prefix="/intel", tags=["intel"])
 
 
 class ClipParseRequest(BaseModel):
+    use_model: bool = False
     source_platform: str = Field(default="淘股吧", max_length=32)
     author_name: str = Field(default="未署名博主", max_length=64)
     title: str = Field(default="", max_length=160)
@@ -119,12 +122,12 @@ def intel_manual_refresh(
     t0 = time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
     if getattr(db, "read_only", False):
-        cmd = get_redis_runtime(settings).enqueue_worker_command(
+        cmd = dispatch(get_redis_runtime(settings),
             "intel_refresh",
             {"mode": body.mode, "trade_date": body.trade_date},
         )
         res: dict[str, Any] = {
-            "synced": True,
+            "synced": False,
             "queued": True,
             "action": "intel_refresh",
             "mode": body.mode,
@@ -135,6 +138,7 @@ def intel_manual_refresh(
         res = sync_intraday_intel(db, settings=settings, force=True)
     else:
         res = sync_postmarket_intel(db, settings=settings, trade_date=body.trade_date, force=True)
+    finish_manual(get_redis_runtime(settings), "intel_refresh", res, t0)
     write_audit_log(
         db,
         category="admin_action",
@@ -169,8 +173,7 @@ async def intel_parse_clip(
             role=user.role,
             item_label="复盘剪报",
         )
-        _, _, api_key = _resolve_llm_effective(settings, db=db)
-        if bool(api_key) or bool((body.image_base64 or "").strip()):
+        if body.use_model and (_resolve_llm_effective(settings, db=db)[2] or body.image_base64):
             enforce_copilot_quota(request, user, settings, db=db, agent_role="clip_parser")
         try:
             return await parse_and_save_clip(
@@ -181,6 +184,7 @@ async def intel_parse_clip(
                 title=body.title,
                 raw_text=body.raw_text,
                 image_base64=body.image_base64,
+                use_model=body.use_model,
                 trade_date=body.trade_date,
                 settings=settings,
             )

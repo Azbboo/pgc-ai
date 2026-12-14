@@ -10,9 +10,19 @@ from typing import Any
 
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError
 from app.domains.market.directory_service import normalize_symbol
-from app.domains.review.panoramic.helpers import STAGE_META, _compute_day_temp_and_stage
+from app.domains.market.emotion_cycle import _compute_day_temp_and_stage
+from app.domains.market.pulse_fields import local_pulses, observed
+from app.domains.screener.theme_hydrator import (
+    hydrate_theme_daily_flow as hydrate_theme_daily_flow,
+)
+from app.domains.screener.theme_hydrator import (
+    hydrate_theme_kpl_members as hydrate_theme_kpl_members,
+)
+from app.domains.screener.theme_hydrator import (
+    recompute_theme_daily_flow_indicators as recompute_theme_daily_flow_indicators,
+)
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_div, safe_float
+from app.utils.math_safe import safe_float
 
 logger = logging.getLogger("pgc_ai.wide_hydrator")
 
@@ -48,7 +58,7 @@ def _compute_index_regime_map(
     """Fetch sh/cy/kc index bars (with 20-day lookback) and compute MA10/MA20 bull-bear regime."""
     if not trade_dates:
         return {}
-    idx_series: dict[str, dict[str, dict[str, float]]] = {"sh": {}, "cy": {}, "kc": {}}
+    idx_series: dict[str, dict[str, dict[str, float | None]]] = {"sh": {}, "cy": {}, "kc": {}}
     if adapter is not None:
         start_compact = trade_dates[0].replace("-", "")
         end_compact = trade_dates[-1].replace("-", "")
@@ -65,7 +75,7 @@ def _compute_index_regime_map(
                     if td_iso:
                         idx_series[key][td_iso] = {
                             "close": safe_float(r.get("close"), 0.0),
-                            "pct": safe_float(r.get("pct_chg"), 0.0),
+                            "pct": observed(r.get("pct_chg")),
                         }
             except MeoZError:
                 pass
@@ -88,12 +98,14 @@ def _compute_index_regime_map(
         cy_ma10 = sum(cy_closes[-10:]) / len(cy_closes[-10:]) if cy_closes else 0.0
         cy_ma20 = sum(cy_closes[-20:]) / len(cy_closes[-20:]) if cy_closes else 0.0
 
-        sh_a10 = sh_c >= sh_ma10 if sh_c > 0 and sh_ma10 > 0 else True
-        sh_a20 = sh_c >= sh_ma20 if sh_c > 0 and sh_ma20 > 0 else True
-        cy_a10 = cy_c >= cy_ma10 if cy_c > 0 and cy_ma10 > 0 else True
-        cy_a20 = cy_c >= cy_ma20 if cy_c > 0 and cy_ma20 > 0 else True
+        sh_a10 = sh_c >= sh_ma10 if sh_c > 0 and sh_ma10 > 0 else None
+        sh_a20 = sh_c >= sh_ma20 if sh_c > 0 and sh_ma20 > 0 else None
+        cy_a10 = cy_c >= cy_ma10 if cy_c > 0 and cy_ma10 > 0 else None
+        cy_a20 = cy_c >= cy_ma20 if cy_c > 0 and cy_ma20 > 0 else None
 
-        if sh_a10 and sh_a20 and cy_a10 and cy_a20:
+        if sh_c <= 0 or cy_c <= 0:
+            regime = "NEUTRAL"
+        elif sh_a10 and sh_a20 and cy_a10 and cy_a20:
             regime = "BULL"
         elif (not sh_a20 and not cy_a20) or (not sh_a10 and not cy_a10):
             regime = "BEAR"
@@ -101,10 +113,10 @@ def _compute_index_regime_map(
             regime = "NEUTRAL"
 
         out[td_iso] = {
-            "sh_close": round(sh_c, 2),
-            "sh_pct": round(safe_float(sh_row.get("pct"), 0.0), 2),
-            "cy_pct": round(safe_float(cy_row.get("pct"), 0.0), 2),
-            "kc_pct": round(safe_float(kc_row.get("pct"), 0.0), 2),
+            "sh_close": round(sh_c, 2) if sh_c > 0 else None,
+            "sh_pct": round(sh_row["pct"], 2) if sh_row.get("pct") is not None else None,
+            "cy_pct": round(cy_row["pct"], 2) if cy_row.get("pct") is not None else None,
+            "kc_pct": round(kc_row["pct"], 2) if kc_row.get("pct") is not None else None,
             "sh_above_ma10": sh_a10,
             "sh_above_ma20": sh_a20,
             "cy_above_ma10": cy_a10,
@@ -143,6 +155,13 @@ def hydrate_unified_emotion_daily(
     prev_dt: int | None = None
     prev_zt: int | None = None
     target_set = set(target_dates)
+    # Refreshes can be partial. Keep same-day observations if a feed drops a column.
+    prior = {
+        row["iso"]: row for row in local_pulses(
+            db, (date.fromisoformat(max(target_dates)) - date.fromisoformat(min(target_dates))).days + 1,
+            until=max(target_dates),
+        )
+    }
 
     for td_iso in ordered_dates:
         agg = db.fetchone_dict(
@@ -150,9 +169,11 @@ def hydrate_unified_emotion_daily(
             SELECT COUNT(*) AS total_cnt,
                    SUM(CASE WHEN pct_chg > 0 THEN 1 ELSE 0 END) AS up_cnt,
                    SUM(CASE WHEN pct_chg < 0 THEN 1 ELSE 0 END) AS down_cnt,
-                   SUM(amount_yi) AS total_amt
+                   SUM(CASE WHEN high >= 1.05 * prev_close AND close <= 0.94 * high
+                          AND amount_yi >= 1.5 THEN 1 ELSE 0 END) AS drawdown_cnt
             FROM screener_daily_snapshot
-            WHERE trade_date = ? AND UPPER(name) NOT LIKE '%ST%'
+            WHERE trade_date = ? AND UPPER(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+              AND prev_close > 0 AND close > 0 AND isfinite(pct_chg)
             """,
             [td_iso],
         )
@@ -164,119 +185,82 @@ def hydrate_unified_emotion_daily(
                    MAX(CASE WHEN limit_type = 'u' AND is_break = FALSE THEN limit_times ELSE 0 END) AS max_b,
                    SUM(CASE WHEN limit_type = 'u' AND is_break = FALSE AND limit_times >= 2 THEN 1 ELSE 0 END) AS cb_cnt
             FROM limit_pool_history
-            WHERE trade_date = ? AND UPPER(name) NOT LIKE '%ST%'
+            WHERE trade_date = ? AND UPPER(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
             """,
             [td_iso],
         )
         er = emo_by_date.get(td_iso)
         has_snap = bool(agg and int(agg.get("total_cnt") or 0) > 0)
+        existing = prior.get(td_iso, {})
         if not er and not has_snap:
+            prev_temp = prev_dt = prev_zt = None
             continue
 
-        if er:
-            up_cnt = int(safe_float(er.get("s2"), (agg or {}).get("up_cnt") or 0))
-            down_cnt = int(safe_float(er.get("s6"), (agg or {}).get("down_cnt") or 0))
-            zt_cnt = int(safe_float(er.get("u5"), (lim or {}).get("zt_cnt") or 0))
-            broken_cnt = int(safe_float(er.get("u12"), (lim or {}).get("brk_cnt") or 0))
-            dt_cnt = int(safe_float(er.get("d3"), (lim or {}).get("dt_cnt") or 0))
-            break_rate = round(
-                safe_float(er.get("fp108"), safe_div(broken_cnt, max(1, zt_cnt + broken_cnt), 0.28) * 100.0),
-                1,
+        source_mode = "emoindic_daily" if er else "snapshot_st_filtered"
+        er = er or {}
+        lim = lim or {}
+        up = observed(er.get("s2"), (agg or {}).get("up_cnt"))
+        down = observed(er.get("s6"), (agg or {}).get("down_cnt"))
+        zt = observed(er.get("u5"), er.get("limit_up_cnt"), lim.get("zt_cnt"), existing.get("zt"))
+        dt = observed(er.get("d3"), er.get("limit_down_cnt"), lim.get("dt_cnt"), existing.get("dt"))
+        broken = observed(er.get("u12"), lim.get("brk_cnt") or None)
+        ceil = observed(er.get("l17"), er.get("max_board"), lim.get("max_b"), existing.get("ceil"))
+        consec = observed(er.get("consec_board_total"), lim.get("cb_cnt"), existing.get("consecTotal"))
+        seal = observed(er.get("seal_rate"))
+        if seal is None:
+            brk_rate = observed(er.get("fp108"))
+            if brk_rate is not None:
+                seal = 100 - brk_rate
+            elif zt is not None and broken is not None and zt + broken > 0:
+                seal = 100 * zt / (zt + broken)
+        seal = round(seal, 1) if seal is not None and 0 <= seal <= 100 else (existing.get("seal") if existing.get("checked") else None)
+        break_rate = round(100 - seal, 1) if seal is not None else None
+        prom = observed(er.get("l21"), er.get("l2up_rate"), er.get("promotion_rate"))
+        if prom is None and prev_zt and prev_zt > 0 and consec is not None:
+            prom = 100 * consec / prev_zt
+        prom = round(prom, 1) if prom is not None and 0 <= prom <= 100 else (existing.get("promRate") if existing.get("checked") else None)
+        raw_am = observed(er.get("am"))
+        amount = observed(er.get("turnover_yi"), er.get("total_amount_yi"), er.get("market_amount_yi"), positive=True)
+        if raw_am is not None and raw_am > 1e6:
+            amount = raw_am / 1e8
+        amount = round(amount, 1) if amount is not None else existing.get("amtYi")
+        deep_retrace = observed(er.get("deep_retrace_count"), (agg or {}).get("drawdown_cnt"))
+        temp, stage_key, stage_label = None, "", "待补齐"
+        if None not in (up, down, zt, dt, ceil, break_rate, prom) and up + down > 0:
+            temp, stage_key, stage_label, _, _ = _compute_day_temp_and_stage(
+                up_cnt=int(up), down_cnt=int(down), zt_cnt=int(zt), dt_cnt=int(dt),
+                break_rate=break_rate, max_board=int(ceil), l2_up_rate=prom,
+                deep_retrace=deep_retrace, prev_temp=prev_temp, prev_dt=prev_dt, prev_zt=prev_zt,
             )
-            seal_rate = round(max(0.0, min(100.0, 100.0 - break_rate)), 1)
-            max_board = max(1, int(safe_float(er.get("l17"), (lim or {}).get("max_b") or 1)))
-            prom_rate = round(
-                safe_float(
-                    er.get("l21") or er.get("l2up_rate"),
-                    safe_div(int((lim or {}).get("cb_cnt") or 0), max(1, prev_zt or zt_cnt), 0.25) * 100.0,
-                ),
-                1,
-            )
-            deep_retrace = int(safe_float(er.get("deep_retrace_count"), 0))
-            raw_am = safe_float(er.get("am"), 0.0)
-            amt_yi = round(raw_am / 1e8, 1) if raw_am > 1e6 else round(safe_float((agg or {}).get("total_amt"), 15000.0), 1)
-            source_mode = "emoindic_daily"
-        else:
-            up_cnt = int((agg or {}).get("up_cnt") or 0)
-            down_cnt = int((agg or {}).get("down_cnt") or 0)
-            zt_cnt = int((lim or {}).get("zt_cnt") or 0)
-            broken_cnt = int((lim or {}).get("brk_cnt") or 0)
-            dt_cnt = int((lim or {}).get("dt_cnt") or 0)
-            max_board = max(1, int((lim or {}).get("max_b") or 1))
-            seal_rate = round(safe_div(zt_cnt, max(1, zt_cnt + broken_cnt), 0.72) * 100.0, 1)
-            break_rate = round(max(0.0, 100.0 - seal_rate), 1)
-            cb_cnt = int((lim or {}).get("cb_cnt") or 0)
-            prom_rate = round(safe_div(cb_cnt, max(1, prev_zt or zt_cnt), 0.25) * 100.0, 1)
-            deep_retrace = 0
-            amt_yi = round(safe_float((agg or {}).get("total_amt"), 15000.0), 1)
-            source_mode = "snapshot_st_filtered"
-
-        temp, stage_key, stage_label, _stage_idx, _infl = _compute_day_temp_and_stage(
-            up_cnt=up_cnt,
-            down_cnt=down_cnt,
-            zt_cnt=zt_cnt,
-            dt_cnt=dt_cnt,
-            break_rate=break_rate,
-            max_board=max_board,
-            l2_up_rate=prom_rate,
-            deep_retrace=deep_retrace,
-            prev_temp=prev_temp,
-            prev_dt=prev_dt,
-            prev_zt=prev_zt,
-        )
-        prev_temp, prev_dt, prev_zt = temp, dt_cnt, zt_cnt
-
+        prev_temp, prev_dt, prev_zt = temp, dt, zt
         if td_iso not in target_set:
             continue
 
         idx_info = idx_map.get(td_iso, {})
-        red_ratio = safe_div(up_cnt, max(1, up_cnt + down_cnt), 0.5) * 100.0
-        cb_total = int((lim or {}).get("cb_cnt") or max(0, int(zt_cnt * prom_rate / 100.0)))
         d_obj = date.fromisoformat(td_iso)
         emo_batch.append(
             (
-                d_obj,
-                zt_cnt,
-                dt_cnt,
-                broken_cnt,
-                up_cnt,
-                down_cnt,
-                seal_rate,
-                break_rate,
-                prom_rate,
-                max_board,
-                deep_retrace,
-                amt_yi,
-                temp,
-                stage_key,
-                stage_label or STAGE_META[2]["label"],
-                bool(idx_info.get("sh_above_ma10", True)),
-                bool(idx_info.get("sh_above_ma20", True)),
-                bool(idx_info.get("cy_above_ma10", True)),
-                bool(idx_info.get("cy_above_ma20", True)),
-                str(idx_info.get("index_regime") or "NEUTRAL"),
-                source_mode,
+                d_obj, zt, dt, broken, up, down, seal, break_rate, prom, ceil, deep_retrace,
+                amount, temp, stage_key, stage_label,
+                idx_info.get("sh_above_ma10"), idx_info.get("sh_above_ma20"),
+                idx_info.get("cy_above_ma10"), idx_info.get("cy_above_ma20"),
+                idx_info.get("index_regime") or "NEUTRAL", source_mode,
             )
         )
-        pulse_batch.append(
-            (
-                d_obj,
-                td_iso[5:],
-                safe_float(idx_info.get("sh_close"), 3350.0) or 3350.0,
-                safe_float(idx_info.get("sh_pct"), round((red_ratio - 50.0) * 0.04, 2)),
-                safe_float(idx_info.get("cy_pct"), round((red_ratio - 50.0) * 0.07, 2)),
-                safe_float(idx_info.get("kc_pct"), round((red_ratio - 50.0) * 0.08, 2)),
-                amt_yi,
-                zt_cnt,
-                dt_cnt,
-                seal_rate,
-                max_board,
-                cb_total,
-                prom_rate,
-                temp,
-                _STAGE_TO_REGIME.get(stage_key, "分歧震荡整理·去弱留强"),
-            )
-        )
+        fields = {
+            "shClose": idx_info.get("sh_close"), "shPct": idx_info.get("sh_pct"),
+            "cyPct": idx_info.get("cy_pct"), "kcPct": idx_info.get("kc_pct"),
+            "amtYi": amount, "zt": zt, "dt": dt, "seal": seal, "ceil": ceil,
+            "consecTotal": consec, "promRate": prom, "temp": temp,
+        }
+        for key, value in fields.items():
+            if value is None:
+                fields[key] = existing.get(key)
+        pulse_batch.append((
+            d_obj, td_iso[5:], *(value or 0 for value in fields.values()),
+            _STAGE_TO_REGIME.get(stage_key, existing.get("regime") or "待补齐"),
+            json.dumps([key for key, value in fields.items() if value is None]),
+        ))
 
     if emo_batch:
         db.executemany(
@@ -297,8 +281,8 @@ def hydrate_unified_emotion_daily(
             INSERT OR REPLACE INTO market_pulse_daily
             (trade_date, mmdd_label, sh_close, sh_pct, cy_pct, kc50_pct, turnover_yi,
              limit_up_cnt, limit_down_cnt, seal_rate, max_board, consec_board_total,
-             promotion_rate, sentiment_temp, regime_label)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             promotion_rate, sentiment_temp, regime_label, missing_fields_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             pulse_batch,
         )
@@ -443,247 +427,3 @@ def hydrate_daily_auction(
             )
             written += len(batch)
     return written
-
-
-def hydrate_theme_daily_flow(
-    db: DuckDBClient,
-    adapter: MeoZAdapter,
-    missing_dates: list[str],
-    all_trade_dates: list[str],
-) -> int:
-    if getattr(db, "read_only", False) or not missing_dates:
-        return 0
-    written = 0
-    for td_iso in sorted(missing_dates):
-        try:
-            t_rows = adapter.fetch_themedaily_jx(td_iso, task_id=f"wide-tflow-{td_iso}")
-        except MeoZError:
-            t_rows = []
-        if not t_rows:
-            continue
-        flow_map: dict[str, float] = {}
-        try:
-            f_rows = adapter.fetch_themefundflow_jx(td_iso, task_id=f"wide-tff-{td_iso}")
-            for fr in f_rows:
-                tcode = str(fr.get("theme_symbol") or fr.get("theme_code") or fr.get("symbol") or "").strip()
-                if tcode:
-                    raw_net = safe_float(fr.get("main_net_amount") or fr.get("mf_net") or fr.get("net_amount"), 0.0)
-                    flow_map[tcode] = round(raw_net / 1e8, 4)
-        except MeoZError:
-            pass
-        d_obj = date.fromisoformat(td_iso)
-        batch = []
-        for tr in t_rows:
-            tcode = str(tr.get("theme_symbol") or tr.get("theme_code") or tr.get("symbol") or "").strip()
-            tname = str(tr.get("theme_name") or tr.get("name") or tcode).strip()
-            if not tcode:
-                continue
-            close_idx = safe_float(tr.get("close") or tr.get("index_val") or tr.get("idx"), 0.0)
-            pct = round(safe_float(tr.get("pct_chg"), 0.0), 3)
-            raw_mf = safe_float(tr.get("main_net_amount") or tr.get("mf_net"), 0.0)
-            mf_yi = flow_map.get(tcode, round(raw_mf / 1e8, 4))
-            raw_amt = safe_float(tr.get("amount"), 0.0)
-            amt_yi = round(raw_amt / 1e8, 3) if raw_amt > 1e4 else round(raw_amt, 3)
-            zt_cnt = int(safe_float(tr.get("zt_cnt") or tr.get("limit_up_cnt") or tr.get("up_num"), 0))
-            batch.append((d_obj, tcode, tname[:120], close_idx, pct, mf_yi, amt_yi, False, zt_cnt, pct))
-        if batch:
-            db.executemany(
-                """
-                INSERT OR REPLACE INTO theme_daily_flow
-                (trade_date, theme_code, theme_name, close_idx, pct_chg,
-                 mf_net_yi, amount_yi, above_ma10, zt_cnt, cum_5d_pct)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                batch,
-            )
-            written += len(batch)
-
-    # Recompute synthetic close_idx (when upstream omits `close`), real rolling above_ma10 & 5D cumulative return
-    if written > 0 and all_trade_dates:
-        recompute_theme_daily_flow_indicators(db, target_dates=missing_dates)
-    return written
-
-
-def recompute_theme_daily_flow_indicators(
-    db: DuckDBClient,
-    *,
-    target_dates: list[str] | None = None,
-) -> int:
-    """Synthesize compounded `close_idx` (base=1000) when upstream omits `close`, and recompute true `above_ma10` & `cum_5d_pct`."""
-    if getattr(db, "read_only", False):
-        return 0
-    hist_rows = db.fetchall_dicts(
-        """
-        SELECT trade_date, theme_code, close_idx, pct_chg
-        FROM theme_daily_flow
-        ORDER BY theme_code ASC, trade_date ASC
-        """
-    )
-    if not hist_rows:
-        return 0
-    by_code: dict[str, list[dict[str, Any]]] = {}
-    for hr in hist_rows:
-        by_code.setdefault(str(hr["theme_code"]), []).append(hr)
-    updates: list[tuple[float, bool, float, Any, str]] = []
-    target_set = set(target_dates) if target_dates else None
-    for tcode, series in by_code.items():
-        synth_series: list[float] = []
-        running_idx = 1000.0
-        for item in series:
-            raw_c = safe_float(item.get("close_idx"), 0.0)
-            pct_v = safe_float(item.get("pct_chg"), 0.0)
-            if raw_c > 0.0:
-                running_idx = raw_c
-            else:
-                running_idx = round(max(1.0, running_idx * (1.0 + pct_v / 100.0)), 4)
-            synth_series.append(running_idx)
-
-        for idx, cur in enumerate(series):
-            td_str = str(cur["trade_date"])[:10]
-            if target_set is not None and td_str not in target_set and safe_float(cur.get("close_idx"), 0.0) > 0.0:
-                continue
-            cur_c = synth_series[idx]
-            window10 = synth_series[max(0, idx - 9) : idx + 1]
-            if len(window10) >= 2:
-                above_ma10 = cur_c >= (sum(window10) / len(window10))
-            else:
-                above_ma10 = safe_float(cur.get("pct_chg"), 0.0) >= 0.0
-            win5 = series[max(0, idx - 4) : idx + 1]
-            comp = 1.0
-            for item in win5:
-                comp *= 1.0 + safe_float(item.get("pct_chg"), 0.0) / 100.0
-            cum_5d = round((comp - 1.0) * 100.0, 2)
-            updates.append((cur_c, above_ma10, cum_5d, date.fromisoformat(td_str), tcode))
-    if updates:
-        db.executemany(
-            "UPDATE theme_daily_flow SET close_idx = ?, above_ma10 = ?, cum_5d_pct = ? WHERE trade_date = ? AND theme_code = ?",
-            updates,
-        )
-    return len(updates)
-
-
-def hydrate_theme_kpl_members(db: DuckDBClient, adapter: MeoZAdapter, latest_td: str) -> int:
-    """Snapshot theme -> member symbols for latest_td (history-immutable).
-
-    Prioritizes `theme_members_cache` x `theme_daily_flow` (280+ concept themes already synced)
-    and falls back to `thememembers_jx` / parameter-free `theme_lib_kp` so MeoZ 422 on
-    `theme_lib_kp(tradedate=...)` never leaves `theme_kpl_members` empty.
-    """
-    if getattr(db, "read_only", False) or not latest_td:
-        return 0
-    existing = int(db.fetch_scalar("SELECT COUNT(*) FROM theme_kpl_members WHERE trade_date = ?", [latest_td]) or 0)
-    if existing > 0:
-        return existing
-
-    d_obj = date.fromisoformat(latest_td)
-    batch: list[tuple[Any, ...]] = []
-    seen: set[tuple[str, str]] = set()
-
-    # Build symbol suffix map from stock_directory for exact 920/SH/SZ normalization
-    dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS symbol FROM stock_directory")
-    code_to_sym = {str(r["symbol"]).split(".")[0]: str(r["symbol"]) for r in dir_rows if r.get("symbol")}
-    name_rows = db.fetchall_dicts(
-        "SELECT theme_code, theme_name FROM theme_daily_flow WHERE theme_name IS NOT NULL AND theme_name != '' ORDER BY trade_date DESC"
-    )
-    theme_name_map: dict[str, str] = {}
-    for nr in name_rows:
-        tc = str(nr.get("theme_code") or "").strip()
-        if tc and tc not in theme_name_map:
-            theme_name_map[tc] = str(nr["theme_name"]).strip()
-
-    # Source 1: local theme_members_cache (latest <= latest_td, strictly zero-lookahead)
-    cache_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_members_cache WHERE trade_date <= ?", [latest_td])
-    if cache_td:
-        tmc_rows = db.fetchall_dicts(
-            "SELECT theme_symbol, symbols_json FROM theme_members_cache WHERE trade_date = ?",
-            [str(cache_td)[:10]],
-        )
-        for tr in tmc_rows:
-            tcode = str(tr.get("theme_symbol") or "").strip()
-            tname = theme_name_map.get(tcode, "")
-            if not tcode or not tname:
-                continue
-            try:
-                raw_syms = json.loads(str(tr.get("symbols_json") or "[]"))
-            except Exception:
-                raw_syms = []
-            for raw_sym in raw_syms:
-                code6 = str(raw_sym or "").strip().upper().split(".")[0]
-                sym = code_to_sym.get(code6) or normalize_symbol(str(raw_sym or ""))
-                if sym and (tcode, sym) not in seen:
-                    seen.add((tcode, sym))
-                    batch.append((d_obj, tcode, sym, tname[:120], "jx_cache"))
-
-    # Source 2: live thememembers_jx fallback (try latest_td then prev trading day)
-    if not batch:
-        prev_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot WHERE trade_date < ?", [latest_td])
-        for cand_td in [latest_td, str(prev_td)[:10] if prev_td else ""]:
-            if not cand_td:
-                continue
-            try:
-                jx_rows = adapter.fetch_thememembers_jx(cand_td, task_id="wide-jx-members")
-            except MeoZError:
-                jx_rows = []
-            if not jx_rows:
-                continue
-            for jr in jx_rows:
-                tcode = str(jr.get("theme_symbol") or jr.get("theme_code") or "").strip()
-                tname = str(jr.get("theme_name") or theme_name_map.get(tcode) or tcode).strip()
-                if not tcode:
-                    continue
-                for raw_sym in jr.get("symbols") or jr.get("stocks") or []:
-                    s_raw = raw_sym.get("symbol") if isinstance(raw_sym, dict) else raw_sym
-                    code6 = str(s_raw or "").strip().upper().split(".")[0]
-                    sym = code_to_sym.get(code6) or normalize_symbol(str(s_raw or ""))
-                    if sym and (tcode, sym) not in seen:
-                        seen.add((tcode, sym))
-                        batch.append((d_obj, tcode, sym, tname[:120], "jx"))
-            if batch:
-                break
-
-    # Source 3: parameter-free theme_lib_kp fallback (for offline/mocked KPL environments)
-    if not batch:
-        try:
-            lib_rows = adapter.fetch_theme_lib_kp(None, task_id="wide-kpl-lib")
-        except MeoZError:
-            lib_rows = []
-        themes_needing_detail: list[tuple[str, str]] = []
-        for lr in lib_rows:
-            tcode = str(lr.get("theme_code") or lr.get("theme_id") or lr.get("code") or lr.get("id") or "").strip()
-            tname = str(lr.get("theme_name") or lr.get("name") or tcode).strip()
-            if not tcode:
-                continue
-            embedded = lr.get("symbols") or lr.get("stocks") or []
-            if isinstance(embedded, list) and embedded:
-                for item in embedded:
-                    raw_sym = item.get("symbol") if isinstance(item, dict) else item
-                    sym = normalize_symbol(str(raw_sym or ""))
-                    if sym and (tcode, sym) not in seen:
-                        seen.add((tcode, sym))
-                        batch.append((d_obj, tcode, sym, tname[:120], "kpl"))
-            else:
-                themes_needing_detail.append((tcode, tname))
-        if not batch and themes_needing_detail:
-            try:
-                detail_rows = adapter.fetch_theme_lib_detail_kp(trade_date=latest_td, task_id="wide-kpl-detail")
-                name_by_code = dict(themes_needing_detail)
-                for dr in detail_rows:
-                    tcode = str(dr.get("theme_code") or dr.get("code") or dr.get("plate_code") or "").strip()
-                    sym = normalize_symbol(str(dr.get("symbol") or dr.get("stock_code") or ""))
-                    if tcode and sym and (tcode, sym) not in seen:
-                        seen.add((tcode, sym))
-                        tname = str(dr.get("theme_name") or name_by_code.get(tcode) or tcode).strip()
-                        batch.append((d_obj, tcode, sym, tname[:120], "kpl"))
-            except MeoZError:
-                pass
-
-    if batch:
-        db.executemany(
-            """
-            INSERT OR REPLACE INTO theme_kpl_members
-            (trade_date, theme_code, symbol, theme_name, source)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            batch,
-        )
-    return len(batch)

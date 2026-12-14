@@ -1,5 +1,7 @@
 "use client";
 
+import { PrivacyCover } from "@/components/layout/PrivacyControls";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -16,6 +18,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sun,
+  UserRound,
 } from "lucide-react";
 import { AnnouncementBanner } from "@/components/layout/AnnouncementBanner";
 import { ToastViewport } from "@/components/layout/ToastViewport";
@@ -29,19 +32,21 @@ import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/use
 import { MembershipTab, PLAN_LABELS } from "./MembershipTab";
 import { NotificationsTab } from "./NotificationsTab";
 import { QuotaUsageTab } from "./QuotaUsageTab";
+import { DataControl } from "./DataControl";
 import { SecurityDevicesTab } from "./SecurityDevicesTab";
 
-export type AccountTabId = "membership" | "quota" | "security" | "notifications";
+export type AccountTabId = "membership" | "quota" | "security" | "notifications" | "data";
 
 const ACCOUNT_TABS: Array<{ id: AccountTabId; label: string; Icon: typeof Crown }> = [
   { id: "membership", label: "会员与兑换码", Icon: Crown },
   { id: "quota", label: "额度与用量", Icon: Gauge },
   { id: "security", label: "账号安全与登录设备", Icon: ShieldCheck },
+  { id: "data", label: "数据与隐私", Icon: ShieldCheck },
   { id: "notifications", label: "站内通知", Icon: Bell },
 ];
 
 function parseTab(raw: string | null): AccountTabId {
-  if (raw === "quota" || raw === "security" || raw === "notifications" || raw === "membership") {
+  if (raw==="data" || raw === "quota" || raw === "security" || raw === "notifications" || raw === "membership") {
     return raw;
   }
   return "membership";
@@ -52,6 +57,7 @@ export function AccountShell() {
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
 
+  const hiddenAccount=useTerminalStore(s=>s.hideIdentity);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -157,6 +163,8 @@ export function AccountShell() {
     }
   };
 
+
+  if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone/>;
   if (hydrating || !accessToken || !authUser) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-app text-xs text-ink2">
@@ -174,66 +182,61 @@ export function AccountShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-app text-ink1">
-      <header className="terminal-topbar sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-hairline px-4">
-        <div className="flex items-center gap-3">
-          <Link
-            href={backTerminalHref}
-            className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-subtle/80 px-2.5 py-1 text-xs font-medium text-ink1 transition-colors hover:border-optic/60"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回看盘终端
-          </Link>
-          <div className="hidden items-center gap-2 sm:flex">
-            <PgcBrandBadge size="sm" />
-            <span className="text-sm font-bold text-ink1">个人中心</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs">
-          <span className="hidden items-center gap-1.5 rounded-md border border-hairline bg-panel px-2.5 py-1 sm:inline-flex">
-            <span className="font-semibold text-ink1">{authUser.display_name}</span>
-            <span className="rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-bold text-optic">
-              {planName}
-            </span>
-          </span>
-
+      <header className="terminal-topbar sticky top-0 z-30 flex h-11 shrink-0 items-center gap-2 border-b border-hairline px-2 sm:px-4">
+        <Link href={backTerminalHref} className="desk-button" title="返回看盘终端">
+          <ArrowLeft size={16} />
+          返回看盘
+        </Link>
+        <span className="desk-separator" />
+        <PgcBrandBadge size="sm" className="hidden sm:inline-flex" />
+        <h1 className="text-sm font-bold">个人中心</h1>
+        <div className="ml-auto flex items-center gap-0.5 sm:gap-2">
           <button
             type="button"
+            title="看盘偏好设置"
             onClick={() => setSettingsModalOpen(true)}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-hairline bg-subtle/80 px-2.5 text-ink1 transition-colors hover:border-optic/60"
+            className="desk-button"
           >
-            <Settings className="h-3.5 w-3.5 text-ink2" />
+            <Settings size={16} />
             <span className="hidden sm:inline">看盘偏好设置</span>
           </button>
-
           <button
             type="button"
             onClick={toggleOpticTheme}
             title="切换深色 / 浅色主题"
-            className="flex h-8 w-8 items-center justify-center rounded-md border border-hairline bg-subtle/80 text-ink2 transition-colors hover:text-ink1"
+            className="desk-button"
           >
-            {opticTheme === "midnight" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            {opticTheme === "midnight" ? <Sun size={16} /> : <Moon size={16} />}
           </button>
-
           <button
             type="button"
             disabled={loggingOut}
+            title="退出登录"
             onClick={() => void handleLogout()}
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-statusDanger/40 bg-statusDanger/10 px-2.5 font-medium text-statusDanger transition-colors hover:bg-statusDanger hover:text-white disabled:opacity-50"
+            className="desk-button"
           >
-            {loggingOut ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <LogOut className="h-3.5 w-3.5" />
-            )}
-            <span className="hidden sm:inline">{loggingOut ? "正在退出..." : "退出登录"}</span>
+            {loggingOut ? <Loader2 size={16} className="animate-spin" /> : <LogOut size={16} />}
+            <span className="hidden sm:inline">{loggingOut ? "正在退出…" : "退出登录"}</span>
           </button>
         </div>
       </header>
 
       <AnnouncementBanner />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 px-4 py-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-3 px-3 py-4 sm:px-6 md:py-5">
+        <div className="flex min-w-0 items-center gap-3 pb-1">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-optic/15 text-optic">
+            <UserRound size={22} />
+          </div>
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-semibold">{authUser.display_name}</h2>
+            <p className="truncate text-xs text-ink2">@{authUser.username}</p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-optic/10 px-2 py-1 text-xs font-semibold text-optic">
+            <Crown size={14} />
+            {planName}
+          </span>
+        </div>
         {mustChangePwd && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-statusDanger/50 bg-statusDanger/10 px-4 py-2.5 text-xs">
             <div className="flex items-center gap-2 text-statusDanger">
@@ -257,12 +260,13 @@ export function AccountShell() {
         <div className="md:hidden">
           <UnderlineTabs
             ariaLabel="个人中心栏目"
+            size="sm"
             activeKey={activeTab}
             onChange={switchTab}
-            items={ACCOUNT_TABS.map(({ id, label, Icon }) => ({
+            items={ACCOUNT_TABS.map(({ id, label }) => ({
               key: id,
-              label,
-              icon: <Icon className="h-3.5 w-3.5" />,
+              label: { membership: "会员", quota: "用量", security: "安全", data: "隐私", notifications: "通知" }[id],
+              title: label,
               badge: id === "notifications" && unreadCount > 0 ? unreadCount : null,
             }))}
           />
@@ -273,7 +277,16 @@ export function AccountShell() {
             role="tablist"
             aria-label="个人中心栏目"
             aria-orientation="vertical"
-            className="hidden w-52 shrink-0 flex-col gap-1 border-r border-hairline pr-3 md:flex"
+            onKeyDown={(event) => {
+              const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+              if (!step) return;
+              event.preventDefault();
+              const current = ACCOUNT_TABS.findIndex(({ id }) => id === activeTab);
+              const next = (current + step + ACCOUNT_TABS.length) % ACCOUNT_TABS.length;
+              event.currentTarget.querySelectorAll("button")[next]?.focus();
+              switchTab(ACCOUNT_TABS[next].id);
+            }}
+            className="sticky top-16 hidden w-52 shrink-0 flex-col gap-1.5 md:flex"
           >
             {ACCOUNT_TABS.map(({ id, label, Icon }) => {
               const active = activeTab === id;
@@ -283,15 +296,16 @@ export function AccountShell() {
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  tabIndex={active ? 0 : -1}
                   onClick={() => switchTab(id)}
-                  className={`flex items-center justify-between gap-2 rounded-r-lg border-l-2 px-3 py-2 text-left text-xs transition-colors ${
+                  className={`flex items-center justify-between gap-2 rounded-lg px-3 py-3 text-left text-[13px] transition-colors ${
                     active
-                      ? "border-l-optic bg-optic/10 font-semibold text-ink1"
-                      : "border-l-transparent text-ink2 hover:bg-subtle/60 hover:text-ink1"
+                      ? "bg-optic/15 font-semibold text-optic"
+                      : "text-ink2 hover:bg-subtle/60 hover:text-ink1"
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? "text-optic" : ""}`} />
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? "text-optic" : ""}`} />
                     <span className="truncate">{label}</span>
                   </span>
                   {id === "notifications" && unreadCount > 0 && (
@@ -304,13 +318,14 @@ export function AccountShell() {
             })}
           </nav>
 
-          <div role="tabpanel" className="min-w-0 flex-1">
+          <div role="tabpanel" aria-label={ACCOUNT_TABS.find((item) => item.id === activeTab)?.label} className="min-w-0 flex-1">
             {activeTab === "membership" && (
               <MembershipTab membership={membershipQuery.data} isLoading={membershipQuery.isLoading} />
             )}
             {activeTab === "quota" && (
               <QuotaUsageTab membership={membershipQuery.data} isLoading={membershipQuery.isLoading} />
             )}
+            {activeTab==="data" && <DataControl owner={uid} token={accessToken}/>}
             {activeTab === "security" && <SecurityDevicesTab />}
             {activeTab === "notifications" && (
               <NotificationsTab

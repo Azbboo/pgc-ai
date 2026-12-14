@@ -4,13 +4,18 @@ Multi-Day Index History, Call-Auction Scanner & Limit-Up/Break Radar Service.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.domains.market import completed, sessions
+from app.domains.market.industry_history import record_industries
+from app.domains.market.symbol_history import (
+    repair_misclassified_bse_symbols as repair_misclassified_bse_symbols,
+)
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_float
+from app.utils.market_symbols import normalize_symbol
 
 STARTER_ASHARE_DIRECTORY: list[tuple[str, str, str, str, str, str, str]] = [
     ("600410.SH", "600410", "华胜天成", "hstc", "华为智算", "主板", "SSE"),
@@ -42,34 +47,6 @@ _kline_synced_depth: dict[tuple[str, str], int] = {}
 _latest_real_td_cache: tuple[float, str] | None = None
 
 
-def normalize_symbol(raw: str, market: str = "CN_A") -> str:
-    s = str(raw or "").strip().upper()
-    if not s:
-        return ""
-    if market.strip().upper() == "US" or s.startswith("O:"):
-        return s
-    if "." in s:
-        code_part, suffix = s.split(".", 1)
-        if len(code_part) == 6 and code_part.isdigit():
-            if code_part.startswith("92") and suffix == "SH":
-                return f"{code_part}.BJ"
-            if code_part.startswith("20") and suffix == "BJ":
-                return f"{code_part}.SZ"
-        return s
-    for prefix in ("SH", "SZ", "BJ"):
-        if s.startswith(prefix) and len(s) == 8 and s[2:].isdigit():
-            return f"{s[2:]}.{prefix}"
-    if len(s) == 6 and s.isdigit():
-        if s.startswith(("92", "8", "43")):
-            return f"{s}.BJ"
-        if s.startswith(("6", "90")):
-            return f"{s}.SH"
-        if s.startswith(("0", "3", "20")):
-            return f"{s}.SZ"
-        return f"{s}.BJ"
-    return s
-
-
 def fmt_iso_date(raw: str) -> str:
     clean = str(raw or "").replace("-", "").strip()[:8]
     if len(clean) == 8 and clean.isdigit():
@@ -96,24 +73,38 @@ def fmt_hhmm(raw: str) -> str:
     return s[:5]
 
 
-def get_latest_real_trade_date(
-    settings: Settings | None = None,
-    db: DuckDBClient | None = None,
-) -> str:
-    """Resolve the exact latest open trading date from MeoZ `tradecal` (cached 15 min)."""
+def _published_dates(rows: list[dict[str, Any]], today: date) -> list[str]:
+    dates = set()
+    for row in rows:
+        if not row or str(row.get("is_open", "1")).lower() in {"0", "false", "closed"}:
+            continue
+        try:
+            d = date.fromisoformat(fmt_iso_date(row.get("cal_date") or row.get("tradedate")))
+        except ValueError:
+            continue
+        if d <= today and sessions.session_day(d):
+            dates.add(d.isoformat())
+    return sorted(dates)
+
+
+def get_latest_real_trade_date(settings: Settings | None = None, db: DuckDBClient | None = None) -> str:
+    """A bounded request date. A returned data row still needs its own matching timestamp."""
     global _latest_real_td_cache
-    now = datetime.now(UTC).timestamp()
-    if _latest_real_td_cache and (now - _latest_real_td_cache[0]) < 900:
-        return _latest_real_td_cache[1]
+    at = sessions.now_cn()
+    now = at.timestamp()
+    today = at.date()
     cfg = settings or get_settings()
     if cfg.has_meoz_api_key():
+        if (
+            _latest_real_td_cache
+            and 0 <= now - _latest_real_td_cache[0] < 900
+            and datetime.fromtimestamp(_latest_real_td_cache[0], tz=sessions.CN).date() == today
+        ):
+            return _latest_real_td_cache[1]
         adapter = get_meoz_adapter(cfg)
         try:
             rows = adapter.query("tradecal", params={"recentdays": 5}, task_id="latest-td")
-            dates = sorted(
-                {fmt_iso_date(str(r.get("cal_date") or r.get("tradedate") or "")) for r in rows if r}
-            )
-            dates = [d for d in dates if len(d) == 10]
+            dates = _published_dates(rows, today)
             if dates:
                 _latest_real_td_cache = (now, dates[-1])
                 return dates[-1]
@@ -121,35 +112,25 @@ def get_latest_real_trade_date(
             pass
         finally:
             adapter.close()
-    if _latest_real_td_cache:
-        return _latest_real_td_cache[1]
     if db is not None:
-        for sql in (
-            "SELECT MAX(trade_date) FROM screener_daily_snapshot",
-            "SELECT MAX(trade_date) FROM market_pulse_daily",
-            "SELECT MAX(trade_date) FROM daily_quotes",
-        ):
-            try:
-                val = db.fetch_scalar(sql)
-                if val is not None:
-                    return str(val)[:10]
-            except Exception:
-                pass
-    return "2026-11-27"
+        local = (
+            completed.latest(db, at)
+            or completed.latest_from(db, "market_pulse_daily", at)
+            or completed.latest_from(db, "daily_quotes", at)
+        )
+        if local:
+            return local.isoformat()
+    # This date is a query bound only. Never manufacture a quote to go with it.
+    return sessions.prior_session((today + timedelta(days=1)).isoformat()) or ""
 
 
 def get_recent_real_trade_dates(days: int = 10, settings: Settings | None = None) -> list[str]:
     cfg = settings or get_settings()
-    if cfg.has_meoz_api_key():
+    if days > 0 and cfg.has_meoz_api_key():
         adapter = get_meoz_adapter(cfg)
         try:
             rows = adapter.query("tradecal", params={"recentdays": max(5, days)}, task_id=f"cal-{days}")
-            dates = sorted(
-                {fmt_iso_date(str(r.get("cal_date") or r.get("tradedate") or "")) for r in rows if r}
-            )
-            dates = [d for d in dates if len(d) == 10]
-            if dates:
-                return dates[-days:]
+            return _published_dates(rows, sessions.now_cn().date())[-days:]
         except MeoZError:
             pass
         finally:
@@ -162,10 +143,13 @@ def ensure_starter_directory(db: DuckDBClient) -> int:
     if cnt >= len(STARTER_ASHARE_DIRECTORY) or getattr(db, "read_only", False):
         return cnt
     now = datetime.now(UTC).replace(tzinfo=None)
-    rows = [(sym, code, name, spell, ind, mkt, exch, "L", now) for sym, code, name, spell, ind, mkt, exch in STARTER_ASHARE_DIRECTORY]
+    rows = [
+        (sym, code, name, spell, ind, mkt, exch, "L", now)
+        for sym, code, name, spell, ind, mkt, exch in STARTER_ASHARE_DIRECTORY
+    ]
     db.executemany(
         """
-        INSERT OR REPLACE INTO stock_directory
+        INSERT OR IGNORE INTO stock_directory
         (symbol, code, name, cnspell, industry, market, exchange, list_status, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
@@ -194,7 +178,10 @@ def sync_full_ashare_directory(db: DuckDBClient, settings: Settings | None = Non
             task_id="dir-sync-all",
         )
         if not rows:
-            return {"source": "cache", "count": int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0)}
+            return {
+                "source": "cache",
+                "count": int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0),
+            }
 
         now = datetime.now(UTC).replace(tzinfo=None)
         batch = []
@@ -212,6 +199,7 @@ def sync_full_ashare_directory(db: DuckDBClient, settings: Settings | None = Non
             st = str(r.get("list_status") or "L")[:4]
             batch.append((sym, code6, name, spell, ind, mkt, exch, st, now))
 
+        record_industries(db)
         db.executemany(
             """
             INSERT OR REPLACE INTO stock_directory
@@ -220,10 +208,15 @@ def sync_full_ashare_directory(db: DuckDBClient, settings: Settings | None = Non
             """,
             batch,
         )
+        record_industries(db)
         total = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0)
         return {"source": "meoz_live", "synced": len(batch), "count": total}
     except MeoZError as exc:
-        return {"source": "fallback", "count": int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0), "warning": str(exc)}
+        return {
+            "source": "fallback",
+            "count": int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0),
+            "warning": str(exc),
+        }
     finally:
         adapter.close()
 
@@ -255,7 +248,9 @@ def sync_directory_if_stale(
         return sync_full_ashare_directory(db, settings=settings)
     try:
         if isinstance(latest_upd, datetime):
-            dt_upd = latest_upd.replace(tzinfo=UTC) if latest_upd.tzinfo is None else latest_upd.astimezone(UTC)
+            dt_upd = (
+                latest_upd.replace(tzinfo=UTC) if latest_upd.tzinfo is None else latest_upd.astimezone(UTC)
+            )
         else:
             dt_upd = datetime.fromisoformat(str(latest_upd)).replace(tzinfo=UTC)
         age_hours = (datetime.now(UTC) - dt_upd).total_seconds() / 3600.0
@@ -266,59 +261,20 @@ def sync_directory_if_stale(
     return {"synced": False, "count": cnt, "age_hours": round(age_hours, 2)}
 
 
-def repair_misclassified_bse_symbols(db: DuckDBClient) -> dict[str, int]:
-    """Idempotently normalize historical `92*.SH` -> `92*.BJ` and `20*.BJ` -> `20*.SZ` in OLAP tables."""
-    if getattr(db, "read_only", False):
-        return {"skipped": 1}
-    repaired: dict[str, int] = {}
-    table_specs: list[tuple[str, str, str]] = [
-        (
-            "screener_daily_snapshot",
-            "trade_date, symbol, name, open, high, low, close, prev_close, pct_chg, vol, amount_yi",
-            "trade_date, REPLACE(UPPER(symbol), '.SH', '.BJ'), name, open, high, low, close, prev_close, pct_chg, vol, amount_yi",
-        ),
-        (
-            "limit_pool_history",
-            "trade_date, symbol, name, limit_type, is_break, limit_times, fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi",
-            "trade_date, REPLACE(UPPER(symbol), '.SH', '.BJ'), name, limit_type, is_break, limit_times, fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi",
-        ),
-        (
-            "kline_cache",
-            "symbol, period, trade_date, open, high, low, close, prev_close, pct_chg, vol, amount_yi",
-            "REPLACE(UPPER(symbol), '.SH', '.BJ'), period, trade_date, open, high, low, close, prev_close, pct_chg, vol, amount_yi",
-        ),
-    ]
-    for tbl, cols, sel_expr in table_specs:
-        cnt_92 = int(db.fetch_scalar(f"SELECT COUNT(*) FROM {tbl} WHERE UPPER(symbol) LIKE '92%.SH'") or 0)
-        if cnt_92 > 0:
-            db.execute(f"INSERT OR REPLACE INTO {tbl} ({cols}) SELECT {sel_expr} FROM {tbl} WHERE UPPER(symbol) LIKE '92%.SH'")
-            db.execute(f"DELETE FROM {tbl} WHERE UPPER(symbol) LIKE '92%.SH'")
-        cnt_20 = int(db.fetch_scalar(f"SELECT COUNT(*) FROM {tbl} WHERE UPPER(symbol) LIKE '20%.BJ'") or 0)
-        if cnt_20 > 0:
-            sel_20 = sel_expr.replace("'.SH', '.BJ'", "'.BJ', '.SZ'")
-            db.execute(f"INSERT OR REPLACE INTO {tbl} ({cols}) SELECT {sel_20} FROM {tbl} WHERE UPPER(symbol) LIKE '20%.BJ'")
-            db.execute(f"DELETE FROM {tbl} WHERE UPPER(symbol) LIKE '20%.BJ'")
-        repaired[tbl] = cnt_92 + cnt_20
-    return repaired
-
-
 def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[str, Any]]:
     """Millisecond search across all 5,580+ active A-shares (excluding unsupported B-shares) + major indices."""
     ensure_starter_directory(db)
     kw = q.strip().lower()
-    snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
-    dq_td = db.fetch_scalar("SELECT MAX(trade_date) FROM daily_quotes")
-    use_snap = snap_td is not None
-
+    td_arg, use_snap = completed.quote_source(db)
     if use_snap:
-        price_join = "LEFT JOIN screener_daily_snapshot q ON UPPER(q.symbol) = UPPER(d.symbol) AND q.trade_date = ?"
-        td_arg = str(snap_td)
+        price_join = (
+            "LEFT JOIN screener_daily_snapshot q ON UPPER(q.symbol) = UPPER(d.symbol) AND q.trade_date = ?"
+        )
         vol_col = "NULL AS vol_mult_5d"
         amt_col = "q.amount_yi"
     else:
         price_join = "LEFT JOIN daily_quotes q ON UPPER(q.symbol) = UPPER(d.symbol) AND q.trade_date = ?"
-        td_arg = str(dq_td or "2026-11-27")
-        vol_col = "q.vol_mult_5d"
+        vol_col = "NULL AS vol_mult_5d"
         amt_col = "q.turnover_yi AS amount_yi"
 
     # Exclude 90xxxx.SH / 20xxxx.SZ B-shares which MeoZ daily does not serve
@@ -365,7 +321,20 @@ def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[s
                d.code ASC
             LIMIT ?
             """,
-            [td_arg, like_pat, like_pat, like_pat, like_pat, like_pat, kw, kw, kw, prefix_pat, prefix_pat, limit],
+            [
+                td_arg,
+                like_pat,
+                like_pat,
+                like_pat,
+                like_pat,
+                like_pat,
+                kw,
+                kw,
+                kw,
+                prefix_pat,
+                prefix_pat,
+                limit,
+            ],
         )
 
     items = [
@@ -376,9 +345,7 @@ def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[s
             "cnspell": str(r.get("cnspell") or ""),
             "industry": str(r.get("industry") or "A股个股"),
             "market": str(r.get("market") or ""),
-            "price": round(safe_float(r.get("close"), 0.0), 2) if r.get("close") is not None else None,
-            "chg": round(safe_float(r.get("pct_chg"), 0.0), 2) if r.get("pct_chg") is not None else None,
-            "volMult": round(safe_float(r.get("vol_mult_5d"), 1.0), 2) if r.get("vol_mult_5d") is not None else None,
+            **completed.close_fields(r, td_arg),
         }
         for r in rows
     ]
@@ -398,6 +365,7 @@ def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[s
                         "cnspell": spell,
                         "industry": "核心指数",
                         "market": "指数",
+                        "quote_day": None,
                         "price": None,
                         "chg": None,
                         "volMult": None,
@@ -412,6 +380,3 @@ def search_full_market(db: DuckDBClient, q: str, limit: int = 20) -> list[dict[s
 def get_stock_directory_count(db: DuckDBClient) -> int:
     """Return total indexed A-share rows in stock_directory."""
     return int(db.fetch_scalar("SELECT COUNT(*) FROM stock_directory") or 0)
-
-
-

@@ -5,7 +5,7 @@ Commercial Invariants:
 - Subscribes to Redis Pub/Sub (`pgc:intraday:events`) so `quant-worker` broadcasts fan out across
   all stateless API replicas in real time.
 - NEVER fabricates intraday price drift (zero sine-wave simulation) or triggers alerts from fake prices.
-- Unauthenticated visitors receive public market flashes/snapshots only (zero demo-account leak).
+- Guests can receive public snapshots only if explicitly allowed by the workspace.
 """
 
 from __future__ import annotations
@@ -13,45 +13,55 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from app.auth.security import ACCESS_COOKIE_NAME, verify_token_session
 from app.config import get_settings
+from app.domains.admin.settings_store import guest_workspace_enabled
 from app.domains.audit.presence import record_user_activity
+from app.domains.market import completed, sessions
 from app.domains.market.directory_service import normalize_symbol
+from app.domains.market.marks import display_marks
+from app.domains.market.pulse_fields import observed
+from app.infra.channel_stream import Messages
 from app.infra.redis_client import CONTROL_EVENTS_CHANNEL, INTRADAY_EVENTS_CHANNEL, get_redis_runtime
 from app.services.agent_service import _quant_sentinel_fallback
-from app.services.monitor_service import (
-    compute_snapshot_vol_mult_map,
-    evaluate_rules_for_ticks,
-)
 from app.storage.duckdb_client import get_db
 from app.utils.math_safe import safe_float
+from app.ws.market_connection import market_connection
 
 router = APIRouter()
 
 
 def _detect_ashare_session() -> dict[str, str]:
-    now_cn = datetime.now(UTC).timestamp() + 8 * 3600
-    dt = datetime.fromtimestamp(now_cn, tz=UTC)
-    hhmm = dt.hour * 60 + dt.minute
-    weekday = dt.weekday()
-    if weekday >= 5:
-        return {"session": "CLOSED", "label": "休市·收盘快照"}
-    if 9 * 60 + 15 <= hhmm < 9 * 60 + 25:
-        return {"session": "AUCTION", "label": "集合竞价·快照"}
-    if 9 * 60 + 30 <= hhmm <= 11 * 60 + 30:
-        return {"session": "MORNING", "label": "早盘·快照同步"}
-    if 13 * 60 <= hhmm <= 15 * 60:
-        return {"session": "AFTERNOON", "label": "午盘·快照同步"}
-    return {"session": "POST_MARKET", "label": "盘后·收盘快照"}
+    at = sessions.now_cn()
+    minute = at.hour * 60 + at.minute
+    if at.year not in sessions.CONFIRMED:
+        return {"session": "CLOSED", "label": "日历待核 · 历史快照"}
+    if not sessions.session_day(at.date()):
+        return {"session": "CLOSED", "label": "休市 · 收盘快照"}
+    if minute < 555:
+        return {"session": "PRE_MARKET", "label": "盘前 · 收盘快照"}
+    if minute < 570:
+        return {"session": "AUCTION", "label": "集合竞价 · 等待开盘" if minute < 565 else "等待开盘"}
+    if minute < 690:
+        return {"session": "MORNING", "label": "早盘 · 行情快照"}
+    if minute < 780:
+        return {"session": "BREAK", "label": "午休 · 行情快照"}
+    if minute < 900:
+        label = "午盘" if minute < 870 else "尾盘" if minute < 897 else "收盘竞价"
+        return {"session": "AFTERNOON", "label": f"{label} · 行情快照"}
+    if minute < 905:
+        return {"session": "POST_MARKET", "label": "盘后 · 等待收盘核对"}
+    return {"session": "POST_MARKET", "label": "盘后 · 收盘快照"}
 
 
 def _collect_user_oltp_symbols(db: Any, user_id: str) -> list[str]:
     """Load user's CN_A watchlist, research pool & monitor rule symbols purely from OLTP."""
-    if not user_id:
+    if not user_id or user_id == "user-demo-trader":
         return []
     seen: list[str] = []
     seen_set: set[str] = set()
@@ -60,7 +70,9 @@ def _collect_user_oltp_symbols(db: Any, user_id: str) -> list[str]:
             "SELECT symbol FROM user_watchlists WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'",
             [user_id],
         ),
-        ("SELECT symbol FROM user_research_pool WHERE user_id = ?", [user_id]),
+        ("""SELECT symbol FROM user_research_pool p WHERE user_id = ? AND NOT EXISTS (
+            SELECT 1 FROM user_battle_plan_meta m WHERE m.user_id=p.user_id AND m.symbol=p.symbol
+              AND m.plan_status IN ('AI_PENDING','AI_ARCHIVED'))""", [user_id]),
         (
             "SELECT symbol FROM monitor_rules WHERE user_id = ? AND COALESCE(market, 'CN_A') = 'CN_A'",
             [user_id],
@@ -75,34 +87,32 @@ def _collect_user_oltp_symbols(db: Any, user_id: str) -> list[str]:
     return seen
 
 
-def _build_tick_items(quotes: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+def _build_tick_items(quotes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ticks: list[dict[str, Any]] = []
-    tick_map: dict[str, dict[str, Any]] = {}
     for q in quotes:
-        px = safe_float(q.get("close"), 0.0)
-        if px <= 0:
+        px = observed(q.get("price"), positive=True)
+        if not px or not q.get("quote_day"):
             continue
-        sym = str(q["symbol"]).upper()
-        real_close = round(px, 2)
-        real_pct = round(safe_float(q.get("pct_chg"), 0.0), 2)
-        tick_obj: dict[str, Any] = {
-            "symbol": sym,
-            "price": real_close,
-            "pct_chg": real_pct,
-            "vwap": real_close,
+        tick_obj = {
+            "symbol": q["symbol"],
+            "price": px,
+            "pct_chg": q.get("chg"),
+            "vwap": None,
             "is_snapshot": True,
+            "trade_date": q["quote_day"],
+            "synced_at": q.get("synced_at"),
+            "vol_mult": q.get("volMult"),
         }
-        if q.get("vol_mult") is not None:
-            tick_obj["vol_mult"] = round(safe_float(q.get("vol_mult"), 0.0), 2)
         ticks.append(tick_obj)
-        tick_map[sym] = tick_obj
-    return ticks, tick_map
+    return ticks
 
 
 def _load_real_snapshot_feed(
     db: Any,
     user_id: str,
     subscribed_symbols: list[str] | None = None,
+    *,
+    replay: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Load real stored quotes & anomaly flashes without hybrid SQL or fabricating prices."""
     target_syms: list[str] = []
@@ -118,43 +128,26 @@ def _load_real_snapshot_feed(
             target_syms.append(s)
     target_syms = target_syms[:80]
 
-    snap_td = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
+    snap_td = completed.latest(db) if replay or not target_syms else None
+    if not target_syms and snap_td:
+        target_syms = [
+            s["symbol"]
+            for s in db.fetchall_dicts(
+                """SELECT symbol FROM screener_daily_snapshot WHERE trade_date=? AND close>0
+               ORDER BY amount_yi DESC LIMIT 20""",
+                [snap_td],
+            )
+        ]
+    marks = display_marks(db, target_syms)
+    quotes = [{"symbol": sym, **row} for sym, row in marks.items()]
+    if not replay:
+        return quotes, []
     if snap_td is not None:
         snap_str = str(snap_td)
-        if target_syms:
-            ph = ",".join(["?"] * len(target_syms))
-            quotes = db.fetchall_dicts(
-                f"""
-                SELECT symbol, name, close, prev_close, pct_chg
-                FROM screener_daily_snapshot
-                WHERE trade_date = ? AND UPPER(symbol) IN ({ph})
-                LIMIT 80
-                """,
-                [snap_str, *target_syms],
-            )
-        else:
-            quotes = db.fetchall_dicts(
-                """
-                SELECT symbol, name, close, prev_close, pct_chg
-                FROM screener_daily_snapshot
-                WHERE trade_date = ?
-                ORDER BY amount_yi DESC
-                LIMIT 20
-                """,
-                [snap_str],
-            )
-        vol_map = compute_snapshot_vol_mult_map(
-            db, snap_str, [str(q["symbol"]) for q in quotes if q.get("symbol")]
-        )
-        for q in quotes:
-            vm = vol_map.get(str(q.get("symbol") or "").upper())
-            if vm is not None:
-                q["vol_mult"] = vm
-
         lp_flashes = db.fetchall_dicts(
             """
             SELECT lp.symbol, lp.name, lp.first_time, lp.limit_times, lp.fd_amount_yi, lp.is_break, lp.pct_chg,
-                   COALESCE(d.industry, '热门主线') AS industry
+                   COALESCE(d.industry, '行业待核') AS industry
             FROM limit_pool_history lp
             LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(lp.symbol)
             WHERE lp.trade_date = ? AND lp.limit_type = 'u' AND UPPER(lp.name) NOT LIKE '%ST%'
@@ -165,8 +158,8 @@ def _load_real_snapshot_feed(
         )
         flashes = [
             {
-                "event_id": f"lp-{r['symbol']}",
-                "event_time": str(r.get("first_time") or "10:00")[:5],
+                "event_id": f"lp-{snap_str}-{r['symbol']}",
+                "event_time": str(r.get("first_time") or "—")[:5],
                 "theme_id": str(r["industry"]),
                 "sector_name": str(r["industry"]),
                 "anomaly_kind": "BLEED" if r.get("is_break") else "IGNITE",
@@ -178,31 +171,17 @@ def _load_real_snapshot_feed(
                     if r.get("is_break")
                     else f"{r['name']} {str(r.get('first_time') or '')[:5]} 封死 {int(r.get('limit_times') or 1)} 板（封单 {safe_float(r.get('fd_amount_yi')):.2f} 亿）"
                 ),
-                "detail_note": f"所属「{r['industry']}」，实盘涨停/炸板异动追踪。",
+                "detail_note": f"{snap_str} · 所属「{r['industry']}」，涨停与炸板快照回放。",
             }
             for r in lp_flashes
         ]
         return quotes, flashes
 
-    latest_td = str(db.fetch_scalar("SELECT MAX(trade_date) FROM market_pulse_daily") or "2026-11-27")
-    flashes = db.fetchall_dicts(
-        """
-        SELECT event_id, event_time, theme_id, sector_name, anomaly_kind,
-               sector_gain_pct, zt_count, igniter_symbol, headline, detail_note
-        FROM sector_anomalies
-        WHERE trade_date = ?
-        ORDER BY event_time ASC
-        """,
-        [latest_td],
-    )
-    quotes = db.fetchall_dicts(
-        "SELECT symbol, name, close, prev_close, pct_chg, vol_mult_5d AS vol_mult FROM daily_quotes WHERE trade_date = ? LIMIT 40",
-        [latest_td],
-    )
-    return quotes, flashes
+    return quotes, []
 
 
 async def _pubsub_forwarder(
+    messages: Messages,
     websocket: WebSocket,
     effective_uid: str,
     effective_sid: str,
@@ -210,8 +189,7 @@ async def _pubsub_forwarder(
     snapshot_dirty: asyncio.Event,
 ) -> None:
     """Forward intraday Pub/Sub events and immediate `force_logout` control frames."""
-    rt = get_redis_runtime(get_settings())
-    async for ch, event in rt.subscribe_multi([INTRADAY_EVENTS_CHANNEL, CONTROL_EVENTS_CHANNEL]):
+    async for ch, event in messages:
         if ch == CONTROL_EVENTS_CHANNEL:
             if not effective_uid:
                 continue
@@ -235,6 +213,8 @@ async def _pubsub_forwarder(
             snapshot_dirty.set()
             continue
         target_uid = event.get("target_user_id")
+        if event.get("type") == "rule_triggered" and not target_uid:
+            continue
         if target_uid and str(target_uid) != effective_uid:
             continue
         payload = {k: v for k, v in event.items() if k != "target_user_id"}
@@ -258,9 +238,7 @@ async def intraday_flash_ws(
         verified = verify_token_session(db, raw_token, settings, rt)
         if verified is None:
             try:
-                await websocket.send_json(
-                    {"type": "force_logout", "reason": "登录状态已失效，请重新登录"}
-                )
+                await websocket.send_json({"type": "force_logout", "reason": "登录状态已失效，请重新登录"})
                 await websocket.close(code=4001)
             except Exception:
                 pass
@@ -269,143 +247,134 @@ async def intraday_flash_ws(
         effective_uid = user.user_id
         record_user_activity(db, effective_uid, rt=rt, settings=settings)
 
-    session_info = _detect_ashare_session()
-    await websocket.send_json(
-        {
-            "type": "session_status",
-            **session_info,
-            "mode": "replay" if replay else "snapshot",
-            "synthetic_ticks": False,
-        }
-    )
+    if not effective_uid and not guest_workspace_enabled(db):
+        await websocket.close(code=4001, reason="请登录后查看行情")
+        return
 
-    subscribed_symbols: list[str] = []
-    quotes, flashes = _load_real_snapshot_feed(db, effective_uid, subscribed_symbols)
-    force_closed = asyncio.Event()
+    channels = [INTRADAY_EVENTS_CHANNEL, CONTROL_EVENTS_CHANNEL]
     snapshot_dirty = asyncio.Event()
-    pubsub_task = asyncio.create_task(
-        _pubsub_forwarder(websocket, effective_uid, effective_sid, force_closed, snapshot_dirty)
-    )
-    step = 0
-    rules_evaluated_once = False
+    session = _detect_ashare_session()
+    greeting = {
+        "type": "session_status", **session,
+        "mode": "replay" if replay else "snapshot", "synthetic_ticks": False,
+    }
+    forward = partial(_pubsub_forwarder, snapshot_dirty=snapshot_dirty)
     try:
-        while not force_closed.is_set():
-            receive_task = asyncio.create_task(websocket.receive_text())
-            close_task = asyncio.create_task(force_closed.wait())
-            snap_task = asyncio.create_task(snapshot_dirty.wait())
-            done, pending = await asyncio.wait(
-                {receive_task, close_task, snap_task},
-                timeout=4.0,
-                return_when=asyncio.FIRST_COMPLETED,
+        async with market_connection(
+            websocket, rt, channels, effective_uid, effective_sid, greeting, forward
+        ) as stream:
+            subscribed_symbols: list[str] = []
+            quotes, flashes = await asyncio.to_thread(
+                _load_real_snapshot_feed, db, effective_uid, subscribed_symbols, replay=replay
             )
-            for t in pending:
-                t.cancel()
-                try:
-                    await t
-                except BaseException:
-                    pass
+            step = 0
+            while not stream.closed.is_set():
+                if not effective_uid and not guest_workspace_enabled(db):
+                    await websocket.close(code=4001, reason="请登录后查看行情")
+                    return
+                raw_msg = await stream.read(4.0, snapshot_dirty)
+                if stream.closed.is_set():
+                    return
+                # A steady flow of ticks or pings must not postpone a phase transition.
+                current = _detect_ashare_session()
+                changed = current != session
+                if changed:
+                    session = current
+                    await websocket.send_json({"type": "heartbeat", **session})
+                force_push_ticks = False
+                if snapshot_dirty.is_set():
+                    snapshot_dirty.clear()
+                    quotes, flashes = await asyncio.to_thread(
+                        _load_real_snapshot_feed, db, effective_uid, subscribed_symbols, replay=replay
+                    )
+                    force_push_ticks = True
 
-            for t in done:
-                if not t.cancelled():
-                    _ = t.exception()
+                if raw_msg is not None:
+                    try:
+                        msg = json.loads(raw_msg)
+                        if not isinstance(msg, dict):
+                            continue
+                        if msg.get("type") == "ping":
+                            if effective_uid:
+                                record_user_activity(db, effective_uid, rt=rt, settings=settings)
+                            await websocket.send_json({"type": "pong", "ts": datetime.now(UTC).isoformat()})
+                            continue
+                        if msg.get("type") == "subscribe":
+                            raw_syms = msg.get("symbols") or []
+                            if isinstance(raw_syms, list):
+                                subscribed_symbols = [
+                                    s for s in (normalize_symbol(str(x)) for x in raw_syms) if s
+                                ][:20]
+                                quotes, flashes = await asyncio.to_thread(
+                                    _load_real_snapshot_feed, db, effective_uid, subscribed_symbols, replay=replay
+                                )
+                                force_push_ticks = True
+                        elif msg.get("type") in ("set_replay", "set_simulate"):
+                            replay = bool(msg.get("replay", False))
+                            await websocket.send_json(
+                                {
+                                    "type": "session_status",
+                                    **_detect_ashare_session(),
+                                    "mode": "replay" if replay else "snapshot",
+                                    "synthetic_ticks": False,
+                                }
+                            )
+                            continue
+                    except json.JSONDecodeError:
+                        pass
 
-            if force_closed.is_set() or close_task in done:
-                return
+                if stream.closed.is_set():
+                    return
+                ticks = _build_tick_items(quotes)
 
-            force_push_ticks = False
-            if snap_task in done and snapshot_dirty.is_set():
-                snapshot_dirty.clear()
-                quotes, flashes = _load_real_snapshot_feed(db, effective_uid, subscribed_symbols)
-                force_push_ticks = True
-
-            if receive_task in done:
-                try:
-                    raw_msg = receive_task.result()
-                    msg = json.loads(raw_msg)
-                    if msg.get("type") == "ping":
-                        if effective_uid:
-                            record_user_activity(db, effective_uid, rt=rt, settings=settings)
-                        await websocket.send_json({"type": "pong", "ts": datetime.now(UTC).isoformat()})
-                        continue
-                    if msg.get("type") == "subscribe":
-                        raw_syms = msg.get("symbols") or []
-                        if isinstance(raw_syms, list):
-                            subscribed_symbols = [
-                                s for s in (normalize_symbol(str(x)) for x in raw_syms) if s
-                            ][:20]
-                            quotes, flashes = _load_real_snapshot_feed(db, effective_uid, subscribed_symbols)
-                            force_push_ticks = True
-                    elif msg.get("type") in ("set_replay", "set_simulate"):
-                        replay = bool(msg.get("replay", False))
-                        await websocket.send_json(
-                            {
-                                "type": "session_status",
-                                **_detect_ashare_session(),
-                                "mode": "replay" if replay else "snapshot",
-                                "synthetic_ticks": False,
-                            }
-                        )
-                        continue
-                except json.JSONDecodeError:
-                    pass
-
-            ticks, tick_map = _build_tick_items(quotes)
-
-            if ticks and (step == 0 or force_push_ticks):
-                await websocket.send_json(
-                    {
-                        "type": "vwap_tick",
-                        "seq": step,
-                        "timestamp": datetime.now(UTC).isoformat(),
-                        "ticks": ticks,
-                    }
-                )
-            elif step % 5 == 0:
-                await websocket.send_json({"type": "heartbeat", **_detect_ashare_session()})
-
-            if flashes and step % 3 == 0 and (step // 3) < len(flashes):
-                ev = flashes[step // 3]
-                ev_payload = {
-                    "event_id": f"{ev['event_id']}-snap-{step}",
-                    "event_time": str(ev["event_time"]),
-                    "theme_id": str(ev["theme_id"]),
-                    "sector_name": str(ev["sector_name"]),
-                    "anomaly_kind": str(ev["anomaly_kind"]),
-                    "sector_gain_pct": round(safe_float(ev["sector_gain_pct"]), 2),
-                    "zt_count": int(ev.get("zt_count") or 0),
-                    "igniter_symbol": ev.get("igniter_symbol"),
-                    "headline": str(ev["headline"]),
-                    "detail_note": str(ev.get("detail_note") or ""),
-                }
-                await websocket.send_json({"type": "anomaly_flash", "event": ev_payload})
-
-                if step % 6 == 0:
-                    brief = _quant_sentinel_fallback(db, ev.get("igniter_symbol"), str(ev["headline"]))
+                if ticks and (step == 0 or force_push_ticks):
                     await websocket.send_json(
                         {
-                            "type": "sentinel_push",
-                            "id": f"sent-{step}",
-                            "symbol": ev.get("igniter_symbol") or "",
-                            "title": f"{ev['sector_name']} · 盯盘哨兵研判",
-                            "content": brief,
-                            "ts": str(ev["event_time"]),
+                            "type": "vwap_tick",
+                            "seq": step,
+                            "timestamp": datetime.now(UTC).isoformat(),
+                            "ticks": ticks,
                         }
                     )
+                elif not changed and step % 5 == 0:
+                    await websocket.send_json({"type": "heartbeat", **session})
 
-            if effective_uid and tick_map and not rules_evaluated_once:
-                rules_evaluated_once = True
-                rule_alerts = evaluate_rules_for_ticks(db, effective_uid, tick_map)
-                for ra in rule_alerts[:2]:
-                    await websocket.send_json({"type": "rule_triggered", **ra})
+                if replay and flashes and step % 3 == 0 and (step // 3) < len(flashes):
+                    ev = flashes[step // 3]
+                    ev_payload = {
+                        "event_id": f"{ev['event_id']}-snap-{step}",
+                        "event_time": str(ev["event_time"]),
+                        "theme_id": str(ev["theme_id"]),
+                        "sector_name": str(ev["sector_name"]),
+                        "anomaly_kind": str(ev["anomaly_kind"]),
+                        "sector_gain_pct": round(safe_float(ev["sector_gain_pct"]), 2),
+                        "zt_count": int(ev.get("zt_count") or 0),
+                        "igniter_symbol": ev.get("igniter_symbol"),
+                        "headline": str(ev["headline"]),
+                        "detail_note": str(ev.get("detail_note") or ""),
+                    }
+                    await websocket.send_json({"type": "anomaly_flash", "event": ev_payload})
 
-            step += 1
-    except WebSocketDisconnect:
+                    if step % 6 == 0:
+                        brief = _quant_sentinel_fallback(db, ev.get("igniter_symbol"), str(ev["headline"]))
+                        await websocket.send_json(
+                            {
+                                "type": "sentinel_push",
+                                "id": f"sent-{step}",
+                                "symbol": ev.get("igniter_symbol") or "",
+                                "title": f"{ev['sector_name']} · 盯盘哨兵研判",
+                                "content": brief,
+                                "ts": str(ev["event_time"]),
+                            }
+                        )
+
+                # A subscription is only a read. The worker evaluates fresh, verified
+                # snapshots once and publishes the targeted alerts through Pub/Sub.
+                step += 1
+    except (WebSocketDisconnect, asyncio.CancelledError):
         return
     except Exception:
-        return
-    finally:
-        pubsub_task.cancel()
         try:
-            await pubsub_task
-        except BaseException:
+            await websocket.close(code=1013, reason="行情连接暂时中断，请稍后重试")
+        except Exception:
             pass

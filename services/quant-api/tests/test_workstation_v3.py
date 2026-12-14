@@ -14,13 +14,25 @@ from tests._us_test_helpers import seed_test_ashare_daily_history
 
 
 @pytest.fixture()
-def v3_client(tmp_path):
+def v3_client(public_workspace, tmp_path,monkeypatch):
+    from datetime import datetime
+
+    from app.domains.market import radar_service
+    from app.domains.market.sessions import CN
+    monkeypatch.setattr(radar_service,"now_cn",lambda:datetime(2026,12,8,10,0,tzinfo=CN))
     db = DuckDBClient(tmp_path / "v3_test.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
     seed_test_ashare_daily_history(db, symbol="600519.SH", name="贵州茅台", trading_days=260, base_price=1520.0)
     app = create_app()
     with TestClient(app) as c:
+        # Explicit auction + limit observations, independent of ordinary OHLC bars.
+        db.execute("""INSERT OR REPLACE INTO daily_auction
+            (trade_date, symbol, name, m_price, auc_pct_chg, auc_amt, auc_vol, auc_vol_ratio)
+            SELECT DATE '2026-12-08', symbol, name, 10.0, 1.5, 45000000, 4500000, 1.8 FROM (SELECT symbol, MAX(name) AS name FROM daily_quotes GROUP BY symbol)""")
+        db.execute("""INSERT OR REPLACE INTO limit_pool_history
+            (trade_date, symbol, name, close, pct_chg, limit_type, fd_amount_yi)
+            SELECT DATE '2026-12-07', symbol, name, 10.0, 10, 'u', 0.5 FROM (SELECT symbol, MAX(name) AS name FROM daily_quotes GROUP BY symbol) LIMIT 10""")
         yield c, db
     reset_db_singleton(None)
 
@@ -98,7 +110,8 @@ def test_watchlist_monitor_rules_and_trigger_engine(v3_client) -> None:
 
     alerts = evaluate_rules_for_ticks(db, uid, {"600410.SH": {"price": 13.85, "pct_chg": -1.2}})
     assert len(alerts) == 1
-    assert "到价低吸" in alerts[0]["message"]
+    assert alerts[0]["rule_type"] == "PRICE_BELOW"
+    assert alerts[0]["message"] == "华胜天成 观测价 13.85 元，符合股价 ≤ 14.00 元"
 
     # Toggle & Delete rule
     tg = client.patch(f"/api/v1/monitor/rules/{rule_id}", headers=hdr, json={"enabled": False})
@@ -190,3 +203,23 @@ def test_auction_strength_formula_monotonic_and_nan_safe() -> None:
     assert nuke.score < 30 and nuke.signal == "竞价核警"
     assert strong.score > flat.score > nuke.score
     assert 0 <= nan_safe.score <= 100
+
+def test_auction_and_limit_board_require_observed_records(v3_client) -> None:
+    client, db = v3_client
+    db.execute("DELETE FROM daily_auction")
+    db.execute("DELETE FROM limit_pool_history")
+    assert client.get("/api/v1/market/auction-scan").json() == []
+    assert client.get("/api/v1/market/limit-radar").json() == []
+
+
+def test_research_evidence_uses_observation_date_and_no_invented_targets(v3_client) -> None:
+    from app.services.agent_service import _build_stock_grounding_context, _quant_diagnose_fallback
+
+    _, db = v3_client
+    historical = _build_stock_grounding_context(db, "600519.SH")
+    answer = _quant_diagnose_fallback(historical, "挑战我的判断")
+    assert historical["as_of"] and historical["as_of"] in answer
+    assert "反方检查" in answer and "实时" not in answer
+    missing = _build_stock_grounding_context(db, "601318.SH")
+    unknown = _quant_diagnose_fallback(missing, "检查价格")
+    assert "资料缺口" in unknown and "0.00" not in unknown and "目标价" not in unknown

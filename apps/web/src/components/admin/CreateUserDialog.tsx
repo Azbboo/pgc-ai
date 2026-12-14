@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { UserPlus, X } from "lucide-react";
 import type { ApiAdminUserSummary } from "@pgc-ai/api-contract";
 import { adminApi } from "@/lib/adminApi";

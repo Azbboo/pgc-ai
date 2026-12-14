@@ -9,6 +9,7 @@ from app.config import Settings
 from app.domains.admin.service import get_system_status_summary
 from app.domains.audit.presence import get_online_user_ids
 from app.domains.membership.entitlement import _parse_dt
+from app.domains.membership.schedule import active_term
 from app.infra.redis_client import RedisRuntime, get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 
@@ -143,13 +144,14 @@ def get_admin_overview(
             plan_enabled[code] = bool(pr.get("enabled", True))
             plan_distribution.setdefault(code, 0)
 
-    mem_rows = db.fetchall_dicts("SELECT user_id, plan_code, status, expires_at FROM user_memberships")
+    mem_rows = db.fetchall_dicts("SELECT user_id, plan_code, status, expires_at, resume_json FROM user_memberships")
     mem_by_uid = {str(m["user_id"]): m for m in mem_rows if m.get("user_id")}
 
     for uid in all_user_ids:
         m = mem_by_uid.get(uid)
         eff_plan = "free"
         if m:
+            m = active_term(m, now)
             raw_plan = str(m.get("plan_code") or "free").strip().lower()
             raw_status = str(m.get("status") or "ACTIVE").strip().upper()
             exp = _parse_dt(m.get("expires_at"))

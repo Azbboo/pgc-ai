@@ -15,10 +15,9 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.domains.audit.logger import write_audit_log
-from app.domains.monitor.service import create_user_monitor_rule
-from app.services.market_data_service import normalize_symbol
+from app.domains.membership.entitlement import get_user_quota_lock
+from app.domains.trading_agent import proposal_policy, proposal_targets
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.math_safe import safe_float
 
 
 def _decode_json(raw: Any, default: Any) -> Any:
@@ -30,6 +29,10 @@ def _decode_json(raw: Any, default: Any) -> Any:
         except Exception:
             return default
     return default
+
+
+def _utc(value: datetime | None) -> str | None:
+    return value.replace(tzinfo=UTC).isoformat() if value else None
 
 
 def _format_proposal_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -49,9 +52,9 @@ def _format_proposal_row(row: dict[str, Any]) -> dict[str, Any]:
         "risk_check": _decode_json(row.get("risk_check_json"), {}),
         "status": str(row.get("status") or "PENDING"),
         "target_ref_id": str(row.get("target_ref_id") or ""),
-        "expires_at": str(row["expires_at"]) if row.get("expires_at") else None,
-        "resolved_at": str(row["resolved_at"]) if row.get("resolved_at") else None,
-        "created_at": str(row["created_at"]) if row.get("created_at") else None,
+        "expires_at": _utc(row.get("expires_at")),
+        "resolved_at": _utc(row.get("resolved_at")),
+        "created_at": _utc(row.get("created_at")),
     }
 
 
@@ -62,38 +65,33 @@ def list_user_proposals(
     status: str | None = None,
     include_admin_strategy: bool = False,
     limit: int = 30,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     uid = (user_id or "").strip()
-    if not uid and not include_admin_strategy:
+    if not uid or uid == "user-demo-trader":
         return []
 
     now = datetime.now(UTC).replace(tzinfo=None)
-    # Mark expired pending proposals cleanly
-    db.execute(
-        "UPDATE agent_proposals SET status = 'EXPIRED', resolved_at = ? WHERE status = 'PENDING' AND expires_at IS NOT NULL AND expires_at < ?",
-        [now, now],
-    )
-
+    where = "user_id=? AND proposal_type<>'STRATEGY_EVOLUTION'"
     if include_admin_strategy:
-        rows = db.fetchall_dicts(
-            """
-            SELECT * FROM agent_proposals
-            WHERE (user_id = ? OR (proposal_type = 'STRATEGY_EVOLUTION' AND user_id = ''))
-            ORDER BY created_at DESC LIMIT ?
-            """,
-            [uid, limit],
-        )
-    else:
-        rows = db.fetchall_dicts(
-            "SELECT * FROM agent_proposals WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
-            [uid, limit],
-        )
-
-    st_filter = (status or "").strip().upper()
-    out = [_format_proposal_row(r) for r in rows]
-    if st_filter and st_filter != "ALL":
-        out = [p for p in out if p["status"] == st_filter]
-    return out
+        where = f"(({where}) OR (proposal_type='STRATEGY_EVOLUTION' AND user_id=''))"
+    status_filter = (status or "").strip().upper()
+    params = [now, uid]
+    condition = ""
+    if status_filter == "HISTORY":
+        condition = "WHERE effective_status<>'PENDING'"
+    elif status_filter and status_filter != "ALL":
+        condition = "WHERE effective_status=?"
+        params.append(status_filter)
+    # Reading the inbox never writes. Apply status and expiry before the row limit.
+    rows = db.fetchall_dicts(
+        f"""SELECT * FROM (
+            SELECT *, CASE WHEN status='PENDING' AND expires_at<=? THEN 'EXPIRED' ELSE status END AS effective_status
+            FROM agent_proposals WHERE {where}
+        ) AS inbox {condition} ORDER BY created_at DESC, proposal_id DESC LIMIT ? OFFSET ?""",
+        [*params, max(1, min(limit, 100)), max(0,offset)],
+    )
+    return [_format_proposal_row({**r, "status": r["effective_status"]}) for r in rows]
 
 
 def resolve_proposal(
@@ -106,7 +104,29 @@ def resolve_proposal(
     note: str = "",
     role: str = "trader",
 ) -> dict[str, Any]:
-    row = db.fetchone_dict("SELECT * FROM agent_proposals WHERE proposal_id = ?", [proposal_id])
+    user_id = user_id.strip()
+    if not user_id or user_id == "user-demo-trader":
+        raise HTTPException(403, "请先登录个人账户")
+    # Serialize approval and the corresponding personal write in the same transaction.
+    with get_user_quota_lock(user_id), db.oltp_transaction() as tx:
+        return _resolve_locked(tx, proposal_id=proposal_id, user_id=user_id, decision=decision,
+                               payload_override=payload_override, note=note, role=role)
+
+
+def _resolve_locked(
+    db: DuckDBClient,
+    *,
+    proposal_id: str,
+    user_id: str,
+    decision: str,
+    payload_override: dict[str, Any] | None = None,
+    note: str = "",
+    role: str = "trader",
+) -> dict[str, Any]:
+    lock = " FOR UPDATE" if hasattr(db, "oltp") else ""
+    if lock:
+        db.fetchone_dict("SELECT user_id FROM users WHERE user_id=? FOR UPDATE", [user_id])
+    row = db.fetchone_dict("SELECT * FROM agent_proposals WHERE proposal_id = ?" + lock, [proposal_id])
     if not row:
         raise HTTPException(status_code=404, detail="未找到该行动提案")
 
@@ -120,11 +140,33 @@ def resolve_proposal(
     elif owner != user_id.strip():
         raise HTTPException(status_code=403, detail="无权审批他人的行动提案")
 
-    if str(row.get("status")) != "PENDING":
-        raise HTTPException(status_code=400, detail=f"该提案当前状态为 {row.get('status')}，不可重复处理")
-
     now = datetime.now(UTC).replace(tzinfo=None)
     dec = decision.strip().upper()
+    if dec not in ("ACCEPT", "REJECT", "MODIFY_ACCEPT", "UNDO"):
+        raise HTTPException(422, "请选择确认、修改后确认、忽略或撤销")
+    if payload_override and dec != "MODIFY_ACCEPT":
+        raise HTTPException(422, "只有修改后确认可以调整数值")
+    if row["market"] != "CN_A" or row["asset_class"] != "EQUITY":
+        raise HTTPException(409, "请在对应市场核对该建议")
+    payload = _decode_json(row.get("payload_json"), {})
+    risk = _decode_json(row.get("risk_check_json"), {})
+    if dec == "UNDO":
+        if row["status"] not in ("ACCEPTED", "MODIFIED_ACCEPTED") or ptype == "STRATEGY_EVOLUTION":
+            raise HTTPException(409, "当前建议不可撤销")
+        proposal_targets.reverse(db, user_id, row, payload, risk.get("receipt") or {}, now)
+        risk["undone_at"] = now.replace(tzinfo=UTC).isoformat()
+        db.execute(
+            "UPDATE agent_proposals SET status='REVERSED',risk_check_json=? WHERE proposal_id=?",
+            [json.dumps(risk, ensure_ascii=False), proposal_id],
+        )
+        write_audit_log(db, category="user_action", action="agent_proposal_undo", actor_user_id=user_id,
+                        resource_type="agent_proposal", resource_id=proposal_id,
+                        detail={"proposal_type": ptype, "target_ref_id": row["target_ref_id"]})
+        return _format_proposal_row({**row, "status": "REVERSED", "risk_check_json": risk})
+    if row["status"] != "PENDING":
+        raise HTTPException(409, "这条建议已经处理，请刷新查看记录")
+    if row.get("expires_at") is not None and row["expires_at"] <= now:
+        raise HTTPException(409, "建议已过期，请重新核对并生成")
 
     if dec == "REJECT":
         db.execute(
@@ -143,131 +185,25 @@ def resolve_proposal(
         updated = db.fetchone_dict("SELECT * FROM agent_proposals WHERE proposal_id = ?", [proposal_id])
         return _format_proposal_row(updated or row)
 
-    # ACCEPT or MODIFY_ACCEPT: merge optional user overrides & execute atomic writeback
-    payload = _decode_json(row.get("payload_json"), {})
-    if dec == "MODIFY_ACCEPT" and isinstance(payload_override, dict):
-        payload = {**payload, **payload_override}
-
-    target_ref = ""
-    sym = normalize_symbol(str(payload.get("symbol") or row.get("symbol") or ""))
-    name = str(payload.get("name") or row.get("name") or sym)
-
-    if ptype == "BATTLE_PLAN_UPSERT":
-        if not sym:
-            raise HTTPException(status_code=400, detail="提案缺少有效股票代码")
-        # Enforce Layer-1 risk cap even on MODIFY_ACCEPT
-        risk_chk = _decode_json(row.get("risk_check_json"), {})
-        cap_pct = int(risk_chk.get("position_cap_pct") or 25)
-        planned_pct = max(5, min(int(safe_float(payload.get("planned_pct"), 15)), cap_pct))
-        strike_low = safe_float(payload.get("strike_low"), 0.0)
-        strike_high = safe_float(payload.get("strike_high"), strike_low)
-        stop_price = safe_float(payload.get("stop_price"), 0.0)
-        target_price = safe_float(payload.get("target_price"), round(max(strike_high, 1.0) * 1.15, 2))
-
-        existing_rp = db.fetchone_dict(
-            "SELECT pool_id FROM user_research_pool WHERE user_id = ? AND UPPER(symbol) = ?",
-            [user_id, sym],
-        )
-        pool_id = str(existing_rp["pool_id"]) if existing_rp else f"rp_{uuid.uuid4().hex[:12]}"
-        ai_summary = {
-            "why_watch": str(row.get("rationale") or ""),
-            "proposal_id": proposal_id,
-            "note": note,
-        }
-        db.execute(
-            """
-            INSERT OR REPLACE INTO user_research_pool (
-                pool_id, user_id, symbol, name, source_tag, ai_grade, pattern_label,
-                ai_summary_json, strike_low, strike_high, stop_price, target_price,
-                rr_ratio, added_at, analyzed_at
-            ) VALUES (?, ?, ?, ?, '交易参谋提案', 'S', '参谋提案采纳', ?, ?, ?, ?, ?, 2.0, ?, ?)
-            """,
-            [pool_id, user_id, sym, name, json.dumps(ai_summary, ensure_ascii=False), strike_low, strike_high, stop_price, target_price, now, now],
-        )
-        db.execute(
-            """
-            INSERT OR REPLACE INTO user_battle_plan_meta (
-                user_id, symbol, plan_status, planned_pct, source_strategy,
-                added_trade_date, alerts_mounted, origin_type, agent_run_id, updated_at
-            ) VALUES (?, ?, 'READY', ?, '交易参谋提案', ?, FALSE, 'AGENT_PROPOSAL', ?, ?)
-            """,
-            [user_id, sym, planned_pct, date.today(), str(row.get("run_id") or ""), now],
-        )
-        target_ref = pool_id
-
-    elif ptype == "MONITOR_RULE_CREATE":
-        if not sym:
-            raise HTTPException(status_code=400, detail="提案缺少有效股票代码")
-        rule_type = str(payload.get("rule_type") or "STOP_LOSS").upper()
-        if rule_type not in ("PRICE_BELOW", "PRICE_ABOVE", "STOP_LOSS", "PCT_SURGE", "VOL_SPIKE"):
-            rule_type = "STOP_LOSS"
-        threshold = max(0.01, safe_float(payload.get("threshold"), 1.0))
-        # Deduplicate identical active rule
-        dup = db.fetchone_dict(
-            """
-            SELECT rule_id FROM monitor_rules
-            WHERE user_id = ? AND UPPER(symbol) = ? AND rule_type = ? AND ABS(threshold - ?) < 0.01 AND enabled = TRUE
-            """,
-            [user_id, sym, rule_type, threshold],
-        )
-        if dup:
-            target_ref = str(dup["rule_id"])
-        else:
-            created = create_user_monitor_rule(
-                db=db,
-                user_id=user_id,
-                symbol=sym,
-                name=name,
-                rule_type=rule_type,
-                threshold=threshold,
-                note=str(payload.get("note") or row.get("rationale") or "参谋提案盯盘规则")[:180],
-                role=role,
+    if risk.get("passed") is not True:
+        raise HTTPException(409, "缺少有效的风控记录，无法采纳")
+    if ptype != "STRATEGY_EVOLUTION":
+        if dec == "MODIFY_ACCEPT" and not payload_override:
+            raise HTTPException(422, "请明确本次修改项")
+        try:
+            reviewed = proposal_policy.review(
+                db, user_id, ptype, row["symbol"], payload, risk, payload_override or {},
             )
-            target_ref = str(created.get("rule_id") or "")
-
-    elif ptype == "RISK_BOOK_PLAN":
-        if not sym:
-            raise HTTPException(status_code=400, detail="提案缺少有效股票代码")
-        risk_chk = _decode_json(row.get("risk_check_json"), {})
-        cap_pct = int(risk_chk.get("position_cap_pct") or 25)
-        clamped_pct = max(5.0, min(safe_float(payload.get("planned_pct"), 15.0), float(cap_pct)))
-        rb = db.fetchone_dict("SELECT slots_json FROM user_risk_book WHERE user_id = ?", [user_id])
-        slots = _decode_json(rb["slots_json"], []) if rb else []
-        while len(slots) < 5:
-            slots.append({"slot_idx": len(slots), "symbol": "", "status": "EMPTY"})
-        # Anti-clobber: strictly find an EMPTY unlocked slot
-        empty_idx = next((i for i, s in enumerate(slots) if not s.get("symbol") and not s.get("locked_at")), None)
-        if empty_idx is None:
-            raise HTTPException(status_code=409, detail="当前 5 个仓位槽位均已占用或锁定，请先释放空槽后再写入")
-        slots[empty_idx] = {
-            "slot_idx": empty_idx,
-            "symbol": sym,
-            "name": name,
-            "theme": str(payload.get("theme") or "参谋提案"),
-            "trig": safe_float(payload.get("strike_low"), 0.0),
-            "stop": safe_float(payload.get("stop_price"), 0.0),
-            "target": safe_float(payload.get("target_price"), 0.0),
-            "planned_pct": clamped_pct,
-            "note": str(row.get("rationale") or "")[:140],
-            "status": "WAITING",
-            "locked_at": None,
-        }
-        if rb is None:
-            db.execute(
-                """
-                INSERT INTO user_risk_book (user_id, sop_regime, sop_theme, sop_picks_json, slots_json, trade_logs_json, updated_at)
-                VALUES (?, '', '', '[]', ?, '[]', ?)
-                """,
-                [user_id, json.dumps(slots, ensure_ascii=False), now],
-            )
-        else:
-            db.execute(
-                "UPDATE user_risk_book SET slots_json = ?, updated_at = ? WHERE user_id = ?",
-                [json.dumps(slots, ensure_ascii=False), now, user_id],
-            )
-        target_ref = f"slot_{empty_idx}"
-
-    elif ptype == "STRATEGY_EVOLUTION":
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        target_ref, receipt = proposal_targets.apply(db, user_id, role, row, reviewed, risk, now)
+        risk.update(receipt=receipt, confirmed_by=user_id, note=note)
+        if dec == "MODIFY_ACCEPT":
+            risk["original"] = payload
+        payload = reviewed
+    else:
+        if dec != "ACCEPT" or owner:
+            raise HTTPException(409, "策略建议需按原始内容单独审批")
         # Strictly create a SHADOW/PROPOSED evolution proposal — never mutate ACTIVE version directly
         ev_id = f"sevp_{uuid.uuid4().hex[:12]}"
         strat_id = str(payload.get("strategy_id") or "first_board_pullback").strip()[:32]
@@ -335,10 +271,10 @@ def resolve_proposal(
     db.execute(
         """
         UPDATE agent_proposals
-        SET status = ?, payload_json = ?, target_ref_id = ?, resolved_at = ?
+        SET status = ?, payload_json = ?, risk_check_json = ?, target_ref_id = ?, resolved_at = ?
         WHERE proposal_id = ?
         """,
-        [final_status, json.dumps(payload, ensure_ascii=False), target_ref, now, proposal_id],
+        [final_status, json.dumps(payload, ensure_ascii=False), json.dumps(risk, ensure_ascii=False), target_ref, now, proposal_id],
     )
     write_audit_log(
         db,

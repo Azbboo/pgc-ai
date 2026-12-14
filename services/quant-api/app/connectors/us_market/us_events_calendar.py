@@ -17,6 +17,7 @@ import certifi
 import httpx
 
 from app.config import Settings, get_settings
+from app.connectors.us_market.financial_records import numeric, today_et
 from app.connectors.us_market.massive_reference import (
     fetch_us_corporate_actions,
     fetch_us_financials,
@@ -24,11 +25,21 @@ from app.connectors.us_market.massive_reference import (
     fetch_us_news,
 )
 from app.infra.redis_client import RedisRuntime, get_redis_runtime
-from app.utils.math_safe import safe_float
 
 logger = logging.getLogger("pgc_ai.us_events_calendar")
 _CAL_TTL = 12 * 3600.0
-_MACRO_KEYWORDS = ("CPI", "FOMC", "FED", "NON FARM", "NONFARM", "PAYROLL", "PCE", "GDP", "UNEMPLOYMENT", "INTEREST RATE")
+_MACRO_KEYWORDS = (
+    "CPI",
+    "FOMC",
+    "FED",
+    "NON FARM",
+    "NONFARM",
+    "PAYROLL",
+    "PCE",
+    "GDP",
+    "UNEMPLOYMENT",
+    "INTEREST RATE",
+)
 
 
 def _redact(text: str, *secrets: str | None) -> str:
@@ -42,26 +53,33 @@ def _redact(text: str, *secrets: str | None) -> str:
 def _days_until(iso_date: str) -> int | None:
     try:
         dt = date.fromisoformat(str(iso_date)[:10])
-        return (dt - date.today()).days
+        return (dt - today_et()).days
     except ValueError:
         return None
 
 
 def _parse_earnings_rows(sym: str, rows: list[dict[str, Any]], source: str) -> dict[str, Any]:
-    today_iso = date.today().isoformat()
+    today_iso = today_et().isoformat()
     upcoming: list[dict[str, Any]] = []
     for r in rows:
         ev_date = str(r.get("date") or "")[:10]
-        if not ev_date or ev_date < today_iso:
+        if (
+            not ev_date
+            or ev_date < today_iso
+            or _days_until(ev_date) is None
+            or str(r.get("symbol") or sym).strip().upper() != sym
+        ):
             continue
         eps_est = r.get("epsEstimate") if r.get("epsEstimate") is not None else r.get("epsEstimated")
-        rev_est = r.get("revenueEstimate") if r.get("revenueEstimate") is not None else r.get("revenueEstimated")
+        rev_est = (
+            r.get("revenueEstimate") if r.get("revenueEstimate") is not None else r.get("revenueEstimated")
+        )
         upcoming.append(
             {
                 "date": ev_date,
                 "hour": str(r.get("hour") or r.get("time") or "").lower(),
-                "eps_estimate": round(safe_float(eps_est, 0.0), 3) if eps_est is not None else None,
-                "revenue_estimate": round(safe_float(rev_est, 0.0), 2) if rev_est is not None else None,
+                "eps_estimate": numeric(eps_est),
+                "revenue_estimate": numeric(rev_est),
                 "quarter": r.get("quarter"),
                 "year": r.get("year"),
             }
@@ -99,26 +117,34 @@ def fetch_us_earnings_calendar(
     }
     if not sym:
         return empty
-    cache_key = f"pgc:us:cal:earnings:{sym}:{date.today().isoformat()}"
+    finnhub_key = cfg.resolve_finnhub_api_key()
+    fmp_key = cfg.resolve_fmp_api_key()
+    if not finnhub_key and not fmp_key:
+        return empty
+    cache_key = f"pgc:us:cal:v2:earnings:{sym}:{today_et().isoformat()}"
     cached = redis_rt.get_json(cache_key)
     if isinstance(cached, dict) and cached.get("symbol") == sym:
         return cached
 
-    finnhub_key = cfg.resolve_finnhub_api_key()
-    fmp_key = cfg.resolve_fmp_api_key()
-    today = date.today()
+    today = today_et()
     end_dt = today + timedelta(days=95)
 
     if finnhub_key:
         try:
-            with httpx.Client(timeout=10.0, verify=certifi.where(), headers={"X-Finnhub-Token": finnhub_key}) as client:
+            with httpx.Client(
+                timeout=10.0, verify=certifi.where(), headers={"X-Finnhub-Token": finnhub_key}
+            ) as client:
                 resp = client.get(
                     "https://finnhub.io/api/v1/calendar/earnings",
                     params={"symbol": sym, "from": today.isoformat(), "to": end_dt.isoformat()},
                 )
             if resp.status_code == 200:
                 data = resp.json()
-                rows = [r for r in (data.get("earningsCalendar") or []) if isinstance(r, dict)] if isinstance(data, dict) else []
+                rows = (
+                    [r for r in (data.get("earningsCalendar") or []) if isinstance(r, dict)]
+                    if isinstance(data, dict)
+                    else []
+                )
                 parsed = _parse_earnings_rows(sym, rows, "finnhub")
                 redis_rt.set_json(cache_key, parsed, ttl_seconds=_CAL_TTL)
                 return parsed
@@ -130,11 +156,20 @@ def fetch_us_earnings_calendar(
             with httpx.Client(timeout=10.0, verify=certifi.where()) as client:
                 resp = client.get(
                     "https://financialmodelingprep.com/stable/earnings-calendar",
-                    params={"symbol": sym, "from": today.isoformat(), "to": end_dt.isoformat(), "apikey": fmp_key},
+                    params={
+                        "symbol": sym,
+                        "from": today.isoformat(),
+                        "to": end_dt.isoformat(),
+                        "apikey": fmp_key,
+                    },
                 )
             if resp.status_code == 200:
                 data = resp.json()
-                rows = [r for r in data if isinstance(r, dict) and str(r.get("symbol") or "").upper() == sym] if isinstance(data, list) else []
+                rows = (
+                    [r for r in data if isinstance(r, dict) and str(r.get("symbol") or "").upper() == sym]
+                    if isinstance(data, list)
+                    else []
+                )
                 parsed = _parse_earnings_rows(sym, rows, "fmp")
                 redis_rt.set_json(cache_key, parsed, ttl_seconds=_CAL_TTL)
                 return parsed
@@ -152,7 +187,7 @@ def fetch_us_macro_calendar(
     """Fetch upcoming US high-impact macro events (CPI / FOMC / NFP / PCE / GDP), 12h Redis cached."""
     cfg = settings or get_settings()
     redis_rt = rt or get_redis_runtime(cfg)
-    today = date.today()
+    today = today_et()
     cache_key = f"pgc:us:cal:macro:{today.isoformat()}"
     cached = redis_rt.get_json(cache_key)
     if isinstance(cached, dict) and "events" in cached:
@@ -195,7 +230,9 @@ def fetch_us_macro_calendar(
             logger.debug("FMP macro calendar failed: %s", _redact(str(exc), fmp_key))
     elif finnhub_key:
         try:
-            with httpx.Client(timeout=10.0, verify=certifi.where(), headers={"X-Finnhub-Token": finnhub_key}) as client:
+            with httpx.Client(
+                timeout=10.0, verify=certifi.where(), headers={"X-Finnhub-Token": finnhub_key}
+            ) as client:
                 resp = client.get(
                     "https://finnhub.io/api/v1/calendar/economic",
                     params={"from": today.isoformat(), "to": end_dt.isoformat()},

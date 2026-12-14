@@ -252,6 +252,7 @@ export function MainlineHeightPanel({
                               </span>
                               <button
                                 type="button"
+                                data-preview-symbol={rl.symbol} data-stock-name={rl.name}
                                 onClick={() => onSelectStock(rl.symbol, allMainlineRoleQueue)}
                                 className="truncate font-bold text-ink1 hover:text-optic"
                               >
@@ -379,6 +380,7 @@ export function MainlineHeightPanel({
                         </span>
                         <button
                           type="button"
+                          data-preview-symbol={dr.symbol} data-stock-name={dr.name}
                           onClick={() => onSelectStock(dr.symbol, spaceDragonQueue)}
                           className="truncate font-bold text-ink1 hover:text-optic"
                         >
@@ -452,6 +454,7 @@ export function MainlineHeightPanel({
                       </span>
                       <button
                         type="button"
+                        data-preview-symbol={yf.symbol} data-stock-name={yf.name}
                         onClick={() => onSelectStock(yf.symbol, yesterdayQueue)}
                         className="truncate font-semibold text-ink1 hover:text-optic"
                       >

@@ -1,206 +1,184 @@
 "use client";
 
 import { useState } from "react";
-import { Check, SlidersHorizontal, X } from "lucide-react";
-import type { AgentProposalItem } from "@/types/tradingAgent";
-import { formatProposalTypeLabel, shortCode } from "./warRoomFormat";
+import Link from "next/link";
+import { ArrowUpRight, BellRing, Check, ClipboardList, LayoutGrid, PencilLine, Undo2 } from "lucide-react";
+import type { AdvisorDecision, AgentProposalItem, ResolveSuggestion } from "@/types/tradingAgent";
+import { useTerminalStore } from "@/stores/useTerminalStore";
+import { amount, checkEdits, fields, prose, row, stamp, stateNames, stateOf } from "./proposalDisplay";
+import { shortCode } from "./warRoomFormat";
 
-interface WarRoomProposalCardProps {
-  proposal: AgentProposalItem;
-  onResolve: (
-    proposalId: string,
-    decision: "ACCEPT" | "MODIFY_ACCEPT" | "REJECT",
-    payloadOverride?: Record<string, unknown>
-  ) => void;
+const kinds = {
+  BATTLE_PLAN_UPSERT: {
+    Icon: ClipboardList, name:"独立预案", confirm:"确认保存预案",
+    effect:"单独存入「交易 · 计划」，保留已有预案。不会记为成交。",
+    reverse:"撤销会归档这份预案，仍可在交易计划中找回。",
+  },
+  RISK_BOOK_PLAN: {
+    Icon: LayoutGrid, name:"五格计划", confirm:"确认占用一格",
+    effect:"占用第一个空格，以观察下沿作为触发价。不会覆盖原有格位或记为成交。",
+    reverse:"撤销会释放本次占用的格位，并保留原有观察记录。",
+  },
+  MONITOR_RULE_CREATE: {
+    Icon: BellRing, name:"盯盘提醒", confirm:"确认启用提醒",
+    effect:"加入「看盘 · 规则」。只在有效行情满足条件时提醒，相同提醒会沿用。",
+    reverse:"撤销会停用这条提醒，可在看盘规则中重新开启。",
+  },
+  STRATEGY_EVOLUTION: {
+    Icon: ClipboardList, name:"策略验证", confirm:"确认送交验证",
+    effect:"将建议提交到待验证列表，当前使用的策略保持不变。", reverse:"",
+  },
+};
+const primary = "inline-flex min-h-9 items-center justify-center gap-1 rounded-xl bg-optic px-3 text-xs font-semibold hover:opacity-90 disabled:opacity-45";
+
+function StrategyTerms({item}: {item:AgentProposalItem}) {
+  const diffs = item.payload.diff_items;
+  return <div className="space-y-1">
+    <p>{prose(item.title)}</p>
+    <p className="text-ink2">{prose(item.rationale)}</p>
+    {Array.isArray(diffs) && diffs.map((diff,i) => {
+      const {field,old,new:updated} = row(diff);
+      const readable = (v:unknown) => typeof v === "number" ? amount(v, "") : prose(v);
+      return readable(field) && <div key={i} className="flex flex-wrap justify-between gap-1 rounded-lg bg-panel px-2 py-1">
+        <span>{readable(field)}</span><span className="font-mono-num">{readable(old)} → {readable(updated)}</span>
+      </div>;
+    })}
+  </div>;
 }
 
-function numStr(val: unknown): string {
-  const n = Number(val);
-  return Number.isFinite(n) && n > 0 ? String(n) : "";
+function Destination({item}: {item:AgentProposalItem}) {
+  const open = useTerminalStore(s => s.openFullWatch);
+  const ref = item.target_ref_id;
+  if (!ref) return null;
+  if (item.proposal_type === "MONITOR_RULE_CREATE")
+    return <button type="button" className="desk-button !text-optic" onClick={() => open(item.symbol, {rightTab:"rules"})}>
+      看盘规则 <ArrowUpRight size={14}/>
+    </button>;
+  if (item.proposal_type === "STRATEGY_EVOLUTION") return null;
+  return <Link href={"/trade?tab=plans&focusPlan=" + encodeURIComponent(ref.replace(/^slot_/, "slot:"))}
+    className="desk-button !text-optic">查看计划 <ArrowUpRight size={14}/></Link>;
 }
 
-export function WarRoomProposalCard({ proposal, onResolve }: WarRoomProposalCardProps) {
-  const payload = proposal.payload ?? {};
-  const ptype = String(proposal.proposal_type || "").toUpperCase();
-  const isPlanLike = ptype === "BATTLE_PLAN_UPSERT" || ptype === "RISK_BOOK_PLAN";
-  const isMonitor = ptype === "MONITOR_RULE_CREATE";
-  const isEvo = ptype === "STRATEGY_EVOLUTION";
-  const canEdit = isPlanLike || isMonitor;
+export function WarRoomProposalCard({proposal:item, onResolve}: {
+  proposal: AgentProposalItem; onResolve: ResolveSuggestion;
+}) {
+  const [editing, edit] = useState(false);
+  const [undoing, undo] = useState(false);
+  const [draft, change] = useState<Record<string,string>>({});
+  const [failure, report] = useState("");
+  const [busy, submitting] = useState(false);
+  const type = item.proposal_type;
+  const strategy = type === "STRATEGY_EVOLUTION";
+  const rule = type === "MONITOR_RULE_CREATE";
+  const data = item.payload;
+  const risk = item.risk_check;
+  const receipt = row(risk.receipt);
+  const original = row(risk.original);
+  const props = fields(item);
+  const status = stateOf(item, Date.now());
+  const pending = status === "PENDING";
+  const recorded = ["ACCEPTED", "MODIFIED_ACCEPTED"].includes(status);
+  const info = Object.prototype.hasOwnProperty.call(kinds,type) ? kinds[type as keyof typeof kinds] : null;
+  if (!info) return <p role="status">建议类型不明，请刷新后重试。</p>;
+  const { Icon } = info;
+  const canKeep = strategy || (!!data.as_of && !!item.symbol && risk.passed === true &&
+    props.every(f => f.unit && Number.isFinite(data[f.key]) && Number(data[f.key]) > 0));
+  const canUndo = recorded && !!info.reverse && !receipt.reused && Object.keys(receipt).length > 0;
+  const {patch, error} = checkEdits(item, editing ? draft : {});
+  const changed = patch && Object.keys(patch).length > 0;
 
-  const [editing, setEditing] = useState(false);
-  const [plannedPct, setPlannedPct] = useState(() => numStr(payload.planned_pct) || "15");
-  const [strikeLow, setStrikeLow] = useState(() => numStr(payload.strike_low));
-  const [strikeHigh, setStrikeHigh] = useState(() => numStr(payload.strike_high));
-  const [stopPrice, setStopPrice] = useState(() => numStr(payload.stop_price));
-  const [threshold, setThreshold] = useState(() => numStr(payload.threshold));
-  const [ruleNote, setRuleNote] = useState(() => String(payload.note ?? ""));
-
-  const handleModifyAccept = () => {
-    const override: Record<string, unknown> = {};
-    if (isPlanLike) {
-      const pct = Number(plannedPct);
-      if (Number.isFinite(pct) && pct > 0) override.planned_pct = Math.round(pct);
-      const sl = Number(strikeLow);
-      if (Number.isFinite(sl) && sl > 0) override.strike_low = sl;
-      const sh = Number(strikeHigh);
-      if (Number.isFinite(sh) && sh > 0) override.strike_high = sh;
-      const sp = Number(stopPrice);
-      if (Number.isFinite(sp) && sp > 0) override.stop_price = sp;
-    } else if (isMonitor) {
-      const th = Number(threshold);
-      if (Number.isFinite(th) && th > 0) override.threshold = th;
-      if (ruleNote.trim()) override.note = ruleNote.trim().slice(0, 120);
+  async function submit(decision: AdvisorDecision) {
+    if (busy) return;
+    submitting(true);
+    report("");
+    try {
+      await onResolve(item.proposal_id, decision, decision === "MODIFY_ACCEPT" ? patch : undefined);
+      edit(false);
+      undo(false);
+      change({});
+    } catch(e) {
+      report(e instanceof Error ? e.message : "未能保存，请稍后重试");
+    } finally {
+      submitting(false);
     }
-    onResolve(proposal.proposal_id, "MODIFY_ACCEPT", override);
-  };
+  }
 
-  return (
-    <div className="space-y-2 rounded-xl border border-gold/45 bg-panel p-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
-            {formatProposalTypeLabel(ptype)}
-          </span>
-          <span className="truncate text-xs font-bold text-ink1">{proposal.title}</span>
-        </div>
-        {proposal.symbol && (
-          <span className="font-mono-num shrink-0 rounded bg-gold/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-gold">
-            {shortCode(proposal.symbol)}
-          </span>
-        )}
+  return <article aria-label={info.name + " · " + (item.name || shortCode(item.symbol))}
+    className="min-w-0 space-y-3 rounded-2xl bg-subtle/75 p-3 text-xs leading-5 text-ink1 sm:p-4">
+    <header className="flex flex-wrap items-center gap-2">
+      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-optic/10 text-optic"><Icon size={17}/></span>
+      <div className="min-w-0">
+        <strong className="mr-1.5 text-[13px]">{item.name || info.name}</strong>
+        {item.symbol && <span className="font-mono-num text-ink2">{shortCode(item.symbol)}</span>}
+        <p className="text-[11px] text-ink2">{info.name}{typeof receipt.index === "number" && " · 第 " + (receipt.index + 1) + " 格"}</p>
       </div>
-
-      <p className="text-[11.5px] leading-relaxed text-ink2">{proposal.rationale}</p>
-
-      {isEvo && (
-        <div className="rounded-lg border border-optic/30 bg-optic/5 px-2.5 py-1.5 text-[10.5px] text-ink2">
-          审批通过后仅写入影子进化提案，不会直接改动线上生效策略。
-        </div>
-      )}
-
-      {editing && canEdit && (
-        <div className="space-y-2 rounded-lg border border-hairline bg-subtle/60 p-2.5 text-[11px]">
-          {isPlanLike && (
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1">
-                <span className="text-[10px] text-ink2">计划仓位 (%)</span>
-                <input
-                  type="number"
-                  min={5}
-                  max={40}
-                  step={5}
-                  value={plannedPct}
-                  onChange={(e) => setPlannedPct(e.target.value)}
-                  className="font-mono-num w-full rounded border border-hairline bg-panel px-2 py-1 text-xs text-ink1"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[10px] text-ink2">止损防守价</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={stopPrice}
-                  onChange={(e) => setStopPrice(e.target.value)}
-                  className="font-mono-num w-full rounded border border-hairline bg-panel px-2 py-1 text-xs text-ink1"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[10px] text-ink2">低吸下沿</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={strikeLow}
-                  onChange={(e) => setStrikeLow(e.target.value)}
-                  className="font-mono-num w-full rounded border border-hairline bg-panel px-2 py-1 text-xs text-ink1"
-                />
-              </label>
-              {ptype === "BATTLE_PLAN_UPSERT" && (
-                <label className="space-y-1">
-                  <span className="text-[10px] text-ink2">低吸上沿</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={strikeHigh}
-                    onChange={(e) => setStrikeHigh(e.target.value)}
-                    className="font-mono-num w-full rounded border border-hairline bg-panel px-2 py-1 text-xs text-ink1"
-                  />
-                </label>
-              )}
-            </div>
-          )}
-
-          {isMonitor && (
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1">
-                <span className="text-[10px] text-ink2">预警阈值</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={threshold}
-                  onChange={(e) => setThreshold(e.target.value)}
-                  className="font-mono-num w-full rounded border border-hairline bg-panel px-2 py-1 text-xs text-ink1"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[10px] text-ink2">提醒备注</span>
-                <input
-                  type="text"
-                  value={ruleNote}
-                  onChange={(e) => setRuleNote(e.target.value)}
-                  placeholder="可填写触发纪律说明"
-                  className="w-full rounded border border-hairline bg-panel px-2 py-1 text-xs text-ink1"
-                />
-              </label>
-            </div>
-          )}
-
-          <div className="flex items-center justify-end gap-1.5 pt-1">
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              className="rounded border border-hairline bg-panel px-2.5 py-1 text-[11px] text-ink2 hover:text-ink1"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              onClick={handleModifyAccept}
-              className="rounded bg-gold px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:opacity-90"
-            >
-              修改并采纳
-            </button>
-          </div>
-        </div>
-      )}
-
-      <div className="flex items-center gap-2 pt-1">
-        <button
-          type="button"
-          onClick={() => onResolve(proposal.proposal_id, "ACCEPT")}
-          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-optic px-3 py-1.5 text-xs font-bold text-slate-950 hover:opacity-90"
-        >
-          <Check className="h-3.5 w-3.5" />
-          一键采纳写回
-        </button>
-        {canEdit && (
-          <button
-            type="button"
-            onClick={() => setEditing((v) => !v)}
-            className="inline-flex items-center justify-center gap-1 rounded-lg border border-gold/45 bg-gold/10 px-2.5 py-1.5 text-xs font-semibold text-gold hover:bg-gold hover:text-slate-950"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            调参采纳
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => onResolve(proposal.proposal_id, "REJECT")}
-          className="inline-flex items-center justify-center gap-1 rounded-lg border border-hairline bg-subtle px-3 py-1.5 text-xs text-ink2 hover:text-ink1"
-        >
-          <X className="h-3.5 w-3.5" />
-          忽略
-        </button>
+      <span className={"ml-auto font-semibold " + (pending ? "text-gold" : recorded ? "text-optic" : "text-ink2")}>
+        {stateNames[status] ?? "待核对"}
+      </span>
+    </header>
+    {strategy ? <StrategyTerms item={item}/> : <>
+      <p className="font-mono-num text-[11px] leading-4 text-ink2">
+        {prose(data.basis) || prose(data.as_of) || "行情日期缺失"} · 参考 {amount(data.ref_price)}
+      </p>
+      <div className={rule ? "" : "grid min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-3"}>
+        {props.map(({key,name,unit}) => <label key={key} className={"flex min-w-0 rounded-xl bg-panel/80 px-3 py-2 " +
+          (rule ? "flex-wrap items-center justify-between gap-2" : "flex-col")}>
+          <span className="text-ink2">{name}</span>
+          {pending && editing
+            ? <span className="flex min-w-0 items-center gap-1">
+              <input className="font-mono-num w-0 min-w-[70px] flex-1 rounded-md bg-subtle px-1.5 py-1.5 text-[14px] outline-optic"
+                inputMode="decimal" maxLength={9} aria-label={name} value={draft[key] ?? String(data[key])}
+                disabled={busy} onChange={e => {change({...draft, [key]:e.target.value}); report("");}}/>{unit}
+            </span>
+            : <strong className={"font-mono-num break-words " + (rule ? "text-lg text-optic" : "text-sm")}>{amount(data[key],unit)}</strong>}
+          {original[key] != null && original[key] !== data[key] &&
+            <span className="font-mono-num text-[11px] text-ink2">原为 {amount(original[key],unit)}</span>}
+        </label>)}
+        {!rule && <div className="flex flex-col px-2 py-2 text-ink2">单只上限
+          <span className="font-mono-num text-sm">{amount(risk.single_pos_cap_pct, "%")}</span></div>}
       </div>
-    </div>
-  );
+      {typeof risk.requested_pct === "number" && <p className="text-gold">原要求 {amount(risk.requested_pct,"%")} 超出单只上限，起草时已调低。</p>}
+      {!!prose(data.note) && <p>{prose(data.note)}</p>}
+      <details className="text-ink2">
+        <summary className="cursor-pointer hover:text-optic">计算依据与时间</summary>
+        <div className="mt-2 space-y-1">
+          <p>{prose(data.method) || prose(item.rationale)}</p>
+          {!!prose(original.method) && original.method !== data.method && <p>原建议　{prose(original.method)}</p>}
+          {data.ma5 != null && <p className="font-mono-num">五日线 {amount(data.ma5)} · 十日线 {amount(data.ma10)}</p>}
+          {!rule && <p>总仓上限 {amount(risk.position_cap_pct,"%")} · {prose(risk.emotion_stage)}</p>}
+          <p className="font-mono-num">起草于 {stamp(item.created_at)}{item.resolved_at ? " · 处理于 " + stamp(item.resolved_at) : ""}
+            {risk.undone_at ? " · 撤销于 " + stamp(risk.undone_at) : ""}</p>
+        </div>
+      </details>
+    </>}
+    {pending && <>
+      <p className={canKeep ? "text-ink2" : "text-gold"}>{canKeep ? info.effect : "缺少可核对的原始数据，请重新生成。"}</p>
+      {item.expires_at && <p className="font-mono-num text-[11px] text-ink2">有效至 {stamp(item.expires_at)}（北京时间）</p>}
+      {editing && error && <p role="alert" className="text-gold">{error}</p>}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {canKeep && <button type="button" className={primary} disabled={busy || !!error || (editing && !changed)}
+          onClick={() => void submit(editing ? "MODIFY_ACCEPT" : "ACCEPT")}>
+          <Check size={15}/>{busy ? "处理中…" : editing ? "确认修改并" + info.confirm.slice(2) : info.confirm}
+        </button>}
+        {!strategy && canKeep && <button type="button" className="desk-button" disabled={busy}
+          onClick={() => {edit(!editing); change({}); report("");}}>
+          <PencilLine size={14}/>{editing ? "取消修改" : "调整数值"}
+        </button>}
+        {!editing && <button type="button" disabled={busy} className="desk-button ml-auto"
+          onClick={() => void submit("REJECT")}>忽略建议</button>}
+      </div>
+    </>}
+    {status === "EXPIRED" && <p className="text-ink2">已过有效期，未执行。请用最新行情重新生成。</p>}
+    {status === "REVERSED" && <p className="text-ink2">{rule ? "这条提醒已停用。" : type === "BATTLE_PLAN_UPSERT" ? "预案已归档。" : "本次占用的格位已释放。"}</p>}
+    {recorded && <div className="flex flex-wrap items-center gap-2">
+      {receipt.reused === true && <p className="w-full text-ink2">沿用了已有的提醒，本次没有新增。</p>}
+      {undoing && canUndo && <p className="w-full text-gold">{info.reverse} 后续修改过的内容会保留。</p>}
+      {!undoing && <Destination item={item}/>}
+      {canUndo && (undoing ? <>
+        <button type="button" className={primary} disabled={busy} onClick={() => void submit("UNDO")}>确认撤销</button>
+        <button type="button" className="desk-button" disabled={busy} onClick={() => {undo(false); report("");}}>取消</button>
+      </> : <button type="button" className="desk-button ml-auto" onClick={() => undo(true)}><Undo2 size={14}/>撤销本次操作</button>)}
+    </div>}
+    {failure && <p role="alert" className="rounded-lg bg-gold/10 px-3 py-2 text-gold">{failure}</p>}
+  </article>;
 }

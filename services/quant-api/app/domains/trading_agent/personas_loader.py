@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import PROJECT_ROOT
+from app.domains.market.pulse_fields import observed
 from app.utils.math_safe import safe_float
 
 _PERSONAS_ARTIFACT_PATH = PROJECT_ROOT / "research" / "distill" / "artifacts" / "copilot_personas.json"
@@ -131,6 +132,10 @@ def get_persona_map() -> dict[str, dict[str, Any]]:
 def normalize_emotion_stage(raw_stage: str, *, zt_cnt: int = 0, dt_cnt: int = 0, break_rate: float = 0.0) -> str:
     """Normalize heterogeneous emotion labels into the canonical 5 Chinese stages."""
     txt = str(raw_stage or "").strip()
+    if txt in ("unknown", "待补", "待核验", "阶段待核"):
+        return "待核验"
+    if txt in ("分歧", "diverge"):
+        return "混沌"
     if any(k in txt for k in ("退潮", "EBB", "冰冷退潮")):
         return "退潮"
     if any(k in txt for k in ("混沌", "CHAOS", "震荡轮动", "电风扇")):
@@ -176,10 +181,10 @@ def evaluate_hard_risk_gate(
     index_regime: str = "震荡分化",
     capital_tier: str = "MID",
     max_single_pos_pct: float = 25.0,
-    stock_ret_10d: float = 0.0,
-    anomaly_risk: str = "SAFE",
-    anomaly_room_pct: float = 100.0,
-    crowd_score: int = 0,
+    stock_ret_10d: float | None = None,
+    anomaly_risk: str = "",
+    anomaly_room_pct: float | None = None,
+    crowd_score: float | None = None,
     crowd_label: str = "",
     lhb_profile: str = "",
     auction_open_pct: float | None = None,
@@ -195,11 +200,16 @@ def evaluate_hard_risk_gate(
     cap_tier = str(capital_tier or "MID").upper()
     is_large = cap_tier in ("LARGE", "大资金")
 
-    is_crowded = crowd_score >= 82 or "极度拥挤" in crowd_label or "高位一致" in crowd_label
-    is_anomaly_redline = stock_ret_10d >= 75.0 or anomaly_risk == "DANGER" or anomaly_room_pct <= 15.0
+    crowd_score = observed(crowd_score)
+    stock_ret_10d = observed(stock_ret_10d)
+    anomaly_room_pct = observed(anomaly_room_pct)
+    is_crowded = (crowd_score is not None and crowd_score >= 82) or "极度拥挤" in crowd_label or "高位一致" in crowd_label
+    is_anomaly_redline = ((stock_ret_10d is not None and stock_ret_10d >= 75.0)
+                          or anomaly_risk in ("DANGER", "CRITICAL")
+                          or (anomaly_room_pct is not None and anomaly_room_pct <= 15.0))
 
     # Priority order matches distilled ARB_01 -> ARB_02 -> ARB_03 -> ARB_05 -> ARB_04
-    if stage in ("退潮", "混沌") or index_regime == "单边熊市破位":
+    if stage in ("待核验", "退潮", "混沌") or index_regime == "单边熊市破位":
         rule = _find_rule("ARB_01_BEAR_OR_EBB_LOCKDOWN")
     elif stage == "高潮一致" or is_anomaly_redline or is_crowded:
         rule = _find_rule("ARB_02_CLIMAX_SELL_CONSENSUS")
@@ -210,33 +220,36 @@ def evaluate_hard_risk_gate(
     else:
         rule = _find_rule("ARB_04_MAIN_UP_SMALL_MID_CAPITAL")
 
-    pos_cap = int(rule.get("position_cap_pct", 30))
-    single_cap = min(float(max_single_pos_pct or 25.0), float(pos_cap))
+    pos_cap = 0 if stage == "待核验" else int(rule.get("position_cap_pct", 30))
+    single_cap = min(max(0.0, safe_float(max_single_pos_pct)), float(pos_cap))
 
     hard_vetoes: list[str] = []
-    if stage in ("退潮", "混沌") or index_regime == "单边熊市破位":
-        hard_vetoes.append("系统处于退潮/混沌或指数破位防守期：严禁水下反核与高位重仓接力（仓位硬顶 20%）")
+    if stage == "待核验":
+        hard_vetoes.append("当日市场记录不足，只核对已有证据，暂停给出新开仓结论")
+    if stage in ("退潮", "混沌"):
+        cause = "情绪退潮" if stage == "退潮" else "行情分化"
+        hard_vetoes.append(f"{cause}，防守规则排除急跌抢反弹和高位重仓接力")
+    if index_regime == "单边熊市破位":
+        hard_vetoes.append("指数破位，暂停新增仓位的研究建议")
     if stage == "高潮一致":
         hard_vetoes.append("全市场高潮一致：只卖不买或去弱留强，严禁追高后排补涨")
     if is_anomaly_redline:
-        hard_vetoes.append(
-            f"触及监管异动红线（10日涨幅 {safe_float(stock_ret_10d):.1f}% / 距异动余量 {safe_float(anomaly_room_pct):.1f}%）：一票否决高位接力"
-        )
+        reasons = []
+        if stock_ret_10d is not None:
+            reasons.append(f"10日涨幅 {stock_ret_10d:.1f}%")
+        if anomaly_room_pct is not None:
+            reasons.append(f"距异动余量 {anomaly_room_pct:.1f}%")
+        why = " / ".join(reasons) or "当日异动警示"
+        hard_vetoes.append(f"触及异动红线（{why}），暂停高位接力")
     if is_crowded:
-        hard_vetoes.append(f"全网人气极度拥挤（拥挤度 {int(crowd_score)} 分）：防范次日一致兑现与量化抢跑")
+        score = f"（拥挤度 {int(crowd_score)} 分）" if crowd_score is not None else ""
+        hard_vetoes.append(f"交易拥挤{score}，注意次日集中兑现风险")
     if "拉萨" in lhb_profile or "接盘" in lhb_profile or "派发" in lhb_profile:
         hard_vetoes.append(f"龙虎榜席位警示（{lhb_profile}）：散户/一日游接盘结构，严禁盲目接飞刀")
     if auction_open_pct is not None and auction_open_pct >= 6.0:
         hard_vetoes.append(f"集合竞价高开 {auction_open_pct:+.2f}%（>= +6% 过度一致陷阱）：触发防追高预警")
 
-    allow_new_buy = (
-        not is_anomaly_redline
-        and not is_crowded
-        and stage not in ("退潮", "高潮一致")
-        and index_regime != "单边熊市破位"
-        and "拉萨" not in lhb_profile
-        and (auction_open_pct is None or auction_open_pct < 6.0)
-    )
+    allow_new_buy = single_cap > 0 and not hard_vetoes
 
     return {
         "emotion_stage": stage,
@@ -247,8 +260,22 @@ def evaluate_hard_risk_gate(
         "single_pos_cap_pct": round(single_cap, 1),
         "primary_personas": list(rule.get("primary_personas") or ["emotion_cycle", "catalyst_logic"]),
         "muted_personas": list(rule.get("muted_personas") or []),
-        "arbitration_decision": str(rule.get("arbitration_decision") or ""),
+        "arbitration_decision": hard_vetoes[0] if stage == "待核验" else str(rule.get("arbitration_decision") or ""),
         "explicit_conflict_disclosure": str(rule.get("explicit_conflict_disclosure") or ""),
         "hard_vetoes": hard_vetoes,
         "allow_new_buy": allow_new_buy,
     }
+
+
+def with_stock_limits(market: dict[str, Any], **factors: Any) -> dict[str, Any]:
+    """Applying stock-specific risk factors can only tighten the market and member limits."""
+    stock = evaluate_hard_risk_gate(**factors)
+    for field in ("position_cap_pct", "single_pos_cap_pct"):
+        if market.get(field) is not None:
+            stock[field] = min(stock[field], market[field])
+    stock["single_pos_cap_pct"] = min(stock["single_pos_cap_pct"], stock["position_cap_pct"])
+    stock["hard_vetoes"] = list(dict.fromkeys([*(market.get("hard_vetoes") or []), *stock["hard_vetoes"]]))
+    stock["allow_new_buy"] = bool(stock["allow_new_buy"] and market.get("allow_new_buy", True)
+                                  and market.get("market_known") is not False and not stock["hard_vetoes"]
+                                  and stock["position_cap_pct"] > 0 and stock["single_pos_cap_pct"] > 0)
+    return {**market, **stock}

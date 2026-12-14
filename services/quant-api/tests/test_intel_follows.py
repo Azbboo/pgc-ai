@@ -25,7 +25,7 @@ CN_TZ = timezone(timedelta(hours=8))
 
 
 @pytest.fixture()
-def follow_client(tmp_path: Path):
+def follow_client(public_workspace, tmp_path: Path):
     db = DuckDBClient(tmp_path / "intel_follows.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)

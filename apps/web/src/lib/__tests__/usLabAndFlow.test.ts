@@ -197,7 +197,7 @@ describe("Payoff Lab Presets, Normalization, Clamping & Terminology Hygiene", ()
     );
     expect(normalized[0].occ_symbol).toBe("O:NVDA261218P00145000");
     expect(normalized[0].contracts).toBe(1);
-    expect(normalized[0].entry_price).toBeGreaterThan(0);
+    expect(normalized[0]).toMatchObject({ assumed: true, entry_price: 0, iv: 0 });
   });
 
   it("clamps scenario sliders and sanitizes NaN/Infinity in simulate payloads and series", () => {
@@ -215,7 +215,7 @@ describe("Payoff Lab Presets, Normalization, Clamping & Terminology Hygiene", ()
     expect(parseSortOrderInput("-5")).toBe(0);
     expect(parseSortOrderInput("12000")).toBe(9999);
 
-    const legs = buildPresetLegs("STRADDLE", "NVDA", 130, "2026-12-18");
+    const legs = buildPresetLegs("STRADDLE", "NVDA", 130, "2026-12-18").map(l => ({ ...l, entry_price: 2, iv: 0.35 }));
     const req = buildSimulateRequest("nvda", 130, Number.NaN, 15, 5, legs);
     expect(req.underlying).toBe("NVDA");
     expect(req.spot_price).toBe(130);

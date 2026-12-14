@@ -1,8 +1,11 @@
 "use client";
 
+import { levelConflict } from "@/lib/researchPoolLevels";
+
 import { useState } from "react";
-import { Crosshair } from "lucide-react";
-import { fmtPrice, safeDiv } from "@/lib/formatters";
+import { ChevronDown, Crosshair } from "lucide-react";
+import { fmtPrice } from "@/lib/formatters";
+import { payoff } from "@/lib/riskScenario";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 
 interface PriceRulerBarProps {
@@ -15,261 +18,85 @@ interface PriceRulerBarProps {
   ma10?: number;
   peakChip?: number;
   compact?: boolean;
-  /** Optional stock info — enables one-click sync into Center Risk Sandbox. */
+  priceLabel?: string;
   symbol?: string;
   name?: string;
+  poolId?: string;
+  basis?: string;
 }
 
-/** Interactive Horizontal Price Position Ruler with Dark-Glass Breakdown HUD & One-Click Risk Sandbox Sync. */
+function valid(p?:number):p is number {
+  return p!==undefined&&Number.isFinite(p)&&p>0;
+}
+
 export function PriceRulerBar({
-  price,
-  stopPrice,
-  strikeLow,
-  strikeHigh,
-  targetPrice,
-  ma5,
-  ma10,
-  peakChip,
-  compact = false,
-  symbol,
-  name,
+  price,stopPrice,strikeLow,strikeHigh,targetPrice,ma5,ma10,peakChip,compact=false,
+  priceLabel="现价",symbol,name,poolId,basis,
 }: PriceRulerBarProps) {
-  const [hovered, setHovered] = useState(false);
-  const syncPriceRulerToSandbox = useTerminalStore((s) => s.syncPriceRulerToSandbox);
-
-  const validPrices = [
-    price,
-    stopPrice,
-    strikeLow,
-    strikeHigh,
-    targetPrice,
-    ma5 ?? 0,
-    ma10 ?? 0,
-    peakChip ?? 0,
-  ].filter((v) => Number.isFinite(v) && v > 0);
-  if (validPrices.length < 2 || price <= 0) return null;
-
-  const rawMin = Math.min(...validPrices);
-  const rawMax = Math.max(...validPrices);
-  const span = Math.max(rawMax - rawMin, price * 0.04, 0.01);
-  const minV = rawMin - span * 0.08;
-  const maxV = rawMax + span * 0.08;
-  const range = Math.max(maxV - minV, 0.01);
-
-  const pct = (v: number) => Math.max(2, Math.min(98, safeDiv(v - minV, range, 0.5) * 100));
-
-  const xStop = pct(stopPrice > 0 ? stopPrice : rawMin);
-  const xLow = pct(strikeLow > 0 ? strikeLow : price * 0.97);
-  const xHigh = pct(strikeHigh > 0 ? strikeHigh : price * 1.01);
-  const xCur = pct(price);
-  const xTarget = pct(targetPrice > 0 ? targetPrice : rawMax);
-  const xChip = peakChip && peakChip > 0 ? pct(peakChip) : null;
-  const xMa5 = ma5 && ma5 > 0 ? pct(ma5) : null;
-
-  const sweetLeft = Math.min(xLow, xHigh);
-  const sweetWidth = Math.max(4, Math.abs(xHigh - xLow));
-
-  const distToSweet = strikeHigh > 0 ? safeDiv(price - strikeHigh, strikeHigh, 0) * 100 : 0;
-  const distToStop = stopPrice > 0 ? safeDiv(price - stopPrice, stopPrice, 0) * 100 : 0;
-  const upsidePct = targetPrice > 0 ? safeDiv(targetPrice - price, price, 0) * 100 : 0;
-  const downsidePct = stopPrice > 0 ? safeDiv(price - stopPrice, price, 0) * 100 : 0;
-  const rrRatio = downsidePct > 0.1 && upsidePct > 0 ? safeDiv(upsidePct, downsidePct, 0) : 0;
-
-  let statusText = "观察区间";
-  let statusCls = "text-ink2";
-  if (stopPrice > 0 && price <= stopPrice * 1.01) {
-    statusText = "逼近止损红线";
-    statusCls = "text-down font-bold";
-  } else if (strikeLow > 0 && strikeHigh > 0 && price >= strikeLow * 0.995 && price <= strikeHigh * 1.008) {
-    statusText = "落入低吸甜区";
-    statusCls = "text-gold font-bold";
-  } else if (distToSweet > 4.5) {
-    statusText = `高于低吸带 +${distToSweet.toFixed(1)}%（防追高）`;
-    statusCls = "text-purpleWarn font-semibold";
-  } else if (distToSweet > 0) {
-    statusText = `距低吸带 +${distToSweet.toFixed(1)}%`;
-    statusCls = "text-optic";
-  } else if (distToStop > 0) {
-    statusText = `距止损安全垫 ${distToStop.toFixed(1)}%`;
-    statusCls = "text-ink2";
-  }
-
-  const handleSyncSandbox = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!symbol) return;
-    syncPriceRulerToSandbox(symbol, {
-      trig: strikeHigh > 0 ? strikeHigh : price,
-      stop: stopPrice > 0 ? stopPrice : price * 0.94,
-      target: targetPrice > 0 ? targetPrice : price * 1.12,
-      name,
-    });
-  };
-
-  return (
-    <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      className={`group/ruler relative transition-colors ${
-        compact
-          ? "space-y-1"
-          : "space-y-1.5 rounded-md border border-hairline bg-app/75 px-2.5 py-2 hover:border-optic/45"
-      }`}
-    >
-      <div className="flex items-center justify-between gap-2 text-[10px]">
-        <div className="flex items-center gap-1.5">
-          <span className="font-semibold text-ink2">价位位置标尺</span>
-          {rrRatio > 0 && (
-            <span
-              className={`font-mono-num rounded px-1 py-0.5 text-[9.5px] font-semibold ${
-                rrRatio >= 2
-                  ? "bg-up/15 text-up"
-                  : rrRatio >= 1.2
-                  ? "bg-gold/15 text-gold"
-                  : "bg-subtle text-ink2"
-              }`}
-            >
-              盈亏比 1:{rrRatio.toFixed(1)}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className={`font-mono-num ${statusCls}`}>{statusText}</span>
-          {symbol && (
-            <button
-              type="button"
-              onClick={handleSyncSandbox}
-              className="inline-flex items-center gap-0.5 rounded border border-optic/35 bg-optic/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-optic transition-colors hover:bg-optic hover:text-slate-950"
-            >
-              <Crosshair className="h-2.5 w-2.5" />
-              带入沙盒
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="relative h-6 w-full select-none">
-        {/* Base rail */}
-        <div className="absolute left-0 right-0 top-3 h-1.5 rounded-full bg-subtle" />
-
-        {/* Risk zone (Stop -> Low-Buy) */}
-        <div
-          className="absolute top-3 h-1.5 rounded-l-full bg-down/30"
-          style={{
-            left: `${Math.min(xStop, sweetLeft)}%`,
-            width: `${Math.max(2, sweetLeft - Math.min(xStop, sweetLeft))}%`,
-          }}
-        />
-
-        {/* Amber Low-Buy Sweet Zone */}
-        <div
-          className="absolute top-2.5 h-2.5 rounded bg-gradient-to-r from-gold/50 to-gold/35 ring-1 ring-gold/80"
-          style={{ left: `${sweetLeft}%`, width: `${sweetWidth}%` }}
-        />
-
-        {/* Upside runway (Sweet High -> Target) */}
-        <div
-          className="absolute top-3 h-1.5 rounded-r-full bg-up/30"
-          style={{
-            left: `${sweetLeft + sweetWidth}%`,
-            width: `${Math.max(2, xTarget - (sweetLeft + sweetWidth))}%`,
-          }}
-        />
-
-        {/* MA5 tick */}
-        {xMa5 !== null && (
-          <div
-            className="absolute top-1.5 h-4 w-[1.5px] bg-optic/85"
-            style={{ left: `${xMa5}%` }}
-          />
-        )}
-
-        {/* Chip Peak diamond */}
-        {xChip !== null && (
-          <div
-            className="absolute top-[11px] h-2 w-2 -translate-x-1/2 rotate-45 bg-purpleWarn ring-1 ring-panel"
-            style={{ left: `${xChip}%` }}
-          />
-        )}
-
-        {/* Stop-loss green dot */}
-        <div
-          className="absolute top-2.5 h-2.5 w-2.5 -translate-x-1/2 rounded-full border border-panel bg-down shadow-sm"
-          style={{ left: `${xStop}%` }}
-        />
-
-        {/* Target red dot */}
-        <div
-          className="absolute top-2.5 h-2.5 w-2.5 -translate-x-1/2 rounded-full border border-panel bg-up shadow-sm"
-          style={{ left: `${xTarget}%` }}
-        />
-
-        {/* Current price needle */}
-        <div
-          className="absolute top-0.5 flex -translate-x-1/2 flex-col items-center"
-          style={{ left: `${xCur}%` }}
-        >
-          <span className="h-2 w-2 rounded-full bg-ink1 ring-2 ring-optic" />
-          <span className="h-3 w-[1.5px] bg-optic" />
-        </div>
-      </div>
-
-      {/* Crisp bottom coordinate labels */}
-      <div className="font-mono-num flex items-center justify-between text-[9.5px] text-ink2">
-        <span className="text-down">止损 {fmtPrice(stopPrice)}</span>
-        <span className="text-gold">
-          低吸 {fmtPrice(strikeLow)}~{fmtPrice(strikeHigh)}
-        </span>
-        {peakChip && peakChip > 0 ? (
-          <span className="hidden text-purpleWarn sm:inline">筹码峰 {fmtPrice(peakChip)}</span>
-        ) : null}
-        <span className="text-up">目标 {fmtPrice(targetPrice)}</span>
-      </div>
-
-      {/* Sleek Dark-Glass Hover Breakdown HUD */}
-      {hovered && (
-        <div className="pgc-chart-tooltip pgc-pop-in pointer-events-none absolute bottom-full left-0 right-0 z-30 mb-1.5 rounded-lg px-2.5 py-2 text-[10px]">
-          <div className="mb-1 flex items-center justify-between border-b border-hairline/70 pb-1">
-            <span className="font-bold text-ink1">
-              {name ? `${name} · 关键价位明细` : "关键价位明细"}
-            </span>
-            <span className="font-mono-num font-bold text-optic">现价 {fmtPrice(price)}</span>
-          </div>
-          <div className="font-mono-num grid grid-cols-2 gap-x-3 gap-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-down">纪律止损</span>
-              <span className="text-ink1">
-                {fmtPrice(stopPrice)}{" "}
-                <span className="text-down">(-{Math.max(0, downsidePct).toFixed(1)}%)</span>
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-up">波段目标</span>
-              <span className="text-ink1">
-                {fmtPrice(targetPrice)}{" "}
-                <span className="text-up">(+{Math.max(0, upsidePct).toFixed(1)}%)</span>
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-gold">低吸甜区</span>
-              <span className="text-ink1">
-                {fmtPrice(strikeLow)}~{fmtPrice(strikeHigh)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-purpleWarn">筹码/5日线</span>
-              <span className="text-ink1">
-                {peakChip && peakChip > 0 ? fmtPrice(peakChip) : "—"} /{" "}
-                {ma5 && ma5 > 0 ? fmtPrice(ma5) : "—"}
-              </span>
-            </div>
-          </div>
-          {symbol && (
-            <div className="mt-1 border-t border-hairline/60 pt-1 text-[9.5px] text-ink2">
-              点击右上角「带入沙盒」可将止损、低吸与目标一键导入中栏风控试算
-            </div>
-          )}
-        </div>
-      )}
+  const [show,expand]=useState(false);
+  const sync=useTerminalStore(s=>s.syncPriceRulerToSandbox);
+  const prices=[price,stopPrice,strikeLow,strikeHigh,targetPrice];
+  if(!prices.every(valid)||strikeHigh<strikeLow)return <p className="p-2 text-xs text-ink2">关键价位待补齐</p>;
+  const lines={trig:strikeHigh,stop:stopPrice,target:targetPrice};
+  const conflict=levelConflict(strikeLow,strikeHigh,stopPrice,targetPrice);
+  const stats=conflict?null:payoff(lines);
+  const band=strikeLow!==strikeHigh;
+  const reference=band?"区间上沿":"观察价";
+  const positions=[...prices,ma5,ma10,peakChip].filter(valid);
+  const min=Math.min(...positions);
+  const span=Math.max(Math.max(...positions)-min,.01);
+  const point=(v:number)=> 5+90*(v-min)/span;
+  const interval=(from:number,to:number)=>({left:point(from)+"%",width:Math.max(0,point(to)-point(from))+"%"});
+  const status=conflict|| (price<=stopPrice?"已到防守价":price>=targetPrice?"已达目标价":
+    price<=stopPrice*1.01?"接近防守价":price>=strikeLow&&price<=strikeHigh?(band?"已进入区间":"已到观察价"):
+    price>strikeHigh?"高于"+reference+" "+((price-strikeHigh)*100/strikeHigh).toFixed(1)+"%":
+      "低于"+(band?"区间下沿":"观察价")+" "+((strikeLow-price)*100/strikeLow).toFixed(1)+"%");
+  const pricesText=(n?:number)=>valid(n)?fmtPrice(n):"—";
+  return <div className={compact?"space-y-1":"space-y-1.5 rounded-2xl bg-rail/70 px-3 py-2.5"}>
+    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+      <button type="button" className="flex min-h-7 flex-wrap items-center gap-1.5 text-ink2 hover:text-ink1 max-sm:min-h-9"
+        onClick={()=>expand(!show)} aria-expanded={show} aria-label={"盈亏比计算明细"+(name?" · "+name:"")}>
+        {stats ? <>{reference}盈亏比 <b className="font-mono-num text-ink1">{stats.ratio.toFixed(2)}:1</b></> : "查看价格依据"}
+        <ChevronDown size={13} className={show?"rotate-180":""}/>
+      </button>
+      {symbol&&stats&&<button type="button" className="inline-flex min-h-7 items-center gap-1 rounded-lg bg-optic/10 px-2 text-optic hover:bg-optic/20 max-sm:min-h-9"
+        onClick={e=>{e.stopPropagation();sync(symbol,{...lines,name,poolId});}}>
+        <Crosshair size={13}/>带入沙盘
+      </button>}
     </div>
-  );
+    <div className="relative mx-1 h-5 select-none" aria-hidden="true">
+      <div className="absolute inset-x-0 top-2.5 h-1.5 rounded-full bg-subtle"/>
+      <div className="absolute top-2.5 h-1.5 rounded-full bg-down/30" style={interval(stopPrice,strikeLow)}/>
+      <div className="absolute top-2.5 h-1.5 rounded-full bg-up/30" style={interval(strikeHigh,targetPrice)}/>
+      {[ma5,ma10].map((v,i)=>valid(v)&&<span key={i} className="absolute top-1.5 h-3.5 w-px bg-optic/80" style={{left:point(v)+"%"}}/>)}
+      <div className="absolute top-2 h-2.5 min-w-[2px] rounded bg-gold/45 ring-1 ring-gold/80" style={interval(strikeLow,strikeHigh)}/>
+      {valid(peakChip)&&<span className="absolute top-[9px] size-2 -translate-x-1/2 rotate-45 rounded-sm bg-purpleWarn ring-1 ring-panel" style={{left:point(peakChip)+"%"}}/>}
+      <span className="absolute top-2 size-2.5 -translate-x-1/2 rounded-full bg-down ring-1 ring-panel" style={{left:point(stopPrice)+"%"}}/>
+      <span className="absolute top-2 size-2.5 -translate-x-1/2 rounded-full bg-up ring-1 ring-panel" style={{left:point(targetPrice)+"%"}}/>
+      <span className="absolute top-0 flex -translate-x-1/2 flex-col items-center" style={{left:point(price)+"%"}}>
+        <i className="size-2 rounded-full bg-ink1 ring-2 ring-optic"/><i className="h-3 w-0.5 bg-optic"/>
+      </span>
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] leading-5">
+      <span className="text-down">防守 <b className="font-mono-num">{fmtPrice(stopPrice)}</b></span>
+      <span className="text-gold">{band?"观察区":"观察价"} <b className="font-mono-num">
+        {band&&fmtPrice(strikeLow)+"–"}{fmtPrice(strikeHigh)}</b></span>
+      <span className="text-up">目标 <b className="font-mono-num">{fmtPrice(targetPrice)}</b></span>
+    </div>
+    <div className="flex flex-wrap justify-between gap-x-2 text-[11px] text-ink2">
+      <span>{priceLabel} <span className="font-mono-num text-ink1">{fmtPrice(price)}</span></span>
+      <span className={"font-mono-num "+(conflict?"text-gold":price<=stopPrice?"text-down":price>=targetPrice?"text-up":"")}>{status}</span>
+    </div>
+    {show&&<div className="grid gap-1.5 rounded-xl bg-subtle p-2.5 text-[11px] leading-5 text-ink2">
+      {basis&&<p>{basis}</p>}
+      {stats?<p>按{reference} <b className="font-mono-num text-ink1">{fmtPrice(strikeHigh)}</b> 试算，每股目标差额
+        <b className="font-mono-num text-up"> {fmtPrice(stats.reward/100)}</b> 元，防守差额
+        <b className="font-mono-num text-down"> {fmtPrice(stats.risk/100)}</b> 元。未计费用和滑点。</p>:
+        <p>请核对防守价、观察区间和目标价，暂不计算盈亏比。</p>}
+      <div className="font-mono-num flex flex-wrap justify-between gap-1">
+        <span>五日线 {pricesText(ma5)}</span><span>十日线 {pricesText(ma10)}</span>
+        <span className="text-purpleWarn">筹码峰 {pricesText(peakChip)}</span>
+      </div>
+    </div>}
+  </div>;
 }

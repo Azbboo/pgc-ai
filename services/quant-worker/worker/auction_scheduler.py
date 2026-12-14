@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from app.config import Settings, get_settings
@@ -16,6 +16,8 @@ from app.domains.auction import (
     run_0925_auction_pipeline,
     settle_auction_outcomes,
 )
+from app.domains.auction.time_rules import now_cn as market_clock
+from app.domains.auction.time_rules import session_day
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.storage.snapshot_publisher import publish_duckdb_snapshot
@@ -24,7 +26,7 @@ logger = logging.getLogger("pgc.worker.auction")
 
 
 def _cst_now() -> datetime:
-    return datetime.now(UTC) + timedelta(hours=8)
+    return market_clock()
 
 
 class CallAuctionScheduler:
@@ -80,6 +82,8 @@ class CallAuctionScheduler:
         now = now_cn or _cst_now()
         if now.weekday() >= 5:
             return {"skipped": "weekend"}
+        if not session_day(now.date()):
+            return {"skipped": "closed_or_unknown"}
         td_iso = now.date().isoformat()
         hhmmss = now.strftime("%H:%M:%S")
         done = self._done_by_day.setdefault(td_iso, set())
@@ -128,15 +132,15 @@ class CallAuctionScheduler:
                 publish_duckdb_snapshot(self.db, self.publish_path)
                 logger.info("Backfilled historical theme_auction_daily: %s", sec_bf)
         except Exception as exc:
-            logger.warning("Historical theme_auction_daily backfill skipped: %s", exc)
+            logger.warning("Historical theme_auction_daily backfill skipped: %s", type(exc).__name__)
         try:
             backfill_cold_start_outcomes(self.db, max_days=120)
         except Exception as exc:
-            logger.warning("Cold-start auction outcome backfill skipped: %s", exc)
+            logger.warning("Cold-start auction outcome backfill skipped: %s", type(exc).__name__)
         # Catch up today's 09:25 freeze if worker restarted after 09:25:15 and today has 0 frozen rows
         try:
             now0 = _cst_now()
-            if now0.weekday() < 5 and now0.strftime("%H:%M:%S") >= "09:25:15":
+            if session_day(now0.date()) and now0.strftime("%H:%M:%S") >= "09:25:15":
                 td_iso = now0.date().isoformat()
                 cnt = int(
                     self.db.fetch_scalar(
@@ -160,12 +164,12 @@ class CallAuctionScheduler:
                         ),
                     )
         except Exception as exc:
-            logger.warning("Startup 09:25 auction catch-up skipped: %s", exc)
+            logger.warning("Startup 09:25 auction catch-up skipped: %s", type(exc).__name__)
         while not self._stop.is_set():
             now = _cst_now()
             try:
                 self.tick_once(now)
             except Exception as exc:
-                logger.warning("CallAuctionScheduler tick failed: %s", exc)
+                logger.warning("CallAuctionScheduler tick failed: %s", type(exc).__name__)
             if self._stop.wait(timeout=self._poll_interval_seconds(now)):
                 break

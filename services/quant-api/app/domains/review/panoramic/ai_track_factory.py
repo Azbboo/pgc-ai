@@ -25,6 +25,7 @@ from app.domains.review.panoramic.custom_tracks_store import (
     sanitize_track_dict,
 )
 from app.domains.review.panoramic.diffusion_taxonomy import is_noise_sub_theme
+from app.domains.review.panoramic.evidence import count, metric
 from app.domains.review.panoramic.helpers import _panoramic_cache, _panoramic_cache_lock
 from app.infra.redis_client import get_redis_runtime
 from app.services.agent_service import (
@@ -125,9 +126,9 @@ def discover_emerging_unmapped_themes(
             candidates.append(
                 {
                     "theme_name": tname,
-                    "pct_chg": round(safe_float(ml.get("pct_chg"), 0.0), 2),
-                    "zt_count": int(safe_float(ml.get("zt_count"), 0)),
-                    "net_inflow_yi": round(safe_float(ml.get("main_net_yi"), 0.0), 1),
+                    "pct_chg": metric(ml.get("pct_chg"),digits=2),
+                    "zt_count": count(ml.get("zt_count")),
+                    "net_inflow_yi": metric(ml.get("main_net_yi")),
                     "catalyst_note": str(ml.get("catalyst_reason") or "").strip()[:80],
                     "sample_stocks": [str(r.get("name")) for r in roles[:4] if r.get("name")],
                 }
@@ -136,25 +137,22 @@ def discover_emerging_unmapped_themes(
             tname = str(br.get("label") or "").strip()
             if not tname or tname in seen_names or is_noise_sub_theme(tname) or _is_theme_covered(tname, all_specs):
                 continue
-            if safe_float(br.get("pct_chg"), 0.0) < 1.5 and int(safe_float(br.get("zt_count"), 0)) < 1:
+            if safe_float(br.get("pct_chg"), 0.0) < 1.5 and (count(br.get("zt_count")) or 0) < 1:
                 continue
             seen_names.add(tname)
             candidates.append(
                 {
                     "theme_name": tname,
-                    "pct_chg": round(safe_float(br.get("pct_chg"), 0.0), 2),
-                    "zt_count": int(safe_float(br.get("zt_count"), 0)),
-                    "net_inflow_yi": round(safe_float(br.get("main_net_yi"), 0.0), 1),
+                    "pct_chg": metric(br.get("pct_chg"),digits=2),
+                    "zt_count": count(br.get("zt_count")),
+                    "net_inflow_yi": metric(br.get("main_net_yi")),
                     "catalyst_note": f"由「{br.get('parent_name') or '主线'}」外溢扩散，当日 {safe_float(br.get('pct_chg'), 0.0):+.2f}%",
                     "sample_stocks": [],
                 }
             )
 
     # Source 1: `theme_rotation_daily` (curated hot themes for latest trading day)
-    tr_td = db.fetch_scalar(
-        "SELECT CAST(MAX(trade_date) AS VARCHAR) FROM theme_rotation_daily WHERE trade_date <= ?",
-        [quote_td or "2099-12-31"],
-    )
+    tr_td=quote_td
     if tr_td:
         rows = db.fetchall_dicts(
             """
@@ -172,14 +170,14 @@ def discover_emerging_unmapped_themes(
                 continue
             if _is_theme_covered(tname, all_specs):
                 continue
-            pct = round(safe_float(r.get("sector_gain_pct"), 0.0), 2)
-            net_yi = round(safe_float(r.get("net_inflow_yi"), 0.0), 1)
+            pct = metric(r.get("sector_gain_pct"),digits=2)
+            net_yi = metric(r.get("net_inflow_yi"))
             seen_names.add(tname)
             candidates.append(
                 {
                     "theme_name": tname,
                     "pct_chg": pct,
-                    "zt_count": 0,
+                    "zt_count": None,
                     "net_inflow_yi": net_yi,
                     "catalyst_note": str(r.get("catalyst_note") or "").strip()[:80],
                     "sample_stocks": [],
@@ -192,17 +190,20 @@ def discover_emerging_unmapped_themes(
             """
             SELECT COALESCE(d.industry, '') AS ind,
                    AVG(s.pct_chg) AS avg_pct,
-                   SUM(CASE WHEN s.pct_chg >= 9.8 THEN 1 ELSE 0 END) AS zt_cnt,
+                   COUNT(lp.symbol) AS zt_cnt,
                    COUNT(*) AS cnt,
                    STRING_AGG(s.name, ',') FILTER (WHERE s.pct_chg >= 4.0) AS leaders
             FROM screener_daily_snapshot s
             JOIN stock_directory d ON UPPER(d.symbol) = UPPER(s.symbol)
-            WHERE s.trade_date = ?
+            LEFT JOIN (SELECT DISTINCT trade_date,UPPER(symbol) symbol FROM limit_pool_history
+                       WHERE limit_type='u' AND is_break=FALSE) lp
+              ON lp.symbol=UPPER(s.symbol) AND lp.trade_date=s.trade_date
+            WHERE s.trade_date = ? AND isfinite(s.pct_chg) AND s.close>0
               AND COALESCE(d.industry, '') != ''
               AND UPPER(s.name) NOT LIKE '%ST%'
               AND s.name NOT LIKE '%退%'
             GROUP BY d.industry
-            HAVING COUNT(*) >= 8 AND (AVG(s.pct_chg) >= 1.2 OR SUM(CASE WHEN s.pct_chg >= 9.8 THEN 1 ELSE 0 END) >= 2)
+            HAVING COUNT(*) >= 8 AND (AVG(s.pct_chg) >= 1.2 OR COUNT(lp.symbol) >= 2)
             ORDER BY zt_cnt DESC, avg_pct DESC
             LIMIT 25
             """,
@@ -221,7 +222,7 @@ def discover_emerging_unmapped_themes(
                     "theme_name": ind,
                     "pct_chg": round(safe_float(r.get("avg_pct"), 0.0), 2),
                     "zt_count": int(safe_float(r.get("zt_cnt"), 0)),
-                    "net_inflow_yi": 0.0,
+                    "net_inflow_yi": None,
                     "catalyst_note": f"当日行业均涨 {safe_float(r.get('avg_pct'), 0.0):+.2f}% · 领涨：{'/'.join(leaders[:3])}"
                     if leaders
                     else "",
@@ -229,7 +230,7 @@ def discover_emerging_unmapped_themes(
                 }
             )
 
-    candidates.sort(key=lambda x: (x["zt_count"] * 1.6 + x["pct_chg"]), reverse=True)
+    candidates.sort(key=lambda x: ((x["zt_count"] or 0) * 1.6 + (x["pct_chg"] or 0)), reverse=True)
     return candidates[:limit]
 
 

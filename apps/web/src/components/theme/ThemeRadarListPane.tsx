@@ -32,7 +32,7 @@ export function ThemeRadarListPane({
   onSortChange,
   onSelectTheme,
 }: ThemeRadarListPaneProps) {
-  const maxStrength = Math.max(1, ...(themes.map((t) => t.strength) ?? [1]));
+  const maxStrength = Math.max(1, ...(themes.map((t) => t.strength ?? 0)));
 
   return (
     <aside className="flex w-full shrink-0 flex-col border-b border-hairline bg-rail lg:w-[295px] lg:border-b-0 lg:border-r">
@@ -65,7 +65,7 @@ export function ThemeRadarListPane({
       <div className="max-h-72 flex-1 divide-y divide-hairline overflow-y-auto lg:max-h-none">
         {themes.map((t, idx) => {
           const active = t.theme_symbol === selectedSym;
-          const barPct = Math.min(100, Math.round((t.strength / maxStrength) * 100));
+          const barPct = Math.min(100, Math.round(((t.strength ?? 0) / maxStrength) * 100));
           return (
             <button
               key={t.theme_symbol}
@@ -86,30 +86,28 @@ export function ThemeRadarListPane({
                   </span>
                   <span className="truncate text-xs font-semibold text-ink1">{t.theme_name}</span>
                 </div>
-                <span className={`font-mono-num shrink-0 text-xs font-bold ${t.pct_chg >= 0 ? "text-up" : "text-down"}`}>
+                <span className={`font-mono-num shrink-0 text-xs font-bold ${t.pct_chg == null ? "text-ink2" : t.pct_chg >= 0 ? "text-up" : "text-down"}`}>
                   {fmtPct(t.pct_chg)}
                 </span>
               </div>
 
               <div className="font-mono-num flex items-center justify-between text-[10px] text-ink2">
                 <div className="flex items-center gap-1.5">
-                  {t.zt_count > 0 && (
+                  {(t.zt_count ?? 0) > 0 && (
                     <span className="rounded bg-up/15 px-1 text-up">{t.zt_count}涨停</span>
                   )}
                   <span>
-                    净流 {t.main_net_yi >= 0 ? "+" : ""}
-                    {t.main_net_yi.toFixed(1)}亿
+                    净流 {t.main_net_yi == null ? "—" : (t.main_net_yi > 0 ? "+" : "") + t.main_net_yi.toFixed(1) + "亿"}
                   </span>
                 </div>
                 <span>
-                  涨速 {t.chg_speed >= 0 ? "+" : ""}
-                  {t.chg_speed.toFixed(2)}
+                  涨速 {fmtPct(t.chg_speed)}
                 </span>
               </div>
 
               <div className="h-1 w-full overflow-hidden rounded-full bg-subtle">
                 <div
-                  className={`h-full rounded-full ${t.pct_chg >= 0 ? "bg-up/75" : "bg-down/75"}`}
+                  className={`h-full rounded-full ${t.pct_chg == null ? "bg-subtle" : t.pct_chg >= 0 ? "bg-up/75" : "bg-down/75"}`}
                   style={{ width: `${barPct}%` }}
                 />
               </div>

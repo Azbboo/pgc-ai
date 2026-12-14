@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+
 from helpers.auth_helpers import login_admin, register_trader
 from helpers.contract_helpers import (
     assert_no_nan_inf,
@@ -114,8 +115,9 @@ def _open_pubsub_ws_scope(e2e_api_client: Any) -> Any:
         if live_api:
             from app.infra.redis_client import get_redis_runtime
             from app.main import create_app
-            from conftest import _clear_app_caches
             from fastapi.testclient import TestClient
+
+            from conftest import _clear_app_caches
 
             _clear_app_caches()
             app = create_app()
@@ -208,7 +210,16 @@ def test_t4_01_closed_loop_copilot_to_lab_to_ledger_close_review(e2e_api_client:
 
     ledger_closed = e2e_api_client.get("/api/v1/us/positions", headers=trader["headers"]).json()
     assert all(p["status"] == "CLOSED" for p in ledger_closed["positions"])
-    assert ledger_closed["portfolio_greeks"]["net_delta"] == 0.0
+    closed = ledger_closed["portfolio_greeks"]
+    assert closed["open_count"] == closed["marked_count"] == closed["greeks_count"] == 0
+    assert not closed["complete"]
+    assert all(closed[key] is None for key in (
+        "net_delta", "net_gamma", "net_theta", "net_vega", "total_unrealized_pnl"
+    ))
+    assert len(ledger_closed["positions"]) == len(open_rows)
+    for row in ledger_closed["positions"]:
+        sign = 1 if row["side"] == "BUY" else -1
+        assert row["realized_pnl"] == pytest.approx(sign * 40 * row["contracts"])
     assert all(p["review_note"] == "T4-01 闭环复盘" for p in ledger_closed["positions"])
 
 
@@ -312,6 +323,7 @@ async def _drain_stream(adapter: Any) -> list[Any]:
 @pytest.mark.feature("F-U2-05")
 @pytest.mark.feature("F-U3-06")
 @pytest.mark.feature("F-U1-02")
+@pytest.mark.usefixtures("rule_clock")
 def test_t4_05_option_monitor_rule_eval_to_live_ws_alert(
     e2e_api_client: Any,
     e2e_tmp_env: dict[str, Any],
@@ -386,14 +398,19 @@ def test_t4_05_option_monitor_rule_eval_to_live_ws_alert(
     from worker.us_main import build_default_us_hooks, run_us_once
     from worker.us_session import get_us_market_session
 
-    regular_dt = datetime(2026, 12, 1, 10, 45, tzinfo=ZoneInfo("America/New_York"))
+    from helpers.trading_day import AT, observed
+
+    regular_dt = AT
     session_info = get_us_market_session(regular_dt)
     assert session_info.session == "REGULAR"
     assert session_info.is_market_open is True
 
     class _RuleStubAdapter(USMarketAdapter):
         def get_underlying_quote(self, symbol: str) -> UsQuoteSnapshot:
-            return UsQuoteSnapshot(symbol=symbol, price=145.0, is_delayed=True, delay_minutes=15)
+            return UsQuoteSnapshot(
+                symbol=symbol, price=145.0, is_delayed=False, delay_minutes=0,
+                source_mode="advanced_live", timestamp_et=regular_dt.isoformat()
+            )
 
         def get_underlying_bars(self, symbol: str, period: str = "day", limit: int = 120) -> list[UsBar]:
             return []
@@ -412,6 +429,12 @@ def test_t4_05_option_monitor_rule_eval_to_live_ws_alert(
                         expiration=expiration,
                         contract_type="call",
                         strike=150.0,
+                        bid=4.80,
+                        ask=4.90,
+                        quoted_at=regular_dt.isoformat(),
+                        traded_at=regular_dt.isoformat(),
+                        is_delayed=False,
+                        delay_minutes=0,
                         mid=4.85,
                         last=4.85,
                     )
@@ -423,6 +446,11 @@ def test_t4_05_option_monitor_rule_eval_to_live_ws_alert(
                 underlying=underlying,
                 expiration=expiration,
                 spot_price=145.0,
+                as_of=regular_dt.isoformat(),
+                trade_date=regular_dt.date().isoformat(),
+                source_mode="advanced_live",
+                is_delayed=False,
+                delay_minutes=0,
                 calls=calls,
                 puts=[],
             )
@@ -494,7 +522,8 @@ def test_t4_05_option_monitor_rule_eval_to_live_ws_alert(
                 # Confirm cooldown prevents duplicate alert immediately after evaluation
                 dup_hits = evaluate_us_monitor_rules(
                     target_db,
-                    quotes={occ: {"price": 5.1, "iv": 0.45}},
+                    at=regular_dt,
+                    quotes={occ: observed(5.1, 0.45)},
                     structures={"NVDA": {"spot_price": 145.0}},
                     rt=redis_rt,
                     publish=True,

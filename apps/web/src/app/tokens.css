@@ -1,80 +1,128 @@
+/* Keep canvas and series legends on the same numeric palette. Controls
+   receive a separate selection color, independent of ticker direction. */
 :root,
 [data-optic="midnight"] {
-  --bg-app-rgb: 7 10 15;
-  --bg-rail-rgb: 9 13 20;
-  --bg-panel-rgb: 14 19 28;
-  --bg-subtle-rgb: 22 30 44;
-  --ink-1-rgb: 241 245 249;
-  --ink-2-rgb: 148 163 184;
+  color-scheme: dark;
+  --chart-bg: #141922;
+  --bg-app-rgb: 9 12 17;
+  --bg-rail-rgb: 17 21 29;
+  --bg-panel-rgb: 20 25 34;
+  --bg-subtle-rgb: 27 35 48;
+  --ink-1-rgb: 237 241 250;
+  --ink-2-rgb: 152 166 187;
   --up-rgb: 242 54 69;
   --down-rgb: 8 153 129;
   --gold-rgb: 245 158 11;
   --optic-rgb: 56 189 248;
+  --series-rgb: var(--optic-rgb);
   --purple-rgb: 192 132 252;
   --mood-rgb: 245 158 11;
   --status-danger-rgb: 239 68 68;
   --status-success-rgb: 16 185 129;
 
-  --bg-app: #070a0f;
-  --bg-rail: #090d14;
-  --bg-panel: #0e131c;
-  --bg-subtle: #161e2c;
-  --line: rgba(148, 163, 184, 0.09);
-  --line-strong: rgba(148, 163, 184, 0.2);
-  --ink-1: #f1f5f9;
-  --ink-2: #94a3b8;
+  --bg-app: #090c11;
+  --bg-rail: #11151d;
+  --bg-panel: #141922;
+  --bg-subtle: #1b2330;
+  --line: rgb(148 170 202 / 13%);
+  --line-strong: rgb(148 170 202 / 23%);
+  --ink-1: #edf1fa;
+  --ink-2: #98a6bb;
   --up: #f23645;
   --down: #089981;
   --gold: #f59e0b;
   --optic: #38bdf8;
   --purple: #c084fc;
 
+  --control-rgb: 145 171 255;
+  --control-ink: #122347;
+  --control-selected: #202d4a;
+  --control-track: #1a202c;
+  --brand-start: #67dfff;
+  --brand-mid: #9486ff;
+  --brand-end: #efa5ff;
   --card-radius: 10px;
   --subtle-radius: 8px;
   --panel-bg: var(--bg-panel);
   --subtle-bg: var(--bg-subtle);
-  --panel-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --panel-shadow: none;
   --panel-blur: none;
-  --header-bg: rgba(9, 13, 20, 0.94);
+  --header-bg: #11151d;
+}
+
+[data-optic="oled"] {
+  color-scheme: dark;
+  --chart-bg: #030506;
+  --bg-app: #000;
+  --bg-app-rgb: 0 0 0;
+  --bg-panel: #06060a;
+  --bg-panel-rgb: 6 6 10;
+  --bg-subtle: #15151f;
+  --bg-subtle-rgb: 21 21 31;
+  --bg-rail: #09090e;
+  --bg-rail-rgb: 9 9 14;
+  --header-bg: #0b0b11;
+  --line: #242430;
+  --line-strong: #393947;
+  --ink-1: #e2e2ee;
+  --ink-1-rgb: 226 226 238;
+  --control-selected: #1d1b30;
+  --control-track: #191922;
 }
 
 [data-optic="daylight"] {
-  --bg-app-rgb: 244 246 250;
-  --bg-rail-rgb: 255 255 255;
+  color-scheme: light;
+  --chart-bg: #fff;
+  --bg-app-rgb: 233 237 244;
+  --bg-rail-rgb: 245 247 250;
   --bg-panel-rgb: 255 255 255;
-  --bg-subtle-rgb: 241 245 249;
-  --ink-1-rgb: 15 23 42;
-  --ink-2-rgb: 71 85 105;
+  --bg-subtle-rgb: 241 245 251;
+  --ink-1-rgb: 22 32 53;
+  --ink-2-rgb: 89 107 133;
   --up-rgb: 225 29 72;
   --down-rgb: 5 150 105;
   --gold-rgb: 217 119 6;
-  --optic-rgb: 2 132 199;
+  --optic-rgb: 37 99 215;
   --purple-rgb: 147 51 234;
   --mood-rgb: 217 119 6;
   --status-danger-rgb: 220 38 38;
   --status-success-rgb: 5 150 105;
 
-  --bg-app: #f4f6fa;
-  --bg-rail: #ffffff;
+  --bg-app: #e9edf4;
+  --bg-rail: #f5f7fa;
   --bg-panel: #ffffff;
-  --bg-subtle: #f1f5f9;
-  --line: rgba(15, 23, 42, 0.085);
-  --line-strong: rgba(15, 23, 42, 0.17);
-  --ink-1: #0f172a;
-  --ink-2: #475569;
+  --bg-subtle: #f1f5fb;
+  --line: rgb(56 81 121 / 12%);
+  --line-strong: rgb(56 81 121 / 21%);
+  --ink-1: #162035;
+  --ink-2: #596b85;
   --up: #e11d48;
   --down: #059669;
   --gold: #d97706;
-  --optic: #0284c7;
+  --optic: #2563d7;
   --purple: #9333ea;
 
-  --card-radius: 10px;
-  --subtle-radius: 8px;
-  --panel-bg: var(--bg-panel);
-  --subtle-bg: var(--bg-subtle);
-  --panel-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --panel-blur: none;
-  --header-bg: rgba(255, 255, 255, 0.94);
+  --control-rgb: 51 94 210;
+  --control-ink: #fff;
+  --control-selected: #e9efff;
+  --control-track: #e7edf6;
+  --brand-start: #087ca7;
+  --brand-mid: #6753c0;
+  --brand-end: #a13fbd;
+  --panel-shadow: 0 1px 2px rgb(27 27 50 / 4%);
+  --header-bg: #fff;
+}
+
+/* Tailwind uses --optic-rgb and CSS modules use --optic. Scope their
+   interaction color to controls so chart keys stay blue in all themes. */
+:where(button, a, input, textarea, select, [role="tab"], [role="button"], [aria-current]) {
+  --optic-rgb: var(--control-rgb);
+  --optic: rgb(var(--control-rgb));
+}
+
+/* A stock row is a button, but its mini bars still share their legend. */
+:where([data-stock-symbol] [aria-hidden="true"]) {
+  --optic-rgb: var(--series-rgb);
 }
 
 /* Global Green-Up / Red-Down Color Scheme Override */
@@ -110,89 +158,20 @@
   --mood-rgb: var(--down-rgb);
 }
 
-/* ============================================================================
-   Skin A: Precision Optics · 光学暗房 × 情绪脉搏 (Linear x Pro Finance)
-   ============================================================================ */
-[data-style="precision"][data-optic="midnight"] {
-  --bg-app-rgb: 6 9 14;
-  --bg-rail-rgb: 9 13 21;
-  --bg-panel-rgb: 13 18 28;
-  --bg-subtle-rgb: 20 28 42;
-  --bg-app: #06090e;
-  --bg-rail: #090d15;
-  --bg-panel: #0d121c;
-  --bg-subtle: #141c2a;
-  --line: rgba(148, 163, 184, 0.095);
-  --line-strong: rgba(148, 163, 184, 0.22);
-  --card-radius: 9px;
-  --subtle-radius: 7px;
-  --panel-bg: linear-gradient(180deg, rgba(18, 25, 38, 0.92) 0%, rgba(12, 17, 26, 0.98) 100%);
-  --subtle-bg: rgba(20, 28, 42, 0.85);
-  --panel-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 6px 20px -12px rgba(0, 0, 0, 0.72);
-  --header-bg: linear-gradient(
-    90deg,
-    rgb(var(--mood-rgb) / 0.1) 0%,
-    rgba(9, 13, 21, 0.96) 28%,
-    rgba(9, 13, 21, 0.96) 76%,
-    rgb(var(--optic-rgb) / 0.07) 100%
-  );
-}
-
-[data-style="precision"][data-optic="daylight"] {
-  --bg-app-rgb: 243 246 251;
-  --bg-app: #f3f6fb;
-  --card-radius: 9px;
-  --subtle-radius: 7px;
-  --panel-bg: linear-gradient(180deg, #ffffff 0%, #fbfcfe 100%);
-  --subtle-bg: #f1f5f9;
-  --panel-shadow: inset 0 1px 0 #ffffff, 0 2px 10px -4px rgba(15, 23, 42, 0.08);
-  --header-bg: linear-gradient(
-    90deg,
-    rgb(var(--mood-rgb) / 0.09) 0%,
-    rgba(255, 255, 255, 0.96) 32%,
-    rgba(255, 255, 255, 0.96) 100%
-  );
-}
-
-/* ============================================================================
-   Skin B: Frosted Breath · 极简磨砂 × 通透呼吸 (Apple Pro x Futu Airy Glass)
-   ============================================================================ */
-[data-style="frosted"][data-optic="midnight"] {
-  --bg-app-rgb: 10 15 24;
-  --bg-rail-rgb: 15 22 35;
-  --bg-panel-rgb: 19 27 42;
-  --bg-subtle-rgb: 28 39 58;
-  --bg-app: #0a0f18;
-  --bg-rail: rgba(15, 22, 35, 0.78);
-  --bg-panel: rgba(20, 29, 46, 0.72);
-  --bg-subtle: rgba(31, 43, 66, 0.56);
-  --line: rgba(226, 232, 240, 0.1);
-  --line-strong: rgba(226, 232, 240, 0.2);
-  --card-radius: 14px;
-  --subtle-radius: 10px;
-  --panel-bg: rgba(20, 29, 46, 0.68);
-  --subtle-bg: rgba(31, 43, 66, 0.5);
-  --panel-shadow: 0 12px 34px -16px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  --panel-blur: blur(16px) saturate(135%);
-  --header-bg: rgba(13, 19, 31, 0.76);
+/* Translucent surfaces keep the same theme hues and control states. */
+[data-style="frosted"]:is([data-optic="midnight"], [data-optic="daylight"]) {
+  --card-radius: 13px;
+  --subtle-radius: 9px;
+  --bg-rail: rgb(var(--bg-rail-rgb) / .8);
+  --bg-panel: rgb(var(--bg-panel-rgb) / .78);
+  --bg-subtle: rgb(var(--bg-subtle-rgb) / .74);
+  --panel-shadow: 0 12px 28px -16px rgb(0 0 0 / .4), inset 0 1px 0 rgb(255 255 255 / .06);
+  --panel-blur: blur(16px) saturate(130%);
+  --header-bg: rgb(var(--bg-rail-rgb) / .8);
 }
 
 [data-style="frosted"][data-optic="daylight"] {
-  --bg-app-rgb: 236 241 248;
-  --bg-rail-rgb: 255 255 255;
-  --bg-panel-rgb: 255 255 255;
-  --bg-subtle-rgb: 243 246 251;
-  --bg-app: #ecf1f8;
-  --bg-rail: rgba(255, 255, 255, 0.78);
-  --bg-panel: rgba(255, 255, 255, 0.76);
-  --bg-subtle: rgba(241, 245, 249, 0.72);
-  --line: rgba(15, 23, 42, 0.075);
-  --line-strong: rgba(15, 23, 42, 0.15);
-  --card-radius: 14px;
-  --subtle-radius: 10px;
-  --panel-bg: rgba(255, 255, 255, 0.74);
-  --subtle-bg: rgba(241, 245, 249, 0.68);
-  --panel-shadow: 0 12px 28px -14px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  --panel-blur: blur(16px) saturate(145%);
-  --header-bg: rgba(255, 255, 255, 0.78);
+  --line: rgb(27 27 50 / .11);
+  --panel-shadow: 0 12px 28px -16px rgb(27 27 50 / .14), inset 0 1px 0 rgb(255 255 255 / .9);
+  --header-bg: rgb(255 255 255 / .82);
 }

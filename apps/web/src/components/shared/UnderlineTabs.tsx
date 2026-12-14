@@ -1,6 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import style from "./DeskTabs.module.css";
 
 export type UnderlineTabTone = "optic" | "up" | "gold" | "purple";
 
@@ -24,23 +26,6 @@ interface UnderlineTabsProps<T extends string = string> {
   className?: string;
 }
 
-function activeBorderClass(tone: UnderlineTabTone = "optic"): string {
-  switch (tone) {
-    case "up":
-      return "border-up text-up";
-    case "gold":
-      return "border-gold text-gold";
-    case "purple":
-      return "border-purpleWarn text-purpleWarn";
-    case "optic":
-    default:
-      return "border-optic text-optic";
-  }
-}
-
-/**
- * Clean flat underline tab bar replacing chunky pill/button rows across workspace pages.
- */
 export function UnderlineTabs<T extends string = string>({
   items,
   activeKey,
@@ -51,16 +36,53 @@ export function UnderlineTabs<T extends string = string>({
   rightSlot,
   className = "",
 }: UnderlineTabsProps<T>) {
-  const padCls = size === "sm" ? "px-2.5 py-2 text-[11px]" : "px-3 py-2.5 text-xs";
+  const strip = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState(0);
+  const signature = items.map(item => item.key).join("/");
+  useEffect(() => {
+    const node = strip.current;
+    if (!node) return;
+    const measure = () => {
+      const end = node.scrollWidth - node.clientWidth;
+      setEdges((node.scrollLeft > 1 ? 1 : 0) | (end > node.scrollLeft + 1 ? 2 : 0));
+    };
+    function reveal() {
+      const current = strip.current;
+      const selected = current?.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!current || !selected || !current.clientWidth) return;
+      const delta = selected.getBoundingClientRect().left - current.getBoundingClientRect().left;
+      const right = delta + selected.offsetWidth - current.clientWidth;
+      if (delta < 32) current.scrollLeft += delta - 32;
+      else if (right > -32) current.scrollLeft += right + 32;
+      measure();
+    }
+    const observer = new ResizeObserver(reveal);
+    observer.observe(node);
+    for (const child of node.children) observer.observe(child);
+    node.addEventListener("scroll", measure, {passive:true});
+    reveal();
+    return () => {
+      observer.disconnect();
+      node.removeEventListener("scroll", measure);
+    };
+  }, [activeKey, signature]);
+
+  const move = (direction: number) => {
+    const node = strip.current;
+    if (!node) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollBy({left:direction * Math.max(80, node.clientWidth - 80), behavior:reduced ? "instant" : "smooth"});
+  };
 
   return (
-    <div
-      className={`flex flex-wrap items-center justify-between gap-2 border-b border-hairline ${className}`}
-    >
-      <div className="flex min-w-0 flex-wrap items-center gap-3">
+    <div className={style.row + " " + className} data-size={size}>
+      <div className={style.group}>
         {leftSlot}
-        <div role="tablist" aria-label={ariaLabel} className="flex flex-wrap items-center gap-1">
-          {items.map((item) => {
+        <div className={style.window}>
+        {Boolean(edges & 1) && <button type="button" className={style.prev} tabIndex={-1}
+          aria-label={ariaLabel+"，向左翻页"} onClick={() => move(-1)}><ChevronLeft size={16}/></button>}
+        <div ref={strip} role="tablist" aria-label={ariaLabel} className={style.strip} data-edges={edges}>
+          {items.map((item, index) => {
             const active = item.key === activeKey;
             return (
               <button
@@ -68,19 +90,27 @@ export function UnderlineTabs<T extends string = string>({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 title={item.title}
+                onKeyDown={(e) => {
+                  let target: number;
+                  if (e.key === "ArrowRight") target = (index + 1) % items.length;
+                  else if (e.key === "ArrowLeft") target = (index + items.length - 1) % items.length;
+                  else if (e.key === "Home") target = 0;
+                  else if (e.key === "End") target = items.length - 1;
+                  else return;
+                  e.preventDefault();
+                  strip.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target].focus({ preventScroll: true });
+                  onChange(items[target].key);
+                }}
                 onClick={() => onChange(item.key)}
-                className={`-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 font-medium transition-colors ${padCls} ${
-                  active
-                    ? `${activeBorderClass(item.tone)} font-semibold`
-                    : "border-transparent text-ink2 hover:border-hairline hover:text-ink1"
-                }`}
+                className={style.tab}
               >
                 {item.icon}
                 <span>{item.label}</span>
                 {item.badge !== undefined && item.badge !== null && item.badge !== "" && (
                   <span
-                    className={`font-mono-num rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none ${
+                    className={`font-mono-num rounded-full px-1.5 py-1 text-[10px] font-bold leading-none ${
                       active ? "bg-optic/15 text-current" : "bg-subtle text-ink2"
                     }`}
                   >
@@ -91,9 +121,11 @@ export function UnderlineTabs<T extends string = string>({
             );
           })}
         </div>
+        {Boolean(edges & 2) && <button type="button" className={style.next} tabIndex={-1}
+          aria-label={ariaLabel+"，向右翻页"} onClick={() => move(1)}><ChevronRight size={16}/></button>}
+        </div>
       </div>
-
-      {rightSlot && <div className="flex flex-wrap items-center gap-2">{rightSlot}</div>}
+      {rightSlot && <div className={style.extras}>{rightSlot}</div>}
     </div>
   );
 }

@@ -3,8 +3,9 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, Box, ChevronDown, Moon, Radar, Search, Sun } from "lucide-react";
+import { ArrowUpRight, Box, ChevronDown, Moon, Search, Sun } from "lucide-react";
 import { ATLAS_CATEGORY_GROUPS, TRACK_ICON_MAP } from "@/components/atlas/AtlasSidebarMenu";
+import { AtlasMetrics } from "../atlas/AtlasMetrics";
 import { AtlasStudio25DStage } from "@/components/atlas/AtlasStudio25DStage";
 import { ATLAS_COLOR_MODES, computePartHeatStyle } from "@/components/atlas/atlasHeatmap";
 import { api } from "@/lib/api";
@@ -59,7 +60,7 @@ export function HardwareAnatomyView({
   const [menuSearch, setMenuSearch] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const isDarkStage = opticTheme === "midnight" && !forceLightStage;
+  const isDarkStage = opticTheme !== "daylight" && !forceLightStage;
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -75,6 +76,7 @@ export function HardwareAnatomyView({
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setPayload(null);
     api
       .hardwareAnatomy({
         track: selectedTrack,
@@ -144,14 +146,14 @@ export function HardwareAnatomyView({
               {activeTrack && (
                 <span
                   className={`font-mono-num text-[10.5px] font-extrabold ${
-                    safeNum(activeTrack.pct_chg) >= 0 ? "text-up" : "text-down"
+                    activeTrack.pct_chg == null || activeTrack.pct_chg === 0 ? "text-ink2" : activeTrack.pct_chg > 0 ? "text-up" : "text-down"
                   }`}
                 >
                   {fmtPct(activeTrack.pct_chg)}
                 </span>
               )}
               <span className="rounded bg-subtle px-1 text-[9.5px] font-semibold text-ink3">
-                {allTracks.length || 21}图谱
+                {allTracks.length || "—"} 图谱
               </span>
               <ChevronDown className={`h-3.5 w-3.5 text-ink2 transition-transform ${menuOpen ? "rotate-180" : ""}`} />
             </button>
@@ -200,7 +202,7 @@ export function HardwareAnatomyView({
                                 <Icon className="h-3 w-3 shrink-0" />
                                 <span className="truncate">{t.short_name}</span>
                               </span>
-                              <span className={`font-mono-num shrink-0 text-[10px] font-bold ${up ? "text-up" : "text-down"}`}>
+                              <span className={`font-mono-num shrink-0 text-[10px] font-bold ${t.pct_chg == null ? "text-ink2" : up ? "text-up" : "text-down"}`}>
                                 {fmtPct(t.pct_chg)}
                               </span>
                             </button>
@@ -245,14 +247,14 @@ export function HardwareAnatomyView({
             <ArrowUpRight className="h-3 w-3" />
           </Link>
 
-          {opticTheme === "midnight" && (
+          {opticTheme !== "daylight" && (
             <button
               type="button"
               onClick={() => setForceLightStage((v) => !v)}
               className="flex items-center gap-1 rounded-md border border-hairline bg-subtle/70 px-2 py-1 text-[10px] font-medium text-ink2 hover:border-optic/50 hover:text-ink1"
             >
               {forceLightStage ? <Moon className="h-3 w-3 text-optic" /> : <Sun className="h-3 w-3 text-gold" />}
-              {forceLightStage ? "暗房钛金" : "亮色白模"}
+              {forceLightStage ? "深色图" : "浅色图"}
             </button>
           )}
         </div>
@@ -261,40 +263,12 @@ export function HardwareAnatomyView({
       {/* Main Split: Panoramic Visual Stage + Right 5-Day Verified Stock Drawer */}
       {!activeTrack ? (
         <div className="flex flex-1 items-center justify-center text-xs text-ink2">
-          {loading ? "正在聚合 20 条产业全景实时结构与热力数据…" : "暂未加载到拆解数据"}
+          {loading ? "正在核对产业结构和成分行情…" : "暂未加载到拆解数据"}
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 xl:grid-cols-[minmax(500px,1.5fr)_minmax(320px,1fr)] xl:overflow-hidden">
-          <div className="flex min-h-0 flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-panel px-3 py-1.5 text-[10.5px]">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="font-extrabold text-ink1">{activeTrack.name}</span>
-                <span className="font-mono-num text-ink2">
-                  今 <b className={activeTrack.pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(activeTrack.pct_chg)}</b>
-                </span>
-                <span className="font-mono-num text-ink2">
-                  5日 <b className={activeTrack.cum_5d_pct >= 0 ? "text-up" : "text-down"}>{fmtPct(activeTrack.cum_5d_pct)}</b>
-                </span>
-                <span className="font-mono-num hidden text-ink2 sm:inline">
-                  20日 <b className={activeTrack.cum_20d_pct >= 0 ? "text-up" : "text-down"}>{fmtPct(activeTrack.cum_20d_pct)}</b>
-                </span>
-              </div>
-
-              {activeTrack.laggard_part_name && activeTrack.laggard_part_lag_5d > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const found = activeTrack.parts.find((p) => p.code === activeTrack.laggard_part_code);
-                    if (found) setSelectedPartId(found.part_id);
-                  }}
-                  className="flex items-center gap-1 rounded-full border border-optic/45 bg-optic/10 px-2 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic/20"
-                >
-                  <Radar className="h-3 w-3" />
-                  最滞涨：{activeTrack.laggard_part_code} {activeTrack.laggard_part_name}（-{activeTrack.laggard_part_lag_5d.toFixed(1)}%）
-                </button>
-              )}
-            </div>
-
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 overflow-y-auto py-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)] xl:grid-rows-[minmax(0,1fr)]">
+          <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto rounded-xl bg-panel p-2">
+            <AtlasMetrics track={activeTrack} day={payload?.trade_date} onSelect={setSelectedPartId} />
             <div className="min-h-[340px] flex-1">
               {trackKind === "geo_map" ? (
                 <AtlasGeoMapCanvas
@@ -351,7 +325,7 @@ export function HardwareAnatomyView({
                       key={`bar_${part.part_id}`}
                       type="button"
                       style={{ width: `${pctW}%`, backgroundColor: st.hex, opacity: isSel ? 1 : st.opacityDim * 0.85 }}
-                      title={`${part.code} ${part.name}：约 ${part.cost_range_label} · 今日 ${fmtPct(part.pct_chg)}`}
+                      title={`${part.code} ${part.name}：约 ${part.cost_range_label} · 当日 ${fmtPct(part.pct_chg)}`}
                       onClick={() => setSelectedPartId(part.part_id)}
                       onMouseEnter={() => setHoverPartId(part.part_id)}
                       onMouseLeave={() => setHoverPartId(null)}

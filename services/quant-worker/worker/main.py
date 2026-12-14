@@ -21,16 +21,21 @@ from zoneinfo import ZoneInfo
 from worker.agent_scheduler import UnifiedAgentScheduler, run_agent_slot_sync
 from worker.auction_scheduler import CallAuctionScheduler
 from worker.config import WorkerSettings, ensure_quant_api_importable
+from worker.discovery_checks import evaluate_market_shifts
 from worker.intel_scheduler import build_intel_scheduler, run_intel_sync_once
 from worker.kol_scheduler import KolReviewScheduler, run_kol_backfill_once, run_kol_sync_once
 from worker.market_ingestor import run_market_ingest_once, run_wide_backfill_once
+from worker.research_checks import evaluate_research_tracking
+from worker.research_queue import ResearchScheduler, check_once
 from worker.rule_evaluator import evaluate_all_active_rules_from_latest_snapshot
 from worker.strategy_scheduler import build_strategy_scheduler, run_strategy_verify_once
+from worker.thesis_notices import check_releases
 
 ensure_quant_api_importable()
 
 from app.config import Settings, get_settings  # noqa: E402
 from app.connectors.sync_meoz_daily import sync_rolling_20d_from_meoz  # noqa: E402
+from app.domains.admin.command_results import classify  # noqa: E402
 from app.domains.auction import (  # noqa: E402
     backfill_cold_start_outcomes,
     backfill_theme_auction_daily,
@@ -49,6 +54,7 @@ from app.domains.review.seat_analytics_service import (  # noqa: E402
 from app.domains.strategy.repository import clear_bundle_cache  # noqa: E402
 from app.domains.strategy.service import polish_top_pending_proposal_with_llm  # noqa: E402
 from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, get_redis_runtime  # noqa: E402
+from app.infra.worker_commands import ACTIONS  # noqa: E402
 from app.services.intel_service import sync_intraday_intel, sync_postmarket_intel  # noqa: E402
 from app.services.strategy_evolution_service import (  # noqa: E402
     rescan_single_strategy_version,
@@ -71,8 +77,10 @@ def _effective_poll_seconds(
     now_cn: datetime | None = None,
 ) -> int:
     """Use faster intraday polling (`60s`) during weekday 09:25-15:15 CST so quotes & rules stay fresh."""
-    cn = now_cn.astimezone(_CN_TZ) if (now_cn is not None and now_cn.tzinfo is not None) else (
-        now_cn.replace(tzinfo=_CN_TZ) if now_cn is not None else datetime.now(_CN_TZ)
+    cn = (
+        now_cn.astimezone(_CN_TZ)
+        if (now_cn is not None and now_cn.tzinfo is not None)
+        else (now_cn.replace(tzinfo=_CN_TZ) if now_cn is not None else datetime.now(_CN_TZ))
     )
     if cn.weekday() < 5:
         hhmm = cn.hour * 60 + cn.minute
@@ -99,27 +107,35 @@ def _handle_worker_command(
     action = str(cmd.get("action") or "").strip().lower()
     publish_path = worker_settings.duckdb_publish_path.strip()
     rt = get_redis_runtime(api_settings)
+    if action not in ACTIONS:
+        logger.warning("Ignored unknown worker command")
+        return
+    rt.record_command(cmd, "running", "后台已接收，正在执行")
+    result: dict[str, Any] | None = None
+    already_published = False
     try:
         if action == "sync_directory":
-            sync_full_ashare_directory(db, settings=api_settings)
+            result = sync_full_ashare_directory(db, settings=api_settings)
         elif action == "screener_refresh":
             days = int(cmd.get("days") or worker_settings.screener_window_days)
-            run_market_ingest_once(
+            result = run_market_ingest_once(
                 db,
                 api_settings,
                 screener_days=days,
                 force=True,
                 publish_path=publish_path,
             )
-            return
+            already_published = True
         elif action == "intel_refresh":
             mode = str(cmd.get("mode") or "intraday")
             if mode == "intraday":
-                sync_intraday_intel(db, settings=api_settings, force=True)
+                result = sync_intraday_intel(db, settings=api_settings, force=True)
             else:
-                sync_postmarket_intel(db, settings=api_settings, trade_date=cmd.get("trade_date"), force=True)
+                result = sync_postmarket_intel(
+                    db, settings=api_settings, trade_date=cmd.get("trade_date"), force=True
+                )
         elif action == "full_sync":
-            sync_rolling_20d_from_meoz(db=db, settings=api_settings)
+            result = sync_rolling_20d_from_meoz(db=db, settings=api_settings)
         elif action == "strategy_evolution":
             try:
                 evo_res = sync_and_verify_strategy_arena(
@@ -130,11 +146,16 @@ def _handle_worker_command(
                     hydrate_remote=bool(cmd.get("hydrate_remote", True)),
                     settings=api_settings,
                 )
-                if bool(cmd.get("polish_with_llm", True)) and evo_res.get("ok"):
+                if bool(cmd.get("polish_with_llm", False)) and evo_res.get("ok"):
                     try:
-                        asyncio.run(polish_top_pending_proposal_with_llm(db, max_proposals=3))
-                    except Exception as llm_exc:
-                        logger.warning("LLM evolution review skipped: %s", llm_exc)
+                        reviewed = asyncio.run(polish_top_pending_proposal_with_llm(db, max_proposals=3))
+                    except Exception:
+                        reviewed = 0
+                    evo_res["model_skipped"] = bool(evo_res.get("proposals_generated") and not reviewed)
+                evo_res["local_only"] = bool(
+                    cmd.get("hydrate_remote") and not (evo_res.get("sync_info") or {}).get("synced")
+                )
+                result = evo_res
             finally:
                 clear_bundle_cache()
                 gc.collect()
@@ -142,7 +163,7 @@ def _handle_worker_command(
             vid = str(cmd.get("version_id") or "").strip()
             if vid:
                 try:
-                    rescan_single_strategy_version(
+                    result = rescan_single_strategy_version(
                         db,
                         vid,
                         force_rescan=bool(cmd.get("force_rescan", True)),
@@ -152,19 +173,19 @@ def _handle_worker_command(
                     clear_bundle_cache()
                     gc.collect()
         elif action == "kol_sync":
-            run_kol_sync_once(db, api_settings, max_symbols=int(cmd.get("max_symbols") or 55))
+            result = run_kol_sync_once(db, api_settings, max_symbols=int(cmd.get("max_symbols") or 55))
         elif action == "kol_backfill":
-            run_kol_backfill_once(
+            result = run_kol_backfill_once(
                 db,
                 window_days=int(cmd.get("window_days") or 30),
                 recompute_all=bool(cmd.get("recompute_all", False)),
             )
         elif action == "lhb_seat_backfill":
-            backfill_lhb_seat_history(
+            result = backfill_lhb_seat_history(
                 db, settings=api_settings, target_days=int(cmd.get("days") or 60), max_fetch_per_run=30
             )
         elif action == "auction_run":
-            run_0925_auction_pipeline(
+            result = run_0925_auction_pipeline(
                 db,
                 api_settings,
                 trade_date=cmd.get("trade_date"),
@@ -177,26 +198,40 @@ def _handle_worker_command(
             backfill_cold_start_outcomes(db, max_days=int(cmd.get("days") or 120))
             settle_auction_outcomes(db)
             recompute_calibration_bands(db)
+            result = {"ok": True}
         elif action in ("backfill_120d", "backfill_250d"):
             default_days = 250 if action == "backfill_250d" else worker_settings.wide_backfill_days
             days = int(cmd.get("days") or default_days)
-            run_wide_backfill_once(
+            result = run_wide_backfill_once(
                 db,
                 api_settings,
                 days=days,
                 publish_path=publish_path,
             )
-            return
-        else:
-            logger.warning("Unknown worker command ignored: %s", action)
-            return
+            already_published = True
+        state, note = classify(action, result)
+    except Exception:
+        rt.record_command(cmd, "failed", "执行中断，请在数据检查中核对已保存的部分")
+        logger.warning("Could not finish worker command %s", action)
+        return
 
-        if publish_path:
-            publish_duckdb_snapshot(db, publish_path)
+    published = None
+    if publish_path and state in ("done", "partial"):
+        try:
+            published = (
+                bool((result or {}).get("duckdb_published"))
+                if already_published
+                else publish_duckdb_snapshot(db, publish_path)
+            )
+        except Exception:
+            published = False
+        if not published:
+            state = "partial"
+            note += " · 快照未发布"
+    if state in ("done", "partial") and not already_published and published is not False:
         rt.publish_event({"type": "snapshot_updated", "action": action}, channel=INTRADAY_EVENTS_CHANNEL)
-        logger.info("Executed worker command: %s", action)
-    except Exception as exc:
-        logger.warning("Worker command %s failed: %s", action, exc)
+    rt.record_command(cmd, state, note, published=published)
+    logger.info("Worker command %s result %s", action, state)
 
 
 def run_once(
@@ -221,6 +256,11 @@ def run_once(
         summary["strategy"] = run_strategy_verify_once(db, api_settings)
     if worker_settings.enable_rule_evaluator:
         summary["rules"] = evaluate_all_active_rules_from_latest_snapshot(db)
+        summary["research_checks"] = evaluate_research_tracking(db)
+        summary["thesis_notices"] = check_releases(db)
+        summary["market_changes"] = evaluate_market_shifts(db)
+    if worker_settings.enable_research_queue:
+        summary["research_task"] = check_once(db)
     if worker_settings.enable_agent_scheduler:
         summary["agent_settlement"] = run_agent_slot_sync(
             db, api_settings, slot_kind="POSTMARKET_1525", offline_only=not api_settings.has_meoz_api_key()
@@ -254,6 +294,7 @@ def run_daemon(
     agent_sched = None
     kol_sched = None
     auction_sched = None
+    research_sched = None
     try:
         repaired = repair_misclassified_bse_symbols(db)
         if any(v > 0 for v in repaired.values() if isinstance(v, int)):
@@ -296,6 +337,9 @@ def run_daemon(
             kol_sched.start()
         auction_sched = CallAuctionScheduler(db, api_settings, publish_path=publish_path)
         auction_sched.start()
+        if worker_settings.enable_research_queue:
+            research_sched = ResearchScheduler(db)
+            research_sched.start()
 
         rt = get_redis_runtime(api_settings)
         logger.info(
@@ -306,6 +350,7 @@ def run_daemon(
             publish_path or "disabled",
         )
         last_poll_ts = time.monotonic()
+        last_discovery_ts = 0.0
         last_pub_ts = time.monotonic()
         while not stop_event.is_set():
             pop_t0 = time.monotonic()
@@ -335,10 +380,26 @@ def run_daemon(
                         last_pub_ts = time.monotonic()
                 if worker_settings.enable_rule_evaluator:
                     evaluate_all_active_rules_from_latest_snapshot(db)
+                    if now_m - last_discovery_ts >= 300:
+                        last_discovery_ts = now_m
+                        try:
+                            check_releases(db)
+                        except Exception:
+                            logger.warning("Research disclosures unavailable, retrying on the next poll")
+                        try:
+                            evaluate_market_shifts(db)
+                        except Exception:
+                            logger.warning("Sector checks unavailable, retrying on the next poll")
+                    try:
+                        evaluate_research_tracking(db)
+                    except Exception:
+                        logger.warning("Research checks unavailable, retrying on the next poll")
             elif publish_path and should_publish_duckdb_snapshot(now_m, last_pub_ts, worker_settings):
                 publish_duckdb_snapshot(db, publish_path)
                 last_pub_ts = now_m
     finally:
+        if research_sched is not None:
+            research_sched.close()
         if intel_sched is not None:
             intel_sched.stop()
         if strategy_sched is not None:
@@ -359,6 +420,9 @@ def main() -> int:
         action="store_true",
         help="Run a single coordinated ingestion/verification cycle and exit.",
     )
+    parser.add_argument(
+        "--research-once", action="store_true", help="Run only one authorized research task and exit."
+    )
     args = parser.parse_args()
 
     api_settings = get_settings()
@@ -366,6 +430,9 @@ def main() -> int:
     worker_settings = WorkerSettings()
     db = init_db_for_settings(api_settings)
 
+    if args.research_once:
+        logger.info("Research delivered: %s", check_once(db))
+        return 0
     if args.once:
         res = run_once(db, api_settings, worker_settings)
         logger.info("Worker one-shot summary: %s", res)

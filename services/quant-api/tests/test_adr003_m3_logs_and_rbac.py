@@ -30,7 +30,7 @@ def _make_env(tmp_path) -> tuple[TestClient, DuckDBClient]:
     return TestClient(app), db
 
 
-def test_admin_rbac_matrix_returns_401_and_403(tmp_path) -> None:
+def test_admin_rbac_matrix_returns_401_and_403(public_workspace, tmp_path) -> None:
     client, db = _make_env(tmp_path)
     try:
         with client:
@@ -67,7 +67,7 @@ def test_admin_rbac_matrix_returns_401_and_403(tmp_path) -> None:
         db.close()
 
 
-def test_audit_logs_filters_redaction_and_csv_formula_export(tmp_path) -> None:
+def test_audit_logs_filters_redaction_and_csv_formula_export(public_workspace, tmp_path) -> None:
     client, db = _make_env(tmp_path)
     try:
         with client:

@@ -14,6 +14,7 @@ from app.auth.security import AuthUser
 from app.config import Settings, get_settings
 from app.domains.admin.ai_usage_service import record_ai_usage_event
 from app.domains.audit.logger import extract_client_context, write_audit_log
+from app.domains.copilot.immediate_quota import claim
 from app.domains.copilot.metering_policy import (
     DEFAULT_AI_METERING_POLICY,
     estimate_cost_cny,
@@ -31,6 +32,7 @@ from app.infra.redis_keys import (
     llm_guest_quota_key,
     llm_hour_quota_key,
 )
+from app.infra.research_quota import adjust
 from app.services.llm_config_service import _resolve_llm_effective
 from app.storage.duckdb_client import DuckDBClient
 
@@ -73,6 +75,9 @@ class AiCreditReservation:
     remaining: int = 9999
     reset_seconds: int = 3600
     finalized: bool = False
+    receipt:str=""
+    deferred:bool=False
+    delivery:dict[str,Any]|None=None
 
 
 _ACTIVE_AI_RESERVATION: ContextVar[AiCreditReservation | None] = ContextVar(
@@ -276,10 +281,8 @@ def reserve_ai_credits(
 
         hk = llm_hour_quota_key(user.user_id)
         dk = llm_day_quota_key(user.user_id)
-        allowed, rem, reset_s, exceeded = rt.consume_dual_quota(
-            hk, hour_limit, dk, day_limit, units=weight
-        )
-        if not allowed:
+        receipt, rem, reset_s, exceeded = claim(rt,user.user_id,hour_limit,day_limit,weight,llm_configured)
+        if exceeded:
             _log_429(
                 db,
                 user_id=user.user_id,
@@ -296,11 +299,9 @@ def reserve_ai_credits(
                     "agent_role": role_name,
                 },
             )
-            msg = (
-                f"AI 算力点今日额度不足（本次需 {weight} 点），请明日再试或升级会员"
-                if exceeded == "day"
-                else f"AI 算力点当前小时额度不足（本次需 {weight} 点），请稍后再试或升级会员"
-            )
+            window="本日" if exceeded=="day" else "本小时"
+            msg = (f"{window}可用研究额度不足，本次需 {weight} 点。可查看用量或改用规则核验"
+                   if llm_configured else "本期规则请求过于频繁，请稍后再试")
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=msg,
@@ -312,7 +313,8 @@ def reserve_ai_credits(
             plan_code=plan_code,
             agent_role=role_name,
             symbol=symbol,
-            reserved_credits=weight,
+            receipt=receipt,
+            reserved_credits=weight if llm_configured else 0,
             llm_configured=llm_configured,
             llm_allowed=True,
             budget_degraded=False,
@@ -356,7 +358,7 @@ def reserve_ai_credits(
         )
     return AiCreditReservation(
         user_id=None, username="guest", plan_code="guest", agent_role=role_name, symbol=symbol,
-        reserved_credits=weight, llm_configured=llm_configured, llm_allowed=True, budget_degraded=False,
+        reserved_credits=weight if llm_configured else 0, llm_configured=llm_configured, llm_allowed=True, budget_degraded=False,
         guest_key=bucket, remaining=rem, reset_seconds=reset_s,
     )
 
@@ -364,7 +366,9 @@ def reserve_ai_credits(
 def _refund_reservation(rt: RedisRuntime, res: AiCreditReservation) -> None:
     if res.reserved_credits <= 0:
         return
-    if res.hour_key and res.day_key:
+    if res.receipt and res.user_id:
+        adjust(rt,res.user_id,res.receipt,"release",res.reserved_credits)
+    elif res.hour_key and res.day_key:
         rt.refund_dual_quota(res.hour_key, res.day_key, units=res.reserved_credits)
     elif res.guest_key:
         rt.refund_quota(res.guest_key, units=res.reserved_credits)
@@ -388,6 +392,12 @@ def finalize_ai_usage(
 ) -> None:
     """Idempotently settle credits (refund on configured LLM failure/degradation), compute cost & log telemetry."""
     res = reservation or get_active_ai_reservation()
+    if res and res.deferred:
+        if res.delivery is None:
+            res.delivery=dict(agent_role=agent_role,user_id=user_id,symbol=symbol,llm_used=llm_used,
+                model_name=model_name,engine_mode=engine_mode,prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,status_str=status_str,latency_ms=latency_ms)
+        return
     cfg = settings or get_settings()
     rt = get_redis_runtime(cfg)
     policy = get_ai_metering_policy(db)
@@ -408,14 +418,10 @@ def finalize_ai_usage(
         res.finalized = True
         if res.budget_degraded:
             credits_charged = 0
-        elif res.llm_configured:
-            if llm_used and status_str == "OK":
-                credits_charged = res.reserved_credits
-            else:
-                _refund_reservation(rt, res)
-                credits_charged = 0
+        elif llm_used and status_str == "OK":
+            credits_charged = res.reserved_credits
         else:
-            credits_charged = res.reserved_credits if status_str == "OK" else 0
+            _refund_reservation(rt, res)
 
     if llm_used and status_str == "OK":
         est_cost = estimate_cost_cny(model_name, p_tok, c_tok, policy)

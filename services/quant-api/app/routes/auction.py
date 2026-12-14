@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -9,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.auth.security import AuthUser, get_current_user, require_admin
 from app.config import Settings, get_settings
+from app.domains.admin.command_results import finish_manual
 from app.domains.auction import (
     get_auction_dates_payload,
     get_auction_matrix_payload,
@@ -18,8 +20,11 @@ from app.domains.auction import (
     get_stock_auction_history_payload,
     run_0925_auction_pipeline,
 )
+from app.domains.auction.pipeline_service import _resolve_target_trade_date
+from app.domains.auction.time_rules import now_cn, require_run_day
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.infra.redis_client import get_redis_runtime
+from app.infra.worker_commands import dispatch
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(prefix="/auction", tags=["auction"])
@@ -104,12 +109,15 @@ def admin_run_auction_pipeline(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Admin RBAC: Manually trigger 09:25 call-auction pipeline (offloads to worker when read-only)."""
+    td = _resolve_target_trade_date(db, settings, body.trade_date)
+    require_run_day(td, body.is_frozen, now_cn())
+    t0=time.perf_counter()
     ctx = extract_client_context(request, settings=settings)
     if getattr(db, "read_only", False):
-        queued = get_redis_runtime(settings).enqueue_worker_command(
+        queued = dispatch(get_redis_runtime(settings),
             "auction_run",
             {
-                "trade_date": body.trade_date,
+                "trade_date": td,
                 "is_frozen": body.is_frozen,
                 "run_dual_ai": body.run_dual_ai,
                 "samples": body.samples,
@@ -117,19 +125,21 @@ def admin_run_auction_pipeline(
         )
         res: dict[str, Any] = {
             "ok": bool(queued),
+            "command":queued,
             "queued": bool(queued),
-            "trade_date": body.trade_date or "",
-            "message": "已下发后台计算任务，预计数秒后刷新定格结果" if queued else "后台队列暂不可用",
+            "trade_date": td,
+            "message": "已排队，等待后台计算" if queued else "后台队列暂不可用",
         }
     else:
         res = run_0925_auction_pipeline(
             db,
             settings=settings,
-            trade_date=body.trade_date,
+            trade_date=td,
             is_frozen=body.is_frozen,
             run_dual_ai=body.run_dual_ai,
             samples=body.samples,
         )
+    finish_manual(get_redis_runtime(settings), "auction_run", res, t0)
     write_audit_log(
         db,
         category="admin_action",

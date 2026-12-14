@@ -16,6 +16,7 @@ from typing import Any
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZAdapter, MeoZError, MeoZForbiddenError
 from app.domains.market.directory_service import normalize_symbol
+from app.domains.market.industry_history import industries_at
 from app.domains.sector.super_sectors import (
     resolve_super_sector_for_industry,
     resolve_super_sector_for_theme_name,
@@ -256,16 +257,10 @@ def hydrate_sector_member_map(
             return
         rows_by_key[(level, code, sym)] = (d_obj, level, code[:64], name[:128], parent_id[:32], sym[:16], source[:24])
 
-    dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, COALESCE(industry, '') AS industry FROM stock_directory")
-    short_to_full: dict[str, str] = {}
-    for dr in dir_rows:
-        sym = str(dr["symbol"]).upper()
-        if not sym:
-            continue
-        short_to_full[sym.split(".")[0]] = sym
-        ind = str(dr.get("industry") or "").strip()
-        if not ind or ind == "A股":
-            continue
+    # Backfills cannot use the current industry to label an earlier session.
+    directory = industries_at(db, trade_date)
+    short_to_full = {sym.split(".")[0]: sym for sym in directory}
+    for sym, ind in directory.items():
         sup = resolve_super_sector_for_industry(ind)
         parent_id = sup[0] if sup else ""
         _put("INDUSTRY", f"IND:{ind}", ind, parent_id, sym, "directory")

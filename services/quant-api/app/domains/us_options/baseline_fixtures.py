@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.connectors.us_market.base import (
@@ -15,12 +14,14 @@ from app.connectors.us_market.base import (
     UsOptionContract,
     UsQuoteSnapshot,
 )
+from app.domains.us_options.expirations import current_listings, monthly_day, previous_or_same
+from app.domains.us_options.trading_clock import get_ny_session_dict as get_ny_session_dict
 from app.engines.us_options.pricing_bsm import bsm_price_and_greeks
 from app.utils.math_safe import safe_div, safe_float
 
 _FIXTURES_DIR = Path(__file__).resolve().parents[2] / "connectors" / "us_market" / "fixtures"
 _NY_TZ = ZoneInfo("America/New_York")
-_BJT_TZ = ZoneInfo("Asia/Shanghai")
+
 
 # Baseline reference prices (anchored to 2026-12-01 starter snapshots; deterministic fallback for offline mode)
 _BASELINE_QUOTES: dict[str, tuple[float, float, int, float]] = {
@@ -54,97 +55,6 @@ _BASELINE_QUOTES: dict[str, tuple[float, float, int, float]] = {
 }
 
 
-def _observed_us_holiday(d: date) -> date:
-    if d.weekday() == 5:
-        return d - timedelta(days=1)
-    if d.weekday() == 6:
-        return d + timedelta(days=1)
-    return d
-
-
-def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
-    first = date(year, month, 1)
-    offset = (weekday - first.weekday()) % 7
-    return first + timedelta(days=offset + (n - 1) * 7)
-
-
-def _last_weekday(year: int, month: int, weekday: int) -> date:
-    last_day = date(year, 12, 31) if month == 12 else date(year, month + 1, 1) - timedelta(days=1)
-    offset = (last_day.weekday() - weekday) % 7
-    return last_day - timedelta(days=offset)
-
-
-def _easter_sunday(year: int) -> date:
-    a = year % 19
-    b, c = divmod(year, 100)
-    d, e = divmod(b, 4)
-    f = (b + 8) // 25
-    g = (b - f + 1) // 3
-    h = (19 * a + b - d - g + 15) % 30
-    i, k = divmod(c, 4)
-    ell = (32 + 2 * e + 2 * i - h - k) % 7
-    m = (a + 11 * h + 22 * ell) // 451
-    month = (h + ell - 7 * m + 114) // 31
-    day = ((h + ell - 7 * m + 114) % 31) + 1
-    return date(year, month, day)
-
-
-def _is_us_market_holiday(d: date) -> bool:
-    year = d.year
-    holidays: set[date] = {
-        _observed_us_holiday(date(year, 1, 1)),
-        _nth_weekday(year, 1, 0, 3),
-        _nth_weekday(year, 2, 0, 3),
-        _easter_sunday(year) - timedelta(days=2),
-        _last_weekday(year, 5, 0),
-        _observed_us_holiday(date(year, 7, 4)),
-        _nth_weekday(year, 9, 0, 1),
-        _nth_weekday(year, 11, 3, 4),
-        _observed_us_holiday(date(year, 12, 25)),
-    }
-    if year >= 2022:
-        holidays.add(_observed_us_holiday(date(year, 6, 19)))
-    next_ny = _observed_us_holiday(date(year + 1, 1, 1))
-    if next_ny.year == year:
-        holidays.add(next_ny)
-    return d in holidays
-
-
-def get_ny_session_dict(now_utc: datetime | None = None) -> dict[str, Any]:
-    """Compute DST-aware NY/BJT market session metadata for API and WebSocket frames."""
-    aware = (now_utc or datetime.now(UTC)).astimezone(UTC)
-    now_ny = aware.astimezone(_NY_TZ)
-    now_bjt = aware.astimezone(_BJT_TZ)
-    ny_t = now_ny.time()
-    is_dst = bool(now_ny.dst())
-    tz_abbr = "EDT" if is_dst else "EST"
-    is_trading = now_ny.weekday() < 5 and not _is_us_market_holiday(now_ny.date())
-    if not is_trading:
-        sess, label = "CLOSED", "休市"
-    elif time(4, 0) <= ny_t < time(9, 30):
-        sess, label = "PRE_MARKET", "盘前"
-    elif time(9, 30) <= ny_t < time(16, 0):
-        sess, label = "REGULAR", "盘中"
-    elif time(16, 0) <= ny_t < time(16, 15):
-        sess, label = "INDEX_EXTENDED", "指数延展"
-    elif time(16, 15) <= ny_t < time(20, 0):
-        sess, label = "AFTER_HOURS", "盘后"
-    else:
-        sess, label = "CLOSED", "休市"
-    return {
-        "session": sess,
-        "session_label_cn": label,
-        "is_trading_day": is_trading,
-        "is_market_open": sess in ("REGULAR", "INDEX_EXTENDED"),
-        "is_extended_hours": sess in ("PRE_MARKET", "AFTER_HOURS"),
-        "is_dst": is_dst,
-        "timezone_abbr": tz_abbr,
-        "trade_date": now_ny.date().isoformat(),
-        "et_time_str": f"{now_ny.strftime('%Y-%m-%d %H:%M:%S')} {tz_abbr}",
-        "bjt_time_str": f"{now_bjt.strftime('%Y-%m-%d %H:%M:%S')} BJT",
-    }
-
-
 def _baseline_params(symbol: str) -> tuple[float, float, int, float]:
     sym = symbol.strip().upper()
     if sym in _BASELINE_QUOTES:
@@ -167,7 +77,9 @@ def _load_nvda_fixture_bars() -> list[UsBar]:
         out: list[UsBar] = []
         for r in rows:
             ts_ms = int(r.get("t", 0))
-            ts_str = datetime.fromtimestamp(ts_ms / 1000.0, tz=UTC).strftime("%Y-%m-%d") if ts_ms else "2026-12-01"
+            ts_str = (
+                datetime.fromtimestamp(ts_ms / 1000.0, tz=UTC).strftime("%Y-%m-%d") if ts_ms else "2026-12-01"
+            )
             out.append(
                 UsBar(
                     timestamp=ts_str,
@@ -228,7 +140,17 @@ def build_baseline_bars(symbol: str, period: str = "day", limit: int = 120) -> l
             hi = round(max(o_px, c_px) * 1.0022, 2)
             lo = round(min(o_px, c_px) * 0.9978, 2)
             ts = (base_dt + timedelta(minutes=15 * i)).strftime("%Y-%m-%d %H:%M")
-            bars.append(UsBar(timestamp=ts, open=o_px, high=hi, low=lo, close=c_px, volume=max(1000, vol // steps), vwap=round((hi + lo + c_px) / 3.0, 2)))
+            bars.append(
+                UsBar(
+                    timestamp=ts,
+                    open=o_px,
+                    high=hi,
+                    low=lo,
+                    close=c_px,
+                    volume=max(1000, vol // steps),
+                    vwap=round((hi + lo + c_px) / 3.0, 2),
+                )
+            )
         return bars[-limit:]
 
     # Daily / weekly bars anchored cleanly to deterministic prev & latest close
@@ -272,54 +194,17 @@ def build_baseline_bars(symbol: str, period: str = "day", limit: int = 120) -> l
     return bars[-limit:]
 
 
-def _third_friday(year: int, month: int) -> date:
-    first = date(year, month, 1)
-    offset = (4 - first.weekday()) % 7
-    return first + timedelta(days=offset + 14)
-
-
 def build_baseline_expirations(underlying: str) -> list[UsExpirationMeta]:
-    _ = underlying
+    """Test fixtures only. Use listed session days even on weekends and holidays."""
     ny_today = datetime.now(_NY_TZ).date()
-    exp_dates: list[tuple[date, bool, bool, bool]] = []
-
-    # 1. 0DTE (or today's trading date)
-    exp_dates.append((ny_today, True, False, False))
-
-    # 2. Next 2 Fridays (weekly)
-    days_to_fri = (4 - ny_today.weekday()) % 7
-    fri1 = ny_today + timedelta(days=days_to_fri if days_to_fri > 0 else 7)
-    fri2 = fri1 + timedelta(days=7)
-    exp_dates.append((fri1, False, True, fri1 == _third_friday(fri1.year, fri1.month)))
-    exp_dates.append((fri2, False, True, fri2 == _third_friday(fri2.year, fri2.month)))
-
-    # 3. Monthly 3rd Friday (current or next month)
-    m_cur = _third_friday(ny_today.year, ny_today.month)
-    if m_cur <= fri2:
-        ny_m = ny_today.month + 1
-        ny_y = ny_today.year + (1 if ny_m > 12 else 0)
-        ny_m = 1 if ny_m > 12 else ny_m
-        m_cur = _third_friday(ny_y, ny_m)
-    exp_dates.append((m_cur, False, False, True))
-
-    seen: set[date] = set()
-    metas: list[UsExpirationMeta] = []
-    for d, is_0, is_w, is_m in sorted(exp_dates, key=lambda x: x[0]):
-        if d in seen:
-            continue
-        seen.add(d)
-        dte = max(0, (d - ny_today).days)
-        metas.append(
-            UsExpirationMeta(
-                expiration=d.isoformat(),
-                dte=dte,
-                is_0dte=(dte == 0 or is_0),
-                is_weekly=is_w and not is_m,
-                is_monthly=is_m,
-                contract_count=14,
-            )
-        )
-    return metas
+    friday = ny_today + timedelta(days=(4 - ny_today.weekday()) % 7 or 7)
+    one = previous_or_same(friday)
+    two = previous_or_same(friday + timedelta(days=7))
+    month = monthly_day(ny_today.year,ny_today.month)
+    if month <= two:
+        month = monthly_day(ny_today.year + int(ny_today.month==12), ny_today.month%12+1)
+    data = [{"expiration":d.isoformat(), "contract_count":14} for d in (ny_today,one,two,month)]
+    return [UsExpirationMeta.model_validate(row) for row in current_listings(data, ny_today)]
 
 
 def _strike_step(spot: float) -> float:
@@ -368,9 +253,13 @@ def build_baseline_chain(underlying: str, expiration: str) -> UsOptionChainSnaps
 
             # Deterministic realistic OI concentrated at OTM walls so Call Wall > Spot > Put Wall
             if opt_type == "call":
-                oi_base = 42_000 if round(k - atm, 2) == round(2 * step, 2) else (26_000 if k >= spot else 11_000)
+                oi_base = (
+                    42_000 if round(k - atm, 2) == round(2 * step, 2) else (26_000 if k >= spot else 11_000)
+                )
             else:
-                oi_base = 44_000 if round(atm - k, 2) == round(2 * step, 2) else (24_000 if k <= spot else 9_000)
+                oi_base = (
+                    44_000 if round(atm - k, 2) == round(2 * step, 2) else (24_000 if k <= spot else 9_000)
+                )
             oi = int(oi_base * dist_weight)
             vol = int(oi * (0.35 if k >= spot and opt_type == "call" else 0.28))
             if sym == "NVDA" and opt_type == "call" and abs(k - 150.0) < 0.01:

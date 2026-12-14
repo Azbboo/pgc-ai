@@ -1,21 +1,28 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useMarketDate } from "@/hooks/useMarketDate";
+import { useEffect, useState } from "react";
 import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
 import { MiniTickerDock } from "@/components/layout/MiniTickerDock";
 import { MobileBottomNav, PrimaryNavRail } from "@/components/layout/PrimaryNavRail";
 import { ToastViewport } from "@/components/layout/ToastViewport";
+import {SelectionBubble} from "@/components/research/SelectionBubble";
+import { useMemberChanges } from "@/hooks/useMemberChanges";
+import { useWindowGroup } from "@/hooks/useWindowGroup";
+import { privacyCover, PrivacyCover } from "./PrivacyControls";
+import { WorkspaceTabs } from "./WorkspaceTabs";
 import { TopWorkstationBar } from "@/components/layout/TopWorkstationBar";
+import { useStockPreview } from "@/hooks/useStockPreview";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { useIntelFollowAlertPoller } from "@/hooks/useIntelFollows";
 import { useIntradaySocket } from "@/hooks/useIntradaySocket";
 import { useUsOptionsSocket } from "@/hooks/useUsOptionsSocket";
 import { useRollingDaysQuery, useUserSessionBundleQuery } from "@/hooks/useMarketQueries";
 import { api } from "@/lib/api";
+import { useWorkspaceRoute } from "@/hooks/useWorkspaceRoute";
 import { ApiError } from "@/lib/httpClient";
-import { marketModeForView, pathToView, viewToPath } from "@/lib/routes";
+import { VIEW_LABELS } from "@/lib/routes";
 import {
   hasSessionHint,
   performLocalLogout,
@@ -23,8 +30,9 @@ import {
   useAuthStore,
   useTerminalStore,
 } from "@/stores/useTerminalStore";
-import type { WorkstationView } from "@/types/terminal";
 
+const QuickPlan=dynamic(()=>import("@/components/trade/QuickPlan").then(m=>m.QuickPlan),{ssr:false});
+const UsStockPreview = dynamic(() => import("@/components/us/UsStockPreview").then(m => m.UsStockPreview),{ssr:false});
 const StockQuickViewModal = dynamic(
   () => import("@/components/modals/StockQuickViewModal").then((m) => m.StockQuickViewModal),
   { ssr: false }
@@ -65,32 +73,16 @@ const StockContextMenu = dynamic(
   { ssr: false }
 );
 
-const VALID_VIEWS: ReadonlySet<string> = new Set([
-  "watch",
-  "agent",
-  "screener",
-  "theme",
-  "echelon",
-  "review",
-  "atlas",
-  "us_options",
-  "us_flow",
-  "us_lab",
-  "us_stocks",
-  "us_review",
-]);
-
 export function TerminalShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname() || "/";
-  const router = useRouter();
-
-  const marketMode = useTerminalStore((s) => s.marketMode);
-  const setMarketMode = useTerminalStore((s) => s.setMarketMode);
+  const {pathname,search,routeView,effectiveMarketMode,sheetId,ready} = useWorkspaceRoute();
+  const date = useMarketDate(routeView,search);
+  const domestic = effectiveMarketMode === "CN_A";
   const colorScheme = useTerminalStore((s) => s.colorScheme);
-  const activeView = useTerminalStore((s) => s.activeView);
-  const syncViewFromRoute = useTerminalStore((s) => s.syncViewFromRoute);
-  const selectStock = useTerminalStore((s) => s.selectStock);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const density = useTerminalStore((s) => s.density);
+  const followSystem = useTerminalStore(s => s.followSystem);
+  const fontLevel = useTerminalStore((s) => s.fontLevel);
+  const privacyMode = useTerminalStore((s) => s.privacyMode);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
   const marketMoodStage = useTerminalStore((s) => s.marketMoodStage);
   const setRollingDays = useTerminalStore((s) => s.setRollingDays);
@@ -100,6 +92,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);
 
+  const planDraft=useTerminalStore(s=>s.planDraft);
   const quickViewSymbol = useTerminalStore((s) => s.quickViewSymbol);
   const seatDossierTrader = useTerminalStore((s) => s.seatDossierTrader);
   const drillModalOpen = useTerminalStore((s) => s.drillModalOpen);
@@ -113,101 +106,58 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const setAuth = useAuthStore((s) => s.setAuth);
 
+  const [dockHost,setDockHost]=useState<HTMLDivElement|null>(null);
+  const [tabToolsHost, setTabToolsHost] = useState<HTMLDivElement | null>(null);
   const [refreshAttempted, setRefreshAttempted] = useState(false);
 
-  // Bidirectional App Router URL <-> Zustand activeView & marketMode sync (zero feedback loops)
-  const didInitRouteRef = useRef(false);
-  const prevPathRef = useRef(pathname);
-  const prevViewRef = useRef<WorkstationView>(pathToView(pathname));
-
-  const routeMarket = marketModeForView(pathToView(pathname));
-  const effectiveMarketMode =
-    !didInitRouteRef.current || pathname !== prevPathRef.current ? routeMarket : marketMode;
-
+  const hideSymbols=useTerminalStore(s=>s.hideSymbols);
+  const hideResearch=useTerminalStore(s=>s.hideResearch);
+  const covered=privacyCover(routeView,hideSymbols,hideResearch);
+  const replay = routeView === "replay";
+  const historical = replay || Boolean(date.day);
+  const canSubscribe = !hideSymbols && Boolean(accessToken || refreshAttempted);
+  useWindowGroup(effectiveMarketMode);
+  useMemberChanges();
   useGlobalShortcuts();
-  useIntelFollowAlertPoller();
-  useIntradaySocket(effectiveMarketMode === "CN_A");
-  useUsOptionsSocket(effectiveMarketMode === "US");
+  useStockPreview();
+  useIntelFollowAlertPoller(domestic && !historical && !hideSymbols && !hideResearch);
+  useIntradaySocket(canSubscribe && !historical && effectiveMarketMode === "CN_A");
+  useUsOptionsSocket(canSubscribe && effectiveMarketMode === "US");
 
   useEffect(() => {
-    if (!didInitRouteRef.current) {
-      didInitRouteRef.current = true;
-      const initialView = pathToView(pathname);
-      prevPathRef.current = pathname;
-      prevViewRef.current = initialView;
-      setMarketMode(marketModeForView(initialView));
-      syncViewFromRoute(initialView);
-
-      if (typeof window !== "undefined") {
-        const sp = new URLSearchParams(window.location.search);
-        const legacyView = sp.get("view");
-        const symParam = sp.get("symbol");
-        if (symParam && symParam.trim().length >= 4 && marketModeForView(initialView) === "CN_A") {
-          selectStock(symParam.trim(), false);
-        }
-        if (legacyView && VALID_VIEWS.has(legacyView)) {
-          const lv = legacyView as WorkstationView;
-          const target = viewToPath(lv);
-          prevViewRef.current = lv;
-          setMarketMode(marketModeForView(lv));
-          syncViewFromRoute(lv);
-          if (target !== pathname) {
-            router.replace(target);
-            return;
-          }
-        }
-        if (sp.has("view") || sp.has("symbol")) {
-          window.history.replaceState({}, "", pathname);
-        }
-      }
-      return;
-    }
-
-    if (pathname !== prevPathRef.current) {
-      prevPathRef.current = pathname;
-      const routeView = pathToView(pathname);
-      prevViewRef.current = routeView;
-      const nextMarket = marketModeForView(routeView);
-      if (marketMode !== nextMarket) {
-        setMarketMode(nextMarket);
-      }
-      if (activeView !== routeView) {
-        syncViewFromRoute(routeView);
-      }
-      return;
-    }
-
-    if (activeView !== prevViewRef.current) {
-      prevViewRef.current = activeView;
-      const nextMarket = marketModeForView(activeView);
-      if (marketMode !== nextMarket) {
-        setMarketMode(nextMarket);
-      }
-      const targetPath = viewToPath(activeView);
-      if (targetPath !== pathname) {
-        router.push(targetPath);
-      }
-    }
-  }, [pathname, activeView, marketMode, router, setMarketMode, syncViewFromRoute, selectStock]);
+    if (!followSystem) return;
+    const pref = window.matchMedia("(prefers-color-scheme: dark)");
+    const applyTheme = () => useTerminalStore.setState({ opticTheme: pref.matches ? "midnight" : "daylight" });
+    applyTheme();
+    pref.addEventListener("change", applyTheme);
+    return () => pref.removeEventListener("change", applyTheme);
+  }, [followSystem]);
 
   // Keep HTML data attributes synced for dual skins, dark/light theme, color scheme & ambient mood pulse
   useEffect(() => {
     const root = document.documentElement;
+    root.dataset.density = density;
+    root.dataset.fontLevel = fontLevel;
+    root.dataset.privacy = String(privacyMode);
     root.setAttribute("data-optic", opticTheme);
     root.setAttribute("data-style", visualStyle);
     root.setAttribute("data-mood", marketMoodStage);
     root.setAttribute("data-color-scheme", colorScheme);
     root.setAttribute("data-terminal-ready", "1");
-  }, [opticTheme, visualStyle, marketMoodStage, colorScheme]);
+  }, [opticTheme, visualStyle, marketMoodStage, colorScheme, density, fontLevel, privacyMode]);
 
   // TanStack Query: rolling trading days pulse (deduplicated & cached across all routes)
-  const rollingQuery = useRollingDaysQuery(120);
+  const rollingQuery = useRollingDaysQuery(120, domestic);
   useEffect(() => {
-    if (rollingQuery.data && rollingQuery.data.length > 0) {
+    if (domestic && rollingQuery.data && rollingQuery.data.length > 0) {
+      const current = useTerminalStore.getState();
+      const pinnedDate = current.dayIdx < current.rollingDays.length - 1
+        ? current.rollingDays[current.dayIdx]?.iso : undefined;
+      const position = pinnedDate ? rollingQuery.data.findIndex(day => day.iso === pinnedDate) : -1;
       setRollingDays(rollingQuery.data);
-      setDayIdx(rollingQuery.data.length - 1);
+      setDayIdx(position < 0 ? rollingQuery.data.length - 1 : position);
     }
-  }, [rollingQuery.data, setRollingDays, setDayIdx]);
+  }, [rollingQuery.data, setRollingDays, setDayIdx, domestic]);
 
   // Hydrate authenticated session silently via HttpOnly Refresh Token cookie on page load
   // only when a non-sensitive prior-session hint exists (avoids guest 401 noise).
@@ -240,14 +190,16 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   }, [accessToken, refreshAttempted, setAuth, setResearchPool]);
 
   // TanStack Query: authenticated user portfolio, watchlist, rules & research pool
-  const bundleQuery = useUserSessionBundleQuery(accessToken);
+  const bundleQuery = useUserSessionBundleQuery(accessToken,domestic);
   useEffect(() => {
     if (!accessToken) {
       setResearchPool([]);
       return;
     }
-    if (bundleQuery.data) {
+    if (domestic && bundleQuery.data) {
       const { meRes, riskBook, watchlist, rules, pool } = bundleQuery.data;
+      const session = useAuthStore.getState();
+      if (session.accessToken !== accessToken || session.authUser?.user_id !== meRes.user.user_id) return;
       setAuth(meRes.user, accessToken);
       applyRiskBook(riskBook);
       setWatchlist(watchlist.groups, watchlist.items);
@@ -255,7 +207,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
       setResearchPool(pool);
     }
   }, [
-    accessToken,
+    accessToken,domestic,
     bundleQuery.data,
     setAuth,
     applyRiskBook,
@@ -265,29 +217,34 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   ]);
 
   useEffect(() => {
-    if (!accessToken || !bundleQuery.isError) return;
+    if (!domestic || !accessToken || !bundleQuery.isError) return;
     const err = bundleQuery.error;
     if (err instanceof ApiError && err.status === 401) {
       performLocalLogout();
     }
-  }, [accessToken, bundleQuery.isError, bundleQuery.error]);
+  }, [accessToken, bundleQuery.isError, bundleQuery.error,domestic]);
 
   const bundleTransientError =
-    Boolean(accessToken && bundleQuery.isError) &&
+    Boolean(domestic && accessToken && bundleQuery.isError) &&
     !(bundleQuery.error instanceof ApiError && bundleQuery.error.status === 401);
 
+  const isWatch = pathname === "/";
+  const locked = isWatch || replay || routeView === "trade";
   const bootError =
-    marketMode === "CN_A" && rollingQuery.isError
-      ? "行情服务暂未连接，请确认本地行情服务已启动。"
+    !replay && effectiveMarketMode === "CN_A" && rollingQuery.isError
+      ? "大盘行情暂时无法更新"
       : null;
 
   return (
-    <div className="flex min-h-screen flex-col text-ink1 lg:h-screen lg:overflow-hidden">
-      <TopWorkstationBar />
+    <div className={`pgc-terminal flex flex-col text-ink1 ${locked ? "h-dvh overflow-hidden" : "min-h-dvh lg:h-dvh lg:overflow-hidden"}`}>
+      {!replay && (ready ? <TopWorkstationBar date={date}/> : <div className="h-11 shrink-0 bg-rail"/>)}
 
       {bootError && (
-        <div className="border-b border-statusDanger/40 bg-statusDanger/10 px-4 py-1.5 text-center text-xs text-statusDanger">
+        <div role="status" className="shrink-0 border-b border-gold/20 bg-gold/5 px-3 py-1.5 text-center text-xs text-gold">
           {bootError}
+          <button className="ml-3 underline underline-offset-2" disabled={rollingQuery.isFetching} onClick={() => void rollingQuery.refetch()}>
+            {rollingQuery.isFetching ? "连接中…" : "重新连接"}
+          </button>
         </div>
       )}
 
@@ -304,30 +261,36 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <BetaOnboardingBanner />
-
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row lg:overflow-hidden">
-        <PrimaryNavRail />
+      <div className={`flex min-h-0 flex-1 flex-col md:flex-row lg:overflow-hidden ${locked ? "overflow-hidden" : ""}`}>
+        {!replay && <PrimaryNavRail tabToolsRef={setTabToolsHost} />}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <WorkspaceTabs toolsHost={tabToolsHost} />
         <main
-          key={pathname}
-          className="pgc-view-enter min-h-0 min-w-0 flex-1 pb-14 md:pb-0 lg:overflow-y-auto"
+          key={pathname + "." + sheetId}
+          aria-label={VIEW_LABELS[routeView]}
+          data-workspace={routeView}
+          className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
         >
-          {children}
+          {!ready ? <div aria-busy="true" className="h-full bg-app"/> : covered ? <PrivacyCover field={covered}/> : children}
         </main>
-        <MobileBottomNav />
+        </div>
+        {!replay && <MobileBottomNav />}
       </div>
 
-      {marketMode === "CN_A" && <MiniTickerDock />}
-      {quickViewSymbol && <StockQuickViewModal />}
-      {seatDossierTrader && <SeatDossierModal />}
-      {drillModalOpen && <KlineDrillModal />}
-      {commandPaletteOpen && <CommandPaletteModal />}
+      {ready&&!hideSymbols&&!hideResearch&&!covered&&effectiveMarketMode==="CN_A"&&["watch","agent","research"].includes(routeView)&&<SelectionBubble key={pathname + "." + sheetId}/>}
+      {planDraft && <QuickPlan/>}
+      {ready && isWatch && <BetaOnboardingBanner dockRef={setDockHost} index={date.index}/>}
+      {ready && !hideSymbols && !hideResearch && !historical && effectiveMarketMode === "CN_A" && <MiniTickerDock host={dockHost}/>}
+      {!hideSymbols && !hideResearch && quickViewSymbol && (domestic ? <StockQuickViewModal /> : <UsStockPreview/>)}
+      {!hideSymbols && !hideResearch && seatDossierTrader && <SeatDossierModal />}
+      {!hideSymbols && !hideResearch && drillModalOpen && <KlineDrillModal />}
+      {!hideSymbols && commandPaletteOpen && <CommandPaletteModal />}
       {shortcutsHelpOpen && <ShortcutsHelpModal />}
-      {stockContextMenu && <StockContextMenu />}
+      {!hideSymbols && stockContextMenu && <StockContextMenu />}
       {settingsModalOpen && <SettingsModal />}
       {guestAuthGate && <GuestLoginGateModal />}
       {notificationDrawerOpen && <UnifiedNotificationDrawer />}
-      <ToastViewport />
+      {!hideSymbols && !hideResearch && <ToastViewport />}
     </div>
   );
 }

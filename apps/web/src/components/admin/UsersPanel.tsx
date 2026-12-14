@@ -74,10 +74,6 @@ export function UsersPanel() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-bold text-ink1">用户与会话管理</h1>
-          <p className="text-xs text-ink2">多维检索账号、查看活跃设备、踢下线、重置密码与临时配额控制</p>
-        </div>
         <div className="flex items-center gap-2">
           <button
             type="button"

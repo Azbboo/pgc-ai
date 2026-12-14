@@ -8,8 +8,10 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 
+from app.config import get_settings
 from app.storage.duckdb_client import DuckDBClient
 
+KEY_ALLOW_GUEST_WORKSPACE = "allow_guest_workspace"
 KEY_REGISTRATION_MODE = "registration_mode"
 KEY_AUDIT_RETENTION_DAYS = "audit_retention_days"
 KEY_LLM_CONFIG = "llm_config"
@@ -56,13 +58,18 @@ def set_setting(
 
 
 def get_registration_mode(db: DuckDBClient) -> RegistrationMode:
-    val = get_setting(db, KEY_REGISTRATION_MODE, "open")
-    mode = str(val or "open").strip().lower()
+    val = get_setting(db, KEY_REGISTRATION_MODE, get_settings().default_registration_mode)
+    mode = str(val or "invite_only").strip().lower()
     if mode == "invite_only":
         return "invite_only"
     if mode == "closed":
         return "closed"
-    return "open"
+    return "open" if mode == "open" else "invite_only"
+
+
+def guest_workspace_enabled(db: DuckDBClient) -> bool:
+    """Changes made by an admin take precedence over the deployment fallback."""
+    return get_setting(db, KEY_ALLOW_GUEST_WORKSPACE, get_settings().allow_guest_workspace) is True
 
 
 def set_registration_mode(
@@ -95,4 +102,5 @@ def get_public_auth_config(db: DuckDBClient) -> dict[str, Any]:
     return {
         "registration_mode": mode,
         "invite_required": mode == "invite_only",
+        "allow_guest_workspace": guest_workspace_enabled(db),
     }

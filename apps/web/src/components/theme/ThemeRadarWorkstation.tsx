@@ -1,37 +1,52 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronUp, Flame, RefreshCw, Sparkles } from "lucide-react";
+import { useSheetField } from "@/hooks/useSheetField";
+
+import { useScrollPlace } from "@/hooks/useScrollPlace";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ChevronDown, ChevronLeft, ChevronUp, Grid2X2, List, RefreshCw } from "lucide-react";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
+import type {ApiSelectionRef} from "@pgc-ai/api-contract";
+import {ApiError} from "@/lib/httpClient";
 import { api } from "@/lib/api";
 import { fmtPct } from "@/lib/formatters";
 import {
   sectorResonanceApi,
-  type MainlinesComparePayload,
-  type SectorConstituentItem,
-  type SectorHistoryPayload,
-  type SectorResonanceBoardPayload,
+  type SectorTrack,
   type SectorResonanceSortKey,
 } from "@/lib/sectorResonanceApi";
 import { useAuthStore, useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
 import { ThemeConstituentsPanel } from "./ThemeConstituentsPanel";
 import { ThemeMainlineCompareChart } from "./ThemeMainlineCompareChart";
 import {
-  fmtYiSigned,
   ThemeSectorSidebar,
-  themeStageBadgeCls,
   type ThemeDimKey,
 } from "./ThemeSectorSidebar";
-import { ThemeTrendCapitalCharts, type ThemeHorizonKey } from "./ThemeTrendCapitalCharts";
+import { ThemeTrendCapitalCharts } from "./ThemeTrendCapitalCharts";
+import type { ThemeHorizonKey } from "./HorizonTabs";
 
-/**
- * Unified Theme & Industry Master-Detail Workstation:
- * - Dynamic Top 5~6 true market mainlines strip + collapsible multi-mainline rotation comparison
- * - Left: Real Concepts (noise-filtered) / Standard Industries + multi-horizon sort pills
- * - Right: Synced Trend vs Benchmark + Daily MF Net Inflow & Crowding Share + Capital/LHB + Inline Tier Screener
- */
+import { SectorMap } from "./SectorMap";
+import { MarketSubnav } from "./MarketSubnav";
+import { StyleDrawer } from "./StyleDrawer";
+import { SectorDossier } from "./SectorDossier";
+import { ThemeCapital, ThemeEvidence, ThemeHeading } from "./ThemeEvidence";
+import { dayIsValid, exactDay, readTheme, replayStock, sectorTarget, setFilters, withFilters } from "./discoveryRoute";
+import { DiscoveryDay, InvalidDay } from "./DiscoveryDay";
+import { nextOffset, tone } from "./themeDiscovery";
+
+const changeSearch = (q: string) => setFilters({q, pick: null, sector: null, name: null, panel: "list"});
+
 export function ThemeRadarWorkstation() {
+  const params = useSearchParams();
+  const config = readTheme(params);
+  if (config.day && !dayIsValid(config.day)) return <InvalidDay reset={() => setFilters({ day: null })}/>;
+  return <ThemeRadar config={config}/>;
+}
+
+function ThemeRadar({config}: {config: ReturnType<typeof readTheme>}) {
   const router = useRouter();
   const accessToken = useAuthStore((s) => s.accessToken);
   const openGuestAuthGate = useGuestAuthGate();
@@ -43,126 +58,132 @@ export function ThemeRadarWorkstation() {
   const targetThemeQuery = useTerminalStore((s) => s.targetThemeQuery);
   const consumeTargetThemeQuery = useTerminalStore((s) => s.consumeTargetThemeQuery);
 
-  const [dimension, setDimension] = useState<ThemeDimKey>("CONCEPT");
-  const [sortBy, setSortBy] = useState<SectorResonanceSortKey>("resonance");
-  const [searchQ, setSearchQ] = useState("");
-  const [selectedCode, setSelectedCode] = useState<string>("");
-  const [horizon, setHorizon] = useState<ThemeHorizonKey>("20");
-  const [expandedDetail, setExpandedDetail] = useState(false);
+  const { dimension, track, sortBy, keyword, selectedCode, horizon, showMap, mobileDetail, day } = config;
+  const [searchQ, setSearchQ] = useState(keyword);
+  const [expandedDetail, setExpandedDetail] = useSheetField("expanded-sector",false);
+  const setTrack = (track: SectorTrack) => setFilters({track, pick:null, sector:null, name:null});
+  const setSortBy = (sort: SectorResonanceSortKey) => setFilters({sort});
+  const setHorizon = (horizon: ThemeHorizonKey) => setFilters({horizon});
 
-  const [showCompare, setShowCompare] = useState(false);
-  const [compareDays, setCompareDays] = useState(20);
-  const [compareData, setCompareData] = useState<MainlinesComparePayload | null>(null);
-  const [compareLoading, setCompareLoading] = useState(false);
-
-  const [board, setBoard] = useState<SectorResonanceBoardPayload | null>(null);
-  const [boardLoading, setBoardLoading] = useState(true);
-  const [history, setHistory] = useState<SectorHistoryPayload | null>(null);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [members, setMembers] = useState<SectorConstituentItem[]>([]);
-  const [membersLoading, setMembersLoading] = useState(false);
-  const [pendingJumpQuery, setPendingJumpQuery] = useState<string | null>(null);
-
-  const boardSeq = useRef(0);
-  const detailSeq = useRef(0);
-
+  const [showCompare, setShowCompare] = useSheetField("compare-sectors",false);
+  const intraday = horizon === "intraday";
+  const {element:detailRef} = useScrollPlace<HTMLElement>(showMap?"":["sector-detail",dimension,selectedCode,horizon,day].join("/"));
+  const openSector = (code: string) => {
+    setFilters({level:effectiveLevel,pick: code, sector:null, name:null, panel: "detail"});
+    if (window.matchMedia("(max-width: 1023px)").matches) setShowCompare(false);
+    detailRef.current?.scrollTo({ top: 0 });
+  };
   useEffect(() => {
     if (!targetThemeQuery) return;
-    setSearchQ(targetThemeQuery);
-    setPendingJumpQuery(targetThemeQuery);
+    setFilters({level: "CONCEPT", track: null, pick: null, q: targetThemeQuery, sector: null, panel: "detail", day: null});
     consumeTargetThemeQuery();
   }, [targetThemeQuery, consumeTargetThemeQuery]);
 
-  const loadBoard = useCallback(() => {
-    const seq = ++boardSeq.current;
-    setBoardLoading(true);
-    sectorResonanceApi
-      .getBoard({ level: dimension, sort_by: sortBy, q: searchQ.trim(), limit: 80 })
-      .then((res) => {
-        if (seq !== boardSeq.current) return;
-        setBoard(res);
-        setSelectedCode((prev) => {
-          if (pendingJumpQuery) {
-            const qLow = pendingJumpQuery.toLowerCase();
-            const hit = res.sectors.find(
-              (s) => s.sector_name.toLowerCase().includes(qLow) || s.sector_code.toLowerCase() === qLow
-            );
-            if (hit) {
-              setPendingJumpQuery(null);
-              return hit.sector_code;
-            }
-          }
-          if (prev && res.sectors.some((s) => s.sector_code === prev)) return prev;
-          return res.focus_top5[0]?.sector_code || res.sectors[0]?.sector_code || "";
-        });
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (seq === boardSeq.current) setBoardLoading(false);
-      });
-  }, [dimension, sortBy, searchQ, pendingJumpQuery]);
-
+  useEffect(() => { setSearchQ(keyword); }, [keyword]);
   useEffect(() => {
-    const timer = window.setTimeout(() => loadBoard(), searchQ ? 180 : 0);
+    if (searchQ.trim() === keyword) return;
+    const timer = window.setTimeout(() => changeSearch(searchQ.trim()), searchQ ? 240 : 0);
     return () => window.clearTimeout(timer);
-  }, [loadBoard, searchQ]);
+  }, [searchQ, keyword]);
 
-  const effectiveLevel = (
-    board?.level === "INDUSTRY" || board?.level === "CONCEPT" ? board.level : dimension
-  ) as ThemeDimKey;
+  const boardQuery = useInfiniteQuery({
+    queryKey: ["theme", "board", dimension, sortBy, track, keyword, day],
+    initialPageParam: { offset: 0, trade_date: day || undefined },
+    queryFn: ({ pageParam }) => sectorResonanceApi.getBoard({
+      level: dimension, sort_by: sortBy, q: keyword, track, limit: 120, ...pageParam,
+    }).then(data => exactDay(data, pageParam.trade_date)),
+    getNextPageParam: (page) => {
+      const offset = nextOffset(page, page.sectors.length);
+      return offset == null ? undefined : { offset, trade_date: page.trade_date };
+    },
+    staleTime: 60000,
+    retry: false,
+  });
+  const board = boardQuery.data?.pages[0];
+  const ranked = useMemo(() => {
+    const rows = boardQuery.data?.pages.flatMap((page) => page.sectors) ?? [];
+    if (track === "all" || board?.discovery_counts) return rows;
+    return rows.filter((s) => s.discovery_tracks?.includes(track));
+  }, [boardQuery.data, board?.discovery_counts, track]);
+  const effectiveLevel: ThemeDimKey = board?.level ?? dimension;
+  const scope = board?.trade_date;
+  const setSelectedCode = (pick: string) => setFilters({level:effectiveLevel,pick,sector:null,name:null});
+  const exactLevel = effectiveLevel === dimension;
+  const fromBoard = exactLevel ? sectorTarget(ranked,selectedCode,!boardQuery.hasNextPage) : undefined;
+  const needsTarget = Boolean(exactLevel && selectedCode && scope && !fromBoard && boardQuery.hasNextPage && !keyword);
+  const target = useQuery({
+    queryKey: ["theme","target",effectiveLevel,scope,selectedCode,track],
+    queryFn: () => sectorResonanceApi.getBoard({
+      level: effectiveLevel, q:selectedCode, trade_date:scope, track, limit:120,
+    }).then(data => exactDay(data,scope)),
+    enabled: needsTarget, staleTime:60000, retry:false,
+  });
+  const outside = needsTarget && target.data?.level===effectiveLevel ?
+    sectorTarget(target.data.sectors,selectedCode,!target.data.has_more) : undefined;
+  const sectors = useMemo(()=>outside ? [outside,...ranked] : ranked,[outside,ranked]);
+  const selectedSector = selectedCode ? fromBoard ?? outside :
+    sectors.find(s=>s.sector_name===keyword)
+      ?? (showMap ? sectors.reduce((a,b) => a.amount_yi > b.amount_yi ? a : b, sectors[0]) : sectors[0]);
+  const selected = selectedSector?.sector_code ?? "";
+  const boardLoading = boardQuery.isPending || keyword !== searchQ.trim() || (needsTarget && target.isPending);
+  const targetMissing = !boardLoading && !boardQuery.isError && !!selectedCode && !selected;
+  const missing = board?.coverage === "no_members" ? "缺少当日可核对的板块名录，后来的分类不会用于回看。" :
+    board?.coverage === "thin" ? "板块有效成分不足 5 只，暂不计算排名。" :
+    board?.coverage === "no_quotes" ? "所选交易日缺少全市场收盘记录。" :
+    targetMissing ? (target.isError ? "所选板块暂时无法读取。" : "当前日期和筛选范围内无法确定所选板块，请从榜单重新选择。") : "";
 
-  useEffect(() => {
-    if (!selectedCode) {
-      setHistory(null);
-      setMembers([]);
-      return;
+  const jumpToSector = (code: string) => {
+    if (!sectors.some((row) => row.sector_code === code)) {
+      setFilters({track: null, q: null});
     }
-    const seq = ++detailSeq.current;
-    const reqDays = horizon === "intraday" ? 20 : Number(horizon);
-    setHistoryLoading(true);
-    setMembersLoading(true);
-    Promise.all([
-      sectorResonanceApi.getHistory(selectedCode, { level: effectiveLevel, days: reqDays }),
-      sectorResonanceApi.getMembers(selectedCode, { level: effectiveLevel, limit: 80 }),
-    ])
-      .then(([histRes, memRes]) => {
-        if (seq !== detailSeq.current) return;
-        setHistory(histRes);
-        setMembers(memRes.items || []);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (seq === detailSeq.current) {
-          setHistoryLoading(false);
-          setMembersLoading(false);
-        }
-      });
-  }, [selectedCode, effectiveLevel, horizon]);
+    openSector(code);
+  };
 
   useEffect(() => {
-    if (!showCompare) return;
-    let alive = true;
-    setCompareLoading(true);
-    sectorResonanceApi
-      .getMainlinesCompare({ level: effectiveLevel, days: compareDays, top_n: 6 })
-      .then((res) => alive && setCompareData(res))
-      .catch(() => {})
-      .finally(() => alive && setCompareLoading(false));
-    return () => {
-      alive = false;
-    };
-  }, [showCompare, effectiveLevel, compareDays]);
+    if (!selected && !boardLoading) {
+      setExpandedDetail(false);
+      if (mobileDetail) setFilters({panel:"list"});
+    }
+  }, [selected, boardLoading, mobileDetail, setExpandedDetail]);
 
-  const sectors = useMemo(() => board?.sectors ?? [], [board?.sectors]);
-  const mainlines = useMemo(() => board?.focus_top5 ?? [], [board?.focus_top5]);
-  const selectedSector = useMemo(
-    () =>
-      sectors.find((s) => s.sector_code === selectedCode) ??
-      mainlines.find((s) => s.sector_code === selectedCode) ??
-      sectors[0] ??
-      null,
-    [sectors, mainlines, selectedCode]
-  );
+  const days = intraday ? 5 : Number(horizon);
+  const trend = useQuery({
+    queryKey: ["theme", "history", selected, effectiveLevel, scope, horizon],
+    queryFn: () => sectorResonanceApi.getHistory(selected, { level: effectiveLevel, days, intraday, trade_date: scope }).then(data => exactDay(data, scope)),
+    enabled: Boolean(selected && scope),
+    staleTime: 60000,
+  });
+  const stocks = useInfiniteQuery({
+    queryKey: ["theme", "member-pages", selected, effectiveLevel, scope],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => sectorResonanceApi.getMembers(selected, {
+      level: effectiveLevel, limit: 100, offset: pageParam, trade_date: scope,
+    }).then(data => exactDay(data, scope)),
+    getNextPageParam: (page) => nextOffset(page, page.items.length),
+    enabled: Boolean(selected && scope),
+    staleTime: 60000,
+    retry: false,
+  });
+  const stockRows = useMemo(() => {
+    const rows = stocks.data?.pages.flatMap((page) => page.items) ?? [];
+    return Array.from(new Map(rows.map((row) => [row.symbol, row])).values());
+  }, [stocks.data]);
+  const comparison = useQuery({
+    queryKey: ["theme", "compare", effectiveLevel, horizon, scope, selected],
+    queryFn: () => sectorResonanceApi.getMainlinesCompare({
+      level: effectiveLevel, days, intraday, top_n: 6, trade_date: scope, selected,
+    }).then(data => exactDay(data, scope)),
+    enabled: showCompare && Boolean(scope),
+  });
+  const refresh = () => {
+    void boardQuery.refetch();
+    if (needsTarget) void target.refetch();
+    if (selected && scope) {
+      void trend.refetch();
+      void stocks.refetch();
+    }
+    if (showCompare && scope) void comparison.refetch();
+  };
 
   const handleAddWatchlist = useCallback(
     async (symbol: string, name: string) => {
@@ -174,287 +195,163 @@ export function ThemeRadarWorkstation() {
         const res = await api.addWatchlist(accessToken, symbol);
         if (res?.items) setWatchlist(res.groups ?? [], res.items);
         pushToast({ title: `已将 ${name} 加入自选`, tone: "success" });
-      } catch (err) {
-        pushToast({ title: "加入自选失败", description: String(err), tone: "danger" });
+      } catch {
+        pushToast({ title: "加入自选失败", description: "请稍后重试", tone: "danger" });
       }
     },
     [accessToken, openGuestAuthGate, pushToast, setWatchlist]
   );
 
   const handleAddBattlePlan = useCallback(
-    async (symbol: string, name: string) => {
+    async (symbol: string, name: string, selection: ApiSelectionRef) => {
       if (!accessToken) {
-        openGuestAuthGate("登录后可将题材核心标的加入明日作战池");
+        openGuestAuthGate("登录后可将股票和入选依据加入计划");
         return;
       }
+      const member = useAuthStore.getState().authUser?.user_id;
       try {
-        const pool = await api.addResearchPool(
-          accessToken,
-          [symbol],
-          `题材雷达:${selectedSector?.sector_name || "主线"}`
-        );
+        const pool = await api.addResearchPool(accessToken, [symbol], "板块研究", {selection});
+        if (useAuthStore.getState().authUser?.user_id !== member) return;
         setResearchPool(pool);
-        pushToast({ title: `已将 ${name} 加入明日作战池`, tone: "success" });
+        pushToast({ title: name+" 已加入计划，已保留板块依据", tone: "success" });
       } catch (err) {
-        pushToast({ title: "加入作战池失败", description: String(err), tone: "danger" });
+        if (useAuthStore.getState().authUser?.user_id !== member) return;
+        pushToast({ title: err instanceof ApiError ? err.message : "加入计划失败，请稍后重试", tone: "danger" });
       }
     },
-    [accessToken, openGuestAuthGate, pushToast, selectedSector?.sector_name, setResearchPool]
+    [accessToken, openGuestAuthGate, pushToast, setResearchPool]
   );
 
   const handleQuickViewStock = useCallback(
-    (symbol: string, queue: QuickViewQueueContext) => selectStock(symbol, true, queue),
-    [selectStock]
+    (symbol: string, queue: QuickViewQueueContext) => day
+      ? router.push(replayStock(symbol, day)) : selectStock(symbol, true, queue),
+    [selectStock, day, router]
   );
 
-  const cap = history?.capital_summary ?? {};
-  const lhbActive = cap.lhb_active_stocks ?? [];
-  const catalysts = history?.catalysts ?? [];
+  const openStock = (symbol: string) => day ? router.push(replayStock(symbol, day)) : selectStock(symbol, true);
+  const firstPage = stocks.data?.pages[0];
+  const mapOpen = showMap && !!selectedSector;
+  const inspect = () => {
+    setFilters({level:effectiveLevel,panel:"detail",pick:selected});
+  };
 
   return (
-    <div className="flex flex-col bg-app lg:h-full lg:min-h-0 lg:overflow-hidden">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline bg-rail px-3.5 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            <Flame className="h-4 w-4 text-up" />
-            <span className="text-xs font-bold text-ink1">题材与主线雷达</span>
-            {board?.trade_date && (
-              <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
-                {board.trade_date}
-              </span>
-            )}
-          </div>
-          <div className="hidden h-4 w-px bg-hairline md:block" />
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10.5px] font-semibold text-ink2">当下真主线</span>
-            {mainlines.slice(0, 6).map((m) => (
-              <button
-                key={m.sector_code}
-                type="button"
-                onClick={() => setSelectedCode(m.sector_code)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] transition-colors ${
-                  m.sector_code === selectedSector?.sector_code
-                    ? "border-optic bg-optic/15 font-semibold text-ink1"
-                    : "border-hairline bg-panel text-ink1 hover:border-optic/50"
-                }`}
-              >
-                <span className="max-w-[96px] truncate">{m.sector_name}</span>
-                <span className={`font-mono-num font-bold ${m.avg_pct >= 0 ? "text-up" : "text-down"}`}>
-                  {fmtPct(m.avg_pct)}
-                </span>
-                <span className={`hidden rounded border px-1 py-0.2 text-[9px] font-semibold xl:inline ${themeStageBadgeCls(m.lifecycle_stage)}`}>
-                  {m.lifecycle_label}
-                </span>
+    <div data-preview-day={day || undefined} className="flex h-[calc(100dvh-100px)] min-h-0 flex-col overflow-hidden bg-app md:h-[calc(100dvh-44px)] lg:h-full lg:min-h-0">
+      <MarketSubnav>
+        <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto text-xs text-ink2 [scrollbar-width:none] sm:gap-1">
+          <button type="button" className="desk-button" aria-label={mapOpen ? "板块榜单" : "热力图"} disabled={!selectedSector}
+            onClick={() => { setFilters({level:effectiveLevel,panel:mapOpen ? "list":"map",pick:selected}); setShowCompare(false); }}>
+            <span className="max-[399px]:hidden">{mapOpen ? "板块榜单" : "热力图"}</span>
+            {mapOpen ? <List size={16} className="min-[400px]:hidden"/> : <Grid2X2 size={16} className="min-[400px]:hidden"/>}
+          </button>
+          <DiscoveryDay day={day} asOf={scope} change={day => setFilters({day})}/>
+          <StyleDrawer day={scope}/>
+          <SectorDossier key={selected+scope} row={selectedSector}/>
+          {day && selectedSector && <span className="hidden text-[11px] text-ink2 xl:inline">{selectedSector?.archived ? "收盘归档" :
+            selectedSector?.member_date ? "成分截至 "+selectedSector.member_date : "按当时名录复算"}</span>}
+          <button type="button" onClick={() => { setFilters({panel:"list"}); setShowCompare((v) => !v); }} aria-expanded={showCompare}
+            aria-label="多主线轮动对比" disabled={!scope}
+            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-subtle/70 px-1.5 text-xs hover:text-optic aria-expanded:bg-optic/10 aria-expanded:text-optic disabled:opacity-50">
+            <span className="hidden sm:inline">多主线轮动对比</span><span className="sm:hidden">对比</span>
+            <span className="max-[399px]:hidden">{showCompare ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
+          </button>
+          <button type="button" onClick={refresh} disabled={boardQuery.isFetching} aria-label="刷新题材数据" title="刷新题材数据"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg hover:bg-subtle hover:text-optic">
+            <RefreshCw size={14} className={boardQuery.isFetching ? "animate-spin text-optic" : ""} />
+          </button>
+        </div>
+      </MarketSubnav>
+      {!mapOpen && (scope || mobileDetail) && (
+        <div className="mx-1 mt-1 flex min-h-9 shrink-0 items-center gap-1 rounded-xl bg-panel px-2">
+          {mobileDetail && <button type="button" onClick={() => { setFilters({panel:"list"}); setShowCompare(false); }}
+            className="inline-flex h-8 shrink-0 items-center text-xs font-semibold text-optic lg:hidden">
+            <ChevronLeft size={15} />返回榜单
+          </button>}
+          <span className="font-mono-num shrink-0 px-1 text-[11px] text-ink2 sm:hidden">{scope}</span>
+          {targetMissing && <button type="button" title={missing} className="desk-button shrink-0 text-gold"
+            onClick={()=>changeSearch("")}>重新选板块</button>}
+          <span className="hidden shrink-0 px-1 text-[11px] text-ink2 sm:inline">重点观察</span>
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+            {board?.focus_top5.slice(0, 6).map((s) => (
+              <button key={s.sector_code} type="button" onClick={() => jumpToSector(s.sector_code)}
+                aria-pressed={s.sector_code === selected}
+                className="flex h-7 shrink-0 items-center gap-2 rounded px-2 text-xs hover:bg-subtle aria-pressed:bg-optic/10 aria-pressed:text-optic">
+                <span>{s.sector_name}</span><span className={`font-mono-num font-semibold ${tone(s.avg_pct)}`}>{fmtPct(s.avg_pct)}</span>
               </button>
             ))}
           </div>
         </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setShowCompare((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-              showCompare
-                ? "border-optic bg-optic text-slate-950"
-                : "border-hairline bg-panel text-ink1 hover:border-optic/60"
-            }`}
-          >
-            多主线轮动对比
-            {showCompare ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={loadBoard}
-            disabled={boardLoading}
-            title="刷新题材数据"
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-hairline bg-panel text-ink2 hover:text-ink1"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${boardLoading ? "animate-spin text-optic" : ""}`} />
-          </button>
-        </div>
-      </header>
-
+      )}
       {showCompare && (
-        <div className="shrink-0 border-b border-hairline bg-app/80 px-3.5 py-2.5">
-          <ThemeMainlineCompareChart
-            data={compareData}
-            loading={compareLoading}
-            days={compareDays}
-            selectedCode={selectedSector?.sector_code || ""}
-            onChangeDays={setCompareDays}
-            onSelectSector={(code) => setSelectedCode(code)}
-          />
+        <div className="mx-1.5 my-1 max-h-[62%] min-w-0 shrink-0 overflow-y-auto rounded-2xl bg-panel shadow-sm sm:mx-2 sm:max-h-[53%]">
+          <ThemeMainlineCompareChart data={comparison.data ?? null} loading={comparison.isFetching} horizon={horizon} stamp={config.stamp}
+            selectedCode={selected} onChangeHorizon={setHorizon} onSelectSector={jumpToSector}
+            onOpenDay={(day,code,at)=>{setShowCompare(false);setFilters({day,at,sector:code,pick:code,level:effectiveLevel,q:null,track:null,panel:"detail"});}} />
+          {comparison.isError && <button type="button" className="p-2 text-xs text-optic" onClick={() => void comparison.refetch()}>重试轮动对比</button>}
         </div>
       )}
-
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
-        {!expandedDetail && (
-          <ThemeSectorSidebar
-            dimension={dimension}
-            sortBy={sortBy}
-            searchQ={searchQ}
-            sectors={sectors}
-            selectedCode={selectedSector?.sector_code || ""}
-            loading={boardLoading}
-            onChangeDimension={setDimension}
-            onChangeSortBy={setSortBy}
-            onChangeSearchQ={setSearchQ}
-            onSelectSector={setSelectedCode}
-          />
-        )}
-
-        <main className="min-w-0 flex-1 space-y-3 overflow-y-auto p-3.5">
-          {!selectedSector ? (
-            <div className="panel-card flex h-[280px] items-center justify-center text-xs text-ink2">
-              请从左侧选择一个实战题材或标准行业查看走势、资金与成分股梯队
-            </div>
-          ) : (
+      {mapOpen ? (
+        <SectorMap historical={!!day} rows={sectors} selected={selectedSector} stocks={stockRows} history={trend.data}
+          loading={stocks.isPending} failed={stocks.isError} openStock={openStock} onSelect={setSelectedCode} inspect={inspect}/>
+      ) : <div className="pgc-section-row flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
+        <div className={`${mobileDetail ? "hidden" : "block"} ${expandedDetail ? "lg:hidden" : "lg:block"} pgc-sector-list h-full min-h-0 shrink-0 lg:w-[320px] xl:w-[338px]`}>
+          <ThemeSectorSidebar dimension={dimension} sortBy={sortBy} searchQ={searchQ} sectors={sectors}
+            selectedCode={selected} loading={boardLoading} track={track} counts={board?.discovery_counts}
+            fallback={Boolean(board && effectiveLevel !== dimension && !missing)} missing={missing}
+            onChangeDimension={(next) => { changeSearch(""); setFilters({level:next,track:null}); }}
+            onTrack={setTrack} onChangeSortBy={setSortBy} onChangeSearchQ={setSearchQ}
+            onSelectSector={openSector} error={boardQuery.isError} onRetry={refresh}
+            hasMore={boardQuery.hasNextPage} fetchingMore={boardQuery.isFetchingNextPage}
+            onMore={() => void boardQuery.fetchNextPage()} />
+        </div>
+        <section ref={detailRef} aria-label="板块详情"
+          className={`pgc-theme-scroll ${mobileDetail ? "block" : "hidden"} min-w-0 flex-1 overflow-y-auto lg:block`}>
+          {selectedSector ? (
             <>
-              <section className="panel-card space-y-3 p-3.5">
-                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-hairline pb-2.5">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h1 className="text-base font-bold text-ink1">{selectedSector.sector_name}</h1>
-                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${themeStageBadgeCls(selectedSector.lifecycle_stage)}`}>
-                        {selectedSector.lifecycle_label}
-                      </span>
-                      {(history?.related_industry || selectedSector.related_industry) && (
-                        <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
-                          关联行业：{history?.related_industry || selectedSector.related_industry}
-                        </span>
-                      )}
-                      <span className="font-mono-num text-[10.5px] text-ink2">
-                        共振 {selectedSector.resonance_score.toFixed(0)} 分 · 成分 {selectedSector.member_count} 只
-                      </span>
-                    </div>
-                    {selectedSector.reason_brief && <p className="text-[11px] text-ink2">{selectedSector.reason_brief}</p>}
-                  </div>
-
-                  <div className="font-mono-num shrink-0 text-right">
-                    <div className={`text-base font-bold ${selectedSector.avg_pct >= 0 ? "text-up" : "text-down"}`}>
-                      {fmtPct(selectedSector.avg_pct)}
-                    </div>
-                    <div className="text-[10.5px] text-ink2">
-                      5日超额 <b className={selectedSector.rs_5d_pct >= 0 ? "text-up" : "text-down"}>{fmtPct(selectedSector.rs_5d_pct)}</b>
-                      {" · "}20日 <b className={selectedSector.rs_20d_pct >= 0 ? "text-up" : "text-down"}>{fmtPct(selectedSector.rs_20d_pct)}</b>
-                    </div>
-                  </div>
+              <ThemeHeading row={selectedSector} />
+              {(stocks.isError || trend.isError || boardQuery.isRefetchError) && (
+                <div role="status" className="flex items-center justify-between gap-2 bg-gold/10 px-4 py-2 text-xs text-gold">
+                  部分板块数据暂时无法读取
+                  <button type="button" onClick={refresh} className="rounded-md bg-gold/15 px-3 py-1.5">重新载入</button>
                 </div>
-
-                <ThemeTrendCapitalCharts
-                  history={history}
-                  loading={historyLoading}
-                  horizon={horizon}
-                  expanded={expandedDetail}
-                  onChangeHorizon={setHorizon}
-                  onToggleExpand={() => setExpandedDetail((v) => !v)}
-                />
-
-                <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
-                  <div className="rounded-lg border border-hairline bg-subtle/60 px-2.5 py-2">
-                    <div className="text-[10px] text-ink2">今日主力净流</div>
-                    <div className={`font-mono-num mt-0.5 text-sm font-bold ${(cap.mf_1d_yi ?? selectedSector.mf_net_yi) >= 0 ? "text-up" : "text-down"}`}>
-                      {fmtYiSigned(cap.mf_1d_yi ?? selectedSector.mf_net_yi)}
-                    </div>
+              )}
+              <div className={`pgc-theme-detail grid ${expandedDetail ? "" : "xl:grid-cols-[minmax(0,1fr)_266px] 2xl:grid-cols-[minmax(0,1fr)_286px]"}`}>
+                <div className="min-w-0 space-y-1 bg-panel">
+                  <div className="px-3 pt-3">
+                    <ThemeTrendCapitalCharts history={trend.data ?? null} loading={trend.isPending} horizon={horizon} stamp={config.stamp}
+                      expanded={expandedDetail} onChangeHorizon={setHorizon} onToggleExpand={() => setExpandedDetail((v) => !v)} />
                   </div>
-                  <div className="rounded-lg border border-hairline bg-subtle/60 px-2.5 py-2">
-                    <div className="text-[10px] text-ink2">近 5 日主力累计</div>
-                    <div className={`font-mono-num mt-0.5 text-sm font-bold ${(cap.mf_5d_yi ?? selectedSector.mf_net_5d_yi) >= 0 ? "text-up" : "text-down"}`}>
-                      {fmtYiSigned(cap.mf_5d_yi ?? selectedSector.mf_net_5d_yi)}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-hairline bg-subtle/60 px-2.5 py-2">
-                    <div className="text-[10px] text-ink2">成交占比（拥挤度）</div>
-                    <div className="font-mono-num mt-0.5 text-sm font-bold text-ink1">
-                      {(cap.mkt_share_1d_pct ?? selectedSector.mkt_amt_share_pct).toFixed(2)}%
-                      <span className={`ml-1 text-[10px] font-normal ${(cap.mkt_share_delta_5d ?? 0) >= 0 ? "text-up" : "text-down"}`}>
-                        ({(cap.mkt_share_delta_5d ?? 0) >= 0 ? "+" : ""}
-                        {(cap.mkt_share_delta_5d ?? 0).toFixed(2)}%)
-                      </span>
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-hairline bg-subtle/60 px-2.5 py-2">
-                    <div className="text-[10px] text-ink2">近 5 日龙虎榜资金</div>
-                    <div className="font-mono-num mt-0.5 flex flex-wrap gap-x-2 text-[11px] font-semibold">
-                      <span className="text-ink2">游资 <b className={(cap.lhb_hotmoney_5d_yi ?? 0) >= 0 ? "text-up" : "text-down"}>{fmtYiSigned(cap.lhb_hotmoney_5d_yi)}</b></span>
-                      <span className="text-ink2">机构 <b className={(cap.lhb_inst_5d_yi ?? 0) >= 0 ? "text-up" : "text-down"}>{fmtYiSigned(cap.lhb_inst_5d_yi)}</b></span>
-                    </div>
-                  </div>
-                  <div className="col-span-2 rounded-lg border border-hairline bg-subtle/60 px-2.5 py-2 md:col-span-1">
-                    <div className="truncate text-[10px] text-ink2">
-                      {cap.etf_name ? `关联 ${cap.etf_name} 5日流` : "红盘率 / 涨停家数"}
-                    </div>
-                    {cap.etf_name ? (
-                      <div className={`font-mono-num mt-0.5 text-sm font-bold ${(cap.etf_net_5d_yi ?? 0) >= 0 ? "text-up" : "text-down"}`}>
-                        {fmtYiSigned(cap.etf_net_5d_yi)}
-                      </div>
-                    ) : (
-                      <div className="font-mono-num mt-0.5 text-sm font-bold text-ink1">
-                        {selectedSector.red_ratio_pct.toFixed(0)}% · <span className="text-up">{selectedSector.zt_cnt}涨停</span>
-                      </div>
-                    )}
-                  </div>
+                  <ThemeCapital row={selectedSector} history={trend.data} openStock={openStock} />
                 </div>
-
-                {(catalysts.length > 0 || lhbActive.length > 0) && (
-                  <div className="grid grid-cols-1 gap-2 border-t border-hairline/70 pt-2.5 lg:grid-cols-2">
-                    {catalysts.length > 0 && (
-                      <div className="space-y-1 text-[11px]">
-                        <div className="flex items-center gap-1 font-semibold text-ink1">
-                          <Sparkles className="h-3 w-3 text-gold" />近期核心催化
-                        </div>
-                        {catalysts.slice(0, 3).map((c) => (
-                          <div key={`${c.trade_date}-${c.title}`} className="flex items-center gap-1.5 text-ink2">
-                            <span className="font-mono-num shrink-0 text-[10px] text-ink2/80">{c.trade_date.slice(5)}</span>
-                            <span className="truncate">{c.title}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {lhbActive.length > 0 && (
-                      <div className="space-y-1 text-[11px]">
-                        <div className="font-semibold text-ink1">近 5 日板块龙虎榜活跃股（点击看 K 线）</div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {lhbActive.slice(0, 5).map((lk) => (
-                            <button
-                              key={lk.symbol}
-                              type="button"
-                              onClick={() => selectStock(lk.symbol, true)}
-                              className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2 py-0.5 text-[10.5px] hover:border-optic/60"
-                            >
-                              <span className="font-semibold text-ink1">{lk.name}</span>
-                              <span className={`font-mono-num font-bold ${lk.net_yi >= 0 ? "text-up" : "text-down"}`}>{fmtYiSigned(lk.net_yi)}</span>
-                              {lk.tags[0] && <span className="text-[9.5px] text-gold">{lk.tags[0]}</span>}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                {!expandedDetail && <ThemeEvidence row={selectedSector} openStock={openStock} members={firstPage} loading={stocks.isPending} />}
+              </div>
+              <ThemeConstituentsPanel key={selected + scope} tradeDate={scope!} historical={!!day} sectorCode={selected}
+                sectorName={selectedSector.sector_name} level={effectiveLevel}
+                items={stockRows} loading={stocks.isPending} eligible={firstPage?.eligible_count} total={firstPage?.member_count}
+                hasMore={stocks.hasNextPage} fetchingMore={stocks.isFetchingNextPage} onMore={() => void stocks.fetchNextPage()}
+                onQuickViewStock={handleQuickViewStock} onAddWatchlist={handleAddWatchlist}
+                onAddBattlePlan={handleAddBattlePlan}
+                onOpenInScreener={() => router.push(
+                  withFilters("/screener", {sector:selected, level:effectiveLevel, name:selectedSector.sector_name, day, observed:day ? null : scope})
                 )}
-              </section>
-
-              <ThemeConstituentsPanel
-                sectorCode={selectedSector.sector_code}
-                sectorName={selectedSector.sector_name}
-                level={effectiveLevel}
-                items={members}
-                loading={membersLoading}
-                onQuickViewStock={handleQuickViewStock}
-                onAddWatchlist={(sym, nm) => void handleAddWatchlist(sym, nm)}
-                onAddBattlePlan={(sym, nm) => void handleAddBattlePlan(sym, nm)}
-                onOpenInScreener={() =>
-                  router.push(
-                    `/screener?sector=${encodeURIComponent(selectedSector.sector_code)}&level=${effectiveLevel}&name=${encodeURIComponent(selectedSector.sector_name)}`
-                  )
-                }
-                onContextMenu={openStockContextMenu}
-              />
+                onContextMenu={openStockContextMenu} />
             </>
+          ) : (
+            <div role="status" className="flex h-full flex-col items-center justify-center gap-3 text-center text-xs text-ink2">
+              {boardLoading ? "正在加载板块走势和资金流向…" : boardQuery.isError ? (
+                <button type="button" onClick={refresh} className="rounded-md bg-optic/10 px-3 py-2 text-optic">{day ? "无法载入该日快照，点击重试" : "重新载入题材行情"}</button>
+              ) : (
+                <>
+                  <p>{missing || (day ? "所选交易日没有匹配的板块快照" : "请选择实战题材或标准行业，查看走势、资金与成分股。")}</p>
+                  {day && missing && <button type="button" className="desk-button text-optic" onClick={()=>setFilters({day:null})}>返回最近交易日</button>}
+                  {(track !== "all" || searchQ || targetMissing) && <button type="button" className="rounded bg-optic/10 px-3 py-2 text-optic"
+                    onClick={() => { changeSearch(""); setTrack("all"); }}>清除筛选</button>}
+                </>
+              )}
+            </div>
           )}
-        </main>
-      </div>
+        </section>
+      </div>}
     </div>
   );
 }

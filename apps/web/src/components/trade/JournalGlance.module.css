@@ -1,0 +1,128 @@
+.totals {
+  margin: 10px 10px 3px;
+  padding: 18px clamp(12px, 2.5cqi, 24px);
+  border-radius: 13px;
+  background: linear-gradient(114deg, rgb(var(--book-color) / .13), rgb(var(--book-color) / .03) 72%, transparent), var(--bg-rail);
+}
+.totals dl { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
+.totals dt, .totals p, .review p, .planHelp p {
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+.totals dd {
+  margin-top: 4px;
+  font-size: clamp(17px, 3.3cqi, 26px);
+  font-weight: 600;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.totals dd[data-long="true"] { font-size: clamp(13px, 2.52cqi, 21px) }
+.totals p { margin-top: 7px; font-size: 11px; }
+.rail { padding: 14px 10px 10px; }
+.plans { padding: 0 0 12px; }
+.group, .group button, .pending, .planHelp a, .plan > span:not(:nth-child(3)), .create, .action, .links, .links button, .library button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.group { justify-content: space-between; min-height: 32px; }
+.plans .group { padding: 0 5px 0 7px; }
+.group button {
+  font-weight: 600;
+  font-size: 13px;
+  min-height: 30px;
+}
+.group svg, .planHelp a, .plan em { color: rgb(var(--book-color)); }
+.group button span:not([class]), .library span { font: 500 11px/1.3 var(--font-mono), monospace; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.group .add {
+  justify-content: center;
+  min-height: 26px;
+  width: 26px;
+  border-radius: 50%;
+  background: rgb(var(--book-color) / .11);
+}
+.planHelp { padding: 6px 7px; }
+.planHelp p, .review p { margin-bottom: 13px; }
+.planHelp a { gap: 2px; }
+.create, .links button, .action {
+  justify-content: center;
+  padding: 6px 11px;
+  min-height: 32px;
+  color: rgb(var(--book-color));
+  font-weight: 550;
+  border-radius: 9px;
+  background: rgb(var(--book-color) / .12);
+}
+.plan {
+  width: 100%;
+  text-align: left;
+  padding: 9px 7px;
+  margin-top: 4px;
+  border-radius: 9px;
+}
+.plan > span:not(:nth-child(3)) { justify-content: space-between; }
+.plan > span:not(:first-child), .plan small { display: block; color: var(--ink-2); font-size: 11px; margin-top: 3px; }
+.plan b, .pending b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan em { font-style: normal; font-size: 11px; }
+.plan:hover, .pending:hover, .group .add:hover { background: var(--bg-subtle); }
+.plan[aria-current="true"] { background: rgb(var(--book-color) / .12); }
+.review {
+  border-radius: 12px;
+  background: var(--bg-rail);
+  padding: 10px 12px;
+}
+.review .group { font-size: 11px; margin-bottom: 4px; }
+.review progress {
+  display: block;
+  border-radius: 99px;
+  background: var(--bg-subtle);
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  margin: 6px 0 12px;
+  overflow: hidden;
+}
+.review progress::-webkit-progress-bar { background: var(--bg-subtle); }
+.review progress::-webkit-progress-value { border-radius: 99px; background: rgb(var(--book-color)); }
+.review progress::-moz-progress-bar { border-radius: 99px; background: rgb(var(--book-color)); }
+.pending { width: 100%; min-height: 35px; text-align: left; border-radius: 6px; }
+.pending time, .pending span, .pending svg { color: var(--ink-2); font-size: 11px; }
+.pending b { font-weight: 500; }
+.pending span { margin-left: auto; flex: none; }
+.action { margin-block: 10px; width: 100%; justify-content: space-between; }
+.library button { width: 100%; color: var(--ink-2); min-height: 30px; }
+.library span { margin-left: auto; }
+.group button:hover, .library button:hover, .planHelp a:hover { color: var(--ink-1); }
+.action:hover, .create:hover, .links button:hover { background: rgb(var(--book-color) / .21); }
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: clamp(16px, 6vh, 70px) 15px 26px;
+  gap: 10px;
+}
+.art {
+  background: radial-gradient(closest-side, rgb(var(--control-rgb) / .16), transparent);
+  margin-block: 0 6px;
+}
+.empty h2 { font-size: 16px; font-weight: 600; }
+.empty p { max-width: 21em; font-size: 13px; line-height: 1.8; color: var(--ink-2); }
+.links { gap: 12px; margin-top: 10px; flex-wrap: wrap; justify-content: center; }
+.links button { min-height: 36px; padding-inline: 16px; font-size: 13px; }
+@media (max-width: 767px) {
+  .totals { margin: 7px 6px 3px; padding: 14px 10px; }
+  .totals dl { gap: 6px; }
+  .totals dt { font-size: 11px; }
+  .totals dd { font-size: clamp(13px, 4cqi, 17px); }
+  .totals dd[data-long="true"] { font-size: 12px; }
+  .empty { padding-top: clamp(20px, 8vh, 88px); }
+  .links button { min-height: 40px; }
+}
+@media (max-height: 640px) {
+  .art { width: 126px; height: 72px; }
+  .empty { padding-block: 12px; }
+}

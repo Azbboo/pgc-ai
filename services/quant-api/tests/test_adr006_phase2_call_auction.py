@@ -33,7 +33,7 @@ from app.storage.seed_loader import seed_database_if_empty
 
 
 @pytest.fixture()
-def auction_client(tmp_path):
+def auction_client(public_workspace, tmp_path):
     db = DuckDBClient(tmp_path / "adr006_phase2.duckdb", DEFAULT_SCHEMA_PATH)
     reset_db_singleton(db)
     seed_database_if_empty(db, force=True)
@@ -313,16 +313,18 @@ def test_calibration_settle_and_band_adjust_threshold(tmp_path) -> None:
         """
         INSERT INTO auction_candidates_daily
         (candidate_id, trade_date, symbol, name, strategy_tags_json, hunter_score, hunter_grade,
-         sector_name, sector_score, peer_rank, seal_state, dual_ai_prob, is_frozen, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         sector_name, sector_score, peer_rank, seal_state, dual_ai_prob, is_frozen, created_at,updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        ["c1", d0, "600001.SH", "样本股", '["r08_weak_to_strong"]', 78.0, "A", "算力", 16, 1, "none", 74.0, True, now],
+        ["c1", d0, "600001.SH", "样本股", '["r08_weak_to_strong"]', 78.0, "A", "算力", 16, 1, "none", 74.0, True, datetime(2026,12,7,1,25), datetime(2026,12,7,1,26)],
     )
     settled = settle_auction_outcomes(db, trade_date="2026-12-08")
     assert settled["settled"] == 1
 
     # Add 22 synthetic outcomes into 70_80 band so sample_count >= 20 activates band_adjust
     for idx in range(22):
+        db.execute("""INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,name,is_frozen,updated_at)
+            VALUES (?,?,?,'样本',TRUE,?)""",[f"c_{idx}",d0,f"6001{idx:02d}.SH",datetime(2026,12,7,1,26)])
         db.execute(
             """
             INSERT INTO auction_ai_outcomes
@@ -340,7 +342,15 @@ def test_calibration_settle_and_band_adjust_threshold(tmp_path) -> None:
     assert "70_80" in cal_map
 
 
-def test_auction_routes_and_admin_rbac(auction_client) -> None:
+def test_auction_routes_and_admin_rbac(auction_client, monkeypatch) -> None:
+    from zoneinfo import ZoneInfo
+
+    from app.domains.auction import pipeline_service
+    from app.routes import auction
+
+    at = datetime(2026, 12, 4, 9, 24, 59, tzinfo=ZoneInfo("Asia/Shanghai"))
+    monkeypatch.setattr(auction, "now_cn", lambda: at)
+    monkeypatch.setattr(pipeline_service, "now_cn", lambda: at)
     client, db = auction_client
 
     # Public matrix read works and respects pure-Chinese redline
@@ -363,6 +373,11 @@ def test_auction_routes_and_admin_rbac(auction_client) -> None:
 
     uid = reg_u.json()["user"]["user_id"]
     db.execute("UPDATE users SET role = 'admin' WHERE user_id = ?", [uid])
+    # An administrator may freeze today's result only after the auction closes.
+    rejected = client.post("/api/v1/auction/run", headers=user_hdr, json={"is_frozen": True})
+    assert rejected.status_code == 422
+    assert "09:25" in rejected.text
+    at = at.replace(minute=25, second=0)
     run_res = client.post(
         "/api/v1/auction/run",
         headers=user_hdr,

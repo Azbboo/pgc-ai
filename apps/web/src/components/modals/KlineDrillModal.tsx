@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Eye, EyeOff, FastForward, History, Pause, Play, Shuffle, X } from "lucide-react";
 import { ChartSkeleton } from "@/components/shared/SkeletonLoader";
 import { api } from "@/lib/api";
-import { fmtPct, fmtPrice, safeDiv } from "@/lib/formatters";
+import { fmtPct, fmtPrice, fmtRatio, safeDiv } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { DrillPackPayload } from "@/types/terminal";
 import { KlineDrillSidebar } from "./KlineDrillSidebar";
@@ -355,7 +355,7 @@ export function KlineDrillModal() {
                     <span className="text-[11px] text-ink2">开 {fmtPrice(curBar.o)}</span>
                     <span className="text-[11px] text-up">高 {fmtPrice(curBar.h)}</span>
                     <span className="text-[11px] text-down">低 {fmtPrice(curBar.l)}</span>
-                    <span className="text-[11px] text-gold">量比 {curBar.vMult.toFixed(2)}x</span>
+                    <span className="text-[11px] text-gold">量比 {fmtRatio(curBar.vMult)}</span>
                   </div>
                   <div className="flex items-center gap-2 text-[10.5px]">
                     <span className="text-optic">MA5 {fmtPrice(curBar.ma5)}</span>

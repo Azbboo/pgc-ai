@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time
 from typing import Any
 
 from app.config import Settings, get_settings
@@ -16,10 +16,8 @@ from app.domains.auction.active_params import (
 from app.domains.auction.calibration_service import get_latest_calibration_map
 from app.domains.auction.sector_members_helper import (
     load_prev_context_map,
-    load_theme_members_for_date,
     parse_fd_seal_amounts,
 )
-from app.domains.market.directory_service import get_latest_real_trade_date, normalize_symbol
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.engines.call_auction import (
     build_8dim_stock_brief,
@@ -36,26 +34,46 @@ from app.engines.unified_selection import evaluate_unified_batch
 from app.infra.redis_client import get_redis_runtime
 from app.infra.redis_keys import INTRADAY_EVENTS_CHANNEL
 from app.storage.duckdb_client import DuckDBClient
+from app.utils.auction_observations import session_symbol
 from app.utils.math_safe import safe_float
+
+from .input_rows import _fetch_live_auction_inputs
+from .time_rules import (
+    before,
+    frozen_at_call,
+    now_cn,
+    opening_limit,
+    prior_session,
+    request_day,
+    require_run_day,
+    session_day,
+)
 
 
 def _cst_now() -> datetime:
-    return datetime.now(UTC) + timedelta(hours=8)
+    return now_cn()
 
 
 def _resolve_target_trade_date(db: DuckDBClient, cfg: Settings, trade_date: str | None = None) -> str:
+    now = _cst_now()
     if trade_date:
-        return trade_date[:10]
-    if cfg.has_meoz_api_key():
-        try:
-            return get_latest_real_trade_date(cfg)[:10]
-        except Exception:
-            pass
+        return request_day(trade_date,now).isoformat()
+    # Follow the session on trading mornings even when yesterday has the last stored rows.
+    if session_day(now.date()):
+        return now.date().isoformat()
     for tbl in ("daily_auction", "screener_daily_snapshot", "market_emotion_daily"):
-        val = db.fetch_scalar(f"SELECT MAX(trade_date) FROM {tbl}")
+        val = db.fetch_scalar(f"SELECT MAX(trade_date) FROM {tbl} WHERE trade_date <= ?", [opening_limit(now)])
         if val:
             return str(val)[:10]
-    return _cst_now().date().isoformat()
+    return (prior_session(now.date().isoformat()) or now.date().isoformat())
+
+
+def opening_context(db:DuckDBClient,td:str)->dict[str,Any]:
+    prior=prior_session(td)
+    if not prior:
+        return {}
+    emo=get_latest_market_emotion(db,trade_date=prior)
+    return emo if emo.get("source_mode") not in {"default", "unavailable"} and emo.get("trade_date")==prior else {}
 
 
 def capture_0920_fd_frame(
@@ -69,6 +87,9 @@ def capture_0920_fd_frame(
         return {"captured": 0, "reason": "read_only"}
     cfg = settings or get_settings()
     td = _resolve_target_trade_date(db, cfg, trade_date)
+    now_cn_at=_cst_now()
+    if td!=now_cn_at.date().isoformat() or not session_day(now_cn_at.date()) or not time(9,20)<=now_cn_at.time()<time(9,25):
+        return {"captured":0,"trade_date":td,"reason":"outside_window"}
     if not cfg.has_meoz_api_key():
         return {"captured": 0, "trade_date": td, "reason": "offline"}
 
@@ -87,7 +108,7 @@ def capture_0920_fd_frame(
     now = datetime.now(UTC).replace(tzinfo=None)
     batch = []
     for r in rows:
-        sym = normalize_symbol(str(r.get("symbol") or ""))
+        sym = session_symbol(r,td)
         if not sym:
             continue
         s20, _s25 = parse_fd_seal_amounts(r)
@@ -108,154 +129,6 @@ def _load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, di
     return load_prev_context_map(db, td)
 
 
-def _fetch_live_auction_inputs(
-    db: DuckDBClient,
-    cfg: Settings,
-    td: str,
-    *,
-    persist_olap: bool,
-    fetch_remote: bool = True,
-) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    auc_rows = db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date = ?", [td])
-    fd_rows = db.fetchall_dicts("SELECT * FROM daily_auction_fd_frames WHERE trade_date = ?", [td])
-    fd_map: dict[str, dict[str, Any]] = {str(r["symbol"]).upper(): dict(r) for r in fd_rows}
-    kpl_members = load_theme_members_for_date(db, td)
-    live_fallback_members: list[dict[str, Any]] = []
-    burst_themes: list[dict[str, Any]] = []
-
-    if fetch_remote and cfg.has_meoz_api_key():
-        ad = get_meoz_adapter(cfg)
-        try:
-            remote_auc = ad.fetch_daily_auc(td, task_id=f"mtx-auc-{td}")
-            if remote_auc:
-                kp_map: dict[str, dict[str, Any]] = {}
-                try:
-                    for kr in ad.fetch_auc_kp(td, force_history=False, task_id=f"mtx-kp-{td}"):
-                        s = normalize_symbol(str(kr.get("symbol") or ""))
-                        if s:
-                            kp_map[s] = kr
-                            kp_s20, kp_s25 = parse_fd_seal_amounts(kr)
-                            if kp_s20 > 0 or kp_s25 > 0:
-                                entry = fd_map.setdefault(s, {"symbol": s, "ztwme_0920": 0.0, "ztwme_0925": 0.0})
-                                if kp_s20 > 0 and safe_float(entry.get("ztwme_0920"), 0.0) <= 0:
-                                    entry["ztwme_0920"] = kp_s20
-                                if kp_s25 > 0:
-                                    entry["ztwme_0925"] = kp_s25
-                            raw_tnames = str(kr.get("theme_names_kpl") or "").strip()
-                            if raw_tnames:
-                                for tn in raw_tnames.split(","):
-                                    tn_c = tn.strip()
-                                    if tn_c:
-                                        live_fallback_members.append({"theme_code": f"KPL_{tn_c}", "theme_name": tn_c, "symbol": s})
-                except MeoZError:
-                    pass
-                nuke_syms: set[str] = set()
-                try:
-                    for dr in ad.fetch_auc_kp_down(td, task_id=f"mtx-dn-{td}"):
-                        s = normalize_symbol(str(dr.get("symbol") or ""))
-                        if s:
-                            nuke_syms.add(s)
-                except MeoZError:
-                    pass
-
-                merged_auc: list[dict[str, Any]] = []
-                for r in remote_auc:
-                    sym = normalize_symbol(str(r.get("symbol") or ""))
-                    if not sym:
-                        continue
-                    kr = kp_map.get(sym, {})
-                    buy = safe_float(kr.get("auc_buy") or kr.get("buy_amt") or kr.get("main_buy"), 0.0)
-                    sell = safe_float(kr.get("auc_sell") or kr.get("sell_amt") or kr.get("main_sell"), 0.0)
-                    net = safe_float(
-                        kr.get("auc_net_amount") or kr.get("auc_net") or kr.get("net_amt") or kr.get("main_net"),
-                        buy - sell,
-                    )
-                    merged_auc.append(
-                        {
-                            "symbol": sym,
-                            "name": str(r.get("name") or kr.get("name") or sym)[:32],
-                            "m_price": safe_float(r.get("m_price"), 0.0),
-                            "auc_pct_chg": safe_float(r.get("auc_pct_chg"), 0.0),
-                            "auc_amt": safe_float(r.get("auc_amt"), 0.0),
-                            "auc_vol": safe_float(r.get("auc_vol"), 0.0),
-                            "auc_vol_ratio": safe_float(r.get("auc_vol_ratio"), 0.0),
-                            "auc_to_pre_vol_pct": safe_float(r.get("auc_to_pre_vol_pct"), 0.0),
-                            "auc_to_pre_auc_vol_ratio": safe_float(r.get("auc_to_pre_auc_vol_ratio"), 0.0),
-                            "auc_turnover_rate": safe_float(r.get("auc_turnover_rate"), 0.0),
-                            "open_bid_pct": safe_float(r.get("open_bid_pct"), 0.0),
-                            "auc_net": net,
-                            "auc_buy": buy,
-                            "auc_sell": sell,
-                            "kp_nuke_flag": sym in nuke_syms,
-                        }
-                    )
-                if merged_auc:
-                    auc_rows = merged_auc
-
-            try:
-                for fr in ad.fetch_daily_auc_fd(td, task_id=f"mtx-fd-{td}"):
-                    sym = normalize_symbol(str(fr.get("symbol") or ""))
-                    if sym:
-                        s20, s25 = parse_fd_seal_amounts(fr)
-                        entry = fd_map.setdefault(sym, {"symbol": sym, "ztwme_0920": 0.0, "ztwme_0925": 0.0})
-                        if s20 > 0 and safe_float(entry.get("ztwme_0920"), 0.0) <= 0:
-                            entry["ztwme_0920"] = s20
-                        if s25 > 0:
-                            entry["ztwme_0925"] = s25
-            except MeoZError:
-                pass
-
-            try:
-                for tr in ad.fetch_theme_auc_kp(td, task_id=f"mtx-th-{td}"):
-                    burst_themes.append(tr)
-                    tcode = str(tr.get("theme_symbol") or tr.get("theme_code") or tr.get("code") or tr.get("theme_name") or "").strip()
-                    tname = str(tr.get("theme_name") or tr.get("name") or tcode).strip()
-                    for m in tr.get("symbols") or tr.get("stocks") or []:
-                        sym = normalize_symbol(str(m.get("symbol") if isinstance(m, dict) else m))
-                        if tcode and sym:
-                            live_fallback_members.append({"theme_code": tcode, "theme_name": tname, "symbol": sym})
-            except MeoZError:
-                pass
-        except MeoZError:
-            pass
-        finally:
-            ad.close()
-
-    if persist_olap and not getattr(db, "read_only", False) and auc_rows:
-        d_obj = date.fromisoformat(td)
-        db.executemany(
-            """
-            INSERT OR REPLACE INTO daily_auction
-            (trade_date, symbol, name, m_price, auc_pct_chg, auc_amt, auc_vol,
-             auc_vol_ratio, auc_to_pre_vol_pct, auc_to_pre_auc_vol_ratio,
-             auc_turnover_rate, open_bid_pct, auc_net, auc_buy, auc_sell, kp_nuke_flag)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                (
-                    d_obj,
-                    r["symbol"],
-                    str(r.get("name") or r["symbol"])[:32],
-                    safe_float(r.get("m_price"), 0.0),
-                    round(safe_float(r.get("auc_pct_chg"), 0.0), 3),
-                    safe_float(r.get("auc_amt"), 0.0),
-                    safe_float(r.get("auc_vol"), 0.0),
-                    round(safe_float(r.get("auc_vol_ratio"), 0.0), 3),
-                    round(safe_float(r.get("auc_to_pre_vol_pct"), 0.0), 3),
-                    round(safe_float(r.get("auc_to_pre_auc_vol_ratio"), 0.0), 3),
-                    round(safe_float(r.get("auc_turnover_rate"), 0.0), 3),
-                    round(safe_float(r.get("open_bid_pct"), 0.0), 3),
-                    safe_float(r.get("auc_net"), 0.0),
-                    safe_float(r.get("auc_buy"), 0.0),
-                    safe_float(r.get("auc_sell"), 0.0),
-                    bool(r.get("kp_nuke_flag")),
-                )
-                for r in auc_rows
-            ],
-        )
-    return auc_rows, fd_map, kpl_members, live_fallback_members, burst_themes
-
-
 def run_matrix_computation(
     db: DuckDBClient,
     cfg: Settings,
@@ -266,8 +139,8 @@ def run_matrix_computation(
     samples: int,
     fetch_remote: bool = True,
 ) -> dict[str, Any]:
-    emo = get_latest_market_emotion(db, trade_date=td)
-    stage = str(emo.get("emotion_stage") or "ferment")
+    emo = opening_context(db,td)
+    stage = str(emo.get("emotion_stage") or "unknown")
     idx_regime = str(emo.get("index_regime") or "NEUTRAL")
     prev_td, prev_ctx = _load_prev_context_map(db, td)
     is_live_today = td == _cst_now().date().isoformat()
@@ -318,8 +191,8 @@ def run_matrix_computation(
             ],
         )
 
-    val_map = {str(v["symbol"]): v for v in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, circ_mv_yi FROM daily_valuation WHERE trade_date = ?", [prev_td or td])}
-    active_auc_params = load_active_auction_params(db)
+    val_map = {str(v["symbol"]): v for v in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, circ_mv_yi FROM daily_valuation WHERE trade_date = ?", [prev_td or before(td)])}
+    active_auc_params = load_active_auction_params(db,archived=not is_live_today)
     hunter_raw, bellwethers = score_auction_hunter_candidates(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map)
     hunter_buyable = filter_auction_candidates_by_params("auction_hunter", hunter_raw, active_auc_params.get("auction_hunter", {}), emotion_stage=stage)
     r08 = filter_auction_candidates_by_params("r08_weak_to_strong", eval_r08_weak_to_strong_auction(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage), active_auc_params.get("r08_weak_to_strong", {}), emotion_stage=stage)
@@ -339,10 +212,10 @@ def run_matrix_computation(
                 merged[sym]["hunter_grade"] = row["hunter_grade"]
 
     merged_list = sorted(merged.values(), key=lambda x: (0 if "r08_weak_to_strong" in x["strategy_tags"] else 1, -safe_float(x["hunter_score"]), -safe_float(x["sector_score"])))
-    gate_verdicts = evaluate_unified_batch(db, [{"symbol": x["symbol"], "base_score": x["hunter_score"]} for x in (merged_list[:30] + bellwethers[:10])], trade_date=td, settings=cfg)
+    gate_verdicts = evaluate_unified_batch(db, [{"symbol": x["symbol"], "base_score": x["hunter_score"]} for x in (merged_list[:30] + bellwethers[:10])], trade_date=prev_td or before(td), settings=cfg, point_in_time=True)
     lhb_latest = {
         str(r["symbol"]).upper(): r
-        for r in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, seat_profile, net_yi FROM intel_lhb_summary WHERE trade_date <= ? ORDER BY trade_date DESC LIMIT 200", [prev_td or td])
+        for r in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, seat_profile, net_yi FROM intel_lhb_summary WHERE trade_date <= ? ORDER BY trade_date DESC LIMIT 200", [prev_td or before(td)])
     }
 
     top_30: list[dict[str, Any]] = []
@@ -350,24 +223,25 @@ def run_matrix_computation(
         gv = gate_verdicts.get(cand["symbol"])
         safety_ctx = {"risk_level": gv.layer1.anomaly_risk, "dev_10d_pct": gv.layer1.dev_10d_pct, "room_to_trigger_pct": gv.layer1.room_to_trigger_pct} if gv and gv.layer1 else {}
         brief = build_8dim_stock_brief(db, cand, trade_date=td, prev_ctx=prev_ctx.get(cand["symbol"], {}), lhb_ctx=lhb_latest.get(cand["symbol"]), safety_ctx=safety_ctx, emotion_stage=stage)
-        cases = retrieve_similar_cases(db, brief, prev_trade_date=prev_td or td, limit=3)
+        cases = retrieve_similar_cases(db, brief, prev_trade_date=prev_td, limit=3, opening_day=td)
         top_30.append({**cand, "gate_passed": gv.gate_passed if gv else True, "veto_reasons": gv.veto_reasons if gv else [], "brief": brief, "similar_cases": cases})
 
-    cal_map = get_latest_calibration_map(db)
-    market_ctx = {"trade_date": td, "emotion_stage": stage, "emotion_score": emo.get("emotion_score", 50), "index_regime": idx_regime, "zt_cnt": emo.get("zt_cnt", 0), "dt_cnt": emo.get("dt_cnt", 0), "seal_rate": emo.get("seal_rate", 70.0)}
+    cal_map = get_latest_calibration_map(db,opening_day=td)
+    market_ctx = {"trade_date": td, "emotion_stage": stage, "emotion_score": emo.get("emotion_score"), "index_regime": idx_regime, "zt_cnt": emo.get("zt_cnt"), "dt_cnt": emo.get("dt_cnt"), "seal_rate": emo.get("seal_rate")}
     # Run dual LLM only on top 15 to bound latency/tokens; candidates 16..30 get deterministic quant scoring
+    run_dual_ai = run_dual_ai and is_live_today and is_frozen and _cst_now().time()<time(9,30)
     scored_head = asyncio.run(
         score_candidates_dual_async(
             db, top_30[:15], trade_date=td, market_ctx=market_ctx, calibration_map=cal_map,
             samples=samples if run_dual_ai else 1, is_live_today=is_live_today if run_dual_ai else False,
-            settings=cfg if run_dual_ai else Settings(llm_api_key=None),
+            settings=cfg,
         )
     )
     scored_tail = (
         asyncio.run(
             score_candidates_dual_async(
                 db, top_30[15:], trade_date=td, market_ctx=market_ctx, calibration_map=cal_map,
-                samples=1, is_live_today=False, settings=Settings(llm_api_key=None),
+                samples=1, is_live_today=False, settings=cfg,
             )
         )
         if len(top_30) > 15
@@ -395,10 +269,18 @@ def run_0925_auction_pipeline(
         return {"ok": False, "reason": "read_only"}
     cfg = settings or get_settings()
     td = _resolve_target_trade_date(db, cfg, trade_date)
+    at=_cst_now()
+    require_run_day(td, is_frozen, at)
+    existing = db.fetchall_dicts("SELECT updated_at FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE",[td])
+    if existing and any(frozen_at_call(td,r["updated_at"],at) for r in existing):
+        return {"ok":True,"trade_date":td,"is_frozen":True,"message":"已保留竞价时确认的原始记录","unchanged":True}
     res = run_matrix_computation(db, cfg, td, is_frozen=is_frozen, run_dual_ai=run_dual_ai, samples=samples)
     now = datetime.now(UTC).replace(tzinfo=None)
     d_obj = date.fromisoformat(td)
 
+    if not is_frozen:
+        return {"ok": True, "trade_date":td,"is_frozen":False,"candidate_count":len(res["candidates"]),"message":"试盘仅供查看，未写入定格记录"}
+    recorded=frozen_at_call(td,now,datetime.now(UTC))
     for c in list(res["candidates"]) + list(res["bellwethers"]):
         cid = f"auc_{td}_{c['symbol']}"
         db.execute(
@@ -420,7 +302,7 @@ def run_0925_auction_pipeline(
                 int(c.get("sector_score") or 10), int(c.get("peer_rank") or 99), str(c.get("seal_state") or "none"),
                 bool(c.get("chg_risk_flag")), bool(c.get("gate_passed", True)), json.dumps(c.get("veto_reasons") or [], ensure_ascii=False),
                 safe_float(c.get("dual_ai_prob"), 0.0), safe_float(c.get("dual_ai_raw"), 0.0), safe_float(c.get("pro_score"), 0.0),
-                safe_float(c.get("k3_risk"), 0.0), bool(c.get("dual_veto")), str(c.get("verdict_tier") or "WATCH"), bool(is_frozen), now, now,
+                safe_float(c.get("k3_risk"), 0.0), bool(c.get("dual_veto")), str(c.get("verdict_tier") or "WATCH"), recorded, now, now,
             ],
         )
         tp = c.get("trace_payload")
@@ -449,9 +331,9 @@ def run_0925_auction_pipeline(
             )
 
     core_syms = [c["symbol"] for c in res["candidates"] if c.get("verdict_tier") == "CORE_MEAT"]
-    if is_frozen:
+    if recorded and (res["candidates"] or res["bellwethers"]):
         get_redis_runtime(cfg).publish_event(
             {"type": "auction_matrix_ready", "trade_date": td, "core_count": len(core_syms), "top_symbols": core_syms[:5], "ts": _cst_now().strftime("%H:%M:%S")},
             channel=INTRADAY_EVENTS_CHANNEL,
         )
-    return {"ok": True, "trade_date": td, "is_frozen": is_frozen, "candidate_count": len(res["candidates"]), "bellwether_count": len(res["bellwethers"]), "core_count": len(core_syms), "theme_count": len(res["themes"]), "engine_mode": res["engine_mode"]}
+    return {"ok": True, "trade_date": td, "is_frozen": recorded and bool(res["candidates"] or res["bellwethers"]), "message": "暂无符合条件的竞价记录" if not (res["candidates"] or res["bellwethers"]) else ("竞价已定格" if recorded else "已按历史资料复算，保留与原始记录的区别"), "candidate_count": len(res["candidates"]), "bellwether_count": len(res["bellwethers"]), "core_count": len(core_syms), "theme_count": len(res["themes"]), "engine_mode": res["engine_mode"]}

@@ -50,7 +50,7 @@ export function StrategyEquityChart({
   const [singleMode, setSingleMode] = useState<SingleViewMode>("raw_vs_disc");
   const [showAllRace, setShowAllRace] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const chartRef = useRef<Chart | null>(null);
+  const chartRef = useRef<Pick<Chart, "destroy"> | null>(null);
 
   const isSingleFocus = Boolean(focusedStrategyId);
   const activeStrategyTotal = useMemo(

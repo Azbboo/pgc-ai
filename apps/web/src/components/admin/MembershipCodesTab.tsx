@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Ban, Plus, RefreshCw } from "lucide-react";
 import type { ApiAdminCodeItem } from "@pgc-ai/api-contract";
 import {

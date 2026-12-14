@@ -1,6 +1,7 @@
 import type { KlineAdjustMode, KlinePeriod, KlineRange } from "./core";
 
 export interface MarketSearchHit {
+  quote_day?: string | null;
   symbol: string;
   code: string;
   name: string;
@@ -13,6 +14,8 @@ export interface MarketSearchHit {
 }
 
 export interface UniversalKlineBar {
+  hasTrades?: boolean;
+  referenceRatio?: number | null;
   iso: string;
   o: number;
   h: number;
@@ -21,7 +24,8 @@ export interface UniversalKlineBar {
   prev: number;
   pctChg: number;
   turnoverYi: number;
-  vMult: number;
+  turnoverKnown?: boolean;
+  vMult: number | null;
   ma5: number;
   ma10: number;
   ma20: number;
@@ -37,8 +41,8 @@ export interface IntradayBarPoint {
   time: string;
   price: number;
   vwap: number;
-  volRatio: number;
-  pct: number;
+  volRatio: number | null;
+  pct: number | null;
 }
 
 export interface UniversalKlineResponse {
@@ -60,12 +64,13 @@ export interface UniversalKlineResponse {
   quote: {
     price: number;
     prevClose: number;
+    turnoverKnown?: boolean;
     open: number;
     high: number;
     low: number;
     pctChg: number;
     turnoverYi: number;
-    volMult: number;
+    volMult: number | null;
     ma5: number;
     ma10: number;
     ma20: number;

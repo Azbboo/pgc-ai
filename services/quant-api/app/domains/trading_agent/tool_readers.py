@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from app.connectors.meoz_flagship import fetch_stock_risk_and_fundamentals
+from app.domains.market import sessions
 from app.domains.sector.super_sectors import normalize_theme_key
+from app.domains.trading_agent.stock_evidence import intel_evidence, price_evidence
 from app.engines.strategy_arena import get_exit_profile
 from app.services.intel_service import get_stock_intel_dossier
 from app.services.market_data_service import get_universal_kline, normalize_symbol
@@ -13,41 +15,16 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
 
-def _bar_close(bar: Any) -> float:
-    if not isinstance(bar, dict):
-        return 0.0
-    raw = bar.get("c") if bar.get("c") is not None else bar.get("close")
-    return safe_float(raw, 0.0)
-
-
 def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[str, Any]:
     k = get_universal_kline(db, sym, period="day", range_key="6m")
-    q = k.get("quote") or {}
-    bars = k.get("bars") or []
-    chip_bins = k.get("chip_bins") or []
-    peak_chip = (
-        round(safe_float(max(chip_bins, key=lambda b: b.get("weight", 0))["price"], 0.0), 2)
-        if chip_bins
-        else q.get("price")
-    )
-    c_now = safe_float(q.get("price"), 0.0)
-    c_5d = _bar_close(bars[-6]) if len(bars) >= 6 else 0.0
-    c_10d = _bar_close(bars[-11]) if len(bars) >= 11 else 0.0
-    ret_5d = round(((c_now / c_5d) - 1.0) * 100.0, 2) if c_now > 0 and c_5d > 0 else 0.0
-    ret_10d = round(((c_now / c_10d) - 1.0) * 100.0, 2) if c_now > 0 and c_10d > 0 else 0.0
-
-    dossier = get_stock_intel_dossier(db, sym, user_id=user_id)
-    lhb_full = dossier.get("lhb") or {}
-    lhb = lhb_full.get("latest") or {}
-    crowd = dossier.get("crowding") or {}
-    anom = dossier.get("anomaly") or {}
-    cats = [
-        {"title": c.get("title"), "strength": c.get("strength")}
-        for c in (dossier.get("catalysts") or [])[:3]
-        if isinstance(c, dict)
-    ]
+    prices = price_evidence(k)
+    as_of = prices["as_of"]
+    result = {"symbol": sym, "name": k.get("name"), "industry": k.get("industry"), **prices}
+    if not as_of:
+        return {**result, **intel_evidence({}, ""), "auction_snapshot": {}, "theme_flow": [], "risk_and_fundamentals": {}}
+    dossier = get_stock_intel_dossier(db, sym, as_of=as_of)
     theme_flow: list[dict[str, Any]] = []
-    latest_tf_td = db.fetch_scalar("SELECT MAX(trade_date) FROM theme_daily_flow")
+    latest_tf_td = db.fetch_scalar("SELECT trade_date FROM theme_daily_flow WHERE trade_date = ? LIMIT 1", [as_of])
     if latest_tf_td:
         tf_all = db.fetchall_dicts(
             """
@@ -69,11 +46,11 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
                 """
                 SELECT sector_code, sector_name
                 FROM sector_member_map
-                WHERE UPPER(symbol) = ? AND level IN ('CONCEPT', 'INDUSTRY')
+                WHERE UPPER(symbol) = ? AND trade_date = ? AND level IN ('CONCEPT', 'INDUSTRY')
                 ORDER BY trade_date DESC
                 LIMIT 20
                 """,
-                [sym.upper()],
+                [sym.upper(), as_of],
             )
         ]
         if not mem_pairs:
@@ -83,11 +60,11 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
                     """
                     SELECT theme_code, theme_name
                     FROM theme_kpl_members
-                    WHERE UPPER(symbol) = ?
+                    WHERE UPPER(symbol) = ? AND trade_date = ?
                     ORDER BY trade_date DESC
                     LIMIT 20
                     """,
-                    [sym.upper()],
+                    [sym.upper(), as_of],
                 )
             ]
         matched_tf: dict[str, dict[str, Any]] = {}
@@ -110,17 +87,17 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
                f.seal_state, f.ztwme_0920, f.ztwme_0925
         FROM daily_auction a
         LEFT JOIN daily_auction_fd_frames f ON f.trade_date = a.trade_date AND UPPER(f.symbol) = UPPER(a.symbol)
-        WHERE UPPER(a.symbol) = ?
+        WHERE UPPER(a.symbol) = ? AND a.trade_date = ?
         ORDER BY a.trade_date DESC LIMIT 1
         """,
-        [sym.upper()],
+        [sym.upper(), as_of],
     )
     risk_meta: dict[str, Any] = {}
     try:
-        rf = fetch_stock_risk_and_fundamentals(sym, str(k.get("latest_trade_date") or ""))
+        rf = fetch_stock_risk_and_fundamentals(sym, as_of)
         risk_meta = {
-            "is_st": bool(rf.get("is_st")),
-            "is_suspended": bool(rf.get("is_suspended")),
+            "is_st": rf.get("is_st"),
+            "is_suspended": rf.get("is_suspended"),
             "pe_ttm": rf.get("pe_ttm"),
             "pb": rf.get("pb"),
             "roe": rf.get("roe"),
@@ -131,35 +108,7 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
     except Exception:
         risk_meta = {}
     return {
-        "symbol": sym,
-        "name": k.get("name"),
-        "industry": k.get("industry"),
-        "price": q.get("price"),
-        "pct_chg": q.get("pctChg"),
-        "vol_mult": q.get("volMult"),
-        "turnover_yi": q.get("turnoverYi"),
-        "ma5": q.get("ma5"),
-        "ma10": q.get("ma10"),
-        "ma20": q.get("ma20"),
-        "ma60": q.get("ma60"),
-        "dif": q.get("dif"),
-        "dea": q.get("dea"),
-        "macd": q.get("macd"),
-        "peak_chip_price": peak_chip,
-        "ret_5d": ret_5d,
-        "ret_10d": ret_10d,
-        "crowd_label": crowd.get("signal_label"),
-        "crowd_score": crowd.get("crowd_score"),
-        "lhb_profile": lhb.get("seat_profile"),
-        "lhb_net_yi": lhb.get("net_yi"),
-        "lhb_buy_seats": (lhb_full.get("buy_seats") or [])[:3],
-        "lhb_sell_seats": (lhb_full.get("sell_seats") or [])[:3],
-        "catalysts": cats,
-        "anomaly_risk": anom.get("risk_level"),
-        "anomaly_room_pct": anom.get("room_to_trigger_pct"),
-        "t1_safe_cap_price": anom.get("t1_safe_cap_price"),
-        "dev_10d_pct": anom.get("dev_10d_pct"),
-        "dev_30d_pct": anom.get("dev_30d_pct"),
+        **result, **intel_evidence(dossier, as_of),
         "theme_flow": theme_flow,
         "auction_snapshot": auc_row or {},
         "risk_and_fundamentals": risk_meta,
@@ -358,23 +307,15 @@ def exec_user_portfolio_and_plan(db: DuckDBClient, user_id: str) -> dict[str, An
 
 
 def exec_user_clips_and_memories(db: DuckDBClient, user_id: str, stage: str) -> dict[str, Any]:
+    """The advisor shares only public case studies. Confirmed personal notes stay in the member UI."""
     mems = db.fetchall_dicts(
         """
         SELECT memory_id, scope, lesson_type, emotion_stage, persona_id, title, lesson_text, weight
         FROM agent_episodic_memories
-        WHERE is_active = TRUE
-          AND (scope = 'PLATFORM' OR (scope = 'USER' AND user_id = ?))
-        ORDER BY CASE WHEN emotion_stage = ? THEN 0 ELSE 1 END, weight DESC, created_at DESC
-        LIMIT 4
+        WHERE is_active = TRUE AND scope='PLATFORM' AND user_id='' AND market='CN_A'
+          AND emotion_stage=? AND trade_date<=?
+        ORDER BY weight DESC, created_at DESC LIMIT 4
         """,
-        [user_id.strip(), stage],
+        [stage, sessions.now_cn().date()],
     )
-    clips = (
-        db.fetchall_dicts(
-            "SELECT title, ai_summary AS summary, author_name FROM intel_clips WHERE user_id = ? ORDER BY created_at DESC LIMIT 3",
-            [user_id.strip()],
-        )
-        if user_id.strip()
-        else []
-    )
-    return {"memories": mems, "personal_clips": clips}
+    return {"memories": mems, "personal_clips": []}

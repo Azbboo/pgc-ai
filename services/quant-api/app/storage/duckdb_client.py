@@ -7,7 +7,8 @@ import os
 import re
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -321,6 +322,18 @@ class DuckDBClient:
         except Exception:
             self._conn.execute("ROLLBACK")
             raise
+
+    @contextmanager
+    def oltp_transaction(self) -> Iterator[DuckDBClient]:
+        """Serialize local writes across all statements, including the optimistic revision check."""
+        with self._lock:
+            self._conn.execute("BEGIN TRANSACTION")
+            try:
+                yield self
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
 
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> None:
         with self._lock:

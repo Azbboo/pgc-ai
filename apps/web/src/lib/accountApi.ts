@@ -5,6 +5,7 @@ import type {
   ApiAccountProfileResponse,
   ApiAccountProfileUpdateRequest,
   ApiAccountRedeemResponse,
+  ApiCodePreview,
   ApiAccountSessionKickResponse,
   ApiAccountSessionsResponse,
   ApiActiveAnnouncementsResponse,
@@ -45,11 +46,14 @@ export const accountApi = {
   getMembership: (token?: string | null) =>
     request<ApiAccountMembershipResponse>("/account/membership", { token }),
 
-  redeemCode: (token: string | null | undefined, code: string) =>
+  previewCode: (token: string, code: string) =>
+    request<ApiCodePreview>("/account/redeem/preview", { method:"POST", token, body:JSON.stringify({code}) }),
+
+  redeemCode: (token: string, code: string, offer: ApiCodePreview) =>
     request<ApiAccountRedeemResponse>("/account/redeem", {
       method: "POST",
       token,
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, receipt:offer.receipt, queue:offer.action==="QUEUE" }),
     }),
 
   getActiveAnnouncements: (token?: string | null, kind?: "BANNER" | "INBOX") => {

@@ -2,186 +2,132 @@
 
 import { useEffect, useRef } from "react";
 import {
-  BarController,
-  BarElement,
-  CategoryScale,
-  Chart,
-  Filler,
-  Legend,
-  LinearScale,
-  LineController,
-  LineElement,
-  PointElement,
-  Tooltip,
+  BarController, BarElement, CategoryScale, Chart, LinearScale,
+  LineController, LineElement, PointElement, Tooltip, type ChartDataset,
 } from "chart.js";
+import { useSheetField } from "@/hooks/useSheetField";
 import { getThemeColors } from "@/lib/themeColors";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { EmotionCycleBar } from "@/types/terminal";
+import { modes, reviewDescription, reviewSeries, type ReviewMode } from "./reviewSeries";
+import css from "./ReviewPulse.module.css";
 
-Chart.register(
-  CategoryScale,
-  LinearScale,
-  LineController,
-  LineElement,
-  PointElement,
-  BarController,
-  BarElement,
-  Tooltip,
-  Legend,
-  Filler
-);
+Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointElement, BarController, BarElement, Tooltip);
 
-interface ReviewSimpleEmotionChartProps {
+type Props = {
   cycle15d: EmotionCycleBar[];
   selectedIso: string;
   onSelectDate: (iso: string) => void;
-}
+};
 
-/** Simplified, calm 15-day Market Emotion Chart (ONLY Temperature Line + Limit-Up/Down Bars). */
-export function ReviewSimpleEmotionChart({
-  cycle15d,
-  selectedIso,
-  onSelectDate,
-}: ReviewSimpleEmotionChartProps) {
-  const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const colorScheme = useTerminalStore((s) => s.colorScheme);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const chartRef = useRef<Chart | null>(null);
+const ticks = {size:10, family:"'JetBrains Mono', monospace"};
+
+/** Each day retains its own x position even if one of the series is unavailable. */
+export function ReviewSimpleEmotionChart({cycle15d:rows, selectedIso, onSelectDate}: Props) {
+  const theme = useTerminalStore(s => s.opticTheme);
+  const scheme = useTerminalStore(s => s.colorScheme);
+  const [mode, change] = useSheetField<ReviewMode>("review/cycle-mode","breadth");
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const select = useRef(onSelectDate);
+  useEffect(() => { select.current = onSelectDate; }, [onSelectDate]);
+  const series = reviewSeries(rows,mode);
+  const count = rows.length;
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    chartRef.current?.destroy();
-    chartRef.current = null;
-    if (cycle15d.length === 0) return;
-
-    const pal = getThemeColors(opticTheme, colorScheme);
-    const labels = cycle15d.map((b) => b.mmdd);
-    const temps = cycle15d.map((b) => b.temp);
-    const zts = cycle15d.map((b) => b.zt_count);
-    const dts = cycle15d.map((b) => -Math.abs(b.dt_count));
-
-    chartRef.current = new Chart(canvas, {
-      type: "bar",
-      data: {
-        labels,
-        datasets: [
-          {
-            type: "line",
-            label: "市场情绪温度(°)",
-            data: temps,
-            yAxisID: "yTemp",
-            borderColor: pal.optic,
-            backgroundColor: pal.opticRgba(0.12),
-            fill: true,
-            borderWidth: 2.2,
-            pointRadius: cycle15d.map((b) => (b.iso === selectedIso ? 5 : 2.5)),
-            pointBackgroundColor: cycle15d.map((b) => (b.iso === selectedIso ? pal.gold : pal.optic)),
-            tension: 0.25,
-          },
-          {
-            type: "bar",
-            label: "涨停家数",
-            data: zts,
-            yAxisID: "yCnt",
-            backgroundColor: cycle15d.map((b) =>
-              b.iso === selectedIso ? pal.up : pal.upRgba(0.55)
-            ),
-            borderRadius: 2,
-          },
-          {
-            type: "bar",
-            label: "跌停家数",
-            data: dts,
-            yAxisID: "yCnt",
-            backgroundColor: cycle15d.map((b) =>
-              b.iso === selectedIso ? pal.down : pal.downRgba(0.55)
-            ),
-            borderRadius: 2,
-          },
-        ],
-      },
+    if (!canvas || !rows.length) return;
+    const pal = getThemeColors(theme, scheme);
+    const whole = reviewSeries(rows,mode);
+    const first = rows.findIndex((r,i) => whole.up[i]!=null || whole.down?.[i]!=null ||
+      whole.temp[i]!=null || r.iso === selectedIso);
+    const visible = rows.slice(Math.max(0,first));
+    const {temp, days, up, down, positive, negative} = reviewSeries(visible,mode);
+    const amount = mode === "amount";
+    const datasets: ChartDataset<"bar"|"line",(number|null)[]>[] = [];
+    if (days) datasets.push({
+      type: "line", label: "情绪温度", data: temp, yAxisID: "yTemp",
+      borderColor: pal.optic, borderWidth: 2.2, pointHoverRadius: 5,
+      pointRadius: visible.map(row => row.iso === selectedIso ? 4.5 : 2.5),
+      pointBackgroundColor: visible.map(row => row.iso === selectedIso ? pal.gold : pal.optic),
+      cubicInterpolationMode: "monotone", spanGaps:false,
+    });
+    const bars = (label:string, data:(number|null)[], color:(opacity:number)=>string) => {
+      datasets.push({
+        type: "bar", label, data, yAxisID:"yCount", grouped:false, maxBarThickness:28,
+        backgroundColor: visible.map(row => color(row.iso === selectedIso ? .95 : .52)),
+        borderRadius: 4, barPercentage:.85, categoryPercentage:.85,
+      });
+    };
+    bars(positive,up,amount ? pal.goldRgba : pal.upRgba);
+    if (down) bars(negative,down,pal.downRgba);
+    const chart = new Chart(canvas, {
+      type: "bar", data: {labels: visible.map(b => b.mmdd), datasets},
       options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: false,
-        interaction: { mode: "index", intersect: false },
-        onClick: (_evt, elements) => {
-          const idx = elements[0]?.index;
-          if (idx !== undefined && cycle15d[idx]) {
-            onSelectDate(cycle15d[idx].iso);
-          }
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: {mode:"index",intersect:false},
+        onClick: (event, _elements, graph) => {
+          if (event.x == null || event.y == null) return;
+          const {left,right,top,bottom} = graph.chartArea;
+          if (event.x < left || event.x > right || event.y < top || event.y > bottom) return;
+          const i = graph.scales.x.getValueForPixel(event.x);
+          if (i != null && visible[i]) select.current(visible[i].iso);
         },
         plugins: {
-          legend: {
-            position: "top",
-            align: "start",
-            labels: { color: pal.axisText, boxWidth: 10, font: { size: 10.5 } },
-          },
+          legend: {display:false},
           tooltip: {
-            backgroundColor: pal.tooltipBg,
-            borderColor: pal.tooltipBorder,
-            borderWidth: 1,
-            titleColor: pal.tooltipText,
-            bodyColor: pal.tooltipBody,
+            backgroundColor:pal.tooltipBg, borderColor:pal.tooltipBorder, borderWidth:1,
+            titleColor:pal.tooltipText, bodyColor:pal.tooltipBody, bodyFont:ticks,
             callbacks: {
-              title: (items) => {
-                const idx = items[0]?.dataIndex;
-                const row = idx !== undefined ? cycle15d[idx] : null;
-                return row ? `${row.iso} · ${row.stage_label}期（点击切换复盘日）` : "";
+              title: items => {
+                const row = visible[items[0]?.dataIndex];
+                return row ? row.iso+(row.temp != null && row.stage_label ? " · "+row.stage_label+"期" : "") : "";
               },
-              label: (ctx) => {
-                const v = Number(ctx.parsed.y ?? 0);
-                if (ctx.dataset.label === "跌停家数") return ` 跌停家数: ${Math.abs(v)} 家`;
-                if (ctx.dataset.label === "涨停家数") return ` 涨停家数: ${v} 家`;
-                return ` 情绪温度: ${v}°`;
+              label: item => {
+                const value = item.parsed.y;
+                const unit = item.dataset.type === "line" ? "°" : amount ? " 亿" : " 家";
+                return " "+item.dataset.label+"  "+(value==null ? "待补" : Math.abs(value)+unit);
               },
             },
           },
         },
         scales: {
-          x: {
-            grid: { display: false },
-            ticks: { color: pal.axisText, font: { size: 10, family: "'JetBrains Mono', monospace" } },
-          },
-          yTemp: {
-            position: "left",
-            min: 0,
-            max: 100,
-            grid: { color: pal.grid },
-            ticks: {
-              color: pal.optic,
-              stepSize: 25,
-              font: { size: 10, family: "'JetBrains Mono', monospace" },
-              callback: (v) => `${v}°`,
-            },
-          },
-          yCnt: {
-            position: "right",
-            grid: { display: false },
-            ticks: {
-              color: pal.axisText,
-              font: { size: 10, family: "'JetBrains Mono', monospace" },
-              callback: (v) => `${Math.abs(Number(v))}`,
-            },
-          },
+          x: { grid:{display:false}, border:{display:false},
+            ticks:{color:pal.axisText,font:ticks,maxRotation:0,maxTicksLimit:8,autoSkipPadding:12} },
+          yTemp: { display:!!days, position:"left", min:0,max:100, grid:{display:false}, border:{display:false},
+            ticks:{color:pal.axisText,font:ticks,stepSize:25,callback:v=>v+"°"} },
+          yCount: { position:"right",beginAtZero:true,bounds:"data",
+            grid:{color:ctx=>ctx.tick.value===0 ? pal.opticRgba(.16) : "transparent"},
+            border:{display:false},ticks:{color:pal.axisText,font:ticks,maxTicksLimit:6,precision:0,
+              callback:v=>Math.abs(Number(v))+(amount ? "亿" : "")} },
         },
       },
     });
+    return () => { chart.destroy(); };
+  }, [rows,selectedIso,theme,scheme,mode]);
 
-    return () => {
-      chartRef.current?.destroy();
-      chartRef.current = null;
-    };
-  }, [cycle15d, selectedIso, opticTheme, colorScheme, onSelectDate]);
-
-  return (
-    <div className="h-[190px] w-full">
-      {cycle15d.length === 0 ? (
-        <div className="flex h-full items-center justify-center text-xs text-ink2">暂无近 15 日情绪序列</div>
-      ) : (
-        <canvas ref={canvasRef} className="cursor-pointer" />
-      )}
+  return <div className={css.series}>
+    <div className={css.seriesHead}>
+      <div role="group" aria-label="复盘图指标">
+        {(Object.keys(modes) as ReviewMode[]).map(key =>
+          <button key={key} type="button" onClick={()=>change(key)} aria-pressed={mode===key}>{modes[key]}</button>)}
+      </div>
+      {count>0 && <label className={css.dates}>对照日期
+        <select aria-label="从趋势图选择复盘日期" value={selectedIso} onChange={e=>onSelectDate(e.target.value)}>
+          {reviewDescription(rows,mode).map((text,i)=><option value={rows[i].iso} key={rows[i].iso}>{text}</option>)}
+        </select>
+      </label>}
     </div>
-  );
+    {series.empty ? <p className="m-auto py-10 text-xs text-ink2">暂无可核对的走势，可切换指标或日期。</p> :
+      <>
+        <div className={css.graph}>
+          <canvas ref={canvasRef} aria-label={modes[mode]+"与情绪温度，可从日期列表查看各日数值"} role="img"/>
+        </div>
+        <div className={css.chartKey}>
+          <span><i style={{background:series.down ? "var(--up)" : "var(--gold)"}}/>{series.positive}</span>
+          {series.down && <span><i style={{background:"var(--down)"}}/>{series.negative}</span>}
+          {series.coverage<count && <span className="font-mono-num">{series.coverage}/{count} 日齐全</span>}
+          <span><i className={css.line}/>情绪温度 <b className="font-mono-num">{series.days}/{count}</b> 日</span>
+        </div>
+      </>}
+  </div>;
 }

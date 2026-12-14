@@ -1,5 +1,6 @@
 "use client";
 
+import { MarketSubnav } from "@/components/theme/MarketSubnav";
 import dynamic from "next/dynamic";
 
 const EchelonWorkspace = dynamic(
@@ -15,5 +16,12 @@ const EchelonWorkspace = dynamic(
 );
 
 export default function EchelonRoutePage() {
-  return <EchelonWorkspace />;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <MarketSubnav />
+      <div className="min-h-0 flex-1">
+        <EchelonWorkspace />
+      </div>
+    </div>
+  );
 }

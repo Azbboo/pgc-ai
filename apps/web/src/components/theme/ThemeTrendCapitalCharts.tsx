@@ -14,6 +14,8 @@ import {
   PointElement,
   Tooltip,
 } from "chart.js";
+import { HorizonTabs, type ThemeHorizonKey } from "./HorizonTabs";
+import { SectorMinutes } from "./SectorMinutes";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import type { SectorHistoryPayload } from "@/lib/sectorResonanceApi";
@@ -33,20 +35,11 @@ Chart.register(
   Filler
 );
 
-export type ThemeHorizonKey = "intraday" | "5" | "10" | "20" | "60";
-
-const HORIZON_TABS: Array<{ id: ThemeHorizonKey; label: string }> = [
-  { id: "intraday", label: "当日分时" },
-  { id: "5", label: "近5日" },
-  { id: "10", label: "近10日" },
-  { id: "20", label: "近20日" },
-  { id: "60", label: "近60日" },
-];
-
 interface ThemeTrendCapitalChartsProps {
   history: SectorHistoryPayload | null;
   loading: boolean;
   horizon: ThemeHorizonKey;
+  stamp:string;
   expanded: boolean;
   onChangeHorizon: (next: ThemeHorizonKey) => void;
   onToggleExpand: () => void;
@@ -57,6 +50,7 @@ export function ThemeTrendCapitalCharts({
   history,
   loading,
   horizon,
+  stamp,
   expanded,
   onChangeHorizon,
   onToggleExpand,
@@ -65,14 +59,14 @@ export function ThemeTrendCapitalCharts({
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const trendCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const capitalCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const trendChartRef = useRef<Chart | null>(null);
-  const capitalChartRef = useRef<Chart | null>(null);
+  const trendChartRef = useRef<Pick<Chart, "destroy"> | null>(null);
+  const capitalChartRef = useRef<Pick<Chart, "destroy"> | null>(null);
 
   const series = useMemo(() => history?.series ?? [], [history?.series]);
-  const intraday = useMemo(() => history?.intraday_curve ?? [], [history?.intraday_curve]);
   const isIntraday = horizon === "intraday";
+  const hasBenchmark = history?.has_benchmark !== false;
   const lastPt = series[series.length - 1];
-  const lastIntra = intraday[intraday.length - 1];
+
 
   useEffect(() => {
     const canvas = trendCanvasRef.current;
@@ -81,12 +75,10 @@ export function ThemeTrendCapitalCharts({
     trendChartRef.current = null;
 
     const pal = getThemeColors(opticTheme, colorScheme);
-    const hasData = isIntraday ? intraday.length > 0 : series.length > 0;
-    if (!hasData) return;
-
-    const labels = isIntraday ? intraday.map((p) => p.time) : series.map((p) => p.mmdd);
-    const mainVals = isIntraday ? intraday.map((p) => p.pct_chg) : series.map((p) => p.cum_pct);
-    const benchVals = isIntraday ? [] : series.map((p) => p.bench_cum_pct);
+    if (!series.length || isIntraday) return;
+    const labels = series.map((p) => p.mmdd);
+    const mainVals = series.map((p) => p.cum_pct);
+    const benchVals = !hasBenchmark ? [] : series.map((p) => p.bench_cum_pct);
     const isPositive = (mainVals[mainVals.length - 1] ?? 0) >= 0;
     const lineColor = isPositive ? pal.up : pal.down;
 
@@ -102,7 +94,7 @@ export function ThemeTrendCapitalCharts({
 
     const datasets: Array<Record<string, unknown>> = [
       {
-        label: isIntraday ? `${history?.sector_name || "板块"} 盘中分时(%)` : `${history?.sector_name || "板块"} 累计走势(%)`,
+        label: `${history?.sector_name || "板块"} 累计走势(%)`,
         data: mainVals,
         borderColor: lineColor,
         backgroundColor: areaGrad,
@@ -113,7 +105,7 @@ export function ThemeTrendCapitalCharts({
         tension: 0.22,
       },
     ];
-    if (!isIntraday && benchVals.length > 0) {
+    if (hasBenchmark && benchVals.length > 0) {
       datasets.push({
         label: `${history?.benchmark_name || "沪深300"} 基准(%)`,
         data: benchVals,
@@ -149,11 +141,12 @@ export function ThemeTrendCapitalCharts({
             callbacks: {
               afterBody: (items) => {
                 const idx = items[0]?.dataIndex;
-                if (idx === undefined || isIntraday || !series[idx]) return "";
+                if (idx === undefined || !series[idx]) return "";
                 const pt = series[idx];
                 return [
-                  `当日涨跌: ${fmtPct(pt.pct_chg)}  超额: ${fmtPct(pt.excess_pct)}`,
-                  `红盘率: ${pt.red_ratio_pct.toFixed(0)}%  涨停: ${pt.zt_cnt}家  成交: ${pt.amount_yi.toFixed(0)}亿`,
+                  `当日涨跌 ${fmtPct(pt.pct_chg)}  超额 ${hasBenchmark && pt.excess_pct != null ? fmtPct(pt.excess_pct) : "基准不足"}`,
+                  `红盘率 ${pt.red_ratio_pct.toFixed(0)}%  涨停 ${pt.has_limits===false ? "待补" : pt.zt_cnt + " 家"}  成交 ${pt.amount_yi.toFixed(0)} 亿`,
+                  pt.archived ? "收盘归档" : "按当日资料复算",
                 ];
               },
             },
@@ -180,7 +173,7 @@ export function ThemeTrendCapitalCharts({
       trendChartRef.current?.destroy();
       trendChartRef.current = null;
     };
-  }, [series, intraday, isIntraday, history?.sector_name, history?.benchmark_name, opticTheme, colorScheme, expanded]);
+  }, [series, isIntraday, hasBenchmark, history?.sector_name, history?.benchmark_name, opticTheme, colorScheme, expanded]);
 
   useEffect(() => {
     const canvas = capitalCanvasRef.current;
@@ -193,7 +186,7 @@ export function ThemeTrendCapitalCharts({
     const labels = series.map((p) => p.mmdd);
     const mfVals = series.map((p) => p.mf_net_yi);
     const shareVals = series.map((p) => p.mkt_amt_share_pct);
-    const hasMf = mfVals.some((v) => Math.abs(v) > 0.001);
+    const hasMf = mfVals.some((v) => v != null);
     const barVals = hasMf ? mfVals : series.map((p) => p.amount_yi);
 
     capitalChartRef.current = new Chart(canvas, {
@@ -208,7 +201,7 @@ export function ThemeTrendCapitalCharts({
             yAxisID: "y",
             backgroundColor: barVals.map((v, idx) =>
               hasMf
-                ? v >= 0
+                ? (v ?? 0) >= 0
                   ? pal.upRgba(0.75)
                   : pal.downRgba(0.75)
                 : (series[idx]?.pct_chg ?? 0) >= 0
@@ -280,46 +273,28 @@ export function ThemeTrendCapitalCharts({
       capitalChartRef.current?.destroy();
       capitalChartRef.current = null;
     };
-  }, [series, opticTheme, colorScheme]);
+  }, [series, opticTheme, colorScheme, isIntraday, expanded]);
 
   return (
     <div className="space-y-2.5">
       {/* Horizon Selector & Expand Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <div className="inline-flex items-center rounded-lg border border-hairline bg-subtle p-0.5">
-            {HORIZON_TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => onChangeHorizon(t.id)}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  horizon === t.id
-                    ? "bg-optic font-semibold text-slate-950"
-                    : "text-ink2 hover:text-ink1"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+          <HorizonTabs value={horizon} onChange={onChangeHorizon} label="板块走势周期"/>
 
           {!isIntraday && lastPt && (
-            <span className="font-mono-num flex items-center gap-2 text-[11px] text-ink2">
+            <span className="font-mono-num flex flex-wrap items-center gap-2 text-[11px] text-ink2">
+              {series.length<Number(horizon) && <span className="text-gold">实际 {series.length} / {horizon} 日</span>}
               <span>
                 区间累计{" "}
                 <b className={lastPt.cum_pct >= 0 ? "text-up" : "text-down"}>{fmtPct(lastPt.cum_pct)}</b>
               </span>
-              <span>
-                相对{history?.benchmark_name || "大盘"}{" "}
-                <b className={lastPt.excess_pct >= 0 ? "text-up" : "text-down"}>{fmtPct(lastPt.excess_pct)}</b>
-              </span>
-            </span>
-          )}
-          {isIntraday && lastIntra && (
-            <span className="font-mono-num text-[11px] text-ink2">
-              最新分时 <b className={lastIntra.pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(lastIntra.pct_chg)}</b>
-              {" · "}强度 <b className="text-gold">{lastIntra.strength.toFixed(0)}</b>
+              {hasBenchmark ? (
+                <span>
+                  相对{history?.benchmark_name || "大盘"}{" "}
+                  <b className={lastPt.excess_pct != null && lastPt.excess_pct >= 0 ? "text-up" : "text-down"}>{lastPt.excess_pct == null ? "待补" : fmtPct(lastPt.excess_pct)}</b>
+                </span>
+              ) : <span>基准样本不足</span>}
             </span>
           )}
         </div>
@@ -327,41 +302,34 @@ export function ThemeTrendCapitalCharts({
         <button
           type="button"
           onClick={onToggleExpand}
-          className="inline-flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2.5 py-1 text-[11px] font-medium text-ink2 hover:border-optic/60 hover:text-ink1"
+          className="hidden items-center gap-1 rounded-md border border-hairline bg-subtle px-2.5 py-1 text-xs lg:inline-flex font-medium text-ink2 hover:border-optic/60 hover:text-ink1"
         >
           {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           {expanded ? "恢复分栏" : "展开大图"}
         </button>
       </div>
 
-      {/* Main Trend Chart */}
-      <div className={`relative w-full rounded-lg border border-hairline/70 bg-subtle/40 p-2 ${expanded ? "h-[248px]" : "h-[188px]"}`}>
-        {loading && series.length === 0 ? (
+      {isIntraday ? (history ? <SectorMinutes history={history} selected={history.sector_code} stamp={stamp} expanded={expanded}/> :
+        <div role="status" className="p-4 text-xs text-ink2">{loading ? "正在核对分时…" : "当天分时读取失败"}</div>) : <>
+      <div className={`relative w-full rounded-xl bg-subtle/40 p-2 ${expanded ? "h-[248px]" : "h-[188px]"}`}>
+        {loading && !series.length ? (
           <div className="flex h-full items-center justify-center text-xs text-ink2">正在载入板块走势曲线...</div>
-        ) : isIntraday && intraday.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-1.5 text-center text-xs text-ink2">
-            <span>当前板块暂无当日 5 分钟分时明细（休市或标准行业按日线跟踪）</span>
-            <button
-              type="button"
-              onClick={() => onChangeHorizon("20")}
-              className="rounded-md bg-optic/15 px-2.5 py-1 text-[11px] font-semibold text-optic hover:bg-optic/25"
-            >
-              查看近 20 日走势与资金
-            </button>
-          </div>
-        ) : (
-          <canvas ref={trendCanvasRef} />
-        )}
+        ) : !series.length ? (
+            <div role="status" className="flex h-full items-center justify-center text-xs text-ink2">
+              当前周期暂无走势，请切换周期或刷新行情。
+            </div>
+          ) : <canvas ref={trendCanvasRef} aria-label="板块走势" />}
       </div>
 
       {/* Synced Capital & Crowding Sub-Chart */}
-      <div className={`relative w-full rounded-lg border border-hairline/70 bg-subtle/40 p-2 ${expanded ? "h-[156px]" : "h-[126px]"}`}>
+      <div className={`relative w-full rounded-xl bg-subtle/40 p-2 ${expanded ? "h-[156px]" : "h-[126px]"}`}>
         {series.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-xs text-ink2">暂无多日资金流向序列</div>
+          <div className="flex h-full items-center justify-center text-xs text-ink2">{loading ? "正在加载资金流向…" : "暂无资金流向"}</div>
         ) : (
-          <canvas ref={capitalCanvasRef} />
+          <canvas aria-label="主力资金与成交占比" ref={capitalCanvasRef} />
         )}
       </div>
+      </>}
     </div>
   );
 }

@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 import pytest
+
 from helpers.auth_helpers import login_admin, register_trader
 from helpers.contract_helpers import assert_no_nan_inf, scan_forbidden_terms
 from helpers.server_harness import (
@@ -453,7 +454,7 @@ def test_t1_f_u3_06_03_rules_pane_toggle_enabled(e2e_api_client: Any) -> None:
     trader = register_trader(e2e_api_client)
     created = e2e_api_client.post(
         "/api/v1/us/monitor/rules",
-        json={"symbol": "NVDA", "underlying_symbol": "NVDA", "rule_type": "GEX_WALL_TOUCH", "threshold": 155.0},
+        json={"symbol": "NVDA", "underlying_symbol": "NVDA", "asset_class": "EQUITY", "rule_type": "GEX_WALL_TOUCH", "threshold": 155.0},
         headers=trader["headers"],
     ).json()
     rid = created.get("rule_id") or created.get("item", {}).get("rule_id")
@@ -469,7 +470,7 @@ def test_t1_f_u3_06_04_rules_pane_delete_rule(e2e_api_client: Any) -> None:
     trader = register_trader(e2e_api_client)
     created = e2e_api_client.post(
         "/api/v1/us/monitor/rules",
-        json={"symbol": "NVDA", "underlying_symbol": "NVDA", "rule_type": "OPTION_PRICE_ABOVE", "threshold": 6.0},
+        json={"symbol": "O:NVDA261218C00150000", "underlying_symbol": "NVDA", "asset_class": "OPTION", "rule_type": "OPTION_PRICE_ABOVE", "threshold": 6.0},
         headers=trader["headers"],
     ).json()
     rid = created.get("rule_id") or created.get("item", {}).get("rule_id")

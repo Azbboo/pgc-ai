@@ -155,11 +155,11 @@ describe("US Options Helpers & WebSocket URL Resolution", () => {
   });
 
   it("strips /ws/v1 from WS_BASE in resolveUsWsUrl", () => {
-    expect(resolveUsWsUrl(null, "ws://localhost:8000/ws/v1")).toBe(
+    expect(resolveUsWsUrl("ws://localhost:8000/ws/v1")).toBe(
       "ws://localhost:8000/ws/us/options"
     );
-    expect(resolveUsWsUrl("abc-token", "wss://pgc.example/ws/v1/")).toBe(
-      "wss://pgc.example/ws/us/options?token=abc-token"
+    expect(resolveUsWsUrl("wss://pgc.example/ws/v1/?unrelated=1")).toBe(
+      "wss://pgc.example/ws/us/options"
     );
   });
 });

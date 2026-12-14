@@ -102,6 +102,7 @@ def test_m4_admin_settings_partial_update_secret_preservation_and_redaction(clie
         headers=admin_h,
         json={
             "registration_mode": "invite_only",
+            "allow_guest_workspace": True,
             "audit_retention_days": 180,
             "llm_config": {"base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "api_key": secret},
         },
@@ -114,6 +115,11 @@ def test_m4_admin_settings_partial_update_secret_preservation_and_redaction(clie
     partial1 = client.put("/api/v1/admin/settings", headers=admin_h, json={"audit_retention_days": 120})
     assert partial1.status_code == 200
     assert partial1.json()["registration_mode"] == "invite_only"
+    assert partial1.json()["allow_guest_workspace"] is True
+    assert client.get("/api/v1/watchlist").status_code == 200
+    disable_guest = client.put("/api/v1/admin/settings", headers=admin_h, json={"allow_guest_workspace": False})
+    assert disable_guest.json()["allow_guest_workspace"] is False
+    assert client.get("/api/v1/watchlist").status_code == 401
     assert partial1.json()["audit_retention_days"] == 120
     assert partial1.json()["llm_config"]["llm_configured"] is True
 
@@ -184,7 +190,7 @@ def test_m4_admin_ops_overview_and_us_universe_mount_with_audit(client_and_db) -
     assert logs[0]["before_json"] is not None and logs[0]["after_json"] is not None
 
 
-def test_m4_existing_admin_routes_emit_admin_action_audit(client_and_db) -> None:
+def test_m4_existing_admin_routes_emit_admin_action_audit(demo_market_data, client_and_db) -> None:
     client, db = client_and_db
     _, admin_h = _create_user_and_headers(db, username="legacy_audit_admin", role="admin")
 
@@ -221,7 +227,7 @@ def test_m4_existing_admin_routes_emit_admin_action_audit(client_and_db) -> None
 
 def test_m4_followups_m3_schemas_and_optional_themes_trade_date(client_and_db) -> None:
     client, db = client_and_db
-    uid, _ = _create_user_and_headers(db, username="m3_followup_u", role="trader")
+    uid, trader_h = _create_user_and_headers(db, username="m3_followup_u", role="trader")
     _, admin_h = _create_user_and_headers(db, username="m3_followup_admin", role="admin")
 
     # Reject bool in PlanUpdateRequest.quotas
@@ -244,10 +250,10 @@ def test_m4_followups_m3_schemas_and_optional_themes_trade_date(client_and_db) -
     assert exact_48.status_code == 200
 
     # GET /api/v1/themes/anomalies works WITHOUT trade_date and still supports explicit trade_date
-    r_auto = client.get("/api/v1/themes/anomalies")
+    r_auto = client.get("/api/v1/themes/anomalies", headers=trader_h)
     assert r_auto.status_code == 200, r_auto.text
     assert r_auto.json()["trade_date"]
-    r_explicit = client.get("/api/v1/themes/anomalies", params={"trade_date": "2026-11-27", "kind": "ALL"})
+    r_explicit = client.get("/api/v1/themes/anomalies", headers=trader_h, params={"trade_date": "2026-11-27", "kind": "ALL"})
     assert r_explicit.status_code == 200
     assert r_explicit.json()["trade_date"] == "2026-11-27"
 

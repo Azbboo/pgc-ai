@@ -53,7 +53,7 @@ export const US_OPTION_GLOSSARY: Record<string, OptionTermEntry> = {
   GEX: {
     term: "GEX",
     cnTitle: "伽马敞口分布",
-    summary: "做市商在各行权价上的净 Gamma 对冲压力；正 GEX 往往抑制波动，负 GEX 易放大单边行情。",
+    summary: "按持仓和敏感度估算的对冲敞口，正负号取决于模型对持仓方向的假设。",
   },
   "0DTE": {
     term: "0DTE",
@@ -63,7 +63,7 @@ export const US_OPTION_GLOSSARY: Record<string, OptionTermEntry> = {
   "Max Pain": {
     term: "Max Pain",
     cnTitle: "最大痛点价位",
-    summary: "到期日令全市场期权买方总亏损最大（卖方总赔付最小）的标的收敛参考价格。",
+    summary: "按返回的未平仓量估算，到期内在价值之和最小的行权价。",
   },
   ITM: {
     term: "ITM",
@@ -85,6 +85,8 @@ export const US_OPTION_GLOSSARY: Record<string, OptionTermEntry> = {
     cnTitle: "剩余到期天数",
     summary: "距离该期权合约正式到期结算日剩余的自然日天数。",
   },
+  Last: { term:"Last",cnTitle:"最近成交价",summary:"最近一笔已知成交的价格，成交时间可能早于当前盘口。" },
+  Spread: { term:"Spread",cnTitle:"买卖价差",summary:"有效卖一价减买一价。缺少一侧或盘口倒挂时不计算。" },
   Bid: {
     term: "Bid",
     cnTitle: "买一价",
@@ -103,7 +105,7 @@ export const US_OPTION_GLOSSARY: Record<string, OptionTermEntry> = {
   Vol: {
     term: "Vol",
     cnTitle: "当日成交量",
-    summary: "当前交易日该合约累计成交张数；当 Vol 明显大于 OI 时常提示新增大资金建仓异动。",
+    summary: "当前交易日累计成交张数。成交量超过未平仓量也不能单独判断开仓方向。",
   },
   Sweep: {
     term: "Sweep",

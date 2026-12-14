@@ -13,7 +13,7 @@ class Layer1GateResult:
     allow_new_buy: bool
     position_cap_pct: int
     emotion_stage: str
-    emotion_score: int
+    emotion_score: int | None
     index_regime: str
     anomaly_risk: str
     dev_10d_pct: float

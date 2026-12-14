@@ -26,8 +26,10 @@ export const reviewApi = {
     request<BrokenBoardAuctionPayload>(
       `/market/broken-board-auction?mode=${encodeURIComponent(mode)}`
     ),
-  auctionLiveFactors: (dragonSymbol?: string | null, coreSymbol?: string | null) => {
+  auctionLiveFactors: (dragonSymbol?: string | null, coreSymbol?: string | null, day?:string) => {
+    if (!day) throw new Error("请选择竞价日");
     const qs = new URLSearchParams();
+    qs.set("trade_date",day);
     if (dragonSymbol) qs.set("dragon_symbol", dragonSymbol);
     if (coreSymbol) qs.set("core_symbol", coreSymbol);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";

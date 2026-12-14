@@ -4,6 +4,8 @@ import { isUsPath, isUsView, marketModeForView, pathToView, viewToPath } from ".
 
 describe("App Router workstation route mapping", () => {
   it("maps every WorkstationView bidirectionally to its App Router path", () => {
+    expect(viewToPath("research")).toBe("/research");
+    expect(viewToPath("trade")).toBe("/trade");
     expect(viewToPath("watch")).toBe("/");
     expect(viewToPath("screener")).toBe("/screener");
     expect(viewToPath("theme")).toBe("/theme");
@@ -21,6 +23,8 @@ describe("App Router workstation route mapping", () => {
     expect(pathToView("/screener/")).toBe("screener");
     expect(pathToView("/theme")).toBe("theme");
     expect(pathToView("/echelon")).toBe("echelon");
+    expect(pathToView("/research")).toBe("research");
+    expect(pathToView("/trade")).toBe("trade");
     expect(pathToView("/review")).toBe("review");
     expect(pathToView("/atlas")).toBe("atlas");
     expect(pathToView("/atlas/")).toBe("atlas");

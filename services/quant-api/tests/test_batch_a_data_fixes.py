@@ -12,6 +12,7 @@ from app.connectors.research_sources.public_feeds import (
 )
 from app.domains.copilot.us_options_context import _compute_252d_ivr
 from app.domains.intel.baseline_seed import ensure_intel_baseline_if_empty
+from app.domains.market.sessions import recent_sessions
 from app.domains.trading_agent import tool_readers
 from app.domains.us_options.baseline_fixtures import get_ny_session_dict
 from app.domains.watchlist.service import delete_watchlist_symbol, fetch_enriched_watchlist
@@ -22,7 +23,11 @@ from app.ws.us_options_ws import _resolve_delay_meta
 
 def test_tool_readers_computes_real_ret_5d_and_10d_from_c_key(tmp_path, monkeypatch) -> None:
     db = DuckDBClient(tmp_path / "readers.duckdb", DEFAULT_SCHEMA_PATH)
-    bars = [{"t": f"2026-11-{i + 1:02d}", "c": 10.0 + i * 0.5} for i in range(15)]
+    # Supply consecutive sessions and exchange references as required by the shared chart contract.
+    bars = [
+        {"t": day, "c": 10.0 + i * 0.5, "hasTrades": True, "referenceRatio": (20 + i) / (19 + i)}
+        for i, day in enumerate(recent_sessions("2025-11-21", 15))
+    ]
     seen_ranges: list[str] = []
 
     def _fake_kline(_db, sym, period="day", range_key="1y"):
@@ -45,6 +50,10 @@ def test_tool_readers_computes_real_ret_5d_and_10d_from_c_key(tmp_path, monkeypa
     # bars[-11]["c"] = 10 + 4*0.5 = 12.0 -> (20/12.0 - 1)*100 = 66.67
     assert res["ret_5d"] == 37.93
     assert res["ret_10d"] == 66.67
+    # A series of calendar days and bare closes must not be reinterpreted as traded sessions.
+    bars[:] = [{"t": f"2026-11-{i + 1:02d}", "c": 10.0 + i * 0.5} for i in range(15)]
+    missing = tool_readers.exec_stock_full_dossier(db, "600410.SH", user_id="u1")
+    assert missing["ret_5d"] is missing["ret_10d"] is None
     db.close()
 
 
@@ -75,7 +84,8 @@ def test_us_252d_ivr_reads_real_history_and_sample_days(tmp_path) -> None:
             ("2026-12-03", "NVDA", 0.45, 75.0, 66.67, 0.27, 146.0),
         ],
     )
-    ivr, sample_days = _compute_252d_ivr(us_db, "NVDA")
+    ivr, sample_days, latest = _compute_252d_ivr(us_db, "NVDA")
+    assert latest == "2026-12-03"
     assert sample_days == 3
     assert ivr == 75.0
     us_db.close()

@@ -1,30 +1,23 @@
 "use client";
 
+import { useSheetField } from "@/hooks/useSheetField";
+
+import { useScrollPlace } from "@/hooks/useScrollPlace";
+
+import {useStudy} from "@/hooks/useStudy";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import {
-  Activity,
-  LayoutGrid,
-  PanelRightClose,
-  PanelRightOpen,
-  RefreshCw,
-  ShieldAlert,
-  Sunrise,
-  Table2,
-  Target,
-  Trophy,
-  X,
-} from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { DiscoveryDay, InvalidDay } from "@/components/theme/DiscoveryDay";
+import { dayIsValid, readScreen, replayStock, setFilters, withFilters } from "@/components/theme/discoveryRoute";
+import { X } from "lucide-react";
 import { ChartSkeleton, TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
-import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
-import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
-import { fmtPrice } from "@/lib/formatters";
-import { isAshareIntradayWindow } from "@/lib/klineHelpers";
+import { useNarrowScreen } from "@/hooks/useNarrowScreen";
+import { useRanking } from "./useRanking";
+import { useScreenerArena } from "./useScreenerArena";
 import { kolApi } from "@/lib/kolApi";
-import type { SectorLevelKey } from "@/lib/sectorResonanceApi";
-import { persistSopPicks } from "@/lib/sopSync";
 import {
   useAuthStore,
   useTerminalStore,
@@ -32,11 +25,14 @@ import {
 } from "@/stores/useTerminalStore";
 import type {
   KolBatchBadgeItem,
-  ResearchPoolItem,
-  StrategyArenaPayload,
   StrategyArenaSelectionId,
   StrategyId,
 } from "@/types/terminal";
+import { CandidateScopeBar, NoQualifiedCandidates } from "./CandidateScopeBar";
+import { selectCandidates, type CandidateScope } from "./candidateSelection";
+import { ScreenerModeBar, type ScreenerWorkspaceMode, type RadarDisplayMode } from "./ScreenerModeBar";
+import { useBattlePlanActions } from "./useBattlePlanActions";
+import { cnSession } from "@/lib/domesticSession";
 import { CallAuctionWorkspace } from "./CallAuctionWorkspace";
 import { FirstBoardLiveStrip } from "./FirstBoardLiveStrip";
 import { ResearchPoolSidebar } from "./ResearchPoolSidebar";
@@ -51,21 +47,24 @@ const StrategyEvolutionPanel = dynamic(
   { ssr: false }
 );
 
-type ScreenerWorkspaceMode = "auction" | "radar" | "evolution";
-type RadarDisplayMode = "split" | "chart" | "table";
-
 function isMorningAuctionFocusWindow(): boolean {
-  const now = new Date();
-  const utcMs = now.getTime() + now.getTimezoneOffset() * 60_000;
-  const cn = new Date(utcMs + 8 * 3600_000);
-  const day = cn.getDay();
-  if (day === 0 || day === 6) return false;
-  const mins = cn.getHours() * 60 + cn.getMinutes();
-  return mins >= 8 * 60 + 30 && mins <= 10 * 60;
+  const {state,minute} = cnSession(new Date());
+  return state==="trading" && minute >= 510 && minute <= 600;
 }
 
 export function StockScreenerWorkspace() {
+  const params = useSearchParams();
+  const [morning] = useState(isMorningAuctionFocusWindow);
+  const config = readScreen(params, morning);
+  if ([config.day, config.origin].some(d => d && !dayIsValid(d))) {
+    return <InvalidDay reset={() => setFilters({day:null, observed:null})}/>;
+  }
+  return <StockScreen config={config}/>;
+}
+
+function StockScreen({ config }: {config: ReturnType<typeof readScreen>}) {
   const router = useRouter();
+  const study=useStudy();
   const accessToken = useAuthStore((s) => s.accessToken);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const selectStock = useTerminalStore((s) => s.selectStock);
@@ -74,22 +73,27 @@ export function StockScreenerWorkspace() {
   const openDrillModal = useTerminalStore((s) => s.openDrillModal);
   const researchPool = useTerminalStore((s) => s.researchPool);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
-  const setWatchlist = useTerminalStore((s) => s.setWatchlist);
-  const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);
-  const sopPicks = useTerminalStore((s) => s.sopPicks);
-  const setCustomPrices = useTerminalStore((s) => s.setCustomPrices);
-  const pushToast = useTerminalStore((s) => s.pushToast);
-  const openGuestAuthGate = useGuestAuthGate();
 
-  const [mode, setMode] = useState<ScreenerWorkspaceMode>(() =>
-    isMorningAuctionFocusWindow() ? "auction" : "radar"
-  );
-  const [displayMode, setDisplayMode] = useState<RadarDisplayMode>("split");
-  const [navCollapsed, setNavCollapsed] = useState(false);
+  const {mode, selectionId, scope, sortCol, sortAsc, day, origin, drillSector} = config;
+  const narrow = useNarrowScreen();
+  const displayMode = narrow && config.displayMode === "split" ? "table" : config.displayMode;
+  const historical = Boolean(day && mode !== "evolution");
+  const setDisplayMode = (display: RadarDisplayMode) => setFilters({display});
+  const setSelectionId = (scene: StrategyArenaSelectionId) => setFilters({scene, mode:"radar"});
+  const changeDate = (day: string) => setFilters({day, observed:null, mode});
+  const [navCollapsed, setNavCollapsed] = useSheetField("screen-compact-nav", false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [poolCollapsed, setPoolCollapsed] = useState(() => isMorningAuctionFocusWindow());
+  const showQueue = useSearchParams().get("pool") === "check" && !historical;
+  const [poolCollapsed, setPoolCollapsed] = useState(!showQueue && (mode !== "radar" || researchPool.length === 0));
+  useEffect(() => {
+    if (!showQueue) return;
+    setPoolCollapsed(false);
+    if (window.innerWidth >= 1024) return;
+    const frame=window.requestAnimationFrame(()=>document.getElementById("screen-pool")?.scrollIntoView({block:"start"}));
+    return ()=>window.cancelAnimationFrame(frame);
+  }, [showQueue]);
   const preWidePoolCollapsedRef = useRef<boolean | null>(
-    isMorningAuctionFocusWindow() ? false : null
+    mode !== "radar" ? false : null
   );
   const [playbookOpen, setPlaybookOpen] = useState(false);
 
@@ -106,131 +110,35 @@ export function StockScreenerWorkspace() {
           preWidePoolCollapsedRef.current = null;
         }
       }
-      setMode(nextMode);
+      setFilters({mode:nextMode});
     },
     [mode, poolCollapsed]
   );
 
-  const [selectionId, setSelectionId] = useState<StrategyArenaSelectionId>("r08_weak_to_strong");
-  const [arena, setArena] = useState<StrategyArenaPayload | null>(null);
-  const [arenaError, setArenaError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const reqSeqRef = useRef(0);
-
   const [selectedSyms, setSelectedSyms] = useState<string[]>([]);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [reanalyzing, setReanalyzing] = useState(false);
-  const [auditingPool, setAuditingPool] = useState(false);
-  const [sortCol, setSortCol] = useState<ScreenerSortCol>("score");
-  const [sortAsc, setSortAsc] = useState(false);
+  const { arena, snapshot, arenaError, loading, refreshing, fetchArena } = useScreenerArena(
+    selectionId, drillSector, mode, setSelectedSyms, mode === "evolution" ? "" : day, origin
+  );
 
-  const [drillSector, setDrillSector] = useState<{ code: string; level: SectorLevelKey; name?: string } | null>(null);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const sp = new URLSearchParams(window.location.search);
-    const sec = sp.get("sector")?.trim();
-    const lv = (sp.get("level")?.trim().toUpperCase() || "CONCEPT") as SectorLevelKey;
-    const nm = sp.get("name")?.trim() || undefined;
-    if (sec) {
-      const validLevel: SectorLevelKey =
-        lv === "INDUSTRY" || lv === "CONCEPT" || lv === "SUPER" ? lv : "CONCEPT";
-      setDrillSector({ code: sec, level: validLevel, name: nm });
-      setSelectionId("sector_resonance_trend");
-      setMode("radar");
-    }
-  }, []);
-
-  const handleClearDrillSector = useCallback(() => {
-    setDrillSector(null);
-    router.replace("/screener");
-  }, [router]);
-
-  const toggleSortCol = (col: ScreenerSortCol) => {
-    if (sortCol === col) {
-      setSortAsc((prev) => !prev);
-    } else {
-      setSortCol(col);
-      setSortAsc(false);
-    }
+  const handleClearDrillSector = () => setFilters({
+    sector:null, level:null, name:null, observed:null, scene:selectionId, mode:"radar",
+  });
+  const manualSort = config.manualSort;
+  const toggleSortCol = (sort: ScreenerSortCol) => {
+    setFilters({sort, direction:manualSort && sortCol === sort && !sortAsc ? "asc" : null});
   };
 
   const fetchPool = useCallback(() => {
+    if (!accessToken || historical) return;
     api
       .getResearchPool(accessToken)
-      .then((res) => setResearchPool(res))
+      .then((res) => { if (useAuthStore.getState().accessToken === accessToken) setResearchPool(res); })
       .catch(() => {});
-  }, [accessToken, setResearchPool]);
-
-  const fetchArena = useCallback(
-    (opts?: { silent?: boolean; refresh?: boolean }) => {
-      const seq = ++reqSeqRef.current;
-      const silent = Boolean(opts?.silent);
-      if (silent) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-        setSelectedSyms([]);
-      }
-      setArenaError(null);
-      api
-        .strategyArena(selectionId, undefined, {
-          refresh: opts?.refresh,
-          sector_code: drillSector?.code,
-          sector_level: drillSector?.level,
-        })
-        .then((res) => {
-          if (seq === reqSeqRef.current) {
-            setArena(res);
-            setArenaError(null);
-          }
-        })
-        .catch((err) => {
-          if (seq === reqSeqRef.current) {
-            setArenaError(err instanceof Error && err.message ? err.message : "选股赛马数据加载失败，请点击刷新重试");
-          }
-        })
-        .finally(() => {
-          if (seq === reqSeqRef.current) {
-            setLoading(false);
-            setRefreshing(false);
-          }
-        });
-    },
-    [selectionId, drillSector?.code, drillSector?.level]
-  );
+  }, [accessToken, setResearchPool, historical]);
 
   useEffect(() => {
     fetchPool();
   }, [fetchPool]);
-
-  useEffect(() => {
-    fetchArena();
-  }, [fetchArena]);
-
-  useEffect(() => {
-    if (mode !== "radar") return;
-    let alive = true;
-    const timer = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      if (!isAshareIntradayWindow()) return;
-      const seq = reqSeqRef.current;
-      api
-        .strategyArena(selectionId, undefined, {
-          sector_code: drillSector?.code,
-          sector_level: drillSector?.level,
-        })
-        .then((res) => {
-          if (alive && seq === reqSeqRef.current) setArena(res);
-        })
-        .catch(() => {});
-    }, 20_000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, [mode, selectionId, drillSector?.code, drillSector?.level]);
 
   const toggleSelect = (sym: string) => {
     setSelectedSyms((prev) =>
@@ -243,206 +151,68 @@ export function StockScreenerWorkspace() {
       ? null
       : (arena?.strategies.find((s) => s.strategy_id === selectionId) ?? null);
 
-  const evolutionFocusStrategy: StrategyId =
-    selectionId === "resonance" ? "r08_weak_to_strong" : selectionId;
+  const evolutionFocusStrategy: StrategyId | null =
+    selectionId === "resonance" || selectionId === "opportunities" ? null : selectionId;
 
-  const handleAddToBattlePlan = async (
-    symbols: string[],
-    customLabel?: string,
-    customStrategyId?: string
-  ) => {
-    if (symbols.length === 0) return;
-    if (!accessToken) {
-      openGuestAuthGate("登录后可将策略筛选标的加入研选作战池并自动测算低吸与止损位");
-      return;
-    }
-    setAnalyzing(true);
-    try {
-      const stratName = customLabel || arena?.selected_strategy.name || "选股策略";
-      const updated = await api.addResearchPool(accessToken, symbols, stratName, {
-        source_strategy: customStrategyId || selectionId,
-      });
-      setResearchPool(updated);
-      const merged = Array.from(
-        new Set([...sopPicks, ...symbols.map((s) => s.toUpperCase())])
-      ).slice(0, 15);
-      await persistSopPicks(accessToken, merged);
-      setSelectedSyms([]);
-      pushToast({
-        title: `已加入「明日作战池」并完成量化风控评级 (${symbols.length} 只)`,
-        description: "已同步至盘后明日计划，点「同步盯盘」可一键挂低吸与止损提醒",
-        tone: "success",
-      });
-    } catch (err) {
-      pushToast({ title: "加入作战池失败", description: String(err), tone: "danger" });
-    } finally {
-      setAnalyzing(false);
-    }
-  };
+  const {
+    analyzing, reanalyzing, auditingPool,
+    handleAddToBattlePlan, handleAuditPool, handleReanalyze, handleInspectBattleStock,
+    handleUpdatePlannedPct, handleSyncWatchAndAlerts, handleTransitionPool, handleDeletePool,
+  } = useBattlePlanActions(arena, selectionId, setSelectedSyms);
 
-  const handleReanalyze = async () => {
-    if (!accessToken) {
-      openGuestAuthGate("登录后可按最新行情重评作战池标的");
-      return;
-    }
-    setReanalyzing(true);
-    try {
-      const updated = await api.reanalyzeResearchPool(accessToken);
-      setResearchPool(updated);
-      pushToast({ title: "已按最新行情重评全部作战标的", tone: "success" });
-    } catch (err) {
-      pushToast({ title: "重评失败", description: String(err), tone: "danger" });
-    } finally {
-      setReanalyzing(false);
-    }
-  };
+  const inPoolSet = new Set(historical ? [] : researchPool.map((p) => p.symbol));
 
-  const handleAuditPool = async () => {
-    if (!accessToken) {
-      openGuestAuthGate("登录后可对个人作战池标的执行次日实盘验真");
-      return;
-    }
-    setAuditingPool(true);
-    try {
-      const res = await api.auditBattlePlan(accessToken);
-      setResearchPool(res.items);
-      pushToast({
-        title:
-          res.audited > 0
-            ? `已完成 ${res.audited} 只作战标的次日实盘验真`
-            : "当前作战标的待下一个交易日收盘后验真",
-        tone: res.audited > 0 ? "success" : "info",
-      });
-    } catch (err) {
-      pushToast({ title: "作战池验真失败", description: String(err), tone: "danger" });
-    } finally {
-      setAuditingPool(false);
-    }
-  };
-
-  const handleUpdatePlannedPct = async (item: ResearchPoolItem, pct: number) => {
-    if (!accessToken) {
-      openGuestAuthGate("登录后可调整作战池单票计划仓位");
-      return;
-    }
-    try {
-      const updated = await api.updateBattlePlanMeta(accessToken, item.symbol, {
-        planned_pct: pct,
-      });
-      setResearchPool(updated);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleDeletePool = async (poolId: string, name: string) => {
-    if (!accessToken) {
-      openGuestAuthGate("登录后可管理研选作战池标的");
-      return;
-    }
-    try {
-      const updated = await api.deleteResearchPool(accessToken, poolId);
-      setResearchPool(updated);
-      pushToast({ title: `已移出作战池：${name}`, tone: "info" });
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleTransitionPool = async (
-    item: ResearchPoolItem,
-    action: "CONFIRM_ENTRY" | "MARK_EXITED" | "ELIMINATE" | "RESET_WATCH"
-  ) => {
-    if (!accessToken) {
-      openGuestAuthGate("登录后可记录研选池入场、持仓防守与淘汰状态");
-      return;
-    }
-    try {
-      const updated = await api.transitionResearchPool(accessToken, item.pool_id, {
-        action,
-        entry_price: action === "CONFIRM_ENTRY" ? item.ai_summary.price || undefined : undefined,
-        mount_defense_alert: action === "CONFIRM_ENTRY",
-      });
-      setResearchPool(updated);
-      const actionMsg: Record<typeof action, string> = {
-        CONFIRM_ENTRY: `${item.name} 已转入持仓防守并挂载结构防守预警`,
-        MARK_EXITED: `${item.name} 已标记止盈/止损了结`,
-        ELIMINATE: `${item.name} 已转入观察淘汰`,
-        RESET_WATCH: `${item.name} 已恢复观察等待买点`,
-      };
-      pushToast({ title: actionMsg[action], tone: action === "CONFIRM_ENTRY" ? "success" : "info" });
-    } catch (err) {
-      pushToast({
-        title: "状态更新失败",
-        description: err instanceof Error ? err.message : undefined,
-        tone: "danger",
-      });
-    }
-  };
-
-  const handleSyncWatchAndAlerts = async (item: ResearchPoolItem) => {
-    if (!accessToken) {
-      openGuestAuthGate("登录后可一键推入看盘「今日作战」分组并挂载低吸+止损提醒");
-      return;
-    }
-    try {
-      const wl = await api.addWatchlist(accessToken, item.symbol, "今日作战");
-      setWatchlist(wl.groups, wl.items);
-      await api.createMonitorRule(accessToken, {
-        symbol: item.symbol,
-        name: item.name,
-        rule_type: "PRICE_BELOW",
-        threshold: item.strike_high,
-        note: `作战低吸提醒（${fmtPrice(item.strike_low)}~${fmtPrice(item.strike_high)}）`,
-      });
-      await api.createMonitorRule(accessToken, {
-        symbol: item.symbol,
-        name: item.name,
-        rule_type: "STOP_LOSS",
-        threshold: item.stop_price,
-        note: "作战纪律止损预警",
-      });
-      const [rules, updatedPool] = await Promise.all([
-        api.getMonitorRules(accessToken),
-        api.updateBattlePlanMeta(accessToken, item.symbol, {
-          alerts_mounted: true,
-          plan_status: "READY",
-        }),
-      ]);
-      setMonitorRules(rules);
-      setResearchPool(updatedPool);
-      pushToast({
-        title: `已打通看盘与提醒：${item.name}`,
-        description: `已入「今日作战」自选 · 低吸 ≤ ${fmtPrice(item.strike_high)} · 止损 ≤ ${fmtPrice(item.stop_price)}`,
-        tone: "success",
-      });
-    } catch (err) {
-      pushToast({ title: "同步盯盘失败", description: String(err), tone: "danger" });
-    }
-  };
-
-  const handleInspectBattleStock = (item: ResearchPoolItem, queue: QuickViewQueueContext) => {
-    setCustomPrices({
-      trig: Number(((item.strike_low + item.strike_high) / 2).toFixed(2)),
-      stop: item.stop_price,
-      target: item.target_price,
-      symbol: item.symbol,
-      pinned: true,
-    });
-    selectStock(item.symbol, true, queue);
-  };
-
-  const inPoolSet = new Set(researchPool.map((p) => p.symbol));
+  const ranking = useRanking(mode==="radar" && !historical, manualSort, ()=>{
+    if (manualSort) setFilters({sort:null,direction:null});
+  });
+  const candidates = useMemo(() => selectCandidates(arena?.items ?? [], {
+    blocked: Boolean(arena?.emotion.stage_blocked || activeStrategySummary?.stage_blocked),
+    demoted: Boolean(activeStrategySummary?.is_observation_demoted),
+    protection: arena?.emotion.protection,
+    preferredStage: Boolean(arena && arena.selected_strategy.best_stages.includes(arena.emotion.stage_key)),
+    stageLabel: arena?.emotion.stage_label ?? "",
+    interests: ranking.interests,
+  }), [arena, activeStrategySummary, ranking.interests]);
 
   const items = useMemo(() => {
-    const copy = [...(arena?.items ?? [])];
+    const copy = [...candidates[scope]];
+    if (!manualSort) return copy;
     copy.sort((a, b) => {
-      const va = a[sortCol] ?? 0;
-      const vb = b[sortCol] ?? 0;
+      const va = a[sortCol], vb = b[sortCol];
+      if (!Number.isFinite(va) || !Number.isFinite(vb)) return Number(Number.isFinite(vb)) - Number(Number.isFinite(va));
       return sortAsc ? va - vb : vb - va;
     });
     return copy;
-  }, [arena?.items, sortCol, sortAsc]);
+  }, [candidates, scope, sortCol, sortAsc, manualSort]);
+
+  const listKey = [selectionId,scope,arena?.trade_date,drillSector?.code,sortCol,manualSort,sortAsc].join("/");
+  const [page,setPage]=useSheetField("screen-page",{key:"",index:0});
+  const {element:resultsRef}=useScrollPlace(mode==="radar"?"screener/"+listKey:"");
+  const pageSize = narrow ? 10 : 25;
+  const pageCount = Math.ceil(items.length / pageSize);
+  const current = page.key===listKey ? Math.max(0,Math.min(page.index,pageCount-1)) : 0;
+  const slice = items.slice(current*pageSize,(current+1)*pageSize);
+  const paging = pageCount>1 && <nav aria-label="候选分页" className="flex flex-wrap items-center justify-between gap-1 rounded-xl bg-subtle px-2 py-1 text-[11px] text-ink2">
+    <span className="font-mono-num">{current*pageSize+1}–{current*pageSize+slice.length} / {items.length} 只</span>
+    <div className="flex items-center gap-1">
+      <button type="button" className="desk-button" disabled={!current} onClick={()=>goPage(current-1)}>上一页</button>
+      <select aria-label="候选页码" className="font-mono-num rounded-md bg-panel px-2 py-1" value={current}
+        onChange={e=>goPage(Number(e.target.value))}>
+        {Array.from({length:pageCount},(_,i)=><option value={i} key={i}>{i+1} / {pageCount}</option>)}
+      </select>
+      <button type="button" className="desk-button" disabled={current+1>=pageCount} onClick={()=>goPage(current+1)}>下一页</button>
+    </div>
+  </nav>;
+  function goPage(index:number) {
+    setPage({key:listKey,index});
+    window.requestAnimationFrame(()=>document.getElementById("screener-rows")?.scrollIntoView({block:"start"}));
+  }
+
+  const visibleSelections = selectedSyms.filter(sym => items.some(row => row.symbol === sym));
+  const changeScope = (next: CandidateScope) => {
+    setFilters({scope:next});
+    setSelectedSyms(current => current.filter(sym => candidates[next].some(row => row.symbol === sym)));
+  };
 
   const arenaQueue: QuickViewQueueContext = {
     title: arena?.selected_strategy.name || "策略选股",
@@ -454,7 +224,7 @@ export function StockScreenerWorkspace() {
   };
 
   const [kolBadges, setKolBadges] = useState<Record<string, KolBatchBadgeItem>>({});
-  const itemSymbolsKey = useMemo(() => items.map((x) => x.symbol).join(","), [items]);
+  const itemSymbolsKey = historical || displayMode==="chart" ? "" : slice.map(x=>x.symbol).join(",");
 
   useEffect(() => {
     if (!itemSymbolsKey) {
@@ -473,127 +243,45 @@ export function StockScreenerWorkspace() {
     };
   }, [itemSymbolsKey, accessToken]);
 
-  const strategyCountLabel = arena?.strategies.length ?? 15;
+  const listFirst = selectionId==="opportunities" && displayMode==="split" && items.length<=5;
+  const chart = !historical && (displayMode === "split" || displayMode === "chart") && arena && (
+                      <div className={displayMode === "split" ? "hidden sm:block" : ""}>
+                      <ScreenerQuadrantChart
+                        key={selectionId + scope}
+                        items={items}
+                        quadrant={arena.selected_strategy.quadrant}
+                        strategyName={arena.selected_strategy.name}
+                        opticTheme={opticTheme}
+                        inPoolSet={inPoolSet}
+                        tall={displayMode === "chart"}
+                        onSelectStock={(sym) => selectStock(sym, true, arenaQueue)}
+                        onAddBattlePlan={(sym) => void handleAddToBattlePlan([sym])}
+                      />
+                      </div>
+                    );
 
   return (
-    <div className="flex flex-col bg-app lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
+    <div className="pgc-screen flex flex-col bg-app lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <UnderlineTabs
-          className="bg-panel px-4"
-          ariaLabel="选股工作台模式"
-          activeKey={mode}
-          onChange={handleModeChange}
-          items={[
-            {
-              key: "auction",
-              label: "09:25 竞价选股",
-              icon: <Sunrise className="h-3.5 w-3.5 text-gold" />,
-              tone: "gold",
-            },
-            {
-              key: "radar",
-              label: `今日选股雷达（${strategyCountLabel}策略）`,
-              icon: <Target className="h-3.5 w-3.5 text-optic" />,
-              tone: "optic",
-            },
-            {
-              key: "evolution",
-              label: "战绩验真与策略进化",
-              icon: <Trophy className="h-3.5 w-3.5 text-gold" />,
-              badge: (arena?.pending_proposals ?? 0) > 0 ? arena!.pending_proposals : null,
-              tone: "gold",
-            },
-          ]}
-          rightSlot={
-            <div className="flex flex-wrap items-center gap-2 py-1 text-xs">
-              {arena && (
-                <span
-                  title={arena.emotion.today_banner}
-                  className="hidden items-center gap-1.5 rounded-md border border-gold/40 bg-gold/10 px-2 py-0.5 text-[11px] font-semibold text-gold xl:inline-flex"
-                >
-                  <span>
-                    {arena.emotion.stage_label} {arena.emotion.temp}°
-                  </span>
-                  <span className="font-mono-num text-ink2">· 仓≤{arena.emotion.position_cap_pct}%</span>
-                </span>
-              )}
-
-              {mode === "radar" && (
-                <div className="flex items-center gap-2 border-r border-hairline pr-2 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setDisplayMode("split")}
-                    className={`flex items-center gap-1 border-b-2 pb-0.5 transition-colors ${
-                      displayMode === "split"
-                        ? "border-optic font-semibold text-optic"
-                        : "border-transparent text-ink2 hover:text-ink1"
-                    }`}
-                  >
-                    <LayoutGrid className="h-3 w-3" />
-                    图+表
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDisplayMode("chart")}
-                    className={`flex items-center gap-1 border-b-2 pb-0.5 transition-colors ${
-                      displayMode === "chart"
-                        ? "border-optic font-semibold text-optic"
-                        : "border-transparent text-ink2 hover:text-ink1"
-                    }`}
-                  >
-                    <Activity className="h-3 w-3" />
-                    战略象限图
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDisplayMode("table")}
-                    className={`flex items-center gap-1 border-b-2 pb-0.5 transition-colors ${
-                      displayMode === "table"
-                        ? "border-optic font-semibold text-optic"
-                        : "border-transparent text-ink2 hover:text-ink1"
-                    }`}
-                  >
-                    <Table2 className="h-3 w-3" />
-                    明细表
-                  </button>
-                </div>
-              )}
-
-              {mode === "radar" && (
-                <button
-                  type="button"
-                  disabled={loading || refreshing}
-                  onClick={() => fetchArena({ silent: true, refresh: true })}
-                  className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic/60"
-                >
-                  <RefreshCw className={`h-3 w-3 ${loading || refreshing ? "animate-spin" : ""}`} />
-                  刷新
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setPoolCollapsed((c) => !c)}
-                className="hidden items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink2 hover:border-optic/60 hover:text-ink1 lg:flex"
-              >
-                {poolCollapsed ? (
-                  <>
-                    <PanelRightOpen className="h-3.5 w-3.5 text-optic" />
-                    作战池({researchPool.length})
-                  </>
-                ) : (
-                  <>
-                    <PanelRightClose className="h-3.5 w-3.5" />
-                    收起作战池
-                  </>
-                )}
-              </button>
-            </div>
-          }
+        <ScreenerModeBar
+          mode={mode} displayMode={displayMode} arena={historical ? null : arena}
+          historical={historical}
+          dayControl={mode === "radar" && <DiscoveryDay day={day} asOf={arena?.trade_date || origin} change={changeDate}/>}
+          loading={loading} refreshing={refreshing}
+          poolCollapsed={poolCollapsed} poolCount={historical ? 0 : researchPool.length}
+          handleModeChange={handleModeChange} setDisplayMode={setDisplayMode}
+          onTogglePool={() => {
+            setPoolCollapsed(c => !c);
+            if (poolCollapsed && window.innerWidth < 1024) {
+              window.requestAnimationFrame(()=>document.getElementById("screen-pool")?.scrollIntoView({block:"start"}));
+            }
+          }}
+          onRefresh={() => fetchArena({ silent: true, refresh: true })}
         />
 
         {mode === "auction" ? (
           <CallAuctionWorkspace
+            key={day} selectedDate={day} setSelectedDate={changeDate}
             onSelectStock={(sym) => selectStock(sym, true)}
             onAddToPool={(sym, stratLabel) =>
               void handleAddToBattlePlan([sym], stratLabel, "auction_hunter")
@@ -610,12 +298,13 @@ export function StockScreenerWorkspace() {
             }}
           />
         ) : (
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            {(!navCollapsed || mobileNavOpen) && (
+          <div className="pgc-section-row flex min-h-0 flex-1 overflow-hidden">
+            {!historical && (!navCollapsed || mobileNavOpen) && (
               <StrategyNavSidebar
-                strategies={arena?.strategies ?? []}
-                categories={arena?.categories}
-                resonanceSummary={arena?.resonance_summary}
+                loading={!snapshot && !arenaError}
+                strategies={snapshot?.strategies ?? []}
+                categories={snapshot?.categories}
+                resonanceSummary={snapshot?.resonance_summary}
                 selectedId={selectionId}
                 mobileOpen={mobileNavOpen}
                 onCloseMobile={() => setMobileNavOpen(false)}
@@ -624,26 +313,46 @@ export function StockScreenerWorkspace() {
               />
             )}
 
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="pgc-surface flex min-w-0 flex-1 flex-col overflow-hidden">
               {arena && (
+                <CandidateScopeBar
+                  arena={arena}
+                  selection={candidates}
+                  historical={historical}
+                  displayed={items}
+                  scope={scope}
+                  onChange={changeScope}
+                  onScene={setSelectionId}
+                />
+              )}
+
+              {historical && <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px] text-ink2">
+                <span>{arena?.basis === "archived" ? "当日收盘留档" : "按内置规则重算 · 缺少当时留档"} · 只使用截至当日的行情</span>
+                <Link className="text-optic" href={withFilters("/theme", {day, sector:drillSector?.code, level:drillSector?.level})}>当日板块</Link>
+              </div>}
+              {!historical && arena && (
                 <StrategyBriefBar
                   arena={arena}
                   selectionId={selectionId}
                   activeSummary={activeStrategySummary}
-                  itemCount={items.length}
-                  selectedCount={selectedSyms.length}
+                  ranking={ranking.control}
+                  selectedCount={visibleSelections.length}
+                  onStudy={()=>study({symbols:visibleSelections,focus:visibleSelections[0],source:"策略选股 · "+arena.trade_date,
+                    period:"日线",toDay:arena.live_status?.is_live?undefined:arena.trade_date,
+                    question:"逐只比较涨跌、资金和行业强弱，找出与候选逻辑相悖的证据。",
+                    excerpt:arena.selected_strategy.tagline,intent:"deep"})}
                   analyzing={analyzing}
                   navCollapsed={navCollapsed}
                   onExpandNav={() => setNavCollapsed(false)}
                   onOpenMobileNav={() => setMobileNavOpen(true)}
                   onOpenPlaybook={() => setPlaybookOpen(true)}
                   onGoEvolution={() => handleModeChange("evolution")}
-                  onBatchAdd={() => void handleAddToBattlePlan(selectedSyms)}
+                  onBatchAdd={() => void handleAddToBattlePlan(visibleSelections)}
                 />
               )}
 
-              {arena && (
-                <div className="shrink-0 border-b border-hairline/60 bg-rail/60 px-3.5 py-1.5">
+              {!historical && arena && (selectionId === "first_board" || arena.live_status?.is_live) && (
+                <div className="shrink-0 px-3 py-1.5">
                   <FirstBoardLiveStrip
                     strategyId={selectionId}
                     tradeDate={arena.trade_date}
@@ -665,7 +374,7 @@ export function StockScreenerWorkspace() {
                     </span>
                     {arena?.sector_scope && (
                       <span className="font-mono-num text-[10.5px] text-ink2">
-                        策略命中 <b className="text-up">{arena.sector_scope.strategy_matched_count}</b> 只 · 板块全量打分展示{" "}
+                        策略命中 <b className="text-up">{arena.sector_scope.strategy_matched_count}</b> 只 · 已返回成分{" "}
                         <b className="text-ink1">{arena.sector_scope.total_returned}</b> / {arena.sector_scope.member_count} 只
                       </span>
                     )}
@@ -681,26 +390,16 @@ export function StockScreenerWorkspace() {
                 </div>
               )}
 
-              {arena && arena.emotion.stage_blocked && selectionId !== "resonance" && (
-                <div className="flex shrink-0 items-center gap-2 border-b border-gold/40 bg-gold/10 px-3.5 py-2 text-[11px] text-gold">
-                  <ShieldAlert className="h-4 w-4 shrink-0" />
-                  <div className="min-w-0 leading-snug">
-                    <span className="font-bold">情绪空仓保护期 · 仅作盘面观摩：</span>
-                    <span>
-                      当前处于「{arena.emotion.stage_label}期」，已触发本策略情绪空仓护栏
-                      {arena.emotion.blocked_stage_labels && arena.emotion.blocked_stage_labels.length > 0
-                        ? `（屏蔽：${arena.emotion.blocked_stage_labels.join(" / ")}）`
-                        : ""}
-                      ，以下标的仅供复盘观察，不建议实盘出手。
-                    </span>
-                  </div>
-                </div>
+              {arenaError && arena && (
+                <span role="status" className="px-3 py-1 text-xs text-gold">更新失败，暂时保留上次结果。可点击刷新重试。</span>
               )}
-
-              <div className="flex-1 space-y-3 overflow-y-auto p-3">
+              <div ref={resultsRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pb-3 pt-1">
                 {arenaError && !arena ? (
                   <div className="mx-auto max-w-md rounded-xl border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
                     <div className="font-semibold">{arenaError}</div>
+                    {!day && origin && <button type="button" className="desk-button text-optic" onClick={() => changeDate(origin)}>
+                      回看 {origin}
+                    </button>}
                     <button
                       type="button"
                       onClick={() => fetchArena({ refresh: true })}
@@ -713,44 +412,49 @@ export function StockScreenerWorkspace() {
                   <div className="space-y-3">
                     <ChartSkeleton
                       heightClass="h-[260px]"
-                      label="正在扫描全市场 5,500+ 只 A 股真实量价与资金记录"
+                      label="正在读取当日候选与已有验真记录…"
                     />
                     <TableRowsSkeleton rows={6} cols={5} />
                   </div>
+                ) : arena && !items.length ? (
+                  <NoQualifiedCandidates
+                    arena={arena}
+                    onScene={setSelectionId}
+                    selection={candidates}
+                    scope={scope}
+                    onReset={() => { changeScope("all"); setDisplayMode("table"); }}
+                  />
                 ) : (
                   <>
-                    {(displayMode === "split" || displayMode === "chart") && arena && (
-                      <ScreenerQuadrantChart
-                        items={items}
-                        quadrant={arena.selected_strategy.quadrant}
-                        strategyName={arena.selected_strategy.name}
-                        opticTheme={opticTheme}
-                        inPoolSet={inPoolSet}
-                        tall={displayMode === "chart"}
-                        onSelectStock={(sym) => selectStock(sym, true, arenaQueue)}
-                        onAddBattlePlan={(sym) => void handleAddToBattlePlan([sym])}
-                      />
-                    )}
-
-                    {(displayMode === "split" || displayMode === "table") && (
+                    {!listFirst && chart}
+                    {arena && (historical || displayMode === "split" || displayMode === "table") && (
+                      <div id="screener-rows" className="scroll-mt-12">
+                      {paging}
                       <ScreenerResultsTable
-                        items={items}
-                        selectedSyms={selectedSyms}
+                        items={slice}
+                        selectedSyms={visibleSelections}
+                        day={arena.trade_date}
+                        historical={historical}
+                        sector={arena.sector_scope}
                         inPoolSet={inPoolSet}
                         analyzing={analyzing}
-                        sortCol={sortCol}
+                        sortCol={manualSort ? sortCol : null}
                         sortAsc={sortAsc}
                         arenaQueue={arenaQueue}
-                        kolBadges={kolBadges}
+                        kolBadges={historical ? undefined : kolBadges}
+                        evaluations={candidates.evaluations}
                         onToggleSort={toggleSortCol}
                         onToggleSelect={toggleSelect}
-                        onSelectStock={selectStock}
+                        onSelectStock={historical ? symbol => router.push(replayStock(symbol,day)) : selectStock}
                         onOpenContextMenu={openStockContextMenu}
                         onOpenDualCompare={openDualCompare}
                         onOpenDrill={(symbol) => openDrillModal({ symbol, mode: "target" })}
                         onAddBattlePlan={(syms) => void handleAddToBattlePlan(syms)}
                       />
+                      {narrow && paging}
+                      </div>
                     )}
+                    {listFirst && chart}
                   </>
                 )}
               </div>
@@ -759,10 +463,10 @@ export function StockScreenerWorkspace() {
         )}
       </section>
 
-      {!poolCollapsed && (
+      {!historical && !poolCollapsed && (
         <ResearchPoolSidebar
           researchPool={researchPool}
-          positionCapPct={arena?.emotion.position_cap_pct ?? 70}
+          positionCapPct={arena?.stage_verified===false ? null:arena?.emotion.position_cap_pct ?? null}
           auditingPool={auditingPool}
           reanalyzing={reanalyzing}
           onAuditPool={() => void handleAuditPool()}
@@ -770,13 +474,13 @@ export function StockScreenerWorkspace() {
           onInspectStock={handleInspectBattleStock}
           onUpdatePlannedPct={(item, pct) => void handleUpdatePlannedPct(item, pct)}
           onSyncWatchAndAlerts={(item) => void handleSyncWatchAndAlerts(item)}
-          onTransitionPool={(item, act) => void handleTransitionPool(item, act)}
-          onDeletePool={(id, nm) => void handleDeletePool(id, nm)}
+          onTransitionPool={handleTransitionPool}
+          onDeletePool={handleDeletePool}
           onOpenContextMenu={openStockContextMenu}
         />
       )}
 
-      {arena && (
+      {!historical && arena && (
         <StrategyPlaybookDrawer
           open={playbookOpen}
           arena={arena}

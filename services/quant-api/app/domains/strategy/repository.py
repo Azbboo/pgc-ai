@@ -10,6 +10,7 @@ import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from app.domains.market.emotion_service import strategy_inputs
 from app.domains.strategy.bundle_loader import (
     apply_dynamic_qfq_to_bars,
     index_theme_flow_with_name_aliases,
@@ -214,7 +215,10 @@ def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -
     return out
 
 
-def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: bool = True) -> MarketHistoryBundle:
+def load_market_history_bundle(
+    db: DuckDBClient, max_days: int = 60, use_cache: bool = True, *, initialize: bool = True,
+    as_of: str | None = None,
+) -> MarketHistoryBundle:
     """Load up to `max_days` trading days of quotes, limit-pools, market pulse, LHB & hot ranks into RAM.
 
     Protected by a process-wide single-flight lock (`_bundle_load_lock`) so concurrent requests
@@ -222,7 +226,7 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
     """
     global _last_bundle_cache
     with _bundle_load_lock:
-        if not getattr(db, "read_only", False):
+        if initialize and not getattr(db, "read_only", False):
             ensure_starter_directory(db)
             ensure_offline_screener_baseline(db)
 
@@ -236,7 +240,8 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
         val_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM daily_valuation") or 0)
         adj_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_adj_factors") or 0)
         cache_sig = (
-            int(max_days),
+            id(db),
+            int(max_days), as_of,
             snap_cnt,
             int(lim_sig.get("cnt") or 0),
             int(lim_sig.get("brk_cnt") or 0),
@@ -255,7 +260,7 @@ def load_market_history_bundle(db: DuckDBClient, max_days: int = 60, use_cache: 
             _last_bundle_cache = None
             gc.collect()
 
-        return _load_market_history_bundle_unlocked(db, max_days=max_days, cache_sig=cache_sig, now=now)
+        return _load_market_history_bundle_unlocked(db, max_days=max_days, cache_sig=cache_sig, now=now, as_of=as_of)
 
 
 def _load_market_history_bundle_unlocked(
@@ -264,6 +269,7 @@ def _load_market_history_bundle_unlocked(
     max_days: int,
     cache_sig: tuple[Any, ...],
     now: float,
+    as_of: str | None = None,
 ) -> MarketHistoryBundle:
     global _last_bundle_cache
     str_pool: dict[str, str] = {}
@@ -275,10 +281,11 @@ def _load_market_history_bundle_unlocked(
         """
         SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
         FROM screener_daily_snapshot
+        WHERE trade_date <= ?
         ORDER BY trade_date DESC
         LIMIT ?
         """,
-        [max_days],
+        [as_of or "9999-12-31", max_days],
     )
     dates = sorted([intern(str(r[0])[:10]) for r in date_rows if r and r[0]])
     del date_rows
@@ -289,7 +296,14 @@ def _load_market_history_bundle_unlocked(
     date_to_idx = {d: i for i, d in enumerate(dates)}
 
     # 1. Directory industry map
-    dir_rows = db.fetchall_tuples("SELECT UPPER(symbol), COALESCE(industry, 'A股') FROM stock_directory")
+    if as_of:
+        dir_rows = db.fetchall_tuples(
+            """SELECT upper(symbol), min(sector_name) FROM sector_member_map
+               WHERE trade_date=? AND level='INDUSTRY' AND sector_name<>''
+               GROUP BY upper(symbol) HAVING count(DISTINCT sector_code)=1""", [as_of],
+        )
+    else:
+        dir_rows = db.fetchall_tuples("SELECT UPPER(symbol), COALESCE(industry, 'A股') FROM stock_directory")
     industry_map = {intern(str(sym_raw).upper()): intern(str(ind_raw or "A股")) for sym_raw, ind_raw in dir_rows}
     del dir_rows
 
@@ -305,10 +319,10 @@ def _load_market_history_bundle_unlocked(
                ) AS adj_factor
         FROM screener_daily_snapshot s
         LEFT JOIN stock_adj_factors a ON a.trade_date = s.trade_date AND UPPER(a.symbol) = UPPER(s.symbol)
-        WHERE s.trade_date >= ?
+        WHERE s.trade_date BETWEEN ? AND ?
         ORDER BY s.trade_date ASC
         """,
-        [min_td],
+        [min_td, dates[-1]],
     )
     bars_by_date: dict[str, list[dict[str, Any]]] = {d: [] for d in dates}
     bars_by_sym: dict[str, dict[str, dict[str, Any]]] = {}
@@ -344,9 +358,9 @@ def _load_market_history_bundle_unlocked(
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
                limit_type, is_break, limit_times, fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi
         FROM limit_pool_history
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, dates[-1]],
     )
     limits_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for td_raw, sym_raw, name_raw, lt_raw, brk_raw, ltimes_raw, fd_raw, ft_raw, ot_raw, c_v, pct_v, amt_v in lim_rows:
@@ -368,18 +382,7 @@ def _load_market_history_bundle_unlocked(
     del lim_rows
 
     # 4. Market pulse daily
-    pulse_rows = db.fetchall_dicts(
-        """
-        SELECT CAST(trade_date AS VARCHAR) AS td, sh_close, sh_pct, cy_pct, kc50_pct,
-               turnover_yi, limit_up_cnt, limit_down_cnt, seal_rate, max_board,
-               consec_board_total, promotion_rate, sentiment_temp, regime_label
-        FROM market_pulse_daily
-        WHERE trade_date >= ?
-        """,
-        [min_td],
-    )
-    pulse_by_date = {intern(str(r["td"])[:10]): r for r in pulse_rows}
-    del pulse_rows
+    pulse_by_date, emotion_by_date = strategy_inputs(db, dates)
 
     # 5. LHB summary & hot ranks
     lhb_rows = db.fetchall_dicts(
@@ -387,9 +390,9 @@ def _load_market_history_bundle_unlocked(
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
                buy_yi, sell_yi, net_yi, seat_profile, profile_note
         FROM intel_lhb_summary
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, dates[-1]],
     )
     lhb_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in lhb_rows:
@@ -402,10 +405,10 @@ def _load_market_history_bundle_unlocked(
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
                MIN(rank_num) AS rank_num, MAX(rank_change) AS rank_change, MAX(heat_score) AS heat_score
         FROM intel_hot_ranks
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         GROUP BY trade_date, UPPER(symbol)
         """,
-        [min_td],
+        [min_td, dates[-1]],
     )
     hot_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for r in hot_rows:
@@ -414,18 +417,7 @@ def _load_market_history_bundle_unlocked(
     del hot_rows
 
     # 6. ADR-006 wide-table context (unified emotion, valuation, theme flow & KPL/JX members, seat win-rate)
-    emo_rows = db.fetchall_dicts(
-        """
-        SELECT CAST(trade_date AS VARCHAR) AS td, emotion_score, emotion_stage,
-               index_regime, seal_rate, break_rate, promotion_rate, max_board,
-               zt_cnt, dt_cnt, market_amount_yi
-        FROM market_emotion_daily
-        WHERE trade_date >= ?
-        """,
-        [min_td],
-    )
-    emotion_by_date = {intern(str(r["td"])[:10]): r for r in emo_rows}
-    del emo_rows
+
 
     val_rows = db.fetchall_tuples(
         """
@@ -433,9 +425,9 @@ def _load_market_history_bundle_unlocked(
                circ_mv_yi, free_mv_yi, total_mv_yi, turnover_rate, turnover_rate_f,
                volume_ratio, pe_ttm, pb, ps_ttm, dv_ratio
         FROM daily_valuation
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, dates[-1]],
     )
     valuation_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for td_raw, sym_raw, cmv, fmv, tmv, tr, trf, vr, pe, pb, ps, dv in val_rows:
@@ -462,9 +454,9 @@ def _load_market_history_bundle_unlocked(
         SELECT CAST(trade_date AS VARCHAR) AS td, theme_code, theme_name,
                close_idx, mf_net_yi, above_ma10, cum_5d_pct
         FROM theme_daily_flow
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, dates[-1]],
     )
     theme_flow_by_date = index_theme_flow_with_name_aliases(tf_rows)
     del tf_rows
@@ -485,9 +477,9 @@ def _load_market_history_bundle_unlocked(
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
                theme_code, theme_name
         FROM theme_kpl_members
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, dates[-1]],
     )
     for td_raw, sym_raw, tc_raw, tn_raw in kpl_rows:
         td = intern(str(td_raw)[:10])
@@ -507,9 +499,9 @@ def _load_market_history_bundle_unlocked(
                auc_to_pre_vol_pct, auc_to_pre_auc_vol_ratio, auc_net,
                auc_buy, auc_sell, kp_nuke_flag
         FROM daily_auction
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, dates[-1]],
     )
     auction_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for td_raw, sym_raw, name_raw, mp, apc, aa, av, avr, atp, atpa, anet, abuy, asell, knf in auc_rows:
@@ -538,9 +530,9 @@ def _load_market_history_bundle_unlocked(
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol,
                ztwme_0920, ztwme_0925, seal_state, fd_ratio
         FROM daily_auction_fd_frames
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, dates[-1]],
     )
     fd_frames_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     for td_raw, sym_raw, z20, z25, sstate, fdr in fd_rows:
@@ -560,7 +552,7 @@ def _load_market_history_bundle_unlocked(
     try:
         from app.domains.review.seat_analytics_service import get_cached_trader_winrate_map
 
-        seat_winrate_map = get_cached_trader_winrate_map(db, days=30)
+        seat_winrate_map = {} if as_of else get_cached_trader_winrate_map(db, days=30)
     except Exception:
         seat_winrate_map = {}
 
@@ -607,43 +599,39 @@ def _persist_version_picks_and_outcomes(
     sid = version["strategy_id"]
     params = version["params"]
 
+    window = bundle.evaluation_dates
+    if not window:
+        return {"picks": [], "metrics": {}}
+    bounds = [vid, window[0], window[-1]]
     if not force_rescan:
-        # Auto-heal if any persisted outcome has impossible >100% scale-corrupted next-day return
-        bad_cnt = int(
-            db.fetch_scalar(
-                """
-                SELECT COUNT(*) FROM strategy_pick_outcomes
-                WHERE version_id = ? AND (ABS(COALESCE(next_close_pct, 0)) > 100.0 OR ABS(COALESCE(next_high_pct, 0)) > 120.0)
-                """,
-                [vid],
-            )
-            or 0
-        )
-        if bad_cnt > 0:
-            force_rescan = True
+        force_rescan = bool(db.fetch_scalar(
+            """
+            SELECT COUNT(*) FROM strategy_pick_outcomes
+            WHERE version_id = ? AND trade_date BETWEEN ? AND ?
+              AND (ABS(COALESCE(next_close_pct, 0)) > 100.0 OR ABS(COALESCE(next_high_pct, 0)) > 120.0)
+            """,
+            bounds,
+        ))
 
-    if force_rescan:
-        db.execute("DELETE FROM strategy_daily_picks WHERE version_id = ?", [vid])
-        db.execute("DELETE FROM strategy_pick_outcomes WHERE version_id = ?", [vid])
-        existing_dates: set[str] = set()
-    else:
+    latest_td = window[-1]
+    # Only replace the requested interval. Older outcomes are not pending just because the
+    # worker loaded less history on this run. Refresh both tables for the latest session.
+    sweep = bounds if force_rescan else [vid, latest_td, latest_td]
+    existing_dates: set[str] = set()
+    if not force_rescan:
         existing_dates = {
             str(r["td"])[:10]
             for r in db.fetchall_dicts(
-                "SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM strategy_daily_picks WHERE version_id = ?",
-                [vid],
+                """SELECT DISTINCT trade_date AS td FROM strategy_daily_picks
+                   WHERE version_id = ? AND trade_date BETWEEN ? AND ?""",
+                bounds,
             )
         }
-
-    # Always rescan the latest date + any missing dates
-    latest_td = bundle.dates[-1] if bundle.dates else ""
-    target_dates = [d for d in bundle.dates if d not in existing_dates or d == latest_td]
+    target_dates = [d for d in window if d not in existing_dates or d == latest_td]
 
     pick_batch = []
     for td in target_dates:
         picks = evaluate_strategy_on_date(bundle, sid, params, td, limit=per_day_limit)
-        if td == latest_td:
-            db.execute("DELETE FROM strategy_daily_picks WHERE version_id = ? AND trade_date = ?", [vid, td])
         d_obj = date.fromisoformat(td)
         for p in picks:
             pick_batch.append(
@@ -662,11 +650,13 @@ def _persist_version_picks_and_outcomes(
                     safe_float(p["amount_yi"]),
                     p["emotion_stage"],
                     int(p["emotion_temp"]),
-                    int(p["sector_zt_count"]),
+                    p.get("sector_zt_count"),
                     json.dumps(p["factors"], ensure_ascii=False),
                     p["reason_brief"],
                 )
             )
+    for table in ("strategy_daily_picks", "strategy_pick_outcomes"):
+        db.execute(f"DELETE FROM {table} WHERE version_id = ? AND trade_date BETWEEN ? AND ?", sweep)
     if pick_batch:
         db.executemany(
             """
@@ -679,17 +669,17 @@ def _persist_version_picks_and_outcomes(
             pick_batch,
         )
 
-    # Refresh forward outcomes for all picks of this version
+    # Warmup and earlier sessions must not enter the sample or be rewritten.
     saved_picks = db.fetchall_dicts(
         """
         SELECT CAST(trade_date AS VARCHAR) AS trade_date, symbol, name, industry, rank_idx,
                score, grade, entry_close, pct_chg, amount_yi, emotion_stage, emotion_temp,
                sector_zt_count, factors_json, reason_brief
         FROM strategy_daily_picks
-        WHERE version_id = ?
+        WHERE version_id = ? AND trade_date BETWEEN ? AND ?
         ORDER BY trade_date ASC, rank_idx ASC
         """,
-        [vid],
+        bounds,
     )
     now = datetime.now(UTC).replace(tzinfo=None)
     profile = get_exit_profile(sid)
@@ -781,6 +771,7 @@ def _persist_version_picks_and_outcomes(
         max_daily_picks=int(params.get("max_daily_picks", 3)),
         strategy_id=sid,
     )
+    metrics.update(start_date=window[0], end_date=window[-1], history_days=len(window))
     compact_summary = {k: v for k, v in metrics.items() if k != "equity_curve"}
     db.execute(
         "UPDATE strategy_versions SET summary_json = ? WHERE version_id = ?",

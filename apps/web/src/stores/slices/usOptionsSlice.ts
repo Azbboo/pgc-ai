@@ -1,3 +1,4 @@
+import type { EditableLabLeg } from "@/lib/usLabHelpers";
 import type { StateCreator } from "zustand";
 import type {
   ApiUsLabLegInput,
@@ -13,13 +14,16 @@ export type UsRightTab = "copilot" | "rules" | "flow";
 
 export interface UsLabDraftState {
   draftId: string;
+  reference?: EditableLabLeg["reference"];
   underlying: string;
   strategyName: string;
   strategyType: string;
   legs: ApiUsLabLegInput[];
 }
 
-export interface UsOptionsSlice {
+import { chainDefaults, chainLayout, type ChainLayout } from "@/lib/usChainLayout";
+export interface UsOptionsSlice extends ChainLayout {
+  setUsChainLayout: (layout:Partial<ChainLayout>)=>void;
   usSelectedSymbol: string;
   usSelectedExpiration: string | null;
   usKlinePeriod: UsKlinePeriod;
@@ -29,6 +33,7 @@ export interface UsOptionsSlice {
   usUniverse: ApiUsUniverseSymbolItem[];
   usRules: ApiUsMonitorRuleItem[];
   usSelectedContract: ApiUsOptionContractItem | null;
+  usPendingContract: string | null;
   usPrefillRuleSymbol: string | null;
   usLabDraft: UsLabDraftState | null;
 
@@ -43,18 +48,14 @@ export interface UsOptionsSlice {
   setUsSelectedContract: (contract: ApiUsOptionContractItem | null) => void;
   prefillUsRuleSymbol: (symbol: string) => void;
   clearUsPrefillRuleSymbol: () => void;
-  loadUsLabDraft: (draft: {
-    draftId?: string;
-    underlying: string;
-    strategyName: string;
-    strategyType: string;
-    legs: ApiUsLabLegInput[];
-  }) => void;
+  loadUsLabDraft: (draft: Omit<UsLabDraftState, 'draftId'> & {draftId?: string}) => void;
   clearUsLabDraft: () => void;
   resetUsUserPortfolio: () => void;
 }
 
 export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptionsSlice> = (set) => ({
+  ...chainDefaults,
+  setUsChainLayout:(patch)=>set(st=>chainLayout({...st,...patch})),
   usSelectedSymbol: "NVDA",
   usSelectedExpiration: null,
   usKlinePeriod: "day",
@@ -63,7 +64,7 @@ export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptions
   usShowGexOverlay: true,
   usUniverse: [],
   usRules: [],
-  usSelectedContract: null,
+  usSelectedContract: null, usPendingContract:null,
   usPrefillRuleSymbol: null,
   usLabDraft: null,
 
@@ -76,18 +77,21 @@ export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptions
         : {
             usSelectedSymbol: clean,
             usSelectedExpiration: null,
-            usSelectedContract: null,
+            usSelectedContract: null, usPendingContract:null,
+            usLabDraft: null, usPrefillRuleSymbol:null,
           }
     );
   },
-  setUsSelectedExpiration: (exp) => set({ usSelectedExpiration: exp }),
+  setUsSelectedExpiration: (exp) => set(st=>exp === st.usSelectedExpiration ? st : {
+    usSelectedExpiration: exp, usSelectedContract:null,usPendingContract:null, usPrefillRuleSymbol:null,
+  }),
   setUsKlinePeriod: (period) => set({ usKlinePeriod: period }),
   setUsCycleFilter: (filter) => set({ usCycleFilter: filter }),
   setUsRightTab: (tab) => set({ usRightTab: tab }),
   toggleUsGexOverlay: () => set((st) => ({ usShowGexOverlay: !st.usShowGexOverlay })),
   setUsUniverse: (items) => set({ usUniverse: items }),
   setUsRules: (rules) => set({ usRules: rules }),
-  setUsSelectedContract: (contract) => set({ usSelectedContract: contract }),
+  setUsSelectedContract: (contract) => set({ usSelectedContract: contract, usPendingContract:null }),
   prefillUsRuleSymbol: (symbol) =>
     set({
       usPrefillRuleSymbol: symbol.trim().toUpperCase(),
@@ -96,8 +100,11 @@ export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptions
       focusMode: false,
     }),
   clearUsPrefillRuleSymbol: () => set({ usPrefillRuleSymbol: null }),
-  loadUsLabDraft: (draft) =>
-    set({
+  loadUsLabDraft: (draft) => {
+    const underlying=draft.underlying.trim().toUpperCase();
+    if (!underlying || !draft.legs.length || draft.legs.some(leg=>leg.underlying && leg.underlying!==underlying)) return;
+    set(st=>({
+      ...(underlying!==st.usSelectedSymbol ? {usSelectedSymbol:underlying, usSelectedExpiration:null,usSelectedContract:null,usPendingContract:null,usPrefillRuleSymbol:null} : {}),
       marketMode: "US",
       activeView: "us_lab",
       usLabDraft: {
@@ -106,8 +113,12 @@ export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptions
         strategyName: draft.strategyName,
         strategyType: draft.strategyType,
         legs: draft.legs,
+        reference: draft.reference,
       },
-    }),
+    }));
+  },
   clearUsLabDraft: () => set({ usLabDraft: null }),
-  resetUsUserPortfolio: () => set({ usRules: [] }),
+  resetUsUserPortfolio: () => set({
+    usRules: [], usLabDraft: null, usSelectedContract: null, usPendingContract:null, usSelectedExpiration: null, usPrefillRuleSymbol: null,
+  }),
 });

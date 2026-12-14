@@ -5,6 +5,7 @@ import type { AuthUser } from "@/types/core";
 
 export interface AuthStore {
   authUser: AuthUser | null;
+  generation: number;
   accessToken: string | null;
   setAuth: (user: AuthUser | null, token: string | null) => void;
   clearAuth: () => void;
@@ -41,13 +42,17 @@ export function setSessionHint(active: boolean): void {
  */
 export const useAuthStore = create<AuthStore>()((set) => ({
   authUser: null,
+  generation: 0,
   accessToken: null,
   setAuth: (user, token) => {
     setSessionHint(Boolean(user && token));
-    set({ authUser: user, accessToken: token });
+    set(prev=>({
+      authUser: user, accessToken: token,
+      generation: prev.generation + Number(prev.authUser?.user_id !== user?.user_id),
+    }));
   },
   clearAuth: () => {
     setSessionHint(false);
-    set({ authUser: null, accessToken: null });
+    set(prev=>({ authUser: null, accessToken: null, generation:prev.generation+1 }));
   },
 }));

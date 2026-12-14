@@ -18,12 +18,14 @@ from app.domains.admin.codes_admin_service import (
     void_redemption_code,
 )
 from app.domains.audit.logger import write_audit_log
+from app.domains.membership.activation import lock_owner
 from app.domains.membership.entitlement import (
     _parse_dt,
     get_user_entitlement,
     invalidate_user_membership_caches,
 )
 from app.domains.membership.plans_service import get_plan, list_plans
+from app.domains.membership.schedule import get_membership, schedule_after_change
 from app.infra.redis_client import RedisRuntime
 from app.storage.duckdb_client import DuckDBClient
 
@@ -147,6 +149,30 @@ def admin_grant_membership(
     ip_address: str = "",
     rt: RedisRuntime | None = None,
 ) -> dict[str, Any]:
+    with db.oltp_transaction() as tx:
+        lock_owner(tx, user_id)
+        role, ledger_action = _apply_grant(
+            tx, actor=actor, user_id=user_id, plan_code=plan_code,
+            duration_days=duration_days, action=action, note=note, ip_address=ip_address,
+        )
+    invalidate_user_membership_caches(user_id, rt)
+    return {
+        "status": "ok", "user_id": user_id, "action": ledger_action,
+        "membership": get_user_entitlement(db, user_id, role=role, rt=rt),
+    }
+
+
+def _apply_grant(
+    db: DuckDBClient,
+    *,
+    actor: AuthUser,
+    user_id: str,
+    plan_code: str,
+    duration_days: int | None = None,
+    action: str | None = None,
+    note: str = "",
+    ip_address: str = "",
+) -> tuple[str,str]:
     u_row = db.fetchone_dict("SELECT user_id, role FROM users WHERE user_id = ?", [user_id])
     if not u_row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用户不存在")
@@ -158,10 +184,7 @@ def admin_grant_membership(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="目标会员套餐不存在或未启用")
 
     now = _now_utc_naive()
-    cur_mem = db.fetchone_dict(
-        "SELECT plan_code, status, starts_at, expires_at, source FROM user_memberships WHERE user_id = ?",
-        [user_id],
-    )
+    cur_mem = get_membership(db, user_id, now)
     cur_eff_plan = "free"
     cur_exp: datetime | None = None
     cur_starts = now
@@ -187,6 +210,8 @@ def admin_grant_membership(
     req_action = (action or "").strip().lower()
     clean_note = (note or "").strip()[:256]
 
+    if tgt_code == "free" and req_action not in {"revoke","downgrade"}:
+        raise HTTPException(409,"请明确选择撤销或降级套餐")
     if req_action == "revoke" or tgt_code == "free":
         final_plan = "free"
         new_starts = now
@@ -199,28 +224,40 @@ def admin_grant_membership(
         delta_days = int(duration_days) if duration_days is not None else 30
         final_plan = tgt_code
         tgt_rank = int(tgt_plan["tier_rank"])
-        if req_action == "extend" and cur_eff_plan == tgt_code and cur_exp is not None and cur_exp > now:
+        if cur_eff_plan == tgt_code:
+            if cur_exp is None:
+                raise HTTPException(409, "该成员已有长期有效权益，无须续期")
             new_starts = cur_starts
             new_exp = cur_exp + timedelta(days=delta_days)
             ledger_action = "EXTEND"
         else:
             new_starts = now
             new_exp = now + timedelta(days=delta_days)
-            if req_action in ("grant", "extend", "upgrade", "downgrade"):
-                ledger_action = req_action.upper()
-            elif tgt_rank > cur_rank and cur_eff_plan != "free":
-                ledger_action = "UPGRADE"
-            else:
+            if cur_eff_plan == "free":
                 ledger_action = "GRANT"
+            elif tgt_rank > cur_rank:
+                ledger_action = "UPGRADE"
+            elif req_action == "downgrade":
+                ledger_action = "DOWNGRADE"
+            else:
+                raise HTTPException(409, "该成员已有更高档权益，请核对后再选择降级套餐")
+        allowed = {"upgrade":"UPGRADE","downgrade":"DOWNGRADE","extend":"EXTEND"}
+        if req_action in allowed and ledger_action != allowed[req_action]:
+            raise HTTPException(409, "所选动作与成员当前权益不符，请重新选择")
 
+    resume = schedule_after_change(
+        cur_mem, now,
+        upgrade=final_plan != "free" and cur_eff_plan != "free" and int(tgt_plan["tier_rank"]) > cur_rank,
+        extend=final_plan != "free" and cur_eff_plan == final_plan,
+    )
     db.execute(
         """
         INSERT OR REPLACE INTO user_memberships (
-            user_id, plan_code, status, starts_at, expires_at, source, updated_at
+            user_id, plan_code, status, starts_at, expires_at, source, updated_at, resume_json
         )
-        VALUES (?, ?, 'ACTIVE', ?, ?, 'ADMIN_GRANT', ?)
+        VALUES (?, ?, 'ACTIVE', ?, ?, 'ADMIN_GRANT', ?, ?)
         """,
-        [user_id, final_plan, new_starts, new_exp, now],
+        [user_id, final_plan, new_starts, new_exp, now, resume],
     )
     db.execute(
         """
@@ -240,12 +277,10 @@ def admin_grant_membership(
             delta_days,
             new_exp,
             actor.user_id,
-            clean_note or f"管理员操作：{ledger_action} -> {final_plan}",
+            clean_note or "管理员调整会员权益",
             now,
         ],
     )
-    invalidate_user_membership_caches(user_id, rt)
-    entitlement = get_user_entitlement(db, user_id, role=user_role, rt=rt)
     after = {
         "plan_code": final_plan,
         "status": "ACTIVE",
@@ -267,12 +302,7 @@ def admin_grant_membership(
         before=before,
         after=after,
     )
-    return {
-        "status": "ok",
-        "user_id": user_id,
-        "action": ledger_action,
-        "membership": entitlement,
-    }
+    return user_role, ledger_action
 
 
 def admin_set_quota_overrides(

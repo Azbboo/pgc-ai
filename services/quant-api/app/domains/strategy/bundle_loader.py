@@ -13,10 +13,9 @@ import math
 from collections.abc import Callable
 from typing import Any
 
+from app.domains.market.emotion_service import strategy_inputs
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.strategy_arena import MarketHistoryBundle
-from app.services.market_data_service import ensure_starter_directory
-from app.services.screener_service import ensure_offline_screener_baseline
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -146,15 +145,12 @@ def load_recent_trade_dates(db: DuckDBClient, max_days: int = 60) -> list[str]:
         """,
         [max_days],
     )
-    if not rows and not getattr(db, "read_only", False):
-        ensure_starter_directory(db)
-        ensure_offline_screener_baseline(db)
+    # Preserve access to a retained outcome ledger if the quote snapshot is unavailable.
+    if not rows:
         rows = db.fetchall_tuples(
             """
-            SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
-            FROM screener_daily_snapshot
-            ORDER BY trade_date DESC
-            LIMIT ?
+            SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM strategy_daily_picks
+            ORDER BY trade_date DESC LIMIT ?
             """,
             [max_days],
         )
@@ -183,18 +179,7 @@ def load_performance_bundle(
     min_td = clean_dates[0]
     date_to_idx = {d: i for i, d in enumerate(clean_dates)}
 
-    pulse_rows = db.fetchall_dicts(
-        """
-        SELECT CAST(trade_date AS VARCHAR) AS td, sh_close, sh_pct, cy_pct, kc50_pct,
-               turnover_yi, limit_up_cnt, limit_down_cnt, seal_rate, max_board,
-               consec_board_total, promotion_rate, sentiment_temp, regime_label
-        FROM market_pulse_daily
-        WHERE trade_date >= ?
-        """,
-        [min_td],
-    )
-    pulse_by_date = {intern(str(r["td"])[:10]): r for r in pulse_rows}
-    del pulse_rows
+    pulse_by_date, emotion_by_date = strategy_inputs(db, clean_dates)
 
     bars_by_date: dict[str, list[dict[str, Any]]] = {d: [] for d in clean_dates}
     bars_by_sym: dict[str, dict[str, dict[str, Any]]] = {}
@@ -294,6 +279,7 @@ def load_performance_bundle(
         limits_by_date=limits_by_date,
         industry_map=industry_map,
         pulse_by_date=pulse_by_date,
+        emotion_by_date=emotion_by_date,
         lhb_by_date={},
         hot_by_date={},
     )
@@ -315,9 +301,9 @@ def load_adr007_bundle_extras(
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
                close, pct_chg, amount_yi, ma10, ma20, ma60
         FROM index_benchmark_daily
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, max_td],
     ):
         benchmark_by_date.setdefault(_intern(str(r["td"])[:10]), {})[_intern(str(r["symbol"]).upper())] = r
 
@@ -329,9 +315,9 @@ def load_adr007_bundle_extras(
                etf_name, super_sector_id, sub_sector_name,
                close, pct_chg, amount_yi, share_wan, share_chg_wan, est_net_inflow_yi
         FROM etf_daily_flow
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, max_td],
     ):
         etf_flow_by_date.setdefault(_intern(str(r["td"])[:10]), []).append(r)
 
@@ -344,9 +330,9 @@ def load_adr007_bundle_extras(
                northbound_hold_yi, northbound_net_yi, margin_balance_yi,
                margin_net_buy_yi, source_flags
         FROM stock_capital_flow_daily
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, max_td],
     )
     for (
         td_raw,
@@ -416,9 +402,9 @@ def load_adr007_bundle_extras(
                above_ma10, above_ma20, rank_today, rank_delta_3d,
                resonance_score, lifecycle_stage
         FROM sector_universe_daily
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, max_td],
     ):
         td = _intern(str(r["td"])[:10])
         bucket = sector_universe_by_date.setdefault(td, {})
@@ -432,9 +418,9 @@ def load_adr007_bundle_extras(
         SELECT CAST(trade_date AS VARCHAR) AS td, level, sector_code, sector_name,
                parent_sector_id, UPPER(symbol) AS symbol, source
         FROM sector_member_map
-        WHERE trade_date >= ?
+        WHERE trade_date BETWEEN ? AND ?
         """,
-        [min_td],
+        [min_td, max_td],
     )
     for td_raw, level_raw, sc_raw, sn_raw, ps_raw, sym_raw, src_raw in sec_rows:
         td = _intern(str(td_raw)[:10])

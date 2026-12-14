@@ -58,7 +58,7 @@ def _set_override(db: DuckDBClient, rt: RedisRuntime, user_id: str, key: str, va
     invalidate_user_membership_caches(user_id, rt)
 
 
-def test_reanalyze_research_pool_preserves_added_at_and_monthly_quota(tmp_path) -> None:
+def test_reanalyze_research_pool_preserves_added_at_and_monthly_quota(public_workspace, tmp_path) -> None:
     client, db, rt = _make_env(tmp_path)
     try:
         with client:
@@ -173,7 +173,7 @@ def test_consume_dual_quota_redis_lua_no_decr_or_negative_poison() -> None:
     assert "h:u" not in fake.kv and rt.get_quota_usage("h:u") == (0, 0)
 
 
-def test_us_options_downgrade_soft_limit_and_evaluator_cap(tmp_path) -> None:
+def test_us_options_downgrade_soft_limit_and_evaluator_cap(public_workspace, tmp_path) -> None:
     client, db, rt = _make_env(tmp_path)
     try:
         with client:
@@ -219,9 +219,16 @@ def test_us_options_downgrade_soft_limit_and_evaluator_cap(tmp_path) -> None:
             for rid in created_ids[6:]:
                 assert by_id[rid]["over_limit_paused"] is True
 
+            base=datetime(2026,12,1,15,0,tzinfo=UTC)
+            for minute,rid in enumerate(created_ids):
+                db.execute("UPDATE monitor_rules SET created_at=? WHERE user_id=? AND rule_id=?",[datetime(2026,12,1,14,minute),uid,rid])
+            def snapshot(instant):
+                return {"NVDA":{"spot_price":160.0,"call_wall":155.0,"put_wall":130.0,"underlying":"NVDA",
+                    "snapshot_id":"verified","as_of":instant.isoformat(),"expiration":"2026-12-18","has_walls":True,
+                    "source_mode":"advanced_live","is_delayed":False,"delay_minutes":0}}
             alerts = evaluate_us_monitor_rules(
                 db,
-                structures={"NVDA": {"spot_price": 160.0, "call_wall": 155.0, "put_wall": 130.0}},
+                structures=snapshot(base),at=base,
                 rt=rt,
                 publish=False,
             )
@@ -232,7 +239,7 @@ def test_us_options_downgrade_soft_limit_and_evaluator_cap(tmp_path) -> None:
             invalidate_user_membership_caches(uid, rt)
             admin_alerts = evaluate_us_monitor_rules(
                 db,
-                structures={"NVDA": {"spot_price": 160.0, "call_wall": 155.0, "put_wall": 130.0}},
+                structures=snapshot(base+timedelta(minutes=61)),at=base+timedelta(minutes=61),
                 rt=rt,
                 publish=False,
             )
@@ -242,7 +249,7 @@ def test_us_options_downgrade_soft_limit_and_evaluator_cap(tmp_path) -> None:
         reset_db_singleton(None)
 
 
-def test_concurrent_toctou_gates_enforce_exact_caps(tmp_path) -> None:
+def test_concurrent_toctou_gates_enforce_exact_caps(public_workspace, tmp_path) -> None:
     client, db, rt = _make_env(tmp_path)
     try:
         with client:

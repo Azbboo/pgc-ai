@@ -113,17 +113,15 @@ export function StrategyHistoryTable({
       ? perf?.emotion_stages.find((s) => s.key === stageFilter)?.label || stageFilter
       : null;
 
-  const histQueue = useMemo<QuickViewQueueContext>(
-    () => ({
-      title: "选股历史验真队列",
-      items: history.map((x) => ({
-        symbol: x.symbol,
-        name: x.name,
-        tag: `${x.trade_date.slice(5)} ${x.strategy_name}`,
+  function histQueue(day:string):QuickViewQueueContext {
+    return {
+      title: "策略回看 · " + day,
+      day,
+      items: history.filter(x => x.trade_date === day).map(x => ({
+        symbol:x.symbol, name:x.name, tag:x.strategy_name,
       })),
-    }),
-    [history]
-  );
+    };
+  }
 
   return (
     <section className="panel-card p-3">
@@ -231,6 +229,7 @@ export function StrategyHistoryTable({
             ) : (
               history.map((it) => (
                 <tr
+                  data-preview-symbol={it.symbol} data-stock-name={it.name} data-preview-day={it.trade_date}
                   key={`${it.trade_date}-${it.strategy_id}-${it.symbol}`}
                   onContextMenu={(e) => {
                     e.preventDefault();
@@ -255,7 +254,7 @@ export function StrategyHistoryTable({
                   <td className="whitespace-nowrap px-2.5 py-1.5">
                     <button
                       type="button"
-                      onClick={() => onSelectStock(it.symbol, true, histQueue)}
+                      data-preview-target onClick={() => onSelectStock(it.symbol, true, histQueue(it.trade_date))}
                       className="font-bold text-ink1 hover:text-optic"
                     >
                       {it.name}

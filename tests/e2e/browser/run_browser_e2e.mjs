@@ -5,6 +5,7 @@
  *   node tests/e2e/browser/run_browser_e2e.mjs --web-url http://127.0.0.1:13000 --api-url http://127.0.0.1:18000 [--scenario ALL|<name>] [--json-out report.json]
  */
 
+import { scenarioUsLabAndLedger } from "./scenario_ledger.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -41,62 +42,6 @@ function parseArgs(argv) {
   return args;
 }
 
-async function registerAndLoginTrader(session, { webUrl, apiUrl }) {
-  const uniq = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-  const username = `e2e_trader_${uniq}`;
-  const password = `PgcE2e!${uniq}`;
-
-  const regRes = await fetch(`${apiUrl}/api/v1/auth/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      username,
-      password,
-      display_name: "E2E期权交易员",
-    }),
-  });
-  if (!regRes.ok) {
-    throw new Error(`Failed to register ephemeral E2E trader: ${regRes.status} ${await regRes.text()}`);
-  }
-
-  await session.navigate(`${webUrl}/login`, 900);
-  await session.waitFor(`document.querySelector('input') !== null`, 10000);
-
-  const filled = await session.evalJs(`(() => {
-    const inputs = Array.from(document.querySelectorAll("input"));
-    const userInput =
-      inputs.find((i) => i.name === "username" || (i.placeholder || "").includes("用户名") || i.type === "text") ||
-      inputs[0];
-    const passInput = inputs.find((i) => i.type === "password") || inputs[1];
-    if (!userInput || !passInput) return false;
-    const setVal = (el, val) => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      if (setter) setter.call(el, val);
-      else el.value = val;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-    };
-    setVal(userInput, ${JSON.stringify(username)});
-    setVal(passInput, ${JSON.stringify(password)});
-    const submitBtn =
-      document.querySelector('form button[type="submit"]') ||
-      Array.from(document.querySelectorAll("form button")).find((b) =>
-        (b.innerText || "").includes("登录并进入工作台")
-      );
-    if (!submitBtn) return false;
-    submitBtn.click();
-    return true;
-  })()`);
-
-  if (!filled) {
-    throw new Error("Unable to locate login form inputs/submit button on /login");
-  }
-
-  await session.waitFor(`!window.location.pathname.startsWith("/login")`, 12000);
-  await delay(600);
-  return { username, password };
-}
-
 async function scenarioUsOptionsDesk(session, { webUrl }) {
   session.clearErrors();
   await session.navigate(`${webUrl}/us/options`, 1400);
@@ -128,51 +73,30 @@ async function scenarioUsOptionsDesk(session, { webUrl }) {
     throw new Error(`Expected non-zero D3 GEX SVG on /us/options: ${JSON.stringify(mediaCheck)}`);
   }
 
-  // Click NVDA in Elite Pool (deepest interactive element inside main, never outer wrapper div)
-  const clickedInteractive = await session.evalJs(`(() => {
-    const root = document.querySelector("main") || document.body;
-    const interactive = Array.from(root.querySelectorAll("button, [role='button'], tr"))
-      .filter((el) => {
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && (el.innerText || el.textContent || "").includes("NVDA");
-      });
-    if (interactive.length === 0) return false;
-    interactive.sort((a, b) => {
-      const ra = a.getBoundingClientRect();
-      const rb = b.getBoundingClientRect();
-      return ra.width * ra.height - rb.width * rb.height;
-    });
-    interactive[0].scrollIntoView({ block: "center", inline: "center" });
-    interactive[0].click();
-    return true;
-  })()`);
-  if (!clickedInteractive) {
-    await session.clickDeepestByText("main [data-symbol], main li, main div", "NVDA");
+  // Switch from one real chain to the next, retaining neither the old symbol nor the old expiry.
+  for (const symbol of ["SPY", "NVDA"]) {
+    await session.clickByText("main aside button[aria-pressed]", symbol);
+    await session.waitFor(`document.querySelector('button[aria-label^="O:${symbol}"][aria-label*=" Bid"]') !== null`);
   }
-  await delay(700);
-
-  // Switch expiration tabs if 0DTE / 周 / 月 tabs are present
   const expClicked = await session.evalJs(`(() => {
-    const btns = Array.from(document.querySelectorAll("button"));
-    const target = btns.find((b) => /0DTE|周|月|\\d{4}-\\d{2}-\\d{2}/.test(b.innerText || ""));
-    if (target) {
-      target.click();
-      return target.innerText.trim();
-    }
-    return null;
+    const target = document.querySelector('[aria-label="选择到期日"] button[aria-pressed="false"]');
+    if (!target) return null;
+    const date = target.innerText.slice(0, 10);
+    target.click();
+    return date;
   })()`);
-  if (expClicked) await delay(500);
-
-  // Hover an option acronym tooltip (IVR / GEX / 0DTE) to verify Chinese tooltip support
-  await session.evalJs(`(() => {
-    const el = Array.from(document.querySelectorAll("span, abbr, button, th")).find((n) =>
-      /^(IVR|GEX|0DTE|Delta|Gamma)$/.test((n.innerText || "").trim())
-    );
-    if (el) {
-      el.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-      el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    }
-  })()`);
+  if (!expClicked) throw new Error("Expected a second listed expiry in the isolated chain");
+  const prefix = "O:NVDA" + expClicked.slice(2).replaceAll("-", "");
+  await session.waitFor(`document.querySelector('button[aria-label^="${prefix}"][aria-label*=" Bid"]') !== null`);
+  const translated = await session.evalJs(`["GEX", "0DTE", "Delta", "IV"].every(term =>
+    [...document.querySelectorAll("main [title]")].some(n =>
+      n.innerText.trim() === term && /[一-龥]/.test(n.title)))`);
+  if (!translated) throw new Error("Expected Chinese explanations for option trading terms");
+  await session.waitFor(`document.querySelector('svg[aria-label*="GEX"] [role="button"]') !== null`);
+  await session.clickBySelector('svg[aria-label*="GEX"] [role="button"]');
+  await session.waitFor(`document.querySelector('main tr[data-located=true]') !== null`);
+  await session.clickBySelector('button[aria-label^="取消定位行权价"]');
+  await session.waitFor(`!document.querySelector('main tr[data-located=true]')`);
 
   await checkViewportOverflow(session, undefined, "us_options_desk");
   await checkNoNaNOrUndefined(session, "us_options_desk");
@@ -199,13 +123,12 @@ async function scenarioUsFlowRadar(session, { webUrl }) {
     10000
   );
 
-  // Check transparent Starter delay indicator or live OPRA label + discriminating /us/flow DOM elements
+  // Check the status on the radar itself, including a genuine unavailable state.
   const flowMeta = await session.evalJs(`(() => {
-    const txt = document.body.innerText || "";
     const main = document.querySelector("main") || document.body;
     const mainTxt = main.innerText || "";
     const hasDelayOrLiveBadge =
-      txt.includes("延迟") || txt.includes("快照增量") || txt.includes("实时");
+      /异动行情待补|延迟|快照增量|实时/.test(mainTxt);
     const filterControlsCount = main.querySelectorAll("input, select").length;
     const rowCount = main.querySelectorAll("tbody tr, [role='row'], [data-flow-row]").length;
     const hasTableHeader = main.querySelectorAll("table thead th, [role='columnheader']").length >= 2;
@@ -229,18 +152,12 @@ async function scenarioUsFlowRadar(session, { webUrl }) {
     throw new Error(`Expected flow table/rows or explicit Chinese empty state on /us/flow: ${JSON.stringify(flowMeta)}`);
   }
 
-  // Trigger underlying filter if present
   await session.evalJs(`(() => {
-    const select = document.querySelector("select");
-    if (select) {
-      const opt = Array.from(select.options).find((o) => o.value === "NVDA" || o.text.includes("NVDA"));
-      if (opt) {
-        select.value = opt.value;
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    }
+    const select = document.querySelector('select[aria-label="标的筛选"]');
+    select.value = "NVDA";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await delay(500);
+  await session.waitFor(`document.querySelector('select[aria-label="标的筛选"]').value === "NVDA"`);
 
   await checkViewportOverflow(session, undefined, "us_flow_radar");
   await checkNoNaNOrUndefined(session, "us_flow_radar");
@@ -248,150 +165,6 @@ async function scenarioUsFlowRadar(session, { webUrl }) {
   await checkNoLeaks(session, { maxOpenWs: 1, contextLabel: "us_flow_radar" });
 
   return flowMeta;
-}
-
-async function scenarioUsLabAndLedger(session, { webUrl, apiUrl }) {
-  session.clearErrors();
-  const user = await registerAndLoginTrader(session, { webUrl, apiUrl });
-
-  await session.navigate(`${webUrl}/us/options`, 1300);
-  await session.waitFor(`(document.body.innerText || "").includes("NVDA")`, 10000);
-
-  // Open AI Copilot tab in right pane if not already active
-  await session.evalJs(`(() => {
-    const btns = Array.from(document.querySelectorAll("button"));
-    const tab = btns.find((b) => /AI|副驾驶|策略/.test(b.innerText || ""));
-    if (tab) tab.click();
-  })()`);
-  await delay(300);
-
-  // Enter strategy draft prompt and trigger OptionStrategyDraft generation
-  const prompted = await session.evalJs(`(() => {
-    const input =
-      document.querySelector("textarea") ||
-      Array.from(document.querySelectorAll("input")).find((i) =>
-        (i.placeholder || "").includes("策略") || (i.placeholder || "").includes("期权") || (i.placeholder || "").includes("问")
-      );
-    if (!input) return false;
-    const proto = input.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-    if (setter) setter.call(input, "NVDA 下周温和看涨到 155，单笔最大亏损不超过 500");
-    else input.value = "NVDA 下周温和看涨到 155，单笔最大亏损不超过 500";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    const sendBtn =
-      Array.from(document.querySelectorAll("button")).find(
-        (b) => (b.innerText || "").trim() === "生成策略草案"
-      ) ||
-      Array.from(document.querySelectorAll("button")).find((b) =>
-        /生成策略草案/.test((b.innerText || "").trim())
-      );
-    if (!sendBtn) return false;
-    sendBtn.click();
-    return true;
-  })()`);
-
-  if (!prompted) {
-    throw new Error("Could not find AI Copilot draft prompt input/button on /us/options");
-  }
-
-  // Wait for "载入盈亏沙盘" button to appear and click it
-  await session.waitFor(
-    `Array.from(document.querySelectorAll("button")).some((b) => (b.innerText || "").includes("载入盈亏沙盘"))`,
-    15000
-  );
-  await session.clickByText("button", "载入盈亏沙盘");
-  await session.waitFor(`window.location.pathname.startsWith("/us/lab")`, 10000);
-  await delay(1000);
-
-  // Verify chart.js canvas and scenario sliders on /us/lab
-  const labInfo = await session.evalJs(`(() => {
-    const canvases = document.querySelectorAll("canvas").length;
-    const sliders = Array.from(document.querySelectorAll('input[type="range"]'));
-    let changedCount = 0;
-    if (sliders.length > 0) {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      for (const s of sliders) {
-        const min = s.min !== "" ? Number(s.min) : -20;
-        const max = s.max !== "" ? Number(s.max) : 20;
-        const cur = Number(s.value || 0);
-        const step = s.step && s.step !== "any" ? Number(s.step) : 1;
-        const span = Math.max(step, max - min);
-        const rawDelta = Math.max(step, Math.round((span * 0.2) / step) * step);
-        const nextNum = cur <= min + 1e-9
-          ? Math.min(max, cur + rawDelta)
-          : Math.max(min, cur - rawDelta);
-        const nextVal = String(nextNum);
-        if (setter) setter.call(s, nextVal);
-        else s.value = nextVal;
-        s.dispatchEvent(new Event("input", { bubbles: true }));
-        s.dispatchEvent(new Event("change", { bubbles: true }));
-        if (Number(s.value) !== cur) changedCount += 1;
-      }
-    }
-    return { canvases, sliderCount: sliders.length, changedCount };
-  })()`);
-
-  if (labInfo.canvases < 1 || labInfo.sliderCount < 2 || labInfo.changedCount < 1) {
-    throw new Error(`Expected chart.js canvas & interactive scenario sliders on /us/lab: ${JSON.stringify(labInfo)}`);
-  }
-  await delay(500);
-  await checkNoNaNOrUndefined(session, "us_lab_after_sliders");
-
-  // Record to simulation ledger ("记入模拟账本")
-  await session.clickByText("button", "记入模拟账本");
-  await session.waitFor(
-    `(document.body.innerText || "").includes("平仓")`,
-    10000
-  );
-  await checkNoNaNOrUndefined(session, "us_lab_ledger_open");
-
-  // Close position with review note ("平仓复盘" / "平仓")
-  await session.clickByText("button", "平仓");
-  await delay(300);
-
-  const closedOk = await session.evalJs(`(() => {
-    const dialog = document.querySelector('[role="dialog"]') || document.body;
-    const inputs = Array.from(dialog.querySelectorAll("input, textarea"));
-    const priceInput = inputs.find((i) => i.type === "number" || (i.placeholder || "").includes("平仓价"));
-    const noteInput = inputs.find((i) => i.tagName === "TEXTAREA" || (i.placeholder || "").includes("复盘"));
-    const setVal = (el, val) => {
-      const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-      if (setter) setter.call(el, val);
-      else el.value = val;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-    };
-    if (priceInput) setVal(priceInput, "3.25");
-    if (noteInput) setVal(noteInput, "E2E 止盈平仓复盘验证");
-    const confirmBtn = Array.from(dialog.querySelectorAll("button")).find((b) =>
-      /确认平仓|提交复盘|确认/.test(b.innerText || "")
-    );
-    if (!confirmBtn) return false;
-    confirmBtn.click();
-    return true;
-  })()`);
-
-  if (!closedOk) {
-    throw new Error("Could not submit close-and-review dialog in simulation ledger");
-  }
-  await session.waitFor(
-    `!/已完结 \\(0\\)/.test(document.body.innerText || "") && (document.body.innerText || "").includes("已完结 (")`,
-    10000
-  );
-  await session.clickByText("button", "已完结");
-  await session.waitFor(
-    `(document.body.innerText || "").includes("E2E 止盈平仓复盘验证")`,
-    10000
-  );
-
-  await checkViewportOverflow(session, undefined, "us_lab_and_ledger");
-  await checkNoNaNOrUndefined(session, "us_lab_ledger_closed");
-  await checkForbiddenTerms(session, "us", "us_lab_and_ledger");
-  await checkNoLeaks(session, { maxOpenWs: 1, contextLabel: "us_lab_and_ledger" });
-
-  return { username: user.username, labInfo };
 }
 
 async function scenarioMarketSwitchAndAShareRegression(session, { webUrl }) {
@@ -409,7 +182,7 @@ async function scenarioMarketSwitchAndAShareRegression(session, { webUrl }) {
   // 2. On '/', test ⌘K finds A-share stock 600519
   await session.navigate(`${webUrl}/`, 1000);
   await session.waitFor(`document.documentElement.dataset.terminalReady === "1"`, 15000);
-  await session.clickByText("button", "搜股");
+  await session.clickBySelector('header button[aria-label="搜索股票或功能"]');
   await session.waitFor(`document.querySelector('[role="dialog"] input') !== null`, 15000);
   await delay(150);
   await session.typeIntoSelector('[role="dialog"] input', "600519");
@@ -435,7 +208,8 @@ async function scenarioMarketSwitchAndAShareRegression(session, { webUrl }) {
   await session.dispatchShortcut("Escape");
   await delay(200);
 
-  // 3. Click "美股" in TopWorkstationBar capsule
+  // Check the full strip, including secondary indices on larger displays.
+  await session.setViewport(1620, 940);
   await session.clickByText("header button", "美股");
   await session.waitFor(`window.location.pathname.startsWith("/us")`, 15000);
   await session.waitFor(

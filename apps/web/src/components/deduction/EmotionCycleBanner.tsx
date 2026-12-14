@@ -1,5 +1,6 @@
 "use client";
 
+import { modelCap, reviewMetric } from "@/lib/reviewMetric";
 import { useState } from "react";
 import { Activity, ChevronDown, ChevronUp, Flame, Gauge, ShieldAlert, TrendingDown, TrendingUp } from "lucide-react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -18,6 +19,7 @@ function stageBadgeClass(key: EmotionStageKey, active: boolean): string {
 
 function stageBarColor(key: EmotionStageKey, isSelected: boolean): string {
   const ring = isSelected ? "ring-2 ring-optic ring-offset-1 ring-offset-panel" : "";
+  if (key === "unknown") return `bg-subtle ${ring}`;
   if (key === "climax") return `bg-up ${ring}`;
   if (key === "ferment") return `bg-up/75 ${ring}`;
   if (key === "start") return `bg-gold/85 ${ring}`;
@@ -27,9 +29,9 @@ function stageBarColor(key: EmotionStageKey, isSelected: boolean): string {
 }
 
 function feelPillClass(feel: string): string {
-  if (feel.includes("大肉")) return "border-up/50 bg-up/15 text-up";
-  if (feel.includes("赚钱")) return "border-gold/50 bg-gold/15 text-gold";
-  if (feel.includes("吃面")) return "border-optic/50 bg-optic/15 text-optic";
+  if (feel.includes("涨多")) return "border-up/50 bg-up/15 text-up";
+  if (feel.includes("持平")) return "border-gold/50 bg-gold/15 text-gold";
+  if (feel.includes("不足")) return "border-optic/50 bg-optic/15 text-optic";
   return "border-down/60 bg-down/15 text-down";
 }
 
@@ -59,9 +61,8 @@ export function EmotionCycleBanner({
   const pm = data.pulse_metrics;
   const bars = data.cycle_15d;
 
-  const amtWan = (pm.turnover_yi / 10000).toFixed(2);
-  const amtDiffSign = pm.turnover_diff_yi >= 0 ? "+" : "";
-  const amtDiffTxt = `${amtDiffSign}${Math.round(pm.turnover_diff_yi)}亿`;
+  const amtWan = reviewMetric(pm.turnover_yi, 2, "万亿", false, 10000);
+  const amtDiffTxt = reviewMetric(pm.turnover_diff_yi, 0, "亿", true);
 
   const displayBar = hoverBar ?? bars.find((b) => b.iso === selectedIso) ?? bars[bars.length - 1] ?? null;
 
@@ -74,20 +75,20 @@ export function EmotionCycleBanner({
             {data.stage_label}
           </span>
           <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10.5px] font-bold text-ink1">
-            {data.temperature}°
+            {reviewMetric(data.temperature, 0, "°")}
           </span>
           <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${feelPillClass(pm.feel_tag)}`}>
             {pm.feel_tag}
           </span>
           <span className="font-mono-num hidden text-[10.5px] text-ink2 sm:inline">
-            涨停 <b className="text-up">{pm.zt_count}</b> / 跌停 <b className="text-down">{pm.dt_count}</b> · 成交{" "}
-            <b className="text-ink1">{amtWan}万亿</b>（{amtDiffTxt}）
+            涨停 <b className="text-up">{reviewMetric(pm.zt_count)}</b> / 跌停 <b className="text-down">{reviewMetric(pm.dt_count)}</b> · 成交{" "}
+            <b className="text-ink1">{amtWan}</b>（{amtDiffTxt}）
           </span>
           <span className="hidden text-[10.5px] text-gold xl:inline">· {data.inflection_tag}</span>
         </div>
         <div className="flex items-center gap-2">
           <span className="font-mono-num rounded border border-gold/45 bg-gold/10 px-1.5 py-0.5 text-[10.5px] font-bold text-gold">
-            建议仓位 ≤ {data.position_cap_pct}%
+            {modelCap(data.position_cap_pct)}
           </span>
           <button
             type="button"
@@ -134,7 +135,7 @@ export function EmotionCycleBanner({
           </div>
 
           <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[11px] font-bold text-ink1">
-            {data.temperature}°
+            {reviewMetric(data.temperature, 0, "°")}
           </span>
           <span className={`rounded border px-1.5 py-0.5 text-[10.5px] font-semibold ${feelPillClass(pm.feel_tag)}`}>
             {pm.feel_tag}
@@ -168,7 +169,7 @@ export function EmotionCycleBanner({
             {showLifeline ? "收起生命线全图" : "展开情绪生命线全图"}
           </button>
           <span className="font-mono-num rounded border border-gold/45 bg-gold/10 px-2 py-0.5 text-[11px] font-bold text-gold">
-            明日仓位上限 ≤ {data.position_cap_pct}%
+            {modelCap(data.position_cap_pct)}
           </span>
         </div>
       </div>
@@ -187,20 +188,20 @@ export function EmotionCycleBanner({
             <div className="rounded-md border border-hairline bg-subtle/60 px-2 py-1">
               <div className="text-[9.5px] text-ink2">红绿盘比</div>
               <div className="font-mono-num mt-0.5 flex items-baseline gap-1 text-[11px] font-bold">
-                <span className="text-up">{pm.up_count}</span>
+                <span className="text-up">{reviewMetric(pm.up_count)}</span>
                 <span className="text-[9.5px] text-ink2">/</span>
-                <span className="text-down">{pm.down_count}</span>
+                <span className="text-down">{reviewMetric(pm.down_count)}</span>
               </div>
-              <div className="font-mono-num text-[9.5px] text-ink2">红盘 {pm.red_ratio_pct.toFixed(0)}%</div>
+              <div className="font-mono-num text-[9.5px] text-ink2">红盘 {reviewMetric(pm.red_ratio_pct, 0, "%")}</div>
             </div>
 
             {/* Tile 2: Turnover + Diff */}
             <div className="rounded-md border border-hairline bg-subtle/60 px-2 py-1">
               <div className="text-[9.5px] text-ink2">两市量能</div>
-              <div className="font-mono-num mt-0.5 text-[11px] font-bold text-ink1">{amtWan}万亿</div>
+              <div className="font-mono-num mt-0.5 text-[11px] font-bold text-ink1">{amtWan}</div>
               <div
                 className={`font-mono-num text-[9.5px] font-semibold ${
-                  pm.turnover_diff_yi >= 0 ? "text-up" : "text-down"
+                  pm.turnover_diff_yi != null && pm.turnover_diff_yi >= 0 ? "text-up" : "text-down"
                 }`}
               >
                 较昨 {amtDiffTxt}
@@ -211,16 +212,16 @@ export function EmotionCycleBanner({
             <div className="rounded-md border border-hairline bg-subtle/60 px-2 py-1">
               <div className="text-[9.5px] text-ink2">涨跌停 / 炸板率</div>
               <div className="font-mono-num mt-0.5 flex items-baseline gap-1 text-[11px] font-bold">
-                <span className="text-up">{pm.zt_count}</span>
+                <span className="text-up">{reviewMetric(pm.zt_count)}</span>
                 <span className="text-[9.5px] text-ink2">/</span>
-                <span className="text-down">{pm.dt_count}</span>
+                <span className="text-down">{reviewMetric(pm.dt_count)}</span>
               </div>
               <div
                 className={`font-mono-num text-[9.5px] ${
-                  pm.break_rate_pct >= 35 ? "font-semibold text-down" : "text-ink2"
+                  pm.break_rate_pct != null && pm.break_rate_pct >= 35 ? "font-semibold text-down" : "text-ink2"
                 }`}
               >
-                炸板率 {pm.break_rate_pct.toFixed(1)}%
+                炸板率 {reviewMetric(pm.break_rate_pct, 1, "%")}
               </div>
             </div>
 
@@ -229,14 +230,13 @@ export function EmotionCycleBanner({
               <div className="text-[9.5px] text-ink2">昨日涨停溢价</div>
               <div
                 className={`font-mono-num mt-0.5 text-[11px] font-bold ${
-                  pm.yes_zt_avg_pct >= 0 ? "text-up" : "text-down"
+                  pm.yes_zt_avg_pct != null && pm.yes_zt_avg_pct >= 0 ? "text-up" : "text-down"
                 }`}
               >
-                {pm.yes_zt_avg_pct >= 0 ? "+" : ""}
-                {pm.yes_zt_avg_pct.toFixed(2)}%
+                {reviewMetric(pm.yes_zt_avg_pct, 2, "%", true)}
               </div>
               <div className="font-mono-num text-[9.5px] text-ink2">
-                红盘率 {pm.yes_zt_red_rate.toFixed(0)}%
+                红盘率 {reviewMetric(pm.yes_zt_red_rate, 0, "%")}
               </div>
             </div>
 
@@ -244,18 +244,18 @@ export function EmotionCycleBanner({
             <div className="rounded-md border border-hairline bg-subtle/60 px-2 py-1">
               <div className="text-[9.5px] text-ink2">接力晋级率</div>
               <div className="font-mono-num mt-0.5 text-[11px] font-bold text-gold">
-                {pm.l2_up_rate.toFixed(0)}%
-                <span className="ml-1 text-[9.5px] font-normal text-ink2">({pm.max_board}板)</span>
+                {reviewMetric(pm.l2_up_rate, 0, "%")}
+                <span className="ml-1 text-[9.5px] font-normal text-ink2">({reviewMetric(pm.max_board, 0, "板")})</span>
               </div>
-              <div className="font-mono-num text-[9.5px] text-ink2">1进2 {pm.l1_to_2_rate.toFixed(0)}%</div>
+              <div className="font-mono-num text-[9.5px] text-ink2">1进2 {reviewMetric(pm.l1_to_2_rate, 0, "%")}</div>
             </div>
 
             {/* Tile 6: Big Noodle & One-Word */}
             <div className="rounded-md border border-hairline bg-subtle/60 px-2 py-1">
               <div className="flex items-center gap-0.5 text-[9.5px] text-ink2">
-                {pm.big_noodle_count >= 15 ? (
+                {pm.big_noodle_count != null && pm.big_noodle_count >= 15 ? (
                   <ShieldAlert className="h-2.5 w-2.5 text-down" />
-                ) : pm.one_word_count >= 6 ? (
+                ) : pm.one_word_count != null && pm.one_word_count >= 6 ? (
                   <TrendingUp className="h-2.5 w-2.5 text-up" />
                 ) : (
                   <TrendingDown className="h-2.5 w-2.5 text-ink2" />
@@ -263,13 +263,13 @@ export function EmotionCycleBanner({
                 大面 / 一字抢筹
               </div>
               <div className="font-mono-num mt-0.5 flex items-baseline gap-1 text-[11px] font-bold">
-                <span className={pm.big_noodle_count >= 15 ? "text-down" : "text-ink1"}>
-                  {pm.big_noodle_count}面
+                <span className={pm.big_noodle_count != null && pm.big_noodle_count >= 15 ? "text-down" : "text-ink1"}>
+                  {reviewMetric(pm.big_noodle_count, 0, "面")}
                 </span>
                 <span className="text-[9.5px] text-ink2">·</span>
-                <span className="text-up">{pm.one_word_count}一字</span>
+                <span className="text-up">{reviewMetric(pm.one_word_count, 0, "一字")}</span>
               </div>
-              <div className="font-mono-num text-[9.5px] text-ink2">封单 {pm.one_word_yi.toFixed(1)}亿</div>
+              <div className="font-mono-num text-[9.5px] text-ink2">封单 {reviewMetric(pm.one_word_yi, 1, "亿")}</div>
             </div>
           </div>
         </div>
@@ -282,7 +282,7 @@ export function EmotionCycleBanner({
               <span className="font-mono-num text-ink2">
                 {displayBar.mmdd}{" "}
                 <b className="text-ink1">{displayBar.stage_label}</b>{" "}
-                {displayBar.temp}° · {displayBar.zt_count}涨/{displayBar.dt_count}跌 · {displayBar.max_board}板
+                {reviewMetric(displayBar.temp, 0, "°")} · {reviewMetric(displayBar.zt_count)}涨/{reviewMetric(displayBar.dt_count)}跌 · {reviewMetric(displayBar.max_board, 0, "板")}
               </span>
             )}
           </div>
@@ -298,18 +298,18 @@ export function EmotionCycleBanner({
             ) : (
               bars.map((bar) => {
                 const isSel = bar.iso === selectedIso;
-                const heightPct = Math.max(14, Math.min(100, bar.temp));
+                const heightPct = Math.max(14, Math.min(100, bar.temp ?? 0));
                 return (
                   <button
                     key={bar.iso}
                     type="button"
                     onMouseEnter={() => setHoverBar(bar)}
                     onClick={() => onSelectDate(bar.iso)}
-                    title={`${bar.iso} ${bar.stage_label}(${bar.temp}°) 涨停${bar.zt_count}/跌停${bar.dt_count}/最高${bar.max_board}板`}
+                    title={`${bar.iso} ${bar.stage_label}(${reviewMetric(bar.temp, 0, "°")}) 涨停${reviewMetric(bar.zt_count)}/跌停${reviewMetric(bar.dt_count)}/最高${reviewMetric(bar.max_board, 0, "板")}`}
                     className="group flex h-full flex-1 flex-col items-center justify-end gap-0.5"
                   >
                     <span className="font-mono-num text-[8.5px] leading-none text-ink2 opacity-75 group-hover:text-ink1 group-hover:opacity-100">
-                      {bar.max_board > 0 ? `${bar.max_board}` : ""}
+                      {bar.max_board != null && bar.max_board > 0 ? `${reviewMetric(bar.max_board)}` : ""}
                     </span>
                     <div
                       style={{ height: `${heightPct}%` }}

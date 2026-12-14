@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Self
 
 import pytest
+
 from helpers.auth_helpers import login_admin, register_trader
 from helpers.contract_helpers import (
     assert_no_nan_inf,
@@ -125,8 +126,9 @@ def _open_pubsub_ws_scope(e2e_api_client: Any) -> Any:
         if live_api:
             from app.infra.redis_client import get_redis_runtime
             from app.main import create_app
-            from conftest import _clear_app_caches
             from fastapi.testclient import TestClient
+
+            from conftest import _clear_app_caches
 
             _clear_app_caches()
             app = create_app()
@@ -148,8 +150,9 @@ def _open_pubsub_ws_scope(e2e_api_client: Any) -> Any:
 def _open_isolated_asgi_client() -> Any:
     """Yield an in-process ASGI TestClient governed by pytest monkeypatch and e2e_tmp_env."""
     from app.main import create_app
-    from conftest import _clear_app_caches
     from fastapi.testclient import TestClient
+
+    from conftest import _clear_app_caches
 
     _clear_app_caches()
     app = create_app()
@@ -675,6 +678,7 @@ def test_t2_f_u2_05_05_ws_abrupt_disconnect_cleans_up_subscribers(e2e_api_client
 @pytest.mark.tier2
 @pytest.mark.live
 @pytest.mark.feature("F-U4-01")
+@pytest.mark.usefixtures("sample_chains")
 def test_t2_f_u4_01_01_copilot_hourly_quota_429_and_admin_bypass(
     e2e_tmp_env: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
@@ -732,6 +736,7 @@ def test_t2_f_u4_01_02_copilot_missing_llm_key_offline_fallback(e2e_api_client: 
 @pytest.mark.tier2
 @pytest.mark.live
 @pytest.mark.feature("F-U4-01")
+@pytest.mark.usefixtures("sample_chains")
 def test_t2_f_u4_01_03_copilot_malformed_llm_output_recovery(
     e2e_tmp_env: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,

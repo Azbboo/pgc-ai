@@ -1,5 +1,5 @@
-import { OverviewPanel } from "@/components/admin/OverviewPanel";
+import { CycleOverview } from "@/components/admin/CycleOverview";
 
 export default function AdminOverviewPage() {
-  return <OverviewPanel />;
+  return <CycleOverview />;
 }

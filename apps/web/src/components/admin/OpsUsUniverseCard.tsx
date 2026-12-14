@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from "@/components/shared/ControlledDialog";
 import { Check, Globe, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import type { ApiUsUniverseSymbolItem } from "@pgc-ai/api-contract";
 import { adminApi } from "@/lib/adminApi";

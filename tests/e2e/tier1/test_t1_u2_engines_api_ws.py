@@ -8,6 +8,7 @@ import os
 from typing import Any, Self
 
 import pytest
+
 from helpers.auth_helpers import register_trader
 from helpers.contract_helpers import (
     assert_contract_paths_present,
@@ -628,8 +629,9 @@ def _open_pubsub_ws_scope(e2e_api_client: Any) -> Any:
         if live_api:
             from app.infra.redis_client import get_redis_runtime
             from app.main import create_app
-            from conftest import _clear_app_caches
             from fastapi.testclient import TestClient
+
+            from conftest import _clear_app_caches
 
             _clear_app_caches()
             app = create_app()

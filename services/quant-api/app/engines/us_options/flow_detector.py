@@ -318,7 +318,7 @@ def detect_flow_from_snapshot_delta(
     prev_vol_by_sym: dict[str, int] = {}
     for prev in prev_contracts:
         sym = str(_get_field(prev, "option_symbol", "occ_symbol", "symbol", "ticker", default="")).strip().upper()
-        if sym:
+        if sym and _get_field(prev,"volume","day_volume") is not None and "volume" not in (_get_field(prev,"missing_fields") or []):
             prev_vol_by_sym[sym] = max(0, int(safe_float(_get_field(prev, "volume", "day_volume", default=0), 0.0)))
 
     default_ts_str, _ = _normalize_ts(ts or cur_ts_raw)
@@ -332,7 +332,9 @@ def detect_flow_from_snapshot_delta(
         option_symbol, _, opt_type, _, _, _ = meta
 
         cur_vol = max(0, int(safe_float(_get_field(cur, "volume", "day_volume", default=0), 0.0)))
-        delta_vol = cur_vol - prev_vol_by_sym.get(option_symbol, 0)
+        if option_symbol not in prev_vol_by_sym or "volume" in (_get_field(cur,"missing_fields") or []):
+            continue
+        delta_vol = cur_vol - prev_vol_by_sym[option_symbol]
         if delta_vol <= 0 or delta_vol < min_delta_volume:
             continue
 

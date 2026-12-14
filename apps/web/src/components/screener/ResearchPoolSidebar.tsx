@@ -1,6 +1,9 @@
 "use client";
 
+import { activePoolItem, hasPoolLevels, poolLevels } from "@/lib/researchPoolLevels";
 import { useState } from "react";
+import { PlanEntryStrip } from "@/components/trade/PlanEntries";
+import { usePlans } from "@/components/trade/usePlans";
 import {
   BellPlus,
   CheckCircle2,
@@ -10,19 +13,19 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
-  Trash2,
   XCircle,
 } from "lucide-react";
 import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { tradingAgentApi } from "@/lib/tradingAgentApi";
-import { useAuthStore, useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
+import { RemoveObservation } from "./RemoveObservation";
+import { PendingPoolItem } from "./PendingPoolItem";
+import { useTerminalStore, type QuickViewQueueContext } from "@/stores/useTerminalStore";
 import type { ResearchPoolItem, StockContextMenuState } from "@/types/terminal";
 import { gradeBadgeClass } from "./ScreenerResultsTable";
 
 interface ResearchPoolSidebarProps {
   researchPool: ResearchPoolItem[];
-  positionCapPct: number;
+  positionCapPct: number | null;
   auditingPool: boolean;
   reanalyzing: boolean;
   onAuditPool: () => void;
@@ -32,9 +35,10 @@ interface ResearchPoolSidebarProps {
   onSyncWatchAndAlerts: (item: ResearchPoolItem) => void;
   onTransitionPool?: (
     item: ResearchPoolItem,
-    action: "CONFIRM_ENTRY" | "MARK_EXITED" | "ELIMINATE" | "RESET_WATCH"
-  ) => void;
-  onDeletePool: (poolId: string, name: string) => void;
+    action: "CONFIRM_ENTRY" | "MARK_EXITED" | "ELIMINATE" | "RESET_WATCH",
+    entry?: { price: number; alert: boolean },
+  ) => Promise<boolean>;
+  onDeletePool: (item: ResearchPoolItem) => Promise<boolean>;
   onOpenContextMenu: (ctx: StockContextMenuState) => void;
 }
 
@@ -67,9 +71,10 @@ export function ResearchPoolSidebar({
   onDeletePool,
   onOpenContextMenu,
 }: ResearchPoolSidebarProps) {
-  const accessToken = useAuthStore((s) => s.accessToken);
-  const pushToast = useTerminalStore((s) => s.pushToast);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const [showArchivedStages, setShowArchivedStages] = useState(false);
+  const [entryId, setEntryId] = useState("");
+  const [savingEntry, setSavingEntry] = useState(false);
 
   const archivedCount = researchPool.filter(
     (x) => x.lifecycle_stage === "ELIMINATED" || x.lifecycle_stage === "EXITED"
@@ -79,40 +84,33 @@ export function ResearchPoolSidebar({
     : researchPool.filter(
         (x) => x.lifecycle_stage !== "ELIMINATED" && x.lifecycle_stage !== "EXITED"
       );
-  const sCount = visiblePool.filter((x) => x.ai_grade === "S").length;
-  const aCount = visiblePool.filter((x) => x.ai_grade === "A").length;
+  const active = visiblePool.filter(activePoolItem);
+  const entries = usePlans(false,active.length>0,true);
+  const sCount = active.filter((x) => x.ai_grade === "S").length;
+  const aCount = active.filter((x) => x.ai_grade === "A").length;
   const pendingAiCount = visiblePool.filter((x) => x.plan_status === "AI_PENDING").length;
-  const totalPlannedPct = visiblePool.reduce((acc, x) => acc + (x.planned_pct ?? 0), 0);
+  const totalPlannedPct = active.reduce((acc, x) => acc + (x.planned_pct ?? 0), 0);
 
-  const handleConfirmPending = async (item: ResearchPoolItem) => {
-    if (!item.agent_pick_id) return;
-    try {
-      await tradingAgentApi.pickAction(item.agent_pick_id, { action: "CONFIRM_PENDING" }, accessToken);
-      pushToast({ title: `已确认 ${item.name} 转入明日实战计划`, tone: "success" });
-      onReanalyze();
-    } catch (err) {
-      pushToast({
-        title: "确认待审标的失败",
-        description: err instanceof Error ? err.message : undefined,
-        tone: "danger",
-      });
-    }
-  };
+  if (hidden) return (
+    <aside id="screen-pool" className="pgc-surface flex w-full shrink-0 items-center justify-center border-hairline bg-rail p-6 text-xs text-ink2 lg:w-[365px] xl:w-[392px]">
+      隐私模式已隐藏个人作战计划
+    </aside>
+  );
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-t border-hairline bg-rail lg:w-[365px] lg:border-l lg:border-t-0 xl:w-[392px]">
-      <div className="flex items-center justify-between border-b border-hairline bg-panel px-3.5 py-2.5">
+    <aside id="screen-pool" className="pgc-surface flex w-full shrink-0 flex-col border-t border-hairline bg-rail lg:w-[365px] lg:border-t-0 xl:w-[392px]">
+      <div className="flex flex-wrap items-center justify-between gap-1 bg-panel px-3.5 py-2.5">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-ink1">
             <Sparkles className="h-3.5 w-3.5 text-optic" />
-            <span>统一明日作战池 · 买卖标尺与验真</span>
+            <span>明日作战池</span>
           </div>
           <div className="font-mono-num mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-ink2">
-            <span>活跃 {visiblePool.length} 只</span>
-            <span className="text-up">S级 {sCount}</span>
-            <span className="text-optic">A级 {aCount}</span>
-            {pendingAiCount > 0 && <span className="text-gold">待审计划 {pendingAiCount}</span>}
-            <span className={totalPlannedPct > positionCapPct ? "font-bold text-gold" : ""}>
+            <span>活跃 {active.length} 只</span>
+            <span className="text-up">重点 {sCount}</span>
+            <span className="text-optic">关注 {aCount}</span>
+            {pendingAiCount > 0 && <span className="text-gold">待核对 {pendingAiCount}</span>}
+            <span className={positionCapPct != null && totalPlannedPct > positionCapPct ? "font-bold text-gold" : ""}>
               计划总仓 {totalPlannedPct}%
             </span>
             {archivedCount > 0 && (
@@ -126,10 +124,10 @@ export function ResearchPoolSidebar({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <button
             type="button"
-            disabled={auditingPool || researchPool.length === 0}
+            disabled={auditingPool || active.length === 0}
             onClick={onAuditPool}
             title="按最新收盘价回填作战标的次日真实表现"
             className="rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] font-semibold text-gold hover:bg-gold hover:text-slate-950 disabled:opacity-40"
@@ -138,7 +136,7 @@ export function ResearchPoolSidebar({
           </button>
           <button
             type="button"
-            disabled={reanalyzing || researchPool.length === 0}
+            disabled={reanalyzing || active.length === 0}
             onClick={onReanalyze}
             className="flex items-center gap-1 rounded border border-hairline bg-subtle px-2 py-1 text-[10.5px] text-ink1 hover:border-optic/60 disabled:opacity-40"
           >
@@ -156,7 +154,7 @@ export function ResearchPoolSidebar({
               {researchPool.length > 0 ? "当前无活跃观察/持仓标的" : "明日作战池还是空的"}
             </div>
             <p className="mt-1 text-[11px] leading-relaxed">
-              在左侧战略象限图、选股与竞价列表、题材风口或盘后复盘里点「+作战」，系统会自动计算低吸甜区、分批止盈与结构防守线，次日直接同步到「实盘看盘」左侧并自动画线盯盘！
+              从选股结果或个股研究中加入观察，再核对价位、计划比例和提醒。
             </p>
           </div>
         ) : (
@@ -169,6 +167,10 @@ export function ResearchPoolSidebar({
                 tag: x.ai_summary.grade_label || x.ai_grade,
               })),
             };
+            if (item.plan_status === "AI_PENDING") return <PendingPoolItem item={item} key={item.agent_pick_id || item.pool_id}
+              inspect={()=>onInspectStock(item,poolQueue)}/>;
+            const ready = hasPoolLevels(item);
+            const levels=poolLevels(item);
             const hasAudit =
               item.audit_t1_close_pct !== null && item.audit_t1_close_pct !== undefined;
             const stage = item.lifecycle_stage || "WATCHING";
@@ -181,7 +183,7 @@ export function ResearchPoolSidebar({
                   e.preventDefault();
                   onOpenContextMenu({ x: e.clientX, y: e.clientY, symbol: item.symbol, name: item.name });
                 }}
-                className="panel-card space-y-2 p-3 text-xs"
+                className="space-y-2 rounded-2xl bg-panel p-3 text-xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -195,6 +197,7 @@ export function ResearchPoolSidebar({
                       </span>
                       <button
                         type="button"
+                        data-preview-symbol={item.symbol} data-stock-name={item.name}
                         onClick={() => onInspectStock(item, poolQueue)}
                         className="text-sm font-bold text-ink1 hover:text-optic"
                       >
@@ -211,29 +214,13 @@ export function ResearchPoolSidebar({
                           ? `·第${item.watch_days}日`
                           : ""}
                       </span>
-                      {item.entry_mode_label && (
+                      {ready && item.entry_mode_label && (
                         <span className="rounded bg-subtle px-1.5 py-0.5 text-ink2">
                           {item.entry_mode_label}
                         </span>
                       )}
                       <span className="rounded bg-subtle px-1.5 py-0.5 text-ink1">{item.pattern_label}</span>
                       <span className="rounded bg-subtle px-1.5 py-0.5 text-ink2">{item.source_tag}</span>
-                      {item.plan_status === "AI_PENDING" && (
-                        <>
-                          <span className="rounded border border-gold/50 bg-gold/15 px-1.5 py-0.5 font-semibold text-gold">
-                            待审计划
-                          </span>
-                          {item.agent_pick_id && (
-                            <button
-                              type="button"
-                              onClick={() => void handleConfirmPending(item)}
-                              className="rounded bg-optic/15 px-1.5 py-0.5 font-semibold text-optic hover:bg-optic hover:text-slate-950"
-                            >
-                              确认入战
-                            </button>
-                          )}
-                        </>
-                      )}
                       {item.alerts_mounted && (
                         <span className="rounded bg-optic/15 px-1.5 py-0.5 font-semibold text-optic">已挂盯盘</span>
                       )}
@@ -241,59 +228,42 @@ export function ResearchPoolSidebar({
                   </div>
                   <div className="font-mono-num shrink-0 text-right">
                     <div className="text-sm font-bold text-ink1">{fmtPrice(item.ai_summary.price)}</div>
-                    <div className={item.ai_summary.pct_chg >= 0 ? "text-[11px] text-up" : "text-[11px] text-down"}>
+                    <div className={item.ai_summary.pct_chg == null ? "text-ink2" : item.ai_summary.pct_chg >= 0 ? "text-[11px] text-up" : "text-[11px] text-down"}>
                       {fmtPct(item.ai_summary.pct_chg)}
                     </div>
                   </div>
                 </div>
 
-                <PriceRulerBar
-                  symbol={item.symbol}
+                {item.ai_summary.trade_date && <div className="text-[11px] text-ink2">行情截至 <span className="font-mono-num">{item.ai_summary.trade_date}</span></div>}
+                {ready && levels && <PriceRulerBar
+                  priceLabel="快照" poolId={item.pool_id}
+                  basis={item.tp1_price&&item.trailing_stop?"防守使用结构防守价，目标使用分批止盈的第一目标。":undefined}
+                  symbol={levels.canTrack ? item.symbol : undefined}
                   name={item.name}
                   price={item.ai_summary.price}
-                  stopPrice={item.trailing_stop && item.trailing_stop > 0 ? item.trailing_stop : item.stop_price}
+                  stopPrice={levels.stop}
                   strikeLow={item.strike_low}
                   strikeHigh={item.strike_high}
-                  targetPrice={item.tp1_price && item.tp1_price > 0 ? item.tp1_price : item.target_price}
-                  ma5={item.ma5 ?? item.ai_summary.ma5}
-                  ma10={item.ma10 ?? item.ai_summary.ma10}
-                  peakChip={item.peak_chip ?? item.ai_summary.peak_chip}
-                />
+                  targetPrice={levels.target}
+                  ma5={item.ma5 ?? item.ai_summary.ma5 ?? undefined}
+                  ma10={item.ma10 ?? item.ai_summary.ma10 ?? undefined}
+                  peakChip={item.peak_chip ?? item.ai_summary.peak_chip ?? undefined}
+                />}
 
-                {((item.tp1_price ?? 0) > 0 || (item.trailing_stop ?? 0) > 0) && (
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 rounded border border-hairline/80 bg-subtle/60 px-2 py-1 text-[10.5px]">
-                    <span className="flex items-center gap-1 text-ink2">
-                      <ShieldCheck className="h-3 w-3 text-optic" />
-                      <span>分批止盈</span>
-                      <b className="font-mono-num text-up">
-                        {item.tp1_price ? fmtPrice(item.tp1_price) : "--"}
-                      </b>
-                      <span className="mx-0.5 text-hairline">|</span>
-                      <span>结构防守</span>
-                      <b className="font-mono-num text-gold">
-                        {item.trailing_stop ? fmtPrice(item.trailing_stop) : fmtPrice(item.stop_price)}
-                      </b>
-                      {item.entry_price != null && (
-                        <>
-                          <span className="mx-0.5 text-hairline">|</span>
-                          <span>入场价</span>
-                          <b className="font-mono-num text-ink1">{fmtPrice(item.entry_price)}</b>
-                        </>
-                      )}
-                    </span>
-                    {item.ai_summary.v3_gate && (
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                          item.ai_summary.v3_gate.passed
-                            ? "bg-up/15 text-up"
-                            : "bg-subtle text-ink2"
-                        }`}
-                      >
-                        {item.ai_summary.v3_gate.passed ? "三重门控通过" : "门控观望"}
-                      </span>
-                    )}
-                  </div>
-                )}
+                {(item.entry_price!=null || item.ai_summary.v3_gate) && <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink2">
+                  <ShieldCheck size={13} className="text-optic"/>
+                  {item.entry_price!=null && <span>入场价 <b className="font-mono-num text-ink1">{fmtPrice(item.entry_price)}</b></span>}
+                  {item.ai_summary.v3_gate?.checks?.length ? <details className="min-w-0 flex-1">
+                    <summary className="cursor-pointer hover:text-ink1">
+                      观察条件符合 <span className="font-mono-num">{item.ai_summary.v3_gate.checks.filter(x=>x.ok).length} / {item.ai_summary.v3_gate.checks.length}</span>
+                    </summary>
+                    <ul className="mt-1 grid gap-1">
+                      {item.ai_summary.v3_gate.checks.map(check=><li key={check.label}>
+                        <span className={check.ok?"text-optic":"text-gold"}>{check.ok?"符合":"待核对"}</span>　{check.detail}
+                      </li>)}
+                    </ul>
+                  </details>:null}
+                </div>}
 
                 {item.exit_reason && (
                   <div className="rounded border border-gold/30 bg-gold/10 px-2 py-1 text-[10.5px] text-gold">
@@ -311,7 +281,7 @@ export function ResearchPoolSidebar({
                   >
                     <span className="truncate font-medium">{item.audit_note || "次日实盘已验真"}</span>
                     <span className="font-mono-num ml-2 shrink-0 font-bold">
-                      T+1 {fmtPct(item.audit_t1_close_pct ?? 0)}
+                      次日 {fmtPct(item.audit_t1_close_pct ?? 0)}
                     </span>
                   </div>
                 )}
@@ -338,56 +308,48 @@ export function ResearchPoolSidebar({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                  <div className="flex items-center gap-1">
-                    <span className="text-ink2">计划仓位</span>
-                    {[10, 15, 20, 30].map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => onUpdatePlannedPct(item, p)}
-                        className={`font-mono-num rounded px-1.5 py-0.5 text-[10px] ${
-                          (item.planned_pct ?? 15) === p
-                            ? "bg-gold/25 font-bold text-gold"
-                            : "bg-subtle text-ink2 hover:text-ink1"
-                        }`}
-                      >
-                        {p}%
-                      </button>
-                    ))}
-                  </div>
-                  <span className="font-mono-num text-ink2">
-                    盈亏比 <b className="text-ink1">{item.rr_ratio.toFixed(2)}:1</b>
-                  </span>
-                </div>
+                {!isArchivedStage&&<div role="group" aria-label={item.name+"计划仓位"} className="flex flex-wrap items-center gap-1.5 py-1 text-[11px]">
+                  <span className="mr-auto text-ink2">计划仓位</span>
+                  {[...new Set([0,5,10,15,20,30,item.planned_pct??0])].sort((a,b)=>a-b).map(p=>
+                    <button key={p} type="button" aria-pressed={(item.planned_pct??0)===p}
+                      onClick={()=> { if(item.planned_pct!==p)onUpdatePlannedPct(item,p); }}
+                      className="font-mono-num min-h-7 min-w-8 rounded-lg px-1 text-ink2 hover:bg-subtle hover:text-ink1 aria-pressed:bg-optic/15 aria-pressed:font-semibold aria-pressed:text-optic max-sm:min-h-10">
+                      {p}%
+                    </button>)}
+                </div>}
 
-                <div className="flex flex-wrap items-center justify-between gap-1 border-t border-hairline pt-2 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-1">
+                {!isArchivedStage && <PlanEntryStrip query={entries} id={"pool:"+item.pool_id} symbol={item.symbol}
+                  label={stage==="HOLDING" ? "记成交" : "确认入场 · 记成交"}/>}
+                <div className="flex items-end gap-1 pt-1 text-[11px]">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 [&>button]:min-h-7 [&>button]:rounded-lg [&>a]:rounded-lg [&>a]:content-center max-sm:[&>button]:min-h-10 max-sm:[&>a]:min-h-10">
                     <button
                       type="button"
+                      data-preview-symbol={item.symbol} data-stock-name={item.name}
                       onClick={() => onInspectStock(item, poolQueue)}
                       className="flex items-center gap-1 rounded bg-subtle px-2 py-1 text-ink1 hover:text-optic"
                     >
                       <LineChart className="h-3 w-3" />
-                      带线看K线
+                      {ready ? "带线看K线" : "查看K线"}
                     </button>
                     <button
                       type="button"
+                      disabled={!levels?.canTrack}
                       onClick={() => onSyncWatchAndAlerts(item)}
                       className="flex items-center gap-1 rounded bg-optic/15 px-2 py-1 font-semibold text-optic hover:bg-optic hover:text-slate-950"
                     >
                       <BellPlus className="h-3 w-3" />
                       <Star className="h-3 w-3" />
-                      同步看盘+挂提醒
+                      {levels?.canTrack ? "同步看盘并提醒" : isArchivedStage ? "已结束观察" : ready ? "核对防守价位" : "待补齐提醒价位"}
                     </button>
                     {onTransitionPool && !isArchivedStage && stage !== "HOLDING" && (
                       <>
                         <button
                           type="button"
-                          onClick={() => onTransitionPool(item, "CONFIRM_ENTRY")}
+                          aria-expanded={entryId === item.pool_id}
+                          onClick={() => setEntryId(entryId === item.pool_id ? "" : item.pool_id)}
                           className="rounded bg-up/15 px-2 py-1 font-semibold text-up hover:bg-up hover:text-white"
                         >
-                          确认入场
+                          仅更新防守
                         </button>
                         <button
                           type="button"
@@ -417,15 +379,37 @@ export function ResearchPoolSidebar({
                       </button>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onDeletePool(item.pool_id, item.name)}
-                    title="移出作战池"
-                    className="rounded p-1 text-ink2 hover:bg-subtle hover:text-up"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <RemoveObservation item={item} remove={onDeletePool}/>
                 </div>
+                {entryId === item.pool_id && !isArchivedStage && stage !== "HOLDING" && onTransitionPool && (
+                  <form className="mt-2 space-y-2 rounded-md border border-hairline bg-subtle p-2.5 text-xs"
+                    onSubmit={async event => {
+                      event.preventDefault();
+                      if (savingEntry) return;
+                      const fields = new FormData(event.currentTarget);
+                      const price = Number(fields.get("price"));
+                      if (!Number.isFinite(price) || price <= 0) return;
+                      setSavingEntry(true);
+                      try {
+                        const saved = await onTransitionPool(item, "CONFIRM_ENTRY", {
+                          price, alert: fields.has("defense"),
+                        });
+                        if (saved) setEntryId("");
+                      } finally { setSavingEntry(false); }
+                    }}>
+                    <p className="leading-5 text-ink2">仅更新研究计划。实际持仓请点「确认入场 · 记成交」单独录入。</p>
+                    <label className="flex items-center gap-2">实际入场价
+                      <input name="price" type="number" step="0.01" min="0.01" max="999999" required
+                        placeholder="手动输入" inputMode="decimal"
+                        className="font-mono-num min-w-0 flex-1 rounded border border-hairline bg-panel px-2 py-1.5"/>
+                    </label>
+                    <label className="flex items-center gap-2 text-ink2"><input type="checkbox" name="defense"/>同时添加结构防守提醒</label>
+                    <div className="flex justify-end gap-2">
+                      <button type="button" disabled={savingEntry} onClick={() => setEntryId("")} className="px-2 text-ink2">取消</button>
+                      <button type="submit" disabled={savingEntry} className="rounded bg-optic/15 px-2 py-1.5 text-optic">确认更新计划</button>
+                    </div>
+                  </form>
+                )}
               </div>
             );
           })

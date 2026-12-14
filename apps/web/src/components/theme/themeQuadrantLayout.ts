@@ -115,7 +115,15 @@ export function buildThemeQuadrantLayout(opts: {
   selectedSym: string;
   isLarge: boolean;
 }): ThemeQuadrantLayout {
-  const { sample, yMetric, selectedSym, isLarge } = opts;
+  const { sample: raw, yMetric, selectedSym, isLarge } = opts;
+  const sample = raw.flatMap((t) => {
+    const x = t.cum_5d_pct;
+    const y = yMetric === "net" ? t.main_net_yi : t.pct_chg;
+    const count = t.zt_count;
+    if (x == null || y == null || count == null || count < 0 ||
+        ![x, y, count].every(Number.isFinite)) return [];
+    return [{ t, xv: x, yv: y, count }];
+  });
   const W = isLarge ? 1040 : 840;
   const H = isLarge ? 500 : 228;
   const padL = 54;
@@ -125,11 +133,8 @@ export function buildThemeQuadrantLayout(opts: {
   const innerW = W - padL - padR;
   const innerH = H - padT - padB;
 
-  const getX = (t: ThemeRadarItem) => t.cum_5d_pct ?? t.pct_chg * 1.5;
-  const getY = (t: ThemeRadarItem) => (yMetric === "net" ? t.main_net_yi : t.pct_chg);
-
-  const xs = [...sample.map(getX), 3.0, 0.0];
-  const ys = [...sample.map(getY), 0.0];
+  const xs = [...sample.map(({ xv }) => xv), 3.0, 0.0];
+  const ys = [...sample.map(({ yv }) => yv), 0.0];
   const rawMinX = Math.min(...xs);
   const rawMaxX = Math.max(...xs);
   const rawMinY = Math.min(...ys);
@@ -147,17 +152,15 @@ export function buildThemeQuadrantLayout(opts: {
   const midX = Math.max(padL + 40, Math.min(padL + innerW - 40, mapX(3.0)));
   const midY = Math.max(padT + 28, Math.min(padT + innerH - 28, mapY(0.0)));
 
-  const maxZt = Math.max(...sample.map((t) => Math.max(t.zt_count, 1)), 4);
-  const pts = sample.map((t, idx) => {
-    const xv = getX(t);
-    const yv = getY(t);
+  const maxZt = Math.max(...sample.map(({ count }) => count), 4);
+  const pts = sample.map(({ t, xv, yv, count }, idx) => {
     const cx = mapX(xv);
     const cy = mapY(yv);
     const minR = isLarge ? 7.5 : 6.2;
     const spanR = isLarge ? 12 : 8.8;
     const r = Math.max(
       minR,
-      Math.min(minR + spanR, minR + Math.sqrt(Math.max(t.zt_count, 0.4) / maxZt) * spanR)
+      Math.min(minR + spanR, minR + Math.sqrt(count / maxZt) * spanR)
     );
     const quadKey: ThemeQuadKey =
       xv >= 3 && yv >= 0

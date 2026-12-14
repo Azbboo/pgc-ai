@@ -219,6 +219,7 @@ export function DragonTigerPanel({
                         key={`${tr.name}-${st.symbol}`}
                         type="button"
                         title={st.auth_reason}
+                        data-preview-symbol={st.symbol} data-stock-name={st.name}
                         onClick={() => onSelectStock(st.symbol)}
                         onContextMenu={(e) => {
                           e.preventDefault();
@@ -273,6 +274,7 @@ export function DragonTigerPanel({
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                         <button
                           type="button"
+                          data-preview-symbol={st.symbol} data-stock-name={st.name}
                           onClick={() => onSelectStock(st.symbol)}
                           className="text-xs font-bold text-ink1 hover:text-optic"
                         >

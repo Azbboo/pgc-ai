@@ -1,0 +1,213 @@
+.tracks, .duo, .candles, .empty {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  isolation: isolate;
+  color: var(--replay-text);
+  --digits: var(--font-mono), "JetBrains Mono", monospace;
+  --blue: #38bdf8;
+  --amber: #f59e0b;
+  font-variant-numeric: tabular-nums;
+}
+:global([data-optic="daylight"]) .candles {
+  --blue: #0076af;
+  --amber: #a46000;
+}
+.empty {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  padding: 16px;
+  color: var(--replay-muted);
+  font-size: 13px;
+}
+.tracks {
+  background: radial-gradient(48% 59% at 52% 50%, #5878dc28, transparent);
+  user-select: none;
+  container-type: size;
+}
+:global([data-optic="daylight"]) .tracks {
+  background: radial-gradient(62% 63% at 55% 46%, #7661d41c, transparent);
+}
+.tracks > svg { display: block; overflow: visible }
+.day, .trace { cursor: pointer; touch-action: manipulation }
+.day text, .place, .dotRank, .value, .lift {
+  font: 12px var(--digits);
+  font-variant-numeric: tabular-nums;
+}
+.day text, .place, .lift { fill: var(--replay-muted) }
+.day:hover text, .day .today, .trace[data-hot="true"] .name, .trace[data-hot="true"] .lift {
+  fill: var(--replay-text);
+  font-weight: 650;
+}
+.trace { outline: none }
+.trace:focus-visible rect { stroke: var(--replay-accent); rx: 4px }
+.name { fill: var(--replay-muted); font-size: 13.5px; font-weight: 500 }
+.river { opacity: .31 }
+@media (prefers-reduced-motion: no-preference) {
+  .river { transition: opacity .15s, stroke-width .2s }
+}
+.halo { opacity: .22; filter: blur(9px); pointer-events: none }
+.dot { fill: var(--replay-bg, var(--replay-panel)) }
+.dotRank { fill: var(--replay-text); pointer-events: none; font-weight: 650 }
+.trace[data-hot="true"] .river { opacity: 1 }
+.trace[data-hot="true"] .dot { stroke: var(--replay-accent); stroke-width: 2px }
+.trace[data-hot="true"] .value, .trace[data-hot="true"] .lift { font-size: 13px }
+.tip {
+  z-index: 6;
+  position: absolute;
+  width: 174px;
+  padding: 11px 13px;
+  background: var(--replay-panel);
+  border: 1px solid var(--replay-line);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px #05051430;
+  font-size: 13px;
+  pointer-events: none;
+}
+.tip > div { display: flex; justify-content: space-between; gap: 5px }
+.tip > div:first-child { margin-bottom: 5px; color: var(--replay-muted) }
+.tip span, .tip b { font-family: var(--digits) }
+
+@container (max-width: 440px) or (max-height: 332px) {
+  .day text, .place, .dotRank, .value, .trace[data-hot="true"] .value { font-size: 10px }
+  .name { font-size: 11px }
+}
+@container (max-width: 300px) {
+  .day text { font-size: 9px }
+}
+.duo, .candles {
+  display: grid;
+  container-type: size;
+  overflow: hidden;
+  grid-template-rows: auto minmax(0,1fr);
+}
+.duo { grid-template-rows: auto minmax(0,1fr) auto }
+.plot { position: relative; min-width: 0; min-height: 0 }
+.mount, .overlay, .tint { position: absolute; inset: 0; overflow: hidden }
+.mount:focus-visible { outline: 1px solid var(--replay-accent); outline-offset: -1px }
+.overlay, .tint { pointer-events: none }
+.overlay { z-index: 3 }
+.candles b, .compare b, .compare small, .lead b {
+  font: 550 1em var(--digits);
+  color: var(--replay-text);
+  font-variant-numeric: tabular-nums;
+}
+.quote, .turnover {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 1.25em;
+  padding-inline: 10px;
+  font-size: 12px;
+  color: var(--replay-muted);
+}
+.quote { height: 33px; justify-content: space-between; gap: 3px }
+.quote time { color: var(--replay-text) }
+.quote b, .turnover b { margin-inline-start: .15em }
+.turnover {
+  position: absolute;
+  inset: var(--turnover-top) 0 auto;
+  height: 26px;
+  border-top: 1px solid var(--replay-line);
+  background: var(--replay-panel);
+}
+.turnover > span:first-child { margin-right: auto }
+.axisCover {
+  position: absolute;
+  right: 0;
+  width: var(--axis-width);
+  top: calc(var(--turnover-top) - 21px);
+  bottom: var(--axis-height);
+  background: linear-gradient(transparent, var(--replay-bg, var(--replay-panel)) 12px);
+}
+.mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 11px;
+  color: var(--replay-muted);
+  white-space: nowrap;
+  line-height: 1.35;
+}
+.mark b { color: inherit }
+.mark[data-flip="true"]::after, .mark[data-flip="false"]::before {
+  content: "";
+  display: inline-block;
+  width: 17px;
+  height: 5px;
+  vertical-align: middle;
+  margin-right: 4px;
+  background:
+    radial-gradient(circle at 2.5px center, currentColor 2.3px, transparent 2.5px),
+    linear-gradient(currentColor, currentColor) center / 14px 1px no-repeat;
+}
+.mark[data-flip="true"]::after { margin-left: 4px; margin-right: 0; transform: rotate(180deg) }
+.blue { color: var(--blue) }
+.amber { color: var(--amber) }
+
+.head, .lead, .compare strong { display: flex; align-items: baseline; gap: 5px }
+.head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 14px 14px;
+  font-size: 13px;
+  color: var(--replay-muted);
+}
+.head time { font-size: 12px; white-space: nowrap }
+.lead { min-height: 29px; white-space: nowrap }
+.lead strong { color: var(--replay-text); font-size: 14px; font-weight: 600 }
+.lead b { font-size: 21px; font-weight: 600 }
+.compare {
+  display: grid;
+  padding: 14px 14px 10px;
+  row-gap: 12px;
+  align-items: center;
+  grid-template-columns: minmax(0,1.35fr) repeat(3,minmax(0,1fr));
+  text-align: right;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.compare > span { font-size: 12px; color: var(--replay-muted); font-family: var(--digits) }
+.compare > span:first-child { text-align: left }
+.compare strong {
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  font-weight: 600;
+}
+.compare strong span { overflow: hidden; text-overflow: ellipsis }
+.compare i { width: 16px; height: 3px; border-radius: 2px; flex: none }
+.compare small { font-size: 11px; color: var(--replay-muted) }
+@container (max-width: 570px) {
+  .compare small { display: none }
+  .head { padding: 4px 7px 10px; flex-direction: column; gap: 3px }
+  .compare { padding: 10px 7px 6px; font-size: 12px; row-gap: 8px }
+  .compare i { width: 10px }
+  .compare strong { gap: 5px }
+}
+@container (max-width: 510px) {
+  .quote time > span { display: none }
+  .quote { height: 28px }
+  .turnover { gap: .65em }
+  .quote, .turnover { padding-inline: 4px; font-size: 11px }
+}
+@container (max-width: 370px) {
+  .quote, .turnover { font-size: 10px }
+  .compare, .compare > span { font-size: 11px }
+}
+@container (max-height: 340px) {
+  .head { padding: 0 4px 4px; gap: 0 }
+  .compare { padding: 4px; row-gap: 4px }
+  .lead { min-height: 25px }
+  .lead b { font-size: 17px }
+}
+@container (max-height: 230px) {
+  .head time { display: none }
+  .compare { row-gap: 1px }
+  .quote { height: 22px }
+}
