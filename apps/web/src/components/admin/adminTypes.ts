@@ -109,12 +109,7 @@ export interface AdminAuditLogRecord {
 export interface AdminUserDetailTyped
   extends Omit<
     ApiAdminUserDetailResponse,
-    | "sessions"
-    | "login_events"
-    | "membership"
-    | "quota_overrides"
-    | "recent_audit_logs"
-    | "membership_ledger"
+    "sessions" | "login_events" | "membership" | "quota_overrides" | "recent_audit_logs" | "membership_ledger"
   > {
   sessions: AdminSessionRecord[];
   login_events: AdminLoginEventRecord[];
@@ -195,9 +190,9 @@ export interface AdminOpsOverviewTyped
 }
 
 interface ManualResult {
-  outcome?:ApiCommandReceipt["state"];
-  outcome_note?:string;
-  command_id?:string;
+  outcome?: ApiCommandReceipt["state"];
+  outcome_note?: string;
+  command_id?: string;
 }
 
 export interface AdminTriggerSyncResponse extends ManualResult {
@@ -215,7 +210,7 @@ export interface AdminTriggerSyncResponse extends ManualResult {
 }
 
 export interface AdminEvolutionMutationResponse extends ManualResult {
-  rescan_state?:"failed"|"queued"|"done";
+  rescan_state?: "failed" | "queued" | "done";
   queued?: boolean;
   queued_rescan?: boolean;
   warning?: string;

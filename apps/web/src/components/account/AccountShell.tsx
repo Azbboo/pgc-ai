@@ -46,7 +46,13 @@ const ACCOUNT_TABS: Array<{ id: AccountTabId; label: string; Icon: typeof Crown 
 ];
 
 function parseTab(raw: string | null): AccountTabId {
-  if (raw==="data" || raw === "quota" || raw === "security" || raw === "notifications" || raw === "membership") {
+  if (
+    raw === "data" ||
+    raw === "quota" ||
+    raw === "security" ||
+    raw === "notifications" ||
+    raw === "membership"
+  ) {
     return raw;
   }
   return "membership";
@@ -57,7 +63,7 @@ export function AccountShell() {
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
 
-  const hiddenAccount=useTerminalStore(s=>s.hideIdentity);
+  const hiddenAccount = useTerminalStore((s) => s.hideIdentity);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -163,8 +169,7 @@ export function AccountShell() {
     }
   };
 
-
-  if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone/>;
+  if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone />;
   if (hydrating || !accessToken || !authUser) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-app text-xs text-ink2">
@@ -265,7 +270,13 @@ export function AccountShell() {
             onChange={switchTab}
             items={ACCOUNT_TABS.map(({ id, label }) => ({
               key: id,
-              label: { membership: "会员", quota: "用量", security: "安全", data: "隐私", notifications: "通知" }[id],
+              label: {
+                membership: "会员",
+                quota: "用量",
+                security: "安全",
+                data: "隐私",
+                notifications: "通知",
+              }[id],
               title: label,
               badge: id === "notifications" && unreadCount > 0 ? unreadCount : null,
             }))}
@@ -318,14 +329,18 @@ export function AccountShell() {
             })}
           </nav>
 
-          <div role="tabpanel" aria-label={ACCOUNT_TABS.find((item) => item.id === activeTab)?.label} className="min-w-0 flex-1">
+          <div
+            role="tabpanel"
+            aria-label={ACCOUNT_TABS.find((item) => item.id === activeTab)?.label}
+            className="min-w-0 flex-1"
+          >
             {activeTab === "membership" && (
               <MembershipTab membership={membershipQuery.data} isLoading={membershipQuery.isLoading} />
             )}
             {activeTab === "quota" && (
               <QuotaUsageTab membership={membershipQuery.data} isLoading={membershipQuery.isLoading} />
             )}
-            {activeTab==="data" && <DataControl owner={uid} token={accessToken}/>}
+            {activeTab === "data" && <DataControl owner={uid} token={accessToken} />}
             {activeTab === "security" && <SecurityDevicesTab />}
             {activeTab === "notifications" && (
               <NotificationsTab

@@ -18,7 +18,7 @@ const AtlasWorkspace = dynamic(
 
 export default function AtlasRoutePage() {
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="pgc-workspace-frame flex h-full min-h-0 flex-col">
       <MarketSubnav />
       <div className="min-h-0 flex-1">
         <Suspense

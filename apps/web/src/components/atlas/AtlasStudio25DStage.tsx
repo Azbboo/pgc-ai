@@ -38,7 +38,7 @@ export function AtlasStudio25DStage({
 }: AtlasStudio25DStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const reduceMotion = useReducedMotion();
-  const [depth, setParallaxOn] = useState(true);
+  const [depth, setDepth] = useState(true);
   const parallaxOn = depth && !reduceMotion;
   const [zoomFocus, setZoomFocus] = useState(false);
 
@@ -123,8 +123,8 @@ export function AtlasStudio25DStage({
             zoomFocus
               ? "border-gold/70 bg-gold/20 text-gold shadow-md"
               : isDark
-              ? "border-slate-700 bg-slate-900/80 text-slate-100 hover:border-optic/60"
-              : "border-slate-300 bg-white/90 text-slate-800 hover:border-blue-500"
+                ? "border-slate-700 bg-slate-900/80 text-slate-100 hover:border-optic/60"
+                : "border-slate-300 bg-white/90 text-slate-800 hover:border-blue-500"
           }`}
         >
           {zoomFocus ? <ZoomOut className="h-3.5 w-3.5" /> : <ZoomIn className="h-3.5 w-3.5" />}
@@ -136,7 +136,7 @@ export function AtlasStudio25DStage({
           aria-pressed={parallaxOn}
           disabled={!!reduceMotion}
           onClick={() => {
-            setParallaxOn((v) => !v);
+            setDepth((v) => !v);
             rawX.set(0);
             rawY.set(0);
           }}
@@ -146,8 +146,8 @@ export function AtlasStudio25DStage({
                 ? "border-optic/55 bg-optic/15 text-optic"
                 : "border-blue-400 bg-blue-50/90 text-blue-700"
               : isDark
-              ? "border-slate-700 bg-slate-900/75 text-slate-400"
-              : "border-slate-300 bg-white/80 text-slate-500"
+                ? "border-slate-700 bg-slate-900/75 text-slate-400"
+                : "border-slate-300 bg-white/80 text-slate-500"
           }`}
         >
           <Sparkles className="h-3 w-3" />
@@ -208,7 +208,13 @@ export function AtlasStudio25DStage({
             {anchoredParts.map(({ part }) => {
               const st = computePartHeatStyle(part, colorMode, colorScheme, isDark);
               return (
-                <radialGradient key={`rg_${part.part_id}`} id={`heat_${part.part_id}`} cx="50%" cy="50%" r="50%">
+                <radialGradient
+                  key={`rg_${part.part_id}`}
+                  id={`heat_${part.part_id}`}
+                  cx="50%"
+                  cy="50%"
+                  r="50%"
+                >
                   <stop offset="0%" stopColor={st.hex} stopOpacity={isDark ? 0.56 : 0.42} />
                   <stop offset="52%" stopColor={st.hex} stopOpacity={isDark ? 0.24 : 0.19} />
                   <stop offset="100%" stopColor={st.hex} stopOpacity="0" />
@@ -340,17 +346,13 @@ export function AtlasStudio25DStage({
                         ? "bg-[#101B30]/95 text-white"
                         : "border-slate-700/80 bg-[#0B1424]/86 text-slate-100 hover:bg-[#13213A]"
                       : isSel || isHov
-                      ? "bg-white text-slate-900"
-                      : "border-white/95 bg-white/92 text-slate-800 shadow-md shadow-slate-300/60 hover:bg-white"
+                        ? "bg-white text-slate-900"
+                        : "border-white/95 bg-white/92 text-slate-800 shadow-md shadow-slate-300/60 hover:bg-white"
                   }`}
                 >
                   <span
                     className={`truncate text-[11.5px] font-extrabold ${
-                      isSel
-                        ? isDark
-                          ? "text-sky-300"
-                          : "text-blue-700"
-                        : ""
+                      isSel ? (isDark ? "text-sky-300" : "text-blue-700") : ""
                     }`}
                   >
                     {part.name}

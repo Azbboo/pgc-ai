@@ -29,7 +29,7 @@ export function ThemeQuadrantChart({
   const colorScheme = useTerminalStore((s) => s.colorScheme);
 
   const [yMetric, setYMetric] = useState<"net" | "pct">("net");
-  const [hoverTarget, setHovered] = useState<ThemeRadarItem | null>(null);
+  const [hoverTarget, setHoverTarget] = useState<ThemeRadarItem | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -45,15 +45,13 @@ export function ThemeQuadrantChart({
     [sample, yMetric, selectedSym]
   );
   const fullLayout = useMemo(
-    () =>
-      fullscreen
-        ? buildThemeQuadrantLayout({ sample, yMetric, selectedSym, isLarge: true })
-        : null,
+    () => (fullscreen ? buildThemeQuadrantLayout({ sample, yMetric, selectedSym, isLarge: true }) : null),
     [fullscreen, sample, yMetric, selectedSym]
   );
 
   const hovered = layout.nodes.find(({ t }) => t.theme_symbol === hoverTarget?.theme_symbol)?.t ?? null;
-  const active = hovered ?? layout.nodes.find(({ t }) => t.theme_symbol === selectedSym)?.t ?? layout.nodes[0]?.t ?? null;
+  const active =
+    hovered ?? layout.nodes.find(({ t }) => t.theme_symbol === selectedSym)?.t ?? layout.nodes[0]?.t ?? null;
 
   const handleExportPng = async () => {
     const svgEl = fullscreen ? fullSvgRef.current : svgRef.current;
@@ -82,11 +80,7 @@ export function ThemeQuadrantChart({
   };
 
   if (sample.length === 0) {
-    return (
-      <div className="flex h-full items-center justify-center text-xs text-ink2">
-        暂无题材象限数据
-      </div>
-    );
+    return <div className="flex h-full items-center justify-center text-xs text-ink2">暂无题材象限数据</div>;
   }
 
   return (
@@ -106,12 +100,29 @@ export function ThemeQuadrantChart({
                 </b>
               </span>
               <span className="font-mono-num">
-                今日 <b className={active.pct_chg == null ? "text-ink2" : active.pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(active.pct_chg)}</b>
+                今日{" "}
+                <b
+                  className={
+                    active.pct_chg == null ? "text-ink2" : active.pct_chg >= 0 ? "text-up" : "text-down"
+                  }
+                >
+                  {fmtPct(active.pct_chg)}
+                </b>
               </span>
               <span className="font-mono-num">
                 净流{" "}
-                <b className={active.main_net_yi == null ? "text-ink2" : active.main_net_yi >= 0 ? "text-up" : "text-down"}>
-                  {active.main_net_yi == null ? "—" : (active.main_net_yi > 0 ? "+" : "") + active.main_net_yi.toFixed(1) + "亿"}
+                <b
+                  className={
+                    active.main_net_yi == null
+                      ? "text-ink2"
+                      : active.main_net_yi >= 0
+                        ? "text-up"
+                        : "text-down"
+                  }
+                >
+                  {active.main_net_yi == null
+                    ? "—"
+                    : (active.main_net_yi > 0 ? "+" : "") + active.main_net_yi.toFixed(1) + "亿"}
                 </b>
               </span>
               <span className="font-mono-num font-bold text-gold">{active.zt_count}涨停</span>
@@ -163,21 +174,25 @@ export function ThemeQuadrantChart({
       </div>
 
       <div className="min-h-0 flex-1">
-        {!layout.nodes.length ? <div className="grid h-full place-items-center text-xs text-ink2">
-          {yMetric === "net" ? "五日涨幅、净流入或涨停家数待补，可切换涨幅查看" : "五日涨幅或涨停家数待补"}
-        </div> : <ThemeQuadrantSvg
-          layout={layout}
-          pal={pal}
-          isLight={isLight}
-          yMetric={yMetric}
-          selectedSym={selectedSym}
-          active={active}
-          hovered={hovered}
-          idPrefix={`${uid}-main`}
-          svgRef={svgRef}
-          onHover={setHovered}
-          onSelectTheme={onSelectTheme}
-        />}
+        {!layout.nodes.length ? (
+          <div className="grid h-full place-items-center text-xs text-ink2">
+            {yMetric === "net" ? "五日涨幅、净流入或涨停家数待补，可切换涨幅查看" : "五日涨幅或涨停家数待补"}
+          </div>
+        ) : (
+          <ThemeQuadrantSvg
+            layout={layout}
+            pal={pal}
+            isLight={isLight}
+            yMetric={yMetric}
+            selectedSym={selectedSym}
+            active={active}
+            hovered={hovered}
+            idPrefix={`${uid}-main`}
+            svgRef={svgRef}
+            onHover={setHoverTarget}
+            onSelectTheme={onSelectTheme}
+          />
+        )}
       </div>
 
       <Dialog.Root open={fullscreen} onOpenChange={setFullscreen}>
@@ -220,7 +235,7 @@ export function ThemeQuadrantChart({
                     hovered={hovered}
                     idPrefix={`${uid}-full`}
                     svgRef={fullSvgRef}
-                    onHover={setHovered}
+                    onHover={setHoverTarget}
                     onSelectTheme={onSelectTheme}
                   />
                 </div>

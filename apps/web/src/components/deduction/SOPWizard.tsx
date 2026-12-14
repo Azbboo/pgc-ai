@@ -55,15 +55,21 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
 
   const [aiDraft, setAiDraft] = useState("");
   const [generating, setGenerating] = useState(false);
-  const owner = useAuthStore(s => s.authUser?.user_id);
+  const owner = useAuthStore((s) => s.authUser?.user_id);
   const candidates = useQuery({
-    queryKey:["advisor",owner,"review",tradeDate], enabled:!!tradeDate, gcTime:0, retry:false,
-    queryFn:()=>tradingAgentApi.getReviewPicks(tradeDate,accessToken),
+    queryKey: ["advisor", owner, "review", tradeDate],
+    enabled: !!tradeDate,
+    gcTime: 0,
+    retry: false,
+    queryFn: () => tradingAgentApi.getReviewPicks(tradeDate, accessToken),
   });
   const aiReviewPicks = candidates.data?.trade_date === tradeDate ? candidates.data.items : [];
-  const context = useRef({owner,tradeDate});
-  context.current = {owner, tradeDate};
-  useEffect(()=>{setAiDraft(""); setGenerating(false);},[owner,tradeDate]);
+  const context = useRef({ owner, tradeDate });
+  context.current = { owner, tradeDate };
+  useEffect(() => {
+    setAiDraft("");
+    setGenerating(false);
+  }, [owner, tradeDate]);
 
   const buildPlanText = () => {
     if (aiDraft.trim()) return aiDraft;
@@ -120,7 +126,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
       openGuestAuthGate("登录后可调用专属智能参谋生成盘后复盘与明日剧本");
       return;
     }
-    const current=()=>context.current.owner===owner && context.current.tradeDate===tradeDate;
+    const current = () => context.current.owner === owner && context.current.tradeDate === tradeDate;
     setGenerating(true);
     try {
       const res = await api.dailyReview(accessToken, tradeDate);
@@ -152,7 +158,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
     }
     try {
       const change = reviewEdits(useTerminalStore.getState());
-      if (!await editBook(accessToken, change)) return;
+      if (!(await editBook(accessToken, change))) return;
       pushToast({ title: "复盘计划已保存至你的账户", tone: "success" });
     } catch (err) {
       pushToast({ title: "保存失败", description: String(err), tone: "danger" });
@@ -170,9 +176,9 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
       return;
     }
     if (!(await persistSopPicks(accessToken, [clean]))) {
-        pushToast({title:"明日观察未能保存，请刷新后重试",tone:"warn"});
-        return;
-      }
+      pushToast({ title: "明日观察未能保存，请刷新后重试", tone: "warn" });
+      return;
+    }
     pushToast({ title: `已加入并保存明日关注：${name}`, tone: "success" });
   };
 
@@ -182,9 +188,9 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
       return;
     }
     if (!(await persistSopPicks(accessToken, [], [sym]))) {
-        pushToast({title:"明日观察未能保存，请刷新后重试",tone:"warn"});
-        return;
-      }
+      pushToast({ title: "明日观察未能保存，请刷新后重试", tone: "warn" });
+      return;
+    }
   };
 
   return (
@@ -220,7 +226,11 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
       </div>
 
       {/* Non-clobbering AI Tomorrow Picks Strip (synced from 17:30 postmarket Agent) */}
-      {candidates.isError && <button className="desk-button" onClick={()=>void candidates.refetch()}>备选暂未载入，点击重试</button>}
+      {candidates.isError && (
+        <button className="desk-button" onClick={() => void candidates.refetch()}>
+          备选暂未载入，点击重试
+        </button>
+      )}
       {aiReviewPicks.length > 0 && (
         <div className="panel-card space-y-1.5 border border-optic/30 bg-optic/5 p-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -241,11 +251,12 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
                 <div className="min-w-0 flex-1">
                   <button
                     type="button"
-                    data-preview-symbol={pk.symbol} data-stock-name={pk.name}
+                    data-preview-symbol={pk.symbol}
+                    data-stock-name={pk.name}
                     onClick={() => selectStock(pk.symbol, true)}
                     className="font-bold text-ink1 hover:text-optic"
                   >
-                    {pk.grade==="S" ? "重点" : "关注"}　{pk.name}
+                    {pk.grade === "S" ? "重点" : "关注"}　{pk.name}
                     {pk.synced && <span className="ml-1 rounded bg-optic/10 px-1 text-optic">已同步</span>}
                   </button>
                   <span className="font-mono-num ml-1.5 text-[10px] text-ink2">
@@ -304,10 +315,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
                 {playScript.anchors.map((anc) => {
                   const inPlan = sopPicks.includes(anc.symbol);
                   return (
-                    <div
-                      key={anc.symbol}
-                      className="rounded-md border border-hairline bg-subtle/50 px-2 py-1.5"
-                    >
+                    <div key={anc.symbol} className="rounded-md border border-hairline bg-subtle/50 px-2 py-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-1.5">
                           <span className="shrink-0 rounded bg-gold/15 px-1 py-0.5 text-[9.5px] font-bold text-gold">
@@ -315,7 +323,8 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
                           </span>
                           <button
                             type="button"
-                            data-preview-symbol={anc.symbol} data-stock-name={anc.name}
+                            data-preview-symbol={anc.symbol}
+                            data-stock-name={anc.name}
                             onClick={() => selectStock(anc.symbol, true)}
                             className="truncate font-bold text-ink1 hover:text-optic"
                           >
@@ -385,7 +394,8 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
             ))}
           </div>
           <input
-            maxLength={128} value={sopRegime}
+            maxLength={128}
+            value={sopRegime}
             onChange={(e) => setSopFields({ sopRegime: e.target.value })}
             placeholder="大盘情绪定性与明日总仓位上限"
             className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
@@ -393,7 +403,8 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
         </div>
 
         <input
-          maxLength={128} value={sopTheme}
+          maxLength={128}
+          value={sopTheme}
           onChange={(e) => setSopFields({ sopTheme: e.target.value })}
           placeholder="明日聚焦核心主线（如：芯片 + 算力 + 机器人）"
           className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
@@ -416,8 +427,12 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
                   key={sym}
                   className="font-mono-num inline-flex items-center gap-1 rounded border border-optic/35 bg-optic/10 px-1.5 py-0.5 text-[10.5px] font-medium text-optic"
                 >
-                  <button type="button" data-preview-symbol={sym}
-                                        onClick={() => selectStock(sym, true)} className="hover:underline">
+                  <button
+                    type="button"
+                    data-preview-symbol={sym}
+                    onClick={() => selectStock(sym, true)}
+                    className="hover:underline"
+                  >
                     {sym}
                   </button>
                   <button
@@ -439,11 +454,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
           <div className="mb-1 flex items-center justify-between text-[10.5px] text-ink2">
             <span>盘前执行纪要（可直接编辑或一键复制）</span>
             {aiDraft && (
-              <button
-                type="button"
-                onClick={() => setAiDraft("")}
-                className="text-[10px] text-optic hover:underline"
-              >
+              <button type="button" onClick={() => setAiDraft("")} className="text-[10px] text-optic hover:underline">
                 恢复当日剧本汇总
               </button>
             )}

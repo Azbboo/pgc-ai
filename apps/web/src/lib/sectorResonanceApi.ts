@@ -36,13 +36,13 @@ export interface SectorCoreLeader {
 }
 
 export interface SectorResonanceItem {
-  member_date?:string | null;
-  consecutive_days?:number;
-  member_source?:string;
-  member_total?:number;
-  archived?:boolean;
-  phase?:string;
-  mf_covered?:number;
+  member_date?: string | null;
+  consecutive_days?: number;
+  member_source?: string;
+  member_total?: number;
+  archived?: boolean;
+  phase?: string;
+  mf_covered?: number;
   trade_date: string;
   level: SectorLevelKey;
   sector_code: string;
@@ -90,7 +90,7 @@ export interface SectorResonanceBoardPayload {
   trade_date: string;
   level: SectorLevelKey;
   focus_top5: SectorResonanceItem[];
-  membership?:Record<string, string[]>;
+  membership?: Record<string, string[]>;
   discovery_counts?: Record<SectorTrack, number>;
   offset?: number;
   has_more?: boolean;
@@ -248,14 +248,20 @@ export interface MainlineCompareItem {
   zt_cnt: number;
   red_ratio_pct: number;
   resonance_score: number;
-  cum_series: (number|null)[];
-  mf_series: (number|null)[];
+  cum_series: (number | null)[];
+  mf_series: (number | null)[];
   observations: (RotationPoint | null)[];
   intraday_curve?: SectorIntradayPoint[];
 }
 
 export type RotationPoint = {
-  day:string; change:number; share:number; rank:number; breadth:number; phase:string; archived:boolean;
+  day: string;
+  change: number;
+  share: number;
+  rank: number;
+  breadth: number;
+  phase: string;
+  archived: boolean;
 };
 export interface MainlinesComparePayload {
   trade_date: string;
@@ -265,7 +271,7 @@ export interface MainlinesComparePayload {
   mmdd_labels: string[];
   benchmark_name: string;
   has_benchmark?: boolean;
-  benchmark_series: (number|null)[];
+  benchmark_series: (number | null)[];
   mainlines: MainlineCompareItem[];
   intraday_archived?: boolean;
 }
@@ -277,30 +283,37 @@ export const sectorResonanceApi = {
       sort_by?: SectorResonanceSortKey;
       stage?: "ALL" | SectorLifecycleStage;
       track?: SectorTrack;
-      include_members?:boolean;
-      as_of?:string;
+      include_members?: boolean;
+      as_of?: string;
       offset?: number;
       q?: string;
       trade_date?: string;
       limit?: number;
-    } = {}, signal?:AbortSignal
+    } = {},
+    signal?: AbortSignal
   ) => {
     const qs = new URLSearchParams();
     if (params.level) qs.set("level", params.level);
     if (params.sort_by) qs.set("sort_by", params.sort_by);
     if (params.as_of) qs.set("as_of", params.as_of);
-    if (params.include_members) qs.set("include_members","true");
+    if (params.include_members) qs.set("include_members", "true");
     if (params.track) qs.set("track", params.track);
     if (params.stage) qs.set("stage", params.stage);
     if (params.q) qs.set("q", params.q);
     if (params.trade_date) qs.set("trade_date", params.trade_date);
     if (params.offset !== undefined) qs.set("offset", String(params.offset));
     if (params.limit !== undefined) qs.set("limit", String(params.limit));
-    return request<SectorResonanceBoardPayload>(`/themes/resonance?${qs.toString()}`,{signal});
+    return request<SectorResonanceBoardPayload>(`/themes/resonance?${qs.toString()}`, { signal });
   },
   getMembers: (
     sectorCode: string,
-    params: { level?: SectorLevelKey; trade_date?: string; limit?: number; offset?: number; peers?: string[] } = {}
+    params: {
+      level?: SectorLevelKey;
+      trade_date?: string;
+      limit?: number;
+      offset?: number;
+      peers?: string[];
+    } = {}
   ) => {
     const qs = new URLSearchParams();
     if (params.level) qs.set("level", params.level);
@@ -314,11 +327,11 @@ export const sectorResonanceApi = {
   },
   getHistory: (
     sectorCode: string,
-    params: { level?: SectorLevelKey; days?: number; intraday?:boolean; trade_date?: string } = {}
+    params: { level?: SectorLevelKey; days?: number; intraday?: boolean; trade_date?: string } = {}
   ) => {
     const qs = new URLSearchParams();
     if (params.level) qs.set("level", params.level);
-    if (params.intraday !== undefined) qs.set("intraday",String(params.intraday));
+    if (params.intraday !== undefined) qs.set("intraday", String(params.intraday));
     if (params.days !== undefined) qs.set("days", String(params.days));
     if (params.trade_date) qs.set("trade_date", params.trade_date);
     return request<SectorHistoryPayload>(
@@ -326,11 +339,18 @@ export const sectorResonanceApi = {
     );
   },
   getMainlinesCompare: (
-    params: { level?: SectorLevelKey; days?: number; intraday?:boolean; top_n?: number; trade_date?: string; selected?: string } = {}
+    params: {
+      level?: SectorLevelKey;
+      days?: number;
+      intraday?: boolean;
+      top_n?: number;
+      trade_date?: string;
+      selected?: string;
+    } = {}
   ) => {
     const qs = new URLSearchParams();
     if (params.level) qs.set("level", params.level);
-    if (params.intraday !== undefined) qs.set("intraday",String(params.intraday));
+    if (params.intraday !== undefined) qs.set("intraday", String(params.intraday));
     if (params.days !== undefined) qs.set("days", String(params.days));
     if (params.selected) qs.set("selected", params.selected);
     if (params.top_n !== undefined) qs.set("top_n", String(params.top_n));

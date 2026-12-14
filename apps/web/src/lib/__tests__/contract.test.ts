@@ -1,5 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { jobs } from "@/components/research/tasks/model";
+import type { library } from "@/components/research/library/client";
+import type { lab } from "@/components/screener/studyModel";
+import type { Journal } from "@/components/trade/journal";
+import type { Capital, Summary } from "@/components/trade/capital";
+import type { Repricing } from "@/components/us/personalExecution";
+import type { InboxItem, Policy } from "@/components/alerts/memberAlerts";
+import type { Check } from "@/components/admin/quality/model";
 import {
+  type ApiAssessmentReport,
   API_CONTRACT_PATHS,
   API_CONTRACT_VERSION,
   type ApiAgentConfigResponse,
@@ -38,9 +47,7 @@ describe("@pgc-ai/api-contract generated types & manifest", () => {
     };
     const wlRes: ApiWatchlistPayloadResponse = {
       groups: ["全部"],
-      items: [
-        { symbol: "600410.SH", code: "600410", name: "华胜天成", group_name: "主线核心", boards: 1 },
-      ],
+      items: [{ symbol: "600410.SH", code: "600410", name: "华胜天成", group_name: "主线核心", boards: 1 }],
     };
     const cfgRes: ApiAgentConfigResponse = {
       llm_configured: false,
@@ -100,5 +107,57 @@ describe("@pgc-ai/api-contract generated types & manifest", () => {
     expect(usPosRes.portfolio_greeks.net_delta).toBe(0);
     expect(draftSample.legs[0].occ_symbol).toBe("O:NVDA261218C00145000");
     expect(healthSample.status).toBe("ok");
+  });
+});
+
+describe("workspace response contracts", () => {
+  it("keeps research and strategy clients assignable to their endpoint responses", () => {
+    type Payload<F extends (...args: never[]) => unknown> = Awaited<ReturnType<F>>;
+    expectTypeOf<Payload<typeof jobs.list>>().toMatchTypeOf<
+      paths["/api/v1/user/research/jobs"]["get"]["response"]
+    >();
+    expectTypeOf<Payload<typeof jobs.detail>>().toMatchTypeOf<
+      paths["/api/v1/user/research/jobs/{key}"]["get"]["response"]
+    >();
+    expectTypeOf<Payload<typeof jobs.estimate>>().toMatchTypeOf<
+      paths["/api/v1/user/research/jobs/estimate"]["post"]["response"]
+    >();
+    expectTypeOf<Payload<typeof jobs.report>>().toMatchTypeOf<
+      paths["/api/v1/user/research/jobs/{key}/reports"]["get"]["response"]
+    >();
+    expectTypeOf<Payload<typeof library.open>>().toMatchTypeOf<
+      paths["/api/v1/user/research/materials/{key}"]["get"]["response"]
+    >();
+    expectTypeOf<Payload<typeof library.memory>>().toMatchTypeOf<
+      paths["/api/v1/user/research/memory"]["get"]["response"]
+    >();
+    expectTypeOf<Payload<typeof library.viewMethod>>().toMatchTypeOf<
+      paths["/api/v1/user/research/methods/{key}"]["get"]["response"]
+    >();
+    expectTypeOf<Payload<typeof lab.run>>().toMatchTypeOf<
+      paths["/api/v1/strategy/lab/run"]["post"]["response"]
+    >();
+    expectTypeOf<Payload<typeof lab.preference>>().toEqualTypeOf<
+      paths["/api/v1/strategy/lab/ranking"]["get"]["response"]
+    >();
+  });
+
+  it("checks ledger, alert and admin projections against the generated paths", () => {
+    type Trades = paths["/api/v1/user/trades"]["get"]["response"];
+    type Totals = "revision" | "cost" | "as_of" | "unrealized" | "realized" | "fees_missing";
+    expectTypeOf<Pick<Journal, Totals>>().toEqualTypeOf<Pick<Trades, Totals>>();
+    expectTypeOf<Capital>().toMatchTypeOf<paths["/api/v1/user/capital"]["get"]["response"]>();
+    expectTypeOf<Summary>().toMatchTypeOf<paths["/api/v1/user/capital/summary"]["get"]["response"]>();
+    type Leg = paths["/api/v1/user/us-trades"]["get"]["response"]["groups"][number]["legs"][number];
+    expectTypeOf<Repricing>().toEqualTypeOf<Leg["exits"][number]["pnl"]>();
+    type Inbox = paths["/api/v1/monitor/inbox"]["get"]["response"];
+    expectTypeOf<InboxItem>().toMatchTypeOf<NonNullable<Inbox["items"]>[number]>();
+    expectTypeOf<Policy>().toMatchTypeOf<Inbox["policy"]>();
+    expectTypeOf<Check>().toEqualTypeOf<
+      paths["/api/v1/admin/quality/runs/{run_id}"]["get"]["response"]["checks"][number]
+    >();
+    expectTypeOf<ApiAssessmentReport>().toEqualTypeOf<
+      paths["/api/v1/admin/research/evaluations/{run_id}"]["get"]["response"]
+    >();
   });
 });

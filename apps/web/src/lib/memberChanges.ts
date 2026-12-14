@@ -23,12 +23,13 @@ export function publishMemberChange(owner: string | undefined, area: Change) {
 }
 
 /** A confirmed change to the personal lists invalidates other tabs. Never echo the session or the payload. */
-export async function saveMemberList<T>(path:string, options:RequestOptions):Promise<T> {
-  const before=useAuthStore.getState();
-  const owner=before.authUser?.user_id;
-  if(!owner||!options.token||before.accessToken!==options.token) throw new Error("请登录个人账户后再试");
-  const result = await request<T>(path,options);
-  if(!current(owner)||useAuthStore.getState().accessToken!==options.token) throw new Error("账户已切换");
-  publishMemberChange(owner,"book");
+export async function saveMemberList<T>(path: string, options: RequestOptions): Promise<T> {
+  const before = useAuthStore.getState();
+  const owner = before.authUser?.user_id;
+  if (!owner || !options.token || before.accessToken !== options.token)
+    throw new Error("请登录个人账户后再试");
+  const result = await request<T>(path, options);
+  if (!current(owner) || useAuthStore.getState().accessToken !== options.token) throw new Error("账户已切换");
+  publishMemberChange(owner, "book");
   return result;
 }

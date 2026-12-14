@@ -43,10 +43,10 @@ function MiniSparkline({ points, isUp }: { points: number[]; isUp: boolean }) {
  * - Auto-collapsed into a subtle bottom-right pill on 「实盘看盘」 so it NEVER steals K-line height
  * - Shows Tomorrow Plan Picks + Core Watchlist with real-time tick flash, mini sparklines, click Quick-View & right-click menu
  */
-export function MiniTickerDock({host}:{host:HTMLDivElement|null}) {
-  const hidden=useTerminalStore(s=>s.privacyMode || s.hideResearch);
-  const masked=useTerminalStore(s=>s.hideSymbols);
-  const now=useQuoteClock();
+export function MiniTickerDock({ host }: { host: HTMLDivElement | null }) {
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideResearch);
+  const masked = useTerminalStore((s) => s.hideSymbols);
+  const now = useQuoteClock();
   const activeView = useTerminalStore((s) => s.activeView);
   const activeSymbol = useTerminalStore((s) => s.activeSymbol);
   const miniDockOverride = useTerminalStore((s) => s.miniDockOverride);
@@ -70,10 +70,10 @@ export function MiniTickerDock({host}:{host:HTMLDivElement|null}) {
       isPlan: boolean;
       price: number | null;
       pct: number | null;
-      mark:ReturnType<typeof domesticQuote>;
+      mark: ReturnType<typeof domesticQuote>;
     }> = [];
 
-    if(masked) return out;
+    if (masked) return out;
     const wlMap = new Map(watchlistItems.map((w) => [w.symbol.toUpperCase(), w]));
 
     for (const rawSym of hidden ? [] : sopPicks) {
@@ -81,12 +81,19 @@ export function MiniTickerDock({host}:{host:HTMLDivElement|null}) {
       if (!sym || seen.has(sym)) continue;
       seen.add(sym);
       const wl = wlMap.get(sym);
-      const mark=domesticQuote(sym,{day:wl?.quote_day,price:wl?.price,change:wl?.chg},liveTicks[sym],now);
+      const mark = domesticQuote(
+        sym,
+        { day: wl?.quote_day, price: wl?.price, change: wl?.chg },
+        liveTicks[sym],
+        now
+      );
       out.push({
         symbol: sym,
         name: wl?.name || sym.split(".")[0],
         isPlan: true,
-        price:mark.price,pct:mark.change,mark,
+        price: mark.price,
+        pct: mark.change,
+        mark,
       });
     }
 
@@ -94,28 +101,35 @@ export function MiniTickerDock({host}:{host:HTMLDivElement|null}) {
       const sym = w.symbol.toUpperCase();
       if (!sym || seen.has(sym)) continue;
       seen.add(sym);
-      const mark=domesticQuote(sym,{day:w.quote_day,price:w.price,change:w.chg},liveTicks[sym],now);
+      const mark = domesticQuote(
+        sym,
+        { day: w.quote_day, price: w.price, change: w.chg },
+        liveTicks[sym],
+        now
+      );
       out.push({
         symbol: sym,
         name: w.name,
         isPlan: false,
-        price:mark.price,pct:mark.change,mark,
+        price: mark.price,
+        pct: mark.change,
+        mark,
       });
       if (out.length >= 12) break;
     }
 
     return out.slice(0, 12);
-  }, [sopPicks, watchlistItems, liveTicks, hidden,masked,now]);
+  }, [sopPicks, watchlistItems, liveTicks, hidden, masked, now]);
 
   useEffect(() => {
-    const session = new Set(items.filter(it=>it.mark.current).map(it=>it.symbol+it.mark.day));
-    for(const key of Object.keys(historyRef.current)) if(!session.has(key)) delete historyRef.current[key];
+    const session = new Set(items.filter((it) => it.mark.current).map((it) => it.symbol + it.mark.day));
+    for (const key of Object.keys(historyRef.current)) if (!session.has(key)) delete historyRef.current[key];
     for (const it of items) {
-      if(!it.mark.current) continue;
+      if (!it.mark.current) continue;
       if (it.price === null || !Number.isFinite(it.price)) continue;
-      const arr = historyRef.current[it.symbol+it.mark.day] ?? [];
+      const arr = historyRef.current[it.symbol + it.mark.day] ?? [];
       if (arr[arr.length - 1] !== it.price) {
-        historyRef.current[it.symbol+it.mark.day] = [...arr.slice(-15), it.price];
+        historyRef.current[it.symbol + it.mark.day] = [...arr.slice(-15), it.price];
       }
     }
   }, [items]);
@@ -126,8 +140,8 @@ export function MiniTickerDock({host}:{host:HTMLDivElement|null}) {
     miniDockOverride === "expanded"
       ? true
       : miniDockOverride === "collapsed"
-      ? false
-      : activeView !== "watch";
+        ? false
+        : activeView !== "watch";
 
   const upCount = items.filter((x) => x.pct != null && x.pct > 0).length;
   const dnCount = items.filter((x) => x.pct != null && x.pct < 0).length;
@@ -147,7 +161,10 @@ export function MiniTickerDock({host}:{host:HTMLDivElement|null}) {
         type="button"
         onClick={() => setMiniDockOverride("expanded")}
         title="展开盯盘条，核对当前可见行情"
-        className={"flex items-center gap-1.5 rounded-full bg-subtle px-3 py-1 text-[11px] font-semibold text-ink1 hover:text-optic "+(activeView==="watch"?"":"fixed right-3 bottom-3 z-20 hidden lg:flex")}
+        className={
+          "flex items-center gap-1.5 rounded-full bg-subtle px-3 py-1 text-[11px] font-semibold text-ink1 hover:text-optic " +
+          (activeView === "watch" ? "" : "fixed right-3 bottom-3 z-20 hidden lg:flex")
+        }
       >
         <Radio className="h-3 w-3 text-optic" />
         <span>盯盘条</span>
@@ -157,7 +174,7 @@ export function MiniTickerDock({host}:{host:HTMLDivElement|null}) {
         <ChevronUp className="h-3 w-3 text-ink2" />
       </button>
     );
-    return activeView==="watch" ? host ? createPortal(control,host) : null : control;
+    return activeView === "watch" ? (host ? createPortal(control, host) : null) : control;
   }
 
   return (
@@ -176,10 +193,11 @@ export function MiniTickerDock({host}:{host:HTMLDivElement|null}) {
           const flash = it.mark.current ? tickFlash[it.symbol] : undefined;
           const isUp = it.pct != null && it.pct > 0;
           const isActive = it.symbol === activeSymbol.toUpperCase();
-          const pts = historyRef.current[it.symbol+it.mark.day] ?? [];
+          const pts = historyRef.current[it.symbol + it.mark.day] ?? [];
           return (
             <button
-              key={it.symbol} title={quoteTitle(it.mark)}
+              key={it.symbol}
+              title={quoteTitle(it.mark)}
               type="button"
               onClick={() => selectStock(it.symbol, true, dockQueue)}
               onContextMenu={(e) => {
@@ -190,9 +208,7 @@ export function MiniTickerDock({host}:{host:HTMLDivElement|null}) {
                 isActive
                   ? "border-optic/60 bg-optic/10 shadow-sm"
                   : "border-hairline bg-panel/80 hover:border-optic/55"
-              } ${
-                flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""
-              }`}
+              } ${flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""}`}
             >
               {it.isPlan && (
                 <span className="rounded bg-gold/20 px-1 text-[9px] font-bold text-gold">计</span>

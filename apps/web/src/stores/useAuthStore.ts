@@ -46,13 +46,14 @@ export const useAuthStore = create<AuthStore>()((set) => ({
   accessToken: null,
   setAuth: (user, token) => {
     setSessionHint(Boolean(user && token));
-    set(prev=>({
-      authUser: user, accessToken: token,
+    set((prev) => ({
+      authUser: user,
+      accessToken: token,
       generation: prev.generation + Number(prev.authUser?.user_id !== user?.user_id),
     }));
   },
   clearAuth: () => {
     setSessionHint(false);
-    set(prev=>({ authUser: null, accessToken: null, generation:prev.generation+1 }));
+    set((prev) => ({ authUser: null, accessToken: null, generation: prev.generation + 1 }));
   },
 }));

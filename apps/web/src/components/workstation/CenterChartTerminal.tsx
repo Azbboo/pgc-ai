@@ -10,17 +10,12 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { ChartCandlestick, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
-import {takeDays} from "@/stores/studyViewport";
-import {RangeStudy,nextDays} from "./RangeStudy";
+import { takeDays } from "@/stores/studyViewport";
+import { RangeStudy, nextDays } from "./RangeStudy";
 import { ChartPriceDialog, type PricePick } from "./ChartPriceDialog";
 import { useChartQuote } from "./useChartQuote";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
-import type {
-  KlineMarkerItem,
-  KlineMarkersPayload,
-  KlinePeriod,
-  UniversalKlineBar,
-} from "@/types/terminal";
+import type { KlineMarkerItem, KlineMarkersPayload, KlinePeriod, UniversalKlineBar } from "@/types/terminal";
 import { StockQuoteHeader } from "./StockQuoteHeader";
 import { ChartLegend, IndicatorLegend } from "./ChartLegend";
 import { ChartToolbar, ChartTools } from "./ChartControls";
@@ -31,14 +26,12 @@ import { KlineMarkerCard } from "./KlineMarkerCard";
 import { MinuteChart } from "./MinuteChart";
 import { ProKlineChart } from "./ProKlineChart";
 
-const MultiChartMonitor = dynamic(
-  () => import("./MultiChartMonitor").then((m) => m.MultiChartMonitor),
-  { ssr: false }
-);
-const RiskSandboxCard = dynamic(
-  () => import("./RiskSandboxCard").then((m) => m.RiskSandboxCard),
-  { ssr: false }
-);
+const MultiChartMonitor = dynamic(() => import("./MultiChartMonitor").then((m) => m.MultiChartMonitor), {
+  ssr: false,
+});
+const RiskSandboxCard = dynamic(() => import("./RiskSandboxCard").then((m) => m.RiskSandboxCard), {
+  ssr: false,
+});
 
 export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: string) => void }) {
   const activeSymbol = useTerminalStore((s) => s.activeSymbol);
@@ -61,14 +54,14 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const setCustomPrices = useTerminalStore((s) => s.setCustomPrices);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const researchPool = useTerminalStore((s) => s.researchPool);
-  const owner = useAuthStore(s => s.authUser?.user_id);
-  const hidden = useTerminalStore(s => s.privacyMode || s.hideSymbols || s.hideResearch);
-  const chartPlan = useTerminalStore(s => s.chartPlan);
-  const aligned = useTerminalStore(s => s.customPricesSymbol === s.activeSymbol);
-  const [days,choose]=useState<string[]|null>(null);
-  const [previewPrice, preview] = useState<PricePick|null>(null);
+  const owner = useAuthStore((s) => s.authUser?.user_id);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const chartPlan = useTerminalStore((s) => s.chartPlan);
+  const aligned = useTerminalStore((s) => s.customPricesSymbol === s.activeSymbol);
+  const [days, setDays] = useState<string[] | null>(null);
+  const [previewPrice, setPreviewPrice] = useState<PricePick | null>(null);
   useEffect(() => {
-    preview(null);
+    setPreviewPrice(null);
     setPickMode(null);
   }, [activeSymbol, klinePeriod, owner, hidden, chartLayoutMode, klineAdjustMode, setPickMode]);
   const pushToast = useTerminalStore((s) => s.pushToast);
@@ -80,22 +73,28 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const [markerData, setMarkerData] = useState<KlineMarkersPayload | null>(null);
   const [selectedMarker, setSelectedMarker] = useState<KlineMarkerItem | null>(null);
 
-  const currentPoolId=useTerminalStore(s=>s.customPoolId);
-  const currentPlan=researchPool.find(row=>row.symbol.toUpperCase()===activeSymbol&&activePoolItem(row));
-  const planLevels=poolLevels(currentPlan);
-  const plotPrices = (klineAdjustMode==="none" && !kdata?.adj_applied && kdata?.symbol===activeSymbol);
+  const currentPoolId = useTerminalStore((s) => s.customPoolId);
+  const currentPlan = researchPool.find(
+    (row) => row.symbol.toUpperCase() === activeSymbol && activePoolItem(row)
+  );
+  const planLevels = poolLevels(currentPlan);
+  const plotPrices = klineAdjustMode === "none" && !kdata?.adj_applied && kdata?.symbol === activeSymbol;
   useEffect(() => {
-    if (!kdata?.bars.length||!plotPrices||hidden)return;
-    const st=useTerminalStore.getState();
-    const same=st.customPricesSymbol===activeSymbol;
-    if (same && st.customPricesPinned && !st.customPoolId)return;
-    const levels=poolLevels(currentPlan);
-    if (same && st.customPoolId && st.customPoolId===currentPlan?.pool_id && levels) {
-      if (st.customTrigPrice!==levels.trig || st.customStopPrice!==levels.stop || st.customTargetPrice!==levels.target)
-        setCustomPrices({...levels,pinned:st.customPricesPinned});
+    if (!kdata?.bars.length || !plotPrices || hidden) return;
+    const st = useTerminalStore.getState();
+    const same = st.customPricesSymbol === activeSymbol;
+    if (same && st.customPricesPinned && !st.customPoolId) return;
+    const levels = poolLevels(currentPlan);
+    if (same && st.customPoolId && st.customPoolId === currentPlan?.pool_id && levels) {
+      if (
+        st.customTrigPrice !== levels.trig ||
+        st.customStopPrice !== levels.stop ||
+        st.customTargetPrice !== levels.target
+      )
+        setCustomPrices({ ...levels, pinned: st.customPricesPinned });
       return;
     }
-    setCustomPrices({...defaultScenario(currentPlan,kdata.quote.price),symbol:kdata.symbol});
+    setCustomPrices({ ...defaultScenario(currentPlan, kdata.quote.price), symbol: kdata.symbol });
   }, [kdata, activeSymbol, currentPlan, setCustomPrices, plotPrices, hidden]);
 
   // Fetch K-Line DNA & Hot-Money Footprint Markers on daily K-line
@@ -116,26 +115,55 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   }, [activeSymbol, effectivePeriod, klineRange, chartLayoutMode, showKlineMarkers]);
 
   const symKey = (kdata?.symbol || activeSymbol).toUpperCase();
-  const pinned = useTerminalStore(s => s.customPricesPinned && s.customPricesSymbol === symKey);
-  const tick = chartTick(symKey,kdata,useRealtimeTickStore(s => s.liveTicks[symKey]),useQuoteClock());
+  const pinned = useTerminalStore((s) => s.customPricesPinned && s.customPricesSymbol === symKey);
+  const tick = chartTick(
+    symKey,
+    kdata,
+    useRealtimeTickStore((s) => s.liveTicks[symKey]),
+    useQuoteClock()
+  );
   const [hover, setHover] = useState<UniversalKlineBar | null>(null);
   const [ruler, setRuler] = useState(false);
   const single = chartLayoutMode === "single";
-  const journalLayer = chartPlan !== null && !!owner && !hidden && single && effectivePeriod === "day" &&
-    !minute && klineAdjustMode === "none" && !kdata?.adj_applied;
-  const poolPending = !planLevels && researchPool.some(item => item.symbol.toUpperCase() === symKey);
+  const journalLayer =
+    chartPlan !== null &&
+    !!owner &&
+    !hidden &&
+    single &&
+    effectivePeriod === "day" &&
+    !minute &&
+    klineAdjustMode === "none" &&
+    !kdata?.adj_applied;
+  const poolPending = !planLevels && researchPool.some((item) => item.symbol.toUpperCase() === symKey);
   const linked = !!planLevels && currentPoolId === currentPlan?.pool_id && aligned;
   const trial = !pinned && !linked;
-  const showPrices = !hidden && (!poolPending || pinned || showRiskSandbox) && aligned && plotPrices && (showRiskSandbox || (pinned && !journalLayer) || ruler);
-  const canStudy=single&&!minute&&effectivePeriod==="day"&&!hidden&&!failed&&!busy&&activeSymbol===kdata?.symbol&&!!kdata?.bars.length;
-  const selected=canStudy&&!pickMode?days:null;
-  useEffect(()=>{choose(!pickMode&&chartLayoutMode==="single"?takeDays(activeSymbol):null);},[activeSymbol,klineRange,klinePeriod,klineAdjustMode,owner,hidden,chartLayoutMode,pickMode]);
-  useEffect(()=>{
-    if(!days)return;
-    const cancel=(event:KeyboardEvent)=>{if(event.key==="Escape")choose(null);};
-    document.addEventListener("keydown",cancel);
-    return ()=>document.removeEventListener("keydown",cancel);
-  },[days]);
+  const showPrices =
+    !hidden &&
+    (!poolPending || pinned || showRiskSandbox) &&
+    aligned &&
+    plotPrices &&
+    (showRiskSandbox || (pinned && !journalLayer) || ruler);
+  const canStudy =
+    single &&
+    !minute &&
+    effectivePeriod === "day" &&
+    !hidden &&
+    !failed &&
+    !busy &&
+    activeSymbol === kdata?.symbol &&
+    !!kdata?.bars.length;
+  const selected = canStudy && !pickMode ? days : null;
+  useEffect(() => {
+    setDays(!pickMode && chartLayoutMode === "single" ? takeDays(activeSymbol) : null);
+  }, [activeSymbol, klineRange, klinePeriod, klineAdjustMode, owner, hidden, chartLayoutMode, pickMode]);
+  useEffect(() => {
+    if (!days) return;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDays(null);
+    };
+    document.addEventListener("keydown", cancel);
+    return () => document.removeEventListener("keydown", cancel);
+  }, [days]);
   const name = kdata?.name;
 
   useEffect(() => {
@@ -144,24 +172,48 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
 
   useEffect(() => {
     setHover(null);
-  }, [activeSymbol, effectivePeriod, klineRange, klineAdjustMode, chartLayoutMode, showMA, showBoll, subIndicator]);
+  }, [
+    activeSymbol,
+    effectivePeriod,
+    klineRange,
+    klineAdjustMode,
+    chartLayoutMode,
+    showMA,
+    showBoll,
+    subIndicator,
+  ]);
 
   const handlePickPrice = (mode: "trig" | "stop", price: number) => {
     setPickMode(null);
     if (!kdata || hidden || price <= 0 || activeSymbol !== kdata.symbol) return;
     if (kdata.adj_applied) {
-      pushToast({title:"请切到不复权图再标记实际价格",tone:"info"});
+      pushToast({ title: "请切到不复权图再标记实际价格", tone: "info" });
       return;
     }
-    preview({ mode, price, symbol:symKey, name:kdata.name, owner });
+    setPreviewPrice({ mode, price, symbol: symKey, name: kdata.name, owner });
   };
 
   return (
     <section className={styles.desk} aria-label="行情图" data-research-symbols={symKey}>
-      {previewPrice && <ChartPriceDialog pick={previewPrice} close={() => preview(null)}/>}
-      <StockQuoteHeader selecting={!!selected} key={symKey} symbol={symKey} data={kdata} onAskAgent={onAskAgent} />
-      <ChartToolbar busy={busy} refresh={() => { reload.current(); if (!single) setMultiRefresh(v => v + 1); }} adjusted={kdata?.adj_applied} />
-      {single && !minute && kdata && <ChartLegend data={kdata} hover={hover} showMA={showMA} failed={failed} />}
+      {previewPrice && <ChartPriceDialog pick={previewPrice} close={() => setPreviewPrice(null)} />}
+      <StockQuoteHeader
+        selecting={!!selected}
+        key={symKey}
+        symbol={symKey}
+        data={kdata}
+        onAskAgent={onAskAgent}
+      />
+      <ChartToolbar
+        busy={busy}
+        refresh={() => {
+          reload.current();
+          if (!single) setMultiRefresh((v) => v + 1);
+        }}
+        adjusted={kdata?.adj_applied}
+      />
+      {single && !minute && kdata && (
+        <ChartLegend data={kdata} hover={hover} showMA={showMA} failed={failed} />
+      )}
       {single ? (
         <div className="pgc-main-plot relative flex min-h-[240px] flex-1 flex-col bg-[var(--chart-bg)]">
           {busy && !kdata ? (
@@ -173,13 +225,22 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
               <ChartCandlestick size={28} className="text-ink2" />
               <h2 className="text-sm font-semibold">{failed ? "暂时无法加载行情" : "暂无可用的 K 线"}</h2>
               <p className="text-xs text-ink2">
-                {kdata?.stale_reason === "b_share_unsupported" ? "暂不支持 B 股历史行情" : "请稍后重试，或搜索其他股票。"}
+                {kdata?.stale_reason === "b_share_unsupported"
+                  ? "暂不支持 B 股历史行情"
+                  : "请稍后重试，或搜索其他股票。"}
               </p>
-              <button type="button" onClick={() => reload.current()} className="desk-button border border-line-strong bg-panel">
-                <RefreshCw size={14} />重新加载
+              <button
+                type="button"
+                onClick={() => reload.current()}
+                className="desk-button border border-line-strong bg-panel"
+              >
+                <RefreshCw size={14} />
+                重新加载
               </button>
             </div>
-          ) : minute ? <MinuteChart key={symKey + kdata.latest_trade_date} data={kdata}/> : (
+          ) : minute ? (
+            <MinuteChart key={symKey + kdata.latest_trade_date} data={kdata} />
+          ) : (
             <>
               <div className="relative min-h-0 flex-1">
                 <ProKlineChart
@@ -198,15 +259,24 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                   targetPrice={customTargetPrice}
                   showRiskSandbox={showRiskSandbox && showPrices}
                   mainChart
-                  selection={selected?{days:selected,add:iso=>choose(prev=>prev?nextDays(prev,iso):null)}:undefined}
-                  journalLayer={journalLayer && !pickMode&&!selected}
+                  selection={
+                    selected
+                      ? {
+                          days: selected,
+                          add: (iso) => setDays((prev) => (prev ? nextDays(prev, iso) : null)),
+                        }
+                      : undefined
+                  }
+                  journalLayer={journalLayer && !pickMode && !selected}
                   markers={markerData?.markers}
                   showMarkers={showKlineMarkers}
                   onSelectMarker={(m) => setSelectedMarker(m)}
                   pickMode={pickMode}
                   opticTheme={opticTheme}
                   liveTick={tick}
-                  readout={<IndicatorLegend bar={hover ?? kdata.bars.at(-1)} volume={subIndicator === "vol"} />}
+                  readout={
+                    <IndicatorLegend bar={hover ?? kdata.bars.at(-1)} volume={subIndicator === "vol"} />
+                  }
                   onHoverBar={setHover}
                   onPickPrice={handlePickPrice}
                 />
@@ -220,8 +290,13 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                 />
               )}
               {showRiskSandbox && !hidden && aligned && plotPrices && (
-                <RiskSandboxCard key={kdata.symbol} kdata={kdata} plan={currentPlan} source={linked?"pool":trial?"estimate":"draft"}
-                  onClose={() => setShowRiskSandbox(false)} />
+                <RiskSandboxCard
+                  key={kdata.symbol}
+                  kdata={kdata}
+                  plan={currentPlan}
+                  source={linked ? "pool" : trial ? "estimate" : "draft"}
+                  onClose={() => setShowRiskSandbox(false)}
+                />
               )}
             </>
           )}
@@ -229,24 +304,78 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
       ) : (
         <MultiChartMonitor refreshId={multiRefresh} />
       )}
-      {single&&!minute&&(ruler||showRiskSandbox)&&!hidden&&kdata&&!plotPrices&&<div className="px-3 py-2 text-xs text-ink2">
-        试算价位使用不复权行情。<button className="desk-button !text-optic" onClick={()=>useTerminalStore.getState().setKlineAdjustMode("none")}>切换到不复权</button>
-      </div>}
-      {single&&!minute&&ruler&&!hidden&&plotPrices&&aligned&&kdata&&(() => {
-        if (poolPending&&!pinned&&!showRiskSandbox)return <p className="px-3 py-2 text-xs text-ink2">当前没有已确认的参考区间，可在沙盘单独试算。</p>;
-        const peakChip=kdata.chip_bins?.length?kdata.chip_bins.reduce((best,cur)=>cur.weight>best.weight?cur:best).price:undefined;
-        const low=linked?planLevels.low:customTrigPrice;
-        const px=tick?.price ?? kdata.quote.price;
-        const label=linked?"作战池":trial?"假设试算":"自定义";
-        return <div className="bg-panel/80 px-3 py-1.5">
-          <PriceRulerBar compact name={kdata.name} price={px} priceLabel={label+(tick?" · 最新":" · 快照")}
-            stopPrice={customStopPrice} strikeLow={low} strikeHigh={customTrigPrice} targetPrice={customTargetPrice}
-            ma5={kdata.quote.ma5} ma10={kdata.quote.ma10} peakChip={peakChip}/>
-        </div>;
-      })()}
+      {single && !minute && (ruler || showRiskSandbox) && !hidden && kdata && !plotPrices && (
+        <div className="px-3 py-2 text-xs text-ink2">
+          试算价位使用不复权行情。
+          <button
+            className="desk-button !text-optic"
+            onClick={() => useTerminalStore.getState().setKlineAdjustMode("none")}
+          >
+            切换到不复权
+          </button>
+        </div>
+      )}
+      {single &&
+        !minute &&
+        ruler &&
+        !hidden &&
+        plotPrices &&
+        aligned &&
+        kdata &&
+        (() => {
+          if (poolPending && !pinned && !showRiskSandbox)
+            return (
+              <p className="px-3 py-2 text-xs text-ink2">当前没有已确认的参考区间，可在沙盘单独试算。</p>
+            );
+          const peakChip = kdata.chip_bins?.length
+            ? kdata.chip_bins.reduce((best, cur) => (cur.weight > best.weight ? cur : best)).price
+            : undefined;
+          const low = linked ? planLevels.low : customTrigPrice;
+          const px = tick?.price ?? kdata.quote.price;
+          const label = linked ? "作战池" : trial ? "假设试算" : "自定义";
+          return (
+            <div className="bg-panel/80 px-3 py-1.5">
+              <PriceRulerBar
+                compact
+                name={kdata.name}
+                price={px}
+                priceLabel={label + (tick ? " · 最新" : " · 快照")}
+                stopPrice={customStopPrice}
+                strikeLow={low}
+                strikeHigh={customTrigPrice}
+                targetPrice={customTargetPrice}
+                ma5={kdata.quote.ma5}
+                ma10={kdata.quote.ma10}
+                peakChip={peakChip}
+              />
+            </div>
+          );
+        })()}
 
-      {selected&&kdata&&<RangeStudy days={selected} data={kdata} update={choose} close={()=>choose(null)} reset={()=>choose([])}/>}
-      {!minute && <ChartTools selecting={!!selected} toggleSelection={canStudy?()=>{setPickMode(null);choose(days?null:[]);}:undefined} ruler={ruler} toggleRuler={() => setRuler(v => !v)} />}
+      {selected && kdata && (
+        <RangeStudy
+          days={selected}
+          data={kdata}
+          update={setDays}
+          close={() => setDays(null)}
+          reset={() => setDays([])}
+        />
+      )}
+      {!minute && (
+        <ChartTools
+          selecting={!!selected}
+          toggleSelection={
+            canStudy
+              ? () => {
+                  setPickMode(null);
+                  setDays(days ? null : []);
+                }
+              : undefined
+          }
+          ruler={ruler}
+          toggleRuler={() => setRuler((v) => !v)}
+        />
+      )}
     </section>
   );
 }

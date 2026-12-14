@@ -12,38 +12,60 @@ type ContentProps = ComponentPropsWithRef<typeof Radix.Content> & { returnTo?: s
  * Controlled dialogs can be opened by a shortcut, a menu or several buttons.
  * With no Radix Trigger there is no default element to restore on close.
  */
-export function Content({ onEscapeKeyDown, onOpenAutoFocus, onCloseAutoFocus, returnTo, ...props }: ContentProps) {
+export function Content({
+  onEscapeKeyDown,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
+  returnTo,
+  ...props
+}: ContentProps) {
   const origin = useRef<{ el: HTMLElement | null; page: string } | null>(null);
-  return <Radix.Content {...props}
-    onEscapeKeyDown={event => {
-      if (composing(event)) event.preventDefault();
-      else onEscapeKeyDown?.(event);
-    }}
-    onOpenAutoFocus={event => {
-      const el = document.activeElement;
-      origin.current = {
-        el: el instanceof HTMLElement && el !== document.body ? el : null,
-        page: location.pathname,
-      };
-      onOpenAutoFocus?.(event);
-      const initial = (event.target as HTMLElement).querySelector<HTMLElement>("[data-initial-focus]");
-      if (!event.defaultPrevented && initial) {
+  return (
+    <Radix.Content
+      {...props}
+      onEscapeKeyDown={(event) => {
+        if (composing(event)) event.preventDefault();
+        else onEscapeKeyDown?.(event);
+      }}
+      onOpenAutoFocus={(event) => {
+        const el = document.activeElement;
+        origin.current = {
+          el: el instanceof HTMLElement && el !== document.body ? el : null,
+          page: location.pathname,
+        };
+        onOpenAutoFocus?.(event);
+        const initial = (event.target as HTMLElement).querySelector<HTMLElement>("[data-initial-focus]");
+        if (!event.defaultPrevented && initial) {
+          event.preventDefault();
+          initial.focus({ preventScroll: true });
+        }
+      }}
+      onCloseAutoFocus={(event) => {
+        const saved = origin.current;
+        origin.current = null;
+        onCloseAutoFocus?.(event);
+        if (!saved || event.defaultPrevented || location.pathname !== saved.page) return;
+        // A replacement dialog or a navigation may have already claimed focus.
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const el = saved.el?.isConnected
+          ? saved.el
+          : returnTo
+            ? document.querySelector<HTMLElement>(returnTo)
+            : null;
+        if (
+          !el ||
+          !el.getClientRects().length ||
+          el.closest('[inert],[aria-hidden="true"]') ||
+          el.matches(":disabled")
+        )
+          return;
+        const other = document.querySelectorAll(
+          '[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]'
+        );
+        if (Array.from(other).some((dialog) => !dialog.contains(el))) return;
         event.preventDefault();
-        initial.focus({ preventScroll: true });
-      }
-    }}
-    onCloseAutoFocus={event => {
-      const saved = origin.current;
-      origin.current = null;
-      onCloseAutoFocus?.(event);
-      if (!saved || event.defaultPrevented || location.pathname !== saved.page) return;
-      // A replacement dialog or a navigation may have already claimed focus.
-      if (document.activeElement && document.activeElement !== document.body) return;
-      const el = saved.el?.isConnected ? saved.el : returnTo ? document.querySelector<HTMLElement>(returnTo) : null;
-      if (!el || !el.getClientRects().length || el.closest('[inert],[aria-hidden="true"]') || el.matches(":disabled")) return;
-      const other = document.querySelectorAll('[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]');
-      if (Array.from(other).some(dialog => !dialog.contains(el))) return;
-      event.preventDefault();
-      el.focus({ preventScroll: true });
-    }}/>;
+        el.focus({ preventScroll: true });
+      }}
+    />
+  );
 }

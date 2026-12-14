@@ -19,7 +19,7 @@
 在仓库根目录安装好前端依赖后运行以下命令，目标文件须尚不存在。
 
 ```sh
-node docs/product/prototype/replay/export.mjs /tmp/PGC-replay.html
+node docs/archive/prototype/replay/export.mjs /tmp/PGC-replay.html
 ```
 
 导出时从项目依赖中内嵌图表和图标，读取同目录下 JetBrains Mono 的拉丁字符子集与许可。图表使用 Lightweight Charts 和 D3，图标使用 Lucide，字体来自 @fontsource-variable/jetbrains-mono 5.3.1。所有第三方许可均附在导出文件内。直接用浏览器打开生成的文件，原始 frame.html 是打包模板。

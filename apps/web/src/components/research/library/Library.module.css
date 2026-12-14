@@ -55,7 +55,7 @@
   justify-content:center;
   align-items:center;
   gap:6px;
-  color: var(--bg-app);
+  color: var(--control-ink);
   background:var(--optic);
   padding:6px 13px;
   font-weight:600;

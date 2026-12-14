@@ -1,10 +1,21 @@
 import { cnSession } from "./domesticSession";
-import type { KlineAdjustMode,KlineRange,UniversalKlineBar, UniversalKlineResponse } from "@/types/terminal";
+import type {
+  KlineAdjustMode,
+  KlineRange,
+  UniversalKlineBar,
+  UniversalKlineResponse,
+} from "@/types/terminal";
 
 type Period = UniversalKlineResponse["period"];
 
-export function chartQuoteKey(owner:string|null,symbol:string,period:Period,range:KlineRange,adjust:KlineAdjustMode) {
-  return ["chart-quote",owner,symbol,period,range,period==="intraday"?"none":adjust] as const;
+export function chartQuoteKey(
+  owner: string | null,
+  symbol: string,
+  period: Period,
+  range: KlineRange,
+  adjust: KlineAdjustMode
+) {
+  return ["chart-quote", owner, symbol, period, range, period === "intraday" ? "none" : adjust] as const;
 }
 
 export function periodWords(period?: Period) {
@@ -24,8 +35,9 @@ export function quoteChange(quote?: UniversalKlineResponse["quote"] | null) {
   return quote.pctChg;
 }
 
-export function observedAmount(point?: {turnoverKnown?: boolean; turnoverYi: number} | null) {
-  if (!point || point.turnoverKnown === false || !Number.isFinite(point.turnoverYi) || point.turnoverYi < 0) return undefined;
+export function observedAmount(point?: { turnoverKnown?: boolean; turnoverYi: number } | null) {
+  if (!point || point.turnoverKnown === false || !Number.isFinite(point.turnoverYi) || point.turnoverYi < 0)
+    return undefined;
   return point.turnoverYi;
 }
 
@@ -56,8 +68,8 @@ export function sanitizeAshareBars(bars: UniversalKlineBar[]): UniversalKlineBar
 
 /** Poll active sessions and allow five minutes for the final snapshot at each close. */
 export function isAshareIntradayWindow(now: Date = new Date()): boolean {
-  const {state,minute}=cnSession(now);
-  return state==="trading" && ((minute>=555 && minute<=695)||(minute>=780 && minute<=905));
+  const { state, minute } = cnSession(now);
+  return state === "trading" && ((minute >= 555 && minute <= 695) || (minute >= 780 && minute <= 905));
 }
 
 /** Extract HH:MM from an Eastern Time timestamp string such as "2026-12-07 09:35:00". */

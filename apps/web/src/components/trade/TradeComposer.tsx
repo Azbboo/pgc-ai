@@ -36,8 +36,8 @@ export function TradeComposer({
   onDone,
 }: {
   account: Account;
-  book?:string;
-  reviewDay?:string;
+  book?: string;
+  reviewDay?: string;
   side: Direction;
   setSide: (next: Direction) => void;
   seed?: Stock;
@@ -50,15 +50,15 @@ export function TradeComposer({
   hidden: boolean;
   onDone: () => void;
 }) {
-  const draft=["cn-fill",account,book,seed?.symbol??"",initialPlan,side].join("/");
-  const [at, setAt] = useSheetField(draft+"/at","");
-  const [price, setPrice] = useSheetField(draft+"/price","");
-  const [quantity, setQuantity] = useSheetField(draft+"/quantity","");
-  const [fee, setFee] = useSheetField(draft+"/fee","");
-  const [reason, setReason] = useSheetField(draft+"/reason","");
+  const draft = ["cn-fill", account, book, seed?.symbol ?? "", initialPlan, side].join("/");
+  const [at, setAt] = useSheetField(draft + "/at", "");
+  const [price, setPrice] = useSheetField(draft + "/price", "");
+  const [quantity, setQuantity] = useSheetField(draft + "/quantity", "");
+  const [fee, setFee] = useSheetField(draft + "/fee", "");
+  const [reason, setReason] = useSheetField(draft + "/reason", "");
   const [search, setSearch] = useState("");
   const checkTitle = useRef<HTMLHeadingElement>(null);
-  const [plan, setPlan] = useSheetField(draft+"/plan", initialPlan);
+  const [plan, setPlan] = useSheetField(draft + "/plan", initialPlan);
   const [confirming, setConfirming] = useState(false);
   const [confirmedVersion, setConfirmedVersion] = useState("");
   const [error, setError] = useState("");
@@ -79,7 +79,7 @@ export function TradeComposer({
     if (pending || hidden) return;
     if (!seed || !readyForDetails) return setError("请从搜索结果选择一只股票");
     if (!(value > 0) || !Number.isFinite(value)) return setError("请核对成交价格");
-    if (fee.trim() && (!Number.isFinite(Number(fee)) || Number(fee)<0)) return setError("请核对成交费用");
+    if (fee.trim() && (!Number.isFinite(Number(fee)) || Number(fee) < 0)) return setError("请核对成交费用");
     if (!Number.isSafeInteger(qty) || qty < 1) return setError("成交数量应为正整数");
     if (!isBuy && qty > maximum) return setError("卖出数量超过该账户的在持数量");
     if (!at || at > tradeTime()) return setError("请选择已发生的成交时间");
@@ -132,7 +132,11 @@ export function TradeComposer({
       }}
     >
       <div className="flex items-center justify-between">
-        <h2 ref={checkTitle} tabIndex={-1} className="flex items-center gap-2 text-sm font-semibold outline-none">
+        <h2
+          ref={checkTitle}
+          tabIndex={-1}
+          className="flex items-center gap-2 text-sm font-semibold outline-none"
+        >
           <ReceiptText className="text-optic" size={16} />
           {confirming ? "核对成交" : "记一笔"}
         </h2>
@@ -147,7 +151,7 @@ export function TradeComposer({
               <b className="text-sm">
                 {seed.name} · {isBuy ? "买入" : "卖出"}
               </b>
-              {account==="actual" && <BookCaption market="CN_A" id={book}/>}
+              {account === "actual" && <BookCaption market="CN_A" id={book} />}
               <div className="font-mono-num text-ink2">
                 {seed.symbol} · {at.replace("T", " ")}
               </div>
@@ -159,12 +163,19 @@ export function TradeComposer({
                 {fee ? " 元" : ""}
               </p>
               <p>关联计划　{selected?.source ?? (plan ? "原计划已失效" : "未关联")}</p>
-              {selected && <div className="rounded-md bg-subtle p-2 text-[11px] leading-5 text-ink2">
-                <p className="break-words">{selected.goal}</p>
-                <p className="font-mono-num">观察 {amount(selected.low)}{selected.low !== selected.high && " – " + amount(selected.high)}</p>
-                <p className="font-mono-num">防守 {amount(selected.stop)}　目标 {amount(selected.target)}</p>
-                <p>保留记账时的计划。补录历史成交时请核对版本。</p>
-              </div>}
+              {selected && (
+                <div className="rounded-md bg-subtle p-2 text-[11px] leading-5 text-ink2">
+                  <p className="break-words">{selected.goal}</p>
+                  <p className="font-mono-num">
+                    观察 {amount(selected.low)}
+                    {selected.low !== selected.high && " – " + amount(selected.high)}
+                  </p>
+                  <p className="font-mono-num">
+                    防守 {amount(selected.stop)}　目标 {amount(selected.target)}
+                  </p>
+                  <p>保留记账时的计划。补录历史成交时请核对版本。</p>
+                </div>
+              )}
               {reason && <p className="break-words text-ink2">{reason}</p>}
             </div>
           ) : (
@@ -185,9 +196,20 @@ export function TradeComposer({
                   </button>
                 ))}
               </div>
-              {reviewDay&&<p className="text-xs leading-5 text-ink2">复盘日期 <time className="font-mono-num">{reviewDay}</time>，请填写实际成交时间。</p>}
-              <TradeStockField seed={seed} value={search} change={setSearch}
-                pick={row => { setError(""); pick(row); }}/>
+              {reviewDay && (
+                <p className="text-xs leading-5 text-ink2">
+                  复盘日期 <time className="font-mono-num">{reviewDay}</time>，请填写实际成交时间。
+                </p>
+              )}
+              <TradeStockField
+                seed={seed}
+                value={search}
+                change={setSearch}
+                pick={(row) => {
+                  setError("");
+                  pick(row);
+                }}
+              />
               <fieldset className={css.fillDetails} aria-label="成交资料" disabled={!readyForDetails}>
                 <label className={css.field}>
                   成交时间（北京时间）
@@ -199,7 +221,11 @@ export function TradeComposer({
                     onChange={(e) => setAt(e.target.value)}
                   />
                 </label>
-                {reviewDay&&at&&at.slice(0,10)!==reviewDay&&<p className="text-xs text-gold">成交日期与复盘日期不同，将计入 <time>{at.slice(0,10)}</time>。</p>}
+                {reviewDay && at && at.slice(0, 10) !== reviewDay && (
+                  <p className="text-xs text-gold">
+                    成交日期与复盘日期不同，将计入 <time>{at.slice(0, 10)}</time>。
+                  </p>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   <label className={css.field}>
                     成交价（元）
@@ -256,7 +282,11 @@ export function TradeComposer({
                     关联研究计划
                     <select value={plan} onChange={(e) => setPlan(e.target.value)}>
                       <option value="">不关联</option>
-                      {plan && !selected && <option disabled value={plan}>原计划已失效</option>}
+                      {plan && !selected && (
+                        <option disabled value={plan}>
+                          原计划已失效
+                        </option>
+                      )}
                       {linked.map((x) => (
                         <option key={x.id} value={x.id}>
                           {x.source} · {x.status}
@@ -280,7 +310,9 @@ export function TradeComposer({
           )}
           <div className={css.estimate}>
             <span>{isBuy ? "预计支出" : "预计收回"}</span>
-            <b className="font-mono-num text-sm text-ink1">{readyForDetails && price && quantity && Number.isFinite(total) ? amount(total) + " 元" : "—"}</b>
+            <b className="font-mono-num text-sm text-ink1">
+              {readyForDetails && price && quantity && Number.isFinite(total) ? amount(total) + " 元" : "—"}
+            </b>
           </div>
           {error && (
             <p role="alert" className="flex items-center gap-2 text-gold">
@@ -290,7 +322,12 @@ export function TradeComposer({
           )}
           <div className="flex gap-2">
             {confirming && (
-              <button type="button" className={css.secondary} disabled={pending} onClick={() => setConfirming(false)}>
+              <button
+                type="button"
+                className={css.secondary}
+                disabled={pending}
+                onClick={() => setConfirming(false)}
+              >
                 返回修改
               </button>
             )}
@@ -302,11 +339,15 @@ export function TradeComposer({
                   ? account === "actual"
                     ? "确认真实成交"
                     : "确认模拟记录"
-                  : readyForDetails ? "核对并记账" : "请先选择股票"}
+                  : readyForDetails
+                    ? "核对并记账"
+                    : "请先选择股票"}
             </button>
           </div>
           <p className="text-[11px] leading-5 text-ink2">
-            {account === "actual" ? "仅保存已发生的成交，不会提交交易委托。" : "模拟记录单独统计，不影响真实账户。"}
+            {account === "actual"
+              ? "仅保存已发生的成交，不会提交交易委托。"
+              : "模拟记录单独统计，不影响真实账户。"}
           </p>
         </>
       )}

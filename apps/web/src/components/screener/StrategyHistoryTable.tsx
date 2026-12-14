@@ -56,9 +56,9 @@ export function StrategyHistoryTable({
   const focusedMeta = useMemo(
     () =>
       focusedStrategy !== "ALL"
-        ? perf?.leaderboard.find((x) => x.strategy_id === focusedStrategy && x.status === "ACTIVE") ??
+        ? (perf?.leaderboard.find((x) => x.strategy_id === focusedStrategy && x.status === "ACTIVE") ??
           perf?.leaderboard.find((x) => x.strategy_id === focusedStrategy) ??
-          null
+          null)
         : null,
     [focusedStrategy, perf?.leaderboard]
   );
@@ -113,13 +113,17 @@ export function StrategyHistoryTable({
       ? perf?.emotion_stages.find((s) => s.key === stageFilter)?.label || stageFilter
       : null;
 
-  function histQueue(day:string):QuickViewQueueContext {
+  function histQueue(day: string): QuickViewQueueContext {
     return {
       title: "策略回看 · " + day,
       day,
-      items: history.filter(x => x.trade_date === day).map(x => ({
-        symbol:x.symbol, name:x.name, tag:x.strategy_name,
-      })),
+      items: history
+        .filter((x) => x.trade_date === day)
+        .map((x) => ({
+          symbol: x.symbol,
+          name: x.name,
+          tag: x.strategy_name,
+        })),
     };
   }
 
@@ -220,7 +224,12 @@ export function StrategyHistoryTable({
             {history.length === 0 ? (
               <tr>
                 <td
-                  colSpan={8 + (focusedStrategy === "ALL" ? 1 : 0) + (showAuctionCols ? 1 : 0) + (showSplitCol ? 1 : 0)}
+                  colSpan={
+                    8 +
+                    (focusedStrategy === "ALL" ? 1 : 0) +
+                    (showAuctionCols ? 1 : 0) +
+                    (showSplitCol ? 1 : 0)
+                  }
                   className="py-10 text-center text-ink2"
                 >
                   当前筛选条件下暂无选股历史记录。
@@ -229,7 +238,9 @@ export function StrategyHistoryTable({
             ) : (
               history.map((it) => (
                 <tr
-                  data-preview-symbol={it.symbol} data-stock-name={it.name} data-preview-day={it.trade_date}
+                  data-preview-symbol={it.symbol}
+                  data-stock-name={it.name}
+                  data-preview-day={it.trade_date}
                   key={`${it.trade_date}-${it.strategy_id}-${it.symbol}`}
                   onContextMenu={(e) => {
                     e.preventDefault();
@@ -254,7 +265,8 @@ export function StrategyHistoryTable({
                   <td className="whitespace-nowrap px-2.5 py-1.5">
                     <button
                       type="button"
-                      data-preview-target onClick={() => onSelectStock(it.symbol, true, histQueue(it.trade_date))}
+                      data-preview-target
+                      onClick={() => onSelectStock(it.symbol, true, histQueue(it.trade_date))}
                       className="font-bold text-ink1 hover:text-optic"
                     >
                       {it.name}
@@ -317,7 +329,10 @@ export function StrategyHistoryTable({
                   <td className={`font-mono-num px-2.5 py-1.5 text-right ${pctTone(it.t5_close_pct)}`}>
                     {fmtOptPct(it.t5_close_pct)}
                   </td>
-                  <td className="max-w-[240px] truncate px-2.5 py-1.5 text-[10.5px] text-ink2" title={it.reason_brief}>
+                  <td
+                    className="max-w-[240px] truncate px-2.5 py-1.5 text-[10.5px] text-ink2"
+                    title={it.reason_brief}
+                  >
                     {it.reason_brief}
                   </td>
                 </tr>

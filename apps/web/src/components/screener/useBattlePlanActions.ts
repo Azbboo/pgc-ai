@@ -14,7 +14,7 @@ import type { ResearchPoolItem, StrategyArenaPayload, StrategyArenaSelectionId }
 export function useBattlePlanActions(
   arena: StrategyArenaPayload | null,
   selectionId: StrategyArenaSelectionId,
-  setSelectedSyms: (symbols: string[]) => void,
+  setSelectedSyms: (symbols: string[]) => void
 ) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const replacePool = useTerminalStore((s) => s.setResearchPool);
@@ -28,18 +28,21 @@ export function useBattlePlanActions(
   const [auditingPool, setAuditingPool] = useState(false);
 
   const current = () => accessToken && useAuthStore.getState().accessToken === accessToken;
-  const setResearchPool = (rows:ResearchPoolItem[]) => {
+  const setResearchPool = (rows: ResearchPoolItem[]) => {
     const owner = useAuthStore.getState().authUser?.user_id;
     if (!owner || !current()) return;
     replacePool(rows);
   };
-  const failed = (err:unknown,title:string) => {
+  const failed = (err: unknown, title: string) => {
     if (!current()) return false;
-    pushToast({title,description:fail(err),tone:"danger"});
-    if(err instanceof ApiError && [404,409].includes(err.status)) {
-      void api.getResearchPool(accessToken).then(rows=>{
-        if(current())replacePool(rows);
-      }).catch(()=>undefined);
+    pushToast({ title, description: fail(err), tone: "danger" });
+    if (err instanceof ApiError && [404, 409].includes(err.status)) {
+      void api
+        .getResearchPool(accessToken)
+        .then((rows) => {
+          if (current()) replacePool(rows);
+        })
+        .catch(() => undefined);
     }
     return false;
   };
@@ -62,9 +65,9 @@ export function useBattlePlanActions(
       });
       if (useAuthStore.getState().accessToken !== accessToken) return;
       setResearchPool(updated);
-      const selected = symbols.map(s=>s.toUpperCase()).filter(s => updated.some(r => r.symbol === s));
+      const selected = symbols.map((s) => s.toUpperCase()).filter((s) => updated.some((r) => r.symbol === s));
       if (!selected.length || !(await persistSopPicks(accessToken, selected))) {
-        pushToast({title:"观察池已更新，明日观察未能保存，请重试",tone:"warn"});
+        pushToast({ title: "观察池已更新，明日观察未能保存，请重试", tone: "warn" });
         return;
       }
       setSelectedSyms([]);
@@ -135,11 +138,11 @@ export function useBattlePlanActions(
       if (useAuthStore.getState().accessToken !== accessToken) return;
       setResearchPool(updated);
     } catch (err) {
-      failed(err,"仓位调整未保存");
+      failed(err, "仓位调整未保存");
     }
   };
 
-  const handleDeletePool = async (item:ResearchPoolItem) => {
+  const handleDeletePool = async (item: ResearchPoolItem) => {
     if (!accessToken) {
       openGuestAuthGate("登录后可管理研选作战池标的");
       return false;
@@ -148,17 +151,17 @@ export function useBattlePlanActions(
       const updated = await api.deleteResearchPool(accessToken, item.pool_id, item.version);
       if (!current()) return false;
       setResearchPool(updated);
-      pushToast({ title: item.name+" 已移出作战池", tone: "info" });
+      pushToast({ title: item.name + " 已移出作战池", tone: "info" });
       return true;
-    } catch(err) {
-      return failed(err,"未能移出作战池");
+    } catch (err) {
+      return failed(err, "未能移出作战池");
     }
   };
 
   const handleTransitionPool = async (
     item: ResearchPoolItem,
     action: "CONFIRM_ENTRY" | "MARK_EXITED" | "ELIMINATE" | "RESET_WATCH",
-    entry?: { price: number; alert: boolean },
+    entry?: { price: number; alert: boolean }
   ) => {
     if (!accessToken) {
       openGuestAuthGate("登录后可记录研选池入场、持仓防守与淘汰状态");
@@ -166,21 +169,26 @@ export function useBattlePlanActions(
     }
     try {
       const updated = await api.transitionResearchPool(accessToken, item.pool_id, {
-        action,version:item.version,
+        action,
+        version: item.version,
         entry_price: entry?.price,
         mount_defense_alert: entry?.alert ?? false,
       });
       if (useAuthStore.getState().accessToken !== accessToken) return false;
       setResearchPool(updated);
-      if(entry?.alert){
-        void api.getMonitorRules(accessToken).then(rows=>{
-          if(current())setMonitorRules(rows);
-        }).catch(()=>{
-          if(current())pushToast({title:"防守提醒已保存，提醒列表稍后刷新",tone:"warn"});
-        });
+      if (entry?.alert) {
+        void api
+          .getMonitorRules(accessToken)
+          .then((rows) => {
+            if (current()) setMonitorRules(rows);
+          })
+          .catch(() => {
+            if (current()) pushToast({ title: "防守提醒已保存，提醒列表稍后刷新", tone: "warn" });
+          });
       }
       const actionMsg: Record<typeof action, string> = {
-        CONFIRM_ENTRY: item.name+(entry?.alert?" 防守和提醒已保存，成交请单独记账":" 防守已更新，成交请单独记账"),
+        CONFIRM_ENTRY:
+          item.name + (entry?.alert ? " 防守和提醒已保存，成交请单独记账" : " 防守已更新，成交请单独记账"),
         MARK_EXITED: `${item.name} 已标记止盈/止损了结`,
         ELIMINATE: `${item.name} 已转入观察淘汰`,
         RESET_WATCH: `${item.name} 已恢复观察等待买点`,
@@ -188,7 +196,7 @@ export function useBattlePlanActions(
       pushToast({ title: actionMsg[action], tone: action === "CONFIRM_ENTRY" ? "success" : "info" });
       return true;
     } catch (err) {
-      return failed(err,entry?.alert ? "防守与提醒均未保存" : "观察状态未更新");
+      return failed(err, entry?.alert ? "防守与提醒均未保存" : "观察状态未更新");
     }
   };
 
@@ -197,27 +205,32 @@ export function useBattlePlanActions(
       openGuestAuthGate("登录后可一键推入看盘「今日作战」分组并挂载低吸+止损提醒");
       return;
     }
-    const levels=poolLevels(item);
+    const levels = poolLevels(item);
     if (!levels?.canTrack) {
-      pushToast({title:"参考价位待补齐",description:"请先更新研选池行情再设提醒。",tone:"danger"});
+      pushToast({ title: "参考价位待补齐", description: "请先更新研选池行情再设提醒。", tone: "danger" });
       return;
     }
     try {
-      const {watchlist, rules, created} = await api.savePricePair(accessToken, {
-        symbol: item.symbol, name: item.name, source:"pool",pool_id:item.pool_id,version:item.version,
-        entry: Number(levels.trig.toFixed(2)), stop:Number(levels.stop.toFixed(2)),
+      const { watchlist, rules, created } = await api.savePricePair(accessToken, {
+        symbol: item.symbol,
+        name: item.name,
+        source: "pool",
+        pool_id: item.pool_id,
+        version: item.version,
+        entry: Number(levels.trig.toFixed(2)),
+        stop: Number(levels.stop.toFixed(2)),
       });
       if (useAuthStore.getState().accessToken !== accessToken) return;
-      const group=watchlist?.items.find(row=>row.symbol===item.symbol)?.group_name;
+      const group = watchlist?.items.find((row) => row.symbol === item.symbol)?.group_name;
       if (watchlist) setWatchlist(watchlist.groups, watchlist.items);
       setMonitorRules(rules);
       pushToast({
         title: `${created ? "已同步看盘与提醒" : "已在盯盘中"} · ${item.name}`,
-        description: `${group?"自选「"+group+"」":"自选已同步"} · 观察 ≤ ${fmtPrice(levels.trig)} · 止损 ≤ ${fmtPrice(levels.stop)}`,
+        description: `${group ? "自选「" + group + "」" : "自选已同步"} · 观察 ≤ ${fmtPrice(levels.trig)} · 止损 ≤ ${fmtPrice(levels.stop)}`,
         tone: "success",
       });
     } catch (err) {
-      failed(err,"同步盯盘失败");
+      failed(err, "同步盯盘失败");
     }
   };
 
@@ -226,8 +239,16 @@ export function useBattlePlanActions(
   };
 
   return {
-    analyzing, reanalyzing, auditingPool,
-    handleAddToBattlePlan, handleAuditPool, handleReanalyze, handleInspectBattleStock,
-    handleUpdatePlannedPct, handleSyncWatchAndAlerts, handleTransitionPool, handleDeletePool,
+    analyzing,
+    reanalyzing,
+    auditingPool,
+    handleAddToBattlePlan,
+    handleAuditPool,
+    handleReanalyze,
+    handleInspectBattleStock,
+    handleUpdatePlannedPct,
+    handleSyncWatchAndAlerts,
+    handleTransitionPool,
+    handleDeletePool,
   };
 }

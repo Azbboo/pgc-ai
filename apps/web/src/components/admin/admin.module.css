@@ -73,11 +73,10 @@
   padding:16px 20px 24px;
   scrollbar-width:thin;
   scrollbar-color:var(--line-strong) transparent;
+  --card-radius: 17px;
+  --subtle-radius: 10px;
 }
-.content :global(.panel-card) { border:none; border-radius:17px; min-width:0 }
-.content :global(.subtle-card) { border:none; border-radius:10px }
-.content :is(:global(.border-b),:global(.border-t)) { border-color:transparent }
-.content tbody tr { border-color:transparent }
+.content > :where(section, article) { min-width: 0 }
 .content tbody tr:nth-child(even) { background:rgb(var(--ink-2-rgb)/.038) }
 .content tbody tr:hover { background:rgb(var(--optic-rgb)/.045) }
 .content :is(button,a):focus-visible,.rail :is(button,a):focus-visible,.bar :is(button,a):focus-visible {

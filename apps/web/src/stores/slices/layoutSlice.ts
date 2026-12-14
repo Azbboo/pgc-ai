@@ -74,7 +74,7 @@ export interface LayoutSlice {
   notificationDrawerTab: NotificationDrawerTab;
   onboardingDismissed: boolean;
   stockContextMenu: StockContextMenuState | null;
-  planDraft: {symbol:string;owner:string} | null;
+  planDraft: { symbol: string; owner: string } | null;
   showKlineMarkers: boolean;
   showRiskSandbox: boolean;
   sandboxCapitalWan: number;
@@ -152,7 +152,7 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   professional: false,
   windowGroup: "off",
   waitingSymbol: null,
-  togglePrivacyMode: () => set(s => ({ privacyMode: !s.privacyMode })),
+  togglePrivacyMode: () => set((s) => ({ privacyMode: !s.privacyMode })),
   density: "standard",
   fontLevel: "normal",
   mobileWatchPane: "chart",
@@ -197,9 +197,17 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   miniDockOverride: "auto",
   toasts: [],
 
-  setMarketMode: (mode) => set(s => mode===s.marketMode ? s : {
-    marketMode:mode, ...closedPreview, stockContextMenu:null,waitingSymbol:null,
-  }),
+  setMarketMode: (mode) =>
+    set((s) =>
+      mode === s.marketMode
+        ? s
+        : {
+            marketMode: mode,
+            ...closedPreview,
+            stockContextMenu: null,
+            waitingSymbol: null,
+          }
+    ),
 
   setColorScheme: (scheme) => {
     if (typeof document !== "undefined") {
@@ -278,19 +286,39 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
     set({ dayIdx: clamped, marketMoodStage: mood });
   },
 
-  setChartLayoutMode: mode => set(st => changeScene(st, mode)),
-  setQuadSymbols: symbols => set(st => {
-    const quadSymbols = distinctQuad(symbols,st.quadSymbols);
-    const active = st.chartLayoutMode === "quad" && !quadSymbols.includes(st.activeSymbol);
-    return {quadSymbols, ...(active ? {activeSymbol:quadSymbols[0],chartPlan:null, chartAlertVersion:null,mainline:null,pickMode:null} : {})};
-  }),
+  setChartLayoutMode: (mode) => set((st) => changeScene(st, mode)),
+  setQuadSymbols: (symbols) =>
+    set((st) => {
+      const quadSymbols = distinctQuad(symbols, st.quadSymbols);
+      const active = st.chartLayoutMode === "quad" && !quadSymbols.includes(st.activeSymbol);
+      return {
+        quadSymbols,
+        ...(active
+          ? {
+              activeSymbol: quadSymbols[0],
+              chartPlan: null,
+              chartAlertVersion: null,
+              mainline: null,
+              pickMode: null,
+            }
+          : {}),
+      };
+    }),
   setQuadSlot: (slotIdx, symbol) => {
     const clean = symbol.trim().toUpperCase();
     if (!clean || !Number.isInteger(slotIdx) || slotIdx < 0 || slotIdx > 3) return;
-    set(st => {
-      const quadSymbols = replaceCell(st.quadSymbols,slotIdx,clean);
-      const active = st.chartLayoutMode === "quad" && st.quadSymbols[slotIdx] === st.activeSymbol && clean !== st.activeSymbol;
-      return {quadSymbols, ...(active ? {activeSymbol:clean,chartPlan:null, chartAlertVersion:null,mainline:null,pickMode:null} : {})};
+    set((st) => {
+      const quadSymbols = replaceCell(st.quadSymbols, slotIdx, clean);
+      const active =
+        st.chartLayoutMode === "quad" &&
+        st.quadSymbols[slotIdx] === st.activeSymbol &&
+        clean !== st.activeSymbol;
+      return {
+        quadSymbols,
+        ...(active
+          ? { activeSymbol: clean, chartPlan: null, chartAlertVersion: null, mainline: null, pickMode: null }
+          : {}),
+      };
     });
   },
   setCompareSymbol: (symbol) => {
@@ -301,15 +329,12 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
     else set({ compareSymbol: clean });
   },
 
-  toggleLeftPane: () =>
-    set((st) => ({ leftPaneCollapsed: !st.leftPaneCollapsed, focusMode: false })),
-  toggleRightPane: () =>
-    set((st) => ({ rightPaneCollapsed: !st.rightPaneCollapsed, focusMode: false })),
+  toggleLeftPane: () => set((st) => ({ leftPaneCollapsed: !st.leftPaneCollapsed, focusMode: false })),
+  toggleRightPane: () => set((st) => ({ rightPaneCollapsed: !st.rightPaneCollapsed, focusMode: false })),
   toggleReviewRight: () => set((st) => ({ reviewRightCollapsed: !st.reviewRightCollapsed })),
   setLeftPaneWidth: (w) => set({ leftPaneWidth: Math.round(Math.max(220, Math.min(390, w))) }),
   setRightPaneWidth: (w) => set({ rightPaneWidth: Math.round(Math.max(296, Math.min(490, w))) }),
-  setReviewRightWidth: (w) =>
-    set({ reviewRightWidth: Math.round(Math.max(360, Math.min(640, w))) }),
+  setReviewRightWidth: (w) => set({ reviewRightWidth: Math.round(Math.max(360, Math.min(640, w))) }),
   resetPaneWidths: (target = "all") =>
     set((st) => ({
       leftPaneWidth: target === "all" || target === "left" ? 300 : st.leftPaneWidth,
@@ -404,7 +429,7 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
       if (st.hideSymbols || st.hideResearch) return st;
       // Keep one lightweight acknowledgement. A save never evicts an unresolved risk warning.
       const compact = toast.tone === "success" && !toast.description;
-      const list = st.toasts.filter(t => t.tone !== "success" || t.description);
+      const list = st.toasts.filter((t) => t.tone !== "success" || t.description);
       return { toasts: [...list.slice(compact ? -4 : -3), { ...toast, id }] };
     });
   },

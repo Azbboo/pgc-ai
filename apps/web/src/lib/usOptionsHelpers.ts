@@ -26,11 +26,7 @@ export function isValidCalendarDate(year: number, month: number, day: number): b
   }
   if (month < 1 || month > 12 || day < 1 || day > 31) return false;
   const dt = new Date(Date.UTC(year, month - 1, day));
-  return (
-    dt.getUTCFullYear() === year &&
-    dt.getUTCMonth() === month - 1 &&
-    dt.getUTCDate() === day
-  );
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
 }
 
 export function normalizeOccUnderlying(underlying: string): string {
@@ -71,9 +67,15 @@ export function formatOccSymbol(
   if (!isValidCalendarDate(year, month, day)) return "";
   const yymmdd = `${expMatch[1].slice(2)}${expMatch[2]}${expMatch[3]}`;
   const cp = String(optionType).trim().toLowerCase().startsWith("p") ? "P" : "C";
-  if(!["call","put","c","p"].includes(String(optionType).trim().toLowerCase())) return "";
+  if (!["call", "put", "c", "p"].includes(String(optionType).trim().toLowerCase())) return "";
   const strikeInt = Math.round(strike * 1000);
-  if(!Number.isFinite(strike) || strikeInt<1 || strikeInt>99999999 || Math.abs(strikeInt/1000-strike)>1e-9) return "";
+  if (
+    !Number.isFinite(strike) ||
+    strikeInt < 1 ||
+    strikeInt > 99999999 ||
+    Math.abs(strikeInt / 1000 - strike) > 1e-9
+  )
+    return "";
   const strikePad = String(strikeInt).padStart(8, "0");
   return `O:${ul}${yymmdd}${cp}${strikePad}`;
 }
@@ -132,11 +134,7 @@ export function fmtGex(val: unknown): string {
   return n.toFixed(0);
 }
 
-export function classifyMoneyness(
-  strike: number,
-  spot: number,
-  optionType: "call" | "put"
-): MoneynessKind {
+export function classifyMoneyness(strike: number, spot: number, optionType: "call" | "put"): MoneynessKind {
   const k = safeNum(strike, 0);
   const s = safeNum(spot, 0);
   if (k <= 0 || s <= 0) return "OTM";
@@ -164,13 +162,13 @@ export function pairChainRows(
   >();
 
   for (const c of calls) {
-    if (!Number.isFinite(c.strike) || c.strike<=0) continue;
+    if (!Number.isFinite(c.strike) || c.strike <= 0) continue;
     const prev = strikeMap.get(c.strike) ?? { call: null, put: null };
     prev.call = c;
     strikeMap.set(c.strike, prev);
   }
   for (const p of puts) {
-    if (!Number.isFinite(p.strike) || p.strike<=0) continue;
+    if (!Number.isFinite(p.strike) || p.strike <= 0) continue;
     const prev = strikeMap.get(p.strike) ?? { call: null, put: null };
     prev.put = p;
     strikeMap.set(p.strike, prev);
@@ -198,7 +196,7 @@ export function pairChainRows(
       strike,
       call: pair.call,
       put: pair.put,
-      isAtm: spot>0 && strike === atmStrike,
+      isAtm: spot > 0 && strike === atmStrike,
     };
   });
 }
@@ -288,7 +286,9 @@ export function normalizeUsBarsForChart(
       open <= 0 ||
       high <= 0 ||
       low <= 0 ||
-      close <= 0 || low > Math.min(open,close) || high < Math.max(open,close)
+      close <= 0 ||
+      low > Math.min(open, close) ||
+      high < Math.max(open, close)
     ) {
       continue;
     }
@@ -300,9 +300,7 @@ export function normalizeUsBarsForChart(
     if (!Number.isFinite(ms)) continue;
 
     if (period !== "intraday") {
-      const dayStr = /^\d{4}-\d{2}-\d{2}$/.test(rawTs)
-        ? rawTs
-        : new Date(ms).toISOString().slice(0, 10);
+      const dayStr = /^\d{4}-\d{2}-\d{2}$/.test(rawTs) ? rawTs : new Date(ms).toISOString().slice(0, 10);
       const dayMs = Date.parse(`${dayStr}T00:00:00Z`);
       if (!Number.isFinite(dayMs)) continue;
       dedup.set(dayStr, {

@@ -1,14 +1,14 @@
 "use client";
 
 import { composing } from "@/lib/composition";
-import {useRouter} from "next/navigation";
-import {useDirectory} from "@/components/us/research/useDirectory";
-import {accessLabel,stocks} from "@/components/us/research/links";
-import {marketStatus,latestQuote} from "@/components/us/usMarketState";
-import {useQuoteClock} from "@/components/us/useQuoteClock";
+import { useRouter } from "next/navigation";
+import { useDirectory } from "@/components/us/research/useDirectory";
+import { accessLabel, stocks } from "@/components/us/research/links";
+import { marketStatus, latestQuote } from "@/components/us/usMarketState";
+import { useQuoteClock } from "@/components/us/useQuoteClock";
 import { useEffect, useMemo, useState } from "react";
 import { Activity, BarChart3, Flame, Layers, Moon, Radar, ShieldAlert, Sun } from "lucide-react";
-import type { ApiIssuer,ApiUsUniverseSymbolItem } from "@pgc-ai/api-contract";
+import type { ApiIssuer, ApiUsUniverseSymbolItem } from "@pgc-ai/api-contract";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { usApi } from "@/lib/usApi";
 import { useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -24,7 +24,7 @@ interface UsCommand {
 }
 
 type UsFlatRow =
-  | {kind:"issuer";key:string;item:ApiIssuer}
+  | { kind: "issuer"; key: string; item: ApiIssuer }
   | { kind: "symbol"; key: string; item: ApiUsUniverseSymbolItem }
   | { kind: "cmd"; key: string; cmd: UsCommand };
 
@@ -41,9 +41,9 @@ export function CommandPaletteUsView({
   setActiveIdx: React.Dispatch<React.SetStateAction<number>>;
   onClose: () => void;
 }) {
-  const now=useQuoteClock();
-  const router=useRouter();
-  const matches=useDirectory(query,0,12,open&&!!query.trim());
+  const now = useQuoteClock();
+  const router = useRouter();
+  const matches = useDirectory(query, 0, 12, open && !!query.trim());
   const usUniverse = useTerminalStore((s) => s.usUniverse);
   const setUsUniverse = useTerminalStore((s) => s.setUsUniverse);
   const setUsSelectedSymbol = useTerminalStore((s) => s.setUsSelectedSymbol);
@@ -77,11 +77,46 @@ export function CommandPaletteUsView({
 
   const commands = useMemo<UsCommand[]>(
     () => [
-      {id:"us-stock",title:"美股核心正股",subtitle:"查看分时与日周走势",keywords:"zhenggu 主图 stocks",icon:"options",run:()=>router.push(stocks("chart"))},
-      {id:"us-directory",title:"证券目录",subtitle:"检索公司、申报人和可查范围",keywords:"mulu directory 公司",icon:"options",run:()=>router.push(stocks("directory"))},
-      {id:"us-financials",title:"财报研究",subtitle:"原文、定价与前后收盘",keywords:"caibao financials earnings",icon:"flow",run:()=>router.push(stocks("financials"))},
-      {id:"us-world",title:"全球观察",subtitle:"跨市场产业关联与隔夜反应",keywords:"quanqiu world 隔夜 映射",icon:"flow",run:()=>router.push(stocks("world"))},
-      {id:"us-studies",title:"计划核验",subtitle:"记录跨市场判断或核对结果",keywords:"jihua studies 计划",icon:"rules",run:()=>router.push(stocks("studies"))},
+      {
+        id: "us-stock",
+        title: "美股核心正股",
+        subtitle: "查看分时与日周走势",
+        keywords: "zhenggu 主图 stocks",
+        icon: "options",
+        run: () => router.push(stocks("chart")),
+      },
+      {
+        id: "us-directory",
+        title: "证券目录",
+        subtitle: "检索公司、申报人和可查范围",
+        keywords: "mulu directory 公司",
+        icon: "options",
+        run: () => router.push(stocks("directory")),
+      },
+      {
+        id: "us-financials",
+        title: "财报研究",
+        subtitle: "原文、定价与前后收盘",
+        keywords: "caibao financials earnings",
+        icon: "flow",
+        run: () => router.push(stocks("financials")),
+      },
+      {
+        id: "us-world",
+        title: "全球观察",
+        subtitle: "跨市场产业关联与隔夜反应",
+        keywords: "quanqiu world 隔夜 映射",
+        icon: "flow",
+        run: () => router.push(stocks("world")),
+      },
+      {
+        id: "us-studies",
+        title: "计划核验",
+        subtitle: "记录跨市场判断或核对结果",
+        keywords: "jihua studies 计划",
+        icon: "rules",
+        run: () => router.push(stocks("studies")),
+      },
       {
         id: "us-options",
         title: "美股期权综合看盘",
@@ -148,7 +183,7 @@ export function CommandPaletteUsView({
         run: () => toggleVisualStyle(),
       },
     ],
-    [router,opticTheme, setActiveView, setMarketMode, setUsRightTab, toggleOpticTheme, toggleVisualStyle]
+    [router, opticTheme, setActiveView, setMarketMode, setUsRightTab, toggleOpticTheme, toggleVisualStyle]
   );
 
   const matchedSymbols = useMemo(() => {
@@ -176,14 +211,17 @@ export function CommandPaletteUsView({
     );
   }, [commands, query]);
 
-  const issuers=useMemo(()=>(matches.data?.rows??[]).filter(i=>!matchedSymbols.some(s=>s.symbol===i.symbol)),[matchedSymbols,matches.data]);
+  const issuers = useMemo(
+    () => (matches.data?.rows ?? []).filter((i) => !matchedSymbols.some((s) => s.symbol === i.symbol)),
+    [matchedSymbols, matches.data]
+  );
   const flatRows = useMemo<UsFlatRow[]>(() => {
     const out: UsFlatRow[] = [];
     for (const item of matchedSymbols) out.push({ kind: "symbol", key: `u-${item.symbol}`, item });
-    for (const item of issuers)out.push({kind:"issuer",key:"i-"+item.symbol,item});
+    for (const item of issuers) out.push({ kind: "issuer", key: "i-" + item.symbol, item });
     for (const cmd of filteredCommands) out.push({ kind: "cmd", key: `c-${cmd.id}`, cmd });
     return out;
-  }, [matchedSymbols, filteredCommands,issuers]);
+  }, [matchedSymbols, filteredCommands, issuers]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -207,8 +245,8 @@ export function CommandPaletteUsView({
         if (row.kind === "symbol") {
           setUsSelectedSymbol(row.item.symbol);
           setActiveView("us_options");
-        } else if(row.kind==="issuer"){
-          router.push(stocks("directory",row.item.symbol));
+        } else if (row.kind === "issuer") {
+          router.push(stocks("directory", row.item.symbol));
         } else {
           row.cmd.run();
         }
@@ -216,7 +254,7 @@ export function CommandPaletteUsView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router,open, flatRows, activeIdx, setActiveIdx, onClose, setUsSelectedSymbol, setActiveView]);
+  }, [router, open, flatRows, activeIdx, setActiveIdx, onClose, setUsSelectedSymbol, setActiveView]);
 
   useEffect(() => {
     document.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
@@ -240,14 +278,23 @@ export function CommandPaletteUsView({
   };
 
   return (
-    <div id="palette-results" role="listbox" aria-label="美股搜索结果" className="desk-scroll min-h-0 flex-1 overflow-y-auto p-2">
+    <div
+      id="palette-results"
+      role="listbox"
+      aria-label="美股搜索结果"
+      className="desk-scroll min-h-0 flex-1 overflow-y-auto p-2"
+    >
       {loading && matchedSymbols.length === 0 && (
         <div className="py-6 text-center text-xs text-ink2">正在加载美股核心精锐池...</div>
       )}
 
       {!loading && flatRows.length === 0 && (
         <div className="py-8 text-center text-xs text-ink2">
-          {matches.waiting?"正在查证券目录…":matches.isError?"目录暂时不可用，可稍后重试。":"没有匹配的标的或指令"}
+          {matches.waiting
+            ? "正在查证券目录…"
+            : matches.isError
+              ? "目录暂时不可用，可稍后重试。"
+              : "没有匹配的标的或指令"}
         </div>
       )}
 
@@ -261,11 +308,13 @@ export function CommandPaletteUsView({
             {matchedSymbols.map((item) => {
               const rowIdx = flatRows.findIndex((r) => r.key === `u-${item.symbol}`);
               const selected = rowIdx === activeIdx;
-              const tick=latestQuote(item.symbol,undefined,usTicks[item.symbol.toUpperCase()],now).price;
+              const tick = latestQuote(item.symbol, undefined, usTicks[item.symbol.toUpperCase()], now).price;
               return (
                 <div
                   key={item.symbol}
-                  role="option" aria-selected={selected} onMouseMove={() => setActiveIdx(rowIdx)}
+                  role="option"
+                  aria-selected={selected}
+                  onMouseMove={() => setActiveIdx(rowIdx)}
                   onClick={() => {
                     onClose();
                     setUsSelectedSymbol(item.symbol);
@@ -286,7 +335,8 @@ export function CommandPaletteUsView({
                   </div>
                   {tick && (
                     <div className="font-mono-num flex items-center gap-1.5 text-[11px]">
-                      <span className="text-ink2">{marketStatus(tick)}</span><span>${fmtPrice(tick.price)}</span>
+                      <span className="text-ink2">{marketStatus(tick)}</span>
+                      <span>${fmtPrice(tick.price)}</span>
                       <span className={(tick.pct_chg ?? 0) >= 0 ? "text-up" : "text-down"}>
                         {fmtPct(tick.pct_chg)}
                       </span>
@@ -299,18 +349,31 @@ export function CommandPaletteUsView({
         </div>
       )}
 
-      {issuers.length>0&&<div className="mb-2">
-        <div className="px-2.5 py-1 text-[11px] text-ink2">证券目录 · 回车查看资料</div>
-        {issuers.map(item=>{
-          const index=flatRows.findIndex(r=>r.key==="i-"+item.symbol);
-          return <button key={item.symbol} role="option" aria-selected={activeIdx===index} onMouseMove={()=>setActiveIdx(index)}
-            className="flex w-full items-center gap-3 rounded-lg p-2 text-left text-xs aria-selected:bg-optic/15"
-            onClick={()=>{onClose();router.push(stocks("directory",item.symbol))}}>
-            <b className="font-mono-num text-optic">{item.symbol}</b><span className="flex-1 truncate">{item.name_cn||item.name}</span>
-            <span className="text-ink2">{accessLabel[item.access]}</span>
-          </button>
-        })}
-      </div>}
+      {issuers.length > 0 && (
+        <div className="mb-2">
+          <div className="px-2.5 py-1 text-[11px] text-ink2">证券目录 · 回车查看资料</div>
+          {issuers.map((item) => {
+            const index = flatRows.findIndex((r) => r.key === "i-" + item.symbol);
+            return (
+              <button
+                key={item.symbol}
+                role="option"
+                aria-selected={activeIdx === index}
+                onMouseMove={() => setActiveIdx(index)}
+                className="flex w-full items-center gap-3 rounded-lg p-2 text-left text-xs aria-selected:bg-optic/15"
+                onClick={() => {
+                  onClose();
+                  router.push(stocks("directory", item.symbol));
+                }}
+              >
+                <b className="font-mono-num text-optic">{item.symbol}</b>
+                <span className="flex-1 truncate">{item.name_cn || item.name}</span>
+                <span className="text-ink2">{accessLabel[item.access]}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {filteredCommands.length > 0 && (
         <div>
           <div className="px-2.5 py-1 text-[10.5px] font-semibold text-ink2">美股快捷指令与视图直达</div>
@@ -321,7 +384,9 @@ export function CommandPaletteUsView({
               return (
                 <div
                   key={cmd.id}
-                  role="option" aria-selected={selected} onMouseMove={() => setActiveIdx(rowIdx)}
+                  role="option"
+                  aria-selected={selected}
+                  onMouseMove={() => setActiveIdx(rowIdx)}
                   onClick={() => {
                     onClose();
                     cmd.run();

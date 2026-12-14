@@ -23,7 +23,7 @@ export interface UsLabDraftState {
 
 import { chainDefaults, chainLayout, type ChainLayout } from "@/lib/usChainLayout";
 export interface UsOptionsSlice extends ChainLayout {
-  setUsChainLayout: (layout:Partial<ChainLayout>)=>void;
+  setUsChainLayout: (layout: Partial<ChainLayout>) => void;
   usSelectedSymbol: string;
   usSelectedExpiration: string | null;
   usKlinePeriod: UsKlinePeriod;
@@ -48,14 +48,14 @@ export interface UsOptionsSlice extends ChainLayout {
   setUsSelectedContract: (contract: ApiUsOptionContractItem | null) => void;
   prefillUsRuleSymbol: (symbol: string) => void;
   clearUsPrefillRuleSymbol: () => void;
-  loadUsLabDraft: (draft: Omit<UsLabDraftState, 'draftId'> & {draftId?: string}) => void;
+  loadUsLabDraft: (draft: Omit<UsLabDraftState, "draftId"> & { draftId?: string }) => void;
   clearUsLabDraft: () => void;
   resetUsUserPortfolio: () => void;
 }
 
 export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptionsSlice> = (set) => ({
   ...chainDefaults,
-  setUsChainLayout:(patch)=>set(st=>chainLayout({...st,...patch})),
+  setUsChainLayout: (patch) => set((st) => chainLayout({ ...st, ...patch })),
   usSelectedSymbol: "NVDA",
   usSelectedExpiration: null,
   usKlinePeriod: "day",
@@ -64,7 +64,8 @@ export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptions
   usShowGexOverlay: true,
   usUniverse: [],
   usRules: [],
-  usSelectedContract: null, usPendingContract:null,
+  usSelectedContract: null,
+  usPendingContract: null,
   usPrefillRuleSymbol: null,
   usLabDraft: null,
 
@@ -77,21 +78,31 @@ export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptions
         : {
             usSelectedSymbol: clean,
             usSelectedExpiration: null,
-            usSelectedContract: null, usPendingContract:null,
-            usLabDraft: null, usPrefillRuleSymbol:null,
+            usSelectedContract: null,
+            usPendingContract: null,
+            usLabDraft: null,
+            usPrefillRuleSymbol: null,
           }
     );
   },
-  setUsSelectedExpiration: (exp) => set(st=>exp === st.usSelectedExpiration ? st : {
-    usSelectedExpiration: exp, usSelectedContract:null,usPendingContract:null, usPrefillRuleSymbol:null,
-  }),
+  setUsSelectedExpiration: (exp) =>
+    set((st) =>
+      exp === st.usSelectedExpiration
+        ? st
+        : {
+            usSelectedExpiration: exp,
+            usSelectedContract: null,
+            usPendingContract: null,
+            usPrefillRuleSymbol: null,
+          }
+    ),
   setUsKlinePeriod: (period) => set({ usKlinePeriod: period }),
   setUsCycleFilter: (filter) => set({ usCycleFilter: filter }),
   setUsRightTab: (tab) => set({ usRightTab: tab }),
   toggleUsGexOverlay: () => set((st) => ({ usShowGexOverlay: !st.usShowGexOverlay })),
   setUsUniverse: (items) => set({ usUniverse: items }),
   setUsRules: (rules) => set({ usRules: rules }),
-  setUsSelectedContract: (contract) => set({ usSelectedContract: contract, usPendingContract:null }),
+  setUsSelectedContract: (contract) => set({ usSelectedContract: contract, usPendingContract: null }),
   prefillUsRuleSymbol: (symbol) =>
     set({
       usPrefillRuleSymbol: symbol.trim().toUpperCase(),
@@ -101,10 +112,23 @@ export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptions
     }),
   clearUsPrefillRuleSymbol: () => set({ usPrefillRuleSymbol: null }),
   loadUsLabDraft: (draft) => {
-    const underlying=draft.underlying.trim().toUpperCase();
-    if (!underlying || !draft.legs.length || draft.legs.some(leg=>leg.underlying && leg.underlying!==underlying)) return;
-    set(st=>({
-      ...(underlying!==st.usSelectedSymbol ? {usSelectedSymbol:underlying, usSelectedExpiration:null,usSelectedContract:null,usPendingContract:null,usPrefillRuleSymbol:null} : {}),
+    const underlying = draft.underlying.trim().toUpperCase();
+    if (
+      !underlying ||
+      !draft.legs.length ||
+      draft.legs.some((leg) => leg.underlying && leg.underlying !== underlying)
+    )
+      return;
+    set((st) => ({
+      ...(underlying !== st.usSelectedSymbol
+        ? {
+            usSelectedSymbol: underlying,
+            usSelectedExpiration: null,
+            usSelectedContract: null,
+            usPendingContract: null,
+            usPrefillRuleSymbol: null,
+          }
+        : {}),
       marketMode: "US",
       activeView: "us_lab",
       usLabDraft: {
@@ -118,7 +142,13 @@ export const createUsOptionsSlice: StateCreator<TerminalStore, [], [], UsOptions
     }));
   },
   clearUsLabDraft: () => set({ usLabDraft: null }),
-  resetUsUserPortfolio: () => set({
-    usRules: [], usLabDraft: null, usSelectedContract: null, usPendingContract:null, usSelectedExpiration: null, usPrefillRuleSymbol: null,
-  }),
+  resetUsUserPortfolio: () =>
+    set({
+      usRules: [],
+      usLabDraft: null,
+      usSelectedContract: null,
+      usPendingContract: null,
+      usSelectedExpiration: null,
+      usPrefillRuleSymbol: null,
+    }),
 });

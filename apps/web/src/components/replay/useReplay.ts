@@ -10,10 +10,10 @@ export function useReplay({ dates, stocks }: ReplayWindow, entry: ReplayEntry) {
   const [mode, setMode] = useState<ReplayMode>(stocks.length === 1 ? "stock" : "rank");
   const [span, setSpan] = useState<5 | 10 | 20>(10);
   const [selected, setSelected] = useState(entry.focus || stocks[0].symbol);
-  const [peer, setPeer] = useState(stocks.find(s => s.symbol !== selected)?.symbol ?? "");
+  const [peer, setPeer] = useState(stocks.find((s) => s.symbol !== selected)?.symbol ?? "");
   const [averages, setAverages] = useState(true);
   const [marks, setMarks] = useState(true);
-  const [expanded, expand] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
   const [edit, setEdit] = useState(false);
@@ -33,7 +33,7 @@ export function useReplay({ dates, stocks }: ReplayWindow, entry: ReplayEntry) {
     setPlaying(!playing);
   }
   function choose(symbol: string) {
-    if (practice || !stocks.some(stock => stock.symbol === symbol)) return;
+    if (practice || !stocks.some((stock) => stock.symbol === symbol)) return;
     pause();
     if (peer === symbol) setPeer(selected);
     setSelected(symbol);
@@ -41,15 +41,18 @@ export function useReplay({ dates, stocks }: ReplayWindow, entry: ReplayEntry) {
   function compare(symbol: string) {
     if (practice) return;
     pause();
-    if (!peer) { setEdit(true); return; }
-    if (symbol !== selected && stocks.some(stock => stock.symbol === symbol)) setPeer(symbol);
+    if (!peer) {
+      setEdit(true);
+      return;
+    }
+    if (symbol !== selected && stocks.some((stock) => stock.symbol === symbol)) setPeer(symbol);
     else if (mode === "duo") choose(peer);
     setMode("duo");
   }
   function start() {
     if (practice || exercise === null) return;
     pause();
-    expand(false);
+    setExpanded(false);
     setOrigin(index);
     setIndex(exercise);
     setMode("rank");
@@ -65,9 +68,14 @@ export function useReplay({ dates, stocks }: ReplayWindow, entry: ReplayEntry) {
 
   useEffect(() => {
     if (!playing) return;
-    if (index >= last) { setPlaying(false); return; }
+    if (index >= last) {
+      setPlaying(false);
+      return;
+    }
     const id = window.setTimeout(() => setIndex(index + 1), 1250 / speed);
-    const hide = () => { if (document.hidden) setPlaying(false); };
+    const hide = () => {
+      if (document.hidden) setPlaying(false);
+    };
     document.addEventListener("visibilitychange", hide);
     return () => {
       window.clearTimeout(id);
@@ -78,23 +86,29 @@ export function useReplay({ dates, stocks }: ReplayWindow, entry: ReplayEntry) {
   useEffect(() => {
     function key(event: KeyboardEvent) {
       const el = event.target as HTMLElement | null;
-      if (event.defaultPrevented || composing(event) || event.altKey ||
-          el?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]') ||
-          document.querySelector('[role="dialog"][data-state="open"]')) return;
+      if (
+        event.defaultPrevented ||
+        composing(event) ||
+        event.altKey ||
+        el?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]') ||
+        document.querySelector('[role="dialog"][data-state="open"]')
+      )
+        return;
       if (event.key === "Escape") {
         if (practice) exit();
-        else if (expanded) expand(false);
+        else if (expanded) setExpanded(false);
         else pause();
         return;
       }
       if (practice) return;
       if (event.key === "/" || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k")) {
-        pause(); setEdit(true);
+        pause();
+        setEdit(true);
       } else if (event.ctrlKey || event.metaKey) return;
       else if (event.key === "ArrowLeft") seek(index - 1);
       else if (event.key === "ArrowRight") seek(index + 1);
       else if (event.code === "Space" && !el?.closest("button, a")) togglePlay();
-      else if (event.key.toLowerCase() === "f") expand(!expanded);
+      else if (event.key.toLowerCase() === "f") setExpanded(!expanded);
       else return;
       event.preventDefault();
     }
@@ -108,9 +122,39 @@ export function useReplay({ dates, stocks }: ReplayWindow, entry: ReplayEntry) {
     if (next === "duo" && !peer) setEdit(true);
     else setMode(next);
   }
-  return { index, last, period, setPeriod, mode, switchMode, span, setSpan, selected, peer,
-    averages, setAverages, marks, setMarks, expanded, expand, speed, setSpeed, playing, togglePlay,
-    practice, canPractice: exercise !== null, edit, setEdit, seek, pause, choose, compare, start, exit, reveal };
+  return {
+    index,
+    last,
+    period,
+    setPeriod,
+    mode,
+    switchMode,
+    span,
+    setSpan,
+    selected,
+    peer,
+    averages,
+    setAverages,
+    marks,
+    setMarks,
+    expanded,
+    expand: setExpanded,
+    speed,
+    setSpeed,
+    playing,
+    togglePlay,
+    practice,
+    canPractice: exercise !== null,
+    edit,
+    setEdit,
+    seek,
+    pause,
+    choose,
+    compare,
+    start,
+    exit,
+    reveal,
+  };
 }
 
 export type ReplayControls = ReturnType<typeof useReplay>;

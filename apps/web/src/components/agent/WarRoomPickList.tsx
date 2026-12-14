@@ -5,10 +5,14 @@ import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
 import type { AgentPickItem } from "@/types/tradingAgent";
 import { gradeCls, gradeTitle, shortCode } from "./warRoomFormat";
 
-const columns = "grid grid-cols-[minmax(0,1fr)_62px_72px] items-center gap-x-1 pl-3 sm:grid-cols-[minmax(0,1fr)_76px_90px] sm:pl-4";
+const columns =
+  "grid grid-cols-[minmax(0,1fr)_62px_72px] items-center gap-x-1 pl-3 sm:grid-cols-[minmax(0,1fr)_76px_90px] sm:pl-4";
 
 export function WarRoomPickList({
-  picks, selected, onSelect, onInspect,
+  picks,
+  selected,
+  onSelect,
+  onInspect,
 }: {
   picks: AgentPickItem[];
   selected: string;
@@ -43,13 +47,33 @@ export function WarRoomPickList({
                 <span className="font-mono-num text-[11px] text-ink2">{shortCode(pick.symbol)}</span>
               </span>
               <span className="font-mono-num font-semibold">{px > 0 ? fmtPrice(px) : "—"}</span>
-              <span className={`font-mono-num font-semibold ${pct > 0 ? "text-up" : pct < 0 ? "text-down" : "text-ink2"}`}>{fmtPct(pct)}</span>
+              <span
+                className={`font-mono-num font-semibold ${pct > 0 ? "text-up" : pct < 0 ? "text-down" : "text-ink2"}`}
+              >
+                {fmtPct(pct)}
+              </span>
               <span className="col-span-3 flex flex-wrap items-center gap-2 text-[11px] text-ink2">
-                <span className={`shrink-0 rounded border px-1.5 py-px font-medium ${gradeCls(pick.grade)}`}>{gradeTitle(pick.grade)}</span>
+                <span className={`shrink-0 rounded border px-1.5 py-px font-medium ${gradeCls(pick.grade)}`}>
+                  {gradeTitle(pick.grade)}
+                </span>
                 <span className="max-w-[28%] truncate">{pick.industry}</span>
-                <span className="ml-auto shrink-0">低吸 <span className="font-mono-num text-gold">{pick.strike_low>0 ? fmtPrice(pick.strike_low) : "—"}</span></span>
-                <span className="shrink-0">止损 <span className="font-mono-num text-down">{pick.stop_price>0 ? fmtPrice(pick.stop_price) : "—"}</span></span>
-                {rr > 0 && <span className="hidden shrink-0 2xl:inline" title="按低吸区上沿计算">低吸盈亏比 <span className="font-mono-num text-ink1">{fmtPrice(rr, 1)}:1</span></span>}
+                <span className="ml-auto shrink-0">
+                  低吸{" "}
+                  <span className="font-mono-num text-gold">
+                    {pick.strike_low > 0 ? fmtPrice(pick.strike_low) : "—"}
+                  </span>
+                </span>
+                <span className="shrink-0">
+                  止损{" "}
+                  <span className="font-mono-num text-down">
+                    {pick.stop_price > 0 ? fmtPrice(pick.stop_price) : "—"}
+                  </span>
+                </span>
+                {rr > 0 && (
+                  <span className="hidden shrink-0 2xl:inline" title="按低吸区上沿计算">
+                    低吸盈亏比 <span className="font-mono-num text-ink1">{fmtPrice(rr, 1)}:1</span>
+                  </span>
+                )}
               </span>
             </button>
             <button

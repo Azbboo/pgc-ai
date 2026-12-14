@@ -85,8 +85,16 @@ export const US_OPTION_GLOSSARY: Record<string, OptionTermEntry> = {
     cnTitle: "剩余到期天数",
     summary: "距离该期权合约正式到期结算日剩余的自然日天数。",
   },
-  Last: { term:"Last",cnTitle:"最近成交价",summary:"最近一笔已知成交的价格，成交时间可能早于当前盘口。" },
-  Spread: { term:"Spread",cnTitle:"买卖价差",summary:"有效卖一价减买一价。缺少一侧或盘口倒挂时不计算。" },
+  Last: {
+    term: "Last",
+    cnTitle: "最近成交价",
+    summary: "最近一笔已知成交的价格，成交时间可能早于当前盘口。",
+  },
+  Spread: {
+    term: "Spread",
+    cnTitle: "买卖价差",
+    summary: "有效卖一价减买一价。缺少一侧或盘口倒挂时不计算。",
+  },
   Bid: {
     term: "Bid",
     cnTitle: "买一价",

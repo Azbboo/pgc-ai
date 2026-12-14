@@ -82,15 +82,12 @@ export function KlineDrillModal() {
   const visibleBars = useMemo(() => (pack?.bars ?? []).slice(0, curIdx + 1), [pack, curIdx]);
   const curBar = visibleBars.length > 0 ? visibleBars[visibleBars.length - 1] : null;
   const startRefPrice =
-    pack && pack.bars[Math.max(0, pack.start_idx - 1)]
-      ? pack.bars[Math.max(0, pack.start_idx - 1)].c
-      : 1;
+    pack && pack.bars[Math.max(0, pack.start_idx - 1)] ? pack.bars[Math.max(0, pack.start_idx - 1)].c : 1;
   const totalShares = sharesSellable + sharesBoughtToday;
   const curPrice = curBar?.c ?? 0;
   const totalEquity = cash + totalShares * curPrice;
   const totalRetPct = safeDiv(totalEquity - DRILL_INIT_CASH, DRILL_INIT_CASH, 0) * 100;
-  const holdingPnlPct =
-    totalShares > 0 && avgCost > 0 ? safeDiv(curPrice - avgCost, avgCost, 0) * 100 : 0;
+  const holdingPnlPct = totalShares > 0 && avgCost > 0 ? safeDiv(curPrice - avgCost, avgCost, 0) * 100 : 0;
   const posRatioPct = safeDiv(totalShares * curPrice, Math.max(totalEquity, 1), 0) * 100;
   const stepDoneCount = pack ? Math.max(0, curIdx - pack.start_idx) : 0;
   const totalSteps = pack ? Math.max(1, pack.total_bars - 1 - pack.start_idx) : 1;
@@ -217,8 +214,7 @@ export function KlineDrillModal() {
       if (qty <= 0) return;
 
       const proceeds = qty * curBar.c * (1 - 0.0008);
-      const pnlPct =
-        avgCost > 0 ? Number((safeDiv(curBar.c - avgCost, avgCost, 0) * 100).toFixed(2)) : 0;
+      const pnlPct = avgCost > 0 ? Number((safeDiv(curBar.c - avgCost, avgCost, 0) * 100).toFixed(2)) : 0;
 
       setCash((c) => c + proceeds);
       setSharesSellable((s) => Math.max(0, s - qty));
@@ -265,7 +261,15 @@ export function KlineDrillModal() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open, finished, stepNext, handleBuy, handleSell]);
 
-  const chartHostRef = useKlineDrillChart({ open, pack, visibleBars, blindMode, trades, opticTheme, colorScheme });
+  const chartHostRef = useKlineDrillChart({
+    open,
+    pack,
+    visibleBars,
+    blindMode,
+    trades,
+    opticTheme,
+    colorScheme,
+  });
 
   const rankCard = useMemo(
     () => (pack ? gradeTraderRank(totalRetPct, pack.actual_buy_hold_pct, perfStats.maxDd) : null),
@@ -311,7 +315,11 @@ export function KlineDrillModal() {
                 onClick={() => setBlindMode((b) => !b)}
                 className="flex items-center gap-1 rounded-md border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic/60"
               >
-                {blindMode ? <Eye className="h-3.5 w-3.5 text-gold" /> : <EyeOff className="h-3.5 w-3.5 text-ink2" />}
+                {blindMode ? (
+                  <Eye className="h-3.5 w-3.5 text-gold" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5 text-ink2" />
+                )}
                 {blindMode ? "偷看真身" : "恢复盲盒"}
               </button>
               <button
@@ -349,7 +357,9 @@ export function KlineDrillModal() {
                     <span className="font-bold text-ink1">
                       {blindMode ? `模拟第 D+${stepDoneCount} 交易日` : curBar.iso}
                     </span>
-                    <span className={`text-sm font-extrabold ${curBar.pctChg >= 0 ? "text-up" : "text-down"}`}>
+                    <span
+                      className={`text-sm font-extrabold ${curBar.pctChg >= 0 ? "text-up" : "text-down"}`}
+                    >
                       {fmtPrice(curBar.c)} ({fmtPct(curBar.pctChg)})
                     </span>
                     <span className="text-[11px] text-ink2">开 {fmtPrice(curBar.o)}</span>
@@ -460,14 +470,25 @@ export function KlineDrillModal() {
             </div>
 
             <KlineDrillSidebar
-              finished={finished} pack={pack} rankCard={rankCard}
-              totalRetPct={totalRetPct} totalEquity={totalEquity}
-              equityCurve={equityCurve} perfStats={perfStats} posRatioPct={posRatioPct}
-              totalShares={totalShares} sharesSellable={sharesSellable}
-              sharesBoughtToday={sharesBoughtToday} avgCost={avgCost}
-              holdingPnlPct={holdingPnlPct} trades={trades}
+              finished={finished}
+              pack={pack}
+              rankCard={rankCard}
+              totalRetPct={totalRetPct}
+              totalEquity={totalEquity}
+              equityCurve={equityCurve}
+              perfStats={perfStats}
+              posRatioPct={posRatioPct}
+              totalShares={totalShares}
+              sharesSellable={sharesSellable}
+              sharesBoughtToday={sharesBoughtToday}
+              avgCost={avgCost}
+              holdingPnlPct={holdingPnlPct}
+              trades={trades}
               onNextRandom={() => void loadPack("random", null)}
-              onOpenWatch={(sym) => { closeDrillModal(); openFullWatch(sym); }}
+              onOpenWatch={(sym) => {
+                closeDrillModal();
+                openFullWatch(sym);
+              }}
             />
           </div>
         </Dialog.Content>

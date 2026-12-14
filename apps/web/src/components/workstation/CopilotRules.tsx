@@ -12,7 +12,14 @@ import { fmtPrice } from "@/lib/formatters";
 import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { MonitorRule } from "@/types/terminal";
 
-import { type RuleType, conditions as CONFIG, ruleComparison, validThreshold, conflict, isEnabled } from "@/components/alerts/priceRule";
+import {
+  type RuleType,
+  conditions as CONFIG,
+  ruleComparison,
+  validThreshold,
+  conflict,
+  isEnabled,
+} from "@/components/alerts/priceRule";
 
 function RuleForm({ symbol, name }: { symbol: string; name: string }) {
   const openGate = useGuestAuthGate();
@@ -20,31 +27,40 @@ function RuleForm({ symbol, name }: { symbol: string; name: string }) {
   const [type, setType] = useState<RuleType>("PRICE_BELOW");
   const [value, setValue] = useState<string | null>(null);
   const [note, setNote] = useState("");
-  const rules = useTerminalStore(s=>s.monitorRules);
-  const [phrase,say] = useState("");
-  const [tip,explain] = useState("");
+  const rules = useTerminalStore((s) => s.monitorRules);
+  const [phrase, setPhrase] = useState("");
+  const [tip, setTip] = useState("");
   function readPhrase() {
-    const parsed = parseRulePhrase(phrase,symbol,name);
-    if (!parsed){
+    const parsed = parseRulePhrase(phrase, symbol, name);
+    if (!parsed) {
       setValue("");
-      return explain("只识别当前股票的一个明确条件。请改写或手动选择。");
+      return setTip("只识别当前股票的一个明确条件。请改写或手动选择。");
     }
-    say("");
+    setPhrase("");
     setType(parsed.type);
     setValue(parsed.price);
-    explain("已填入下方。按单次观测判断，等于设定值也会记录。请核对后添加。");
+    setTip("已填入下方。按单次观测判断，等于设定值也会记录。请核对后添加。");
   }
   const [saving, setSaving] = useState(false);
   const suggested = useTerminalStore((s) => {
     if (!s.customPricesPinned || s.customPricesSymbol !== symbol) return "";
-    const price = type === "PRICE_BELOW" ? s.customTrigPrice : type === "STOP_LOSS" ? s.customStopPrice : null;
+    const price =
+      type === "PRICE_BELOW" ? s.customTrigPrice : type === "STOP_LOSS" ? s.customStopPrice : null;
     return price && Number.isFinite(price) && price > 0 ? price.toFixed(2) : "";
   });
   const config = CONFIG[type];
-  const text=value??suggested;
-  const problem=phrase.trim()?"请先填入一句话条件，或清空后手动设置。":!text?"":
-    !validThreshold(text)?"请填 0.01 至 999999 之间的数，最多两位小数。":conflict(rules,symbol,type,Number(text));
-  const manual=()=>{say("");explain("");};
+  const text = value ?? suggested;
+  const problem = phrase.trim()
+    ? "请先填入一句话条件，或清空后手动设置。"
+    : !text
+      ? ""
+      : !validThreshold(text)
+        ? "请填 0.01 至 999999 之间的数，最多两位小数。"
+        : conflict(rules, symbol, type, Number(text));
+  const manual = () => {
+    setPhrase("");
+    setTip("");
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -58,22 +74,35 @@ function RuleForm({ symbol, name }: { symbol: string; name: string }) {
     setSaving(true);
     try {
       const created = await api.createMonitorRule(token, {
-        symbol, name, rule_type: type, threshold, note: note.trim(),
+        symbol,
+        name,
+        rule_type: type,
+        threshold,
+        note: note.trim(),
       });
       if (token !== useAuthStore.getState().accessToken) return;
       const store = useTerminalStore.getState();
-      store.setMonitorRules([created, ...store.monitorRules.filter((entry) => entry.rule_id !== created.rule_id)]);
+      store.setMonitorRules([
+        created,
+        ...store.monitorRules.filter((entry) => entry.rule_id !== created.rule_id),
+      ]);
       setNote("");
-      manual();setValue("");
+      manual();
+      setValue("");
       pushToast({ title: `已为${name}添加盯盘提醒`, tone: "success" });
-    } catch(e) {
-      if(token !== useAuthStore.getState().accessToken)return;
-      if(e instanceof ApiError && e.status===409){
-        const latest=await api.getMonitorRules(token).catch(()=>null);
-        if(token!==useAuthStore.getState().accessToken)return;
-        if(latest)useTerminalStore.getState().setMonitorRules(latest);
+    } catch (e) {
+      if (token !== useAuthStore.getState().accessToken) return;
+      if (e instanceof ApiError && e.status === 409) {
+        const latest = await api.getMonitorRules(token).catch(() => null);
+        if (token !== useAuthStore.getState().accessToken) return;
+        if (latest) useTerminalStore.getState().setMonitorRules(latest);
       }
-      pushToast({ title:"提醒未保存", description:e instanceof ApiError&&[403,409].includes(e.status)?e.message:"请核对提醒条件后重试。", tone:"danger" });
+      pushToast({
+        title: "提醒未保存",
+        description:
+          e instanceof ApiError && [403, 409].includes(e.status) ? e.message : "请核对提醒条件后重试。",
+        tone: "danger",
+      });
     } finally {
       setSaving(false);
     }
@@ -83,16 +112,43 @@ function RuleForm({ symbol, name }: { symbol: string; name: string }) {
     <form onSubmit={handleSubmit} className="space-y-3 px-3 pb-3 pt-1 text-xs">
       <div className="flex items-center gap-2">
         <BellPlus size={16} className="text-optic" />
-        <span className="text-[14px] font-semibold text-ink1">{name === symbol.split(".")[0] ? <span className="font-mono-num">{name}</span> : name}</span>
-        {symbol.split(".")[0] !== name && <span className="font-mono-num text-ink2">{symbol.split(".")[0]}</span>}
+        <span className="text-[14px] font-semibold text-ink1">
+          {name === symbol.split(".")[0] ? <span className="font-mono-num">{name}</span> : name}
+        </span>
+        {symbol.split(".")[0] !== name && (
+          <span className="font-mono-num text-ink2">{symbol.split(".")[0]}</span>
+        )}
       </div>
       <details className="rounded-2xl bg-subtle px-3 py-2.5 leading-5">
         <summary className="cursor-pointer text-optic">用一句话设条件</summary>
         <div className="mt-2 flex items-center gap-1">
-          <input className="h-8 min-w-0 flex-1 rounded-md bg-rail px-2" maxLength={100} aria-label="描述提醒条件"
-            placeholder="如 涨幅超过 3% 提醒我" value={phrase} onChange={e=>{say(e.target.value);setValue("");explain("");}} disabled={saving}
-            onKeyDown={e=>{if(e.key==="Enter" && !composing(e.nativeEvent)){e.preventDefault();readPhrase();}}}/>
-          <button type="button" className="desk-button !text-optic" disabled={saving||!phrase.trim()} onClick={readPhrase}>填入</button>
+          <input
+            className="h-8 min-w-0 flex-1 rounded-md bg-rail px-2"
+            maxLength={100}
+            aria-label="描述提醒条件"
+            placeholder="如 涨幅超过 3% 提醒我"
+            value={phrase}
+            onChange={(e) => {
+              setPhrase(e.target.value);
+              setValue("");
+              setTip("");
+            }}
+            disabled={saving}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !composing(e.nativeEvent)) {
+                e.preventDefault();
+                readPhrase();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="desk-button !text-optic"
+            disabled={saving || !phrase.trim()}
+            onClick={readPhrase}
+          >
+            填入
+          </button>
         </div>
         <p className="mt-1 text-ink2">{tip || "支持跌破、突破、止损、涨幅和量比。只用于当前股票。"}</p>
       </details>
@@ -100,20 +156,35 @@ function RuleForm({ symbol, name }: { symbol: string; name: string }) {
         <select
           aria-label="提醒条件"
           value={type}
-          disabled={saving} onChange={(e) => { manual();setType(e.target.value as RuleType); setValue(null); }}
+          disabled={saving}
+          onChange={(e) => {
+            manual();
+            setType(e.target.value as RuleType);
+            setValue(null);
+          }}
           className="h-9 rounded-lg border border-line-strong bg-subtle px-2 text-ink1"
         >
-          {Object.entries(CONFIG).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
+          {Object.entries(CONFIG).map(([id, { label }]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
         </select>
         <label className="flex h-9 items-center gap-1 whitespace-nowrap rounded-lg border border-line-strong bg-subtle px-2 text-ink2 focus-within:border-optic">
           <span className="mr-1 shrink-0">{config.condition}</span>
           <input
             type="number"
             step="0.01"
-            min="0.01" max="999999" aria-label="条件数值" disabled={saving}
+            min="0.01"
+            max="999999"
+            aria-label="条件数值"
+            disabled={saving}
             inputMode="decimal"
             value={text}
-            onChange={(e) => {manual();setValue(e.target.value);}}
+            onChange={(e) => {
+              manual();
+              setValue(e.target.value);
+            }}
             placeholder="数值"
             className="font-mono-num min-w-0 flex-1 bg-transparent text-[13px] text-ink1 outline-none"
           />
@@ -121,30 +192,42 @@ function RuleForm({ symbol, name }: { symbol: string; name: string }) {
         </label>
       </div>
       <input
-        disabled={saving} maxLength={200}
+        disabled={saving}
+        maxLength={200}
         aria-label="提醒备注"
         value={note}
         onChange={(e) => setNote(e.target.value)}
         placeholder="备注（选填）"
         className="h-9 w-full rounded-lg border border-line-strong bg-subtle px-3 text-ink1"
       />
-      {text&&<p aria-live="polite" className={problem?"leading-5 text-gold":"leading-5 text-ink2"}>
-        {problem||<>{type==="STOP_LOSS"?"个人风险":"一般动态"} · {name} <b className="font-mono-num text-ink1">{config.condition} {text}{config.unit}</b>
-          {type==="STOP_LOSS"?"，按偏好提示。":"，进入摘要。"}</>}
-      </p>}
+      {text && (
+        <p aria-live="polite" className={problem ? "leading-5 text-gold" : "leading-5 text-ink2"}>
+          {problem || (
+            <>
+              {type === "STOP_LOSS" ? "个人风险" : "一般动态"} · {name}{" "}
+              <b className="font-mono-num text-ink1">
+                {config.condition} {text}
+                {config.unit}
+              </b>
+              {type === "STOP_LOSS" ? "，按偏好提示。" : "，进入摘要。"}
+            </>
+          )}
+        </p>
+      )}
       <button
         type="submit"
-        disabled={saving||!text||!!problem}
+        disabled={saving || !text || !!problem}
         className="flex h-9 w-full items-center justify-center gap-1 rounded-lg bg-optic text-[13px] font-semibold text-app transition-opacity hover:opacity-90 disabled:opacity-60"
       >
-        <Plus size={15} />{saving ? "正在添加…" : "添加提醒"}
+        <Plus size={15} />
+        {saving ? "正在添加…" : "添加提醒"}
       </button>
     </form>
   );
 }
 
-function RuleList({symbol}:{symbol:string}) {
-  const [filter, choose]=useState<"all"|"current"|"paused">("all");
+function RuleList({ symbol }: { symbol: string }) {
+  const [filter, setFilter] = useState<"all" | "current" | "paused">("all");
   const rules = useTerminalStore((s) => s.monitorRules);
   const setRules = useTerminalStore((s) => s.setMonitorRules);
   const selectStock = useTerminalStore((s) => s.selectStock);
@@ -164,9 +247,10 @@ function RuleList({symbol}:{symbol:string}) {
     }
     setPending(true);
     try {
-      const result = operation === "delete"
-        ? await api.deleteMonitorRule(token, rule.rule_id)
-        : await api.toggleMonitorRule(token, rule.rule_id, !rule.enabled);
+      const result =
+        operation === "delete"
+          ? await api.deleteMonitorRule(token, rule.rule_id)
+          : await api.toggleMonitorRule(token, rule.rule_id, !rule.enabled);
       if (token !== useAuthStore.getState().accessToken) return;
       setRules(result);
       if (operation === "delete") {
@@ -184,7 +268,9 @@ function RuleList({symbol}:{symbol:string}) {
     return (
       <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-xs text-ink2">
         <Bell size={28} className="mb-1 text-optic" strokeWidth={1.5} />
-        <strong className="text-[13px] text-ink1">{loggedIn ? "还没有盯盘提醒" : "登录后同步盯盘提醒"}</strong>
+        <strong className="text-[13px] text-ink1">
+          {loggedIn ? "还没有盯盘提醒" : "登录后同步盯盘提醒"}
+        </strong>
         <span>触发提醒时，可在消息中心查看详情。</span>
         {!loggedIn && (
           <button
@@ -199,99 +285,167 @@ function RuleList({symbol}:{symbol:string}) {
     );
   }
 
-  const groups={all:rules,current:rules.filter(r=>r.symbol===symbol),paused:rules.filter(r=>!isEnabled(r))};
+  const groups = {
+    all: rules,
+    current: rules.filter((r) => r.symbol === symbol),
+    paused: rules.filter((r) => !isEnabled(r)),
+  };
   return (
     <div className="space-y-2 px-3 py-2 text-xs">
       <div role="group" aria-label="筛选提醒" className="flex rounded-xl bg-subtle p-1 text-ink2">
-        {([["all","全部"],["current","当前股"],["paused","暂停"]] as const).map(([key,title])=>
-          <button type="button" key={key} aria-pressed={filter===key} onClick={()=>{choose(key);setDeleting(null);}}
-            className="min-h-8 flex-1 whitespace-nowrap rounded-lg aria-pressed:bg-panel aria-pressed:text-optic">
+        {(
+          [
+            ["all", "全部"],
+            ["current", "当前股"],
+            ["paused", "暂停"],
+          ] as const
+        ).map(([key, title]) => (
+          <button
+            type="button"
+            key={key}
+            aria-pressed={filter === key}
+            onClick={() => {
+              setFilter(key);
+              setDeleting(null);
+            }}
+            className="min-h-8 flex-1 whitespace-nowrap rounded-lg aria-pressed:bg-panel aria-pressed:text-optic"
+          >
             {title} <span className="font-mono-num">{groups[key].length}</span>
-          </button>)}
+          </button>
+        ))}
       </div>
-      {!groups[filter].length&&<p className="p-3 text-center text-ink2">{filter==="paused"?"没有暂停的提醒":"当前股票尚未设置提醒"}</p>}
-      {groups[filter].map((rule) => {const compare=ruleComparison(rule);return (
-        <div
-          key={rule.rule_id}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            openMenu({ x: event.clientX, y: event.clientY, symbol: rule.symbol, name: rule.name });
-          }}
-          className="rounded-2xl bg-subtle/60 px-3 py-2.5 transition-colors hover:bg-subtle"
-        >
-          <div className="flex items-center gap-2">
-            <button type="button" data-preview-symbol={rule.symbol} data-stock-name={rule.name}
-                                  onClick={() => selectStock(rule.symbol, false)} className="min-w-0 flex-1 space-y-1 text-left">
-              <span className="block truncate text-[13px] font-semibold text-ink1">{rule.name}</span>
-              <span className="block">
-                {CONFIG[rule.rule_type].label} · {rule.rule_type==="PRICE_BELOW"||rule.rule_type==="STOP_LOSS"?"≤":"≥"} <span className="font-mono-num">{fmtPrice(rule.threshold)}{CONFIG[rule.rule_type].unit}</span>
-              </span>
-              <span className="font-mono-num block text-[11px] text-ink2">
-                {rule.quote_day && <span className="mr-1" title={rule.quote_day}>{rule.synced_at?rule.synced_at.slice(11,16)+" 快照":rule.quote_day.slice(5)+" 收盘"}</span>}
-                {compare.mark} {compare.gap && <span> · {compare.gap}</span>}
-              </span>
-              {rule.plan_link && <span className="block text-optic">{rule.plan_link.scenario} · 已确认预案</span>}
-              {rule.note && <span className="block truncate text-ink2">{rule.note}</span>}
-            </button>
-            {rule.plan_stale ? (
-              <Link href="/trade?tab=plans" className="rounded bg-gold/10 px-2 py-1 text-gold">旧版暂停</Link>
-            ) : rule.over_limit_paused ? (
-              <Link href="/account?tab=quota" className="rounded bg-gold/10 px-2 py-1 text-gold">超额暂停</Link>
-            ) : (
+      {!groups[filter].length && (
+        <p className="p-3 text-center text-ink2">
+          {filter === "paused" ? "没有暂停的提醒" : "当前股票尚未设置提醒"}
+        </p>
+      )}
+      {groups[filter].map((rule) => {
+        const compare = ruleComparison(rule);
+        return (
+          <div
+            key={rule.rule_id}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              openMenu({ x: event.clientX, y: event.clientY, symbol: rule.symbol, name: rule.name });
+            }}
+            className="rounded-2xl bg-subtle/60 px-3 py-2.5 transition-colors hover:bg-subtle"
+          >
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-preview-symbol={rule.symbol}
+                data-stock-name={rule.name}
+                onClick={() => selectStock(rule.symbol, false)}
+                className="min-w-0 flex-1 space-y-1 text-left"
+              >
+                <span className="block truncate text-[13px] font-semibold text-ink1">{rule.name}</span>
+                <span className="block">
+                  {CONFIG[rule.rule_type].label} ·{" "}
+                  {rule.rule_type === "PRICE_BELOW" || rule.rule_type === "STOP_LOSS" ? "≤" : "≥"}{" "}
+                  <span className="font-mono-num">
+                    {fmtPrice(rule.threshold)}
+                    {CONFIG[rule.rule_type].unit}
+                  </span>
+                </span>
+                <span className="font-mono-num block text-[11px] text-ink2">
+                  {rule.quote_day && (
+                    <span className="mr-1" title={rule.quote_day}>
+                      {rule.synced_at
+                        ? rule.synced_at.slice(11, 16) + " 快照"
+                        : rule.quote_day.slice(5) + " 收盘"}
+                    </span>
+                  )}
+                  {compare.mark} {compare.gap && <span> · {compare.gap}</span>}
+                </span>
+                {rule.plan_link && (
+                  <span className="block text-optic">{rule.plan_link.scenario} · 已确认预案</span>
+                )}
+                {rule.note && <span className="block truncate text-ink2">{rule.note}</span>}
+              </button>
+              {rule.plan_stale ? (
+                <Link href="/trade?tab=plans" className="rounded bg-gold/10 px-2 py-1 text-gold">
+                  旧版暂停
+                </Link>
+              ) : rule.over_limit_paused ? (
+                <Link href="/account?tab=quota" className="rounded bg-gold/10 px-2 py-1 text-gold">
+                  超额暂停
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void change(rule, "toggle")}
+                  aria-pressed={rule.enabled}
+                  title={rule.enabled ? "暂停提醒" : "重新开启提醒"}
+                  className={`min-h-8 rounded-xl px-2 py-1 ${rule.enabled ? "bg-optic/10 text-optic" : "bg-subtle text-ink2"}`}
+                >
+                  {rule.enabled ? "已开启" : "已暂停"}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => void change(rule, "toggle")}
-                aria-pressed={rule.enabled}
-                title={rule.enabled ? "暂停提醒" : "重新开启提醒"}
-                className={`min-h-8 rounded-xl px-2 py-1 ${rule.enabled ? "bg-optic/10 text-optic" : "bg-subtle text-ink2"}`}
+                aria-label={`删除${rule.name}的提醒`}
+                onClick={() => setDeleting(rule.rule_id)}
+                className="rounded p-1.5 text-ink2 hover:text-statusDanger"
               >
-                {rule.enabled ? "已开启" : "已暂停"}
+                <Trash2 size={15} />
               </button>
-            )}
-            <button
-              type="button"
-              disabled={pending}
-              aria-label={`删除${rule.name}的提醒`}
-              onClick={() => setDeleting(rule.rule_id)}
-              className="rounded p-1.5 text-ink2 hover:text-statusDanger"
-            >
-              <Trash2 size={15} />
-            </button>
-          </div>
-          {deleting === rule.rule_id && (
-            <div className="mt-2 flex items-center justify-end gap-2">
-              <span className="mr-auto">删除此提醒？</span>
-              <button type="button" className="px-2 py-1 text-ink2" disabled={pending} onClick={() => setDeleting(null)}>取消</button>
-              <button type="button" className="rounded bg-statusDanger/10 px-2 py-1 text-statusDanger" disabled={pending} onClick={() => void change(rule, "delete")}>确认删除</button>
             </div>
-          )}
-        </div>
-      );})}
+            {deleting === rule.rule_id && (
+              <div className="mt-2 flex items-center justify-end gap-2">
+                <span className="mr-auto">删除此提醒？</span>
+                <button
+                  type="button"
+                  className="px-2 py-1 text-ink2"
+                  disabled={pending}
+                  onClick={() => setDeleting(null)}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="rounded bg-statusDanger/10 px-2 py-1 text-statusDanger"
+                  disabled={pending}
+                  onClick={() => void change(rule, "delete")}
+                >
+                  确认删除
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 export function CopilotRules({ name, symbol }: { name: string; symbol: string }) {
   const alerts = useRealtimeTickStore((s) => s.ruleAlerts);
-  const hidden = useTerminalStore(s=>s.privacyMode||s.hideSymbols||s.hideResearch);
-  const inbox = useTerminalStore(s=>s.openNotificationDrawer);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const inbox = useTerminalStore((s) => s.openNotificationDrawer);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openMenu = useTerminalStore((s) => s.openStockContextMenu);
 
   if (hidden) return <p className="p-4 text-xs text-ink2">交易隐私遮挡中，已隐藏盯盘规则。</p>;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <button className="desk-button m-2 !text-optic" onClick={()=>inbox("alerts")}>离席盯盘与提醒记录 →</button>
+      <button className="desk-button m-2 !text-optic" onClick={() => inbox("alerts")}>
+        离席盯盘与提醒记录 →
+      </button>
       <RuleForm key={symbol} symbol={symbol} name={name} />
       {alerts.length > 0 && (
         <section className="space-y-2 px-3 py-3 text-xs">
-          <h3 className="flex items-center gap-1.5 font-medium text-gold"><BellRing size={14} />最近触发</h3>
+          <h3 className="flex items-center gap-1.5 font-medium text-gold">
+            <BellRing size={14} />
+            最近触发
+          </h3>
           {alerts.slice(0, 4).map((alert) => (
             <button
               key={alert.id}
               type="button"
-              data-preview-symbol={alert.symbol} data-stock-name={alert.name}
+              data-preview-symbol={alert.symbol}
+              data-stock-name={alert.name}
               onClick={() => selectStock(alert.symbol, false)}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -305,7 +459,7 @@ export function CopilotRules({ name, symbol }: { name: string; symbol: string })
           ))}
         </section>
       )}
-      <RuleList symbol={symbol}/>
+      <RuleList symbol={symbol} />
     </div>
   );
 }

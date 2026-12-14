@@ -18,11 +18,7 @@ import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
-import type {
-  AgentCatalystItem,
-  AgentPickItem,
-  StockAgentVerdictPayload,
-} from "@/types/tradingAgent";
+import type { AgentCatalystItem, AgentPickItem, StockAgentVerdictPayload } from "@/types/tradingAgent";
 import { gradeCls, gradeTitle, shortCode, formatIntelText } from "./warRoomFormat";
 
 interface WarRoomConclusionPaneProps {
@@ -33,16 +29,13 @@ interface WarRoomConclusionPaneProps {
   focusedName: string;
   actingKey: string;
   picksQueue?: QuickViewQueueContext;
-  onPickAction: (
-    pick: AgentPickItem,
-    action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "DISMISS"
-  ) => void;
+  onPickAction: (pick: AgentPickItem, action: "ADD_RESEARCH_POOL" | "ADD_WATCHLIST" | "DISMISS") => void;
   onDirectAddPool: (symbol: string) => void;
   onDirectAddWatchlist: (symbol: string) => void;
   onInspectStock: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onJumpWatchChart: (symbol: string) => void;
   onAskFocusedStock: (symbol: string, name: string) => void;
-  onAskPrompt: (prompt:string, symbol:string) => void;
+  onAskPrompt: (prompt: string, symbol: string) => void;
 }
 
 export function WarRoomConclusionPane({
@@ -61,19 +54,34 @@ export function WarRoomConclusionPane({
   onAskPrompt,
 }: WarRoomConclusionPaneProps) {
   const effectivePick = selectedPick ?? stockVerdict?.pick ?? null;
-  const effectiveCatalyst = selectedCatalyst?.catalyst_id === effectivePick?.catalyst_id
-    ? selectedCatalyst
-    : stockVerdict?.catalyst ?? null;
+  const effectiveCatalyst =
+    selectedCatalyst?.catalyst_id === effectivePick?.catalyst_id
+      ? selectedCatalyst
+      : (stockVerdict?.catalyst ?? null);
   const displaySymbol = effectivePick?.symbol || focusedSymbol || "";
 
-  if (!effectivePick) return displaySymbol
-    ? <ResearchStart key={displaySymbol} selected={displaySymbol} onWatch={onJumpWatchChart}
-        onAdd={onDirectAddWatchlist} onPlan={onDirectAddPool} onAsk={onAskPrompt}/>
-    : <section className="pgc-surface grid place-items-center p-6 text-xs text-ink2 lg:col-span-7">从列表选择一只股票，查看研判依据。</section>;
+  if (!effectivePick)
+    return displaySymbol ? (
+      <ResearchStart
+        key={displaySymbol}
+        selected={displaySymbol}
+        onWatch={onJumpWatchChart}
+        onAdd={onDirectAddWatchlist}
+        onPlan={onDirectAddPool}
+        onAsk={onAskPrompt}
+      />
+    ) : (
+      <section className="pgc-surface grid place-items-center p-6 text-xs text-ink2 lg:col-span-7">
+        从列表选择一只股票，查看研判依据。
+      </section>
+    );
 
   const price = safeNum(effectivePick.quant_facts.price, 0);
-  const complete = effectivePick.stop_price > 0 && effectivePick.stop_price < effectivePick.strike_low &&
-    effectivePick.strike_high >= effectivePick.strike_low && effectivePick.target_price > effectivePick.strike_high;
+  const complete =
+    effectivePick.stop_price > 0 &&
+    effectivePick.stop_price < effectivePick.strike_low &&
+    effectivePick.strike_high >= effectivePick.strike_low &&
+    effectivePick.target_price > effectivePick.strike_high;
   const pctChg = safeNum(effectivePick.quant_facts.pct_chg, NaN);
   const ma5 = safeNum(effectivePick.quant_facts.ma5, 0);
   const ma10 = safeNum(effectivePick.quant_facts.ma10, 0);
@@ -116,10 +124,15 @@ export function WarRoomConclusionPane({
                   {effectivePick.industry || "A股"}
                 </span>
                 <time className="font-mono-num text-xs text-ink2">{effectivePick.trade_date} 入选</time>
-                {stockVerdict?.engine_mode && <span className="text-[11px] text-ink2">
-                  {stockVerdict.engine_mode.includes("大模型") ? "大模型研判" :
-                    stockVerdict.engine_mode.includes("量化") ? "量化规则视图" : "来源待核对"}
-                </span>}
+                {stockVerdict?.engine_mode && (
+                  <span className="text-[11px] text-ink2">
+                    {stockVerdict.engine_mode.includes("大模型")
+                      ? "大模型研判"
+                      : stockVerdict.engine_mode.includes("量化")
+                        ? "量化规则视图"
+                        : "来源待核对"}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -133,7 +146,9 @@ export function WarRoomConclusionPane({
             </div>
           </div>
 
-          <p className="mt-3 text-[13px] leading-relaxed text-ink2">{formatIntelText(effectivePick.conviction_summary)}</p>
+          <p className="mt-3 text-[13px] leading-relaxed text-ink2">
+            {formatIntelText(effectivePick.conviction_summary)}
+          </p>
           <div className="mt-3 flex flex-wrap items-center gap-2 pt-3">
             <button
               type="button"
@@ -183,19 +198,34 @@ export function WarRoomConclusionPane({
               <MessageSquare className="h-3.5 w-3.5" />
               追问参谋
             </button>
-            <DismissPick key={effectivePick.pick_id}
-              busy={actingKey===effectivePick.pick_id+":DISMISS"} dismiss={()=>onPickAction(effectivePick,"DISMISS")}/>
+            <DismissPick
+              key={effectivePick.pick_id}
+              busy={actingKey === effectivePick.pick_id + ":DISMISS"}
+              dismiss={() => onPickAction(effectivePick, "DISMISS")}
+            />
           </div>
         </div>
 
         {/* 2. Price Ruler + Compact Metric Strip + Context Links */}
         <div className="space-y-3 rounded-2xl bg-panel p-4">
-          <PickObservations key={effectivePick.pick_id} pick={effectivePick} verdict={stockVerdict}/>
-          {complete && price>0 ? <PriceRulerBar priceLabel="入选价"
-            price={price} stopPrice={effectivePick.stop_price} strikeLow={effectivePick.strike_low}
-            strikeHigh={effectivePick.strike_high} targetPrice={effectivePick.target_price}
-            ma5={ma5} ma10={ma10} peakChip={peakChip} symbol={effectivePick.symbol} name={effectivePick.name}
-          /> : <p className="text-xs text-ink2">价位依据不完整，暂不显示区间。</p>}
+          <PickObservations key={effectivePick.pick_id} pick={effectivePick} verdict={stockVerdict} />
+          {complete && price > 0 ? (
+            <PriceRulerBar
+              priceLabel="入选价"
+              price={price}
+              stopPrice={effectivePick.stop_price}
+              strikeLow={effectivePick.strike_low}
+              strikeHigh={effectivePick.strike_high}
+              targetPrice={effectivePick.target_price}
+              ma5={ma5}
+              ma10={ma10}
+              peakChip={peakChip}
+              symbol={effectivePick.symbol}
+              name={effectivePick.name}
+            />
+          ) : (
+            <p className="text-xs text-ink2">价位依据不完整，暂不显示区间。</p>
+          )}
 
           <div className="font-mono-num grid grid-cols-3 gap-2 text-xs sm:grid-cols-6">
             <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
@@ -208,31 +238,23 @@ export function WarRoomConclusionPane({
             </div>
             <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
               <div className="text-[10px] text-ink2">筹码峰</div>
-              <div className="mt-0.5 font-semibold text-ink1">
-                {peakChip > 0 ? fmtPrice(peakChip) : "--"}
-              </div>
+              <div className="mt-0.5 font-semibold text-ink1">{peakChip > 0 ? fmtPrice(peakChip) : "--"}</div>
             </div>
             <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
               <div className="text-[10px] text-ink2">板块涨停</div>
-              <div className="mt-0.5 font-semibold text-up">{Number.isFinite(secZt) ? secZt + " 家" : "—"}</div>
+              <div className="mt-0.5 font-semibold text-up">
+                {Number.isFinite(secZt) ? secZt + " 家" : "—"}
+              </div>
             </div>
             <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
               <div className="text-[10px] text-ink2">拥挤度</div>
-              <div
-                className={`mt-0.5 font-semibold ${
-                  crowdScore >= 75 ? "text-purpleWarn" : "text-ink1"
-                }`}
-              >
+              <div className={`mt-0.5 font-semibold ${crowdScore >= 75 ? "text-purpleWarn" : "text-ink1"}`}>
                 {Number.isFinite(crowdScore) ? crowdScore + " 分" : "—"}
               </div>
             </div>
             <div className="rounded-lg bg-subtle/80 px-2.5 py-2">
               <div className="text-[10px] text-ink2">异动余量</div>
-              <div
-                className={`mt-0.5 font-semibold ${
-                  anomalyRoom <= 20 ? "text-purpleWarn" : "text-ink1"
-                }`}
-              >
+              <div className={`mt-0.5 font-semibold ${anomalyRoom <= 20 ? "text-purpleWarn" : "text-ink1"}`}>
                 {Number.isFinite(anomalyRoom) ? anomalyRoom + "%" : "—"}
               </div>
             </div>
@@ -289,7 +311,9 @@ export function WarRoomConclusionPane({
                 {effectivePick.bull_points.map((bp, idx) => (
                   <li key={idx} className="space-y-1">
                     <div className="font-semibold text-ink1">{bp.label}</div>
-                    <div className="mt-0.5 text-[11.5px] leading-relaxed text-ink2">{formatIntelText(bp.detail)}</div>
+                    <div className="mt-0.5 text-[11.5px] leading-relaxed text-ink2">
+                      {formatIntelText(bp.detail)}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -302,9 +326,7 @@ export function WarRoomConclusionPane({
               风险提示
             </div>
             {effectivePick.risk_counterpoints.length === 0 ? (
-              <p className="text-xs leading-relaxed text-ink2">
-                这次研判没有单列风险，请继续核对失效条件。
-              </p>
+              <p className="text-xs leading-relaxed text-ink2">这次研判没有单列风险，请继续核对失效条件。</p>
             ) : (
               <ul className="space-y-2 text-xs leading-relaxed text-ink1">
                 {effectivePick.risk_counterpoints.map((rp, i) => (
@@ -317,7 +339,7 @@ export function WarRoomConclusionPane({
             )}
           </div>
         </div>
-        <PickSources verdict={stockVerdict}/>
+        <PickSources verdict={stockVerdict} />
       </div>
     </section>
   );

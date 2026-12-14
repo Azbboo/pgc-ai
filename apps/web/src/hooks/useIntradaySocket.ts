@@ -18,7 +18,11 @@ import {
   processIntradayWsClose,
 } from "./intradaySocketHelpers";
 
-export { dispatchIntradayWsFrame, processIntradayWsClose, shouldStopReconnectOnClose } from "./intradaySocketHelpers";
+export {
+  dispatchIntradayWsFrame,
+  processIntradayWsClose,
+  shouldStopReconnectOnClose,
+} from "./intradaySocketHelpers";
 
 /** Real-time WebSocket client pushing live quotes, radar flashes, AI Sentinel cards & monitor rule alerts. */
 export function useIntradaySocket(enabled = true) {
@@ -86,8 +90,8 @@ export function useIntradaySocket(enabled = true) {
       let awaitingViewer = true;
       if (!alive || localForceLoggedOut || forceLoggedOutRef.current) return;
       try {
-        const base=WS_BASE.split(/[?#]/)[0].replace(/\/+$/, "");
-        ws = new WebSocket(base+"/intraday-flash");
+        const base = WS_BASE.split(/[?#]/)[0].replace(/\/+$/, "");
+        ws = new WebSocket(base + "/intraday-flash");
       } catch {
         setWsStatus(false);
         return;
@@ -109,16 +113,20 @@ export function useIntradaySocket(enabled = true) {
       };
 
       ws.onmessage = (evt) => {
-        if (!alive || (useAuthStore.getState().authUser?.user_id ?? null)!==authUserId) return;
+        if (!alive || (useAuthStore.getState().authUser?.user_id ?? null) !== authUserId) return;
         if (awaitingViewer) {
-          const state=initialMarketFrame(evt.data,authUserId);
-          if (state==="mismatch") {
+          const state = initialMarketFrame(evt.data, authUserId);
+          if (state === "mismatch") {
             closeForUnload();
-            setWsStatus(false,"账户待核对");
-            pushToast({title:"已暂停行情推送",description:"请刷新页面，核对当前登录的账户。",tone:"warn"});
+            setWsStatus(false, "账户待核对");
+            pushToast({
+              title: "已暂停行情推送",
+              description: "请刷新页面，核对当前登录的账户。",
+              tone: "warn",
+            });
             return;
           }
-          awaitingViewer=false;
+          awaitingViewer = false;
         }
         const result = dispatchIntradayWsFrame(evt.data, {
           onSessionStatus: (label) => setWsStatus(true, label),
@@ -128,8 +136,9 @@ export function useIntradaySocket(enabled = true) {
           onRuleTriggered: (payload) => {
             if (!authUserId || useAuthStore.getState().authUser?.user_id !== authUserId) return;
             const store = useTerminalStore.getState();
-            if (store.privacyMode || store.hideSymbols || store.hideResearch || store.marketMode !== "CN_A") return;
-            void cache.invalidateQueries({queryKey:["member-inbox",authUserId,"CN_A"]});
+            if (store.privacyMode || store.hideSymbols || store.hideResearch || store.marketMode !== "CN_A")
+              return;
+            void cache.invalidateQueries({ queryKey: ["member-inbox", authUserId, "CN_A"] });
             const key = `${authUserId}-${payload.rule_id}-${payload.symbol}`;
             const now = Date.now();
             pushRuleAlert({
@@ -194,9 +203,9 @@ export function useIntradaySocket(enabled = true) {
       }
     };
 
-    const dispose = marketWindow(closeForUnload,()=>{
-      if ((useAuthStore.getState().authUser?.user_id ?? null)!==authUserId) return;
-      alive=true;
+    const dispose = marketWindow(closeForUnload, () => {
+      if ((useAuthStore.getState().authUser?.user_id ?? null) !== authUserId) return;
+      alive = true;
       connect();
     });
     connect();

@@ -1,0 +1,8 @@
+# The repository's data/ rule also matches the admin route directory.
+!/src/app/admin/data/
+/src/app/admin/data/**
+!/src/app/admin/data/page.tsx
+!/src/app/admin/data/sync/
+!/src/app/admin/data/sync/page.tsx
+!/src/app/admin/data/universe/
+!/src/app/admin/data/universe/page.tsx

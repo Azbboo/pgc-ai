@@ -103,7 +103,7 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
     try {
       await adminApi.patchUsUniverse(item.symbol, { enabled: !(item.enabled ?? true) });
       pushToast({
-        title: `${item.symbol} 已${item.enabled ?? true ? "停用" : "启用"}`,
+        title: `${item.symbol} 已${(item.enabled ?? true) ? "停用" : "启用"}`,
         tone: "info",
       });
       await loadUniverse();
@@ -185,7 +185,10 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
         </button>
       </div>
 
-      <form onSubmit={(e) => void handleCreate(e)} className="subtle-card grid grid-cols-2 gap-2 p-2.5 sm:grid-cols-6">
+      <form
+        onSubmit={(e) => void handleCreate(e)}
+        className="subtle-card grid grid-cols-2 gap-2 p-2.5 sm:grid-cols-6"
+      >
         <input
           value={newSymbol}
           onChange={(e) => setNewSymbol(e.target.value.toUpperCase())}
@@ -251,7 +254,11 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
           </thead>
           <tbody className="divide-y divide-hairline/60">
             {items.length === 0 ? (
-              <tr><td colSpan={7} className="py-6 text-center text-ink2">暂无美股精锐池标的</td></tr>
+              <tr>
+                <td colSpan={7} className="py-6 text-center text-ink2">
+                  暂无美股精锐池标的
+                </td>
+              </tr>
             ) : (
               items.map((item) => {
                 const isEditing = editingSymbol === item.symbol;
@@ -261,14 +268,22 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
                     <td className="font-mono-num px-3 py-1.5 font-bold text-ink1">{item.symbol}</td>
                     <td className="px-3 py-1.5">
                       {isEditing ? (
-                        <input value={editNameCn} onChange={(e) => setEditNameCn(e.target.value)} className="w-24 rounded border border-optic bg-panel px-1.5 py-0.5 text-ink1" />
+                        <input
+                          value={editNameCn}
+                          onChange={(e) => setEditNameCn(e.target.value)}
+                          className="w-24 rounded border border-optic bg-panel px-1.5 py-0.5 text-ink1"
+                        />
                       ) : (
                         item.name_cn
                       )}
                     </td>
                     <td className="px-3 py-1.5">
                       {isEditing ? (
-                        <select value={editAssetClass} onChange={(e) => setEditAssetClass(e.target.value === "ETF" ? "ETF" : "EQUITY")} className="rounded border border-optic bg-panel px-1 py-0.5 text-ink1">
+                        <select
+                          value={editAssetClass}
+                          onChange={(e) => setEditAssetClass(e.target.value === "ETF" ? "ETF" : "EQUITY")}
+                          className="rounded border border-optic bg-panel px-1 py-0.5 text-ink1"
+                        >
                           <option value="EQUITY">个股</option>
                           <option value="ETF">ETF</option>
                         </select>
@@ -278,16 +293,27 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
                     </td>
                     <td className="px-3 py-1.5 text-ink2">
                       {isEditing ? (
-                        <input value={editSector} onChange={(e) => setEditSector(e.target.value)} className="w-20 rounded border border-optic bg-panel px-1.5 py-0.5 text-ink1" />
+                        <input
+                          value={editSector}
+                          onChange={(e) => setEditSector(e.target.value)}
+                          className="w-20 rounded border border-optic bg-panel px-1.5 py-0.5 text-ink1"
+                        />
                       ) : (
                         item.sector || "--"
                       )}
                     </td>
                     <td className="font-mono-num px-3 py-1.5 text-right">
                       {isEditing ? (
-                        <input type="number" min={0} max={9999} value={editSortOrder} onChange={(e) => setEditSortOrder(e.target.value)} className="font-mono-num w-14 rounded border border-optic bg-panel px-1 py-0.5 text-right text-ink1" />
+                        <input
+                          type="number"
+                          min={0}
+                          max={9999}
+                          value={editSortOrder}
+                          onChange={(e) => setEditSortOrder(e.target.value)}
+                          className="font-mono-num w-14 rounded border border-optic bg-panel px-1 py-0.5 text-right text-ink1"
+                        />
                       ) : (
-                        item.sort_order ?? 100
+                        (item.sort_order ?? 100)
                       )}
                     </td>
                     <td className="px-3 py-1.5 text-center">
@@ -296,7 +322,9 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
                         disabled={busy}
                         onClick={() => void handleToggleEnabled(item)}
                         className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
-                          enabled ? "border-down/40 bg-down/15 text-down" : "border-hairline bg-subtle text-ink2"
+                          enabled
+                            ? "border-down/40 bg-down/15 text-down"
+                            : "border-hairline bg-subtle text-ink2"
                         }`}
                       >
                         {enabled ? "已启用" : "已停用"}
@@ -306,8 +334,22 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
                       <div className="inline-flex items-center gap-1">
                         {isEditing ? (
                           <>
-                            <button type="button" onClick={() => void handleSaveEdit(item.symbol)} title="保存" className="rounded border border-optic bg-optic/15 p-1 text-optic"><Check className="h-3 w-3" /></button>
-                            <button type="button" onClick={() => setEditingSymbol(null)} title="取消" className="rounded border border-hairline bg-panel p-1 text-ink2"><X className="h-3 w-3" /></button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveEdit(item.symbol)}
+                              title="保存"
+                              className="rounded border border-optic bg-optic/15 p-1 text-optic"
+                            >
+                              <Check className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingSymbol(null)}
+                              title="取消"
+                              className="rounded border border-hairline bg-panel p-1 text-ink2"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
                           </>
                         ) : (
                           <>
@@ -351,11 +393,26 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
           <Dialog.Content className="fixed left-1/2 top-1/2 z-[60] w-[92vw] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl border border-hairline bg-panel p-5 text-xs shadow-2xl outline-none">
             <Dialog.Title className="text-sm font-bold text-ink1">确认移除美股标的</Dialog.Title>
             <p className="mt-2 text-ink2">
-              确定移除 <b className="font-mono-num text-ink1">{deleteTarget?.symbol} ({deleteTarget?.name_cn})</b> 吗？
+              确定移除{" "}
+              <b className="font-mono-num text-ink1">
+                {deleteTarget?.symbol} ({deleteTarget?.name_cn})
+              </b>{" "}
+              吗？
             </p>
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setDeleteTarget(null)} className="rounded-md border border-hairline bg-subtle px-3 py-1.5 text-ink2">取消</button>
-              <button type="button" disabled={busy} onClick={() => void handleConfirmDelete()} className="rounded-md bg-up px-4 py-1.5 font-semibold text-white">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-md border border-hairline bg-subtle px-3 py-1.5 text-ink2"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleConfirmDelete()}
+                className="rounded-md bg-up px-4 py-1.5 font-semibold text-white"
+              >
                 {busy ? "移除中..." : "确认删除"}
               </button>
             </div>

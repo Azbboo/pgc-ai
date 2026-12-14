@@ -40,40 +40,42 @@ export function UsElitePoolPane({
 }: UsElitePoolPaneProps) {
   const usSelectedSymbol = useTerminalStore((s) => s.usSelectedSymbol);
   const setUsSelectedSymbol = useTerminalStore((s) => s.setUsSelectedSymbol);
-  const now=useQuoteClock();
+  const now = useQuoteClock();
   const usTicks = useRealtimeTickStore((s) => s.usTicks);
   const usTickFlash = useRealtimeTickStore((s) => s.usTickFlash);
-  const scope = useTerminalStore(s=>"us/"+s.activeView+"/core");
-  const [searchQ, setSearchQ] = useSheetField(scope+"/search","");
-  const [filterKind, setFilterKind] = useSheetField<(typeof FILTERS)[number]["id"]>(scope+"/filter","ALL");
+  const scope = useTerminalStore((s) => "us/" + s.activeView + "/core");
+  const [searchQ, setSearchQ] = useSheetField(scope + "/search", "");
+  const [filterKind, setFilterKind] = useSheetField<(typeof FILTERS)[number]["id"]>(scope + "/filter", "ALL");
 
   const visibleItems = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
-    return universe.filter((u) =>
-      u.enabled !== false &&
-      (filterKind === "ALL" || u.asset_class === filterKind) &&
-      (!q || [u.symbol, u.name_cn, u.sector].some((field) => field?.toLowerCase().includes(q)))
+    return universe.filter(
+      (u) =>
+        u.enabled !== false &&
+        (filterKind === "ALL" || u.asset_class === filterKind) &&
+        (!q || [u.symbol, u.name_cn, u.sector].some((field) => field?.toLowerCase().includes(q)))
     );
   }, [universe, filterKind, searchQ]);
 
-  const place = [scope,filterKind,searchQ].join("/");
-  const chosen = visibleItems.some(row => row.symbol === usSelectedSymbol);
-  const {element:list,restored} = useScrollPlace(visibleItems.length ? place : "",usSelectedSymbol);
-  useLayoutEffect(()=>{
-    const host=list.current;
+  const place = [scope, filterKind, searchQ].join("/");
+  const chosen = visibleItems.some((row) => row.symbol === usSelectedSymbol);
+  const { element: list, restored } = useScrollPlace(visibleItems.length ? place : "", usSelectedSymbol);
+  useLayoutEffect(() => {
+    const host = list.current;
     if (!host || !chosen || restored.current) return;
     const focus = () => {
       if (!host.clientHeight) return;
-      const row=host.querySelector<HTMLElement>('[aria-pressed="true"]');
+      const row = host.querySelector<HTMLElement>('[aria-pressed="true"]');
       if (!row) return;
-      const y = row.getBoundingClientRect().top-host.getBoundingClientRect().top;
-      if (y<0 || y+row.offsetHeight>host.clientHeight) host.scrollTop += y - (host.clientHeight-row.offsetHeight)/2;
+      const y = row.getBoundingClientRect().top - host.getBoundingClientRect().top;
+      if (y < 0 || y + row.offsetHeight > host.clientHeight)
+        host.scrollTop += y - (host.clientHeight - row.offsetHeight) / 2;
     };
     focus();
-    const observer=new ResizeObserver(focus);
+    const observer = new ResizeObserver(focus);
     observer.observe(host);
-    return ()=>observer.disconnect();
-  },[list,restored,chosen,place,usSelectedSymbol]);
+    return () => observer.disconnect();
+  }, [list, restored, chosen, place, usSelectedSymbol]);
 
   const select = (symbol: string) => {
     setUsSelectedSymbol(symbol);
@@ -90,15 +92,20 @@ export function UsElitePoolPane({
       <div className="flex h-11 shrink-0 items-center gap-2 px-4">
         <ListFilter size={16} className="text-optic" />
         <h2 className="text-sm font-semibold">核心标的</h2>
-        {filtered && !chosen && universe.some(x=>x.symbol===usSelectedSymbol && x.enabled!==false) ?
-          <button type="button" className="ml-auto text-optic" onClick={clear}>定位 {usSelectedSymbol}</button>
-          : <span className="font-mono-num ml-auto text-ink2">{visibleItems.length} 只</span>}
+        {filtered && !chosen && universe.some((x) => x.symbol === usSelectedSymbol && x.enabled !== false) ? (
+          <button type="button" className="ml-auto text-optic" onClick={clear}>
+            定位 {usSelectedSymbol}
+          </button>
+        ) : (
+          <span className="font-mono-num ml-auto text-ink2">{visibleItems.length} 只</span>
+        )}
       </div>
       <div className="shrink-0 space-y-2 px-3 pb-2">
         <div className="flex h-9 items-center gap-2 rounded-md border border-hairline bg-subtle/70 px-2.5 text-ink2 focus-within:border-optic">
           <Search size={15} className="shrink-0" />
           <input
-            maxLength={80} value={searchQ}
+            maxLength={80}
+            value={searchQ}
             onChange={(e) => setSearchQ(e.target.value)}
             onKeyDown={(e) => {
               if (composing(e.nativeEvent)) return;
@@ -109,20 +116,32 @@ export function UsElitePoolPane({
             placeholder="代码、名称或板块"
             className="min-w-0 flex-1 bg-transparent text-ink1 outline-none placeholder:text-ink2"
           />
-          {searchQ && <button type="button" onClick={() => setSearchQ("")} aria-label="清空搜索"><X size={15} /></button>}
+          {searchQ && (
+            <button type="button" onClick={() => setSearchQ("")} aria-label="清空搜索">
+              <X size={15} />
+            </button>
+          )}
         </div>
         <div role="group" aria-label="标的类型" className="flex gap-1">
           {FILTERS.map((f) => (
-            <button key={f.id} type="button" onClick={() => setFilterKind(f.id)}
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilterKind(f.id)}
               aria-pressed={filterKind === f.id}
-              className="h-7 flex-1 rounded-md font-medium text-ink2 transition-colors hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic">
+              className="h-7 flex-1 rounded-md font-medium text-ink2 transition-colors hover:bg-subtle aria-pressed:bg-optic/15 aria-pressed:text-optic"
+            >
               {f.label}
             </button>
           ))}
         </div>
       </div>
 
-      <div ref={list} data-preview-list="核心标的" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2">
+      <div
+        ref={list}
+        data-preview-list="核心标的"
+        className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2"
+      >
         {loading && visibleItems.length === 0 ? (
           <div className="space-y-1.5 p-2">
             {Array.from({ length: 8 }).map((_, idx) => (
@@ -132,7 +151,11 @@ export function UsElitePoolPane({
         ) : visibleItems.length === 0 ? (
           <div className="p-6 text-center text-ink2">
             {filtered ? "没有符合条件的标的" : "暂时无法读取标的列表"}
-            <button type="button" className="mx-auto mt-2 block p-2 text-optic" onClick={filtered ? clear : onRetry}>
+            <button
+              type="button"
+              className="mx-auto mt-2 block p-2 text-optic"
+              onClick={filtered ? clear : onRetry}
+            >
               {filtered ? "清空筛选" : "重新加载"}
             </button>
           </div>
@@ -140,13 +163,16 @@ export function UsElitePoolPane({
           visibleItems.map((item) => {
             const sym = item.symbol.toUpperCase();
             const isSelected = sym === usSelectedSymbol.toUpperCase();
-            const tick = latestQuote(sym,undefined,usTicks[sym],now).price;
+            const tick = latestQuote(sym, undefined, usTicks[sym], now).price;
             const flash = usTickFlash[sym];
             const price = isSelected ? activeSpot : tick?.price;
             const pct = isSelected ? activePctChg : tick?.pct_chg;
             return (
               <button
-                key={sym} data-us-preview={sym} data-stock-access="core" data-stock-name={item.name_cn}
+                key={sym}
+                data-us-preview={sym}
+                data-stock-access="core"
+                data-stock-name={item.name_cn}
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => select(sym)}
@@ -166,10 +192,18 @@ export function UsElitePoolPane({
                 {price != null ? (
                   <span className="font-mono-num shrink-0 text-right">
                     <span className="block text-[13px] font-semibold">{fmtUsd(price)}</span>
-                    {!isSelected && tick && <span className="mr-1 text-[10px] text-ink2">{marketStatus(tick)}</span>}
-                    <span className={pct == null || pct === 0 ? "text-ink2" : pct > 0 ? "text-up" : "text-down"}>{fmtPct(pct)}</span>
+                    {!isSelected && tick && (
+                      <span className="mr-1 text-[10px] text-ink2">{marketStatus(tick)}</span>
+                    )}
+                    <span
+                      className={pct == null || pct === 0 ? "text-ink2" : pct > 0 ? "text-up" : "text-down"}
+                    >
+                      {fmtPct(pct)}
+                    </span>
                   </span>
-                ) : isSelected ? <Check size={16} className="shrink-0 text-optic" /> : (
+                ) : isSelected ? (
+                  <Check size={16} className="shrink-0 text-optic" />
+                ) : (
                   <ChevronRight size={15} className="shrink-0 text-ink2/50 group-hover:text-ink1" />
                 )}
               </button>
@@ -181,8 +215,12 @@ export function UsElitePoolPane({
       {activeStructure?.has_gex && (
         <div className="shrink-0 space-y-1.5 border-t border-hairline bg-rail px-4 py-3 text-ink2">
           <div className="flex items-center justify-between">
-            <span>{usSelectedSymbol} 净 <OptionTermTooltip term="GEX" /></span>
-            <span className={`font-mono-num font-bold ${(activeStructure.total_net_gex ?? 0) >= 0 ? "text-up" : "text-down"}`}>
+            <span>
+              {usSelectedSymbol} 净 <OptionTermTooltip term="GEX" />
+            </span>
+            <span
+              className={`font-mono-num font-bold ${(activeStructure.total_net_gex ?? 0) >= 0 ? "text-up" : "text-down"}`}
+            >
               {fmtGex(activeStructure.total_net_gex)}
             </span>
           </div>

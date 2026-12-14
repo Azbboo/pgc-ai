@@ -1,6 +1,5 @@
 "use client";
 
-
 import { useUsDay } from "./useUsDay";
 
 import Link from "next/link";
@@ -24,12 +23,12 @@ import { flowStatus } from "./flowStatus";
 import { useQuoteClock } from "./useQuoteClock";
 import { UsFlowFilterBar } from "./UsFlowFilterBar";
 
-import {FlowBoard} from "./FlowBoard";
+import { FlowBoard } from "./FlowBoard";
 
 export function UsFlowRadarView() {
   const now = useQuoteClock();
   const today = useUsDay();
-  const [expanded, expand] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const setUsUniverse = useTerminalStore((s) => s.setUsUniverse);
   const search = useSearchParams();
   const selected = search.get("us")?.trim().toUpperCase();
@@ -37,8 +36,8 @@ export function UsFlowRadarView() {
   const wsFlowEvents = useRealtimeTickStore((s) => s.usFlowEvents);
 
   const [saved, remember] = useSheetField("us/flow/underlying", "ALL");
-  const underlying = validTicker(selected,"US") ? selected : saved;
-  function setUnderlying(symbol:string) {
+  const underlying = validTicker(selected, "US") ? selected : saved;
+  function setUnderlying(symbol: string) {
     remember(symbol);
     const url = new URL(window.location.href);
     if (symbol === "ALL") url.searchParams.delete("us");
@@ -52,18 +51,22 @@ export function UsFlowRadarView() {
   const [volGtOiOnly, setVolGtOiOnly] = useSheetField("us/flow/volGtOiOnly", false);
   const [flowTag, setFlowTag] = useSheetField<UsFlowTagFilter>("us/flow/flowTag", "ALL");
 
-  const universe = useQuery({queryKey:["us","universe"],queryFn:()=>usApi.universe()});
-  const symbols = useMemo(() => (universe.data ?? []).filter(u=>u.enabled!==false).map(u=>u.symbol),[universe.data]);
+  const universe = useQuery({ queryKey: ["us", "universe"], queryFn: () => usApi.universe() });
+  const symbols = useMemo(
+    () => (universe.data ?? []).filter((u) => u.enabled !== false).map((u) => u.symbol),
+    [universe.data]
+  );
   const blocked = underlying !== "ALL" && !symbols.includes(underlying);
   useEffect(() => {
     if (universe.data) setUsUniverse(universe.data);
-  },[universe.data, setUsUniverse]);
+  }, [universe.data, setUsUniverse]);
 
   const parsedMinDte = parseIntegerDteInput(minDteInput);
   const parsedMaxDte = parseIntegerDteInput(maxDteInput);
 
-  const invalidRange = [minDteInput, maxDteInput].some((d) => d !== "" && (!Number.isInteger(Number(d)) || Number(d) < 0))
-    || (parsedMinDte !== null && parsedMaxDte !== null && parsedMinDte > parsedMaxDte);
+  const invalidRange =
+    [minDteInput, maxDteInput].some((d) => d !== "" && (!Number.isInteger(Number(d)) || Number(d) < 0)) ||
+    (parsedMinDte !== null && parsedMaxDte !== null && parsedMinDte > parsedMaxDte);
   const params = {
     underlying: underlying === "ALL" ? undefined : underlying,
     min_premium: minPremium > 0 ? minPremium : undefined,
@@ -88,8 +91,15 @@ export function UsFlowRadarView() {
     setVolGtOiOnly(false);
     setFlowTag("ALL");
   };
-  const filtered = Boolean(underlying !== "ALL" || minPremium || sentiment !== "ALL" ||
-    minDteInput || maxDteInput || volGtOiOnly || flowTag !== "ALL");
+  const filtered = Boolean(
+    underlying !== "ALL" ||
+      minPremium ||
+      sentiment !== "ALL" ||
+      minDteInput ||
+      maxDteInput ||
+      volGtOiOnly ||
+      flowTag !== "ALL"
+  );
 
   const filterState: UsFlowFilterState = useMemo(
     () => ({
@@ -105,23 +115,44 @@ export function UsFlowRadarView() {
   );
 
   const events = useMemo(
-    () => invalidRange || blocked ? [] : mergeAndFilterFlowEvents(wsFlowEvents, flow.data?.events ?? [], filterState)
-      .filter(event=>symbols.includes(event.underlying)),
+    () =>
+      invalidRange || blocked
+        ? []
+        : mergeAndFilterFlowEvents(wsFlowEvents, flow.data?.events ?? [], filterState).filter((event) =>
+            symbols.includes(event.underlying)
+          ),
     [wsFlowEvents, flow.data, filterState, invalidRange, blocked, symbols]
   );
 
   const universeSymbols = blocked ? [underlying, ...symbols] : symbols;
 
   const noFeed = universe.isError || flow.isError || flow.data?.source_mode === "unavailable";
-  const status = blocked ? universe.isPending ? "核对核心池…" : universe.isError ? "核心池读取失败" : underlying+" 暂未开放异动行情"
-    : noFeed && !events.length ? "异动行情待补" : flowStatus(events,now);
-  const activeFilters=[underlying!=="ALL",minPremium>0,sentiment!=="ALL",minDteInput||maxDteInput,volGtOiOnly,flowTag!=="ALL"].filter(Boolean).length;
-  const canReset=invalidRange||filtered;
-  const {element:scroll} = useScrollPlace("us/flow/filter");
-  const scope = [underlying,minPremium,sentiment,minDteInput,maxDteInput,volGtOiOnly,flowTag].join("/");
+  const status = blocked
+    ? universe.isPending
+      ? "核对核心池…"
+      : universe.isError
+        ? "核心池读取失败"
+        : underlying + " 暂未开放异动行情"
+    : noFeed && !events.length
+      ? "异动行情待补"
+      : flowStatus(events, now);
+  const activeFilters = [
+    underlying !== "ALL",
+    minPremium > 0,
+    sentiment !== "ALL",
+    minDteInput || maxDteInput,
+    volGtOiOnly,
+    flowTag !== "ALL",
+  ].filter(Boolean).length;
+  const canReset = invalidRange || filtered;
+  const { element: scroll } = useScrollPlace("us/flow/filter");
+  const scope = [underlying, minPremium, sentiment, minDteInput, maxDteInput, volGtOiOnly, flowTag].join("/");
 
   return (
-    <div ref={scroll} className="flex h-[calc(100dvh-100px)] flex-col gap-1 overflow-auto bg-app text-xs md:h-[calc(100dvh-44px)] lg:h-full">
+    <div
+      ref={scroll}
+      className="pgc-workspace-frame flex h-[calc(100dvh-100px)] flex-col gap-1 overflow-auto bg-app text-xs md:h-[calc(100dvh-44px)] lg:h-full"
+    >
       <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 rounded-[var(--desk-round)] bg-panel px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <Radar size={18} className="hidden text-optic sm:block" />
@@ -133,42 +164,57 @@ export function UsFlowRadarView() {
           )}
         </div>
         <div className="flex items-center gap-1">
-          <button type="button" className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-subtle px-2 text-ink2 aria-expanded:bg-optic/15 aria-expanded:text-optic md:hidden"
-            aria-controls="flow-filters" aria-expanded={expanded} aria-label="筛选异动" onClick={()=>expand(!expanded)}>
-            <ListFilter size={15}/>{expanded?"收起":underlying==="ALL"?"筛选":underlying}
-            {activeFilters>0&&<b className="font-mono-num text-optic">{activeFilters}</b>}
+          <button
+            type="button"
+            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-subtle px-2 text-ink2 aria-expanded:bg-optic/15 aria-expanded:text-optic md:hidden"
+            aria-controls="flow-filters"
+            aria-expanded={expanded}
+            aria-label="筛选异动"
+            onClick={() => setExpanded(!expanded)}
+          >
+            <ListFilter size={15} />
+            {expanded ? "收起" : underlying === "ALL" ? "筛选" : underlying}
+            {activeFilters > 0 && <b className="font-mono-num text-optic">{activeFilters}</b>}
           </button>
-          <button type="button" aria-label="刷新" disabled={flow.isFetching || invalidRange || universe.isFetching} onClick={() => void (blocked || universe.isError ? universe.refetch() : flow.refetch())}
-            className="inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg bg-subtle px-2 hover:text-optic disabled:opacity-50">
-            <RefreshCw size={14} className={flow.isFetching ? "animate-spin" : ""} /><span className="hidden sm:inline">刷新</span>
+          <button
+            type="button"
+            aria-label="刷新"
+            disabled={flow.isFetching || invalidRange || universe.isFetching}
+            onClick={() => void (blocked || universe.isError ? universe.refetch() : flow.refetch())}
+            className="inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg bg-subtle px-2 hover:text-optic disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={flow.isFetching ? "animate-spin" : ""} />
+            <span className="hidden sm:inline">刷新</span>
           </button>
-          <Link href={underlying==="ALL"||blocked ? "/us/options":"/us/options?us="+underlying}
-            className="hidden h-8 items-center gap-1.5 rounded-md px-2 text-ink2 sm:inline-flex hover:bg-subtle hover:text-ink1">
+          <Link
+            href={underlying === "ALL" || blocked ? "/us/options" : "/us/options?us=" + underlying}
+            className="hidden h-8 items-center gap-1.5 rounded-md px-2 text-ink2 sm:inline-flex hover:bg-subtle hover:text-ink1"
+          >
             <ArrowLeft size={14} /> 期权看盘
           </Link>
         </div>
       </div>
 
-      <div id="flow-filters" className={expanded?"shrink-0":"hidden shrink-0 md:block"}>
-      <UsFlowFilterBar
-        underlying={underlying}
-        setUnderlying={setUnderlying}
-        universeSymbols={universeSymbols}
-        minPremium={minPremium}
-        setMinPremium={setMinPremium}
-        sentiment={sentiment}
-        setSentiment={setSentiment}
-        minDteInput={minDteInput}
-        setMinDteInput={setMinDteInput}
-        maxDteInput={maxDteInput}
-        setMaxDteInput={setMaxDteInput}
-        volGtOiOnly={volGtOiOnly}
-        setVolGtOiOnly={setVolGtOiOnly}
-        reset={reset}
-        filtered={filtered}
-        flowTag={flowTag}
-        setFlowTag={setFlowTag}
-      />
+      <div id="flow-filters" className={expanded ? "shrink-0" : "hidden shrink-0 md:block"}>
+        <UsFlowFilterBar
+          underlying={underlying}
+          setUnderlying={setUnderlying}
+          universeSymbols={universeSymbols}
+          minPremium={minPremium}
+          setMinPremium={setMinPremium}
+          sentiment={sentiment}
+          setSentiment={setSentiment}
+          minDteInput={minDteInput}
+          setMinDteInput={setMinDteInput}
+          maxDteInput={maxDteInput}
+          setMaxDteInput={setMaxDteInput}
+          volGtOiOnly={volGtOiOnly}
+          setVolGtOiOnly={setVolGtOiOnly}
+          reset={reset}
+          filtered={filtered}
+          flowTag={flowTag}
+          setFlowTag={setFlowTag}
+        />
       </div>
 
       <div className="min-h-[310px] flex-1 overflow-auto">
@@ -186,22 +232,45 @@ export function UsFlowRadarView() {
               </div>
             </div>
             <h2 role="status" className="mt-5 text-base font-semibold">
-              {invalidRange ? "请检查剩余天数" : blocked ? status : noFeed ? "暂无实时异动行情" : filtered ? "没有符合条件的异动" : "暂无期权异动"}
+              {invalidRange
+                ? "请检查剩余天数"
+                : blocked
+                  ? status
+                  : noFeed
+                    ? "暂无实时异动行情"
+                    : filtered
+                      ? "没有符合条件的异动"
+                      : "暂无期权异动"}
             </h2>
             <p className="mt-2 max-w-xs text-[13px] leading-relaxed text-ink2">
               {invalidRange
                 ? "天数须为非负整数，最小值不能超过最大值。"
-                : blocked ? "请选择其他核心标的或清空筛选。" : noFeed
-                  ? "当前无法读取美股期权异动，请稍后刷新。"
-                  : filtered ? "试试放宽权利金门槛或扩大到期范围。" : "出现符合条件的异动后会在这里列出。"}
+                : blocked
+                  ? "请选择其他核心标的或清空筛选。"
+                  : noFeed
+                    ? "当前无法读取美股期权异动，请稍后刷新。"
+                    : filtered
+                      ? "试试放宽权利金门槛或扩大到期范围。"
+                      : "出现符合条件的异动后会在这里列出。"}
             </p>
-            <button type="button" onClick={canReset ? reset : () => void (universe.isError ? universe.refetch() : flow.refetch())}
-              className="mt-5 inline-flex h-9 items-center gap-2 rounded-md bg-optic/10 px-4 font-semibold text-optic hover:bg-optic/20">
-              {canReset ? <><RotateCcw size={14} /> 清空筛选</> : <><RefreshCw size={14} /> 重新载入</>}
+            <button
+              type="button"
+              onClick={canReset ? reset : () => void (universe.isError ? universe.refetch() : flow.refetch())}
+              className="mt-5 inline-flex h-9 items-center gap-2 rounded-md bg-optic/10 px-4 font-semibold text-optic hover:bg-optic/20"
+            >
+              {canReset ? (
+                <>
+                  <RotateCcw size={14} /> 清空筛选
+                </>
+              ) : (
+                <>
+                  <RefreshCw size={14} /> 重新载入
+                </>
+              )}
             </button>
           </div>
         ) : (
-          <FlowBoard scope={scope} rows={events} today={today}/>
+          <FlowBoard scope={scope} rows={events} today={today} />
         )}
       </div>
     </div>

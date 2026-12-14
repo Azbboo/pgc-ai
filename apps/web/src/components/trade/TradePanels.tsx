@@ -35,16 +35,20 @@ const priceOrDash = (n: number | null) => (n != null && n > 0 ? amount(n) : "—
 export function PositionsPanel({ journal, selected, pick, watch }: Controls) {
   const { positions: all, cost } = journal;
   const params = useSearchParams();
-  const [focus,setFocus] = useState(journal.account==="actual" ? params.get("focusStock") : null);
+  const [focus, setFocus] = useState(journal.account === "actual" ? params.get("focusStock") : null);
   if (!all.length) return null;
-  const item = focus && all.find(p=>p.symbol===focus);
-  const positions = item ? [item, ...all.filter(p=>p !== item)] : all;
+  const item = focus && all.find((p) => p.symbol === focus);
+  const positions = item ? [item, ...all.filter((p) => p !== item)] : all;
   return (
     <>
       <div className="flex items-center justify-between gap-2 px-4 py-3 text-ink2">
-        {focus && journal.account==="actual" ? <button className="text-optic" onClick={()=>setFocus(null)}>
-          {item ? "已定位到 "+item.name : "原持仓有变"} · 取消定位
-        </button> : <span>成本分布 · 已记录持仓</span>}
+        {focus && journal.account === "actual" ? (
+          <button className="text-optic" onClick={() => setFocus(null)}>
+            {item ? "已定位到 " + item.name : "原持仓有变"} · 取消定位
+          </button>
+        ) : (
+          <span>成本分布 · 已记录持仓</span>
+        )}
         <span>
           收盘参考 <span className="font-mono-num">{journal.as_of ?? "—"}</span>
         </span>
@@ -56,7 +60,9 @@ export function PositionsPanel({ journal, selected, pick, watch }: Controls) {
       >
         {positions.map((p, i) => (
           <button
-            key={p.symbol} data-preview-symbol={p.symbol} data-stock-name={p.name}
+            key={p.symbol}
+            data-preview-symbol={p.symbol}
+            data-stock-name={p.name}
             className="min-w-px"
             onClick={() => pick(p)}
             title={p.name + " " + (cost > 0 ? amount((p.cost / cost) * 100, false, 1) + "%" : "—")}
@@ -80,12 +86,20 @@ export function PositionsPanel({ journal, selected, pick, watch }: Controls) {
             {positions.map((p, i) => (
               <tr key={p.symbol} aria-current={p.symbol === (selected ?? focus)}>
                 <td>
-                  <button data-preview-symbol={p.symbol} data-stock-name={p.name} onClick={() => pick(p)} className="text-left">
+                  <button
+                    data-preview-symbol={p.symbol}
+                    data-stock-name={p.name}
+                    onClick={() => pick(p)}
+                    className="text-left"
+                  >
                     <span className="flex items-center gap-1.5 font-semibold">
                       <i className="h-2 w-2 rounded-sm" style={{ background: segment(i) }} />
                       {p.name}
                     </span>
-                    <small>{p.symbol}{p.brought_forward && " · 期初带入"}</small>
+                    <small>
+                      {p.symbol}
+                      {p.brought_forward && " · 期初带入"}
+                    </small>
                     {p.factor_day && <small className="!text-gold">{p.factor_day} 复权因子变化</small>}
                   </button>
                 </td>
@@ -100,7 +114,9 @@ export function PositionsPanel({ journal, selected, pick, watch }: Controls) {
                 <td>{amount(p.cost)}</td>
                 <td className={changeTone(p.unrealized)}>
                   {amount(p.unrealized)}
-                  <small>{p.unrealized != null && p.cost ? amount((p.unrealized / p.cost) * 100) + "%" : "—"}</small>
+                  <small>
+                    {p.unrealized != null && p.cost ? amount((p.unrealized / p.cost) * 100) + "%" : "—"}
+                  </small>
                 </td>
                 <td>
                   <button
@@ -136,15 +152,15 @@ export function FillsPanel({
   review,
   watch,
   focus,
-}: Controls & { records:Fill[]; save: Save; pending: boolean; review: boolean; focus?: number }) {
+}: Controls & { records: Fill[]; save: Save; pending: boolean; review: boolean; focus?: number }) {
   const [open, setOpen] = useState(focus ?? 0);
-  const index = new Map(records.map(r=>[r.seq,r]));
+  const index = new Map(records.map((r) => [r.seq, r]));
   const done = journal.fills.filter(reviewed);
   const items = [...journal.fills].reverse();
-  if (!review && focus) items.sort((a,b) => Number(b.seq === focus) - Number(a.seq === focus));
+  if (!review && focus) items.sort((a, b) => Number(b.seq === focus) - Number(a.seq === focus));
   if (review)
     items.sort(
-      (a, b) => Number(b.seq === focus) - Number(a.seq === focus) || Number(reviewed(a)) - Number(reviewed(b)),
+      (a, b) => Number(b.seq === focus) - Number(a.seq === focus) || Number(reviewed(a)) - Number(reviewed(b))
     );
   return (
     <>
@@ -161,7 +177,8 @@ export function FillsPanel({
             </span>
             {Object.entries(disciplineLabels).map(([key, label]) => (
               <span key={key}>
-                {label} <b className="font-mono-num text-ink1">{done.filter((x) => x.discipline === key).length}</b>
+                {label}{" "}
+                <b className="font-mono-num text-ink1">{done.filter((x) => x.discipline === key).length}</b>
               </span>
             ))}
           </div>
@@ -171,7 +188,12 @@ export function FillsPanel({
         <article className="mx-3 my-1 rounded-2xl bg-rail/40" key={fill.seq}>
           <div className="space-y-2 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <button data-preview-symbol={fill.symbol} data-stock-name={fill.name} className="font-semibold hover:text-optic" onClick={() => pick(fill)}>
+              <button
+                data-preview-symbol={fill.symbol}
+                data-stock-name={fill.name}
+                className="font-semibold hover:text-optic"
+                onClick={() => pick(fill)}
+              >
                 {fill.name} <span className="font-mono-num text-ink2">{fill.symbol}</span>
               </button>
               <time className="font-mono-num text-ink2">{fill.at.replace("T", " ")}</time>
@@ -180,7 +202,14 @@ export function FillsPanel({
                   {journal.account === "actual" ? "图上核对" : "查看行情"}
                 </button>
                 <TradeReplayLink fill={fill} />
-                {journal.account==="actual"&&<Link className="inline-flex min-h-8 items-center text-optic" href={"/research?symbol="+fill.symbol+"&decisions=1"}>决策记录</Link>}
+                {journal.account === "actual" && (
+                  <Link
+                    className="inline-flex min-h-8 items-center text-optic"
+                    href={"/research?symbol=" + fill.symbol + "&decisions=1"}
+                  >
+                    决策记录
+                  </Link>
+                )}
                 <button
                   className="flex min-h-8 items-center gap-1.5 text-optic"
                   onClick={() => setOpen(open === fill.seq ? 0 : fill.seq)}
@@ -200,19 +229,24 @@ export function FillsPanel({
               </span>
               {fill.realized != null && (
                 <span>
-                  已实现 <b className={"font-mono-num " + changeTone(fill.realized)}>{amount(fill.realized)}</b>
+                  已实现{" "}
+                  <b className={"font-mono-num " + changeTone(fill.realized)}>{amount(fill.realized)}</b>
                 </span>
               )}
               {fill.plan && !fill.plan_snapshot && <span className="text-optic">关联计划 · 缺少原记录</span>}
             </div>
-            <PlanEvidence fill={fill}/>
-            {fill.thesis && <p className={fill.thesis === "invalid" ? "text-gold" : "text-ink2"}>{thesisLabels[fill.thesis]}</p>}
+            <PlanEvidence fill={fill} />
+            {fill.thesis && (
+              <p className={fill.thesis === "invalid" ? "text-gold" : "text-ink2"}>
+                {thesisLabels[fill.thesis]}
+              </p>
+            )}
             {fill.success && <p className="text-optic">成功案例 · 可复用</p>}
             {fill.reason && <p className="break-words leading-5 text-ink2">{fill.reason}</p>}
             {fill.mistake && <p className="text-gold">错题 · {mistakeLabels[fill.mistake]}</p>}
             {fill.lesson && <p className="break-words">下次　{fill.lesson}</p>}
-            {open!==fill.seq && fill.case_ref && <CitedCase fill={fill} index={index}/>}
-            <FillLesson fill={fill} account={journal.account}/>
+            {open !== fill.seq && fill.case_ref && <CitedCase fill={fill} index={index} />}
+            <FillLesson fill={fill} account={journal.account} />
             {(fill.note || fill.discipline) && (
               <p className="break-words rounded-xl bg-optic/10 p-2.5 leading-5">
                 {fill.discipline && <b>{disciplineLabels[fill.discipline]}　</b>}
@@ -220,7 +254,17 @@ export function FillsPanel({
               </p>
             )}
           </div>
-          {open === fill.seq && <ReviewEditor index={index} account={journal.account} revision={journal.revision} fill={fill} save={save} pending={pending} close={() => setOpen(0)} />}
+          {open === fill.seq && (
+            <ReviewEditor
+              index={index}
+              account={journal.account}
+              revision={journal.revision}
+              fill={fill}
+              save={save}
+              pending={pending}
+              close={() => setOpen(0)}
+            />
+          )}
         </article>
       ))}
     </>
@@ -229,41 +273,69 @@ export function FillsPanel({
 
 export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
   const params = useSearchParams();
-  const [archived, toggle] = useState(params.get("past")==="1" && params.get("tab")==="plans");
+  const [archived, setArchived] = useState(params.get("past") === "1" && params.get("tab") === "plans");
   const past = usePlans(true, archived);
   const [focus, setFocus] = useState(params.get("focusPlan"));
   const cards = archived ? (past.data ?? []) : plans;
-  const exact = focus && cards.find(p => p.id === focus || p.shared_entries?.some(e=>e.id===focus));
+  const exact = focus && cards.find((p) => p.id === focus || p.shared_entries?.some((e) => e.id === focus));
   const visible = exact ? [exact] : cards;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
         <div className={css.segments}>
-          <button aria-pressed={!archived} onClick={() => toggle(false)}>跟踪中　{plans.length}</button>
-          <button aria-pressed={archived} onClick={() => { toggle(true); setFocus(null); }}>已归档</button>
+          <button aria-pressed={!archived} onClick={() => setArchived(false)}>
+            跟踪中　{plans.length}
+          </button>
+          <button
+            aria-pressed={archived}
+            onClick={() => {
+              setArchived(true);
+              setFocus(null);
+            }}
+          >
+            已归档
+          </button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!archived && <ClosePreparation plans={plans}/>}
+          {!archived && <ClosePreparation plans={plans} />}
           <PlanButton className={css.secondary}>制定预案</PlanButton>
         </div>
       </div>
       <p className="px-4 py-2 leading-5 text-ink2">
-        {archived ? "选择一份归档预案，核对原条件后可恢复跟踪。" : "预案在两个账户间共用，仅统计当前账户关联此版计划的成交。"}
+        {archived
+          ? "选择一份归档预案，核对原条件后可恢复跟踪。"
+          : "预案在两个账户间共用，仅统计当前账户关联此版计划的成交。"}
       </p>
-      {focus && <div className="mx-3 flex flex-wrap items-center gap-2 rounded-xl bg-optic/[.07] px-3 py-2">
-        {exact ? "已定位到 " + exact.name : "原计划已变动或归档"}
-        <button className="ml-auto text-optic" onClick={() => setFocus(null)}>查看全部计划</button>
-      </div>}
-      {!visible.length && <div className="p-6 text-center text-ink2">
-        {archived && past.isError ? <button onClick={() => void past.refetch()}>读取失败，点击重试</button> :
-          archived && past.isFetching ? "读取中…" : archived ? "还没有归档记录" : "选择股票并写下你的预期，按不同情景设置核验条件。"}
-      </div>}
+      {focus && (
+        <div className="mx-3 flex flex-wrap items-center gap-2 rounded-xl bg-optic/[.07] px-3 py-2">
+          {exact ? "已定位到 " + exact.name : "原计划已变动或归档"}
+          <button className="ml-auto text-optic" onClick={() => setFocus(null)}>
+            查看全部计划
+          </button>
+        </div>
+      )}
+      {!visible.length && (
+        <div className="p-6 text-center text-ink2">
+          {archived && past.isError ? (
+            <button onClick={() => void past.refetch()}>读取失败，点击重试</button>
+          ) : archived && past.isFetching ? (
+            "读取中…"
+          ) : archived ? (
+            "还没有归档记录"
+          ) : (
+            "选择股票并写下你的预期，按不同情景设置核验条件。"
+          )}
+        </div>
+      )}
       {visible.map((item) => {
         const linked = item.linked ?? 0;
         const book = item.book;
         const check = book?.checks[String(book.terms.primary)];
         return (
-          <article key={item.id} className="mx-2 mb-1.5 space-y-2.5 rounded-2xl bg-subtle/40 p-3 transition-colors hover:bg-subtle/60">
+          <article
+            key={item.id}
+            className="mx-2 mb-1.5 space-y-2.5 rounded-2xl bg-subtle/40 p-3 transition-colors hover:bg-subtle/60"
+          >
             <div className="flex flex-wrap items-center gap-2">
               <button
                 className="mr-auto flex items-center gap-1 font-semibold hover:text-optic"
@@ -274,28 +346,58 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
               </button>
               <span className="text-ink2">{item.source}</span>
               <span className="text-optic">{item.status}</span>
-              <Link href={"/research?symbol="+item.symbol+"&decisions=1"} className="inline-flex min-h-8 items-center text-optic">决策记录</Link>
+              <Link
+                href={"/research?symbol=" + item.symbol + "&decisions=1"}
+                className="inline-flex min-h-8 items-center text-optic"
+              >
+                决策记录
+              </Link>
             </div>
             <p className="break-words leading-5 text-ink2">{item.goal}</p>
-            <SelectionEvidence plan={item}/>
-            {!book && levelConflict(item.low,item.high,item.stop,item.target) && <p className="text-gold">
-              {levelConflict(item.low,item.high,item.stop,item.target)}。制定预案前请重新核对。
-            </p>}
-            {book && <div className="space-y-1.5 rounded-lg bg-subtle p-3 leading-5">
-              <div className="flex flex-wrap gap-x-4 text-ink2">
-                <span>第 {book.generation} 条确认 · {book.terms.scenarios.length} 种情景</span>
-                {item.quote && <span className="font-mono-num">{item.quote.day} 收盘 {amount(item.quote.price)}</span>}
+            <SelectionEvidence plan={item} />
+            {!book && levelConflict(item.low, item.high, item.stop, item.target) && (
+              <p className="text-gold">
+                {levelConflict(item.low, item.high, item.stop, item.target)}。制定预案前请重新核对。
+              </p>
+            )}
+            {book && (
+              <div className="space-y-1.5 rounded-lg bg-subtle p-3 leading-5">
+                <div className="flex flex-wrap gap-x-4 text-ink2">
+                  <span>
+                    第 {book.generation} 条确认 · {book.terms.scenarios.length} 种情景
+                  </span>
+                  {item.quote && (
+                    <span className="font-mono-num">
+                      {item.quote.day} 收盘 {amount(item.quote.price)}
+                    </span>
+                  )}
+                </div>
+                <p className="break-words">
+                  <span className="mr-2 text-gold">失效</span>
+                  {book.terms.invalidation}
+                </p>
+                <p className="break-words">
+                  <span className="mr-2 text-optic">应对</span>
+                  {book.terms.scenarios[book.terms.primary].response}
+                </p>
+                {check && (
+                  <p className="text-ink2">
+                    <time className="font-mono-num">{planTime(check.checked_at)}</time>　核验 ·{" "}
+                    {check.results.map((value) => resultLabel[value]).join("、")}
+                  </p>
+                )}
+                {!!item.shared_entries?.length && (
+                  <p className="text-optic">共用　{item.shared_entries.map(entryName).join("、")}</p>
+                )}
+                {!archived && (book.entries?.length ?? 0) > (item.shared_entries?.length ?? 0) && (
+                  <p className="text-gold">部分入口已变更或移除，请重新核对。</p>
+                )}
+                {book.report && <ReportEvidence report={book.report} />}
+                {book.preparation && <PreparationEvidence note={book.preparation} />}
+                {book.origin && <span className="text-ink2">原计划　{book.origin.source}</span>}
+                {book.note && <span className="text-ink2">研究笔记　{book.note.title}</span>}
               </div>
-              <p className="break-words"><span className="mr-2 text-gold">失效</span>{book.terms.invalidation}</p>
-              <p className="break-words"><span className="mr-2 text-optic">应对</span>{book.terms.scenarios[book.terms.primary].response}</p>
-              {check && <p className="text-ink2"><time className="font-mono-num">{planTime(check.checked_at)}</time>　核验 · {check.results.map(value => resultLabel[value]).join("、")}</p>}
-              {!!item.shared_entries?.length && <p className="text-optic">共用　{item.shared_entries.map(entryName).join("、")}</p>}
-              {!archived && (book.entries?.length ?? 0) > (item.shared_entries?.length ?? 0) && <p className="text-gold">部分入口已变更或移除，请重新核对。</p>}
-              {book.report && <ReportEvidence report={book.report}/>}
-              {book.preparation && <PreparationEvidence note={book.preparation}/>}
-              {book.origin && <span className="text-ink2">原计划　{book.origin.source}</span>}
-              {book.note && <span className="text-ink2">研究笔记　{book.note.title}</span>}
-            </div>}
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
                 观察{" "}
@@ -313,20 +415,37 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
               {!!linked && <span>已有 {linked} 笔记录</span>}
             </div>
             <div className="flex flex-wrap items-center gap-1">
-              {book ? <>
-                {!archived && <><PlanButton plan={item} intent="check">逐项核验</PlanButton>
-                  <PlanReminder key={book.version} plan={item}/>
-                  <PlanButton plan={item}>修改预案</PlanButton>
-                  <PlanEntries plan={item}/>
-                  <PlanButton plan={item} intent="archive" className="desk-button">归档</PlanButton></>}
-                <PlanButton plan={item} intent="history" className="desk-button">{archived ? "历史与恢复" : "版本记录"}</PlanButton>
-              </> : <>
-                <PlanButton plan={item}>从这里制定</PlanButton>
-                {plans.some(p=>p.book && p.symbol===item.symbol) && <PlanEntries plan={item}/>}
-              </>}
-              {!archived && <button className={css.secondary + " ml-auto"} onClick={() => pick(item)}>
-                <ClipboardList size={14} />关联记账
-              </button>}
+              {book ? (
+                <>
+                  {!archived && (
+                    <>
+                      <PlanButton plan={item} intent="check">
+                        逐项核验
+                      </PlanButton>
+                      <PlanReminder key={book.version} plan={item} />
+                      <PlanButton plan={item}>修改预案</PlanButton>
+                      <PlanEntries plan={item} />
+                      <PlanButton plan={item} intent="archive" className="desk-button">
+                        归档
+                      </PlanButton>
+                    </>
+                  )}
+                  <PlanButton plan={item} intent="history" className="desk-button">
+                    {archived ? "历史与恢复" : "版本记录"}
+                  </PlanButton>
+                </>
+              ) : (
+                <>
+                  <PlanButton plan={item}>从这里制定</PlanButton>
+                  {plans.some((p) => p.book && p.symbol === item.symbol) && <PlanEntries plan={item} />}
+                </>
+              )}
+              {!archived && (
+                <button className={css.secondary + " ml-auto"} onClick={() => pick(item)}>
+                  <ClipboardList size={14} />
+                  关联记账
+                </button>
+              )}
             </div>
           </article>
         );

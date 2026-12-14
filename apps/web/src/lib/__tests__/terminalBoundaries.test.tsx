@@ -7,22 +7,39 @@ import Flow from "@/app/(terminal)/us/flow/page";
 import Review from "@/app/(terminal)/us/review/page";
 import Stocks from "@/app/(terminal)/us/stocks/page";
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => { throw new Promise(() => {}); } }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => {
+    throw new Promise(() => {});
+  },
+}));
 vi.mock("@/components/auth/PrivateWorkspaceGate", () => ({
   PrivateWorkspaceGate: ({ children }: React.PropsWithChildren) => children,
 }));
 vi.mock("@/components/layout/TerminalShell", () => ({
-  TerminalShell: () => { throw new Promise(() => {}); },
+  TerminalShell: () => {
+    throw new Promise(() => {});
+  },
 }));
 vi.mock("@/components/us/UsFlowRadarView", () => ({
-  UsFlowRadarView: () => { throw new Promise(() => {}); },
+  UsFlowRadarView: () => {
+    throw new Promise(() => {});
+  },
 }));
 
-beforeEach(() => { vi.stubGlobal("React", React); });
-afterEach(() => { vi.unstubAllGlobals(); });
+beforeEach(() => {
+  vi.stubGlobal("React", React);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 it("工作台和美股页面在等待地址参数时可以独立预渲染", () => {
-  for (const page of [<Layout key="layout">{null}</Layout>, <Flow key="flow"/>, <Review key="review"/>, <Stocks key="stocks"/>]) {
+  for (const page of [
+    <Layout key="layout">{null}</Layout>,
+    <Flow key="flow" />,
+    <Review key="review" />,
+    <Stocks key="stocks" />,
+  ]) {
     expect(renderToStaticMarkup(page)).toContain('role="status"');
   }
 });

@@ -3,30 +3,18 @@
 import * as Dialog from "@/components/shared/ControlledDialog";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowRight,
-  Bell,
-  CheckCheck,
-  Megaphone,
-  Radar,
-  Trash2,
-  X,
-} from "lucide-react";
+import { ArrowRight, Bell, CheckCheck, Megaphone, Radar, Trash2, X } from "lucide-react";
 import { AlertInbox } from "@/components/alerts/AlertInbox";
 import { useAlertSummary } from "@/components/alerts/memberAlerts";
 import tray from "@/components/alerts/Tray.module.css";
 import { useTrackingCount } from "@/hooks/useTrackingAlerts";
 import { useIntelFollows } from "@/hooks/useIntelFollows";
 import { accountApi } from "@/lib/accountApi";
-import {
-  useAuthStore,
-  useRealtimeTickStore,
-  useTerminalStore,
-} from "@/stores/useTerminalStore";
+import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 
 export function UnifiedNotificationDrawer() {
   const open = useTerminalStore((s) => s.notificationDrawerOpen);
-  const requestedTab = useTerminalStore(s => s.notificationDrawerTab);
+  const requestedTab = useTerminalStore((s) => s.notificationDrawerTab);
   const setTab = useTerminalStore((s) => s.setNotificationDrawerTab);
   const close = useTerminalStore((s) => s.closeNotificationDrawer);
   const marketMode = useTerminalStore((s) => s.marketMode);
@@ -49,17 +37,15 @@ export function UnifiedNotificationDrawer() {
   const isUs = marketMode === "US";
   const tab = isUs && requestedTab === "follows" ? "alerts" : requestedTab;
   const activeAlerts = isUs ? usRuleAlerts : ruleAlerts;
-  const privacy = useTerminalStore(s=>s.privacyMode || s.hideResearch || s.hideSymbols);
-  const hideFollows=useTerminalStore(s=>s.hideResearch || s.hideSymbols);
+  const privacy = useTerminalStore((s) => s.privacyMode || s.hideResearch || s.hideSymbols);
+  const hideFollows = useTerminalStore((s) => s.hideResearch || s.hideSymbols);
   const saved = !!authUser && !!accessToken && authUser.user_id !== "user-demo-trader";
   const personal = useAlertSummary(isUs ? "US" : "CN_A");
-  const count = privacy ? 0 : (saved ? (personal.data?.unread ?? activeAlerts.length) : activeAlerts.length) + (isUs ? 0 : updates);
+  const count = privacy
+    ? 0
+    : (saved ? (personal.data?.unread ?? activeAlerts.length) : activeAlerts.length) + (isUs ? 0 : updates);
 
-  const {
-    events: followEvents,
-    unreadCount: followUnread,
-    markRead: markFollowsRead,
-  } = useIntelFollows();
+  const { events: followEvents, unreadCount: followUnread, markRead: markFollowsRead } = useIntelFollows();
 
   const { data: annData } = useQuery({
     queryKey: ["announcements", "active", "all", authUser?.user_id ?? "guest"],
@@ -84,42 +70,49 @@ export function UnifiedNotificationDrawer() {
     <Dialog.Root open={open} onOpenChange={(next) => !next && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px]" />
-        <Dialog.Content aria-describedby={undefined} className={tray.tray+" glass-surface fixed z-50 flex flex-col text-ink1 outline-none"}>
+        <Dialog.Content
+          aria-describedby={undefined}
+          className={tray.tray + " glass-surface fixed z-50 flex flex-col text-ink1 outline-none"}
+        >
           <div className={tray.header}>
             <div className="flex items-center gap-2">
               <Bell className="h-4 w-4 text-optic" />
               <Dialog.Title className="text-sm font-bold text-ink1">消息中心</Dialog.Title>
-              <span className={tray.short+" rounded-full bg-subtle px-2 py-0.5 text-xs text-ink2"}>{isUs?"美股":"A股"}</span>
+              <span className={tray.short + " rounded-full bg-subtle px-2 py-0.5 text-xs text-ink2"}>
+                {isUs ? "美股" : "A股"}
+              </span>
             </div>
-            {tab === "alerts" && !privacy && <>
-              <button
-                type="button"
-                onClick={() => {
-                  close();
-                  if (isUs) {
-                    setActiveView("us_options");
-                    setUsRightTab("rules");
-                    const desk=useTerminalStore.getState();
-                    desk.prefillUsRuleSymbol(desk.usSelectedSymbol);
-                  } else {
-                    openFullWatch(undefined, { rightTab: "rules" });
-                  }
-                }}
-                className={tray.manage}
-              >
-                管理规则
-              </button>
-              {!saved && activeAlerts.length > 0 && (
+            {tab === "alerts" && !privacy && (
+              <>
                 <button
                   type="button"
-                  onClick={() => (isUs ? clearUsRuleAlerts() : clearRuleAlerts())}
-                  className="inline-flex items-center gap-0.5 text-ink2 hover:text-statusDanger"
+                  onClick={() => {
+                    close();
+                    if (isUs) {
+                      setActiveView("us_options");
+                      setUsRightTab("rules");
+                      const desk = useTerminalStore.getState();
+                      desk.prefillUsRuleSymbol(desk.usSelectedSymbol);
+                    } else {
+                      openFullWatch(undefined, { rightTab: "rules" });
+                    }
+                  }}
+                  className={tray.manage}
                 >
-                  <Trash2 className="h-3 w-3" />
-                  清空
+                  管理规则
                 </button>
-              )}
-            </>}
+                {!saved && activeAlerts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => (isUs ? clearUsRuleAlerts() : clearRuleAlerts())}
+                    className="inline-flex items-center gap-0.5 text-ink2 hover:text-statusDanger"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    清空
+                  </button>
+                )}
+              </>
+            )}
             <Dialog.Close asChild>
               <button
                 type="button"
@@ -131,40 +124,50 @@ export function UnifiedNotificationDrawer() {
             </Dialog.Close>
           </div>
 
-          <div className={"mx-3 grid gap-1 rounded-2xl bg-rail/60 p-1 text-xs "+(isUs ? "grid-cols-2" : "grid-cols-3")}>
+          <div
+            className={
+              "mx-3 grid gap-1 rounded-2xl bg-rail/60 p-1 text-xs " + (isUs ? "grid-cols-2" : "grid-cols-3")
+            }
+          >
             {[
               { key: "alerts" as const, label: "盯盘提醒", count, Icon: Bell },
               { key: "follows" as const, label: "关注动态", count: followUnread, Icon: Radar },
               { key: "announcements" as const, label: "平台公告", count: annUnread, Icon: Megaphone },
-            ].filter(item => !isUs || item.key !== "follows").map((item) => {
-              const active = tab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setTab(item.key)}
-                  aria-pressed={active}
-                  className={`flex min-h-8 items-center justify-center gap-1 rounded-xl px-1 font-semibold transition-colors ${
-                    active ? "bg-panel text-optic shadow-sm" : "text-ink2 hover:text-ink1"
-                  }`}
-                >
-                  <item.Icon className="h-3.5 w-3.5 shrink-0 max-[400px]:hidden" />
-                  <span>{item.label}</span>
-                  {item.count > 0 && (
-                    <span className="font-mono-num rounded-full bg-statusDanger px-1.5 text-[10px] font-bold text-white">
-                      {item.count>99?"99+":item.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+            ]
+              .filter((item) => !isUs || item.key !== "follows")
+              .map((item) => {
+                const active = tab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setTab(item.key)}
+                    aria-pressed={active}
+                    className={`flex min-h-8 items-center justify-center gap-1 rounded-xl px-1 font-semibold transition-colors ${
+                      active ? "bg-panel text-optic shadow-sm" : "text-ink2 hover:text-ink1"
+                    }`}
+                  >
+                    <item.Icon className="h-3.5 w-3.5 shrink-0 max-[400px]:hidden" />
+                    <span>{item.label}</span>
+                    {item.count > 0 && (
+                      <span className="font-mono-num rounded-full bg-statusDanger px-1.5 text-[10px] font-bold text-white">
+                        {item.count > 99 ? "99+" : item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
-            {tab === "alerts" && privacy && <p className="rounded-xl bg-subtle p-4 text-xs text-ink2">当前隐私偏好已隐藏个人提醒。</p>}
+            {tab === "alerts" && privacy && (
+              <p className="rounded-xl bg-subtle p-4 text-xs text-ink2">当前隐私偏好已隐藏个人提醒。</p>
+            )}
             {tab === "alerts" && !privacy && (
               <div className="space-y-2.5">
-                {saved ? <AlertInbox key={marketMode+authUser?.user_id} market={isUs?"US":"CN_A"}/> : activeAlerts.length === 0 ? (
+                {saved ? (
+                  <AlertInbox key={marketMode + authUser?.user_id} market={isUs ? "US" : "CN_A"} />
+                ) : activeAlerts.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-hairline bg-subtle/35 p-6 text-center text-xs text-ink2">
                     <p className="font-medium text-ink1">暂无触发中的盯盘告警</p>
                     <p className="mt-1 text-[11px]">
@@ -204,7 +207,9 @@ export function UnifiedNotificationDrawer() {
               </div>
             )}
 
-            {tab==="follows" && hideFollows && <p className="p-4 text-xs text-ink2">当前隐私偏好已隐藏关注动态。</p>}
+            {tab === "follows" && hideFollows && (
+              <p className="p-4 text-xs text-ink2">当前隐私偏好已隐藏关注动态。</p>
+            )}
             {tab === "follows" && !hideFollows && (
               <div className="space-y-2.5">
                 {!authUser ? (
@@ -240,7 +245,9 @@ export function UnifiedNotificationDrawer() {
                     {followEvents.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-hairline bg-subtle/35 p-6 text-center text-xs text-ink2">
                         <p className="font-medium text-ink1">暂无关注对象的新动态</p>
-                        <p className="mt-1 text-[11px]">在情报作战室或龙虎榜点击「关注」后，新点评与上榜动态会自动汇总于此。</p>
+                        <p className="mt-1 text-[11px]">
+                          在情报作战室或龙虎榜点击「关注」后，新点评与上榜动态会自动汇总于此。
+                        </p>
                       </div>
                     ) : (
                       followEvents.slice(0, 30).map((ev) => (
@@ -256,9 +263,7 @@ export function UnifiedNotificationDrawer() {
                             }
                           }}
                           className={`w-full rounded-lg border p-2.5 text-left transition-colors hover:border-optic/50 ${
-                            ev.is_unread
-                              ? "border-optic/40 bg-optic/5"
-                              : "border-hairline bg-subtle/40"
+                            ev.is_unread ? "border-optic/40 bg-optic/5" : "border-hairline bg-subtle/40"
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -294,9 +299,7 @@ export function UnifiedNotificationDrawer() {
                       <div
                         key={ann.announcement_id}
                         className={`rounded-lg border p-3 text-xs ${
-                          ann.is_read
-                            ? "border-hairline bg-subtle/35"
-                            : "border-optic/40 bg-optic/5"
+                          ann.is_read ? "border-hairline bg-subtle/35" : "border-optic/40 bg-optic/5"
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -311,9 +314,7 @@ export function UnifiedNotificationDrawer() {
                             </button>
                           )}
                         </div>
-                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink2">
-                          {ann.content}
-                        </p>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-ink2">{ann.content}</p>
                       </div>
                     ))}
                     <Link

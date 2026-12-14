@@ -62,6 +62,10 @@ describe("M6 admin components SSR & compliance", () => {
     expect(ADMIN_NAV_ITEMS).toHaveLength(8);
     expect(isAdminNavActive("/admin/logs", "/admin/ops")).toBe(true);
     expect(isAdminNavActive("/admin/data/sync", "/admin/data")).toBe(true);
+    for (const route of ["data", "data/sync", "data/universe"]) {
+      const page = path.resolve(__dirname, "../../..", "app/admin", route, "page.tsx");
+      expect(fs.existsSync(page), route).toBe(true);
+    }
     expect(isAdminNavActive("/admin", "/admin")).toBe(true);
     expect(isAdminNavActive("/admin/users", "/admin")).toBe(false);
     expect(isAdminNavActive("/admin/users", "/admin/users")).toBe(true);
@@ -122,7 +126,7 @@ describe("M6 admin components SSR & compliance", () => {
   it("renders OpsConfigAndSyncCard with neutral placeholder (zero API jargon in attributes)", () => {
     const html = renderToStaticMarkup(
       React.createElement(OpsConfigAndSyncCard, {
-        section:"model",
+        section: "model",
         overview: null,
         loading: false,
         onRefresh: async () => {},

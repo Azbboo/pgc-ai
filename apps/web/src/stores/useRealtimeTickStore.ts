@@ -2,13 +2,7 @@
 
 import { create } from "zustand";
 import type { ApiUsFlowEventItem, ApiUsQuoteBundleResponse } from "@pgc-ai/api-contract";
-import type {
-  FlashEvent,
-  LiveTick,
-  RuleAlertItem,
-  SentinelPushItem,
-  StreamMode,
-} from "@/types/terminal";
+import type { FlashEvent, LiveTick, RuleAlertItem, SentinelPushItem, StreamMode } from "@/types/terminal";
 
 export interface TickFlashInfo {
   dir: "up" | "down";
@@ -124,13 +118,15 @@ export const useRealtimeTickStore = create<RealtimeTickStore>()((set) => ({
       const next = { ...st.liveTicks };
       const nextFlash = { ...st.tickFlash };
       for (const t of ticks) {
-        if (!t || typeof t.symbol!=="string" || !t.symbol || !Number.isFinite(t.price) || t.price <= 0) continue;
+        if (!t || typeof t.symbol !== "string" || !t.symbol || !Number.isFinite(t.price) || t.price <= 0)
+          continue;
         const sym = t.symbol.toUpperCase();
         const prev = next[sym];
         if (prev?.trade_date && (!t.trade_date || t.trade_date < prev.trade_date)) continue;
         if (prev && t.trade_date === prev.trade_date) {
           if (t.is_snapshot && !prev.is_snapshot) continue;
-          if (prev.synced_at && t.synced_at && Date.parse(prev.synced_at)>=Date.parse(t.synced_at)) continue;
+          if (prev.synced_at && t.synced_at && Date.parse(prev.synced_at) >= Date.parse(t.synced_at))
+            continue;
         }
         if (prev && !t.is_snapshot && t.price !== prev.price) {
           const prevSeq = st.tickFlash[sym]?.seq ?? 0;
@@ -172,7 +168,7 @@ export const useRealtimeTickStore = create<RealtimeTickStore>()((set) => ({
       const sym = tick.symbol.toUpperCase();
       if (!sym) return st;
       const prev = st.usTicks[sym];
-      if(prev?.updated_ts_ms && (tick.updated_ts_ms??0)<prev.updated_ts_ms) return st;
+      if (prev?.updated_ts_ms && (tick.updated_ts_ms ?? 0) < prev.updated_ts_ms) return st;
       const nextFlash = { ...st.usTickFlash };
       if (prev && Number.isFinite(tick.price) && tick.price !== prev.price) {
         const prevSeq = st.usTickFlash[sym]?.seq ?? 0;
@@ -197,7 +193,10 @@ export const useRealtimeTickStore = create<RealtimeTickStore>()((set) => ({
     })),
   pushUsRuleAlert: (alert) =>
     set((st) => ({
-      usRuleAlerts: [alert, ...st.usRuleAlerts.filter((a) => a.id !== alert.id && a.message !== alert.message)].slice(0, 20),
+      usRuleAlerts: [
+        alert,
+        ...st.usRuleAlerts.filter((a) => a.id !== alert.id && a.message !== alert.message),
+      ].slice(0, 20),
     })),
   clearUsRuleAlerts: () => set({ usRuleAlerts: [] }),
 }));

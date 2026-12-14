@@ -3,7 +3,15 @@
 import type { Ref } from "react";
 import { pulseValue } from "@/lib/marketPulse";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Activity, BookOpen, CandlestickChart, CircleHelp, ListFilter, MessagesSquare, X } from "lucide-react";
+import {
+  Activity,
+  BookOpen,
+  CandlestickChart,
+  CircleHelp,
+  ListFilter,
+  MessagesSquare,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
@@ -13,7 +21,7 @@ const STEPS = [
   [MessagesSquare, "做计划", "用盈亏沙盘试算不同价位下的盈亏，再到副驾驶里问个股、设提醒。"],
 ] as const;
 
-export function BetaOnboardingBanner({dockRef,index}:{dockRef:Ref<HTMLDivElement>;index:number}) {
+export function BetaOnboardingBanner({ dockRef, index }: { dockRef: Ref<HTMLDivElement>; index: number }) {
   const day = useTerminalStore((s) => s.rollingDays[index]);
   const dismissed = useTerminalStore((s) => s.onboardingDismissed);
   const dismiss = useTerminalStore((s) => s.dismissOnboarding);
@@ -31,19 +39,33 @@ export function BetaOnboardingBanner({dockRef,index}:{dockRef:Ref<HTMLDivElement
       {day && (
         <>
           <span className="h-3 w-px bg-ink2/30" />
-          <span>成交额 <b className="font-mono-num ml-1 text-ink1">{day.amt}</b></span>
-          <span>涨停 <b className="font-mono-num ml-1 text-up">{pulseValue(day, "zt") ?? "—"}</b></span>
-          <span>跌停 <b className="font-mono-num ml-1 text-down">{pulseValue(day, "dt") ?? "—"}</b></span>
-          <span>连板 <b className="font-mono-num ml-1 text-ink1">{pulseValue(day, "consecTotal") ?? "—"}</b></span>
-          <span>最高板 <b className="font-mono-num ml-1 text-gold">{pulseValue(day, "ceil") ?? "—"}</b></span>
+          <span>
+            成交额 <b className="font-mono-num ml-1 text-ink1">{day.amt}</b>
+          </span>
+          <span>
+            涨停 <b className="font-mono-num ml-1 text-up">{pulseValue(day, "zt") ?? "—"}</b>
+          </span>
+          <span>
+            跌停 <b className="font-mono-num ml-1 text-down">{pulseValue(day, "dt") ?? "—"}</b>
+          </span>
+          <span>
+            连板 <b className="font-mono-num ml-1 text-ink1">{pulseValue(day, "consecTotal") ?? "—"}</b>
+          </span>
+          <span>
+            最高板 <b className="font-mono-num ml-1 text-gold">{pulseValue(day, "ceil") ?? "—"}</b>
+          </span>
         </>
       )}
-      <div className="ml-auto" ref={dockRef}/>
+      <div className="ml-auto" ref={dockRef} />
       <span className="flex items-center gap-1.5">
         <kbd className="pgc-kbd">{focus ? "Esc" : "F"}</kbd>
         {focus ? "退出专注" : "专注看图"}
       </span>
-      <Dialog.Root onOpenChange={open => { if (open && !dismissed) dismiss(); }}>
+      <Dialog.Root
+        onOpenChange={(open) => {
+          if (open && !dismissed) dismiss();
+        }}
+      >
         <Dialog.Trigger className="flex items-center gap-1.5 hover:text-optic">
           <CircleHelp size={14} />
           {dismissed ? "看盘帮助" : "快速上手"}
@@ -51,7 +73,9 @@ export function BetaOnboardingBanner({dockRef,index}:{dockRef:Ref<HTMLDivElement
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm" />
           <Dialog.Content className="glass-surface fixed left-1/2 top-1/2 z-50 max-h-[85dvh] w-[min(92vw,440px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line-strong p-6">
-            <Dialog.Close className="desk-button absolute right-4 top-4" aria-label="关闭"><X size={17} /></Dialog.Close>
+            <Dialog.Close className="desk-button absolute right-4 top-4" aria-label="关闭">
+              <X size={17} />
+            </Dialog.Close>
             <Dialog.Title className="text-base font-bold">看盘快速上手</Dialog.Title>
             <Dialog.Description className="sr-only">从选股到设置提醒</Dialog.Description>
             {STEPS.map(([Icon, title, description]) => (
@@ -64,8 +88,18 @@ export function BetaOnboardingBanner({dockRef,index}:{dockRef:Ref<HTMLDivElement
               </div>
             ))}
             <div className="mt-5 flex items-center justify-between border-t border-hairline pt-4 text-xs">
-              <Link href="/about" className="flex items-center gap-2 text-ink2 hover:text-optic"><BookOpen size={15}/>了解产品</Link>
-              {!authUser && <Dialog.Close onClick={() => openGuestAuthGate("登录后可同步自选、作战池与盯盘提醒")} className="rounded-md bg-optic px-3 py-2 font-semibold text-slate-950">登录同步</Dialog.Close>}
+              <Link href="/about" className="flex items-center gap-2 text-ink2 hover:text-optic">
+                <BookOpen size={15} />
+                了解产品
+              </Link>
+              {!authUser && (
+                <Dialog.Close
+                  onClick={() => openGuestAuthGate("登录后可同步自选、作战池与盯盘提醒")}
+                  className="rounded-md bg-optic px-3 py-2 font-semibold text-slate-950"
+                >
+                  登录同步
+                </Dialog.Close>
+              )}
             </div>
           </Dialog.Content>
         </Dialog.Portal>

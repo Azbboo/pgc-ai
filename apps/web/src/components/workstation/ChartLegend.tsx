@@ -8,40 +8,74 @@ function amountText(bar: UniversalKlineBar) {
   return value != null ? `${fmtPrice(value)}亿` : "--";
 }
 
-export function ChartLegend({ data, hover, showMA, failed }: {
+export function ChartLegend({
+  data,
+  hover,
+  showMA,
+  failed,
+}: {
   data: UniversalKlineResponse;
   hover: UniversalKlineBar | null;
   showMA: boolean;
   failed: boolean;
 }) {
   const status = formatKlineStatusBadge(data, failed);
-  const shortStatus = status.text.replace("缓存快照", "缓存").replace("离线行情", "离线")
-    .replace("盘中快照", "盘中").replace("已收盘", "收盘").replace(" · ", " ");
-  const {unit} = periodWords(data.period);
+  const shortStatus = status.text
+    .replace("缓存快照", "缓存")
+    .replace("离线行情", "离线")
+    .replace("盘中快照", "盘中")
+    .replace("已收盘", "收盘")
+    .replace(" · ", " ");
+  const { unit } = periodWords(data.period);
   const bar = hover ?? data.bars.at(-1);
   if (!bar) return null;
   const candles = [
-    ["开", bar.o], ["高", bar.h], ["低", bar.l], ["收", bar.c],
+    ["开", bar.o],
+    ["高", bar.h],
+    ["低", bar.l],
+    ["收", bar.c],
   ] as const;
   const averages = [
-    [5, bar.ma5, "text-optic"], [10, bar.ma10, "text-gold"],
-    [20, bar.ma20, "text-purpleWarn"], [60, bar.ma60, "text-ink2"],
+    [5, bar.ma5, "text-optic"],
+    [10, bar.ma10, "text-gold"],
+    [20, bar.ma20, "text-purpleWarn"],
+    [60, bar.ma60, "text-ink2"],
   ] as const;
   return (
     <div className={styles.legend} data-hover={Boolean(hover)}>
       {hover || !showMA ? (
         <>
-          <time className={`text-ink2 ${styles.candleDate}`} title={bar.iso}><span className={styles.year}>{bar.iso.slice(0, 5)}</span>{bar.iso.slice(5, 10)}</time>
+          <time className={`text-ink2 ${styles.candleDate}`} title={bar.iso}>
+            <span className={styles.year}>{bar.iso.slice(0, 5)}</span>
+            {bar.iso.slice(5, 10)}
+          </time>
           {candles.map(([key, value]) => (
-            <span key={key} className="text-ink2">{key}<b className="font-mono-num text-ink1">{fmtPrice(value)}</b></span>
+            <span key={key} className="text-ink2">
+              {key}
+              <b className="font-mono-num text-ink1">{fmtPrice(value)}</b>
+            </span>
           ))}
-          <div className={`text-ink2 ${styles.medium}`}>成交额 <b className="font-mono-num text-ink1">{amountText(bar)}</b></div>
+          <div className={`text-ink2 ${styles.medium}`}>
+            成交额 <b className="font-mono-num text-ink1">{amountText(bar)}</b>
+          </div>
         </>
-      ) : averages.map(([period, value, tone]) => (
-        <span key={period} className={tone} data-period={period}><span>{period}{unit}<span className={styles.lineSuffix}>线</span></span><b className="font-mono-num">{value > 0 ? fmtPrice(value) : "--"}</b></span>
-      ))}
+      ) : (
+        averages.map(([period, value, tone]) => (
+          <span key={period} className={tone} data-period={period}>
+            <span>
+              {period}
+              {unit}
+              <span className={styles.lineSuffix}>线</span>
+            </span>
+            <b className="font-mono-num">{value > 0 ? fmtPrice(value) : "--"}</b>
+          </span>
+        ))
+      )}
       {!hover && (
-        <time className={`ml-auto ${status.tone === "warn" ? "text-gold" : "text-ink2"}`} title={data.latest_trade_date ?? bar.iso}>
+        <time
+          className={`ml-auto ${status.tone === "warn" ? "text-gold" : "text-ink2"}`}
+          title={data.latest_trade_date ?? bar.iso}
+        >
           <span className={styles.fullStatus}>{status.text}</span>
           <span className={styles.shortStatus}>{shortStatus}</span>
         </time>
@@ -55,7 +89,9 @@ export function IndicatorLegend({ bar, volume }: { bar?: UniversalKlineBar; volu
   return (
     <div className={styles.readout}>
       {volume ? (
-        <span>成交额 <b className="font-mono-num font-medium text-ink1">{amountText(bar)}</b></span>
+        <span>
+          成交额 <b className="font-mono-num font-medium text-ink1">{amountText(bar)}</b>
+        </span>
       ) : (
         <span className="font-mono-num flex items-center gap-3">
           <span>动能柱 {fmtPrice(bar.macd)}</span>

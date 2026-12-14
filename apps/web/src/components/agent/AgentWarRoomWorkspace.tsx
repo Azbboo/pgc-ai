@@ -2,17 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import {
-  Award,
-  BellRing,
-  Flame,
-  MessageSquare,
-  RefreshCw,
-  ShieldCheck,
-  Sliders,
-  Sparkles,
-  Trophy,
-} from "lucide-react";
+import { Award, BellRing, Flame, MessageSquare, RefreshCw, ShieldCheck, Sliders, Sparkles, Trophy } from "lucide-react";
 import { KolLeaderboardPanel } from "@/components/kol/KolLeaderboardPanel";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { useQuery } from "@tanstack/react-query";
@@ -23,12 +13,9 @@ import { useIntelFollows } from "@/hooks/useIntelFollows";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import type {
-  AgentCatalystItem,
-  AgentPickItem,
-} from "@/types/tradingAgent";
+import type { AgentCatalystItem, AgentPickItem } from "@/types/tradingAgent";
 import { IntelFollowsDrawer } from "./IntelFollowsDrawer";
-import {stockFromLink} from "@/lib/decisionSource";
+import { stockFromLink } from "@/lib/decisionSource";
 import { useWarRoomAdvisor } from "./useWarRoomAdvisor";
 import { WarRoomAdvisorDrawer } from "./WarRoomAdvisorDrawer";
 import { WarRoomDrawerModal, type WarRoomDrawerTab } from "./WarRoomDrawerModal";
@@ -37,8 +24,8 @@ import { WarRoomOverviewTab } from "./WarRoomOverviewTab";
 import { resolveIntelHubTab, shortCode, type IntelHubTab } from "./warRoomFormat";
 
 export function AgentWarRoomWorkspace() {
-  const owner = useAuthStore(s => s.authUser?.user_id);
-  return <ResearchRoom key={owner || "guest"}/>;
+  const owner = useAuthStore((s) => s.authUser?.user_id);
+  return <ResearchRoom key={owner || "guest"} />;
 }
 
 function ResearchRoom() {
@@ -56,18 +43,39 @@ function ResearchRoom() {
 
   const [followsOpen, setFollowsOpen] = useState(false);
 
-  const [activeTab, setActiveTab] = useSheetField<IntelHubTab>("agent/tab/" + urlMode + "/" + urlSymbol, resolveIntelHubTab(urlMode));
+  const [activeTab, setActiveTab] = useSheetField<IntelHubTab>(
+    "agent/tab/" + urlMode + "/" + urlSymbol,
+    resolveIntelHubTab(urlMode)
+  );
   const [feedCat, setFeedCat] = useSheetField("agent/category", "ALL");
   const owner = authUser?.user_id ?? null;
-  const { data: bundle, isFetching: loading, isError, refetch: loadBundle } = useQuery({
+  const {
+    data: bundle,
+    isFetching: loading,
+    isError,
+    refetch: loadBundle,
+  } = useQuery({
     queryKey: ["agent", "briefings", owner],
     queryFn: () => tradingAgentApi.getBriefingsLatest(accessToken),
-    retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
   });
   const {
-    proposals, byId, inbox, ledger, memories, ledgerError, actingKey,
-    handlePickAction, handleResolveProposal, handleUpdateMemory,
-    handleDirectAddPool, handleDirectAddWatchlist, handleNewProposal, loadSideData,
+    proposals,
+    byId,
+    inbox,
+    ledger,
+    memories,
+    ledgerError,
+    actingKey,
+    handlePickAction,
+    handleResolveProposal,
+    handleUpdateMemory,
+    handleDirectAddPool,
+    handleDirectAddWatchlist,
+    handleNewProposal,
+    loadSideData,
   } = useResearchActions();
 
   const [keyword, setKeyword] = useSheetField("agent/feed/search", "");
@@ -80,9 +88,14 @@ function ResearchRoom() {
   const feed = useQuery({
     queryKey: ["agent", "feed", feedCat, term],
     queryFn: () => tradingAgentApi.getFeed({ category: feedCat, q: term, limit: 50 }),
-    enabled: activeTab === "feed" && !pending, retry: false, staleTime: 20_000,
+    enabled: activeTab === "feed" && !pending,
+    retry: false,
+    staleTime: 20_000,
   });
-  const feedItems = pending ? [] : feed.data ?? (term ? [] : bundle?.feed_preview ?? []).filter(item => feedCat === "ALL" || item.category === feedCat);
+  const feedItems = pending
+    ? []
+    : (feed.data ??
+      (term ? [] : (bundle?.feed_preview ?? [])).filter((item) => feedCat === "ALL" || item.category === feedCat));
 
   const [chatPicks, setChatPicks] = useState<AgentPickItem[]>([]);
   const [chatCatalysts, setChatCatalysts] = useState<AgentCatalystItem[]>([]);
@@ -107,14 +120,12 @@ function ResearchRoom() {
   const selectedPick = useMemo(
     () =>
       mergedPicks.find((p) => p.symbol.toUpperCase() === focusedSymbol.toUpperCase()) ??
-      (!focusedSymbol ? mergedPicks[0] ?? null : null),
+      (!focusedSymbol ? (mergedPicks[0] ?? null) : null),
     [mergedPicks, focusedSymbol]
   );
 
   const selectedCatalyst = useMemo(
-    () =>
-      mergedCatalysts.find((c) => c.catalyst_id === selectedPick?.catalyst_id) ??
-      null,
+    () => mergedCatalysts.find((c) => c.catalyst_id === selectedPick?.catalyst_id) ?? null,
     [mergedCatalysts, selectedPick]
   );
 
@@ -122,21 +133,24 @@ function ResearchRoom() {
   const { data: verdict } = useQuery({
     queryKey: ["agent", "verdict", owner, chosen, selectedPick?.pick_id],
     queryFn: () => tradingAgentApi.getStockVerdict(chosen, accessToken, selectedPick?.pick_id),
-    enabled: !!chosen, retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    enabled: !!chosen,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
   });
-  const stockVerdict = verdict?.symbol === chosen && (!selectedPick || selectedPick.pick_id===verdict.pick?.pick_id)
-    ? verdict : null;
-  const syncFocusSymbol = useCallback((symbol: string, name?: string) => {
-    setFocus({ symbol, name: name ?? "" });
-  }, [setFocus]);
-
-  const handleDiscoverPicks = useCallback(
-    (pks: AgentPickItem[], cats: AgentCatalystItem[]) => {
-      setChatPicks(pks);
-      setChatCatalysts(cats);
+  const stockVerdict =
+    verdict?.symbol === chosen && (!selectedPick || selectedPick.pick_id === verdict.pick?.pick_id) ? verdict : null;
+  const syncFocusSymbol = useCallback(
+    (symbol: string, name?: string) => {
+      setFocus({ symbol, name: name ?? "" });
     },
-    []
+    [setFocus]
   );
+
+  const handleDiscoverPicks = useCallback((pks: AgentPickItem[], cats: AgentCatalystItem[]) => {
+    setChatPicks(pks);
+    setChatCatalysts(cats);
+  }, []);
 
   const handleAdvisorError = useCallback(
     (title: string, description?: string) => {
@@ -242,9 +256,7 @@ function ResearchRoom() {
                 </span>
               ) : (
                 follows.length > 0 && (
-                  <span className="font-mono-num rounded bg-panel px-1 text-[10px] text-ink2">
-                    {follows.length}
-                  </span>
+                  <span className="font-mono-num rounded bg-panel px-1 text-[10px] text-ink2">{follows.length}</span>
                 )
               )}
             </button>
@@ -317,11 +329,22 @@ function ResearchRoom() {
         }
       />
 
-      {(isError || (activeTab === "feed" && feed.isError)) &&
-        <div role="status" className="flex items-center justify-between gap-2 rounded-xl bg-gold/10 px-4 py-1 text-xs text-gold">
-          {activeTab==="feed" && feed.isError ? "快讯暂时没有更新，仅展示已读取的同类消息。" : "简报读取失败，暂时只能使用已加载的资料。"}
-          <button className="desk-button" onClick={() => activeTab==="feed" && feed.isError ? void feed.refetch() : void loadBundle()}>重试</button>
-        </div>}
+      {(isError || (activeTab === "feed" && feed.isError)) && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-xl bg-gold/10 px-4 py-1 text-xs text-gold"
+        >
+          {activeTab === "feed" && feed.isError
+            ? "快讯暂时没有更新，仅展示已读取的同类消息。"
+            : "简报读取失败，暂时只能使用已加载的资料。"}
+          <button
+            className="desk-button"
+            onClick={() => (activeTab === "feed" && feed.isError ? void feed.refetch() : void loadBundle())}
+          >
+            重试
+          </button>
+        </div>
+      )}
       {activeTab === "overview" && (
         <WarRoomOverviewTab
           gate={bundle?.market_gate}
@@ -337,10 +360,10 @@ function ResearchRoom() {
           actingKey={actingKey}
           onSelectPick={(p) => syncFocusSymbol(p.symbol, p.name)}
           onPickAction={(p, act) => {
-            void handlePickAction(p,act).then(done => {
+            void handlePickAction(p, act).then((done) => {
               if (!done || act !== "DISMISS") return;
-              setChatPicks(rows => rows.filter(x=>x.symbol!==p.symbol || x.trade_date!==p.trade_date));
-              setFocus(f=>f.symbol === p.symbol ? {symbol:"",name:""} : f);
+              setChatPicks((rows) => rows.filter((x) => x.symbol !== p.symbol || x.trade_date !== p.trade_date));
+              setFocus((f) => (f.symbol === p.symbol ? { symbol: "", name: "" } : f));
             });
           }}
           onDirectAddPool={(sym) => void handleDirectAddPool(sym)}
@@ -386,7 +409,8 @@ function ResearchRoom() {
           catalysts={mergedCatalysts}
           loading={pending || feed.isFetching}
           failed={!pending && feed.isError}
-          keyword={keyword} setKeyword={setKeyword}
+          keyword={keyword}
+          setKeyword={setKeyword}
           day={bundle?.market_gate.trade_date}
           onChangeFeedCat={setFeedCat}
           onAskAboutFeedItem={(item) =>
@@ -396,10 +420,7 @@ function ResearchRoom() {
             )
           }
           onAskAboutCatalyst={(cat) =>
-            advisor.openWithPrompt(
-              `检查 ${cat.trade_date} 事件「${cat.title}」与相关股票的直接证据和可能反证。`,
-              ""
-            )
+            advisor.openWithPrompt(`检查 ${cat.trade_date} 事件「${cat.title}」与相关股票的直接证据和可能反证。`, "")
           }
           onAskGeneralPrompt={(prompt) => advisor.openWithPrompt(prompt, "")}
           onInspectStock={handleInspectStock}
@@ -413,7 +434,9 @@ function ResearchRoom() {
         onOpenChange={advisor.setAdvisorOpen}
         authenticated={Boolean(authUser)}
         focusedSymbol={focusedSymbol}
-        focusedName={focusedName || (focusedSymbol && stockVerdict?.pick?.name) || (focusedSymbol ? selectedPick?.name : "") || ""}
+        focusedName={
+          focusedName || (focusedSymbol && stockVerdict?.pick?.name) || (focusedSymbol ? selectedPick?.name : "") || ""
+        }
         deepConsult={advisor.deepConsult}
         streaming={advisor.streaming}
         turns={advisor.turns}
@@ -426,9 +449,7 @@ function ResearchRoom() {
         onSendMessage={(txt, sym) => void advisor.handleSendMessage(txt, sym)}
         onStopStreaming={advisor.stopStreaming}
         onClearTurns={advisor.clearTurns}
-        onRequireLogin={() =>
-          openGuestAuthGate("登录后即可与交易参谋实时对话、自动核验并一键入池")
-        }
+        onRequireLogin={() => openGuestAuthGate("登录后即可与交易参谋实时对话、自动核验并一键入池")}
         onSelectPick={(p) => {
           syncFocusSymbol(p.symbol, p.name);
           setActiveTab("overview");
@@ -459,7 +480,6 @@ function ResearchRoom() {
         isAdmin={authUser?.role === "admin"}
         onOpenChange={setDrawerOpen}
         onChangeTab={setDrawerTab}
-
         onUpdateMemory={(mid, patch) => void handleUpdateMemory(mid, patch)}
       />
 

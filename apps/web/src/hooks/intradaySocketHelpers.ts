@@ -36,10 +36,7 @@ export interface IntradayWsCallbacks {
 export const FORCE_LOGOUT_CLOSE_CODE = 4001;
 export const DEFAULT_FORCE_LOGOUT_REASON = "登录状态已失效，请重新登录";
 
-export function shouldStopReconnectOnClose(
-  closeCode: number | undefined,
-  forceLoggedOut: boolean
-): boolean {
+export function shouldStopReconnectOnClose(closeCode: number | undefined, forceLoggedOut: boolean): boolean {
   return forceLoggedOut || closeCode === FORCE_LOGOUT_CLOSE_CODE;
 }
 
@@ -59,9 +56,7 @@ export function dispatchIntradayWsFrame(
   const type = String(msg.type || "");
   if (type === "force_logout") {
     const reason =
-      typeof msg.reason === "string" && msg.reason.trim()
-        ? msg.reason.trim()
-        : DEFAULT_FORCE_LOGOUT_REASON;
+      typeof msg.reason === "string" && msg.reason.trim() ? msg.reason.trim() : DEFAULT_FORCE_LOGOUT_REASON;
     callbacks.onForceLogout(reason);
     return "force_logout";
   }
@@ -95,14 +90,16 @@ export function dispatchIntradayWsFrame(
   if (type === "rule_triggered") {
     callbacks.onRuleTriggered({
       rule_id: String(msg.rule_id || ""),
-      ...(typeof msg.event_id === "string" ? {
-        event_id:msg.event_id,
-        priority:Number(msg.priority),
-        interrupt:msg.interrupt === true,
-        sound:msg.sound === true,
-        desktop:msg.desktop === true,
-        observed_at:String(msg.observed_at || ""),
-      } : {}),
+      ...(typeof msg.event_id === "string"
+        ? {
+            event_id: msg.event_id,
+            priority: Number(msg.priority),
+            interrupt: msg.interrupt === true,
+            sound: msg.sound === true,
+            desktop: msg.desktop === true,
+            observed_at: String(msg.observed_at || ""),
+          }
+        : {}),
       symbol: String(msg.symbol || ""),
       name: String(msg.name || ""),
       severity: msg.severity === "danger" ? "danger" : "gold",
@@ -126,8 +123,7 @@ export function processIntradayWsClose(opts: {
 }): { stoppedReconnect: boolean } {
   if (shouldStopReconnectOnClose(opts.code, opts.alreadyForceLoggedOut)) {
     if (!opts.alreadyForceLoggedOut) {
-      const reason =
-        opts.reason && opts.reason.trim() ? opts.reason.trim() : DEFAULT_FORCE_LOGOUT_REASON;
+      const reason = opts.reason && opts.reason.trim() ? opts.reason.trim() : DEFAULT_FORCE_LOGOUT_REASON;
       opts.onForceLogout(reason);
     }
     opts.onDisconnected();

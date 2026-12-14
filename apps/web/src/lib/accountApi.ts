@@ -14,8 +14,7 @@ import type {
 import { request } from "./httpClient";
 
 export const accountApi = {
-  getProfile: (token?: string | null) =>
-    request<ApiAccountProfileResponse>("/account/profile", { token }),
+  getProfile: (token?: string | null) => request<ApiAccountProfileResponse>("/account/profile", { token }),
 
   updateProfile: (token: string | null | undefined, payload: ApiAccountProfileUpdateRequest) =>
     request<ApiAccountProfileResponse>("/account/profile", {
@@ -35,25 +34,26 @@ export const accountApi = {
     request<ApiAccountSessionsResponse>("/account/sessions", { token }),
 
   kickSession: (token: string | null | undefined, sessionId: string) =>
-    request<ApiAccountSessionKickResponse>(
-      `/account/sessions/${encodeURIComponent(sessionId)}`,
-      {
-        method: "DELETE",
-        token,
-      }
-    ),
+    request<ApiAccountSessionKickResponse>(`/account/sessions/${encodeURIComponent(sessionId)}`, {
+      method: "DELETE",
+      token,
+    }),
 
   getMembership: (token?: string | null) =>
     request<ApiAccountMembershipResponse>("/account/membership", { token }),
 
   previewCode: (token: string, code: string) =>
-    request<ApiCodePreview>("/account/redeem/preview", { method:"POST", token, body:JSON.stringify({code}) }),
+    request<ApiCodePreview>("/account/redeem/preview", {
+      method: "POST",
+      token,
+      body: JSON.stringify({ code }),
+    }),
 
   redeemCode: (token: string, code: string, offer: ApiCodePreview) =>
     request<ApiAccountRedeemResponse>("/account/redeem", {
       method: "POST",
       token,
-      body: JSON.stringify({ code, receipt:offer.receipt, queue:offer.action==="QUEUE" }),
+      body: JSON.stringify({ code, receipt: offer.receipt, queue: offer.action === "QUEUE" }),
     }),
 
   getActiveAnnouncements: (token?: string | null, kind?: "BANNER" | "INBOX") => {
@@ -62,11 +62,8 @@ export const accountApi = {
   },
 
   markAnnouncementRead: (token: string | null | undefined, announcementId: string) =>
-    request<ApiAnnouncementReadResponse>(
-      `/announcements/${encodeURIComponent(announcementId)}/read`,
-      {
-        method: "POST",
-        token,
-      }
-    ),
+    request<ApiAnnouncementReadResponse>(`/announcements/${encodeURIComponent(announcementId)}/read`, {
+      method: "POST",
+      token,
+    }),
 };

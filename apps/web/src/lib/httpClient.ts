@@ -4,8 +4,7 @@ import type { AuthUser } from "@/types/core";
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8000/api/v1";
 
-export const WS_BASE =
-  process.env.NEXT_PUBLIC_WS_BASE_URL?.replace(/\/$/, "") || "ws://localhost:8000/ws/v1";
+export const WS_BASE = process.env.NEXT_PUBLIC_WS_BASE_URL?.replace(/\/$/, "") || "ws://localhost:8000/ws/v1";
 
 export class ApiError extends Error {
   status: number;
@@ -32,17 +31,17 @@ const AUTH_NO_REFRESH_PATHS = new Set([
 ]);
 
 export function requestOwner() {
-  const {authUser,generation} = useAuthStore.getState();
-  return {user:authUser?.user_id, generation};
+  const { authUser, generation } = useAuthStore.getState();
+  return { user: authUser?.user_id, generation };
 }
 type Owner = ReturnType<typeof requestOwner>;
 export function requireRequestOwner(owner: Owner) {
-  if (owner.generation!==useAuthStore.getState().generation) {
-    throw new ApiError("账户已切换，本次操作已停止，请核对当前账户。",409);
+  if (owner.generation !== useAuthStore.getState().generation) {
+    throw new ApiError("账户已切换，本次操作已停止，请核对当前账户。", 409);
   }
 }
 
-let refreshInFlight: {generation:number; task:Promise<string|null>} | null = null;
+let refreshInFlight: { generation: number; task: Promise<string | null> } | null = null;
 let sessionExpiredHandler: (() => void) | null = null;
 
 /** Register a callback invoked when silent token refresh fails (e.g., performLocalLogout). */
@@ -106,7 +105,9 @@ export function formatApiErrorDetail(rawDetail: unknown, status: number): string
       })
       .filter(Boolean);
     if (parts.length > 0) {
-      return status === 422 ? `参数校验未通过：${parts.slice(0, 3).join("；")}` : parts.slice(0, 3).join("；");
+      return status === 422
+        ? `参数校验未通过：${parts.slice(0, 3).join("；")}`
+        : parts.slice(0, 3).join("；");
     }
     return fallback;
   }
@@ -141,46 +142,54 @@ export function notifySessionExpired(): void {
   handleSessionExpired();
 }
 
-async function refreshFor(owner:Owner):Promise<string|null> {
+async function refreshFor(owner: Owner): Promise<string | null> {
   try {
-    const res=await fetch(`${API_BASE}/auth/refresh`, {
-      method:"POST", headers:{"Content-Type":"application/json"}, credentials:"include", cache:"no-store",
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      cache: "no-store",
     });
-    const data: { access_token?:string; user?:AuthUser } | undefined = res.ok ? await res.json() : undefined;
-    if (owner.generation!==useAuthStore.getState().generation) return null;
+    const data: { access_token?: string; user?: AuthUser } | undefined = res.ok
+      ? await res.json()
+      : undefined;
+    if (owner.generation !== useAuthStore.getState().generation) return null;
     // Browser cookies can have changed in another window. Never transfer the pending
     // action (or its response) to the account returned by that window.
-    if (!data?.user?.user_id || !data.access_token || (owner.user && data.user.user_id!==owner.user)) {
+    if (!data?.user?.user_id || !data.access_token || (owner.user && data.user.user_id !== owner.user)) {
       handleSessionExpired();
       return null;
     }
-    useAuthStore.getState().setAuth(data.user,data.access_token);
+    useAuthStore.getState().setAuth(data.user, data.access_token);
     return data.access_token;
   } catch {
-    if (owner.generation===useAuthStore.getState().generation) handleSessionExpired();
+    if (owner.generation === useAuthStore.getState().generation) handleSessionExpired();
     return null;
   }
 }
 
-export async function silentRefreshAccessToken(owner=requestOwner()):Promise<string|null> {
+export async function silentRefreshAccessToken(owner = requestOwner()): Promise<string | null> {
   requireRequestOwner(owner);
-  if (refreshInFlight?.generation===owner.generation) return refreshInFlight.task;
-  const task=refreshFor(owner);
-  refreshInFlight={generation:owner.generation,task};
-  try { return await task; }
-  finally { if (refreshInFlight?.task===task) refreshInFlight=null; }
+  if (refreshInFlight?.generation === owner.generation) return refreshInFlight.task;
+  const task = refreshFor(owner);
+  refreshInFlight = { generation: owner.generation, task };
+  try {
+    return await task;
+  } finally {
+    if (refreshInFlight?.task === task) refreshInFlight = null;
+  }
 }
 
-export function checkingRetry(owner:Owner, freshToken:string) {
+export function checkingRetry(owner: Owner, freshToken: string) {
   if (owner.user) requireRequestOwner(owner);
-  if (useAuthStore.getState().accessToken!==freshToken) {
-    throw new ApiError("登录信息已更新，请重新核对操作。",409);
+  if (useAuthStore.getState().accessToken !== freshToken) {
+    throw new ApiError("登录信息已更新，请重新核对操作。", 409);
   }
   return requestOwner();
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const owner=requestOwner();
+  const owner = requestOwner();
   const { token, skipAuthRefresh = false, headers, ...rest } = options;
   const finalHeaders = new Headers(headers);
   if (!finalHeaders.has("Content-Type") && !(rest.body instanceof FormData)) {
@@ -201,11 +210,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (owner.user) requireRequestOwner(owner);
   if (res.status === 401 && !skipAuthRefresh) {
     const cleanPath = path.split("?")[0];
-    const read=["GET","HEAD"].includes((rest.method??"GET").toUpperCase());
+    const read = ["GET", "HEAD"].includes((rest.method ?? "GET").toUpperCase());
     if (!AUTH_NO_REFRESH_PATHS.has(cleanPath) && (owner.user || read)) {
       const freshToken = await silentRefreshAccessToken(owner);
       if (freshToken) {
-        const retryOwner=checkingRetry(owner,freshToken);
+        const retryOwner = checkingRetry(owner, freshToken);
         const retryHeaders = new Headers(finalHeaders);
         retryHeaders.set("Authorization", `Bearer ${freshToken}`);
         const retryRes = await fetch(`${API_BASE}${path}`, {
@@ -216,7 +225,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         });
         requireRequestOwner(retryOwner);
         if (retryRes.ok) {
-          const data=await retryRes.json();
+          const data = await retryRes.json();
           requireRequestOwner(retryOwner);
           return data as T;
         }
@@ -231,7 +240,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (!res.ok) {
     throw await parseErrorResponse(res);
   }
-  const data=await res.json();
+  const data = await res.json();
   if (owner.user) requireRequestOwner(owner);
   return data as T;
 }

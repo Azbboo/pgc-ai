@@ -81,14 +81,8 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
     void loadLedger();
   }, [loadLedger, refreshSignal]);
 
-  const openCount = useMemo(
-    () => positions.filter((p) => p.status === "OPEN").length,
-    [positions]
-  );
-  const closedCount = useMemo(
-    () => positions.filter((p) => p.status === "CLOSED").length,
-    [positions]
-  );
+  const openCount = useMemo(() => positions.filter((p) => p.status === "OPEN").length, [positions]);
+  const closedCount = useMemo(() => positions.filter((p) => p.status === "CLOSED").length, [positions]);
 
   const visiblePositions = useMemo(
     () => positions.filter((p) => p.status === statusTab),
@@ -100,7 +94,9 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
     redirectToLogin(reason);
   };
 
-  const expired = positions.filter((p) => p.status === "OPEN" && (daysToExpiry(p.expiration, today) ?? -1) < 0);
+  const expired = positions.filter(
+    (p) => p.status === "OPEN" && (daysToExpiry(p.expiration, today) ?? -1) < 0
+  );
   const totalUnrealized = portfolioGreeks.total_unrealized_pnl;
 
   return (
@@ -110,13 +106,16 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
         <div className="flex items-center gap-1.5">
           <BookOpen className="size-4 text-optic" />
           <span className="text-sm font-semibold text-ink1">模拟账本</span>
-          <span className="text-xs text-ink2">
-            仅记录，不下单
-          </span>
+          <span className="text-xs text-ink2">仅记录，不下单</span>
         </div>
         {accessToken && (
-          <button type="button" onClick={() => open("us_review")}
-            className="ml-auto rounded-lg bg-optic/10 px-2 py-1.5 text-optic hover:bg-optic/20">组合复盘</button>
+          <button
+            type="button"
+            onClick={() => open("us_review")}
+            className="ml-auto rounded-lg bg-optic/10 px-2 py-1.5 text-optic hover:bg-optic/20"
+          >
+            组合复盘
+          </button>
         )}
         {accessToken && (
           <button
@@ -138,7 +137,11 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
             <div className="text-ink2">估算浮盈亏</div>
             <div
               className={`font-mono-num font-bold ${
-                totalUnrealized == null || !totalUnrealized ? "text-ink2" : totalUnrealized > 0 ? "text-up" : "text-down"
+                totalUnrealized == null || !totalUnrealized
+                  ? "text-ink2"
+                  : totalUnrealized > 0
+                    ? "text-up"
+                    : "text-down"
               }`}
             >
               {fmtSignedUsd(totalUnrealized)}
@@ -181,14 +184,21 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
 
       {accessToken && openCount > 0 && (
         <p className="py-1 text-[11px] text-ink2">
-          {expired.length > 0 ? `${expired.length} 腿已到期或日期待核。请手动结算，暂不汇总估值。`
-            : "同一时刻且各腿估值和敏感度齐全才汇总。已估值 "+(portfolioGreeks.marked_count??0)+"/"+openCount+" 腿。"}
+          {expired.length > 0
+            ? `${expired.length} 腿已到期或日期待核。请手动结算，暂不汇总估值。`
+            : "同一时刻且各腿估值和敏感度齐全才汇总。已估值 " +
+              (portfolioGreeks.marked_count ?? 0) +
+              "/" +
+              openCount +
+              " 腿。"}
         </p>
       )}
       {/* Guest Read-Only Isolation Banner */}
       {!accessToken ? (
         <div className="flex flex-1 flex-col items-center justify-center px-3 py-4 text-center">
-          <span className="grid size-11 place-items-center rounded-full bg-subtle text-ink2"><Lock size={19} strokeWidth={1.6} /></span>
+          <span className="grid size-11 place-items-center rounded-full bg-subtle text-ink2">
+            <Lock size={19} strokeWidth={1.6} />
+          </span>
           <div className="mt-3 text-sm font-semibold text-ink1">登录后可记录模拟持仓</div>
           <p className="mt-1 max-w-xs text-xs leading-relaxed text-ink2">
             保存组合，跟踪浮动盈亏，复盘平仓结果。
@@ -243,10 +253,16 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
               visiblePositions.map((pos) => {
                 const isClosed = pos.status === "CLOSED";
                 const overdue = !isClosed && (daysToExpiry(pos.expiration, today) ?? -1) < 0;
-                const pnlVal = isClosed ? pos.realized_pnl : overdue || pos.mark_price == null ? null : pos.unrealized_pnl;
+                const pnlVal = isClosed
+                  ? pos.realized_pnl
+                  : overdue || pos.mark_price == null
+                    ? null
+                    : pos.unrealized_pnl;
                 const priceRef = isClosed
-                  ? pos.exit_price ?? pos.close_price
-                  : overdue ? null : pos.mark_price;
+                  ? (pos.exit_price ?? pos.close_price)
+                  : overdue
+                    ? null
+                    : pos.mark_price;
                 return (
                   <div
                     key={pos.position_id}
@@ -280,10 +296,12 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
 
                     <div className="font-mono-num mt-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink2">
                       <span>
-                        开仓 {fmtUsd(pos.entry_price)} →{" "}
-                        {isClosed ? "平仓" : "估值"} {priceRef == null ? "—" : fmtUsd(priceRef)}
-                        {!isClosed && <span className="ml-2 text-gold">{expiryText(pos.expiration, today)}</span>}
-                        {!isClosed && !overdue && pos.mark_price!=null && (
+                        开仓 {fmtUsd(pos.entry_price)} → {isClosed ? "平仓" : "估值"}{" "}
+                        {priceRef == null ? "—" : fmtUsd(priceRef)}
+                        {!isClosed && (
+                          <span className="ml-2 text-gold">{expiryText(pos.expiration, today)}</span>
+                        )}
+                        {!isClosed && !overdue && pos.mark_price != null && (
                           <span className="ml-2">
                             Delta {fmtGreek(pos.delta, 2)} · Theta {fmtGreek(pos.theta, 2)}
                           </span>
@@ -329,13 +347,20 @@ function VisibleLedger({ refreshSignal }: UsPositionLedgerPanelProps) {
                       </div>
                     </div>
 
-                    {!isClosed && <p className="mt-1 break-words text-ink2">
-                      {pos.mark_reason||((pos.mark_delayed?"延迟 · ":"")+ (pos.mark_method||"报价待核"))}
-                      {pos.mark_stamp&&<span className="font-mono-num ml-1">{pos.mark_stamp.replace("T"," ")}</span>}
-                    </p>}
-                    {pos.entry_note && <p className="mt-1 break-words text-[11px] leading-5 text-ink2">
-                      开仓依据 · {pos.entry_note}
-                    </p>}
+                    {!isClosed && (
+                      <p className="mt-1 break-words text-ink2">
+                        {pos.mark_reason ||
+                          (pos.mark_delayed ? "延迟 · " : "") + (pos.mark_method || "报价待核")}
+                        {pos.mark_stamp && (
+                          <span className="font-mono-num ml-1">{pos.mark_stamp.replace("T", " ")}</span>
+                        )}
+                      </p>
+                    )}
+                    {pos.entry_note && (
+                      <p className="mt-1 break-words text-[11px] leading-5 text-ink2">
+                        开仓依据 · {pos.entry_note}
+                      </p>
+                    )}
                     {pos.review_note && pos.review_note !== pos.entry_note && (
                       <div className="mt-1 break-words rounded-lg bg-panel/70 px-2 py-1 text-[11px] text-ink2">
                         复盘 · {pos.review_note}

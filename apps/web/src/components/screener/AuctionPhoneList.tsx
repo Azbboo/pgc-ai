@@ -4,83 +4,171 @@ import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/c
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
 import { verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
 
-type Props={
-  tradeDate:string;items:AuctionCandidateItem[]; plans:Set<string>|null; pool:Set<string>|null; historical:boolean;
-  preview:boolean; sortKey:AuctionSortKey; ascending:boolean; sort:(key:AuctionSortKey)=>void;
-  expanded:string|null; toggle:(symbol:string)=>void; loading:boolean;
-  history:AuctionStockHistoryPayload|null; trace:Record<string,unknown>|null;
-  inspect:(symbol:string)=>void; add:(symbol:string,reason:string)=>void;
+type Props = {
+  tradeDate: string;
+  items: AuctionCandidateItem[];
+  plans: Set<string> | null;
+  pool: Set<string> | null;
+  historical: boolean;
+  preview: boolean;
+  sortKey: AuctionSortKey;
+  ascending: boolean;
+  sort: (key: AuctionSortKey) => void;
+  expanded: string | null;
+  toggle: (symbol: string) => void;
+  loading: boolean;
+  history: AuctionStockHistoryPayload | null;
+  trace: Record<string, unknown> | null;
+  inspect: (symbol: string) => void;
+  add: (symbol: string, reason: string) => void;
 };
 
-const metrics=[["score","综合"],["auc_pct_chg","竞价"],["cur_pct_chg","日内"],
-  ["after_auc_pct","竞价后"],["auc_amt_yi","竞价额"]] as const;
+const metrics = [
+  ["score", "综合"],
+  ["auc_pct_chg", "竞价"],
+  ["cur_pct_chg", "日内"],
+  ["after_auc_pct", "竞价后"],
+  ["auc_amt_yi", "竞价额"],
+] as const;
 
-function Price({price,change,empty}:{price?:number|null; change?:number|null; empty:string}) {
-  if (!price || price<=0) return <span className="text-ink2">{empty}</span>;
-  return <span className="font-mono-num inline-flex flex-col text-xs">
-    <b>{fmtPrice(price)}</b><span className={change==null || change===0?"text-ink2":change>0?"text-up":"text-down"}>
-      {fmtPct(change)}
+function Price({ price, change, empty }: { price?: number | null; change?: number | null; empty: string }) {
+  if (!price || price <= 0) return <span className="text-ink2">{empty}</span>;
+  return (
+    <span className="font-mono-num inline-flex flex-col text-xs">
+      <b>{fmtPrice(price)}</b>
+      <span className={change == null || change === 0 ? "text-ink2" : change > 0 ? "text-up" : "text-down"}>
+        {fmtPct(change)}
+      </span>
     </span>
-  </span>;
+  );
 }
 
-export function AuctionPhoneList({tradeDate,items,plans,pool,historical,sortKey,ascending,sort,expanded,toggle,loading,
-  history,trace,inspect,add,preview}:Props) {
-  const Arrow=ascending?ArrowUp:ArrowDown;
-  return <div data-preview-list="竞价候选" data-preview-day={historical?tradeDate:undefined} className="min-w-0 space-y-1.5 p-2 pt-0">
-    <div className="flex items-center justify-between gap-1 px-1" role="group" aria-label="候选排序">
-      {metrics.map(([key,label])=><button key={key} aria-pressed={sortKey===key} onClick={()=>sort(key)}
-        className="inline-flex h-8 items-center text-[11px] text-ink2 aria-pressed:text-optic">
-        {label}{sortKey===key&&<Arrow size={12}/>}
-      </button>)}
-    </div>
-    {items.map(item=>{
-      const opened=item.symbol===expanded;
-      const badge=verdictBadge(item);
-      const Chevron=opened?ChevronUp:ChevronDown;
-      const after=item.after_auc_pct;
-      return <article key={item.symbol} className={"rounded-xl text-[11px] "+(opened?"bg-optic/10":"bg-subtle/60")}>
-        <button data-preview-symbol={item.symbol} data-stock-name={item.name} className="grid w-full min-w-0 grid-cols-[1fr_auto_auto] items-center gap-x-3 p-2.5 text-left"
-          aria-expanded={opened} aria-label={(opened?"收起":"展开")+item.name+"竞价轨迹"} onClick={()=>toggle(item.symbol)}>
-          <span className="min-w-0">
-            <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-              <b className="text-[13px]">{item.name}</b>
-              <span className="font-mono-num text-[10px] text-ink2">{item.code}</span>
-            </span>
-            <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10px] text-ink2">
-              {plans && <span className={plans.has(item.symbol)?"text-optic":""}>{plans.has(item.symbol)?"计划内":"计划外"}</span>}
-              {pool?.has(item.symbol) && <span className="text-gold">当前在跟</span>}
-              {item.sector_name}
-            </span>
-          </span>
-          <span className="flex flex-col items-end gap-1">
-            <span className="text-[10px] text-ink2">{preview?"预览":"竞价"}</span>
-            <Price price={item.m_price} change={item.auc_pct_chg} empty="待核"/>
-          </span>
-          <span className="flex min-w-[56px] flex-col items-end gap-1">
-            <span className="text-[10px] text-ink2">{item.quote_status==="CLOSED"?"收盘":"日内"}</span>
-            <Price price={item.cur_price} change={item.cur_pct_chg} empty={item.quote_status==="PRE_OPEN"?"待开盘":"缺报价"}/>
-          </span>
-          <span className="col-span-3 mt-2 flex flex-wrap items-center gap-1.5 text-ink2">
-            <span className={"rounded px-1 py-0.5 "+badge.cls}>{badge.label}</span>
-            {!item.is_sector_supplement&&<span className="font-mono-num">{fmtPrice(item.dual_ai_prob??item.hunter_score,0)}分</span>}
-            <span className="font-mono-num">{item.auc_amt_yi>0?fmtPrice(item.auc_amt_yi)+"亿":""}</span>
-            <span className="ml-auto">竞价后 <span className="font-mono-num">{fmtPct(after)}</span></span><Chevron size={14}/>
-          </span>
-        </button>
-        {opened && <>
-          <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2 text-ink2">
-            <p className="w-full">{item.strategy_labels.join(" · ")}</p>
-            {item.veto_reasons.length>0 && <p className="w-full text-gold">{item.veto_reasons.join("、")}</p>}
-            <button className="desk-button h-9 text-optic" onClick={()=>inspect(item.symbol)}>
-              {historical?"当日回放":"查看个股"}
+export function AuctionPhoneList({
+  tradeDate,
+  items,
+  plans,
+  pool,
+  historical,
+  sortKey,
+  ascending,
+  sort,
+  expanded,
+  toggle,
+  loading,
+  history,
+  trace,
+  inspect,
+  add,
+  preview,
+}: Props) {
+  const Arrow = ascending ? ArrowUp : ArrowDown;
+  return (
+    <div
+      data-preview-list="竞价候选"
+      data-preview-day={historical ? tradeDate : undefined}
+      className="min-w-0 space-y-1.5 p-2 pt-0"
+    >
+      <div className="flex items-center justify-between gap-1 px-1" role="group" aria-label="候选排序">
+        {metrics.map(([key, label]) => (
+          <button
+            key={key}
+            aria-pressed={sortKey === key}
+            onClick={() => sort(key)}
+            className="inline-flex h-8 items-center text-[11px] text-ink2 aria-pressed:text-optic"
+          >
+            {label}
+            {sortKey === key && <Arrow size={12} />}
+          </button>
+        ))}
+      </div>
+      {items.map((item) => {
+        const opened = item.symbol === expanded;
+        const badge = verdictBadge(item);
+        const Chevron = opened ? ChevronUp : ChevronDown;
+        const after = item.after_auc_pct;
+        return (
+          <article
+            key={item.symbol}
+            className={"rounded-xl text-[11px] " + (opened ? "bg-optic/10" : "bg-subtle/60")}
+          >
+            <button
+              data-preview-symbol={item.symbol}
+              data-stock-name={item.name}
+              className="grid w-full min-w-0 grid-cols-[1fr_auto_auto] items-center gap-x-3 p-2.5 text-left"
+              aria-expanded={opened}
+              aria-label={(opened ? "收起" : "展开") + item.name + "竞价轨迹"}
+              onClick={() => toggle(item.symbol)}
+            >
+              <span className="min-w-0">
+                <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                  <b className="text-[13px]">{item.name}</b>
+                  <span className="font-mono-num text-[10px] text-ink2">{item.code}</span>
+                </span>
+                <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10px] text-ink2">
+                  {plans && (
+                    <span className={plans.has(item.symbol) ? "text-optic" : ""}>
+                      {plans.has(item.symbol) ? "计划内" : "计划外"}
+                    </span>
+                  )}
+                  {pool?.has(item.symbol) && <span className="text-gold">当前在跟</span>}
+                  {item.sector_name}
+                </span>
+              </span>
+              <span className="flex flex-col items-end gap-1">
+                <span className="text-[10px] text-ink2">{preview ? "预览" : "竞价"}</span>
+                <Price price={item.m_price} change={item.auc_pct_chg} empty="待核" />
+              </span>
+              <span className="flex min-w-[56px] flex-col items-end gap-1">
+                <span className="text-[10px] text-ink2">
+                  {item.quote_status === "CLOSED" ? "收盘" : "日内"}
+                </span>
+                <Price
+                  price={item.cur_price}
+                  change={item.cur_pct_chg}
+                  empty={item.quote_status === "PRE_OPEN" ? "待开盘" : "缺报价"}
+                />
+              </span>
+              <span className="col-span-3 mt-2 flex flex-wrap items-center gap-1.5 text-ink2">
+                <span className={"rounded px-1 py-0.5 " + badge.cls}>{badge.label}</span>
+                {!item.is_sector_supplement && (
+                  <span className="font-mono-num">
+                    {fmtPrice(item.dual_ai_prob ?? item.hunter_score, 0)}分
+                  </span>
+                )}
+                <span className="font-mono-num">
+                  {item.auc_amt_yi > 0 ? fmtPrice(item.auc_amt_yi) + "亿" : ""}
+                </span>
+                <span className="ml-auto">
+                  竞价后 <span className="font-mono-num">{fmtPct(after)}</span>
+                </span>
+                <Chevron size={14} />
+              </span>
             </button>
-            {!historical && <button className="desk-button h-9"
-              onClick={()=>add(item.symbol,item.strategy_labels[0]||"早盘竞价精选")}>加入作战池</button>}
-          </div>
-          <AuctionStockDetailPanel item={item} history={history} trace={trace} loading={loading}/>
-        </>}
-      </article>;
-    })}
-  </div>;
+            {opened && (
+              <>
+                <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2 text-ink2">
+                  <p className="w-full">{item.strategy_labels.join(" · ")}</p>
+                  {item.veto_reasons.length > 0 && (
+                    <p className="w-full text-gold">{item.veto_reasons.join("、")}</p>
+                  )}
+                  <button className="desk-button h-9 text-optic" onClick={() => inspect(item.symbol)}>
+                    {historical ? "当日回放" : "查看个股"}
+                  </button>
+                  {!historical && (
+                    <button
+                      className="desk-button h-9"
+                      onClick={() => add(item.symbol, item.strategy_labels[0] || "早盘竞价精选")}
+                    >
+                      加入作战池
+                    </button>
+                  )}
+                </div>
+                <AuctionStockDetailPanel item={item} history={history} trace={trace} loading={loading} />
+              </>
+            )}
+          </article>
+        );
+      })}
+    </div>
+  );
 }

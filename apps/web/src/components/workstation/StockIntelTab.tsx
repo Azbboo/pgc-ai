@@ -1,15 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  Flame,
-  Newspaper,
-  RefreshCw,
-  ShieldAlert,
-  Sparkles,
-  Users,
-} from "lucide-react";
+import { AlertTriangle, Flame, Newspaper, RefreshCw, ShieldAlert, Sparkles, Users } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
@@ -26,45 +18,63 @@ function crowdingBadgeCls(tone: string) {
 }
 
 function anomalyRiskStyle(level: string) {
-  if (level === "DANGER") return { label: "红线预警", cls: "bg-purpleWarn/15 text-purpleWarn border-purpleWarn/50", bar: "bg-purpleWarn" };
-  if (level === "WATCH") return { label: "重点观察", cls: "bg-gold/15 text-gold border-gold/50", bar: "bg-gold" };
+  if (level === "DANGER")
+    return {
+      label: "红线预警",
+      cls: "bg-purpleWarn/15 text-purpleWarn border-purpleWarn/50",
+      bar: "bg-purpleWarn",
+    };
+  if (level === "WATCH")
+    return { label: "重点观察", cls: "bg-gold/15 text-gold border-gold/50", bar: "bg-gold" };
   return { label: "空间充裕", cls: "bg-down/15 text-down border-down/40", bar: "bg-down" };
 }
 
 function crossGradeCls(grade: string) {
   if (grade === "共振关注") return "bg-up/15 text-up border-up/40";
-  if (grade === "一致防坑" || grade === "高位回避") return "bg-purpleWarn/15 text-purpleWarn border-purpleWarn/50";
+  if (grade === "一致防坑" || grade === "高位回避")
+    return "bg-purpleWarn/15 text-purpleWarn border-purpleWarn/50";
   if (grade === "谨慎回避") return "bg-down/15 text-down border-down/40";
   return "bg-gold/15 text-gold border-gold/40";
 }
 
 export function StockIntelTab({
-  onAskIntelDiagnose, symbol,
+  onAskIntelDiagnose,
+  symbol,
 }: {
   onAskIntelDiagnose: (question: string) => void;
   symbol?: string;
 }) {
   const activeSymbol = useTerminalStore((s) => symbol ?? s.activeSymbol);
-  const hidden = useTerminalStore(s => s.privacyMode || s.hideResearch);
-  const accessToken = useAuthStore((s) => hidden ? null : s.accessToken);
-  const owner = useAuthStore(s => hidden ? null : s.authUser?.user_id ?? null);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideResearch);
+  const accessToken = useAuthStore((s) => (hidden ? null : s.accessToken));
+  const owner = useAuthStore((s) => (hidden ? null : (s.authUser?.user_id ?? null)));
   const setEchelonMode = useTerminalStore((s) => s.setEchelonMode);
   const setSafetySpaceFocusSymbol = useTerminalStore((s) => s.setSafetySpaceFocusSymbol);
   const closeQuickView = useTerminalStore((s) => s.closeQuickView);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
 
-  const options = {gcTime:0, staleTime:15_000, retry:false, refetchOnWindowFocus:false, enabled:!!activeSymbol};
+  const options = {
+    gcTime: 0,
+    staleTime: 15_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+    enabled: !!activeSymbol,
+  };
   const intel = useQuery({
-    ...options, queryKey:["stock-dossier",activeSymbol,owner,hidden],
-    queryFn:() => api.intelStockDossier(activeSymbol, accessToken),
+    ...options,
+    queryKey: ["stock-dossier", activeSymbol, owner, hidden],
+    queryFn: () => api.intelStockDossier(activeSymbol, accessToken),
   });
   const verdict = useQuery({
-    ...options, queryKey:["stock-verdict",activeSymbol,owner], enabled:!hidden && !!activeSymbol,
-    queryFn:() => tradingAgentApi.getStockVerdict(activeSymbol, accessToken),
+    ...options,
+    queryKey: ["stock-verdict", activeSymbol, owner],
+    enabled: !hidden && !!activeSymbol,
+    queryFn: () => tradingAgentApi.getStockVerdict(activeSymbol, accessToken),
   });
   const seats = useQuery({
-    ...options, queryKey:["stock-seats",activeSymbol],
-    queryFn:() => reviewApi.singleStockHoldings(activeSymbol, 20, "all_active", "calibrated"),
+    ...options,
+    queryKey: ["stock-seats", activeSymbol],
+    queryFn: () => reviewApi.singleStockHoldings(activeSymbol, 20, "all_active", "calibrated"),
   });
   const dossier = intel.data?.symbol.toUpperCase() === activeSymbol ? intel.data : null;
   const agentVerdict = !hidden && verdict.data?.symbol.toUpperCase() === activeSymbol ? verdict.data : null;
@@ -89,7 +99,11 @@ export function StockIntelTab({
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-xs text-ink2">
         暂无该股情报记录，可切换股票或重新加载
-        <button type="button" onClick={handleRefresh} className="rounded-md bg-optic/10 px-3 py-2 text-optic hover:bg-optic/20">
+        <button
+          type="button"
+          onClick={handleRefresh}
+          className="rounded-md bg-optic/10 px-3 py-2 text-optic hover:bg-optic/20"
+        >
           重新加载
         </button>
       </div>
@@ -106,8 +120,12 @@ export function StockIntelTab({
       <div className="flex items-center justify-between gap-2 px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="truncate text-sm font-semibold text-ink1">{symbol ? "人气与席位" : dossier.name}</span>
-            <span className="font-mono-num text-xs text-ink2">{symbol ? dossier.popularity.trade_date : dossier.code}</span>
+            <span className="truncate text-sm font-semibold text-ink1">
+              {symbol ? "人气与席位" : dossier.name}
+            </span>
+            <span className="font-mono-num text-xs text-ink2">
+              {symbol ? dossier.popularity.trade_date : dossier.code}
+            </span>
             {dossier.boards > 0 && (
               <span className="font-mono-num rounded bg-up/15 px-1 text-[9.5px] font-bold text-up">
                 {dossier.boards}板
@@ -123,7 +141,9 @@ export function StockIntelTab({
                 >
                   {e.source_label} #{e.rank_num}
                   {(e.rank_change ?? 0) > 0 && <b className="ml-0.5 text-up">↑{e.rank_change}</b>}
-                  {(e.rank_change ?? 0) < 0 && <b className="ml-0.5 text-down">↓{Math.abs(e.rank_change ?? 0)}</b>}
+                  {(e.rank_change ?? 0) < 0 && (
+                    <b className="ml-0.5 text-down">↓{Math.abs(e.rank_change ?? 0)}</b>
+                  )}
                 </span>
               ))}
             </div>
@@ -157,13 +177,21 @@ export function StockIntelTab({
         </div>
       </div>
 
-      {intel.isError && <p role="status" className="px-4 text-gold">刷新未完成，暂时保留上一次的结果</p>}
+      {intel.isError && (
+        <p role="status" className="px-4 text-gold">
+          刷新未完成，暂时保留上一次的结果
+        </p>
+      )}
       {/* Latest Intelligence Agent Verdict & Evidence Card */}
       {agentVerdict?.has_verdict && agentVerdict.pick && (
         <div className="space-y-2 bg-optic/5 px-4 py-3">
           <div className="flex items-center justify-between gap-2">
-            <strong className="text-[13px] text-ink1">情报研判 · {agentVerdict.pick.grade === "AVOID" ? "回避" : `${agentVerdict.pick.grade}级`}</strong>
-            <span className="font-mono-num mr-auto text-[11px] text-ink2">{agentVerdict.pick.trade_date?.slice(5)}</span>
+            <strong className="text-[13px] text-ink1">
+              情报研判 · {agentVerdict.pick.grade === "AVOID" ? "回避" : `${agentVerdict.pick.grade}级`}
+            </strong>
+            <span className="font-mono-num mr-auto text-[11px] text-ink2">
+              {agentVerdict.pick.trade_date?.slice(5)}
+            </span>
             <Link
               href={`/agent?mode=advisor&symbol=${encodeURIComponent(activeSymbol)}`}
               className="whitespace-nowrap text-optic hover:underline"
@@ -172,8 +200,15 @@ export function StockIntelTab({
             </Link>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink2">
-            <span>低吸 <b className="font-mono-num text-gold">{fmtPrice(agentVerdict.pick.strike_low)}–{fmtPrice(agentVerdict.pick.strike_high)}</b></span>
-            <span>止损 <b className="font-mono-num text-purpleWarn">{fmtPrice(agentVerdict.pick.stop_price)}</b></span>
+            <span>
+              低吸{" "}
+              <b className="font-mono-num text-gold">
+                {fmtPrice(agentVerdict.pick.strike_low)}–{fmtPrice(agentVerdict.pick.strike_high)}
+              </b>
+            </span>
+            <span>
+              止损 <b className="font-mono-num text-purpleWarn">{fmtPrice(agentVerdict.pick.stop_price)}</b>
+            </span>
           </div>
           <p className="text-xs leading-relaxed text-ink1">{agentVerdict.pick.conviction_summary}</p>
           {agentVerdict.evidence_items.length > 0 && (
@@ -189,7 +224,9 @@ export function StockIntelTab({
       )}
 
       {/* Notable Trader / KOL Stock Reviews Main Card */}
-      {!hidden && <StockKolReviewsCard key={activeSymbol+owner} symbol={activeSymbol} stockName={dossier.name} />}
+      {!hidden && (
+        <StockKolReviewsCard key={activeSymbol + owner} symbol={activeSymbol} stockName={dossier.name} />
+      )}
 
       {/* Card 1: Popularity Crowding & Cross-Check Verdict */}
       <div className="px-4 py-3">
@@ -198,22 +235,26 @@ export function StockIntelTab({
             <Flame className="h-3.5 w-3.5 text-up" />
             盘面 × 舆情交叉定性
           </span>
-          <span className={`rounded border px-1.5 py-0.5 text-[11px] font-bold ${crowdingBadgeCls(crowd.tone)}`}>
+          <span
+            className={`rounded border px-1.5 py-0.5 text-[11px] font-bold ${crowdingBadgeCls(crowd.tone)}`}
+          >
             {crowd.signal_label}
           </span>
         </div>
-        {crowd.crowd_score != null && <div className="mt-2 flex items-center gap-2">
-          <span className="text-[11px] text-ink2">拥挤度</span>
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-subtle">
-            <div
-              className={`h-full rounded-full ${
-                crowd.crowd_score >= 75 ? "bg-purpleWarn" : crowd.crowd_score >= 50 ? "bg-gold" : "bg-optic"
-              }`}
-              style={{ width: `${Math.min(100, Math.max(0, crowd.crowd_score))}%` }}
-            />
+        {crowd.crowd_score != null && (
+          <div className="mt-2 flex items-center gap-2">
+            <span className="text-[11px] text-ink2">拥挤度</span>
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-subtle">
+              <div
+                className={`h-full rounded-full ${
+                  crowd.crowd_score >= 75 ? "bg-purpleWarn" : crowd.crowd_score >= 50 ? "bg-gold" : "bg-optic"
+                }`}
+                style={{ width: `${Math.min(100, Math.max(0, crowd.crowd_score))}%` }}
+              />
+            </div>
+            <span className="font-mono-num text-xs font-bold text-ink1">{crowd.crowd_score}分</span>
           </div>
-          <span className="font-mono-num text-xs font-bold text-ink1">{crowd.crowd_score}分</span>
-        </div>}
+        )}
         <p className="mt-1.5 text-xs leading-relaxed text-ink2">{crowd.verdict_text}</p>
       </div>
 
@@ -223,18 +264,30 @@ export function StockIntelTab({
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1 font-semibold text-ink1">
               <ShieldAlert className="h-3.5 w-3.5 text-purpleWarn" />
-              异动参考 <time className="font-mono-num text-[11px] font-normal text-ink2">{anom.trade_date?.slice(5)}</time>
+              异动参考{" "}
+              <time className="font-mono-num text-[11px] font-normal text-ink2">
+                {anom.trade_date?.slice(5)}
+              </time>
             </span>
             <span className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${anomMeta.cls}`}>
-              {anomMeta.label} · 余 {anom.room_to_trigger_pct != null ? anom.room_to_trigger_pct.toFixed(1)+"%" : "—"}
+              {anomMeta.label} · 余{" "}
+              {anom.room_to_trigger_pct != null ? anom.room_to_trigger_pct.toFixed(1) + "%" : "—"}
             </span>
           </div>
           <div className="font-mono-num mt-1.5 grid grid-cols-2 gap-1.5 text-xs">
             <div className="rounded bg-subtle px-2 py-1 text-ink2">
-              10日偏离 <b className="text-ink1">{anom.dev_10d_pct != null ? anom.dev_10d_pct.toFixed(1)+"%" : "—"}</b> / 100%
+              10日偏离{" "}
+              <b className="text-ink1">
+                {anom.dev_10d_pct != null ? anom.dev_10d_pct.toFixed(1) + "%" : "—"}
+              </b>{" "}
+              / 100%
             </div>
             <div className="rounded bg-subtle px-2 py-1 text-ink2">
-              30日偏离 <b className="text-ink1">{anom.dev_30d_pct != null ? anom.dev_30d_pct.toFixed(1)+"%" : "—"}</b> / 200%
+              30日偏离{" "}
+              <b className="text-ink1">
+                {anom.dev_30d_pct != null ? anom.dev_30d_pct.toFixed(1) + "%" : "—"}
+              </b>{" "}
+              / 200%
             </div>
           </div>
           {(anom.t1_safe_cap_price || 0) > 0 && (
@@ -263,8 +316,8 @@ export function StockIntelTab({
                     md.status === "LIMIT_UP"
                       ? "border-amber-500/80 bg-amber-400/85 font-bold text-amber-950"
                       : md.status === "PARTIAL"
-                      ? "border-gold/35 bg-gold/15 text-ink1"
-                      : "border-optic/20 bg-optic/10 text-ink2"
+                        ? "border-gold/35 bg-gold/15 text-ink1"
+                        : "border-optic/20 bg-optic/10 text-ink2"
                   }`}
                 >
                   <div className="text-[8.5px] opacity-80">{md.label}</div>
@@ -329,8 +382,8 @@ export function StockIntelTab({
                       h.status === "ACTIVE"
                         ? "bg-up/15 text-up"
                         : h.status === "WATCH"
-                        ? "bg-gold/15 text-gold"
-                        : "bg-panel text-ink2"
+                          ? "bg-gold/15 text-gold"
+                          : "bg-panel text-ink2"
                     }`}
                   >
                     {h.status_label}
@@ -397,7 +450,9 @@ export function StockIntelTab({
                   <span className="font-semibold text-ink1">
                     {rc.source_platform} · {rc.author_name}
                   </span>
-                  <span className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${crossGradeCls(rc.cross_grade)}`}>
+                  <span
+                    className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${crossGradeCls(rc.cross_grade)}`}
+                  >
                     {rc.cross_grade}
                   </span>
                 </div>
@@ -411,7 +466,8 @@ export function StockIntelTab({
 
       {dossier.price !== null && dossier.pct_chg !== null && (
         <div className="font-mono-num px-4 py-3 text-center text-[11px] text-ink2">
-          {dossier.quote_day ?? ""} 收盘 {dossier.price.toFixed(2)}（{fmtPct(dossier.pct_chg)}）{dossier.popularity.trade_date && " · 人气榜 " + dossier.popularity.trade_date}
+          {dossier.quote_day ?? ""} 收盘 {dossier.price.toFixed(2)}（{fmtPct(dossier.pct_chg)}）
+          {dossier.popularity.trade_date && " · 人气榜 " + dossier.popularity.trade_date}
         </div>
       )}
     </div>

@@ -37,8 +37,21 @@ describe("Unified PrimaryNavRail, UnderlineTabs & slim TopWorkstationBar", () =>
   });
 
   it("defines unique CN_NAV_ITEMS (6) and US_NAV_ITEMS (5) mapped to valid routes & VIEW_LABELS", () => {
-    expect(CN_NAV_ITEMS.map(item => item.id)).toEqual(["watch", "theme", "screener", "agent", "trade", "review"]);
-    expect(US_NAV_ITEMS).toHaveLength(5);
+    expect(CN_NAV_ITEMS.map((item) => item.id)).toEqual([
+      "watch",
+      "theme",
+      "screener",
+      "agent",
+      "trade",
+      "review",
+    ]);
+    expect(US_NAV_ITEMS.map(({ keyHint, id }) => [keyHint, viewToPath(id)])).toEqual([
+      ["1", "/us/options"],
+      ["2", "/us/flow"],
+      ["3", "/us/lab"],
+      ["4", "/us/stocks"],
+      ["5", "/us/review"],
+    ]);
 
     for (const group of [CN_NAV_ITEMS, US_NAV_ITEMS]) {
       const ids = new Set(group.map((x) => x.id));

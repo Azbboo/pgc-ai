@@ -11,7 +11,7 @@ import type {
 import { StrategyReport } from "./StrategyReport";
 import { suitabilityPillClass } from "./strategyNavUtils";
 
-const StrategyLab = dynamic(()=>import("./StrategyLab"), {ssr:false});
+const StrategyLab = dynamic(() => import("./StrategyLab"), { ssr: false });
 
 interface StrategyBriefBarProps {
   arena: StrategyArenaPayload;
@@ -26,7 +26,7 @@ interface StrategyBriefBarProps {
   onOpenPlaybook: () => void;
   onGoEvolution: () => void;
   onBatchAdd: () => void;
-  onStudy:()=>void;
+  onStudy: () => void;
 }
 
 export function StrategyBriefBar({
@@ -44,50 +44,83 @@ export function StrategyBriefBar({
   onStudy,
   onBatchAdd,
 }: StrategyBriefBarProps) {
-  const [lab,setLab] = useState<boolean|null>(null);
-  const [more, showMore] = useState(false);
+  const [lab, setLab] = useState<boolean | null>(null);
+  const [more, setMore] = useState(false);
   const isResonance = selectionId === "resonance";
   const selectedMeta = arena.selected_strategy;
 
   return (
     <div className="shrink-0 space-y-1 px-3 text-xs text-ink2">
       <div className="flex flex-wrap items-center gap-1">
-        <button type="button" id="screener-nav-button" aria-haspopup="dialog" onClick={onOpenMobileNav}
-          className="inline-flex h-9 items-center gap-1 rounded-lg bg-subtle px-2 font-medium text-ink1 lg:hidden">
-          <PanelLeftOpen size={15} className="text-optic"/>策略目录
+        <button
+          type="button"
+          id="screener-nav-button"
+          aria-haspopup="dialog"
+          onClick={onOpenMobileNav}
+          className="inline-flex h-9 items-center gap-1 rounded-lg bg-subtle px-2 font-medium text-ink1 lg:hidden"
+        >
+          <PanelLeftOpen size={15} className="text-optic" />
+          策略目录
         </button>
-        {navCollapsed && <button type="button" onClick={onExpandNav}
-            className="hidden h-8 items-center gap-1 rounded-lg px-2 font-semibold text-ink1 hover:bg-subtle lg:inline-flex">
-            <PanelLeftOpen size={15} className="text-optic"/>展开策略目录
-        </button>}
+        {navCollapsed && (
+          <button
+            type="button"
+            onClick={onExpandNav}
+            className="hidden h-8 items-center gap-1 rounded-lg px-2 font-semibold text-ink1 hover:bg-subtle lg:inline-flex"
+          >
+            <PanelLeftOpen size={15} className="text-optic" />
+            展开策略目录
+          </button>
+        )}
         <button type="button" onClick={onOpenPlaybook} className="desk-button">
-          <BookOpen size={14}/>战法详解
+          <BookOpen size={14} />
+          战法详解
         </button>
         {ranking}
-        <button type="button" className="ml-auto inline-flex min-h-8 items-center rounded-xl px-1.5 hover:bg-subtle md:hidden"
-          aria-controls="screener-extra-commands" aria-expanded={more} onClick={() => showMore(!more)}>
-          {more ? "收起" : "更多"}<ChevronDown size={14} className={more ? "rotate-180" : ""}/>
+        <button
+          type="button"
+          className="ml-auto inline-flex min-h-8 items-center rounded-xl px-1.5 hover:bg-subtle md:hidden"
+          aria-controls="screener-extra-commands"
+          aria-expanded={more}
+          onClick={() => setMore(!more)}
+        >
+          {more ? "收起" : "更多"}
+          <ChevronDown size={14} className={more ? "rotate-180" : ""} />
         </button>
-        <div id="screener-extra-commands" className={(more ? "flex" : "hidden") + " flex-wrap items-center gap-1 max-md:basis-full md:flex"}>
+        <div
+          id="screener-extra-commands"
+          className={(more ? "flex" : "hidden") + " flex-wrap items-center gap-1 max-md:basis-full md:flex"}
+        >
           <button type="button" className="desk-button" onClick={() => setLab(true)}>
-            <FlaskConical size={14} className="text-optic"/>条件实验室
+            <FlaskConical size={14} className="text-optic" />
+            条件实验室
           </button>
-          {lab!==null && <StrategyLab open={lab} close={()=>setLab(false)}/>}
-          <StrategyReport strategies={arena.strategies} active={selectionId} onEvolution={onGoEvolution}/>
+          {lab !== null && <StrategyLab open={lab} close={() => setLab(false)} />}
+          <StrategyReport strategies={arena.strategies} active={selectionId} onEvolution={onGoEvolution} />
           <span className="font-mono-num ml-1 text-[11px] text-ink2">
-            {arena.live_status?.is_live ? "盘中" : "收盘快照"} · {arena.total_scanned.toLocaleString("zh-CN")} 只
+            {arena.live_status?.is_live ? "盘中" : "收盘快照"} · {arena.total_scanned.toLocaleString("zh-CN")}{" "}
+            只
           </span>
         </div>
-        {selectedCount > 0 && <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button className="desk-button !text-optic" disabled={selectedCount>12} onClick={onStudy}>
-            {selectedCount>12?"最多研究 12 只":"研究所选 "+selectedCount+" 只"}</button>
-          <button type="button" disabled={analyzing} onClick={onBatchAdd}
-            className="inline-flex min-h-8 items-center gap-1 rounded-xl bg-optic/15 px-2 font-semibold text-optic hover:bg-optic/20 disabled:opacity-50">
-            <Sparkles size={14}/>{analyzing ? "规则分级中…" : "加入明日作战 (" + selectedCount + ")"}
-          </button>
-        </div>}
+        {selectedCount > 0 && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button className="desk-button !text-optic" disabled={selectedCount > 12} onClick={onStudy}>
+              {selectedCount > 12 ? "最多研究 12 只" : "研究所选 " + selectedCount + " 只"}
+            </button>
+            <button
+              type="button"
+              disabled={analyzing}
+              onClick={onBatchAdd}
+              className="inline-flex min-h-8 items-center gap-1 rounded-xl bg-optic/15 px-2 font-semibold text-optic hover:bg-optic/20 disabled:opacity-50"
+            >
+              <Sparkles size={14} />
+              {analyzing ? "规则分级中…" : "加入明日作战 (" + selectedCount + ")"}
+            </button>
+          </div>
+        )}
       </div>
-      {selectionId !== "opportunities" && <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {selectionId !== "opportunities" && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {!isResonance && activeSummary && (
             <>
               <span className="font-mono-num rounded-lg bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
@@ -109,18 +142,19 @@ export function StrategyBriefBar({
             </span>
           )}
 
-        <span className="min-w-0 flex-1 text-[11px] leading-relaxed max-sm:line-clamp-2" title={selectedMeta.tagline}>
-          {selectedMeta.tagline}
-        </span>
-      </div>}
+          <span
+            className="min-w-0 flex-1 text-[11px] leading-relaxed max-sm:line-clamp-2"
+            title={selectedMeta.tagline}
+          >
+            {selectedMeta.tagline}
+          </span>
+        </div>
+      )}
 
       {!isResonance && activeSummary?.is_observation_demoted && (
         <div className="flex items-center gap-1.5 rounded-lg bg-gold/10 px-2.5 py-1 text-[11px] text-gold">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            {activeSummary.observation_warning ||
-              "近期跟踪样本不足或表现偏弱，仅保留观察。"}
-          </span>
+          <span>{activeSummary.observation_warning || "近期跟踪样本不足或表现偏弱，仅保留观察。"}</span>
         </div>
       )}
 

@@ -34,7 +34,7 @@ Chart.register(
   BarElement,
   Tooltip,
   Legend,
-  Filler,
+  Filler
 );
 
 function buildDivider0920Plugin(splitIdx: number, color: string): Plugin {
@@ -75,7 +75,9 @@ export function AuctionIntradayTickChart({ ticks }: { ticks: AuctionTickPoint[] 
     const pal = getThemeColors(opticTheme, colorScheme);
     const labels = ticks.map((t) => t.time.slice(0, 8));
     const splitIdx = ticks.findIndex((t) => t.time >= "09:20:00");
-    const umData = ticks.map((t) => (t.um_side === "s" ? -Math.abs(t.unmatched_vol) : t.um_side==="b" ? Math.abs(t.unmatched_vol) : null));
+    const umData = ticks.map((t) =>
+      t.um_side === "s" ? -Math.abs(t.unmatched_vol) : t.um_side === "b" ? Math.abs(t.unmatched_vol) : null
+    );
     const umColors = ticks.map((t) => (t.um_side === "s" ? pal.downRgba(0.65) : pal.upRgba(0.65)));
 
     const chart = new Chart(el, {
@@ -271,14 +273,14 @@ export function AuctionSectorTrendChart({ series }: { series: AuctionSectorHisto
     if (!el || series.length === 0) return;
     const pal = getThemeColors(opticTheme, colorScheme);
     const has100 = series.some(
-      (d) => typeof d.strength_score === "number" && Number.isFinite(d.strength_score),
+      (d) => typeof d.strength_score === "number" && Number.isFinite(d.strength_score)
     );
     const scoreData = series.map((d) =>
       has100
         ? typeof d.strength_score === "number" && Number.isFinite(d.strength_score)
           ? d.strength_score
           : Math.max(20, Math.min(92, Math.round(32 + Math.max(0, d.sector_score - 10) * 6)))
-        : d.sector_score,
+        : d.sector_score
     );
     const chart = new Chart(el, {
       type: "bar",
@@ -304,7 +306,7 @@ export function AuctionSectorTrendChart({ series }: { series: AuctionSectorHisto
             data: series.map((d) => d.after_auc_premium),
             yAxisID: "yPrem",
             backgroundColor: series.map((d) =>
-              (d.after_auc_premium ?? 0) >= 0 ? pal.goldRgba(0.6) : pal.downRgba(0.55),
+              (d.after_auc_premium ?? 0) >= 0 ? pal.goldRgba(0.6) : pal.downRgba(0.55)
             ),
             borderRadius: 3,
             barPercentage: 0.55,

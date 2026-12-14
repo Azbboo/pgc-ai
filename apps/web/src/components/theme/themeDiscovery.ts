@@ -65,3 +65,11 @@ export function sortStocks(items: SectorConstituentItem[], field: StockSortKey, 
 export function roleLabel(tag?: string) {
   return tag === "20cm弹性" ? "高弹性" : tag || "板块成员";
 }
+
+export function missingSectorMessage(coverage: string | undefined, targetMissing: boolean, failed: boolean) {
+  if (coverage === "no_members") return "缺少当日可核对的板块名录，后来的分类不会用于回看。";
+  if (coverage === "thin") return "板块有效成分不足 5 只，暂不计算排名。";
+  if (coverage === "no_quotes") return "所选交易日缺少全市场收盘记录。";
+  if (!targetMissing) return "";
+  return failed ? "所选板块暂时无法读取。" : "当前日期和筛选范围内无法确定所选板块，请从榜单重新选择。";
+}

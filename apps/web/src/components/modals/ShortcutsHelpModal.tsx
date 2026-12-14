@@ -24,9 +24,9 @@ const SHORTCUT_GROUPS: Array<{
   {
     title: "个股快览",
     items: [
-      { keys:["左右滑动"], desc:"在单股报价或快览标题区切换同一列表的股票" },
-      { keys:["空格","长按"], desc:"在股票列表原位快览。历史列表保留截止日" },
-      { keys:["Shift","F10"], desc:"在股票上打开右键菜单" },
+      { keys: ["左右滑动"], desc: "在单股报价或快览标题区切换同一列表的股票" },
+      { keys: ["空格", "长按"], desc: "在股票列表原位快览。历史列表保留截止日" },
+      { keys: ["Shift", "F10"], desc: "在股票上打开右键菜单" },
       { keys: ["←", "→"], desc: "不关窗连翻当前列表上一只 / 下一只股票（也支持 J / K）" },
       { keys: ["W"], desc: "一键加入 / 移出我的自选" },
       { keys: ["P"], desc: "加入或移出明日观察" },
@@ -99,10 +99,7 @@ export function ShortcutsHelpModal() {
                 <div className="mb-1.5 text-[11px] font-bold text-optic">{grp.title}</div>
                 <div className="divide-y divide-hairline rounded-lg border border-hairline bg-subtle/40">
                   {grp.items.map((it) => (
-                    <div
-                      key={it.desc}
-                      className="flex items-center justify-between gap-3 px-3 py-2"
-                    >
+                    <div key={it.desc} className="flex items-center justify-between gap-3 px-3 py-2">
                       <span className="text-ink1">{it.desc}</span>
                       <div className="flex max-w-[48%] shrink-0 flex-wrap items-center justify-end gap-1">
                         {it.keys.map((k) => (

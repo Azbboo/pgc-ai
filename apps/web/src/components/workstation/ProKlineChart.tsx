@@ -1,18 +1,12 @@
 "use client";
 
-import { followChartType } from "@/lib/chartType";
+import { amountPoint, pricePoint, createKlineSeries } from "./klineSeries";
 import { useEffect, useMemo, useRef } from "react";
-import {
-  ColorType,
-  CrosshairMode,
-  createChart,
-  LineStyle,
-  type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time,
-} from "lightweight-charts";
+import { LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time } from "lightweight-charts";
 import dynamic from "next/dynamic";
 import { watchScene } from "@/stores/watchScenes";
-import {registerViewport} from "@/stores/studyViewport";
-import {RangeOverlay,type Selection} from "./RangeStudy";
+import { registerViewport } from "@/stores/studyViewport";
+import { RangeOverlay, type Selection } from "./RangeStudy";
 import { paintChartOverlay } from "./chartOverlay";
 import { initialBarWindow, observedAmount, sanitizeAshareBars } from "@/lib/klineHelpers";
 import { getThemeColors } from "@/lib/themeColors";
@@ -27,20 +21,7 @@ import type {
   UniversalKlineBar,
 } from "@/types/terminal";
 
-const TradingLayer = dynamic(() => import("./TradingLayer").then(m => m.TradingLayer), { ssr:false });
-function pricePoint(time: Time, value: number) {
-  return Number.isFinite(value) && value > 0 ? {time,value} : {time};
-}
-
-function amountPoint(bar: UniversalKlineBar, pal: ReturnType<typeof getThemeColors>) {
-  const time = bar.iso as Time;
-  const value = observedAmount(bar);
-  if (value === undefined) return {time};
-  const expanded = bar.vMult != null && bar.vMult >= 1.5 && bar.vMult <= 3;
-  const color = expanded ? pal.goldRgba(.85) : bar.c >= bar.o ? pal.upRgba(.7) : pal.downRgba(.7);
-  return {time, value, color};
-}
-
+const TradingLayer = dynamic(() => import("./TradingLayer").then((m) => m.TradingLayer), { ssr: false });
 const EMPTY_MARKERS: KlineMarkerItem[] = [];
 
 interface Props {
@@ -68,7 +49,8 @@ interface Props {
   liveTick?: LiveTick;
   compact?: boolean;
   journalLayer?: boolean;
-  mainChart?:boolean;selection?:Selection;
+  mainChart?: boolean;
+  selection?: Selection;
   onPickPrice: (mode: "trig" | "stop", price: number) => void;
 }
 
@@ -94,7 +76,10 @@ export function ProKlineChart({
   pickMode,
   opticTheme,
   liveTick,
-  journalLayer,selection,mainChart,compact,
+  journalLayer,
+  selection,
+  mainChart,
+  compact,
   onPickPrice,
 }: Props) {
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -134,22 +119,32 @@ export function ProKlineChart({
   const cleanBars = useMemo(() => sanitizeAshareBars(bars), [bars]);
   const symbolKey = symbol.trim().toUpperCase();
   const effectivePeriod = period === "intraday" ? "day" : period;
-  const places = useTerminalStore(s=>s.places);
-  const position = useTerminalStore(s => mainChart || compact
-    ? [watchScene(s),s.chartLayoutMode,symbolKey,effectivePeriod,s.klineRange,s.klineAdjustMode].join("/") : "");
+  const places = useTerminalStore((s) => s.places);
+  const position = useTerminalStore((s) =>
+    mainChart || compact
+      ? [watchScene(s), s.chartLayoutMode, symbolKey, effectivePeriod, s.klineRange, s.klineAdjustMode].join("/")
+      : ""
+  );
   const structureKey = `${position}|${symbolKey}|${effectivePeriod}|${showMA}|${showBoll}|${subIndicator}|${opticTheme}|${colorScheme}|${cleanBars.length > 0 ? "1" : "0"}`;
 
-  const range=useRef(selection),paintRange=useRef<(()=>void)|null>(null);
-  range.current=selection;
-  const refreshLayer = useRef<(() => void)|null>(null);
+  const range = useRef(selection),
+    paintRange = useRef<(() => void) | null>(null);
+  range.current = selection;
+  const refreshLayer = useRef<(() => void) | null>(null);
   const overlay = useRef({ showRiskSandbox, trigPrice, stopPrice, targetPrice, showChip, chipBins });
   overlay.current = { showRiskSandbox, trigPrice, stopPrice, targetPrice, showChip, chipBins };
   const drawChipOverlay = () => {
-    refreshLayer.current?.();paintRange.current?.();
+    refreshLayer.current?.();
+    paintRange.current?.();
     paintChartOverlay(
-    overlayRef.current, candleRef.current, hostRef.current,
-    chartRef.current, volRef.current ?? macdHistRef.current, subIndicator === "vol",
-    getThemeColors(opticTheme, colorScheme), overlay.current
+      overlayRef.current,
+      candleRef.current,
+      hostRef.current,
+      chartRef.current,
+      volRef.current ?? macdHistRef.current,
+      subIndicator === "vol",
+      getThemeColors(opticTheme, colorScheme),
+      overlay.current
     );
   };
 
@@ -159,121 +154,48 @@ export function ProKlineChart({
     if (!host || cleanBars.length === 0) return;
 
     const pal = getThemeColors(opticTheme, colorScheme);
-    const width = Math.max(160, host.clientWidth);
-    const height = Math.max(112, host.clientHeight || 420);
-    const chart = createChart(host, {
-      width,
-      height,
-      layout: {
-        background: { type: ColorType.Solid, color: pal.chartBg },
-        textColor: pal.axisText,
-      },
-      grid: {
-        vertLines: { color: pal.grid },
-        horzLines: { color: pal.grid },
-      },
-      crosshair: {
-        mode: CrosshairMode.Normal,
-        vertLine: { color: pal.crosshair, labelBackgroundColor: pal.subtleBg },
-        horzLine: { color: pal.crosshair, labelBackgroundColor: pal.subtleBg },
-      },
-      localization: { locale: "zh-CN", dateFormat: "yyyy-MM-dd" },
-      rightPriceScale: { entireTextOnly: true, borderColor: pal.frameStroke },
-      timeScale: { borderColor: pal.frameStroke },
-    });
-    const stopType = followChartType(chart, host);
+    const { chart, stopType, candle, averages, bands, volume, hist, dif, dea } = createKlineSeries(
+      host,
+      pal,
+      cleanBars,
+      showMA,
+      showBoll,
+      subIndicator
+    );
     chartRef.current = chart;
-
-    const candle = chart.addCandlestickSeries({
-      upColor: pal.up,
-      downColor: pal.down,
-      borderUpColor: pal.up,
-      borderDownColor: pal.down,
-      wickUpColor: pal.up,
-      wickDownColor: pal.down,
-    });
-    candle.priceScale().applyOptions({ scaleMargins: { top: 0.07, bottom: 0.31 } });
-    candle.setData(cleanBars.map((b) => ({ time: b.iso as Time, open: b.o, high: b.h, low: b.l, close: b.c })));
     candleRef.current = candle;
-
-    if (showMA) {
-      const ma5 = chart.addLineSeries({ color: pal.optic, lineWidth: 1, lastValueVisible: false, priceLineVisible: false });
-      const ma10 = chart.addLineSeries({ color: pal.gold, lineWidth: 1, lastValueVisible: false, priceLineVisible: false });
-      const ma20 = chart.addLineSeries({ color: pal.purple, lineWidth: 1, lastValueVisible: false, priceLineVisible: false });
-      const ma60 = chart.addLineSeries({ color: pal.axisText, lineWidth: 1, lineStyle: LineStyle.Dotted, lastValueVisible: false, priceLineVisible: false });
-      ma5.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.ma5)));
-      ma10.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.ma10)));
-      ma20.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.ma20)));
-      ma60.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.ma60)));
-      maRefs.current = { ma5, ma10, ma20, ma60 };
-    } else {
-      maRefs.current = null;
-    }
-
-    if (showBoll) {
-      const bU = chart.addLineSeries({ color: pal.purpleRgba(0.7), lineWidth: 1, lineStyle: LineStyle.Dashed, lastValueVisible: false, priceLineVisible: false });
-      const bL = chart.addLineSeries({ color: pal.purpleRgba(0.7), lineWidth: 1, lineStyle: LineStyle.Dashed, lastValueVisible: false, priceLineVisible: false });
-      bU.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.bollU)));
-      bL.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.bollL)));
-      bollRefs.current = { bU, bL };
-    } else {
-      bollRefs.current = null;
-    }
-
-    if (subIndicator === "vol") {
-      const volSeries = chart.addHistogramSeries({
-        priceFormat: { type: "volume" },
-        priceScaleId: "sub",
-        lastValueVisible: false, priceLineVisible: false,
-      });
-      chart.priceScale("sub").applyOptions({ scaleMargins: { top: 0.80, bottom: 0.01 } });
-      volSeries.setData(cleanBars.map(bar => amountPoint(bar, pal)));
-      volRef.current = volSeries;
-      macdHistRef.current = null;
-      difRef.current = null;
-      deaRef.current = null;
-    } else {
-      const hist = chart.addHistogramSeries({ priceScaleId: "sub", lastValueVisible: false, priceLineVisible: false });
-      const dif = chart.addLineSeries({ priceScaleId: "sub", color: pal.optic, lineWidth: 1, lastValueVisible: false, priceLineVisible: false });
-      const dea = chart.addLineSeries({ priceScaleId: "sub", color: pal.gold, lineWidth: 1, lastValueVisible: false, priceLineVisible: false });
-      chart.priceScale("sub").applyOptions({ scaleMargins: { top: 0.8, bottom: 0.02 } });
-      hist.setData(
-        cleanBars.map((b) => ({
-          time: b.iso as Time,
-          value: b.macd,
-          color: b.macd >= 0 ? pal.upRgba(0.75) : pal.downRgba(0.75),
-        }))
-      );
-      dif.setData(cleanBars.map((b) => ({ time: b.iso as Time, value: b.dif })));
-      dea.setData(cleanBars.map((b) => ({ time: b.iso as Time, value: b.dea })));
-      volRef.current = null;
-      macdHistRef.current = hist;
-      difRef.current = dif;
-      deaRef.current = dea;
-    }
-
+    maRefs.current = averages;
+    bollRefs.current = bands;
+    volRef.current = volume;
+    macdHistRef.current = hist;
+    difRef.current = dif;
+    deaRef.current = dea;
     appliedBarsRef.current = cleanBars;
 
-    const resetRange = () => chart.timeScale().setVisibleLogicalRange(
-      initialBarWindow(appliedBarsRef.current.length, host.clientWidth)
-    );
+    const resetRange = () =>
+      chart.timeScale().setVisibleLogicalRange(initialBarWindow(appliedBarsRef.current.length, host.clientWidth));
     const applyRange = () => {
-      const saved = places.chart(position,appliedBarsRef.current);
+      const saved = places.chart(position, appliedBarsRef.current);
       if (saved) chart.timeScale().setVisibleLogicalRange(saved);
       else resetRange();
     };
     applyRange();
-    const release=mainChart&&period==="day"&&symbolKey&&useTerminalStore.getState().chartLayoutMode==="single"?registerViewport(symbolKey,chart):null;
-    const onDouble=()=>{if(!range.current)resetRange();};
+    const release =
+      mainChart && period === "day" && symbolKey && useTerminalStore.getState().chartLayoutMode === "single"
+        ? registerViewport(symbolKey, chart)
+        : null;
+    const onDouble = () => {
+      if (!range.current) resetRange();
+    };
     host.addEventListener("dblclick", onDouble);
     chart.subscribeCrosshairMove(({ time, logical }) => {
       if (onHoverRef.current) {
-        onHoverRef.current(time && logical !== undefined ? appliedBarsRef.current[logical] ?? null : null);
+        onHoverRef.current(time && logical !== undefined ? (appliedBarsRef.current[logical] ?? null) : null);
       }
     });
 
     chart.subscribeClick((param) => {
-      if(range.current)return;
+      if (range.current) return;
       const mode = pickModeRef.current;
       if (mode && param.point) {
         if (param.point.y > (host.clientHeight - 26) * 0.73) return;
@@ -296,7 +218,9 @@ export function ProKlineChart({
       frame = requestAnimationFrame(drawChipOverlay);
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleOverlay);
-    const onScale = (e: PointerEvent) => { if (e.buttons && refreshLayer.current) scheduleOverlay(); };
+    const onScale = (e: PointerEvent) => {
+      if (e.buttons && refreshLayer.current) scheduleOverlay();
+    };
     host.addEventListener("pointermove", onScale);
     host.addEventListener("pointerup", scheduleOverlay);
     host.addEventListener("wheel", scheduleOverlay, { passive: true });
@@ -316,9 +240,10 @@ export function ProKlineChart({
     scheduleOverlay();
 
     return () => {
-      if (!needsRange) places.saveChart(position,appliedBarsRef.current,chart.timeScale().getVisibleLogicalRange());
+      if (!needsRange) places.saveChart(position, appliedBarsRef.current, chart.timeScale().getVisibleLogicalRange());
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(scheduleOverlay);
-      release?.();host.removeEventListener("dblclick", onDouble);
+      release?.();
+      host.removeEventListener("dblclick", onDouble);
       host.removeEventListener("pointermove", onScale);
       host.removeEventListener("pointerup", scheduleOverlay);
       host.removeEventListener("wheel", scheduleOverlay);
@@ -351,14 +276,32 @@ export function ProKlineChart({
 
     const pal = getThemeColors(opticTheme, colorScheme);
     const sameFirst = prev.length > 0 && prev[0].iso === cleanBars[0].iso;
-    const isIncremental = sameFirst && cleanBars.length >= prev.length && cleanBars.length - prev.length <= 2
-      && prev[prev.length-1]?.iso===cleanBars[prev.length-1]?.iso
-      && prev.slice(0,-1).every((bar,i) => bar.iso===cleanBars[i].iso && bar.c===cleanBars[i].c &&
-        bar.o===cleanBars[i].o && bar.l===cleanBars[i].l && bar.h===cleanBars[i].h &&
-        observedAmount(bar)===observedAmount(cleanBars[i]) && bar.vMult===cleanBars[i].vMult &&
-        bar.ma5===cleanBars[i].ma5 && bar.ma10===cleanBars[i].ma10 && bar.ma20===cleanBars[i].ma20 &&
-        bar.ma60===cleanBars[i].ma60 && bar.bollU===cleanBars[i].bollU && bar.bollL===cleanBars[i].bollL &&
-        bar.macd===cleanBars[i].macd && bar.dif===cleanBars[i].dif && bar.dea===cleanBars[i].dea);
+    const isIncremental =
+      sameFirst &&
+      cleanBars.length >= prev.length &&
+      cleanBars.length - prev.length <= 2 &&
+      prev[prev.length - 1]?.iso === cleanBars[prev.length - 1]?.iso &&
+      prev
+        .slice(0, -1)
+        .every(
+          (bar, i) =>
+            bar.iso === cleanBars[i].iso &&
+            bar.c === cleanBars[i].c &&
+            bar.o === cleanBars[i].o &&
+            bar.l === cleanBars[i].l &&
+            bar.h === cleanBars[i].h &&
+            observedAmount(bar) === observedAmount(cleanBars[i]) &&
+            bar.vMult === cleanBars[i].vMult &&
+            bar.ma5 === cleanBars[i].ma5 &&
+            bar.ma10 === cleanBars[i].ma10 &&
+            bar.ma20 === cleanBars[i].ma20 &&
+            bar.ma60 === cleanBars[i].ma60 &&
+            bar.bollU === cleanBars[i].bollU &&
+            bar.bollL === cleanBars[i].bollL &&
+            bar.macd === cleanBars[i].macd &&
+            bar.dif === cleanBars[i].dif &&
+            bar.dea === cleanBars[i].dea
+        );
 
     if (isIncremental) {
       const startIdx = Math.max(0, prev.length - 1);
@@ -366,12 +309,12 @@ export function ProKlineChart({
         const b = cleanBars[i];
         const t = b.iso as Time;
         candle.update({ time: t, open: b.o, high: b.h, low: b.l, close: b.c });
-        maRefs.current?.ma5.update(pricePoint(t,b.ma5));
-        maRefs.current?.ma10.update(pricePoint(t,b.ma10));
-        maRefs.current?.ma20.update(pricePoint(t,b.ma20));
-        maRefs.current?.ma60.update(pricePoint(t,b.ma60));
-        bollRefs.current?.bU.update(pricePoint(t,b.bollU));
-        bollRefs.current?.bL.update(pricePoint(t,b.bollL));
+        maRefs.current?.ma5.update(pricePoint(t, b.ma5));
+        maRefs.current?.ma10.update(pricePoint(t, b.ma10));
+        maRefs.current?.ma20.update(pricePoint(t, b.ma20));
+        maRefs.current?.ma60.update(pricePoint(t, b.ma60));
+        bollRefs.current?.bU.update(pricePoint(t, b.bollU));
+        bollRefs.current?.bL.update(pricePoint(t, b.bollL));
         volRef.current?.update(amountPoint(b, pal));
         macdHistRef.current?.update({
           time: t,
@@ -385,15 +328,15 @@ export function ProKlineChart({
       return;
     }
 
-    places.saveChart(position,prev,chart.timeScale().getVisibleLogicalRange());
+    places.saveChart(position, prev, chart.timeScale().getVisibleLogicalRange());
     candle.setData(cleanBars.map((b) => ({ time: b.iso as Time, open: b.o, high: b.h, low: b.l, close: b.c })));
-    maRefs.current?.ma5.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.ma5)));
-    maRefs.current?.ma10.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.ma10)));
-    maRefs.current?.ma20.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.ma20)));
-    maRefs.current?.ma60.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.ma60)));
-    bollRefs.current?.bU.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.bollU)));
-    bollRefs.current?.bL.setData(cleanBars.map((b) => pricePoint(b.iso as Time,b.bollL)));
-    volRef.current?.setData(cleanBars.map(bar => amountPoint(bar, pal)));
+    maRefs.current?.ma5.setData(cleanBars.map((b) => pricePoint(b.iso as Time, b.ma5)));
+    maRefs.current?.ma10.setData(cleanBars.map((b) => pricePoint(b.iso as Time, b.ma10)));
+    maRefs.current?.ma20.setData(cleanBars.map((b) => pricePoint(b.iso as Time, b.ma20)));
+    maRefs.current?.ma60.setData(cleanBars.map((b) => pricePoint(b.iso as Time, b.ma60)));
+    bollRefs.current?.bU.setData(cleanBars.map((b) => pricePoint(b.iso as Time, b.bollU)));
+    bollRefs.current?.bL.setData(cleanBars.map((b) => pricePoint(b.iso as Time, b.bollL)));
+    volRef.current?.setData(cleanBars.map((bar) => amountPoint(bar, pal)));
     macdHistRef.current?.setData(
       cleanBars.map((b) => ({
         time: b.iso as Time,
@@ -404,7 +347,11 @@ export function ProKlineChart({
     difRef.current?.setData(cleanBars.map((b) => ({ time: b.iso as Time, value: b.dif })));
     deaRef.current?.setData(cleanBars.map((b) => ({ time: b.iso as Time, value: b.dea })));
     appliedBarsRef.current = cleanBars;
-    chart.timeScale().setVisibleLogicalRange(places.chart(position,cleanBars) ?? initialBarWindow(cleanBars.length, hostRef.current?.clientWidth ?? 0));
+    chart
+      .timeScale()
+      .setVisibleLogicalRange(
+        places.chart(position, cleanBars) ?? initialBarWindow(cleanBars.length, hostRef.current?.clientWidth ?? 0)
+      );
   }, [cleanBars, opticTheme, colorScheme, places, position]);
 
   // Apply real-time WebSocket tick incrementally onto the latest candle bar
@@ -443,9 +390,16 @@ export function ProKlineChart({
     ] as const;
     for (const [price, color, title, lineStyle] of levels) {
       if (price > 0 && Number.isFinite(price)) {
-        priceLinesRef.current.push(candle.createPriceLine({
-          price, color, title, lineStyle, lineWidth: 1, axisLabelVisible: true,
-        }));
+        priceLinesRef.current.push(
+          candle.createPriceLine({
+            price,
+            color,
+            title,
+            lineStyle,
+            lineWidth: 1,
+            axisLabelVisible: true,
+          })
+        );
       }
     }
 
@@ -473,20 +427,42 @@ export function ProKlineChart({
     const raf = window.requestAnimationFrame(drawChipOverlay);
     return () => window.cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [structureKey, effectivePeriod, cleanBars, trigPrice, stopPrice, targetPrice, showRiskSandbox, showChip, chipBins, showMarkers, markers, opticTheme, colorScheme]);
+  }, [
+    structureKey,
+    effectivePeriod,
+    cleanBars,
+    trigPrice,
+    stopPrice,
+    targetPrice,
+    showRiskSandbox,
+    showChip,
+    chipBins,
+    showMarkers,
+    markers,
+    opticTheme,
+    colorScheme,
+  ]);
 
   return (
     <div
       ref={hostRef}
-      className={`relative h-full w-full overflow-hidden ${
-        pickMode ? "cursor-crosshair ring-1 ring-inset ring-gold" : ""
-      }`}
+      className={`relative h-full w-full overflow-hidden ${pickMode ? "cursor-crosshair ring-1 ring-inset ring-gold" : ""}`}
     >
       {readout}
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 z-10 h-full w-full" />
-      {selection&&<RangeOverlay host={hostRef} chart={chartRef} bars={cleanBars} selection={selection} paint={paintRange}/>}
-      {journalLayer && <TradingLayer key={symbolKey} symbol={symbolKey} host={hostRef} candle={candleRef} chart={chartRef}
-        refresh={refreshLayer} bars={cleanBars} tick={liveTick} />}
+      {selection && <RangeOverlay host={hostRef} chart={chartRef} bars={cleanBars} selection={selection} paint={paintRange} />}
+      {journalLayer && (
+        <TradingLayer
+          key={symbolKey}
+          symbol={symbolKey}
+          host={hostRef}
+          candle={candleRef}
+          chart={chartRef}
+          refresh={refreshLayer}
+          bars={cleanBars}
+          tick={liveTick}
+        />
+      )}
       {pickMode && (
         <div className="pointer-events-none absolute left-3 top-2 z-20 rounded bg-gold px-2 py-0.5 text-[11px] font-semibold text-slate-950">
           点选{pickMode === "trig" ? "低吸" : "止损"}价位，核对后可开启提醒。Esc 取消

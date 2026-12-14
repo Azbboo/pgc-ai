@@ -18,7 +18,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
 
-  const hiddenAccount=useTerminalStore(s=>s.hideIdentity);
+  const hiddenAccount = useTerminalStore((s) => s.hideIdentity);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -75,22 +75,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   }, [authReady, accessToken, authUser?.role, pushToast, router]);
 
-
-  if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone/>;
+  if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone />;
   if (!authReady || !isAdminAuthorized) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-app px-4 text-ink1">
         <div className="panel-card flex max-w-sm flex-col items-center gap-3 p-6 text-center">
           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-optic/15 text-optic">
-            {!authReady ? <ShieldCheck className="h-5 w-5 animate-pulse" /> : <ShieldAlert className="h-5 w-5 text-gold" />}
+            {!authReady ? (
+              <ShieldCheck className="h-5 w-5 animate-pulse" />
+            ) : (
+              <ShieldAlert className="h-5 w-5 text-gold" />
+            )}
           </span>
           <div className="text-sm font-bold">
             {!authReady ? "正在验证管理员权限..." : "权限校验未通过，正在返回首页"}
           </div>
           <p className="text-xs text-ink2">
-            {!authReady
-              ? "请稍候，正在恢复安全会话状态。"
-              : "仅系统管理员可访问运营管理控制台。"}
+            {!authReady ? "请稍候，正在恢复安全会话状态。" : "仅系统管理员可访问运营管理控制台。"}
           </p>
           <Link
             href="/"
@@ -107,15 +108,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <div className={css.workspace}>
-      <AdminSidebar
-        adminDisplayName={authUser?.display_name}
-        adminUsername={authUser?.username}
-      />
+      <AdminSidebar adminDisplayName={authUser?.display_name} adminUsername={authUser?.username} />
 
       <Dialog.Root open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm" />
-          <Dialog.Content aria-describedby={undefined} className="fixed inset-y-0 left-0 z-50 w-60 outline-none">
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="fixed inset-y-0 left-0 z-50 w-60 outline-none"
+          >
             <Dialog.Title className="sr-only">管理后台导航</Dialog.Title>
             <AdminSidebar
               mobileOpen

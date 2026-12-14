@@ -87,18 +87,34 @@ interface QuoteRowProps extends QuoteActions {
 }
 
 export function QuoteRow({
-  symbol, name, price, amountLabel, change, flash, prefix, badge, children, title, onSelect,
+  symbol,
+  name,
+  price,
+  amountLabel,
+  change,
+  flash,
+  prefix,
+  badge,
+  children,
+  title,
+  onSelect,
 }: QuoteRowProps) {
   const active = useTerminalStore((s) => s.activeSymbol.toUpperCase() === symbol.toUpperCase());
   const { details, changeFirst } = useTerminalStore(currentQuoteFields);
   const tone = (change ?? 0) > 0 ? "text-up" : (change ?? 0) < 0 ? "text-down" : "text-ink2";
   const priceCell = (
-    <span key={flash?.seq ?? "price"}
-      className={`font-mono-num text-right font-medium text-ink1 ${flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""}`}>
+    <span
+      key={flash?.seq ?? "price"}
+      className={`font-mono-num text-right font-medium text-ink1 ${flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""}`}
+    >
       {amountLabel ?? (price != null && price > 0 ? fmtPrice(price) : "—")}
     </span>
   );
-  const changeCell = <span key="change" className={`font-mono-num text-right font-semibold ${tone}`}>{fmtPct(change)}</span>;
+  const changeCell = (
+    <span key="change" className={`font-mono-num text-right font-semibold ${tone}`}>
+      {fmtPct(change)}
+    </span>
+  );
   return (
     <button
       type="button"
@@ -116,10 +132,14 @@ export function QuoteRow({
           <span className={`truncate font-semibold ${active ? "text-optic" : "text-ink1"}`}>{name}</span>
           {badge}
         </span>
-        <QuoteTrend symbol={symbol}/>
+        <QuoteTrend symbol={symbol} />
         {changeFirst ? [changeCell, priceCell] : [priceCell, changeCell]}
       </span>
-      {details !== false && children && <span className={styles.detail} data-visible={details}>{children}</span>}
+      {details !== false && children && (
+        <span className={styles.detail} data-visible={details}>
+          {children}
+        </span>
+      )}
     </button>
   );
 }
@@ -135,20 +155,42 @@ export function BoardLabel({ boards }: { boards: number }) {
   );
 }
 
-export function quoteScrollDelta(view: Pick<DOMRect, "top" | "bottom">, row: Pick<DOMRect, "top" | "bottom">) {
+export function quoteScrollDelta(
+  view: Pick<DOMRect, "top" | "bottom">,
+  row: Pick<DOMRect, "top" | "bottom">
+) {
   if (row.top < view.top) return row.top - view.top;
   return Math.max(0, row.bottom - view.bottom);
 }
 
-export function QuoteScroll({ children, order, symbols }: { children: ReactNode; order?: QuoteOrder; symbols?: string[] }) {
-  const active = useTerminalStore(s => s.activeSymbol);
-  const list = useTerminalStore(s=>{
-    const options=s.listControls;
-    return ["stocks",s.chartLayoutMode,s.leftTab,
-      s.leftTab==="mainline"?s.mainlineLevel:s.leftTab==="hot"?options.source:s.leftTab==="watchlist"?options.group:
-      s.leftTab==="auction"?options.mode+options.broken:""].join("/");
+export function QuoteScroll({
+  children,
+  order,
+  symbols,
+}: {
+  children: ReactNode;
+  order?: QuoteOrder;
+  symbols?: string[];
+}) {
+  const active = useTerminalStore((s) => s.activeSymbol);
+  const list = useTerminalStore((s) => {
+    const options = s.listControls;
+    return [
+      "stocks",
+      s.chartLayoutMode,
+      s.leftTab,
+      s.leftTab === "mainline"
+        ? s.mainlineLevel
+        : s.leftTab === "hot"
+          ? options.source
+          : s.leftTab === "watchlist"
+            ? options.group
+            : s.leftTab === "auction"
+              ? options.mode + options.broken
+              : "",
+    ].join("/");
   });
-  const {element:ref,restored} = useScrollPlace(list,active);
+  const { element: ref, restored } = useScrollPlace(list, active);
   const sorting = order ? order.metric + "/" + String(order.ascending) : "";
   const previousOrder = useRef(sorting);
   const { trends } = useTerminalStore(currentQuoteFields);
@@ -161,48 +203,54 @@ export function QuoteScroll({ children, order, symbols }: { children: ReactNode;
     previousOrder.current = sorting;
     const row = view?.querySelector('[data-stock-symbol][aria-current="true"]');
     if (!view || !row) return;
-    const offset=()=>quoteScrollDelta(view.getBoundingClientRect(),row.getBoundingClientRect());
-    const reveal=()=>{
-      const delta=offset();
-      if(Math.abs(delta)>0.5) view.scrollTop+=Math.sign(delta)*Math.ceil(Math.abs(delta));
+    const offset = () => quoteScrollDelta(view.getBoundingClientRect(), row.getBoundingClientRect());
+    const reveal = () => {
+      const delta = offset();
+      if (Math.abs(delta) > 0.5) view.scrollTop += Math.sign(delta) * Math.ceil(Math.abs(delta));
     };
-    let height=view.clientHeight;
-    let width=view.clientWidth;
-    let rowHeight=row.getBoundingClientRect().height;
+    let height = view.clientHeight;
+    let width = view.clientWidth;
+    let rowHeight = row.getBoundingClientRect().height;
     if (!restored.current || sorted) reveal();
-    let following=!height || Math.abs(offset())<=1;
-    const onScroll=()=>{
-      if(height && height===view.clientHeight && width===view.clientWidth &&
-        rowHeight===row.getBoundingClientRect().height) following=Math.abs(offset())<=1;
+    let following = !height || Math.abs(offset()) <= 1;
+    const onScroll = () => {
+      if (
+        height &&
+        height === view.clientHeight &&
+        width === view.clientWidth &&
+        rowHeight === row.getBoundingClientRect().height
+      )
+        following = Math.abs(offset()) <= 1;
     };
-    const observer = new ResizeObserver(()=>{
-      const next=row.getBoundingClientRect().height;
-      if (height===view.clientHeight && width===view.clientWidth && next===rowHeight) return;
-      height=view.clientHeight;
-      width=view.clientWidth;
-      rowHeight=next;
+    const observer = new ResizeObserver(() => {
+      const next = row.getBoundingClientRect().height;
+      if (height === view.clientHeight && width === view.clientWidth && next === rowHeight) return;
+      height = view.clientHeight;
+      width = view.clientWidth;
+      rowHeight = next;
       if (height && width && next && following) reveal();
     });
     observer.observe(view);
     observer.observe(row);
-    view.addEventListener("scroll",onScroll,{passive:true});
-    return ()=>{
+    view.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
       observer.disconnect();
-      view.removeEventListener("scroll",onScroll);
+      view.removeEventListener("scroll", onScroll);
     };
   }, [active, sorting, loaded, list, ref, restored]);
   return (
-    <div
-      ref={ref}
-      className="desk-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
-    >
+    <div ref={ref} className="desk-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
       <TrendRows symbols={trends === false ? undefined : symbols}>{children}</TrendRows>
     </div>
   );
 }
 
 export function ListMessage({
-  title, children, pending, error, retry,
+  title,
+  children,
+  pending,
+  error,
+  retry,
 }: {
   title: string;
   children?: ReactNode;
@@ -230,19 +278,16 @@ export function ListMessage({
 }
 
 export function FilterButton({
-  active, children, onClick,
+  active,
+  children,
+  onClick,
 }: {
   active: boolean;
   children: ReactNode;
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className="desk-button"
-    >
+    <button type="button" onClick={onClick} aria-pressed={active} className="desk-button">
       {children}
     </button>
   );

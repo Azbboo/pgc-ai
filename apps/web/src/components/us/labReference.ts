@@ -14,8 +14,10 @@ type Origin = {
 
 /** Freeze the basis used to price this leg. A later poll can have the same price but a different origin. */
 export function labReference(origin?: Origin | null): EditableLabLeg["reference"] {
-  if (!origin?.snapshot_id?.trim() ||
-    !["advanced_live", "starter_delayed", "historical", "snapshot"].includes(origin.source_mode || "")) {
+  if (
+    !origin?.snapshot_id?.trim() ||
+    !["advanced_live", "starter_delayed", "historical", "snapshot"].includes(origin.source_mode || "")
+  ) {
     return undefined;
   }
   const day = origin.trade_date || origin.as_of || "";
@@ -23,15 +25,20 @@ export function labReference(origin?: Origin | null): EditableLabLeg["reference"
   const time = stamp || (daysToExpiry(day, day) === 0 ? day : "");
   if (!time || (!stamp && !["historical", "snapshot"].includes(origin.source_mode ?? ""))) return undefined;
   const status = marketStatus(origin);
-  return { id:origin.snapshot_id, label:(status==="实时行情" ? "当时报价" : status) + " · 美东 " + time };
+  return { id: origin.snapshot_id, label: (status === "实时行情" ? "当时报价" : status) + " · 美东 " + time };
 }
 
 export function labPreset(
-  preset: UsStrategyPresetId, symbol: string, spot: number, expiry: string, chain: ApiUsOptionChainResponse | null
+  preset: UsStrategyPresetId,
+  symbol: string,
+  spot: number,
+  expiry: string,
+  chain: ApiUsOptionChainResponse | null
 ) {
   const reference = labReference(chain);
-  return buildPresetLegs(preset, symbol, spot, expiry, chain?.calls, chain?.puts)
-    .map(leg => !leg.assumed && reference ? { ...leg, reference } : { ...leg, assumed: true });
+  return buildPresetLegs(preset, symbol, spot, expiry, chain?.calls, chain?.puts).map((leg) =>
+    !leg.assumed && reference ? { ...leg, reference } : { ...leg, assumed: true }
+  );
 }
 
 export function legBasis(leg: EditableLabLeg) {

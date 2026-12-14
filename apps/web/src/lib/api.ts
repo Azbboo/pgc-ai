@@ -1,8 +1,5 @@
 import { saveMemberList } from "./memberChanges";
-import type {
-  ApiPublicAuthConfigResponse,
-  components as ApiContractComponents,
-} from "@pgc-ai/api-contract";
+import type { ApiPublicAuthConfigResponse, components as ApiContractComponents } from "@pgc-ai/api-contract";
 import { accountApi } from "./accountApi";
 import { API_BASE, ApiError, WS_BASE, request } from "./httpClient";
 import { echelonApi } from "./echelonApi";
@@ -62,10 +59,9 @@ export const api = {
   rolling20d: (days = 120) => request<RollingDayPulse[]>(`/overview/rolling20d?days=${days}`),
 
   dailyReviewSummary: (tradeDate: string, token?: string | null) =>
-    request<DailyReviewSummaryPayload>(
-      `/review/daily-summary?trade_date=${encodeURIComponent(tradeDate)}`,
-      { token }
-    ),
+    request<DailyReviewSummaryPayload>(`/review/daily-summary?trade_date=${encodeURIComponent(tradeDate)}`, {
+      token,
+    }),
 
   ...echelonApi,
   ...reviewApi,
@@ -166,10 +162,20 @@ export const api = {
   getMonitorRules: (token?: string | null) => request<MonitorRule[]>("/monitor/rules", { token }),
   savePricePair: (
     token: string,
-    payload: {symbol:string;name:string;stop:number;entry:number;source:"pool"|"sandbox";pool_id?:string;version?:string}
-  ) => saveMemberList<{created:number; rules:MonitorRule[]; watchlist:WatchlistPayload|null}>(
-    "/monitor/price-pair", {method:"POST",token,body:JSON.stringify(payload)}
-  ),
+    payload: {
+      symbol: string;
+      name: string;
+      stop: number;
+      entry: number;
+      source: "pool" | "sandbox";
+      pool_id?: string;
+      version?: string;
+    }
+  ) =>
+    saveMemberList<{ created: number; rules: MonitorRule[]; watchlist: WatchlistPayload | null }>(
+      "/monitor/price-pair",
+      { method: "POST", token, body: JSON.stringify(payload) }
+    ),
   createMonitorRule: (
     token: string,
     payload: {
@@ -188,7 +194,9 @@ export const api = {
     }),
   repriceMonitorRule: (token: string, ruleId: string, previous: number, threshold: number) =>
     saveMemberList<MonitorRule[]>(`/monitor/rules/${encodeURIComponent(ruleId)}/price`, {
-      method:"PUT", token, body: JSON.stringify({ previous, threshold, confirmed:true }),
+      method: "PUT",
+      token,
+      body: JSON.stringify({ previous, threshold, confirmed: true }),
     }),
   toggleMonitorRule: (token: string, ruleId: string, enabled: boolean) =>
     saveMemberList<MonitorRule[]>(`/monitor/rules/${encodeURIComponent(ruleId)}`, {
@@ -204,10 +212,7 @@ export const api = {
 
   // Stock AI Agents
   agentConfig: () => request<AgentConfigContract>("/agents/config"),
-  updateAgentConfig: (
-    token: string,
-    payload: { base_url?: string; model?: string; api_key?: string }
-  ) =>
+  updateAgentConfig: (token: string, payload: { base_url?: string; model?: string; api_key?: string }) =>
     request<AgentConfigContract>("/agents/config", {
       method: "PUT",
       token,
@@ -219,15 +224,14 @@ export const api = {
       { method: "POST", token, body: JSON.stringify({ symbol, question }) }
     ),
   sentinelBrief: (token: string | null, symbol: string | null, event_text: string) =>
-    request<{ agent: string; symbol: string; engine: string; content: string }>(
-      "/agents/sentinel-brief",
-      { method: "POST", token, body: JSON.stringify({ symbol, event_text }) }
-    ),
+    request<{ agent: string; symbol: string; engine: string; content: string }>("/agents/sentinel-brief", {
+      method: "POST",
+      token,
+      body: JSON.stringify({ symbol, event_text }),
+    }),
   dailyReview: (token: string | null, tradeDate?: string) =>
     request<{ agent: string; engine: string; content: string }>(
-      tradeDate
-        ? `/agents/daily-review?trade_date=${encodeURIComponent(tradeDate)}`
-        : "/agents/daily-review",
+      tradeDate ? `/agents/daily-review?trade_date=${encodeURIComponent(tradeDate)}` : "/agents/daily-review",
       {
         method: "POST",
         token,
@@ -291,7 +295,9 @@ export const api = {
   getRiskBook: (token: string) => request<RiskBookResponse>("/user/risk-book", { token }),
   editRiskBook: (token: string, change: import("./bookEdits").BookChange) =>
     request<RiskBookResponse>("/user/risk-book", {
-      method: "PATCH", token, body: JSON.stringify(change),
+      method: "PATCH",
+      token,
+      body: JSON.stringify(change),
     }),
   saveRiskBook: (
     token: string,
@@ -334,14 +340,11 @@ export const api = {
       meoz: { meoz_key_configured: boolean; circuit_open_401: boolean };
       table_counts: Record<string, number>;
     }>("/system/status"),
-  triggerSync: (token: string) =>
-    request<Record<string, unknown>>("/system/sync", { method: "POST", token }),
+  triggerSync: (token: string) => request<Record<string, unknown>>("/system/sync", { method: "POST", token }),
 
   // v5.0 Intelligence: Hot Ranks, LHB Seats, Catalysts, Anomaly Redline & Forum Clips
   intelHotRanks: (source = "ALL", limit = 30) =>
-    request<IntelHotRankBoard>(
-      `/intel/hot-ranks?source=${encodeURIComponent(source)}&limit=${limit}`
-    ),
+    request<IntelHotRankBoard>(`/intel/hot-ranks?source=${encodeURIComponent(source)}&limit=${limit}`),
   intelStockDossier: (symbol: string, token?: string | null) =>
     request<IntelStockDossier>(`/intel/stock/${encodeURIComponent(symbol)}`, { token }),
   intelLhbDaily: (tradeDate?: string, limit = 25) => {
@@ -350,9 +353,7 @@ export const api = {
     return request<IntelLhbDailyBoard>(`/intel/lhb/daily?${qs.toString()}`);
   },
   intelNews: (q = "", limit = 25) =>
-    request<IntelCatalystNewsItem[]>(
-      `/intel/news?q=${encodeURIComponent(q)}&limit=${limit}`
-    ),
+    request<IntelCatalystNewsItem[]>(`/intel/news?q=${encodeURIComponent(q)}&limit=${limit}`),
   intelRefresh: (mode: "intraday" | "postmarket" | "all" = "all", token?: string | null) =>
     request<Record<string, unknown>>("/intel/refresh", {
       method: "POST",
@@ -376,7 +377,10 @@ export const api = {
       token,
       body: JSON.stringify(payload),
     }),
-  intelListClips: (token?: string | null, params?: { trade_date?: string; author?: string; limit?: number }) => {
+  intelListClips: (
+    token?: string | null,
+    params?: { trade_date?: string; author?: string; limit?: number }
+  ) => {
     const qs = new URLSearchParams();
     if (params?.trade_date) qs.set("trade_date", params.trade_date);
     if (params?.author) qs.set("author", params.author);
@@ -443,19 +447,16 @@ export const api = {
     opts?: { days?: number; force_rescan?: boolean; hydrate_remote?: boolean },
     token?: string | null
   ) =>
-    request<Record<string, unknown> & { evolution: StrategyEvolutionPayload }>(
-      "/strategy/evolution/run",
-      {
-        method: "POST",
-        token,
-        body: JSON.stringify({
-          days: opts?.days ?? 45,
-          force_rescan: opts?.force_rescan ?? false,
-          hydrate_remote: opts?.hydrate_remote ?? true,
-          polish_with_llm: false,
-        }),
-      }
-    ),
+    request<Record<string, unknown> & { evolution: StrategyEvolutionPayload }>("/strategy/evolution/run", {
+      method: "POST",
+      token,
+      body: JSON.stringify({
+        days: opts?.days ?? 45,
+        force_rescan: opts?.force_rescan ?? false,
+        hydrate_remote: opts?.hydrate_remote ?? true,
+        polish_with_llm: false,
+      }),
+    }),
   actOnEvolutionProposal: (
     proposalId: string,
     action: "adopt" | "shadow" | "dismiss",

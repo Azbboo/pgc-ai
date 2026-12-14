@@ -82,28 +82,34 @@ export function ReviewOverviewFlow({
 
   return (
     <div className="mx-auto w-full max-w-[1680px] space-y-3 py-2">
-      <ReviewPulse day={tradeDate} header={emo} select={onSelectDate}/>
+      <ReviewPulse day={tradeDate} header={emo} select={onSelectDate} />
       {/* STEP 2: Core Mainlines Top 4 + Risk Warning Summary */}
       <section className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         {/* Left 8 cols: Top 4 Mainlines */}
         <div className="space-y-3 lg:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-ink1">{!mainlines.length && panoramic.industry_sample?.length ? "行业表现" : "当日主线"}{mainlines.length > 0 && ` · 前 ${mainlines.length} 个方向`}</h3>
+              <h3 className="text-sm font-bold text-ink1">
+                {!mainlines.length && panoramic.industry_sample?.length ? "行业表现" : "当日主线"}
+                {mainlines.length > 0 && ` · 前 ${mainlines.length} 个方向`}
+              </h3>
             </div>
-            <Link href="/theme" className="inline-flex items-center gap-1 text-xs font-semibold text-optic hover:underline">
+            <Link
+              href="/theme"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-optic hover:underline"
+            >
               板块热力图
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
           {!mainlines.length && panoramic.industry_sample?.length ? (
-            <IndustrySample rows={panoramic.industry_sample} day={tradeDate} onSelect={onSelectStock}/>
+            <IndustrySample rows={panoramic.industry_sample} day={tradeDate} onSelect={onSelectStock} />
           ) : mainlines.length === 0 ? (
             <div className="pgc-surface flex flex-wrap items-center justify-between gap-3 p-5 text-xs text-ink2">
               当日没有可核对的主线记录
               <Link href={"/replay?day=" + tradeDate} className="desk-button bg-subtle">
-                回看当日个股强弱 <ArrowRight size={14}/>
+                回看当日个股强弱 <ArrowRight size={14} />
               </Link>
             </div>
           ) : (
@@ -119,7 +125,10 @@ export function ReviewOverviewFlow({
                   })),
                 };
                 return (
-                  <div key={ml.theme_symbol || ml.theme_name} className="panel-card flex flex-col justify-between gap-3 p-4">
+                  <div
+                    key={ml.theme_symbol || ml.theme_name}
+                    className="panel-card flex flex-col justify-between gap-3 p-4"
+                  >
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2">
@@ -145,7 +154,8 @@ export function ReviewOverviewFlow({
                       {/* Only 3 clean core metrics */}
                       <div className="font-mono-num flex flex-wrap items-center gap-4 text-xs">
                         <span>
-                          今日 <b className={ml.pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(ml.pct_chg)}</b>
+                          今日{" "}
+                          <b className={ml.pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(ml.pct_chg)}</b>
                         </span>
                         {ml.trend_evidence && (
                           <span>
@@ -186,7 +196,8 @@ export function ReviewOverviewFlow({
                             <div className="flex min-w-0 items-center gap-1.5">
                               <button
                                 type="button"
-                                data-preview-symbol={st.symbol} data-stock-name={st.name}
+                                data-preview-symbol={st.symbol}
+                                data-stock-name={st.name}
                                 onClick={() => onSelectStock(st.symbol, mlQueue)}
                                 className="truncate font-bold text-ink1 hover:text-optic"
                               >
@@ -202,7 +213,9 @@ export function ReviewOverviewFlow({
                               )}
                             </div>
                             <div className="flex shrink-0 items-center gap-2">
-                              <span className={`font-mono-num font-bold ${st.pct_chg >= 0 ? "text-up" : "text-down"}`}>
+                              <span
+                                className={`font-mono-num font-bold ${st.pct_chg >= 0 ? "text-up" : "text-down"}`}
+                              >
                                 {fmtPct(st.pct_chg)}
                               </span>
                               <button
@@ -214,7 +227,11 @@ export function ReviewOverviewFlow({
                                     : "border border-hairline bg-panel text-ink2 hover:border-optic hover:text-optic"
                                 }`}
                               >
-                                {inPlan ? <Check className="h-2.5 w-2.5" /> : <Plus className="h-2.5 w-2.5" />}
+                                {inPlan ? (
+                                  <Check className="h-2.5 w-2.5" />
+                                ) : (
+                                  <Plus className="h-2.5 w-2.5" />
+                                )}
                                 {inPlan ? "已加" : "计划"}
                               </button>
                             </div>
@@ -238,7 +255,8 @@ export function ReviewOverviewFlow({
                 <h3 className="text-sm font-bold text-ink1">当日回撤与跌停</h3>
               </div>
               <span className="font-mono-num text-[11px] text-ink2">
-                炸板 {reviewMetric(nw.noodle_stats.broken_count)} · 跌停 {reviewMetric(nw.noodle_stats.dt_count)}
+                炸板 {reviewMetric(nw.noodle_stats.broken_count)} · 跌停{" "}
+                {reviewMetric(nw.noodle_stats.dt_count)}
               </span>
             </div>
 
@@ -253,12 +271,16 @@ export function ReviewOverviewFlow({
                 <div className="py-4 text-center text-xs text-ink2">今日亏钱效应温和，无明显集中踩雷</div>
               ) : (
                 riskItems.map((it) => (
-                  <div key={`${it.symbol}-${it.tag}`} className="rounded-lg border border-hairline/70 bg-subtle/40 px-3 py-2">
+                  <div
+                    key={`${it.symbol}-${it.tag}`}
+                    className="rounded-lg border border-hairline/70 bg-subtle/40 px-3 py-2"
+                  >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <button
                           type="button"
-                          data-preview-symbol={it.symbol} data-stock-name={it.name}
+                          data-preview-symbol={it.symbol}
+                          data-stock-name={it.name}
                           onClick={() => onSelectStock(it.symbol)}
                           className="truncate font-bold text-ink1 hover:text-optic"
                         >
@@ -272,9 +294,7 @@ export function ReviewOverviewFlow({
                         {fmtPct(it.pct)}
                       </span>
                     </div>
-                    {it.reason && (
-                      <div className="mt-1 line-clamp-1 text-[11px] text-ink2">{it.reason}</div>
-                    )}
+                    {it.reason && <div className="mt-1 line-clamp-1 text-[11px] text-ink2">{it.reason}</div>}
                   </div>
                 ))
               )}
@@ -294,14 +314,18 @@ export function ReviewOverviewFlow({
               </div>
               <div className="space-y-1.5">
                 {dragons.map((d) => (
-                  <div key={d.symbol} className="flex items-center justify-between gap-2 rounded-lg bg-subtle/50 px-3 py-2 text-xs">
+                  <div
+                    key={d.symbol}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-subtle/50 px-3 py-2 text-xs"
+                  >
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="font-mono-num rounded bg-up/15 px-1.5 py-0.5 text-[10.5px] font-bold text-up">
                         {d.boards}连板
                       </span>
                       <button
                         type="button"
-                        data-preview-symbol={d.symbol} data-stock-name={d.name}
+                        data-preview-symbol={d.symbol}
+                        data-stock-name={d.name}
                         onClick={() => onSelectStock(d.symbol)}
                         className="truncate font-bold text-ink1 hover:text-optic"
                       >
@@ -321,13 +345,11 @@ export function ReviewOverviewFlow({
       <section className="panel-card space-y-3 p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
           <div className="flex items-center gap-2">
-            <span className="rounded bg-gold/15 px-2 py-0.5 text-[11px] font-bold text-gold">
-              次日计划
-            </span>
+            <span className="rounded bg-gold/15 px-2 py-0.5 text-[11px] font-bold text-gold">次日计划</span>
             <h3 className="text-sm font-bold text-ink1">观察与执行清单</h3>
           </div>
           <Link
-            href={"/screener?mode=auction&day="+tradeDate}
+            href={"/screener?mode=auction&day=" + tradeDate}
             className="inline-flex items-center gap-1 text-xs font-semibold text-optic hover:underline"
           >
             <TrendingUp className="h-3.5 w-3.5" />

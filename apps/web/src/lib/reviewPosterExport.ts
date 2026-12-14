@@ -2,12 +2,7 @@ import { modelCap, reviewMetric } from "@/lib/reviewMetric";
 import { getThemeColors } from "@/lib/themeColors";
 import type { ColorScheme, HotmoneyReviewPayload, OpticTheme } from "@/types/terminal";
 
-function wrapText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-  maxLines: number
-): string[] {
+function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
   const chars = Array.from(text || "");
   const lines: string[] = [];
   let cur = "";
@@ -29,7 +24,7 @@ function wrapText(
 }
 
 function fmtSignedPct(v: number): string {
-  return reviewMetric(v,2,"%",true);
+  return reviewMetric(v, 2, "%", true);
 }
 
 function fmtWanLabel(wan: number): string {
@@ -72,15 +67,16 @@ export function renderDailyReviewPoster(
   const pm = eh.pulse_metrics;
   const mainlines = panoramic.mainline_and_height.mainlines.slice(0, 4);
   const dragons = panoramic.mainline_and_height.height_battle.space_dragons.slice(0, 4);
-  const traders = panoramic.dragon_tiger.active_traders
-    .filter((t) => t.auth_grade === "HIGH")
-    .slice(0, 4);
+  const traders = panoramic.dragon_tiger.active_traders.filter((t) => t.auth_grade === "HIGH").slice(0, 4);
 
   const W = 960;
   // Size the poster to the observations actually available for this day.
-  const leftHeight = mainlines.length ? mainlines.length * 146 : Math.min(6,panoramic.industry_sample?.length ?? 0)*96;
-  const rightHeight = (dragons.length ? dragons.length*72 : 98) + 26 + (traders.length ? traders.length*70 : 88);
-  const H = 308 + Math.max(leftHeight,rightHeight) + 188;
+  const leftHeight = mainlines.length
+    ? mainlines.length * 146
+    : Math.min(6, panoramic.industry_sample?.length ?? 0) * 96;
+  const rightHeight =
+    (dragons.length ? dragons.length * 72 : 98) + 26 + (traders.length ? traders.length * 70 : 88);
+  const H = 308 + Math.max(leftHeight, rightHeight) + 188;
   const scale = 2;
 
   const canvas = document.createElement("canvas");
@@ -100,8 +96,8 @@ export function renderDailyReviewPoster(
     eh.stage_key === "climax" || eh.stage_key === "ferment"
       ? pal.upRgba(0.14)
       : eh.stage_key === "start"
-      ? pal.goldRgba(0.14)
-      : pal.opticRgba(0.13);
+        ? pal.goldRgba(0.14)
+        : pal.opticRgba(0.13);
   const rad = ctx.createRadialGradient(180, 40, 10, 180, 40, 420);
   rad.addColorStop(0, glowColor);
   rad.addColorStop(1, "transparent");
@@ -156,11 +152,30 @@ export function renderDailyReviewPoster(
   // 4. 6 Tactile Market Pulse Tiles
   const tiles = [
     { label: "涨停 / 跌停", val: `${reviewMetric(pm.zt_count)} / ${reviewMetric(pm.dt_count)}`, col: pal.up },
-    { label: "炸板率", val: `${reviewMetric(pm.break_rate_pct, 1, "%")}`, col: pm.break_rate_pct != null && pm.break_rate_pct >= 30 ? pal.down : pal.gold },
-    { label: "全市场成交", val: pm.turnover_yi != null && pm.turnover_yi >= 10000 ? reviewMetric(pm.turnover_yi, 2, "万亿", false, 10000) : reviewMetric(pm.turnover_yi,0,"亿"), col: pal.ink1 },
+    {
+      label: "炸板率",
+      val: `${reviewMetric(pm.break_rate_pct, 1, "%")}`,
+      col: pm.break_rate_pct != null && pm.break_rate_pct >= 30 ? pal.down : pal.gold,
+    },
+    {
+      label: "全市场成交",
+      val:
+        pm.turnover_yi != null && pm.turnover_yi >= 10000
+          ? reviewMetric(pm.turnover_yi, 2, "万亿", false, 10000)
+          : reviewMetric(pm.turnover_yi, 0, "亿"),
+      col: pal.ink1,
+    },
     { label: "最高连板", val: reviewMetric(pm.max_board, 0, "板"), col: pal.up },
-    { label: "上涨占比", val: `${reviewMetric(pm.red_ratio_pct, 0, "%")}`, col: pm.red_ratio_pct != null && pm.red_ratio_pct >= 50 ? pal.up : pal.down },
-    { label: "昨涨停反馈", val: reviewMetric(pm.yes_zt_avg_pct, 2, "%", true), col: pm.yes_zt_avg_pct != null && pm.yes_zt_avg_pct >= 0 ? pal.up : pal.down },
+    {
+      label: "上涨占比",
+      val: `${reviewMetric(pm.red_ratio_pct, 0, "%")}`,
+      col: pm.red_ratio_pct != null && pm.red_ratio_pct >= 50 ? pal.up : pal.down,
+    },
+    {
+      label: "昨涨停反馈",
+      val: reviewMetric(pm.yes_zt_avg_pct, 2, "%", true),
+      col: pm.yes_zt_avg_pct != null && pm.yes_zt_avg_pct >= 0 ? pal.up : pal.down,
+    },
   ];
   const tileW = (W - 72 - 50) / 6;
   tiles.forEach((t, idx) => {
@@ -191,23 +206,31 @@ export function renderDailyReviewPoster(
     if (sectors.length === 0) {
       ctx.fillStyle = pal.ink2;
       ctx.font = `500 13px ${sans}`;
-      ctx.fillText("当日缺少可核对的题材及行业记录", 36, ly+32);
+      ctx.fillText("当日缺少可核对的题材及行业记录", 36, ly + 32);
     }
-    sectors.forEach((item,i) => {
-      drawCard(36,ly,leftW,84);
+    sectors.forEach((item, i) => {
+      drawCard(36, ly, leftW, 84);
       ctx.fillStyle = pal.ink1;
       ctx.font = `700 15px ${sans}`;
-      ctx.fillText((i+1)+"　"+item.name,52,ly+27,245);
-      ctx.textAlign="right";
+      ctx.fillText(i + 1 + "　" + item.name, 52, ly + 27, 245);
+      ctx.textAlign = "right";
       ctx.font = `700 14px ${mono}`;
-      ctx.fillStyle=item.change>0 ? pal.up : item.change<0 ? pal.down : pal.ink2;
-      ctx.fillText(fmtSignedPct(item.change),leftW+20,ly+27);
-      ctx.textAlign="left";
-      ctx.fillStyle=pal.ink2;
+      ctx.fillStyle = item.change > 0 ? pal.up : item.change < 0 ? pal.down : pal.ink2;
+      ctx.fillText(fmtSignedPct(item.change), leftW + 20, ly + 27);
+      ctx.textAlign = "left";
+      ctx.fillStyle = pal.ink2;
       ctx.font = `500 12px ${sans}`;
-      ctx.fillText(item.rise+" / "+item.total+" 家上涨",52,ly+59);
-      ctx.fillText(item.leaders.slice(0,3).map(s=>s.name+" "+fmtSignedPct(s.pct_chg)).join("　"),180,ly+59,leftW-160);
-      ly+=96;
+      ctx.fillText(item.rise + " / " + item.total + " 家上涨", 52, ly + 59);
+      ctx.fillText(
+        item.leaders
+          .slice(0, 3)
+          .map((s) => s.name + " " + fmtSignedPct(s.pct_chg))
+          .join("　"),
+        180,
+        ly + 59,
+        leftW - 160
+      );
+      ly += 96;
     });
   }
 
@@ -217,10 +240,10 @@ export function renderDailyReviewPoster(
       ml.tier_tag === "持续主线"
         ? pal.up
         : ml.tier_tag === "主线发酵"
-        ? pal.gold
-        : ml.tier_tag === "超跌反抽"
-        ? pal.down
-        : pal.optic;
+          ? pal.gold
+          : ml.tier_tag === "超跌反抽"
+            ? pal.down
+            : pal.optic;
 
     ctx.fillStyle = tierCol;
     ctx.fillRect(36, ly + 12, 4, 24);
@@ -294,9 +317,10 @@ export function renderDailyReviewPoster(
       ctx.fillStyle = pal.ink2;
       ctx.font = `500 11px ${mono}`;
       ctx.fillText(
-        `首封 ${d.first_time} · 开板${d.open_times}次 · 封单${reviewMetric(d.fd_amount_yi,1,"亿")} · ${d.industry}`,
+        `首封 ${d.first_time} · 开板${d.open_times}次 · 封单${reviewMetric(d.fd_amount_yi, 1, "亿")} · ${d.industry}`,
         rightX + 14,
-        ry + 48, rightW - 28
+        ry + 48,
+        rightW - 28
       );
       ry += 72;
     });
@@ -347,14 +371,10 @@ export function renderDailyReviewPoster(
   ctx.fillText("次日观察", 52, footY + 28);
 
   const scriptLine =
-    panoramic.play_script.headline ||
-    panoramic.play_script.market_read ||
-    "当日缺少可核对的观察条件。";
+    panoramic.play_script.headline || panoramic.play_script.market_read || "当日缺少可核对的观察条件。";
   ctx.fillStyle = pal.ink1;
   ctx.font = `600 12.5px ${sans}`;
-  wrapText(ctx, scriptLine, W - 110, 2).forEach((ln, idx) =>
-    ctx.fillText(ln, 52, footY + 54 + idx * 20)
-  );
+  wrapText(ctx, scriptLine, W - 110, 2).forEach((ln, idx) => ctx.fillText(ln, 52, footY + 54 + idx * 20));
 
   const picksText =
     sopPicks.length > 0
@@ -367,11 +387,7 @@ export function renderDailyReviewPoster(
   // Footer Brand Watermark
   ctx.fillStyle = pal.ink2;
   ctx.font = `500 11px ${sans}`;
-  ctx.fillText(
-    "PGC-AI · 仅供个人复盘，缺失数据标为待补",
-    36,
-    H - 34
-  );
+  ctx.fillText("PGC-AI · 仅供个人复盘，缺失数据标为待补", 36, H - 34);
   ctx.textAlign = "right";
   ctx.font = `600 11px ${mono}`;
   ctx.fillText(`复盘日期 ${panoramic.trade_date}`, W - 36, H - 34);

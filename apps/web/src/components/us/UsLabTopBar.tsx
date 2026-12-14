@@ -9,7 +9,7 @@ import { US_STRATEGY_PRESETS, type UsStrategyPresetId } from "@/lib/usLabHelpers
 import { fmtUsd } from "@/lib/usOptionsHelpers";
 
 interface UsLabTopBarProps {
-  compare:React.ReactNode;
+  compare: React.ReactNode;
   underlying: string;
   universeSymbols: string[];
   onSelectUnderlying: (sym: string) => void;

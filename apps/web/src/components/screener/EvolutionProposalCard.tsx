@@ -61,11 +61,23 @@ export function EvolutionProposalCard({
   const dAvg = safeNum(pm.avg_close_pct) - safeNum(bm.avg_close_pct);
   const dNoodle = safeNum(pm.big_noodle_rate) - safeNum(bm.big_noodle_rate);
   const dEq = safeNum(pm.portfolio_return_pct) - safeNum(bm.portfolio_return_pct);
-  const comparable=bm.verified_picks>0 && pm.verified_picks>0 &&
-    [bm,pm].every(m=>[m.win_rate,m.avg_close_pct,m.big_noodle_rate,m.portfolio_return_pct].every(Number.isFinite));
+  const comparable =
+    bm.verified_picks > 0 &&
+    pm.verified_picks > 0 &&
+    [bm, pm].every((m) =>
+      [m.win_rate, m.avg_close_pct, m.big_noodle_rate, m.portfolio_return_pct].every(Number.isFinite)
+    );
   const oosNew = pm.oos_metrics;
   const oosOld = bm.oos_metrics;
-  const dOosAvg = oosNew && oosOld && oosOld.verified_picks>0 && oosNew.verified_picks>0 && Number.isFinite(oosNew.avg_close_pct) && Number.isFinite(oosOld.avg_close_pct) ? safeNum(oosNew.avg_close_pct) - safeNum(oosOld.avg_close_pct) : null;
+  const dOosAvg =
+    oosNew &&
+    oosOld &&
+    oosOld.verified_picks > 0 &&
+    oosNew.verified_picks > 0 &&
+    Number.isFinite(oosNew.avg_close_pct) &&
+    Number.isFinite(oosOld.avg_close_pct)
+      ? safeNum(oosNew.avg_close_pct) - safeNum(oosOld.avg_close_pct)
+      : null;
   const baseTag = prop.base_version_id.split("@")[1]?.slice(0, 6) || "v1.0";
   const hasLongDiagnosis = (prop.diagnosis_text?.length ?? 0) > 90;
   const winTraits = prop.attribution?.win_traits ?? [];
@@ -147,59 +159,61 @@ export function EvolutionProposalCard({
             <div className="mb-1.5 flex items-center justify-between text-[10px] text-ink2">
               <span className="font-semibold text-ink1">调整前后历史对照</span>
               <span className="font-mono-num">
-                样本 {bm.verified_picks??"—"} → {pm.verified_picks??"—"} 笔
+                样本 {bm.verified_picks ?? "—"} → {pm.verified_picks ?? "—"} 笔
               </span>
             </div>
-            {comparable?<div className="space-y-1.5">
-              <MetricCompareRow
-                label="次日胜率"
-                oldVal={safeNum(bm.win_rate)}
-                newVal={safeNum(pm.win_rate)}
-                delta={dWin}
-                formatVal={(v) => `${v.toFixed(1)}%`}
-                formatDelta={(d) => `${d >= 0 ? "+" : ""}${d.toFixed(1)}%`}
-              />
-              <MetricCompareRow
-                label="次日均益"
-                oldVal={safeNum(bm.avg_close_pct)}
-                newVal={safeNum(pm.avg_close_pct)}
-                delta={dAvg}
-                formatVal={(v) => fmtPct(v)}
-                formatDelta={(d) => `${d >= 0 ? "+" : ""}${d.toFixed(2)}%`}
-              />
-              <MetricCompareRow
-                label="大面率"
-                oldVal={safeNum(bm.big_noodle_rate)}
-                newVal={safeNum(pm.big_noodle_rate)}
-                delta={dNoodle}
-                lowerIsBetter
-                formatVal={(v) => `${v.toFixed(1)}%`}
-                formatDelta={(d) => `${d >= 0 ? "+" : ""}${d.toFixed(1)}%`}
-              />
-              <MetricCompareRow
-                label="模拟仓收益"
-                oldVal={safeNum(bm.portfolio_return_pct)}
-                newVal={safeNum(pm.portfolio_return_pct)}
-                delta={dEq}
-                formatVal={(v) => fmtPct(v)}
-                formatDelta={(d) => `${d >= 0 ? "+" : ""}${d.toFixed(1)}%`}
-              />
-            </div>:<div className="py-2 text-ink2">缺少同口径已验证样本</div>}
+            {comparable ? (
+              <div className="space-y-1.5">
+                <MetricCompareRow
+                  label="次日胜率"
+                  oldVal={safeNum(bm.win_rate)}
+                  newVal={safeNum(pm.win_rate)}
+                  delta={dWin}
+                  formatVal={(v) => `${v.toFixed(1)}%`}
+                  formatDelta={(d) => `${d >= 0 ? "+" : ""}${d.toFixed(1)}%`}
+                />
+                <MetricCompareRow
+                  label="次日均益"
+                  oldVal={safeNum(bm.avg_close_pct)}
+                  newVal={safeNum(pm.avg_close_pct)}
+                  delta={dAvg}
+                  formatVal={(v) => fmtPct(v)}
+                  formatDelta={(d) => `${d >= 0 ? "+" : ""}${d.toFixed(2)}%`}
+                />
+                <MetricCompareRow
+                  label="大面率"
+                  oldVal={safeNum(bm.big_noodle_rate)}
+                  newVal={safeNum(pm.big_noodle_rate)}
+                  delta={dNoodle}
+                  lowerIsBetter
+                  formatVal={(v) => `${v.toFixed(1)}%`}
+                  formatDelta={(d) => `${d >= 0 ? "+" : ""}${d.toFixed(1)}%`}
+                />
+                <MetricCompareRow
+                  label="模拟仓收益"
+                  oldVal={safeNum(bm.portfolio_return_pct)}
+                  newVal={safeNum(pm.portfolio_return_pct)}
+                  delta={dEq}
+                  formatVal={(v) => fmtPct(v)}
+                  formatDelta={(d) => `${d >= 0 ? "+" : ""}${d.toFixed(1)}%`}
+                />
+              </div>
+            ) : (
+              <div className="py-2 text-ink2">缺少同口径已验证样本</div>
+            )}
 
-            {oosNew && oosNew.verified_picks>0 && (
+            {oosNew && oosNew.verified_picks > 0 && (
               <div className="mt-2 rounded border border-optic/30 bg-optic/10 px-2 py-1.5 text-[10px]">
                 <div className="flex flex-wrap items-center justify-between gap-1">
                   <span className="font-semibold text-optic">
                     样本外结果（后 30% · {oosNew.verified_picks}笔）
                   </span>
                   {pm.split_date && (
-                    <span className="font-mono-num text-[9.5px] text-ink2">
-                      切分 {pm.split_date}
-                    </span>
+                    <span className="font-mono-num text-[9.5px] text-ink2">切分 {pm.split_date}</span>
                   )}
                 </div>
                 <div className="font-mono-num mt-0.5 flex flex-wrap items-center gap-x-2 text-ink1">
-                  <span>胜率 {fmtPct(oosNew.win_rate,1,false)}</span>
+                  <span>胜率 {fmtPct(oosNew.win_rate, 1, false)}</span>
                   <span>均益 {fmtPct(oosNew.avg_close_pct)}</span>
                   {dOosAvg !== null && (
                     <span className={dOosAvg >= 0 ? "font-bold text-up" : "font-bold text-down"}>
@@ -207,7 +221,7 @@ export function EvolutionProposalCard({
                       {dOosAvg.toFixed(2)}%)
                     </span>
                   )}
-                  <span>大面 {fmtPct(oosNew.big_noodle_rate,1,false)}</span>
+                  <span>大面 {fmtPct(oosNew.big_noodle_rate, 1, false)}</span>
                 </div>
               </div>
             )}

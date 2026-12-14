@@ -1,14 +1,22 @@
 import { followChartType } from "@/lib/chartType";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
-  ColorType, CrosshairMode, LineStyle, createChart,
-  type IChartApi, type MouseEventParams, type Time,
+  ColorType,
+  CrosshairMode,
+  LineStyle,
+  createChart,
+  type IChartApi,
+  type MouseEventParams,
+  type Time,
 } from "lightweight-charts";
 import { getThemeColors, type ThemePalette } from "@/lib/themeColors";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { shortDate } from "./series";
 
-interface Row { time: string; index: number }
+interface Row {
+  time: string;
+  index: number;
+}
 export interface Plot<T> {
   load: (rows: T[]) => void;
   locate: (row: T) => void;
@@ -21,37 +29,48 @@ type Builder<T> = (chart: IChartApi, colors: ThemePalette) => Plot<T>;
 function tick(t: Time) {
   if (typeof t === "string") return shortDate(t);
   if (typeof t === "number") return shortDate(new Date(t * 1000).toISOString());
-  return [t.month, t.day].map(n => String(n).padStart(2, "0")).join("/");
+  return [t.month, t.day].map((n) => String(n).padStart(2, "0")).join("/");
 }
 
 function mount(host: HTMLDivElement, colors: ThemePalette) {
   const css = getComputedStyle(host);
   const muted = css.getPropertyValue("--replay-muted").trim() || colors.axisText;
   const guide = {
-    color: colors.crosshair, style: LineStyle.Dashed,
+    color: colors.crosshair,
+    style: LineStyle.Dashed,
     labelBackgroundColor: colors.isLight ? "#455871" : "#364d68",
   };
   return createChart(host, {
-    width: host.clientWidth, height: host.clientHeight,
+    width: host.clientWidth,
+    height: host.clientHeight,
     layout: {
       background: { type: ColorType.Solid, color: "transparent" },
       textColor: muted,
     },
     grid: { vertLines: { visible: false }, horzLines: { color: colors.grid } },
     localization: { locale: "zh-CN", dateFormat: "yyyy/MM/dd" },
-    rightPriceScale: { borderVisible: false, entireTextOnly: true, scaleMargins: { top: .11, bottom: .13 } },
+    rightPriceScale: {
+      borderVisible: false,
+      entireTextOnly: true,
+      scaleMargins: { top: 0.11, bottom: 0.13 },
+    },
     timeScale: { borderVisible: false, minBarSpacing: 1, tickMarkFormatter: tick },
     crosshair: { mode: CrosshairMode.Normal, vertLine: guide, horzLine: guide },
-    handleScroll: false, handleScale: false,
+    handleScroll: false,
+    handleScale: false,
   });
 }
 
 /** Keep the chart, observers and keyboard focus alive as replay advances frame by frame. */
 export function useReplayChart<T extends Row>(
-  rows: T[], onSeek: (index: number) => void, build: Builder<T>, playing?: boolean, selected?: number | null,
+  rows: T[],
+  onSeek: (index: number) => void,
+  build: Builder<T>,
+  playing?: boolean,
+  selected?: number | null
 ) {
-  const theme = useTerminalStore(state => state.opticTheme);
-  const colorScheme = useTerminalStore(state => state.colorScheme);
+  const theme = useTerminalStore((state) => state.opticTheme);
+  const colorScheme = useTerminalStore((state) => state.colorScheme);
   const hostRef = useRef<HTMLDivElement>(null);
   const updateRef = useRef<() => void>(null);
   const latest = useRef({ rows, onSeek, playing, selected });
@@ -65,7 +84,7 @@ export function useReplayChart<T extends Row>(
     if (!host) return;
     const colors = getThemeColors(theme, colorScheme);
     const chart = mount(host, colors);
-    const stopType = followChartType(chart,host);
+    const stopType = followChartType(chart, host);
     const plot = build(chart, colors);
     const axis = chart.timeScale();
     let frame = 0;
@@ -141,7 +160,9 @@ export function useReplayChart<T extends Row>(
       chart.remove();
     };
   }, [theme, colorScheme, build]);
-  useLayoutEffect(() => { updateRef.current?.(); }, [theme, colorScheme, build, rows]);
+  useLayoutEffect(() => {
+    updateRef.current?.();
+  }, [theme, colorScheme, build, rows]);
   const focus = selected != null && rows[selected] ? rows[selected] : rows[rows.length - 1];
   const active = !playing && hover && rows.includes(hover) ? hover : focus;
   return { hostRef, active };

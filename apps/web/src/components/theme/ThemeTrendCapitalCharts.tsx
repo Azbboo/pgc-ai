@@ -39,7 +39,7 @@ interface ThemeTrendCapitalChartsProps {
   history: SectorHistoryPayload | null;
   loading: boolean;
   horizon: ThemeHorizonKey;
-  stamp:string;
+  stamp: string;
   expanded: boolean;
   onChangeHorizon: (next: ThemeHorizonKey) => void;
   onToggleExpand: () => void;
@@ -66,7 +66,6 @@ export function ThemeTrendCapitalCharts({
   const isIntraday = horizon === "intraday";
   const hasBenchmark = history?.has_benchmark !== false;
   const lastPt = series[series.length - 1];
-
 
   useEffect(() => {
     const canvas = trendCanvasRef.current;
@@ -145,7 +144,7 @@ export function ThemeTrendCapitalCharts({
                 const pt = series[idx];
                 return [
                   `当日涨跌 ${fmtPct(pt.pct_chg)}  超额 ${hasBenchmark && pt.excess_pct != null ? fmtPct(pt.excess_pct) : "基准不足"}`,
-                  `红盘率 ${pt.red_ratio_pct.toFixed(0)}%  涨停 ${pt.has_limits===false ? "待补" : pt.zt_cnt + " 家"}  成交 ${pt.amount_yi.toFixed(0)} 亿`,
+                  `红盘率 ${pt.red_ratio_pct.toFixed(0)}%  涨停 ${pt.has_limits === false ? "待补" : pt.zt_cnt + " 家"}  成交 ${pt.amount_yi.toFixed(0)} 亿`,
                   pt.archived ? "收盘归档" : "按当日资料复算",
                 ];
               },
@@ -155,7 +154,11 @@ export function ThemeTrendCapitalCharts({
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: pal.axisText, maxTicksLimit: 9, font: { size: 9.5, family: "'JetBrains Mono', monospace" } },
+            ticks: {
+              color: pal.axisText,
+              maxTicksLimit: 9,
+              font: { size: 9.5, family: "'JetBrains Mono', monospace" },
+            },
           },
           y: {
             grid: { color: pal.grid },
@@ -173,7 +176,16 @@ export function ThemeTrendCapitalCharts({
       trendChartRef.current?.destroy();
       trendChartRef.current = null;
     };
-  }, [series, isIntraday, hasBenchmark, history?.sector_name, history?.benchmark_name, opticTheme, colorScheme, expanded]);
+  }, [
+    series,
+    isIntraday,
+    hasBenchmark,
+    history?.sector_name,
+    history?.benchmark_name,
+    opticTheme,
+    colorScheme,
+    expanded,
+  ]);
 
   useEffect(() => {
     const canvas = capitalCanvasRef.current;
@@ -245,7 +257,11 @@ export function ThemeTrendCapitalCharts({
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: pal.axisText, maxTicksLimit: 9, font: { size: 9.5, family: "'JetBrains Mono', monospace" } },
+            ticks: {
+              color: pal.axisText,
+              maxTicksLimit: 9,
+              font: { size: 9.5, family: "'JetBrains Mono', monospace" },
+            },
           },
           y: {
             position: "left",
@@ -280,11 +296,15 @@ export function ThemeTrendCapitalCharts({
       {/* Horizon Selector & Expand Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <HorizonTabs value={horizon} onChange={onChangeHorizon} label="板块走势周期"/>
+          <HorizonTabs value={horizon} onChange={onChangeHorizon} label="板块走势周期" />
 
           {!isIntraday && lastPt && (
             <span className="font-mono-num flex flex-wrap items-center gap-2 text-[11px] text-ink2">
-              {series.length<Number(horizon) && <span className="text-gold">实际 {series.length} / {horizon} 日</span>}
+              {series.length < Number(horizon) && (
+                <span className="text-gold">
+                  实际 {series.length} / {horizon} 日
+                </span>
+              )}
               <span>
                 区间累计{" "}
                 <b className={lastPt.cum_pct >= 0 ? "text-up" : "text-down"}>{fmtPct(lastPt.cum_pct)}</b>
@@ -292,9 +312,15 @@ export function ThemeTrendCapitalCharts({
               {hasBenchmark ? (
                 <span>
                   相对{history?.benchmark_name || "大盘"}{" "}
-                  <b className={lastPt.excess_pct != null && lastPt.excess_pct >= 0 ? "text-up" : "text-down"}>{lastPt.excess_pct == null ? "待补" : fmtPct(lastPt.excess_pct)}</b>
+                  <b
+                    className={lastPt.excess_pct != null && lastPt.excess_pct >= 0 ? "text-up" : "text-down"}
+                  >
+                    {lastPt.excess_pct == null ? "待补" : fmtPct(lastPt.excess_pct)}
+                  </b>
                 </span>
-              ) : <span>基准样本不足</span>}
+              ) : (
+                <span>基准样本不足</span>
+              )}
             </span>
           )}
         </div>
@@ -309,27 +335,46 @@ export function ThemeTrendCapitalCharts({
         </button>
       </div>
 
-      {isIntraday ? (history ? <SectorMinutes history={history} selected={history.sector_code} stamp={stamp} expanded={expanded}/> :
-        <div role="status" className="p-4 text-xs text-ink2">{loading ? "正在核对分时…" : "当天分时读取失败"}</div>) : <>
-      <div className={`relative w-full rounded-xl bg-subtle/40 p-2 ${expanded ? "h-[248px]" : "h-[188px]"}`}>
-        {loading && !series.length ? (
-          <div className="flex h-full items-center justify-center text-xs text-ink2">正在载入板块走势曲线...</div>
-        ) : !series.length ? (
-            <div role="status" className="flex h-full items-center justify-center text-xs text-ink2">
-              当前周期暂无走势，请切换周期或刷新行情。
-            </div>
-          ) : <canvas ref={trendCanvasRef} aria-label="板块走势" />}
-      </div>
-
-      {/* Synced Capital & Crowding Sub-Chart */}
-      <div className={`relative w-full rounded-xl bg-subtle/40 p-2 ${expanded ? "h-[156px]" : "h-[126px]"}`}>
-        {series.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-xs text-ink2">{loading ? "正在加载资金流向…" : "暂无资金流向"}</div>
+      {isIntraday ? (
+        history ? (
+          <SectorMinutes history={history} selected={history.sector_code} stamp={stamp} expanded={expanded} />
         ) : (
-          <canvas aria-label="主力资金与成交占比" ref={capitalCanvasRef} />
-        )}
-      </div>
-      </>}
+          <div role="status" className="p-4 text-xs text-ink2">
+            {loading ? "正在核对分时…" : "当天分时读取失败"}
+          </div>
+        )
+      ) : (
+        <>
+          <div
+            className={`relative w-full rounded-xl bg-subtle/40 p-2 ${expanded ? "h-[248px]" : "h-[188px]"}`}
+          >
+            {loading && !series.length ? (
+              <div className="flex h-full items-center justify-center text-xs text-ink2">
+                正在载入板块走势曲线...
+              </div>
+            ) : !series.length ? (
+              <div role="status" className="flex h-full items-center justify-center text-xs text-ink2">
+                当前周期暂无走势，请切换周期或刷新行情。
+              </div>
+            ) : (
+              <canvas ref={trendCanvasRef} aria-label="板块走势" />
+            )}
+          </div>
+
+          {/* Synced Capital & Crowding Sub-Chart */}
+          <div
+            className={`relative w-full rounded-xl bg-subtle/40 p-2 ${expanded ? "h-[156px]" : "h-[126px]"}`}
+          >
+            {series.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-ink2">
+                {loading ? "正在加载资金流向…" : "暂无资金流向"}
+              </div>
+            ) : (
+              <canvas aria-label="主力资金与成交占比" ref={capitalCanvasRef} />
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -37,7 +37,7 @@ import { PositionSlotTracker } from "./PositionSlotTracker";
 import { ReviewOverviewFlow } from "./ReviewOverviewFlow";
 import { TradeMirrorLedger } from "./TradeMirrorLedger";
 
-const SignalReview = dynamic(()=>import("./SignalReview").then(m=>m.SignalReview));
+const SignalReview = dynamic(() => import("./SignalReview").then((m) => m.SignalReview));
 type ReviewPrimaryTab = "overview" | "signals" | "hotmoney" | "ledger";
 type HotmoneySubTab = "lhb" | "holdings";
 type LedgerSubTab = "mirror" | "slots" | "clips";
@@ -52,42 +52,53 @@ export function DeductionWorkspace() {
   const slots = useTerminalStore((s) => s.slots);
   const tradeLogs = useTerminalStore((s) => s.tradeLogs);
   const openQuickView = useTerminalStore((s) => s.openQuickView);
-  const hidden = useTerminalStore(s=>s.privacyMode);
+  const hidden = useTerminalStore((s) => s.privacyMode);
   const jumpToThemeSector = useTerminalStore((s) => s.jumpToThemeSector);
   const setMarketMoodStage = useTerminalStore((s) => s.setMarketMoodStage);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const openGuestAuthGate = useGuestAuthGate();
 
-  const params=useSearchParams();
+  const params = useSearchParams();
   const overrideIso = params.get("day");
   const [savedTab, saveTab] = useSheetField<ReviewPrimaryTab>("review/active", "overview");
-  const primaryTab = option<ReviewPrimaryTab>(params.get("tab"), ["signals","hotmoney","ledger","overview"], savedTab);
+  const primaryTab = option<ReviewPrimaryTab>(
+    params.get("tab"),
+    ["signals", "hotmoney", "ledger", "overview"],
+    savedTab
+  );
   const setPrimaryTab = (tab: ReviewPrimaryTab) => {
     saveTab(tab);
-    setFilters({tab});
+    setFilters({ tab });
   };
-  const [hotmoneySub, setHotmoneySub] = useSheetField<HotmoneySubTab>("review/lhb","lhb");
-  const [ledgerSub, setLedgerSub] = useSheetField<LedgerSubTab>("review/mirror","mirror");
+  const [hotmoneySub, setHotmoneySub] = useSheetField<HotmoneySubTab>("review/lhb", "lhb");
+  const [ledgerSub, setLedgerSub] = useSheetField<LedgerSubTab>("review/mirror", "mirror");
 
-  const [loaded, setPanoramic] = useState<HotmoneyReviewPayload | null>(null);
+  const [loaded, setLoaded] = useState<HotmoneyReviewPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadSeq, setReloadSeq] = useState(0);
 
   const curDay = rollingDays[dayIdx] ?? rollingDays[rollingDays.length - 1];
   const storeDate = curDay?.iso ?? "";
-  const badDate=overrideIso!==null&&!isLocalDay(overrideIso);
-  const tradeDate = badDate?"":overrideIso || storeDate;
+  const badDate = overrideIso !== null && !isLocalDay(overrideIso);
+  const tradeDate = badDate ? "" : overrideIso || storeDate;
   const panoramic = loaded?.trade_date === tradeDate ? loaded : null;
-  const cutoff = tradeDate && (overrideIso !== null || tradeDate !== rollingDays.at(-1)?.iso) ? tradeDate : undefined;
-  const {element:overview}=useScrollPlace("review/overview/"+tradeDate+"/"+primaryTab);
-  const preview = (symbol:string,ctx?:QuickViewQueueContext) => openQuickView(symbol,{
-    day:cutoff, title:ctx?.title ?? "市场复盘", items:ctx?.items ?? [],
-  });
+  const cutoff =
+    tradeDate && (overrideIso !== null || tradeDate !== rollingDays.at(-1)?.iso) ? tradeDate : undefined;
+  const { element: overview } = useScrollPlace("review/overview/" + tradeDate + "/" + primaryTab);
+  const preview = (symbol: string, ctx?: QuickViewQueueContext) =>
+    openQuickView(symbol, {
+      day: cutoff,
+      title: ctx?.title ?? "市场复盘",
+      items: ctx?.items ?? [],
+    });
 
-  const signals=primaryTab==="signals";
+  const signals = primaryTab === "signals";
   useEffect(() => {
-    if(signals) {setLoading(false);return;}
+    if (signals) {
+      setLoading(false);
+      return;
+    }
     if (!tradeDate) {
       setLoading(false);
       setLoadError("暂无可核对的交易日，请稍后重试");
@@ -104,9 +115,9 @@ export function DeductionWorkspace() {
           setLoadError("未取得所选日期的复盘资料");
           return;
         }
-        setPanoramic(res);
+        setLoaded(res);
         setLoadError(null);
-        if(!cutoff)setMarketMoodStage(res.emotion_header.stage_key);
+        if (!cutoff) setMarketMoodStage(res.emotion_header.stage_key);
       })
       .catch(() => {
         if (!alive) return;
@@ -123,10 +134,10 @@ export function DeductionWorkspace() {
   const handleSelectDateFromCycle = (iso: string) => {
     const idx = rollingDays.findIndex((d) => d.iso === iso);
     if (idx >= 0) {
-      setFilters({day:null});
+      setFilters({ day: null });
       setDayIdx(idx);
     } else {
-      setFilters({day:iso});
+      setFilters({ day: iso });
     }
   };
 
@@ -139,14 +150,14 @@ export function DeductionWorkspace() {
     try {
       const pool = await api.addResearchPool(accessToken, [clean], "盘后复盘加入");
       if (useAuthStore.getState().accessToken !== accessToken) return;
-      if (!pool.some(x=>x.symbol === clean)) throw Error();
+      if (!pool.some((x) => x.symbol === clean)) throw Error();
       setResearchPool(pool);
       if (sopPicks.includes(clean)) {
         pushToast({ title: `${name} 已在明日计划与作战池中`, tone: "info" });
         return;
       }
       if (!(await persistSopPicks(accessToken, [clean]))) {
-        pushToast({title:"观察池已更新，明日观察未能保存，请重试",tone:"warn"});
+        pushToast({ title: "观察池已更新，明日观察未能保存，请重试", tone: "warn" });
         return;
       }
       pushToast({
@@ -164,7 +175,8 @@ export function DeductionWorkspace() {
   };
 
   const activeSlotCount = hidden ? 0 : slots.filter((s) => Boolean(s.symbol)).length;
-  const maxBoard = panoramic?.emotion_header.pulse_metrics.max_board ?? (tradeDate===storeDate?curDay?.ceil:0) ?? 0;
+  const maxBoard =
+    panoramic?.emotion_header.pulse_metrics.max_board ?? (tradeDate === storeDate ? curDay?.ceil : 0) ?? 0;
   const lhbCount = panoramic?.dragon_tiger.summary_stats.total_stocks ?? 0;
   const ledgerBadge = hidden ? 0 : activeSlotCount + tradeLogs.length;
 
@@ -198,7 +210,7 @@ export function DeductionWorkspace() {
   ];
 
   return (
-    <div className="flex min-h-full min-h-0 w-full flex-col bg-app lg:h-full lg:overflow-hidden">
+    <div className="pgc-workspace-frame flex min-h-full min-h-0 w-full flex-col bg-app lg:h-full lg:overflow-hidden">
       {/* Clean Single Top Navigation Bar */}
       <UnderlineTabs
         ariaLabel="盘后复盘主视图"
@@ -208,17 +220,27 @@ export function DeductionWorkspace() {
         className={css.toolbar}
         rightSlot={
           <div className={css.tools}>
-            <ReviewDestinations day={tradeDate}/>
-            {overrideIso!==null ? <button className="desk-button !text-gold" onClick={()=>setFilters({day:null})}>
-              {badDate?"日期无效":overrideIso} · 返回日历
-            </button> : <TradingCalendarPicker align="right" />}
-            {loading && <span aria-live="polite" className="sr-only">正在更新 {tradeDate}</span>}
-            {primaryTab!=="signals" && panoramic && <ReviewExport key={tradeDate} data={panoramic} current={!cutoff}/>}
+            <ReviewDestinations day={tradeDate} />
+            {overrideIso !== null ? (
+              <button className="desk-button !text-gold" onClick={() => setFilters({ day: null })}>
+                {badDate ? "日期无效" : overrideIso} · 返回日历
+              </button>
+            ) : (
+              <TradingCalendarPicker align="right" />
+            )}
+            {loading && (
+              <span aria-live="polite" className="sr-only">
+                正在更新 {tradeDate}
+              </span>
+            )}
+            {primaryTab !== "signals" && panoramic && (
+              <ReviewExport key={tradeDate} data={panoramic} current={!cutoff} />
+            )}
           </div>
         }
       />
 
-      {primaryTab==="signals"&&<SignalReview day={tradeDate} selectDay={handleSelectDateFromCycle}/>}
+      {primaryTab === "signals" && <SignalReview day={tradeDate} selectDay={handleSelectDateFromCycle} />}
       {primaryTab === "overview" && (
         <div data-preview-day={cutoff} ref={overview} className="min-h-0 flex-1 overflow-y-auto">
           {!panoramic ? (
@@ -254,7 +276,10 @@ export function DeductionWorkspace() {
 
       {/* Tab 2: Clean Hot-Money & Dragon-Tiger Board (2 views only, hairball flow removed) */}
       {primaryTab === "hotmoney" && (
-        <div data-preview-day={hotmoneySub === "lhb" ? cutoff : undefined} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          data-preview-day={hotmoneySub === "lhb" ? cutoff : undefined}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           <div className={css.subBar}>
             <div className={css.subTabs}>
               <button
@@ -301,7 +326,11 @@ export function DeductionWorkspace() {
               onSelectStock={preview}
               onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)}
             />
-          ) : loadError ? <button className="desk-button" onClick={()=>setReloadSeq(v=>v+1)}>{loadError}</button> : (
+          ) : loadError ? (
+            <button className="desk-button" onClick={() => setReloadSeq((v) => v + 1)}>
+              {loadError}
+            </button>
+          ) : (
             <div className="p-6">
               <PanelCardSkeleton cards={2} label="正在加载当日龙虎榜明细..." />
             </div>
@@ -332,7 +361,7 @@ export function DeductionWorkspace() {
                 }`}
               >
                 <Radio className="h-3.5 w-3.5" />
-                核心计划{!hidden && " ("+activeSlotCount+")"}
+                核心计划{!hidden && " (" + activeSlotCount + ")"}
               </button>
               <button
                 type="button"
@@ -345,7 +374,10 @@ export function DeductionWorkspace() {
                 复盘剪藏
               </button>
             </div>
-            <Link href="/trade" className="desk-button">交易账本<ArrowUpRight size={13}/></Link>
+            <Link href="/trade" className="desk-button">
+              交易账本
+              <ArrowUpRight size={13} />
+            </Link>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto">

@@ -74,7 +74,9 @@ describe("R2 Research Pool V3 buy-point & defense lifecycle UI/contract", () => 
     );
     vi.stubGlobal("fetch", mockFetch);
 
-    useAuthStore.getState().setAuth({user_id:"member",display_name:"甲",username:"one",role:"trader"},"tok-test");
+    useAuthStore
+      .getState()
+      .setAuth({ user_id: "member", display_name: "甲", username: "one", role: "trader" }, "tok-test");
     const res = await api.transitionResearchPool("tok-test", "pool-1", {
       action: "CONFIRM_ENTRY",
       entry_price: 10.0,

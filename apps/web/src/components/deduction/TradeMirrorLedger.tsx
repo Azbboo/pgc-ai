@@ -25,7 +25,7 @@ Chart.register(CategoryScale, LinearScale, LineController, LineElement, PointEle
 
 /** Compact Behavioral Discipline Trade Ledger tailored for the Right Action Cockpit (Zero Native Selects). */
 export function TradeMirrorLedger() {
-  const hidden = useTerminalStore(s=>s.privacyMode);
+  const hidden = useTerminalStore((s) => s.privacyMode);
   const tradeLogs = useTerminalStore((s) => s.tradeLogs);
   const accessToken = useAuthStore((s) => s.accessToken);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
@@ -141,7 +141,9 @@ export function TradeMirrorLedger() {
   }, [analytics, opticTheme, colorScheme, hidden]);
 
   const [saving, setSaving] = useState(false);
-  const persistLogs = async (change: Extract<BookChange, {kind:"add_log" | "remove_log"}>): Promise<boolean> => {
+  const persistLogs = async (
+    change: Extract<BookChange, { kind: "add_log" | "remove_log" }>
+  ): Promise<boolean> => {
     if (!accessToken) {
       openGuestAuthGate("登录后可保存个人交割日志");
       return false;
@@ -152,7 +154,11 @@ export function TradeMirrorLedger() {
       return await editBook(accessToken, change);
     } catch (err) {
       if (useAuthStore.getState().accessToken === accessToken)
-        pushToast({title:"保存交割日志失败",description:err instanceof Error ? err.message : undefined,tone:"danger"});
+        pushToast({
+          title: "保存交割日志失败",
+          description: err instanceof Error ? err.message : undefined,
+          tone: "danger",
+        });
       return false;
     } finally {
       setSaving(false);
@@ -187,7 +193,7 @@ export function TradeMirrorLedger() {
       pnl_pct: pnl,
       note: note.trim() || (mode === "A_CORE_PULLBACK" ? "击球带回踩低吸" : "情绪高潮追买后排"),
     };
-    const ok = await persistLogs({kind:"add_log",entry});
+    const ok = await persistLogs({ kind: "add_log", entry });
     if (ok) {
       setSymbol("");
       setName("");
@@ -199,7 +205,7 @@ export function TradeMirrorLedger() {
   };
 
   const handleDelete = async (id: string) => {
-    const ok = await persistLogs({kind:"remove_log",id});
+    const ok = await persistLogs({ kind: "remove_log", id });
     if (ok) {
       pushToast({ title: "已删除该条交割记录", tone: "info" });
     }
@@ -215,7 +221,10 @@ export function TradeMirrorLedger() {
         </div>
         <p className="mt-2 leading-5 text-ink2">
           按两类样本分别复利计算，仅用于行为复盘。查看实际成交与盈亏，请到
-          <Link href="/trade" className="text-optic">我的交易</Link>。
+          <Link href="/trade" className="text-optic">
+            我的交易
+          </Link>
+          。
         </p>
         <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11px]">
           <div className="rounded-md border border-up/40 bg-up/10 px-2.5 py-1.5">
@@ -306,7 +315,8 @@ export function TradeMirrorLedger() {
           className="w-full rounded border border-hairline bg-subtle px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
         />
         <button
-          type="submit" disabled={saving}
+          type="submit"
+          disabled={saving}
           className="flex w-full items-center justify-center gap-1 rounded-md bg-optic py-1.5 text-xs font-semibold text-slate-950 hover:opacity-90"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -322,10 +332,7 @@ export function TradeMirrorLedger() {
           </div>
         ) : (
           [...tradeLogs].reverse().map((log) => (
-            <div
-              key={log.id}
-              className="flex items-center justify-between gap-2 panel-card px-2.5 py-2"
-            >
+            <div key={log.id} className="flex items-center justify-between gap-2 panel-card px-2.5 py-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span

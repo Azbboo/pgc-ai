@@ -1,5 +1,6 @@
 "use client";
 
+import { US_NAV_ITEMS } from "@/components/layout/navItems";
 import { composing } from "@/lib/composition";
 import { useEffect } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -17,13 +18,7 @@ const CN_VIEW_KEYS: Record<string, WorkstationView> = {
   "9": "replay",
 };
 
-const US_VIEW_KEYS: Record<string, WorkstationView> = {
-  "1": "us_options",
-  "2": "us_flow",
-  "3": "us_lab",
-  "4": "us_stocks",
-  "5": "us_review",
-};
+const US_VIEW_KEYS = Object.fromEntries(US_NAV_ITEMS.map(({ keyHint, id }) => [keyHint, id]));
 
 /**
  * Global Pro-Trader Keyboard Ergonomics (Raycast Command Flow · Zero Accidental Triggers):
@@ -41,10 +36,7 @@ export function useGlobalShortcuts() {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toUpperCase() || "";
       const isEditable =
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        Boolean(target?.isContentEditable);
+        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(target?.isContentEditable);
 
       const store = useTerminalStore.getState();
       if (store.hideSymbols || store.planDraft || target?.closest('[role="menu"]')) return;
@@ -155,14 +147,18 @@ export function useGlobalShortcuts() {
       }
 
       // Traverse only the current search and asset filter, in the order shown.
-      if ((e.key === "ArrowDown" || e.key === "ArrowUp") &&
-          (store.activeView === "us_options" || store.activeView === "us_stocks")) {
-        const rows = Array.from(document.querySelectorAll<HTMLButtonElement>(
-          'main [data-preview-list="核心标的"] button[data-us-preview]'
-        )).filter(row => row.offsetWidth > 0 && !row.disabled);
+      if (
+        (e.key === "ArrowDown" || e.key === "ArrowUp") &&
+        (store.activeView === "us_options" || store.activeView === "us_stocks")
+      ) {
+        const rows = Array.from(
+          document.querySelectorAll<HTMLButtonElement>(
+            'main [data-preview-list="核心标的"] button[data-us-preview]'
+          )
+        ).filter((row) => row.offsetWidth > 0 && !row.disabled);
         if (!rows.length) return;
         e.preventDefault();
-        const index = rows.findIndex(row => row.dataset.usPreview === store.usSelectedSymbol);
+        const index = rows.findIndex((row) => row.dataset.usPreview === store.usSelectedSymbol);
         const step = e.key === "ArrowDown" ? 1 : -1;
         const row = rows[index < 0 ? 0 : (index + step + rows.length) % rows.length];
         if (target?.closest("[data-us-preview]")) row.focus({ preventScroll: true });
@@ -172,11 +168,12 @@ export function useGlobalShortcuts() {
       }
 
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && store.activeView === "watch") {
-        const rows = Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-stock-symbol]"))
-          .filter((row) => row.offsetWidth > 0 && !row.disabled);
+        const rows = Array.from(
+          document.querySelectorAll<HTMLButtonElement>("button[data-stock-symbol]")
+        ).filter((row) => row.offsetWidth > 0 && !row.disabled);
         if (rows.length) {
           e.preventDefault();
-          const current = rows.findIndex(row => row.dataset.stockSymbol === store.activeSymbol);
+          const current = rows.findIndex((row) => row.dataset.stockSymbol === store.activeSymbol);
           const step = e.key === "ArrowDown" ? 1 : -1;
           const row = rows[current < 0 ? 0 : (current + step + rows.length) % rows.length];
           if (target?.closest("[data-stock-symbol]")) row.focus({ preventScroll: true });

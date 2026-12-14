@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   extractEtClockHHMM,
   formatKlineStatusBadge,
-  observedAmount, periodWords, quoteChange,
+  observedAmount,
+  periodWords,
+  quoteChange,
   sanitizeAshareBars,
 } from "../klineHelpers";
 import { normalizeUsBarsForChart } from "../usOptionsHelpers";
@@ -223,15 +225,25 @@ describe("K-line real-time hardening & US timezone helpers", () => {
 
 describe("图表周期与缺失数据", () => {
   it("主图和快览共用周期名称，分时沿用当日口径", () => {
-    expect(periodWords("week")).toMatchObject({open:"本周开", previous:"上周收", amount:"周成交额",change:"周"});
-    expect(periodWords("month")).toMatchObject({open:"本月开", previous:"上月收", amount:"月成交额",change:"月"});
+    expect(periodWords("week")).toMatchObject({
+      open: "本周开",
+      previous: "上周收",
+      amount: "周成交额",
+      change: "周",
+    });
+    expect(periodWords("month")).toMatchObject({
+      open: "本月开",
+      previous: "上月收",
+      amount: "月成交额",
+      change: "月",
+    });
     expect(periodWords("intraday")).toEqual(periodWords("day"));
   });
   it("不把前收缺失显示成涨跌持平，区分未收到的成交额和真实零成交", () => {
-    const {quote} = makeKlineStub();
-    expect(quoteChange({...quote,prevClose:0})).toBeNull();
-    expect(quoteChange({...quote,pctChg:0})).toBe(0);
-    expect(observedAmount({...quote,turnoverYi:0})).toBe(0);
-    expect(observedAmount({...quote,turnoverKnown:false,turnoverYi:0})).toBeUndefined();
+    const { quote } = makeKlineStub();
+    expect(quoteChange({ ...quote, prevClose: 0 })).toBeNull();
+    expect(quoteChange({ ...quote, pctChg: 0 })).toBe(0);
+    expect(observedAmount({ ...quote, turnoverYi: 0 })).toBe(0);
+    expect(observedAmount({ ...quote, turnoverKnown: false, turnoverYi: 0 })).toBeUndefined();
   });
 });

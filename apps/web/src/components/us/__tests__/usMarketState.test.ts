@@ -28,21 +28,40 @@ describe("期权工作台的报价与到期筛选", () => {
 
 describe("顶栏推送时效", () => {
   const now = Date.parse("2026-12-01T14:31:00Z");
-  const tick = {symbol:"NVDA",price:125,source_mode:"advanced_live",is_delayed:false,updated_ts_ms:now};
-  const delayed = {...tick,symbol:"QQQ",source_mode:"starter_delayed",is_delayed:true,delay_minutes:15,updated_ts_ms:now-900_000};
+  const tick = {
+    symbol: "NVDA",
+    price: 125,
+    source_mode: "advanced_live",
+    is_delayed: false,
+    updated_ts_ms: now,
+  };
+  const delayed = {
+    ...tick,
+    symbol: "QQQ",
+    source_mode: "starter_delayed",
+    is_delayed: true,
+    delay_minutes: 15,
+    updated_ts_ms: now - 900_000,
+  };
   it("心跳、断开、行情过期和时间异常都不能支撑实时状态", () => {
-    expect(streamStatus({},true,now).fresh).toBe(false);
-    expect(streamStatus({NVDA:tick},false,now).fresh).toBe(false);
-    for(const q of [{...tick,price:0},{...tick,updated_ts_ms:0},{...tick,updated_ts_ms:now+65_000},
-      {...tick,source_mode:"snapshot"},{...tick,source_mode:"historical"},{...tick,source_mode:"unavailable"}]){
-      expect(streamStatus({NVDA:q},true,now).fresh).toBe(false);
+    expect(streamStatus({}, true, now).fresh).toBe(false);
+    expect(streamStatus({ NVDA: tick }, false, now).fresh).toBe(false);
+    for (const q of [
+      { ...tick, price: 0 },
+      { ...tick, updated_ts_ms: 0 },
+      { ...tick, updated_ts_ms: now + 65_000 },
+      { ...tick, source_mode: "snapshot" },
+      { ...tick, source_mode: "historical" },
+      { ...tick, source_mode: "unavailable" },
+    ]) {
+      expect(streamStatus({ NVDA: q }, true, now).fresh).toBe(false);
     }
-    expect(streamStatus({NVDA:tick},true,now+121_000).label).toBe("推送待更新");
+    expect(streamStatus({ NVDA: tick }, true, now + 121_000).label).toBe("推送待更新");
   });
   it("按每个数据源的延迟判断，同屏时效不一致时保留提示", () => {
-    expect(streamStatus({NVDA:tick},true,now).live).toBe(true);
-    expect(streamStatus({QQQ:delayed},true,now).label).toBe("延迟 15 分钟");
-    expect(streamStatus({QQQ:delayed,NVDA:tick},true,now).label).toBe("时效不一");
-    expect(streamStatus({QQQ:delayed},true,now+185_000).fresh).toBe(false);
+    expect(streamStatus({ NVDA: tick }, true, now).live).toBe(true);
+    expect(streamStatus({ QQQ: delayed }, true, now).label).toBe("延迟 15 分钟");
+    expect(streamStatus({ QQQ: delayed, NVDA: tick }, true, now).label).toBe("时效不一");
+    expect(streamStatus({ QQQ: delayed }, true, now + 185_000).fresh).toBe(false);
   });
 });

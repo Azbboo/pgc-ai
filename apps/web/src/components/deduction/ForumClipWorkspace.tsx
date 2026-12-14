@@ -1,26 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  Award,
-  ClipboardPaste,
-  FolderPlus,
-  ImagePlus,
-  Plus,
-  Sparkles,
-  Trash2,
-  X,
-} from "lucide-react";
+import { AlertTriangle, Award, ClipboardPaste, FolderPlus, ImagePlus, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { AuthorRecords } from "./AuthorRecords";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
-import type {
-  IntelAuthorScorecardItem,
-  IntelClipItem,
-} from "@/types/terminal";
+import type { IntelAuthorScorecardItem, IntelClipItem } from "@/types/terminal";
 
 type SubTab = "clip" | "authors";
 
@@ -28,8 +15,7 @@ const PLATFORMS = ["淘股吧", "复盘啦", "雪球/其他"];
 
 function crossBadgeStyle(grade: string) {
   if (grade === "共振关注") return "border-up/50 bg-up/15 text-up";
-  if (grade === "一致防坑" || grade === "高位回避")
-    return "border-purpleWarn/60 bg-purpleWarn/15 text-purpleWarn";
+  if (grade === "一致防坑" || grade === "高位回避") return "border-purpleWarn/60 bg-purpleWarn/15 text-purpleWarn";
   if (grade === "谨慎回避") return "border-down/50 bg-down/15 text-down";
   return "border-gold/50 bg-gold/15 text-gold";
 }
@@ -76,23 +62,28 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
   });
 }
 
-type Props = {tradeDate:string; onAddToPlan:(symbol:string,name:string)=>void};
+type Props = { tradeDate: string; onAddToPlan: (symbol: string, name: string) => void };
 
-export function ForumClipWorkspace(props:Props) {
-  const owner=useAuthStore(s=>s.authUser?.user_id);
-  const gate=useGuestAuthGate();
-  const hidden=useTerminalStore(s=>s.privacyMode || s.hideSymbols || s.hideResearch);
+export function ForumClipWorkspace(props: Props) {
+  const owner = useAuthStore((s) => s.authUser?.user_id);
+  const gate = useGuestAuthGate();
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   if (hidden) return <p className="p-4 text-xs text-ink2">剪报已遮挡</p>;
-  if (!owner) return <button className="desk-button" onClick={()=>gate("登录后可保存剪报和核对作者记录")}>登录使用我的剪报</button>;
+  if (!owner)
+    return (
+      <button className="desk-button" onClick={() => gate("登录后可保存剪报和核对作者记录")}>
+        登录使用我的剪报
+      </button>
+    );
   return <PrivateClips key={owner} {...props} />;
 }
 
-function PrivateClips({tradeDate,onAddToPlan}:Props) {
-  const [day,setDay]=useState("");
-  const [model,allowModel]=useState(false);
-  const [remove,confirmRemove]=useState("");
-  const [failed,setFailed]=useState(false);
-  const epoch=useRef(0);
+function PrivateClips({ tradeDate, onAddToPlan }: Props) {
+  const [day, setDay] = useState("");
+  const [model, setModel] = useState(false);
+  const [remove, setRemove] = useState("");
+  const [failed, setFailed] = useState(false);
+  const epoch = useRef(0);
   const accessToken = useAuthStore((s) => s.accessToken);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
@@ -112,19 +103,24 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadClipsAndAuthors = useCallback(() => {
-    const key=++epoch.current;
+    const key = ++epoch.current;
     setFailed(false);
-    void Promise.all([api.intelListClips(accessToken,{limit:20}),api.intelAuthorScorecard(accessToken)])
-      .then(([saved,scores])=>{
-        if(key!==epoch.current) return;
+    void Promise.all([api.intelListClips(accessToken, { limit: 20 }), api.intelAuthorScorecard(accessToken)])
+      .then(([saved, scores]) => {
+        if (key !== epoch.current) return;
         setClips(saved);
         setScorecard(scores);
-      }).catch(()=>{ if(key===epoch.current) setFailed(true); });
+      })
+      .catch(() => {
+        if (key === epoch.current) setFailed(true);
+      });
   }, [accessToken]);
 
   useEffect(() => {
     loadClipsAndAuthors();
-    return ()=>{epoch.current+=1;};
+    return () => {
+      epoch.current += 1;
+    };
   }, [loadClipsAndAuthors]);
 
   const handleImageFile = async (file: File | null | undefined) => {
@@ -158,8 +154,8 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
   const handleParseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (parsing) return;
-    if(imageDataUrl && !model && !rawText.trim()){
-      pushToast({title:"识别截图需要启用模型，也可以仅粘贴文字",tone:"warn"});
+    if (imageDataUrl && !model && !rawText.trim()) {
+      pushToast({ title: "识别截图需要启用模型，也可以仅粘贴文字", tone: "warn" });
       return;
     }
     if (!rawText.trim() && !imageDataUrl) {
@@ -181,7 +177,7 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
         setVisionHint(res.vision_note);
       }
       setRawText("");
-      allowModel(false);
+      setModel(false);
       setImageDataUrl(null);
       loadClipsAndAuthors();
       pushToast({
@@ -200,7 +196,7 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
     try {
       await api.intelDeleteClip(accessToken, clipId);
       setClips((prev) => prev.filter((c) => c.clip_id !== clipId));
-      confirmRemove("");
+      setRemove("");
       loadClipsAndAuthors();
       pushToast({ title: "已删除该条复盘剪藏", tone: "info" });
     } catch {
@@ -220,7 +216,11 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
 
   return (
     <div className="space-y-3 text-xs">
-      {failed && <button className="desk-button" onClick={loadClipsAndAuthors}>未能读取剪报，重试</button>}
+      {failed && (
+        <button className="desk-button" onClick={loadClipsAndAuthors}>
+          未能读取剪报，重试
+        </button>
+      )}
       {/* Sub-tab Switcher (2 clean tabs; duplicate LHB removed) */}
       <div className="grid grid-cols-2 gap-1 panel-card p-1 text-[11px]">
         <button
@@ -248,11 +248,7 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
       {/* SUB-TAB 1: Clip Input & Verified Archive */}
       {subTab === "clip" && (
         <div className="space-y-3">
-          <form
-            onSubmit={handleParseSubmit}
-            onPaste={handlePaste}
-            className="space-y-2 panel-card p-3"
-          >
+          <form onSubmit={handleParseSubmit} onPaste={handlePaste} className="space-y-2 panel-card p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1">
                 {PLATFORMS.map((p) => (
@@ -261,9 +257,7 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
                     type="button"
                     onClick={() => setPlatform(p)}
                     className={`rounded px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
-                      platform === p
-                        ? "bg-optic/20 font-semibold text-optic"
-                        : "bg-subtle text-ink2 hover:text-ink1"
+                      platform === p ? "bg-optic/20 font-semibold text-optic" : "bg-subtle text-ink2 hover:text-ink1"
                     }`}
                   >
                     {p}
@@ -281,9 +275,15 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
               />
             </div>
 
-            <label className="flex items-center gap-2 text-ink2">发帖日期
-              <input type="date" required value={day||tradeDate} onChange={e=>setDay(e.target.value)}
-                className="font-mono-num rounded-md bg-subtle px-2 py-1 text-ink1"/>
+            <label className="flex items-center gap-2 text-ink2">
+              发帖日期
+              <input
+                type="date"
+                required
+                value={day || tradeDate}
+                onChange={(e) => setDay(e.target.value)}
+                className="font-mono-num rounded-md bg-subtle px-2 py-1 text-ink1"
+              />
             </label>
             <textarea
               maxLength={12000}
@@ -294,18 +294,15 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
               className="w-full resize-none rounded-md border border-hairline bg-subtle px-2.5 py-2 text-[11.5px] leading-relaxed text-ink1 placeholder:text-ink2/70 focus:border-optic focus:outline-none"
             />
 
-            <label className="flex items-center gap-1.5 text-[11px] text-ink2"><input type="checkbox" checked={model} onChange={e=>allowModel(e.target.checked)}/>
+            <label className="flex items-center gap-1.5 text-[11px] text-ink2">
+              <input type="checkbox" checked={model} onChange={(e) => setModel(e.target.checked)} />
               本次允许模型读取所填文字和截图
             </label>
             {!model && <p className="text-[11px] text-ink2">默认仅在站内提取文字里的股票。截图不会上传。</p>}
             {imageDataUrl && (
               <div className="relative inline-block rounded-md border border-optic/40 bg-subtle p-1">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={imageDataUrl}
-                  alt="待拆解复盘截图"
-                  className="max-h-28 rounded object-contain"
-                />
+                <img src={imageDataUrl} alt="待拆解复盘截图" className="max-h-28 rounded object-contain" />
                 <button
                   type="button"
                   onClick={() => setImageDataUrl(null)}
@@ -371,23 +368,33 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
                         </span>
                         <span className="font-bold text-ink1">{c.author_name}</span>
                         <span className="font-mono-num text-[10px] text-ink2">{c.trade_date}</span>
-                        {c.has_image && (
-                          <span className="rounded bg-gold/15 px-1 text-[9.5px] text-gold">含截图</span>
-                        )}
+                        {c.has_image && <span className="rounded bg-gold/15 px-1 text-[9.5px] text-gold">含截图</span>}
                       </div>
                       <div className="mt-1 font-semibold text-ink1">{c.title}</div>
                     </div>
-                    {remove===c.clip_id ? <div className="flex shrink-0 items-center gap-2">
-                      <button type="button" className="desk-button" onClick={()=>confirmRemove("")}>取消</button>
-                      <button type="button" className="desk-button text-up" onClick={()=>void handleDeleteClip(c.clip_id)}>确认删除</button>
-                    </div> : <button
-                      type="button"
-                      onClick={() => confirmRemove(c.clip_id)}
-                      title="删除剪藏"
-                      className="shrink-0 rounded p-1 text-ink2 hover:bg-subtle hover:text-up"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>}
+                    {remove === c.clip_id ? (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button type="button" className="desk-button" onClick={() => setRemove("")}>
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          className="desk-button text-up"
+                          onClick={() => void handleDeleteClip(c.clip_id)}
+                        >
+                          确认删除
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setRemove(c.clip_id)}
+                        title="删除剪藏"
+                        className="shrink-0 rounded p-1 text-ink2 hover:bg-subtle hover:text-up"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   <p className="text-[11px] leading-relaxed text-ink2">{c.ai_summary}</p>
@@ -410,7 +417,8 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                data-preview-symbol={m.symbol} data-stock-name={m.name}
+                                data-preview-symbol={m.symbol}
+                                data-stock-name={m.name}
                                 onClick={() => selectStock(m.symbol, true)}
                                 className="font-bold text-ink1 hover:text-optic"
                               >
@@ -420,13 +428,17 @@ function PrivateClips({tradeDate,onAddToPlan}:Props) {
                               <span className="rounded bg-panel px-1 text-[9.5px] text-ink2">
                                 原帖:{stanceLabel(m.stance)}
                               </span>
-                              <span className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${crossBadgeStyle(m.cross_grade)}`}>
+                              <span
+                                className={`rounded border px-1 py-0.5 text-[9.5px] font-bold ${crossBadgeStyle(m.cross_grade)}`}
+                              >
                                 {m.cross_grade}
                               </span>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1">
-                              <span className="font-mono-num text-ink2">{m.mention_price ? "当日 "+fmtPrice(m.mention_price) : "缺当日行情"}</span>
+                              <span className="font-mono-num text-ink2">
+                                {m.mention_price ? "当日 " + fmtPrice(m.mention_price) : "缺当日行情"}
+                              </span>
                               {m.ret_3d_pct !== null && m.ret_3d_pct !== undefined && (
                                 <span
                                   className={`font-mono-num rounded px-1 py-0.5 text-[9.5px] font-bold ${

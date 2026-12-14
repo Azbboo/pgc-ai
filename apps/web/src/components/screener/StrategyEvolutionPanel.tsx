@@ -80,7 +80,7 @@ export function StrategyEvolutionPanel({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [runningEvo, setRunningEvo] = useState(false);
-  const [review,setReview]=useState<ReviewTarget>();
+  const [review, setReview] = useState<ReviewTarget>();
 
   useEffect(() => {
     if (initialFocusStrategy) {
@@ -118,10 +118,7 @@ export function StrategyEvolutionPanel({
     void loadAll();
   }, [loadAll]);
 
-  const categoryMap = useMemo(
-    () => buildStrategyCategoryMap(arenaStrategies),
-    [arenaStrategies]
-  );
+  const categoryMap = useMemo(() => buildStrategyCategoryMap(arenaStrategies), [arenaStrategies]);
 
   const kpis = useMemo(
     () => computeEvolutionKpis(perf?.leaderboard ?? [], focusedStrategy),
@@ -164,9 +161,13 @@ export function StrategyEvolutionPanel({
       await loadAll();
       onEvolutionChanged?.();
       pushToast({
-        title: res.queued?"验证已提交，等待收盘数据处理":res.ok?"已核对策略历史表现":"缺少验证依据，请先核对行情",
-        description:typeof res.outcome_note==="string"?res.outcome_note:undefined,
-        tone:res.queued?"info":res.outcome==="done"?"success":"warn",
+        title: res.queued
+          ? "验证已提交，等待收盘数据处理"
+          : res.ok
+            ? "已核对策略历史表现"
+            : "缺少验证依据，请先核对行情",
+        description: typeof res.outcome_note === "string" ? res.outcome_note : undefined,
+        tone: res.queued ? "info" : res.outcome === "done" ? "success" : "warn",
       });
     } catch (err) {
       pushToast({ title: "验真进化失败", description: String(err), tone: "danger" });
@@ -190,8 +191,17 @@ export function StrategyEvolutionPanel({
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden bg-app text-xs">
-      {isAdmin&&review&&<StrategyReviewDialog target={review} close={()=>setReview(undefined)}
-        onSaved={result=>{setEvo(result.evolution);void loadAll();onEvolutionChanged?.();}}/>}
+      {isAdmin && review && (
+        <StrategyReviewDialog
+          target={review}
+          close={() => setReview(undefined)}
+          onSaved={(result) => {
+            setEvo(result.evolution);
+            void loadAll();
+            onEvolutionChanged?.();
+          }}
+        />
+      )}
       {/* Left Rail: Compact Strategy Leaderboard */}
       <StrategyEvolutionSidebar
         leaderboard={perf?.leaderboard ?? []}
@@ -221,7 +231,7 @@ export function StrategyEvolutionPanel({
                 策略榜
               </button>
 
-              <StrategyReport strategies={arenaStrategies ?? []} active={focusedStrategy}/>
+              <StrategyReport strategies={arenaStrategies ?? []} active={focusedStrategy} />
               <span className="truncate text-xs font-bold text-ink1">回测 · {kpis.scopeTitle}</span>
               <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
                 {kpis.scopeBadge}
@@ -238,11 +248,7 @@ export function StrategyEvolutionPanel({
                   className="inline-flex items-center gap-0.5 rounded border border-hairline bg-subtle/70 px-1.5 py-0.5 text-[10px] text-ink2 hover:border-optic/50 hover:text-ink1"
                 >
                   每日归因简报
-                  {briefExpanded ? (
-                    <ChevronUp className="h-3 w-3" />
-                  ) : (
-                    <ChevronDown className="h-3 w-3" />
-                  )}
+                  {briefExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                 </button>
               )}
             </div>
@@ -255,9 +261,7 @@ export function StrategyEvolutionPanel({
                     type="button"
                     onClick={() => setWindowDays(d)}
                     className={`font-mono-num rounded px-2 py-0.5 font-medium transition-colors ${
-                      windowDays === d
-                        ? "bg-optic font-bold text-slate-950"
-                        : "text-ink2 hover:text-ink1"
+                      windowDays === d ? "bg-optic font-bold text-slate-950" : "text-ink2 hover:text-ink1"
                     }`}
                   >
                     近{d}日
@@ -396,11 +400,11 @@ export function StrategyEvolutionPanel({
                 evo={evo}
                 focusedStrategy={focusedStrategy}
                 isAdmin={isAdmin}
-                actingId={review?.ref??null}
+                actingId={review?.ref ?? null}
                 onClearFocus={() => setFocusedStrategy("ALL")}
-                onProposalAction={(ref,action)=>setReview({ref,action})}
-                onRollback={ref=>setReview({ref,action:"rollback"})}
-                onRetireShadow={ref=>setReview({ref,action:"retire"})}
+                onProposalAction={(ref, action) => setReview({ ref, action })}
+                onRollback={(ref) => setReview({ ref, action: "rollback" })}
+                onRetireShadow={(ref) => setReview({ ref, action: "retire" })}
               />
             )
           )}

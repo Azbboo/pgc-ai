@@ -5,7 +5,7 @@
   block-size: 100%;
   min-width: 0;
   flex: 1;
-  font-size: 12px;
+  font-size: calc(12px + var(--type-step, 0px));
   line-height: 1.5;
   color: var(--ink-1);
   background: var(--bg-app);
@@ -29,7 +29,7 @@
 .practice {
   gap: 4px;
   color: var(--gold);
-  font-size: 11px;
+  font-size: calc(11px + var(--type-step, 0px));
 }
 .currency { color: var(--ink-2); margin-left: auto; margin-right: 5px; }
 .contents { container-type: inline-size; }
@@ -72,7 +72,7 @@
   border-radius: 8px;
 }
 .segments button {
-  font-size: 12px;
+  font-size: calc(12px + var(--type-step, 0px));
   min-height: 27px;
   padding-inline: 10px;
   color: var(--ink-2);
@@ -105,7 +105,7 @@
   flex: 1;
   background: var(--optic);
   border-color: transparent;
-  color: var(--bg-app);
+  color: var(--control-ink);
   font-weight: 600;
   min-height: 36px;
 }
@@ -162,7 +162,7 @@
   padding-left: 16px;
 }
 .table thead {
-  font-size: 11px;
+  font-size: calc(11px + var(--type-step, 0px));
   background: var(--bg-rail);
   color: var(--ink-2);
 }
@@ -174,7 +174,7 @@
   display: block;
   margin-top: 2px;
   color: var(--ink-2);
-  font-size: 11px;
+  font-size: calc(11px + var(--type-step, 0px));
 }
 .table tbody tr:hover,
 .table tr[aria-current="true"] {
@@ -210,7 +210,7 @@
     gap: 4px;
     min-height: 44px;
     padding: 4px;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
   .tools { gap: 2px; margin-left: auto; }
   .tools .privacy, .currency { display: none; }
@@ -221,13 +221,13 @@
     color: rgb(var(--book-color));
     border: 0;
   }
-  .tools button { height: 34px; }
+  .tools button { min-height: 34px; }
   .practice { display: none; }
   .segments button {
     padding-inline: 6px;
   }
   .field :is(input, select, textarea) {
-    font-size: 16px;
+    font-size: max(16px, calc(16px + var(--type-step, 0px)));
   }
   .table table,
   .table tbody {
@@ -294,7 +294,7 @@
   .table td::before {
     display: block;
     color: var(--ink-2);
-    font-size: 11px;
+    font-size: calc(11px + var(--type-step, 0px));
     margin-bottom: 2px;
   }
   .secondary,
@@ -415,7 +415,7 @@
 @media (max-height: 770px) and (min-width: 768px) {
   .composer { gap: 9px; padding-block: 12px; }
   .composer .field { gap: 4px; }
-  .composer .field :is(input,select) { height: 33px; }
+  .composer .field :is(input,select) { min-height: 33px; height: auto; }
   .composer .estimate { min-height: 32px; padding-block: 5px; }
   .composer .primary { min-height: 35px; }
 }

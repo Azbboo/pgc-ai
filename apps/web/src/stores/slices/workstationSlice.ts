@@ -1,7 +1,16 @@
 import { closedPreview } from "@/stores/stockPreview";
 import { ReadingPosition } from "../readingPosition";
 import { focusChart } from "../compareSymbols";
-import { atWatch, changeScene, chartForStock, initialList, type ListControls, type WatchScenes, type WatchSnapshot, type WatchTarget } from "../watchScenes";
+import {
+  atWatch,
+  changeScene,
+  chartForStock,
+  initialList,
+  type ListControls,
+  type WatchScenes,
+  type WatchSnapshot,
+  type WatchTarget,
+} from "../watchScenes";
 import { mergeBook, type BookBase } from "../bookState";
 import type { StateCreator } from "zustand";
 import type {
@@ -120,18 +129,15 @@ export interface WorkstationSlice {
   resetUserPortfolio: () => void;
 }
 
-export const createWorkstationSlice: StateCreator<TerminalStore, [], [], WorkstationSlice> = (
-  set,
-  get
-) => ({
+export const createWorkstationSlice: StateCreator<TerminalStore, [], [], WorkstationSlice> = (set, get) => ({
   sheetId: 0,
   places: new ReadingPosition(),
   listControls: initialList,
-  setListControls: patch => set(s => ({listControls: {...s.listControls, ...patch}})),
+  setListControls: (patch) => set((s) => ({ listControls: { ...s.listControls, ...patch } })),
   overviewDay: null,
   parkedWatch: null,
   watchScenes: {},
-  selectWatchScene: (target, fallback) => set(st => changeScene(st, target, fallback)),
+  selectWatchScene: (target, fallback) => set((st) => changeScene(st, target, fallback)),
   mainlineLevel: "CONCEPT",
   mainline: null,
   leftTab: "watchlist",
@@ -180,20 +186,33 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   slots: EMPTY_SLOTS,
   tradeLogs: [],
 
-  setLeftTab: (tab) => set(st => {
-    if (st.watchPanel === "chart" && tab === "auction") return changeScene(st, "auction");
-    const restore = st.watchPanel === "chart" && st.leftTab === "auction"
-      ? changeScene(st, "single", tab) : {};
-    return { ...restore, leftTab: tab, ...(tab === "mainline" ? {} : {mainline: null}),
-      mobileWatchPane: st.mobileWatchPane, leftPaneCollapsed: false, focusMode: false };
-  }),
+  setLeftTab: (tab) =>
+    set((st) => {
+      if (st.watchPanel === "chart" && tab === "auction") return changeScene(st, "auction");
+      const restore =
+        st.watchPanel === "chart" && st.leftTab === "auction" ? changeScene(st, "single", tab) : {};
+      return {
+        ...restore,
+        leftTab: tab,
+        ...(tab === "mainline" ? {} : { mainline: null }),
+        mobileWatchPane: st.mobileWatchPane,
+        leftPaneCollapsed: false,
+        focusMode: false,
+      };
+    }),
   focusMainline: (focus, show = "chart") => {
     if (!/^\d{6}\.(SH|SZ|BJ)$/.test(focus.symbol) || !focus.code || !focus.day) return;
-    set(st => ({
-      mainline: focus, activeSymbol: focus.symbol, chartPlan: null, chartAlertVersion: null,
+    set((st) => ({
+      mainline: focus,
+      activeSymbol: focus.symbol,
+      chartPlan: null,
+      chartAlertVersion: null,
       recentSymbols: upsertRecent(st.recentSymbols, focus.symbol, focus.stock),
-      leftTab: "mainline", watchPanel: "chart", mobileWatchPane: show,
-      pickMode: null, stockContextMenu: null,
+      leftTab: "mainline",
+      watchPanel: "chart",
+      mobileWatchPane: show,
+      pickMode: null,
+      stockContextMenu: null,
       ...(show === "assistant" ? { rightTab: "copilot" as const, rightPaneCollapsed: false } : {}),
       ...focusChart(st, focus.symbol),
     }));
@@ -229,34 +248,49 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   toggleMA: () => set((st) => ({ showMA: !st.showMA })),
   toggleChip: () => set((st) => ({ showChip: !st.showChip })),
   toggleBoll: () => set((st) => ({ showBoll: !st.showBoll })),
-  chartPlan: null, chartAlertVersion: null,
-  setChartPlan: (chartPlan) => set({chartPlan, chartAlertVersion:null}),
+  chartPlan: null,
+  chartAlertVersion: null,
+  setChartPlan: (chartPlan) => set({ chartPlan, chartAlertVersion: null }),
   setPickMode: (m) => set({ pickMode: m }),
   setCustomPrices: ({ trig, stop, target, symbol, pinned, poolId }) =>
-    set(st => {
+    set((st) => {
       const key = symbol?.trim().toUpperCase() ?? st.customPricesSymbol;
-      const same = st.customPricesSymbol===key;
-      const level=(next:number|undefined,before:number)=>next===undefined ? (same?before:0) :
-        Number.isFinite(next)&&next>0 ? Number(next.toFixed(2)) : 0;
+      const same = st.customPricesSymbol === key;
+      const level = (next: number | undefined, before: number) =>
+        next === undefined
+          ? same
+            ? before
+            : 0
+          : Number.isFinite(next) && next > 0
+            ? Number(next.toFixed(2))
+            : 0;
       return {
-        customTrigPrice:level(trig,st.customTrigPrice), customStopPrice:level(stop,st.customStopPrice),
-        customTargetPrice:level(target,st.customTargetPrice), customPricesSymbol:key,
-        customPricesPinned:pinned??true, customPoolId:poolId??null,
+        customTrigPrice: level(trig, st.customTrigPrice),
+        customStopPrice: level(stop, st.customStopPrice),
+        customTargetPrice: level(target, st.customTargetPrice),
+        customPricesSymbol: key,
+        customPricesPinned: pinned ?? true,
+        customPoolId: poolId ?? null,
       };
     }),
 
   setWatchlist: (groups, items) => set({ watchlistGroups: groups, watchlistItems: items }),
   setResearchPool: (pool) => set({ researchPool: pool }),
-  setMonitorRules: (rules) => set(st => {
-    const symbols = new Set(rules.filter(r => r.enabled && !r.over_limit_paused && !r.plan_stale).map(r => r.symbol));
-    const changed = st.researchPool.some(row => !!row.alerts_mounted !== symbols.has(row.symbol));
-    return {monitorRules: rules, researchPool: changed
-      ? st.researchPool.map(row => ({...row,alerts_mounted:symbols.has(row.symbol)}))
-      : st.researchPool};
-  }),
+  setMonitorRules: (rules) =>
+    set((st) => {
+      const symbols = new Set(
+        rules.filter((r) => r.enabled && !r.over_limit_paused && !r.plan_stale).map((r) => r.symbol)
+      );
+      const changed = st.researchPool.some((row) => !!row.alerts_mounted !== symbols.has(row.symbol));
+      return {
+        monitorRules: rules,
+        researchPool: changed
+          ? st.researchPool.map((row) => ({ ...row, alerts_mounted: symbols.has(row.symbol) }))
+          : st.researchPool,
+      };
+    }),
 
-  appendAgentMessage: (msg) =>
-    set((st) => ({ agentMessages: [...st.agentMessages.slice(-24), msg] })),
+  appendAgentMessage: (msg) => set((st) => ({ agentMessages: [...st.agentMessages.slice(-24), msg] })),
   updateAgentMessage: (id, content, engineMode) =>
     set((st) => ({
       agentMessages: st.agentMessages.map((m) =>
@@ -281,15 +315,29 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
     if (!clean) return;
     const st = get();
     const base = atWatch(st);
-    if (!(trig && stop && target && [trig,stop,target].every(Number.isFinite) && target>trig && trig>stop && stop>0)) {
-      st.pushToast({title:"价格不完整，请核对观察价、防守和目标",tone:"warn"});
+    if (
+      !(
+        trig &&
+        stop &&
+        target &&
+        [trig, stop, target].every(Number.isFinite) &&
+        target > trig &&
+        trig > stop &&
+        stop > 0
+      )
+    ) {
+      st.pushToast({ title: "价格不完整，请核对观察价、防守和目标", tone: "warn" });
       return;
     }
     set({
       ...(st.parkedWatch ?? {}),
       ...chartForStock(base, clean, "single"),
-      parkedWatch: null, chartPlan: null, chartAlertVersion: null,
-      klinePeriod:"day", klineAdjustMode:"none", customPoolId:poolId??null,
+      parkedWatch: null,
+      chartPlan: null,
+      chartAlertVersion: null,
+      klinePeriod: "day",
+      klineAdjustMode: "none",
+      customPoolId: poolId ?? null,
       activeView: "watch",
       previousView: st.activeView !== "watch" ? st.activeView : st.previousView,
       ...closedPreview,
@@ -304,7 +352,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
       customPricesPinned: true,
     });
     get().pushToast({
-      title: (name || clean)+" · 已带入盈亏沙盘，尚未保存",
+      title: (name || clean) + " · 已带入盈亏沙盘，尚未保存",
       tone: "success",
     });
   },
@@ -312,8 +360,7 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
   setFlashFilter: (f) => set({ flashFilter: f }),
   setActiveThemeId: (id) => set({ activeThemeId: id }),
   setEchelonMode: (m) => set({ echelonMode: m }),
-  setSafetySpaceFocusSymbol: (sym) =>
-    set({ safetySpaceFocusSymbol: sym ? sym.trim().toUpperCase() : null }),
+  setSafetySpaceFocusSymbol: (sym) => set({ safetySpaceFocusSymbol: sym ? sym.trim().toUpperCase() : null }),
   setSopFields: (patch) =>
     set((st) => ({
       sopRegime: patch.sopRegime ?? st.sopRegime,
@@ -321,17 +368,22 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
       sopPicks: patch.sopPicks ?? st.sopPicks,
     })),
   setActiveScenario: (s) => set({ activeScenario: s }),
-  applyRiskBook: (rb) => set(st => mergeBook(st, rb)),
+  applyRiskBook: (rb) => set((st) => mergeBook(st, rb)),
   setTradeLogsLocal: (logs) => set({ tradeLogs: logs }),
   resetUserPortfolio: () =>
     set({
-      sheetId: 0, places: new ReadingPosition(), listControls: initialList, overviewDay: null, parkedWatch: null, watchScenes: {},
+      sheetId: 0,
+      places: new ReadingPosition(),
+      listControls: initialList,
+      overviewDay: null,
+      parkedWatch: null,
+      watchScenes: {},
       showRiskSandbox: false,
       mainline: null,
       mainlineLevel: "CONCEPT",
       lockedCopilotSymbol: null,
       pendingAgentQuestion: null,
-      questionSymbol:null,
+      questionSymbol: null,
       watchlistGroups: ["全部"],
       watchlistItems: [],
       bookBase: null,
@@ -348,7 +400,8 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
       customTrigPrice: 0,
       customStopPrice: 0,
       customTargetPrice: 0,
-      chartPlan: null, chartAlertVersion: null,
+      chartPlan: null,
+      chartAlertVersion: null,
       pickMode: null,
       agentMessages: [
         {

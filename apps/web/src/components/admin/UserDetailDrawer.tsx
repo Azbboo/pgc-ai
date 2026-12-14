@@ -14,10 +14,7 @@ import {
   USER_STATUS_LABELS,
 } from "@/components/admin/adminHelpers";
 import type { AdminUserDetailTyped } from "@/components/admin/adminTypes";
-import {
-  UserDetailActionModals,
-  type UserActionModalMode,
-} from "@/components/admin/UserDetailActionModals";
+import { UserDetailActionModals, type UserActionModalMode } from "@/components/admin/UserDetailActionModals";
 import { adminApi } from "@/lib/adminApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
@@ -41,7 +38,7 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
   const [editEmail, setEditEmail] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editRole, setEditRole] = useState<"trader" | "admin">("trader");
-  const [isTest, setTest] = useState(false);
+  const [isTest, setIsTest] = useState(false);
   const [editNote, setEditNote] = useState("");
 
   const loadDetail = useCallback(async () => {
@@ -54,7 +51,7 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
       setEditEmail(res.email || "");
       setEditPhone(res.phone || "");
       setEditRole(res.role === "admin" ? "admin" : "trader");
-      setTest(Boolean(res.is_test));
+      setIsTest(Boolean(res.is_test));
       setEditNote(res.admin_note || "");
     } catch (err) {
       pushToast({
@@ -147,9 +144,7 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
                     </span>
                   )}
                   {detail?.is_online && (
-                    <span className="rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic">
-                      在线
-                    </span>
+                    <span className="rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic">在线</span>
                   )}
                 </Dialog.Title>
                 <div className="font-mono-num mt-0.5 text-[11px] text-ink2">
@@ -167,7 +162,11 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
                   <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
                 </button>
                 <Dialog.Close asChild>
-                  <button type="button" aria-label="关闭" className="rounded p-1.5 text-ink2 hover:bg-subtle hover:text-ink1">
+                  <button
+                    type="button"
+                    aria-label="关闭"
+                    className="rounded p-1.5 text-ink2 hover:bg-subtle hover:text-ink1"
+                  >
                     <X className="h-4 w-4" />
                   </button>
                 </Dialog.Close>
@@ -251,7 +250,9 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[11px] text-ink2">系统角色 {isSelf ? "（当前登录本人不可降级）" : ""}</span>
+                        <span className="text-[11px] text-ink2">
+                          系统角色 {isSelf ? "（当前登录本人不可降级）" : ""}
+                        </span>
                         <select
                           disabled={isSelf}
                           value={editRole}
@@ -280,10 +281,18 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
                       </label>
                     </div>
                     <label className="flex items-start gap-2 rounded-xl bg-subtle px-3 py-2 text-[12px] text-ink1">
-                      <input type="checkbox" className="mt-0.5" checked={isTest} onChange={e=>setTest(e.target.checked)} />
-                      <span>测试账号<span className="mt-1 block text-[11px] text-ink2">
-                        从各周研究流程和留存统计中排除，仍记录实际用量。
-                      </span></span>
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={isTest}
+                        onChange={(e) => setIsTest(e.target.checked)}
+                      />
+                      <span>
+                        测试账号
+                        <span className="mt-1 block text-[11px] text-ink2">
+                          从各周研究流程和留存统计中排除，仍记录实际用量。
+                        </span>
+                      </span>
                     </label>
                     <label className="block space-y-1">
                       <span className="text-[11px] text-ink2">管理员备注</span>
@@ -334,7 +343,9 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
                         <tbody className="divide-y divide-hairline/60">
                           {detail.sessions.length === 0 ? (
                             <tr>
-                              <td colSpan={4} className="py-4 text-center text-ink2">暂无活跃设备会话</td>
+                              <td colSpan={4} className="py-4 text-center text-ink2">
+                                暂无活跃设备会话
+                              </td>
                             </tr>
                           ) : (
                             detail.sessions.map((s) => (
@@ -376,11 +387,17 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
                         </thead>
                         <tbody className="divide-y divide-hairline/60">
                           {detail.login_events.length === 0 ? (
-                            <tr><td colSpan={5} className="py-4 text-center text-ink2">暂无登录流水</td></tr>
+                            <tr>
+                              <td colSpan={5} className="py-4 text-center text-ink2">
+                                暂无登录流水
+                              </td>
+                            </tr>
                           ) : (
                             detail.login_events.map((ev) => (
                               <tr key={ev.event_id}>
-                                <td className={`px-2.5 py-1.5 font-semibold ${ev.outcome === "SUCCESS" ? "text-down" : "text-up"}`}>
+                                <td
+                                  className={`px-2.5 py-1.5 font-semibold ${ev.outcome === "SUCCESS" ? "text-down" : "text-up"}`}
+                                >
                                   {labelOf(OUTCOME_LABELS, ev.outcome)}
                                 </td>
                                 <td className="px-2.5 py-1.5 text-ink2">{ev.failure_reason || "--"}</td>
@@ -410,7 +427,11 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
                         </thead>
                         <tbody className="divide-y divide-hairline/60">
                           {detail.recent_audit_logs.length === 0 ? (
-                            <tr><td colSpan={4} className="py-4 text-center text-ink2">暂无近期记录</td></tr>
+                            <tr>
+                              <td colSpan={4} className="py-4 text-center text-ink2">
+                                暂无近期记录
+                              </td>
+                            </tr>
                           ) : (
                             detail.recent_audit_logs.map((log) => (
                               <tr key={log.log_id}>

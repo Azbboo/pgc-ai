@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const dest = process.argv[2];
-if (!dest) throw new Error("请指定输出位置，例如 node docs/product/prototype/export.mjs /tmp/PGC-AI.html");
+if (!dest) throw new Error("请指定输出位置，例如 node docs/archive/prototype/export.mjs /tmp/PGC-AI.html");
 const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
 const library = "../../../apps/web/node_modules/lightweight-charts/";
 const scriptText = code => code.replaceAll("</script>", "<\\/script>");

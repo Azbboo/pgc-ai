@@ -7,18 +7,8 @@ import { Activity, ArrowRight, Moon, ShieldCheck, Sun } from "lucide-react";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { TerminalPreviewSlices } from "@/components/showcase/TerminalPreviewSlices";
 import { api } from "@/lib/api";
-import {
-  hasSessionHint,
-  setSessionHint,
-  useAuthStore,
-  useTerminalStore,
-} from "@/stores/useTerminalStore";
-import {
-  AnimatedMetricValue,
-  RevealBlock,
-  ScrollProgressBeam,
-  SpotlightCard,
-} from "./AboutMotionPrimitives";
+import { hasSessionHint, setSessionHint, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { AnimatedMetricValue, RevealBlock, ScrollProgressBeam, SpotlightCard } from "./AboutMotionPrimitives";
 import { AboutSections } from "./AboutSections";
 import { EmotionMoodPlayground, type MoodStageKey } from "./EmotionMoodPlayground";
 
@@ -37,7 +27,7 @@ const MOOD_AURORA_STYLE: Record<MoodStageKey, { left: string; right: string }> =
 };
 
 export function AboutLandingPage() {
-  const hideIdentity=useTerminalStore(s=>s.hideIdentity);
+  const hideIdentity = useTerminalStore((s) => s.hideIdentity);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -83,7 +73,10 @@ export function AboutLandingPage() {
   }, [activeMood]);
 
   useEffect(() => {
-    if (!accessToken) { setHeartbeat(null); return; }
+    if (!accessToken) {
+      setHeartbeat(null);
+      return;
+    }
     let alive = true;
     api
       .health()
@@ -126,7 +119,10 @@ export function AboutLandingPage() {
               </span>
             </Link>
 
-            <nav className="hidden items-center gap-6 text-xs font-medium text-ink2 md:flex" aria-label="页面导航">
+            <nav
+              className="hidden items-center gap-6 text-xs font-medium text-ink2 md:flex"
+              aria-label="页面导航"
+            >
               <a href="#mood-sandbox" className="transition-colors hover:text-ink1">
                 情绪沙盘
               </a>
@@ -199,9 +195,7 @@ export function AboutLandingPage() {
                     }`}
                   />
                   <span
-                    className={`relative h-2 w-2 rounded-full ${
-                      heartbeat?.isLive ? "bg-down" : "bg-optic"
-                    }`}
+                    className={`relative h-2 w-2 rounded-full ${heartbeat?.isLive ? "bg-down" : "bg-optic"}`}
                   />
                 </span>
                 {heartbeat ? (
@@ -238,7 +232,13 @@ export function AboutLandingPage() {
                   className="inline-flex h-11 items-center gap-2 rounded-lg border border-line-strong bg-panel px-5 text-sm font-semibold text-ink1 transition-all hover:-translate-y-0.5 hover:border-optic/60 hover:text-optic"
                 >
                   <ShieldCheck className="h-4 w-4 text-gold" />
-                  <span>{authUser ? hideIdentity ? "个人中心" : `个人中心（${authUser.display_name}）` : "账号登录 / 受邀注册"}</span>
+                  <span>
+                    {authUser
+                      ? hideIdentity
+                        ? "个人中心"
+                        : `个人中心（${authUser.display_name}）`
+                      : "账号登录 / 受邀注册"}
+                  </span>
                 </Link>
               </div>
             </motion.div>
@@ -248,7 +248,11 @@ export function AboutLandingPage() {
               <RevealBlock delay={0.04}>
                 <SpotlightCard spotlightTone="optic" className="p-4 text-left">
                   <div className="font-mono-num text-xl font-extrabold text-ink1 sm:text-2xl">
-                    <AnimatedMetricValue target={5600} suffix="+" formatter={(n) => n.toLocaleString("en-US")} />
+                    <AnimatedMetricValue
+                      target={5600}
+                      suffix="+"
+                      formatter={(n) => n.toLocaleString("en-US")}
+                    />
                   </div>
                   <div className="mt-1 text-xs font-semibold text-ink1">A股搜索范围</div>
                   <div className="mt-0.5 text-[11px] text-ink2">日周月多周期 + 筹码峰</div>
@@ -274,9 +278,7 @@ export function AboutLandingPage() {
               </RevealBlock>
               <RevealBlock delay={0.16}>
                 <SpotlightCard spotlightTone="optic" className="p-4 text-left">
-                  <div className="font-mono-num text-xl font-extrabold text-ink1 sm:text-2xl">
-                    A股 + 美股
-                  </div>
+                  <div className="font-mono-num text-xl font-extrabold text-ink1 sm:text-2xl">A股 + 美股</div>
                   <div className="mt-1 text-xs font-semibold text-ink1">双市场独立隔离</div>
                   <div className="mt-0.5 text-[11px] text-ink2">A股主战场 · 期权高阶拓展</div>
                 </SpotlightCard>

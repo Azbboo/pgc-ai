@@ -38,8 +38,13 @@ import {
 } from "./journal";
 import css from "./TradeDesk.module.css";
 
-type DeskProps = {userId:string; token:string};
-function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {selectedBook:string; setBook:(id:string)=>void}) {
+type DeskProps = { userId: string; token: string };
+function JournalHome({
+  userId,
+  token,
+  selectedBook,
+  setBook,
+}: DeskProps & { selectedBook: string; setBook: (id: string) => void }) {
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const hidden = useTerminalStore((s) => s.privacyMode);
@@ -47,48 +52,82 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
   const params = useSearchParams();
   const requested = params.get("tab");
   const action = params.get("record");
-  const today=tradeTime().slice(0,10);
+  const today = tradeTime().slice(0, 10);
   const queryDay = params.get("day");
-  const diaryDay = requested==="review"&&isDiaryDay(queryDay,today)?queryDay:null;
-  const spot=params.get("focusStock")??params.get("historyStock");
-  const selectedFill=requested==="fills"&&/^[1-9]\d{0,12}$/.test(params.get("fill")??"") ? Number(params.get("fill")) : 0;
-  const scope = selectedFill ? "cn-fill/"+selectedFill : spot ? "cn-holding/"+spot : diaryDay ? "cn-review/"+diaryDay : action ? ["cn-record",action,params.get("plan"),params.get("pool_id"),params.get("slot"),params.get("version")].join("/") : params.has("focusPlan") ? "cn-plan/"+params.get("focusPlan")+"/"+params.get("past") : "cn-trade";
-  const [account, setAccount] = useSheetField<Account>(scope+"/account","actual");
-  const [side, setSide] = useSheetField<Direction>([scope,selectedBook,account,"side"].join("/"),"buy");
-  const [tab, setTab] = useSheetField<TradeTab>([scope,selectedBook,account,requested,"tab"].join("/"),
-    requested === "review" || requested === "mistakes" || requested === "plans" || requested === "fills" ||
-    requested === "success" || requested === "history" || requested === "risk" || requested === "reports"
+  const diaryDay = requested === "review" && isDiaryDay(queryDay, today) ? queryDay : null;
+  const spot = params.get("focusStock") ?? params.get("historyStock");
+  const selectedFill =
+    requested === "fills" && /^[1-9]\d{0,12}$/.test(params.get("fill") ?? "") ? Number(params.get("fill")) : 0;
+  const scope = selectedFill
+    ? "cn-fill/" + selectedFill
+    : spot
+      ? "cn-holding/" + spot
+      : diaryDay
+        ? "cn-review/" + diaryDay
+        : action
+          ? [
+              "cn-record",
+              action,
+              params.get("plan"),
+              params.get("pool_id"),
+              params.get("slot"),
+              params.get("version"),
+            ].join("/")
+          : params.has("focusPlan")
+            ? "cn-plan/" + params.get("focusPlan") + "/" + params.get("past")
+            : "cn-trade";
+  const [account, setAccount] = useSheetField<Account>(scope + "/account", "actual");
+  const [side, setSide] = useSheetField<Direction>([scope, selectedBook, account, "side"].join("/"), "buy");
+  const [tab, setTab] = useSheetField<TradeTab>(
+    [scope, selectedBook, account, requested, "tab"].join("/"),
+    requested === "review" ||
+      requested === "mistakes" ||
+      requested === "plans" ||
+      requested === "fills" ||
+      requested === "success" ||
+      requested === "history" ||
+      requested === "risk" ||
+      requested === "reports"
       ? requested
-      : "positions",
+      : "positions"
   );
-  const [chosen, setSeed] = useSheetField<Stock | undefined>([scope,selectedBook,account,"chosen"].join("/"),undefined);
-  const [editing, setEditing] = useSheetField([scope,selectedBook,account,"editor"].join("/"),!!action);
-  const [focus, setFocus] = useState(account==="actual"?selectedFill:0);
+  const [chosen, setSeed] = useSheetField<Stock | undefined>(
+    [scope, selectedBook, account, "chosen"].join("/"),
+    undefined
+  );
+  const [editing, setEditing] = useSheetField([scope, selectedBook, account, "editor"].join("/"), !!action);
+  const [focus, setFocus] = useState(account === "actual" ? selectedFill : 0);
   useEffect(() => {
     const key = window.location.hash.match(/^#fill-([1-9]\d{0,12})$/);
     if (requested === "fills" && !selectedFill && key) setFocus(Number(key[1]));
-  },[requested,selectedFill]);
+  }, [requested, selectedFill]);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
-  const book=account==="actual"?selectedBook:"main";
+  const book = account === "actual" ? selectedBook : "main";
   // 日期默认跟随当天。打开复盘后锁定这一天，避免跨午夜把正在编辑的内容切到次日。
-  const [pinnedDay,setDiaryDay]=useSheetField([userId,scope,book,account,"review-day"].join("/"),diaryDay??"");
-  useEffect(()=>{
-    if(tab==="review"&&!focus&&!pinnedDay) setDiaryDay(today);
-  },[tab,focus,pinnedDay,setDiaryDay,today]);
-  const day=isDiaryDay(pinnedDay,today)?pinnedDay:today;
-  const reviewDay=tab==="review"&&!focus?day:undefined;
+  const [pinnedDay, setDiaryDay] = useSheetField(
+    [userId, scope, book, account, "review-day"].join("/"),
+    diaryDay ?? ""
+  );
+  useEffect(() => {
+    if (tab === "review" && !focus && !pinnedDay) setDiaryDay(today);
+  }, [tab, focus, pinnedDay, setDiaryDay, today]);
+  const day = isDiaryDay(pinnedDay, today) ? pinnedDay : today;
+  const reviewDay = tab === "review" && !focus ? day : undefined;
   const queryKey = ["trade-journal", userId, account, book];
   const { data, isError, isFetching, refetch } = useQuery({
     enabled: !hidden,
     queryKey,
-    queryFn: ({ signal }) => request<Journal>("/user/trades?account=" + account + "&book_id=" + book, { token, signal }),
+    queryFn: ({ signal }) =>
+      request<Journal>("/user/trades?account=" + account + "&book_id=" + book, { token, signal }),
     staleTime: 15_000,
     gcTime: 0,
     retry: false,
   });
-  const {element:panel}=useScrollPlace<HTMLElement>(!hidden&&data?["trade",account,book,tab,focus].join("/"):"");
+  const { element: panel } = useScrollPlace<HTMLElement>(
+    !hidden && data ? ["trade", account, book, tab, focus].join("/") : ""
+  );
   const save = async (event: Change) => {
     if (!data || pending || isError) return false;
     setPending(true);
@@ -97,10 +136,10 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
       const updated = await request<Journal>("/user/trades", {
         token,
         method: "POST",
-        body: JSON.stringify({ account, book_id:book, revision: data.revision, event }),
+        body: JSON.stringify({ account, book_id: book, revision: data.revision, event }),
       });
       if (useAuthStore.getState().authUser?.user_id !== userId) return false;
-      if (!await acceptJournal(cache,userId,updated)) return false;
+      if (!(await acceptJournal(cache, userId, updated))) return false;
       pushToast({
         title:
           event.kind === "review" || event.kind === "daily"
@@ -115,19 +154,28 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        const next=(await refetch()).data;
-        if(event.kind==="daily"&&next?.daily[event.day]?.review_seq!==data.daily[event.day]?.review_seq)return false;
-        if(event.kind==="review"&&next?.fills.some(f=>f.seq===event.seq&&f.review_seq!==data.fills.find(old=>old.seq===event.seq)?.review_seq))return false;
-        setNotice(event.kind === "fill" && event.plan
-          ? "计划或账本已有更新，请重新核对关联计划与成交资料。"
-          : "账本已有更新，请核对最新流水后再操作。");
+        const next = (await refetch()).data;
+        if (event.kind === "daily" && next?.daily[event.day]?.review_seq !== data.daily[event.day]?.review_seq)
+          return false;
+        if (
+          event.kind === "review" &&
+          next?.fills.some(
+            (f) => f.seq === event.seq && f.review_seq !== data.fills.find((old) => old.seq === event.seq)?.review_seq
+          )
+        )
+          return false;
+        setNotice(
+          event.kind === "fill" && event.plan
+            ? "计划或账本已有更新，请重新核对关联计划与成交资料。"
+            : "账本已有更新，请核对最新流水后再操作。"
+        );
       } else {
         setNotice(
           err instanceof ApiError && err.status === 400
             ? err.message
             : err instanceof ApiError && err.status === 422
               ? "请核对日期、证券代码及成交数字。"
-              : "未能确认保存结果，请刷新核对后重试。",
+              : "未能确认保存结果，请刷新核对后重试。"
         );
       }
       return false;
@@ -164,8 +212,8 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
       st.setChartPlan(null);
       return;
     }
-    const time = "at" in s && typeof s.at === "string" ? s.at.slice(0,10) : "";
-    openFullWatch(s.symbol, {layoutMode:"single"});
+    const time = "at" in s && typeof s.at === "string" ? s.at.slice(0, 10) : "";
+    openFullWatch(s.symbol, { layoutMode: "single" });
     if (time) st.setKlineRange("all");
     st.setKlinePeriod("day");
     st.setKlineAdjustMode("none");
@@ -175,18 +223,17 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
   const fills = data?.fills ?? [];
   const plans = collectPlans(data?.plans ?? [], fills);
   const seed = chosen ?? requestedPlan(plans, params);
-  const openReview = (seq: number) => open("review",seq);
-  const successes = fills.filter(f => f.success);
+  const openReview = (seq: number) => open("review", seq);
+  const successes = fills.filter((f) => f.success);
   const mistakes = fills.filter((f) => f.mistake);
   const available = Object.fromEntries(positions.map((p) => [p.symbol, p.quantity]));
   const planSeed = seed && "id" in seed && typeof seed.id === "string" ? seed.id : "";
-  const open = (target: TradeTab, seq=0) => {
+  const open = (target: TradeTab, seq = 0) => {
     setFocus(seq);
     setNotice("");
     setTab(target);
   };
-  const empty =
-    tab === "positions" ? !positions.length : tab === "fills" && !fills.length;
+  const empty = tab === "positions" ? !positions.length : tab === "fills" && !fills.length;
   return (
     <div className={css.desk} data-book={account}>
       <header className={css.bar}>
@@ -204,44 +251,58 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
             </button>
           ))}
         </div>
-        {account==="actual"&&!hidden&&<BookControl owner={userId} token={token} market="CN_A" value={book} onChange={setBook} disabled={pending}/>}
-        {account==="paper" && <span role="status" className={css.practice}>
-          <FlaskConical size={14}/>仅用于研究推演
-        </span>}
+        {account === "actual" && !hidden && (
+          <BookControl owner={userId} token={token} market="CN_A" value={book} onChange={setBook} disabled={pending} />
+        )}
+        {account === "paper" && (
+          <span role="status" className={css.practice}>
+            <FlaskConical size={14} />
+            仅用于研究推演
+          </span>
+        )}
         <span className={css.currency}>A股 · 人民币</span>
         <div className={css.tools}>
-        {data && !hidden && <TradeImport key={account+book} journal={data} disabled={pending || isError || isFetching}/>}
-        <button
-          type="button"
-          className={"desk-button "+css.privacy}
-          title={hidden ? "显示交易信息" : "隐藏交易信息"}
-          aria-pressed={hidden}
-          onClick={togglePrivacy}
-        >
-          {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
-        </button>
-        <button
-          type="button"
-          className="desk-button"
-          title="刷新账本"
-          onClick={() => void refetch()}
-          disabled={isFetching || pending || hidden}
-        >
-          <RefreshCw size={14} className={isFetching ? "animate-spin" : ""} />
-        </button>
-        <button
-          type="button"
-          className={css.secondary + " " + css.mobile}
-          onClick={() => setEditing(!editing)}
-          disabled={hidden || !data}
-        >
-          {editing ? <ArrowLeft size={14} /> : <Plus size={14} />}
-          {editing ? "返回" : "记一笔"}
-        </button>
+          {data && !hidden && (
+            <TradeImport key={account + book} journal={data} disabled={pending || isError || isFetching} />
+          )}
+          <button
+            type="button"
+            className={"desk-button " + css.privacy}
+            title={hidden ? "显示交易信息" : "隐藏交易信息"}
+            aria-pressed={hidden}
+            onClick={togglePrivacy}
+          >
+            {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+          <button
+            type="button"
+            className="desk-button"
+            title="刷新账本"
+            onClick={() => void refetch()}
+            disabled={isFetching || pending || hidden}
+          >
+            <RefreshCw size={14} className={isFetching ? "animate-spin" : ""} />
+          </button>
+          <button
+            type="button"
+            className={css.secondary + " " + css.mobile}
+            onClick={() => setEditing(!editing)}
+            disabled={hidden || !data}
+          >
+            {editing ? <ArrowLeft size={14} /> : <Plus size={14} />}
+            {editing ? "返回" : "记一笔"}
+          </button>
         </div>
       </header>
       {data && !hidden && params.has("record") && !seed && (
-        <p role="status" className="bg-gold/10 px-4 py-2 text-gold">{params.has("version") ? "计划版本已变动，请从计划列表重新核对。" : "未找到唯一匹配的计划，请从计划列表重新选择。"} <button className="text-optic" onClick={()=>open("plans")}>查看计划</button></p>
+        <p role="status" className="bg-gold/10 px-4 py-2 text-gold">
+          {params.has("version")
+            ? "计划版本已变动，请从计划列表重新核对。"
+            : "未找到唯一匹配的计划，请从计划列表重新选择。"}{" "}
+          <button className="text-optic" onClick={() => open("plans")}>
+            查看计划
+          </button>
+        </p>
       )}
       {notice && (
         <p role="alert" className="bg-gold/10 px-4 py-2 text-gold">
@@ -268,9 +329,9 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
         <div className="m-auto text-ink2">{isError ? "请检查登录状态或稍后重试" : "正在读取个人账本…"}</div>
       ) : (
         <div className={css.body} data-editing={editing}>
-          <JournalRail data={data} plans={plans} active={planSeed} pick={pick} open={open}/>
+          <JournalRail data={data} plans={plans} active={planSeed} pick={pick} open={open} />
           <section ref={panel} className={css.contents}>
-            {tab!=="review"&&tab!=="reports"&&<JournalTotals data={data}/>}
+            {tab !== "review" && tab !== "reports" && <JournalTotals data={data} />}
             <UnderlineTabs<TradeTab>
               items={[
                 { key: "positions", label: "持仓", badge: positions.length },
@@ -287,10 +348,19 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
               onChange={open}
               ariaLabel="我的交易"
             />
-            {["positions","history"].includes(tab) &&
-              <Reconcile key={account+book} journal={data} disabled={pending||isError||isFetching}/>}
+            {["positions", "history"].includes(tab) && (
+              <Reconcile key={account + book} journal={data} disabled={pending || isError || isFetching} />
+            )}
             {tab === "review" && !focus && (
-              <DailyReview key={account+book} journal={data} save={save} pending={pending || isError} record={()=>record()} day={day} select={setDiaryDay} />
+              <DailyReview
+                key={account + book}
+                journal={data}
+                save={save}
+                pending={pending || isError}
+                record={() => record()}
+                day={day}
+                select={setDiaryDay}
+              />
             )}
             {tab === "review" && !!focus && (
               <button className="m-3 text-optic" onClick={() => setFocus(0)}>
@@ -311,16 +381,19 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
                 </p>
               </div>
             )}
-            {tab==="fills"&&focus>0&&!fills.some(f=>f.seq===focus)&&
-              <p role="status" className="px-4 py-2 text-gold">这笔成交已撤销或不在当前组合。</p>}
+            {tab === "fills" && focus > 0 && !fills.some((f) => f.seq === focus) && (
+              <p role="status" className="px-4 py-2 text-gold">
+                这笔成交已撤销或不在当前组合。
+              </p>
+            )}
             {empty ? (
-              <EmptyJournal data={data} tab={tab} record={() => record()} history={() => open("history")}/>
+              <EmptyJournal data={data} tab={tab} record={() => record()} history={() => open("history")} />
             ) : tab === "risk" ? (
-              <RiskPanel journal={data} watch={watch} review={openReview}/>
+              <RiskPanel journal={data} watch={watch} review={openReview} />
             ) : tab === "reports" ? (
-              <TradeReport key={account} journal={data} review={openReview}/>
+              <TradeReport key={account} journal={data} review={openReview} />
             ) : tab === "history" ? (
-              <HistoryPanel journal={data} watch={watch} review={openReview}/>
+              <HistoryPanel journal={data} watch={watch} review={openReview} />
             ) : tab === "positions" ? (
               <PositionsPanel key={account} journal={data} selected={seed?.symbol} pick={record} watch={watch} />
             ) : tab === "plans" ? (
@@ -329,7 +402,13 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
               <FillsPanel
                 key={account + book + tab + focus}
                 records={data.fills}
-                journal={tab === "mistakes" ? { ...data, fills: mistakes } : tab === "success" ? { ...data, fills: successes } : data}
+                journal={
+                  tab === "mistakes"
+                    ? { ...data, fills: mistakes }
+                    : tab === "success"
+                      ? { ...data, fills: successes }
+                      : data
+                }
                 focus={focus}
                 pick={record}
                 watch={watch}
@@ -341,7 +420,7 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
           </section>
           <aside id="trade-composer">
             <TradeComposer
-              key={[account,book,seed?.symbol,planSeed,side,reviewDay].join(".")}
+              key={[account, book, seed?.symbol, planSeed, side, reviewDay].join(".")}
               reviewDay={reviewDay}
               account={account}
               book={book}
@@ -353,7 +432,10 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
               initialPlan={planSeed}
               pending={pending || isError}
               save={save}
-              pick={row=>{focusTime.current=true;pick(row);}}
+              pick={(row) => {
+                focusTime.current = true;
+                pick(row);
+              }}
               hidden={hidden}
               onDone={() => {
                 panel.current?.scrollTo({ top: 0 });
@@ -368,10 +450,13 @@ function JournalHome({ userId, token, selectedBook, setBook }: DeskProps & {sele
   );
 }
 
-function JournalScope(props:DeskProps) {
-  const params=useSearchParams();
-  const [selectedBook,setBook]=useSheetField("cn-book/"+(params.has("book")?params.toString():""),initialBook(params.get("book")));
-  return <JournalHome key={selectedBook} {...props} selectedBook={selectedBook} setBook={setBook}/>;
+function JournalScope(props: DeskProps) {
+  const params = useSearchParams();
+  const [selectedBook, setBook] = useSheetField(
+    "cn-book/" + (params.has("book") ? params.toString() : ""),
+    initialBook(params.get("book"))
+  );
+  return <JournalHome key={selectedBook} {...props} selectedBook={selectedBook} setBook={setBook} />;
 }
 
 export function TradeWorkspace() {

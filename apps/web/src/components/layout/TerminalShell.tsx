@@ -7,7 +7,7 @@ import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
 import { MiniTickerDock } from "@/components/layout/MiniTickerDock";
 import { MobileBottomNav, PrimaryNavRail } from "@/components/layout/PrimaryNavRail";
 import { ToastViewport } from "@/components/layout/ToastViewport";
-import {SelectionBubble} from "@/components/research/SelectionBubble";
+import { SelectionBubble } from "@/components/research/SelectionBubble";
 import { useMemberChanges } from "@/hooks/useMemberChanges";
 import { useWindowGroup } from "@/hooks/useWindowGroup";
 import { privacyCover, PrivacyCover } from "./PrivacyControls";
@@ -31,8 +31,12 @@ import {
   useTerminalStore,
 } from "@/stores/useTerminalStore";
 
-const QuickPlan=dynamic(()=>import("@/components/trade/QuickPlan").then(m=>m.QuickPlan),{ssr:false});
-const UsStockPreview = dynamic(() => import("@/components/us/UsStockPreview").then(m => m.UsStockPreview),{ssr:false});
+const QuickPlan = dynamic(() => import("@/components/trade/QuickPlan").then((m) => m.QuickPlan), {
+  ssr: false,
+});
+const UsStockPreview = dynamic(() => import("@/components/us/UsStockPreview").then((m) => m.UsStockPreview), {
+  ssr: false,
+});
 const StockQuickViewModal = dynamic(
   () => import("@/components/modals/StockQuickViewModal").then((m) => m.StockQuickViewModal),
   { ssr: false }
@@ -62,10 +66,7 @@ const GuestLoginGateModal = dynamic(
   { ssr: false }
 );
 const UnifiedNotificationDrawer = dynamic(
-  () =>
-    import("@/components/layout/UnifiedNotificationDrawer").then(
-      (m) => m.UnifiedNotificationDrawer
-    ),
+  () => import("@/components/layout/UnifiedNotificationDrawer").then((m) => m.UnifiedNotificationDrawer),
   { ssr: false }
 );
 const StockContextMenu = dynamic(
@@ -74,13 +75,13 @@ const StockContextMenu = dynamic(
 );
 
 export function TerminalShell({ children }: { children: React.ReactNode }) {
-  const {pathname,search,routeView,effectiveMarketMode,sheetId,ready} = useWorkspaceRoute();
-  const date = useMarketDate(routeView,search);
+  const { pathname, search, routeView, effectiveMarketMode, sheetId, ready } = useWorkspaceRoute();
+  const date = useMarketDate(routeView, search);
   const domestic = effectiveMarketMode === "CN_A";
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const density = useTerminalStore((s) => s.density);
-  const followSystem = useTerminalStore(s => s.followSystem);
+  const followSystem = useTerminalStore((s) => s.followSystem);
   const fontLevel = useTerminalStore((s) => s.fontLevel);
   const privacyMode = useTerminalStore((s) => s.privacyMode);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
@@ -92,7 +93,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const setMonitorRules = useTerminalStore((s) => s.setMonitorRules);
 
-  const planDraft=useTerminalStore(s=>s.planDraft);
+  const planDraft = useTerminalStore((s) => s.planDraft);
   const quickViewSymbol = useTerminalStore((s) => s.quickViewSymbol);
   const seatDossierTrader = useTerminalStore((s) => s.seatDossierTrader);
   const drillModalOpen = useTerminalStore((s) => s.drillModalOpen);
@@ -106,13 +107,13 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const setAuth = useAuthStore((s) => s.setAuth);
 
-  const [dockHost,setDockHost]=useState<HTMLDivElement|null>(null);
+  const [dockHost, setDockHost] = useState<HTMLDivElement | null>(null);
   const [tabToolsHost, setTabToolsHost] = useState<HTMLDivElement | null>(null);
   const [refreshAttempted, setRefreshAttempted] = useState(false);
 
-  const hideSymbols=useTerminalStore(s=>s.hideSymbols);
-  const hideResearch=useTerminalStore(s=>s.hideResearch);
-  const covered=privacyCover(routeView,hideSymbols,hideResearch);
+  const hideSymbols = useTerminalStore((s) => s.hideSymbols);
+  const hideResearch = useTerminalStore((s) => s.hideResearch);
+  const covered = privacyCover(routeView, hideSymbols, hideResearch);
   const replay = routeView === "replay";
   const historical = replay || Boolean(date.day);
   const canSubscribe = !hideSymbols && Boolean(accessToken || refreshAttempted);
@@ -127,7 +128,8 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!followSystem) return;
     const pref = window.matchMedia("(prefers-color-scheme: dark)");
-    const applyTheme = () => useTerminalStore.setState({ opticTheme: pref.matches ? "midnight" : "daylight" });
+    const applyTheme = () =>
+      useTerminalStore.setState({ opticTheme: pref.matches ? "midnight" : "daylight" });
     applyTheme();
     pref.addEventListener("change", applyTheme);
     return () => pref.removeEventListener("change", applyTheme);
@@ -151,9 +153,11 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (domestic && rollingQuery.data && rollingQuery.data.length > 0) {
       const current = useTerminalStore.getState();
-      const pinnedDate = current.dayIdx < current.rollingDays.length - 1
-        ? current.rollingDays[current.dayIdx]?.iso : undefined;
-      const position = pinnedDate ? rollingQuery.data.findIndex(day => day.iso === pinnedDate) : -1;
+      const pinnedDate =
+        current.dayIdx < current.rollingDays.length - 1
+          ? current.rollingDays[current.dayIdx]?.iso
+          : undefined;
+      const position = pinnedDate ? rollingQuery.data.findIndex((day) => day.iso === pinnedDate) : -1;
       setRollingDays(rollingQuery.data);
       setDayIdx(position < 0 ? rollingQuery.data.length - 1 : position);
     }
@@ -190,7 +194,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   }, [accessToken, refreshAttempted, setAuth, setResearchPool]);
 
   // TanStack Query: authenticated user portfolio, watchlist, rules & research pool
-  const bundleQuery = useUserSessionBundleQuery(accessToken,domestic);
+  const bundleQuery = useUserSessionBundleQuery(accessToken, domestic);
   useEffect(() => {
     if (!accessToken) {
       setResearchPool([]);
@@ -207,7 +211,8 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
       setResearchPool(pool);
     }
   }, [
-    accessToken,domestic,
+    accessToken,
+    domestic,
     bundleQuery.data,
     setAuth,
     applyRiskBook,
@@ -222,7 +227,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
     if (err instanceof ApiError && err.status === 401) {
       performLocalLogout();
     }
-  }, [accessToken, bundleQuery.isError, bundleQuery.error,domestic]);
+  }, [accessToken, bundleQuery.isError, bundleQuery.error, domestic]);
 
   const bundleTransientError =
     Boolean(domestic && accessToken && bundleQuery.isError) &&
@@ -231,18 +236,25 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const isWatch = pathname === "/";
   const locked = isWatch || replay || routeView === "trade";
   const bootError =
-    !replay && effectiveMarketMode === "CN_A" && rollingQuery.isError
-      ? "大盘行情暂时无法更新"
-      : null;
+    !replay && effectiveMarketMode === "CN_A" && rollingQuery.isError ? "大盘行情暂时无法更新" : null;
 
   return (
-    <div className={`pgc-terminal flex flex-col text-ink1 ${locked ? "h-dvh overflow-hidden" : "min-h-dvh lg:h-dvh lg:overflow-hidden"}`}>
-      {!replay && (ready ? <TopWorkstationBar date={date}/> : <div className="h-11 shrink-0 bg-rail"/>)}
+    <div
+      className={`pgc-terminal flex flex-col text-ink1 ${locked ? "h-dvh overflow-hidden" : "min-h-dvh lg:h-dvh lg:overflow-hidden"}`}
+    >
+      {!replay && (ready ? <TopWorkstationBar date={date} /> : <div className="h-11 shrink-0 bg-rail" />)}
 
       {bootError && (
-        <div role="status" className="shrink-0 border-b border-gold/20 bg-gold/5 px-3 py-1.5 text-center text-xs text-gold">
+        <div
+          role="status"
+          className="shrink-0 border-b border-gold/20 bg-gold/5 px-3 py-1.5 text-center text-xs text-gold"
+        >
           {bootError}
-          <button className="ml-3 underline underline-offset-2" disabled={rollingQuery.isFetching} onClick={() => void rollingQuery.refetch()}>
+          <button
+            className="ml-3 underline underline-offset-2"
+            disabled={rollingQuery.isFetching}
+            onClick={() => void rollingQuery.refetch()}
+          >
             {rollingQuery.isFetching ? "连接中…" : "重新连接"}
           </button>
         </div>
@@ -261,27 +273,47 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <div className={`flex min-h-0 flex-1 flex-col md:flex-row lg:overflow-hidden ${locked ? "overflow-hidden" : ""}`}>
+      <div
+        className={`flex min-h-0 flex-1 flex-col md:flex-row lg:overflow-hidden ${locked ? "overflow-hidden" : ""}`}
+      >
         {!replay && <PrimaryNavRail tabToolsRef={setTabToolsHost} />}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <WorkspaceTabs toolsHost={tabToolsHost} />
-        <main
-          key={pathname + "." + sheetId}
-          aria-label={VIEW_LABELS[routeView]}
-          data-workspace={routeView}
-          className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
-        >
-          {!ready ? <div aria-busy="true" className="h-full bg-app"/> : covered ? <PrivacyCover field={covered}/> : children}
-        </main>
+          <main
+            key={pathname + "." + sheetId}
+            aria-label={VIEW_LABELS[routeView]}
+            data-workspace={routeView}
+            className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
+          >
+            {!ready ? (
+              <div aria-busy="true" className="h-full bg-app" />
+            ) : covered ? (
+              <PrivacyCover field={covered} />
+            ) : (
+              children
+            )}
+          </main>
         </div>
         {!replay && <MobileBottomNav />}
       </div>
 
-      {ready&&!hideSymbols&&!hideResearch&&!covered&&effectiveMarketMode==="CN_A"&&["watch","agent","research"].includes(routeView)&&<SelectionBubble key={pathname + "." + sheetId}/>}
-      {planDraft && <QuickPlan/>}
-      {ready && isWatch && <BetaOnboardingBanner dockRef={setDockHost} index={date.index}/>}
-      {ready && !hideSymbols && !hideResearch && !historical && effectiveMarketMode === "CN_A" && <MiniTickerDock host={dockHost}/>}
-      {!hideSymbols && !hideResearch && quickViewSymbol && (domestic ? <StockQuickViewModal /> : <UsStockPreview/>)}
+      {ready &&
+        !hideSymbols &&
+        !hideResearch &&
+        !covered &&
+        effectiveMarketMode === "CN_A" &&
+        ["watch", "agent", "research"].includes(routeView) && (
+          <SelectionBubble key={pathname + "." + sheetId} />
+        )}
+      {planDraft && <QuickPlan />}
+      {ready && isWatch && <BetaOnboardingBanner dockRef={setDockHost} index={date.index} />}
+      {ready && !hideSymbols && !hideResearch && !historical && effectiveMarketMode === "CN_A" && (
+        <MiniTickerDock host={dockHost} />
+      )}
+      {!hideSymbols &&
+        !hideResearch &&
+        quickViewSymbol &&
+        (domestic ? <StockQuickViewModal /> : <UsStockPreview />)}
       {!hideSymbols && !hideResearch && seatDossierTrader && <SeatDossierModal />}
       {!hideSymbols && !hideResearch && drillModalOpen && <KlineDrillModal />}
       {!hideSymbols && commandPaletteOpen && <CommandPaletteModal />}

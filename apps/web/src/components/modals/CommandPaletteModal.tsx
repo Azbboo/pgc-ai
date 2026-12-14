@@ -4,15 +4,7 @@ import { composing } from "@/lib/composition";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Dialog from "@/components/shared/ControlledDialog";
-import {
-  Clock,
-  Flame,
-  LayoutGrid,
-  Moon,
-  Search,
-  Star,
-  X,
-} from "lucide-react";
+import { Clock, Flame, LayoutGrid, Moon, Search, Star, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
@@ -34,7 +26,7 @@ export function CommandPaletteModal() {
   const marketMode = useTerminalStore((s) => s.marketMode);
   const open = useTerminalStore((s) => s.commandPaletteOpen);
   const setOpen = useTerminalStore((s) => s.setCommandPaletteOpen);
-  const research = useTerminalStore(s => s.activeView === "research");
+  const research = useTerminalStore((s) => s.activeView === "research");
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const loadIntoQuad = useTerminalStore((s) => s.loadIntoQuad);
@@ -66,7 +58,7 @@ export function CommandPaletteModal() {
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const isUs = marketMode === "US";
-  const {intent,keyword} = stockRequest(query);
+  const { intent, keyword } = stockRequest(query);
 
   const commands = useMemo(
     () =>
@@ -140,7 +132,8 @@ export function CommandPaletteModal() {
     let alive = true;
     setLoading(!cached);
     const timer = window.setTimeout(() => {
-      client.fetchQuery({ queryKey, queryFn: () => api.marketSearch(q, 10), staleTime: 60000, retry: false })
+      client
+        .fetchQuery({ queryKey, queryFn: () => api.marketSearch(q, 10), staleTime: 60000, retry: false })
         .then((res) => {
           if (alive) setHits(res);
         })
@@ -158,14 +151,11 @@ export function CommandPaletteModal() {
   }, [open, isUs, keyword, client]);
 
   const filteredCommands = useMemo(() => {
-    if(intent) return [];
+    if (intent) return [];
     const q = query.trim().toLowerCase();
     if (!q) return commands.slice(0, 8);
     return commands.filter(
-      (c) =>
-        c.title.toLowerCase().includes(q) ||
-        c.subtitle.toLowerCase().includes(q) ||
-        c.keywords.toLowerCase().includes(q)
+      (c) => c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q) || c.keywords.toLowerCase().includes(q)
     );
   }, [commands, query, intent]);
 
@@ -192,11 +182,11 @@ export function CommandPaletteModal() {
     results.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [activeIdx, flatRows]);
 
-  const row=flatRows[activeIdx];
-  const selectedCode=row?.kind==="stock"?row.hit.symbol:row?.kind==="recent"?row.symbol:null;
+  const row = flatRows[activeIdx];
+  const selectedCode = row?.kind === "stock" ? row.hit.symbol : row?.kind === "recent" ? row.symbol : null;
   const executeRow = (row: FlatRow | undefined) => {
     if (!row) return;
-    if(row.kind==="stock" && intent) return stockIntent(intent,row.hit.symbol);
+    if (row.kind === "stock" && intent) return stockIntent(intent, row.hit.symbol);
     setOpen(false);
     if (row.kind === "stock") selectStock(row.hit.symbol, !research);
     else if (row.kind === "recent") selectStock(row.symbol, !research);
@@ -212,10 +202,8 @@ export function CommandPaletteModal() {
     }
     const inWatch = watchlistItems.some((w) => w.symbol === sym);
     try {
-      const res = inWatch
-        ? await api.removeWatchlist(accessToken, sym)
-        : await api.addWatchlist(accessToken, sym, "主线核心");
-      if(useAuthStore.getState().accessToken!==accessToken)return;
+      const res = inWatch ? await api.removeWatchlist(accessToken, sym) : await api.addWatchlist(accessToken, sym, "主线核心");
+      if (useAuthStore.getState().accessToken !== accessToken) return;
       setWatchlist(res.groups, res.items);
       pushToast({ title: inWatch ? `已移出自选：${name}` : `已加入自选：${name}`, tone: "success" });
     } catch {
@@ -239,17 +227,15 @@ export function CommandPaletteModal() {
           aria-describedby={undefined}
           onKeyDown={(e) => {
             if (isUs || composing(e.nativeEvent) || e.target !== inputRef.current) return;
-            if(e.altKey && selectedCode && /^Digit[1-6]$/.test(e.code)) {
+            if (e.altKey && selectedCode && /^Digit[1-6]$/.test(e.code)) {
               e.preventDefault();
-              if(!loading) stockIntent(stockKeys[Number(e.code.slice(-1))-1],selectedCode);
+              if (!loading) stockIntent(stockKeys[Number(e.code.slice(-1)) - 1], selectedCode);
             } else if (e.key === "ArrowDown") {
               e.preventDefault();
               setActiveIdx((i) => (flatRows.length > 0 ? (i + 1) % flatRows.length : 0));
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
-              setActiveIdx((i) =>
-                flatRows.length > 0 ? (i - 1 + flatRows.length) % flatRows.length : 0
-              );
+              setActiveIdx((i) => (flatRows.length > 0 ? (i - 1 + flatRows.length) % flatRows.length : 0));
             } else if (e.key === "Enter") {
               e.preventDefault();
               if (!loading || !query.trim()) executeRow(flatRows[activeIdx]);
@@ -270,11 +256,7 @@ export function CommandPaletteModal() {
               ref={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={
-                isUs
-                  ? "美股代码、中文名称或功能"
-                  : "代码、简称、拼音或指令，如 研究 600519"
-              }
+              placeholder={isUs ? "美股代码、中文名称或功能" : "代码、简称、拼音或指令，如 研究 600519"}
               className="w-full bg-transparent text-sm text-ink1 outline-none placeholder:text-ink2/65"
             />
             {query && (
@@ -288,11 +270,14 @@ export function CommandPaletteModal() {
               </button>
             )}
             <Dialog.Close aria-label="关闭搜索" className="desk-button">
-              <span className="hidden sm:inline"><kbd className="pgc-kbd">Esc</kbd></span><X size={17} className="sm:hidden" />
+              <span className="hidden sm:inline">
+                <kbd className="pgc-kbd">Esc</kbd>
+              </span>
+              <X size={17} className="sm:hidden" />
             </Dialog.Close>
           </div>
 
-          {!isUs && selectedCode && !loading && <StockActionBar symbol={selectedCode} intent={intent}/>}
+          {!isUs && selectedCode && !loading && <StockActionBar symbol={selectedCode} intent={intent} />}
           {isUs ? (
             <CommandPaletteUsView
               open={open}
@@ -302,10 +287,14 @@ export function CommandPaletteModal() {
               onClose={() => setOpen(false)}
             />
           ) : (
-            <div ref={results} role="listbox" id="palette-results" aria-label="搜索结果" className="desk-scroll min-h-0 flex-1 overflow-y-auto p-2">
-              {loading && query.trim() && hits.length === 0 && (
-                <div className="py-6 text-center text-xs text-ink2">正在查找股票…</div>
-              )}
+            <div
+              ref={results}
+              role="listbox"
+              id="palette-results"
+              aria-label="搜索结果"
+              className="desk-scroll min-h-0 flex-1 overflow-y-auto p-2"
+            >
+              {loading && query.trim() && hits.length === 0 && <div className="py-6 text-center text-xs text-ink2">正在查找股票…</div>}
 
               {!loading && flatRows.length === 0 && (
                 <div className="py-8 text-center text-xs text-ink2">
@@ -320,7 +309,7 @@ export function CommandPaletteModal() {
                       <Flame className="h-3 w-3 text-up" />
                       股票
                     </span>
-                    <span>{intent?"回车 · "+stockIntents[intent]:"支持代码、拼音首字母"}</span>
+                    <span>{intent ? "回车 · " + stockIntents[intent] : "支持代码、拼音首字母"}</span>
                   </div>
                   <div className="space-y-0.5">
                     {hits.map((hit) => {
@@ -330,7 +319,9 @@ export function CommandPaletteModal() {
                       return (
                         <div
                           key={hit.symbol}
-                          role="option" id={`match-${rowIdx}`} aria-selected={selected}
+                          role="option"
+                          id={`match-${rowIdx}`}
+                          aria-selected={selected}
                           onMouseMove={() => setActiveIdx(rowIdx)}
                           onClick={() => executeRow(flatRows[rowIdx])}
                           className={`flex cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 text-[13px] transition-colors ${
@@ -349,9 +340,15 @@ export function CommandPaletteModal() {
                           <div className="flex shrink-0 items-center gap-2">
                             {hit.price !== null && (
                               <div className="font-mono-num flex flex-col items-end gap-1 text-xs sm:flex-row sm:items-center">
-                                {hit.quote_day && <span className="hidden text-[10px] text-ink2 sm:inline">{hit.quote_day.slice(5)} 收</span>}
-                                <span title={hit.quote_day || ""} className="text-ink1">{fmtPrice(hit.price)}</span>
-                                <span className={`min-w-[54px] text-right font-semibold ${!hit.chg ? "text-ink2" : hit.chg > 0 ? "text-up" : "text-down"}`}>
+                                {hit.quote_day && (
+                                  <span className="hidden text-[10px] text-ink2 sm:inline">{hit.quote_day.slice(5)} 收</span>
+                                )}
+                                <span title={hit.quote_day || ""} className="text-ink1">
+                                  {fmtPrice(hit.price)}
+                                </span>
+                                <span
+                                  className={`min-w-[54px] text-right font-semibold ${!hit.chg ? "text-ink2" : hit.chg > 0 ? "text-up" : "text-down"}`}
+                                >
                                   {fmtPct(hit.chg)}
                                 </span>
                               </div>
@@ -398,7 +395,9 @@ export function CommandPaletteModal() {
                       return (
                         <div
                           key={r.symbol}
-                          role="option" id={`match-${rowIdx}`} aria-selected={selected}
+                          role="option"
+                          id={`match-${rowIdx}`}
+                          aria-selected={selected}
                           onMouseMove={() => setActiveIdx(rowIdx)}
                           onClick={() => executeRow(flatRows[rowIdx])}
                           className={`flex cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 text-[13px] transition-colors ${
@@ -446,7 +445,9 @@ export function CommandPaletteModal() {
                       return (
                         <div
                           key={cmd.id}
-                          role="option" id={`match-${rowIdx}`} aria-selected={selected}
+                          role="option"
+                          id={`match-${rowIdx}`}
+                          aria-selected={selected}
                           onMouseMove={() => setActiveIdx(rowIdx)}
                           onClick={() => executeRow(flatRows[rowIdx])}
                           className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-[13px] transition-colors ${
@@ -477,8 +478,12 @@ export function CommandPaletteModal() {
           )}
 
           <div className="hidden items-center gap-4 border-t border-hairline bg-rail/70 px-4 py-3 text-xs text-ink2 sm:flex">
-            <span><kbd className="pgc-kbd">↑ ↓</kbd> 选择</span>
-            <span><kbd className="pgc-kbd">↵</kbd> 打开</span>
+            <span>
+              <kbd className="pgc-kbd">↑ ↓</kbd> 选择
+            </span>
+            <span>
+              <kbd className="pgc-kbd">↵</kbd> 打开
+            </span>
             <span className="ml-auto">{isUs ? "美股与期权" : "A 股全市场"}</span>
           </div>
         </Dialog.Content>

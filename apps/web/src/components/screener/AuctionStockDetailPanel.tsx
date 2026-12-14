@@ -19,21 +19,14 @@ function patternToneCls(tone?: string): string {
   return "border-hairline bg-subtle text-ink2";
 }
 
-export function AuctionStockDetailPanel({
-  item,
-  history,
-  trace,
-  loading,
-}: AuctionStockDetailPanelProps) {
+export function AuctionStockDetailPanel({ item, history, trace, loading }: AuctionStockDetailPanelProps) {
   const brief = item.brief || {};
-  const cases=Array.isArray(trace?.fewshot_ids_json) ? trace.fewshot_ids_json.length : null;
+  const cases = Array.isArray(trace?.fewshot_ids_json) ? trace.fewshot_ids_json.length : null;
   const series = history?.daily_series ?? [];
-  const count=(v:unknown,suffix:string,digits=0) => typeof v==="number" && Number.isFinite(v)?fmtPrice(v,digits)+suffix:"待核";
+  const count = (v: unknown, suffix: string, digits = 0) =>
+    typeof v === "number" && Number.isFinite(v) ? fmtPrice(v, digits) + suffix : "待核";
   const validAfter = series.filter((d) => d.after_auc_pct !== null);
-  const avgAuc =
-    series.length > 0
-      ? series.reduce((acc, d) => acc + d.auc_pct_chg, 0) / series.length
-      : null;
+  const avgAuc = series.length > 0 ? series.reduce((acc, d) => acc + d.auc_pct_chg, 0) / series.length : null;
   const avgAfter =
     validAfter.length > 0
       ? validAfter.reduce((acc, d) => acc + Number(d.after_auc_pct ?? 0), 0) / validAfter.length
@@ -55,7 +48,7 @@ export function AuctionStockDetailPanel({
                 {history?.pattern_tag && (
                   <span
                     className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${patternToneCls(
-                      history.pattern_tone,
+                      history.pattern_tone
                     )}`}
                   >
                     {history.pattern_tag}
@@ -81,20 +74,19 @@ export function AuctionStockDetailPanel({
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 font-semibold text-ink1">
                   <CalendarRange className="h-3.5 w-3.5 text-gold" />
-                  <span>{series.length ? "近 "+series.length+" 次竞价与收盘表现" : "竞价与收盘表现"}</span>
+                  <span>
+                    {series.length ? "近 " + series.length + " 次竞价与收盘表现" : "竞价与收盘表现"}
+                  </span>
                 </div>
                 {avgAuc !== null && (
                   <div className="font-mono-num flex items-center gap-2 text-[10px] text-ink2">
                     <span>
-                      均竞价{" "}
-                      <b className={avgAuc >= 0 ? "text-up" : "text-down"}>{fmtPct(avgAuc)}</b>
+                      均竞价 <b className={avgAuc >= 0 ? "text-up" : "text-down"}>{fmtPct(avgAuc)}</b>
                     </span>
                     {avgAfter !== null && (
                       <span>
                         收盘较竞价{" "}
-                        <b className={avgAfter >= 0 ? "text-up" : "text-down"}>
-                          {fmtPct(avgAfter)}
-                        </b>
+                        <b className={avgAfter >= 0 ? "text-up" : "text-down"}>{fmtPct(avgAfter)}</b>
                       </span>
                     )}
                   </div>
@@ -110,23 +102,27 @@ export function AuctionStockDetailPanel({
               <div className="flex items-center gap-1.5 font-semibold text-ink1">
                 <ShieldCheck className="h-3.5 w-3.5 text-optic" />
                 <span>
-                  竞价依据　{item.auc_net_wan!==0 ? "净额 "+count(item.auc_net_wan," 万")+"　":""}
-                  {item.peer_rank>0&&item.peer_rank!==99 ? "板块第 "+item.peer_rank+" 名　":""}
-                  量比 {item.auc_vol_ratio>0 ? count(item.auc_vol_ratio," 倍",1):"待核"}
+                  竞价依据　{item.auc_net_wan !== 0 ? "净额 " + count(item.auc_net_wan, " 万") + "　" : ""}
+                  {item.peer_rank > 0 && item.peer_rank !== 99 ? "板块第 " + item.peer_rank + " 名　" : ""}
+                  量比 {item.auc_vol_ratio > 0 ? count(item.auc_vol_ratio, " 倍", 1) : "待核"}
                 </span>
               </div>
               <div className="font-mono-num flex flex-wrap items-center gap-3 text-[10.5px] text-ink2">
                 <span>十日涨幅 {fmtPct(brief.ret_10d)}</span>
-                <span>昨日连板 {count(brief.prev_boards," 板")}</span>
-                <span>流通市值 {count(brief.circ_mv_yi," 亿",1)}</span>
-                {!item.is_sector_supplement && <span>风险分 {item.k3_risk>0 ? count(item.k3_risk,""):"待核"}</span>}
+                <span>昨日连板 {count(brief.prev_boards, " 板")}</span>
+                <span>流通市值 {count(brief.circ_mv_yi, " 亿", 1)}</span>
+                {!item.is_sector_supplement && (
+                  <span>风险分 {item.k3_risk > 0 ? count(item.k3_risk, "") : "待核"}</span>
+                )}
               </div>
             </div>
-            {cases!=null && <span className="text-ink2">当时引用历史案例 <b className="font-mono-num">{cases}</b> 条</span>}
+            {cases != null && (
+              <span className="text-ink2">
+                当时引用历史案例 <b className="font-mono-num">{cases}</b> 条
+              </span>
+            )}
             {trace && typeof trace.rationale === "string" && trace.rationale && (
-              <div className="mt-1.5 rounded bg-subtle/60 px-2.5 py-1.5 text-ink1">
-                {trace.rationale}
-              </div>
+              <div className="mt-1.5 rounded bg-subtle/60 px-2.5 py-1.5 text-ink1">{trace.rationale}</div>
             )}
           </div>
         </>

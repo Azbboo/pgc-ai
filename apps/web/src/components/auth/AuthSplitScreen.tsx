@@ -5,13 +5,7 @@ import { PrivacyCover } from "@/components/layout/PrivacyControls";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import {
-  AlertCircle,
-  ArrowLeft,
-  Moon,
-  ShieldAlert,
-  Sun,
-} from "lucide-react";
+import { AlertCircle, ArrowLeft, Moon, ShieldAlert, Sun } from "lucide-react";
 import { PgcBrandMark } from "@/components/shared/PgcBrandMark";
 import { request } from "@/lib/httpClient";
 import { api, ApiError } from "@/lib/api";
@@ -46,7 +40,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const hiddenAccount=useTerminalStore(s=>s.hideIdentity);
+  const hiddenAccount = useTerminalStore((s) => s.hideIdentity);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
@@ -79,13 +73,13 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
   const [inviteCode, setInviteCode] = useState("");
   const [showPwd, setShowPwd] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [gift, setGift] = useState<{ name:string; days:number }>();
+  const [gift, setGift] = useState<{ name: string; days: number }>();
   const [formError, setFormError] = useState<string | null>(null);
   const [cooldownSec, setCooldownSec] = useState(0);
 
-  const [unameStatus, setUnameStatus] = useState<
-    "idle" | "checking" | "available" | "taken" | "invalid"
-  >("idle");
+  const [unameStatus, setUnameStatus] = useState<"idle" | "checking" | "available" | "taken" | "invalid">(
+    "idle"
+  );
   const [unameHint, setUnameHint] = useState("");
 
   useEffect(() => {
@@ -194,8 +188,13 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
     setGift(undefined);
     if (mode !== "register" || registrationClosed) return;
     const controller = new AbortController();
-    void request<{ name:string; days:number }>("/auth/signup-benefit", { signal: controller.signal, skipAuthRefresh:true })
-      .then(item => { if (!controller.signal.aborted && item.days > 0) setGift(item); })
+    void request<{ name: string; days: number }>("/auth/signup-benefit", {
+      signal: controller.signal,
+      skipAuthRefresh: true,
+    })
+      .then((item) => {
+        if (!controller.signal.aborted && item.days > 0) setGift(item);
+      })
       .catch(() => undefined);
     return () => controller.abort();
   }, [mode, registrationClosed]);
@@ -206,13 +205,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
     setFormError(null);
   };
 
-  const finishAuth = async (
-    u: string,
-    p: string,
-    isRegister: boolean,
-    dn?: string,
-    inv?: string
-  ) => {
+  const finishAuth = async (u: string, p: string, isRegister: boolean, dn?: string, inv?: string) => {
     setFormError(null);
     setBusy(true);
     try {
@@ -249,11 +242,17 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
       }
 
       const title = isRegister ? "账号创建成功" : "欢迎回来";
-      const incomplete = rb.status !== "fulfilled" || rb.value.user_id !== res.user.user_id ||
-        wl.status !== "fulfilled" || rules.status !== "fulfilled" || pool.status !== "fulfilled";
-      pushToast(incomplete
-        ? { title, description: "部分个人资料暂时无法读取，进入工作台后将重试。", tone: "warn" }
-        : { title, tone: "success" });
+      const incomplete =
+        rb.status !== "fulfilled" ||
+        rb.value.user_id !== res.user.user_id ||
+        wl.status !== "fulfilled" ||
+        rules.status !== "fulfilled" ||
+        pool.status !== "fulfilled";
+      pushToast(
+        incomplete
+          ? { title, description: "部分个人资料暂时无法读取，进入工作台后将重试。", tone: "warn" }
+          : { title, tone: "success" }
+      );
       router.replace(nextUrl);
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) {
@@ -311,7 +310,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
     await finishAuth(cleanUser, password, mode === "register", displayName, inviteCode);
   };
 
-  if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone/>;
+  if (hiddenAccount) return <PrivacyCover field="hideIdentity" standalone />;
 
   return (
     <main className="flex min-h-dvh w-full bg-app text-ink1">
@@ -319,14 +318,25 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
 
       <section className="flex min-w-0 flex-1 flex-col px-5 py-5 sm:px-8 lg:py-7 xl:px-12 xl:py-9">
         <nav aria-label="看盘入口" className="flex items-center gap-2 whitespace-nowrap sm:gap-3">
-          <Link href="/" aria-label="PGC 看盘" className="mr-auto flex items-center gap-1 text-base font-extrabold tracking-tight lg:hidden">
+          <Link
+            href="/"
+            aria-label="PGC 看盘"
+            className="mr-auto flex items-center gap-1 text-base font-extrabold tracking-tight lg:hidden"
+          >
             <PgcBrandMark size={30} />
             <span className="hidden min-[360px]:inline">PGC 看盘</span>
           </Link>
-          {allowGuest ? <Link href={guestHref} className="inline-flex items-center gap-1.5 text-[13px] text-ink2 hover:text-optic lg:mr-auto">
-            <ArrowLeft size={15} />
-            游客看盘
-          </Link> : <span className="text-ink2">私人投研工作台</span>}
+          {allowGuest ? (
+            <Link
+              href={guestHref}
+              className="inline-flex items-center gap-1.5 text-[13px] text-ink2 hover:text-optic lg:mr-auto"
+            >
+              <ArrowLeft size={15} />
+              游客看盘
+            </Link>
+          ) : (
+            <span className="text-ink2">私人投研工作台</span>
+          )}
           <Link href="/about" className="text-[13px] text-ink2 hover:text-optic lg:hidden">
             了解产品
           </Link>
@@ -347,9 +357,12 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
             </h1>
             {!authUser && !registrationClosed && (
               <p className="mt-2 break-words text-[13px] leading-relaxed text-ink2">
-                {reasonText || (mode === "login"
-                  ? "登录后继续跟踪自选、研究计划和盯盘提醒。"
-                  : showInviteInput ? "请使用管理员发放的注册邀请码。会员兑换码在登录后使用。" : "创建自选分组，设置价格提醒，保存复盘记录。")}
+                {reasonText ||
+                  (mode === "login"
+                    ? "登录后继续跟踪自选、研究计划和盯盘提醒。"
+                    : showInviteInput
+                      ? "请使用管理员发放的注册邀请码。会员兑换码在登录后使用。"
+                      : "创建自选分组，设置价格提醒，保存复盘记录。")}
                 {reasonText && <span className="block">完成后将返回刚才的页面。</span>}
               </p>
             )}
@@ -388,7 +401,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
             </div>
           )}
 
-          {gift && mode==="register" && !registrationClosed && (
+          {gift && mode === "register" && !registrationClosed && (
             <p role="status" className="mb-3 rounded-lg bg-optic/10 px-3 py-2 text-xs text-optic">
               注册赠送{gift.name}体验 {gift.days} 天，到期不扣费
             </p>
@@ -437,7 +450,11 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
               onClick={() => switchMode(mode === "login" ? "register" : "login")}
               className="py-1.5 font-semibold text-optic hover:underline"
             >
-              {mode === "login" ? (registrationMode === "invite_only" ? "受邀注册" : "新用户注册") : "账号登录"}
+              {mode === "login"
+                ? registrationMode === "invite_only"
+                  ? "受邀注册"
+                  : "新用户注册"
+                : "账号登录"}
             </button>
           </div>
         </div>

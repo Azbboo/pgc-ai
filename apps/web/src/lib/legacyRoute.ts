@@ -10,7 +10,7 @@ function queryPath(view: WorkstationView, params: URLSearchParams) {
 
 // These pages have no workspace of their own. Carry only the fields the destination uses.
 export function aliasTarget(alias: "intel" | "us", raw: PageQuery) {
-  const single = (value: PageQuery[string]) => typeof value === "string" ? value.trim() : "";
+  const single = (value: PageQuery[string]) => (typeof value === "string" ? value.trim() : "");
   const params = new URLSearchParams();
   if (alias === "intel") {
     params.set("mode", "intel");
@@ -31,8 +31,14 @@ export function aliasTarget(alias: "intel" | "us", raw: PageQuery) {
 export function legacyBookmark(input: URLSearchParams) {
   const name = input.get("view");
   if (!name) return null;
-  const view = name === "intel" ? "agent" : name === "us" ? "us_options"
-    : Object.hasOwn(VIEW_TO_PATH, name) ? name as WorkstationView : null;
+  const view =
+    name === "intel"
+      ? "agent"
+      : name === "us"
+        ? "us_options"
+        : Object.hasOwn(VIEW_TO_PATH, name)
+          ? (name as WorkstationView)
+          : null;
   if (!view) return null;
   const params = new URLSearchParams(input);
   params.delete("view");
@@ -42,5 +48,5 @@ export function legacyBookmark(input: URLSearchParams) {
     if (!params.has("us") && validTicker(us, "US")) params.set("us", us);
     params.delete("symbol");
   }
-  return {view, params, path: queryPath(view, params)};
+  return { view, params, path: queryPath(view, params) };
 }

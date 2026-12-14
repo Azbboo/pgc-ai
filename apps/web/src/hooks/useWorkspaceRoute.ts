@@ -12,10 +12,10 @@ import { legacyBookmark } from "@/lib/legacyRoute";
 const state = useTerminalStore.getState;
 
 /** Only explicit links carry an instrument. Returning to a sheet already restored its own selections. */
-function readLink(view:WorkstationView, params:URLSearchParams, initial:boolean) {
+function readLink(view: WorkstationView, params: URLSearchParams, initial: boolean) {
   if (view === "us_options" || view === "us_lab") {
     const us = params.get("us")?.trim().toUpperCase();
-    if (validTicker(us,"US")) {
+    if (validTicker(us, "US")) {
       state().setUsSelectedSymbol(us);
       const expiry = params.get("expiry");
       if (expiry && isLocalDay(expiry) && expiry !== state().usSelectedExpiration) {
@@ -26,18 +26,21 @@ function readLink(view:WorkstationView, params:URLSearchParams, initial:boolean)
   } else if (view === "watch" || (initial && view !== "replay" && marketModeForView(view) === "CN_A")) {
     const stock = stockFromLink(params);
     if (stock) {
-      state().selectStock(stock,false);
+      state().selectStock(stock, false);
       if (view === "watch") {
-        const period=params.get("period"), range=params.get("range"), adjust=params.get("adjust");
-        if (period==="intraday" || period==="day" || period==="week" || period==="month") state().setKlinePeriod(period);
-        if (range==="6m" || range==="1y" || range==="3y" || range==="all") state().setKlineRange(range);
-        if (adjust==="none" || adjust==="qfq") state().setKlineAdjustMode(adjust);
+        const period = params.get("period"),
+          range = params.get("range"),
+          adjust = params.get("adjust");
+        if (period === "intraday" || period === "day" || period === "week" || period === "month")
+          state().setKlinePeriod(period);
+        if (range === "6m" || range === "1y" || range === "3y" || range === "all")
+          state().setKlineRange(range);
+        if (adjust === "none" || adjust === "qfq") state().setKlineAdjustMode(adjust);
       }
-    }
-    else if (view === "watch" && params.get("panel") === "overview") {
-      useTerminalStore.setState({watchPanel:"overview",mobileWatchPane:"chart"});
+    } else if (view === "watch" && params.get("panel") === "overview") {
+      useTerminalStore.setState({ watchPanel: "overview", mobileWatchPane: "chart" });
     } else if (view === "watch" && initial && !params.size) {
-      useTerminalStore.setState(startView(state().deskStart,new Date()));
+      useTerminalStore.setState(startView(state().deskStart, new Date()));
     }
   }
 }
@@ -49,13 +52,13 @@ export function useWorkspaceRoute() {
   const search = useSearchParams().toString();
   const router = useRouter();
   const view = pathToView(pathname);
-  const active = useTerminalStore(s => s.activeView);
-  const pending = useTerminalStore(s => s.pendingTabSearch);
-  const mode = useTerminalStore(s => s.marketMode);
+  const active = useTerminalStore((s) => s.activeView);
+  const pending = useTerminalStore((s) => s.pendingTabSearch);
+  const mode = useTerminalStore((s) => s.marketMode);
   const [started, setStarted] = useState(false);
-  const previous = useRef<{pathname:string;search:string;active:WorkstationView} | null>(null);
+  const previous = useRef<{ pathname: string; search: string; active: WorkstationView } | null>(null);
   const sent = useRef<string | null>(null);
-  const sheet = useTerminalStore(s => s.sheetId);
+  const sheet = useTerminalStore((s) => s.sheetId);
   const incoming = !previous.current || pathname !== previous.current.pathname;
   const market = marketModeForView(incoming && pending === null ? view : active);
 
@@ -70,13 +73,13 @@ export function useWorkspaceRoute() {
       if (pathname !== path || new URLSearchParams(pending).toString() !== search) {
         if (sent.current !== target) {
           sent.current = target;
-          router.push(target,{scroll:false});
+          router.push(target, { scroll: false });
         }
         return;
       }
       sent.current = null;
-      previous.current = {pathname,search,active};
-      useTerminalStore.setState({pendingTabSearch:null});
+      previous.current = { pathname, search, active };
+      useTerminalStore.setState({ pendingTabSearch: null });
       return;
     }
     const params = new URLSearchParams(search);
@@ -84,39 +87,46 @@ export function useWorkspaceRoute() {
       const legacy = !last ? legacyBookmark(params) : null;
       const destination = legacy?.view ?? view;
       const nextMarket = marketModeForView(destination);
-      previous.current = {pathname,search,active:destination};
+      previous.current = { pathname, search, active: destination };
       sent.current = null;
       if (mode !== nextMarket) state().setMarketMode(nextMarket);
       state().syncViewFromRoute(destination);
-      readLink(destination,legacy?.params ?? params,!last);
+      readLink(destination, legacy?.params ?? params, !last);
       if (legacy && viewToPath(destination) !== pathname) {
         router.replace(legacy.path + window.location.hash);
       } else if (params.has("view")) {
         params.delete("view");
-        const target = legacy?.path ?? pathname + (params.size ? "?"+params : "");
-        window.history.replaceState(null,"",target + window.location.hash);
+        const target = legacy?.path ?? pathname + (params.size ? "?" + params : "");
+        window.history.replaceState(null, "", target + window.location.hash);
       }
       return;
     }
-    previous.current = {pathname,search,active};
+    previous.current = { pathname, search, active };
     if (active !== last.active) {
       if (mode !== market) state().setMarketMode(market);
       if (view !== active || sent.current) {
         sent.current = viewToPath(active);
         router.push(sent.current);
       }
-    } else if (last.search !== search && active === view) readLink(view,params,false);
-  },[active,market,mode,pathname,pending,router,search,sheet,view]);
+    } else if (last.search !== search && active === view) readLink(view, params, false);
+  }, [active, market, mode, pathname, pending, router, search, sheet, view]);
 
   // Keep an explicit instrument link in sync after a local selection. Never replay
   // an old query during back/forward navigation or when restoring a different sheet.
   useLayoutEffect(() => {
     if (active !== view || (view !== "us_options" && view !== "us_lab")) return;
     return useTerminalStore.subscribe((next, prev) => {
-      if (next.activeView !== view || next.sheetId !== prev.sheetId || next.pendingTabSearch !== null ||
-          next.hideSymbols || window.location.pathname !== pathname) return;
+      if (
+        next.activeView !== view ||
+        next.sheetId !== prev.sheetId ||
+        next.pendingTabSearch !== null ||
+        next.hideSymbols ||
+        window.location.pathname !== pathname
+      )
+        return;
       const changed = next.usSelectedSymbol !== prev.usSelectedSymbol;
-      if (!changed && (view !== "us_options" || next.usSelectedExpiration === prev.usSelectedExpiration)) return;
+      if (!changed && (view !== "us_options" || next.usSelectedExpiration === prev.usSelectedExpiration))
+        return;
       const url = new URL(window.location.href);
       const params = url.searchParams;
       if (params.get("us")?.toUpperCase() !== prev.usSelectedSymbol) return;
@@ -124,13 +134,19 @@ export function useWorkspaceRoute() {
         params.set("us", next.usSelectedSymbol);
         params.delete("expiry");
       } else if (params.has("expiry") && params.get("expiry") === prev.usSelectedExpiration) {
-        if (next.usSelectedExpiration) params.set("expiry",next.usSelectedExpiration);
+        if (next.usSelectedExpiration) params.set("expiry", next.usSelectedExpiration);
         else params.delete("expiry");
       } else return;
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     });
-  },[active,view,pathname]);
+  }, [active, view, pathname]);
 
-  return { pathname, search, routeView:view, effectiveMarketMode:market, sheetId:sheet,
-    ready:started && pending === null && active === view && mode === market };
+  return {
+    pathname,
+    search,
+    routeView: view,
+    effectiveMarketMode: market,
+    sheetId: sheet,
+    ready: started && pending === null && active === view && mode === market,
+  };
 }

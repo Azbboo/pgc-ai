@@ -6,32 +6,44 @@ import { type TerminalStore, useTerminalStore } from "@/stores/useTerminalStore"
 import { QuoteHeader, QuoteRow, QuoteScroll, quoteScrollDelta } from "../QuoteList";
 
 // Render each case with the hydrated preference snapshot, even in the Node renderer.
-vi.mock("@/stores/useTerminalStore", async importOriginal => {
+vi.mock("@/stores/useTerminalStore", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/stores/useTerminalStore")>();
   const store = original.useTerminalStore;
-  return { ...original, useTerminalStore: Object.assign(
-    (select: (s: TerminalStore) => unknown) => select(store.getState()), store,
-  ) };
+  return {
+    ...original,
+    useTerminalStore: Object.assign(
+      (select: (s: TerminalStore) => unknown) => select(store.getState()),
+      store
+    ),
+  };
 });
 
-beforeEach(() => { vi.stubGlobal("React", React); });
+beforeEach(() => {
+  vi.stubGlobal("React", React);
+});
 afterEach(() => {
   useTerminalStore.setState(useTerminalStore.getInitialState());
   vi.unstubAllGlobals();
 });
 
 function renderQuotes(symbol = "000001.SZ") {
-  return renderToStaticMarkup(<>
-    <QuoteHeader order={null} onOrder={() => {}} leading={[["strength", "竞价强度"]]} trends/>
-    <QuoteScroll symbols={[symbol]}>
-      <QuoteRow symbol={symbol} name="测试" price={11.73} change={2.81} onSelect={() => {}}>第二行</QuoteRow>
-    </QuoteScroll>
-  </>);
+  return renderToStaticMarkup(
+    <>
+      <QuoteHeader order={null} onOrder={() => {}} leading={[["strength", "竞价强度"]]} trends />
+      <QuoteScroll symbols={[symbol]}>
+        <QuoteRow symbol={symbol} name="测试" price={11.73} change={2.81} onSelect={() => {}}>
+          第二行
+        </QuoteRow>
+      </QuoteScroll>
+    </>
+  );
 }
 
 describe("行情列偏好", () => {
   it("关闭走势时不挂载行情查询，表头与数值一起换序", () => {
-    useTerminalStore.setState({ quoteColumns: { watchlist: { trends: false, details: false, changeFirst: true } } });
+    useTerminalStore.setState({
+      quoteColumns: { watchlist: { trends: false, details: false, changeFirst: true } },
+    });
     // No QueryClientProvider here: mounting the price query would throw.
     const html = renderQuotes();
     expect(html).not.toContain("近20日");
@@ -40,7 +52,10 @@ describe("行情列偏好", () => {
   });
 
   it("各场景相互独立，缺少走势数据仍占住该列", () => {
-    useTerminalStore.setState({ leftTab: "plan", quoteColumns: { watchlist: { trends: false, changeFirst: true } } });
+    useTerminalStore.setState({
+      leftTab: "plan",
+      quoteColumns: { watchlist: { trends: false, changeFirst: true } },
+    });
     const html = renderQuotes("缺代码");
     expect(html).toMatch(/近20日.*现价.*涨跌幅.*—.*11\.73.*\+2\.81%.*第二行/);
   });

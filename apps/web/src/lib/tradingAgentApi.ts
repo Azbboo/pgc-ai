@@ -43,16 +43,16 @@ function parseSseBlock(blk: string, onEvent: (pkt: SseEventPacket) => void): voi
   }
   const raw = dataLines.join("\n");
   if (!raw) return;
-  let data:unknown;
+  let data: unknown;
   try {
-    data=JSON.parse(raw);
+    data = JSON.parse(raw);
   } catch {
-    throw new ApiError("参谋回答不完整，请稍后重试。",502);
+    throw new ApiError("参谋回答不完整，请稍后重试。", 502);
   }
-  if(!data||typeof data!=="object"||Array.isArray(data)||evt==="error"){
-    throw new ApiError("参谋回答不完整，请稍后重试。",502);
+  if (!data || typeof data !== "object" || Array.isArray(data) || evt === "error") {
+    throw new ApiError("参谋回答不完整，请稍后重试。", 502);
   }
-  onEvent({event:evt,data:data as Record<string,unknown>});
+  onEvent({ event: evt, data: data as Record<string, unknown> });
 }
 
 export async function consumeSsePost(
@@ -86,7 +86,7 @@ export async function consumeSsePost(
   // Seamless 401 silent token refresh & single retry (matches REST httpClient behavior)
   requireRequestOwner(owner);
   if (res.status === 401) {
-    const freshToken = owner.user && await silentRefreshAccessToken(owner);
+    const freshToken = owner.user && (await silentRefreshAccessToken(owner));
     if (freshToken) {
       checkingRetry(owner, freshToken);
       res = await fetch(`${API_BASE}${path}`, {
@@ -126,8 +126,8 @@ export async function consumeSsePost(
   try {
     while (true) {
       const { value, done } = await reader.read();
-      if (owner.generation!==useAuthStore.getState().generation) {
-        await reader.cancel().catch(()=>{});
+      if (owner.generation !== useAuthStore.getState().generation) {
+        await reader.cancel().catch(() => {});
         requireRequestOwner(owner);
       }
       if (done) {
@@ -148,8 +148,8 @@ export async function consumeSsePost(
         parseSseBlock(blk, onEvent);
       }
     }
-  } catch(error) {
-    await reader.cancel().catch(()=>{});
+  } catch (error) {
+    await reader.cancel().catch(() => {});
     throw error;
   } finally {
     reader.releaseLock();
@@ -196,8 +196,11 @@ export const tradingAgentApi = {
   ) => consumeSsePost("/trading-agent/chat/stream", payload, token, onEvent, signal),
 
   getStockVerdict: (symbol: string, token?: string | null, pickId?: string) =>
-    request<StockAgentVerdictPayload>(`/trading-agent/stock/${encodeURIComponent(symbol)}/verdict` +
-      (pickId ? "?pick_id=" + encodeURIComponent(pickId) : ""), { token }),
+    request<StockAgentVerdictPayload>(
+      `/trading-agent/stock/${encodeURIComponent(symbol)}/verdict` +
+        (pickId ? "?pick_id=" + encodeURIComponent(pickId) : ""),
+      { token }
+    ),
 
   getAtlasOverlays: (tradeDate?: string) =>
     request<AtlasOverlaysPayload>(
@@ -212,7 +215,9 @@ export const tradingAgentApi = {
 
   observe: (symbol: string, action: ObservationAction, token: string) =>
     request<ObservationResult>("/trading-agent/observe", {
-      method: "POST", body: JSON.stringify({ symbol, action }), token,
+      method: "POST",
+      body: JSON.stringify({ symbol, action }),
+      token,
     }),
 
   pickAction: (
@@ -232,12 +237,14 @@ export const tradingAgentApi = {
 
   hiddenPicks: (token: string | null, offset = 0) =>
     request<Pick<AgentPickItem, "pick_id" | "symbol" | "name" | "trade_date">[]>(
-      "/trading-agent/hidden-picks?offset=" + offset, { token }),
+      "/trading-agent/hidden-picks?offset=" + offset,
+      { token }
+    ),
 
   listProposals: (status?: string, token?: string | null, offset = 0) =>
     request<AgentProposalItem[]>(
       `/trading-agent/proposals${status ? `?status=${encodeURIComponent(status)}` : ""}` +
-      (offset ? (status ? "&" : "?") + "offset=" + offset : ""),
+        (offset ? (status ? "&" : "?") + "offset=" + offset : ""),
       { token }
     ),
 
@@ -258,23 +265,21 @@ export const tradingAgentApi = {
   getMemories: (token?: string | null) =>
     request<AgentEpisodicMemory[]>("/trading-agent/memories", { token }),
 
-  updateMemory: (
-    memoryId: string,
-    body: { is_active?: boolean; weight?: number },
-    token?: string | null
-  ) =>
+  updateMemory: (memoryId: string, body: { is_active?: boolean; weight?: number }, token?: string | null) =>
     request<{ memory_id: string; is_active: boolean; weight: number }>(
       `/trading-agent/memories/${encodeURIComponent(memoryId)}`,
       { method: "PATCH", body: JSON.stringify(body), token }
     ),
 
-  getProfile: (token?: string | null) =>
-    request<UserTradingProfile>("/trading-agent/profile", { token }),
+  getProfile: (token?: string | null) => request<UserTradingProfile>("/trading-agent/profile", { token }),
 
   profileHistory: (token: string | null) =>
     request<AdvisorProfileEdit[]>("/trading-agent/profile/history", { token }),
 
-  updateProfile: (body: Partial<UserTradingProfile> & { revision: number; sync_confirmed?: boolean }, token?: string | null) =>
+  updateProfile: (
+    body: Partial<UserTradingProfile> & { revision: number; sync_confirmed?: boolean },
+    token?: string | null
+  ) =>
     request<UserTradingProfile>("/trading-agent/profile", {
       method: "PUT",
       body: JSON.stringify(body),

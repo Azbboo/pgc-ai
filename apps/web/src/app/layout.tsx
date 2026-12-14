@@ -20,10 +20,15 @@ const jetbrainsMono = localFont({
   display: "swap",
 });
 
-export const viewport:Viewport={width:"device-width",initialScale:1,viewportFit:"cover",themeColor:"#111722"};
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#111722",
+};
 export const metadata: Metadata = {
-  icons:{apple:"/workspace-icon/180",icon:"/workspace-icon/192"},
-  appleWebApp:{capable:true,title:"PGC-AI",statusBarStyle:"default"},
+  icons: { apple: "/workspace-icon/180", icon: "/workspace-icon/192" },
+  appleWebApp: { capable: true, title: "PGC-AI", statusBarStyle: "default" },
   title: "PGC-AI · 私人投研工作台",
   description: "看盘、市场主线、个股研究、交易计划与个人复盘",
 };
@@ -40,7 +45,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <body className="min-h-screen bg-app text-ink1 antialiased selection:bg-optic/25">
-        <QueryProvider><WorkspaceInstall/>{children}</QueryProvider>
+        <QueryProvider>
+          <WorkspaceInstall />
+          {children}
+        </QueryProvider>
       </body>
     </html>
   );

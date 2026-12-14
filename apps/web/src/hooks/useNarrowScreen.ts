@@ -2,14 +2,18 @@
 
 import { useSyncExternalStore } from "react";
 
-function mediaQuery(query:string) {
-  const subscribe = (change:()=>void) => {
-    const media=window.matchMedia(query);
-    media.addEventListener("change",change);
-    return () => media.removeEventListener("change",change);
+function mediaQuery(query: string) {
+  const subscribe = (change: () => void) => {
+    const media = window.matchMedia(query);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
   };
   return function useMatches() {
-    return useSyncExternalStore(subscribe,()=>window.matchMedia(query).matches,()=>false);
+    return useSyncExternalStore(
+      subscribe,
+      () => window.matchMedia(query).matches,
+      () => false
+    );
   };
 }
 

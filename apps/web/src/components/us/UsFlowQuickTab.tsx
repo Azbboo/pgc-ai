@@ -36,7 +36,9 @@ export function UsFlowQuickTab({ underlying }: { underlying: string }) {
     for (const ev of seedFlows ?? []) {
       if (ev.underlying === underlying && !map.has(ev.event_id)) map.set(ev.event_id, ev);
     }
-    return Array.from(map.values()).sort((a,b)=>Date.parse(b.ts)-Date.parse(a.ts)).slice(0, 15);
+    return Array.from(map.values())
+      .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))
+      .slice(0, 15);
   }, [wsFlows, seedFlows, underlying]);
 
   const unavailable = flow.isError || flow.data?.source_mode === "unavailable";
@@ -51,7 +53,7 @@ export function UsFlowQuickTab({ underlying }: { underlying: string }) {
           <span className="font-mono-num text-xs text-ink2">{loading ? "读取中…" : status}</span>
         </div>
         <Link
-          href={"/us/flow?us="+encodeURIComponent(underlying)}
+          href={"/us/flow?us=" + encodeURIComponent(underlying)}
           className="inline-flex items-center gap-1 text-[11px] font-semibold text-optic hover:underline"
         >
           全屏异动雷达
@@ -68,8 +70,11 @@ export function UsFlowQuickTab({ underlying }: { underlying: string }) {
       ) : merged.length === 0 ? (
         <div className="rounded-lg border border-dashed border-hairline py-8 text-center text-[11px] text-ink2">
           {unavailable ? "暂时无法读取异动行情" : `暂无 ${underlying} 大额异动记录`}
-          <button type="button" onClick={() => void flow.refetch()}
-            className="mx-auto mt-3 block rounded-md px-3 py-1.5 text-optic hover:bg-subtle">
+          <button
+            type="button"
+            onClick={() => void flow.refetch()}
+            className="mx-auto mt-3 block rounded-md px-3 py-1.5 text-optic hover:bg-subtle"
+          >
             重新载入
           </button>
         </div>
@@ -77,41 +82,48 @@ export function UsFlowQuickTab({ underlying }: { underlying: string }) {
         <div className="space-y-1.5">
           {merged.map((ev) => {
             const block = flowBlockedReason(ev, today);
-            const tone = ev.side_sentiment==="BULLISH" ? "bg-up/15 text-up" : ev.side_sentiment==="BEARISH" ? "bg-down/15 text-down" : "bg-subtle text-ink1";
+            const tone =
+              ev.side_sentiment === "BULLISH"
+                ? "bg-up/15 text-up"
+                : ev.side_sentiment === "BEARISH"
+                  ? "bg-down/15 text-down"
+                  : "bg-subtle text-ink1";
             return (
               <div key={ev.event_id} className="space-y-1 rounded-xl bg-rail px-2.5 py-2">
-                <time className="font-mono-num text-[11px] text-ink2">{easternStamp(ev.ts)||"事件时间待核"} 美东</time>
+                <time className="font-mono-num text-[11px] text-ink2">
+                  {easternStamp(ev.ts) || "事件时间待核"} 美东
+                </time>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${
-                        tone
-                      }`}
-                    >
+                    <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${tone}`}>
                       {ev.option_type === "call" ? "Call" : "Put"} · {ev.strike}
                     </span>
                     <span className="font-mono-num text-[11px] text-ink2">{ev.expiration}</span>
                   </div>
-                  <span className="font-mono-num font-bold text-gold">
-                    {fmtUsd(ev.notional_usd, 0)}
-                  </span>
+                  <span className="font-mono-num font-bold text-gold">{fmtUsd(ev.notional_usd, 0)}</span>
                 </div>
                 <div className="font-mono-num flex items-center justify-between gap-2 text-[11px] text-ink2">
                   <span>
-                    {flowEvidence(ev)} · {ev.size}张 @ {ev.last_price!=null && ev.last_price>0 ? fmtUsd(ev.last_price) : "—"} · {FLOW_TAG_LABELS[ev.flow_tag] || "类型待核"}
+                    {flowEvidence(ev)} · {ev.size}张 @{" "}
+                    {ev.last_price != null && ev.last_price > 0 ? fmtUsd(ev.last_price) : "—"} ·{" "}
+                    {FLOW_TAG_LABELS[ev.flow_tag] || "类型待核"}
                   </span>
                   <div className="flex items-center gap-2">
                     <span className={ev.vol_gt_oi ? "font-bold text-gold" : ""}>
-                      <span title="成交量与未平仓量之比">量仓比 {ev.vol_oi_ratio == null ? "—" : fmtRatio(ev.vol_oi_ratio, 1)}</span>
+                      <span title="成交量与未平仓量之比">
+                        量仓比 {ev.vol_oi_ratio == null ? "—" : fmtRatio(ev.vol_oi_ratio, 1)}
+                      </span>
                     </span>
                     <button
                       type="button"
                       disabled={!!block}
                       title={block || "载入沙盘"}
                       onClick={() => {
-                        if (!block) loadUsLabDraft({
-                          ...flowEventToLabDraft(ev), strategyName: `${ev.underlying} · ${flowEvidence(ev)} · 异动推演`,
-                        });
+                        if (!block)
+                          loadUsLabDraft({
+                            ...flowEventToLabDraft(ev),
+                            strategyName: `${ev.underlying} · ${flowEvidence(ev)} · 异动推演`,
+                          });
                       }}
                       className="inline-flex items-center gap-0.5 rounded border border-optic/40 bg-optic/10 px-1.5 py-0.5 text-[11px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
                     >

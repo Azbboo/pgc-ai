@@ -100,7 +100,7 @@ export function parseSortOrderInput(raw: string): number {
 
 export function matchStrategyPreset(strategyType: string | undefined | null): UsStrategyPresetId {
   const upperType = (strategyType || "CUSTOM").trim().toUpperCase();
-  if (["BULL_CALL_SPREAD","BEAR_PUT_SPREAD"].includes(upperType)) return "VERTICAL_SPREAD";
+  if (["BULL_CALL_SPREAD", "BEAR_PUT_SPREAD"].includes(upperType)) return "VERTICAL_SPREAD";
   if (/^(LONG|SHORT)_(PUT|CALL)$/.test(upperType)) return "SINGLE";
   return US_STRATEGY_PRESETS.find((p) => p.id === upperType)?.id ?? "CUSTOM";
 }
@@ -168,7 +168,10 @@ export function flowEventToLabDraft(ev: ApiUsFlowEventItem): {
   strategyType: string;
   legs: ApiUsLabLegInput[];
 } {
-  const occ = ev.occ_symbol || ev.option_symbol || formatOccSymbol(ev.underlying, ev.expiration, ev.option_type, ev.strike);
+  const occ =
+    ev.occ_symbol ||
+    ev.option_symbol ||
+    formatOccSymbol(ev.underlying, ev.expiration, ev.option_type, ev.strike);
   const inputs = flowInputs(ev);
   if (!inputs) throw new Error("缺少有效权利金或隐含波动率");
 
@@ -203,7 +206,8 @@ export function normalizeLabLeg(
   index = 0
 ): EditableLabLeg {
   const ul = (raw.underlying || fallbackUnderlying || "NVDA").trim().toUpperCase();
-  const parsed = raw.occ_symbol || raw.option_symbol ? parseOccSymbol(raw.occ_symbol || raw.option_symbol || "") : null;
+  const parsed =
+    raw.occ_symbol || raw.option_symbol ? parseOccSymbol(raw.occ_symbol || raw.option_symbol || "") : null;
   const optRaw = (raw.option_type || raw.contract_type || parsed?.optionType || "call").toLowerCase();
   const optionType: "call" | "put" = optRaw.startsWith("p") ? "put" : "call";
   const strike = safeNum(raw.strike, parsed?.strike ?? 0);
@@ -211,7 +215,10 @@ export function normalizeLabLeg(
   const contracts = safeNum(raw.contracts ?? raw.quantity, 1);
   const entryPrice = safeNum(raw.entry_price, 0);
   const iv = safeNum(raw.iv, 0);
-  const dte = raw.dte != null && Number.isFinite(raw.dte) && raw.dte >= 0 ? Math.round(raw.dte) : computeDteFromExpiration(expiration);
+  const dte =
+    raw.dte != null && Number.isFinite(raw.dte) && raw.dte >= 0
+      ? Math.round(raw.dte)
+      : computeDteFromExpiration(expiration);
   const occ = raw.occ_symbol || raw.option_symbol || formatOccSymbol(ul, expiration, optionType, strike);
 
   return {
@@ -289,7 +296,7 @@ export function buildPresetLegs(
 ): EditableLabLeg[] {
   const ul = underlying.trim().toUpperCase() || "NVDA";
   return presetStrikes(preset, ul, spotPrice, expiration, calls, puts).map(
-    ({quote, side, kind, strike}, index) => contractToLeg(quote, side, kind, ul, strike, expiration, index)
+    ({ quote, side, kind, strike }, index) => contractToLeg(quote, side, kind, ul, strike, expiration, index)
   );
 }
 

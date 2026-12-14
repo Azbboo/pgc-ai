@@ -4,19 +4,10 @@ import { labReference } from "./labReference";
 import { ArrowRight, Crosshair, Table2 } from "lucide-react";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type {
-
-  ApiUsOptionContractItem,
-} from "@pgc-ai/api-contract";
+import type { ApiUsOptionContractItem } from "@pgc-ai/api-contract";
 import { contractInputs } from "@/lib/usContractInputs";
 import { fmtPrice } from "@/lib/formatters";
-import {
-  classifyMoneyness,
-  fmtGreek,
-  fmtIntCount,
-  fmtIvPct,
-  pairChainRows,
-} from "@/lib/usOptionsHelpers";
+import { classifyMoneyness, fmtGreek, fmtIntCount, fmtIvPct, pairChainRows } from "@/lib/usOptionsHelpers";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { OptionTermTooltip } from "./OptionTermTooltip";
 import { UsManualAssumptions } from "./UsManualAssumptions";
@@ -27,13 +18,22 @@ import { ChainSelection } from "./ChainSelection";
 import { locateInChain, type StrikeLocation } from "./strikeLocation";
 import { chainRanges, type ChainLayout } from "@/lib/usChainLayout";
 
-export function UsOptionTChain({ expirations, chain, loading, onRule, located, locate }: ChainProps & StrikeLocation & {onRule:()=>void}) {
-  const side=useTerminalStore(s=>s.usChainSide);
-  const range=useTerminalStore(s=>s.usChainRange);
-  const metrics=useTerminalStore(s=>s.usChainMetrics);
-  const patch=useTerminalStore(s=>s.setUsChainLayout);
-  const key=chain ? ["us","chain",chain.underlying,chain.expiration,side,range,metrics.join(",")].join("/") : "";
-  const {element:scroll,restored} = useScrollPlace(key, located == null ? undefined : String(located));
+export function UsOptionTChain({
+  expirations,
+  chain,
+  loading,
+  onRule,
+  located,
+  locate,
+}: ChainProps & StrikeLocation & { onRule: () => void }) {
+  const side = useTerminalStore((s) => s.usChainSide);
+  const range = useTerminalStore((s) => s.usChainRange);
+  const metrics = useTerminalStore((s) => s.usChainMetrics);
+  const patch = useTerminalStore((s) => s.setUsChainLayout);
+  const key = chain
+    ? ["us", "chain", chain.underlying, chain.expiration, side, range, metrics.join(",")].join("/")
+    : "";
+  const { element: scroll, restored } = useScrollPlace(key, located == null ? undefined : String(located));
   const resetAtm = useRef(false);
   const [manual, setManual] = useState<ApiUsOptionContractItem | null>(null);
   const atmRow = useRef<HTMLTableRowElement>(null);
@@ -45,9 +45,15 @@ export function UsOptionTChain({ expirations, chain, loading, onRule, located, l
   const prefillUsRuleSymbol = useTerminalStore((s) => s.prefillUsRuleSymbol);
 
   const spotPrice = chain?.spot_price ?? 0;
-  const pairs = useMemo(() => chain ? pairChainRows(chain.calls ?? [], chain.puts ?? [], spotPrice) : [], [chain,spotPrice]);
-  const {rows: pairedRows, extended} = useMemo(() => locateInChain(pairs, range, located), [pairs, range, located]);
-  const active=chain?.contracts?.find(c=>c.occ_symbol===usSelectedContract?.occ_symbol);
+  const pairs = useMemo(
+    () => (chain ? pairChainRows(chain.calls ?? [], chain.puts ?? [], spotPrice) : []),
+    [chain, spotPrice]
+  );
+  const { rows: pairedRows, extended } = useMemo(
+    () => locateInChain(pairs, range, located),
+    [pairs, range, located]
+  );
+  const active = chain?.contracts?.find((c) => c.occ_symbol === usSelectedContract?.occ_symbol);
   const reveal = useCallback(() => {
     const area = scroll.current;
     const pane = area?.closest("section");
@@ -57,20 +63,26 @@ export function UsOptionTChain({ expirations, chain, loading, onRule, located, l
     if (box.bottom > bounds.bottom)
       pane.scrollTop += Math.min(box.bottom - bounds.bottom, Math.max(0, box.top - bounds.top - 100));
   }, [scroll]);
-  const center=useCallback((atmOnly = false)=>{
-    const area=scroll.current;
-    if(!area) return;
-    area.scrollLeft=side==="both"?(area.scrollWidth-area.clientWidth)/2:0;
-    const target = atmOnly ? atmRow.current : area.querySelector<HTMLTableRowElement>("tr[data-located=true]")
-      ?? area.querySelector<HTMLTableRowElement>("tr[data-selected=true]") ?? atmRow.current;
-    if(target) {
-      const offset = target.getBoundingClientRect().top - area.getBoundingClientRect().top;
-      const head = area.querySelector("thead")?.offsetHeight ?? 0;
-      area.scrollTop += offset - (area.clientHeight + head - target.offsetHeight) / 2;
-    }
-  },[side,scroll]);
+  const center = useCallback(
+    (atmOnly = false) => {
+      const area = scroll.current;
+      if (!area) return;
+      area.scrollLeft = side === "both" ? (area.scrollWidth - area.clientWidth) / 2 : 0;
+      const target = atmOnly
+        ? atmRow.current
+        : (area.querySelector<HTMLTableRowElement>("tr[data-located=true]") ??
+          area.querySelector<HTMLTableRowElement>("tr[data-selected=true]") ??
+          atmRow.current);
+      if (target) {
+        const offset = target.getBoundingClientRect().top - area.getBoundingClientRect().top;
+        const head = area.querySelector("thead")?.offsetHeight ?? 0;
+        area.scrollTop += offset - (area.clientHeight + head - target.offsetHeight) / 2;
+      }
+    },
+    [side, scroll]
+  );
   // Recenter only on explicit layout changes. Polling should never move the trader's place.
-  const filled=pairedRows.length>0;
+  const filled = pairedRows.length > 0;
   const activeCode = active?.occ_symbol;
   useLayoutEffect(() => {
     if (!activeCode && located == null) return;
@@ -82,23 +94,28 @@ export function UsOptionTChain({ expirations, chain, loading, onRule, located, l
     if (resetAtm.current || located != null) center(resetAtm.current);
     resetAtm.current = false;
   }, [located, filled, center]);
-  useLayoutEffect(()=>{
+  useLayoutEffect(() => {
     if (!restored.current) center(resetAtm.current);
-    const area=scroll.current;
-    if(!area||!filled)return;
-    let width=area.clientWidth;
-    const resize=new ResizeObserver(()=>{
-      if(area.clientWidth===width)return;
-      width=area.clientWidth;
-      area.scrollLeft=side==="both"?(area.scrollWidth-width)/2:0;
+    const area = scroll.current;
+    if (!area || !filled) return;
+    let width = area.clientWidth;
+    const resize = new ResizeObserver(() => {
+      if (area.clientWidth === width) return;
+      width = area.clientWidth;
+      area.scrollLeft = side === "both" ? (area.scrollWidth - width) / 2 : 0;
     });
     resize.observe(area);
-    return ()=>resize.disconnect();
-  },[key,filled,side,center,scroll,restored]);
+    return () => resize.disconnect();
+  }, [key, filled, side, center, scroll, restored]);
 
   const handleLoadToLab = (c: ApiUsOptionContractItem, assumption?: { entry_price: number; iv: number }) => {
-    if (!chain || c.underlying !== symbol || c.expiration !== chain.expiration ||
-        (daysToExpiry(c.expiration, usToday()) ?? -1) < 0) return;
+    if (
+      !chain ||
+      c.underlying !== symbol ||
+      c.expiration !== chain.expiration ||
+      (daysToExpiry(c.expiration, usToday()) ?? -1) < 0
+    )
+      return;
     const inputs = assumption ?? contractInputs(c);
     if (!inputs) {
       setManual(c);
@@ -130,23 +147,36 @@ export function UsOptionTChain({ expirations, chain, loading, onRule, located, l
     });
   };
 
-  const order = (type: "call"|"put")=>side==="both" && type==="call"?metrics.slice().reverse():metrics;
-  const renderHeaderSide = (type:"call"|"put")=>order(type).map((term,i)=><th key={term} className="px-1.5 py-2 text-right font-medium">
-    {i===(type==="call"&&side==="both"?metrics.length-1:0)&&<span className={type==="call"?"mr-1 text-up":"mr-1 text-down"}><OptionTermTooltip term={type==="call"?"Call":"Put"}/></span>}
-    <OptionTermTooltip term={term}/>
-  </th>);
+  const order = (type: "call" | "put") =>
+    side === "both" && type === "call" ? metrics.slice().reverse() : metrics;
+  const renderHeaderSide = (type: "call" | "put") =>
+    order(type).map((term, i) => (
+      <th key={term} className="px-1.5 py-2 text-right font-medium">
+        {i === (type === "call" && side === "both" ? metrics.length - 1 : 0) && (
+          <span className={type === "call" ? "mr-1 text-up" : "mr-1 text-down"}>
+            <OptionTermTooltip term={type === "call" ? "Call" : "Put"} />
+          </span>
+        )}
+        <OptionTermTooltip term={term} />
+      </th>
+    ));
   const renderCells = (c: ApiUsOptionContractItem | null, type: "call" | "put") => {
-    if (!c) return <td colSpan={metrics.length} className="text-center text-ink2">—</td>;
-    const mness = spotPrice>0 && classifyMoneyness(c.strike, spotPrice, type);
+    if (!c)
+      return (
+        <td colSpan={metrics.length} className="text-center text-ink2">
+          —
+        </td>
+      );
+    const mness = spotPrice > 0 && classifyMoneyness(c.strike, spotPrice, type);
     const itmCls = mness === "ITM" ? "bg-optic/10" : "";
     const selected = usSelectedContract?.occ_symbol === c.occ_symbol;
-    const volGtOi = c.volume!=null && c.open_interest!=null && c.volume>c.open_interest;
+    const volGtOi = c.volume != null && c.open_interest != null && c.volume > c.open_interest;
     const values = {
       Bid: c.bid && c.bid > 0 ? fmtPrice(c.bid) : "—",
       Ask: c.ask && c.ask > 0 ? fmtPrice(c.ask) : "—",
       Mid: c.mid && c.mid > 0 ? fmtPrice(c.mid) : "—",
-      Last:c.last&&c.last>0?fmtPrice(c.last):"—",
-      Spread:c.ask&&c.bid&&c.ask>=c.bid&&c.bid>0?fmtPrice(c.ask-c.bid):"—",
+      Last: c.last && c.last > 0 ? fmtPrice(c.last) : "—",
+      Spread: c.ask && c.bid && c.ask >= c.bid && c.bid > 0 ? fmtPrice(c.ask - c.bid) : "—",
       IV: fmtIvPct(c.iv ?? c.implied_volatility),
       Delta: fmtGreek(c.delta, 2),
       Gamma: fmtGreek(c.gamma, 3),
@@ -156,26 +186,48 @@ export function UsOptionTChain({ expirations, chain, loading, onRule, located, l
       OI: fmtIntCount(c.open_interest),
     };
 
-    return order(type).map((metric,i)=><td key={metric} className={(selected?"bg-optic/20 ":itmCls)+" p-0"}>
-      <button type="button" aria-pressed={selected}
-        aria-label={c.occ_symbol+" "+metric+" "+values[metric]} title={"选中 "+c.occ_symbol+"，查看明细、盯盘或推演"}
-        tabIndex={metric===metrics[0]?0:-1} onClick={()=>setUsSelectedContract(selected?null:c)}
-        className={"font-mono-num min-h-8 w-full px-1.5 text-right max-sm:min-h-10 transition-colors hover:bg-optic/15 focus-visible:bg-optic/20 "+(
-          metric==="IV" || (metric==="Vol"&&volGtOi)?"text-gold": selected?"font-semibold text-optic":
-          metric==="Bid"||metric==="Ask"?"text-ink1":"text-ink2"
-        )}>
-        {i===(type==="call"&&side==="both"?metrics.length-1:0)&&<span className={"mr-1 inline-block size-1.5 rounded-full "+(type==="call"?"bg-up/70":"bg-down/70")}/>}
-        {values[metric]}
-      </button>
-    </td>);
+    return order(type).map((metric, i) => (
+      <td key={metric} className={(selected ? "bg-optic/20 " : itmCls) + " p-0"}>
+        <button
+          type="button"
+          aria-pressed={selected}
+          aria-label={c.occ_symbol + " " + metric + " " + values[metric]}
+          title={"选中 " + c.occ_symbol + "，查看明细、盯盘或推演"}
+          tabIndex={metric === metrics[0] ? 0 : -1}
+          onClick={() => setUsSelectedContract(selected ? null : c)}
+          className={
+            "font-mono-num min-h-8 w-full px-1.5 text-right max-sm:min-h-10 transition-colors hover:bg-optic/15 focus-visible:bg-optic/20 " +
+            (metric === "IV" || (metric === "Vol" && volGtOi)
+              ? "text-gold"
+              : selected
+                ? "font-semibold text-optic"
+                : metric === "Bid" || metric === "Ask"
+                  ? "text-ink1"
+                  : "text-ink2")
+          }
+        >
+          {i === (type === "call" && side === "both" ? metrics.length - 1 : 0) && (
+            <span
+              className={
+                "mr-1 inline-block size-1.5 rounded-full " + (type === "call" ? "bg-up/70" : "bg-down/70")
+              }
+            />
+          )}
+          {values[metric]}
+        </button>
+      </td>
+    ));
   };
   return (
     <div className="flex min-h-[260px] flex-[1_0_auto] flex-col overflow-hidden rounded-[var(--desk-round)] bg-panel">
       {manual && chain && manual.underlying === symbol && manual.expiration === chain.expiration && (
-        <UsManualAssumptions contract={manual} onClose={() => setManual(null)}
-          onApply={(entry_price, iv) => handleLoadToLab(manual, { entry_price, iv })} />
+        <UsManualAssumptions
+          contract={manual}
+          onClose={() => setManual(null)}
+          onApply={(entry_price, iv) => handleLoadToLab(manual, { entry_price, iv })}
+        />
       )}
-      <ChainFilters {...{expirations,chain,loading}}/>
+      <ChainFilters {...{ expirations, chain, loading }} />
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 px-2 pb-1.5 text-xs">
         <div role="group" aria-label="期权方向" className="flex items-center gap-1">
           {(["call", "both", "put"] as const).map((mode) => (
@@ -183,32 +235,90 @@ export function UsOptionTChain({ expirations, chain, loading, onRule, located, l
               key={mode}
               type="button"
               aria-pressed={side === mode}
-              onClick={() => patch({usChainSide:mode})}
+              onClick={() => patch({ usChainSide: mode })}
               className="h-7 rounded-md px-2 text-ink2 hover:text-ink1 aria-pressed:bg-subtle aria-pressed:text-ink1"
             >
-              {mode === "both" ? "双向" : mode === "call"
-                ? <span className="text-up"><OptionTermTooltip term="Call" /> <span className="max-sm:hidden">看涨</span></span>
-                : <span className="text-down"><OptionTermTooltip term="Put" /> <span className="max-sm:hidden">看跌</span></span>}
+              {mode === "both" ? (
+                "双向"
+              ) : mode === "call" ? (
+                <span className="text-up">
+                  <OptionTermTooltip term="Call" /> <span className="max-sm:hidden">看涨</span>
+                </span>
+              ) : (
+                <span className="text-down">
+                  <OptionTermTooltip term="Put" /> <span className="max-sm:hidden">看跌</span>
+                </span>
+              )}
             </button>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          {located != null && <button type="button" onClick={() => locate(null)}
-            aria-label={"取消定位行权价 " + located} className="font-mono-num h-7 rounded-lg bg-optic/15 px-2 text-optic">
-            {extended && "临时展开 · "}{located} ×
-          </button>}
-          {filled&&<button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg px-1 text-ink2 hover:text-optic disabled:opacity-50" disabled={!(spotPrice>0)} onClick={()=>{reveal(); if (located == null) center(true); else {resetAtm.current=true;locate(null)}}} title={spotPrice>0?"定位平值合约":"缺少同一快照的正股价"}><Crosshair size={14}/><OptionTermTooltip term="ATM"/></button>}
-          <select aria-label="行权价档位" className="h-8 rounded-lg bg-rail px-1 text-ink2" value={range}
-            onChange={e=>{locate(null);patch({usChainRange:e.target.value as ChainLayout["usChainRange"]})}}>
-            {Object.entries(chainRanges).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+          {located != null && (
+            <button
+              type="button"
+              onClick={() => locate(null)}
+              aria-label={"取消定位行权价 " + located}
+              className="font-mono-num h-7 rounded-lg bg-optic/15 px-2 text-optic"
+            >
+              {extended && "临时展开 · "}
+              {located} ×
+            </button>
+          )}
+          {filled && (
+            <button
+              type="button"
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-1 text-ink2 hover:text-optic disabled:opacity-50"
+              disabled={!(spotPrice > 0)}
+              onClick={() => {
+                reveal();
+                if (located == null) center(true);
+                else {
+                  resetAtm.current = true;
+                  locate(null);
+                }
+              }}
+              title={spotPrice > 0 ? "定位平值合约" : "缺少同一快照的正股价"}
+            >
+              <Crosshair size={14} />
+              <OptionTermTooltip term="ATM" />
+            </button>
+          )}
+          <select
+            aria-label="行权价档位"
+            className="h-8 rounded-lg bg-rail px-1 text-ink2"
+            value={range}
+            onChange={(e) => {
+              locate(null);
+              patch({ usChainRange: e.target.value as ChainLayout["usChainRange"] });
+            }}
+          >
+            {Object.entries(chainRanges).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
           </select>
-          <ChainColumns/>
+          <ChainColumns />
         </div>
       </div>
-      {filled&&!(spotPrice>0)&&<p className="px-3 pb-1 text-xs text-gold">缺少同一快照的正股价，保留全部行权价</p>}
-      {active&&<ChainSelection contract={active} onLab={()=>handleLoadToLab(active)}
-        onClose={()=>setUsSelectedContract(null)} onRule={()=>{prefillUsRuleSymbol(active.occ_symbol);onRule()}}/>}
-      <div ref={scroll} className="relative h-0 min-h-[136px] flex-[1_0_136px] overflow-auto overscroll-x-contain">
+      {filled && !(spotPrice > 0) && (
+        <p className="px-3 pb-1 text-xs text-gold">缺少同一快照的正股价，保留全部行权价</p>
+      )}
+      {active && (
+        <ChainSelection
+          contract={active}
+          onLab={() => handleLoadToLab(active)}
+          onClose={() => setUsSelectedContract(null)}
+          onRule={() => {
+            prefillUsRuleSymbol(active.occ_symbol);
+            onRule();
+          }}
+        />
+      )}
+      <div
+        ref={scroll}
+        className="relative h-0 min-h-[136px] flex-[1_0_136px] overflow-auto overscroll-x-contain"
+      >
         {loading && pairedRows.length === 0 ? (
           <div className="space-y-1.5 p-3">
             {Array.from({ length: 6 }).map((_, i) => (
@@ -220,10 +330,15 @@ export function UsOptionTChain({ expirations, chain, loading, onRule, located, l
             <Table2 size={28} strokeWidth={1.5} className="mb-1 text-ink2" />
             <h3 className="text-sm font-semibold">{symbol} 暂无合约报价</h3>
             <p className="text-ink2">
-              {expirations.length ? "可选择其他到期日，或在沙盘中手动添加合约。" : "你仍可在策略沙盘中用假设价格推演盈亏。"}
+              {expirations.length
+                ? "可选择其他到期日，或在沙盘中手动添加合约。"
+                : "你仍可在策略沙盘中用假设价格推演盈亏。"}
             </p>
-            <button type="button" onClick={() => setActiveView("us_lab")}
-              className="mt-2 inline-flex h-8 items-center gap-2 rounded-md bg-optic/10 px-3 font-semibold text-optic hover:bg-optic/20">
+            <button
+              type="button"
+              onClick={() => setActiveView("us_lab")}
+              className="mt-2 inline-flex h-8 items-center gap-2 rounded-md bg-optic/10 px-3 font-semibold text-optic hover:bg-optic/20"
+            >
               进入策略沙盘 <ArrowRight size={14} />
             </button>
           </div>
@@ -243,7 +358,7 @@ export function UsOptionTChain({ expirations, chain, loading, onRule, located, l
                 <tr
                   key={row.strike}
                   data-located={located === row.strike}
-                  data-selected={!!active&&active.strike===row.strike}
+                  data-selected={!!active && active.strike === row.strike}
                   ref={row.isAtm ? atmRow : undefined}
                   className={`transition-colors hover:bg-subtle/50 ${
                     located === row.strike ? "!bg-optic/15" : row.isAtm ? "!bg-gold/10" : ""

@@ -61,7 +61,7 @@
   padding: 0 13px;
   border-radius: 10px;
   background: var(--optic);
-  color: var(--bg-app);
+  color: var(--control-ink);
   font-weight: 650;
 }
 .go:hover { filter: brightness(1.08); }

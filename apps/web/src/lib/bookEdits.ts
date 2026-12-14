@@ -5,13 +5,28 @@ import type { PositionSlot, RiskBookResponse, TradeMirrorEntry } from "@/types/c
 
 export type BookChange =
   | { kind: "picks"; add?: string[]; remove?: string[] }
-  | { kind: "notes"; previous_regime: string; previous_theme: string; regime: string; theme: string; add: string[]; remove: string[] }
-  | { kind: "slot"; index: number; expected_symbol: string; expected_locked_at: string | null; value: PositionSlot | null; basis?:{profile_revision?:number;pool_id?:string;version?:string} }
+  | {
+      kind: "notes";
+      previous_regime: string;
+      previous_theme: string;
+      regime: string;
+      theme: string;
+      add: string[];
+      remove: string[];
+    }
+  | {
+      kind: "slot";
+      index: number;
+      expected_symbol: string;
+      expected_locked_at: string | null;
+      value: PositionSlot | null;
+      basis?: { profile_revision?: number; pool_id?: string; version?: string };
+    }
   | { kind: "add_log"; entry: TradeMirrorEntry }
   | { kind: "remove_log"; id: string };
 
 export function slotIdentity(slot: PositionSlot) {
-  return {expected_symbol: slot.symbol || "", expected_locked_at: slot.locked_at || null};
+  return { expected_symbol: slot.symbol || "", expected_locked_at: slot.locked_at || null };
 }
 
 export function receiveChange(token: string, rb: RiskBookResponse) {

@@ -23,13 +23,11 @@ import type {
 /** Post-market review, mainline diffusion map, 09:25 broken-board auction & dynamic panoramic track endpoints. */
 export const reviewApi = {
   brokenBoardAuction: (mode: "selected" | "all" = "selected") =>
-    request<BrokenBoardAuctionPayload>(
-      `/market/broken-board-auction?mode=${encodeURIComponent(mode)}`
-    ),
-  auctionLiveFactors: (dragonSymbol?: string | null, coreSymbol?: string | null, day?:string) => {
+    request<BrokenBoardAuctionPayload>(`/market/broken-board-auction?mode=${encodeURIComponent(mode)}`),
+  auctionLiveFactors: (dragonSymbol?: string | null, coreSymbol?: string | null, day?: string) => {
     if (!day) throw new Error("请选择竞价日");
     const qs = new URLSearchParams();
-    qs.set("trade_date",day);
+    qs.set("trade_date", day);
     if (dragonSymbol) qs.set("dragon_symbol", dragonSymbol);
     if (coreSymbol) qs.set("core_symbol", coreSymbol);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
@@ -50,12 +48,7 @@ export const reviewApi = {
     request<HotmoneyReviewPayload>(
       `/review/hotmoney-panoramic${tradeDate ? `?trade_date=${encodeURIComponent(tradeDate)}` : ""}`
     ),
-  seatDossier: (
-    trader: string,
-    tradeDate?: string,
-    days = 30,
-    verifiedOnly = false
-  ) => {
+  seatDossier: (trader: string, tradeDate?: string, days = 30, verifiedOnly = false) => {
     const qs = new URLSearchParams({
       trader,
       days: String(days),
@@ -126,10 +119,10 @@ export const reviewApi = {
       body: JSON.stringify(payload),
     }),
   deleteSeatAlias: (token: string, aliasId: string) =>
-    request<{ deleted: boolean; alias_id: string }>(
-      `/review/seats/aliases/${encodeURIComponent(aliasId)}`,
-      { method: "DELETE", token }
-    ),
+    request<{ deleted: boolean; alias_id: string }>(`/review/seats/aliases/${encodeURIComponent(aliasId)}`, {
+      method: "DELETE",
+      token,
+    }),
   triggerSeatBackfill: (token: string, days = 60) =>
     request<Record<string, unknown>>(`/review/seats/backfill?days=${days}`, {
       method: "POST",
@@ -187,9 +180,7 @@ export const reviewApi = {
     request<SingleTraderHoldingsPayload>(
       `/review/holdings/trader?trader=${encodeURIComponent(
         trader
-      )}&days=${days}&mode=${mode}&include_suspected_exit=${
-        includeSuspectedExit ? "true" : "false"
-      }`
+      )}&days=${days}&mode=${mode}&include_suspected_exit=${includeSuspectedExit ? "true" : "false"}`
     ),
   hardwareAnatomy: (params: {
     track?: string | null;

@@ -17,15 +17,21 @@ export function useLabSimulation(request: ApiUsLabSimulateRequest | null) {
     if (!request) return;
     let alive = true;
     const timer = window.setTimeout(() => {
-      usApi.simulateLab(request)
+      usApi
+        .simulateLab(request)
         .then((response) => {
           if (!alive) return;
           const matches = response.underlying === request.underlying && isSimResultRenderable(response);
           setRun({ request, response: matches ? response : null });
         })
-        .catch(() => { if (alive) setRun({ request, response: null }); });
+        .catch(() => {
+          if (alive) setRun({ request, response: null });
+        });
     }, 110);
-    return () => { alive = false; window.clearTimeout(timer); };
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
   }, [request, count]);
 
   // Always invalidate the displayed chart and greeks synchronously with edits.
@@ -33,6 +39,12 @@ export function useLabSimulation(request: ApiUsLabSimulateRequest | null) {
   return {
     result: match ? run.response : null,
     loading: request != null && !match,
-    retry: match && !run.response ? () => { setRun(null); setCount((n) => n + 1); } : undefined,
+    retry:
+      match && !run.response
+        ? () => {
+            setRun(null);
+            setCount((n) => n + 1);
+          }
+        : undefined,
   };
 }

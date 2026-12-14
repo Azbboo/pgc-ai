@@ -41,7 +41,7 @@
 .results strong {font-size:12px;font-weight:550;}
 .issue {padding-block:7px;color:var(--gold);}
 .actions button {min-height:34px;font-weight:600;border-radius:12px;background:var(--bg-subtle);}
-.actions button:last-child {background:var(--optic);color:var(--bg-app);}
+.actions button:last-child {background:var(--optic);color: var(--control-ink);}
 .actions button:enabled:hover {filter:brightness(1.13);}
 @container (max-width:285px) {
   .prices>div,.money label {padding-inline:6px;}

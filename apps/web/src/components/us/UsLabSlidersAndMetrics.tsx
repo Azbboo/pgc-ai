@@ -7,7 +7,7 @@ import { fmtGreek, fmtSignedUsd, fmtUsd } from "@/lib/usOptionsHelpers";
 import { OptionTermTooltip } from "./OptionTermTooltip";
 
 interface UsLabSlidersAndMetricsProps {
-  mixed:boolean;
+  mixed: boolean;
   baseSpot: number;
   spotShiftPct: number;
   setSpotShiftPct: (v: number) => void;
@@ -40,14 +40,16 @@ export function UsLabSlidersAndMetrics({
         <h2 className="flex items-center gap-2 text-sm font-semibold">
           <SlidersHorizontal size={16} className="text-optic" /> 情景推演
         </h2>
-        <button type="button"
+        <button
+          type="button"
           disabled={!spotShiftPct && !ivShiftPct && !dteOffset}
           onClick={() => {
             setSpotShiftPct(0);
             setIvShiftPct(0);
             setDteOffset(0);
           }}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-optic enabled:hover:bg-optic/10 disabled:text-ink2">
+          className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-optic enabled:hover:bg-optic/10 disabled:text-ink2"
+        >
           <RotateCcw size={13} /> 还原假设
         </button>
       </div>
@@ -96,10 +98,10 @@ export function UsLabSlidersAndMetrics({
 
         <label className="space-y-1">
           <div className="flex flex-wrap justify-between gap-1 text-xs">
-            <span className="text-ink2">
-              经过天数
+            <span className="text-ink2">经过天数</span>
+            <span className="font-mono-num font-bold text-ink1">
+              T+{dteOffset} / {maxDte} 天
             </span>
-            <span className="font-mono-num font-bold text-ink1">T+{dteOffset} / {maxDte} 天</span>
           </div>
           <input
             type="range"
@@ -119,29 +121,37 @@ export function UsLabSlidersAndMetrics({
         <div>
           <div className="text-ink2">盈亏平衡点</div>
           <div className="font-mono-num font-bold text-purpleWarn">
-            {simResult?.breakevens?.length
-              ? simResult.breakevens.map((b) => fmtUsd(b, 1)).join(" / ")
-              : "--"}
+            {simResult?.breakevens?.length ? simResult.breakevens.map((b) => fmtUsd(b, 1)).join(" / ") : "--"}
           </div>
         </div>
         <div>
-          <div className="text-ink2">{mixed?"首到期区间最高":"最大盈利"}</div>
+          <div className="text-ink2">{mixed ? "首到期区间最高" : "最大盈利"}</div>
           <div className="font-mono-num font-bold text-up">
-            {mixed&&simResult?fmtSignedUsd(simResult.grid_max_profit,0):simResult?.max_profit != null
-              ? fmtSignedUsd(simResult.max_profit, 0)
-              : simResult?.max_profit === null
-              ? <span title={`当前图示价格范围内最高 ${fmtSignedUsd(simResult.grid_max_profit, 0)}`}>无上限</span>
-              : "--"}
+            {mixed && simResult ? (
+              fmtSignedUsd(simResult.grid_max_profit, 0)
+            ) : simResult?.max_profit != null ? (
+              fmtSignedUsd(simResult.max_profit, 0)
+            ) : simResult?.max_profit === null ? (
+              <span title={`当前图示价格范围内最高 ${fmtSignedUsd(simResult.grid_max_profit, 0)}`}>
+                无上限
+              </span>
+            ) : (
+              "--"
+            )}
           </div>
         </div>
         <div>
-          <div className="text-ink2">{mixed?"首到期区间最低":"最大亏损"}</div>
+          <div className="text-ink2">{mixed ? "首到期区间最低" : "最大亏损"}</div>
           <div className="font-mono-num font-bold text-down">
-            {mixed&&simResult?fmtSignedUsd(simResult.grid_max_loss,0):simResult?.max_loss != null
-              ? fmtSignedUsd(simResult.max_loss, 0)
-              : simResult?.max_loss === null
-              ? <span title={`当前图示价格范围内最低 ${fmtSignedUsd(simResult.grid_max_loss, 0)}`}>无上限</span>
-              : "--"}
+            {mixed && simResult ? (
+              fmtSignedUsd(simResult.grid_max_loss, 0)
+            ) : simResult?.max_loss != null ? (
+              fmtSignedUsd(simResult.max_loss, 0)
+            ) : simResult?.max_loss === null ? (
+              <span title={`当前图示价格范围内最低 ${fmtSignedUsd(simResult.grid_max_loss, 0)}`}>无上限</span>
+            ) : (
+              "--"
+            )}
           </div>
         </div>
         <div>
@@ -156,17 +166,13 @@ export function UsLabSlidersAndMetrics({
           <div className="text-ink2">
             净 <OptionTermTooltip term="Theta" />
           </div>
-          <div className="font-mono-num font-semibold text-gold">
-            {fmtSignedUsd(netGreeks?.net_theta, 1)}
-          </div>
+          <div className="font-mono-num font-semibold text-gold">{fmtSignedUsd(netGreeks?.net_theta, 1)}</div>
         </div>
         <div>
           <div className="text-ink2">
             净 <OptionTermTooltip term="Vega" />
           </div>
-          <div className="font-mono-num font-semibold text-optic">
-            {fmtSignedUsd(netGreeks?.net_vega, 1)}
-          </div>
+          <div className="font-mono-num font-semibold text-optic">{fmtSignedUsd(netGreeks?.net_vega, 1)}</div>
         </div>
       </div>
     </div>

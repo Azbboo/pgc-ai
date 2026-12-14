@@ -1,12 +1,12 @@
 "use client";
 
 import { composing } from "@/lib/composition";
-import {canReference} from "@/lib/researchSource";
+import { canReference } from "@/lib/researchSource";
 
-import {useQueryClient} from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
-import {useStudy,onChart} from "@/hooks/useStudy";
-import {useCopilotDrafts} from "@/stores/copilotDrafts";
+import { useStudy, onChart } from "@/hooks/useStudy";
+import { useCopilotDrafts } from "@/stores/copilotDrafts";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -28,7 +28,7 @@ import { copyTextSafe } from "@/lib/formatters";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AgentChatMessage, SentinelPushItem } from "@/types/terminal";
 import styles from "./CopilotConversation.module.css";
-import {RelatedStudies} from "./RelatedStudies";
+import { RelatedStudies } from "./RelatedStudies";
 import { CopilotStart, CopilotPrompts, CopilotSpark } from "./CopilotStart";
 
 interface ConversationProps {
@@ -59,7 +59,12 @@ function FormattedAgentText({ text }: { text: string }) {
             {bullet && <span className="mr-1.5 text-optic">•</span>}
             {value.split(/(\*\*[^*]+\*\*|[+-]?\d+(?:\.\d+)?%?)/g).map((part, j) => {
               if (part.startsWith("**")) return <strong key={j}>{part.slice(2, -2)}</strong>;
-              if (/^[+-]?\d/.test(part)) return <span key={j} className="font-mono-num">{part}</span>;
+              if (/^[+-]?\d/.test(part))
+                return (
+                  <span key={j} className="font-mono-num">
+                    {part}
+                  </span>
+                );
               return part;
             })}
           </p>
@@ -84,7 +89,7 @@ function Reply({ msg, source, inProgress }: { msg: AgentChatMessage; source: str
   };
 
   return (
-    <article data-no-study={!msg.symbol||!canReference(msg)||inProgress?"":undefined}>
+    <article data-no-study={!msg.symbol || !canReference(msg) || inProgress ? "" : undefined}>
       <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs text-ink2">
         <CopilotSpark />
         <strong className="text-ink1">{msg.agent}</strong>
@@ -95,7 +100,10 @@ function Reply({ msg, source, inProgress }: { msg: AgentChatMessage; source: str
       <FormattedAgentText text={msg.content} />
       <div className="mt-2 flex items-center justify-between text-xs text-ink2">
         {inProgress ? (
-          <span role="status" className="flex items-center gap-1"><LoaderCircle size={13} className="motion-safe:animate-spin" />正在分析…</span>
+          <span role="status" className="flex items-center gap-1">
+            <LoaderCircle size={13} className="motion-safe:animate-spin" />
+            正在分析…
+          </span>
         ) : (
           <>
             <span>{source}</span>
@@ -132,7 +140,10 @@ function Bulletin({ item, source }: { item: SentinelPushItem; source: string }) 
           <span className="font-semibold text-gold">异动快评</span>
           {item.symbol && <span className="font-mono-num text-ink2">{item.symbol.split(".")[0]}</span>}
           <span className="font-mono-num ml-auto text-ink2">{item.ts}</span>
-          <ChevronDown size={15} className={`text-ink2 transition-transform ${expanded ? "rotate-180" : ""}`} />
+          <ChevronDown
+            size={15}
+            className={`text-ink2 transition-transform ${expanded ? "rotate-180" : ""}`}
+          />
         </span>
         {!expanded && <span className="block truncate text-ink2">{summary || item.title}</span>}
       </button>
@@ -159,24 +170,60 @@ function Bulletin({ item, source }: { item: SentinelPushItem; source: string }) 
 }
 
 export function CopilotConversation({
-  name, symbol, active, locked, onToggleLock, onAsk, onReview, onStop, pending, sourceLabel, bulletin,
+  name,
+  symbol,
+  active,
+  locked,
+  onToggleLock,
+  onAsk,
+  onReview,
+  onStop,
+  pending,
+  sourceLabel,
+  bulletin,
 }: ConversationProps) {
   const agentMessages = useTerminalStore((s) => s.agentMessages);
-  const clear = () => useTerminalStore.setState(s => ({
-    agentMessages: s.agentMessages.filter(m => m.symbol !== symbol&&!m.id.startsWith("rev-")),
-  }));
-  const messages = agentMessages.filter((msg) => (msg.symbol === symbol||!msg.symbol&&msg.id.startsWith("rev-")) && !msg.id.startsWith("welcome-agent"));
+  const clear = () =>
+    useTerminalStore.setState((s) => ({
+      agentMessages: s.agentMessages.filter((m) => m.symbol !== symbol && !m.id.startsWith("rev-")),
+    }));
+  const messages = agentMessages.filter(
+    (msg) =>
+      (msg.symbol === symbol || (!msg.symbol && msg.id.startsWith("rev-"))) &&
+      !msg.id.startsWith("welcome-agent")
+  );
   const isEmpty = !messages.length;
   const [showPrompts, setShowPrompts] = useState(false);
-  const draft=useCopilotDrafts(s=>s.bySymbol[symbol]??"");
-  const setDraft=(value:string)=>useCopilotDrafts.getState().set(symbol,value);
-  const study=useStudy();
-  const client=useQueryClient();
-  const start=()=>{
-    const turns=messages.filter(m=>m.symbol===symbol&&m.content.trim()&&(m.role==="user"||canReference(m)));
-    const question=draft.trim()||turns.findLast(m=>m.role==="user")?.content||"核查近期行情、行业表现和风险。";
-    const excerpt=turns.slice(-4).map(m=>(m.role==="user"?"我":sourceLabel(m.engineMode)+"（待核验）")+" · "+m.ts+"　"+m.content).join("\n");
-    study({symbols:[symbol],focus:symbol,question,source:"看盘副驾驶 · "+name,locked:true,excerpt,...onChart(symbol,client)});
+  const draft = useCopilotDrafts((s) => s.bySymbol[symbol] ?? "");
+  const setDraft = (value: string) => useCopilotDrafts.getState().set(symbol, value);
+  const study = useStudy();
+  const client = useQueryClient();
+  const start = () => {
+    const turns = messages.filter(
+      (m) => m.symbol === symbol && m.content.trim() && (m.role === "user" || canReference(m))
+    );
+    const question =
+      draft.trim() || turns.findLast((m) => m.role === "user")?.content || "核查近期行情、行业表现和风险。";
+    const excerpt = turns
+      .slice(-4)
+      .map(
+        (m) =>
+          (m.role === "user" ? "我" : sourceLabel(m.engineMode) + "（待核验）") +
+          " · " +
+          m.ts +
+          "　" +
+          m.content
+      )
+      .join("\n");
+    study({
+      symbols: [symbol],
+      focus: symbol,
+      question,
+      source: "看盘副驾驶 · " + name,
+      locked: true,
+      excerpt,
+      ...onChart(symbol, client),
+    });
   };
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -196,31 +243,51 @@ export function CopilotConversation({
   };
 
   return (
-    <div data-research-symbols={symbol} className={active ? `${styles.conversation} flex min-h-0 flex-1 flex-col` : "hidden"}>
-      {active&&<RelatedStudies symbol={symbol}/>}
+    <div
+      data-research-symbols={symbol}
+      className={active ? `${styles.conversation} flex min-h-0 flex-1 flex-col` : "hidden"}
+    >
+      {active && <RelatedStudies symbol={symbol} />}
       {bulletin && <Bulletin key={bulletin.id} item={bulletin} source={sourceLabel(bulletin.engineMode)} />}
-      {active && isEmpty && <CopilotStart key={symbol} name={name} symbol={symbol} onAsk={submit} disabled={busy} />}
-      {!isEmpty && <div
-        ref={list}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-        }}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
-      >
-        <div role="log" aria-label="诊股对话" className="space-y-5 p-4">
-          {messages.map((msg) => msg.role === "user" ? (
-            <div key={msg.id} className="ml-auto w-fit max-w-[90%] rounded-xl rounded-tr-sm bg-optic/15 px-3 py-2">
-              <div className="font-mono-num mb-1 flex justify-between gap-2 text-[11px] text-ink2">
-                <span>{msg.symbol?.split(".")[0]}</span><span>{msg.ts}</span>
-              </div>
-              <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink1 [overflow-wrap:anywhere]">{msg.content}</p>
-            </div>
-          ) : (
-            <Reply key={msg.id} msg={msg} source={sourceLabel(msg.engineMode)} inProgress={pending === "diagnose" && msg === last} />
-          ))}
+      {active && isEmpty && (
+        <CopilotStart key={symbol} name={name} symbol={symbol} onAsk={submit} disabled={busy} />
+      )}
+      {!isEmpty && (
+        <div
+          ref={list}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          }}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+        >
+          <div role="log" aria-label="诊股对话" className="space-y-5 p-4">
+            {messages.map((msg) =>
+              msg.role === "user" ? (
+                <div
+                  key={msg.id}
+                  className="ml-auto w-fit max-w-[90%] rounded-xl rounded-tr-sm bg-optic/15 px-3 py-2"
+                >
+                  <div className="font-mono-num mb-1 flex justify-between gap-2 text-[11px] text-ink2">
+                    <span>{msg.symbol?.split(".")[0]}</span>
+                    <span>{msg.ts}</span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink1 [overflow-wrap:anywhere]">
+                    {msg.content}
+                  </p>
+                </div>
+              ) : (
+                <Reply
+                  key={msg.id}
+                  msg={msg}
+                  source={sourceLabel(msg.engineMode)}
+                  inProgress={pending === "diagnose" && msg === last}
+                />
+              )
+            )}
+          </div>
         </div>
-      </div>}
+      )}
       {!isEmpty && showPrompts && <CopilotPrompts name={name} onAsk={submit} disabled={busy} />}
 
       <div className={styles.composer}>
@@ -234,18 +301,28 @@ export function CopilotConversation({
           <div className={styles.tools}>
             <span className="truncate text-ink1">{name}</span>
             {name !== symbol.split(".")[0] && <span className="font-mono-num">{symbol.split(".")[0]}</span>}
-            <button type="button" title="保存至研究档案" disabled={busy} className="shrink-0 text-optic"
+            <button
+              type="button"
+              title="保存至研究档案"
+              disabled={busy}
+              className="shrink-0 text-optic"
               onClick={() => {
                 useTerminalStore.getState().selectStock(symbol, false);
                 useTerminalStore.getState().setActiveView("research");
-              }}>存档</button>
+              }}
+            >
+              存档
+            </button>
             <button
               type="button"
               disabled={busy}
               title="常用问题"
               aria-pressed={showPrompts}
               className="ml-auto rounded p-1 hover:bg-subtle hover:text-optic aria-pressed:text-optic"
-              onClick={() => { follow.current = true; setShowPrompts(!showPrompts); }}
+              onClick={() => {
+                follow.current = true;
+                setShowPrompts(!showPrompts);
+              }}
             >
               <Lightbulb size={15} />
             </button>
@@ -254,7 +331,10 @@ export function CopilotConversation({
               title="清空当前个股对话"
               disabled={busy}
               className="rounded p-1 hover:bg-subtle hover:text-optic disabled:opacity-40"
-              onClick={() => { clear(); setShowPrompts(false); }}
+              onClick={() => {
+                clear();
+                setShowPrompts(false);
+              }}
             >
               <RotateCcw size={15} />
             </button>
@@ -262,7 +342,10 @@ export function CopilotConversation({
         )}
 
         <form
-          onSubmit={(e) => { e.preventDefault(); submit(draft, true); }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(draft, true);
+          }}
           className={styles.question}
         >
           <textarea
@@ -280,28 +363,49 @@ export function CopilotConversation({
             className="block w-full resize-none bg-transparent text-[13px] leading-5 text-ink1 outline-none placeholder:text-ink2"
           />
           <div className={styles.composeFooter}>
-            <button type="button" onClick={onToggleLock} aria-pressed={locked}
-              title={locked ? "恢复跟随" : "锁定个股"} aria-label={locked ? "恢复跟随" : "锁定个股"}>
-              {locked ? <PinOff size={13}/> : <Pin size={13}/>}
+            <button
+              type="button"
+              onClick={onToggleLock}
+              aria-pressed={locked}
+              title={locked ? "恢复跟随" : "锁定个股"}
+              aria-label={locked ? "恢复跟随" : "锁定个股"}
+            >
+              {locked ? <PinOff size={13} /> : <Pin size={13} />}
               {locked ? <span className="max-w-[76px] truncate">已锁 · {name}</span> : "锁定个股"}
             </button>
-            {draft.length < 360 && <>
-              <button type="button" onClick={() => { follow.current = true; onReview(); }}
-                disabled={busy} title="盘后复盘" aria-label="盘后复盘">
-                <FileText size={13}/>复盘
-              </button>
-            </>}
-            <button type="button" onClick={start} title="带入问题与最近对话" aria-label="投研中心" disabled={busy}>
-                <Radar size={13}/>投研<ArrowUpRight size={11}/>
+            {draft.length < 360 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    follow.current = true;
+                    onReview();
+                  }}
+                  disabled={busy}
+                  title="盘后复盘"
+                  aria-label="盘后复盘"
+                >
+                  <FileText size={13} />
+                  复盘
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={start}
+              title="带入问题与最近对话"
+              aria-label="投研中心"
+              disabled={busy}
+            >
+              <Radar size={13} />
+              投研
+              <ArrowUpRight size={11} />
             </button>
-            {draft.length >= 360 && <span className="font-mono-num ml-auto text-[11px] text-ink2">{draft.length}/400</span>}
+            {draft.length >= 360 && (
+              <span className="font-mono-num ml-auto text-[11px] text-ink2">{draft.length}/400</span>
+            )}
             {pending === "diagnose" ? (
-              <button
-                type="button"
-                title="停止生成"
-                onClick={onStop}
-                className={styles.send}
-              >
+              <button type="button" title="停止生成" onClick={onStop} className={styles.send}>
                 <Square size={12} fill="currentColor" />
               </button>
             ) : (

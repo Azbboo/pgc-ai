@@ -29,7 +29,7 @@ export function gradeBadgeClass(grade: ResearchPoolItem["ai_grade"]) {
 interface ScreenerResultsTableProps {
   day: string;
   historical: boolean;
-  sector?: {sector_code:string; level:string} | null;
+  sector?: { sector_code: string; level: string } | null;
   items: StrategyArenaPickItem[];
   selectedSyms: string[];
   inPoolSet: Set<string>;
@@ -49,7 +49,10 @@ interface ScreenerResultsTableProps {
 }
 
 export function ScreenerResultsTable({
-  items, day, historical, sector,
+  items,
+  day,
+  historical,
+  sector,
   selectedSyms,
   inPoolSet,
   analyzing,
@@ -83,7 +86,11 @@ export function ScreenerResultsTable({
               >
                 标的 / 策略分
                 {sortCol === "score" ? (
-                  sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                  sortAsc ? (
+                    <ArrowUp className="h-3 w-3" />
+                  ) : (
+                    <ArrowDown className="h-3 w-3" />
+                  )
                 ) : (
                   <ArrowUpDown className="h-3 w-3 opacity-45" />
                 )}
@@ -99,7 +106,11 @@ export function ScreenerResultsTable({
               >
                 现价 / 涨幅
                 {sortCol === "pct_chg" ? (
-                  sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                  sortAsc ? (
+                    <ArrowUp className="h-3 w-3" />
+                  ) : (
+                    <ArrowDown className="h-3 w-3" />
+                  )
                 ) : (
                   <ArrowUpDown className="h-3 w-3 opacity-45" />
                 )}
@@ -115,7 +126,11 @@ export function ScreenerResultsTable({
               >
                 成交额 / 板块涨停
                 {sortCol === "amount_yi" ? (
-                  sortAsc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                  sortAsc ? (
+                    <ArrowUp className="h-3 w-3" />
+                  ) : (
+                    <ArrowDown className="h-3 w-3" />
+                  )
                 ) : (
                   <ArrowUpDown className="h-3 w-3 opacity-45" />
                 )}
@@ -139,7 +154,9 @@ export function ScreenerResultsTable({
               const inPool = inPoolSet.has(it.symbol);
               return (
                 <tr
-                  key={it.symbol} data-preview-symbol={it.symbol} data-stock-name={it.name}
+                  key={it.symbol}
+                  data-preview-symbol={it.symbol}
+                  data-stock-name={it.name}
                   data-preview-day={historical ? day : undefined}
                   onContextMenu={(e) => {
                     if (historical) return;
@@ -148,24 +165,32 @@ export function ScreenerResultsTable({
                   }}
                   className="group transition-colors duration-150 hover:bg-subtle/60"
                 >
-                  {!historical && <td className="px-2.5 py-2 text-center">
-                    <input
-                      type="checkbox"
-                      aria-label={`选择${it.name}`}
-                      checked={checked}
-                      onChange={() => onToggleSelect(it.symbol)}
-                      className="h-3.5 w-3.5 cursor-pointer accent-optic"
-                    />
-                  </td>}
+                  {!historical && (
+                    <td className="px-2.5 py-2 text-center">
+                      <input
+                        type="checkbox"
+                        aria-label={`选择${it.name}`}
+                        checked={checked}
+                        onChange={() => onToggleSelect(it.symbol)}
+                        className="h-3.5 w-3.5 cursor-pointer accent-optic"
+                      />
+                    </td>
+                  )}
                   <td className="px-2.5 py-2">
                     <div className="flex items-center gap-1.5">
-                      <span title="策略分，按当前场景计分"
-                        className={"font-mono-num shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold " + gradeBadgeClass(it.grade)}>
+                      <span
+                        title="策略分，按当前场景计分"
+                        className={
+                          "font-mono-num shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold " +
+                          gradeBadgeClass(it.grade)
+                        }
+                      >
                         {Number.isFinite(it.score) ? it.score.toFixed(0) + "分" : "—"}
                       </span>
                       <button
                         type="button"
-                        data-preview-target onClick={() => onSelectStock(it.symbol, true, arenaQueue)}
+                        data-preview-target
+                        onClick={() => onSelectStock(it.symbol, true, arenaQueue)}
                         className="whitespace-nowrap text-[13px] font-bold text-ink1 hover:text-optic"
                       >
                         {it.name}
@@ -207,7 +232,8 @@ export function ScreenerResultsTable({
                         return (
                           <button
                             type="button"
-                            data-preview-target onClick={() => onSelectStock(it.symbol, true, arenaQueue)}
+                            data-preview-target
+                            onClick={() => onSelectStock(it.symbol, true, arenaQueue)}
                             title={`看多${kb.bull} / 低吸${kb.pullback} / 分歧${kb.diverge} / 避险${kb.bear}`}
                             className={`font-mono-num rounded border px-1 font-semibold ${
                               isReal
@@ -223,33 +249,43 @@ export function ScreenerResultsTable({
                   </td>
                   <td className="font-mono-num px-2.5 py-2 text-right">
                     <div className="font-semibold text-ink1">{fmtPrice(it.price)}</div>
-                    <div className={it.pct_chg >= 0 ? "text-up" : "text-down"}>
-                      {fmtPct(it.pct_chg)}
-                    </div>
+                    <div className={it.pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(it.pct_chg)}</div>
                   </td>
                   <td className="font-mono-num px-2.5 py-2 text-right">
-                    <div className="font-semibold text-ink1">{Number.isFinite(it.amount_yi) ? `${it.amount_yi.toFixed(1)}亿` : "—"}</div>
+                    <div className="font-semibold text-ink1">
+                      {Number.isFinite(it.amount_yi) ? `${it.amount_yi.toFixed(1)}亿` : "—"}
+                    </div>
                     <div className="text-[11px] text-ink2">
-                      {it.sector_zt_count > 0 ? `板块 ${it.sector_zt_count} 涨停` : it.sector_zt_count === 0 ? "板块无涨停" : "缺板块数据"}
+                      {it.sector_zt_count > 0
+                        ? `板块 ${it.sector_zt_count} 涨停`
+                        : it.sector_zt_count === 0
+                          ? "板块无涨停"
+                          : "缺板块数据"}
                     </div>
                   </td>
                   <td className="px-2.5 py-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {!it.source_strategy && <span className="inline-block rounded bg-optic/15 px-1.5 py-0.5 text-[11px] font-semibold text-optic">
-                        {it.signal_tag}
-                      </span>}
+                      {!it.source_strategy && (
+                        <span className="inline-block rounded bg-optic/15 px-1.5 py-0.5 text-[11px] font-semibold text-optic">
+                          {it.signal_tag}
+                        </span>
+                      )}
                       {typeof it.factors?.seal_status === "string" && (
                         <span
                           className={`font-mono-num inline-block rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
                             it.factors.break_risk === "高"
                               ? "border-down/45 bg-down/10 text-down"
                               : it.factors.break_risk === "中"
-                              ? "border-gold/45 bg-gold/10 text-gold"
-                              : "border-up/45 bg-up/10 text-up"
+                                ? "border-gold/45 bg-gold/10 text-gold"
+                                : "border-up/45 bg-up/10 text-up"
                           }`}
                         >
-                          封成比 {typeof it.factors.fd_ratio_pct === "number" && Number.isFinite(it.factors.fd_ratio_pct) ? `${it.factors.fd_ratio_pct.toFixed(1)}%` : "—"} ·{" "}
-                          {String(it.factors.seal_status)}
+                          封成比{" "}
+                          {typeof it.factors.fd_ratio_pct === "number" &&
+                          Number.isFinite(it.factors.fd_ratio_pct)
+                            ? `${it.factors.fd_ratio_pct.toFixed(1)}%`
+                            : "—"}{" "}
+                          · {String(it.factors.seal_status)}
                         </span>
                       )}
                       {Array.isArray(it.matched_strategies) &&
@@ -258,7 +294,20 @@ export function ScreenerResultsTable({
                             key={ms.strategy_id}
                             className="inline-block rounded-md bg-gold/10 px-1.5 py-0.5 text-[11px] font-semibold text-gold"
                           >
-                            {ms.short_name}{ms.guard === "blocked" ? "（仅观察）" : ms.guard === "pause" ? "（暂停核心）" : ms.guard === "reduce" ? "（降权）" : ""}{it.matched_strategies && it.matched_strategies.length > 1 && <span className="font-mono-num"> · {Number.isFinite(ms.score) ? ms.score.toFixed(0) : "—"}</span>}
+                            {ms.short_name}
+                            {ms.guard === "blocked"
+                              ? "（仅观察）"
+                              : ms.guard === "pause"
+                                ? "（暂停核心）"
+                                : ms.guard === "reduce"
+                                  ? "（降权）"
+                                  : ""}
+                            {it.matched_strategies && it.matched_strategies.length > 1 && (
+                              <span className="font-mono-num">
+                                {" "}
+                                · {Number.isFinite(ms.score) ? ms.score.toFixed(0) : "—"}
+                              </span>
+                            )}
                           </span>
                         ))}
                       {Number(it.factors?.sector_break_cnt ?? 0) > 0 && (
@@ -271,50 +320,81 @@ export function ScreenerResultsTable({
                     {evaluation && <CandidateEvidence evaluation={evaluation} />}
                   </td>
                   <td className={styles.actions + " px-2.5 py-2 text-right"}>
-                    {historical ? <div className="flex justify-end gap-1">
-                      <Link href={replayStock(it.symbol, day)} className="desk-button text-optic">当日回放</Link>
-                      <Link className="desk-button text-optic" href={researchHref("screener", it.symbol, day,
-                        [arenaQueue.title, it.signal_tag, it.reason_brief].filter(Boolean).join(" · "), sector?.sector_code, sector?.level, params) + "&cutoff=1"}>当日研究</Link>
-                    </div> :
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onOpenDualCompare(it.symbol)}
-                        className="whitespace-nowrap rounded border border-hairline bg-subtle/80 px-1.5 py-1 text-[11px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-optic/60 hover:text-optic group-hover:opacity-100"
-                      >
-                        对比
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenDrill(it.symbol)}
-                        className="whitespace-nowrap rounded border border-hairline bg-subtle/80 px-1.5 py-1 text-[11px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-gold/60 hover:text-gold group-hover:opacity-100"
-                      >
-                        练盘
-                      </button>
-                      <button
-                        type="button"
-                        data-preview-target onClick={() => onSelectStock(it.symbol, true, arenaQueue)}
-                        className="whitespace-nowrap rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic"
-                      >
-                        看K线
-                      </button>
-                      <Link className="desk-button text-optic" title={"研究" + it.name}
-                        href={researchHref("screener", it.symbol, day, [arenaQueue.title, it.signal_tag, it.reason_brief].filter(Boolean).join(" · "), sector?.sector_code, sector?.level, params)}>
-                        研究
-                      </Link>
-                      <button
-                        type="button"
-                        disabled={analyzing}
-                        onClick={() => onAddBattlePlan([it.symbol])}
-                        className={`whitespace-nowrap rounded px-2 py-1 text-[11px] font-medium ${
-                          inPool
-                            ? "bg-gold/15 text-gold"
-                            : "bg-optic/15 text-optic hover:bg-optic hover:text-slate-950"
-                        }`}
-                      >
-                        {inPool ? "重评" : "+作战"}
-                      </button>
-                    </div>}
+                    {historical ? (
+                      <div className="flex justify-end gap-1">
+                        <Link href={replayStock(it.symbol, day)} className="desk-button text-optic">
+                          当日回放
+                        </Link>
+                        <Link
+                          className="desk-button text-optic"
+                          href={
+                            researchHref(
+                              "screener",
+                              it.symbol,
+                              day,
+                              [arenaQueue.title, it.signal_tag, it.reason_brief].filter(Boolean).join(" · "),
+                              sector?.sector_code,
+                              sector?.level,
+                              params
+                            ) + "&cutoff=1"
+                          }
+                        >
+                          当日研究
+                        </Link>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onOpenDualCompare(it.symbol)}
+                          className="whitespace-nowrap rounded border border-hairline bg-subtle/80 px-1.5 py-1 text-[11px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-optic/60 hover:text-optic group-hover:opacity-100"
+                        >
+                          对比
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenDrill(it.symbol)}
+                          className="whitespace-nowrap rounded border border-hairline bg-subtle/80 px-1.5 py-1 text-[11px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-gold/60 hover:text-gold group-hover:opacity-100"
+                        >
+                          练盘
+                        </button>
+                        <button
+                          type="button"
+                          data-preview-target
+                          onClick={() => onSelectStock(it.symbol, true, arenaQueue)}
+                          className="whitespace-nowrap rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic"
+                        >
+                          看K线
+                        </button>
+                        <Link
+                          className="desk-button text-optic"
+                          title={"研究" + it.name}
+                          href={researchHref(
+                            "screener",
+                            it.symbol,
+                            day,
+                            [arenaQueue.title, it.signal_tag, it.reason_brief].filter(Boolean).join(" · "),
+                            sector?.sector_code,
+                            sector?.level,
+                            params
+                          )}
+                        >
+                          研究
+                        </Link>
+                        <button
+                          type="button"
+                          disabled={analyzing}
+                          onClick={() => onAddBattlePlan([it.symbol])}
+                          className={`whitespace-nowrap rounded px-2 py-1 text-[11px] font-medium ${
+                            inPool
+                              ? "bg-gold/15 text-gold"
+                              : "bg-optic/15 text-optic hover:bg-optic hover:text-slate-950"
+                          }`}
+                        >
+                          {inPool ? "重评" : "+作战"}
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               );

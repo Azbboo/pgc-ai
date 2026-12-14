@@ -7,10 +7,10 @@ import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AdminAgentOpsConfig, AgentSlotKind } from "@/types/tradingAgent";
 
 const TRIGGER_SLOTS: Array<{ id: AgentSlotKind; label: string }> = [
-  { id: "PREMARKET_0845", label: "跑 08:45 盘前早报" },
-  { id: "AUCTION_0926", label: "跑 09:26 竞价核验" },
-  { id: "POSTMARKET_1525", label: "跑 15:25 账本结算" },
-  { id: "POSTMARKET_1730", label: "跑 17:30 盘后精选+同步" },
+  { id: "PREMARKET_0845", label: "08:45 盘前早报" },
+  { id: "AUCTION_0926", label: "09:26 竞价核验" },
+  { id: "POSTMARKET_1525", label: "15:25 账本结算" },
+  { id: "POSTMARKET_1730", label: "17:30 盘后精选与同步" },
 ];
 
 export function OpsAgentConfigCard() {
@@ -60,7 +60,7 @@ export function OpsAgentConfigCard() {
       setCfg(updated);
       setBochaKey("");
       setTavilyKey("");
-      pushToast({ title: "情报与交易参谋配置已保存（密钥已脱敏落库）", tone: "success" });
+      pushToast({ title: "情报与交易参谋设置已保存", tone: "success" });
     } catch (err) {
       pushToast({
         title: "保存配置失败",
@@ -72,19 +72,19 @@ export function OpsAgentConfigCard() {
     }
   };
 
-  const handleTrigger = async (slot: AgentSlotKind) => {
+  const handleTrigger = async ({ id: slot, label }: (typeof TRIGGER_SLOTS)[number]) => {
     setTriggering(slot);
     try {
       const res = await tradingAgentApi.adminTriggerSlot({ slot_kind: slot });
       pushToast({
-        title: `已完成 ${slot} 调度执行`,
+        title: `${label} 已完成`,
         description: `产出标的 ${String(res.picks_count ?? 0)} 只`,
         tone: "success",
       });
-    } catch (err) {
+    } catch {
       pushToast({
-        title: `触发 ${slot} 失败`,
-        description: err instanceof Error ? err.message : undefined,
+        title: `${label} 执行失败`,
+        description: "请先核对任务记录，确认执行状态后再试。",
         tone: "danger",
       });
     } finally {
@@ -98,10 +98,10 @@ export function OpsAgentConfigCard() {
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-bold text-ink1">
             <Radar className="h-4 w-4 text-optic" />
-            情报收集、双模型路由与全时段调度运维
+            情报检索与定时任务
           </h2>
           <p className="mt-0.5 text-[11px] text-ink2">
-            配置博查中文 / Tavily 海外检索密钥（无密钥自动降级为公开财经源+站内底库）、快/强双模型分档与每日自动同步上限
+            设置中外文检索、研判方式与每日同步上限。未配置检索密钥时，使用公开财经信息和站内资料。
           </p>
         </div>
         {cfg && (
@@ -134,7 +134,7 @@ export function OpsAgentConfigCard() {
         </div>
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-ink2">
-            博查中文检索 Key {cfg?.search.bocha_configured ? "（已配置）" : "（未配置）"}
+            中文检索密钥 {cfg?.search.bocha_configured ? "（已配置）" : "（未配置）"}
           </label>
           <input
             type="password"
@@ -146,7 +146,7 @@ export function OpsAgentConfigCard() {
         </div>
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-ink2">
-            Tavily 海外检索 Key {cfg?.search.tavily_configured ? "（已配置）" : "（未配置）"}
+            海外检索密钥 {cfg?.search.tavily_configured ? "（已配置）" : "（未配置）"}
           </label>
           <input
             type="password"
@@ -208,13 +208,13 @@ export function OpsAgentConfigCard() {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
-        <span className="text-[11px] font-semibold text-ink2">手动补跑时段节点：</span>
+        <span className="text-[11px] font-semibold text-ink2">手动执行</span>
         {TRIGGER_SLOTS.map((sl) => (
           <button
             key={sl.id}
             type="button"
             disabled={triggering !== ""}
-            onClick={() => void handleTrigger(sl.id)}
+            onClick={() => void handleTrigger(sl)}
             className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-subtle px-2.5 py-1 text-[11px] font-medium text-ink1 hover:border-optic disabled:opacity-40"
           >
             <Play className="h-3 w-3 text-optic" />

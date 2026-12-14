@@ -5,14 +5,7 @@ import { AtlasMetrics } from "./AtlasMetrics";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import {
-  ListTree,
-  Moon,
-  PanelRightClose,
-  PanelRightOpen,
-  Sun,
-  X,
-} from "lucide-react";
+import { ListTree, Moon, PanelRightClose, PanelRightOpen, Sun, X } from "lucide-react";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
 import { AnatomyStockDrawer } from "@/components/deduction/AnatomyStockDrawer";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
@@ -21,12 +14,7 @@ import { fmtPct } from "@/lib/formatters";
 import { persistSopPicks } from "@/lib/sopSync";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import type {
-  AnatomyTrackKey,
-  AtlasColorMode,
-  AtlasOverlaysPayload,
-  HardwareAnatomyPayload,
-} from "@/types/terminal";
+import type { AnatomyTrackKey, AtlasColorMode, AtlasOverlaysPayload, HardwareAnatomyPayload } from "@/types/terminal";
 import { AtlasGeoMapCanvas } from "./AtlasGeoMapCanvas";
 import { AtlasMacroFlowCanvas } from "./AtlasMacroFlowCanvas";
 import { AtlasSidebarMenu } from "./AtlasSidebarMenu";
@@ -89,13 +77,18 @@ export function AtlasWorkspace() {
     let current = true;
     setAtlasOverlays(null);
     if (payload?.trade_date) {
-      tradingAgentApi.getAtlasOverlays(payload.trade_date)
+      tradingAgentApi
+        .getAtlasOverlays(payload.trade_date)
         .then((res) => {
           if (current && res.trade_date === payload.trade_date) setAtlasOverlays(res);
         })
-        .catch(() => { if (current) setAtlasOverlays(null); });
+        .catch(() => {
+          if (current) setAtlasOverlays(null);
+        });
     }
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [payload?.trade_date, refreshTick]);
 
   useEffect(() => {
@@ -159,7 +152,7 @@ export function AtlasWorkspace() {
         return;
       }
       if (!(await persistSopPicks(accessToken, [clean]))) {
-        pushToast({title:"观察池已更新，明日观察未能保存，请重试",tone:"warn"});
+        pushToast({ title: "观察池已更新，明日观察未能保存，请重试", tone: "warn" });
         return;
       }
       pushToast({
@@ -180,8 +173,7 @@ export function AtlasWorkspace() {
   const allTracks = payload?.tracks_index ?? [];
   const canEditActive =
     Boolean(activeTrack) &&
-    (activeTrack?.source === "user" ||
-      (activeTrack?.source === "public" && authUser?.role === "admin"));
+    (activeTrack?.source === "user" || (activeTrack?.source === "public" && authUser?.role === "admin"));
 
   const openFactoryModal = (preset?: { concept?: string; catalyst?: string }) => {
     setEditingActive(false);
@@ -197,16 +189,25 @@ export function AtlasWorkspace() {
         <div className="flex flex-wrap items-center gap-2">
           <Dialog.Root open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
             <Dialog.Trigger className="desk-button xl:!hidden" aria-label="选择产业图谱">
-              <ListTree size={15} className="text-optic" />目录 {allTracks.length ? "· " + allTracks.length : ""}
+              <ListTree size={15} className="text-optic" />
+              目录 {allTracks.length ? "· " + allTracks.length : ""}
             </Dialog.Trigger>
             <Dialog.Portal>
-              <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/50 backdrop-blur-sm"/>
-              <Dialog.Content aria-describedby={undefined}
-                className="fixed bottom-3 left-3 top-3 z-[121] flex max-w-[90vw] gap-1 focus:outline-none">
+              <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/50 backdrop-blur-sm" />
+              <Dialog.Content
+                aria-describedby={undefined}
+                className="fixed bottom-3 left-3 top-3 z-[121] flex max-w-[90vw] gap-1 focus:outline-none"
+              >
                 <Dialog.Title className="sr-only">选择产业图谱</Dialog.Title>
-                <AtlasSidebarMenu tracks={allTracks} emergingRadar={payload?.emerging_radar ?? []}
-                  activeTrackKey={activeTrack?.track_key ?? selectedTrack} collapsed={false}
-                  onToggleCollapse={() => setMobileMenuOpen(false)} onSelectTrack={handleSelectTrack} onOpenFactory={openFactoryModal}/>
+                <AtlasSidebarMenu
+                  tracks={allTracks}
+                  emergingRadar={payload?.emerging_radar ?? []}
+                  activeTrackKey={activeTrack?.track_key ?? selectedTrack}
+                  collapsed={false}
+                  onToggleCollapse={() => setMobileMenuOpen(false)}
+                  onSelectTrack={handleSelectTrack}
+                  onOpenFactory={openFactoryModal}
+                />
                 <Dialog.Close className="desk-button self-start rounded-full bg-panel" aria-label="关闭目录">
                   <X size={16} />
                 </Dialog.Close>
@@ -233,8 +234,8 @@ export function AtlasWorkspace() {
                     ? m.key === "laggard_ambush"
                       ? "bg-optic/20 text-optic"
                       : m.key === "today_pct" || m.key === "cum_5d"
-                      ? "bg-up/15 text-up"
-                      : "bg-panel text-ink1 shadow-sm"
+                        ? "bg-up/15 text-up"
+                        : "bg-panel text-ink1 shadow-sm"
                     : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -259,7 +260,11 @@ export function AtlasWorkspace() {
             onClick={() => setDrawerCollapsed((v) => !v)}
             className="hidden items-center gap-1 rounded-md border border-hairline bg-subtle/70 px-2 py-1 text-[10.5px] font-medium text-ink2 hover:border-optic/50 hover:text-ink1 lg:flex"
           >
-            {drawerCollapsed ? <PanelRightOpen className="h-3.5 w-3.5 text-optic" /> : <PanelRightClose className="h-3.5 w-3.5" />}
+            {drawerCollapsed ? (
+              <PanelRightOpen className="h-3.5 w-3.5 text-optic" />
+            ) : (
+              <PanelRightClose className="h-3.5 w-3.5" />
+            )}
             {drawerCollapsed ? "展开标的" : "超宽全景"}
           </button>
         </div>
@@ -281,7 +286,8 @@ export function AtlasWorkspace() {
               <button
                 key={pk.pick_id}
                 type="button"
-                data-preview-symbol={pk.symbol} data-stock-name={pk.name}
+                data-preview-symbol={pk.symbol}
+                data-stock-name={pk.name}
                 onClick={() => selectStock(pk.symbol, true)}
                 className="rounded border border-optic/40 bg-panel px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-slate-950"
               >
@@ -336,8 +342,19 @@ export function AtlasWorkspace() {
           >
             {/* CENTER: Interactive Photorealistic 2.5D / Geo Map / Macro Causal Stage */}
             <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto rounded-xl bg-panel p-2">
-              <AtlasMetrics track={activeTrack} day={payload?.trade_date} onSelect={setSelectedPartId}
-                onEdit={canEditActive ? () => { setEditingActive(true); setFactoryOpen(true); } : undefined} />
+              <AtlasMetrics
+                track={activeTrack}
+                day={payload?.trade_date}
+                onSelect={setSelectedPartId}
+                onEdit={
+                  canEditActive
+                    ? () => {
+                        setEditingActive(true);
+                        setFactoryOpen(true);
+                      }
+                    : undefined
+                }
+              />
               <div className="relative min-h-[340px] flex-1 lg:min-h-[300px]">
                 {trackKind === "geo_map" ? (
                   <AtlasGeoMapCanvas
@@ -375,21 +392,23 @@ export function AtlasWorkspace() {
                 )}
 
                 {/* Floating Continuous Heatmap Color-Scale Legend */}
-                {trackKind === "hardware_3d" && <div
-                  className={`pointer-events-none absolute bottom-3 left-3 z-20 w-52 rounded-lg border px-2.5 py-1.5 backdrop-blur-md ${
-                    isDarkStage
-                      ? "border-slate-700/80 bg-[#0A1324]/85 text-slate-200"
-                      : "border-slate-300/80 bg-white/88 text-slate-700"
-                  }`}
-                >
-                  <div className="text-[9.5px] font-bold">{legend.title}</div>
-                  <div className="mt-1 h-2 w-full rounded-full" style={{ background: legend.gradientCss }} />
-                  <div className="font-mono-num mt-0.5 flex justify-between text-[9px] opacity-85">
-                    <span>{legend.labels[0]}</span>
-                    <span>{legend.labels[1]}</span>
-                    <span>{legend.labels[2]}</span>
+                {trackKind === "hardware_3d" && (
+                  <div
+                    className={`pointer-events-none absolute bottom-3 left-3 z-20 w-52 rounded-lg border px-2.5 py-1.5 backdrop-blur-md ${
+                      isDarkStage
+                        ? "border-slate-700/80 bg-[#0A1324]/85 text-slate-200"
+                        : "border-slate-300/80 bg-white/88 text-slate-700"
+                    }`}
+                  >
+                    <div className="text-[9.5px] font-bold">{legend.title}</div>
+                    <div className="mt-1 h-2 w-full rounded-full" style={{ background: legend.gradientCss }} />
+                    <div className="font-mono-num mt-0.5 flex justify-between text-[9px] opacity-85">
+                      <span>{legend.labels[0]}</span>
+                      <span>{legend.labels[1]}</span>
+                      <span>{legend.labels[2]}</span>
+                    </div>
                   </div>
-                </div>}
+                )}
               </div>
 
               {/* Bottom Interactive Heat-Colored Weight Bar */}
@@ -411,7 +430,11 @@ export function AtlasWorkspace() {
                       <button
                         key={`bar_${part.part_id}`}
                         type="button"
-                        style={{ width: `${pctW}%`, backgroundColor: st.hex, opacity: isSel ? 1 : st.opacityDim * 0.85 }}
+                        style={{
+                          width: `${pctW}%`,
+                          backgroundColor: st.hex,
+                          opacity: isSel ? 1 : st.opacityDim * 0.85,
+                        }}
                         title={`${part.code} ${part.name} · 当日 ${fmtPct(part.pct_chg)} · 5日 ${fmtPct(part.cum_5d_pct)}`}
                         onClick={() => setSelectedPartId(part.part_id)}
                         onMouseEnter={() => setHoverPartId(part.part_id)}

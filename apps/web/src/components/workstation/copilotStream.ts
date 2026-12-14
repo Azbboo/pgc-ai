@@ -13,13 +13,13 @@ export async function readDiagnosis(
       const { value, done } = await reader.read();
       buffer += decoder.decode(value, { stream: !done });
       const lines = buffer.split("\n");
-      buffer = done ? "" : lines.pop() ?? "";
+      buffer = done ? "" : (lines.pop() ?? "");
       for (const line of lines) {
         if (!line.startsWith("data:")) continue;
         const payload = line.slice(5).trim();
         if (!payload) continue;
         if (payload === "[DONE]" && text.trim()) {
-          onUpdate(text,engine);
+          onUpdate(text, engine);
           return;
         }
         const data = JSON.parse(payload);

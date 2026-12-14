@@ -51,8 +51,11 @@ function NavRailIcon({ iconKey, className }: { iconKey: PrimaryNavIconKey; class
  * Collapsible left vertical navigation rail for the desktop terminal (`64px` icon rail <-> `168px` expanded menu).
  */
 function isCurrent(active: string, id: string) {
-  return active === id || (id === "theme" && ["atlas", "echelon"].includes(active)) ||
-    (id === "agent" && active === "research");
+  return (
+    active === id ||
+    (id === "theme" && ["atlas", "echelon"].includes(active)) ||
+    (id === "agent" && active === "research")
+  );
 }
 
 export function PrimaryNavRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivElement> }) {
@@ -73,7 +76,10 @@ export function PrimaryNavRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivEleme
         navRailExpanded ? "w-[168px]" : "w-[64px]"
       }`}
     >
-      <nav aria-label="工作台视图" className="desk-scroll flex flex-1 flex-col gap-1 overflow-y-auto px-1.5 py-3">
+      <nav
+        aria-label="工作台视图"
+        className="desk-scroll flex flex-1 flex-col gap-1 overflow-y-auto px-1.5 py-3"
+      >
         {items.map((item, idx) => {
           const active = isCurrent(activeView, item.id);
           const prevGroup = idx > 0 ? items[idx - 1]?.group : undefined;
@@ -83,7 +89,9 @@ export function PrimaryNavRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivEleme
               {showGroupDivider && <div className="mx-3 my-2 h-px bg-hairline" />}
               <Link
                 href={viewToPath(item.id)}
-                onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setActiveView(item.id); }}
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setActiveView(item.id);
+                }}
                 title={`${item.label} (快捷键 ${item.keyHint})`}
                 aria-current={active ? "page" : undefined}
                 aria-keyshortcuts={item.keyHint}
@@ -101,11 +109,12 @@ export function PrimaryNavRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivEleme
                   <span className="pointer-events-none absolute inset-y-[24%] left-0 w-[3px] rounded-r-full bg-optic" />
                 )}
                 <span
-                  className={`flex items-center ${
-                    navRailExpanded ? "min-w-0 gap-2.5" : "flex-col gap-1"
-                  }`}
+                  className={`flex items-center ${navRailExpanded ? "min-w-0 gap-2.5" : "flex-col gap-1"}`}
                 >
-                  <NavRailIcon iconKey={item.iconKey} className="h-5 w-5 shrink-0 transition-transform group-hover:-translate-y-px" />
+                  <NavRailIcon
+                    iconKey={item.iconKey}
+                    className="h-5 w-5 shrink-0 transition-transform group-hover:-translate-y-px"
+                  />
                   {navRailExpanded ? (
                     <span className="truncate text-[13px]">{item.label}</span>
                   ) : (
@@ -113,7 +122,9 @@ export function PrimaryNavRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivEleme
                   )}
                 </span>
                 {navRailExpanded && (
-                  <span className="pgc-kbd shrink-0 text-[10px] group-aria-[current=page]:text-optic">{item.keyHint}</span>
+                  <span className="pgc-kbd shrink-0 text-[10px] group-aria-[current=page]:text-optic">
+                    {item.keyHint}
+                  </span>
                 )}
               </Link>
             </div>
@@ -185,12 +196,13 @@ export function MobileBottomNav() {
   const activeView = useTerminalStore((s) => s.activeView);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
 
-  const items = marketMode === "US" ? US_NAV_ITEMS.filter(item => item.id !== "us_review") : CN_NAV_ITEMS.filter(item =>
-    ["watch", "theme", "agent", "trade"].includes(item.id)
-  );
-  const openSettings = useTerminalStore(s => s.setSettingsModalOpen);
-  const activeSymbol = useTerminalStore(s => s.activeSymbol);
-  const secondaryActive = !items.some(item => isCurrent(activeView, item.id));
+  const items =
+    marketMode === "US"
+      ? US_NAV_ITEMS.filter((item) => item.id !== "us_review")
+      : CN_NAV_ITEMS.filter((item) => ["watch", "theme", "agent", "trade"].includes(item.id));
+  const openSettings = useTerminalStore((s) => s.setSettingsModalOpen);
+  const activeSymbol = useTerminalStore((s) => s.activeSymbol);
+  const secondaryActive = !items.some((item) => isCurrent(activeView, item.id));
 
   return (
     <nav
@@ -203,7 +215,9 @@ export function MobileBottomNav() {
           <Link
             key={item.id}
             href={viewToPath(item.id)}
-            onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setActiveView(item.id); }}
+            onClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setActiveView(item.id);
+            }}
             aria-current={active ? "page" : undefined}
             className={`relative flex min-h-[46px] min-w-[40px] flex-1 flex-col items-center gap-1 rounded-md px-1 py-1 text-[11px] transition-colors ${
               active ? "font-semibold text-optic" : "text-ink2 hover:text-ink1"
@@ -218,38 +232,65 @@ export function MobileBottomNav() {
         );
       })}
       <Dialog.Root>
-        <Dialog.Trigger data-mobile-menu className={`flex min-h-[46px] flex-1 flex-col items-center gap-1 py-1 text-[11px] data-[state=open]:text-optic ${
-          secondaryActive ? "font-semibold text-optic" : "text-ink2"
-        }`}>
-          <UserRound size={18} />我的
+        <Dialog.Trigger
+          data-mobile-menu
+          className={`flex min-h-[46px] flex-1 flex-col items-center gap-1 py-1 text-[11px] data-[state=open]:text-optic ${
+            secondaryActive ? "font-semibold text-optic" : "text-ink2"
+          }`}
+        >
+          <UserRound size={18} />
+          我的
         </Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
-          <Dialog.Content aria-describedby={undefined} className="pgc-pop-in fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-hairline bg-panel px-5 pb-[max(env(safe-area-inset-bottom),24px)] pt-3 text-ink1">
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="pgc-pop-in fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-hairline bg-panel px-5 pb-[max(env(safe-area-inset-bottom),24px)] pt-3 text-ink1"
+          >
             <div className="mb-4 flex items-center justify-between">
               <Dialog.Title className="font-bold">我的工作台</Dialog.Title>
-              <Dialog.Close aria-label="关闭菜单" className="desk-button"><X size={18}/></Dialog.Close>
+              <Dialog.Close aria-label="关闭菜单" className="desk-button">
+                <X size={18} />
+              </Dialog.Close>
             </div>
             <div className="grid grid-cols-2 gap-3 text-sm">
               {marketMode === "CN_A" && (
                 <Dialog.Close asChild>
-                  <Link href={"/replay?focus=" + encodeURIComponent(activeSymbol)}
-                    className="col-span-2 flex items-center gap-2 rounded-lg bg-[var(--control-selected)] p-3 font-semibold text-optic">
-                    <Waypoints size={17} />强弱回放
+                  <Link
+                    href={"/replay?focus=" + encodeURIComponent(activeSymbol)}
+                    className="col-span-2 flex items-center gap-2 rounded-lg bg-[var(--control-selected)] p-3 font-semibold text-optic"
+                  >
+                    <Waypoints size={17} />
+                    强弱回放
                   </Link>
                 </Dialog.Close>
               )}
-              {(marketMode === "CN_A" ? CN_NAV_ITEMS.filter(item => ["screener", "review"].includes(item.id)) : US_NAV_ITEMS.filter(item => item.id === "us_review")).map(item =>
+              {(marketMode === "CN_A"
+                ? CN_NAV_ITEMS.filter((item) => ["screener", "review"].includes(item.id))
+                : US_NAV_ITEMS.filter((item) => item.id === "us_review")
+              ).map((item) => (
                 <Dialog.Close key={item.id} asChild>
-                  <Link href={viewToPath(item.id)} className="flex items-center gap-2 rounded-lg bg-subtle p-3">
-                    <NavRailIcon iconKey={item.iconKey} className="h-4 w-4" />{item.label}
+                  <Link
+                    href={viewToPath(item.id)}
+                    className="flex items-center gap-2 rounded-lg bg-subtle p-3"
+                  >
+                    <NavRailIcon iconKey={item.iconKey} className="h-4 w-4" />
+                    {item.label}
                   </Link>
-                </Dialog.Close>)}
+                </Dialog.Close>
+              ))}
               <Dialog.Close asChild>
-                <Link href="/account" className="flex items-center gap-2 rounded-lg bg-subtle p-3"><UserRound size={16}/>个人中心</Link>
+                <Link href="/account" className="flex items-center gap-2 rounded-lg bg-subtle p-3">
+                  <UserRound size={16} />
+                  个人中心
+                </Link>
               </Dialog.Close>
-              <Dialog.Close onClick={() => openSettings(true)} className="flex items-center gap-2 rounded-lg bg-subtle p-3">
-                <Settings size={16} />偏好设置
+              <Dialog.Close
+                onClick={() => openSettings(true)}
+                className="flex items-center gap-2 rounded-lg bg-subtle p-3"
+              >
+                <Settings size={16} />
+                偏好设置
               </Dialog.Close>
             </div>
           </Dialog.Content>

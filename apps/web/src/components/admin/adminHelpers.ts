@@ -175,9 +175,7 @@ export function buildAuditDiff(
       structured: false,
     };
   }
-  const keys = Array.from(
-    new Set([...Object.keys(beforeObj ?? {}), ...Object.keys(afterObj ?? {})])
-  );
+  const keys = Array.from(new Set([...Object.keys(beforeObj ?? {}), ...Object.keys(afterObj ?? {})]));
   const entries: DiffEntry[] = keys.map((key) => {
     const bHas = beforeObj !== null && Object.hasOwn(beforeObj, key);
     const aHas = afterObj !== null && Object.hasOwn(afterObj, key);
@@ -259,8 +257,7 @@ export function isoToLocalDateTimeInput(iso: string | null | undefined): string 
   if (!iso || typeof iso !== "string") return "";
   const trimmed = iso.trim();
   if (!trimmed) return "";
-  const normalized =
-    trimmed.includes(" ") && !trimmed.includes("T") ? trimmed.replace(" ", "T") : trimmed;
+  const normalized = trimmed.includes(" ") && !trimmed.includes("T") ? trimmed.replace(" ", "T") : trimmed;
   const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
   const hasTime = /T\d{2}:\d{2}/.test(normalized);
   const candidate = hasTime && !hasTz ? `${normalized}Z` : normalized;
@@ -303,23 +300,32 @@ export function localDateTimeInputToIso(val: string | null | undefined): string 
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-export function syncSource(value?:string|null) {
+export function syncSource(value?: string | null) {
   switch (value?.toLowerCase()) {
-    case "meoz_live": return "市场行情";
+    case "meoz_live":
+      return "市场行情";
     case "seed":
     case "demo":
-    case "demo_seed": return "样例";
+    case "demo_seed":
+      return "样例";
     case "offline":
-    case "cached": return "本地记录";
-    default: return "待核对";
+    case "cached":
+      return "本地记录";
+    default:
+      return "待核对";
   }
 }
-export function syncStatus(value?:string|null) {
+export function syncStatus(value?: string | null) {
   switch (value?.toLowerCase()) {
-    case "success": return "成功";
-    case "failed": return "失败";
-    case "running": return "进行中";
-    case "partial": return "部分完成";
-    default: return "待核对";
+    case "success":
+      return "成功";
+    case "failed":
+      return "失败";
+    case "running":
+      return "进行中";
+    case "partial":
+      return "部分完成";
+    default:
+      return "待核对";
   }
 }

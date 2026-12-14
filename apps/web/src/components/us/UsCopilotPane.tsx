@@ -16,29 +16,41 @@ interface UsCopilotPaneProps {
 
 const QUICK_PROMPTS = [
   { text: "分析多空支撑和压力位", Icon: ScanLine, query: "分析当前 GEX 墙位与多空支撑压力", draft: false },
-  { text: "构建限定亏损的看涨策略", Icon: ShieldCheck, query: "生成控制最大亏损的看涨期权策略草案", draft: true },
+  {
+    text: "构建限定亏损的看涨策略",
+    Icon: ShieldCheck,
+    query: "生成控制最大亏损的看涨期权策略草案",
+    draft: true,
+  },
   { text: "推演区间震荡策略", Icon: ChartNoAxesCombined, query: "生成温和波动区间震荡策略草案", draft: true },
 ];
 
 export function UsCopilotPane({ underlying }: UsCopilotPaneProps) {
-  const generation = useAuthStore(s => s.generation);
-  const hidden = useTerminalStore(s => s.privacyMode || s.hideResearch || s.hideSymbols);
-  return hidden ? <p className="p-4 text-xs leading-5 text-ink2">隐私模式已隐藏期权问题与草案。</p>
-    : <Assistant key={generation + ":" + underlying} underlying={underlying}/>;
+  const generation = useAuthStore((s) => s.generation);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideResearch || s.hideSymbols);
+  return hidden ? (
+    <p className="p-4 text-xs leading-5 text-ink2">隐私模式已隐藏期权问题与草案。</p>
+  ) : (
+    <Assistant key={generation + ":" + underlying} underlying={underlying} />
+  );
 }
 
 function problem(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 401) return "登录后可继续使用期权副驾驶。";
-    if (error.status === 429) return error.retryAfter ? `请求较多，请在 ${error.retryAfter} 秒后重试。` : "本次可用次数不足，请稍后再试。";
-    if ([403, 422, 503].includes(error.status) && /^[\u4e00-\u9fff，。；、0-9 ]{5,130}$/.test(error.message)) return error.message;
+    if (error.status === 429)
+      return error.retryAfter
+        ? `请求较多，请在 ${error.retryAfter} 秒后重试。`
+        : "本次可用次数不足，请稍后再试。";
+    if ([403, 422, 503].includes(error.status) && /^[\u4e00-\u9fff，。；、0-9 ]{5,130}$/.test(error.message))
+      return error.message;
   }
   return "暂时无法完成分析，已保留问题，请稍后重试。";
 }
 
 function Assistant({ underlying }: UsCopilotPaneProps) {
-  const accessToken = useAuthStore(s => s.accessToken);
-  const loadUsLabDraft = useTerminalStore(s => s.loadUsLabDraft);
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const loadUsLabDraft = useTerminalStore((s) => s.loadUsLabDraft);
   const [prompt, setPrompt] = useState("");
   const [maxLossUsd, setMaxLossUsd] = useState("");
   const [busyMode, setBusyMode] = useState<"analyze" | "draft" | null>(null);
@@ -56,7 +68,7 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
     setAnalysis(undefined);
     setDraft(undefined);
     setErrorMsg("");
-    scroll.current?.scrollTo({top: 0});
+    scroll.current?.scrollTo({ top: 0 });
     const budget = maxLossUsd.trim() ? Number(maxLossUsd) : null;
     if (isDraft && budget != null && (!Number.isFinite(budget) || budget < 0.01)) {
       setErrorMsg("请填写至少 0.01 美元的预算，或留空。");
@@ -72,7 +84,11 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
         const q = question.trim() || `为 ${underlying} 构建一套风险可控的期权策略`;
         const res = await usApi.copilotStrategyDraft(accessToken, underlying, q, budget, signal);
         if (signal.aborted) return;
-        if (res.underlying !== underlying || !res.legs.length || res.legs.some(l => l.underlying !== underlying)) {
+        if (
+          res.underlying !== underlying ||
+          !res.legs.length ||
+          res.legs.some((l) => l.underlying !== underlying)
+        ) {
           setErrorMsg("草案与当前标的不一致，请重新生成。");
         } else setDraft(res);
       } else {
@@ -86,8 +102,14 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
         setAnalysis({
           text: res.analysis || res.summary,
           engine: res.engine_mode?.includes("大模型") ? "智能分析" : "规则推演",
-          status: res.context?.source_mode === "historical" ? "历史快照" :
-            res.context?.source_mode === "unavailable" ? "缺少行情" : res.is_delayed ? "延迟行情" : "",
+          status:
+            res.context?.source_mode === "historical"
+              ? "历史快照"
+              : res.context?.source_mode === "unavailable"
+                ? "缺少行情"
+                : res.is_delayed
+                  ? "延迟行情"
+                  : "",
         });
       }
     } catch (err) {
@@ -128,17 +150,28 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
     <div className="flex h-full min-h-0 flex-col text-xs">
       <div ref={scroll} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3.5 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center gap-2">
-          <Sparkles size={18} className="text-purpleWarn"/>
+          <Sparkles size={18} className="text-purpleWarn" />
           <span className="font-mono-num text-sm font-semibold">{underlying}</span>
-          <span className="text-ink2">期权结构 · <OptionTermTooltip term="GEX"/> · <OptionTermTooltip term="IVR"/></span>
+          <span className="text-ink2">
+            期权结构 · <OptionTermTooltip term="GEX" /> · <OptionTermTooltip term="IVR" />
+          </span>
         </div>
         <div aria-live="polite" className="empty:hidden">
-          {errorMsg && <p role="alert" className="rounded-lg bg-gold/10 p-3 text-gold">{errorMsg}</p>}
-          {draft && <UsCopilotDraft draft={draft} load={handleLoadIntoLab}/>}
-          {analysis && <section aria-label="结构诊断结论" className="space-y-2">
-            <div className="text-ink2">{analysis.engine}{analysis.status && " · "+analysis.status}</div>
-            <p className="whitespace-pre-wrap text-[13px] leading-[1.8]">{analysis.text}</p>
-          </section>}
+          {errorMsg && (
+            <p role="alert" className="rounded-lg bg-gold/10 p-3 text-gold">
+              {errorMsg}
+            </p>
+          )}
+          {draft && <UsCopilotDraft draft={draft} load={handleLoadIntoLab} />}
+          {analysis && (
+            <section aria-label="结构诊断结论" className="space-y-2">
+              <div className="text-ink2">
+                {analysis.engine}
+                {analysis.status && " · " + analysis.status}
+              </div>
+              <p className="whitespace-pre-wrap text-[13px] leading-[1.8]">{analysis.text}</p>
+            </section>
+          )}
         </div>
         <div className="space-y-1 rounded-2xl bg-subtle/50 p-1">
           {QUICK_PROMPTS.map(({ text, query, Icon, draft: isDraft }) => (
@@ -160,12 +193,21 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
         </div>
       </div>
       {(analysis || draft) && !expanded && (
-        <button type="button" className="m-2 flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-optic/10 px-3 text-left text-optic lg:hidden"
-          onClick={() => {setExpanded(true); requestAnimationFrame(() => input.current?.focus());}}>
-          <Send size={15}/>继续提问或修改预算
+        <button
+          type="button"
+          className="m-2 flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-optic/10 px-3 text-left text-optic lg:hidden"
+          onClick={() => {
+            setExpanded(true);
+            requestAnimationFrame(() => input.current?.focus());
+          }}
+        >
+          <Send size={15} />
+          继续提问或修改预算
         </button>
       )}
-      <div className={((analysis || draft) && !expanded ? "max-lg:hidden " : "") + "shrink-0 space-y-2 p-3 pt-2"}>
+      <div
+        className={((analysis || draft) && !expanded ? "max-lg:hidden " : "") + "shrink-0 space-y-2 p-3 pt-2"}
+      >
         <label className="flex items-center justify-between gap-2 text-ink2">
           最大亏损预算（美元）
           <input
@@ -175,7 +217,10 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
             placeholder="选填"
             disabled={!!busyMode}
             value={maxLossUsd}
-            onChange={e => {setDraft(undefined); setMaxLossUsd(e.target.value);}}
+            onChange={(e) => {
+              setDraft(undefined);
+              setMaxLossUsd(e.target.value);
+            }}
             className="font-mono-num h-8 w-24 rounded-md border border-hairline bg-subtle px-2 text-right text-xs text-ink1 outline-none focus:border-optic"
           />
         </label>
@@ -192,13 +237,23 @@ function Assistant({ underlying }: UsCopilotPaneProps) {
             className="w-full resize-none bg-transparent p-1 text-[13px] leading-relaxed text-ink1 outline-none placeholder:text-ink2"
           />
           <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" disabled={busyMode !== null} onClick={() => void run(false)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-2.5 font-medium hover:border-optic disabled:opacity-50">
-              <Send size={13} />{busyMode === "analyze" ? "分析中…" : "深度分析"}
+            <button
+              type="button"
+              disabled={busyMode !== null}
+              onClick={() => void run(false)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-2.5 font-medium hover:border-optic disabled:opacity-50"
+            >
+              <Send size={13} />
+              {busyMode === "analyze" ? "分析中…" : "深度分析"}
             </button>
-            <button type="button" disabled={busyMode !== null} onClick={() => void run(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-optic px-2.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50">
-              <Sparkles size={13} />{busyMode === "draft" ? "生成中…" : "生成策略草案"}
+            <button
+              type="button"
+              disabled={busyMode !== null}
+              onClick={() => void run(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-optic px-2.5 font-semibold text-slate-950 hover:opacity-90 disabled:opacity-50"
+            >
+              <Sparkles size={13} />
+              {busyMode === "draft" ? "生成中…" : "生成策略草案"}
             </button>
           </div>
         </div>

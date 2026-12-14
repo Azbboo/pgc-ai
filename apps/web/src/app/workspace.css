@@ -82,14 +82,14 @@
 .pgc-theme-detail > * { min-width: 0 }
 .pgc-section-row { margin-top: var(--desk-gap) }
 .pgc-screen { gap: var(--desk-gap) }
-.pgc-screen > section:first-child > :first-child {
+.pgc-screen .pgc-screen-modes {
   border-bottom: 0;
   border-radius: var(--desk-round);
 }
 .pgc-auction > :is(aside,section) { border-inline: 0 }
 
 @media (min-width: 768px) {
-  main[data-workspace]:first-child:not([data-workspace="watch"],[data-workspace="replay"],[data-workspace^="us_"]) {
+  main[data-workspace]:not(.pgc-workbar + main):not([data-workspace="watch"],[data-workspace="replay"],[data-workspace^="us_"]) {
     margin-top: var(--desk-gap);
   }
 }
@@ -97,16 +97,19 @@
   main[data-workspace]:not([data-workspace="replay"],[data-workspace="watch"]) {
     padding: 0 var(--desk-gap) var(--desk-gap);
   }
-  main:is([data-workspace="agent"],[data-workspace="review"],[data-workspace^="us_"],[data-workspace="research"],[data-workspace="atlas"],[data-workspace="echelon"]) > :first-child {
+  main[data-workspace] .pgc-workspace-frame {
     border-radius: var(--desk-round);
     overflow: hidden;
   }
-  main[data-workspace="research"] > :first-child > :last-child {
+  main:is([data-workspace="us_lab"], [data-workspace="us_flow"]) .pgc-workspace-frame {
+    overflow-y: auto;
+  }
+  main[data-workspace="research"] [data-research-grid] {
     gap: var(--desk-gap);
     background-color: var(--bg-app);
     padding-top: var(--desk-gap);
   }
-  main[data-workspace="research"] > :first-child > :last-child > section {
+  main[data-workspace="research"] [data-research-pane] {
     border: 0;
     border-radius: var(--desk-round);
     overflow: hidden;

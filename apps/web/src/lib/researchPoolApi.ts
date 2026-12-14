@@ -5,13 +5,7 @@ import type { ResearchPoolItem } from "@/types/terminal";
 
 export interface ResearchPoolTransitionPayload {
   version?: string;
-  action:
-    | "CONFIRM_ENTRY"
-    | "MARK_EXITED"
-    | "ELIMINATE"
-    | "RESET_WATCH"
-    | "SET_ENTRY_MODE"
-    | "EVALUATE_V3";
+  action: "CONFIRM_ENTRY" | "MARK_EXITED" | "ELIMINATE" | "RESET_WATCH" | "SET_ENTRY_MODE" | "EVALUATE_V3";
   entry_price?: number;
   entry_mode?: "RIGHT_DIP" | "BREAKOUT_RETEST" | "AUC_CONFIRM";
   exit_reason?: string;
@@ -19,8 +13,7 @@ export interface ResearchPoolTransitionPayload {
 }
 
 export const researchPoolApi = {
-  getResearchPool: (token?: string | null) =>
-    request<ResearchPoolItem[]>("/research-pool", { token }),
+  getResearchPool: (token?: string | null) => request<ResearchPoolItem[]>("/research-pool", { token }),
   addResearchPool: (
     token: string | null,
     symbols: string[],
@@ -56,15 +49,15 @@ export const researchPoolApi = {
   reanalyzeResearchPool: (token?: string | null) =>
     saveMemberList<ResearchPoolItem[]>("/research-pool/reanalyze", { method: "POST", token }),
   deleteResearchPool: (token: string | null, poolId: string, version?: string) =>
-    saveMemberList<ResearchPoolItem[]>(`/research-pool/${encodeURIComponent(poolId)}` + (version?"?version="+encodeURIComponent(version):""), {
-      method: "DELETE",
-      token,
-    }),
-  transitionResearchPool: (
-    token: string | null,
-    poolId: string,
-    payload: ResearchPoolTransitionPayload
-  ) =>
+    saveMemberList<ResearchPoolItem[]>(
+      `/research-pool/${encodeURIComponent(poolId)}` +
+        (version ? "?version=" + encodeURIComponent(version) : ""),
+      {
+        method: "DELETE",
+        token,
+      }
+    ),
+  transitionResearchPool: (token: string | null, poolId: string, payload: ResearchPoolTransitionPayload) =>
     saveMemberList<ResearchPoolItem[]>(`/research-pool/${encodeURIComponent(poolId)}/transition`, {
       method: "POST",
       token,

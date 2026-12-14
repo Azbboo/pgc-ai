@@ -1,5 +1,7 @@
 import type {
-  ApiUsExpirationItem, ApiUsFlowEventItem, ApiUsOptionChainResponse,
+  ApiUsExpirationItem,
+  ApiUsFlowEventItem,
+  ApiUsOptionChainResponse,
   ApiUsOptionContractItem,
 } from "@pgc-ai/api-contract";
 import { isValidCalendarDate, normalizeOccUnderlying, parseOccSymbol } from "@/lib/usOptionsHelpers";
@@ -7,7 +9,11 @@ import { flowInputs } from "@/lib/usContractInputs";
 import { usLedgerDate } from "./usReview";
 
 const easternClock = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  timeZone: "America/New_York",
+  hourCycle: "h23",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
 });
 
 export function usToday() {
@@ -44,17 +50,32 @@ export function availableDates(list: ApiUsExpirationItem[] | undefined, today: s
   });
 }
 
-type Identity = Pick<ApiUsOptionContractItem, "occ_symbol" | "underlying" | "option_type" | "strike" | "expiration">;
+type Identity = Pick<
+  ApiUsOptionContractItem,
+  "occ_symbol" | "underlying" | "option_type" | "strike" | "expiration"
+>;
 export function matchesContract(item: Identity, symbol: string, date: string) {
   const occ = parseOccSymbol(item.occ_symbol);
-  return !!occ && item.underlying === symbol && occ.underlying === normalizeOccUnderlying(symbol)
-    && item.expiration === date && occ.expiration === date && item.option_type === occ.optionType
-    && item.strike === occ.strike;
+  return (
+    !!occ &&
+    item.underlying === symbol &&
+    occ.underlying === normalizeOccUnderlying(symbol) &&
+    item.expiration === date &&
+    occ.expiration === date &&
+    item.option_type === occ.optionType &&
+    item.strike === occ.strike
+  );
 }
 
 export function matchingChain(chain: ApiUsOptionChainResponse | undefined, symbol: string, date?: string) {
-  if (!date || !chain || chain.source_mode === "unavailable" ||
-      chain.underlying !== symbol || chain.expiration !== date) return null;
+  if (
+    !date ||
+    !chain ||
+    chain.source_mode === "unavailable" ||
+    chain.underlying !== symbol ||
+    chain.expiration !== date
+  )
+    return null;
   const valid = (row: ApiUsOptionContractItem) => matchesContract(row, symbol, date);
   const calls = chain.calls?.filter((row) => row.option_type === "call" && valid(row)) ?? [];
   const puts = chain.puts?.filter((row) => row.option_type === "put" && valid(row)) ?? [];
@@ -63,7 +84,12 @@ export function matchingChain(chain: ApiUsOptionChainResponse | undefined, symbo
 
 export function flowEvidence(event: ApiUsFlowEventItem) {
   if (event.observations === "unknown") return "来源待核";
-  if (event.observations === "snapshot" || event.aggressor === "SNAPSHOT_DELTA" || event.flow_tag === "SNAPSHOT_SPIKE") return "快照估算";
+  if (
+    event.observations === "snapshot" ||
+    event.aggressor === "SNAPSHOT_DELTA" ||
+    event.flow_tag === "SNAPSHOT_SPIKE"
+  )
+    return "快照估算";
   if (["BUY_ASK", "SELL_BID", "MID"].includes(event.aggressor)) return "逐笔汇总";
   return "来源待核";
 }
@@ -72,7 +98,14 @@ export function flowBlockedReason(event: ApiUsFlowEventItem, today: string) {
   const days = daysToExpiry(event.expiration, today);
   if (days == null) return "到期日无效";
   if (days < 0) return "已到期";
-  if (flowEvidence(event)==="来源待核") return "来源待核";
-  if (!matchesContract({ ...event, occ_symbol: event.occ_symbol || event.option_symbol }, event.underlying, event.expiration)) return "合约待核";
+  if (flowEvidence(event) === "来源待核") return "来源待核";
+  if (
+    !matchesContract(
+      { ...event, occ_symbol: event.occ_symbol || event.option_symbol },
+      event.underlying,
+      event.expiration
+    )
+  )
+    return "合约待核";
   return flowInputs(event) ? null : "缺报价";
 }

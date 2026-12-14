@@ -84,7 +84,6 @@ export interface RollingDayPulse {
   regime: string;
 }
 
-
 export interface WatchlistItem {
   quote_day?: string | null;
   auc_day?: string | null;
@@ -156,18 +155,24 @@ export interface BrokenBoardAuctionPayload {
   items: BrokenBoardAuctionItem[];
 }
 
-export type AuctionFactor="strong"|"mid"|"nuke";
+export type AuctionFactor = "strong" | "mid" | "nuke";
 export interface AuctionLiveFactorsPayload {
-  trade_date:string;
+  trade_date: string;
   auto_detected: boolean;
   high_leader_open: AuctionFactor | null;
   core_undertake: AuctionFactor | null;
   est_turnover: AuctionFactor | null;
   est_turnover_wan_yi: number | null;
-  basis: {count:number; auction_yi:number|null; history_days:number; median_share_pct:number|null; estimate:number|null}|null;
+  basis: {
+    count: number;
+    auction_yi: number | null;
+    history_days: number;
+    median_share_pct: number | null;
+    estimate: number | null;
+  } | null;
   dragon_auc: AuctionScanItem | null;
   core_auc: AuctionScanItem | null;
-  scenario: AuctionJudgeResponse|null;
+  scenario: AuctionJudgeResponse | null;
 }
 
 export interface LimitRadarItem {
@@ -197,7 +202,7 @@ export interface MonitorRule {
   note: string;
   enabled: boolean;
   over_limit_paused?: boolean;
-  plan_link?: { plan_id:string; plan_version:string; field:string; scenario:string } | null;
+  plan_link?: { plan_id: string; plan_version: string; field: string; scenario: string } | null;
   plan_stale?: boolean;
   live_price: number | null;
   live_pct: number | null;
@@ -236,7 +241,6 @@ export interface AgentChatMessage {
   engineMode?: string;
   ts: string;
 }
-
 
 export interface PositionSlot {
   slot_idx: number;

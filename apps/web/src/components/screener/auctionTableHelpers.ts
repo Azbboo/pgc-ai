@@ -13,11 +13,7 @@ export type AuctionSortKey =
   | "auc_amt_yi"
   | "auc_to_pre_vol_pct";
 
-export type AuctionSectorSortKey =
-  | "strength"
-  | "avg_chg"
-  | "auc_net"
-  | "after_auc_premium";
+export type AuctionSectorSortKey = "strength" | "avg_chg" | "auc_net" | "after_auc_premium";
 
 export const SECTOR_SORT_OPTIONS: Array<{ key: AuctionSectorSortKey; label: string }> = [
   { key: "strength", label: "强度" },
@@ -53,15 +49,13 @@ export function resolveSectorStrengthScore(input: {
     return Math.max(0, Math.min(100, Math.round(input.strength_score)));
   }
   const legacy =
-    typeof input.sector_score === "number" && Number.isFinite(input.sector_score)
-      ? input.sector_score
-      : 10;
+    typeof input.sector_score === "number" && Number.isFinite(input.sector_score) ? input.sector_score : 10;
   return Math.max(20, Math.min(92, Math.round(32 + Math.max(0, legacy - 10) * 6)));
 }
 
 export function sectorGradeMeta(
   score: number,
-  explicitGrade?: string | null,
+  explicitGrade?: string | null
 ): {
   grade: AuctionSectorGrade;
   label: string;
@@ -120,14 +114,11 @@ export function sectorGradeMeta(
 export function filterAndSortSectors(
   sectors: AuctionSectorBoardItem[],
   query: string,
-  sortKey: AuctionSectorSortKey,
+  sortKey: AuctionSectorSortKey
 ): AuctionSectorBoardItem[] {
   const q = query.trim().toLowerCase();
   const filtered = q
-    ? sectors.filter(
-        (s) =>
-          s.theme_name.toLowerCase().includes(q) || s.theme_code.toLowerCase().includes(q),
-      )
+    ? sectors.filter((s) => s.theme_name.toLowerCase().includes(q) || s.theme_code.toLowerCase().includes(q))
     : sectors;
 
   const valOf = (s: AuctionSectorBoardItem): number => {
@@ -153,14 +144,15 @@ export function verdictBadge(item: AuctionCandidateItem): { label: string; cls: 
   const t = item.verdict_tier;
   if (t === "CORE_MEAT" || t === "S_PICK") return { label: "核心抢筹", cls: "border-up/50 bg-up/15 text-up" };
   if (t === "A_PICK") return { label: "A级精选", cls: "border-gold/50 bg-gold/15 text-gold" };
-  if (t === "HIGH_RISK" || t === "REJECT") return { label: "风控规避", cls: "border-down/45 bg-down/10 text-down" };
+  if (t === "HIGH_RISK" || t === "REJECT")
+    return { label: "风控规避", cls: "border-down/45 bg-down/10 text-down" };
   return { label: "盘口观察", cls: "border-hairline bg-subtle text-ink2" };
 }
 
 export function sortAuctionCandidates(
   candidates: AuctionCandidateItem[],
   sortKey: AuctionSortKey,
-  sortAsc: boolean,
+  sortAsc: boolean
 ): AuctionCandidateItem[] {
   const valOf = (c: AuctionCandidateItem): number => {
     if (sortKey === "after_auc_pct") return c.after_auc_pct ?? -999;
@@ -171,10 +163,11 @@ export function sortAuctionCandidates(
     return (c.dual_ai_prob ?? c.hunter_score ?? 0) + (c.is_sector_supplement ? -100 : 0);
   };
   return [...candidates].sort((a, b) => {
-    if (sortKey!=="score") {
-      const missing=(row:AuctionCandidateItem)=>!Number.isFinite(row[sortKey]) ||
-        ((sortKey==="auc_amt_yi" || sortKey==="auc_to_pre_vol_pct") && (row[sortKey]??0)<=0);
-      if(missing(a)!==missing(b)) return missing(a)?1:-1;
+    if (sortKey !== "score") {
+      const missing = (row: AuctionCandidateItem) =>
+        !Number.isFinite(row[sortKey]) ||
+        ((sortKey === "auc_amt_yi" || sortKey === "auc_to_pre_vol_pct") && (row[sortKey] ?? 0) <= 0);
+      if (missing(a) !== missing(b)) return missing(a) ? 1 : -1;
     }
     const diff = valOf(a) - valOf(b);
     return sortAsc ? diff : -diff;

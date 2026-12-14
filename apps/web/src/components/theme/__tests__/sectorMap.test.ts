@@ -2,9 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { SectorResonanceItem as Sector } from "@/lib/sectorResonanceApi";
 import { mapLayout, valueOfSector } from "../SectorMap";
 
-const rows = Array.from({length: 40}, (_, i) => ({
-  sector_code: String(i), amount_yi: i, member_count: 40 - i,
-} as Sector));
+const rows = Array.from(
+  { length: 40 },
+  (_, i) =>
+    ({
+      sector_code: String(i),
+      amount_yi: i,
+      member_count: 40 - i,
+    }) as Sector
+);
 
 describe("板块热力图", () => {
   it("已有数据的零值与未覆盖的主力净额分开显示", () => {
@@ -31,8 +37,12 @@ describe("板块热力图", () => {
     tiles.forEach((a, i) => {
       expect(a.left >= 0 && a.top >= 0 && a.left + a.width <= 620 && a.top + a.height <= 360).toBe(true);
       for (const b of tiles.slice(i + 1)) {
-        expect(a.left + a.width <= b.left || b.left + b.width <= a.left ||
-          a.top + a.height <= b.top || b.top + b.height <= a.top).toBe(true);
+        expect(
+          a.left + a.width <= b.left ||
+            b.left + b.width <= a.left ||
+            a.top + a.height <= b.top ||
+            b.top + b.height <= a.top
+        ).toBe(true);
       }
     });
   });

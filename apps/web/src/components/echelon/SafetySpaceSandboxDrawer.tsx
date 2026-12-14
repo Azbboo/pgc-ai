@@ -6,11 +6,7 @@ import { persistSopPicks } from "@/lib/sopSync";
 import { api } from "@/lib/api";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import type {
-  SafetySpaceMode,
-  SafetySpaceSimulateResponse,
-  SafetySpaceStockRow,
-} from "@/types/theme";
+import type { SafetySpaceMode, SafetySpaceSimulateResponse, SafetySpaceStockRow } from "@/types/theme";
 
 interface Props {
   row: SafetySpaceStockRow;
@@ -47,7 +43,7 @@ export function SafetySpaceSandboxDrawer({
   const [simResult, setSimResult] = useState<SafetySpaceSimulateResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [saving, setSaving] = useState<"alert"|"pool"|null>(null);
+  const [saving, setSaving] = useState<"alert" | "pool" | null>(null);
   const current = () => !!accessToken && accessToken === useAuthStore.getState().accessToken;
 
   // Reset overrides when switching stock or global mode
@@ -79,7 +75,9 @@ export function SafetySpaceSandboxDrawer({
         .then((res) => {
           if (active) setSimResult(res);
         })
-        .catch(() => { if (active) setFailed(true); })
+        .catch(() => {
+          if (active) setFailed(true);
+        })
         .finally(() => {
           if (active) setBusy(false);
         });
@@ -117,14 +115,19 @@ export function SafetySpaceSandboxDrawer({
       });
       if (!current()) return;
       const currentRules = useTerminalStore.getState().monitorRules;
-      setMonitorRules([created, ...currentRules.filter(r => r.rule_id !== created.rule_id)]);
+      setMonitorRules([created, ...currentRules.filter((r) => r.rule_id !== created.rule_id)]);
       pushToast({
         title: `已保存到价提醒 · ${row.name}`,
         description: `参考价 ¥${trigPx.toFixed(2)}，按个人提醒设置通知`,
         tone: "success",
       });
     } catch (err) {
-      if (current()) pushToast({title:"保存提醒失败", description: err instanceof Error ? err.message : undefined,tone:"danger"});
+      if (current())
+        pushToast({
+          title: "保存提醒失败",
+          description: err instanceof Error ? err.message : undefined,
+          tone: "danger",
+        });
     } finally {
       setSaving(null);
     }
@@ -142,13 +145,15 @@ export function SafetySpaceSandboxDrawer({
       if (!current()) return;
       setResearchPool(updated);
       const clean = row.symbol.toUpperCase();
-      const saved = sopPicks.includes(clean) || await persistSopPicks(accessToken, [clean]);
+      const saved = sopPicks.includes(clean) || (await persistSopPicks(accessToken, [clean]));
       if (!current()) return;
-      pushToast(saved
-        ? {title: "已加入明日观察 · " + row.name, tone: "success"}
-        : {title: "已入研选池，明日观察保存失败",tone:"warn"});
+      pushToast(
+        saved
+          ? { title: "已加入明日观察 · " + row.name, tone: "success" }
+          : { title: "已入研选池，明日观察保存失败", tone: "warn" }
+      );
     } catch {
-      if (current()) pushToast({title: "加入研选池失败", tone:"danger"});
+      if (current()) pushToast({ title: "加入研选池失败", tone: "danger" });
     } finally {
       setSaving(null);
     }
@@ -164,7 +169,8 @@ export function SafetySpaceSandboxDrawer({
             {row.name}（<span className="font-mono-num">{row.code}</span>）· 异动推演
           </span>
           <span className="rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
-            {row.board_label}{row.reference ? " · 参考" + row.reference : " · 纯涨幅"}
+            {row.board_label}
+            {row.reference ? " · 参考" + row.reference : " · 纯涨幅"}
           </span>
           {row.ord_anomaly_count_10d > 0 && (
             <span
@@ -185,8 +191,7 @@ export function SafetySpaceSandboxDrawer({
             onClick={() => onSelectKline(row.symbol)}
             className="flex items-center gap-1 rounded border border-hairline bg-panel px-2 py-1 text-[11px] font-medium text-ink1 hover:border-optic"
           >
-            <LineChart className="h-3 w-3 text-optic" />
-            看 K 线
+            <LineChart className="h-3 w-3 text-optic" />看 K 线
           </button>
           <button
             type="button"
@@ -223,9 +228,7 @@ export function SafetySpaceSandboxDrawer({
         <div className="space-y-2 rounded-md border border-hairline bg-panel/70 p-2.5 lg:col-span-4">
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-ink2">当前 10 日累计偏离</span>
-            <span className="font-mono-num font-bold text-ink1">
-              {row.dev_10d_pct.toFixed(1)}% / 100%
-            </span>
+            <span className="font-mono-num font-bold text-ink1">{row.dev_10d_pct.toFixed(1)}% / 100%</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-subtle">
             <div
@@ -238,9 +241,7 @@ export function SafetySpaceSandboxDrawer({
 
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-ink2">当前 30 日累计偏离</span>
-            <span className="font-mono-num font-bold text-ink1">
-              {row.dev_30d_pct.toFixed(1)}% / 200%
-            </span>
+            <span className="font-mono-num font-bold text-ink1">{row.dev_30d_pct.toFixed(1)}% / 200%</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-subtle">
             <div
@@ -281,7 +282,11 @@ export function SafetySpaceSandboxDrawer({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[11px] font-semibold text-ink1">
               调整前五日涨跌幅，比较十日模拟路径
-              {failed && <span role="alert" className="ml-2 text-gold">本次计算失败，当前展示原路径</span>}
+              {failed && (
+                <span role="alert" className="ml-2 text-gold">
+                  本次计算失败，当前展示原路径
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <button
@@ -322,17 +327,15 @@ export function SafetySpaceSandboxDrawer({
                     cell.would_trigger
                       ? "border-purpleWarn/60 bg-purpleWarn/10"
                       : isOverridden
-                      ? "border-optic/60 bg-optic/10"
-                      : "border-hairline bg-subtle/60"
+                        ? "border-optic/60 bg-optic/10"
+                        : "border-hairline bg-subtle/60"
                   }`}
                 >
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="font-mono-num font-semibold text-ink1">
                       {cell.label} ({cell.mmdd})
                     </span>
-                    {cell.would_trigger && (
-                      <span className="font-bold text-purpleWarn">触红线</span>
-                    )}
+                    {cell.would_trigger && <span className="font-bold text-purpleWarn">触红线</span>}
                   </div>
                   <input
                     type="range"
@@ -366,9 +369,7 @@ export function SafetySpaceSandboxDrawer({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-ink2">{busy ? "推演计算中..." : "当前路径十日空间："}</span>
               <span
-                className={`font-mono-num font-bold ${
-                  activeRow.cum_10d_pct >= 0 ? "text-up" : "text-down"
-                }`}
+                className={`font-mono-num font-bold ${activeRow.cum_10d_pct >= 0 ? "text-up" : "text-down"}`}
               >
                 {fmtSigned(activeRow.cum_10d_pct)}
               </span>
@@ -378,8 +379,8 @@ export function SafetySpaceSandboxDrawer({
                     deltaCum > 0
                       ? "bg-up/15 text-up"
                       : deltaCum < 0
-                      ? "bg-down/15 text-down"
-                      : "bg-panel text-ink2"
+                        ? "bg-down/15 text-down"
+                        : "bg-panel text-ink2"
                   }`}
                 >
                   较默认 {fmtSigned(deltaCum)}
@@ -396,10 +397,10 @@ export function SafetySpaceSandboxDrawer({
                     d.status === "TRIGGERED"
                       ? "bg-purpleWarn/25 font-bold text-purpleWarn"
                       : d.status === "LIMIT_UP"
-                      ? "bg-amber-400/85 font-bold text-amber-950"
-                      : d.status === "PARTIAL"
-                      ? "bg-gold/20 text-ink1"
-                      : "bg-optic/12 text-ink2"
+                        ? "bg-amber-400/85 font-bold text-amber-950"
+                        : d.status === "PARTIAL"
+                          ? "bg-gold/20 text-ink1"
+                          : "bg-optic/12 text-ink2"
                   }`}
                 >
                   {d.label}:{fmtSigned(d.pct_chg, 1)}

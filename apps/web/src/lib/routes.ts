@@ -94,9 +94,11 @@ export function isAboutPath(pathname: string | null | undefined): boolean {
   return pathname === "/about" || pathname.startsWith("/about/");
 }
 
-export function validTicker(value:unknown, market: MarketMode): value is string {
-  return typeof value === "string" && (market==="CN_A"
-    ? /^\d{6}\.(?:SH|SZ|BJ)$/.test(value) : /^[A-Z]{1,6}(?:[.\-][A-Z])?$/.test(value));
+export function validTicker(value: unknown, market: MarketMode): value is string {
+  return (
+    typeof value === "string" &&
+    (market === "CN_A" ? /^\d{6}\.(?:SH|SZ|BJ)$/.test(value) : /^[A-Z]{1,6}(?:[.\-][A-Z])?$/.test(value))
+  );
 }
 
 export function instrumentKey(view?: WorkstationView) {

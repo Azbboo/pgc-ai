@@ -10,7 +10,7 @@ import { useAuthStore } from "@/stores/useAuthStore";
 const endpoint = "/admin/membership/trial";
 
 export function TrialControl() {
-  const user = useAuthStore(s => s.authUser?.user_id);
+  const user = useAuthStore((s) => s.authUser?.user_id);
   const cache = useQueryClient();
   const key = ["admin", "registration-gift", user];
   const data = useQuery({
@@ -35,7 +35,10 @@ export function TrialControl() {
     if (!draft || saving || stale) return;
     setSaving(true);
     try {
-      const result = await adminRequest<ApiTrialStatus>(endpoint, { method: "PUT", body: JSON.stringify(draft) });
+      const result = await adminRequest<ApiTrialStatus>(endpoint, {
+        method: "PUT",
+        body: JSON.stringify(draft),
+      });
       cache.setQueryData(key, result);
       setDraft(undefined);
       setMessage(result.enabled ? "已开启注册赠送" : "已关闭注册赠送");
@@ -51,32 +54,72 @@ export function TrialControl() {
     <section className="panel-card flex flex-wrap items-center justify-between gap-3 p-4 text-xs">
       <div className="space-y-1">
         <div className="flex items-center gap-2 font-bold text-ink1">
-          <Gift className="h-4 w-4 text-gold" />注册赠送
-          <span className="font-medium text-optic">{policy ? (policy.enabled && policy.available ? policy.plan_name + " · " + policy.days + " 天" : "未赠送") : "读取中…"}</span>
+          <Gift className="h-4 w-4 text-gold" />
+          注册赠送
+          <span className="font-medium text-optic">
+            {policy
+              ? policy.enabled && policy.available
+                ? policy.plan_name + " · " + policy.days + " 天"
+                : "未赠送"
+              : "读取中…"}
+          </span>
         </div>
         <p className="text-ink2">仅新成员注册时赠送一次。邀请资格单独管理，体验到期不扣费。</p>
         <p role="status" className="text-gold">
-          {data.isError ? "读取失败，请刷新" : stale ? "配置有变化，请刷新后重新选择" :
-            policy && !policy.available ? "专业套餐已停用，暂停赠送。" : message}
+          {data.isError
+            ? "读取失败，请刷新"
+            : stale
+              ? "配置有变化，请刷新后重新选择"
+              : policy && !policy.available
+                ? "专业套餐已停用，暂停赠送。"
+                : message}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-ink1">
         <label className="flex items-center gap-1.5">
-          <input type="checkbox" checked={enabled} disabled={!policy || saving || (!policy.available && !enabled)}
-            onChange={e => update({ enabled:e.target.checked })} />赠送体验
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={!policy || saving || (!policy.available && !enabled)}
+            onChange={(e) => update({ enabled: e.target.checked })}
+          />
+          赠送体验
         </label>
-        <select aria-label="注册赠送时长" className="rounded-md bg-subtle px-2 py-2" disabled={!policy || !enabled || saving}
-          value={days} onChange={e => update({ days:Number(e.target.value) as 7|14|30 })}>
-          {[7,14,30].map(d => <option key={d} value={d}>{d} 天</option>)}
+        <select
+          aria-label="注册赠送时长"
+          className="rounded-md bg-subtle px-2 py-2"
+          disabled={!policy || !enabled || saving}
+          value={days}
+          onChange={(e) => update({ days: Number(e.target.value) as 7 | 14 | 30 })}
+        >
+          {[7, 14, 30].map((d) => (
+            <option key={d} value={d}>
+              {d} 天
+            </option>
+          ))}
         </select>
-        <button type="button" disabled={!draft || saving || stale || (enabled && !policy?.available)} onClick={save}
-          className="rounded-lg bg-optic px-3 py-2 font-semibold text-slate-950 disabled:opacity-50">保存赠送设置</button>
-        <button type="button" aria-label="刷新赠送设置" className="rounded-lg p-2 hover:bg-subtle" disabled={saving}
-          onClick={() => { setMessage(""); setDraft(undefined); void data.refetch(); }}>
+        <button
+          type="button"
+          disabled={!draft || saving || stale || (enabled && !policy?.available)}
+          onClick={save}
+          className="rounded-lg bg-optic px-3 py-2 font-semibold text-slate-950 disabled:opacity-50"
+        >
+          保存赠送设置
+        </button>
+        <button
+          type="button"
+          aria-label="刷新赠送设置"
+          className="rounded-lg p-2 hover:bg-subtle"
+          disabled={saving}
+          onClick={() => {
+            setMessage("");
+            setDraft(undefined);
+            void data.refetch();
+          }}
+        >
           <RefreshCw className="h-4 w-4" />
         </button>
       </div>
     </section>
   );
 }
-

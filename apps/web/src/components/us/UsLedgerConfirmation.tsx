@@ -33,12 +33,20 @@ export function UsLedgerConfirmation({ legs, today, busy, issue, onConfirm, onDi
             {legs.map((leg) => (
               <li key={leg.id} className="space-y-1.5 rounded-xl bg-subtle px-3 py-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <b>{leg.underlying} · {leg.strike} {leg.option_type === "call" ? "看涨" : "看跌"}</b>
+                  <b>
+                    {leg.underlying} · {leg.strike} {leg.option_type === "call" ? "看涨" : "看跌"}
+                  </b>
                   <span className={leg.assumed ? "text-gold" : "text-ink2"}>{legBasis(leg)}</span>
                 </div>
-                <div className="text-ink2">{leg.expiration} · {expiryText(leg.expiration, today)} · 隐含波动率 {+(leg.iv * 100).toFixed(2)}%</div>
+                <div className="text-ink2">
+                  {leg.expiration} · {expiryText(leg.expiration, today)} · 隐含波动率{" "}
+                  {+(leg.iv * 100).toFixed(2)}%
+                </div>
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span>{leg.side === "BUY" ? "买入" : "卖出"} {fmtUsd(leg.entry_price)} × {leg.contracts} × {SIM_MULTIPLIER}</span>
+                  <span>
+                    {leg.side === "BUY" ? "买入" : "卖出"} {fmtUsd(leg.entry_price)} × {leg.contracts} ×{" "}
+                    {SIM_MULTIPLIER}
+                  </span>
                   <b>{fmtSignedUsd(premiumCash(leg))}</b>
                 </div>
               </li>
@@ -48,17 +56,35 @@ export function UsLedgerConfirmation({ legs, today, busy, issue, onConfirm, onDi
             <span>权利金净{net < 0 ? "支出" : net > 0 ? "收入" : "额"} · 美元</span>
             <strong className="font-mono-num text-base">{fmtUsd(Math.abs(net))}</strong>
           </div>
-          {legs.some((leg) => leg.expiration === today) &&
-            <p className="text-gold">有合约美东今日到期，请自行核对交易截止时间。到期后需手动填写结算价。</p>}
-          <label className="block text-ink2">开仓依据（可选）
-            <textarea maxLength={250} value={reason} onChange={(e) => setReason(e.target.value)} rows={2}
-              placeholder="什么情况会改变这次判断？" className="mt-1 w-full resize-none rounded-lg bg-subtle p-2 text-ink1"/>
+          {legs.some((leg) => leg.expiration === today) && (
+            <p className="text-gold">有合约美东今日到期，请自行核对交易截止时间。到期后需手动填写结算价。</p>
+          )}
+          <label className="block text-ink2">
+            开仓依据（可选）
+            <textarea
+              maxLength={250}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={2}
+              placeholder="什么情况会改变这次判断？"
+              className="mt-1 w-full resize-none rounded-lg bg-subtle p-2 text-ink1"
+            />
           </label>
-          {issue && <p role="alert" className="leading-5 text-gold">{issue}</p>}
+          {issue && (
+            <p role="alert" className="leading-5 text-gold">
+              {issue}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
-            <Dialog.Close disabled={busy} className="rounded-lg px-3 py-2 text-ink2 hover:bg-subtle">继续编辑</Dialog.Close>
-            <button type="button" disabled={busy || !Number.isFinite(net)} onClick={() => onConfirm(reason)}
-              className="rounded-lg bg-optic px-3 py-2 font-semibold text-slate-950 disabled:opacity-40">
+            <Dialog.Close disabled={busy} className="rounded-lg px-3 py-2 text-ink2 hover:bg-subtle">
+              继续编辑
+            </Dialog.Close>
+            <button
+              type="button"
+              disabled={busy || !Number.isFinite(net)}
+              onClick={() => onConfirm(reason)}
+              className="rounded-lg bg-optic px-3 py-2 font-semibold text-slate-950 disabled:opacity-40"
+            >
               {busy ? "正在记账…" : "确认模拟开仓"}
             </button>
           </div>

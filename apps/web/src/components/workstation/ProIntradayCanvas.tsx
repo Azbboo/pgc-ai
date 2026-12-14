@@ -33,7 +33,12 @@ export function ProIntradayCanvas({
     if (!canvas || !host || intradayBars.length === 0) return;
 
     const effective =
-      liveTick && !liveTick.is_snapshot && liveTick.vwap != null && liveTick.vwap>0 && liveTick.pct_chg!=null && intradayBars.length > 0
+      liveTick &&
+      !liveTick.is_snapshot &&
+      liveTick.vwap != null &&
+      liveTick.vwap > 0 &&
+      liveTick.pct_chg != null &&
+      intradayBars.length > 0
         ? [
             ...intradayBars.slice(0, -1),
             {
@@ -83,9 +88,7 @@ export function ProIntradayCanvas({
       };
       const xOf = (i: number) => padL + (i / Math.max(1, effective.length - 1)) * plotW;
 
-      ctx.font = compact
-        ? "500 9.5px 'JetBrains Mono', monospace"
-        : "500 11px 'JetBrains Mono', monospace";
+      ctx.font = compact ? "500 9.5px 'JetBrains Mono', monospace" : "500 11px 'JetBrains Mono', monospace";
       for (let step = 0; step <= 4; step++) {
         const frac = step / 4;
         const y = padT + frac * priceH;
@@ -100,8 +103,7 @@ export function ProIntradayCanvas({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const col =
-          pctVal > 0.01 ? pal.up : pctVal < -0.01 ? pal.down : pal.axisText;
+        const col = pctVal > 0.01 ? pal.up : pctVal < -0.01 ? pal.down : pal.axisText;
 
         ctx.fillStyle = col;
         ctx.textAlign = "right";
@@ -133,9 +135,7 @@ export function ProIntradayCanvas({
         const bh = ((b.volRatio ?? 0) / maxVol) * volH;
         const isHovered = hoverIdxRef.current === i;
         ctx.fillStyle =
-          b.price >= prevP
-            ? pal.upRgba(isHovered ? 0.95 : 0.62)
-            : pal.downRgba(isHovered ? 0.95 : 0.62);
+          b.price >= prevP ? pal.upRgba(isHovered ? 0.95 : 0.62) : pal.downRgba(isHovered ? 0.95 : 0.62);
         ctx.fillRect(xOf(i) - bw / 2, volTop + (volH - bh), bw, bh);
       });
 
@@ -220,9 +220,7 @@ export function ProIntradayCanvas({
         const hudText = compact
           ? `${pt.time}  ${pt.price.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)  均${pt.vwap.toFixed(2)}`
           : `${pt.time}  现价 ${pt.price.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)  均价 ${pt.vwap.toFixed(2)} (${aboveAvg})  量比 ${pt.volRatio?.toFixed(2) ?? "—"}x`;
-        ctx.font = compact
-          ? "600 10px 'JetBrains Mono', monospace"
-          : "600 11px 'JetBrains Mono', monospace";
+        ctx.font = compact ? "600 10px 'JetBrains Mono', monospace" : "600 11px 'JetBrains Mono', monospace";
         const tw = ctx.measureText(hudText).width + 16;
         const bx = Math.min(Math.max(padL + 6, cx - tw / 2), w - padR - tw - 6);
         ctx.fillStyle = pal.tooltipBg;

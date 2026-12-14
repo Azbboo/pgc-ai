@@ -43,19 +43,19 @@ import { useTrackingCount } from "@/hooks/useTrackingAlerts";
 import { AnnouncementBanner } from "./AnnouncementBanner";
 import { TopBarUsIndexStrip, TopBarUsSessionPill } from "./TopBarUsStrip";
 
-export function TopWorkstationBar({date}:{date:ReturnType<typeof useMarketDate>}) {
-  const {day:discoveryDay,index:dayIdx,endReview} = date;
+export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketDate> }) {
+  const { day: discoveryDay, index: dayIdx, endReview } = date;
   const isHistoricalDate = Boolean(discoveryDay);
   const marketMode = useTerminalStore((s) => s.marketMode);
   const setMarketMode = useTerminalStore((s) => s.setMarketMode);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const openNotificationDrawer = useTerminalStore((s) => s.openNotificationDrawer);
-  const privacy = useTerminalStore(s => s.privacyMode);
-  const hideIdentity=useTerminalStore(s=>s.hideIdentity);
-  const hideSymbols=useTerminalStore(s=>s.hideSymbols);
-  const hideResearch=useTerminalStore(s=>s.hideResearch);
-  const togglePrivacy = useTerminalStore(s => s.togglePrivacyMode);
+  const privacy = useTerminalStore((s) => s.privacyMode);
+  const hideIdentity = useTerminalStore((s) => s.hideIdentity);
+  const hideSymbols = useTerminalStore((s) => s.hideSymbols);
+  const hideResearch = useTerminalStore((s) => s.hideResearch);
+  const togglePrivacy = useTerminalStore((s) => s.togglePrivacyMode);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
@@ -88,7 +88,11 @@ export function TopWorkstationBar({date}:{date:ReturnType<typeof useMarketDate>}
   const isUs = marketMode === "US";
   const updates = useTrackingCount();
   const personal = useAlertSummary(isUs ? "US" : "CN_A");
-  const alertCount = privacy ? 0 : isUs ? (personal.data?.unread??usRuleAlerts.length) : (personal.data?.unread ?? ruleAlerts.length) + updates;
+  const alertCount = privacy
+    ? 0
+    : isUs
+      ? (personal.data?.unread ?? usRuleAlerts.length)
+      : (personal.data?.unread ?? ruleAlerts.length) + updates;
   const totalUnreadCount = alertCount + followUnread + unreadAnnouncements;
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -117,7 +121,10 @@ export function TopWorkstationBar({date}:{date:ReturnType<typeof useMarketDate>}
 
   return (
     <>
-      <header data-historical={isHistoricalDate} className="terminal-topbar sticky top-0 z-40 flex h-[44px] w-full shrink-0 items-center gap-2 px-2 sm:gap-4 sm:px-4 xl:gap-5">
+      <header
+        data-historical={isHistoricalDate}
+        className="terminal-topbar sticky top-0 z-40 flex h-[44px] w-full shrink-0 items-center gap-2 px-2 sm:gap-4 sm:px-4 xl:gap-5"
+      >
         <Link
           href={isUs ? "/us/options" : "/"}
           aria-label="返回看盘首页"
@@ -126,31 +133,62 @@ export function TopWorkstationBar({date}:{date:ReturnType<typeof useMarketDate>}
           <PgcBrandMark size={31} />
           <span className="hidden sm:inline">PGC</span>
         </Link>
-        <div role="group" aria-label="全局市场切换" data-market={marketMode}
-          className="pgc-exchange relative isolate flex shrink-0 rounded-lg p-[3px] text-xs text-ink2">
+        <div
+          role="group"
+          aria-label="全局市场切换"
+          data-market={marketMode}
+          className="pgc-exchange relative isolate flex shrink-0 rounded-lg p-[3px] text-xs text-ink2"
+        >
           {(["CN_A", "US"] as const).map((mode) => (
-            <button key={mode} type="button" onClick={() => handleSwitchMarket(mode)} aria-pressed={marketMode === mode}
-              className="h-[22px] w-10 rounded-md font-medium transition-colors hover:text-ink1 aria-pressed:font-semibold aria-pressed:text-optic sm:w-[45px]">
+            <button
+              key={mode}
+              type="button"
+              onClick={() => handleSwitchMarket(mode)}
+              aria-pressed={marketMode === mode}
+              className="h-[22px] w-10 rounded-md font-medium transition-colors hover:text-ink1 aria-pressed:font-semibold aria-pressed:text-optic sm:w-[45px]"
+            >
               {mode === "US" ? "美股" : "A股"}
             </button>
           ))}
         </div>
         {isUs ? <TopBarUsIndexStrip /> : <MarketIndexStrip days={rollingDays} index={dayIdx} />}
         <div className="flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2">
-          <button type="button" onClick={() => hideSymbols ? setSettingsModalOpen(true) : setCommandPaletteOpen(true)}
-            title={hideSymbols?"调整隐私遮挡":"搜索股票或功能 (⌘K / Ctrl+K / /)"} aria-label={hideSymbols?"调整隐私遮挡":"搜索股票或功能"}
-            data-open-search className="pgc-search group flex h-[30px] min-w-[30px] max-w-[275px] flex-1 items-center justify-center gap-2 rounded-lg border border-hairline bg-panel/75 px-1.5 text-xs text-ink2 transition-colors hover:border-optic/60 hover:text-ink1 sm:mr-1 sm:justify-start sm:px-2.5">
+          <button
+            type="button"
+            onClick={() => (hideSymbols ? setSettingsModalOpen(true) : setCommandPaletteOpen(true))}
+            title={hideSymbols ? "调整隐私遮挡" : "搜索股票或功能 (⌘K / Ctrl+K / /)"}
+            aria-label={hideSymbols ? "调整隐私遮挡" : "搜索股票或功能"}
+            data-open-search
+            className="pgc-search group flex h-[30px] min-w-[30px] max-w-[275px] flex-1 items-center justify-center gap-2 rounded-lg border border-hairline bg-panel/75 px-1.5 text-xs text-ink2 transition-colors hover:border-optic/60 hover:text-ink1 sm:mr-1 sm:justify-start sm:px-2.5"
+          >
             <Search size={15} className="shrink-0 group-hover:text-optic" />
-            <span className="hidden min-w-0 flex-1 truncate text-left sm:block">{hideSymbols ? "已隐藏股票与合约" : isUs ? "搜索美股、期权或功能" : "搜索股票、拼音或功能"}</span>
-            <span className="pgc-search-shortcut hidden shrink-0 lg:inline"><kbd className="pgc-kbd">⌘ K</kbd></span><span className="pgc-search-name hidden whitespace-nowrap text-xs min-[390px]:inline sm:!hidden">搜索</span>
+            <span className="hidden min-w-0 flex-1 truncate text-left sm:block">
+              {hideSymbols ? "已隐藏股票与合约" : isUs ? "搜索美股、期权或功能" : "搜索股票、拼音或功能"}
+            </span>
+            <span className="pgc-search-shortcut hidden shrink-0 lg:inline">
+              <kbd className="pgc-kbd">⌘ K</kbd>
+            </span>
+            <span className="pgc-search-name hidden whitespace-nowrap text-xs min-[390px]:inline sm:!hidden">
+              搜索
+            </span>
           </button>
           {isUs ? (
             <TopBarUsSessionPill />
           ) : discoveryDay ? (
-            <button type="button" onClick={endReview} title={dayIsValid(discoveryDay) ? "回溯至 "+discoveryDay+"，点击返回最新交易日" : "结束回看并返回最新交易日"} aria-label="结束回看并返回最新交易日"
-              className="font-mono-num flex h-7 shrink-0 items-center gap-1 rounded-md bg-gold/10 px-1 text-[11px] text-gold sm:px-2">
-              <Undo2 size={13}/>
-              <span className="hidden sm:inline">回看</span>{dayIsValid(discoveryDay) ? discoveryDay.slice(5) : "待核"}
+            <button
+              type="button"
+              onClick={endReview}
+              title={
+                dayIsValid(discoveryDay)
+                  ? "回溯至 " + discoveryDay + "，点击返回最新交易日"
+                  : "结束回看并返回最新交易日"
+              }
+              aria-label="结束回看并返回最新交易日"
+              className="font-mono-num flex h-7 shrink-0 items-center gap-1 rounded-md bg-gold/10 px-1 text-[11px] text-gold sm:px-2"
+            >
+              <Undo2 size={13} />
+              <span className="hidden sm:inline">回看</span>
+              {dayIsValid(discoveryDay) ? discoveryDay.slice(5) : "待核"}
               {dayIdx < 0 && rollingDays.length > 0 && <span className="hidden xl:inline">· 缺指数</span>}
             </button>
           ) : (
@@ -160,15 +198,31 @@ export function TopWorkstationBar({date}:{date:ReturnType<typeof useMarketDate>}
               title="切换行情推送与静默浏览"
               className="hidden h-[30px] shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-1.5 text-xs text-ink2 transition-colors hover:bg-subtle hover:text-ink1 md:flex"
             >
-              <span className={`h-1.5 w-1.5 rounded-full ${streamMode === "LIVE" && wsConnected ? "bg-statusSuccess" : "bg-ink2/60"}`} />
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${streamMode === "LIVE" && wsConnected ? "bg-statusSuccess" : "bg-ink2/60"}`}
+              />
               {streamMode === "LIVE" ? sessionLabel : "静默模式"}
             </button>
           )}
-          <WindowGroupControl/>
+          <WindowGroupControl />
           <span className="desk-separator hidden lg:block" />
-          <button type="button" aria-label="消息中心" title="消息中心"
-            onClick={() => openNotificationDrawer(alertCount ? "alerts" : followUnread ? "follows" : unreadAnnouncements ? "announcements" : "alerts")}
-            className="desk-button relative">
+          <button
+            type="button"
+            aria-label="消息中心"
+            title="消息中心"
+            onClick={() =>
+              openNotificationDrawer(
+                alertCount
+                  ? "alerts"
+                  : followUnread
+                    ? "follows"
+                    : unreadAnnouncements
+                      ? "announcements"
+                      : "alerts"
+              )
+            }
+            className="desk-button relative"
+          >
             <Bell size={17} />
             {!hideSymbols && !hideResearch && totalUnreadCount > 0 && (
               <span className="font-mono-num absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-statusDanger px-1 text-[10px] font-bold text-white">
@@ -176,31 +230,61 @@ export function TopWorkstationBar({date}:{date:ReturnType<typeof useMarketDate>}
               </span>
             )}
           </button>
-          <button type="button" onClick={togglePrivacy} title={privacy ? "显示交易金额" : "隐藏交易金额"}
-            aria-label="隐藏交易金额" aria-pressed={privacy} className={`desk-button ${privacy ? "text-optic" : ""}`}>
+          <button
+            type="button"
+            onClick={togglePrivacy}
+            title={privacy ? "显示交易金额" : "隐藏交易金额"}
+            aria-label="隐藏交易金额"
+            aria-pressed={privacy}
+            className={`desk-button ${privacy ? "text-optic" : ""}`}
+          >
             {privacy ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>
-          <button type="button" onClick={toggleOpticTheme} title="切换深色 / 浅色看盘主题"
-            aria-label={opticTheme !== "daylight" ? "切换浅色" : "切换深色"} className="desk-button">
+          <button
+            type="button"
+            onClick={toggleOpticTheme}
+            title="切换深色 / 浅色看盘主题"
+            aria-label={opticTheme !== "daylight" ? "切换浅色" : "切换深色"}
+            className="desk-button"
+          >
             {opticTheme !== "daylight" ? <Sun size={17} /> : <Moon size={17} />}
           </button>
-          <div ref={menuBoxRef} className="relative shrink-0"
-            onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false); }}
+          <div
+            ref={menuBoxRef}
+            className="relative shrink-0"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Escape" && menuOpen) {
                 event.stopPropagation();
                 setMenuOpen(false);
                 menuBoxRef.current?.querySelector("button")?.focus();
               }
-            }}>
-            <button type="button" onClick={() => setMenuOpen((o) => !o)}
-              aria-expanded={menuOpen} aria-label="账户与设置"
-              className="group flex h-8 items-center gap-1.5 rounded-lg px-0.5 text-xs font-semibold transition-colors hover:bg-subtle aria-expanded:bg-subtle">
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-expanded={menuOpen}
+              aria-label="账户与设置"
+              className="group flex h-8 items-center gap-1.5 rounded-lg px-0.5 text-xs font-semibold transition-colors hover:bg-subtle aria-expanded:bg-subtle"
+            >
               <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--control-selected)] text-optic">
-                {authUser && !hideIdentity ? (authUser.display_name || authUser.username).slice(0, 1) : <UserRound size={16} />}
+                {authUser && !hideIdentity ? (
+                  (authUser.display_name || authUser.username).slice(0, 1)
+                ) : (
+                  <UserRound size={16} />
+                )}
               </span>
-              <span className={`hidden max-w-20 truncate ${isHistoricalDate ? "min-[1480px]:inline" : "md:inline"}`}>{authUser ? hideIdentity ? "账户" : (authUser.display_name || authUser.username) : "登录"}</span>
-              <ChevronDown className={`hidden h-3.5 w-3.5 text-ink2 transition-transform group-aria-expanded:rotate-180 ${isHistoricalDate ? "min-[1480px]:block" : "md:block"}`} />
+              <span
+                className={`hidden max-w-20 truncate ${isHistoricalDate ? "min-[1480px]:inline" : "md:inline"}`}
+              >
+                {authUser ? (hideIdentity ? "账户" : authUser.display_name || authUser.username) : "登录"}
+              </span>
+              <ChevronDown
+                className={`hidden h-3.5 w-3.5 text-ink2 transition-transform group-aria-expanded:rotate-180 ${isHistoricalDate ? "min-[1480px]:block" : "md:block"}`}
+              />
             </button>
             {menuOpen && (
               <div className="glass-surface pgc-pop-in absolute right-0 top-10 z-50 w-56 rounded-xl border border-line-strong p-2 text-xs">
@@ -208,7 +292,7 @@ export function TopWorkstationBar({date}:{date:ReturnType<typeof useMarketDate>}
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
-                    menuBoxRef.current?.querySelector("button")?.focus({preventScroll:true});
+                    menuBoxRef.current?.querySelector("button")?.focus({ preventScroll: true });
                     setSettingsModalOpen(true);
                   }}
                   className="flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left text-ink1 hover:bg-subtle"
@@ -292,7 +376,7 @@ export function TopWorkstationBar({date}:{date:ReturnType<typeof useMarketDate>}
                       className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-hairline px-2 pt-2 pb-1.5 text-left text-statusDanger hover:bg-subtle"
                     >
                       <LogOut className="h-3.5 w-3.5" />
-                      退出登录{!hideIdentity && " ("+authUser.username+")"}
+                      退出登录{!hideIdentity && " (" + authUser.username + ")"}
                     </button>
                   </>
                 ) : (

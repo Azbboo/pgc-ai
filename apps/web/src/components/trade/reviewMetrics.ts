@@ -22,69 +22,95 @@ export function executionDifference(fill: Fill) {
 }
 
 export function latestThesis(fills: Fill[]) {
-  return fills.reduce<Fill|undefined>((last, f) => {
+  return fills.reduce<Fill | undefined>((last, f) => {
     if (!f.thesis) return last;
     return !last || (f.review_seq ?? 0) >= (last.review_seq ?? 0) ? f : last;
-  },undefined);
+  }, undefined);
 }
 
 export function cycleHistory(fills: Fill[], adjustments: Posting[] = []) {
-  const changes = new Map<number,Posting[]>();
+  const changes = new Map<number, Posting[]>();
   for (const posting of adjustments) {
-    if (posting.category==="cash" || !posting.holding_seq) continue;
-    const list=changes.get(posting.holding_seq) ?? [];
+    if (posting.category === "cash" || !posting.holding_seq) continue;
+    const list = changes.get(posting.holding_seq) ?? [];
     list.push(posting);
-    changes.set(posting.holding_seq,list);
+    changes.set(posting.holding_seq, list);
   }
-  type Cycle = { changes: Posting[]; symbol: string; name: string; rows: Fill[]; quantity: number; realized: number | null };
+  type Cycle = {
+    changes: Posting[];
+    symbol: string;
+    name: string;
+    rows: Fill[];
+    quantity: number;
+    realized: number | null;
+  };
   const active = new Map<string, Cycle>();
   const cycles: Cycle[] = [];
   // Journal order is Shanghai execution time with sequence breaking same-minute ties.
   for (const fill of fills) {
-    const key = (fill.book_id??"main")+"/"+fill.symbol;
+    const key = (fill.book_id ?? "main") + "/" + fill.symbol;
     let cycle = active.get(key);
     if (!cycle) {
-      cycle = { changes:changes.get(fill.holding_seq ?? -1) ?? [], symbol: fill.symbol, name: fill.name, rows: [], quantity: 0, realized: null };
+      cycle = {
+        changes: changes.get(fill.holding_seq ?? -1) ?? [],
+        symbol: fill.symbol,
+        name: fill.name,
+        rows: [],
+        quantity: 0,
+        realized: null,
+      };
       cycles.push(cycle);
       active.set(key, cycle);
     }
     cycle.rows.push(fill);
-    cycle.quantity = fill.position_after ?? cycle.quantity + (fill.side === "buy" ? fill.quantity : -fill.quantity);
+    cycle.quantity =
+      fill.position_after ?? cycle.quantity + (fill.side === "buy" ? fill.quantity : -fill.quantity);
     if (fill.realized != null) cycle.realized = (cycle.realized ?? 0) + fill.realized;
     if (!cycle.quantity) active.delete(key);
   }
   for (const cycle of active.values()) {
-    const last=cycle.rows.at(-1)!;
-    const adjustment=cycle.changes.at(-1);
-    if(adjustment?.category==="shares" && adjustment.at>last.at)cycle.quantity=adjustment.quantity;
+    const last = cycle.rows.at(-1)!;
+    const adjustment = cycle.changes.at(-1);
+    if (adjustment?.category === "shares" && adjustment.at > last.at) cycle.quantity = adjustment.quantity;
   }
-  return cycles.sort((a,b) => {
-    const last = a.rows[a.rows.length - 1], next = b.rows[b.rows.length - 1];
+  return cycles.sort((a, b) => {
+    const last = a.rows[a.rows.length - 1],
+      next = b.rows[b.rows.length - 1];
     return next.at.localeCompare(last.at) || next.seq - last.seq;
   });
 }
 
 export function concentration(positions: Position[]) {
-  const known = positions.filter(p => positive(p.close) && p.valuation != null && Number.isFinite(p.valuation));
+  const known = positions.filter(
+    (p) => positive(p.close) && p.valuation != null && Number.isFinite(p.valuation)
+  );
   const covered = new Set(known);
-  const missing = positions.filter(p => !covered.has(p));
-  const ranked = [...positions].sort((a,b) => b.cost - a.cost);
-  const total = ranked.reduce((sum,p) => sum + p.cost, 0);
+  const missing = positions.filter((p) => !covered.has(p));
+  const ranked = [...positions].sort((a, b) => b.cost - a.cost);
+  const total = ranked.reduce((sum, p) => sum + p.cost, 0);
   const byIndustry = new Map<string, { industry: string; cost: number; stocks: Position[] }>();
   let unknown = 0;
   for (const p of ranked) {
     const key = p.industry?.trim();
-    if (!key || ["未知", "其他", "未分类", "-", "—"].includes(key)) { unknown++; continue; }
+    if (!key || ["未知", "其他", "未分类", "-", "—"].includes(key)) {
+      unknown++;
+      continue;
+    }
     const group = byIndustry.get(key) ?? { industry: key, cost: 0, stocks: [] };
     group.cost += p.cost;
     group.stocks.push(p);
     byIndustry.set(key, group);
   }
-  const share = (value: number) => positive(total) && Number.isFinite(value) ? 100 * value / total : null;
+  const share = (value: number) => (positive(total) && Number.isFinite(value) ? (100 * value) / total : null);
   return {
-    total, ranked, missing, unknown, share,
-    coverage: share(known.reduce((sum,p) => sum + p.cost, 0)),
-    valuation: positions.length && !missing.length ? known.reduce((sum,p) => sum + (p.valuation ?? 0), 0) : null,
-    industries: [...byIndustry.values()].sort((a,b) => b.cost - a.cost),
+    total,
+    ranked,
+    missing,
+    unknown,
+    share,
+    coverage: share(known.reduce((sum, p) => sum + p.cost, 0)),
+    valuation:
+      positions.length && !missing.length ? known.reduce((sum, p) => sum + (p.valuation ?? 0), 0) : null,
+    industries: [...byIndustry.values()].sort((a, b) => b.cost - a.cost),
   };
 }

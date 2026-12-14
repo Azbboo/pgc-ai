@@ -49,10 +49,16 @@ import type {
   AdminTriggerSyncResponse,
   AdminUserDetailTyped,
 } from "@/components/admin/adminTypes";
-import { API_BASE, ApiError, checkingRetry, requestOwner, requireRequestOwner, silentRefreshAccessToken } from "@/lib/httpClient";
+import {
+  API_BASE,
+  ApiError,
+  checkingRetry,
+  requestOwner,
+  requireRequestOwner,
+  silentRefreshAccessToken,
+} from "@/lib/httpClient";
 import { performLocalLogout, useAuthStore } from "@/stores/useTerminalStore";
 import type { StrategyEvolutionPayload } from "@/types/screener";
-
 
 function buildQuery(params: Record<string, string | number | boolean | null | undefined>): string {
   const qs = new URLSearchParams();
@@ -89,7 +95,7 @@ export async function adminRequest<T>(
   retried = false
 ): Promise<T> {
   const { token: explicitToken, headers, ...rest } = options;
-  const owner=requestOwner();
+  const owner = requestOwner();
   const token = resolveToken(explicitToken);
   const finalHeaders: Record<string, string> = {
     "Content-Type": "application/json",
@@ -111,7 +117,7 @@ export async function adminRequest<T>(
     if (!retried && owner.user) {
       const nextToken = await refreshAdminSession(owner);
       if (nextToken) {
-        checkingRetry(owner,nextToken);
+        checkingRetry(owner, nextToken);
         return adminRequest<T>(path, { ...options, token: nextToken }, true);
       }
     }
@@ -128,7 +134,7 @@ export async function adminRequest<T>(
     throw new ApiError(detail, res.status);
   }
 
-  const data=await res.json();
+  const data = await res.json();
   requireRequestOwner(owner);
   return data as T;
 }
@@ -183,7 +189,7 @@ export async function exportLogsCsv(
     end_at: params.end_at,
     limit: params.limit ?? 5000,
   });
-  const owner=requestOwner();
+  const owner = requestOwner();
   const token = resolveToken(tokenOverride);
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -200,7 +206,7 @@ export async function exportLogsCsv(
     if (!retried && owner.user) {
       const nextToken = await refreshAdminSession(owner);
       if (nextToken) {
-        checkingRetry(owner,nextToken);
+        checkingRetry(owner, nextToken);
         return exportLogsCsv(params, nextToken, true);
       }
     }
@@ -225,11 +231,9 @@ export async function exportLogsCsv(
 
 export const adminApi = {
   // Module 1: Overview
-  getCycles: (weeks = 8) =>
-    adminRequest<ApiMemberCycles>(`/admin/research-cycles${buildQuery({ weeks })}`),
+  getCycles: (weeks = 8) => adminRequest<ApiMemberCycles>(`/admin/research-cycles${buildQuery({ weeks })}`),
 
-  getOverview: (days = 14) =>
-    adminRequest<AdminOverviewTyped>(`/admin/overview${buildQuery({ days })}`),
+  getOverview: (days = 14) => adminRequest<AdminOverviewTyped>(`/admin/overview${buildQuery({ days })}`),
 
   // Module 2: Users & Sessions
   listUsers: (params: {
@@ -264,13 +268,10 @@ export const adminApi = {
     }),
 
   forceLogout: (userId: string, payload?: ApiForceLogoutRequest) =>
-    adminRequest<ApiForceLogoutResponse>(
-      `/admin/users/${encodeURIComponent(userId)}/force-logout`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload ?? {}),
-      }
-    ),
+    adminRequest<ApiForceLogoutResponse>(`/admin/users/${encodeURIComponent(userId)}/force-logout`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
 
   kickSession: (userId: string, sessionId: string) =>
     adminRequest<ApiAdminSessionKickResponse>(
@@ -279,13 +280,10 @@ export const adminApi = {
     ),
 
   resetPassword: (userId: string, payload?: ApiResetPasswordRequest) =>
-    adminRequest<ApiResetPasswordResponse>(
-      `/admin/users/${encodeURIComponent(userId)}/reset-password`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload ?? {}),
-      }
-    ),
+    adminRequest<ApiResetPasswordResponse>(`/admin/users/${encodeURIComponent(userId)}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
 
   // Module 3: Membership, Plans, Overrides, Ledger & Codes
   listPlans: () => adminRequest<ApiAdminPlansListResponse>("/admin/plans"),
@@ -297,13 +295,10 @@ export const adminApi = {
     }),
 
   grantMembership: (userId: string, payload: ApiMembershipGrantRequest) =>
-    adminRequest<ApiAdminMembershipGrantResponse>(
-      `/admin/users/${encodeURIComponent(userId)}/membership`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }
-    ),
+    adminRequest<ApiAdminMembershipGrantResponse>(`/admin/users/${encodeURIComponent(userId)}/membership`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   setQuotaOverrides: (userId: string, payload: ApiQuotaOverridesRequest) =>
     adminRequest<ApiAdminQuotaOverridesResponse>(
@@ -353,8 +348,7 @@ export const adminApi = {
   getAiUsage: (params: { days?: number; agent_role?: string; top_limit?: number }) =>
     adminRequest<ApiAdminAiUsageResponse>(`/admin/ai-usage${buildQuery(params)}`),
 
-  getAiMeteringPolicy: () =>
-    adminRequest<ApiAiMeteringPolicyResponse>("/admin/ai-metering/policy"),
+  getAiMeteringPolicy: () => adminRequest<ApiAiMeteringPolicyResponse>("/admin/ai-metering/policy"),
 
   updateAiMeteringPolicy: (payload: ApiAiMeteringPolicyUpdateRequest) =>
     adminRequest<ApiAiMeteringPolicyResponse>("/admin/ai-metering/policy", {
@@ -369,8 +363,7 @@ export const adminApi = {
     q?: string;
     limit?: number;
     offset?: number;
-  }) =>
-    adminRequest<ApiAdminAnnouncementsListResponse>(`/admin/announcements${buildQuery(params)}`),
+  }) => adminRequest<ApiAdminAnnouncementsListResponse>(`/admin/announcements${buildQuery(params)}`),
 
   createAnnouncement: (payload: ApiAnnouncementCreateRequest) =>
     adminRequest<ApiAdminAnnouncementItem>("/admin/announcements", {
@@ -379,13 +372,10 @@ export const adminApi = {
     }),
 
   updateAnnouncement: (announcementId: string, payload: ApiAnnouncementUpdateRequest) =>
-    adminRequest<ApiAdminAnnouncementItem>(
-      `/admin/announcements/${encodeURIComponent(announcementId)}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      }
-    ),
+    adminRequest<ApiAdminAnnouncementItem>(`/admin/announcements/${encodeURIComponent(announcementId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 
   deleteAnnouncement: (announcementId: string) =>
     adminRequest<ApiAnnouncementDeleteResponse>(
@@ -422,19 +412,15 @@ export const adminApi = {
     }),
 
   deleteUsUniverse: (symbol: string) =>
-    adminRequest<ApiUsUniverseDeleteResponse>(
-      `/admin/ops/us-universe/${encodeURIComponent(symbol)}`,
-      { method: "DELETE" }
-    ),
+    adminRequest<ApiUsUniverseDeleteResponse>(`/admin/ops/us-universe/${encodeURIComponent(symbol)}`, {
+      method: "DELETE",
+    }),
 
-  syncDirectory: () =>
-    adminRequest<AdminTriggerSyncResponse>("/market/sync-directory", { method: "POST" }),
+  syncDirectory: () => adminRequest<AdminTriggerSyncResponse>("/market/sync-directory", { method: "POST" }),
 
-  triggerMarketSync: () =>
-    adminRequest<AdminTriggerSyncResponse>("/system/sync", { method: "POST" }),
+  triggerMarketSync: () => adminRequest<AdminTriggerSyncResponse>("/system/sync", { method: "POST" }),
 
-  refreshScreener: () =>
-    adminRequest<AdminTriggerSyncResponse>("/screener/refresh", { method: "POST" }),
+  refreshScreener: () => adminRequest<AdminTriggerSyncResponse>("/screener/refresh", { method: "POST" }),
 
   refreshIntel: (payload: ApiIntelRefreshRequest = { mode: "all" }) =>
     adminRequest<AdminTriggerSyncResponse>("/intel/refresh", {

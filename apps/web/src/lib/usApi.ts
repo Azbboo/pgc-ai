@@ -1,5 +1,7 @@
 import type {
-  ApiOptionStrategyDraft,ApiStressRequest,ApiStressResponse,
+  ApiOptionStrategyDraft,
+  ApiStressRequest,
+  ApiStressResponse,
   ApiUsCopilotAnalyzeResponse,
   ApiUsExpirationsResponse,
   ApiUsFlowListResponse,
@@ -26,15 +28,16 @@ import type {
 import { WS_BASE, request } from "./httpClient";
 
 export function resolveUsWsUrl(wsBase: string = WS_BASE): string {
-  const origin = wsBase.split(/[?#]/)[0].replace(/\/+$/, "").replace(/\/ws\/v1$/, "");
-  return origin+"/ws/us/options";
+  const origin = wsBase
+    .split(/[?#]/)[0]
+    .replace(/\/+$/, "")
+    .replace(/\/ws\/v1$/, "");
+  return origin + "/ws/us/options";
 }
 
 export const usApi = {
   universe: (includeDisabled = false) =>
-    request<ApiUsUniverseSymbolItem[]>(
-      `/us/universe${includeDisabled ? "?include_disabled=true" : ""}`
-    ),
+    request<ApiUsUniverseSymbolItem[]>(`/us/universe${includeDisabled ? "?include_disabled=true" : ""}`),
 
   createUniverseSymbol: (token: string, payload: ApiUsUniverseCreateRequest) =>
     request<ApiUsUniverseSymbolItem>("/us/universe", {
@@ -56,32 +59,22 @@ export const usApi = {
       token,
     }),
 
-  quote: (
-    symbol: string,
-    period: "day" | "intraday" | "week" = "day",
-    limit = 120
-  ) =>
+  quote: (symbol: string, period: "day" | "intraday" | "week" = "day", limit = 120) =>
     request<ApiUsQuoteBundleResponse>(
       `/us/quotes/${encodeURIComponent(symbol)}?period=${encodeURIComponent(period)}&limit=${limit}`
     ),
 
   expirations: (underlying: string) =>
-    request<ApiUsExpirationsResponse>(
-      `/us/options/${encodeURIComponent(underlying)}/expirations`
-    ),
+    request<ApiUsExpirationsResponse>(`/us/options/${encodeURIComponent(underlying)}/expirations`),
 
   chain: (underlying: string, expiration?: string | null) => {
     const qs = expiration ? `?expiration=${encodeURIComponent(expiration)}` : "";
-    return request<ApiUsOptionChainResponse>(
-      `/us/options/${encodeURIComponent(underlying)}/chain${qs}`
-    );
+    return request<ApiUsOptionChainResponse>(`/us/options/${encodeURIComponent(underlying)}/chain${qs}`);
   },
 
   structure: (underlying: string, expiration?: string | null) => {
     const qs = expiration ? `?expiration=${encodeURIComponent(expiration)}` : "";
-    return request<ApiUsGexStructureResponse>(
-      `/us/options/${encodeURIComponent(underlying)}/structure${qs}`
-    );
+    return request<ApiUsGexStructureResponse>(`/us/options/${encodeURIComponent(underlying)}/structure${qs}`);
   },
 
   flow: (params?: {
@@ -105,8 +98,8 @@ export const usApi = {
     return request<ApiUsFlowListResponse>(`/us/flow${qstr ? `?${qstr}` : ""}`);
   },
 
-  compareLab: (payload:ApiStressRequest) =>
-    request<ApiStressResponse>("/us/lab/compare",{method:"POST",body:JSON.stringify(payload)}),
+  compareLab: (payload: ApiStressRequest) =>
+    request<ApiStressResponse>("/us/lab/compare", { method: "POST", body: JSON.stringify(payload) }),
 
   simulateLab: (payload: ApiUsLabSimulateRequest) =>
     request<ApiUsLabSimulateResponse>("/us/lab/simulate", {
@@ -114,8 +107,7 @@ export const usApi = {
       body: JSON.stringify(payload),
     }),
 
-  listStrategies: (token?: string | null) =>
-    request<ApiUsStrategyItem[]>("/us/strategies", { token }),
+  listStrategies: (token?: string | null) => request<ApiUsStrategyItem[]>("/us/strategies", { token }),
 
   createStrategy: (token: string, payload: ApiUsStrategyCreateRequest) =>
     request<ApiUsStrategyItem>("/us/strategies", {
@@ -125,13 +117,12 @@ export const usApi = {
     }),
 
   deleteStrategy: (token: string, strategyId: string) =>
-    request<{ deleted: boolean; strategy_id: string }>(
-      `/us/strategies/${encodeURIComponent(strategyId)}`,
-      { method: "DELETE", token }
-    ),
+    request<{ deleted: boolean; strategy_id: string }>(`/us/strategies/${encodeURIComponent(strategyId)}`, {
+      method: "DELETE",
+      token,
+    }),
 
-  listPositions: (token?: string | null) =>
-    request<ApiUsPositionsListResponse>("/us/positions", { token }),
+  listPositions: (token?: string | null) => request<ApiUsPositionsListResponse>("/us/positions", { token }),
 
   createPosition: (token: string, payload: ApiUsPositionCreateRequest) =>
     request<ApiUsPositionsCreateResponse>("/us/positions", {
@@ -155,13 +146,12 @@ export const usApi = {
     }),
 
   deletePosition: (token: string, positionId: string) =>
-    request<{ deleted: boolean; position_id: string }>(
-      `/us/positions/${encodeURIComponent(positionId)}`,
-      { method: "DELETE", token }
-    ),
+    request<{ deleted: boolean; position_id: string }>(`/us/positions/${encodeURIComponent(positionId)}`, {
+      method: "DELETE",
+      token,
+    }),
 
-  listRules: (token?: string | null) =>
-    request<ApiUsMonitorRuleItem[]>("/us/monitor/rules", { token }),
+  listRules: (token?: string | null) => request<ApiUsMonitorRuleItem[]>("/us/monitor/rules", { token }),
 
   createRule: (token: string, payload: ApiUsMonitorRuleCreateRequest) =>
     request<ApiUsMonitorRuleItem>("/us/monitor/rules", {
@@ -178,10 +168,10 @@ export const usApi = {
     }),
 
   deleteRule: (token: string, ruleId: string) =>
-    request<{ deleted: boolean; rule_id: string }>(
-      `/us/monitor/rules/${encodeURIComponent(ruleId)}`,
-      { method: "DELETE", token }
-    ),
+    request<{ deleted: boolean; rule_id: string }>(`/us/monitor/rules/${encodeURIComponent(ruleId)}`, {
+      method: "DELETE",
+      token,
+    }),
 
   copilotAnalyze: (token: string | null, underlying: string, question?: string, signal?: AbortSignal) =>
     request<ApiUsCopilotAnalyzeResponse>("/us/copilot/analyze", {

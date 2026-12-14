@@ -40,7 +40,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
-  const day = useTerminalStore(s => s.dayIdx < s.rollingDays.length-1 ? tradeDate : undefined);
+  const day = useTerminalStore((s) => (s.dayIdx < s.rollingDays.length - 1 ? tradeDate : undefined));
   const selectStock = useTerminalStore((s) => s.selectStock);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const focusSymbol = useTerminalStore((s) => s.safetySpaceFocusSymbol);
@@ -181,16 +181,31 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
       {data && !data.requires_login && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-xs text-ink2" role="status">
           <span>按设定阈值模拟价格路径，仅供比较。实际异动认定以交易所公告为准。</span>
-          {!!data.missing.history.length && <span>近 31 个开市日行情不齐 · {data.missing.history.length} 只</span>}
-          {!!data.missing.index.length && <button type="button" className="rounded-lg bg-optic/10 px-2 py-1 text-optic hover:bg-optic/20"
-            onClick={() => setMode("SIMPLE")}>指数待补 {data.missing.index.length} 只 · 改用纯涨幅</button>}
-          {pinnedSymbols.filter(symbol => !rows.some(r => r.symbol === symbol)).map(symbol => (
-            <button type="button" key={symbol} className="inline-flex items-center gap-1 text-gold"
-              aria-label={"移除对比 " + symbol}
-              onClick={() => setPinnedSymbols(prev => prev.filter(s => s !== symbol))}>
-              {symbol.slice(0,6)} 待补 <X className="size-3" />
+          {!!data.missing.history.length && (
+            <span>近 31 个开市日行情不齐 · {data.missing.history.length} 只</span>
+          )}
+          {!!data.missing.index.length && (
+            <button
+              type="button"
+              className="rounded-lg bg-optic/10 px-2 py-1 text-optic hover:bg-optic/20"
+              onClick={() => setMode("SIMPLE")}
+            >
+              指数待补 {data.missing.index.length} 只 · 改用纯涨幅
             </button>
-          ))}
+          )}
+          {pinnedSymbols
+            .filter((symbol) => !rows.some((r) => r.symbol === symbol))
+            .map((symbol) => (
+              <button
+                type="button"
+                key={symbol}
+                className="inline-flex items-center gap-1 text-gold"
+                aria-label={"移除对比 " + symbol}
+                onClick={() => setPinnedSymbols((prev) => prev.filter((s) => s !== symbol))}
+              >
+                {symbol.slice(0, 6)} 待补 <X className="size-3" />
+              </button>
+            ))}
         </div>
       )}
       <div className="panel-card overflow-hidden">
@@ -209,8 +224,11 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
         ) : loading && !data ? (
           <div className="py-12 text-center text-xs text-ink2">正在推演全市场未来十日异动推演...</div>
         ) : error ? (
-          <div className="py-10 text-center text-xs text-ink2" role="alert">未能载入推演
-            <button type="button" onClick={() => setRetry(n => n + 1)} className="ml-2 text-optic">重试</button>
+          <div className="py-10 text-center text-xs text-ink2" role="alert">
+            未能载入推演
+            <button type="button" onClick={() => setRetry((n) => n + 1)} className="ml-2 text-optic">
+              重试
+            </button>
           </div>
         ) : !data?.trade_date ? (
           <div className="py-10 text-center text-xs text-ink2">暂无已收盘行情，请换一个交易日。</div>
@@ -240,10 +258,10 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                   const isExpanded = expandedSymbol === row.symbol;
                   return (
                     <Fragment key={row.symbol}>
-                      <tr data-preview-symbol={row.symbol} data-stock-name={row.name}
-                        onClick={() =>
-                          setExpandedSymbol((cur) => (cur === row.symbol ? null : row.symbol))
-                        }
+                      <tr
+                        data-preview-symbol={row.symbol}
+                        data-stock-name={row.name}
+                        onClick={() => setExpandedSymbol((cur) => (cur === row.symbol ? null : row.symbol))}
                         onContextMenu={(e) => {
                           e.preventDefault();
                           openStockContextMenu({
@@ -262,9 +280,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="truncate font-bold text-ink1">{row.name}</span>
-                                <span className="font-mono-num text-[10px] text-ink2">
-                                  {row.code}
-                                </span>
+                                <span className="font-mono-num text-[10px] text-ink2">{row.code}</span>
                                 {row.boards > 0 && (
                                   <span className="font-mono-num rounded bg-up/15 px-1 py-0.2 text-[9.5px] font-bold text-up">
                                     {row.boards}板
@@ -276,9 +292,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                     title="取消置顶对比"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setPinnedSymbols((prev) =>
-                                        prev.filter((s) => s !== row.symbol)
-                                      );
+                                      setPinnedSymbols((prev) => prev.filter((s) => s !== row.symbol));
                                     }}
                                     className="inline-flex items-center gap-0.5 rounded bg-optic/15 px-1 text-[9.5px] text-optic hover:bg-optic/30"
                                   >
@@ -291,9 +305,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                 <span>
                                   上限{" "}
                                   <b className="text-gold">
-                                    {row.t1_safe_cap_price > 0
-                                      ? `¥${row.t1_safe_cap_price.toFixed(2)}`
-                                      : "—"}
+                                    {row.t1_safe_cap_price > 0 ? `¥${row.t1_safe_cap_price.toFixed(2)}` : "—"}
                                   </b>
                                 </span>
                                 <span>· 10日 {row.dev_10d_pct.toFixed(0)}%</span>
@@ -314,12 +326,14 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                             <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
-                                title="打开 K 线图" data-preview-target
+                                title="打开 K 线图"
+                                data-preview-target
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   selectStock(row.symbol, true, {
                                     title: `异动推演 · ${data?.pool_label || ""}`,
-                                    items: queueItems, day,
+                                    items: queueItems,
+                                    day,
                                   });
                                 }}
                                 className="rounded p-1 text-ink2 hover:bg-subtle hover:text-optic"
@@ -328,12 +342,11 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                               </button>
                               <button
                                 type="button"
-                                title="变更推演假设" aria-expanded={isExpanded}
+                                title="变更推演假设"
+                                aria-expanded={isExpanded}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setExpandedSymbol((cur) =>
-                                    cur === row.symbol ? null : row.symbol
-                                  );
+                                  setExpandedSymbol((cur) => (cur === row.symbol ? null : row.symbol));
                                 }}
                                 className={`rounded p-1 ${
                                   isExpanded

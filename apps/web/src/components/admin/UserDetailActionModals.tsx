@@ -24,12 +24,7 @@ interface UserDetailActionModalsProps {
   onUpdated: () => Promise<void>;
 }
 
-export function UserDetailActionModals({
-  mode,
-  detail,
-  onClose,
-  onUpdated,
-}: UserDetailActionModalsProps) {
+export function UserDetailActionModals({ mode, detail, onClose, onUpdated }: UserDetailActionModalsProps) {
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const [busy, setBusy] = useState(false);
@@ -39,9 +34,9 @@ export function UserDetailActionModals({
   const [copiedPwd, setCopiedPwd] = useState(false);
 
   const [grantPlan, setGrantPlan] = useState("pro");
-  const [grantAction, setGrantAction] = useState<
-    "grant" | "extend" | "upgrade" | "downgrade" | "revoke"
-  >("grant");
+  const [grantAction, setGrantAction] = useState<"grant" | "extend" | "upgrade" | "downgrade" | "revoke">(
+    "grant"
+  );
   const [grantDays, setGrantDays] = useState("30");
   const [grantNote, setGrantNote] = useState("");
 
@@ -60,14 +55,7 @@ export function UserDetailActionModals({
   if (!detail || !mode) return null;
 
   if (mode === "quota_overrides") {
-    return (
-      <UserQuotaOverridesDialog
-        open
-        detail={detail}
-        onClose={onClose}
-        onUpdated={onUpdated}
-      />
-    );
+    return <UserQuotaOverridesDialog open detail={detail} onClose={onClose} onUpdated={onUpdated} />;
   }
 
   const isDisabled = detail.status === "disabled";
@@ -128,10 +116,7 @@ export function UserDetailActionModals({
     }
     setBusy(true);
     try {
-      const res = await adminApi.resetPassword(
-        detail.user_id,
-        trimmed ? { new_password: trimmed } : {}
-      );
+      const res = await adminApi.resetPassword(detail.user_id, trimmed ? { new_password: trimmed } : {});
       if (res.generated_password) {
         setGeneratedPassword(res.generated_password);
       } else {
@@ -205,7 +190,11 @@ export function UserDetailActionModals({
               {mode === "membership" && "调整会员档位与有效期"}
             </Dialog.Title>
             <Dialog.Close asChild>
-              <button type="button" aria-label="关闭" className="rounded p-1 text-ink2 hover:bg-subtle hover:text-ink1">
+              <button
+                type="button"
+                aria-label="关闭"
+                className="rounded p-1 text-ink2 hover:bg-subtle hover:text-ink1"
+              >
                 <X className="h-4 w-4" />
               </button>
             </Dialog.Close>
@@ -227,7 +216,13 @@ export function UserDetailActionModals({
                 />
               </label>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={onClose} className="rounded-md border border-hairline bg-subtle px-3 py-1.5 text-ink2">取消</button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-md border border-hairline bg-subtle px-3 py-1.5 text-ink2"
+                >
+                  取消
+                </button>
                 <button
                   type="button"
                   disabled={busy}
@@ -243,7 +238,8 @@ export function UserDetailActionModals({
           {mode === "force_logout" && (
             <div className="mt-4 space-y-3">
               <p className="text-ink2">
-                将递增 <b className="font-mono-num text-ink1">{detail.username}</b> 的会话版本号并断开所有在线连接。
+                将递增 <b className="font-mono-num text-ink1">{detail.username}</b>{" "}
+                的会话版本号并断开所有在线连接。
               </p>
               <label className="block space-y-1">
                 <span className="text-[11px] text-ink2">下线通知文案</span>
@@ -255,7 +251,13 @@ export function UserDetailActionModals({
                 />
               </label>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={onClose} className="rounded-md border border-hairline bg-subtle px-3 py-1.5 text-ink2">取消</button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-md border border-hairline bg-subtle px-3 py-1.5 text-ink2"
+                >
+                  取消
+                </button>
                 <button
                   type="button"
                   disabled={busy}
@@ -273,7 +275,9 @@ export function UserDetailActionModals({
               {generatedPassword ? (
                 <div className="space-y-3">
                   <div className="rounded-lg border border-gold/40 bg-gold/10 p-3 text-ink1">
-                    <div className="text-[11px] font-semibold text-gold">一次性临时密码已生成（仅展示此一次）</div>
+                    <div className="text-[11px] font-semibold text-gold">
+                      一次性临时密码已生成（仅展示此一次）
+                    </div>
                     <div className="mt-2 flex items-center justify-between gap-2 rounded border border-hairline bg-panel px-3 py-2">
                       <code className="font-mono-num text-sm font-bold text-ink1">{generatedPassword}</code>
                       <button
@@ -292,15 +296,25 @@ export function UserDetailActionModals({
                         {copiedPwd ? "已复制" : "复制"}
                       </button>
                     </div>
-                    <p className="mt-2 text-[11px] text-ink2">该账号全部在线会话已吊销，用户下次登录时必须修改密码。</p>
+                    <p className="mt-2 text-[11px] text-ink2">
+                      该账号全部在线会话已吊销，用户下次登录时必须修改密码。
+                    </p>
                   </div>
                   <div className="flex justify-end">
-                    <button type="button" onClick={onClose} className="rounded-md bg-optic px-4 py-1.5 font-semibold text-slate-950">完成</button>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="rounded-md bg-optic px-4 py-1.5 font-semibold text-slate-950"
+                    >
+                      完成
+                    </button>
                   </div>
                 </div>
               ) : (
                 <>
-                  <p className="text-ink2">留空则由系统自动生成安全随机临时密码，重置后立即强制该用户下线。</p>
+                  <p className="text-ink2">
+                    留空则由系统自动生成安全随机临时密码，重置后立即强制该用户下线。
+                  </p>
                   <label className="block space-y-1">
                     <span className="text-[11px] text-ink2">自定义临时密码（选填，6~128位）</span>
                     <input
@@ -312,7 +326,13 @@ export function UserDetailActionModals({
                     />
                   </label>
                   <div className="flex justify-end gap-2 pt-2">
-                    <button type="button" onClick={onClose} className="rounded-md border border-hairline bg-subtle px-3 py-1.5 text-ink2">取消</button>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="rounded-md border border-hairline bg-subtle px-3 py-1.5 text-ink2"
+                    >
+                      取消
+                    </button>
                     <button
                       type="button"
                       disabled={busy}
@@ -334,7 +354,10 @@ export function UserDetailActionModals({
                   <span className="text-[11px] text-ink2">变更动作</span>
                   <select
                     value={grantAction}
-                    onChange={(e) => { setGrantAction(e.target.value as typeof grantAction); if (grantPlan==="free") setGrantPlan("pro"); }}
+                    onChange={(e) => {
+                      setGrantAction(e.target.value as typeof grantAction);
+                      if (grantPlan === "free") setGrantPlan("pro");
+                    }}
                     className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-ink1"
                   >
                     <option value="grant">开通 / 授予</option>
@@ -352,15 +375,19 @@ export function UserDetailActionModals({
                     onChange={(e) => setGrantPlan(e.target.value)}
                     className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-ink1 disabled:opacity-50"
                   >
-                    {(grantAction==="downgrade" || grantAction==="revoke") && <option value="free">免费版</option>}
+                    {(grantAction === "downgrade" || grantAction === "revoke") && (
+                      <option value="free">免费版</option>
+                    )}
                     <option value="pro">专业版</option>
                     <option value="vip">旗舰版</option>
                   </select>
                 </label>
               </div>
-              <p className="text-xs text-gold">{grantAction==="revoke" || grantAction==="downgrade"
-                ? "确认后立即替换当前套餐并清除原定接续安排，已有个人记录保留。"
-                : "同档按原到期日顺延，升级会保留原套餐剩余时间。"}</p>
+              <p className="text-xs text-gold">
+                {grantAction === "revoke" || grantAction === "downgrade"
+                  ? "确认后立即替换当前套餐并清除原定接续安排，已有个人记录保留。"
+                  : "同档按原到期日顺延，升级会保留原套餐剩余时间。"}
+              </p>
               {grantAction !== "revoke" && grantPlan !== "free" && (
                 <label className="block space-y-1">
                   <span className="text-[11px] text-ink2">变动天数（天）</span>
@@ -384,7 +411,13 @@ export function UserDetailActionModals({
                 />
               </label>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={onClose} className="rounded-md border border-hairline bg-subtle px-3 py-1.5 text-ink2">取消</button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-md border border-hairline bg-subtle px-3 py-1.5 text-ink2"
+                >
+                  取消
+                </button>
                 <button
                   type="button"
                   disabled={busy}

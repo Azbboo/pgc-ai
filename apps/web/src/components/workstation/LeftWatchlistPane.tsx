@@ -44,11 +44,13 @@ export function LeftWatchlistPane() {
   const setLeftTab = useTerminalStore((s) => s.setLeftTab);
   const selectStock = useTerminalStore((s) => s.selectStock);
   const plans = usePlans();
-  const hidden = useTerminalStore(s => s.privacyMode || s.hideSymbols || s.hideResearch);
-  const pool = useTerminalStore(s => s.researchPool);
-  const planCount = hidden ? 0 : new Set([...pool.filter(isPersonalObservation), ...(plans.data ?? [])].map(i => i.symbol)).size;
-  const {orders, group, source, mode, broken} = useTerminalStore(s => s.listControls);
-  const update = useTerminalStore(s => s.setListControls);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const pool = useTerminalStore((s) => s.researchPool);
+  const planCount = hidden
+    ? 0
+    : new Set([...pool.filter(isPersonalObservation), ...(plans.data ?? [])].map((i) => i.symbol)).size;
+  const { orders, group, source, mode, broken } = useTerminalStore((s) => s.listControls);
+  const update = useTerminalStore((s) => s.setListControls);
   const initialized = useRef(false);
 
   // Let a returning account hydrate its own lists. New guests start on the public leaderboard.
@@ -62,15 +64,12 @@ export function LeftWatchlistPane() {
 
   const listProps = {
     order: orders[leftTab] ?? null,
-    onOrder: (order: QuoteOrder) => update({orders:{...orders,[leftTab]:order}}),
+    onOrder: (order: QuoteOrder) => update({ orders: { ...orders, [leftTab]: order } }),
     onSelect: (symbol: string) => selectStock(symbol, false),
   };
 
   return (
-    <aside
-      aria-label="个股列表"
-      className={`${styles.pane} flex h-full min-h-0 w-full flex-col bg-panel`}
-    >
+    <aside aria-label="个股列表" className={`${styles.pane} flex h-full min-h-0 w-full flex-col bg-panel`}>
       <div
         role="tablist"
         aria-label="个股分类"
@@ -88,12 +87,14 @@ export function LeftWatchlistPane() {
             tabIndex={leftTab === id ? 0 : -1}
             title={id === "plan" && planCount > 0 ? `交易计划共 ${planCount} 只` : undefined}
             onClick={() => setLeftTab(id)}
-            className={`${styles.tab} relative text-[13px] font-medium transition-colors ${leftTab === id
-              ? "font-semibold text-optic"
-              : "text-ink2 hover:text-ink1"}`}
+            className={`${styles.tab} relative text-[13px] font-medium transition-colors ${
+              leftTab === id ? "font-semibold text-optic" : "text-ink2 hover:text-ink1"
+            }`}
           >
             {label}
-            {id === "plan" && planCount > 0 && <span className="absolute right-0.5 top-2 h-1.5 w-1.5 rounded-full bg-gold" />}
+            {id === "plan" && planCount > 0 && (
+              <span className="absolute right-0.5 top-2 h-1.5 w-1.5 rounded-full bg-gold" />
+            )}
           </button>
         ))}
       </div>
@@ -105,12 +106,22 @@ export function LeftWatchlistPane() {
         className="flex min-h-0 flex-1 flex-col"
       >
         {leftTab === "mainline" && <LeftMainlineTab />}
-        {leftTab === "watchlist" && <Watchlist {...listProps} group={group} onGroup={group => update({group})} />}
+        {leftTab === "watchlist" && (
+          <Watchlist {...listProps} group={group} onGroup={(group) => update({ group })} />
+        )}
         {leftTab === "plan" && <PlanList {...listProps} />}
         {leftTab === "strong" && <StrongList {...listProps} />}
-        {leftTab === "hot" && <HotList {...listProps} source={source} setSource={source => update({source})} />}
+        {leftTab === "hot" && (
+          <HotList {...listProps} source={source} setSource={(source) => update({ source })} />
+        )}
         {leftTab === "auction" && (
-          <LeftAuctionList {...listProps} mode={mode} setMode={mode => update({mode})} broken={broken} setBroken={broken => update({broken})} />
+          <LeftAuctionList
+            {...listProps}
+            mode={mode}
+            setMode={(mode) => update({ mode })}
+            broken={broken}
+            setBroken={(broken) => update({ broken })}
+          />
         )}
       </div>
       {leftTab !== "mainline" && leftTab !== "strong" && (

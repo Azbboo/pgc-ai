@@ -1,28 +1,15 @@
 "use client";
 
-import {answerKind,canReference} from "@/lib/researchSource";
+import { answerKind, canReference } from "@/lib/researchSource";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  Loader2,
-  RotateCcw,
-  Sparkles,
-  X,
-} from "lucide-react";
-import {AdvisorBridge,AdvisorSymbol} from "./AdvisorBridge";
+import { CheckCircle2, ChevronDown, ChevronUp, Copy, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
+import { AdvisorBridge, AdvisorSymbol } from "./AdvisorBridge";
 import { addQuestion } from "@/stores/advisorThreads";
 import { AdvisorComposer, AdvisorIdeas, AdvisorPicks } from "./AdvisorChatControls";
 import { WarRoomProposalCard } from "./WarRoomProposalCard";
 import type { AgentPickItem, AgentProposalItem, ResolveSuggestion } from "@/types/tradingAgent";
-import {
-  FormattedWarRoomText,
-  shortCode,
-  type WarRoomChatTurn,
-} from "./warRoomFormat";
+import { FormattedWarRoomText, shortCode, type WarRoomChatTurn } from "./warRoomFormat";
 
 interface WarRoomChatPaneProps {
   authenticated: boolean;
@@ -71,14 +58,13 @@ export function WarRoomChatPane({
   onResolveProposal,
   onCopyText,
 }: WarRoomChatPaneProps) {
-
   const [expandedEvidence, setExpandedEvidence] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const follow = useRef(true);
-  const [clear, requestClear] = useState(false);
+  const [clear, setClear] = useState(false);
   useEffect(() => {
     follow.current = true;
-    requestClear(false);
+    setClear(false);
     setExpandedEvidence({});
   }, [focusedSymbol]);
 
@@ -131,7 +117,7 @@ export function WarRoomChatPane({
               </button>
             </span>
           ) : (
-            <AdvisorSymbol choose={onChangeFocusedSymbol}/>
+            <AdvisorSymbol choose={onChangeFocusedSymbol} />
           )}
         </div>
 
@@ -151,7 +137,7 @@ export function WarRoomChatPane({
           {turns.length > 0 && !streaming && (
             <button
               type="button"
-              onClick={() => requestClear(true)}
+              onClick={() => setClear(true)}
               title="清空本地对话"
               className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] text-ink2 hover:bg-subtle hover:text-ink1"
             >
@@ -162,19 +148,36 @@ export function WarRoomChatPane({
         </div>
       </div>
 
-      {clear && <div role="status" className="flex flex-wrap items-center gap-2 bg-gold/10 px-4 py-2 text-xs">
-        <span>清空此处的对话？草稿和已保存的记录会保留。</span>
-        <button type="button" className="desk-button ml-auto" onClick={() => requestClear(false)}>取消</button>
-        <button type="button" className="desk-button !text-gold" onClick={() => {requestClear(false);onClearTurns();}}>确认清空</button>
-      </div>}
+      {clear && (
+        <div role="status" className="flex flex-wrap items-center gap-2 bg-gold/10 px-4 py-2 text-xs">
+          <span>清空此处的对话？草稿和已保存的记录会保留。</span>
+          <button type="button" className="desk-button ml-auto" onClick={() => setClear(false)}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="desk-button !text-gold"
+            onClick={() => {
+              setClear(false);
+              onClearTurns();
+            }}
+          >
+            确认清空
+          </button>
+        </div>
+      )}
 
       {/* Scrollable Real-Time Conversation Stream */}
-      <div ref={scrollRef} onScroll={e => {
-        const list = e.currentTarget;
-        follow.current = list.scrollHeight - list.scrollTop - list.clientHeight < 72;
-      }} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 text-xs">
+      <div
+        ref={scrollRef}
+        onScroll={(e) => {
+          const list = e.currentTarget;
+          follow.current = list.scrollHeight - list.scrollTop - list.clientHeight < 72;
+        }}
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 text-xs"
+      >
         {turns.length === 0 ? (
-          <AdvisorIdeas name={focusLabel} insert={addIdea}/>
+          <AdvisorIdeas name={focusLabel} insert={addIdea} />
         ) : (
           turns.map((turn) => {
             if (turn.role === "user") {
@@ -189,22 +192,24 @@ export function WarRoomChatPane({
 
             const toolCount = turn.tools?.length ?? 0;
             const personaCount = turn.personas?.length ?? 0;
-            const completeCount=turn.tools?.filter(step=>step.ok).length??0;
-            const usable=canReference(turn);
+            const completeCount = turn.tools?.filter((step) => step.ok).length ?? 0;
+            const usable = canReference(turn);
             const hasEvidence = toolCount > 0 || personaCount > 0;
             const isExpanded = Boolean(expandedEvidence[turn.id]);
 
             return (
-              <div key={turn.id} data-no-study={!usable?"":undefined} className="space-y-2 rounded-2xl bg-panel p-3">
+              <div
+                key={turn.id}
+                data-no-study={!usable ? "" : undefined}
+                className="space-y-2 rounded-2xl bg-panel p-3"
+              >
                 {/* Collapsible Top Evidence & Live Progress Bar */}
                 {(turn.isStreaming || hasEvidence) && (
                   <div className="rounded-lg border border-hairline/80 bg-subtle/60">
                     <button
                       type="button"
                       disabled={!hasEvidence}
-                      onClick={() =>
-                        setExpandedEvidence((prev) => ({ ...prev, [turn.id]: !prev[turn.id] }))
-                      }
+                      onClick={() => setExpandedEvidence((prev) => ({ ...prev, [turn.id]: !prev[turn.id] }))}
                       className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-[10.5px] text-ink2 transition-colors hover:text-ink1 disabled:cursor-default"
                     >
                       <span className="flex min-w-0 items-center gap-1.5 truncate">
@@ -216,7 +221,7 @@ export function WarRoomChatPane({
                         <span className="truncate font-medium text-ink1">
                           {turn.isStreaming
                             ? turn.statusLabel || "正在核验实时量价与盘面风控..."
-                            : `核验完成 ${completeCount}/${toolCount} 项${personaCount > 0 ? " · "+personaCount+" 个视角" : ""}`}
+                            : `核验完成 ${completeCount}/${toolCount} 项${personaCount > 0 ? " · " + personaCount + " 个视角" : ""}`}
                         </span>
                       </span>
                       {hasEvidence && (
@@ -288,8 +293,8 @@ export function WarRoomChatPane({
                           turn.verdictCard.stance === "做"
                             ? "bg-up/15 text-up"
                             : turn.verdictCard.stance === "回避"
-                            ? "bg-down/15 text-down"
-                            : "bg-gold/15 text-gold"
+                              ? "bg-down/15 text-down"
+                              : "bg-gold/15 text-gold"
                         }`}
                       >
                         {turn.verdictCard.stance}
@@ -310,15 +315,22 @@ export function WarRoomChatPane({
                   </div>
                 )}
 
-                {turn.stopped&&<p className="text-xs text-gold">回答已停止，未完成部分仅供查看。</p>}
-                {turn.interrupted&&<p className="text-xs text-gold">对话中断，此段不会带入研究。</p>}
-                {usable&&turn.replaced&&<p className="text-xs text-ink2">模型回答不完整，已重新按规则核验。</p>}
+                {turn.stopped && <p className="text-xs text-gold">回答已停止，未完成部分仅供查看。</p>}
+                {turn.interrupted && <p className="text-xs text-gold">对话中断，此段不会带入研究。</p>}
+                {usable && turn.replaced && (
+                  <p className="text-xs text-ink2">模型回答不完整，已重新按规则核验。</p>
+                )}
 
-                {!!turn.picks?.length && <AdvisorPicks picks={turn.picks} inspect={onSelectPick} add={onPickAction}/>}
+                {!!turn.picks?.length && (
+                  <AdvisorPicks picks={turn.picks} inspect={onSelectPick} add={onPickAction} />
+                )}
 
-                {turn.proposals?.map(prop => (
-                  <WarRoomProposalCard key={prop.proposal_id} proposal={suggestions[prop.proposal_id] ?? prop}
-                    onResolve={onResolveProposal}/>
+                {turn.proposals?.map((prop) => (
+                  <WarRoomProposalCard
+                    key={prop.proposal_id}
+                    proposal={suggestions[prop.proposal_id] ?? prop}
+                    onResolve={onResolveProposal}
+                  />
                 ))}
 
                 {/* Footer Actions (Copy) */}
@@ -326,12 +338,16 @@ export function WarRoomChatPane({
                   <div className="flex items-center justify-between pt-1.5 text-[10px] text-ink2">
                     <span
                       className={`rounded px-1.5 py-0.5 font-medium ${
-                        answerKind(turn.engineMode)==="model"
+                        answerKind(turn.engineMode) === "model"
                           ? "bg-optic/12 text-optic"
                           : "bg-subtle text-ink2"
                       }`}
                     >
-                      {answerKind(turn.engineMode)==="model" ? "大模型研判" : usable?"量化规则视图":"来源待核对"}
+                      {answerKind(turn.engineMode) === "model"
+                        ? "大模型研判"
+                        : usable
+                          ? "量化规则视图"
+                          : "来源待核对"}
                     </span>
                     <button
                       type="button"
@@ -349,10 +365,26 @@ export function WarRoomChatPane({
         )}
       </div>
 
-      {authenticated&&focusedSymbol&&<AdvisorBridge key={focusedSymbol} symbol={focusedSymbol} turns={turns}
-        input={chatInput} busy={streaming} insert={onChangeChatInput}/>}
-      <AdvisorComposer authenticated={authenticated} name={focusLabel} streaming={streaming} text={chatInput}
-        change={onChangeChatInput} send={() => onSendMessage()} stop={onStopStreaming} login={onRequireLogin}/>
+      {authenticated && focusedSymbol && (
+        <AdvisorBridge
+          key={focusedSymbol}
+          symbol={focusedSymbol}
+          turns={turns}
+          input={chatInput}
+          busy={streaming}
+          insert={onChangeChatInput}
+        />
+      )}
+      <AdvisorComposer
+        authenticated={authenticated}
+        name={focusLabel}
+        streaming={streaming}
+        text={chatInput}
+        change={onChangeChatInput}
+        send={() => onSendMessage()}
+        stop={onStopStreaming}
+        login={onRequireLogin}
+      />
     </section>
   );
 }

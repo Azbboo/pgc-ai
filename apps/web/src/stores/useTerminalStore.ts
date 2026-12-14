@@ -22,12 +22,7 @@ import {
   type UsRightTab,
 } from "./slices/usOptionsSlice";
 import { createWorkstationSlice, type WorkstationSlice } from "./slices/workstationSlice";
-import {
-  hasSessionHint,
-  PGC_SESSION_HINT_KEY,
-  setSessionHint,
-  useAuthStore,
-} from "./useAuthStore";
+import { hasSessionHint, PGC_SESSION_HINT_KEY, setSessionHint, useAuthStore } from "./useAuthStore";
 import {
   useRealtimeTickStore,
   type TickFlashInfo,
@@ -49,13 +44,7 @@ export type {
   UsRuleAlertItem,
   UsSessionStatus,
 };
-export {
-  hasSessionHint,
-  PGC_SESSION_HINT_KEY,
-  setSessionHint,
-  useAuthStore,
-  useRealtimeTickStore,
-};
+export { hasSessionHint, PGC_SESSION_HINT_KEY, setSessionHint, useAuthStore, useRealtimeTickStore };
 
 export type TerminalStore = NavigationSlice & LayoutSlice & WorkstationSlice & UsOptionsSlice;
 
@@ -133,7 +122,7 @@ export const useTerminalStore = create<TerminalStore>()(
         usSelectedSymbol: s.usSelectedSymbol,
       }),
       onRehydrateStorage: () => (state) => {
-        if(state) Object.assign(state,chainLayout(state));
+        if (state) Object.assign(state, chainLayout(state));
         if (state && state.klinePeriod === "intraday") {
           state.setKlinePeriod("day");
         }
@@ -180,15 +169,33 @@ function resetPersonalState(owner?: string) {
     storedLayout: defaults.storedLayout,
     deskStart: defaults.deskStart,
     quoteColumns: defaults.quoteColumns,
-    windowGroup: "off", waitingSymbol: null,planDraft:null,
-    activeSymbol: defaults.activeSymbol, recentSymbols: [], quadSymbols: defaults.quadSymbols,
-    compareSymbol: defaults.compareSymbol, usSelectedSymbol: defaults.usSelectedSymbol,
-    sandboxCapitalWan: defaults.sandboxCapitalWan, sandboxRiskPct: defaults.sandboxRiskPct,
-    ...closedPreview, stockContextMenu: null, pickMode: null, pendingTabSearch: null, watchPanel: "chart",
+    windowGroup: "off",
+    waitingSymbol: null,
+    planDraft: null,
+    activeSymbol: defaults.activeSymbol,
+    recentSymbols: [],
+    quadSymbols: defaults.quadSymbols,
+    compareSymbol: defaults.compareSymbol,
+    usSelectedSymbol: defaults.usSelectedSymbol,
+    sandboxCapitalWan: defaults.sandboxCapitalWan,
+    sandboxRiskPct: defaults.sandboxRiskPct,
+    ...closedPreview,
+    stockContextMenu: null,
+    pickMode: null,
+    pendingTabSearch: null,
+    watchPanel: "chart",
   });
   useTerminalStore.getState().resetUserPortfolio();
   useTerminalStore.getState().resetUsUserPortfolio();
-  useRealtimeTickStore.setState({ sentinelPushes: [], liveFlashes: [], liveTicks: {}, tickFlash: {}, usTicks: {}, usTickFlash: {}, usFlowEvents: [] });
+  useRealtimeTickStore.setState({
+    sentinelPushes: [],
+    liveFlashes: [],
+    liveTicks: {},
+    tickFlash: {},
+    usTicks: {},
+    usTickFlash: {},
+    usFlowEvents: [],
+  });
   useRealtimeTickStore.getState().clearRuleAlerts();
   useRealtimeTickStore.getState().clearUsRuleAlerts();
 }

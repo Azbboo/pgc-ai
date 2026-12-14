@@ -7,7 +7,7 @@ type Params = Pick<URLSearchParams, "get">;
 type Patch = Record<string, string | number | undefined | null>;
 
 export function option<T extends string>(key: string | null, options: readonly T[], fallback: T): T {
-  return options.find(v => v === key) ?? fallback;
+  return options.find((v) => v === key) ?? fallback;
 }
 
 export function dayIsValid(day: string) {
@@ -32,11 +32,26 @@ export function setFilters(patch: Patch) {
   }
 }
 
-export function researchHref(source: "theme" | "screener", symbol: string, day: string, reason: string,
-  sector?: string, level?: string, params?: Params) {
+export function researchHref(
+  source: "theme" | "screener",
+  symbol: string,
+  day: string,
+  reason: string,
+  sector?: string,
+  level?: string,
+  params?: Params
+) {
   const observed = params && !params.get("day") ? day : undefined;
-  return withFilters("/research", { symbol, day, observed, source, sector, level, ...discoveryFilters(source, params),
-    reason: Array.from(reason.trim()).slice(0,160).join("") });
+  return withFilters("/research", {
+    symbol,
+    day,
+    observed,
+    source,
+    sector,
+    level,
+    ...discoveryFilters(source, params),
+    reason: Array.from(reason.trim()).slice(0, 160).join(""),
+  });
 }
 
 export function replayStock(symbol: string, day: string) {
@@ -45,15 +60,23 @@ export function replayStock(symbol: string, day: string) {
 
 export function readTheme(params: Params) {
   const jump = params.get("sector") || params.get("name") || "";
-  const keyword = (params.get("q") ?? (params.get("sector") ? "" : jump)).trim().slice(0,64);
+  const keyword = (params.get("q") ?? (params.get("sector") ? "" : jump)).trim().slice(0, 64);
   return {
     keyword,
-    dimension: option<SectorLevelKey>(params.get("level"), ["INDUSTRY","SUPER"], "CONCEPT"),
-    track: option<SectorTrack>(params.get("track"), ["short","trend","emerging","confirmed","rotation","crowded"], "all"),
-    sortBy: option<SectorResonanceSortKey>(params.get("sort"), ["pct_1d","rs_5d","rs_20d","mf_net","intraday","red_ratio","vol_ratio","amount"], "resonance"),
-    selectedCode: (params.get("pick") || jump).trim().slice(0,64),
+    dimension: option<SectorLevelKey>(params.get("level"), ["INDUSTRY", "SUPER"], "CONCEPT"),
+    track: option<SectorTrack>(
+      params.get("track"),
+      ["short", "trend", "emerging", "confirmed", "rotation", "crowded"],
+      "all"
+    ),
+    sortBy: option<SectorResonanceSortKey>(
+      params.get("sort"),
+      ["pct_1d", "rs_5d", "rs_20d", "mf_net", "intraday", "red_ratio", "vol_ratio", "amount"],
+      "resonance"
+    ),
+    selectedCode: (params.get("pick") || jump).trim().slice(0, 64),
     stamp: sectorMinute(params),
-    horizon: option<ThemeHorizonKey>(params.get("horizon"), ["5","10","60","intraday"], "20"),
+    horizon: option<ThemeHorizonKey>(params.get("horizon"), ["5", "10", "60", "intraday"], "20"),
     showMap: params.get("panel") === "map" || (!params.get("panel") && !jump),
     mobileDetail: params.get("panel") === "detail" || (!params.get("panel") && !!jump),
     day: params.get("day") || "",
@@ -61,43 +84,72 @@ export function readTheme(params: Params) {
 }
 
 const strategies: StrategyArenaSelectionId[] = [
-  "opportunities","resonance","vol_breakout","first_board","first_board_pullback","mainline_leader_dip","weak_to_strong",
-  "hotmoney_resonance","broken_board_rebound","r08_weak_to_strong","auction_hunter","r03_leader_relay",
-  "r09_anti_nuke","sector_resonance_trend","inst_vcp_breakout","trend_core_dip_v2","consumer_dividend_rotation",
+  "opportunities",
+  "resonance",
+  "vol_breakout",
+  "first_board",
+  "first_board_pullback",
+  "mainline_leader_dip",
+  "weak_to_strong",
+  "hotmoney_resonance",
+  "broken_board_rebound",
+  "r08_weak_to_strong",
+  "auction_hunter",
+  "r03_leader_relay",
+  "r09_anti_nuke",
+  "sector_resonance_trend",
+  "inst_vcp_breakout",
+  "trend_core_dip_v2",
+  "consumer_dividend_rotation",
 ];
 
 export function readScreen(params: Params, morning: boolean) {
-  const sector = params.get("sector")?.trim().slice(0,80);
+  const sector = params.get("sector")?.trim().slice(0, 80);
   const day = params.get("day") || "";
   const origin = params.get("observed") || "";
-  const level = option<SectorLevelKey>(params.get("level"), ["INDUSTRY","SUPER"], "CONCEPT");
-  const mode = option(params.get("mode"), ["auction","radar","evolution"] as const,
-    (sector || day || !morning) ? "radar" : "auction");
+  const level = option<SectorLevelKey>(params.get("level"), ["INDUSTRY", "SUPER"], "CONCEPT");
+  const mode = option(
+    params.get("mode"),
+    ["auction", "radar", "evolution"] as const,
+    sector || day || !morning ? "radar" : "auction"
+  );
   return {
-    day, origin, mode,
-    drillSector: sector ? {code: sector, level, name: params.get("name")?.trim().slice(0,64)} : null,
-    selectionId: option<StrategyArenaSelectionId>(params.get("scene"), strategies, sector ? "sector_resonance_trend" : params.get("scene") ? "r08_weak_to_strong" : "opportunities"),
-    scope: option(params.get("scope"), ["focus","core","all"] as const, sector ? "all" : "focus"),
-    displayMode: option(params.get("display"), ["chart","table","split"] as const, "split"),
-    manualSort: ["pct_chg","score","amount_yi","sector_zt_count"].includes(params.get("sort") ?? ""),
-    sortCol: option(params.get("sort"), ["pct_chg","score","amount_yi","sector_zt_count"] as const,"score"),
+    day,
+    origin,
+    mode,
+    drillSector: sector ? { code: sector, level, name: params.get("name")?.trim().slice(0, 64) } : null,
+    selectionId: option<StrategyArenaSelectionId>(
+      params.get("scene"),
+      strategies,
+      sector ? "sector_resonance_trend" : params.get("scene") ? "r08_weak_to_strong" : "opportunities"
+    ),
+    scope: option(params.get("scope"), ["focus", "core", "all"] as const, sector ? "all" : "focus"),
+    displayMode: option(params.get("display"), ["chart", "table", "split"] as const, "split"),
+    manualSort: ["pct_chg", "score", "amount_yi", "sector_zt_count"].includes(params.get("sort") ?? ""),
+    sortCol: option(
+      params.get("sort"),
+      ["pct_chg", "score", "amount_yi", "sector_zt_count"] as const,
+      "score"
+    ),
     sortAsc: params.get("direction") === "asc",
   };
 }
 
-export function exactDay<T extends {trade_date:string}>(payload:T, day?:string): T {
+export function exactDay<T extends { trade_date: string }>(payload: T, day?: string): T {
   if (day && payload.trade_date !== day) throw new Error("所选交易日没有对应记录");
   return payload;
 }
 
 // Selection is a separate concern from the search field. Preserve the board
 // and never silently substitute a similar name when the exact ID is absent.
-export function sectorTarget<T extends {sector_code:string;sector_name:string}>(
-  rows: T[], selected:string, complete:boolean,
+export function sectorTarget<T extends { sector_code: string; sector_name: string }>(
+  rows: T[],
+  selected: string,
+  complete: boolean
 ) {
   if (!selected) return;
-  const direct = rows.find(s=>s.sector_code===selected);
+  const direct = rows.find((s) => s.sector_code === selected);
   if (direct || !complete) return direct;
-  const matches = rows.filter(s=>s.sector_name===selected);
+  const matches = rows.filter((s) => s.sector_name === selected);
   return matches.length === 1 ? matches[0] : undefined;
 }

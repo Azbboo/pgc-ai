@@ -38,7 +38,7 @@ export function UnderlineTabs<T extends string = string>({
 }: UnderlineTabsProps<T>) {
   const strip = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState(0);
-  const signature = items.map(item => item.key).join("/");
+  const signature = items.map((item) => item.key).join("/");
   useEffect(() => {
     const node = strip.current;
     if (!node) return;
@@ -59,7 +59,7 @@ export function UnderlineTabs<T extends string = string>({
     const observer = new ResizeObserver(reveal);
     observer.observe(node);
     for (const child of node.children) observer.observe(child);
-    node.addEventListener("scroll", measure, {passive:true});
+    node.addEventListener("scroll", measure, { passive: true });
     reveal();
     return () => {
       observer.disconnect();
@@ -71,7 +71,10 @@ export function UnderlineTabs<T extends string = string>({
     const node = strip.current;
     if (!node) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    node.scrollBy({left:direction * Math.max(80, node.clientWidth - 80), behavior:reduced ? "instant" : "smooth"});
+    node.scrollBy({
+      left: direction * Math.max(80, node.clientWidth - 80),
+      behavior: reduced ? "instant" : "smooth",
+    });
   };
 
   return (
@@ -79,50 +82,70 @@ export function UnderlineTabs<T extends string = string>({
       <div className={style.group}>
         {leftSlot}
         <div className={style.window}>
-        {Boolean(edges & 1) && <button type="button" className={style.prev} tabIndex={-1}
-          aria-label={ariaLabel+"，向左翻页"} onClick={() => move(-1)}><ChevronLeft size={16}/></button>}
-        <div ref={strip} role="tablist" aria-label={ariaLabel} className={style.strip} data-edges={edges}>
-          {items.map((item, index) => {
-            const active = item.key === activeKey;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                tabIndex={active ? 0 : -1}
-                title={item.title}
-                onKeyDown={(e) => {
-                  let target: number;
-                  if (e.key === "ArrowRight") target = (index + 1) % items.length;
-                  else if (e.key === "ArrowLeft") target = (index + items.length - 1) % items.length;
-                  else if (e.key === "Home") target = 0;
-                  else if (e.key === "End") target = items.length - 1;
-                  else return;
-                  e.preventDefault();
-                  strip.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target].focus({ preventScroll: true });
-                  onChange(items[target].key);
-                }}
-                onClick={() => onChange(item.key)}
-                className={style.tab}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-                {item.badge !== undefined && item.badge !== null && item.badge !== "" && (
-                  <span
-                    className={`font-mono-num rounded-full px-1.5 py-1 text-[10px] font-bold leading-none ${
-                      active ? "bg-optic/15 text-current" : "bg-subtle text-ink2"
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        {Boolean(edges & 2) && <button type="button" className={style.next} tabIndex={-1}
-          aria-label={ariaLabel+"，向右翻页"} onClick={() => move(1)}><ChevronRight size={16}/></button>}
+          {Boolean(edges & 1) && (
+            <button
+              type="button"
+              className={style.prev}
+              tabIndex={-1}
+              aria-label={ariaLabel + "，向左翻页"}
+              onClick={() => move(-1)}
+            >
+              <ChevronLeft size={16} />
+            </button>
+          )}
+          <div ref={strip} role="tablist" aria-label={ariaLabel} className={style.strip} data-edges={edges}>
+            {items.map((item, index) => {
+              const active = item.key === activeKey;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  tabIndex={active ? 0 : -1}
+                  title={item.title}
+                  onKeyDown={(e) => {
+                    let target: number;
+                    if (e.key === "ArrowRight") target = (index + 1) % items.length;
+                    else if (e.key === "ArrowLeft") target = (index + items.length - 1) % items.length;
+                    else if (e.key === "Home") target = 0;
+                    else if (e.key === "End") target = items.length - 1;
+                    else return;
+                    e.preventDefault();
+                    strip.current
+                      ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                      [target].focus({ preventScroll: true });
+                    onChange(items[target].key);
+                  }}
+                  onClick={() => onChange(item.key)}
+                  className={style.tab}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                  {item.badge !== undefined && item.badge !== null && item.badge !== "" && (
+                    <span
+                      className={`font-mono-num rounded-full px-1.5 py-1 text-[10px] font-bold leading-none ${
+                        active ? "bg-optic/15 text-current" : "bg-subtle text-ink2"
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {Boolean(edges & 2) && (
+            <button
+              type="button"
+              className={style.next}
+              tabIndex={-1}
+              aria-label={ariaLabel + "，向右翻页"}
+              onClick={() => move(1)}
+            >
+              <ChevronRight size={16} />
+            </button>
+          )}
         </div>
       </div>
       {rightSlot && <div className={style.extras}>{rightSlot}</div>}

@@ -7,17 +7,11 @@ import type { ToastNotice } from "@/types/terminal";
 
 const TOAST_DURATION_MS = 4200;
 
-function ToastItemCard({
-  toast,
-  onDismiss,
-}: {
-  toast: ToastNotice;
-  onDismiss: (id: string) => void;
-}) {
+function ToastItemCard({ toast, onDismiss }: { toast: ToastNotice; onDismiss: (id: string) => void }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const paused = hovered || focused;
-  const compact = toast.tone==="success" && !toast.description;
+  const compact = toast.tone === "success" && !toast.description;
   const remainingRef = useRef(compact ? 2300 : TOAST_DURATION_MS);
   const startedAtRef = useRef(Date.now());
 
@@ -42,35 +36,44 @@ function ToastItemCard({
           Icon: ShieldX,
         }
       : toast.tone === "warn"
-      ? {
-          border: "border-gold/45",
-          iconBg: "bg-gold/15 text-gold",
-          bar: "bg-gold",
-          Icon: AlertTriangle,
-        }
-      : toast.tone === "success"
-      ? {
-          border: "border-statusSuccess/45",
-          iconBg: "bg-statusSuccess/15 text-statusSuccess",
-          bar: "bg-statusSuccess",
-          Icon: CheckCircle2,
-        }
-      : {
-          border: "border-optic/45",
-          iconBg: "bg-optic/15 text-optic",
-          bar: "bg-optic",
-          Icon: Info,
-        };
+        ? {
+            border: "border-gold/45",
+            iconBg: "bg-gold/15 text-gold",
+            bar: "bg-gold",
+            Icon: AlertTriangle,
+          }
+        : toast.tone === "success"
+          ? {
+              border: "border-statusSuccess/45",
+              iconBg: "bg-statusSuccess/15 text-statusSuccess",
+              bar: "bg-statusSuccess",
+              Icon: CheckCircle2,
+            }
+          : {
+              border: "border-optic/45",
+              iconBg: "bg-optic/15 text-optic",
+              bar: "bg-optic",
+              Icon: Info,
+            };
 
   const { Icon } = toneConfig;
-  if(compact) return <div role="status" className="pgc-toast-item glass-surface pointer-events-none inline-flex max-w-full items-center gap-2 self-end rounded-full max-md:self-center px-3 py-2 text-xs leading-5 text-ink1 shadow-lg">
-    <Icon aria-hidden size={15} className="shrink-0 text-statusSuccess"/><span className="break-words">{toast.title}</span>
-  </div>;
+  if (compact)
+    return (
+      <div
+        role="status"
+        className="pgc-toast-item glass-surface pointer-events-none inline-flex max-w-full items-center gap-2 self-end rounded-full max-md:self-center px-3 py-2 text-xs leading-5 text-ink1 shadow-lg"
+      >
+        <Icon aria-hidden size={15} className="shrink-0 text-statusSuccess" />
+        <span className="break-words">{toast.title}</span>
+      </div>
+    );
 
   return (
     <div
-      role={toast.tone==="danger"?"alert":"status"}
-      onPointerEnter={event => {if(event.pointerType==="mouse")setHovered(true);}}
+      role={toast.tone === "danger" ? "alert" : "status"}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") setHovered(true);
+      }}
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}

@@ -9,40 +9,58 @@ export { publishMemberChange };
 
 export async function refreshMemberViews(client: QueryClient, owner: string, area: Change) {
   if (!current(owner)) return;
-  if (area !== "ranking") void client.invalidateQueries({queryKey:["close-preparation",owner]});
+  if (area !== "ranking") void client.invalidateQueries({ queryKey: ["close-preparation", owner] });
   if (area !== "advisor" && area !== "ranking" && area !== "research")
-    void client.invalidateQueries({queryKey:["research-events",owner,"decisions"]});
+    void client.invalidateQueries({ queryKey: ["research-events", owner, "decisions"] });
   if (area === "advisor") {
     await Promise.all([
-      client.invalidateQueries({queryKey:["advisor",owner]}),
-      client.invalidateQueries({predicate: q => q.queryKey[2] === owner &&
-        (q.queryKey[0] === "agent" || q.queryKey[0] === "stock-verdict")}),
+      client.invalidateQueries({ queryKey: ["advisor", owner] }),
+      client.invalidateQueries({
+        predicate: (q) =>
+          q.queryKey[2] === owner && (q.queryKey[0] === "agent" || q.queryKey[0] === "stock-verdict"),
+      }),
       refreshMemberViews(client, owner, "book"),
       refreshMemberViews(client, owner, "plans"),
     ]);
     return;
   }
-  if(area==="book"||area==="alerts"){
-    void client.invalidateQueries({queryKey:["member-inbox",owner]});
-    if(area==="alerts"){
-      await client.invalidateQueries({queryKey:["us-night",owner]});
+  if (area === "book" || area === "alerts") {
+    void client.invalidateQueries({ queryKey: ["member-inbox", owner] });
+    if (area === "alerts") {
+      await client.invalidateQueries({ queryKey: ["us-night", owner] });
       return;
     }
   }
   if (area === "book") {
-    await client.invalidateQueries({queryKey:["user","session-bundle",owner]});
+    await client.invalidateQueries({ queryKey: ["user", "session-bundle", owner] });
     return;
   }
-  if(area==="research") {
-    await Promise.all([client.invalidateQueries({queryKey:["user",owner]}),client.invalidateQueries({queryKey:["research-events",owner]})]);
+  if (area === "research") {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["user", owner] }),
+      client.invalidateQueries({ queryKey: ["research-events", owner] }),
+    ]);
     return;
   }
-  const keys = area === "ranking" ? ["screen-ranking"] : area === "plans" ? ["personal-plans", "plan-history", "trade-journal"] : ["trade-journal", "member-inbox","capital","capital-balance","us-trades","us-rules","us-night"];
-  await Promise.all(keys.map(key => client.invalidateQueries({ queryKey: [key, owner] })));
+  const keys =
+    area === "ranking"
+      ? ["screen-ranking"]
+      : area === "plans"
+        ? ["personal-plans", "plan-history", "trade-journal"]
+        : [
+            "trade-journal",
+            "member-inbox",
+            "capital",
+            "capital-balance",
+            "us-trades",
+            "us-rules",
+            "us-night",
+          ];
+  await Promise.all(keys.map((key) => client.invalidateQueries({ queryKey: [key, owner] })));
 }
 
 export function useMemberChanges() {
-  const owner = useAuthStore(s => s.authUser?.user_id);
+  const owner = useAuthStore((s) => s.authUser?.user_id);
   const client = useQueryClient();
   useEffect(() => {
     if (!owner) return;
@@ -70,11 +88,11 @@ export function useMemberChanges() {
       channel = new BroadcastChannel(channelName(owner));
       openChannels.set(owner, channel);
       channel.onmessage = ({ data }) => {
-        if (data === "alerts") void refreshMemberViews(client,owner,"alerts");
-        if (data === "advisor") void refreshMemberViews(client,owner,"advisor");
-        if (data === "book") void refreshMemberViews(client,owner,"book");
-        if (data === "research") void refreshMemberViews(client,owner,"research");
-        if (data === "ranking") void refreshMemberViews(client,owner,"ranking");
+        if (data === "alerts") void refreshMemberViews(client, owner, "alerts");
+        if (data === "advisor") void refreshMemberViews(client, owner, "advisor");
+        if (data === "book") void refreshMemberViews(client, owner, "book");
+        if (data === "research") void refreshMemberViews(client, owner, "research");
+        if (data === "ranking") void refreshMemberViews(client, owner, "ranking");
         if (data === "plans" || data === "journal") queue(data, false);
       };
     } catch {

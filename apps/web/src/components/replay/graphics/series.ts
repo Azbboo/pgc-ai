@@ -30,7 +30,7 @@ function mean(stock: ReplayStock, index: number, count: number) {
 export type DailyRow = {
   close?: number;
   referenceRatio?: number | null;
-  eventMark?: {label:string;personal:boolean;selected:boolean};
+  eventMark?: { label: string; personal: boolean; selected: boolean };
   time: string;
   index: number;
   candle: ReturnType<typeof ohlc>;
@@ -48,9 +48,10 @@ export function dailyRows(stock: ReplayStock, dates: string[], end: number): Dai
     const bar = stock.bars[index];
     const amount = bar?.amount_yi;
     rows.push({
-      time, index,
+      time,
+      index,
       candle: ohlc(bar),
-      ...(bar && positive(bar.close) ? {close:bar.close, referenceRatio:bar.reference_ratio} : {}),
+      ...(bar && positive(bar.close) ? { close: bar.close, referenceRatio: bar.reference_ratio } : {}),
       amount: amount != null && Number.isFinite(amount) && amount >= 0 ? amount : null,
       ma5: mean(stock, index, 5),
       ma10: mean(stock, index, 10),
@@ -94,7 +95,11 @@ function relative(stock: ReplayStock, start: number) {
 
 /** The baseline and every intermediate trading day must be shared by both stocks. */
 export function comparisonRows(
-  first: ReplayStock, second: ReplayStock, dates: string[], end: number, span: 5 | 10 | 20,
+  first: ReplayStock,
+  second: ReplayStock,
+  dates: string[],
+  end: number,
+  span: 5 | 10 | 20
 ) {
   const start = Math.max(0, end - span);
   const rows: ComparisonRow[] = [];
@@ -104,7 +109,8 @@ export function comparisonRows(
   for (let index = start; index <= end; index++) {
     const time = dates[index];
     if (!validDate(time, dates[index - 1])) return [];
-    const a = firstAt(index), b = secondAt(index);
+    const a = firstAt(index),
+      b = secondAt(index);
     if (!a || !b) return [];
     rows.push({ time, index, pair: [a, b] });
   }
@@ -122,7 +128,7 @@ export function percent(n: number | null, digits = 2) {
 }
 
 export function ink(n: number | null) {
-  if (n == null || !Number.isFinite(n) || Math.abs(n) < .005) return "var(--replay-muted)";
+  if (n == null || !Number.isFinite(n) || Math.abs(n) < 0.005) return "var(--replay-muted)";
   return n > 0 ? "var(--up)" : "var(--down)";
 }
 

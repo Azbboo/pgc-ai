@@ -116,7 +116,9 @@ export interface AgentDailyBriefItem {
 
 export type AdvisorDecision = "ACCEPT" | "MODIFY_ACCEPT" | "REJECT" | "UNDO";
 export type ResolveSuggestion = (
-  id: string, decision: AdvisorDecision, overrides?: Record<string, unknown>
+  id: string,
+  decision: AdvisorDecision,
+  overrides?: Record<string, unknown>
 ) => Promise<void>;
 export type ObservationAction = "ADD_RESEARCH_POOL" | "ADD_WATCHLIST";
 export interface ObservationResult {
@@ -146,8 +148,16 @@ export interface UserTradingProfile {
   last_synced_trade_date: string | null;
 }
 
-export type AdvisorPreferences = Pick<UserTradingProfile, "capital_tier" | "max_single_pos_pct"
-  | "sync_watchlist" | "sync_research_pool" | "sync_review_plan" | "watchlist_retention_days" | "auto_sync_enabled">;
+export type AdvisorPreferences = Pick<
+  UserTradingProfile,
+  | "capital_tier"
+  | "max_single_pos_pct"
+  | "sync_watchlist"
+  | "sync_research_pool"
+  | "sync_review_plan"
+  | "watchlist_retention_days"
+  | "auto_sync_enabled"
+>;
 export interface AdvisorProfileEdit {
   before: AdvisorPreferences;
   after: AdvisorPreferences;
@@ -183,7 +193,12 @@ export interface AgentProposalItem {
   user_id: string;
   symbol: string;
   name: string;
-  proposal_type: "BATTLE_PLAN_UPSERT" | "MONITOR_RULE_CREATE" | "RISK_BOOK_PLAN" | "STRATEGY_EVOLUTION" | string;
+  proposal_type:
+    | "BATTLE_PLAN_UPSERT"
+    | "MONITOR_RULE_CREATE"
+    | "RISK_BOOK_PLAN"
+    | "STRATEGY_EVOLUTION"
+    | string;
   title: string;
   rationale: string;
   payload: Record<string, unknown>;
@@ -196,7 +211,7 @@ export interface AgentProposalItem {
 }
 
 export interface AgentLedgerItem {
-  scope?:"PLATFORM" | "USER";
+  scope?: "PLATFORM" | "USER";
   decision_id: string;
   trade_date: string;
   symbol: string;
@@ -216,7 +231,7 @@ export interface AgentLedgerItem {
 }
 
 export interface AgentLedgerScorecard {
-  t3_count:number;
+  t3_count: number;
   total_decisions: number;
   settled_count: number;
   attack_count: number;

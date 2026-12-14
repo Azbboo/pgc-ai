@@ -52,7 +52,7 @@ export function MembershipTab({
   const activeCode = (membership?.plan_code || authUser?.plan_code || "free").toLowerCase();
   const planName = membership?.plan_name || PLAN_LABELS[activeCode] || "免费版";
   const plans = membership?.available_plans ?? [];
-  const planLabels = { ...PLAN_LABELS, ...Object.fromEntries(plans.map(p => [p.plan_code, p.name])) };
+  const planLabels = { ...PLAN_LABELS, ...Object.fromEntries(plans.map((p) => [p.plan_code, p.name])) };
   const active = membership?.status?.toUpperCase() === "ACTIVE";
   const ledger = membership?.recent_ledger ?? membership?.ledger ?? [];
 
@@ -66,7 +66,11 @@ export function MembershipTab({
   }
 
   if (!membership) {
-    return <div role="status" className="panel-card p-4 text-xs text-ink2">未能获取会员权益，请稍后重新打开。</div>;
+    return (
+      <div role="status" className="panel-card p-4 text-xs text-ink2">
+        未能获取会员权益，请稍后重新打开。
+      </div>
+    );
   }
   return (
     <div className="space-y-4">
@@ -77,19 +81,13 @@ export function MembershipTab({
             <div className="flex items-center gap-2">
               <Crown
                 className={`h-4 w-4 ${
-                  activeCode === "vip"
-                    ? "text-up"
-                    : activeCode === "pro"
-                    ? "text-gold"
-                    : "text-optic"
+                  activeCode === "vip" ? "text-up" : activeCode === "pro" ? "text-gold" : "text-optic"
                 }`}
               />
               <span className="text-sm font-bold text-ink1">当前套餐：{planName}</span>
               <span
                 className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
-                  active
-                    ? "bg-down/15 text-down"
-                    : "bg-subtle text-ink2"
+                  active ? "bg-down/15 text-down" : "bg-subtle text-ink2"
                 }`}
               >
                 {membership?.is_admin_bypass ? "管理员全权限" : active ? "生效中" : "基础状态"}
@@ -100,10 +98,14 @@ export function MembershipTab({
               <span className="text-ink1">
                 {activeCode === "free" && !membership?.expires_at
                   ? "永久基础版"
-                  : membership.expires_at ? fmtDateStr(membership.expires_at) : "长期有效"}
+                  : membership.expires_at
+                    ? fmtDateStr(membership.expires_at)
+                    : "长期有效"}
               </span>
               {membership?.source && (
-                <span className="ml-3 text-ink2">开通来源：{SOURCE_LABELS[membership.source] ?? "会员服务"}</span>
+                <span className="ml-3 text-ink2">
+                  开通来源：{SOURCE_LABELS[membership.source] ?? "会员服务"}
+                </span>
               )}
             </div>
           </div>
@@ -117,12 +119,17 @@ export function MembershipTab({
         </div>
         {!!membership.scheduled_plans?.length && (
           <ol className="mt-3 grid gap-1.5">
-            {membership.scheduled_plans.map((plan,i) => (
-              <li key={plan.starts_at} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-optic/5 px-3 py-2 text-xs text-ink2">
-                <span className="font-semibold text-optic">{i+1} · 接续{plan.plan_name}</span>
+            {membership.scheduled_plans.map((plan, i) => (
+              <li
+                key={plan.starts_at}
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-optic/5 px-3 py-2 text-xs text-ink2"
+              >
+                <span className="font-semibold text-optic">
+                  {i + 1} · 接续{plan.plan_name}
+                </span>
                 <div className="font-mono-num flex flex-wrap gap-x-1 gap-y-1">
                   <span>{fmtDateStr(plan.starts_at)} 起</span>
-                  <span>{plan.expires_at ? "至 "+fmtDateStr(plan.expires_at) : "长期有效"}</span>
+                  <span>{plan.expires_at ? "至 " + fmtDateStr(plan.expires_at) : "长期有效"}</span>
                 </div>
               </li>
             ))}
@@ -142,14 +149,23 @@ export function MembershipTab({
             <table className="w-full text-left text-xs">
               <thead className="border-y border-hairline bg-subtle">
                 <tr>
-                  <th scope="col" className="whitespace-nowrap px-4 py-3 font-medium text-ink2">权益</th>
-                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-right font-semibold text-optic">我的额度</th>
-                  {plans.map(plan => (
-                    <th scope="col" key={plan.plan_code} className="min-w-28 px-4 py-3 text-right font-bold text-ink1">
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 font-medium text-ink2">
+                    权益
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-4 py-3 text-right font-semibold text-optic">
+                    我的额度
+                  </th>
+                  {plans.map((plan) => (
+                    <th
+                      scope="col"
+                      key={plan.plan_code}
+                      className="min-w-28 px-4 py-3 text-right font-bold text-ink1"
+                    >
                       {plan.name}
                       {plan.plan_code === activeCode && (
                         <span className="ml-2 inline-flex items-center gap-1 text-[11px] text-optic">
-                          <Sparkles className="h-3 w-3" />当前
+                          <Sparkles className="h-3 w-3" />
+                          当前
                         </span>
                       )}
                     </th>
@@ -159,13 +175,24 @@ export function MembershipTab({
               <tbody className="divide-y divide-hairline">
                 {QUOTA_ROWS.map(([key, label, unit]) => (
                   <tr key={key}>
-                    <th scope="row" className="whitespace-nowrap px-4 py-2.5 font-medium text-ink2">{label}</th>
+                    <th scope="row" className="whitespace-nowrap px-4 py-2.5 font-medium text-ink2">
+                      {label}
+                    </th>
                     <td className="font-mono-num whitespace-nowrap bg-optic/5 px-4 py-2.5 text-right font-bold text-optic">
-                      {membership.is_admin_bypass ? "不设限" : Number.isFinite(membership.quotas[key]) ? `${membership.quotas[key].toLocaleString("zh-CN")} ${unit}` : "—"}
+                      {membership.is_admin_bypass
+                        ? "不设限"
+                        : Number.isFinite(membership.quotas[key])
+                          ? `${membership.quotas[key].toLocaleString("zh-CN")} ${unit}`
+                          : "—"}
                     </td>
-                    {plans.map(plan => (
-                      <td key={plan.plan_code} className="font-mono-num whitespace-nowrap px-4 py-2.5 text-right text-ink1">
-                        {Number.isFinite(plan.quotas[key]) ? `${plan.quotas[key].toLocaleString("zh-CN")} ${unit}` : "—"}
+                    {plans.map((plan) => (
+                      <td
+                        key={plan.plan_code}
+                        className="font-mono-num whitespace-nowrap px-4 py-2.5 text-right text-ink1"
+                      >
+                        {Number.isFinite(plan.quotas[key])
+                          ? `${plan.quotas[key].toLocaleString("zh-CN")} ${unit}`
+                          : "—"}
                       </td>
                     ))}
                   </tr>
@@ -214,7 +241,9 @@ export function MembershipTab({
                       </span>
                     </td>
                     <td className="font-mono-num whitespace-nowrap px-3 py-2 text-right font-semibold text-ink1">
-                      {(item.delta_days ?? 0) > 0 ? `+${item.delta_days ?? 0} 天` : `${item.delta_days ?? 0} 天`}
+                      {(item.delta_days ?? 0) > 0
+                        ? `+${item.delta_days ?? 0} 天`
+                        : `${item.delta_days ?? 0} 天`}
                     </td>
                     <td className="font-mono-num whitespace-nowrap px-3 py-2 text-ink2">
                       {fmtDateStr(item.expires_after)}
