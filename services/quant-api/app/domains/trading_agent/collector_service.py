@@ -66,7 +66,11 @@ def _collect_internal_l1(
                 summary=summary,
                 url="",
                 content_hash=ch,
-                symbols=[str(s) for s in _safe_json_list(r.get("symbols_json")) if s],
+                # Re-extract legacy agent bridge mentions from the text. Old ag_ rows
+                # may contain Atlas constituents that were never named in the article.
+                symbols=[] if str(r["news_id"]).startswith("ag_") else [
+                    str(s) for s in _safe_json_list(r.get("symbols_json")) if s
+                ],
                 themes=[str(t) for t in _safe_json_list(r.get("themes_json")) if t],
             )
         )
@@ -321,8 +325,7 @@ async def collect_multilayer_intel(
         rec.themes = list(dict.fromkeys([*rec.themes, *themes]))[:5]
         rec.atlas_tracks = [str(m["track_key"]) for m in atlas_matches]
 
-        # Score materiality using explicit symbols for overseas RSS so Atlas core-stock
-        # expansion doesn't inflate generic foreign headlines over A-share announcements/LHB.
+        # Prefer original source tags when weighting an overseas headline.
         score_symbols = explicit_syms if rec.category == "OVERSEAS" else rec.symbols
         imp, passed, _ = evaluate_materiality(
             rec.title,

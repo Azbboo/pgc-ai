@@ -7,6 +7,7 @@ import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
 import type { ApiDiscoveryChoice } from "@pgc-ai/api-contract";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { ApiError, request } from "@/lib/httpClient";
+import { stripSectorPrefix } from "@/components/theme/discoveryRoute";
 import { localTime } from "./memberAlerts";
 import css from "@/components/trade/TradeDesk.module.css";
 
@@ -186,7 +187,7 @@ function DiscoveryEntry({
       ...(choice === "follow" ? { comment: comment.trim() } : {}),
     });
   const href = item.sector
-    ? "/theme?" + new URLSearchParams({ sector: item.sector, level: "CONCEPT", day: item.day })
+    ? "/theme?" + new URLSearchParams({ sector: stripSectorPrefix(item.sector), level: "CONCEPT", day: item.day })
     : null;
   return (
     <article className="rounded-xl bg-subtle px-3 py-2">

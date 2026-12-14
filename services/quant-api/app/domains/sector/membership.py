@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from typing import Any
 
@@ -12,6 +13,14 @@ from app.storage.duckdb_client import DuckDBClient
 
 Definition = dict[str, Any]
 Membership = dict[str, Definition]
+
+# Use the same anchored pattern in DuckDB before joins and distinct counts.
+SECTOR_PREFIX = "(?i)^KPL:"
+SECTOR_CODE_SQL = f"trim(regexp_replace(trim(sector_code), '{SECTOR_PREFIX}', ''))"
+
+
+def strip_sector_prefix(code: str) -> str:
+    return re.sub(SECTOR_PREFIX, "", (code or "").strip()).strip()
 
 
 def _label_ok(name: str) -> bool:
@@ -114,7 +123,7 @@ def membership_timeline(
             for key, source in current.items():
                 if level != "CONCEPT" or not key.upper().startswith("KPL:"):
                     continue
-                alias = key[4:]
+                alias = strip_sector_prefix(key)
                 base = current.get(alias)
                 if not base or source["sector_name"] != base["sector_name"]:
                     continue
@@ -143,7 +152,7 @@ def resolve_sector_def(
         pool = definitions.get(lv) or {}
         ids = [sector_code]
         if lv == "CONCEPT" and sector_code.upper().startswith("KPL:"):
-            ids.append(sector_code[4:])
+            ids.append(strip_sector_prefix(sector_code))
         for code in ids:
             if code in pool:
                 return lv, code, pool[code]

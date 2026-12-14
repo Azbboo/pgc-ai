@@ -103,6 +103,7 @@ function render(view: React.ReactNode) {
 }
 
 function signals(patch: Partial<ApiSignalReview> = {}, historical = false, settings: Settings = defaults) {
+  search.set("source", "archive");
   client.setQueryData(["strategy-review", signalURL(day, settings)], { ...data, ...patch });
   return render(<SignalReview day={day} historical={historical} selectDay={vi.fn()} {...actions} />);
 }
@@ -112,7 +113,85 @@ function overview(historical = false) {
     sopPicks={[]} onJumpTheme={vi.fn()} onSelectDate={vi.fn()} {...actions} />);
 }
 
+function ledger(historical = false) {
+  return render(<SignalReview day={day} historical={historical} selectDay={vi.fn()} {...actions} />);
+}
+
 describe("复盘工作台", () => {
+  it("默认展示事后兑现，可按策略和日期筛选，切到留档后沿用严格核验", async () => {
+    const row = { status: "ACTIVE", strategy_id: "first_board", strategy_name: "首板跟踪", verified_picks: 3,
+      win_rate: 66.7, avg_close_pct: 1, big_noodle_rate: 33.3 };
+    const strategy = { ...row, strategy_id: "vol_breakout", strategy_name: "温和放量", exit_mode: "split_trail" };
+    const points = [{ trade_date: origin, disc_return_pct: 2.5, sh_return_pct: 1 }];
+    client.setQueryData(["signals/performance", 45], {
+      leaderboard: [row, strategy, { ...strategy, status: "SHADOW", strategy_name: "观察版本" }],
+      benchmark_curve: points, equity_series: [{ ...row, points, label: "首板曲线" }],
+    });
+    const winner = {
+      ...first, trade_date: origin, strategy_id: row.strategy_id, strategy_name: row.strategy_name, emotion_label: "启动",
+      split_trail_ret_pct: 10.02, next_close_pct: 4, next_open_pct: 1.5, next_high_pct: 8, t3_close_pct: 6,
+      outcome_status: "COMPLETE", reason_brief: "换手回升",
+    };
+    const loser = { ...winner, ...second, split_trail_ret_pct: null, next_close_pct: -6.8, exit_reason: "HARD_STOP", is_big_noodle: true };
+    const pending = { ...winner, name: "今日入选", trade_date: day, outcome_status: "PENDING", split_trail_ret_pct: 99 };
+    const summary = { verified: 2, total: 3, avg_primary_pct: 1.61, avg_close_pct: -1.4, win_rate: 50, noodles: 1 };
+    client.setQueryData(["signals/history", 45, "", "ALL"], { summary, total: 3, items: [pending, winner, loser] });
+    client.setQueryData(["signals/history", 45, row.strategy_id, "ALL"], {
+      summary: { ...summary, verified: 1, total: 1, win_rate: 100 }, total: 1, items: [winner],
+    });
+    const { html, button } = ledger();
+    expect(html).not.toMatch(/<select|观察版本|99.00%|到期核验/);
+    expect(html).toMatch(/aria-pressed="true">策略兑现账单.*原始收盘留档/);
+    expect(html).toMatch(/综合胜率.*50.0%.*策略主均益.*\+1.61%.*核验信号数.*2 .*\/ 3.*大面风控率.*50.0%/);
+    expect(html).toMatch(/首板曲线.*上证基准.*首板跟踪.*次日兑现.*温和放量.*波段跟踪/);
+    expect(html).toMatch(/本窗口大肉领跑.*样本甲.*\+10.02%.*本窗口大面复盘.*样本乙.*盘中硬止损.*-6.80%/);
+    expect(html).toMatch(/信号日明细.*已核验优先.*最新信号优先.*样本甲.*启动.*次日开盘.*次日最高.*次日收盘.*3日.*换手回升.*今日入选.*待核验/);
+    expect(html).toContain("/research?symbol=300664.SZ&amp;day=" + origin + "&amp;cutoff=1");
+    button("看走势").onClick();
+    expect(actions.onSelectStock).toHaveBeenCalledWith(first.symbol, expect.objectContaining({
+      day: origin, items: [first, second].map(({ symbol }) => expect.objectContaining({ symbol })),
+    }));
+    button("+ 明日观察").onClick();
+    expect(actions.onAddToPlan).toHaveBeenCalledWith(first.symbol, first.name);
+    expect(html.match(/>推演<\/button>/g)).toHaveLength(1);
+    const kline = vi.spyOn(api, "kline").mockResolvedValue({
+      symbol: first.symbol, period: "day", latest_trade_date: day, quote: { price: 6.11 },
+    } as UniversalKlineResponse);
+    await button("推演").onClick();
+    expect(kline).toHaveBeenCalledWith(first.symbol, "day", "6m", { adjust: "none" });
+    const dated = ledger(true);
+    expect(dated.html).toContain("查看全窗口");
+    expect(dated.html).not.toContain(">推演</button>");
+    expect(dated.html.split("信号日明细")[1]).not.toContain("样本甲");
+    dated.button(day + " 查看全窗口 ").onClick();
+    expect(ledger(true).html.split("信号日明细")[1]).toContain("样本甲");
+    button("筛选策略 首板跟踪").onClick();
+    const selected = ledger();
+    expect(selected.html).toMatch(/综合胜率.*100.0%/);
+    expect(selected.html).not.toMatch(/样本乙|>推演<\/button>/);
+    selected.button("筛选策略 首板跟踪").onClick();
+    expect(ledger().html).toContain("样本乙");
+    button("原始收盘留档").onClick();
+    expect(setFilters).toHaveBeenCalledWith({ source: "archive" });
+    search.set("source", "archive");
+    expect(ledger().html).toContain("到期核验");
+    ledger().button("策略兑现账单").onClick();
+    expect(setFilters).toHaveBeenCalledWith({ source: "ledger" });
+  });
+
+  it("严格留档书签直达核验，空账单不会显示虚假胜率", () => {
+    client.setQueryData(["signals/history", 45, "", "ALL"], { items: [], total: 0,
+      summary: { verified: 0, total: 0, win_rate: 0, noodles: 0 } });
+    expect(ledger().html).toMatch(/综合胜率.*—.*大面风控率.*—.*没有匹配的信号/);
+    search.set("mode", "due");
+    expect(ledger().html).toContain("到期核验");
+    search.delete("mode");
+    search.set("strategy", "vol_breakout");
+    expect(ledger().html).toContain("到期核验");
+    search.set("source", "ledger");
+    expect(ledger().html).toContain("综合胜率");
+  });
+
   it("忽略旧的账本偏好，主视图仅保留三个标签", () => {
     function Restore() {
       const [, save] = useSheetField("review/active", "overview");

@@ -19,7 +19,7 @@ from typing import Any
 import httpx  # noqa: F401 - preserved for test monkeypatching of funnel_engine.httpx.AsyncClient
 
 from app.config import Settings
-from app.connectors.research_sources.base import RawIntelRecord, evaluate_materiality
+from app.connectors.research_sources.base import RawIntelRecord
 from app.domains.copilot.llm_gateway import (
     call_openai_chat_metered,
     pop_last_llm_usage,
@@ -30,12 +30,18 @@ from app.domains.market.emotion_cycle import EMOTION_CAP_MAP, EMOTION_LABEL_MAP
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.domains.market.pulse_fields import observed
 from app.domains.trading_agent.candidate_review import _evaluate_candidate_quant
-from app.domains.trading_agent.mapper_service import enrich_item_mappings, map_text_to_atlas_tracks
+from app.domains.trading_agent.catalyst_matching import (
+    build_structured_catalysts,
+    match_candidates,
+    query_focus,
+)
+from app.domains.trading_agent.market_candidates import build_market_candidates
 from app.domains.trading_agent.personas_loader import (
     evaluate_hard_risk_gate,
     normalize_emotion_stage,
     normalize_index_regime,
 )
+from app.domains.trading_agent.pick_ranking import best_picks
 from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
 from app.services.llm_config_service import resolve_llm_route_chain
 from app.services.market_data_service import normalize_symbol
@@ -91,116 +97,6 @@ def get_current_market_gate(
         "position_cap_pct": cap, "single_pos_cap_pct": min(gate["single_pos_cap_pct"], cap),
         "allow_new_buy": gate["allow_new_buy"] and cap > 0,
     }
-
-
-def _infer_event_type(text: str, category: str) -> str:
-    low = text.lower()
-    if category == "ANNOUNCEMENT" or any(k in text for k in ("中标", "重大合同", "业绩预增", "回购", "重组")):
-        return "公告订单"
-    if category == "OVERSEAS" or any(k in low for k in ("nvidia", "nvda", "tesla", "openai", "fed", "海外", "英伟达")):
-        return "海外映射"
-    if any(k in text for k in ("国务院", "发改委", "工信部", "央行", "政策", "补贴")):
-        return "政策催化"
-    if any(k in text for k in ("涨价", "缺货", "停产", "提价")):
-        return "涨价周期"
-    if any(k in text for k in ("减持", "立案", "亏损", "警示函", "停牌")):
-        return "利空排雷"
-    return "主线题材"
-
-
-def build_structured_catalysts(
-    db: DuckDBClient,
-    run_id: str,
-    trade_date: str,
-    raw_items: list[RawIntelRecord],
-    *,
-    query: str = "",
-    max_catalysts: int = 6,
-) -> list[dict[str, Any]]:
-    """Stage 2: Cluster raw intel items into structured catalysts with Atlas track/part anchors."""
-    buckets: dict[str, dict[str, Any]] = {}
-
-    for rec in raw_items[:45]:
-        if not rec.item_id or not rec.trade_date or rec.trade_date[:10] > trade_date[:10]:
-            continue
-        atlas_matches = map_text_to_atlas_tracks(f"{rec.title} {rec.summary}")
-        track_key = str(atlas_matches[0]["track_key"]) if atlas_matches else ""
-        part_id = str(atlas_matches[0]["part_id"]) if atlas_matches else ""
-        theme_key = track_key or (rec.themes[0] if rec.themes else rec.item_id)
-        is_domestic = rec.category != "OVERSEAS"
-        score_syms = [] if not is_domestic else rec.symbols
-        imp, _, direction = evaluate_materiality(
-            rec.title,
-            rec.summary,
-            category=rec.category,
-            source_tier=rec.source_tier,
-            symbols=score_syms,
-            atlas_tracks=rec.atlas_tracks,
-        )
-        if not is_domestic:
-            imp = min(imp, 70)
-
-        if theme_key not in buckets:
-            buckets[theme_key] = {
-                "catalyst_id": f"cat_{uuid.uuid4().hex[:12]}",
-                "run_id": run_id,
-                "market": "CN_A",
-                "trade_date": trade_date,
-                "title": rec.title[:140],
-                "event_type": _infer_event_type(f"{rec.title} {rec.summary}", rec.category),
-                "strength": "HIGH" if imp >= 70 else ("MEDIUM" if imp >= 48 else "LOW"),
-                "direction": direction,
-                "summary": rec.summary[:500] or rec.title,
-                "themes": list(rec.themes),
-                "atlas_track_key": track_key,
-                "atlas_part_id": part_id,
-                "evidence_item_ids": [rec.item_id],
-                "candidate_symbols": list(rec.symbols),
-                "score": imp,
-                "_has_domestic": is_domestic,
-            }
-        else:
-            b = buckets[theme_key]
-            # Upgrade overseas-only headline to domestic Chinese catalyst when one joins the bucket
-            if is_domestic and not b.get("_has_domestic"):
-                b["title"] = rec.title[:140]
-                b["summary"] = rec.summary[:500] or rec.title
-                b["event_type"] = _infer_event_type(f"{rec.title} {rec.summary}", rec.category)
-                b["direction"]=direction
-                b["_has_domestic"] = True
-            if rec.item_id not in b["evidence_item_ids"]:
-                b["evidence_item_ids"].append(rec.item_id)
-            for s in rec.symbols:
-                if s not in b["candidate_symbols"]:
-                    b["candidate_symbols"].append(s)
-            for t in rec.themes:
-                if t not in b["themes"]:
-                    b["themes"].append(t)
-            cap = 95 if b.get("_has_domestic") else 74
-            b["score"] = min(cap, max(b["score"], imp) + 5)
-            if b["score"] >= 70:
-                b["strength"] = "HIGH"
-
-    # A question may narrow the search. It cannot create a bullish headline,
-    # add a ticker to unrelated evidence or raise the materiality of a report.
-    if query.strip():
-        q_syms, _, q_atlas = enrich_item_mappings(db, query, "")
-        tracks={m["track_key"] for m in q_atlas}
-        if tracks or q_syms:
-            buckets={k:b for k,b in buckets.items() if b["atlas_track_key"] in tracks
-                     or set(q_syms).intersection(b["candidate_symbols"])}
-
-    catalysts = sorted(
-        buckets.values(),
-        key=lambda x: (
-            -(1 if x.get("_has_domestic", True) else 0),
-            -int(x["score"]),
-            -len(x["candidate_symbols"]),
-        ),
-    )
-    for c in catalysts:
-        c.pop("_has_domestic", None)
-    return catalysts[:max_catalysts]
 
 
 async def _optional_llm_refine_picks(
@@ -335,34 +231,28 @@ async def run_hybrid_funnel(
 ) -> dict[str, Any]:
     """Execute full 4-stage hybrid funnel and persist `intel_agent_catalysts` + `intel_agent_picks`."""
     market_gate = get_current_market_gate(db, trade_date=trade_date, capital_tier=capital_tier)
-    catalysts = build_structured_catalysts(db, run_id, trade_date, raw_items, query=query)
+    focus = query_focus(db, query)
+    catalysts = build_structured_catalysts(db, run_id, trade_date, raw_items, focus=focus)
 
-    # Candidate selection requires a link to a collected item.
-    cand_pairs: list[tuple[str, dict[str, Any]]] = []
-    seen_syms: set[str] = set()
-    for cat in catalysts:
-        for sym in cat.get("candidate_symbols") or []:
-            norm = normalize_symbol(sym)
-            if norm and norm not in seen_syms:
-                seen_syms.add(norm)
-                cand_pairs.append((norm, cat))
-
+    candidates = build_market_candidates(db, trade_date, catalysts)
+    pairs = match_candidates(candidates, catalysts, run_id=run_id, trade_date=trade_date, focus=focus)
     picks: list[dict[str, Any]] = []
-    for sym, cat in cand_pairs[:18]:
+    for ctx, cat in pairs:
         evaluated = _evaluate_candidate_quant(
-            db,
-            sym,
-            cat,
-            style_mode=style_mode,
-            market_gate=market_gate,
-            trade_date=trade_date,
+            db, ctx["symbol"], cat, style_mode=style_mode, market_gate=market_gate,
+            trade_date=trade_date, market_ctx=ctx,
         )
         if evaluated is not None:
             picks.append(evaluated)
 
-    grade_order = {"S": 0, "A": 1, "B": 2, "AVOID": 3}
-    picks.sort(key=lambda p: (grade_order.get(p["grade"], 9), -float(p["composite_score"])))
-    picks = picks[:max_picks]
+    picks = best_picks(picks)[:max(0, max_picks)]
+    # The existing pick_id primary key also makes a retry of the same run idempotent.
+    for pick in picks:
+        identity = f"{run_id}:{pick['symbol']}"
+        pick["pick_id"] = f"pk_{uuid.uuid5(uuid.NAMESPACE_URL, identity).hex}"
+    chosen = {p["catalyst_id"] for p in picks}
+    market_buckets = {c["catalyst_id"]: c for ctx, c in pairs if not ctx["has_catalyst_resonance"]}
+    catalysts.extend(c for key, c in market_buckets.items() if key in chosen)
 
     reset_last_llm_usage()
     engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
@@ -383,10 +273,7 @@ async def run_hybrid_funnel(
 
     # Persist catalysts & picks
     now = datetime.now(UTC).replace(tzinfo=None)
-    try:
-        td_obj = date.fromisoformat(trade_date[:10])
-    except ValueError:
-        td_obj = now.date()
+    td_obj = date.fromisoformat(trade_date[:10])
 
     if catalysts:
         db.executemany(

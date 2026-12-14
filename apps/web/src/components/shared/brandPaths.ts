@@ -1,9 +1,8 @@
 export const BRAND_VIEWBOX = "0 0 32 32";
-export const BRAND_RETICLE_PATH =
-  "M2.5 10V2.5H10V4.75H4.75V10ZM22 2.5H29.5V10H27.25V4.75H22ZM29.5 22V29.5H22V27.25H27.25V22ZM10 29.5H2.5V22H4.75V27.25H10Z";
-export const BRAND_STEP_PATH =
-  "M6.5 25V19L7.5 18H12V13.5L13 12.5H17V8L18 7H20V14.5L19 15.5H15V20L14 21H9.5V25Z";
-export const BRAND_APEX_PATH = "M23.5 6L26 8.5L23.5 11L21 8.5Z";
+export const BRAND_P_STEM_PATH =
+  "M6 9L11 4H17L12 9V22L6 28ZM14 9L19 4H20.5L26 9.5V13.5L21 18.5H13.5V13.5H19L21 11.5V9Z";
+export const BRAND_P_FACET_PATH = "M12 18.5H17L12 23.5Z";
+export const BRAND_P_APEX_PATH = "M26 4L28 6L26 8L24 6Z";
 
-export const paths = [BRAND_RETICLE_PATH, BRAND_STEP_PATH, BRAND_APEX_PATH] as const;
-export const brandAxis = { gradientUnits: "userSpaceOnUse", x1: 7, y1: 24, x2: 23.5, y2: 8.5 } as const;
+export const paths = [BRAND_P_STEM_PATH, BRAND_P_FACET_PATH, BRAND_P_APEX_PATH] as const;
+export const brandAxis = { gradientUnits: "userSpaceOnUse", x1: 6, y1: 26, x2: 26, y2: 6 } as const;

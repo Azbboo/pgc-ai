@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 import { createElement } from "react";
-import { BRAND_APEX_PATH, BRAND_RETICLE_PATH, BRAND_STEP_PATH, BRAND_VIEWBOX, brandAxis } from "@/components/shared/brandPaths";
+import { BRAND_P_APEX_PATH, BRAND_P_STEM_PATH, BRAND_P_FACET_PATH, BRAND_VIEWBOX, brandAxis } from "@/components/shared/brandPaths";
 
 export const dynamic = "force-static";
 export function generateStaticParams() {
@@ -30,9 +30,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ siz
         createElement("stop", { offset: "1", stopColor: "#f59e0b" })
       )
     ),
-    createElement("path", { d: BRAND_RETICLE_PATH, fill: "#64748B" }),
-    createElement("path", { d: BRAND_STEP_PATH }),
-    createElement("path", { d: BRAND_APEX_PATH })
+    createElement("path", { d: BRAND_P_STEM_PATH }),
+    createElement("path", { d: BRAND_P_FACET_PATH, fillOpacity: 0.34 }),
+    createElement("path", { d: BRAND_P_APEX_PATH, fill: "#f59e0b" })
   );
   return new ImageResponse(
     createElement(

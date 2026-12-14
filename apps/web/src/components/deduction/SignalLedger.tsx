@@ -1,0 +1,91 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { ArrowUpRight, RefreshCw, X } from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { useSheetField } from "@/hooks/useSheetField";
+import { api } from "@/lib/api";
+import type { SignalActions } from "./SignalInspector";
+import { SignalScorecardDeck } from "./SignalScorecardDeck";
+import { SignalOutcomeShowcase } from "./SignalOutcomeShowcase";
+import css from "./SignalScorecard.module.css";
+
+const outcomes = [
+  ["ALL", "全部信号"], ["WIN", "盈利兑现"], ["BIG_MEAT", "大肉 ≥+3%"], ["NOODLE", "大面警示"],
+] as const;
+const queryPolicy = { retry: 1, staleTime: 30_000, gcTime: 120_000 };
+
+export function SignalLedger({ switcher, day, historical, onSelectStock, onAddToPlan }: SignalActions & {
+  day: string;
+  switcher: ReactNode;
+}) {
+  const [days, setDays] = useSheetField("signals/window", 45);
+  const [strategy, setStrategy] = useSheetField("signals/focus", "");
+  const [outcome, setOutcome] = useSheetField("signals/outcome", "ALL");
+  const [date, setDate] = useSheetField("signals/date/" + day + "/" + historical, historical ? day : "");
+  const performance = useQuery({
+    ...queryPolicy,
+    queryKey: ["signals/performance", days],
+    queryFn: () => api.strategyPerformance(days),
+  });
+  const history = useQuery({
+    ...queryPolicy,
+    queryKey: ["signals/history", days, strategy, outcome],
+    queryFn: () => api.strategyHistory({
+      days, strategy_id: strategy || "ALL", outcome_filter: outcome, limit: 300,
+    }),
+  });
+  const busy = performance.isFetching || history.isFetching;
+  const refresh = () => {
+    void performance.refetch();
+    void history.refetch();
+  };
+  const perf = performance.data;
+  const log = history.data;
+
+  return (
+    <section aria-label="信号复盘" className={css.workspace}>
+      <div className={"panel-card " + css.toolbar}>
+        {switcher}
+        <div className={css.group} role="group" aria-label="账单窗口">
+          {[20, 45, 60].map((n) => (
+            <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>近{n}日</button>
+          ))}
+        </div>
+        <div className={css.group} role="group" aria-label="按次日收盘及大面标记筛选" title="按次日收盘涨跌筛选，大面包含策略标记或次日收跌至少4%">
+          {outcomes.map(([value, label]) => (
+            <button key={value} aria-pressed={outcome === value} onClick={() => setOutcome(value)}>{label}</button>
+          ))}
+        </div>
+        {date && (
+          <button className={css.reset} onClick={() => setDate("")}>
+            <time>{date}</time> 查看全窗口 <X size={12} />
+          </button>
+        )}
+        <div className={css.tools}>
+          <Link href="/screener?mode=evolution">策略进化台 <ArrowUpRight size={14} /></Link>
+          <button aria-label="刷新策略账单" title="刷新策略账单" disabled={busy} onClick={refresh}>
+            <RefreshCw size={14} className={busy ? "motion-safe:animate-spin" : ""} />
+          </button>
+        </div>
+      </div>
+      {(performance.isError || history.isError) && (
+        <p className={css.notice} role="alert">
+          {performance.isError && "策略曲线暂时无法更新。"}
+          {history.isError && "兑现明细暂时无法更新。"}
+          {(performance.isRefetchError || history.isRefetchError) && "保留上次结果。"}
+          <button className="desk-button text-optic" onClick={refresh}>重试</button>
+        </p>
+      )}
+      <SignalScorecardDeck performance={perf} summary={log?.summary} strategy={strategy}
+        focus={setStrategy} date={date} selectDate={setDate} />
+      {history.isPending && <p className={css.notice} role="status">正在核对策略兑现记录…</p>}
+      {log && (
+        <SignalOutcomeShowcase key={[days, strategy, outcome, date].join("/")}
+          items={log.items ?? []} total={log.total} date={date} day={day} historical={historical}
+          clearDate={() => setDate("")} onSelectStock={onSelectStock} onAddToPlan={onAddToPlan} />
+      )}
+    </section>
+  );
+}

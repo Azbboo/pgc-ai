@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi import HTTPException
@@ -6,8 +6,10 @@ from fastapi import HTTPException
 from app.config import DEFAULT_SCHEMA_PATH
 from app.connectors.research_sources.public_feeds import _reported_release
 from app.domains.monitor.discovery_feed import DiscoveryChoice, decide, read_feed
-from app.domains.monitor.market_shifts import CN
+from app.domains.monitor.market_shifts import CN, shifts
+from app.domains.monitor.overnight import overnight
 from app.domains.monitor.preferences import PreferenceChange, change_preferences
+from app.domains.sector.radar_service import get_dual_engine_sector_board
 from app.storage.duckdb_client import DuckDBClient
 
 NOW = datetime(2026, 12, 8, 8, 56, tzinfo=CN)
@@ -54,6 +56,32 @@ def action(item, choice, note=""):
         choice=choice,
         comment=note,
     )
+
+
+def test_mixed_kpl_membership_and_legacy_sector_link(db):
+    days = [date(2026, 12, 7), date(2026, 12, 4)]
+    db.execute("""UPDATE sector_member_map SET sector_code=
+        CASE WHEN trade_date='2026-12-07' THEN 'kPl:801519k' ELSE '801519k' END
+        WHERE sector_code='test1'""")
+    db.execute("""INSERT INTO sector_member_map(trade_date,level,sector_code,sector_name,symbol)
+        SELECT trade_date,level,'801519k',sector_name,symbol FROM sector_member_map
+        WHERE sector_code='kPl:801519k' AND symbol='600010.SH'""")
+    hits = [r for r in shifts(db, days) if r["title"].startswith("方向1")]
+    assert len(hits) == 1 and hits[0]["sector"] == "801519k"
+    assert "5/6" in hits[0]["basis"] and len(hits[0]["_members"]) == 5
+    board = get_dual_engine_sector_board(db, trade_date=str(days[0]), q="KPL:801519k")
+    assert [r["sector_code"] for r in board["sectors"]] == ["801519k"]
+
+    at = NOW.astimezone(UTC).replace(tzinfo=None) - timedelta(hours=2)
+    db.execute("""INSERT INTO intel_raw_items(item_id,trade_date,title,url,market,category,source_tier,
+        source_name,content_hash,published_at,themes_json,materiality_passed)
+        VALUES ('x',?,'核对事件','https://example.org','CN_A','OVERSEAS','PUBLIC_FEED',
+                '来源','x',?,'["方向1"]',TRUE)""", [days[0], at])
+    db.execute("INSERT INTO intel_release_times VALUES ('x','x',?,?)", [at, at])
+    assert overnight(db, NOW, days)["items"][0]["sector"] == "801519k"
+    db.execute("""INSERT INTO sector_member_map(trade_date,level,sector_code,sector_name,symbol)
+        VALUES (?,'CONCEPT','second','方向1','600010.SH')""", [days[0]])
+    assert overnight(db, NOW, days)["items"] == []
 
 
 def test_capped_outside_preference_freeze_and_owner_control(db):

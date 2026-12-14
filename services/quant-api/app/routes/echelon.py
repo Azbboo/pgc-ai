@@ -37,19 +37,21 @@ def get_board_ladder(
     return get_board_ladder_payload(db, trade_date, sector_sort=sector_sort)
 
 
-@router.get("/safety-space")
+@router.get("/safety-space", summary="全市场异动预警与未来十日安全空间推演")
 def get_safety_space(
     response: Response,
     trade_date: str | None = Query(default=None, description="ISO date YYYY-MM-DD"),
     pool: str = Query(
-        default="limit_10", description="limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist"
+        default="all_danger", description="all_danger（全市场高危异动预警）|limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist"
     ),
     mode: Literal["EXACT", "SIMPLE"] = Query(default="EXACT"),
     assumed_index_pct: float = Query(default=0.0, ge=-10.0, le=10.0),
-    sort_by: str = Query(default="cum_10d", description="cum_10d|t1_pct|consec_limit|boards|danger_first"),
-    filter_mode: str = Query(default="all", description="all|t1_limit_up|near_redline"),
+    sort_by: str = Query(default="danger_first", description="danger_first（异动紧迫度优先）|cum_10d|t1_pct|consec_limit|boards"),
+    filter_mode: str = Query(
+        default="all", description="all|severe_tomorrow（严重异动预警）|ord_3d_imminent（三日常规异动）|near_redline|t1_limit_up"
+    ),
     extra_symbols: str = Query(default="", description="Comma-separated pinned symbols"),
-    limit: int = Query(default=30, ge=5, le=60),
+    limit: int = Query(default=30, ge=5, le=65),
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> dict[str, Any]:

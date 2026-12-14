@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
+from app.engines.anomaly_urgency import anomaly_urgency
 from app.engines.cn_schedule import next_cn_trading_dates as next_cn_trading_dates
 from app.engines.cn_schedule import simulation_dates
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
@@ -352,6 +353,7 @@ def compute_safety_space(
         last_close = round(clean_bars[-1]["close"], 2) if clean_bars else 0.0
         future_dates = simulation_dates(as_of, horizon)
         return {
+            **anomaly_urgency(spec, clean_bars, mode, assumed_index_pct),
             "symbol": symbol,
             "name": name or symbol,
             "board_kind": spec.board_kind,
@@ -450,6 +452,7 @@ def compute_safety_space(
         else ""
     )
     return {
+        **anomaly_urgency(spec, clean_bars, mode, assumed_index_pct, t1=t1, room_pct=room_pct, ord_risk=ord_risk),
         "symbol": symbol,
         "name": name or symbol,
         "board_kind": spec.board_kind,

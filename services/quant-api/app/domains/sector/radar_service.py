@@ -19,7 +19,7 @@ from app.domains.sector.archive import overlay_history, rank_history, read_close
 from app.domains.sector.constituent_service import attach_core_leaders, query_sector_constituents
 from app.domains.sector.discovery import discover_sectors
 from app.domains.sector.inputs import _load_sector_inputs_from_db
-from app.domains.sector.membership import resolve_sector_def
+from app.domains.sector.membership import resolve_sector_def, strip_sector_prefix
 from app.domains.sector.rotation import trailing_returns
 from app.engines.sector_resonance import LIFECYCLE_LABELS_CN, compute_sector_universe_series
 from app.storage.duckdb_client import DuckDBClient
@@ -226,7 +226,7 @@ def get_dual_engine_sector_board(
     if stage_filter and stage_filter.upper() != "ALL":
         sf = stage_filter.upper()
         filtered = [r for r in filtered if r["lifecycle_stage"] == sf]
-    kw = q.strip().lower()
+    kw = strip_sector_prefix(q).lower()
     if kw:
         filtered = [r for r in filtered if kw in str(r["sector_name"]).lower() or kw in str(r["sector_code"]).lower()]
 

@@ -197,6 +197,7 @@ def get_universal_kline(
     *,
     force_refresh: bool = False,
     adjust: str = "qfq",
+    as_of: str | None = None,
 ) -> dict[str, Any]:
     """Return 100% REAL multi-year K-line + MA5/10/20/60 + MACD + Chip Distribution without fake sine bars."""
     ensure_starter_directory(db)
@@ -217,7 +218,7 @@ def get_universal_kline(
         [sym],
     )
     stock_name = _KNOWN_INDEX_NAMES.get(sym, "") or (str(meta["name"]) if meta else "")
-    if not stock_name:
+    if not stock_name and not as_of:
         fallback_nm = db.fetch_scalar(
             "SELECT name FROM screener_daily_snapshot WHERE UPPER(symbol) = ? ORDER BY trade_date DESC LIMIT 1",
             [sym],
@@ -238,7 +239,12 @@ def get_universal_kline(
     is_closed_final = False
     stale_reason: str | None = None
 
-    if cfg.has_meoz_api_key():
+    if as_of:
+        # Dated research must never fetch a current quote or apply later adjustments.
+        raw_bars = _load_duckdb_fallback_bars(db, sym, base_period, as_of=as_of)
+        data_origin = "offline" if raw_bars else "unavailable"
+        adjust_norm = "none"
+    elif cfg.has_meoz_api_key():
         live_pack = _fetch_real_meoz_kline(
             sym,
             base_period,
@@ -352,7 +358,7 @@ def get_universal_kline(
     prev_close = latest_bar["prev"]
     latest_td = str(latest_bar["iso"])[:10]
     points = []
-    if period_norm == "intraday" and not cfg.allow_market_demo_seed():
+    if period_norm == "intraday" and not as_of and not cfg.allow_market_demo_seed():
         points = minute_snapshot(db, sym, latest_td, safe_float(raw_bars[-1].get("prev_close")))
 
     # 16-bin Chip Distribution (筹码分布) over last 60 trading bars

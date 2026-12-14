@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from app.domains.monitor.market_shifts import CN, fingerprint
 from app.domains.monitor.preferences import Row, stamp
+from app.domains.sector.membership import SECTOR_CODE_SQL, strip_sector_prefix
 from app.storage.duckdb_client import DuckDBClient
 
 
@@ -63,10 +64,14 @@ def overnight(db: DuckDBClient, now: datetime, dates: list[date]) -> Row:
     symbols: set[str] = set()
     if rows:
         themes = {
-            r["sector_name"]: r["sector_code"]
+            r["sector_name"]: strip_sector_prefix(r["sector_code"])
             for r in db.fetchall_dicts(
-                """SELECT min(sector_code) AS sector_code,sector_name FROM sector_member_map
-                   WHERE trade_date=? AND level='CONCEPT' GROUP BY sector_name
+                f"""WITH members AS (
+                       SELECT {SECTOR_CODE_SQL} AS sector_code, sector_name FROM sector_member_map
+                       WHERE trade_date=? AND level='CONCEPT'
+                   )
+                   SELECT min(sector_code) AS sector_code,sector_name FROM members
+                   WHERE sector_code<>'' GROUP BY sector_name
                    HAVING count(DISTINCT sector_code)=1 ORDER BY sector_code""",
                 [close_day],
             )

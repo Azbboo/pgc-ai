@@ -29,6 +29,7 @@ from app.domains.trading_agent.briefing_reads import (
 from app.domains.trading_agent.collector_service import collect_multilayer_intel
 from app.domains.trading_agent.funnel_engine import run_hybrid_funnel
 from app.domains.trading_agent.member_actions import handle_pick_user_action as handle_pick_user_action
+from app.domains.trading_agent.pick_ranking import best_picks
 from app.domains.trading_agent.profile_service import get_trading_profile
 from app.storage.duckdb_client import DuckDBClient
 
@@ -221,7 +222,7 @@ def get_atlas_catalyst_overlays(db: DuckDBClient, *, trade_date: str | None = No
         if pid and pid not in entry["part_ids"]:
             entry["part_ids"].append(pid)
 
-    for p in picks:
+    for p in best_picks(picks):
         tk = str(p["atlas_track_key"])
         if tk not in tracks:
             continue
@@ -259,9 +260,8 @@ def get_review_ai_picks(db: DuckDBClient, *, user_id: str, trade_date: str | Non
         WHERE r.owner_user_id='' AND r.market='CN_A' AND p.market=r.market AND r.status='COMPLETED'
           AND p.trade_date=r.trade_date AND p.trade_date = ? AND p.grade IN ('S', 'A')
           AND NOT EXISTS (SELECT 1 FROM user_agent_sync_log s
-              WHERE s.user_id=? AND s.trade_date=p.trade_date AND s.symbol=p.symbol AND s.status='DISMISSED')
+              WHERE s.user_id=? AND s.trade_date=p.trade_date AND upper(s.symbol)=upper(p.symbol) AND s.status='DISMISSED')
         ORDER BY CASE p.grade WHEN 'S' THEN 0 ELSE 1 END, p.composite_score DESC, p.created_at DESC
-        LIMIT 80
         """,
         [str(td)[:10], user_id.strip()],
     )
@@ -271,10 +271,7 @@ def get_review_ai_picks(db: DuckDBClient, *, user_id: str, trade_date: str | Non
             """SELECT pick_id FROM user_agent_sync_log WHERE user_id=? AND trade_date=?
                AND target_module='REVIEW_PLAN' AND status='ACTIVE'""", [user_id, str(td)[:10]],
         )}
-    by_stock = {}
-    for r in rows:
-        by_stock.setdefault(r["symbol"], {**_format_pick(r), "synced": r["pick_id"] in synced})
-    items = list(by_stock.values())[:8]
+    items = [{**_format_pick(r), "synced": r["pick_id"] in synced} for r in best_picks(rows)[:8]]
     return {"trade_date": str(td)[:10], "items": items}
 
 
@@ -344,5 +341,5 @@ def get_agent_run_detail(db: DuckDBClient, run_id: str, *, user_id: str = "") ->
         "personas_debate": _decode(row.get("personas_debate_json"), []),
         "source_stats": _decode(row.get("source_stats_json"), {}),
         "catalysts": [_format_catalyst(c) for c in cats],
-        "picks": [_format_pick(p) for p in picks],
+        "picks": [_format_pick(p) for p in best_picks(picks)],
     }

@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ApiSignalReview } from "@pgc-ai/api-contract";
 import { CalendarSearch, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { setFilters } from "@/components/theme/discoveryRoute";
+import { SignalLedger } from "./SignalLedger";
+import deck from "./SignalScorecard.module.css";
 import { useSheetField } from "@/hooks/useSheetField";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { request } from "@/lib/httpClient";
@@ -165,7 +168,23 @@ function SignalTable({ data, change, url, offset, ...actions }: SignalActions & 
   );
 }
 
-export function SignalReview({ day, selectDay, ...actions }: Props) {
+export function SignalReview(props: Props) {
+  const params = useSearchParams();
+  const explicit = params.get("source");
+  const strict = explicit === "archive" || (explicit !== "ledger" &&
+    (params.get("mode") === "due" || !!params.get("strategy")));
+  const switcher = (
+    <div className={deck.switcher} role="group" aria-label="信号来源">
+      <button aria-pressed={!strict} onClick={() => setFilters({ source: "ledger" })}>策略兑现账单</button>
+      <button aria-pressed={strict} onClick={() => setFilters({ source: "archive" })}>原始收盘留档</button>
+    </div>
+  );
+  return strict
+    ? <CloseArchive {...props} switcher={switcher} />
+    : <SignalLedger {...props} switcher={switcher} />;
+}
+
+function CloseArchive({ day, selectDay, switcher, ...actions }: Props & { switcher: ReactNode }) {
   const params = useSearchParams();
   const source = params.get("strategy") ?? "";
   const initial: Settings = {
@@ -173,7 +192,7 @@ export function SignalReview({ day, selectDay, ...actions }: Props) {
     horizon: params.get("horizon") === "10" ? 10 : 1,
     strategy: /^[a-z0-9_]{1,64}$/.test(source) ? source : "",
   };
-  const scope = ["review", "signals", initial.horizon, initial.strategy, params.get("day")].join("/");
+  const scope = ["review", "signals", initial.horizon, initial.strategy, params.get("day"), params.get("mode")].join("/");
   const [preferences, remember] = useSheetField<Settings>(scope, initial);
   const [page, go] = useSheetField(scope + "/offset", { day: "", offset: 0 });
   const settings = { ...preferences, offset: page.day === day ? page.offset : 0 };
@@ -198,7 +217,8 @@ export function SignalReview({ day, selectDay, ...actions }: Props) {
   const other = data?.strategies?.length || strategy;
   return (
     <section className={css.workspace} aria-label="信号复盘">
-      <div className={"panel-card " + css.toolbar}>
+      <div className={"panel-card flex-wrap " + css.toolbar}>
+        {switcher}
         <div role="group" aria-label="信号时间">
           <button aria-pressed={due} onClick={() => change({ mode: "due" })}>
             到期核验

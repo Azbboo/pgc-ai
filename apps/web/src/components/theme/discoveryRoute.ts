@@ -58,6 +58,10 @@ export function replayStock(symbol: string, day: string) {
   return withFilters("/replay", { focus: symbol, day });
 }
 
+export function stripSectorPrefix(code: string): string {
+  return code.trim().replace(/^kpl:/i, "");
+}
+
 export function readTheme(params: Params) {
   const jump = params.get("sector") || params.get("name") || "";
   const keyword = (params.get("q") ?? (params.get("sector") ? "" : jump)).trim().slice(0, 64);
@@ -74,7 +78,7 @@ export function readTheme(params: Params) {
       ["pct_1d", "rs_5d", "rs_20d", "mf_net", "intraday", "red_ratio", "vol_ratio", "amount"],
       "resonance"
     ),
-    selectedCode: (params.get("pick") || jump).trim().slice(0, 64),
+    selectedCode: stripSectorPrefix(params.get("pick") || jump).slice(0, 64),
     stamp: sectorMinute(params),
     horizon: option<ThemeHorizonKey>(params.get("horizon"), ["5", "10", "60", "intraday"], "20"),
     showMap: params.get("panel") === "map" || (!params.get("panel") && !jump),
@@ -148,7 +152,7 @@ export function sectorTarget<T extends { sector_code: string; sector_name: strin
   complete: boolean
 ) {
   if (!selected) return;
-  const direct = rows.find((s) => s.sector_code === selected);
+  const direct = rows.find((s) => stripSectorPrefix(s.sector_code) === stripSectorPrefix(selected));
   if (direct || !complete) return direct;
   const matches = rows.filter((s) => s.sector_name === selected);
   return matches.length === 1 ? matches[0] : undefined;

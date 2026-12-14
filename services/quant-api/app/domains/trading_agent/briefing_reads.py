@@ -9,6 +9,7 @@ from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_
 from app.domains.market import sessions
 from app.domains.trading_agent.archive_reads import query_intel_raw_feed
 from app.domains.trading_agent.funnel_engine import get_current_market_gate
+from app.domains.trading_agent.pick_ranking import best_picks
 from app.domains.trading_agent.profile_service import get_trading_profile
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
@@ -156,12 +157,12 @@ def get_latest_briefings_bundle(
         pick_rows = db.fetchall_dicts(
             """SELECT p.* FROM intel_agent_picks p WHERE p.run_id = ? AND p.trade_date = ? AND p.market=?
                AND NOT EXISTS (SELECT 1 FROM user_agent_sync_log s WHERE s.user_id=? AND s.trade_date=p.trade_date
-                               AND s.symbol=p.symbol AND s.status='DISMISSED')
+                               AND upper(s.symbol)=upper(p.symbol) AND s.status='DISMISSED')
                ORDER BY CASE grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END, composite_score DESC""",
             [rid, latest_run["trade_date"], market, user_id.strip()],
         )
         catalysts = [_format_catalyst(c) for c in cat_rows]
-        picks = [_format_pick(p) for p in pick_rows]
+        picks = [_format_pick(p) for p in best_picks(pick_rows)]
 
     return {
         "market_gate": gate,
@@ -194,8 +195,9 @@ def get_stock_agent_verdict(
           AND (r.owner_user_id = '' OR r.owner_user_id = ?)
           AND (? = '' OR p.pick_id = ?)
           AND NOT EXISTS (SELECT 1 FROM user_agent_sync_log s WHERE s.user_id=? AND s.trade_date=p.trade_date
-                          AND s.symbol=p.symbol AND s.status='DISMISSED')
-        ORDER BY p.trade_date DESC, p.created_at DESC
+                          AND upper(s.symbol)=upper(p.symbol) AND s.status='DISMISSED')
+        ORDER BY p.trade_date DESC, CASE p.grade WHEN 'S' THEN 0 WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 3 END,
+                 p.composite_score DESC, p.created_at DESC
         LIMIT 1
         """,
         [sym.upper(), now.date(), user_id.strip(), pick_id, pick_id, user_id.strip()],

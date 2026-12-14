@@ -1,4 +1,4 @@
-import { BRAND_APEX_PATH, BRAND_RETICLE_PATH, BRAND_STEP_PATH, BRAND_VIEWBOX, brandAxis } from "./brandPaths";
+import { BRAND_P_APEX_PATH, BRAND_P_STEM_PATH, BRAND_P_FACET_PATH, BRAND_VIEWBOX, brandAxis } from "./brandPaths";
 import { useId, type SVGProps } from "react";
 
 export interface PgcBrandMarkProps extends Omit<SVGProps<SVGSVGElement>, "width" | "height"> {
@@ -39,9 +39,9 @@ export function PgcBrandMark({
           </linearGradient>
         </defs>
       )}
-      <path d={BRAND_RETICLE_PATH} fill="var(--ink-2)" fillOpacity={monochrome ? 0.55 : 0.42} />
-      <path d={BRAND_STEP_PATH} />
-      <path d={BRAND_APEX_PATH} />
+      <path d={BRAND_P_STEM_PATH} />
+      <path d={BRAND_P_FACET_PATH} fillOpacity={0.34} />
+      <path d={BRAND_P_APEX_PATH} fill={monochrome ? undefined : "var(--gold)"} />
     </svg>
   );
 }

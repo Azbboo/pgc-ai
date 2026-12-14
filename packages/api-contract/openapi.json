@@ -33622,13 +33622,13 @@
             }
           },
           {
-            "description": "limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist",
+            "description": "all_danger（全市场高危异动预警）|limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist",
             "in": "query",
             "name": "pool",
             "required": false,
             "schema": {
-              "default": "limit_10",
-              "description": "limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist",
+              "default": "all_danger",
+              "description": "all_danger（全市场高危异动预警）|limit_10|limit_20|limit_30|ladder_2plus|hot_10d|watchlist",
               "title": "Pool",
               "type": "string"
             }
@@ -33660,25 +33660,25 @@
             }
           },
           {
-            "description": "cum_10d|t1_pct|consec_limit|boards|danger_first",
+            "description": "danger_first（异动紧迫度优先）|cum_10d|t1_pct|consec_limit|boards",
             "in": "query",
             "name": "sort_by",
             "required": false,
             "schema": {
-              "default": "cum_10d",
-              "description": "cum_10d|t1_pct|consec_limit|boards|danger_first",
+              "default": "danger_first",
+              "description": "danger_first（异动紧迫度优先）|cum_10d|t1_pct|consec_limit|boards",
               "title": "Sort By",
               "type": "string"
             }
           },
           {
-            "description": "all|t1_limit_up|near_redline",
+            "description": "all|severe_tomorrow（严重异动预警）|ord_3d_imminent（三日常规异动）|near_redline|t1_limit_up",
             "in": "query",
             "name": "filter_mode",
             "required": false,
             "schema": {
               "default": "all",
-              "description": "all|t1_limit_up|near_redline",
+              "description": "all|severe_tomorrow（严重异动预警）|ord_3d_imminent（三日常规异动）|near_redline|t1_limit_up",
               "title": "Filter Mode",
               "type": "string"
             }
@@ -33701,7 +33701,7 @@
             "required": false,
             "schema": {
               "default": 30,
-              "maximum": 60,
+              "maximum": 65,
               "minimum": 5,
               "title": "Limit",
               "type": "integer"
@@ -33737,7 +33737,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Get Safety Space",
+        "summary": "全市场异动预警与未来十日安全空间推演",
         "tags": [
           "echelon"
         ]

@@ -9,6 +9,7 @@ from math import isfinite
 from zoneinfo import ZoneInfo
 
 from app.domains.monitor.preferences import Row
+from app.domains.sector.membership import SECTOR_CODE_SQL, strip_sector_prefix
 from app.storage.duckdb_client import DuckDBClient
 
 CN = ZoneInfo("Asia/Shanghai")
@@ -37,18 +38,23 @@ def shifts(db: DuckDBClient, dates: list[date], verified: set[str] | None = None
     if day <= prior or (day - prior).days > 14:
         return []
     series = db.fetchall_dicts(
-        """WITH pairs AS (
+        f"""WITH members AS (
+            SELECT trade_date, {SECTOR_CODE_SQL} AS sector_code, min(sector_name) AS sector_name, symbol
+              FROM sector_member_map
+             WHERE level='CONCEPT' AND trade_date IN (?, ?) AND sector_name<>''
+             GROUP BY 1, 2, 4
+        ), pairs AS (
             SELECT m.sector_code, m.sector_name, m.symbol, count(*) OVER (PARTITION BY m.sector_code) AS size,
                    CASE WHEN p.symbol IS NOT NULL AND q.close > 0 AND b.close > 0 AND q.prev_close > 0
                           AND b.prev_close > 0 AND isfinite(q.pct_chg) AND isfinite(b.pct_chg)
                           AND q.vol>0 AND b.vol>0 THEN TRUE ELSE FALSE END AS ok,
                    b.pct_chg AS earlier, q.pct_chg AS later
-            FROM sector_member_map m
-            LEFT JOIN sector_member_map p ON p.trade_date=? AND p.level=m.level
+            FROM members m
+            LEFT JOIN members p ON p.trade_date=?
                  AND p.sector_code=m.sector_code AND p.symbol=m.symbol
             LEFT JOIN screener_daily_snapshot q ON q.trade_date=m.trade_date AND q.symbol=m.symbol
             LEFT JOIN screener_daily_snapshot b ON b.trade_date=p.trade_date AND b.symbol=m.symbol
-            WHERE m.level='CONCEPT' AND m.trade_date=? AND m.sector_name<>''
+            WHERE m.trade_date=? AND m.sector_code<>''
         )
         SELECT sector_code, min(sector_name) AS sector_name, max(size) AS size, count(*) AS n,
                avg(CASE WHEN earlier > 0 THEN 100. ELSE 0. END) AS before_breadth,
@@ -57,7 +63,7 @@ def shifts(db: DuckDBClient, dates: list[date], verified: set[str] | None = None
           FROM pairs WHERE ok
          GROUP BY sector_code HAVING count(*) >= 5 AND count(*) >= 0.8 * max(size)
          ORDER BY sector_code""",
-        [prior, day],
+        [prior, day, prior, day],
     )
     out: list[Row] = []
     seen: set[str] = set()
@@ -79,7 +85,7 @@ def shifts(db: DuckDBClient, dates: list[date], verified: set[str] | None = None
         if not name or name in seen:
             continue
         seen.add(name)
-        code = row["sector_code"]
+        code = strip_sector_prefix(row["sector_code"])
         out.append(
             {
                 "id": fingerprint("shift", day.isoformat(), code, direction),

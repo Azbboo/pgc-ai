@@ -208,6 +208,7 @@ export interface ThemeRadarDetailPayload {
 }
 
 export type SafetySpacePoolKey =
+  | "all_danger"
   | "limit_10"
   | "limit_20"
   | "limit_30"
@@ -224,7 +225,9 @@ export type SafetySpaceSortKey =
   | "boards"
   | "danger_first";
 
-export type SafetySpaceFilterKey = "all" | "t1_limit_up" | "near_redline";
+export type SafetySpaceFilterKey = "all" | "t1_limit_up" | "near_redline" | "severe_tomorrow" | "ord_3d_imminent";
+
+export type SafetyUrgencyLevel = "CRITICAL_SEVERE" | "IMMINENT_3D" | "WATCH_CONTROL" | "SAFE";
 
 export interface SafetySpaceDayCell {
   day_idx: number;
@@ -268,6 +271,15 @@ export interface SafetySpaceStockRow {
   dev_10d_pct: number;
   dev_30d_pct: number;
   room_to_trigger_pct: number;
+  ord_3d_threshold_pct?: number;
+  dev_2d_pct?: number;
+  ord_t1_trigger_price?: number;
+  ord_t1_trigger_pct?: number;
+  ord_triggers_on_limit_up?: boolean;
+  severe_triggers_on_limit_up?: boolean;
+  urgency_level?: SafetyUrgencyLevel;
+  urgency_reason?: string;
+  effective_trigger_pct?: number;
   ord_anomaly_count_10d: number;
   ord_anomaly_limit: number;
   ord_anomaly_risk: "SAFE" | "WATCH" | "DANGER";
@@ -299,6 +311,8 @@ export interface SafetySpaceMatrixResponse {
     total_count: number;
     t1_limit_up_count: number;
     near_redline_count: number;
+    severe_tomorrow_count?: number;
+    ord_3d_imminent_count?: number;
     avg_cum_10d_pct: number | null;
   };
   rows: SafetySpaceStockRow[];

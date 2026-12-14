@@ -23,6 +23,7 @@ from fastapi import HTTPException
 from app.domains.admin.settings_store import KEY_AGENT_POLICY, get_setting
 from app.domains.market import sessions
 from app.domains.market.pulse_fields import observed
+from app.domains.trading_agent.pick_ranking import best_picks
 from app.domains.trading_agent.profile_service import get_trading_profile, lock_member
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -172,9 +173,8 @@ def _sync(db: DuckDBClient, uid: str, profile: dict, run_id: str, td_obj: date, 
         SELECT * FROM intel_agent_picks
         WHERE run_id = ? AND trade_date = ? AND market='CN_A' AND grade = 'S' AND auto_sync_eligible = TRUE
         ORDER BY composite_score DESC, pick_id ASC
-        LIMIT ?
         """,
-        [run_id, td_obj, daily_cap],
+        [run_id, td_obj],
     )
 
     now = datetime.now(UTC).replace(tzinfo=None)
@@ -182,7 +182,7 @@ def _sync(db: DuckDBClient, uid: str, profile: dict, run_id: str, td_obj: date, 
     rp_added = 0
     rev_added = 0
 
-    for p in picks:
+    for p in best_picks(picks)[:daily_cap]:
         sym = str(p["symbol"]).upper()
         pick_id = str(p["pick_id"])
 

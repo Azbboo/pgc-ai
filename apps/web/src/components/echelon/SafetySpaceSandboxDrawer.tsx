@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { BellPlus, FolderPlus, LineChart, RotateCcw, ShieldAlert, Sliders, X } from "lucide-react";
 import { persistSopPicks } from "@/lib/sopSync";
+import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
 import { api } from "@/lib/api";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -228,27 +229,27 @@ export function SafetySpaceSandboxDrawer({
         <div className="space-y-2 rounded-md border border-hairline bg-panel/70 p-2.5 lg:col-span-4">
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-ink2">当前 10 日累计偏离</span>
-            <span className="font-mono-num tabular-nums font-bold text-ink1">{row.dev_10d_pct.toFixed(1)}% / 100%</span>
+            <span className="font-mono-num tabular-nums font-bold text-ink1">{fmtPct(row.dev_10d_pct, 1, false)} / 100%</span>
           </div>
           <div className="h-1 overflow-hidden rounded-[3px] bg-subtle">
             <div
               className={`h-full rounded-[3px] ${
                 row.dev_10d_pct >= 85 ? "bg-purpleWarn" : row.dev_10d_pct >= 65 ? "bg-gold" : "bg-optic"
               }`}
-              style={{ width: `${Math.min(100, Math.max(2, row.dev_10d_pct))}%` }}
+              style={{ width: `${Math.min(100, Math.max(0, safeNum(row.dev_10d_pct)))}%` }}
             />
           </div>
 
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-ink2">当前 30 日累计偏离</span>
-            <span className="font-mono-num tabular-nums font-bold text-ink1">{row.dev_30d_pct.toFixed(1)}% / 200%</span>
+            <span className="font-mono-num tabular-nums font-bold text-ink1">{fmtPct(row.dev_30d_pct, 1, false)} / 200%</span>
           </div>
           <div className="h-1 overflow-hidden rounded-[3px] bg-subtle">
             <div
               className={`h-full rounded-[3px] ${
                 row.dev_30d_pct >= 175 ? "bg-purpleWarn" : row.dev_30d_pct >= 140 ? "bg-gold" : "bg-optic"
               }`}
-              style={{ width: `${Math.min(100, Math.max(2, row.dev_30d_pct / 2))}%` }}
+              style={{ width: `${Math.min(100, Math.max(0, safeNum(row.dev_30d_pct) / 2))}%` }}
             />
           </div>
 
@@ -317,7 +318,7 @@ export function SafetySpaceSandboxDrawer({
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-            {activeRow.days.slice(0, 5).map((cell) => {
+            {(activeRow.days ?? []).slice(0, 5).map((cell) => {
               const isOverridden = overrides[cell.day_idx] !== undefined;
               const sliderVal = isOverridden ? overrides[cell.day_idx] : cell.pct_chg;
               return (
@@ -339,6 +340,7 @@ export function SafetySpaceSandboxDrawer({
                   </div>
                   <input
                     type="range"
+                    aria-label={cell.label + " 模拟涨跌幅"}
                     min={-maxLim}
                     max={maxLim}
                     step={0.5}
@@ -357,7 +359,7 @@ export function SafetySpaceSandboxDrawer({
                     >
                       {fmtSigned(sliderVal)}
                     </span>
-                    <span className="text-[10px] text-ink2">¥{cell.sim_close.toFixed(2)}</span>
+                    <span className="text-[10px] text-ink2">¥{fmtPrice(cell.sim_close)}</span>
                   </div>
                 </div>
               );
@@ -389,10 +391,10 @@ export function SafetySpaceSandboxDrawer({
             </div>
 
             <div className="flex flex-wrap items-center gap-1">
-              {activeRow.days.map((d) => (
+              {(activeRow.days ?? []).map((d) => (
                 <span
                   key={d.day_idx}
-                  title={`${d.label} (${d.mmdd}): ${fmtSigned(d.pct_chg)}`}
+                  title={`${d.label || "待核"} (${d.mmdd || "—"}) · ${fmtSigned(d.pct_chg)}`}
                   className={`font-mono-num tabular-nums rounded px-1.5 py-0.5 text-[10px] ${
                     d.status === "TRIGGERED"
                       ? "bg-purpleWarn/25 font-bold text-purpleWarn"
@@ -400,7 +402,7 @@ export function SafetySpaceSandboxDrawer({
                         ? "bg-amber-400/85 font-bold text-amber-950"
                         : d.status === "PARTIAL"
                           ? "bg-gold/20 text-ink1"
-                          : "bg-optic/12 text-ink2"
+                          : "bg-optic/10 text-ink1"
                   }`}
                 >
                   {d.label}:{fmtSigned(d.pct_chg, 1)}

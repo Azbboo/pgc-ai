@@ -15,6 +15,7 @@ from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_float
 
 POOL_LABELS: dict[str, str] = {
+    "all_danger": "全市场高危异动预警",
     "limit_10": "10%涨停池",
     "limit_20": "20%双创池",
     "limit_30": "30%北交所",
@@ -22,6 +23,15 @@ POOL_LABELS: dict[str, str] = {
     "hot_10d": "近十日或三十日强势股",
     "watchlist": "我的自选/作战池",
 }
+URGENCY_RANK = {"CRITICAL_SEVERE": 0, "IMMINENT_3D": 1, "WATCH_CONTROL": 2, "SAFE": 3}
+
+
+def _severe(row: dict[str, Any]) -> bool:
+    return row["severe_triggers_on_limit_up"] or row["urgency_level"] == "CRITICAL_SEVERE"
+
+
+def _near(row: dict[str, Any]) -> bool:
+    return row["urgency_level"] != "SAFE" or row["risk_level"] in ("DANGER", "WATCH")
 
 
 def _scenario_info(td: str) -> dict:
@@ -36,17 +46,17 @@ def build_safety_space_matrix(
     db: DuckDBClient,
     *,
     trade_date: str | None = None,
-    pool: str = "limit_10",
+    pool: str = "all_danger",
     mode: SafetyMode = "EXACT",
     assumed_index_pct: float = 0.0,
-    sort_by: str = "cum_10d",
+    sort_by: str = "danger_first",
     filter_mode: str = "all",
     extra_symbols: str = "",
     limit: int = 30,
     user_id: str = "",
 ) -> dict[str, Any]:
     """Build full future-10-day safety space matrix payload."""
-    clean_pool = pool if pool in POOL_LABELS else "limit_10"
+    clean_pool = pool if pool in POOL_LABELS else "all_danger"
     clean_mode: SafetyMode = "SIMPLE" if str(mode).upper() == "SIMPLE" else "EXACT"
     target_td = target_day(db, trade_date)
     requires_login = clean_pool == "watchlist" and (not user_id or user_id == "user-demo-trader")
@@ -84,12 +94,13 @@ def build_safety_space_matrix(
         computed.append(row)
 
     # Filter while preserving explicitly pinned comparison stocks
-    if filter_mode == "t1_limit_up":
-        filtered = [r for r in computed if r["is_pinned"] or r["t1_status"] == "LIMIT_UP"]
-    elif filter_mode == "near_redline":
-        filtered = [r for r in computed if r["is_pinned"] or r["risk_level"] in ("DANGER", "WATCH")]
-    else:
-        filtered = computed
+    match = {
+        "t1_limit_up": lambda r: r["t1_status"] == "LIMIT_UP",
+        "severe_tomorrow": _severe,
+        "ord_3d_imminent": lambda r: r["ord_triggers_on_limit_up"],
+        "near_redline": _near,
+    }.get(filter_mode)
+    filtered = [r for r in computed if r["is_pinned"] or not match or match(r)]
 
     if sort_by == "t1_pct":
         filtered.sort(
@@ -110,20 +121,23 @@ def build_safety_space_matrix(
         )
     elif sort_by == "danger_first":
         filtered.sort(
-            key=lambda r: (not r["is_pinned"], r["room_to_trigger_pct"], -r["dev_10d_pct"], -r["boards"])
+            key=lambda r: (
+                not r["is_pinned"], URGENCY_RANK[r["urgency_level"]], r["effective_trigger_pct"],
+                r["room_to_trigger_pct"], -r["dev_10d_pct"], -r["dev_2d_pct"], -r["boards"],
+            )
         )
     else:
         filtered.sort(
             key=lambda r: (not r["is_pinned"], -r["cum_10d_pct"], -r["consec_safe_limit_days"], -r["boards"])
         )
 
-    cap = max(5, min(60, int(limit or 30)))
+    cap = max(5, min(65, int(limit or 30)))
     pinned_rows = [r for r in filtered if r["is_pinned"]]
     pool_rows = [r for r in filtered if not r["is_pinned"]][:cap]
     final_rows = [*pinned_rows, *pool_rows]
 
     t1_lu_cnt = sum(1 for r in final_rows if r["t1_status"] == "LIMIT_UP")
-    near_cnt = sum(1 for r in final_rows if r["risk_level"] in ("DANGER", "WATCH"))
+    near_cnt = sum(_near(r) for r in final_rows)
     avg_cum = round(sum(r["cum_10d_pct"] for r in final_rows) / len(final_rows), 2) if final_rows else None
 
     return {
@@ -139,6 +153,8 @@ def build_safety_space_matrix(
             "total_count": len(final_rows),
             "t1_limit_up_count": t1_lu_cnt,
             "near_redline_count": near_cnt,
+            "severe_tomorrow_count": sum(_severe(r) for r in final_rows),
+            "ord_3d_imminent_count": sum(r["ord_triggers_on_limit_up"] for r in final_rows),
             "avg_cum_10d_pct": avg_cum,
         },
         "rows": final_rows,

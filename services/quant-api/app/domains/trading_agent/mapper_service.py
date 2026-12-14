@@ -215,30 +215,7 @@ def enrich_item_mappings(
     atlas_matches = map_text_to_atlas_tracks(combined)
     explicit_syms = extract_symbols_from_text(db, combined, existing_symbols=existing_symbols)
 
-    themes: list[str] = [m["track_name"] for m in atlas_matches]
-    merged_syms = list(explicit_syms)
-    seen = set(merged_syms)
-
-    # Also pull mapped core stocks from matched Atlas tracks when text mentions theme without explicit ticker
-    for m in atlas_matches[:2]:
-        for sym in m.get("core_stocks") or []:
-            if sym not in seen:
-                # Verify exists in stock_directory or fallback cleanly
-                seen.add(sym)
-                merged_syms.append(sym)
-            if len(merged_syms) >= 10:
-                break
-
-    # Supplement theme from explicit stock industries
-    if explicit_syms and len(themes) < 4:
-        placeholders = ",".join("?" for _ in explicit_syms[:5])
-        ind_rows = db.fetchall_dicts(
-            f"SELECT DISTINCT industry FROM stock_directory WHERE UPPER(symbol) IN ({placeholders})",
-            [s.upper() for s in explicit_syms[:5]],
-        )
-        for r in ind_rows:
-            ind = str(r.get("industry") or "").strip()
-            if ind and ind != "A股个股" and ind not in themes:
-                themes.append(ind)
-
-    return merged_syms[:12], themes[:5], atlas_matches
+    # Atlas constituents are reference metadata. Even a company's current
+    # directory industry may postdate the story and is not a theme it mentioned.
+    themes = list(dict.fromkeys(m["track_name"].strip() for m in atlas_matches if m["track_name"].strip()))
+    return explicit_syms, themes[:5], atlas_matches

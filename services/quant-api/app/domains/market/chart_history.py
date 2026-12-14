@@ -168,21 +168,25 @@ def _by_day(*sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _load_duckdb_fallback_bars(
-    db: DuckDBClient, sym: str, base_period: str, stale: list[dict[str, Any]] | None = None
+    db: DuckDBClient, sym: str, base_period: str, stale: list[dict[str, Any]] | None = None,
+    *, as_of: str | None = None,
 ) -> list[dict[str, Any]]:
     """Use the same full-market prints as search and screening for overlapping dates."""
+    through = as_of or sessions.now_cn().date().isoformat()
+    if as_of:
+        stale = None
 
     def cached(period: str) -> list[dict[str, Any]]:
         return db.fetchall_dicts(
             """SELECT trade_date AS iso, open, high, low, close, prev_close, pct_chg, vol, amount_yi
-               FROM kline_cache WHERE UPPER(symbol) = ? AND period = ?""",
-            [sym, period],
+               FROM kline_cache WHERE UPPER(symbol) = ? AND period = ? AND trade_date <= ?""",
+            [sym, period, through],
         )
 
     snapshot = db.fetchall_dicts(
         """SELECT trade_date AS iso, open, high, low, close, prev_close, pct_chg, vol, amount_yi
-           FROM screener_daily_snapshot WHERE UPPER(symbol) = ?""",
-        [sym],
+           FROM screener_daily_snapshot WHERE UPPER(symbol) = ? AND trade_date <= ?""",
+        [sym, through],
     )
     days = _by_day(cached("day"), (stale or []) if base_period == "day" else [], snapshot)
     if not days:
@@ -190,8 +194,8 @@ def _load_duckdb_fallback_bars(
             db.fetchall_dicts(
                 """SELECT trade_date AS iso, open, high, low, close, prev_close, pct_chg,
                       turnover_yi AS amount_yi, vol_mult_5d, TRUE AS value_only
-               FROM daily_quotes WHERE UPPER(symbol) = ?""",
-                [sym],
+               FROM daily_quotes WHERE UPPER(symbol) = ? AND trade_date <= ?""",
+                [sym, through],
             )
         )
     if base_period == "day":

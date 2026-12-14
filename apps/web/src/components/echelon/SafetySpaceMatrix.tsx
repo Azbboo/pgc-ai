@@ -1,69 +1,69 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { type MouseEvent, Fragment, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useSheetField } from "@/hooks/useSheetField";
 import { AlertTriangle, LineChart, Lock, Pin, ShieldCheck, Sliders, X } from "lucide-react";
 import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
+import { useRankingTactical } from "@/components/workstation/useRankingTactical";
+import { fmtPct } from "@/lib/formatters";
 import { api } from "@/lib/api";
 import { exportSafetySpacePoster } from "@/lib/safetySpaceExport";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { MarketSearchHit } from "@/types/market";
 import type {
-  SafetySpaceDayCell,
+  SafetySpaceStockRow,
   SafetySpaceFilterKey,
-  SafetySpaceMatrixResponse,
   SafetySpaceMode,
   SafetySpacePoolKey,
   SafetySpaceSortKey,
 } from "@/types/theme";
 import { SafetySpaceSandboxDrawer } from "./SafetySpaceSandboxDrawer";
-import { SafetySpaceToolbar, bottleneckLabel } from "./SafetySpaceToolbar";
-
-function tileCls(cell: SafetySpaceDayCell): string {
-  if (cell.status === "LIMIT_UP") {
-    return "border-amber-500/80 bg-amber-400/90 font-bold text-amber-950";
-  }
-  if (cell.status === "PARTIAL") {
-    return "border-gold/35 bg-gold/15 font-medium text-ink1";
-  }
-  if (cell.status === "TRIGGERED") {
-    return "border-purpleWarn/60 bg-purpleWarn/20 font-bold text-purpleWarn";
-  }
-  return "border-optic/20 bg-optic/10 text-ink2";
-}
-
-function fmtSigned(v: number, digits = 2): string {
-  const safe = Number.isFinite(v) ? v : 0;
-  return `${safe >= 0 ? "+" : ""}${safe.toFixed(digits)}%`;
-}
+import { SafetySpaceToolbar, type SafetyView } from "./SafetySpaceToolbar";
+import { AnomalyAlertRow, SafetyTile, type HoverCell } from "./AnomalyAlertRow";
+import css from "./AnomalyAlert.module.css";
 
 export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
   const accessToken = useAuthStore((s) => s.accessToken);
+  const generation = useAuthStore((s) => s.generation);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
-  const day = useTerminalStore((s) => (s.dayIdx < s.rollingDays.length - 1 ? tradeDate : undefined));
-  const selectStock = useTerminalStore((s) => s.selectStock);
+  const latest = useTerminalStore((s) => s.dayIdx === s.rollingDays.length - 1 && s.rollingDays.at(-1)?.iso);
+  const openQuickView = useTerminalStore((s) => s.openQuickView);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const focusSymbol = useTerminalStore((s) => s.safetySpaceFocusSymbol);
   const setFocusSymbol = useTerminalStore((s) => s.setSafetySpaceFocusSymbol);
   const redirectToLogin = useAuthRedirect();
 
-  const [pool, setPool] = useState<SafetySpacePoolKey>("limit_10");
+  const [pool, setPool] = useState<SafetySpacePoolKey>("all_danger");
+  const [viewMode, setViewMode] = useState<SafetyView>("alert");
   const [mode, setMode] = useState<SafetySpaceMode>("EXACT");
   const [assumedIdx, setAssumedIdx] = useState<number>(0.0);
-  const [sortBy, setSortBy] = useState<SafetySpaceSortKey>("cum_10d");
+  const [sortBy, setSortBy] = useState<SafetySpaceSortKey>("danger_first");
   const [filterMode, setFilterMode] = useState<SafetySpaceFilterKey>("all");
   const [pinnedSymbols, setPinnedSymbols] = useState<string[]>([]);
 
-  const [data, setData] = useState<SafetySpaceMatrixResponse | null>(null);
-  const [error, setError] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [expandedSymbol, setExpandedSymbol] = useState<string | null>(null);
-  const [hoveredCell, setHoveredCell] = useState<{
-    name: string;
-    cell: SafetySpaceDayCell;
-  } | null>(null);
+  const params = {
+    trade_date: tradeDate, pool, mode, assumed_index_pct: mode === "EXACT" ? assumedIdx : 0,
+    sort_by: sortBy, filter_mode: filterMode, extra_symbols: pinnedSymbols.join(","), limit: 30,
+  };
+  const { data, isPending: loading, isError: error, refetch } = useQuery({
+    queryKey: ["safety-space", generation, params],
+    queryFn: async () => {
+      const res = await api.echelonSafetySpace(params, accessToken);
+      if (tradeDate && res.trade_date && res.trade_date !== tradeDate) throw new Error("所选日期与推演日期不符");
+      return res;
+    },
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const [expandedSymbol, setExpandedSymbol] = useSheetField<string | null>("safety/expanded/" + generation + "/" + tradeDate, null);
+  const [hoveredCell, setHoveredCell] = useState<HoverCell>(null);
+  const current = !!data?.is_latest_close && data.trade_date === tradeDate && tradeDate === latest;
+  const day = current ? undefined : data?.trade_date || tradeDate;
+  const { onTactical, pendingSymbol } = useRankingTactical(tradeDate, !current, "echelon", "异动推演");
 
   const [searchQ, setSearchQ] = useState("");
   const [searchHits, setSearchHits] = useState<MarketSearchHit[]>([]);
@@ -73,15 +73,12 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
     setPinnedSymbols((prev) => (prev.includes(focusSymbol) ? prev : [focusSymbol, ...prev]));
     setExpandedSymbol(focusSymbol);
     setFocusSymbol(null);
-  }, [focusSymbol, setFocusSymbol]);
+  }, [focusSymbol, setFocusSymbol, setExpandedSymbol]);
 
   useEffect(() => {
     const q = searchQ.trim();
     setSearchHits([]);
-    if (!q) {
-      setSearchHits([]);
-      return;
-    }
+    if (!q) return;
     let active = true;
     const timer = setTimeout(() => {
       api
@@ -95,43 +92,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
     };
   }, [searchQ]);
 
-  const loadMatrix = useCallback(() => {
-    let active = true;
-    setData(null);
-    setHoveredCell(null);
-    setError(false);
-    setLoading(true);
-    api
-      .echelonSafetySpace(
-        {
-          trade_date: tradeDate,
-          pool,
-          mode,
-          assumed_index_pct: assumedIdx,
-          sort_by: sortBy,
-          filter_mode: filterMode,
-          extra_symbols: pinnedSymbols.join(","),
-          limit: 30,
-        },
-        accessToken
-      )
-      .then((res) => {
-        if (active) setData(res);
-      })
-      .catch(() => {
-        if (active) setError(true);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [tradeDate, pool, mode, assumedIdx, sortBy, filterMode, pinnedSymbols, accessToken]);
-
-  useEffect(() => {
-    return loadMatrix();
-  }, [loadMatrix, retry]);
+  useEffect(() => setHoveredCell(null), [data]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const queueItems = useMemo(
@@ -139,7 +100,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
       rows.map((r) => ({
         symbol: r.symbol,
         name: r.name,
-        tag: `${r.board_label} · T+10 ${fmtSigned(r.cum_10d_pct)}`,
+        tag: `${r.board_label} · T+10 ${fmtPct(r.cum_10d_pct)}`,
       })),
     [rows]
   );
@@ -152,9 +113,42 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
     setSearchHits([]);
   };
 
+  function preview(symbol: string) {
+    openQuickView(symbol, { title: "异动推演 · " + (data?.pool_label || ""), items: queueItems, day });
+  }
+
+  function menu(e: MouseEvent, row: SafetySpaceStockRow) {
+    e.preventDefault();
+    openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: row.symbol, name: row.name });
+  }
+
+  function unpin(symbol: string) {
+    setPinnedSymbols((prev) => prev.filter((s) => s !== symbol));
+  }
+
+  function toggle(symbol: string) {
+    setExpandedSymbol((prev) => prev === symbol ? null : symbol);
+    setHoveredCell(null);
+  }
+
+  function sandbox(row: SafetySpaceStockRow) {
+    return <SafetySpaceSandboxDrawer row={row} tradeDate={data?.trade_date || tradeDate}
+      mode={mode} isLatestClose={current} assumedIndexPct={params.assumed_index_pct}
+      onClose={() => setExpandedSymbol(null)} onSelectKline={preview} />;
+  }
+
   return (
-    <section className="space-y-2.5">
+    <section className={"space-y-2.5 " + css.workspace} data-preview-day={day}>
       <SafetySpaceToolbar
+        viewMode={viewMode}
+        onViewModeChange={(view) => {
+          setViewMode(view);
+          setHoveredCell(null);
+          if (view === "alert") {
+            if (filterMode === "t1_limit_up") setFilterMode("all");
+            if (sortBy === "t1_pct" || sortBy === "consec_limit") setSortBy("danger_first");
+          }
+        }}
         pool={pool}
         onPoolChange={setPool}
         mode={mode}
@@ -173,7 +167,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
           setSearchHits([]);
         }}
         onPinStock={handlePinStock}
-        data={data}
+        data={data ?? null}
         tradeDate={tradeDate}
         hoveredCell={hoveredCell}
         onExportPoster={() => data && exportSafetySpacePoster(data, opticTheme, colorScheme)}
@@ -182,16 +176,16 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
       {data && !data.requires_login && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-xs text-ink2" role="status">
           <span>按设定阈值模拟价格路径，仅供比较。实际异动认定以交易所公告为准。</span>
-          {!!data.missing.history.length && (
-            <span>近 31 个开市日行情不齐 · {data.missing.history.length} 只</span>
+          {!!data.missing?.history?.length && (
+            <span>近 31 个开市日行情不齐 · {data.missing?.history?.length} 只</span>
           )}
-          {!!data.missing.index.length && (
+          {!!data.missing?.index?.length && (
             <button
               type="button"
               className="rounded-md bg-optic/10 px-2 py-1 text-optic hover:bg-optic/20"
               onClick={() => setMode("SIMPLE")}
             >
-              指数待补 {data.missing.index.length} 只 · 改用纯涨幅
+              指数待补 {data.missing?.index?.length} 只 · 改用纯涨幅
             </button>
           )}
           {pinnedSymbols
@@ -202,7 +196,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                 key={symbol}
                 className="inline-flex items-center gap-1 text-gold"
                 aria-label={"移除对比 " + symbol}
-                onClick={() => setPinnedSymbols((prev) => prev.filter((s) => s !== symbol))}
+                onClick={() => unpin(symbol)}
               >
                 {symbol.slice(0, 6)} 待补 <X className="size-3" />
               </button>
@@ -227,7 +221,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
         ) : error ? (
           <div className="py-10 text-center text-xs text-ink2" role="alert">
             未能载入推演
-            <button type="button" onClick={() => setRetry((n) => n + 1)} className="ml-2 text-optic">
+            <button type="button" onClick={() => void refetch()} className="ml-2 text-optic">
               重试
             </button>
           </div>
@@ -237,6 +231,28 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
           <div className="py-12 text-center text-xs text-ink2">
             当前条件下暂无可推演标的，可切换股票池或搜索个股进行对比。
           </div>
+        ) : viewMode === "alert" ? (
+          <table className={css.table} aria-label="高危预警榜">
+            <thead>
+              <tr>
+                <th>标的与状态</th>
+                <th>预警级别与判断</th>
+                <th>3日常规异动 <span>+20% / +30%</span></th>
+                <th>10日/30日严重异动 <span>+100% / +200%</span></th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-hairline">
+              {rows.map((row) => (
+                <AnomalyAlertRow key={row.symbol} row={row} expanded={expandedSymbol === row.symbol}
+                  toggle={() => toggle(row.symbol)} unpin={() => unpin(row.symbol)}
+                  preview={() => preview(row.symbol)} onContextMenu={(event) => menu(event, row)}
+                  tactical={onTactical} busy={pendingSymbol === row.symbol} hover={setHoveredCell}>
+                  {expandedSymbol === row.symbol && sandbox(row)}
+                </AnomalyAlertRow>
+              ))}
+            </tbody>
+          </table>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
@@ -262,16 +278,8 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                       <tr
                         data-preview-symbol={row.symbol}
                         data-stock-name={row.name}
-                        onClick={() => setExpandedSymbol((cur) => (cur === row.symbol ? null : row.symbol))}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          openStockContextMenu({
-                            x: e.clientX,
-                            y: e.clientY,
-                            symbol: row.symbol,
-                            name: row.name,
-                          });
-                        }}
+                        onClick={() => toggle(row.symbol)}
+                        onContextMenu={(e) => menu(e, row)}
                         className={`cursor-pointer transition-colors hover:bg-subtle/70 ${
                           isExpanded ? "bg-subtle/80" : ""
                         }`}
@@ -293,7 +301,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                     title="取消置顶对比"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setPinnedSymbols((prev) => prev.filter((s) => s !== row.symbol));
+                                      unpin(row.symbol);
                                     }}
                                     className="inline-flex items-center gap-0.5 rounded bg-optic/15 px-1 text-[9.5px] text-optic hover:bg-optic/30"
                                   >
@@ -309,7 +317,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                     {row.t1_safe_cap_price > 0 ? `¥${row.t1_safe_cap_price.toFixed(2)}` : "—"}
                                   </b>
                                 </span>
-                                <span>· 10日 {row.dev_10d_pct.toFixed(0)}%</span>
+                                <span>· 10日 {fmtPct(row.dev_10d_pct, 0)}</span>
                                 {row.risk_level === "DANGER" ? (
                                   <span className="inline-flex items-center gap-0.5 font-semibold text-purpleWarn">
                                     <AlertTriangle className="h-2.5 w-2.5" />
@@ -331,11 +339,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                 data-preview-target
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  selectStock(row.symbol, true, {
-                                    title: `异动推演 · ${data?.pool_label || ""}`,
-                                    items: queueItems,
-                                    day,
-                                  });
+                                  preview(row.symbol);
                                 }}
                                 className="rounded p-1 text-ink2 hover:bg-subtle hover:text-optic"
                               >
@@ -347,7 +351,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                                 aria-expanded={isExpanded}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setExpandedSymbol((cur) => (cur === row.symbol ? null : row.symbol));
+                                  toggle(row.symbol);
                                 }}
                                 className={`rounded p-1 ${
                                   isExpanded
@@ -361,28 +365,9 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                           </div>
                         </td>
 
-                        {row.days.map((cell) => (
+                        {(row.days ?? []).map((cell) => (
                           <td key={cell.day_idx} className="px-1 py-1.5 text-center">
-                            <div
-                              onMouseEnter={() => setHoveredCell({ name: row.name, cell })}
-                              onMouseLeave={() => setHoveredCell(null)}
-                              title={`${row.name} ${cell.label} (${cell.trade_date || cell.mmdd})\n模拟涨幅: ${fmtSigned(cell.pct_chg)} | 上限价: ¥${cell.safe_cap_price.toFixed(2)}\n触线价: ¥${cell.trigger_price.toFixed(2)} (${fmtSigned(cell.trigger_pct)})\n${bottleneckLabel(cell.bottleneck)}${
-                                cell.window_released && cell.rolled_off_date
-                                  ? `\n滚出 ${cell.rolled_off_date} (收¥${cell.rolled_off_close.toFixed(2)}) 释放空间`
-                                  : ""
-                              }`}
-                              className={`font-mono-num tabular-nums relative rounded border px-1.5 py-2 text-[11px] tabular-nums transition-transform hover:scale-[1.03] ${tileCls(
-                                cell
-                              )}`}
-                            >
-                              {fmtSigned(cell.pct_chg)}
-                              {cell.window_released && (
-                                <span
-                                  className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-up"
-                                  title="旧低价滚出窗口，空间重新打开"
-                                />
-                              )}
-                            </div>
+                            <SafetyTile cell={cell} name={row.name} hover={setHoveredCell} />
                           </td>
                         ))}
 
@@ -392,7 +377,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                               row.cum_10d_pct >= 0 ? "text-up" : "text-down"
                             }`}
                           >
-                            {fmtSigned(row.cum_10d_pct)}
+                            {fmtPct(row.cum_10d_pct)}
                           </div>
                           <div className="font-mono-num tabular-nums text-[10px] text-ink2">
                             {row.consec_safe_limit_days > 0
@@ -405,20 +390,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
                       {isExpanded && (
                         <tr>
                           <td colSpan={12} className="bg-panel/40 p-2.5">
-                            <SafetySpaceSandboxDrawer
-                              row={row}
-                              tradeDate={data?.trade_date || tradeDate}
-                              mode={mode}
-                              isLatestClose={data.is_latest_close}
-                              assumedIndexPct={assumedIdx}
-                              onClose={() => setExpandedSymbol(null)}
-                              onSelectKline={(sym) =>
-                                selectStock(sym, true, {
-                                  title: `异动推演 · ${data?.pool_label || ""}`,
-                                  items: queueItems,
-                                })
-                              }
-                            />
+                            {sandbox(row)}
                           </td>
                         </tr>
                       )}

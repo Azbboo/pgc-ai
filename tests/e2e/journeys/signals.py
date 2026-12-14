@@ -73,6 +73,7 @@ def signals(d: Desk):
     p = d.page
     link = "/review?tab=signals&day=" + DAY
     log = p.get_by_role("region", name="信号复盘")
+    p.add_locator_handler(log.get_by_role("button", name="原始收盘留档", pressed=False), lambda button: button.click())
     d.go(link)
     d.see("没有可核验的信号留档", log)
     with close_records(d.db):
