@@ -80,6 +80,11 @@ export interface LayoutSlice {
   stockContextMenu: StockContextMenuState | null;
   planDraft: { symbol: string; owner: string } | null;
   showKlineMarkers: boolean;
+  tacticalAutoHud: boolean;
+  tacticalMutedSymbol: string | null;
+  setTacticalAutoHud: (on: boolean) => void;
+  toggleTacticalAutoHud: () => void;
+  setTacticalMutedSymbol: (symbol: string | null) => void;
   showRiskSandbox: boolean;
   sandboxCapitalWan: number;
   sandboxRiskPct: number;
@@ -196,6 +201,11 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   stockContextMenu: null,
   planDraft: null,
   showKlineMarkers: false,
+  tacticalAutoHud: true,
+  tacticalMutedSymbol: null,
+  setTacticalAutoHud: (tacticalAutoHud) => set({ tacticalAutoHud }),
+  toggleTacticalAutoHud: () => set((s) => ({ tacticalAutoHud: !s.tacticalAutoHud })),
+  setTacticalMutedSymbol: (tacticalMutedSymbol) => set({ tacticalMutedSymbol }),
   showRiskSandbox: false,
   sandboxCapitalWan: 50,
   sandboxRiskPct: 2.0,

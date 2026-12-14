@@ -1,0 +1,134 @@
+.plot {
+  container: tactical / inline-size;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 13;
+  pointer-events: none;
+}
+
+.bands {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font-size: 10.5px;
+  line-height: 15px;
+  font-weight: 600;
+}
+.bands > div {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 7px;
+}
+.bands span {
+  white-space: nowrap;
+  border-radius: 3px;
+  padding-inline: 4px;
+  background: rgb(var(--bg-panel-rgb) / .86);
+}
+.profit {
+  color: rgb(var(--up-rgb));
+  border-right: 2px solid rgb(var(--up-rgb) / .55);
+  background: linear-gradient(90deg, rgb(var(--up-rgb) / .025), rgb(var(--up-rgb) / .11) 55%, rgb(var(--up-rgb) / .14));
+}
+.entry {
+  color: rgb(var(--gold-rgb));
+  border-right: 2px solid rgb(var(--gold-rgb) / .65);
+  background: linear-gradient(90deg, rgb(var(--gold-rgb) / .04), rgb(var(--gold-rgb) / .14) 60%, rgb(var(--gold-rgb) / .18));
+}
+.stop {
+  color: rgb(var(--down-rgb));
+  border-right: 2px solid rgb(var(--down-rgb) / .55);
+  background: linear-gradient(90deg, rgb(var(--down-rgb) / .025), rgb(var(--down-rgb) / .11) 55%, rgb(var(--down-rgb) / .15));
+}
+.cost {
+  color: var(--optic);
+  border-top: 1px solid rgb(var(--optic-rgb) / .72);
+}
+.cost span {
+  position: absolute;
+  right: 8px;
+  border: 1px solid rgb(var(--optic-rgb) / .42);
+  background: var(--bg-panel);
+}
+
+.glass {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  color: var(--ink-1);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgb(var(--bg-panel-rgb) / .92);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 4px 12px rgb(0 0 0 / .14), var(--panel-shadow);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.caliper {
+  --accent: var(--optic);
+  border-left: 2.5px solid var(--accent);
+  padding: 4px 6px 4px 8px;
+  gap: 3px 7px;
+  max-width: calc(100% - 145px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.caliper[data-source="draft"] { --accent: var(--gold); }
+.source { color: var(--accent); font-weight: 600; }
+.ratio, .inside {
+  border-radius: 4px;
+  padding: 2px 5px;
+  color: var(--gold);
+  background: rgb(var(--gold-rgb) / .13);
+}
+.ratio { font-size: 12px; letter-spacing: -.02em; }
+.ratio[data-grade="high"] { box-shadow: inset 0 0 0 1px rgb(var(--gold-rgb) / .4); }
+.ratio[data-grade="mid"] { color: var(--optic); background: rgb(var(--optic-rgb) / .12); }
+.ratio[data-grade="low"] { background: transparent; border: 1px dashed rgb(var(--gold-rgb) / .56); }
+.ratio[data-grade="none"] { background: var(--bg-subtle); color: var(--ink-2); }
+.telemetry, .actions { display: inline-flex; align-items: center; }
+.telemetry { gap: 8px; }
+.actions { border-left: 1px solid var(--line-strong); padding-left: 3px; }
+.glass button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+  border-radius: 4px;
+  padding: 2px 4px;
+  min-height: 21px;
+}
+.glass .primary { color: var(--optic); font-weight: 600; }
+.glass button:hover, .glass button:focus-visible {
+  color: var(--ink-1);
+  background: rgb(var(--optic-rgb) / .15);
+}
+.hint { padding: 1px 3px; right: calc(100% - var(--plot-width, 0px) + 8px); }
+@container tactical (520px <= width < 645px) {
+  .caliper { max-width: 320px; gap: 2px 6px; }
+  .telemetry { order: 1; }
+}
+@container tactical (width < 520px) {
+  .telemetry { display: none; }
+}
+@container tactical (width < 430px) {
+  .caliper { gap: 2px 4px; padding: 3px 4px; }
+  .actions { padding-left: 0; border: 0; }
+}
+@container tactical (width < 320px) {
+  .caliper { font-size: 10px; }
+  .source { display: none; }
+  .ratio { font-size: 11px; }
+  .glass button { padding: 2px; }
+}

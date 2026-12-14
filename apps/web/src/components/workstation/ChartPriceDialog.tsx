@@ -18,7 +18,11 @@ export type PricePick = {
   rule?: MonitorRule;
 };
 
-export function ChartPriceDialog({ pick, close }: { pick: PricePick; close: () => void }) {
+export function ChartPriceDialog({ pick, close, onMarked }: {
+  pick: PricePick;
+  close: () => void;
+  onMarked?: (mode: PricePick["mode"]) => void;
+}) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
@@ -85,7 +89,10 @@ export function ChartPriceDialog({ pick, close }: { pick: PricePick; close: () =
       }
     }
     if (!current()) return;
-    if (!rule) st.setCustomPrices({ [mode]: price, symbol, pinned: true });
+    if (!rule) {
+      st.setCustomPrices({ [mode]: price, symbol, pinned: true });
+      onMarked?.(mode);
+    }
     st.pushToast({
       title: rule ? "已更新提醒价格" : alert ? "已标线并创建提醒" : "已标记参考价",
       description: name + " " + fmtPrice(price),
@@ -158,7 +165,7 @@ export function ChartPriceDialog({ pick, close }: { pick: PricePick; close: () =
             )}
             {token && (
               <button
-                className="desk-button !bg-optic !px-3 !text-slate-950"
+                className="desk-button !bg-optic !px-3 !text-[var(--control-ink)]"
                 disabled={busy}
                 onClick={() => void apply(true)}
               >

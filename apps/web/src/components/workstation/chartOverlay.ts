@@ -4,6 +4,7 @@ import type { ThemePalette } from "@/lib/themeColors";
 
 interface OverlayOptions {
   showRiskSandbox: boolean;
+  suppressCanvasRiskBand?: boolean;
   trigPrice: number;
   stopPrice: number;
   targetPrice: number;
@@ -60,7 +61,7 @@ export function paintChartOverlay(
     }
   }
 
-  const stats = showRiskSandbox && payoff({ trig: trigPrice, stop: stopPrice, target: targetPrice });
+  const stats = showRiskSandbox && !options.suppressCanvasRiskBand && payoff({ trig: trigPrice, stop: stopPrice, target: targetPrice });
   if (stats) {
     const yEntry = candle.priceToCoordinate(trigPrice);
     const yStop = candle.priceToCoordinate(stopPrice);

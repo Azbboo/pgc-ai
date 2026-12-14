@@ -13,6 +13,8 @@ import { api } from "@/lib/api";
 import { takeDays } from "@/stores/studyViewport";
 import { RangeStudy, nextDays } from "./RangeStudy";
 import { ChartPriceDialog, type PricePick } from "./ChartPriceDialog";
+import { TacticalQfqHint } from "./TacticalCaliperHud";
+import { dismissTactical, useTacticalChart } from "./useTacticalChart";
 import { useChartQuote } from "./useChartQuote";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type { KlineMarkerItem, KlineMarkersPayload, KlinePeriod, UniversalKlineBar } from "@/types/terminal";
@@ -56,7 +58,6 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const researchPool = useTerminalStore((s) => s.researchPool);
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
-  const chartPlan = useTerminalStore((s) => s.chartPlan);
   const aligned = useTerminalStore((s) => s.customPricesSymbol === s.activeSymbol);
   const [days, setDays] = useState<string[] | null>(null);
   const [previewPrice, setPreviewPrice] = useState<PricePick | null>(null);
@@ -124,25 +125,8 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   );
   const [hover, setHover] = useState<UniversalKlineBar | null>(null);
   const [ruler, setRuler] = useState(false);
+  const [drawn, setDrawn] = useState<Partial<Record<PricePick["mode"], boolean>>>({});
   const single = chartLayoutMode === "single";
-  const journalLayer =
-    chartPlan !== null &&
-    !!owner &&
-    !hidden &&
-    single &&
-    effectivePeriod === "day" &&
-    !minute &&
-    klineAdjustMode === "none" &&
-    !kdata?.adj_applied;
-  const poolPending = !planLevels && researchPool.some((item) => item.symbol.toUpperCase() === symKey);
-  const linked = !!planLevels && currentPoolId === currentPlan?.pool_id && aligned;
-  const trial = !pinned && !linked;
-  const showPrices =
-    !hidden &&
-    (!poolPending || pinned || showRiskSandbox) &&
-    aligned &&
-    plotPrices &&
-    (showRiskSandbox || (pinned && !journalLayer) || ruler);
   const canStudy =
     single &&
     !minute &&
@@ -153,6 +137,20 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
     activeSymbol === kdata?.symbol &&
     !!kdata?.bars.length;
   const selected = canStudy && !pickMode ? days : null;
+  const { layer, hint, muted } = useTacticalChart(
+    symKey, currentPlan, single && klinePeriod === "day" && !pickMode && !selected, plotPrices, hidden
+  );
+  const poolPending = !planLevels && researchPool.some((item) => item.symbol.toUpperCase() === symKey);
+  const linked = !!planLevels && currentPoolId === currentPlan?.pool_id && aligned;
+  const trial = !pinned && !linked;
+  // Dismiss the old overlays without suppressing new, explicitly marked prices on a muted chart.
+  useEffect(() => {
+    setDrawn({});
+    if (muted) setRuler(false);
+  }, [symKey, muted, owner]);
+  const canPlot = !hidden && aligned && plotPrices && (!poolPending || pinned || showRiskSandbox);
+  const showPrices = canPlot && (showRiskSandbox || (pinned && !layer && !muted) || ruler);
+  const showDrawn = canPlot && pinned && !currentPoolId;
   useEffect(() => {
     setDays(!pickMode && chartLayoutMode === "single" ? takeDays(activeSymbol) : null);
   }, [activeSymbol, klineRange, klinePeriod, klineAdjustMode, owner, hidden, chartLayoutMode, pickMode]);
@@ -195,7 +193,13 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
 
   return (
     <section className={styles.desk} aria-label="行情图" data-research-symbols={symKey}>
-      {previewPrice && <ChartPriceDialog pick={previewPrice} close={() => setPreviewPrice(null)} />}
+      {previewPrice && (
+        <ChartPriceDialog
+          pick={previewPrice}
+          close={() => setPreviewPrice(null)}
+          onMarked={(mode) => setDrawn((old) => ({ ...old, [mode]: true }))}
+        />
+      )}
       <StockQuoteHeader
         selecting={!!selected}
         key={symKey}
@@ -254,8 +258,8 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                   showBoll={showBoll}
                   showChip={showChip}
                   subIndicator={subIndicator}
-                  trigPrice={showPrices ? customTrigPrice : 0}
-                  stopPrice={showPrices ? customStopPrice : 0}
+                  trigPrice={showPrices || (showDrawn && drawn.trig) ? customTrigPrice : 0}
+                  stopPrice={showPrices || (showDrawn && drawn.stop) ? customStopPrice : 0}
                   targetPrice={customTargetPrice}
                   showRiskSandbox={showRiskSandbox && showPrices}
                   mainChart
@@ -267,7 +271,17 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
                         }
                       : undefined
                   }
-                  journalLayer={journalLayer && !pickMode && !selected}
+                  journalLayer={layer}
+                  snapshotPrice={kdata.quote.price}
+                  adjustmentHint={hint && (klineAdjustMode === "qfq" || kdata.adj_applied) && (
+                    <TacticalQfqHint
+                      onDismiss={dismissTactical}
+                      onSwitch={() => {
+                        if (klineAdjustMode === "none") reload.current();
+                        else useTerminalStore.getState().setKlineAdjustMode("none");
+                      }}
+                    />
+                  )}
                   markers={markerData?.markers}
                   showMarkers={showKlineMarkers}
                   onSelectMarker={(m) => setSelectedMarker(m)}
@@ -364,6 +378,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
       {!minute && (
         <ChartTools
           selecting={!!selected}
+          tacticalActive={!!layer}
           toggleSelection={
             canStudy
               ? () => {

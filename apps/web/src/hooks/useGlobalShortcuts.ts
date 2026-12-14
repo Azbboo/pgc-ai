@@ -1,5 +1,7 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
+import { toggleTactical } from "@/components/workstation/useTacticalChart";
 import { US_NAV_ITEMS } from "@/components/layout/navItems";
 import { composing } from "@/lib/composition";
 import { useEffect } from "react";
@@ -31,6 +33,7 @@ const US_VIEW_KEYS = Object.fromEntries(US_NAV_ITEMS.map(({ keyHint, id }) => [k
  * - ESC             : Layered dismiss (ContextMenu -> CommandPalette -> ShortcutsHelp -> QuickView -> FocusMode)
  */
 export function useGlobalShortcuts() {
+  const client = useQueryClient();
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || composing(e)) return;
@@ -145,6 +148,17 @@ export function useGlobalShortcuts() {
         return;
       }
 
+      if (
+        e.key.toLowerCase() === "t" && !e.repeat && store.marketMode === "CN_A" &&
+        store.activeView === "watch" && !store.hideResearch && !store.privacyMode &&
+        !store.notificationDrawerOpen && !store.stockContextMenu &&
+        !document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')
+      ) {
+        e.preventDefault();
+        toggleTactical(client);
+        return;
+      }
+
       if (e.key.toLowerCase() === "f") {
         e.preventDefault();
         if (store.activeView === "watch" || store.activeView === "us_options") {
@@ -209,5 +223,5 @@ export function useGlobalShortcuts() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [client]);
 }

@@ -3,20 +3,25 @@
 import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
 import Link from "next/link";
 import * as Dialog from "@/components/shared/ControlledDialog";
-import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import type { IChartApi, ISeriesApi, Time } from "lightweight-charts";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import { request } from "@/lib/httpClient";
-import { fmtPrice } from "@/lib/formatters";
-import type { LiveTick, UniversalKlineBar } from "@/types/terminal";
-import { recordPlanHref, type Fill, type Journal, type Plan } from "@/components/trade/journal";
-import { usePlans } from "@/components/trade/usePlans";
+import type { UniversalKlineBar } from "@/types/terminal";
+import { recordPlanHref, type Plan } from "@/components/trade/journal";
+import { FillsDialog } from "./FillsDialog";
+import { TacticalBandsOverlay } from "./TacticalBandsOverlay";
+import { TacticalCaliperHud } from "./TacticalCaliperHud";
+import { dismissTactical, type TacticalLayerData } from "./useTacticalChart";
+import {
+  applyDragToLevels, buildDraftTactical, computeTacticalMetrics, draftToPlanTerms,
+  positivePrice, type TacticalSpec,
+} from "./tacticalModel";
+import styles from "./TacticalLayer.module.css";
 import { PlanButton, PlanDialog } from "@/components/trade/PlanDialog";
 import { levelLabel, levels, planError, proposal, type Terms } from "@/components/trade/planModel";
 import { ChartPriceDialog, type PricePick } from "./ChartPriceDialog";
 import { ChartLevel, type Line } from "./ChartLevel";
-import { amendLevel, fillGroups, selectChartPlan, spreadLabels } from "./chartPlanModel";
+import { amendLevel, fillGroups, spreadLabels } from "./chartPlanModel";
 
 type Props = {
   candle: RefObject<ISeriesApi<"Candlestick"> | null>;
@@ -25,7 +30,8 @@ type Props = {
   host: RefObject<HTMLDivElement | null>;
   symbol: string;
   bars: UniversalKlineBar[];
-  tick?: LiveTick;
+  livePrice: number | null;
+  records: TacticalLayerData;
 };
 type Scene = {
   width: number;
@@ -36,50 +42,43 @@ type Scene = {
 const empty: Scene = { width: 0, height: 0, prices: {}, marks: [] };
 
 export function TradingLayer(props: Props) {
-  const owner = useAuthStore((s) => s.authUser?.user_id);
-  const token = useAuthStore((s) => s.accessToken);
-  const visible = useTerminalStore((s) => !s.privacyMode && s.activeSymbol === props.symbol && !!s.chartPlan);
-  if (!visible || !owner || !token) return null;
-  return <Records key={owner} {...props} owner={owner} token={token} />;
+  const owner = useAuthStore((s) => s.accessToken ? s.authUser?.user_id : undefined);
+  const draft = useTerminalStore((s) => s.chartPlan === "draft");
+  const visible = useTerminalStore((s) => !s.privacyMode && !s.hideSymbols && !s.hideResearch &&
+    s.activeSymbol === props.symbol && s.klineAdjustMode === "none" && s.klinePeriod === "day");
+  if (!visible || !props.bars.length || owner !== props.records.owner || (!draft && !owner)) return null;
+  return <Records key={(owner ?? "") + (draft ? ":draft" : ":records")} {...props} />;
 }
 
-function Records({
-  candle,
-  chart,
-  host,
-  refresh,
-  symbol,
-  bars,
-  tick,
-  owner,
-  token,
-}: Props & { owner: string; token: string }) {
+function Records({ candle, chart, host, refresh, symbol, bars, livePrice, records }: Props) {
+  const { plans, journal, owner, chosen, candidates, expired, linked, source, pool, cost } = records;
   const active = useTerminalStore((s) => s.chartPlan);
+  const drafting = active === "draft";
+  const [draft, setDraft] = useState(() => drafting ? buildDraftTactical(bars, livePrice, pool) : null);
+  const [drag, setDrag] = useState<{ id: string; price: number } | null>(null);
+  const updateDrag = useCallback((id: string, price: number | null) => {
+    setDrag(price === null ? null : { id, price });
+  }, []);
   const setActive = useTerminalStore((s) => s.setChartPlan);
   const monitors = useTerminalStore((s) => s.monitorRules);
   const [showFills, setShowFills] = useState(true);
   const [showPlan, setShowPlan] = useState(true);
   const [scene, setScene] = useState<Scene>(empty);
   const [activeDay, setActiveDay] = useState("");
-  const [editing, setEditing] = useState<{ plan: Plan; draft: Terms; change?: string } | null>(null);
+  const [editing, setEditing] = useState<{ plan?: Plan; draft: Terms; change?: string } | null>(null);
   const [price, setPrice] = useState<PricePick | null>(null);
-  const plans = usePlans();
-  const journal = useQuery({
-    queryKey: ["trade-journal", owner, "actual"],
-    enabled: showFills,
-    queryFn: ({ signal }) => request<Journal>("/user/trades?account=actual", { token, signal }),
-    staleTime: 15_000,
-    retry: false,
-    gcTime: 0,
-  });
   const expected = useTerminalStore((s) => s.chartAlertVersion);
-  const linked = selectChartPlan(plans.data ?? [], symbol, active, expected !== null);
-  const expired = expected !== null && (!linked || linked.version !== expected);
-  const chosen = expired ? undefined : linked;
-  const candidates = plans.data?.filter((p) => p.symbol === symbol) ?? [];
+  const visible = draft ? { source: "draft" as const, sourceLabel: "落子推演", levels: draft }
+    : !drafting && showPlan ? source : undefined;
+  const base = visible?.levels;
+  const spec: TacticalSpec | null = visible && base ? {
+    ...visible, livePrice, levels: { ...(drag ? applyDragToLevels(base, drag.id, drag.price) : base), cost },
+  } : null;
+  const metrics = spec && computeTacticalMetrics(spec);
+  const project = (price: number) => candle.current?.priceToCoordinate(price) ?? null;
   const groups = useMemo(
-    () => fillGroups(showFills ? (journal.data?.fills ?? []) : [], symbol),
-    [showFills, journal.data, symbol]
+    () => fillGroups(owner && showFills ? (journal.data?.fills ?? []) : [], symbol),
+    [owner, showFills, journal.data, symbol]
   );
   const rules = useMemo(
     () =>
@@ -93,25 +92,26 @@ function Records({
   );
   const [alertId, setAlertId] = useState(expected !== null ? "" : "first");
   const selectedRule =
-    alertId === "first"
+    !owner || drafting || !active ? undefined : alertId === "first"
       ? rules.find((r) => r.enabled && !r.over_limit_paused)
       : rules.find((r) => r.rule_id === alertId);
 
   const lines = useMemo(() => {
     const list: Line[] = [];
-    if (chosen && showPlan)
+    if (base)
       for (const level of levels) {
-        const price = chosen[level];
-        if (price == null || !Number.isFinite(price) || price <= 0) continue;
+        if (level === "low" && base.low === base.high) continue;
+        const price = base[level];
+        if (!positivePrice(price)) continue;
         list.push({
           id: level,
           level,
           price,
-          label: levelLabel[level],
+          label: level === "high" && base.low === price ? "入场价" : levelLabel[level],
           tone: level === "stop" ? "text-down" : level === "target" ? "text-up" : "text-gold",
         });
       }
-    if (selectedRule)
+    if (selectedRule && positivePrice(selectedRule.threshold))
       list.push({
         id: selectedRule.rule_id,
         price: selectedRule.threshold,
@@ -127,7 +127,7 @@ function Records({
                 : "下探提醒",
       });
     return list;
-  }, [chosen, showPlan, selectedRule]);
+  }, [base, selectedRule]);
 
   const draw = useCallback(() => {
     const series = candle.current,
@@ -137,6 +137,7 @@ function Records({
     const axis = terminal.timeScale();
     const width = Math.max(0, axis.width());
     const height = Math.max(0, (node.clientHeight - axis.height()) * 0.73);
+    if (!Number.isFinite(width) || !Number.isFinite(height)) return;
     const prices: Scene["prices"] = {};
     const marks: Scene["marks"] = [];
     for (const line of lines) {
@@ -148,7 +149,7 @@ function Records({
       if (!groups.has(day)) continue;
       const x = axis.timeToCoordinate(day as Time);
       const y = series.priceToCoordinate(bar.h);
-      if (x == null || y == null || x < 8 || x > width - 8) continue;
+      if (x == null || y == null || !Number.isFinite(x) || !Number.isFinite(y) || x < 8 || x > width - 8) continue;
       marks.push({ day, x, y: Math.max(13, Math.min(height - 12, y - 14)) });
     }
     setScene({ prices, width, height, marks });
@@ -161,7 +162,7 @@ function Records({
       refresh.current = null;
       window.cancelAnimationFrame(frame);
     };
-  }, [refresh, draw, tick]);
+  }, [refresh, draw, livePrice]);
 
   useEffect(() => {
     if (!active?.startsWith("fill:") || !bars.length) return;
@@ -197,19 +198,42 @@ function Records({
         mode: line.rule.rule_type === "STOP_LOSS" ? "stop" : "trig",
         rule: line.rule,
       });
-    } else if (chosen && line.level) {
-      const draft = amendLevel(proposal(symbol, chosen), line.level, next);
+    } else if (draft && line.level) {
+      setDraft(applyDragToLevels(draft, line.level, next));
+    } else if (chosen && source?.planId === chosen.id && line.level) {
+      let draft = amendLevel(proposal(symbol, chosen), line.level, next);
+      if (line.level === "high" && chosen.low === chosen.high) draft = amendLevel(draft, "low", next);
       const change = next !== line.price ? line.label + " " + line.price + " → " + next : undefined;
       setEditing({ plan: chosen, draft, change });
+    } else if (pool && source?.source === "pool" && line.level) {
+      const initial = buildDraftTactical(bars, livePrice, pool);
+      if (initial) setEditing({ draft: draftToPlanTerms(symbol, applyDragToLevels(initial, line.level, next)) });
     }
+  }
+  function saveDraft() {
+    if (!owner) return useTerminalStore.getState().openGuestAuthGate("登录后可将推演保存为个人计划");
+    if (draft) setEditing({ draft: draftToPlanTerms(symbol, draft) });
   }
   const selectStyle = "min-w-0 max-w-32 truncate rounded-md bg-subtle p-1 text-ink1";
   return (
     <>
       <div
-        className="pointer-events-none absolute left-0 top-0 z-[13]"
+        className={styles.plot}
         style={{ width: scene.width, height: scene.height }}
       >
+        {scene.height > 40 && spec && metrics && (
+          <>
+            <TacticalBandsOverlay levels={spec.levels} metrics={metrics} project={project} height={scene.height} />
+            <TacticalCaliperHud
+              spec={spec}
+              metrics={metrics}
+              onSave={saveDraft}
+              onReset={() => setDraft(buildDraftTactical(bars, livePrice, pool))}
+              onQuickFill={() => useTerminalStore.getState().setQuickFillOpen(true)}
+              onDismiss={dismissTactical}
+            />
+          </>
+        )}
         {scene.height > 40 &&
           scene.marks.map(({ day, x, y }) => {
             const fills = groups.get(day) ?? [];
@@ -239,111 +263,114 @@ function Records({
             (line) =>
               scene.prices[line.id] != null && (
                 <ChartLevel
-                  key={(chosen?.version ?? "") + line.id + line.price}
+                  key={(drafting ? "draft" : chosen?.version ?? "") + line.id + line.price}
                   line={line}
                   y={scene.prices[line.id]}
                   labelY={positions[line.id]}
-                  project={(p) => candle.current?.priceToCoordinate(p) ?? null}
+                  project={project}
+                  onDragChange={line.level ? updateDrag : undefined}
                   toPrice={(y) => candle.current?.coordinateToPrice(y) ?? null}
                   layerHeight={scene.height}
                   preview={preview}
                 />
               )
           )}
-        <div className="pointer-events-auto absolute left-1.5 top-full mt-1 flex max-w-[calc(100%-8px)] items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl bg-panel/95 p-1 text-[11px] text-ink2 shadow-md">
-          <button
-            className="desk-button !h-6 !px-1.5"
-            title="隐藏交易标记"
-            aria-label="隐藏交易标记"
-            onClick={() => setActive(null)}
-          >
-            <X size={14} />
-          </button>
-          {plans.isError ? (
-            <button onClick={() => void plans.refetch()}>重试读取计划</button>
-          ) : plans.isPending ? (
-            <span>正在核对计划…</span>
-          ) : expired ? (
-            <>
-              <span className="px-1 text-gold">{linked ? "提醒后预案已有修改" : "原预案已不在跟踪列表"}</span>
-              {linked ? (
-                <button className="desk-button !h-6 !text-optic" onClick={() => setActive(linked.id)}>
-                  查看当前版
-                </button>
-              ) : (
-                <Link className="desk-button !h-6 !text-optic" href="/trade?tab=plans">
-                  查看计划
-                </Link>
-              )}
-            </>
-          ) : chosen ? (
-            <>
+        {owner && active && !drafting && (
+          <div className="pointer-events-auto absolute left-1.5 top-full mt-1 flex max-w-[calc(100%-8px)] items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl bg-panel/95 p-1 text-[11px] text-ink2 shadow-md">
+            <button
+              className="desk-button !h-6 !px-1.5"
+              title="隐藏交易标记"
+              aria-label="隐藏交易标记"
+              onClick={dismissTactical}
+            >
+              <X size={14} />
+            </button>
+            {plans.isError ? (
+              <button onClick={() => void plans.refetch()}>重试读取计划</button>
+            ) : plans.isPending ? (
+              <span>正在核对计划…</span>
+            ) : expired ? (
+              <>
+                <span className="px-1 text-gold">{linked ? "提醒后预案已有修改" : "原预案已不在跟踪列表"}</span>
+                {linked ? (
+                  <button className="desk-button !h-6 !text-optic" onClick={() => setActive(linked.id)}>
+                    查看当前版
+                  </button>
+                ) : (
+                  <Link className="desk-button !h-6 !text-optic" href="/trade?tab=plans">
+                    查看计划
+                  </Link>
+                )}
+              </>
+            ) : chosen ? (
+              <>
+                <select
+                  className={selectStyle}
+                  value={showPlan ? chosen.id : ""}
+                  aria-label="图上计划"
+                  onChange={(e) => {
+                    setShowPlan(!!e.target.value);
+                    if (e.target.value) setActive(e.target.value);
+                  }}
+                >
+                  <option value="">隐藏计划</option>
+                  {candidates.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.source} · {p.goal.slice(0, 30)}
+                    </option>
+                  ))}
+                </select>
+                <PlanButton plan={chosen} className="desk-button !h-6 !px-1.5 !text-optic">
+                  {chosen.book ? "修改" : "转为预案"}
+                </PlanButton>
+                {chosen.book && (
+                  <PlanButton plan={chosen} intent="check" className="desk-button !h-6 !px-1.5">
+                    核验
+                  </PlanButton>
+                )}
+                {showPlan && (
+                  <Link className="desk-button !h-6 !px-1.5 !text-optic" href={recordPlanHref(chosen)}>
+                    关联记账
+                  </Link>
+                )}
+              </>
+            ) : (
+              <PlanButton symbol={symbol} className="desk-button !h-6 !px-1.5 !text-optic">
+                制定预案
+              </PlanButton>
+            )}
+            {rules.length > 0 && (
               <select
                 className={selectStyle}
-                value={showPlan ? chosen.id : ""}
-                aria-label="图上计划"
-                onChange={(e) => {
-                  setShowPlan(!!e.target.value);
-                  if (e.target.value) setActive(e.target.value);
-                }}
+                aria-label="图上价格提醒"
+                value={selectedRule?.rule_id ?? ""}
+                onChange={(e) => setAlertId(e.target.value)}
               >
-                <option value="">隐藏计划</option>
-                {candidates.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.source} · {p.goal.slice(0, 30)}
+                <option value="">隐藏提醒</option>
+                {rules.map((r) => (
+                  <option key={r.rule_id} value={r.rule_id}>
+                    {r.rule_label} · {r.threshold}
                   </option>
                 ))}
               </select>
-              <PlanButton plan={chosen} className="desk-button !h-6 !px-1.5 !text-optic">
-                {chosen.book ? "修改" : "转为预案"}
-              </PlanButton>
-              {chosen.book && (
-                <PlanButton plan={chosen} intent="check" className="desk-button !h-6 !px-1.5">
-                  核验
-                </PlanButton>
-              )}
-              {showPlan && (
-                <Link className="desk-button !h-6 !px-1.5 !text-optic" href={recordPlanHref(chosen)}>
-                  关联记账
-                </Link>
-              )}
-            </>
-          ) : (
-            <PlanButton symbol={symbol} className="desk-button !h-6 !px-1.5 !text-optic">
-              制定预案
-            </PlanButton>
-          )}
-          {rules.length > 0 && (
-            <select
-              className={selectStyle}
-              aria-label="图上价格提醒"
-              value={selectedRule?.rule_id ?? ""}
-              onChange={(e) => setAlertId(e.target.value)}
-            >
-              <option value="">隐藏提醒</option>
-              {rules.map((r) => (
-                <option key={r.rule_id} value={r.rule_id}>
-                  {r.rule_label} · {r.threshold}
-                </option>
-              ))}
-            </select>
-          )}
-          {journal.isError && showFills ? (
-            <button onClick={() => void journal.refetch()}>重试读取成交</button>
-          ) : (
-            <button
-              className="desk-button !h-6 !px-1.5"
-              aria-pressed={showFills}
-              title="仅显示图中日期的真实记录"
-              onClick={() => setShowFills(!showFills)}
-            >
-              真实成交{showFills && !journal.isPending ? " " + scene.marks.length + " 天" : ""}
-            </button>
-          )}
-        </div>
+            )}
+            {journal.isError && showFills ? (
+              <button onClick={() => void journal.refetch()}>重试读取成交</button>
+            ) : (
+              <button
+                className="desk-button !h-6 !px-1.5"
+                aria-pressed={showFills}
+                title="仅显示图中日期的真实记录"
+                onClick={() => setShowFills(!showFills)}
+              >
+                真实成交{showFills && !journal.isPending ? " " + scene.marks.length + " 天" : ""}
+              </button>
+            )}
+          </div>
+        )}
       </div>
       {price && <ChartPriceDialog pick={price} close={() => setPrice(null)} />}
-      {editing && (
+      {editing && owner && (
         <Dialog.Root
           open
           onOpenChange={(o) => {
@@ -351,6 +378,7 @@ function Records({
           }}
         >
           <PlanDialog
+            symbol={symbol}
             plan={editing.plan}
             initial={editing.draft}
             changeLabel={editing.change}
@@ -363,53 +391,5 @@ function Records({
         <FillsDialog day={activeDay} fills={groups.get(activeDay) ?? []} close={() => setActiveDay("")} />
       )}
     </>
-  );
-}
-
-function FillsDialog({ day, fills, close }: { day: string; fills: Fill[]; close: () => void }) {
-  return (
-    <Dialog.Root
-      open
-      onOpenChange={(o) => {
-        if (!o) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[120] bg-black/40" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[121] max-h-[85dvh] w-[min(390px,95vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-2xl bg-panel p-4 text-xs text-ink1 shadow-2xl">
-          <Dialog.Title className="text-sm font-semibold">
-            {fills[0]?.name} · {day}
-          </Dialog.Title>
-          <Dialog.Description className="my-2 text-ink2">
-            真实记录 · 北京时间 · 共 {fills.length} 笔
-          </Dialog.Description>
-          {fills.map((f) => (
-            <article key={f.seq} className="my-2 space-y-2 rounded-xl bg-subtle p-3">
-              <p className="font-mono-num">
-                {f.at.slice(11, 19)}　{f.side === "buy" ? "买入" : "卖出"}　{f.quantity} 股 ×{" "}
-                {fmtPrice(f.price, 4)} 元
-              </p>
-              <p>费用　{f.fee == null ? "未记录" : fmtPrice(f.fee) + " 元"}</p>
-              <p className="break-words">{f.reason || "未填写理由"}</p>
-              {f.plan_snapshot && <p className="break-words text-ink2">当时的计划　{f.plan_snapshot.goal}</p>}
-            </article>
-          ))}
-          <div className="flex justify-between">
-            <Dialog.Close className="desk-button">回到图表</Dialog.Close>
-            <Link
-              className="desk-button !text-optic"
-              href={
-                "/trade?tab=fills" +
-                (fills[0]?.book_id && fills[0].book_id !== "main" ? "&book=" + fills[0].book_id : "") +
-                "#fill-" +
-                (fills[0]?.seq ?? "")
-              }
-            >
-              核对成交 →
-            </Link>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   );
 }

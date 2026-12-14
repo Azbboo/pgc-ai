@@ -4,6 +4,7 @@ import { amountPoint, pricePoint, createKlineSeries } from "./klineSeries";
 import { useEffect, useMemo, useRef } from "react";
 import { LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time } from "lightweight-charts";
 import dynamic from "next/dynamic";
+import type { TacticalLayerData } from "./useTacticalChart";
 import { watchScene } from "@/stores/watchScenes";
 import { registerViewport } from "@/stores/studyViewport";
 import { RangeOverlay, type Selection } from "./RangeStudy";
@@ -48,7 +49,9 @@ interface Props {
   opticTheme: OpticTheme;
   liveTick?: LiveTick;
   compact?: boolean;
-  journalLayer?: boolean;
+  journalLayer?: TacticalLayerData;
+  snapshotPrice?: number;
+  adjustmentHint?: React.ReactNode;
   mainChart?: boolean;
   selection?: Selection;
   onPickPrice: (mode: "trig" | "stop", price: number) => void;
@@ -77,6 +80,8 @@ export function ProKlineChart({
   opticTheme,
   liveTick,
   journalLayer,
+  snapshotPrice,
+  adjustmentHint,
   selection,
   mainChart,
   compact,
@@ -131,9 +136,13 @@ export function ProKlineChart({
     paintRange = useRef<(() => void) | null>(null);
   range.current = selection;
   const refreshLayer = useRef<(() => void) | null>(null);
-  const overlay = useRef({ showRiskSandbox, trigPrice, stopPrice, targetPrice, showChip, chipBins });
-  overlay.current = { showRiskSandbox, trigPrice, stopPrice, targetPrice, showChip, chipBins };
+  const suppressCanvasRiskBand = !!(journalLayer?.drafting || journalLayer?.source);
+  const options = { showRiskSandbox, suppressCanvasRiskBand, trigPrice, stopPrice, targetPrice, showChip, chipBins };
+  const overlay = useRef(options);
+  overlay.current = options;
   const drawChipOverlay = () => {
+    const width = chartRef.current?.timeScale().width();
+    if (width && Number.isFinite(width) && width > 0) hostRef.current?.style.setProperty("--plot-width", width + "px");
     refreshLayer.current?.();
     paintRange.current?.();
     paintChartOverlay(
@@ -219,7 +228,7 @@ export function ProKlineChart({
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleOverlay);
     const onScale = (e: PointerEvent) => {
-      if (e.buttons && refreshLayer.current) scheduleOverlay();
+      if (e.buttons && refreshLayer.current && !(e.target instanceof HTMLButtonElement)) scheduleOverlay();
     };
     host.addEventListener("pointermove", onScale);
     host.addEventListener("pointerup", scheduleOverlay);
@@ -354,7 +363,7 @@ export function ProKlineChart({
       );
   }, [cleanBars, opticTheme, colorScheme, places, position]);
 
-  // Apply real-time WebSocket tick incrementally onto the latest candle bar
+  // Only update a candle from a matching, dated quote.
   useEffect(() => {
     const candle = candleRef.current;
     const latest = appliedBarsRef.current[appliedBarsRef.current.length - 1];
@@ -435,6 +444,7 @@ export function ProKlineChart({
     stopPrice,
     targetPrice,
     showRiskSandbox,
+    suppressCanvasRiskBand,
     showChip,
     chipBins,
     showMarkers,
@@ -451,6 +461,7 @@ export function ProKlineChart({
       {readout}
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 z-10 h-full w-full" />
       {selection && <RangeOverlay host={hostRef} chart={chartRef} bars={cleanBars} selection={selection} paint={paintRange} />}
+      {adjustmentHint}
       {journalLayer && (
         <TradingLayer
           key={symbolKey}
@@ -460,11 +471,12 @@ export function ProKlineChart({
           chart={chartRef}
           refresh={refreshLayer}
           bars={cleanBars}
-          tick={liveTick}
+          records={journalLayer}
+          livePrice={liveTick?.price ?? snapshotPrice ?? null}
         />
       )}
       {pickMode && (
-        <div className="pointer-events-none absolute left-3 top-2 z-20 rounded bg-gold px-2 py-0.5 text-[11px] font-semibold text-slate-950">
+        <div className="pointer-events-none absolute left-3 top-2 z-20 rounded border border-gold/60 bg-panel px-2 py-0.5 text-[11px] font-semibold text-gold">
           点选{pickMode === "trig" ? "低吸" : "止损"}价位，核对后可开启提醒。Esc 取消
         </div>
       )}

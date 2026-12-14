@@ -1,10 +1,8 @@
 "use client";
 
-import { useRef, useState, useEffect, type ReactNode } from "react";
+import { Indicators, ToolPopover } from "./ChartToolPopover";
 import {
   Calculator,
-  ChartNoAxesCombined,
-  Check,
   ChevronDown,
   Crosshair,
   Dna,
@@ -18,8 +16,10 @@ import {
   RefreshCw,
   ScanLine,
   Ruler,
-  type LucideIcon,
+  Target,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { dismissTactical, toggleTactical } from "./useTacticalChart";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { KlineRange } from "@/types/terminal";
@@ -38,112 +38,6 @@ const PERIODS = [
   ["week", "周K"],
   ["month", "月K"],
 ] as const;
-function ToolPopover({
-  icon: Icon,
-  label,
-  children,
-  above = false,
-}: {
-  icon: LucideIcon;
-  label: string;
-  children: (close: () => void) => ReactNode;
-  above?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const closeOutside = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, [open]);
-
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
-  return (
-    <div
-      ref={box}
-      className={`relative ${styles.popover}`}
-      onBlur={(e) => {
-        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(e) => {
-        if (open && e.key === "Escape") {
-          e.stopPropagation();
-          close();
-        }
-      }}
-    >
-      <button
-        ref={trigger}
-        type="button"
-        className="desk-button"
-        title={label}
-        aria-label={label}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon size={16} />
-        <span className={styles.medium}>{label}</span>
-        <ChevronDown size={12} className={styles.medium} />
-      </button>
-      {open && (
-        <div
-          className={`glass-surface pgc-pop-in absolute z-30 w-40 rounded-xl border border-line-strong p-1.5 text-xs ${above ? "bottom-full right-0 mb-2" : "left-1/2 top-full mt-2 -translate-x-1/2"}`}
-        >
-          {children(close)}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Indicators({ adjusted }: { adjusted?: boolean }) {
-  const ma = useTerminalStore((s) => s.showMA);
-  const boll = useTerminalStore((s) => s.showBoll);
-  const chip = useTerminalStore((s) => s.showChip);
-  const toggleMA = useTerminalStore((s) => s.toggleMA);
-  const toggleBoll = useTerminalStore((s) => s.toggleBoll);
-  const toggleChip = useTerminalStore((s) => s.toggleChip);
-  const single = useTerminalStore((s) => s.chartLayoutMode === "single");
-  const adjust = useTerminalStore((s) => s.klineAdjustMode);
-  const setAdjust = useTerminalStore((s) => s.setKlineAdjustMode);
-  const options = [
-    ["均线", ma, toggleMA],
-    ["布林带", boll, toggleBoll],
-    ["筹码分布", chip, toggleChip],
-    ["前复权", adjust === "qfq", () => setAdjust(adjust === "qfq" ? "none" : "qfq")],
-  ] as const;
-  return (
-    <ToolPopover icon={ChartNoAxesCombined} label="指标">
-      {() =>
-        options.map(([label, checked, toggle]) =>
-          !single && label === "筹码分布" ? null : (
-            <button
-              key={label}
-              type="button"
-              aria-pressed={checked}
-              onClick={toggle}
-              className="flex h-9 w-full items-center justify-between rounded-md px-2.5 hover:bg-subtle"
-            >
-              {label}
-              {label === "前复权" && checked && adjusted === false ? (
-                <span className="text-[11px] text-gold">暂用原价</span>
-              ) : (
-                checked && <Check size={15} className="text-optic" />
-              )}
-            </button>
-          )
-        )
-      }
-    </ToolPopover>
-  );
-}
 
 export function ChartToolbar({
   busy,
@@ -275,7 +169,9 @@ export function ChartTools({
   toggleRuler,
   selecting,
   toggleSelection,
+  tacticalActive,
 }: {
+  tacticalActive: boolean;
   ruler: boolean;
   toggleRuler: () => void;
   selecting?: boolean;
@@ -292,15 +188,18 @@ export function ChartTools({
   const drill = useTerminalStore((s) => s.openDrillModal);
   const symbol = useTerminalStore((s) => s.activeSymbol);
   const opened = useTerminalStore(
-    (s) => s.chartPlan !== null && s.klineAdjustMode === "none" && s.klinePeriod === "day"
+    (s) => s.chartPlan !== null && s.chartPlan !== "draft" && s.klineAdjustMode === "none" && s.klinePeriod === "day"
   );
   const gate = useGuestAuthGate();
+  const client = useQueryClient();
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   function toggleJournal() {
     const desk = useTerminalStore.getState();
-    if (!useAuthStore.getState().authUser?.user_id) return gate("登录后可在图上管理计划、提醒和成交记录");
+    const { authUser, accessToken } = useAuthStore.getState();
+    if (!authUser?.user_id || !accessToken) return gate("登录后可在图上管理计划、提醒和成交记录");
     if (hidden) return desk.pushToast({ title: "请先关闭交易隐私遮挡", tone: "info" });
-    if (opened) return desk.setChartPlan(null);
+    if (opened) return dismissTactical();
+    desk.setTacticalMutedSymbol(null);
     desk.setKlinePeriod("day");
     desk.setKlineAdjustMode("none");
     desk.setChartPlan("recent");
@@ -403,6 +302,18 @@ export function ChartTools({
             </button>
           )}
           <div className={styles.extended}>{layers}</div>
+          <button
+            type="button"
+            className="desk-button !text-optic"
+            title={tacticalActive ? "切回纯裸K (T)" : "在不复权日线上落子推演 (T)"}
+            aria-label={tacticalActive ? "纯裸K" : "落子推演"}
+            aria-pressed={tacticalActive}
+            disabled={hidden || selecting}
+            onClick={() => toggleTactical(client)}
+          >
+            <Target size={15} />
+            <span className={`${styles.medium} ${styles.tacticalLabel}`}>{tacticalActive ? "纯裸K" : "落子推演"}</span>
+          </button>
           {pick ? (
             <button
               type="button"

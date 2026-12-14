@@ -47,6 +47,34 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+function ChartSwitch({ label, description, checked, toggle }: {
+  label: string;
+  description: string;
+  checked: boolean;
+  toggle: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-t border-hairline pt-5">
+      <div>
+        <div className="text-[13px] font-semibold">{label}</div>
+        <p className="mt-1 text-xs text-ink2">{description}</p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-label={label}
+        aria-checked={checked}
+        onClick={toggle}
+        className={`flex h-6 w-11 shrink-0 items-center rounded-full p-[3px] transition-colors ${checked ? "bg-optic" : "bg-ink2/50"}`}
+      >
+        <span
+          className={`h-[18px] w-[18px] rounded-full bg-white shadow transition-transform ${checked ? "translate-x-5" : ""}`}
+        />
+      </button>
+    </div>
+  );
+}
+
 export function SettingsModal() {
   const open = useTerminalStore((s) => s.settingsModalOpen);
   const setOpen = useTerminalStore((s) => s.setSettingsModalOpen);
@@ -63,6 +91,8 @@ export function SettingsModal() {
   const setNavMode = useTerminalStore((s) => s.setNavMode);
   const markers = useTerminalStore((s) => s.showKlineMarkers);
   const toggleMarkers = useTerminalStore((s) => s.toggleKlineMarkers);
+  const autoHud = useTerminalStore((s) => s.tacticalAutoHud);
+  const toggleHud = useTerminalStore((s) => s.toggleTacticalAutoHud);
   const openHelp = useTerminalStore((s) => s.setShortcutsHelpOpen);
 
   return (
@@ -187,24 +217,14 @@ export function SettingsModal() {
                 极简磨砂
               </Choice>
             </Group>
-            <div className="flex items-center justify-between gap-3 border-t border-hairline pt-5">
-              <div>
-                <div className="text-[13px] font-semibold">日线游资足迹</div>
-                <p className="mt-1 text-xs text-ink2">标出涨停、炸板和龙虎榜买卖记录</p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-label="日线游资足迹"
-                aria-checked={markers}
-                onClick={toggleMarkers}
-                className={`flex h-6 w-11 shrink-0 items-center rounded-full p-[3px] transition-colors ${markers ? "bg-optic" : "bg-ink2/50"}`}
-              >
-                <span
-                  className={`h-[18px] w-[18px] rounded-full bg-white shadow transition-transform ${markers ? "translate-x-5" : ""}`}
-                />
-              </button>
-            </div>
+            <ChartSwitch label="日线游资足迹" description="标出涨停、炸板和龙虎榜买卖记录"
+              checked={markers} toggle={toggleMarkers} />
+            <ChartSwitch
+              label="K线战术预案层"
+              description="切到有预案或持仓的个股时，在不复权日线自动显示三色战术带与盈亏比卡尺"
+              checked={autoHud}
+              toggle={toggleHud}
+            />
             <button
               type="button"
               className="flex w-full items-center gap-2 text-[13px] font-semibold hover:text-optic"

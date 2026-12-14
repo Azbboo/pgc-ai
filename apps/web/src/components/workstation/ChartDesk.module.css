@@ -333,6 +333,12 @@
   [data-wide-chart="true"] .legend {min-height:22px; padding-block:0}
 }
 
+@container chart (635px <= width < 780px) {
+  .tools .extended .medium, .tools .extended .narrow { display: none; }
+}
+@container chart (480px <= width < 635px) {
+  .tools .tacticalLabel { display: inline; }
+}
 .extended { display: contents }
 .tools .sheetButton { display: none }
 .sheetControls { display: grid; gap: 10px; margin-top: 8px }
