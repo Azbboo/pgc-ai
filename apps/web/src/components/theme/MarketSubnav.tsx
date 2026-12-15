@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import { ChevronDown, Globe2, Layers3, Network, Radar } from "lucide-react";
 
 const PAGES = [
@@ -15,6 +16,15 @@ const PAGES = [
 /** These pages stay directly addressable, including the legacy URLs. */
 export function MarketSubnav({ children }: { children?: ReactNode }) {
   const pathname = usePathname();
+  const navMode = useTerminalStore((s) => s.navMode);
+  if (navMode === "flight") {
+    if (!Children.toArray(children).some((child) => child !== "")) return null;
+    return (
+      <div className="pgc-market-nav flex h-9 min-w-0 shrink-0 items-center gap-1 border-b border-hairline bg-panel px-2.5">
+        {children}
+      </div>
+    );
+  }
   return (
     <nav
       aria-label="市场研究"

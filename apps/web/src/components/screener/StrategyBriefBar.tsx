@@ -114,7 +114,7 @@ export function StrategyBriefBar({
               className="inline-flex min-h-8 items-center gap-1 rounded-[5px] bg-optic/15 px-2 font-semibold text-optic hover:bg-optic/20 disabled:opacity-50"
             >
               <Sparkles size={14} />
-              {analyzing ? "规则分级中…" : "加入明日作战 (" + selectedCount + ")"}
+              {analyzing ? "规则分级中…" : "加入待买预案 (" + selectedCount + ")"}
             </button>
           </div>
         )}

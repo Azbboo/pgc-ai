@@ -1,0 +1,91 @@
+.card {
+  min-width: 0;
+  font-size: 12px;
+  background: var(--bg-panel);
+  color: var(--ink-1);
+  border: 1px solid var(--line);
+  border-radius: var(--desk-round);
+  padding: 5px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.card:hover { border-color: var(--line-strong); }
+.summary { position: relative; }
+.top, .bottom, .quote, .inspect {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 5px;
+}
+.top { min-height: 30px; }
+.bottom { min-height: 30px; justify-content: space-between; }
+.inspect { min-width: 0; position: relative; z-index: 1; }
+.inspect strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.inspect:hover, .fold:hover { color: var(--optic); }
+.grade, .stage {
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--ink-2);
+  background: var(--bg-subtle);
+}
+.grade { font-weight: 600; }
+.grade[data-rank="S"], .stage[data-stage="触发"], .positive {
+  color: color-mix(in srgb, var(--up) var(--direction-tone), var(--ink-1));
+}
+.negative { color: color-mix(in srgb, var(--down) var(--direction-tone), var(--ink-1)); }
+.grade[data-rank="A"] { background: var(--control-selected); color: var(--optic); }
+.grade[data-rank="待核对"], .stage[data-stage="持仓"] {
+  color: color-mix(in srgb, var(--gold) var(--control-tone), var(--ink-1));
+}
+.quote { margin-left: auto; }
+.quote strong { font-size: 13px; }
+.fold { color: var(--ink-2); padding: 4px 1px; }
+.fold::after { content: ""; position: absolute; inset: 0; }
+.levels {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  color: var(--ink-2);
+}
+.levels, .quote, .inspect span, .top > span { font-size: 11px; }
+.bottom :is(a, button) {
+  position: relative;
+  min-height: 27px;
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 6px;
+  border-radius: 4px;
+}
+.bottom :is(a, button):hover { background: var(--bg-subtle); }
+.bottom .record { background: var(--control-selected); color: var(--control-label); font-weight: 600; }
+.drawer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  padding: 9px 0 4px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.size, .actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.size button, .actions button {
+  min-height: 28px;
+  border-radius: 4px;
+  padding-inline: 6px;
+}
+.size button { color: var(--ink-2); }
+.size button:hover, .actions button:hover { background: var(--bg-subtle); }
+.size button[aria-pressed="true"] { color: var(--control-label); background: var(--control-selected); }
+.actions button:disabled { color: var(--ink-2); cursor: not-allowed; }
+@media (max-width: 767px) {
+  .top, .bottom { min-height: 36px; gap: 4px; }
+  .bottom :is(a,button), .inspect, .size button, .actions button { min-height: 36px; }
+}

@@ -18,4 +18,5 @@ function mediaQuery(query: string) {
 }
 
 export const useNarrowScreen = mediaQuery("(max-width: 639px)");
+export const useMobileWorkspace = mediaQuery("(max-width: 767px)");
 export const useSmallWorkspace = mediaQuery("(max-width: 1023px)");

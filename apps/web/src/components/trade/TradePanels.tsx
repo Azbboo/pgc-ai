@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPoolPatternLabel, formatPoolText } from "@/lib/poolLabels";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { levelConflict } from "@/lib/researchPoolLevels";
@@ -10,7 +11,7 @@ import { ClosePreparation } from "./ClosePreparation";
 import { CitedCase } from "./CaseReference";
 import { ReviewEditor } from "./ReviewEditor";
 import { useState } from "react";
-import { ArrowUpRight, BookOpenCheck, ClipboardList, NotebookPen } from "lucide-react";
+import { ArrowUpRight, BookOpenCheck, ClipboardList, NotebookPen, Plus } from "lucide-react";
 import type { Fill, Journal, Plan, Save, Stock } from "./journal";
 import { amount, changeTone, disciplineLabels, mistakeLabels, reviewed, thesisLabels } from "./journal";
 import { PlanReminder } from "@/components/alerts/PlanReminder";
@@ -233,7 +234,7 @@ export function FillsPanel({
                   <b className={"font-mono-num " + changeTone(fill.realized)}>{amount(fill.realized)}</b>
                 </span>
               )}
-              {fill.plan && !fill.plan_snapshot && <span className="text-optic">关联计划 · 缺少原记录</span>}
+              {fill.plan && !fill.plan_snapshot && <span className="text-optic">关联预案 · 缺少原记录</span>}
             </div>
             <PlanEvidence fill={fill} />
             {fill.thesis && (
@@ -298,19 +299,19 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!archived && <ClosePreparation plans={plans} />}
-          <PlanButton className={css.secondary}>制定预案</PlanButton>
+          <PlanButton className={css.secondary}><Plus size={14} />新建预案</PlanButton>
         </div>
       </div>
       <p className="px-4 py-2 leading-5 text-ink2">
         {archived
-          ? "选择一份归档预案，核对原条件后可恢复跟踪。"
-          : "预案在两个账户间共用，仅统计当前账户关联此版计划的成交。"}
+          ? "核对原条件后可恢复跟踪。"
+          : "两账户共用预案，仅统计本账户关联此版本的成交。"}
       </p>
       {focus && (
         <div className="mx-3 flex flex-wrap items-center gap-2 rounded-[5px] bg-optic/[.07] px-3 py-2">
-          {exact ? "已定位到 " + exact.name : "原计划已变动或归档"}
+          {exact ? "已定位到 " + exact.name : "原预案已变动或归档"}
           <button className="ml-auto text-optic" onClick={() => setFocus(null)}>
-            查看全部计划
+            查看全部预案
           </button>
         </div>
       )}
@@ -323,7 +324,7 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
           ) : archived ? (
             "还没有归档记录"
           ) : (
-            "选择股票并写下你的预期，按不同情景设置核验条件。"
+            "新建预案，写下买入条件和防守价。"
           )}
         </div>
       )}
@@ -339,13 +340,19 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 className="mr-auto flex items-center gap-1 font-semibold hover:text-optic"
-                onClick={() => watch(item)}
+                data-preview-symbol={item.symbol}
+                data-stock-name={item.name}
+                title={archived ? "查看行情" : "按此预案记成交"}
+                onClick={() => archived ? watch(item) : pick(item)}
               >
                 {item.name}
-                <ArrowUpRight size={14} />
+                <span className="font-mono-num text-ink2">{item.symbol}</span>
               </button>
-              <span className="text-ink2">{item.source}</span>
-              <span className="text-optic">{item.status}</span>
+              <button className="desk-button" onClick={() => watch(item)}>
+                看图 <ArrowUpRight size={14} />
+              </button>
+              <span className="text-ink2">{formatPoolPatternLabel(item.source)}</span>
+              <span className="text-optic">{formatPoolPatternLabel(item.status)}</span>
               <Link
                 href={"/research?symbol=" + item.symbol + "&decisions=1"}
                 className="inline-flex min-h-8 items-center text-optic"
@@ -353,7 +360,7 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
                 决策记录
               </Link>
             </div>
-            <p className="break-words leading-5 text-ink2">{item.goal}</p>
+            <p className="break-words leading-5 text-ink2">{formatPoolText(item.goal)}</p>
             <SelectionEvidence plan={item} />
             {!book && levelConflict(item.low, item.high, item.stop, item.target) && (
               <p className="text-gold">
@@ -394,7 +401,7 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
                 )}
                 {book.report && <ReportEvidence report={book.report} />}
                 {book.preparation && <PreparationEvidence note={book.preparation} />}
-                {book.origin && <span className="text-ink2">原计划　{book.origin.source}</span>}
+                {book.origin && <span className="text-ink2">原计划　{formatPoolPatternLabel(book.origin.source)}</span>}
                 {book.note && <span className="text-ink2">研究笔记　{book.note.title}</span>}
               </div>
             )}
@@ -443,7 +450,7 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
               {!archived && (
                 <button className={css.secondary + " ml-auto"} onClick={() => pick(item)}>
                   <ClipboardList size={14} />
-                  关联记账
+                  记成交
                 </button>
               )}
             </div>

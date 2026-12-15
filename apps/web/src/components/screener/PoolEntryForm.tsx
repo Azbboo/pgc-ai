@@ -17,7 +17,7 @@ export function PoolEntryForm({ savingEntry, onSave, onCancel }: Props) {
         await onSave({ price, alert: fields.has("defense") });
       }}
     >
-      <p className="leading-5 text-ink2">仅更新研究计划。实际持仓请点「确认入场 · 记成交」单独录入。</p>
+      <p className="leading-5 text-ink2">仅更新防守，实际买卖请另记成交。</p>
       <label className="flex items-center gap-2">
         实际入场价
         <input
@@ -41,7 +41,7 @@ export function PoolEntryForm({ savingEntry, onSave, onCancel }: Props) {
           取消
         </button>
         <button type="submit" disabled={savingEntry} className="rounded bg-optic/15 px-2 py-1.5 text-optic">
-          确认更新计划
+          确认更新防守
         </button>
       </div>
     </form>

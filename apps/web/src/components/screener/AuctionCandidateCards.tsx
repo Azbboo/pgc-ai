@@ -311,7 +311,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                               className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-optic px-2 py-1 text-[10.5px] font-semibold text-[var(--control-ink)] hover:opacity-90"
                             >
                               <Plus className="h-3 w-3" />
-                              作战池
+                              待买预案
                             </button>
                           )}
                         </div>

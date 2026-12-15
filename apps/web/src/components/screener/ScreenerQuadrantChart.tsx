@@ -297,7 +297,7 @@ export function ScreenerQuadrantChart({
               className="flex items-center gap-0.5 rounded-[5px] bg-optic px-2.5 py-1 text-[10.5px] font-bold text-[var(--control-ink)] hover:opacity-90"
             >
               <Plus className="h-3 w-3" />
-              {inPoolSet.has(activeItem.symbol) ? "已在作战池" : "加入明日作战"}
+              {inPoolSet.has(activeItem.symbol) ? "已在待买预案" : "加入待买预案"}
             </button>
           </div>
         </div>

@@ -208,7 +208,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
         {data?.requires_login && pool === "watchlist" ? (
           <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-xs text-ink2">
             <Lock className="h-6 w-6 text-optic" />
-            <p>登录后即可查看个人「自选股与明日作战池」的未来十日异动推演</p>
+            <p>登录后即可查看个人「自选股与待买预案」的未来十日异动推演</p>
             <button
               type="button"
               onClick={() => redirectToLogin("登录后查看个人自选股十日异动推演")}

@@ -7,6 +7,8 @@ import { viewToPath } from "@/lib/routes";
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { captureWorkspace, tabState } from "@/stores/workspaceTabs";
 import { MobileBottomNav, PrimaryNavRail } from "../PrimaryNavRail";
+import { MarketSubnav } from "@/components/theme/MarketSubnav";
+import { ScreenerModeBar } from "@/components/screener/ScreenerModeBar";
 import { TerminalShell } from "../TerminalShell";
 
 const route = vi.hoisted(() => ({ path: "/", search: "" }));
@@ -45,6 +47,34 @@ function shell() {
 }
 
 describe("本机导航模式", () => {
+  it("连板梯队直达，仅点亮当前入口", () => {
+    useTerminalStore.setState({ activeView: "echelon" });
+    const html = shell();
+    expect(html).toMatch(/aria-current="page" aria-label="连板梯队"[^>]*href="\/echelon"/);
+    expect(html).not.toMatch(/盘面切片.*连板梯队/);
+  });
+
+  it("时间轨保留页内工具，经典模式恢复市场切换与选股模式", () => {
+    const market = () => renderToStaticMarkup(<MarketSubnav><button>日期</button></MarketSubnav>);
+    const modes = (mode: "radar" | "auction" | "evolution") => renderToStaticMarkup(
+      <ScreenerModeBar mode={mode} displayMode="split" historical={false} dayControl={<button>日期</button>}
+        arena={null} loading={false} refreshing={false} poolCollapsed poolCount={2} handleModeChange={vi.fn()}
+        setDisplayMode={vi.fn()} onTogglePool={vi.fn()} onRefresh={vi.fn()} />
+    );
+    expect(renderToStaticMarkup(<MarketSubnav />)).toBe("");
+    expect(market()).toContain("日期");
+    expect(market()).not.toMatch(/切换市场研究视图|主线雷达/);
+    expect(modes("radar")).toMatch(/日期.*图\+表.*象限图.*明细表.*刷新.*待买预案.*\(2\)/);
+    expect(modes("radar")).not.toContain("选股工作台模式");
+    expect(modes("auction")).toBe("");
+    expect(modes("evolution")).toBe("");
+    state().setNavMode("classic");
+    expect(market()).toMatch(/切换市场研究视图.*主线雷达.*涨停梯队.*产业全景.*跨市场.*日期/);
+    for (const mode of ["radar", "auction", "evolution"] as const) {
+      expect(modes(mode)).toMatch(/竞价选股.*选股雷达.*策略进化.*日期.*待买预案/);
+    }
+  });
+
   it("默认时间轨，切到经典侧栏后持久化，退出账号及恢复标签不覆盖偏好", () => {
     const snapshot = captureWorkspace(state());
     expect(state().navMode).toBe("flight");

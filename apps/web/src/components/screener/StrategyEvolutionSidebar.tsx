@@ -136,7 +136,7 @@ export function StrategyEvolutionSidebar({
               <span className="truncate font-bold text-ink1">全部策略总览</span>
             </div>
             <div className="mt-0.5 text-[10px] text-ink2">
-              {shadowCount > 0 ? `Top3 领跑 + ${shadowCount} 影子跟测` : "Top3 领跑曲线横向对比"}
+              {shadowCount > 0 ? `前三名 + ${shadowCount} 影子跟测` : "前三名走势对比"}
             </div>
           </div>
           {topLeader && (

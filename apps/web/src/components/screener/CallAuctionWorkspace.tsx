@@ -22,13 +22,14 @@ import { AuctionSectorDiagnosisBar } from "./AuctionSectorDiagnosisBar";
 import { AuctionWindVaneStrip } from "./AuctionWindVaneStrip";
 
 interface CallAuctionWorkspaceProps {
+  poolToggle?: React.ReactNode;
   selectedDate: string;
   setSelectedDate: (next: string) => void;
   onSelectStock: (symbol: string) => void;
   onAddToPool: (symbol: string, stratLabel: string) => void;
 }
 
-export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedDate, onAddToPool }: CallAuctionWorkspaceProps) {
+export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, setSelectedDate, onAddToPool }: CallAuctionWorkspaceProps) {
   const small = useSmallWorkspace();
   const hidePersonal = useTerminalStore((s) => s.privacyMode || s.hideResearch || s.hideSymbols);
   const authUser = useAuthStore((s) => s.authUser);
@@ -122,6 +123,7 @@ export function CallAuctionWorkspace({ onSelectStock, selectedDate, setSelectedD
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          {poolToggle}
           {stale && (
             <span role="status" className="text-gold">
               更新中断，显示上次记录

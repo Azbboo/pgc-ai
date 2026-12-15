@@ -23,7 +23,7 @@ import type { StrategyArenaSelectionId, StrategyId } from "@/types/terminal";
 import { CandidateScopeBar, NoQualifiedCandidates } from "./CandidateScopeBar";
 import { selectCandidates, type CandidateScope } from "./candidateSelection";
 import { usePoolLayout } from "./usePoolLayout";
-import { ScreenerModeBar, type RadarDisplayMode } from "./ScreenerModeBar";
+import { PoolToggle, ScreenerModeBar, type RadarDisplayMode } from "./ScreenerModeBar";
 import { useBattlePlanActions } from "./useBattlePlanActions";
 import { cnSession } from "@/lib/domesticSession";
 import { CallAuctionWorkspace } from "./CallAuctionWorkspace";
@@ -47,14 +47,16 @@ function isMorningAuctionFocusWindow(): boolean {
 export function StockScreenerWorkspace() {
   const params = useSearchParams();
   const [morning] = useState(isMorningAuctionFocusWindow);
-  const config = readScreen(params, morning);
+  const flight = useTerminalStore((s) => s.navMode === "flight");
+  // The deck has a direct auction link. Its unqualified strategy link always means radar.
+  const config = readScreen(params, !flight && morning);
   if ([config.day, config.origin].some((d) => d && !dayIsValid(d))) {
     return <InvalidDay reset={() => setFilters({ day: null, observed: null })} />;
   }
-  return <StockScreen config={config} />;
+  return <StockScreen config={config} flight={flight} />;
 }
 
-function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
+function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>; flight: boolean }) {
   const router = useRouter();
   const study = useStudy();
   const accessToken = useAuthStore((s) => s.accessToken);
@@ -75,7 +77,10 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
   const changeDate = (day: string) => setFilters({ day, observed: null, mode });
   const [navCollapsed, setNavCollapsed] = useSheetField("screen-compact-nav", false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const { poolCollapsed, togglePool, handleModeChange } = usePoolLayout(mode, historical, researchPool.length === 0);
+  const { poolCollapsed, togglePool, handleModeChange } = usePoolLayout(mode, historical);
+  const poolToggle = flight && !historical && (
+    <PoolToggle poolCollapsed={poolCollapsed} poolCount={researchPool.length} onTogglePool={togglePool} />
+  );
   const [playbookOpen, setPlaybookOpen] = useState(false);
 
   const [selectedSyms, setSelectedSyms] = useState<string[]>([]);
@@ -104,10 +109,13 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
 
   const fetchPool = useCallback(() => {
     if (!accessToken || historical) return;
+    const previous = useTerminalStore.getState().researchPool;
     api
       .getResearchPool(accessToken)
       .then((res) => {
-        if (useAuthStore.getState().accessToken === accessToken) setResearchPool(res);
+        if (useAuthStore.getState().accessToken === accessToken && useTerminalStore.getState().researchPool === previous) {
+          setResearchPool(res);
+        }
       })
       .catch(() => {});
   }, [accessToken, setResearchPool, historical]);
@@ -233,6 +241,7 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
 
         {mode === "auction" ? (
           <CallAuctionWorkspace
+            poolToggle={poolToggle}
             key={day}
             selectedDate={day}
             setSelectedDate={changeDate}
@@ -241,6 +250,7 @@ function StockScreen({ config }: { config: ReturnType<typeof readScreen> }) {
           />
         ) : mode === "evolution" ? (
           <StrategyEvolutionPanel
+            poolToggle={poolToggle}
             initialFocusStrategy={evolutionFocusStrategy}
             currentEmotionStage={arena?.emotion?.stage_key ?? null}
             arenaStrategies={arena?.strategies}

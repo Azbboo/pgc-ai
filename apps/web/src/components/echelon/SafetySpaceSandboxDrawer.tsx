@@ -136,7 +136,7 @@ export function SafetySpaceSandboxDrawer({
 
   const handleJoinPool = async () => {
     if (!accessToken) {
-      redirectToLogin("登录后即可加入明日作战池");
+      redirectToLogin("登录后即可加入待买预案");
       return;
     }
     if (saving || !current()) return;
@@ -150,11 +150,11 @@ export function SafetySpaceSandboxDrawer({
       if (!current()) return;
       pushToast(
         saved
-          ? { title: "已加入明日观察 · " + row.name, tone: "success" }
-          : { title: "已入研选池，明日观察保存失败", tone: "warn" }
+          ? { title: "已加入待买预案 · " + row.name, tone: "success" }
+          : { title: "已加入待买预案，明日观察保存失败", tone: "warn" }
       );
     } catch {
-      if (current()) pushToast({ title: "加入研选池失败", tone: "danger" });
+      if (current()) pushToast({ title: "加入待买预案失败", tone: "danger" });
     } finally {
       setSaving(null);
     }

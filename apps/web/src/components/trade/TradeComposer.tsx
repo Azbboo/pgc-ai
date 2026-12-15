@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPoolPatternLabel, formatPoolText } from "@/lib/poolLabels";
 import { useSheetField } from "@/hooks/useSheetField";
 
 import { useEffect, useRef, useState } from "react";
@@ -92,11 +93,11 @@ export function TradeComposer({
     if (!at || at > tradeTime()) return setError("请选择已发生的成交时间");
     if (plan && !selected) {
       setConfirming(false);
-      return setError("原计划已失效，请重新选择或取消关联。");
+      return setError("原预案已失效，请重新选择或取消关联。");
     }
     if (confirming && (selected?.version ?? "") !== confirmedVersion) {
       setConfirming(false);
-      return setError("关联计划已更新，请核对新的计划与成交资料。");
+      return setError("预案有更新，请重新核对成交。");
     }
     if (!confirming) {
       setConfirmedVersion(selected?.version ?? "");
@@ -122,7 +123,7 @@ export function TradeComposer({
       setFee("");
       setReason("");
       setAt("");
-      setPlan("");
+      setPlan(initialPlan);
       setConfirming(false);
       setSide("buy");
       onDone();
@@ -177,10 +178,10 @@ export function TradeComposer({
                 费用 <span className="font-mono-num">{fee || "未填写"}</span>
                 {fee ? " 元" : ""}
               </p>
-              <p>关联计划　{selected?.source ?? (plan ? "原计划已失效" : "未关联")}</p>
+              <p>关联预案　{selected ? formatPoolPatternLabel(selected.source) : plan ? "原预案已失效" : "未关联"}</p>
               {selected && (
                 <div className="rounded-md bg-subtle p-2 text-[11px] leading-5 text-ink2">
-                  <p className="break-words">{selected.goal}</p>
+                  <p className="break-words">{formatPoolText(selected.goal)}</p>
                   <p className="font-mono-num">
                     观察 {amount(selected.low)}
                     {selected.low !== selected.high && " – " + amount(selected.high)}
@@ -188,7 +189,7 @@ export function TradeComposer({
                   <p className="font-mono-num">
                     防守 {amount(selected.stop)}　目标 {amount(selected.target)}
                   </p>
-                  <p>保留记账时的计划。补录历史成交时请核对版本。</p>
+                  <p>补录成交请核对预案版本。</p>
                 </div>
               )}
               {reason && <p className="break-words text-ink2">{reason}</p>}
@@ -294,17 +295,17 @@ export function TradeComposer({
                 </label>
                 {(!!linked.length || !!plan) && (
                   <label className={css.field}>
-                    关联研究计划
+                    关联交易预案
                     <select value={plan} onChange={(e) => setPlan(e.target.value)}>
                       <option value="">不关联</option>
                       {plan && !selected && (
                         <option disabled value={plan}>
-                          原计划已失效
+                          原预案已失效
                         </option>
                       )}
                       {linked.map((x) => (
                         <option key={x.id} value={x.id}>
-                          {x.source} · {x.status}
+                          {formatPoolPatternLabel(x.source)} · {formatPoolPatternLabel(x.status)}
                         </option>
                       ))}
                     </select>
@@ -361,8 +362,8 @@ export function TradeComposer({
           </div>
           <p className="text-[11px] leading-5 text-ink2">
             {account === "actual"
-              ? "仅保存已发生的成交，不会提交交易委托。"
-              : "模拟记录单独统计，不影响真实账户。"}
+              ? "仅记账，不下单。"
+              : "模拟记录单独统计。"}
           </p>
         </>
       )}

@@ -13,7 +13,7 @@ import { CapitalSankeyChart } from "./CapitalSankeyChart";
 import { LadderFunnelMap } from "./LadderFunnelMap";
 import { SafetySpaceMatrix } from "./SafetySpaceMatrix";
 import { SectorTreemapChart } from "./SectorTreemapChart";
-import { ChartSkeleton, PanelCardSkeleton } from "@/components/shared/SkeletonLoader";
+import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 
@@ -48,7 +48,7 @@ export function EchelonWorkspace() {
   const handleQuickPool = async (e: React.MouseEvent, symbol: string, name: string) => {
     e.stopPropagation();
     if (!accessToken) {
-      openGuestAuthGate("登录后可将连板梯队标的加入研选作战池并云端同步");
+      openGuestAuthGate("登录后可加入待买预案");
       return;
     }
     try {
@@ -58,13 +58,13 @@ export function EchelonWorkspace() {
       const clean = symbol.toUpperCase();
       if (!sopPicks.includes(clean)) {
         if (!(await persistSopPicks(accessToken, [clean]))) {
-          pushToast({ title: "观察池已更新，明日观察未能保存，请重试", tone: "warn" });
+          pushToast({ title: "待买预案已更新，明日观察同步失败", tone: "warn" });
           return;
         }
       }
-      pushToast({ title: `已加入明日观察 · ${name}`, tone: "success" });
+      pushToast({ title: `已加入待买预案 · ${name}`, tone: "success" });
     } catch {
-      pushToast({ title: "入池失败，请稍后重试", tone: "danger" });
+      pushToast({ title: "加入待买预案失败", tone: "danger" });
     }
   };
 
@@ -110,7 +110,7 @@ export function EchelonWorkspace() {
     let active = true;
     setLoaded(null);
     if (!tradeDate) {
-      setLoadError("暂无可核对的交易日，请在日历中选择有行情的日期。");
+      setLoadError("请在日历中选择有行情的日期。");
       return;
     }
     if (safetyMode) return;
@@ -128,7 +128,7 @@ export function EchelonWorkspace() {
       })
       .catch(() => {
         if (!active) return;
-        setLoadError("连板梯队数据加载失败，请点击重试");
+        setLoadError("连板梯队加载失败");
       });
     return () => {
       active = false;
@@ -164,13 +164,7 @@ export function EchelonWorkspace() {
               </button>
             </div>
           ) : (
-            <div className="space-y-3">
-              <PanelCardSkeleton cards={3} label="正在加载连板梯队与晋级图谱" />
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                <ChartSkeleton heightClass="h-[310px]" label="正在构建主力资金流向图" />
-                <ChartSkeleton heightClass="h-[310px]" label="正在构建板块强弱热力图" />
-              </div>
-            </div>
+            <WorkspaceRouteSkeleton variant="ladder" label="正在加载连板梯队" />
           )
         ) : echelonMode === "FUNNEL" ? (
           <LadderFunnelMap data={data} {...ladder} />

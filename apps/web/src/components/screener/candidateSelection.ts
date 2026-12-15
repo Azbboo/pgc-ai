@@ -194,7 +194,7 @@ export function selectCandidates(rows: readonly StrategyArenaPickItem[], ctx: Co
     result.focus = favorInterests(result.focus, ctx.interests);
     result.core = favorInterests(result.core, ctx.interests);
     for (const item of result.focus) {
-      const label = ctx.interests.has(item.industry) ? "与自选或作战池同行业" : "保留探索";
+      const label = ctx.interests.has(item.industry) ? "与自选或待买预案同行业" : "保留探索";
       result.evaluations.get(item.symbol)!.preference = label;
     }
   }

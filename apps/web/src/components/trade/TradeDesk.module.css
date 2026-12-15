@@ -13,7 +13,7 @@
   --book-color: var(--control-rgb);
 }
 .desk[data-book="paper"] { --book-color: var(--gold-rgb); }
-.bar, .tools, .practice {
+.bar, .tools {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -30,20 +30,39 @@
   min-height: 40px;
   flex: none;
   flex-wrap: wrap;
-  padding: 5px 10px;
+  padding: 0 8px;
 }
-.practice {
-  gap: 4px;
-  color: var(--gold);
-  font-size: calc(11px + var(--type-step, 0px));
+.bar > [data-size] { flex-basis: 280px; height: 38px; }
+.tools { margin-left: auto; flex-wrap: wrap; gap: 4px; }
+.tools > [aria-label="账户与组合"] span { max-width: min(14vw, 170px); }
+.tools .secondary[aria-expanded="true"] {
+  background: var(--control-selected);
+  color: var(--control-label);
+  border-color: rgb(var(--control-rgb) / .3);
 }
-.currency { color: var(--ink-2); margin-left: auto; margin-right: 5px; }
 .contents { container-type: inline-size; }
-.contents > :global([data-size]) {
+.filters {
   position: sticky;
   z-index: 4;
   top: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
   background: var(--bg-panel);
+}
+.filters > div { width: fit-content; max-width: 100%; flex-wrap: wrap; }
+.pills { display: flex; gap: 6px; }
+.pills button {
+  padding: 3px 9px;
+  min-height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink-2);
+}
+.pills button:hover { background: var(--bg-subtle); }
+.pills button[aria-pressed="true"] {
+  background: var(--control-selected);
+  color: var(--control-label);
+  border-color: rgb(var(--control-rgb) / .4);
 }
 .desk[data-book="paper"] .bar { border-left: 3px solid var(--gold); }
 .desk[data-book="paper"] .primary { background: rgb(var(--gold-rgb)); color: var(--gold-ink); }
@@ -51,7 +70,7 @@
 .body {
   display: grid;
   gap: var(--desk-gap);
-  grid-template-columns: clamp(210px, 18vw, 292px) minmax(0, 1fr) clamp(280px, 22vw, 356px);
+  grid-template-columns: minmax(0, 1fr) clamp(310px, 26vw, 376px);
   flex: 1;
   min-height: 0;
 }
@@ -81,8 +100,8 @@
   border-radius: 4px;
 }
 .segments button[aria-pressed="true"] {
-  background: rgb(var(--book-color, var(--control-rgb)) / .15);
-  color: rgb(var(--book-color, var(--control-rgb)));
+  background: rgb(var(--book-color, var(--control-rgb)) / .10);
+  color: color-mix(in srgb, rgb(var(--book-color, var(--control-rgb))) var(--control-tone), var(--ink-1));
   font-weight: 600;
   box-shadow: 0 1px 3px #0001;
 }
@@ -186,16 +205,9 @@
   color: var(--optic);
 }
 .table tbody tr:nth-child(even):not(:hover, [aria-current="true"]) { background: rgb(var(--ink-2-rgb)/.035) }
-.mobile {
-  display: none;
-}
-@media (max-width: 1100px) {
-  .body {
-    grid-template-columns: minmax(0, 1fr) clamp(280px, 32vw, 342px);
-  }
-  .body > aside:first-child {
-    display: none;
-  }
+@media (min-width: 768px) {
+  .body[data-composer-collapsed="true"] { grid-template-columns: minmax(0, 1fr); }
+  .body[data-composer-collapsed="true"] > aside { display: none; }
 }
 @media (max-width: 767px) {
   .body {
@@ -211,17 +223,11 @@
     padding: 4px;
     flex-wrap: wrap;
   }
-  .tools { gap: 2px; margin-left: auto; }
-  .tools .privacy, .currency { display: none; }
-  .mobile {
-    display: inline-flex;
-    padding-inline: 9px;
-    background: rgb(var(--book-color)/.14);
-    color: rgb(var(--book-color));
-    border: 0;
-  }
-  .tools button { min-height: 34px; }
-  .practice { display: none; }
+  .bar > [data-size] { flex-basis: 100%; }
+  .bar .tools { flex: 1; gap: 2px; justify-content: space-between; }
+  .tools > button { min-height: 34px; padding-inline: 6px; }
+  .filters { padding-inline: 6px; }
+  .pills button { min-height: 34px; padding-inline: 6px; }
   .segments button {
     padding-inline: 6px;
   }
@@ -336,7 +342,6 @@
 @media (max-width: 359px) {
   .desk { padding-inline: 3px; }
   .tools { gap: 0; }
-  .tools .mobile { padding-inline: 7px; }
   .bar .segments button { padding-inline: 4px; }
   .bar .segments { padding-inline: 2px; }
   .tools button { min-width: 29px; padding-inline: 5px; }

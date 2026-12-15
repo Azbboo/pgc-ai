@@ -78,6 +78,7 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
     expect(shell).toContain("root.dataset.navMode = navMode");
     expect(shell).toContain("<QuickFillDrawer");
     expect(readSrc("components/layout/WorkspaceTabs.tsx")).toContain("items.length > 1");
+    expect(readSrc("components/layout/PrimaryNavRail.tsx")).toContain('href: "/echelon"');
     expect(readSrc("components/layout/PrimaryNavRail.tsx").split("\n").length).toBeLessThan(260);
     expect(readSrc("app/workspace.css")).not.toContain("主视图导航栏");
     expect(readSrc("components/layout/FlightDeckBar.tsx")).toContain("useQuoteClock()");

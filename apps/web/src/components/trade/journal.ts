@@ -5,16 +5,22 @@ import { parseReplay } from "@/components/replay/model";
 type Schema = components["schemas"];
 
 export type Account = "actual" | "paper";
-export type TradeTab =
-  | "positions"
-  | "fills"
-  | "plans"
-  | "review"
-  | "mistakes"
-  | "success"
-  | "risk"
-  | "history"
-  | "reports";
+const tradeTabs = [
+  "positions", "fills", "plans", "review", "mistakes", "success", "risk", "history", "reports",
+] as const;
+export type TradeTab = (typeof tradeTabs)[number];
+export type LedgerSection = "positions" | "fills" | "plans" | "insights";
+
+export function initialTradeTab(requested: string | null): TradeTab {
+  if (requested === "insights") return "review";
+  return tradeTabs.find((key) => key === requested) ?? "positions";
+}
+
+export function ledgerSection(tab: TradeTab): LedgerSection {
+  if (tab === "positions" || tab === "plans") return tab;
+  return tab === "fills" || tab === "mistakes" || tab === "success" ? "fills" : "insights";
+}
+
 export type Stock = { symbol: string; name: string };
 export type Direction = "buy" | "sell";
 export type CaseRef = Schema["TradeCaseRef"];

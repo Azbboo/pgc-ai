@@ -33,7 +33,7 @@ export function AuctionFilters({
           <div
             role="group"
             aria-label="按计划筛选"
-            title="按该日 09:15 前最后确认的跟踪计划区分。当前作战池单独标记"
+            title="按该日 09:15 前最后确认的跟踪计划区分。当前待买预案单独标记"
             className="flex gap-1 rounded-lg bg-subtle p-0.5 text-[11px] max-lg:w-full max-lg:[&>button]:h-8 max-lg:[&>button]:flex-1"
           >
             {(

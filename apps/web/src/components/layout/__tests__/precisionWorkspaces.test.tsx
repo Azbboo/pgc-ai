@@ -91,6 +91,9 @@ describe("工作区导航与主题", () => {
     expect(nav.match(/<a /g)).toHaveLength(4);
     expect(nav.match(/aria-current="page"/g)).toHaveLength(1);
     expect(nav).toMatch(/08:45.*早盘竞价.*09:30.*盘中看盘.*选股策略.*15:00.*盘后复盘/);
+    const scenes = current.split('aria-label="看盘视图"')[1].split("</div>")[0];
+    expect(scenes.match(/<(?:a|button) /g)).toHaveLength(5);
+    expect(scenes).toMatch(/今日总览.*总览.*实盘看盘.*看盘.*市场主线.*主线.*连板梯队.*连板.*多股对比.*对比/);
     expect(current).toContain('aria-label="更多工具箱"');
     expect(current).toContain("盘中速记成交 (B)");
     expect(current).not.toMatch(/回溯校准|工作标签/);

@@ -391,7 +391,7 @@ export function ScreenerResultsTable({
                               : "bg-optic/15 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
                           }`}
                         >
-                          {inPool ? "重评" : "+作战"}
+                          {inPool ? "重评" : "+预案"}
                         </button>
                       </div>
                     )}

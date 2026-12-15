@@ -1,23 +1,21 @@
 "use client";
 
 import { useSheetField } from "@/hooks/useSheetField";
-
 import { useScrollPlace } from "@/hooks/useScrollPlace";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Eye, EyeOff, FlaskConical, LockKeyhole, Plus, RefreshCw } from "lucide-react";
+import { EyeOff, LockKeyhole } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
+import { useMobileWorkspace } from "@/hooks/useNarrowScreen";
+import { TradeFilters, TradeNavigation } from "./TradeNavigation";
 import { HistoryPanel, RiskPanel } from "./TradeInsights";
 import { useTradeJournal } from "./useTradeJournal";
 import { initialBook } from "./capital";
-import { BookControl } from "./BookControl";
 import { TradeReport } from "./TradeReport";
 import { Reconcile } from "./Reconcile";
-import { TradeImport } from "./TradeImport";
-import { EmptyJournal, JournalRail, JournalTotals } from "./JournalGlance";
+import { EmptyJournal, JournalTotals } from "./JournalGlance";
 import { TradeComposer } from "./TradeComposer";
 import { DailyReview } from "./DailyReview";
 import { isDiaryDay } from "./dailyModel";
@@ -25,7 +23,7 @@ import { FillsPanel, PlanList, PositionsPanel } from "./TradePanels";
 import {
   tradeTime,
   collectPlans,
-  labels,
+  initialTradeTab,
   requestedPlan,
   type Account,
   type Direction,
@@ -73,24 +71,19 @@ function JournalHome({
             : "cn-trade";
   const [account, setAccount] = useSheetField<Account>(scope + "/account", "actual");
   const [side, setSide] = useSheetField<Direction>([scope, selectedBook, account, "side"].join("/"), "buy");
-  const [tab, setTab] = useSheetField<TradeTab>(
-    [scope, selectedBook, account, requested, "tab"].join("/"),
-    requested === "review" ||
-      requested === "mistakes" ||
-      requested === "plans" ||
-      requested === "fills" ||
-      requested === "success" ||
-      requested === "history" ||
-      requested === "risk" ||
-      requested === "reports"
-      ? requested
-      : "positions"
-  );
+  const [savedTab, setSavedTab] = useSheetField<TradeTab>([scope, selectedBook, account, "tab"].join("/"), "positions");
+  // An explicit deep link must win even if this sheet previously switched to another section.
+  const [linkedTab, setLinkedTab] = useState(() => initialTradeTab(requested));
+  const tab = requested ? linkedTab : savedTab;
+  const setTab = requested ? setLinkedTab : setSavedTab;
   const [chosen, setSeed] = useSheetField<Stock | undefined>(
     [scope, selectedBook, account, "chosen"].join("/"),
     undefined
   );
-  const [editing, setEditing] = useSheetField([scope, selectedBook, account, "editor"].join("/"), !!action);
+  const [editing, setEditing] = useSheetField([scope, selectedBook, account, requested, "editor"].join("/"), !!action);
+  const mobile = useMobileWorkspace();
+  const [collapsed, setCollapsed] = useSheetField([scope, selectedBook, account, "collapsed"].join("/"), false);
+  const composerOpen = !hidden && (mobile ? editing : !collapsed);
   const [focus, setFocus] = useState(account === "actual" ? selectedFill : 0);
   useEffect(() => {
     const key = window.location.hash.match(/^#fill-([1-9]\d{0,12})$/);
@@ -123,17 +116,22 @@ function JournalHome({
     setSeed(s);
     setNotice("");
   };
-  const focusTime = useRef(false);
+  const composer = useRef<HTMLElement>(null);
+  const nextField = useRef<"search" | "datetime-local" | null>(null);
+  const focusComposer = () => {
+    if (!nextField.current) return;
+    composer.current?.querySelector<HTMLInputElement>(`input[type="${nextField.current}"]`)?.focus();
+    nextField.current = null;
+  };
   useEffect(() => {
-    if (focusTime.current) {
-      focusTime.current = false;
-      document.querySelector<HTMLInputElement>('#trade-composer input[type="datetime-local"]')?.focus();
-    }
-  }, [chosen]);
+    if (composerOpen) focusComposer();
+  }, [chosen, composerOpen]);
   const record = (s?: Stock) => {
+    nextField.current = s ? "datetime-local" : "search";
     if (s) pick(s);
-    setEditing(true);
-    document.querySelector<HTMLInputElement>("#trade-composer input[type=search]")?.focus();
+    if (mobile) setEditing(true);
+    else setCollapsed(false);
+    if (composerOpen && (!s || s === chosen)) focusComposer();
   };
   const watch = (s: Stock) => {
     const st = useTerminalStore.getState();
@@ -162,75 +160,42 @@ function JournalHome({
     setFocus(seq);
     setNotice("");
     setTab(target);
+    if (mobile) setEditing(false);
   };
   const empty = tab === "positions" ? !positions.length : tab === "fills" && !fills.length;
   return (
     <div className={css.desk} data-book={account}>
-      <header className={css.bar}>
-        <h1 className="sr-only">我的交易</h1>
-        <div className={css.segments} role="group" aria-label="交易账户">
-          {(["actual", "paper"] as const).map((id) => (
-            <button
-              key={id}
-              type="button"
-              disabled={pending}
-              aria-pressed={account === id}
-              onClick={() => selectAccount(id)}
-            >
-              {labels[id]}
-            </button>
-          ))}
-        </div>
-        {account === "actual" && !hidden && (
-          <BookControl owner={userId} token={token} market="CN_A" value={book} onChange={setBook} disabled={pending} />
-        )}
-        {account === "paper" && (
-          <span role="status" className={css.practice}>
-            <FlaskConical size={14} />
-            仅用于研究推演
-          </span>
-        )}
-        <span className={css.currency}>A股 · 人民币</span>
-        <div className={css.tools}>
-          {data && !hidden && (
-            <TradeImport key={account + book} journal={data} disabled={pending || isError || isFetching} />
-          )}
-          <button
-            type="button"
-            className={"desk-button " + css.privacy}
-            title={hidden ? "显示交易信息" : "隐藏交易信息"}
-            aria-pressed={hidden}
-            onClick={togglePrivacy}
-          >
-            {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
-          </button>
-          <button
-            type="button"
-            className="desk-button"
-            title="刷新账本"
-            onClick={() => void refetch()}
-            disabled={isFetching || pending || hidden}
-          >
-            <RefreshCw size={14} className={isFetching ? "animate-spin" : ""} />
-          </button>
-          <button
-            type="button"
-            className={css.secondary + " " + css.mobile}
-            onClick={() => setEditing(!editing)}
-            disabled={hidden || !data}
-          >
-            {editing ? <ArrowLeft size={14} /> : <Plus size={14} />}
-            {editing ? "返回" : "记一笔"}
-          </button>
-        </div>
-      </header>
+      <TradeNavigation
+        tab={tab}
+        open={open}
+        journal={data}
+        account={account}
+        selectAccount={selectAccount}
+        userId={userId}
+        token={token}
+        book={book}
+        setBook={setBook}
+        pending={pending}
+        refreshing={isFetching}
+        failed={isError}
+        refresh={() => void refetch()}
+        hidden={hidden}
+        togglePrivacy={togglePrivacy}
+        expanded={!!data && composerOpen}
+        mobile={mobile}
+        toggleComposer={() => {
+          if (!composerOpen) record();
+          else if (mobile) setEditing(false);
+          else setCollapsed(true);
+        }}
+      />
       {data && !hidden && params.has("record") && !seed && (
         <p role="status" className="bg-gold/10 px-4 py-2 text-gold">
           {params.has("version")
-            ? "计划版本已变动，请从计划列表重新核对。"
-            : "未找到唯一匹配的计划，请从计划列表重新选择。"}{" "}
+            ? "预案版本有变，请重新核对。"
+            : "未能匹配唯一预案，请重新选择。"}{" "}
           <button className="text-optic" onClick={() => open("plans")}>
-            查看计划
+            查看预案
           </button>
         </p>
       )}
@@ -258,26 +223,10 @@ function JournalHome({
       ) : !data ? (
         <div className="m-auto text-ink2">{isError ? "请检查登录状态或稍后重试" : "正在读取个人账本…"}</div>
       ) : (
-        <div className={css.body} data-editing={editing}>
-          <JournalRail data={data} plans={plans} active={planSeed} pick={pick} open={open} />
+        <div className={css.body} data-editing={editing} data-composer-collapsed={collapsed}>
           <section ref={panel} className={css.contents}>
+            <TradeFilters tab={tab} open={open} total={fills.length} mistakes={mistakes.length} successes={successes.length} />
             {tab !== "review" && tab !== "reports" && <JournalTotals data={data} />}
-            <UnderlineTabs<TradeTab>
-              items={[
-                { key: "positions", label: "持仓", badge: positions.length },
-                { key: "fills", label: "成交", badge: fills.length },
-                { key: "plans", label: "计划" },
-                { key: "review", label: "复盘" },
-                { key: "risk", label: "风险" },
-                { key: "history", label: "档案" },
-                { key: "reports", label: "报告" },
-                { key: "mistakes", label: "错题" },
-                { key: "success", label: "成功案例" },
-              ]}
-              activeKey={tab}
-              onChange={open}
-              ariaLabel="我的交易"
-            />
             {["positions", "history"].includes(tab) && (
               <Reconcile key={account + book} journal={data} disabled={pending || isError || isFetching} />
             )}
@@ -297,19 +246,11 @@ function JournalHome({
                 返回三分钟复盘
               </button>
             )}
-            {tab === "success" && (
-              <div className="space-y-1 p-4">
-                <h2 className="text-sm font-semibold">成功案例 · {successes.length} 笔</h2>
-                <p className="leading-5 text-ink2">在逐笔复盘中主动标记值得复用的经验，亏损交易也可收录。</p>
-              </div>
+            {tab === "success" && !successes.length && (
+              <p className="p-4 text-ink2">暂无成功案例，可在逐笔复盘中标记。</p>
             )}
-            {tab === "mistakes" && (
-              <div className="space-y-1 border-b border-hairline p-4">
-                <h2 className="text-sm font-semibold">交易错题 · {mistakes.length} 笔</h2>
-                <p className="leading-5 text-ink2">
-                  只收录你主动标记的交易。在「成交」里点「复盘与更正」，选择偏差类型并保存。
-                </p>
-              </div>
+            {tab === "mistakes" && !mistakes.length && (
+              <p className="p-4 text-ink2">暂无交易错题，可在「复盘与更正」中标记偏差。</p>
             )}
             {tab === "fills" && focus > 0 && !fills.some((f) => f.seq === focus) && (
               <p role="status" className="px-4 py-2 text-gold">
@@ -317,7 +258,7 @@ function JournalHome({
               </p>
             )}
             {empty ? (
-              <EmptyJournal data={data} tab={tab} record={() => record()} history={() => open("history")} />
+              <EmptyJournal data={data} tab={tab} composerOpen={composerOpen} record={() => record()} history={() => open("history")} />
             ) : tab === "risk" ? (
               <RiskPanel journal={data} watch={watch} review={openReview} />
             ) : tab === "reports" ? (
@@ -348,7 +289,7 @@ function JournalHome({
               />
             )}
           </section>
-          <aside id="trade-composer">
+          <aside id="trade-composer" ref={composer}>
             <TradeComposer
               key={[account, book, seed?.symbol, planSeed, side, reviewDay].join(".")}
               reviewDay={reviewDay}
@@ -363,13 +304,13 @@ function JournalHome({
               pending={pending || isError}
               save={save}
               pick={(row) => {
-                focusTime.current = true;
+                nextField.current = "datetime-local";
                 pick(row);
               }}
               hidden={hidden}
               onDone={() => {
                 panel.current?.scrollTo({ top: 0 });
-                setTab("fills");
+                open("fills");
                 setEditing(false);
               }}
             />
@@ -398,7 +339,7 @@ export function TradeWorkspace() {
       <section className="m-auto max-w-sm rounded-[var(--desk-round)] border border-line-strong bg-panel p-8 text-center text-sm">
         <LockKeyhole className="mx-auto mb-3 text-ink2" size={26} />
         <h1 className="mb-2 font-semibold">我的交易</h1>
-        <p className="mb-5 text-xs text-ink2">登录后可管理个人计划、记录成交与复盘。</p>
+        <p className="mb-5 text-xs text-ink2">登录后可管理预案、记成交和复盘。</p>
         <Link
           className="inline-flex items-center rounded-[5px] bg-optic px-4 py-2 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105"
           href="/login?next=/trade"

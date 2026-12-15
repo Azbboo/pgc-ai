@@ -58,7 +58,15 @@ function launchHook(historical = false) {
 }
 
 describe("涨停梯队工作区", () => {
-  it("仅有一条市场导航，包含四个视角和同一行的交易日历", () => {
+  it("时间轨只显示四个视角、交易日历与连板梯队骨架", () => {
+    const html = renderToStaticMarkup(<EchelonWorkspace />);
+    expect(html).toContain('data-workspace-skeleton="ladder"');
+    expect(html).not.toMatch(/正在构建主力资金流向图|正在构建板块强弱热力图|切换市场研究视图|主线雷达/);
+    expect(html).toMatch(/晋级漏斗.*连板明细.*五日晋级.*异动推演.*打开交易日历/);
+  });
+
+  it("经典模式保留市场导航、四个视角和同一行的交易日历", () => {
+    useTerminalStore.setState({ navMode: "classic" });
     const html = renderToStaticMarkup(<EchelonWorkspace />);
     expect(html.match(/<nav /g)).toHaveLength(1);
     const nav = html.match(/<nav .*?<\/nav>/)?.[0] ?? "";
@@ -80,7 +88,7 @@ describe("涨停梯队工作区", () => {
     expect(html.match(/aria-label="战术推演"/g)).toHaveLength(3);
     const detail = renderToStaticMarkup(<LadderStockTile stock={stock} detail {...actions} onTactical={vi.fn()} />);
     expect(detail).toContain('aria-label="战术推演"');
-    expect(detail).toContain('aria-label="加入明日作战池"');
+    expect(detail).toContain('aria-label="加入待买预案"');
     expect(detail).toContain(stock.note);
     expect(useTerminalStore.getState().tacticalSeed).toBeNull();
   });

@@ -432,7 +432,7 @@ export function ThemeConstituentsPanel({
                           <button
                             type="button"
                             onClick={() => onAddBattlePlan(s.symbol, s.name, selection(s.symbol))}
-                            title="加入明日作战池"
+                            title="加入待买预案"
                             className="inline-flex h-7 items-center gap-1 rounded bg-gold/10 px-1.5 text-[11px] text-gold hover:bg-gold/20"
                           >
                             <Plus size={12} />

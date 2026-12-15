@@ -136,9 +136,14 @@ function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean 
       {button("overview", "今日总览", "总览")}
       {button("single", "实盘看盘", "看盘")}
       {mobile ? button("auction", "竞价", "竞价") : (
-        <Link href="/theme" aria-current={current.activeView === "theme" ? "page" : undefined} aria-label="市场主线">
-          <span className={css.full}>市场主线</span><span className={css.short}>主线</span>
-        </Link>
+        <>
+          <Link href="/theme" aria-current={current.activeView === "theme" ? "page" : undefined} aria-label="市场主线">
+            <span className={css.full}>市场主线</span><span className={css.short}>主线</span>
+          </Link>
+          <Link href="/echelon" aria-current={current.activeView === "echelon" ? "page" : undefined} aria-label="连板梯队">
+            <span className={css.full}>连板梯队</span><span className={css.short}>连板</span>
+          </Link>
+        </>
       )}
       {button("compare", dual ? "四股同看" : "多股对比", "对比",
         scene === "compare" ? (dual ? "改为四股同看" : "改为双股对比") : "恢复上次多股对比")}

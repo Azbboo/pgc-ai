@@ -73,7 +73,7 @@ export function useRanking(available: boolean, manualSort: boolean, reset: () =>
       open={open && allowed}
       onOpenChange={(value) => {
         if (value && !owner) {
-          openGuest("登录后可以按自选和作战池的行业设置选股偏好。");
+          openGuest("登录后可以按自选和待买预案的行业设置选股偏好。");
           return;
         }
         setOpen(value);
@@ -85,7 +85,7 @@ export function useRanking(available: boolean, manualSort: boolean, reset: () =>
         className="desk-button"
         disabled={privateMode}
         aria-pressed={enabled && !manualSort}
-        title="仅在授权后参考我的自选与作战池"
+        title="仅在授权后参考我的自选与待买预案"
       >
         <SlidersHorizontal size={14} />
         {manualSort ? "手动排序" : enabled ? "我的偏好" : "公共排序"}
@@ -100,7 +100,7 @@ export function useRanking(available: boolean, manualSort: boolean, reset: () =>
             </Dialog.Close>
           </div>
           <Dialog.Description>
-            授权后，在本机根据自选和作战池的行业变化调整重点和核心的显示顺序。原始结果和入选门槛保持不变。两组都有候选时，每三只至少留一只探索其他行业，直到其中一组用完。
+            授权后，在本机根据自选和待买预案的行业变化调整重点和核心的显示顺序。原始结果和入选门槛保持不变。两组都有候选时，每三只至少留一只探索其他行业，直到其中一组用完。
           </Dialog.Description>
           {manualSort && (
             <button className="desk-button bg-subtle" onClick={reset}>
@@ -127,7 +127,7 @@ export function useRanking(available: boolean, manualSort: boolean, reset: () =>
                 onClick={() => void change({ ...pref, enabled: !enabled })}
                 className="flex w-full items-center justify-between gap-2 rounded-[var(--desk-round)] bg-subtle p-4 text-left text-ink1"
               >
-                {enabled ? "关闭个性化，恢复公共排序" : "允许参考我的自选与作战池"}
+                {enabled ? "关闭个性化，恢复公共排序" : "允许参考我的自选与待买预案"}
                 <span
                   className={"relative h-5 w-9 shrink-0 rounded-full " + (enabled ? "bg-optic" : "bg-ink2")}
                 >
@@ -144,7 +144,7 @@ export function useRanking(available: boolean, manualSort: boolean, reset: () =>
                   <p>
                     {names.length
                       ? "点选行业，取消后该行业不再获得优先排序。"
-                      : "自选与作战池暂无可识别的行业，暂用公共排序。"}
+                      : "自选与待买预案暂无可识别的行业，暂用公共排序。"}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {names.map((name) => {

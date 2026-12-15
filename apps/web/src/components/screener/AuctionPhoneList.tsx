@@ -161,7 +161,7 @@ export function AuctionPhoneList({
                       className="desk-button h-9"
                       onClick={() => add(item.symbol, item.strategy_labels[0] || "早盘竞价精选")}
                     >
-                      加入作战池
+                      加入待买预案
                     </button>
                   )}
                 </div>

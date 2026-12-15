@@ -44,7 +44,7 @@ export function TradeImport({ journal, disabled }: { journal: Journal; disabled:
         title="导入成交与撤销批次"
       >
         <FileUp size={15} />
-        <span className="hidden sm:inline">导入成交</span>
+        <span className="hidden sm:inline">导入</span>
       </Dialog.Trigger>
       {open && (
         <ImportDialog

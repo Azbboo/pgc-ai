@@ -1,5 +1,7 @@
 "use client";
 
+import { formatPoolText } from "@/lib/poolLabels";
+
 import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
 import { Link2, X } from "lucide-react";
@@ -113,7 +115,7 @@ function Selection({
             </label>
           );
         })}
-        {!sources.length && <p className="text-ink2">作战池与核心计划中还没有这只股票。</p>}
+        {!sources.length && <p className="text-ink2">待买预案与核心计划中还没有这只股票。</p>}
       </fieldset>
       <div className="sticky bottom-0 mt-3 bg-panel py-3">
         {stale || conflict ? (
@@ -182,7 +184,7 @@ function EntryPicker({
   const current = books.find((p) => p.id === id);
   const stale = entryRevision(frozen) !== entryRevision(plans);
   if ((!origin.book && !initial) || (origin.book && !current))
-    return <p className="py-4 text-gold">这条计划已移除或归档，请返回计划页核对。</p>;
+    return <p className="py-4 text-gold">预案已移除或归档，请返回预案页核对。</p>;
   return (
     <>
       {!origin.book && !initial?.book && current && (
@@ -294,23 +296,25 @@ export function PlanEntryStrip({
   symbol,
   lockedAt,
   label = "记成交",
+  showRecord = true,
 }: {
   query: ReturnType<typeof usePlans>;
   id: string;
   symbol: string;
   lockedAt?: string | null;
   label?: string;
+  showRecord?: boolean;
 }) {
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   if (hidden || !query.isEnabled) return null;
   const plans = query.data ?? [];
   const item = resolveEntry(plans, id, symbol);
   const raw = plans.find((p) => p.id === id && p.symbol === symbol);
-  if (query.isLoading) return <span className="text-ink2">核对计划中…</span>;
+  if (query.isLoading) return <span className="text-ink2">核对预案中…</span>;
   if (query.isError || !item || (lockedAt && raw?.saved_at !== lockedAt))
     return (
       <button type="button" className="desk-button" onClick={() => void query.refetch()}>
-        重新核对计划
+        重新核对预案
       </button>
     );
   const check = item.book?.checks[String(item.book.terms.primary)];
@@ -335,7 +339,7 @@ export function PlanEntryStrip({
               共用预案 · 第 {item.book.generation} 条
             </Link>
             <span className="ml-2 text-ink2">{id.startsWith("slot:") ? "原盯盘价保留" : "原观察价保留"}</span>
-            <p className="line-clamp-2">{item.goal}</p>
+            <p className="line-clamp-2">{formatPoolText(item.goal)}</p>
             <PriceLine item={item} />
             {check && (
               <span className="text-ink2">
@@ -355,9 +359,11 @@ export function PlanEntryStrip({
         </>
       )}
       {canLink && <PlanEntries plan={item} />}
-      <Link href={recordPlanHref(item)} className="desk-button !text-optic">
-        {label}
-      </Link>
+      {showRecord && (
+        <Link href={recordPlanHref(item)} className="desk-button !text-optic">
+          {label}
+        </Link>
+      )}
     </div>
   );
 }

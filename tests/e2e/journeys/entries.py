@@ -40,6 +40,7 @@ def shared_plan(d: Desk):
 
     def pool():
         d.go("/screener?pool=check")
+        d.btn("展开星桥样本预案详情").click()
 
     def watch():
         d.go("/review?tab=ledger")
@@ -68,6 +69,7 @@ def shared_plan(d: Desk):
     d.see("共用预案 · 第 1 条")
     other = d.context.new_page()
     other.goto(d.web + "/screener?pool=check", wait_until="domcontentloaded")
+    other.get_by_role("button", name="展开星桥样本预案详情").click()
     expect(other.get_by_text("共用预案 · 第 1 条", exact=True).first).to_be_visible()
     d.btn("修改预案").click()
     d.dialog.get_by_placeholder("为什么关注这只股票？").fill("核对新增的需求依据")
@@ -79,18 +81,18 @@ def shared_plan(d: Desk):
     d.see("核对新增的需求依据")
     expect(other.get_by_text("共用预案 · 第 3 条", exact=True).first).to_be_visible()
     expect(other.get_by_text("核对新增的需求依据", exact=True).first).to_be_visible()
-    href = other.get_by_role("link", name="确认入场 · 记成交").first.get_attribute("href")
+    href = other.get_by_role("link", name="记成交").first.get_attribute("href")
     assert href and href == p.get_by_role("link", name="记成交", exact=True).first.get_attribute("href")
     assert "version=" in href and "plan=" in href
     d.intact()
     d.go(href)
-    expect(p.get_by_label("关联研究计划")).to_have_value(re.compile("^book:"))
+    expect(p.get_by_label("关联交易预案")).to_have_value(re.compile("^book:"))
     expect(p.get_by_label("成交价（元）")).to_have_value("")
     expect(p.get_by_label("数量（股）")).to_have_value("")
     d.go("/trade?tab=plans")
     d.btn("共用入口").click()
     d.dialog.get_by_role("checkbox", name=re.compile("核心计划")).uncheck()
-    d.dialog.get_by_role("checkbox", name=re.compile("作战池")).uncheck()
+    d.dialog.get_by_role("checkbox", name=re.compile("待买预案")).uncheck()
     d.btn("确认解除").click()
     d.dialog.wait_for(state="hidden")
     expect(other.get_by_text("共用预案 · 第 3 条", exact=True)).to_have_count(0)

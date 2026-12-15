@@ -23,15 +23,16 @@ describe("R2 Research Pool V3 buy-point & defense lifecycle UI/contract", () => 
   });
 
   it("uses 100% pure-Chinese trader terms in ResearchPoolSidebar with zero dev/English jargon", () => {
-    const src = readSrc("components/screener/ResearchPoolSidebar.tsx");
+    const src = ["ResearchPoolSidebar", "PlanPoolCard", "PoolCardSummary"]
+      .map((name) => readSrc("components/screener/" + name + ".tsx")).join("\n");
     for (const expected of [
-      "观察等买点",
+      "待买预案",
       "分批止盈",
       "结构防守",
       "入场价",
       "观察条件符合",
       "check.detail",
-      "确认入场",
+      "记成交",
       "观察淘汰",
       "标记了结",
       "重新观察",

@@ -76,13 +76,13 @@ export function LadderStockTile({
         )}
         <button
           type="button"
-          title={`${name} · 加入明日作战池`}
-          aria-label="加入明日作战池"
+          title={`${name} · 加入待买预案`}
+          aria-label="加入待买预案"
           onClick={(e) => onQuickBattlePlan(e, symbol, name)}
           className="flex h-7 min-w-7 items-center justify-center gap-1 rounded px-1 text-[10px] hover:bg-optic/10 hover:text-optic"
         >
           <FolderPlus size={14} />
-          {detail && "入池"}
+          {detail && "+预案"}
         </button>
       </div>
     </div>

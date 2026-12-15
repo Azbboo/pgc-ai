@@ -42,6 +42,7 @@ import {
 import { StrategyReviewDialog, type ReviewTarget } from "./StrategyReviewDialog";
 
 interface StrategyEvolutionPanelProps {
+  poolToggle?: React.ReactNode;
   initialFocusStrategy?: StrategyId | null;
   currentEmotionStage?: EmotionStageKey | null;
   arenaStrategies?: StrategyArenaSummaryItem[];
@@ -49,6 +50,7 @@ interface StrategyEvolutionPanelProps {
 }
 
 export function StrategyEvolutionPanel({
+  poolToggle,
   initialFocusStrategy,
   currentEmotionStage,
   arenaStrategies,
@@ -253,7 +255,8 @@ export function StrategyEvolutionPanel({
               )}
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {poolToggle}
               <div className="flex items-center gap-0.5 rounded-[5px] border border-hairline bg-rail p-0.5 text-[10.5px]">
                 {[20, 45, 60].map((d) => (
                   <button

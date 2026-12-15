@@ -132,7 +132,8 @@ def triggered(d: Desk):
     d.page.get_by_role("tab", name="持仓").click()
     d.see("星桥乙号")
     d.intact()
-    d.page.get_by_role("tab", name="档案").click()
+    d.page.get_by_role("tab", name="统计与复盘").click()
+    d.btn("历史档案").click()
     d.btn("本轮时间线").click()
     trail = d.page.get_by_role("region", name="本轮时间线")
     d.see("开仓前", trail)
@@ -203,7 +204,11 @@ def decision_history(d: Desk):
 
 def manual(d: Desk):
     def tab(label):
-        d.page.get_by_role("tab", name=label).click()
+        if label in {"档案", "风险"}:
+            d.page.get_by_role("tab", name="统计与复盘").click()
+            d.btn("历史档案" if label == "档案" else "风险体检").click()
+        else:
+            d.page.get_by_role("tab", name=label).click()
 
     d.register()
     d.go("/trade")
@@ -233,7 +238,7 @@ def manual(d: Desk):
     d.intact()
     d.btn("模拟组合", d.page.get_by_role("group", name="交易账户")).click()
     tab("持仓")
-    d.see("暂无已记录持仓")
+    d.see("暂无持仓记录")
 
 
 def holding_trail(d: Desk):

@@ -1,7 +1,8 @@
+import { formatPoolPatternLabel } from "@/lib/poolLabels";
 import type { EntryRef, Plan } from "./journal";
 
 export function entryName(item: EntryRef) {
-  return item.id.startsWith("pool:") ? "作战池 · " + item.source : item.source;
+  return item.id.startsWith("pool:") ? "待买预案 · " + formatPoolPatternLabel(item.source) : formatPoolPatternLabel(item.source);
 }
 
 export function resolveEntry(plans: Plan[], id: string, symbol: string) {

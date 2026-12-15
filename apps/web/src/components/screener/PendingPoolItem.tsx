@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, LineChart } from "lucide-react";
+import { Check } from "lucide-react";
+import { formatPoolPatternLabel, formatPoolText } from "@/lib/poolLabels";
+import { PoolCardSummary } from "./PoolCardSummary";
+import css from "./PlanPoolCard.module.css";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { publishMemberChange, refreshMemberViews } from "@/hooks/useMemberChanges";
 import { DismissPick } from "@/components/agent/DismissPick";
@@ -15,6 +18,7 @@ export function PendingPoolItem({ item, inspect }: { item: ResearchPoolItem; ins
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
   const toast = useTerminalStore((s) => s.pushToast);
+  const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
   const summary = item.ai_summary;
@@ -43,61 +47,32 @@ export function PendingPoolItem({ item, inspect }: { item: ResearchPoolItem; ins
     }
   }
   return (
-    <article className="space-y-2.5 rounded-[var(--desk-round)] border border-hairline bg-panel p-3 text-xs leading-5 text-ink1">
-      <header className="flex flex-wrap items-center gap-1.5">
-        <span className="rounded-lg bg-gold/10 px-2 py-1 text-gold">待核对</span>
-        <button
-          type="button"
-          className="desk-button !text-sm !font-semibold !text-ink1"
-          data-preview-symbol={item.symbol}
-          data-stock-name={item.name}
-          onClick={inspect}
-        >
-          {item.name}
-          <LineChart size={14} />
+    <article className={css.card}>
+      <PoolCardSummary item={item} inspect={inspect} expanded={expanded} toggle={() => setExpanded(!expanded)}
+        summary={formatPoolPatternLabel(item.pattern_label || item.source_tag) || "待核对入选依据"}>
+        <button onClick={inspect}>看图</button>
+        <button className={css.record} disabled={saving || !item.agent_pick_id} onClick={() => void decide("CONFIRM_PENDING")}>
+          <Check size={13} />保留观察
         </button>
-        <time className="font-mono-num tabular-nums ml-auto text-ink2">{item.added_trade_date || summary.trade_date}</time>
-      </header>
-      <p>{summary.why_watch || "公开盘后研判候选，入选依据尚待补充。"}</p>
-      {summary.risk_counterpoints?.map((point, i) => (
-        <p key={i} className="text-gold">
-          {point}
-        </p>
-      ))}
-      <dl className="grid grid-cols-[auto_1fr_auto] gap-2 rounded-[5px] bg-subtle/70 px-2.5 py-2 text-center text-ink2">
-        <div>
-          <dt>防守</dt>
-          <dd className="font-mono-num tabular-nums text-ink1">{fmtPrice(item.stop_price)}</dd>
+      </PoolCardSummary>
+      {expanded && (
+        <div className={css.drawer}>
+          <p className="text-ink2">保留后仓位为零，不启用提醒。
+            <time className="font-mono-num">{item.added_trade_date || summary.trade_date}</time>
+          </p>
+          <p>{formatPoolText(summary.why_watch) || "入选依据待补充。"}</p>
+          {summary.risk_counterpoints?.map((point, i) => (
+            <p key={i} className="text-gold">{formatPoolText(point)}</p>
+          ))}
+          <div className="font-mono-num flex flex-wrap gap-2 text-[11px] tabular-nums">
+            <span>防守 {fmtPrice(item.stop_price)}</span>
+            <span>观察 {fmtPrice(item.strike_low)}~{fmtPrice(item.strike_high)}</span>
+            <span>目标 {fmtPrice(item.target_price)}</span>
+          </div>
+          <DismissPick busy={saving || !item.agent_pick_id} dismiss={() => void decide("DISMISS")} />
         </div>
-        <div>
-          <dt>观察区间</dt>
-          <dd className="font-mono-num tabular-nums text-ink1">
-            {fmtPrice(item.strike_low)} – {fmtPrice(item.strike_high)}
-          </dd>
-        </div>
-        <div>
-          <dt>目标</dt>
-          <dd className="font-mono-num tabular-nums text-ink1">{fmtPrice(item.target_price)}</dd>
-        </div>
-      </dl>
-      <p className="text-ink2">保留后进入个人观察。比例为零，未启用提醒。</p>
-      <div className="flex flex-wrap items-center gap-1">
-        <button
-          type="button"
-          disabled={saving || !item.agent_pick_id}
-          className="desk-button !rounded-[5px] bg-optic/15 !px-3 !text-optic"
-          onClick={() => void decide("CONFIRM_PENDING")}
-        >
-          <Check size={15} />
-          保留观察
-        </button>
-        <DismissPick busy={saving || !item.agent_pick_id} dismiss={() => void decide("DISMISS")} />
-      </div>
-      {failure && (
-        <p className="text-gold" role="alert">
-          {failure}
-        </p>
       )}
+      {failure && <p className="text-gold" role="alert">{failure}</p>}
     </article>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatPoolPatternLabel, formatPoolText } from "@/lib/poolLabels";
 import { SelectionEvidence } from "./SelectionEvidence";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -40,7 +41,7 @@ export function PlanEvidence({ fill }: { fill: Fill }) {
   return (
     <div className="space-y-1.5 rounded-lg bg-subtle px-3 py-2.5 leading-5 text-ink2">
       <div className="flex flex-wrap items-center gap-x-3">
-        <b className="font-medium text-ink1">记账时计划 · {snap.source}</b>
+        <b className="font-medium text-ink1">记账时计划 · {formatPoolPatternLabel(snap.source)}</b>
         {difference && <span className="font-mono-num text-optic">{difference}</span>}
       </div>
       {timing !== "prior" && (
@@ -53,7 +54,7 @@ export function PlanEvidence({ fill }: { fill: Fill }) {
         </p>
       )}
       <SelectionEvidence plan={{ ...snap, symbol: fill.symbol }} />
-      {snap.goal && <p className="break-words">{snap.goal}</p>}
+      {snap.goal && <p className="break-words">{formatPoolText(snap.goal)}</p>}
       {snap.version && (
         <div className="flex flex-wrap gap-x-3 text-[11px]">
           <span>

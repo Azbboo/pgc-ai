@@ -54,7 +54,7 @@ export function useBattlePlanActions(
   ) => {
     if (symbols.length === 0) return;
     if (!accessToken) {
-      openGuestAuthGate("登录后可将策略筛选标的加入研选作战池并自动测算低吸与止损位");
+      openGuestAuthGate("登录后可加入待买预案");
       return;
     }
     setAnalyzing(true);
@@ -66,18 +66,17 @@ export function useBattlePlanActions(
       if (useAuthStore.getState().accessToken !== accessToken) return;
       setResearchPool(updated);
       const selected = symbols.map((s) => s.toUpperCase()).filter((s) => updated.some((r) => r.symbol === s));
-      if (!selected.length || !(await persistSopPicks(accessToken, selected))) {
-        pushToast({ title: "观察池已更新，明日观察未能保存，请重试", tone: "warn" });
+      if (!selected.length) {
+        pushToast({ title: "未找到新增预案，请刷新核对", tone: "warn" });
         return;
       }
       setSelectedSyms([]);
-      pushToast({
-        title: `已加入明日观察（${selected.length} 只）`,
-        description: "已同步至盘后明日计划，点「同步盯盘」可一键挂低吸与止损提醒",
-        tone: "success",
-      });
+      pushToast({ title: `已加入待买预案（${selected.length} 只）`, tone: "success" });
+      if (!(await persistSopPicks(accessToken, selected)) && current()) {
+        pushToast({ title: "待买预案已更新，明日观察同步失败", tone: "warn" });
+      }
     } catch (err) {
-      pushToast({ title: "加入作战池失败", description: fail(err), tone: "danger" });
+      if (current()) pushToast({ title: "加入待买预案失败", description: fail(err), tone: "danger" });
     } finally {
       setAnalyzing(false);
     }
@@ -85,7 +84,7 @@ export function useBattlePlanActions(
 
   const handleReanalyze = async () => {
     if (!accessToken) {
-      openGuestAuthGate("登录后可按最新行情重评作战池标的");
+      openGuestAuthGate("登录后可按最新行情重评待买预案标的");
       return;
     }
     setReanalyzing(true);
@@ -93,7 +92,7 @@ export function useBattlePlanActions(
       const updated = await api.reanalyzeResearchPool(accessToken);
       if (useAuthStore.getState().accessToken !== accessToken) return;
       setResearchPool(updated);
-      pushToast({ title: "已按最新行情重评全部作战标的", tone: "success" });
+      pushToast({ title: "已按最新行情重评全部待买预案", tone: "success" });
     } catch (err) {
       pushToast({ title: "重评失败", description: fail(err), tone: "danger" });
     } finally {
@@ -103,7 +102,7 @@ export function useBattlePlanActions(
 
   const handleAuditPool = async () => {
     if (!accessToken) {
-      openGuestAuthGate("登录后可对个人作战池标的执行次日实盘验真");
+      openGuestAuthGate("登录后可对个人待买预案标的执行次日实盘验真");
       return;
     }
     setAuditingPool(true);
@@ -114,12 +113,12 @@ export function useBattlePlanActions(
       pushToast({
         title:
           res.audited > 0
-            ? `已完成 ${res.audited} 只作战标的次日实盘验真`
-            : "当前作战标的待下一个交易日收盘后验真",
+            ? `已完成 ${res.audited} 只股票次日实盘验真`
+            : "下个交易日收盘后可验真",
         tone: res.audited > 0 ? "success" : "info",
       });
     } catch (err) {
-      pushToast({ title: "作战池验真失败", description: fail(err), tone: "danger" });
+      pushToast({ title: "待买预案验真失败", description: fail(err), tone: "danger" });
     } finally {
       setAuditingPool(false);
     }
@@ -127,7 +126,7 @@ export function useBattlePlanActions(
 
   const handleUpdatePlannedPct = async (item: ResearchPoolItem, pct: number) => {
     if (!accessToken) {
-      openGuestAuthGate("登录后可调整作战池单票计划仓位");
+      openGuestAuthGate("登录后可调整预案仓位");
       return;
     }
     try {
@@ -144,17 +143,17 @@ export function useBattlePlanActions(
 
   const handleDeletePool = async (item: ResearchPoolItem) => {
     if (!accessToken) {
-      openGuestAuthGate("登录后可管理研选作战池标的");
+      openGuestAuthGate("登录后可管理待买预案标的");
       return false;
     }
     try {
       const updated = await api.deleteResearchPool(accessToken, item.pool_id, item.version);
       if (!current()) return false;
       setResearchPool(updated);
-      pushToast({ title: item.name + " 已移出作战池", tone: "info" });
+      pushToast({ title: item.name + " 已移出待买预案", tone: "info" });
       return true;
     } catch (err) {
-      return failed(err, "未能移出作战池");
+      return failed(err, "未能移出待买预案");
     }
   };
 
@@ -164,7 +163,7 @@ export function useBattlePlanActions(
     entry?: { price: number; alert: boolean }
   ) => {
     if (!accessToken) {
-      openGuestAuthGate("登录后可记录研选池入场、持仓防守与淘汰状态");
+      openGuestAuthGate("登录后可更新预案状态");
       return false;
     }
     try {
@@ -207,7 +206,7 @@ export function useBattlePlanActions(
     }
     const levels = poolLevels(item);
     if (!levels?.canTrack) {
-      pushToast({ title: "参考价位待补齐", description: "请先更新研选池行情再设提醒。", tone: "danger" });
+      pushToast({ title: "参考价位待补齐", description: "请先更新待买预案行情再设提醒。", tone: "danger" });
       return;
     }
     try {

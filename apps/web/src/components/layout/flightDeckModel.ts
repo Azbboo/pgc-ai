@@ -32,7 +32,7 @@ const circle = { label: "圈内分享", href: "/research?tab=circle" };
 export const TOOLBOX_GROUPS = [
   {
     title: "盘面切片",
-    items: (["echelon", "atlas", "replay"] as const).map((id) => ({
+    items: (["atlas", "replay"] as const).map((id) => ({
       label: VIEW_LABELS[id], href: viewToPath(id),
     })),
   },
@@ -51,7 +51,7 @@ export function resolveCnAct(view: WorkstationView, search = ""): CnLocation {
   if (view === "screener" && params.get("mode") === "auction") return { act: "auction" };
   if (view === "review" && params.get("tab") === "clips") return { act: "review", specialistLabel: clips.label };
   if (view === "review" || view === "trade") return { act: "review" };
-  if (view === "echelon" || view === "atlas" || view === "replay")
+  if (view === "atlas" || view === "replay")
     return { act: "watch", specialistLabel: VIEW_LABELS[view] };
   if (view === "research")
     return { act: "research", specialistLabel: params.get("tab") === "circle" ? circle.label : "个股研究" };
