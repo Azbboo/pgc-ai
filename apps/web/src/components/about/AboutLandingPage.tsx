@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { syncAppearance } from "@/lib/syncAppearance";
+import { useEffect, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { MotionConfig } from "motion/react";
 import { Activity, ArrowRight, Moon, Sun } from "lucide-react";
@@ -71,10 +72,8 @@ export function AboutLandingPage() {
     };
   }, [accessToken, setAuth]);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-optic", opticTheme);
-    root.setAttribute("data-color-scheme", colorScheme);
+  useLayoutEffect(() => {
+    syncAppearance(opticTheme, undefined, colorScheme);
   }, [opticTheme, colorScheme]);
 
   useEffect(() => {

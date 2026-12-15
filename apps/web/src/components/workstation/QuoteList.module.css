@@ -82,13 +82,11 @@
   align-items: center;
   gap: 6px;
   margin-top: 2px;
-  opacity: 0.72;
   color: var(--ink-2);
   font-size: max(10px, calc(10.5px + var(--type-step)));
   line-height: 15px;
-  transition: opacity 120ms ease;
 }
-.row:is(:hover, :focus-visible, [aria-current="true"]) .detail { opacity: 0.94 }
+.row:has(+ [data-watchlist-remove]) .detail { padding-right: 22px; white-space: nowrap }
 
 /* Without the second line, keep the watchlist remove action clear of prices. */
 .row:not(:has(.detail)) + [data-watchlist-remove] {

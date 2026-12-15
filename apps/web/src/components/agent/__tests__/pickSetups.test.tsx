@@ -8,7 +8,9 @@ import { persistSopPicks } from "@/lib/sopSync";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { PlayScriptData } from "@/types/review";
 import type { AgentPickItem } from "@/types/tradingAgent";
-import { WarRoomOverviewTab } from "../WarRoomOverviewTab";
+import { groupCatalysts, WarRoomOverviewTab } from "../WarRoomOverviewTab";
+import { marketQueryKeys } from "@/hooks/useMarketQueries";
+import { PickObservations } from "../PickObservations";
 import { SetupPills } from "../SetupControls";
 import { pickSetup } from "../pickSetup";
 
@@ -60,11 +62,11 @@ function render(node: React.ReactElement) {
   return html;
 }
 
-function overview() {
+function overview(merge = false, facts: AgentPickItem["quant_facts"] = picks[0].quant_facts) {
   return WarRoomOverviewTab({
-    gate: null, briefs: [], loading: false, picks, selectedPick: picks[0], selectedCatalyst: null,
-    catalysts: ["a", "b"].map((id) => ({
-      catalyst_id: id, title: id === "a" ? "零售主线" : "其他主线", themes: [], summary: "", trade_date: day,
+    gate: null, briefs: [], loading: false, picks, selectedPick: { ...picks[0], quant_facts: facts }, selectedCatalyst: null,
+    catalysts: (merge ? ["a", "a", "b", "empty"] : ["a", "b"]).map((id) => ({
+      catalyst_id: id, title: id === "a" ? "零售主线" : "其他主线", themes: merge ? [id === "empty" ? "公司" : id === "a" ? "算力" : " 算力 "] : [], summary: "", trade_date: day,
       run_id: "", event_type: "", strength: "", direction: "", atlas_track_key: "", atlas_part_id: "", evidence_item_ids: [],
     })),
     stockVerdict: null, focusedSymbol: "", focusedName: "", actingKey: "", onSelectPick,
@@ -105,6 +107,47 @@ function interact(view: () => React.ReactNode, ...actions: string[]) {
 const tomorrow = () => TomorrowPickStrip({ tradeDate: day, onAdd: vi.fn() });
 
 describe("明日备选与研究总览", () => {
+  it("按主线名合并所有编号并去除空白、零命中和重复编号", () => {
+    const html = interact(() => overview(true), "零售主线");
+    expect(html).toContain('算力 <span class="font-mono-num">(3)</span>');
+    expect(html.match(/算力/g)).toHaveLength(1);
+    expect(html).not.toContain("公司");
+    for (const pick of picks) expect(html).toContain(pick.name);
+    const selected = { catalyst_id: "empty", themes: ["公司"], title: "公司" };
+    const groups = groupCatalysts([selected as Parameters<typeof groupCatalysts>[0][number]], [], "empty");
+    expect(groups[0].count).toBe(0);
+  });
+
+  it("仅常驻主操作、完整四价推演、看盘和更多，省略无效指标并保留零值", () => {
+    const html = interact(() => overview(false, {
+      price: 10, ma5: 9.5, ma10: 0, peak_chip: null, sec_zt: 0, crowd_score: null, anomaly_room_pct: "",
+    }));
+    expect(html).toMatch(/加入待买预案.*落入战术带.*全屏看盘.*更多/);
+    expect(html).not.toMatch(/忽略当日候选|追问参谋|加自选|加入作战池观察/);
+    expect(html).toMatch(/入选指标.*5日线.*9.50.*板块涨停.*0 家/);
+    expect(html).not.toMatch(/10日线|筹码峰|拥挤度|异动余量/);
+    expect(interact(() => overview())).not.toContain("入选指标");
+  });
+
+  it("仅用不复权日线绘制入选前走势，空数据保持静默", () => {
+    const pick = picks[0];
+    const view = () => render(<PickObservations pick={pick} verdict={null} />);
+    const prices = {
+      period: "day", symbol: pick.symbol, data_origin: "offline", adj_applied: false, is_closed_final: true,
+      bars: ["2026-12-09", "2026-12-10", day].map((iso) => ({
+        iso, o: 10, h: 12, l: 9, c: 11, prev: 10, hasTrades: true, turnoverYi: 50,
+      })),
+    };
+    client.setQueryData(marketQueryKeys.kline(pick.symbol, "day", "1y"), prices);
+    expect(view()).toContain('aria-hidden="true"');
+    const key = marketQueryKeys.kline(pick.symbol, "day", "1y", "none");
+    client.setQueryData(key, { ...prices, bars: [] });
+    expect(view()).toBe("");
+    client.setQueryData(key, prices);
+    expect(view()).toMatch(/入选前.*2026-12-10/);
+    expect(view()).not.toContain(day);
+  });
+
   it("同步定性保留原有关注，只有手动点击才保存风向标", async () => {
     const spy = vi.spyOn(React, "createElement");
     const html = render(<SOPWizard tradeDate={day} playScript={script} />);

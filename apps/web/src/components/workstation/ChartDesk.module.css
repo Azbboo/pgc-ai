@@ -12,7 +12,7 @@
 
 .header {
   flex: none;
-  padding: 17px 20px 12px;
+  padding: 11px 16px 8px;
 }
 .quote, .summary, .identity, .actions, .group, .toolbar, .tools, .periods, .mode {
   display: flex;
@@ -63,15 +63,22 @@
   color: var(--ink-1);
   border: 1px solid var(--line);
   padding-inline: 10px;
+  height: 28px;
 }
 .actions button:hover { border-color: var(--line-strong); }
 .actions .diagnose {
-  border-color: transparent;
-  color: var(--optic);
+  border-color: rgb(var(--control-rgb) / .22);
+  background: rgb(var(--control-rgb) / .08);
+  color: var(--control-label);
+}
+.actions .diagnose:hover:not(:disabled) {
+  color: var(--control-label);
+  background: rgb(var(--control-rgb) / .14);
+  box-shadow: 0 0 12px rgb(var(--control-rgb) / .12);
 }
 .summary {
   gap: clamp(15px, 3.8cqi, 35px);
-  margin-top: 15px;
+  margin-top: 8px;
 }
 .price {
   flex: none;
@@ -82,15 +89,23 @@
   display: block;
   font-size: clamp(29px, 4.9cqi, 42px);
   font-weight: 650;
-  letter-spacing: -.055em;
+  letter-spacing: -.04em;
 }
 .price div {
   display: flex;
   gap: 10px;
   font-size: max(10px, calc(13.5px + var(--type-step)));
   font-weight: 550;
-  margin-top: 7px;
+  align-items: center;
+  margin-top: 4px;
 }
+.percent {
+  padding: 3px 6px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+}
+.price:global(.text-up) .percent { background: rgb(var(--up-rgb) / .12) }
+.price:global(.text-down) .percent { background: rgb(var(--down-rgb) / .12) }
 .metrics {
   display: grid;
   flex: 1;
@@ -105,7 +120,10 @@
   gap: 6px;
   white-space: nowrap;
 }
-.metrics dt { color: var(--ink-2); }
+.metrics dt { color: var(--ink-2); font-size: max(10px, calc(11px + var(--type-step))); }
+@container chart (width > 480px) {
+  .metrics { border-left: 1px solid var(--line-strong); padding-left: clamp(8px, 2cqi, 22px) }
+}
 .metrics dd {
   font: 500 calc(12.5px + var(--type-step))/1.45 var(--font-mono), "JetBrains Mono", monospace;
   font-variant-numeric: tabular-nums;
@@ -115,7 +133,7 @@
 .toolbar, .tools {
   flex: none;
   position: relative;
-  padding: 8px 14px;
+  padding: 4px 12px;
   gap: 4px;
   white-space: nowrap;
 }
@@ -125,17 +143,6 @@
   padding-block: 5px 7px;
 }
 .group { gap: 2px; }
-.toolbar select {
-  appearance: none;
-  padding: 0 22px 0 7px;
-  height: 30px;
-  cursor: pointer;
-  border-radius: 5px;
-  background: transparent;
-  font-size: 12px;
-  color: var(--ink-2);
-}
-.toolbar select:hover { color: var(--ink-1); background-color: var(--bg-subtle); }
 .periods, .mode {
   padding: 3px;
   background: var(--bg-app);
@@ -189,6 +196,28 @@
 .legend b { font-weight: 500; }
 .legend time:last-child { font-size: max(10px, calc(11px + var(--type-step))); }
 .shortStatus { display: none; }
+.status { margin-left: auto; }
+.legend[data-overlay="true"] {
+  position: absolute;
+  inset: 6px 64px auto 10px;
+  z-index: 12;
+  pointer-events: none;
+  width: fit-content;
+  max-width: calc(100% - 74px);
+  min-height: 0;
+  flex-wrap: wrap;
+  overflow: hidden;
+  gap: 2px clamp(6px, 1.4cqi, 15px);
+  padding: 2px 5px;
+  background: rgb(var(--bg-panel-rgb) / .84);
+  backdrop-filter: blur(4px);
+  border-radius: 4px;
+}
+.legend[data-overlay="true"] .status { margin-left: 0 }
+.legend[data-overlay="true"] > .medium, .legend[data-overlay="true"] > span[data-period] { display: inline-flex; gap: 3px }
+@container chart (width < 690px) {
+  .legend[data-overlay="true"] .status { display: none }
+}
 .readout {
   position: absolute;
   z-index: 10;
@@ -209,8 +238,8 @@
   .periods > button { min-width: 38px; }
 }
 @container chart (max-width: 667px) {
-  .header { padding: 14px 16px 10px; }
-  .summary { gap: 15px; margin-top: 13px; }
+  .header { padding: 9px 12px 6px; }
+  .summary { gap: 15px; margin-top: 7px; }
   .price div { font-size: max(10px, calc(12px + var(--type-step))); gap: 7px; }
   .metrics { gap: 9px 12px; }
   .metrics dd { font-size: max(10px, calc(12px + var(--type-step))); }
@@ -223,7 +252,7 @@
   .wide, .maToggle { display: none; }
 }
 @container chart (max-width: 634px) {
-  .header { padding: 12px 13px 8px; }
+  .header { padding: 9px 12px 6px; }
   .summary { gap: 14px; }
   .identity { gap: 7px; }
   .identity h1 { font-size: max(10px, calc(19px + var(--type-step))); }
@@ -247,7 +276,7 @@
   .identity { font-size: max(10px, calc(12px + var(--type-step))); }
   .legend > span { gap: 2px; }
   .legend { gap: 9px; }
-  .legend span[data-period="60"] { display: none; }
+  .legend[data-overlay="false"] span[data-period="60"] { display: none; }
   .periods > button { min-width: 34px; }
 }
 @container chart (max-width: 480px) {
@@ -262,11 +291,9 @@
   .price div { margin-top: 4px; }
   .metrics { margin-top: 11px; gap: 6px 8px; }
   .metrics dd { font-size: max(10px, calc(12px + var(--type-step))); }
-  .narrow { display: none; }
   .toolbar, .tools { gap: 1px; padding-inline: 8px; }
-  .toolbar select { padding-inline: 3px 16px; }
   .toolbar button, .tools button { min-width: 26px; padding-inline: 4px; }
-  .toolbar button, .toolbar select, .tools button { font-size: 11.5px; }
+  .toolbar button, .tools button { font-size: 11.5px; }
   .periods > button { min-width: 30px; }
   .legend { gap: 8px; padding-inline: 10px; }
   .readout { inset-inline: 10px; font-size: max(10px, calc(11px + var(--type-step))); }
@@ -276,13 +303,12 @@
 @container chart (max-width: 428px) {
   .toolbar { gap: 0; padding-inline: 4px; }
   .toolbar button { min-width: 24px; padding-inline: 3px; }
-  .toolbar select { padding-inline: 2px 14px; }
   .periods, .mode { padding: 2px; }
 }
 @container chart (max-width: 409px) {
   .legend { font-size: max(10px, calc(10.5px + var(--type-step))); padding-inline: 8px; gap: 6px; }
   .legend time:last-child { font-size: max(10px, calc(10px + var(--type-step))); }
-  .legend[data-hover="false"] .candleDate { display: none; }
+  .legend[data-overlay="false"][data-hover="false"] .candleDate { display: none; }
   .toolbar, .tools { padding-inline: 5px; }
 }
 @container chart (max-width: 363px) {
@@ -290,7 +316,7 @@
   .quote { gap: 5px; }
   .identity h1 { font-size: max(10px, calc(16px + var(--type-step))); }
   .actions button { min-width: 26px; padding-inline: 5px; }
-  .actions button span, .riskLabel { display: none; }
+  .actions button span { display: none; }
   .metrics { font-size: max(10px, calc(10.5px + var(--type-step))); gap: 6px; }
   .metrics dd { font-size: max(10px, calc(11.5px + var(--type-step))); }
   .toolbar, .tools { gap: 0; padding-inline: 4px; }
@@ -306,7 +332,7 @@
   .legend { min-height: 25px; }
 }
 @media (max-height: 660px) {
-  .desk > .legend + div { min-height: 144px; }
+  .desk > :global(.pgc-main-plot) { min-height: 144px }
   .readout {
     top: calc(73% - 26px);
     left: 46px;
@@ -333,35 +359,8 @@
   [data-wide-chart="true"] .legend {min-height:22px; padding-block:0}
 }
 
-@container chart (635px <= width < 780px) {
-  .tools .extended .medium, .tools .extended .narrow { display: none; }
-}
-@container chart (480px <= width < 635px) {
-  .tools .tacticalLabel { display: inline; }
-}
 .extended { display: contents }
 .tools .sheetButton { display: none }
-.sheetControls { display: grid; gap: 10px; margin-top: 8px }
-.layoutChoices, .sheetActions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-.sheetActions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-.sheetControls button {
-  height: 50px;
-  border-radius: 13px;
-  background: var(--bg-subtle);
-  color: var(--ink-1);
-  font-size: 14px;
-}
-.layoutChoices button { height: 66px; flex-direction: column; gap: 4px; font-size: 13px }
-.sheetControls button[aria-pressed="true"] {
-  background: var(--control-selected);
-  color: var(--optic);
-  box-shadow: inset 0 0 0 1px rgb(var(--control-rgb) / .28);
-}
-
 /* On touch screens the common tools stay on the plot. Less frequent actions
    share a labelled sheet, leaving room for a full row of period controls. */
 @media (max-width: 1023px) and (min-height: 531px), (max-width: 530px) {
@@ -371,19 +370,16 @@
   .actions .diagnose { background: transparent }
   .summary { margin-top: 4px }
   .toolbar, .tools { padding-block: 3px; gap: 3px }
-  .toolbar :global(.desk-button), .tools :global(.desk-button), .toolbar select, .toolbar .maToggle {
+  .toolbar :global(.desk-button), .tools :global(.desk-button), .toolbar .maToggle {
     min-width: 40px;
     height: 40px;
     font-size: 13px;
     border-radius: 9px;
   }
   .toolbar .periods button { min-width: clamp(40px, 12cqi, 60px) }
-  .toolbar select { padding-inline: 5px 17px }
   .popover > div > button { height: 44px; padding-inline: 9px; font-size: 14px }
   .toolbar[data-minute="false"] .mode, .extended { display: none }
-  .tools { justify-content: flex-start; padding-inline: 7px; }
-  .tools .sheetButton { display: inline-flex; margin-left: auto; }
-  .tools .group + .group { margin-left: auto; }
+  .tools { padding-inline: 7px; }
   .tools .group .medium { display: inline; }
   .tools .group .popover > button svg:last-child { display: none }
   @container chart (width < 480px) {
@@ -395,11 +391,9 @@
     .star { margin-inline-start: -3px }
     .metrics { margin-top: 7px }
     .toolbar .periods button { min-width: clamp(37px, 11.5cqi, 48px) }
-    .toolbar select { font-size: 12px }
   }
   @container chart (width < 370px) {
     .toolbar { gap: 1px; padding-inline: 3px }
-    .toolbar select { padding-inline: 1px 15px }
     .toolbar .periods { padding: 1px }
     .tools { gap: 1px; padding-inline: 3px }
     .tools button { gap: 2px; padding-inline: 4px }
@@ -431,4 +425,74 @@
     font-size: 12px;
   }
   .expandMetrics[aria-expanded="true"] svg { transform: rotate(180deg) }
+}
+
+.grouped, .adjusted { display: none }
+.toolItem {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  gap: 8px;
+  padding-inline: 9px;
+  border-radius: 4px;
+  color: var(--ink-1);
+}
+.toolItem:hover { background: var(--bg-subtle) }
+.toolItem[aria-pressed="true"] { color: var(--control-label); background: var(--control-selected) }
+.toolItem:disabled { color: var(--ink-2); cursor: not-allowed }
+@container chart (width >= 480px) {
+  .toolbar[data-minute] .mode { display: flex }
+  .tools .group .popover > button svg:last-child, .popover button .medium, .tools .medium { display: inline }
+}
+@container chart (width >= 780px) {
+  .tools .extended { display: contents }
+  .tools .group > button, .tools .extended button, .tools .popover > button {
+    padding-inline: clamp(3px, 2cqi - 12px, 7px);
+    gap: 4px;
+    font-size: 12px;
+  }
+}
+@container chart (480px <= width < 780px) {
+  .tools .extended { display: none }
+  .grouped { display: block }
+  .toolbar button { padding-inline: 4px; gap: 3px }
+  .toolbar .periods button { min-width: 34px }
+  .toolbar .mode button { min-width: 24px; padding-inline: 4px }
+}
+@container chart (480px <= width < 635px) {
+  .adjusted { display: inline; color: var(--control-label); font-size: 10px }
+}
+@container chart (width < 480px) {
+  .extended { display: none }
+  .tools .sheetButton { display: inline-flex }
+}
+
+/* Resized desktop panes can reach 378px while the phone keeps its touch sheet. */
+@media (min-width: 1024px) {
+  @container chart (width < 550px) {
+    .toolbar button[aria-haspopup="listbox"] { flex-shrink: 0 }
+    .toolbar button { min-width: 24px; gap: 2px; padding-inline: 2px }
+    .toolbar .periods button { min-width: clamp(26px, 6cqi, 32px); padding-inline: 1px }
+    .toolbar .mode { gap: 0; padding: 2px }
+    .toolbar .mode button { min-width: 20px; padding-inline: 2px }
+  }
+  @container chart (width < 480px) {
+    .tools .sheetButton { display: none }
+    .grouped { display: block }
+    .tools .medium, .toolbar .popover button .medium { display: inline }
+    .toolbar .popover > button > svg:first-child { display: none }
+    .toolbar .adjusted {
+      display: inline-block;
+      position: absolute;
+      top: 4px;
+      right: 2px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--optic);
+      overflow: hidden;
+      font-size: 0;
+    }
+  }
 }

@@ -3,12 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { api } from "@/lib/api";
-import type { KlinePeriod, KlineRange } from "@/types/core";
+import type { KlineAdjustMode, KlinePeriod, KlineRange } from "@/types/core";
 
 export const marketQueryKeys = {
   rollingDays: (days = 120) => ["market", "rolling20d", days] as const,
-  kline: (symbol: string, period: KlinePeriod, range: KlineRange) =>
-    ["market", "kline", symbol.toUpperCase(), period, range] as const,
+  kline: (symbol: string, period: KlinePeriod, range: KlineRange, adjust: KlineAdjustMode = "qfq") =>
+    ["market", "kline", symbol.toUpperCase(), period, range, adjust] as const,
   klineMarkers: (symbol: string, range: KlineRange) =>
     ["market", "kline-markers", symbol.toUpperCase(), range] as const,
   userBundle: (owner: string) => ["user", "session-bundle", owner] as const,
@@ -50,11 +50,16 @@ export function useUserSessionBundleQuery(accessToken: string | null, enabled = 
   });
 }
 
-export function useKlineQuery(symbol: string, period: KlinePeriod = "day", range: KlineRange = "1y") {
+export function useKlineQuery(
+  symbol: string,
+  period: KlinePeriod = "day",
+  range: KlineRange = "1y",
+  adjust: KlineAdjustMode = "qfq"
+) {
   return useQuery({
-    queryKey: marketQueryKeys.kline(symbol, period, range),
+    queryKey: marketQueryKeys.kline(symbol, period, range, adjust),
     enabled: Boolean(symbol && symbol.trim().length >= 4),
     staleTime: period === "intraday" ? 5_000 : 30_000,
-    queryFn: () => api.kline(symbol, period, range),
+    queryFn: () => api.kline(symbol, period, range, { adjust }),
   });
 }

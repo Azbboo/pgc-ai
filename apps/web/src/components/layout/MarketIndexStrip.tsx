@@ -1,6 +1,5 @@
-import { pulseValue } from "@/lib/marketPulse";
+import { pulseValue, shortRegime } from "@/lib/marketPulse";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
-import { deriveMoodFromDay } from "@/stores/slices/helpers";
 import type { RollingDayPulse } from "@/types/terminal";
 
 const indices = [
@@ -33,19 +32,6 @@ function DailyChanges({ values }: { values: number[] }) {
       />
     </svg>
   );
-}
-
-const moodLabels = {
-  climax: "高潮", ferment: "发酵", start: "启动", diverge: "分歧", ebb: "退潮", ice: "冰点", unknown: "待确认",
-};
-
-function shortRegime(regime: string, day: RollingDayPulse) {
-  if (regime.length <= 4) return regime;
-  // A published stage takes precedence over a temperature-based estimate.
-  const headline = regime.split("·", 1)[0].trim();
-  const stage = Object.values(moodLabels).find((label) => headline.includes(label));
-  if (stage) return stage;
-  return pulseValue(day, "temp") == null ? headline.slice(0, 4) : moodLabels[deriveMoodFromDay(day)];
 }
 
 function MoodReading({ day }: { day: RollingDayPulse }) {

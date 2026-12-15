@@ -16,22 +16,20 @@ export function PickObservations({
   pick: AgentPickItem;
   verdict: StockAgentVerdictPayload | null;
 }) {
-  const quotes = useKlineQuery(pick.symbol, "day", "1y");
+  const quotes = useKlineQuery(pick.symbol, "day", "1y", "none");
   const reading = useMemo(
     () => observedHistory(pick, quotes.data, verdict?.run_kind),
     [pick, quotes.data, verdict?.run_kind]
   );
-  if (!reading)
+  if (!reading || reading.days.length < 2) {
+    if (quotes.isFetching) return <div className="h-3 rounded-sm bg-subtle" aria-hidden />;
+    if (!quotes.isError) return null;
     return (
-      <p className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs text-ink2" role="status">
-        {quotes.isFetching ? "正在核对入选前的日线…" : "缺少可核对的入选前日线，暂不绘图。"}
-        {quotes.isError && (
-          <button className="desk-button" onClick={() => void quotes.refetch()}>
-            重试
-          </button>
-        )}
-      </p>
+      <button type="button" className="desk-button" onClick={() => void quotes.refetch()}>
+        日线读取失败，重试
+      </button>
     );
+  }
   return (
     <section className="space-y-1.5">
       <header className="flex flex-wrap items-center justify-between gap-1 text-xs text-ink2">

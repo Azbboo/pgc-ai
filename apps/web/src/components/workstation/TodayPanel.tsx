@@ -7,7 +7,7 @@ import { useDisciplinePreview } from "@/components/trade/useDisciplinePreview";
 import { ClosePreparation } from "@/components/trade/ClosePreparation";
 import { DiscoveryFeed } from "@/components/alerts/DiscoveryFeed";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -18,7 +18,6 @@ import {
   NotebookPen,
   Radar,
   RefreshCw,
-  ScanSearch,
   ShieldCheck,
   WalletCards,
 } from "lucide-react";
@@ -26,7 +25,8 @@ import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { useNotebook } from "@/hooks/useNotebook";
 import { request } from "@/lib/httpClient";
 import { useOverviewSectors } from "./useOverviewSectors";
-import { pulseValue } from "@/lib/marketPulse";
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
+import { pulseValue, shortRegime } from "@/lib/marketPulse";
 import { expectedClose } from "@/lib/domesticSession";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { Journal } from "@/components/trade/journal";
@@ -35,32 +35,50 @@ import { adjacent, chinaClock, personalBrief, personalFocus, readPulse } from ".
 import styles from "./TodayPanel.module.css";
 
 function MiniCurve({ values }: { values: (number | undefined)[] }) {
+  const gradient = useId();
   const valid = values.filter((n): n is number => n != null && Number.isFinite(n));
   if (valid.length < 2) return <span className={styles.curve} aria-hidden />;
   const series = values.slice(values.indexOf(valid[0]), values.lastIndexOf(valid[valid.length - 1]) + 1);
   const lo = Math.min(...valid);
   const spread = Math.max(...valid) - lo;
-  const path = series
-    .map((v, i) =>
-      !Number.isFinite(v) || v == null
-        ? ""
-        : (i && Number.isFinite(series[i - 1]) ? "L" : "M") +
-          (100 * i) / (series.length - 1) +
-          " " +
-          (spread ? 23 - (20 * (v - lo)) / spread : 13)
-    )
-    .join(" ");
+  // Close each continuous area independently so gaps never imply a price move.
+  const segments: { start: number; end: number; path: string }[] = [];
+  series.forEach((value, i) => {
+    if (value == null || !Number.isFinite(value)) return;
+    const x = (100 * i) / (series.length - 1);
+    const y = spread ? 23 - (20 * (value - lo)) / spread : 13;
+    const last = segments.at(-1);
+    if (last && Number.isFinite(series[i - 1])) {
+      last.path += " L" + x + " " + y;
+      last.end = x;
+    } else segments.push({ start: x, end: x, path: "M" + x + " " + y });
+  });
   return (
     <svg aria-hidden viewBox="0 0 100 26" preserveAspectRatio="none" className={styles.curve}>
-      <title>
-        近 {series.length} 个交易日，{valid.length} 日有记录
-      </title>
-      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+      <title>{`近 ${series.length} 个交易日，${valid.length} 日有记录`}</title>
+      <defs>
+        <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+          <stop stopColor="currentColor" stopOpacity=".18" />
+          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {segments.map(({ start, end, path }) => (
+        <g key={start}>
+          <path d={path + " L" + end + " 26 H" + start + " Z"} fill={"url(#" + gradient + ")"} />
+          <path d={path} fill="none" stroke="currentColor" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+        </g>
+      ))}
     </svg>
   );
 }
 
-function DayNumbers({ days }: { days: RollingDayPulse[] }) {
+function deltaTone(key: keyof RollingDayPulse, delta: number | null) {
+  if (delta == null || delta === 0) return "text-ink2";
+  if (key === "dt") return delta > 0 ? "text-gold" : "text-statusSuccess";
+  return delta > 0 ? "text-up" : "text-down";
+}
+
+export function DayNumbers({ days }: { days: RollingDayPulse[] }) {
   const last = days.at(-1),
     prev = adjacent(last, days.at(-2)) ? days.at(-2) : undefined;
   const fields = [
@@ -86,7 +104,7 @@ function DayNumbers({ days }: { days: RollingDayPulse[] }) {
             />
             <small>
               较前日{" "}
-              <span>
+              <span className={deltaTone(key, delta)}>
                 {delta != null && delta > 0 ? "+" : ""}
                 {fmtPrice(delta, precision)}
               </span>
@@ -185,12 +203,16 @@ function PersonalBrief({ priority, morning }: { priority: boolean; morning: bool
               href={e.link}
               data-urgent={e.priority === 0}
               className={styles.event}
-              title={e.text}
+              title={[e.label, e.source, e.badge, e.text, e.date].filter(Boolean).join(" · ")}
             >
               <Icon size={15} className={e.priority <= 1 ? "text-gold" : "text-optic"} />
-              <strong>{e.label}</strong>
-              <span>{e.text}</span>
-              <time>{e.date}</time>
+              <strong className="tabular-nums">{e.label}</strong>
+              <span className={styles.badges}>
+                {e.badge && <b>{e.badge}</b>}
+                {e.source && <small>{e.source}</small>}
+              </span>
+              <span className={styles.reason}>{e.text}</span>
+              <time title={e.date}>{e.type === "plan" ? e.date.replace(/^\d{4}-/, "") : e.date}</time>
               <ChevronRight size={14} />
             </Link>
           );
@@ -221,6 +243,8 @@ export function TodayPanel() {
   const now = useQuoteClock();
   const clock = chinaClock(now);
   const day = days[index];
+  const temp = pulseValue(day, "temp");
+  const stage = day && shortRegime(day.regime?.trim() ?? "", day);
   const history = !!overviewDay;
   const asOf = overviewDay || day?.iso;
   const { rows: available, active, select, query } = useOverviewSectors(asOf);
@@ -250,20 +274,17 @@ export function TodayPanel() {
         <button aria-label="上一交易日" disabled={index <= 0} onClick={() => setIndex(index - 1)}>
           <ChevronLeft size={16} />
         </button>
-        <select
+        <PrecisionSelect
           aria-label="总览交易日"
           disabled={!days.length}
           value={asOf ?? ""}
-          onChange={(e) => setIndex(days.findIndex((d) => d.iso === e.target.value))}
-        >
-          {!asOf && <option value="">待更新</option>}
-          {overviewDay && index < 0 && <option value={overviewDay}>{overviewDay} · 缺指数</option>}
-          {[...days].reverse().map((d) => (
-            <option key={d.iso} value={d.iso}>
-              {d.iso}
-            </option>
-          ))}
-        </select>
+          options={[
+            ...(overviewDay && index < 0 ? [[overviewDay, overviewDay + " · 缺指数"] as const] : []),
+            ...[...days].reverse().map((d) => [d.iso, d.iso] as const),
+          ]}
+          onChange={(iso) => setIndex(days.findIndex((d) => d.iso === iso))}
+          className="bg-subtle !text-ink1"
+        />
         <button aria-label="下一交易日" disabled={!history || !days[next]} onClick={() => setIndex(next)}>
           <ChevronRight size={16} />
         </button>
@@ -274,21 +295,17 @@ export function TodayPanel() {
           <time>{expected}</time> 收盘资料尚未齐全，下方按 <time>{day.iso}</time> 对照。
         </p>
       )}
-      <h1>{readPulse(day, days[index - 1])}</h1>
-      <DayNumbers days={days.slice(Math.max(0, index - 19), index + 1)} />
-      <div className={styles.actions}>
+      <div className={styles.verdict} data-stage={stage}>
+        <b className="font-mono-num">
+          {stage || "待更新"}{temp != null && " · " + Math.round(temp) + "°"}
+        </b>
+        <h1 className="tabular-nums">{readPulse(day, days[index - 1])}</h1>
         <Link href={opening ? auction : replay}>
-          <History size={15} />
-          {opening ? "核对竞价" : "回放当日强弱"}
+          <History size={14} />
+          {opening ? "核对竞价" : "强弱回放"}
         </Link>
-        <Link href={"/screener" + suffix}>
-          <ScanSearch size={15} />
-          筛选候选
-        </Link>
-        <Link href={opening ? replay : auction}>{opening ? "强弱回放" : "竞价选股"}</Link>
-        {!history && <Link href="/us/stocks?zone=world">隔夜映射</Link>}
-        {!history && <Link href="/review">盘后复盘</Link>}
       </div>
+      <DayNumbers days={days.slice(Math.max(0, index - 19), index + 1)} />
       {history ? (
         <p role="status">
           仅回看 <time>{asOf}</time> 的市场记录。点击板块查看当日成分。
@@ -309,19 +326,25 @@ export function TodayPanel() {
           全部主线 <ArrowRight size={14} />
         </Link>
       </header>
+      {!!rows.length && (
+        <div className={styles.sector + " " + styles.columns}>
+          <small>#</small><span>方向</span><span className={styles.trend}>近20日走势</span>
+          <span>阶段</span><span>涨跌幅</span><span>红盘率</span>
+        </div>
+      )}
       {rows.map((row, i) => {
         const params = new URLSearchParams({ sector: row.sector_code, level: row.level });
         params.set(history ? "day" : "observed", row.trade_date);
         const contents = (
           <>
             <small>{String(i + 1).padStart(2, "0")}</small>
-            <b>{row.sector_name}</b>
+            <b title={row.sector_name}>{row.sector_name}</b>
             <MiniCurve values={row.sparkline ?? []} />
             <span>{row.lifecycle_label || "待核验"}</span>
             <strong className={row.avg_pct > 0 ? "text-up" : row.avg_pct < 0 ? "text-down" : ""}>
               {fmtPct(row.avg_pct)}
             </strong>
-            <span>红盘 {fmtPct(row.red_ratio_pct, 0, false)}</span>
+            <span>{fmtPct(row.red_ratio_pct, 0, false)}</span>
             <ChevronRight size={14} />
           </>
         );

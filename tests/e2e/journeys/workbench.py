@@ -57,7 +57,7 @@ def tools(d: Desk):
     d.register()
     page = d.page
     chart = page.locator('section[aria-label="行情图"]')
-    d.btn("选区研究").wait_for()
+    d.btn("历史区间", chart).wait_for()
     scenes = page.locator(".pgc-watch-scenes")
     for width, height in [(320, 568), (360, 740), (390, 844), (540, 850), (767, 900)]:
         page.set_viewport_size({"width": width, "height": height})
@@ -68,7 +68,8 @@ def tools(d: Desk):
             const visible = Array.from(el.querySelectorAll('button,a')).filter(b => b.clientWidth > 0);
             return visible.length === 6 && visible.every(b => b.clientWidth >= 40 && b.clientHeight >= 40);
         }""")
-        expect(d.btn("更多图表工具")).to_be_in_viewport(ratio=0.99)
+        trigger = "更多图表工具" if chart.evaluate("el => el.clientWidth < 480") else "工具"
+        expect(d.btn(trigger, chart)).to_be_in_viewport(ratio=0.99)
         if width == 320:
             d.btn("展开行情明细").tap()
             d.see("振幅", chart)

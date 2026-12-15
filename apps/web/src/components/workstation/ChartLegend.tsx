@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { fmtPrice } from "@/lib/formatters";
 import { formatKlineStatusBadge, observedAmount, periodWords } from "@/lib/klineHelpers";
 import type { UniversalKlineBar, UniversalKlineResponse } from "@/types/terminal";
@@ -13,12 +14,25 @@ export function ChartLegend({
   hover,
   showMA,
   failed,
+  onMeasure,
 }: {
   data: UniversalKlineResponse;
   hover: UniversalKlineBar | null;
   showMA: boolean;
   failed: boolean;
+  onMeasure?: (height: number) => void;
 }) {
+  const legend = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = legend.current;
+    if (!onMeasure || !node) return;
+    // The readout can wrap as prices, zoom or the user's type size change.
+    const measure = () => onMeasure(node.offsetHeight + 10);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [onMeasure]);
   const status = formatKlineStatusBadge(data, failed);
   const shortStatus = status.text
     .replace("缓存快照", "缓存")
@@ -42,7 +56,7 @@ export function ChartLegend({
     [60, bar.ma60, "text-ink2"],
   ] as const;
   return (
-    <div className={styles.legend} data-hover={Boolean(hover)}>
+    <div ref={legend} className={`${styles.legend} font-mono-num`} data-overlay={!!onMeasure} data-hover={Boolean(hover)}>
       {hover || !showMA ? (
         <>
           <time className={`text-ink2 ${styles.candleDate}`} title={bar.iso}>
@@ -73,7 +87,7 @@ export function ChartLegend({
       )}
       {!hover && (
         <time
-          className={`ml-auto ${status.tone === "warn" ? "text-gold" : "text-ink2"}`}
+          className={`${styles.status} ${status.tone === "warn" ? "text-gold" : "text-ink2"}`}
           title={data.latest_trade_date ?? bar.iso}
         >
           <span className={styles.fullStatus}>{status.text}</span>

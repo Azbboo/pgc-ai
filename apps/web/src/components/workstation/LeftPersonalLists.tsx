@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { domesticQuote, quoteTitle } from "@/lib/domesticQuote";
 import { useQuoteClock } from "@/hooks/useQuoteClock";
 import { poolLevels, hasPoolLevels, activePoolItem } from "@/lib/researchPoolLevels";
@@ -60,15 +61,16 @@ function useOpeningQuotes(list: "watchlist" | "plan") {
 }
 
 function AuctionStrength({ item }: { item: Parameters<typeof buildAuctionTooltip>[0] }) {
+  const latest = useTerminalStore((s) => s.rollingDays.at(-1)?.iso);
   const value = item.aucStrength;
   if (value == null || !Number.isFinite(value)) return null;
   return (
     <span
       title={buildAuctionTooltip(item)}
-      className={`font-mono-num rounded px-1 text-[10px] ${aucStrengthBadgeCls(value)}`}
+      className={`font-mono-num rounded px-1 text-[10px] shrink-0 ${isCnAuctionWindow() ? aucStrengthBadgeCls(value) : "bg-subtle/60 text-ink2"}`}
     >
       竞 {value}
-      {item.auc_day && item.auc_day !== item.quote_day ? " · " + item.auc_day.slice(5) : ""}
+      {item.auc_day && latest && item.auc_day < latest && item.auc_day !== item.quote_day ? " · " + item.auc_day.slice(5) : ""}
     </span>
   );
 }
@@ -82,6 +84,7 @@ export function Watchlist({
 }: QuoteListProps & { group: string; onGroup: (group: string) => void }) {
   useOpeningQuotes("watchlist");
   const accessToken = useAuthStore((s) => s.accessToken);
+  const latest = useTerminalStore((s) => s.rollingDays.at(-1)?.iso);
   const groups = useTerminalStore((s) => s.watchlistGroups);
   const watchlist = useTerminalStore((s) => s.watchlistItems);
   const openSearch = useTerminalStore((s) => s.setCommandPaletteOpen);
@@ -158,18 +161,13 @@ export function Watchlist({
   return (
     <>
       <div className="flex shrink-0 items-center justify-between gap-2 px-2 py-1.5 text-xs">
-        <select
+        <PrecisionSelect
           aria-label="自选分组"
           value={selected}
-          onChange={(e) => onGroup(e.currentTarget.value)}
-          className="min-w-0 rounded-md bg-subtle px-2 py-1.5 text-ink1"
-        >
-          {Array.from(new Set(["全部", ...groups])).map((g) => (
-            <option value={g} key={g}>
-              {g}
-            </option>
-          ))}
-        </select>
+          options={Array.from(new Set(["全部", ...groups]), (g) => [g, g] as const)}
+          onChange={onGroup}
+          className="bg-subtle !text-ink1"
+        />
         <button
           type="button"
           onClick={() => openSearch(true)}
@@ -210,16 +208,18 @@ export function Watchlist({
               }
             >
               <span className="font-mono-num">{item.code}</span>
-              <span className="font-mono-num shrink-0" title={quoteTitle(quote)}>
-                {quote.stamp}
-              </span>
+              {item.industry && <span className="truncate">· {item.industry}</span>}
+              {!quote.current && latest && quote.day && quote.day < latest && (
+                <time className="font-mono-num shrink-0 text-gold" title={quoteTitle(quote)} dateTime={quote.day}>
+                  {quote.stamp}
+                </time>
+              )}
               <AuctionStrength item={item} />
               {item.starter && (
                 <span className="shrink-0 text-ink2" title="初始示例，不占个人自选名额">
                   示例
                 </span>
               )}
-              <span className="mr-6 truncate">{item.industry}</span>
             </QuoteRow>
             <button
               type="button"

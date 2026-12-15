@@ -1,3 +1,4 @@
+import { syncAppearance } from "@/lib/syncAppearance";
 import type { StateCreator } from "zustand";
 import type { ColorScheme, EmotionStageKey, OpticTheme, RollingDayPulse, VisualStyle } from "@/types/terminal";
 import type { TerminalStore } from "../useTerminalStore";
@@ -17,47 +18,35 @@ export interface AppearanceActions {
 
 export const createAppearanceActions: StateCreator<TerminalStore, [], [], AppearanceActions> = (set, get) => ({
   setColorScheme: (scheme) => {
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-color-scheme", scheme);
-    }
+    syncAppearance(undefined, undefined, scheme);
     set({ colorScheme: scheme });
   },
 
   toggleColorScheme: () => {
     const next: ColorScheme = get().colorScheme === "red-up" ? "green-up" : "red-up";
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-color-scheme", next);
-    }
+    syncAppearance(undefined, undefined, next);
     set({ colorScheme: next });
   },
 
   setOpticTheme: (theme) => {
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-optic", theme);
-    }
+    syncAppearance(theme);
     set({ opticTheme: theme, followSystem: false });
   },
 
   toggleOpticTheme: () => {
     const next: OpticTheme = get().opticTheme !== "daylight" ? "daylight" : "midnight";
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-optic", next);
-    }
+    syncAppearance(next);
     set({ opticTheme: next, followSystem: false });
   },
 
   toggleVisualStyle: () => {
     const next: VisualStyle = get().visualStyle === "precision" ? "frosted" : "precision";
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-style", next);
-    }
+    syncAppearance(undefined, next);
     set({ visualStyle: next });
   },
 
   setVisualStyle: (style) => {
-    if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-style", style);
-    }
+    syncAppearance(undefined, style);
     set({ visualStyle: style });
   },
 

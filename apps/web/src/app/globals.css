@@ -475,3 +475,10 @@ html[data-density="relaxed"] main tbody tr { height: 44px; }
     user-select: none;
   }
 }
+
+html[data-theme-switching="true"],
+html[data-theme-switching="true"] *,
+html[data-theme-switching="true"] *::before,
+html[data-theme-switching="true"] *::after {
+  transition-duration: 0ms !important;
+}

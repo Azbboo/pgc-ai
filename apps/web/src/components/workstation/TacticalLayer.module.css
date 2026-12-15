@@ -31,7 +31,7 @@
   background: rgb(var(--bg-panel-rgb) / .86);
 }
 .profit {
-  color: rgb(var(--up-rgb));
+  color: color-mix(in srgb, var(--up) var(--direction-tone), var(--ink-1));
   border-right: 2px solid rgb(var(--up-rgb) / .55);
   background: linear-gradient(90deg, rgb(var(--up-rgb) / .025), rgb(var(--up-rgb) / .11) 55%, rgb(var(--up-rgb) / .14));
 }
@@ -41,7 +41,7 @@
   background: linear-gradient(90deg, rgb(var(--gold-rgb) / .04), rgb(var(--gold-rgb) / .14) 60%, rgb(var(--gold-rgb) / .18));
 }
 .stop {
-  color: rgb(var(--down-rgb));
+  color: color-mix(in srgb, var(--down) var(--direction-tone), var(--ink-1));
   border-right: 2px solid rgb(var(--down-rgb) / .55);
   background: linear-gradient(90deg, rgb(var(--down-rgb) / .025), rgb(var(--down-rgb) / .11) 55%, rgb(var(--down-rgb) / .15));
 }
@@ -58,7 +58,7 @@
 
 .glass {
   position: absolute;
-  top: 6px;
+  top: var(--legend-inset, 6px);
   right: 8px;
   z-index: 15;
   display: flex;
@@ -89,7 +89,7 @@
 .ratio, .inside {
   border-radius: 4px;
   padding: 2px 5px;
-  color: var(--gold);
+  color: color-mix(in srgb, var(--gold) var(--control-tone), var(--ink-1));
   background: rgb(var(--gold-rgb) / .13);
 }
 .ratio { font-size: 12px; letter-spacing: -.02em; }

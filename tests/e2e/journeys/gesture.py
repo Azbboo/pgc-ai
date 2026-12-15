@@ -39,7 +39,7 @@ def swipe_and_preview(d: Desk):
             .every(el => !el.clientWidth || el.scrollWidth <= el.clientWidth + 1)""")
         d.intact()
 
-    d.btn("选区研究").wait_for()
+    d.btn("历史区间", chart).wait_for()
     header = chart.locator("header").first
     expect(chart).to_have_attribute(symbol_attr, "600410.SH")
     slide(header, -110)

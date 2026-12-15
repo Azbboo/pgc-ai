@@ -59,7 +59,7 @@ export function buildAuctionTooltip(item: {
   return parts.join(" · ");
 }
 
-/** Check whether Beijing time is inside CN A-share 09:15~09:27 call-auction live window. */
+/** Check whether Beijing time is inside CN A-share 09:15~09:37 opening window. */
 export function isCnAuctionWindow(): boolean {
   const { state, minute } = cnSession(new Date());
   return state === "trading" && minute >= 555 && minute <= 577;

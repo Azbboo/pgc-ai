@@ -5,6 +5,7 @@ import { Columns2, Ellipsis, Grid2x2, Square, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import styles from "./ChartDesk.module.css";
+import sheet from "./ChartToolSheet.module.css";
 
 const LAYOUTS = [
   ["single", "单图", Square],
@@ -16,7 +17,7 @@ export function ChartLayouts({ inSheet = false }: { inSheet?: boolean }) {
   const layout = useTerminalStore((s) => s.chartLayoutMode);
   const setLayout = useTerminalStore((s) => s.setChartLayoutMode);
   return (
-    <div className={inSheet ? styles.layoutChoices : styles.mode} role="group" aria-label="图表布局">
+    <div className={inSheet ? sheet.layoutChoices : styles.mode} role="group" aria-label="图表布局">
       {LAYOUTS.map(([key, label, Icon]) => (
         <button
           key={key}
@@ -56,13 +57,13 @@ export function ChartToolSheet({ children }: { children?: ReactNode }) {
             切换图表布局，或选择当前图表的分析工具。
           </Dialog.Description>
           <div
-            className={styles.sheetControls}
+            className={sheet.sheetControls}
             onClick={(event) => {
               if ((event.target as Element).closest("button:enabled")) setOpen(false);
             }}
           >
             <ChartLayouts inSheet />
-            {children && <div className={styles.sheetActions}>{children}</div>}
+            {children && <div className={sheet.sheetActions}>{children}</div>}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

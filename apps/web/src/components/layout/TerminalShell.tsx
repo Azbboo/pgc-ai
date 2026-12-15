@@ -3,7 +3,8 @@
 import dynamic from "next/dynamic";
 import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { useMarketDate } from "@/hooks/useMarketDate";
-import { useEffect, useState } from "react";
+import { syncAppearance } from "@/lib/syncAppearance";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { FirstLoginOnboarding } from "@/components/onboarding/FirstLoginOnboarding";
 import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
 import { MiniTickerDock } from "@/components/layout/MiniTickerDock";
@@ -159,16 +160,14 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   }, [followSystem]);
 
   // Keep HTML data attributes synced for dual skins, dark/light theme, color scheme & ambient mood pulse
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.navMode = navMode;
     root.dataset.density = density;
     root.dataset.fontLevel = fontLevel;
     root.dataset.privacy = String(privacyMode);
-    root.setAttribute("data-optic", opticTheme);
-    root.setAttribute("data-style", visualStyle);
+    syncAppearance(opticTheme, visualStyle, colorScheme);
     root.setAttribute("data-mood", marketMoodStage);
-    root.setAttribute("data-color-scheme", colorScheme);
     root.setAttribute("data-terminal-ready", "1");
   }, [opticTheme, visualStyle, marketMoodStage, colorScheme, density, fontLevel, privacyMode, navMode]);
 

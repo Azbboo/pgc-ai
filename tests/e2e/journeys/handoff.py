@@ -22,6 +22,12 @@ def handoff(d: Desk):
     p = d.page
     d.register()
     d.go("/?symbol=600410.SH")
+    chart = p.get_by_label("行情图", exact=True)
+    d.btn("历史区间", chart).wait_for()
+    if d.btn("工具", chart).is_visible():
+        d.btn("工具", chart).click()
+    elif d.btn("更多图表工具", chart).is_visible():
+        d.btn("更多图表工具", chart).click()
     d.btn("选区研究").click()
     for tag, key in RANGE.items():
         p.get_by_label("选区" + tag, exact=True).select_option(key)

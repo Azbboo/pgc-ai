@@ -7,7 +7,7 @@ import { chartTick } from "@/lib/domesticQuote";
 import { useQuoteClock } from "@/hooks/useQuoteClock";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { ChartCandlestick, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import { takeDays } from "@/stores/studyViewport";
@@ -59,6 +59,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const aligned = useTerminalStore((s) => s.customPricesSymbol === s.activeSymbol);
+  const [legendInset, setLegendInset] = useState(0);
   const [days, setDays] = useState<string[] | null>(null);
   const [previewPrice, setPreviewPrice] = useState<PricePick | null>(null);
   useEffect(() => {
@@ -220,9 +221,6 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
         }}
         adjusted={kdata?.adj_applied}
       />
-      {single && !minute && kdata && (
-        <ChartLegend data={kdata} hover={hover} showMA={showMA} failed={failed} />
-      )}
       {single ? (
         <div className="pgc-main-plot relative flex min-h-[240px] flex-1 flex-col bg-[var(--chart-bg)]">
           {busy && !kdata ? (
@@ -251,8 +249,10 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
             <MinuteChart key={symKey + kdata.latest_trade_date} data={kdata} />
           ) : (
             <>
-              <div className="relative min-h-0 flex-1">
+              <ChartLegend onMeasure={setLegendInset} data={kdata} hover={hover} showMA={showMA} failed={failed} />
+              <div className="relative min-h-0 flex-1" style={{ "--legend-inset": legendInset + "px" } as CSSProperties}>
                 <ProKlineChart
+                  legendInset={legendInset}
                   symbol={kdata.symbol}
                   period={effectivePeriod}
                   bars={kdata.bars}

@@ -2,7 +2,8 @@
 
 import { PrivacyCover } from "@/components/layout/PrivacyControls";
 
-import { useEffect, useMemo, useState } from "react";
+import { syncAppearance } from "@/lib/syncAppearance";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowLeft, Moon, ShieldAlert, Sun } from "lucide-react";
@@ -89,11 +90,8 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
     }
   }, []);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-optic", opticTheme);
-    root.setAttribute("data-style", visualStyle);
-    root.setAttribute("data-color-scheme", colorScheme);
+  useLayoutEffect(() => {
+    syncAppearance(opticTheme, visualStyle, colorScheme);
   }, [opticTheme, colorScheme, visualStyle]);
 
   useEffect(() => {

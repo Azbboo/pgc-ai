@@ -52,11 +52,31 @@ export type BriefEvent = {
   symbol: string;
   label: string;
   text: string;
+  badge?: string;
+  source?: string;
   date: string;
   link: string;
   priority: number;
   type: "position" | "plan" | "research" | "limit";
 };
+
+// Strip only leading machine metadata. Keep user notes and bracketed evidence intact.
+function planSummary(plan: Plan) {
+  const source = plan.source?.trim();
+  const badge = plan.status?.trim();
+  const metadata = new Set([source, badge, "AI精选自动"]);
+  let text = plan.goal?.trim() || "";
+  while (text) {
+    const withoutGrade = text.replace(/^【[SAB]级(?:\s*[·・][^】]*)?】[\s·]*/u, "");
+    const separator = withoutGrade.indexOf("·");
+    if (separator < 0 || !metadata.has(withoutGrade.slice(0, separator).trim())) {
+      text = withoutGrade;
+      break;
+    }
+    text = withoutGrade.slice(separator + 1).trimStart();
+  }
+  return { source: source === badge ? undefined : source, badge, text };
+}
 
 export function personalBrief(
   journal: Journal | undefined,
@@ -138,7 +158,7 @@ export function personalBrief(
       symbol: plan.symbol,
       type: "plan",
       label: plan.name || plan.symbol.slice(0, 6),
-      text: [plan.source, plan.status, plan.goal].filter(Boolean).join(" · "),
+      ...planSummary(plan),
       date,
       priority: risk ? 0 : important ? 1 : 2,
       link: "/trade?tab=plans&focusPlan=" + encodeURIComponent(plan.id),

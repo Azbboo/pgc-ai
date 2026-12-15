@@ -105,7 +105,7 @@ def intraday(d: Desk):
 def stages(d: Desk):
     d.register()
     page = d.page
-    day = page.get_by_label("总览交易日")
+    day = d.btn("总览交易日")
     header = page.locator("header.terminal-topbar")
     with session(d) as move:
         with pending(d):
@@ -115,7 +115,7 @@ def stages(d: Desk):
             d.go("/")
             d.btn("今日总览").click()
             d.see("盘前 · 收盘快照", header)
-            expect(day).to_have_value(PRIOR)
+            expect(day).to_have_text(PRIOR)
             d.see("35 家涨停")
             d.see(THESIS)
             page.get_by_role("link", name="核对竞价").click()
@@ -148,11 +148,12 @@ def stages(d: Desk):
         page.reload()
         d.btn("今日总览").click()
         d.see("盘后 · 收盘快照", header)
-        expect(day).to_have_value(DAY)
+        expect(day).to_have_text(DAY)
         d.see("42 家涨停")
         for _ in range(2):
             d.see(THESIS)
-            day.select_option(PRIOR)
+            day.click()
+            page.get_by_role("option", name=PRIOR, exact=True).click()
             d.see("仅回看")
             expect(page.get_by_text(THESIS, exact=False)).to_have_count(0)
             expect(page.get_by_text("我的待办")).to_have_count(0)
@@ -163,7 +164,7 @@ def stages(d: Desk):
             page.keyboard.press("Escape")
             d.dialog.wait_for(state="hidden")
             d.btn("结束回看并返回最新交易日").click()
-            expect(day).to_have_value(DAY)
+            expect(day).to_have_text(DAY)
             expect(page.get_by_text("我的待办")).to_have_count(1)
         page.get_by_role("link", name="盘后复盘", exact=True).click()
         panel = page.locator("main")

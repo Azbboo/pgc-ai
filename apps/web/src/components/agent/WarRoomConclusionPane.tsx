@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { DismissPick } from "./DismissPick";
+import { PickMoreActions } from "./PickMoreActions";
 import { PickObservations, PickSources } from "./PickObservations";
 import { ResearchStart } from "./ResearchStart";
 import {
@@ -10,11 +10,7 @@ import {
   Compass,
   ExternalLink,
   FolderPlus,
-  LineChart,
-  MessageSquare,
-  Star,
 } from "lucide-react";
-import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
 import { TacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
@@ -23,8 +19,6 @@ import type { AgentCatalystItem, AgentPickItem, StockAgentVerdictPayload } from 
 import { SetupBadge } from "./SetupControls";
 import { pickSetup } from "./pickSetup";
 import { gradeCls, gradeTitle, shortCode, formatIntelText } from "./warRoomFormat";
-
-const metricCell = "rounded-[5px] border border-hairline bg-subtle/80 p-2 [overflow-wrap:anywhere]";
 
 interface WarRoomConclusionPaneProps {
   selectedPick: AgentPickItem | null;
@@ -95,6 +89,14 @@ export function WarRoomConclusionPane({
   const secZt = safeNum(effectivePick.quant_facts?.sec_zt, NaN);
   const crowdScore = safeNum(effectivePick.quant_facts?.crowd_score, NaN);
   const anomalyRoom = safeNum(effectivePick.quant_facts?.anomaly_room_pct, NaN);
+  const metrics = [
+    { label: "5日线", value: ma5 > 0 && fmtPrice(ma5) },
+    { label: "10日线", value: ma10 > 0 && fmtPrice(ma10) },
+    { label: "筹码峰", value: peakChip > 0 && fmtPrice(peakChip) },
+    { label: "板块涨停", value: Number.isInteger(secZt) && secZt >= 0 && secZt + " 家", tone: "text-up" },
+    { label: "拥挤度", value: crowdScore >= 0 && crowdScore + " 分", tone: crowdScore >= 75 && "text-purpleWarn" },
+    { label: "异动余量", value: Number.isFinite(anomalyRoom) && anomalyRoom + "%", tone: anomalyRoom <= 20 && "text-purpleWarn" },
+  ].filter(({ value }) => value);
 
   return (
     <section className="flex min-h-0 min-w-0 flex-col lg:col-span-7">
@@ -159,7 +161,8 @@ export function WarRoomConclusionPane({
           <p className="mt-2 text-[13px] leading-relaxed text-ink2">
             {formatIntelText(effectivePick.conviction_summary)}
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">
+          <div role="group" aria-label="标的操作"
+            className="mt-3 flex items-center gap-2 whitespace-nowrap border-t border-hairline pt-3 max-sm:gap-1 max-sm:[&_button]:px-1 max-sm:[&_button]:text-[11px] max-sm:[&>button>svg]:hidden">
             <button
               type="button"
               disabled={actingKey === `${effectivePick.pick_id}:ADD_RESEARCH_POOL`}
@@ -167,41 +170,9 @@ export function WarRoomConclusionPane({
               className="inline-flex items-center gap-1.5 rounded-[5px] bg-optic px-3 py-1.5 text-xs font-bold text-[var(--control-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <FolderPlus className="h-3.5 w-3.5" />
-              加入作战池观察
+              加入待买预案
             </button>
-            <button
-              type="button"
-              disabled={actingKey === `${effectivePick.pick_id}:ADD_WATCHLIST`}
-              onClick={() => onPickAction(effectivePick, "ADD_WATCHLIST")}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold transition-colors hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-50"
-            >
-              <Star className="h-3.5 w-3.5" />
-              加自选
-            </button>
-            <button
-              type="button"
-              onClick={() => onInspectStock(effectivePick.symbol, picksQueue)}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
-            >
-              <LineChart className="h-3.5 w-3.5" />
-              个股详情
-            </button>
-            <FollowToggleButton
-              className="!rounded-[5px]"
-              targetType="STOCK"
-              targetKey={effectivePick.symbol}
-              targetName={effectivePick.name}
-              size="sm"
-            />
-            <button
-              type="button"
-              onClick={() => onJumpWatchChart(effectivePick.symbol)}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 transition-colors hover:border-optic"
-            >
-              <ExternalLink className="h-3.5 w-3.5 text-optic" />
-              全屏盯盘
-            </button>
-            {complete && price > 0 && (
+            {complete && (
               <TacticalLaunch
                 symbol={effectivePick.symbol}
                 sourceLabel="参谋点位"
@@ -213,15 +184,19 @@ export function WarRoomConclusionPane({
             )}
             <button
               type="button"
-              onClick={() => onAskFocusedStock(effectivePick.symbol, effectivePick.name)}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-optic/45 bg-optic/10 px-3 py-1.5 text-xs font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
+              onClick={() => onJumpWatchChart(effectivePick.symbol)}
+              className="inline-flex items-center gap-1.5 rounded-[5px] border border-hairline bg-subtle px-3 py-1.5 text-xs font-semibold text-ink1 transition-colors hover:border-optic"
             >
-              <MessageSquare className="h-3.5 w-3.5" />
-              追问参谋
+              <ExternalLink className="h-3.5 w-3.5 text-optic" />
+              全屏看盘
             </button>
-            <DismissPick
+            <PickMoreActions
               key={effectivePick.pick_id}
-              busy={actingKey === effectivePick.pick_id + ":DISMISS"}
+              pick={effectivePick}
+              actingKey={actingKey}
+              watch={() => onPickAction(effectivePick, "ADD_WATCHLIST")}
+              inspect={() => onInspectStock(effectivePick.symbol, picksQueue)}
+              ask={() => onAskFocusedStock(effectivePick.symbol, effectivePick.name)}
               dismiss={() => onPickAction(effectivePick, "DISMISS")}
             />
           </div>
@@ -248,38 +223,19 @@ export function WarRoomConclusionPane({
             <p className="text-xs text-ink2">价位依据不完整，暂不显示区间。</p>
           )}
 
-          <div className="font-mono-num grid grid-cols-3 gap-2 text-xs sm:grid-cols-6">
-            <div className={metricCell}>
-              <div className="text-[10px] text-ink2">5日线</div>
-              <div className="mt-0.5 font-semibold text-ink1">{ma5 > 0 ? fmtPrice(ma5) : "--"}</div>
-            </div>
-            <div className={metricCell}>
-              <div className="text-[10px] text-ink2">10日线</div>
-              <div className="mt-0.5 font-semibold text-ink1">{ma10 > 0 ? fmtPrice(ma10) : "--"}</div>
-            </div>
-            <div className={metricCell}>
-              <div className="text-[10px] text-ink2">筹码峰</div>
-              <div className="mt-0.5 font-semibold text-ink1">{peakChip > 0 ? fmtPrice(peakChip) : "--"}</div>
-            </div>
-            <div className={metricCell}>
-              <div className="text-[10px] text-ink2">板块涨停</div>
-              <div className="mt-0.5 font-semibold text-up">
-                {Number.isFinite(secZt) ? secZt + " 家" : "—"}
-              </div>
-            </div>
-            <div className={metricCell}>
-              <div className="text-[10px] text-ink2">拥挤度</div>
-              <div className={`mt-0.5 font-semibold ${crowdScore >= 75 ? "text-purpleWarn" : "text-ink1"}`}>
-                {Number.isFinite(crowdScore) ? crowdScore + " 分" : "—"}
-              </div>
-            </div>
-            <div className={metricCell}>
-              <div className="text-[10px] text-ink2">异动余量</div>
-              <div className={`mt-0.5 font-semibold ${anomalyRoom <= 20 ? "text-purpleWarn" : "text-ink1"}`}>
-                {Number.isFinite(anomalyRoom) ? anomalyRoom + "%" : "—"}
-              </div>
-            </div>
-          </div>
+          {metrics.length > 0 && (
+            <dl
+              aria-label="入选指标"
+              className="font-mono-num flex divide-x divide-hairline overflow-x-auto rounded-[var(--subtle-radius)] border border-hairline bg-rail/60 py-1.5 text-xs"
+            >
+              {metrics.map(({ label, value, tone }) => (
+                <div key={label} className="flex-1 whitespace-nowrap px-2 text-center">
+                  <dt className="text-[11px] text-ink2">{label}</dt>
+                  <dd className={`font-semibold ${tone || "text-ink1"}`}>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
 
           {(effectiveCatalyst || effectivePick.atlas_track_key) && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 text-[11px]">

@@ -23,6 +23,36 @@ function capLabel(value: number) {
   return Number.isFinite(value) ? value + "%" : "—";
 }
 
+type CatalystGroup = {
+  tag: string;
+  ids: Set<string>;
+  count: number;
+  lead: AgentCatalystItem;
+};
+
+export function groupCatalysts(catalysts: AgentCatalystItem[], picks: AgentPickItem[], selectedId: string) {
+  const countByCatalyst = new Map<string, number>();
+  for (const { catalyst_id: id } of picks) countByCatalyst.set(id, (countByCatalyst.get(id) ?? 0) + 1);
+
+  const groups = new Map<string, CatalystGroup>();
+  for (const cat of catalysts) {
+    const tag = cat.themes[0]?.trim() || cat.title.trim();
+    const id = cat.catalyst_id;
+    const group = groups.get(tag) ?? { tag, ids: new Set<string>(), count: 0, lead: cat };
+    if (!tag || group.ids.has(id)) continue;
+    const count = countByCatalyst.get(id) ?? 0;
+    if ((!group.count && count) || id === selectedId) group.lead = cat;
+    group.ids.add(id);
+    group.count += count;
+    groups.set(tag, group);
+  }
+  return [...groups.values()].filter((group) => group.count > 0 || group.ids.has(selectedId));
+}
+
+function inGroup(picks: AgentPickItem[], group?: CatalystGroup) {
+  return group ? picks.filter((p) => group.ids.has(p.catalyst_id)) : picks;
+}
+
 interface WarRoomOverviewTabProps {
   gate: MarketGateSnapshot | null | undefined;
   briefs: AgentDailyBriefItem[];
@@ -76,34 +106,23 @@ export function WarRoomOverviewTab({
   }, [focusedSymbol]);
   const [selectedCatalystId, setSelectedCatalystId] = useState<string>("ALL");
 
-  const activeCatalyst = useMemo(
-    () => catalysts.find((c) => c.catalyst_id === selectedCatalystId) ?? null,
-    [catalysts, selectedCatalystId]
+  const groups = useMemo(
+    () => groupCatalysts(catalysts, picks, selectedCatalystId),
+    [catalysts, picks, selectedCatalystId]
   );
-
+  const activeGroup = groups.find((group) => group.ids.has(selectedCatalystId));
+  const activeCatalyst = activeGroup?.lead;
   const [setup, setSetup] = useState<SetupFilter>("ALL");
-  const catalystPicks = useMemo(() => {
-    if (selectedCatalystId === "ALL" || !activeCatalyst) return picks;
-    return picks.filter((p) => p.catalyst_id === selectedCatalystId);
-  }, [picks, selectedCatalystId, activeCatalyst]);
-
+  const catalystPicks = useMemo(() => inGroup(picks, activeGroup), [picks, activeGroup]);
   const visiblePicks = useMemo(() => filterSetups(catalystPicks, setup), [catalystPicks, setup]);
 
-  function changeFilters(catalyst: string, next: SetupFilter) {
-    setSelectedCatalystId(catalyst);
+  function changeFilters(group: CatalystGroup | undefined, next: SetupFilter) {
+    setSelectedCatalystId(group?.lead.catalyst_id ?? "ALL");
     setSetup(next);
-    const matches = filterSetups(picks, next).filter((p) => catalyst === "ALL" || p.catalyst_id === catalyst);
+    const matches = filterSetups(inGroup(picks, group), next);
     if (!matches.length || matches.some((p) => p.pick_id === selectedPick?.pick_id)) return;
     if (window.matchMedia("(min-width: 1024px)").matches) onSelectPick(matches[0]);
   }
-
-  const countByCatalyst = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const p of picks) {
-      map.set(p.catalyst_id, (map.get(p.catalyst_id) ?? 0) + 1);
-    }
-    return map;
-  }, [picks]);
 
   const picksQueue = useMemo<QuickViewQueueContext>(
     () => ({
@@ -226,7 +245,7 @@ export function WarRoomOverviewTab({
           className={`pgc-surface min-h-0 flex-col lg:col-span-5 lg:flex ${showDetail && !empty ? "hidden" : "flex"}`}
         >
           {/* Mainline Catalyst Filter Strip */}
-          {catalysts.length > 0 && (
+          {groups.length > 0 && (
             <div className="shrink-0 space-y-2 border-b border-hairline bg-panel/60 px-3 py-2">
               <div className="flex items-center justify-between text-xs text-ink2">
                 <span className="font-semibold text-ink1">主线筛选</span>
@@ -234,37 +253,36 @@ export function WarRoomOverviewTab({
                   {activeCatalyst?.trade_date || issue || gate?.trade_date}
                 </span>
               </div>
-              <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+              <div aria-label="主线筛选" role="group" className="flex gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:thin] [&>button]:shrink-0">
                 <button
                   type="button"
                   aria-pressed={!activeCatalyst}
-                  onClick={() => changeFilters("ALL", setup)}
+                  onClick={() => changeFilters(undefined, setup)}
                   className={`rounded-[5px] border px-2.5 py-1 text-xs font-semibold transition-colors ${
                     !activeCatalyst
                       ? "border-optic/60 bg-optic/15 text-optic"
                       : "border-hairline bg-subtle text-ink2 hover:text-ink1"
                   }`}
                 >
-                  全部精选 ({picks.length})
+                  全部精选 <span className="font-mono-num">({picks.length})</span>
                 </button>
-                {catalysts.map((cat) => {
-                  const cnt = countByCatalyst.get(cat.catalyst_id) ?? 0;
-                  const active = selectedCatalystId === cat.catalyst_id;
+                {groups.map((group) => {
+                  const { tag, count, lead } = group;
+                  const active = activeGroup === group;
                   return (
                     <button
-                      key={cat.catalyst_id}
+                      key={tag}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => changeFilters(active ? "ALL" : cat.catalyst_id, setup)}
+                      onClick={() => changeFilters(active ? undefined : group, setup)}
                       className={`max-w-[200px] truncate rounded-[5px] border px-2.5 py-1 text-xs font-medium transition-colors ${
                         active
                           ? "border-gold/60 bg-gold/15 font-semibold text-gold"
                           : "border-hairline bg-subtle text-ink2 hover:text-ink1"
                       }`}
-                      title={cat.title}
+                      title={lead.title}
                     >
-                      {cat.themes[0] || cat.title}
-                      {cnt > 0 ? ` (${cnt})` : ""}
+                      {tag} <span className="font-mono-num">({count})</span>
                     </button>
                   );
                 })}
@@ -296,7 +314,7 @@ export function WarRoomOverviewTab({
           {picks.length > 0 && (
             <div className="shrink-0 border-b border-hairline px-3 py-2">
               <SetupPills picks={catalystPicks} value={setup}
-                onChange={(key) => changeFilters(activeCatalyst?.catalyst_id ?? "ALL", key)} />
+                onChange={(key) => changeFilters(activeGroup, key)} />
             </div>
           )}
           {issue && issue !== gate?.trade_date && (
@@ -313,7 +331,7 @@ export function WarRoomOverviewTab({
               ) : filtering ? (
                 <div className="space-y-2 px-4 py-6 text-center text-xs text-ink2">
                   <p>当前筛选下暂无精选标的。</p>
-                  <button className="desk-button" onClick={() => changeFilters("ALL", "ALL")}>
+                  <button className="desk-button" onClick={() => changeFilters(undefined, "ALL")}>
                     查看全部精选
                   </button>
                 </div>

@@ -107,6 +107,8 @@ export function UsOptionsWorkbench() {
   const locate = (strike: number | null) => setPin(strike === located ? null : strike);
   const unavailable = universe.isError ? "核心池暂时无法读取" : symbol + " 暂未开放期权行情";
   const name = bundle?.name_cn || usUniverse.find((u) => u.symbol === symbol)?.name_cn;
+  const empty = allowed && !loadingQuote && !loadingChain && view !== "structure"
+    && !bundle?.bars?.length && !chain?.contracts?.length;
   const change = quote?.pct_chg;
   const dividerControl =
     "grid size-7 place-items-center rounded-md text-ink2 hover:bg-subtle hover:text-ink1";
@@ -351,7 +353,37 @@ export function UsOptionsWorkbench() {
               )}
               {view === "chart" && <ChainFilters {...{ chain, expirations, loading: loadingChain }} />}
             </div>
-            {chart && (
+            {empty && (
+              <div className="grid min-h-64 flex-1 place-items-center p-3">
+                <section
+                  aria-label="行情指引"
+                  className="w-full max-w-md rounded-[var(--card-radius)] border border-hairline bg-panel px-5 py-7 text-center shadow-sm"
+                >
+                  <p className="font-mono-num text-sm font-semibold text-optic">{symbol} {name}</p>
+                  <h2 className="mt-2 text-base font-semibold text-ink1">暂未取得标的走势与期权报价</h2>
+                  <p className="mx-auto mt-2 max-w-xs text-xs leading-5 text-ink2">
+                    可在策略沙盘中设置假设价格和波动率，推演盈亏与 Greeks 风险指标。
+                  </p>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => open("us_lab")}
+                      className="rounded-[var(--subtle-radius)] bg-optic px-3 py-2 text-xs font-semibold text-[var(--control-ink)]"
+                    >
+                      进入策略沙盘 →
+                    </button>
+                    <Link href={"/us/stocks?zone=directory&us=" + encodeURIComponent(symbol)}
+                      className="desk-button border border-line-strong !text-ink1">
+                      核对证券目录
+                    </Link>
+                  </div>
+                  <button type="button" className="desk-button mt-2" disabled={refreshing} onClick={refresh}>
+                    <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} /> 重试
+                  </button>
+                </section>
+              </div>
+            )}
+            {!empty && chart && (
               <div
                 className={[
                   styles.plot,
@@ -398,7 +430,7 @@ export function UsOptionsWorkbench() {
                 }}
               />
             )}
-            {(view === "chain" || view === "balanced") && (
+            {!empty && (view === "chain" || view === "balanced") && (
               <UsOptionTChain
                 {...{ located, locate }}
                 expirations={expirations}

@@ -27,6 +27,7 @@ if (typeof globalThis.document === "undefined") {
   Object.defineProperty(globalThis, "document", {
     value: {
       documentElement: {
+        removeAttribute: (k: string) => attrs.delete(k),
         setAttribute: (k: string, v: string) => attrs.set(k, v),
         getAttribute: (k: string) => attrs.get(k) ?? null,
       },
@@ -57,6 +58,13 @@ function depsChanged(prev: unknown[] | undefined, next: unknown[] | undefined): 
 
 vi.mock("react", async () => {
   const actual = await vi.importActual<typeof import("react")>("react");
+  const recordEffect = (fn: () => void | (() => void), deps?: unknown[]) => {
+    const idx = hookState.cursor++;
+    const prev = hookState.effects[idx];
+    if (!prev || depsChanged(prev.deps, deps)) {
+      hookState.effects[idx] = { fn, deps, cleanup: prev?.cleanup };
+    }
+  };
   return {
     ...actual,
     useState: <T>(init: T | (() => T)) => {
@@ -79,13 +87,8 @@ vi.mock("react", async () => {
       }
       return hookState.refs[idx] as { current: T };
     },
-    useEffect: (fn: () => void | (() => void), deps?: unknown[]) => {
-      const idx = hookState.cursor++;
-      const prev = hookState.effects[idx];
-      if (!prev || depsChanged(prev.deps, deps)) {
-        hookState.effects[idx] = { fn, deps, cleanup: prev?.cleanup };
-      }
-    },
+    useLayoutEffect: recordEffect,
+    useEffect: recordEffect,
   };
 });
 

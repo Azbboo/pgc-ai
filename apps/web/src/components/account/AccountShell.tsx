@@ -2,7 +2,8 @@
 
 import { PrivacyCover } from "@/components/layout/PrivacyControls";
 
-import { useEffect, useRef, useState } from "react";
+import { syncAppearance } from "@/lib/syncAppearance";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -84,11 +85,8 @@ export function AccountShell() {
   const [hydrating, setHydrating] = useState(!accessToken);
   const [activeTab, setActiveTab] = useState<AccountTabId>(() => parseTab(tabParam));
 
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-optic", opticTheme);
-    root.setAttribute("data-style", visualStyle);
-    root.setAttribute("data-color-scheme", colorScheme);
+  useLayoutEffect(() => {
+    syncAppearance(opticTheme, visualStyle, colorScheme);
   }, [opticTheme, visualStyle, colorScheme]);
 
   useEffect(() => {

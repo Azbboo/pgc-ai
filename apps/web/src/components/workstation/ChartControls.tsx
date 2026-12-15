@@ -1,9 +1,11 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { Indicators, ToolPopover } from "./ChartToolPopover";
 import {
   Calculator,
-  ChevronDown,
+  Check,
+  Wrench,
   Crosshair,
   Dna,
   History,
@@ -95,23 +97,12 @@ export function ChartToolbar({
       ) : (
         <>
           <span className={`desk-separator ${styles.medium}`} />
-          <label className="relative">
-            <select
-              aria-label="历史区间"
-              value={range}
-              onChange={(e) => setRange(e.target.value as KlineRange)}
-            >
-              {RANGES.map(([value, text]) => (
-                <option key={value} value={value}>
-                  {text}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              size={12}
-              className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-ink2"
-            />
-          </label>
+          <PrecisionSelect<KlineRange>
+            aria-label="历史区间"
+            value={range}
+            options={RANGES}
+            onChange={setRange}
+          />
           <div className={styles.medium}>
             <button
               type="button"
@@ -206,66 +197,45 @@ export function ChartTools({
   }
   const pick = useTerminalStore((s) => s.pickMode);
   const setPick = useTerminalStore((s) => s.setPickMode);
-  const layers = (
-    <>
-      {daily && (
-        <button
-          type="button"
-          className="desk-button"
-          title="游资足迹与涨停标注"
-          aria-label="游资足迹"
-          aria-pressed={markers}
-          onClick={toggleMarkers}
-        >
-          <Dna size={15} />
-          <span className={styles.medium}>游资足迹</span>
-        </button>
-      )}
+  const extras = [
+    {
+      label: "选区研究", icon: ScanLine, pressed: selecting, run: toggleSelection,
+      visible: daily && !hidden && !!toggleSelection,
+    },
+    { label: "游资足迹", icon: Dna, pressed: markers, run: toggleMarkers, visible: daily },
+    { label: "价位标尺", icon: Ruler, pressed: ruler, run: toggleRuler, disabled: hidden },
+    {
+      label: "盈亏沙盘", icon: Calculator, pressed: risk,
+      run: () => {
+        const desk = useTerminalStore.getState();
+        if (!risk && hidden) return desk.pushToast({ title: "请先关闭交易隐私遮挡", tone: "info" });
+        if (!risk) desk.setKlineAdjustMode("none");
+        toggleRisk();
+      },
+    },
+    { label: "时光机练盘", icon: History, disabled: hidden, run: () => drill({ symbol, mode: "target" }) },
+  ].filter((action) => action.visible !== false);
+  function extraButtons(close?: () => void) {
+    return extras.map(({ label, icon: Icon, pressed, disabled, run }) => (
       <button
+        key={label}
         type="button"
-        className="desk-button"
-        title="价位标尺"
-        aria-label="价位标尺"
-        aria-pressed={ruler}
-        onClick={toggleRuler}
-        disabled={hidden}
-      >
-        <Ruler size={15} />
-        <span className={styles.medium}>价位标尺</span>
-      </button>
-    </>
-  );
-  const studies = (
-    <>
-      <button
-        type="button"
-        className="desk-button"
-        title="盈亏沙盘"
-        aria-label="盈亏沙盘"
-        aria-pressed={risk}
+        className={close ? styles.toolItem : "desk-button"}
+        aria-label={label}
+        title={label}
+        aria-pressed={pressed}
+        disabled={disabled}
         onClick={() => {
-          if (!risk && hidden)
-            return useTerminalStore.getState().pushToast({ title: "请先关闭交易隐私遮挡", tone: "info" });
-          if (!risk) useTerminalStore.getState().setKlineAdjustMode("none");
-          toggleRisk();
+          close?.();
+          run?.();
         }}
       >
-        <Calculator size={15} />
-        <span className={styles.riskLabel}>盈亏沙盘</span>
+        <Icon size={15} />
+        {label}
+        {close && pressed && <Check size={14} className="ml-auto text-optic" />}
       </button>
-      <button
-        type="button"
-        className="desk-button"
-        title="用历史行情练盘"
-        aria-label="时光机练盘"
-        disabled={hidden}
-        onClick={() => drill({ symbol, mode: "target" })}
-      >
-        <History size={15} />
-        <span className={styles.narrow}>练盘</span>
-      </button>
-    </>
-  );
+    ));
+  }
   return (
     <div className={styles.tools}>
       <div role="group" aria-label="副图" className={styles.group}>
@@ -289,19 +259,6 @@ export function ChartTools({
       </div>
       {single && (
         <div className={styles.group}>
-          {daily && toggleSelection && !hidden && (
-            <button
-              title="选区研究"
-              aria-label="选区研究"
-              aria-pressed={selecting}
-              className="desk-button"
-              onClick={toggleSelection}
-            >
-              <ScanLine size={15} />
-              <span className={styles.medium}>选区</span>
-            </button>
-          )}
-          <div className={styles.extended}>{layers}</div>
           <button
             type="button"
             className="desk-button !text-optic"
@@ -313,7 +270,7 @@ export function ChartTools({
             onClick={() => toggleTactical(client)}
           >
             <Target size={15} />
-            <span className={`${styles.medium} ${styles.tacticalLabel}`}>{tacticalActive ? "纯裸K" : "落子推演"}</span>
+            <span className={styles.medium}>{tacticalActive ? "纯裸K" : "落子推演"}</span>
           </button>
           {pick ? (
             <button
@@ -370,18 +327,16 @@ export function ChartTools({
           )}
           <div className={styles.extended}>
             <span className="desk-separator" />
-            {studies}
+            {extraButtons()}
+          </div>
+          <div className={styles.grouped}>
+            <ToolPopover icon={Wrench} label="工具" above>
+              {extraButtons}
+            </ToolPopover>
           </div>
         </div>
       )}
-      <ChartToolSheet>
-        {single && (
-          <>
-            {layers}
-            {studies}
-          </>
-        )}
-      </ChartToolSheet>
+      <ChartToolSheet>{single && extraButtons()}</ChartToolSheet>
     </div>
   );
 }

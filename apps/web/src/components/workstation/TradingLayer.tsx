@@ -32,6 +32,7 @@ type Props = {
   symbol: string;
   bars: UniversalKlineBar[];
   livePrice: number | null;
+  legendInset?: number;
   records: TacticalLayerData;
 };
 type Scene = {
@@ -54,7 +55,7 @@ export function TradingLayer(props: Props) {
   return <Records key={key} {...props} seed={seed} />;
 }
 
-function Records({ candle, chart, host, refresh, symbol, bars, livePrice, records, seed }: Props & { seed: TacticalSeed | null }) {
+function Records({ candle, chart, host, refresh, symbol, bars, livePrice, records, seed, legendInset = 0 }: Props & { seed: TacticalSeed | null }) {
   const { plans, journal, owner, chosen, candidates, expired, linked, source, pool, cost } = records;
   const alerts = useTacticalAlerts(symbol, records.stockName);
   const active = useTerminalStore((s) => s.chartPlan);
@@ -190,9 +191,11 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
     return () => cancelAnimationFrame(frame);
   }, [active, bars, chart, setActive, symbol]);
 
+  // Shift only the draggable labels, never the actual price lines.
+  const inset = Math.min(legendInset, Math.max(0, scene.height - lines.length * 23));
   const positions = spreadLabels(
-    Object.entries(scene.prices).map(([id, y]) => ({ id, y })),
-    scene.height
+    Object.entries(scene.prices).map(([id, y]) => ({ id, y: y - inset })),
+    scene.height - inset
   );
   function preview(line: Line, next: number) {
     if (line.rule) {
@@ -276,7 +279,7 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
                   key={(drafting ? "draft" : chosen?.version ?? "") + line.id + line.price}
                   line={line}
                   y={scene.prices[line.id]}
-                  labelY={positions[line.id]}
+                  labelY={positions[line.id] + inset}
                   project={project}
                   onDragChange={line.level ? updateDrag : undefined}
                   toPrice={(y) => candle.current?.coordinateToPrice(y) ?? null}

@@ -10,11 +10,13 @@ export function ToolPopover({
   label,
   children,
   above = false,
+  note,
 }: {
   icon: LucideIcon;
   label: string;
   children: (close: () => void) => ReactNode;
   above?: boolean;
+  note?: string;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -50,13 +52,14 @@ export function ToolPopover({
         ref={trigger}
         type="button"
         className="desk-button"
-        title={label}
+        title={note ? label + " · " + note : label}
         aria-label={label}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         <Icon size={16} />
         <span className={styles.medium}>{label}</span>
+        {note && <small className={styles.adjusted}>{note}</small>}
         <ChevronDown size={12} className={styles.medium} />
       </button>
       {open && (
@@ -87,7 +90,7 @@ export function Indicators({ adjusted }: { adjusted?: boolean }) {
     ["前复权", adjust === "qfq", () => setAdjust(adjust === "qfq" ? "none" : "qfq")],
   ] as const;
   return (
-    <ToolPopover icon={ChartNoAxesCombined} label="指标">
+    <ToolPopover icon={ChartNoAxesCombined} label="指标" note={adjust === "qfq" ? (adjusted === false ? "未复权" : "前复权") : undefined}>
       {() =>
         options.map(([label, checked, toggle]) =>
           !single && label === "筹码分布" ? null : (

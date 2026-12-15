@@ -72,7 +72,7 @@ function QuoteMetrics({ data }: { data: UniversalKlineResponse | null }) {
       {relative(words.previous, q?.prevClose)}
       {relative("最低", q?.low)}
       <div title={`近五${unit}的平均成交额，含本${unit}`}>
-        <dt>5{unit}均额</dt>
+        <dt className="tabular-nums">5{unit}均额</dt>
         <dd>{asAmount(average)}</dd>
       </div>
       <div title="本期成交量与前五期平均成交量的比值，缺少成交量时留空">
@@ -259,6 +259,7 @@ export function StockQuoteHeader({ data, symbol, onAskAgent, selecting }: Props)
               {fmtPrice(change)}
             </span>
             <span
+              className={styles.percent}
               title={
                 currentTick?.synced_at
                   ? currentTick.synced_at.slice(11, 16) + " 同步的盘中快照"

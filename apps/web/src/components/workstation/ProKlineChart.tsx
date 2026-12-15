@@ -1,7 +1,7 @@
 "use client";
 
 import { amountPoint, pricePoint, createKlineSeries } from "./klineSeries";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time } from "lightweight-charts";
 import dynamic from "next/dynamic";
 import type { TacticalLayerData } from "./useTacticalChart";
@@ -53,6 +53,7 @@ interface Props {
   snapshotPrice?: number;
   adjustmentHint?: React.ReactNode;
   mainChart?: boolean;
+  legendInset?: number;
   selection?: Selection;
   onPickPrice: (mode: "trig" | "stop", price: number) => void;
 }
@@ -84,6 +85,7 @@ export function ProKlineChart({
   adjustmentHint,
   selection,
   mainChart,
+  legendInset,
   compact,
   onPickPrice,
 }: Props) {
@@ -122,6 +124,7 @@ export function ProKlineChart({
   onSelectMarkerRef.current = onSelectMarker;
 
   const cleanBars = useMemo(() => sanitizeAshareBars(bars), [bars]);
+  const lastPalette = useRef({ opticTheme, colorScheme });
   const symbolKey = symbol.trim().toUpperCase();
   const effectivePeriod = period === "intraday" ? "day" : period;
   const places = useTerminalStore((s) => s.places);
@@ -158,7 +161,7 @@ export function ProKlineChart({
   };
 
   // Build chart structure ONLY when symbol/period/indicators/theme/empty-state changes
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host || cleanBars.length === 0) return;
 
@@ -189,6 +192,14 @@ export function ProKlineChart({
       else resetRange();
     };
     applyRange();
+    const previous = lastPalette.current;
+    lastPalette.current = { opticTheme, colorScheme };
+    if (mainChart && (previous.opticTheme !== opticTheme || previous.colorScheme !== colorScheme)) {
+      // The v4 chart otherwise defers its first paint to a later frame. Flush the
+      // pending series synchronously on palette changes and release the bitmap.
+      const bitmap = chart.takeScreenshot();
+      bitmap.width = 0;
+    }
     const release =
       mainChart && period === "day" && symbolKey && useTerminalStore.getState().chartLayoutMode === "single"
         ? registerViewport(symbolKey, chart)
@@ -472,11 +483,12 @@ export function ProKlineChart({
           refresh={refreshLayer}
           bars={cleanBars}
           records={journalLayer}
+          legendInset={legendInset}
           livePrice={liveTick?.price ?? snapshotPrice ?? null}
         />
       )}
       {pickMode && (
-        <div className="pointer-events-none absolute left-3 top-2 z-20 rounded border border-gold/60 bg-panel px-2 py-0.5 text-[11px] font-semibold text-gold">
+        <div className="pointer-events-none absolute bottom-7 left-3 z-20 rounded border border-gold/60 bg-panel px-2 py-0.5 text-[11px] font-semibold text-gold">
           点选{pickMode === "trig" ? "低吸" : "止损"}价位，核对后可开启提醒。Esc 取消
         </div>
       )}

@@ -1,0 +1,20 @@
+.sheetControls { display: grid; gap: 10px; margin-top: 8px }
+.layoutChoices, .sheetActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.sheetActions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.sheetControls button {
+  height: 50px;
+  border-radius: 13px;
+  background: var(--bg-subtle);
+  color: var(--ink-1);
+  font-size: 14px;
+}
+.layoutChoices button { height: 66px; flex-direction: column; gap: 4px; font-size: 13px }
+.sheetControls button[aria-pressed="true"] {
+  background: var(--control-selected);
+  color: var(--optic);
+  box-shadow: inset 0 0 0 1px rgb(var(--control-rgb) / .28);
+}
