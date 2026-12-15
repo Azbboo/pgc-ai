@@ -86,12 +86,14 @@ describe("龙虎榜工作台", () => {
     const holdings = renderToStaticMarkup(<HotmoneyHoldingsPanel {...actions} hotmoneySub="holdings" />);
     for (const view of [html, holdings]) {
       expect(view.match(/<nav /g)).toHaveLength(1);
-      expect(view).toMatch(/<nav .*h-9.*当日龙虎榜.*游资持仓榜.*游资胜率榜 ↗.*<\/nav>/);
+      expect(view).toMatch(/<nav .*h-9.*当日龙虎榜.*游资持仓榜.*席位胜率榜.*<\/nav>/);
       expect(view).not.toContain("panel-card");
     }
     expect(holdings).toMatch(/个股持仓.*游资组合.*估算现值.*原始净额/);
     expect(html).toMatch(/<aside .*样本甲.*甲股判断/);
     expect(html).toContain('data-preview-symbol="600410.SH" data-stock-name="样本甲"');
+    action("席位胜率榜")();
+    expect(actions.onChangeSub).toHaveBeenCalledWith("seats");
     action("游资持仓榜")();
     expect(actions.onChangeSub).toHaveBeenCalledWith("holdings");
   });

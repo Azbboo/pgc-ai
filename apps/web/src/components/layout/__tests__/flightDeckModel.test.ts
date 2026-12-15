@@ -62,7 +62,7 @@ describe("时间轨路由", () => {
     const views = Object.entries(VIEW_TO_PATH).filter(([, path]) => !isUsView(pathToView(path)));
     expect(Object.fromEntries(views.map(([, path]) => [path, resolveCnAct(pathToView(path)).act]))).toEqual({
       "/": "watch", "/theme": "watch", "/echelon": "watch", "/atlas": "watch", "/replay": "watch",
-      "/trade": "review", "/review": "review", "/research": "research", "/agent": "research",
+      "/trade": "review", "/review": "review", "/research": "research", "/agent": "research", "/intel": "research",
       "/screener": "research",
     });
     expect(resolveCnAct(pathToView("/intel"), "mode=brief")).toEqual({ act: "research" });

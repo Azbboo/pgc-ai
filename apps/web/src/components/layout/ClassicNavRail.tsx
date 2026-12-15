@@ -1,15 +1,16 @@
 "use client";
 
 import { IntentLink } from "./IntentLink";
-import type { Ref } from "react";
+import { useState, type Ref } from "react";
 import {
   Activity, BookOpenText, CandlestickChart, ChartNoAxesCombined, GitBranch, History,
-  Keyboard, Layers, PanelLeftClose, PanelLeftOpen, Radar, ScanSearch, Settings,
+  Keyboard, Layers, Library, PanelLeftClose, PanelLeftOpen, Radar, Radio, ScanSearch, Settings,
   Sliders, WalletCards, Waypoints, type LucideIcon,
 } from "lucide-react";
 import { viewToPath } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { WorkstationView } from "@/types/terminal";
+import { PERSONAL_RESEARCH_LINKS as libraryLinks } from "./flightDeckModel";
 import { MobileNavBar } from "./MobileNavBar";
 import { NavModeSwitch } from "./NavModeSwitch";
 import { CN_NAV_ITEMS, US_NAV_ITEMS, type PrimaryNavIconKey, type PrimaryNavItem } from "./navItems";
@@ -18,6 +19,7 @@ const icons = {
   watch: CandlestickChart,
   trade: WalletCards,
   agent: BookOpenText,
+  intel: Radio,
   screener: ScanSearch,
   theme: ChartNoAxesCombined,
   echelon: GitBranch,
@@ -34,6 +36,8 @@ function activeSection(view: WorkstationView) {
 }
 
 function RailFooter({ expanded }: { expanded: boolean }) {
+  const domestic = useTerminalStore((s) => s.marketMode === "CN_A");
+  const [library, setLibrary] = useState(false);
   const toggleNavRail = useTerminalStore((s) => s.toggleNavRail);
   const openSettings = useTerminalStore((s) => s.setSettingsModalOpen);
   const openHelp = useTerminalStore((s) => s.setShortcutsHelpOpen);
@@ -45,6 +49,20 @@ function RailFooter({ expanded }: { expanded: boolean }) {
 
   return (
     <div className="flex shrink-0 flex-col gap-1 border-t border-hairline p-2 text-ink2">
+      {domestic && (
+        <>
+          <button type="button" aria-expanded={library} aria-label="个人投研库" title="个人投研库"
+            className={action} onClick={() => setLibrary(!library)}>
+            <Library size={18} />{expanded && "个人投研库"}
+          </button>
+          {library && libraryLinks.map(({ href, label }) => (
+            <IntentLink key={href} href={href} title={label} onClick={() => setLibrary(false)}
+              className="rounded py-1 text-center text-[11px] hover:bg-subtle hover:text-ink1">
+              {label}
+            </IntentLink>
+          ))}
+        </>
+      )}
       <NavModeSwitch
         className={expanded
           ? action
@@ -148,6 +166,7 @@ function mobileLink(item: PrimaryNavItem) {
 const cnOrder = ["watch", "theme", "trade", "agent"];
 const cnTabs = cnOrder.flatMap((id) => CN_NAV_ITEMS.filter((item) => item.id === id).map(mobileLink));
 const cnMore = [
+  ...libraryLinks,
   { label: "强弱回放", href: "/replay", Icon: Waypoints },
   ...CN_NAV_ITEMS.filter((item) => !cnOrder.includes(item.id)).map(mobileLink),
 ];

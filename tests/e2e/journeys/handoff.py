@@ -56,7 +56,7 @@ def handoff(d: Desk):
     p.keyboard.press("Enter")
     d.see("星桥乙号", p.get_by_label("行情图", exact=True))
     expect(draft).to_have_value(QUESTION)
-    d.btn("投研中心").click()
+    d.btn("AI 精选").click()
     d.btn("核对范围与费用").wait_for()
     expect(p.get_by_label("研究问题")).to_have_value(QUESTION)
     expect(d.btn("解锁并调整对象").locator("..")).to_contain_text("600410")
@@ -65,7 +65,7 @@ def handoff(d: Desk):
     d.btn("恢复跟随").click()
     expect(draft).to_have_value("")
 
-    d.btn("投研中心").click()
+    d.btn("AI 精选").click()
     d.btn("核对范围与费用").wait_for()
     p.locator("aside").get_by_role("button", name=re.compile("看盘选区")).first.click()
     expect(start).to_have_value(RANGE["起点"])

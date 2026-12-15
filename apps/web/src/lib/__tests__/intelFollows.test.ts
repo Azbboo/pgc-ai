@@ -22,7 +22,7 @@ const FORBIDDEN_DEV_JARGON = [
 
 const UI_FILES_TO_CHECK = [
   "../../components/shared/FollowToggleButton.tsx",
-  "../../components/agent/IntelFollowsDrawer.tsx",
+  "../../components/alerts/FollowsNotificationTab.tsx",
   "../../components/agent/AgentWarRoomWorkspace.tsx",
   "../../components/agent/WarRoomOverviewTab.tsx",
   "../../components/agent/WarRoomConclusionPane.tsx",
@@ -30,6 +30,9 @@ const UI_FILES_TO_CHECK = [
   "../../components/kol/KolHotRankingsPanel.tsx",
   "../../components/kol/KolRecentFeedList.tsx",
   "../../components/kol/KolLeaderboardPanel.tsx",
+  "../../components/kol/KolAuthorLeaderboard.tsx",
+  "../../components/intel/MarketIntelWorkspace.tsx",
+  "../../components/deduction/SeatLeaderboardDetail.tsx",
   "../../components/deduction/SeatLeaderboardPanel.tsx",
 ];
 
@@ -103,7 +106,8 @@ describe("Intel follows client, key normalization, quick-view wiring & jargon ch
       "utf-8"
     );
     expect(kolSrc).toContain("openQuickView");
-    expect(kolSrc).toContain("FollowToggleButton");
+    const authors = fs.readFileSync(path.resolve(__dirname, "../../components/kol/KolAuthorLeaderboard.tsx"), "utf-8");
+    expect(authors).toContain("FollowToggleButton");
 
     const seatSrc = fs.readFileSync(
       path.resolve(__dirname, "../../components/deduction/SeatLeaderboardPanel.tsx"),

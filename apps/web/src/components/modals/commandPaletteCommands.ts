@@ -13,6 +13,7 @@ export interface PaletteCommand {
     | "echelon"
     | "review"
     | "flow"
+    | "intel"
     | "lhb"
     | "noodle"
     | "plan"
@@ -84,12 +85,21 @@ export function buildCnPaletteCommands(ctx: {
     },
     {
       id: "go-agent",
-      title: "投研中心 · 催化快讯 / 选手热议 / 参谋对辩",
-      subtitle: "全市场主线定调、实盘选手共识与双视角交易参谋",
-      keywords: "qingbao zuozhanshi agent kol 情报 作战室 参谋 选手 热议 4",
+      title: "AI 精选",
+      subtitle: "今日精选、每日简报与交易参谋",
+      keywords: "jingxuan jianbao agent 精选 每日简报 参谋 4",
       shortcut: "4",
       icon: "flow",
       run: () => setActiveView("agent"),
+    },
+    {
+      id: "go-intel",
+      title: "市场情报",
+      subtitle: "催化快讯、选手热议与实盘点评",
+      keywords: "qingbao kuaixun intel kol 情报 快讯 催化 选手 热议 博主 0",
+      shortcut: "0",
+      icon: "intel",
+      run: () => setActiveView("intel"),
     },
     {
       id: "open-drill",

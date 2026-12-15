@@ -118,6 +118,24 @@ function ledger(historical = false) {
 }
 
 describe("复盘工作台", () => {
+  it.each([["seats", "席位胜率榜"], ["holdings", "游资持仓榜"], ["lhb", "当日龙虎榜"], ["bad", "当日龙虎榜"]])(
+    "游资深链 %s 使用单条工具栏，切换同步地址", (sub, label) => {
+      search.set("tab", "hotmoney");
+      search.set("sub", sub);
+      const { html, button } = render(<DeductionWorkspace />);
+      expect(html.match(/aria-label="游资龙虎榜视图"/g)).toHaveLength(1);
+      expect(html).toMatch(new RegExp('aria-pressed="true"[^>]*>' + label + "</button>"));
+      if (sub === "seats") {
+        expect(html).toContain("席位胜率榜排序");
+        expect(html).not.toContain("<select");
+      }
+      button("席位胜率榜").onClick();
+      expect(setFilters).toHaveBeenCalledWith({ tab: "hotmoney", sub: "seats" });
+      button("当日龙虎榜").onClick();
+      expect(setFilters).toHaveBeenCalledWith({ tab: "hotmoney", sub: "lhb" });
+    }
+  );
+
   it("默认展示事后兑现，可按策略和日期筛选，切到留档后沿用严格核验", async () => {
     const row = { status: "ACTIVE", strategy_id: "first_board", strategy_name: "首板跟踪", verified_picks: 3,
       win_rate: 66.7, avg_close_pct: 1, big_noodle_rate: 33.3 };
@@ -225,7 +243,7 @@ describe("复盘工作台", () => {
     expect(html).toContain('href="/trade"');
     expect(html).toContain("登录使用我的剪报");
     button("返回复盘总览").onClick();
-    expect(setFilters).toHaveBeenCalledWith({ tab: "overview" });
+    expect(setFilters).toHaveBeenCalledWith({ tab: "overview", sub: null });
   });
 
   it("旧书签分流到账本和剪藏，原有计划及行为记录保留在折叠区", () => {

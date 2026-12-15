@@ -1,29 +1,25 @@
 "use client";
 
-import { useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
-import { BookOpen, Clock, Scale, ShieldCheck, Sliders, Trophy, X } from "lucide-react";
+import { BookOpen, Scale, ShieldCheck, Sliders, Trophy, X } from "lucide-react";
 import { AgentLesson } from "@/components/research/library/Lesson";
 import { fmtPct } from "@/lib/formatters";
-import type { AgentDailyBriefItem, AgentEpisodicMemory, AgentLedgerScorecard } from "@/types/tradingAgent";
+import type { AgentEpisodicMemory, AgentLedgerScorecard } from "@/types/tradingAgent";
 import {
   formatActionVerdictLabel,
-  formatBriefSlotLabel,
   formatMemoryLessonTypeLabel,
   formatMemoryScopeLabel,
-  FormattedWarRoomText,
   shortCode,
 } from "./warRoomFormat";
 import { AdvisorProfile } from "./AdvisorProfile";
 import { AdvisorInbox } from "./AdvisorInbox";
 import type { AdvisorInboxState } from "./useResearchActions";
 
-export type WarRoomDrawerTab = "briefs" | "proposals" | "ledger" | "profile";
+export type WarRoomDrawerTab = "proposals" | "ledger" | "profile";
 
 interface WarRoomDrawerModalProps {
   open: boolean;
   activeTab: WarRoomDrawerTab;
-  briefs: AgentDailyBriefItem[];
   inbox: AdvisorInboxState;
   ledgerError: boolean;
   ledger: AgentLedgerScorecard | null;
@@ -38,7 +34,6 @@ interface WarRoomDrawerModalProps {
 export function WarRoomDrawerModal({
   open,
   activeTab,
-  briefs,
   inbox,
   ledgerError,
   ledger,
@@ -49,9 +44,6 @@ export function WarRoomDrawerModal({
   onChangeTab,
   onUpdateMemory,
 }: WarRoomDrawerModalProps) {
-  const [selectedBriefId, setSelectedBriefId] = useState("");
-  const activeBrief = briefs.find((b) => b.brief_id === selectedBriefId) ?? briefs[0] ?? null;
-
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -71,9 +63,8 @@ export function WarRoomDrawerModal({
           </div>
 
           {/* Drawer Tabs */}
-          <div className="grid shrink-0 grid-cols-4 items-center gap-1 bg-panel px-3 py-2 text-xs">
+          <div className="grid shrink-0 grid-cols-3 items-center gap-1 bg-panel px-3 py-2 text-xs">
             {[
-              { id: "briefs" as const, label: "每日简报", icon: Clock },
               {
                 id: "proposals" as const,
                 label: "建议记录",
@@ -106,48 +97,6 @@ export function WarRoomDrawerModal({
             key={activeTab}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 text-xs sm:p-4"
           >
-            {activeTab === "briefs" && (
-              <div className="space-y-3">
-                {briefs.length === 0 ? (
-                  <div className="rounded-xl border border-hairline bg-panel p-5 text-center text-ink2">
-                    今日暂未生成盘前/盘后简报，开盘前与收盘后会自动更新。
-                  </div>
-                ) : (
-                  <>
-                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                      {briefs.slice(0, 6).map((b) => (
-                        <button
-                          key={b.brief_id}
-                          type="button"
-                          onClick={() => setSelectedBriefId(b.brief_id)}
-                          className={`rounded-lg border p-2.5 text-left transition-colors ${
-                            activeBrief?.brief_id === b.brief_id
-                              ? "border-optic bg-panel shadow-sm"
-                              : "border-hairline bg-panel/70 hover:border-optic/50"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between text-[10px]">
-                            <span className="font-semibold text-optic">
-                              {formatBriefSlotLabel(b.slot_kind)}
-                            </span>
-                            <span className="font-mono-num text-ink2">{b.trade_date}</span>
-                          </div>
-                          <div className="mt-0.5 line-clamp-1 font-semibold text-ink1">{b.title}</div>
-                        </button>
-                      ))}
-                    </div>
-
-                    {activeBrief && (
-                      <div className="rounded-xl border border-hairline bg-panel p-3.5">
-                        <div className="mb-2 text-xs font-bold text-ink1">{activeBrief.title}</div>
-                        <FormattedWarRoomText text={activeBrief.summary_md} />
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-
             {activeTab === "proposals" && <AdvisorInbox data={inbox} />}
             {activeTab === "ledger" && ledgerError && (
               <div role="alert" className="mb-3 rounded-2xl bg-gold/10 p-3 text-gold">

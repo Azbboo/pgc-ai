@@ -153,7 +153,7 @@ export function CommandPaletteModal() {
   const filteredCommands = useMemo(() => {
     if (intent) return [];
     const q = query.trim().toLowerCase();
-    if (!q) return commands.slice(0, 8);
+    if (!q) return commands.slice(0, 9);
     return commands.filter(
       (c) => c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q) || c.keywords.toLowerCase().includes(q)
     );
@@ -256,7 +256,7 @@ export function CommandPaletteModal() {
               ref={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={isUs ? "美股代码、中文名称或功能" : "代码、简称、拼音或指令，如 研究 600519"}
+              placeholder={isUs ? "美股代码、中文名称或功能" : "代码、简称、拼音或指令，如 研究 600519、市场情报"}
               className="w-full bg-transparent text-sm text-ink1 outline-none placeholder:text-ink2/65"
             />
             {query && (

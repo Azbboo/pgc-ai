@@ -4,6 +4,7 @@ export type PrimaryNavIconKey =
   | "watch"
   | "trade"
   | "agent"
+  | "intel"
   | "screener"
   | "theme"
   | "echelon"
@@ -33,7 +34,8 @@ export const CN_NAV_ITEMS: PrimaryNavItem[] = [
     iconKey: "screener",
     group: "monitor",
   },
-  { id: "agent", label: "投研中心", shortLabel: "投研", keyHint: "4", iconKey: "agent", group: "monitor" },
+  { id: "agent", label: "AI 精选", shortLabel: "精选", keyHint: "4", iconKey: "agent", group: "monitor" },
+  { id: "intel", label: "市场情报", shortLabel: "情报", keyHint: "0", iconKey: "intel", group: "monitor" },
   { id: "trade", label: "我的交易", shortLabel: "交易", keyHint: "5", iconKey: "trade", group: "review" },
   { id: "review", label: "盘后复盘", shortLabel: "复盘", keyHint: "6", iconKey: "review", group: "review" },
 ];

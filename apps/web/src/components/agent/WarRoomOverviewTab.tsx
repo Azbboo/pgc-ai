@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, ArrowLeft, Clock, MessageSquare } from "lucide-react";
+import { ArrowLeft, MessageSquare } from "lucide-react";
 import { MarketCycleReading } from "@/components/shared/MarketCycleReading";
 import { BriefingEvidence } from "./BriefingEvidence";
 import { ResearchStart } from "./ResearchStart";
@@ -11,13 +11,12 @@ import { WarRoomPickList } from "./WarRoomPickList";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type {
   AgentCatalystItem,
-  AgentDailyBriefItem,
   AgentPickItem,
   MarketGateSnapshot,
   StockAgentVerdictPayload,
 } from "@/types/tradingAgent";
 import { WarRoomConclusionPane } from "./WarRoomConclusionPane";
-import { formatBriefSlotLabel, formatIntelText, gradeTitle, indexLabel } from "./warRoomFormat";
+import { formatIntelText, gradeTitle, indexLabel } from "./warRoomFormat";
 
 function capLabel(value: number) {
   return Number.isFinite(value) ? value + "%" : "—";
@@ -55,7 +54,6 @@ function inGroup(picks: AgentPickItem[], group?: CatalystGroup) {
 
 interface WarRoomOverviewTabProps {
   gate: MarketGateSnapshot | null | undefined;
-  briefs: AgentDailyBriefItem[];
   catalysts: AgentCatalystItem[];
   picks: AgentPickItem[];
   loading: boolean;
@@ -73,13 +71,11 @@ interface WarRoomOverviewTabProps {
   onJumpWatchChart: (symbol: string) => void;
   onAskFocusedStock: (symbol: string, name: string) => void;
   onAskPrompt: (prompt: string, symbol?: string) => void;
-  onOpenBriefsDrawer: () => void;
   onSwitchTab: (tab: "kol" | "feed") => void;
 }
 
 export function WarRoomOverviewTab({
   gate,
-  briefs,
   catalysts,
   picks,
   loading,
@@ -97,7 +93,6 @@ export function WarRoomOverviewTab({
   onJumpWatchChart,
   onAskFocusedStock,
   onAskPrompt,
-  onOpenBriefsDrawer,
   onSwitchTab,
 }: WarRoomOverviewTabProps) {
   const [showDetail, setShowDetail] = useState(Boolean(focusedSymbol));
@@ -142,7 +137,6 @@ export function WarRoomOverviewTab({
     : selectedPick;
   const exact = !filtering || (showing && showing.pick_id === stockVerdict?.pick?.pick_id) ? stockVerdict : null;
   const empty = !picks.length && !selectedPick && !stockVerdict?.pick;
-  const latestBrief = briefs[0] ?? null;
   const issue = visiblePicks[0]?.trade_date || activeCatalyst?.trade_date;
   const regime = gate?.market_known === false ? null : gate?.index_regime?.trim().toUpperCase();
   const direction = regime === "BULL" ? "border-l-up" : regime === "BEAR" ? "border-l-down" : "border-l-gold";
@@ -199,44 +193,6 @@ export function WarRoomOverviewTab({
             </span>
           )}
         </div>
-
-        <button
-          type="button"
-          onClick={onOpenBriefsDrawer}
-          aria-label="查看每日简报"
-          title="查看每日简报"
-          className="inline-flex min-h-7 max-w-[48%] shrink-0 items-center gap-2 rounded-[5px] border border-hairline bg-panel px-2.5 py-1 text-[11px] text-ink1 transition-colors hover:border-optic"
-        >
-          <Clock className="h-3.5 w-3.5 shrink-0 text-optic" />
-          <span className="contents max-md:!hidden">
-            {latestBrief ? (
-              <>
-                <time className="font-mono-num shrink-0">{latestBrief.trade_date.slice(5)}</time>
-                <span className="font-mono-num shrink-0 font-semibold text-optic">
-                  {formatBriefSlotLabel(latestBrief.slot_kind)}
-                </span>
-                <span
-                  className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                    latestBrief.engine_mode?.includes("大模型")
-                      ? "bg-optic/15 text-optic"
-                      : "bg-panel text-ink2"
-                  }`}
-                >
-                  {latestBrief.engine_mode?.includes("大模型") ? "大模型研判" : "量化规则视图"}
-                </span>
-                <span className="min-w-0 max-w-[192px] truncate text-ink2 max-sm:hidden">
-                  {formatIntelText(latestBrief.title)}
-                </span>
-                <span className="font-mono-num shrink-0 rounded bg-panel px-1.5 py-0.5 text-[10px] text-ink2">
-                  {briefs.length} 份
-                </span>
-              </>
-            ) : (
-              <span>查看每日简报</span>
-            )}
-            <ChevronRight className="h-3 w-3 shrink-0 text-ink2" />
-          </span>
-        </button>
       </div>
 
       {/* Main Master-Detail Split: Left (5 cols) Catalysts + Picks | Right (7 cols) Decision Card */}

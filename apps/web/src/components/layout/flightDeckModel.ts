@@ -29,6 +29,11 @@ const personal = [
 const clips = { label: "观点剪藏", href: "/review?tab=clips" };
 const circle = { label: "圈内分享", href: "/research?tab=circle" };
 
+export const PERSONAL_RESEARCH_LINKS = [
+  ...personal.map(({ mode, label }) => ({ label, href: "/agent?mode=" + mode })),
+  { label: "个股研究", href: "/research" }, circle, clips,
+];
+
 export const TOOLBOX_GROUPS = [
   {
     title: "盘面切片",
@@ -38,7 +43,7 @@ export const TOOLBOX_GROUPS = [
   },
   {
     title: "个人投研库",
-    items: [...personal.map(({ mode, label }) => ({ label, href: "/agent?mode=" + mode })), { label: "个股研究", href: "/research" }, circle, clips],
+    items: PERSONAL_RESEARCH_LINKS,
   },
 ];
 
@@ -55,7 +60,7 @@ export function resolveCnAct(view: WorkstationView, search = ""): CnLocation {
     return { act: "watch", specialistLabel: VIEW_LABELS[view] };
   if (view === "research")
     return { act: "research", specialistLabel: params.get("tab") === "circle" ? circle.label : "个股研究" };
-  if (view === "screener") return { act: "research" };
+  if (view === "screener" || view === "intel") return { act: "research" };
   if (view === "agent") {
     const specialist = personal.find((item) => item.mode === params.get("mode"));
     return specialist ? { act: "research", specialistLabel: specialist.label } : { act: "research" };

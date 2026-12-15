@@ -340,7 +340,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
         !hideResearch &&
         !covered &&
         effectiveMarketMode === "CN_A" &&
-        ["watch", "agent", "research"].includes(routeView) && (
+        ["watch", "agent", "intel", "research"].includes(routeView) && (
           <SelectionBubble key={pathname + "." + sheetId} />
         )}
       {allowFill && ready && quickFillOpen && (

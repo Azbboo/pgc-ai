@@ -62,7 +62,15 @@ describe("M6 admin components SSR & compliance", () => {
     expect(ADMIN_NAV_ITEMS).toHaveLength(8);
     expect(isAdminNavActive("/admin/logs", "/admin/ops")).toBe(true);
     expect(isAdminNavActive("/admin/data/sync", "/admin/data")).toBe(true);
-    for (const route of ["data", "data/sync", "data/universe"]) {
+    expect(ADMIN_NAV_ITEMS[6]).toMatchObject({
+      label: "内容管理", subtitle: "公告与选手维护",
+      pages: [
+        { href: "/admin/announcements", label: "公告与通知" },
+        { href: "/admin/kol", label: "选手维护" },
+      ],
+    });
+    expect(ADMIN_NAV_ITEMS.filter((item) => isAdminNavActive("/admin/kol", item.href))).toEqual([ADMIN_NAV_ITEMS[6]]);
+    for (const route of ["kol", "data", "data/sync", "data/universe"]) {
       const page = path.resolve(__dirname, "../../..", "app/admin", route, "page.tsx");
       expect(fs.existsSync(page), route).toBe(true);
     }

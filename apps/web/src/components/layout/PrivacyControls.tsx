@@ -16,7 +16,7 @@ const keys = Object.keys(fields) as Key[];
 
 export function privacyCover(view: WorkstationView, symbols: boolean, research: boolean): Key | null {
   if (symbols) return "hideSymbols";
-  if (research && ["screener", "trade", "review", "agent", "research", "us_review", "us_lab"].includes(view))
+  if (research && ["screener", "trade", "review", "agent", "intel", "research", "us_review", "us_lab"].includes(view))
     return "hideResearch";
   return null;
 }

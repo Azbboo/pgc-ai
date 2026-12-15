@@ -9,6 +9,7 @@ import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { WorkstationView } from "@/types/terminal";
 
 const CN_VIEW_KEYS: Record<string, WorkstationView> = {
+  "0": "intel",
   "1": "watch",
   "2": "theme",
   "3": "screener",
@@ -25,7 +26,7 @@ const US_VIEW_KEYS = Object.fromEntries(US_NAV_ITEMS.map(({ keyHint, id }) => [k
 /**
  * Global Pro-Trader Keyboard Ergonomics (Raycast Command Flow · Zero Accidental Triggers):
  * - ⌘K / Ctrl+K / / : Open centered Command Palette (游资键盘精灵)
- * - 1~9             : Switch views (1~5 for US)
+ * - 0~9             : Switch views (1~5 for US)
  * - B, [, ]         : Record a fill, toggle the left or right watch pane
  * - F               : Toggle Focus Chart Mode (hide sidebars)
  * - ?               : Open Keyboard Shortcuts Cheat Sheet

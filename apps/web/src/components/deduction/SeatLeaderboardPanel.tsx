@@ -1,36 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Award, LineChart, Search, ShieldCheck, Sparkles, Tag } from "lucide-react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Search, ShieldCheck, Sparkles, Tag } from "lucide-react";
 import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
-import { fmtPct } from "@/lib/formatters";
+import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { reviewApi } from "@/lib/reviewApi";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import type {
-  EmergingSeatItem,
-  SeatDossierPayload,
-  SeatLeaderboardItem,
-} from "@/types/terminal";
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
+import { SeatLeaderboardDetail } from "./SeatLeaderboardDetail";
 import { SeatAliasAdminModal } from "./SeatAliasAdminModal";
 
 type SubView = "leaderboard" | "emerging";
 
-function fmtWan(wan: number): string {
-  const abs = Math.abs(wan);
-  const sign = wan > 0 ? "+" : wan < 0 ? "-" : "";
-  if (abs >= 10000) return `${sign}${(abs / 10000).toFixed(2)}亿`;
-  return `${sign}${Math.round(abs)}万`;
-}
-
 export function SeatLeaderboardPanel({
   onSelectStock,
   onInspectStock,
-  embedded = false,
 }: {
   onSelectStock: (symbol: string) => void;
   onInspectStock?: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
-  embedded?: boolean;
 }) {
   const authUser = useAuthStore((s) => s.authUser);
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
@@ -45,103 +34,42 @@ export function SeatLeaderboardPanel({
   const [sortBy, setSortBy] = useState("win_rate");
   const [search, setSearch] = useState("");
 
-  const [actualDays, setActualDays] = useState(0);
-  const [items, setItems] = useState<SeatLeaderboardItem[]>([]);
-  const [emerging, setEmerging] = useState<EmergingSeatItem[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const [selectedKey, setSelectedKey] = useState("");
-  const [detail, setDetail] = useState<SeatDossierPayload | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
-
+  const [selected, setSelectedKey] = useState("");
   const [aliasOpen, setAliasOpen] = useState(false);
   const [prefillPattern, setPrefillPattern] = useState("");
-
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [lb, em] = await Promise.all([
-        reviewApi.seatLeaderboard({ days, groupBy, verifiedOnly, sortBy, search, limit: 60 }),
-        reviewApi.emergingSeats(days, 30),
-      ]);
-      setItems(lb.items || []);
-      setActualDays(lb.actual_days || em.actual_days || 0);
-      setEmerging(em.items || []);
-      setSelectedKey((prev) => {
-        if (prev && (lb.items || []).some((x) => x.key === prev)) return prev;
-        return lb.items?.[0]?.key || "";
-      });
-    } catch {
-      // keep safe state
-    } finally {
-      setLoading(false);
-    }
-  }, [days, groupBy, verifiedOnly, sortBy, search]);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
-
-  useEffect(() => {
-    if (!selectedKey || subView !== "leaderboard") {
-      setDetail(null);
-      return;
-    }
-    let alive = true;
-    setLoadingDetail(true);
-    reviewApi
-      .seatDossier(selectedKey, undefined, days, verifiedOnly)
-      .then((res) => {
-        if (alive) setDetail(res);
-      })
-      .catch(() => {
-        if (alive) setDetail(null);
-      })
-      .finally(() => {
-        if (alive) setLoadingDetail(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [selectedKey, days, verifiedOnly, subView]);
+  const client = useQueryClient();
+  const board = useQuery({
+    queryKey: ["review", "seats", days, groupBy, verifiedOnly, sortBy, search],
+    queryFn: () => reviewApi.seatLeaderboard({ days, groupBy, verifiedOnly, sortBy, search, limit: 60 }),
+    enabled: subView === "leaderboard",
+    staleTime: 30_000,
+    retry: false,
+  });
+  const newcomers = useQuery({
+    queryKey: ["review", "emerging", days],
+    queryFn: () => reviewApi.emergingSeats(days, 30),
+    enabled: subView === "emerging",
+    staleTime: 30_000,
+    retry: false,
+  });
+  const items = board.data?.items ?? [];
+  const emerging = newcomers.data?.items ?? [];
+  const selectedKey = items.find((item) => item.key === selected)?.key ?? items[0]?.key ?? "";
+  const active = subView === "leaderboard" ? board : newcomers;
+  const loading = active.isLoading;
 
   return (
-    <div
-      className={
-        embedded
-          ? "flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden text-xs"
-          : "flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden bg-app p-3 text-xs"
-      }
-    >
+    <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs lg:overflow-hidden">
       {/* Toolbar */}
       <div className="panel-card flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSubView("leaderboard")}
-            className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-bold ${
-              subView === "leaderboard"
-                ? "border-gold/50 bg-gold/15 text-gold"
-                : "border-hairline bg-subtle text-ink2 hover:text-ink1"
-            }`}
-          >
-            <Award className="h-3.5 w-3.5" />
-            席位胜率榜 ({items.length})
+          <button type="button" aria-pressed={subView === "emerging"} className="desk-button"
+            onClick={() => setSubView(subView === "emerging" ? "leaderboard" : "emerging")}>
+            <Sparkles size={13} />
+            {subView === "emerging" ? "返回胜率排名" : "查看新晋席位"}
           </button>
-          <button
-            type="button"
-            onClick={() => setSubView("emerging")}
-            className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-bold ${
-              subView === "emerging"
-                ? "border-up/50 bg-up/15 text-up"
-                : "border-hairline bg-subtle text-ink2 hover:text-ink1"
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            新晋未标猛席 ({emerging.length})
-          </button>
-          <span className="font-mono-num rounded bg-subtle px-1.5 py-0.5 text-[10px] text-ink2">
-            实盘样本 {actualDays} 日
+          <span className="font-mono-num text-[11px] text-ink2">
+            最新样本 {active.data ? active.data.actual_days + " 日" : "—"}
           </span>
         </div>
 
@@ -152,7 +80,7 @@ export function SeatLeaderboardPanel({
                 key={d}
                 type="button"
                 onClick={() => setDays(d)}
-                className={`rounded px-2 py-0.5 font-semibold ${
+                className={`font-mono-num rounded px-2 py-0.5 font-semibold ${
                   days === d ? "bg-panel text-optic" : "text-ink2 hover:text-ink1"
                 }`}
               >
@@ -167,7 +95,7 @@ export function SeatLeaderboardPanel({
                 <button
                   type="button"
                   onClick={() => setGroupBy("trader")}
-                  className={`rounded px-2 py-0.5 font-semibold ${
+                  className={`font-mono-num rounded px-2 py-0.5 font-semibold ${
                     groupBy === "trader" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
                   }`}
                 >
@@ -176,7 +104,7 @@ export function SeatLeaderboardPanel({
                 <button
                   type="button"
                   onClick={() => setGroupBy("branch")}
-                  className={`rounded px-2 py-0.5 font-semibold ${
+                  className={`font-mono-num rounded px-2 py-0.5 font-semibold ${
                     groupBy === "branch" ? "bg-panel text-gold" : "text-ink2 hover:text-ink1"
                   }`}
                 >
@@ -210,13 +138,15 @@ export function SeatLeaderboardPanel({
       </div>
 
       {/* Main Content */}
-      {subView === "emerging" ? (
+      {active.isError ? (
+        <button className="desk-button" onClick={() => void active.refetch()}>席位数据暂时无法读取，点击重试</button>
+      ) : subView === "emerging" ? (
         <div className="panel-card min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
           <div className="text-[11px] text-ink2">
             自动统计近 {days} 日龙虎榜中买额靠前、尚未归属到具体游资名下的高活跃营业部，可一键点开流水或由管理员打标入榜：
           </div>
           {emerging.length === 0 ? (
-            <div className="py-12 text-center text-ink2">当前窗口暂无未打标活跃大额席位</div>
+            <div className="py-12 text-center text-ink2">{loading ? "正在查找新晋席位…" : "近期暂无未打标活跃席位"}</div>
           ) : (
             <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
               {emerging.map((em) => (
@@ -239,12 +169,12 @@ export function SeatLeaderboardPanel({
                     </div>
                     <div className="font-mono-num flex flex-wrap items-center gap-3 text-[10.5px] text-ink2">
                       <span>
-                        总买 <b className="text-up">{em.total_buy_yi.toFixed(2)}亿</b>
+                        总买 <b className="text-up">{fmtPrice(em.total_buy_yi)}亿</b>
                       </span>
                       <span>
                         次日胜率{" "}
                         <b className="text-ink1">
-                          {em.t1_win_rate !== null ? `${em.t1_win_rate.toFixed(0)}%` : "待验证"}
+                          {em.t1_win_rate !== null ? fmtPct(em.t1_win_rate, 0, false) : "待验证"}
                         </b>
                       </span>
                       <span>
@@ -292,7 +222,7 @@ export function SeatLeaderboardPanel({
           {/* Left: Ranked seats */}
           <div className="panel-card flex min-h-0 flex-col gap-2 p-2.5 lg:col-span-5">
             <div className="flex items-center gap-1.5">
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-ink2" />
                 <input
                   value={search}
@@ -301,16 +231,8 @@ export function SeatLeaderboardPanel({
                   className="w-full rounded border border-hairline bg-subtle py-1 pl-7 pr-2 text-[11px] text-ink1 outline-none focus:border-optic"
                 />
               </div>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                className="rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 outline-none focus:border-optic"
-              >
-                <option value="win_rate">按次日胜率</option>
-                <option value="avg_pct">按次日均益</option>
-                <option value="buy_yi">按买入总额</option>
-                <option value="appearances">按上榜次数</option>
-              </select>
+              <PrecisionSelect aria-label="席位胜率榜排序" value={sortBy} onChange={setSortBy}
+                options={[["win_rate", "按次日胜率"], ["avg_pct", "按次日均益"], ["buy_yi", "按买入总额"], ["appearances", "按上榜次数"]]} />
             </div>
 
             {loading ? (
@@ -318,7 +240,7 @@ export function SeatLeaderboardPanel({
             ) : items.length === 0 ? (
               <div className="py-10 text-center text-ink2">当前筛选条件下暂无符合席位记录</div>
             ) : (
-              <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
+              <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1 max-lg:max-h-[40dvh]">
                 {items.map((it) => {
                   const active = it.key === selectedKey;
                   return (
@@ -345,24 +267,24 @@ export function SeatLeaderboardPanel({
                           )}
                         </div>
                         <span className="font-mono-num shrink-0 text-[10px] font-bold text-up">
-                          买 {it.total_buy_yi.toFixed(2)}亿
+                          买 {fmtPrice(it.total_buy_yi)}亿
                         </span>
                       </div>
                       <div className="font-mono-num mt-1 flex items-center justify-between text-[10px] text-ink2">
                         <span>
                           次日胜率{" "}
                           <b className="text-ink1">
-                            {it.t1_win_rate !== null ? `${it.t1_win_rate.toFixed(0)}%` : "待验"}
+                            {it.t1_win_rate !== null ? fmtPct(it.t1_win_rate, 0, false) : "待验"}
                           </b>
                         </span>
                         <span>
-                          T+1{" "}
+                          次日{" "}
                           <b className={(it.t1_close_avg_pct ?? 0) >= 0 ? "text-up" : "text-down"}>
                             {it.t1_close_avg_pct !== null ? fmtPct(it.t1_close_avg_pct) : "--"}
                           </b>
                         </span>
                         <span>
-                          T+3{" "}
+                          三日{" "}
                           <b className={(it.t3_close_avg_pct ?? 0) >= 0 ? "text-up" : "text-down"}>
                             {it.t3_close_avg_pct !== null ? fmtPct(it.t3_close_avg_pct) : "--"}
                           </b>
@@ -376,154 +298,8 @@ export function SeatLeaderboardPanel({
             )}
           </div>
 
-          {/* Right: Selected seat 60D trade ledger */}
-          <div className="panel-card flex min-h-0 flex-col gap-2.5 overflow-y-auto p-3 lg:col-span-7">
-            {loadingDetail && !detail ? (
-              <div className="py-12 text-center text-ink2">正在调取该席位交易流水与 T+1/T+3 盈亏...</div>
-            ) : !detail ? (
-              <div className="py-12 text-center text-ink2">请在左侧选择一位游资或营业部查看交易记录</div>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-extrabold text-ink1">{detail.trader_name}</span>
-                      <span className="rounded border border-optic/40 bg-optic/15 px-1.5 py-0.5 text-[10px] font-bold text-optic">
-                        {detail.style_tag}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[10.5px] text-ink2">{detail.style_verdict}</p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <FollowToggleButton
-                      targetType="SEAT"
-                      targetKey={selectedKey || detail.trader_name}
-                      targetName={detail.trader_name}
-                      size="xs"
-                      followedLabel="已关注"
-                      unfollowedLabel="关注席位"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => openSeatDossier(detail.trader_name)}
-                      className="rounded border border-gold/45 bg-gold/10 px-2 py-1 text-[10.5px] font-semibold text-gold hover:bg-gold/20"
-                    >
-                      弹出完整档案
-                    </button>
-                  </div>
-                </div>
-
-                {/* Metrics Grid */}
-                <div className="font-mono-num grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  <div className="rounded bg-subtle px-2 py-1.5">
-                    <div className="text-[9.5px] text-ink2">次日胜率</div>
-                    <div className="font-bold text-ink1">
-                      {detail.stats.next_win_rate_pct !== null
-                        ? `${detail.stats.next_win_rate_pct.toFixed(0)}%`
-                        : "待验"}
-                    </div>
-                  </div>
-                  <div className="rounded bg-subtle px-2 py-1.5">
-                    <div className="text-[9.5px] text-ink2">次日开盘</div>
-                    <div className={(detail.stats.next_open_avg_pct ?? 0) >= 0 ? "font-bold text-up" : "font-bold text-down"}>
-                      {detail.stats.next_open_avg_pct !== null ? fmtPct(detail.stats.next_open_avg_pct) : "--"}
-                    </div>
-                  </div>
-                  <div className="rounded bg-subtle px-2 py-1.5">
-                    <div className="text-[9.5px] text-ink2">次日均收</div>
-                    <div className={(detail.stats.next_close_avg_pct ?? 0) >= 0 ? "font-bold text-up" : "font-bold text-down"}>
-                      {detail.stats.next_close_avg_pct !== null ? fmtPct(detail.stats.next_close_avg_pct) : "--"}
-                    </div>
-                  </div>
-                  <div className="rounded bg-subtle px-2 py-1.5">
-                    <div className="text-[9.5px] text-ink2">3日均益</div>
-                    <div className={(detail.stats.t3_close_avg_pct ?? 0) >= 0 ? "font-bold text-up" : "font-bold text-down"}>
-                      {detail.stats.t3_close_avg_pct !== null && detail.stats.t3_close_avg_pct !== undefined
-                        ? fmtPct(detail.stats.t3_close_avg_pct)
-                        : "--"}
-                    </div>
-                  </div>
-                  <div className="rounded bg-subtle px-2 py-1.5">
-                    <div className="text-[9.5px] text-ink2">大面率</div>
-                    <div className="font-bold text-purpleWarn">
-                      {detail.stats.noodle_rate_pct !== null && detail.stats.noodle_rate_pct !== undefined
-                        ? `${detail.stats.noodle_rate_pct.toFixed(0)}%`
-                        : "--"}
-                    </div>
-                  </div>
-                </div>
-
-                {detail.branches && detail.branches.length > 0 && (
-                  <div className="flex flex-wrap gap-1 text-[10px]">
-                    {detail.branches.map((br) => (
-                      <span
-                        key={br.seat_name}
-                        className="rounded border border-hairline bg-subtle/60 px-1.5 py-0.5 text-ink2"
-                      >
-                        {br.seat_name} ({br.count}次)
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
-                  {detail.recent_trades.map((tr, idx) => (
-                    <div
-                      key={`${tr.trade_date}-${tr.symbol}-${idx}`}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-hairline/70 bg-subtle/40 px-2.5 py-1.5"
-                    >
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="font-mono-num text-[10px] text-ink2">{tr.trade_date.slice(5)}</span>
-                        <span
-                          className={`rounded px-1 py-0.5 text-[9.5px] font-bold ${
-                            tr.side === "BUY" ? "bg-up/15 text-up" : "bg-down/15 text-down"
-                          }`}
-                        >
-                          {tr.side === "BUY" ? "买" : "卖"}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            inspectStock
-                              ? inspectStock(tr.symbol, {
-                                  title: `${detail.trader_name} 近期上榜标的`,
-                                  items: detail.recent_trades.map((x) => ({
-                                    symbol: x.symbol,
-                                    name: x.name,
-                                    tag: `${x.trade_date.slice(5)} ${x.side === "BUY" ? "买" : "卖"}`,
-                                  })),
-                                })
-                              : onSelectStock(tr.symbol)
-                          }
-                          title="点击原地查看个股K线与情报详情"
-                          className="inline-flex items-center gap-1 font-bold text-ink1 hover:text-optic hover:underline"
-                        >
-                          {tr.name}
-                          <LineChart className="h-3 w-3 text-optic" />
-                        </button>
-                        <span className="rounded bg-subtle px-1 text-[9.5px] text-ink2">{tr.auth_label}</span>
-                      </div>
-                      <div className="font-mono-num flex items-center gap-2.5 text-[10.5px]">
-                        <span className={tr.net_wan >= 0 ? "font-bold text-up" : "font-bold text-down"}>
-                          {fmtWan(tr.net_wan)}
-                        </span>
-                        {tr.next_close_pct !== null && (
-                          <span className={tr.next_close_pct >= 0 ? "text-up" : "text-down"}>
-                            T+1 {fmtPct(tr.next_close_pct)}
-                          </span>
-                        )}
-                        {tr.t3_close_pct !== null && tr.t3_close_pct !== undefined && (
-                          <span className={tr.t3_close_pct >= 0 ? "text-up" : "text-down"}>
-                            T+3 {fmtPct(tr.t3_close_pct)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
+          <SeatLeaderboardDetail selectedKey={selectedKey} days={days} verifiedOnly={verifiedOnly}
+            inspectStock={inspectStock} onSelectStock={onSelectStock} />
         </div>
       )}
 
@@ -531,7 +307,11 @@ export function SeatLeaderboardPanel({
         open={aliasOpen}
         prefillPattern={prefillPattern}
         onOpenChange={setAliasOpen}
-        onChanged={() => void loadData()}
+        onChanged={() => {
+          for (const key of ["seats", "emerging", "seat"]) {
+            void client.invalidateQueries({ queryKey: ["review", key] });
+          }
+        }}
       />
     </div>
   );

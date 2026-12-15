@@ -30,7 +30,8 @@ import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { cycleQuery } from "@/lib/workspaceQueries";
 import { FetchingBar } from "@/components/shared/FetchingBar";
-import { HotmoneyWorkbar } from "./HotmoneyWorkbar";
+import { SeatLeaderboardPanel } from "./SeatLeaderboardPanel";
+import { HotmoneyWorkbar, hotmoneyViews, type HotmoneyNav } from "./HotmoneyWorkbar";
 import { DragonTigerPanel } from "./DragonTigerPanel";
 import { ForumClipWorkspace } from "./ForumClipWorkspace";
 import { HotmoneyHoldingsPanel } from "./HotmoneyHoldingsPanel";
@@ -41,7 +42,6 @@ import { TradeMirrorLedger } from "./TradeMirrorLedger";
 const SignalReview = dynamic(() => import("./SignalReview").then((m) => m.SignalReview));
 const primaryTabs = ["overview", "signals", "hotmoney"] as const;
 type ReviewPrimaryTab = (typeof primaryTabs)[number];
-type HotmoneySubTab = "lhb" | "holdings";
 type LedgerSubTab = "mirror" | "slots";
 
 export function DeductionWorkspace() {
@@ -51,6 +51,7 @@ export function DeductionWorkspace() {
   const accessToken = useAuthStore((s) => s.accessToken);
   const setResearchPool = useTerminalStore((s) => s.setResearchPool);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
+  const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const openQuickView = useTerminalStore((s) => s.openQuickView);
   const jumpToThemeSector = useTerminalStore((s) => s.jumpToThemeSector);
   const setMarketMoodStage = useTerminalStore((s) => s.setMarketMoodStage);
@@ -63,11 +64,12 @@ export function DeductionWorkspace() {
   const tab = params.get("tab");
   const specialist = tab === "clips" || tab === "ledger";
   const primaryTab = option(tab, primaryTabs, option(savedTab, primaryTabs, "overview"));
+  const hotmoneySub = option(params.get("sub"), hotmoneyViews, "lhb");
+  const setHotmoneySub = (sub: HotmoneyNav["hotmoneySub"]) => setFilters({ tab: "hotmoney", sub });
   const setPrimaryTab = (tab: ReviewPrimaryTab) => {
     saveTab(tab);
-    setFilters({ tab });
+    setFilters({ tab, sub: tab === "hotmoney" ? hotmoneySub : null });
   };
-  const [hotmoneySub, setHotmoneySub] = useSheetField<HotmoneySubTab>("review/lhb", "lhb");
 
   const curDay = rollingDays[dayIdx] ?? rollingDays[rollingDays.length - 1];
   const storeDate = curDay?.iso ?? "";
@@ -279,7 +281,17 @@ export function DeductionWorkspace() {
           {hotmoneySub === "lhb" && !panoramic && (
             <HotmoneyWorkbar hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub} />
           )}
-          {hotmoneySub === "holdings" ? (
+          {hotmoneySub === "seats" ? (
+            <>
+              <HotmoneyWorkbar hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub} />
+              {cutoff && (
+                <p className="bg-rail px-3 py-1 text-xs text-ink1">
+                  席位榜与档案按最近交易日统计，不随回看日期变动。
+                </p>
+              )}
+              <SeatLeaderboardPanel onInspectStock={preview} onSelectStock={openFullWatch} />
+            </>
+          ) : hotmoneySub === "holdings" ? (
             <HotmoneyHoldingsPanel
               hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub}
               sopPicks={sopPicks}

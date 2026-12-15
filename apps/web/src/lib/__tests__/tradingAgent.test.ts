@@ -55,11 +55,13 @@ describe("Unified Trading & Intel Agent frontend routing, SSE & quadrant redesig
     useAuthStore.getState().clearAuth();
   });
 
-  it("maps /agent and /intel seamlessly to the agent War Room view", () => {
+  it("maps /agent and /intel to separate workspaces", () => {
     expect(pathToView("/agent")).toBe("agent");
-    expect(pathToView("/intel")).toBe("agent");
+    expect(pathToView("/intel")).toBe("intel");
+    expect(viewToPath("intel")).toBe("/intel");
+    expect(VIEW_LABELS.intel).toBe("市场情报");
     expect(viewToPath("agent")).toBe("/agent");
-    expect(VIEW_LABELS.agent).toBe("投研中心");
+    expect(VIEW_LABELS.agent).toBe("AI 精选");
   });
 
   it("keeps user-facing A-share War Room & KOL UI free of vendor/dev jargon", () => {
@@ -82,9 +84,9 @@ describe("Unified Trading & Intel Agent frontend routing, SSE & quadrant redesig
   it("resolves intel hub tabs, brief slot labels, feed timestamps and catalyst strength cleanly", () => {
     expect(resolveIntelHubTab("kol")).toBe("kol");
     expect(resolveIntelHubTab("FEED")).toBe("feed");
-    expect(resolveIntelHubTab("intel")).toBe("overview");
-    expect(resolveIntelHubTab("")).toBe("overview");
-    expect(resolveIntelHubTab(null)).toBe("overview");
+    expect(resolveIntelHubTab("intel")).toBe("feed");
+    expect(resolveIntelHubTab("")).toBe("feed");
+    expect(resolveIntelHubTab(null)).toBe("feed");
 
     expect(formatBriefSlotLabel("PREMARKET_0845")).toBe("08:45 盘前定调");
     expect(formatBriefSlotLabel("POSTMARKET_1730")).toBe("17:30 盘后剧本");

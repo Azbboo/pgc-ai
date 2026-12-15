@@ -29,8 +29,10 @@ const domesticLinks = [
   { label: "市场主线", href: "/theme" },
   { label: "连板梯队", href: "/echelon" },
   { label: "选股雷达", href: "/screener?mode=radar" },
+  { label: "AI 精选", href: "/agent" },
+  { label: "市场情报", href: "/intel" },
   { label: "策略进化", href: "/screener?mode=evolution" },
-  { label: "AI 作战室", href: "/agent" },
+  { label: "每日简报", href: "/agent?tab=briefs" },
   ...TOOLBOX_GROUPS.flatMap((group) => group.items),
 ];
 

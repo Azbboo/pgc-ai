@@ -6,6 +6,7 @@ import { marketQueryKeys } from "@/hooks/useMarketQueries";
 import { api } from "./api";
 import { request } from "./httpClient";
 import { sectorResonanceApi } from "./sectorResonanceApi";
+import { kolApi } from "./kolApi";
 import { tradingAgentApi } from "./tradingAgentApi";
 
 export function ladderQuery(day: string, sort: "resonance" | "turnover" = "resonance") {
@@ -39,6 +40,24 @@ export function themeBoardQuery({ dimension, sortBy, track, keyword, day }: Retu
       return offset == null ? undefined : { offset, trade_date: page.trade_date };
     },
     staleTime: 60_000,
+    retry: false,
+  });
+}
+
+export function kolRankingsQuery(owner: string | null, token: string | null, days = 3, hideHighRisk = false) {
+  return queryOptions({
+    queryKey: ["intel", "kol", owner, "rankings", days, hideHighRisk] as const,
+    queryFn: () => kolApi.getHotRankings(days, hideHighRisk, owner ? token : null),
+    staleTime: 20_000,
+    retry: false,
+  });
+}
+
+export function intelFeedQuery(category: string, q: string) {
+  return queryOptions({
+    queryKey: ["intel", "feed", category, q] as const,
+    queryFn: () => tradingAgentApi.getFeed({ category, q, limit: 50 }),
+    staleTime: 20_000,
     retry: false,
   });
 }

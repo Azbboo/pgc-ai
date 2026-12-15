@@ -111,7 +111,7 @@ describe("本机导航模式", () => {
   });
 
   it.each([
-    ["CN_A", "watch", 6, "看盘市场交易投研更多"],
+    ["CN_A", "watch", 7, "看盘市场交易精选更多"],
     ["US", "us_options", 5, "期权异动沙盘正股更多"],
   ] as const)("经典 %s 侧栏只显示本市场的页面和移动入口", (marketMode, activeView, count, mobile) => {
     useTerminalStore.setState({ navMode: "classic", marketMode, activeView });
@@ -122,7 +122,7 @@ describe("本机导航模式", () => {
     expect(rail).toContain("切换为时间轨导航");
     state().toggleNavRail();
     expect(renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>)).toContain("w-[168px]");
-    expect(renderToStaticMarkup(<MobileBottomNav />).replace(/<[^>]*>/g, "")).toBe(mobile);
+    expect(renderToStaticMarkup(<QueryClientProvider client={client}><MobileBottomNav /></QueryClientProvider>).replace(/<[^>]*>/g, "")).toBe(mobile);
     if (marketMode === "US") expect(shell()).not.toMatch(/速记成交|竞价矩阵|交易日作战导航/);
   });
 
@@ -132,13 +132,13 @@ describe("本机导航模式", () => {
     const classic = renderToStaticMarkup(<AgentPage />);
     expect(classic).toContain('aria-label="投研工作区"');
     expect(classic.match(/<a /g)).toHaveLength(9);
-    expect(classic).toMatch(/投研简报.*研究任务.*个股研究.*个人档案.*跟踪任务.*资料库.*个人方法.*记忆与纪律.*圈内分享/);
+    expect(classic).toMatch(/返回 AI 精选.*研究任务.*个股研究.*个人档案.*跟踪任务.*资料库.*个人方法.*记忆与纪律.*圈内分享/);
     expect(classic).toMatch(/aria-current="page"[^>]*>个人方法/);
-    expect(classic).not.toContain("返回情报简报");
+    expect(classic).toContain("返回 AI 精选");
     state().toggleNavMode();
     const flight = renderToStaticMarkup(<AgentPage />);
     expect(flight).not.toContain("投研工作区");
-    expect(flight).toContain("返回情报简报");
+    expect(flight).toContain("返回 AI 精选");
   });
 
   it("经典模式下，隐藏股票不显示标签操作或带股票的回放地址，回放不显示导航", () => {

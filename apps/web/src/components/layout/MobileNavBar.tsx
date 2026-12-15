@@ -2,7 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { Ellipsis, X, type LucideIcon } from "lucide-react";
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { toolHref } from "./flightDeckModel";
 import { NavModeSwitch } from "./NavModeSwitch";
@@ -27,7 +27,7 @@ export function MobileNavBar({ items, active, more }: MobileNavProps) {
       className="pgc-mobile-nav fixed inset-x-0 bottom-0 z-30 flex h-14 shrink-0 items-center justify-around bg-rail/95 px-1 backdrop-blur-md md:hidden"
     >
       {items.map(({ id, href, Icon, shortLabel }) => (
-        <Link
+        <IntentLink
           key={id}
           href={href}
           aria-current={active === id ? "page" : undefined}
@@ -38,7 +38,7 @@ export function MobileNavBar({ items, active, more }: MobileNavProps) {
           {active === id && (
             <span aria-hidden className="absolute inset-x-[30%] -top-[5px] h-0.5 rounded-full bg-optic" />
           )}
-        </Link>
+        </IntentLink>
       ))}
       <Dialog.Root>
         <Dialog.Trigger
@@ -62,16 +62,15 @@ export function MobileNavBar({ items, active, more }: MobileNavProps) {
             <div className="grid grid-cols-2 gap-2 text-sm">
               {[...more, { label: "个人中心", href: "/account" }].map(({ label, href, Icon }) => (
                 <Dialog.Close key={href} asChild>
-                  <Link
+                  <IntentLink
                     href={toolHref(href, symbol)}
-                    prefetch={false}
                     className={`flex items-center gap-2 rounded-lg p-3 ${
                       Icon && href === "/replay" ? "col-span-2 bg-[var(--control-selected)] text-optic" : "bg-subtle"
                     }`}
                   >
                     {Icon && <Icon size={16} aria-hidden />}
                     {label}
-                  </Link>
+                  </IntentLink>
                 </Dialog.Close>
               ))}
               <Dialog.Close onClick={() => openSettings(true)} className="rounded-lg bg-subtle p-3 text-left">

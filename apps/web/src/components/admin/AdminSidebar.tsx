@@ -69,7 +69,16 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     ],
   },
   { href: "/admin/strategy", label: "策略管理", subtitle: "验证、审批与版本", icon: ChartNoAxesCombined },
-  { href: "/admin/announcements", label: "内容管理", subtitle: "公告与站内通知", icon: Megaphone },
+  {
+    href: "/admin/announcements",
+    label: "内容管理",
+    subtitle: "公告与选手维护",
+    icon: Megaphone,
+    pages: [
+      { href: "/admin/announcements", label: "公告与通知" },
+      { href: "/admin/kol", label: "选手维护" },
+    ],
+  },
   {
     href: "/admin/ops",
     label: "系统管理",
@@ -84,7 +93,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
 
 export function isAdminNavActive(pathname: string, href: string): boolean {
   if (href === "/admin") return pathname === "/admin" || pathname === "/admin/activity";
-  if (href === "/admin/ops" && pathname === "/admin/logs") return true;
+  if (ADMIN_NAV_ITEMS.find((item) => item.href === href)?.pages?.some((p) => p.href === pathname)) return true;
   return pathname === href || pathname.startsWith(href + "/");
 }
 

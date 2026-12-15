@@ -49,8 +49,8 @@ export function WarRoomFeedTab({
   setKeyword,
   failed,
 }: WarRoomFeedTabProps) {
-  const { element: list } = useScrollPlace("agent/feed/" + feedCat + "/" + keyword.trim());
-  const { element: themes } = useScrollPlace("agent/feed/themes");
+  const { element: list } = useScrollPlace("intel/feed/" + feedCat + "/" + keyword.trim());
+  const { element: themes } = useScrollPlace("intel/feed/themes");
 
   return (
     <div className="pgc-section-row grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 lg:overflow-hidden">
@@ -191,7 +191,7 @@ export function WarRoomFeedTab({
                           className="inline-flex shrink-0 items-center gap-1 rounded border border-optic/40 bg-optic/10 px-2 py-0.5 text-[10.5px] font-semibold text-optic transition-colors hover:bg-optic hover:text-[var(--control-ink)]"
                         >
                           <MessageSquare className="h-3 w-3" />
-                          追问
+                          交给参谋核对
                         </button>
                       </div>
 

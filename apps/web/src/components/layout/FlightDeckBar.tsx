@@ -100,12 +100,13 @@ const destinations = {
   auction: [
     ["screener", "09:25 竞价矩阵", "/screener?mode=auction"],
     ["trade", "今日预案", "/trade?tab=plans"],
-    ["agent", "早盘简报", "/agent"],
+    ["briefs", "每日简报", "/agent?tab=briefs"],
   ],
   research: [
     ["radar", "选股雷达", "/screener?mode=radar"],
+    ["agent", "AI 精选", "/agent"],
+    ["intel", "市场情报", "/intel"],
     ["evolution", "策略进化", "/screener?mode=evolution"],
-    ["agent", "AI 作战室", "/agent"],
   ],
   review: [
     ["review", "大盘龙虎复盘", "/review"],

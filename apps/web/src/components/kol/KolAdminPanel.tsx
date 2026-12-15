@@ -3,6 +3,7 @@
 import { useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Plus, RefreshCw, Send, ShieldCheck, Trash2, Trophy } from "lucide-react";
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { kolApi } from "@/lib/kolApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { KolAuthorItem } from "@/types/terminal";
@@ -198,7 +199,7 @@ export function KolAdminPanel({
               className="inline-flex items-center gap-1 rounded border border-gold/40 bg-gold/10 px-2 py-1 text-[11px] font-semibold text-gold hover:bg-gold/20 disabled:opacity-50"
             >
               <Trophy className="h-3 w-3" />
-              回填30日胜率
+              回填<span className="font-mono-num">30</span>日胜率
             </button>
           </div>
         </div>
@@ -212,15 +213,8 @@ export function KolAdminPanel({
               placeholder="选手名称（如 炒股养家）"
               className="rounded border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic"
             />
-            <select
-              value={tier}
-              onChange={(e) => setTier(e.target.value as "S" | "A" | "B")}
-              className="rounded border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic"
-            >
-              <option value="S">S级一线</option>
-              <option value="A">A级核心</option>
-              <option value="B">B级观察</option>
-            </select>
+            <PrecisionSelect<"S" | "A" | "B"> aria-label="选手分级" value={tier} onChange={setTier}
+              options={[["S", "S级一线"], ["A", "A级核心"], ["B", "B级观察"]]} />
             <input
               value={school}
               onChange={(e) => setSchool(e.target.value)}
@@ -229,20 +223,12 @@ export function KolAdminPanel({
             />
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <select
-              value={handlePlatform}
-              onChange={(e) => setHandlePlatform(e.target.value)}
-              className="rounded border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic"
-            >
-              <option value="淘股吧">淘股吧</option>
-              <option value="韭研公社">韭研公社</option>
-              <option value="雪球">雪球</option>
-              <option value="东财股吧">东财股吧</option>
-            </select>
+            <PrecisionSelect aria-label="账号平台" value={handlePlatform} onChange={setHandlePlatform}
+              options={["淘股吧", "韭研公社", "雪球", "东财股吧"].map((p) => [p, p] as const)} />
             <input
               value={handleValue}
               onChange={(e) => setHandleValue(e.target.value)}
-              placeholder="平台账号ID/昵称"
+              placeholder="平台账号或昵称"
               className="rounded border border-hairline bg-panel px-2 py-1 text-ink1 outline-none focus:border-optic sm:col-span-2"
             />
           </div>
@@ -327,17 +313,8 @@ export function KolAdminPanel({
           将授权阅读的高价值复盘观点粘贴至此处，系统自动拆分提及的 A 股标的并附加拥挤度与异动红线交叉验证，入库后展示在对应个股的「知名选手点评」卡片中。
         </p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <select
-            value={clipPlatform}
-            onChange={(e) => setClipPlatform(e.target.value)}
-            className="rounded border border-hairline bg-panel px-2 py-1.5 text-ink1 outline-none focus:border-optic"
-          >
-            {CLIP_PLATFORMS.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
+          <PrecisionSelect aria-label="摘录来源" value={clipPlatform} onChange={setClipPlatform}
+            options={CLIP_PLATFORMS.map((p) => [p, p] as const)} />
           <input
             value={clipAuthor}
             onChange={(e) => setClipAuthor(e.target.value)}

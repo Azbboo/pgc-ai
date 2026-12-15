@@ -37,12 +37,13 @@ describe("FlightDeckBar, UnderlineTabs & slim TopWorkstationBar", () => {
     useAuthStore.getState().clearAuth();
   });
 
-  it("defines unique CN_NAV_ITEMS (6) and US_NAV_ITEMS (5) mapped to valid routes & VIEW_LABELS", () => {
+  it("defines unique CN_NAV_ITEMS (7) and US_NAV_ITEMS (5) mapped to valid routes & VIEW_LABELS", () => {
     expect(CN_NAV_ITEMS.map((item) => item.id)).toEqual([
       "watch",
       "theme",
       "screener",
       "agent",
+      "intel",
       "trade",
       "review",
     ]);

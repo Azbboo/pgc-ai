@@ -28,7 +28,7 @@ function useSuggestionList(status: "PENDING" | "HISTORY", owner: string | undefi
   });
 }
 
-export function useResearchActions() {
+export function useResearchActions(includeRecords = true) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
   const current = () => !!owner && useAuthStore.getState().authUser?.user_id === owner;
@@ -40,18 +40,19 @@ export function useResearchActions() {
   const [justChanged, setJustChanged] = useState<Record<string, AgentProposalItem>>({});
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const reader = !hidden && token ? owner : undefined;
-  const pending = useSuggestionList("PENDING", reader, token);
-  const history = useSuggestionList("HISTORY", reader, token);
+  const recordsToken = includeRecords ? token : null;
+  const pending = useSuggestionList("PENDING", reader, recordsToken);
+  const history = useSuggestionList("HISTORY", reader, recordsToken);
   const ledger = useQuery({
     ...common,
     queryKey: ["advisor", reader, "ledger"],
-    enabled: !!reader,
+    enabled: includeRecords && !!reader,
     queryFn: () => agent.getLedger(token, 25),
   });
   const memories = useQuery({
     ...common,
     queryKey: ["advisor", reader, "memories"],
-    enabled: !!reader,
+    enabled: includeRecords && !!reader,
     queryFn: () => agent.getMemories(token),
   });
   const loadSideData = useCallback(

@@ -195,7 +195,7 @@ export function StockIntelTab({
               href={`/agent?mode=advisor&symbol=${encodeURIComponent(activeSymbol)}`}
               className="whitespace-nowrap text-optic hover:underline"
             >
-              情报作战室 ↗
+              问参谋 ↗
             </Link>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink2">

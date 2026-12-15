@@ -64,7 +64,7 @@ function render(node: React.ReactElement) {
 
 function overview(merge = false, facts: AgentPickItem["quant_facts"] = picks[0].quant_facts) {
   return WarRoomOverviewTab({
-    gate: null, briefs: [], loading: false, picks, selectedPick: { ...picks[0], quant_facts: facts }, selectedCatalyst: null,
+    gate: null, loading: false, picks, selectedPick: { ...picks[0], quant_facts: facts }, selectedCatalyst: null,
     catalysts: (merge ? ["a", "a", "b", "empty"] : ["a", "b"]).map((id) => ({
       catalyst_id: id, title: id === "a" ? "零售主线" : "其他主线", themes: merge ? [id === "empty" ? "公司" : id === "a" ? "算力" : " 算力 "] : [], summary: "", trade_date: day,
       run_id: "", event_type: "", strength: "", direction: "", atlas_track_key: "", atlas_part_id: "", evidence_item_ids: [],
@@ -72,7 +72,7 @@ function overview(merge = false, facts: AgentPickItem["quant_facts"] = picks[0].
     stockVerdict: null, focusedSymbol: "", focusedName: "", actingKey: "", onSelectPick,
     onPickAction: vi.fn(), onDirectAddPool: vi.fn(), onDirectAddWatchlist: vi.fn(), onInspectStock: vi.fn(),
     onJumpWatchChart: vi.fn(), onAskFocusedStock: vi.fn(), onAskPrompt: vi.fn(),
-    onOpenBriefsDrawer: vi.fn(), onSwitchTab: vi.fn(),
+    onSwitchTab: vi.fn(),
   });
 }
 

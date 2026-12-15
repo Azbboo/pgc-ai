@@ -1,13 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildLoginUrl } from "../authRedirect";
-import { aliasTarget, legacyBookmark } from "../legacyRoute";
+import { aliasTarget, legacyBookmark, legacyIntelHref } from "../legacyRoute";
 
 describe("old workspace bookmarks", () => {
   it("keeps the referenced stock and the designated page", () => {
-    expect(aliasTarget("intel", { symbol: "600410.sh", mode: "other" })).toBe(
-      "/agent?mode=intel&symbol=600410.SH"
-    );
-    expect(aliasTarget("intel", { symbol: "NVDA" })).toBe("/agent?mode=intel");
     expect(aliasTarget("us", { symbol: "nvda", expiry: "2026-12-18" })).toBe(
       "/us/options?us=NVDA&expiry=2026-12-18"
     );
@@ -22,9 +18,24 @@ describe("old workspace bookmarks", () => {
     expect(legacyBookmark(new URLSearchParams("view=trade&tab=fills"))?.path).toBe("/trade?tab=fills");
     expect(legacyBookmark(new URLSearchParams("view=us_lab&symbol=NVDA"))?.path).toBe("/us/lab?us=NVDA");
     expect(legacyBookmark(new URLSearchParams("view=intel&symbol=600410.SH"))?.path).toBe(
-      "/agent?symbol=600410.SH&mode=intel"
+      "/intel?symbol=600410.SH"
     );
     expect(legacyBookmark(new URLSearchParams("view=other"))).toBeNull();
+  });
+
+  it("preserves intel filters and redirects only legacy market modes", () => {
+    expect(legacyBookmark(new URLSearchParams("view=intel&tab=kol&q=bank"))).toMatchObject({
+      view: "intel", path: "/intel?tab=kol&q=bank",
+    });
+    for (const mode of ["feed", "kol"]) {
+      expect(legacyIntelHref(new URLSearchParams({ mode }))).toBe("/intel?tab=" + mode);
+    }
+    expect(legacyIntelHref(new URLSearchParams("mode=feed&symbol=600410.sh&q=bank"))).toBe(
+      "/intel?tab=feed&symbol=600410.SH&q=bank"
+    );
+    for (const mode of ["intel", "brief", "briefs", "advisor", "study", "library", "methods", "memory"]) {
+      expect(legacyIntelHref(new URLSearchParams({ mode }))).toBeNull();
+    }
   });
 
   it("uses the right parameter when returning from login", () => {

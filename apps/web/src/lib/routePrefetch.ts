@@ -5,7 +5,7 @@ import {
   arenaQuery, auctionFilters, evolutionHistoryQuery, evolutionQuery,
   isMorningAuctionFocusWindow, matrixQuery, performanceQuery,
 } from "./screenerQueries";
-import { briefingQuery, cycleQuery, journalQuery, ladderQuery, themeBoardQuery } from "./workspaceQueries";
+import { briefingQuery, cycleQuery, intelFeedQuery, kolRankingsQuery, journalQuery, ladderQuery, themeBoardQuery } from "./workspaceQueries";
 
 function saveData() {
   return typeof navigator !== "undefined" &&
@@ -53,12 +53,20 @@ export function prefetchRouteData(client: QueryClient, href: string) {
       }
       break;
     }
+    case "/intel":
     case "/agent":
     case "/trade": {
       if (privacyMode || hideSymbols || hideResearch) return;
       const { accessToken, authUser } = useAuthStore.getState();
       const owner = authUser?.user_id ?? null;
-      if (pathname === "/agent" && !params.has("mode")) {
+      if (pathname === "/intel") {
+        if (params.get("tab") === "kol") {
+          void client.prefetchQuery(kolRankingsQuery(accessToken ? owner : null, accessToken));
+        } else {
+          void client.prefetchQuery(intelFeedQuery("ALL", params.get("q")?.trim().slice(0, 80) ?? ""));
+          void client.prefetchQuery(briefingQuery(null, null));
+        }
+      } else if (pathname === "/agent" && ["", "brief", "briefs", "intel", "advisor"].includes(params.get("mode") ?? "")) {
         // Only the public brief is available without a session.
         if (!owner || accessToken) void client.prefetchQuery(briefingQuery(owner, accessToken));
       } else if (pathname === "/trade" && owner && accessToken) {

@@ -77,6 +77,9 @@ describe("导航意图", () => {
     ["/screener?mode=auction", ["auction", "matrix", "", "all", null]],
     ["/screener?mode=evolution", ["screener", "evolution"]],
     ["/agent", ["agent", "briefings", "member"]],
+    ["/agent?tab=briefs", ["agent", "briefings", "member"]],
+    ["/intel", ["intel", "feed", "ALL", ""]],
+    ["/intel?tab=kol", ["intel", "kol", "member", "rankings", 3, false]],
     ["/trade", ["trade-journal", "member", "actual", "main"]],
     ["/trade?tab=plans", ["trade-journal", "member", "actual", "main"]],
   ] as const)("键盘停留后按页面默认参数加载 %s", async (href, key) => {
@@ -89,6 +92,18 @@ describe("导航意图", () => {
     if (href.includes("evolution")) expect(client.getQueryState(["signals/performance", 45])).toBeDefined();
   });
 
+  it("访客只预取公开简报、快讯和热议，重复悬停共用简报", async () => {
+    for (const href of ["/agent?tab=briefs", "/intel?q=芯片", "/intel?tab=kol"]) mount(href).onFocus();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(client.getQueryState(["agent", "briefings", null])?.status).toBe("success");
+    expect(client.getQueryState(["intel", "feed", "ALL", "芯片"])?.status).toBe("success");
+    expect(client.getQueryState(["intel", "kol", null, "rankings", 3, false])?.status).toBe("success");
+    for (const [, init] of send.mock.calls as unknown as [string, RequestInit][]) {
+      expect(new Headers(init.headers).has("Authorization")).toBe(false);
+    }
+  });
+
   it.each(["guest", "privacyMode", "hideSymbols", "hideResearch", "logout"] as const)(
     "%s 在等待期间生效，绝不请求个人账本", (flag) => {
       if (flag !== "guest") login();
@@ -99,6 +114,7 @@ describe("导航意图", () => {
       prefetchRouteData(client, "/trade?tab=plans");
       if (flag === "privacyMode" || flag === "hideSymbols" || flag === "hideResearch") {
         prefetchRouteData(client, "/agent");
+        prefetchRouteData(client, "/intel");
       }
       expect(send).not.toHaveBeenCalled();
       expect(client.getQueryCache().getAll()).toHaveLength(0);

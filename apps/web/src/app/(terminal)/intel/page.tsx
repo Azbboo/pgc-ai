@@ -1,6 +1,5 @@
-import { redirect } from "next/navigation";
-import { aliasTarget, type PageQuery } from "@/lib/legacyRoute";
+import { MarketIntelWorkspace } from "@/components/intel/MarketIntelWorkspace";
 
-export default async function IntelRedirectPage({ searchParams }: { searchParams: Promise<PageQuery> }) {
-  redirect(aliasTarget("intel", await searchParams));
+export default function IntelPage() {
+  return <MarketIntelWorkspace />;
 }

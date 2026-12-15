@@ -81,27 +81,26 @@ export function shortCode(symbol: string): string {
   return (symbol || "").split(".")[0] || symbol;
 }
 
-export type IntelHubTab = "overview" | "kol" | "feed";
+export type IntelHubTab = "kol" | "feed";
 
 export function resolveIntelHubTab(mode: string | null | undefined): IntelHubTab {
   const clean = (mode ?? "").trim().toLowerCase();
   if (clean === "kol") return "kol";
-  if (clean === "feed") return "feed";
-  return "overview";
+  return "feed";
 }
 
 const BRIEF_SLOT_LABELS: Record<string, string> = {
   PREMARKET_0845: "08:45 盘前定调",
-  AUCTION_0926: "09:26 竞价核验",
+  AUCTION_0926: "09:26 竞价定格",
   INTRADAY_ALERT: "盘中哨兵",
-  POSTMARKET_1525: "15:25 收盘结算",
+  POSTMARKET_1525: "15:25 盘后复盘",
   POSTMARKET_1730: "17:30 盘后剧本",
 };
 
 export function formatBriefSlotLabel(slotKind: string): string {
   const clean = (slotKind || "").trim();
   if (!clean) return "每日简报";
-  return BRIEF_SLOT_LABELS[clean] ?? clean;
+  return BRIEF_SLOT_LABELS[clean] ?? (/^[A-Z0-9_]+$/.test(clean) ? "每日简报" : clean);
 }
 
 const ACTION_VERDICT_LABELS: Record<string, string> = {

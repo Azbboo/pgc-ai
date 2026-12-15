@@ -173,6 +173,7 @@ export function useIntelFollows(active = true) {
       unreadCount: data.unread_count,
       unreadByFollow: data.unread_by_follow,
       isLoading: feedQuery.isLoading,
+      isError: feedQuery.isError,
       isFetching: feedQuery.isFetching,
       mutatingKey,
       findFollow,
@@ -185,6 +186,7 @@ export function useIntelFollows(active = true) {
     [
       data,
       feedQuery.isLoading,
+      feedQuery.isError,
       feedQuery.isFetching,
       feedQuery.refetch,
       mutatingKey,
@@ -207,7 +209,7 @@ export function useIntelFollowAlertPoller(enabled = true): void {
   const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useTerminalStore((s) => s.pushToast);
 
-  const { events } = useIntelFollows(enabled);
+  const { events, isLoading, isError } = useIntelFollows(enabled);
   const seenKeysRef = useRef<Set<string> | null>(null);
   const userIdRef = useRef<string>("");
 
@@ -223,6 +225,7 @@ export function useIntelFollowAlertPoller(enabled = true): void {
       userIdRef.current = uid;
     }
 
+    if (isLoading || isError) return;
     const unreadEvents: IntelFollowEventItem[] = events.filter((e) => e.is_unread);
     const currentKeys = unreadEvents.map((e) => `${e.follow_id}:${e.event_id}`);
 
@@ -249,5 +252,5 @@ export function useIntelFollowAlertPoller(enabled = true): void {
         tone: "warn",
       });
     }
-  }, [authUser?.user_id, accessToken, events, pushToast, enabled]);
+  }, [authUser?.user_id, accessToken, events, pushToast, enabled, isLoading, isError]);
 }

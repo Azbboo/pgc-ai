@@ -109,7 +109,7 @@
 .specialist { color: var(--ink-1); margin-inline: 4px; }
 .specialist span { color: var(--ink-2); }
 .scenes { gap: 2px; }
-.scenes[data-act="research"] { display: grid; grid-template-columns: repeat(3, 1fr); }
+.scenes[data-act="research"] { display: grid; grid-template-columns: repeat(4, 1fr); }
 .scenes > :is(a, button) {
   display: inline-flex;
   align-items: center;

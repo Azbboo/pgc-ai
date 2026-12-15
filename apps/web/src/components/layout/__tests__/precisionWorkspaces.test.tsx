@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlightDeckBar } from "../FlightDeckBar";
 import { WorkspaceTabs } from "../WorkspaceTabs";
+import IntelPage from "@/app/(terminal)/intel/page";
 import AgentPage from "@/app/(terminal)/agent/page";
 import { BriefingEvidence } from "@/components/agent/BriefingEvidence";
 import { WarRoomPickList } from "@/components/agent/WarRoomPickList";
@@ -63,9 +64,49 @@ describe("工作区导航与主题", () => {
     expect(css).toContain("overflow-x: auto");
   });
 
-  it("情报简报没有二级导航，个人专项仅保留返回条", () => {
+  it.each(["", "mode=intel"])("精选默认打开今日精选，兼容旧入口 %s", (search) => {
+    route.search = search;
+    const html = render(<AgentPage />);
+    expect(html.match(/role="tab"/g)).toHaveLength(2);
+    expect(html).toMatch(/aria-selected="true"[^>]*>[^]*?今日精选/);
+    expect(html).toContain("每日简报");
+    expect(html).not.toMatch(/简报正文|查看每日简报|我的关注/);
+  });
+
+  it.each(["tab=briefs", "mode=brief", "mode=briefs"])("简报直链 %s 首屏展示最新正文", (search) => {
+    route.search = search;
+    const key = ["agent", "briefings", null];
+    client.setQueryData(key, { briefs: [], picks: [], catalysts: [] });
+    expect(render(<AgentPage />)).toContain("去问参谋总结今日盘面");
+    const row = { slot_kind: "AUCTION_0926", engine_mode: "大模型", title: "竞价观察" };
+    client.setQueryData(key, {
+      picks: [], catalysts: [],
+      briefs: [
+        { ...row, brief_id: "old", trade_date: "2026-12-10", summary_md: "前一日正文" },
+        { ...row, brief_id: "latest", trade_date: "2026-12-11", summary_md: "## 关注量能变化" },
+      ],
+    });
+    const html = render(<AgentPage />);
+    expect(html).toContain('aria-label="简报目录"');
+    expect(html).toMatch(/<article[^>]+简报正文[^]*09:26 竞价定格[^]*大模型研判[^]*问参谋深挖这份简报[^]*关注量能变化/);
+    expect(html).not.toContain("前一日正文");
+  });
+
+  it("市场情报仅有两个主视图，选手热议内只提供三个平级入口", () => {
+    const feed = render(<IntelPage />);
+    expect(feed.match(/role="tab"/g)).toHaveLength(2);
+    expect(feed).toContain("催化快讯");
+    expect(feed).toContain("问参谋核对");
+    expect(feed).not.toContain("选手热议子视图");
+    route.search = "tab=kol";
+    const kol = render(<IntelPage />);
+    expect(kol).toMatch(/选手热议子视图[^]*热议方向与个股[^]*最新实盘点评[^]*实盘博主胜率榜/);
+    expect(kol).not.toMatch(/游资席位|席位胜率榜|后台维护|选手维护|白名单|我的关注/);
+  });
+
+  it("AI 精选没有二级导航，个人专项仅保留返回条", () => {
     const brief = render(<AgentPage />);
-    expect(brief).not.toMatch(/投研工作区|返回情报简报|<nav/);
+    expect(brief).not.toMatch(/投研工作区|返回 AI 精选|<nav/);
     for (const [mode, label] of Object.entries({
       study: "研究任务", library: "资料库", methods: "个人方法", memory: "记忆与纪律",
     })) {
@@ -73,7 +114,7 @@ describe("工作区导航与主题", () => {
       const html = render(<AgentPage />);
       expect(html).not.toContain("投研工作区");
       expect(html.match(/<a /g)).toHaveLength(1);
-      expect(html).toMatch(/href="\/agent".*返回情报简报/);
+      expect(html).toMatch(/href="\/agent".*返回 AI 精选/);
       expect(html).toContain("个人投研库 · " + label);
     }
   });
@@ -103,7 +144,8 @@ describe("工作区导航与主题", () => {
 
   it.each([
     ["screener", "", "选股雷达"], ["screener", "mode=radar", "选股雷达"],
-    ["screener", "mode=evolution", "策略进化"], ["agent", "", "AI 作战室"],
+    ["screener", "mode=evolution", "策略进化"], ["agent", "", "AI 精选"],
+    ["agent", "tab=briefs", "AI 精选"], ["intel", "tab=kol", "市场情报"],
     ["agent", "mode=study", ""], ["research", "", ""],
   ] as const)("选股策略下的 %s %s 只标记当前视图", (activeView, search, label) => {
     const html = render(
@@ -113,7 +155,7 @@ describe("工作区导航与主题", () => {
       </WorkspaceTabs>
     );
     const group = html.split('aria-label="本幕视图"')[1].split("</div>")[0];
-    expect(group).toMatch(/href="\/screener\?mode=radar".*选股雷达.*href="\/screener\?mode=evolution".*策略进化.*href="\/agent".*AI 作战室/);
+    expect(group).toMatch(/href="\/screener\?mode=radar".*选股雷达.*href="\/agent".*AI 精选.*href="\/intel".*市场情报.*href="\/screener\?mode=evolution".*策略进化/);
     expect(group.match(/aria-current="page"/g) ?? []).toHaveLength(label ? 1 : 0);
     if (label) expect(group).toMatch(new RegExp('aria-current="page"[^>]*>' + label));
     if (activeView === "research") expect(html).toContain("个股研究");

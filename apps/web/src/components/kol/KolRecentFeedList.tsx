@@ -12,12 +12,13 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { FollowToggleButton } from "@/components/shared/FollowToggleButton";
 import { api } from "@/lib/api";
 import { fmtPct } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import type { KolReviewItem, KolReviewStance } from "@/types/terminal";
+import type { KolReviewItem } from "@/types/terminal";
 import { MiniStanceBar } from "./MiniStanceBar";
 import {
   filterAndSortStockGroups,
@@ -27,24 +28,7 @@ import {
   type KolFeedStanceFilter,
 } from "./kolFeedHelpers";
 
-function stanceBadge(stance: KolReviewStance) {
-  if (stance === "BULL") return { label: "看多", cls: "border-up/50 bg-up/15 text-up" };
-  if (stance === "PULLBACK") return { label: "低吸", cls: "border-gold/50 bg-gold/15 text-gold" };
-  if (stance === "BEAR") return { label: "避险", cls: "border-down/50 bg-down/15 text-down" };
-  return { label: "分歧", cls: "border-hairline bg-subtle text-ink2" };
-}
-
-function reliabilityStyle(tag: string) {
-  if (tag === "反向明灯") return "border-purpleWarn/60 bg-purpleWarn/15 text-purpleWarn";
-  if (tag === "实盘强手") return "border-up/45 bg-up/15 text-up";
-  if (tag === "稳健观察") return "border-gold/45 bg-gold/15 text-gold";
-  return "border-hairline bg-subtle text-ink2";
-}
-
-function safeHttpUrl(url: string): string | null {
-  const clean = String(url || "").trim();
-  return clean.startsWith("https://") || clean.startsWith("http://") ? clean : null;
-}
+import { reliabilityStyle, safeHttpUrl, stanceBadge } from "./kolPresentation";
 
 const STANCE_FILTERS: Array<{ id: KolFeedStanceFilter; label: string }> = [
   { id: "ALL", label: "全部" },
@@ -67,7 +51,7 @@ export function KolRecentFeedList({
   onSelectStock: (symbol: string) => void;
   onInspectStock?: (symbol: string, queueCtx?: QuickViewQueueContext) => void;
   onInspectAuthor?: (authorId: string) => void;
-  onAskStock?: (symbol: string, stockName: string) => void;
+  onAskStock?: (symbol: string, stockName: string, review: string) => void;
 }) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const openQuickView = useTerminalStore((s) => s.openQuickView);
@@ -158,7 +142,7 @@ export function KolRecentFeedList({
   if (allGroups.length === 0) {
     return (
       <div className="panel-card py-12 text-center text-xs text-ink2">
-        暂未收录真人公开个股点评，可稍后刷新或在管理员面板触发一次同步。
+        暂未收录真人公开个股点评，请稍后刷新。
       </div>
     );
   }
@@ -183,15 +167,8 @@ export function KolRecentFeedList({
             ))}
           </div>
 
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as KolFeedSortMode)}
-            className="rounded border border-hairline bg-subtle px-2 py-1 text-[11px] font-semibold text-ink1 outline-none focus:border-optic"
-          >
-            <option value="latest">按最新点评</option>
-            <option value="most_discussed">按最多人谈</option>
-            <option value="bull_consensus">按看多共识</option>
-          </select>
+          <PrecisionSelect<KolFeedSortMode> aria-label="实盘点评排序" value={sortBy} onChange={setSortBy}
+            options={[["latest", "按最新点评"], ["most_discussed", "按最多人谈"], ["bull_consensus", "按看多共识"]]} />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -363,7 +340,8 @@ export function KolRecentFeedList({
                       {onAskStock && (
                         <button
                           type="button"
-                          onClick={() => onAskStock(activeGroup.symbol, activeGroup.stockName)}
+                          onClick={() => onAskStock(activeGroup.symbol, activeGroup.stockName, activeGroup.reviews.slice(0, 3)
+                            .map((r) => [r.trade_date, r.author_name, r.summary_text].join(" ")).join("\n"))}
                           className="inline-flex items-center gap-1 rounded bg-optic px-2.5 py-1 text-[11px] font-bold text-[var(--control-ink)] hover:opacity-90"
                         >
                           <MessageSquare className="h-3.5 w-3.5" />
@@ -419,7 +397,7 @@ export function KolRecentFeedList({
                                   relTag
                                 )}`}
                               >
-                                {relTag} · 胜率 {sc.t1_win_rate.toFixed(0)}%
+                                {relTag} · 胜率 {fmtPct(sc.t1_win_rate, 0, false)}
                               </span>
                             )}
                           </div>

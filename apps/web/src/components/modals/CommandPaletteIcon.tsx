@@ -11,6 +11,7 @@ import {
   Network,
   Palette,
   Radar,
+  Radio,
   ShieldAlert,
   Sparkles,
   Sun,
@@ -32,6 +33,8 @@ export function CommandIcon({ name }: { name: PaletteCommand["icon"] }) {
       return <GitBranch className={`${cls} text-gold`} />;
     case "review":
       return <Crown className={`${cls} text-up`} />;
+    case "intel":
+      return <Radio className={cls + " text-optic"} />;
     case "flow":
       return <Network className={`${cls} text-gold`} />;
     case "lhb":

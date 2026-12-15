@@ -3,7 +3,8 @@
 import * as Dialog from "@/components/shared/ControlledDialog";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Bell, CheckCheck, Megaphone, Radar, Trash2, X } from "lucide-react";
+import { ArrowRight, Bell, Megaphone, Radar, Trash2, X } from "lucide-react";
+import { FollowsNotificationTab } from "@/components/alerts/FollowsNotificationTab";
 import { AlertInbox } from "@/components/alerts/AlertInbox";
 import { useAlertSummary } from "@/components/alerts/memberAlerts";
 import tray from "@/components/alerts/Tray.module.css";
@@ -21,8 +22,6 @@ export function UnifiedNotificationDrawer() {
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
   const setActiveView = useTerminalStore((s) => s.setActiveView);
   const setUsRightTab = useTerminalStore((s) => s.setUsRightTab);
-  const openQuickView = useTerminalStore((s) => s.openQuickView);
-  const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
   const openGuestAuthGate = useTerminalStore((s) => s.openGuestAuthGate);
 
   const authUser = useAuthStore((s) => s.authUser);
@@ -45,7 +44,7 @@ export function UnifiedNotificationDrawer() {
     ? 0
     : (saved ? (personal.data?.unread ?? activeAlerts.length) : activeAlerts.length) + (isUs ? 0 : updates);
 
-  const { events: followEvents, unreadCount: followUnread, markRead: markFollowsRead } = useIntelFollows();
+  const followData = useIntelFollows();
 
   const { data: annData } = useQuery({
     queryKey: ["announcements", "active", "all", authUser?.user_id ?? "guest"],
@@ -131,7 +130,7 @@ export function UnifiedNotificationDrawer() {
           >
             {[
               { key: "alerts" as const, label: "盯盘提醒", count, Icon: Bell },
-              { key: "follows" as const, label: "关注动态", count: followUnread, Icon: Radar },
+              { key: "follows" as const, label: "关注动态", count: followData.unreadCount, Icon: Radar },
               { key: "announcements" as const, label: "平台公告", count: annUnread, Icon: Megaphone },
             ]
               .filter((item) => !isUs || item.key !== "follows")
@@ -228,57 +227,7 @@ export function UnifiedNotificationDrawer() {
                     </button>
                   </div>
                 ) : (
-                  <>
-                    <div className="flex items-center justify-between text-[11px] text-ink2">
-                      <span>近 7 日关注动态（{followEvents.length} 条）</span>
-                      {followUnread > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => void markFollowsRead()}
-                          className="inline-flex items-center gap-1 text-optic hover:underline"
-                        >
-                          <CheckCheck className="h-3.5 w-3.5" />
-                          全部标为已读
-                        </button>
-                      )}
-                    </div>
-                    {followEvents.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-hairline bg-subtle/35 p-6 text-center text-xs text-ink2">
-                        <p className="font-medium text-ink1">暂无关注对象的新动态</p>
-                        <p className="mt-1 text-[11px]">
-                          在情报作战室或龙虎榜点击「关注」后，新点评与上榜动态会自动汇总于此。
-                        </p>
-                      </div>
-                    ) : (
-                      followEvents.slice(0, 30).map((ev) => (
-                        <button
-                          key={ev.event_id}
-                          type="button"
-                          onClick={() => {
-                            close();
-                            if (ev.symbol) {
-                              openQuickView(ev.symbol);
-                            } else if (ev.target_type === "SEAT" && ev.target_name) {
-                              openSeatDossier(ev.target_name);
-                            }
-                          }}
-                          className={`w-full rounded-lg border p-2.5 text-left transition-colors hover:border-optic/50 ${
-                            ev.is_unread ? "border-optic/40 bg-optic/5" : "border-hairline bg-subtle/40"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-semibold text-ink1">{ev.target_name}</span>
-                            <span className="font-mono-num text-[10px] text-ink2">
-                              {ev.event_time?.slice(5, 16) || ""}
-                            </span>
-                          </div>
-                          <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-ink2">
-                            {ev.title || ev.summary}
-                          </p>
-                        </button>
-                      ))
-                    )}
-                  </>
+                  <FollowsNotificationTab key={authUser.user_id} data={followData} />
                 )}
               </div>
             )}

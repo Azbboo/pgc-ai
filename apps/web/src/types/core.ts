@@ -5,6 +5,7 @@ export type WorkstationView =
   | "trade"
   | "research"
   | "agent"
+  | "intel"
   | "screener"
   | "theme"
   | "echelon"

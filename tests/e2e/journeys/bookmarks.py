@@ -16,9 +16,12 @@ def bookmarks(d: Desk):
     p.wait_for_url(d.web + "/us/options?us=NVDA")
     expect(p.locator('button[aria-label^="O:NVDA"]').first).to_be_visible()
     d.go("/intel?symbol=" + STOCK)
-    d.see("研究总览")
-    assert urlsplit(p.url).path == "/agent"
-    assert parse_qs(urlsplit(p.url).query) == {"mode": ["intel"], "symbol": [STOCK]}
+    expect(p.get_by_role("tab", name="催化快讯")).to_have_attribute("aria-selected", "true")
+    assert urlsplit(p.url).path == "/intel"
+    assert parse_qs(urlsplit(p.url).query) == {"symbol": [STOCK]}
+    d.go("/agent?mode=kol")
+    p.wait_for_url(d.web + "/intel?tab=kol")
+    expect(p.get_by_role("tab", name="选手热议")).to_have_attribute("aria-selected", "true")
 
     prior = "2026-12-03"
     d.go("/?view=review&day=" + prior + "&tab=signals")

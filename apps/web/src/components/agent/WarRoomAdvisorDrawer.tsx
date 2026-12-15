@@ -20,6 +20,7 @@ export function WarRoomAdvisorDrawer({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm" />
         <Dialog.Content
+          data-advisor-drawer
           aria-describedby={undefined}
           onOpenAutoFocus={event => {
             const field = (event.target as HTMLElement).querySelector("textarea");

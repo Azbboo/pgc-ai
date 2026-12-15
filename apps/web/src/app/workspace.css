@@ -109,22 +109,26 @@
   border-radius: 0;
 }
 /* Preserve the direction palette on bars. Lift small labels off tinted rows. */
-:is([data-workspace="review"], [data-pick-overview], [data-research-quote], [data-us-copilot]) .text-up,
+:is([data-workspace="review"], [data-workspace="intel"], [data-pick-overview], [data-research-quote], [data-us-copilot]) .text-up,
 :is([data-workspace="watch"], [data-workspace="echelon"], [data-workspace="screener"], [data-workspace="theme"], [data-workspace="trade"]) .text-up,
 .terminal-topbar .text-up > b, .pgc-terminal > footer .text-up {
   color: color-mix(in srgb, var(--up) var(--direction-tone), var(--ink-1));
 }
-:is([data-workspace="review"], [data-pick-overview], [data-research-quote], [data-us-copilot]) .text-down,
+:is([data-workspace="review"], [data-workspace="intel"], [data-pick-overview], [data-research-quote], [data-us-copilot]) .text-down,
 :is([data-workspace="watch"], [data-workspace="echelon"], [data-workspace="screener"], [data-workspace="theme"], [data-workspace="trade"]) .text-down,
 .terminal-topbar .text-down > b, .pgc-terminal > footer .text-down {
   color: color-mix(in srgb, var(--down) var(--direction-tone), var(--ink-1));
 }
-[data-pick-overview] :is(span, div).text-purpleWarn {
+:is([data-pick-overview], [data-workspace="intel"], [data-hotmoney-desk]) :is(span, div).text-purpleWarn {
   color: color-mix(in srgb, var(--purple) var(--control-tone), var(--ink-1));
 }
-[data-pick-overview] span.text-gold, [data-workspace="watch"] .text-gold,
+:is([data-workspace="agent"], [data-workspace="intel"]) .text-gold, [data-pick-overview] span.text-gold, [data-workspace="watch"] .text-gold,
 :is([data-workspace="review"], [data-workspace="echelon"], [data-workspace="screener"], [data-workspace="theme"], [data-workspace="trade"]) .text-gold {
   color: color-mix(in srgb, var(--gold) var(--control-tone), var(--ink-1));
+}
+:is([data-workspace="intel"], [data-hotmoney-desk], [data-kol-admin], [data-advisor-drawer]) :is(input, textarea)::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
 }
 [data-hotmoney-desk] div.text-optic,
 [data-us-copilot] :is(span, summary).text-optic { color: rgb(var(--control-rgb)); }

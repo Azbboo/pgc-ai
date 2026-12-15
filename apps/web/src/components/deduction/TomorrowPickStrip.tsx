@@ -37,7 +37,7 @@ export function TomorrowPickStrip({ tradeDate, onAdd }: {
         <h4 className="flex items-center gap-1 text-xs font-bold text-optic">
           <Sparkles size={13} />公开研判 · 明日备选 <span className="font-mono-num">{picks.length}</span> 只
         </h4>
-        <Link href="/agent?mode=intel" className="text-[11px] text-optic hover:underline">查看研判 →</Link>
+        <Link href="/agent" className="text-[11px] text-optic hover:underline">查看研判 →</Link>
       </header>
       {candidates.isError && (
         <button type="button" className="desk-button" onClick={() => void candidates.refetch()}>
