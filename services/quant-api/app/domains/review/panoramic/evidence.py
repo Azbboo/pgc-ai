@@ -39,6 +39,41 @@ def connected_day(iso: str, er: Row) -> Row:
     }
 
 
+def reconcile_connected_days(
+    observations: list[Row], local: list[Row], *, target: str, sealed_max_board: int,
+) -> list[Row]:
+    """Align like-dated evidence before classification, without changing either source."""
+    archive = {row["iso"]: row for row in local}
+    fields = (
+        "zt_count", "dt_count", "max_board", "break_count", "break_rate_pct",
+        "l2_up_rate", "big_noodle_count", "published",
+    )
+    result = []
+    previous = None
+    for observation in sorted(observations, key=lambda row: row["iso"]):
+        iso = observation["iso"]
+        if iso > target:
+            break
+        day = observation.copy()
+        record = archive.get(iso, {})
+        if record.get("published") or record.get("_verified"):
+            day.update({k: record[k] for k in fields if record.get(k) is not None})
+            for key, pool in (("zt_count", "_pool_zt"), ("dt_count", "_pool_dt")):
+                if record.get(key) is None and record.get(pool) is not None:
+                    day[key] = record[pool]
+            amount = observed(record.get("turnover_yi"), positive=True)
+            if amount is not None:
+                day["turnover_yi"] = amount
+        if iso == target and sealed_max_board > (day.get("max_board") or 0):
+            day["max_board"] = sealed_max_board
+        current = observed(day.get("turnover_yi"), positive=True)
+        if day.get("turnover_diff_yi") is None and current is not None and previous is not None:
+            day["turnover_diff_yi"] = round(current - previous, 1)
+        previous = current
+        result.append(day)
+    return result
+
+
 def previous_pool(db: DuckDBClient, target: str, previous: str | None) -> list[Row]:
     if not previous:
         return []
@@ -99,9 +134,10 @@ def classify_days(days: list[Row], target: str, feedback: list[Row], *, local: b
                 notes.append("情绪按可用样本计算")
             if gaps:
                 notes.append("、".join(gaps) + "缺记录")
+            metrics = {k: v for k, v in day.items() if not k.startswith("_") and (local or k != "published")}
             header = dict(
                 stage_key=key, stage_label=label, stage_idx=idx, inflection_tag=tag, temperature=temp,
-                pulse_metrics={**day, **premium_stats(feedback), "red_ratio_pct": red,
+                pulse_metrics={**metrics, **premium_stats(feedback), "red_ratio_pct": red,
                                "feel_tag": "涨多跌少" if red is not None and red > 50 else
                                            "跌多涨少" if red is not None and red < 50 else
                                            "涨跌持平" if red is not None else "样本不足",

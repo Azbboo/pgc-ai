@@ -341,7 +341,7 @@ function layer(aligned: boolean, daily = true, hidden = false) {
 }
 
 describe("持仓和计划的边界", () => {
-  it("选择已保存预案，保留实际每股成本，缺预案再依次回落至作战池和实盘持仓", () => {
+  it("选择已保存预案，保留实际每股成本，缺预案再依次回落至待买预案和实盘持仓", () => {
     const read = (plans: Plan[], item?: ResearchPoolItem, book = journal) =>
       tacticalRecords(symbol, null, null, plans, item, book).source;
     expect(read([{ ...plan, target: null }, plan], pool)).toMatchObject({

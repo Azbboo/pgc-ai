@@ -1,6 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FetchingBar } from "@/components/shared/FetchingBar";
+import { evolutionHistoryQuery, evolutionQuery, performanceQuery } from "@/lib/screenerQueries";
 import {
   AlertTriangle,
   BarChart3,
@@ -16,11 +19,7 @@ import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type {
   EmotionStageKey,
   StrategyArenaSummaryItem,
-  StrategyEvolutionPayload,
-  StrategyHistoryItem,
-  StrategyHistorySummary,
   StrategyId,
-  StrategyPerformancePayload,
 } from "@/types/terminal";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
 import { StrategyReport } from "./StrategyReport";
@@ -75,12 +74,21 @@ export function StrategyEvolutionPanel({
   const [briefExpanded, setBriefExpanded] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
 
-  const [perf, setPerf] = useState<StrategyPerformancePayload | null>(null);
-  const [evo, setEvo] = useState<StrategyEvolutionPayload | null>(null);
-  const [history, setHistory] = useState<StrategyHistoryItem[]>([]);
-  const [historySummary, setHistorySummary] = useState<StrategyHistorySummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const client = useQueryClient();
+  const performance = useQuery({ ...performanceQuery(windowDays), placeholderData: keepPreviousData });
+  const evolution = useQuery({ ...evolutionQuery(), placeholderData: keepPreviousData });
+  const log = useQuery({
+    ...evolutionHistoryQuery(windowDays, focusedStrategy, stageFilter, outcomeFilter),
+    placeholderData: keepPreviousData,
+  });
+  const perf = performance.data ?? null;
+  const evo = evolution.data;
+  const history = log.data?.items ?? [];
+  const historySummary = log.data?.summary ?? null;
+  const loading = performance.isFetching || evolution.isFetching || log.isFetching;
+  const changing = performance.isPlaceholderData || log.isPlaceholderData;
+  const loadError = performance.isError || evolution.isError || log.isError
+    ? "策略验真数据加载失败，请点击重试" : null;
   const [runningEvo, setRunningEvo] = useState(false);
   const [review, setReview] = useState<ReviewTarget>();
 
@@ -90,35 +98,11 @@ export function StrategyEvolutionPanel({
     }
   }, [initialFocusStrategy]);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [pRes, eRes, hRes] = await Promise.all([
-        api.strategyPerformance(windowDays),
-        api.strategyEvolution(),
-        api.strategyHistory({
-          strategy_id: focusedStrategy,
-          stage_key: stageFilter,
-          outcome_filter: outcomeFilter,
-          days: windowDays,
-          limit: 120,
-        }),
-      ]);
-      setPerf(pRes);
-      setEvo(eRes);
-      setHistory(hRes.items);
-      setHistorySummary(hRes.summary ?? null);
-    } catch (err) {
-      setLoadError(err instanceof Error && err.message ? err.message : "策略验真数据加载失败，请点击重试");
-    } finally {
-      setLoading(false);
-    }
-  }, [windowDays, focusedStrategy, stageFilter, outcomeFilter]);
-
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+  const loadAll = () => Promise.all([
+    client.invalidateQueries({ queryKey: ["screener"] }),
+    client.invalidateQueries({ queryKey: ["signals/performance"] }),
+    client.invalidateQueries({ queryKey: ["signals/history"] }),
+  ]);
 
   const categoryMap = useMemo(() => buildStrategyCategoryMap(arenaStrategies), [arenaStrategies]);
 
@@ -148,7 +132,7 @@ export function StrategyEvolutionPanel({
   );
 
   const handleRunEvolution = async () => {
-    if (!isAdmin || runningEvo) return;
+    if (!isAdmin || runningEvo || changing) return;
     setRunningEvo(true);
     try {
       const res = await api.runStrategyEvolution(
@@ -159,7 +143,7 @@ export function StrategyEvolutionPanel({
         },
         accessToken
       );
-      setEvo(res.evolution);
+      client.setQueryData(evolutionQuery().queryKey, res.evolution);
       await loadAll();
       onEvolutionChanged?.();
       pushToast({
@@ -192,13 +176,14 @@ export function StrategyEvolutionPanel({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 gap-[var(--desk-gap)] overflow-hidden bg-app text-xs">
+    <div className="relative flex min-h-0 flex-1 gap-[var(--desk-gap)] overflow-hidden bg-app text-xs">
+      <FetchingBar active={loading} />
       {isAdmin && review && (
         <StrategyReviewDialog
           target={review}
           close={() => setReview(undefined)}
           onSaved={(result) => {
-            setEvo(result.evolution);
+            client.setQueryData(evolutionQuery().queryKey, result.evolution);
             void loadAll();
             onEvolutionChanged?.();
           }}
@@ -275,7 +260,7 @@ export function StrategyEvolutionPanel({
               {isAdmin && (
                 <button
                   type="button"
-                  disabled={runningEvo}
+                  disabled={runningEvo || changing}
                   onClick={handleRunEvolution}
                   className="flex items-center gap-1 rounded-[5px] bg-gold px-2.5 py-1 text-[11px] font-bold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
                 >
@@ -329,7 +314,10 @@ export function StrategyEvolutionPanel({
         />
 
         {/* Scrollable Content Stage */}
-        <div className="flex-1 space-y-3 overflow-y-auto p-3">
+        {loadError && perf && (
+          <button className="bg-gold/10 p-1 text-gold" onClick={() => void loadAll()}>{loadError}</button>
+        )}
+        <div inert={changing && !loadError} className="flex-1 space-y-3 overflow-y-auto p-3">
           {loadError && !perf ? (
             <div className="panel-card rounded-[var(--desk-round)] border border-hairline bg-panel flex flex-col items-center justify-center gap-2 py-14 text-center">
               <AlertTriangle className="h-5 w-5 text-gold" />

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { ArrowUpRight, BriefcaseBusiness, ChevronDown, CopyPlus, Keyboard, RotateCcw, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { isUsView } from "@/lib/routes";
@@ -71,9 +71,9 @@ export function FlightDeckTools({ current, newWindow, duplicate, restore }: Work
             <section key={group.title}>
               <h3>{group.title}</h3>
               {group.items.map(({ href, label }) => (
-                <Link key={href} href={toolHref(href, hidden ? null : current.activeSymbol)} prefetch={false}>
+                <IntentLink key={href} href={toolHref(href, hidden ? null : current.activeSymbol)}>
                   {label}
-                </Link>
+                </IntentLink>
               ))}
             </section>
           ))}

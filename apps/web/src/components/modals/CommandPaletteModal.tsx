@@ -418,7 +418,7 @@ export function CommandPaletteModal() {
                               }}
                               className="rounded border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] text-ink2 hover:border-optic/50 hover:text-optic"
                             >
-                              全屏盯盘
+                              全屏看盘
                             </button>
                             <button
                               type="button"

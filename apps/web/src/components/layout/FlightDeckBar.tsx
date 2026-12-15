@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import { Check, ChevronRight, ChevronsUp, ReceiptText, Undo2 } from "lucide-react";
 import { Fragment } from "react";
 import { useQuoteClock } from "@/hooks/useQuoteClock";
@@ -32,9 +32,9 @@ function UsNavigation({ view }: { view: Snapshot["activeView"] }) {
     <>
       <nav aria-label="交易日作战导航" className={css.track}>
         {US_FLIGHT_ACTS.map(({ href, id, label, keyHint }) => (
-          <Link key={id} href={href} aria-keyshortcuts={keyHint} aria-current={id === view ? "page" : undefined}>
+          <IntentLink key={id} href={href} aria-keyshortcuts={keyHint} aria-current={id === view ? "page" : undefined}>
             {label}
-          </Link>
+          </IntentLink>
         ))}
       </nav>
       <span className="desk-separator" />
@@ -60,7 +60,7 @@ function CnNavigation({ act, date }: Pick<CnLocation, "act"> & Pick<DeckProps, "
         {CN_FLIGHT_ACTS.map(({ id, time, label, shortLabel, href }, index) => (
           <Fragment key={id}>
             {index > 0 && <ChevronRight aria-hidden size={11} strokeWidth={1.5} />}
-            <Link
+            <IntentLink
               href={href}
               aria-label={label}
               aria-current={act === id ? "page" : undefined}
@@ -72,7 +72,7 @@ function CnNavigation({ act, date }: Pick<CnLocation, "act"> & Pick<DeckProps, "
               {id !== "research" && <time className="font-mono-num tabular-nums">{time}</time>}
               <span className={css.full}>{label}</span>
               <span className={css.short}>{shortLabel}</span>
-            </Link>
+            </IntentLink>
           </Fragment>
         ))}
         {phase?.progressPct != null && (
@@ -137,12 +137,12 @@ function WatchScenes({ current, mobile }: { current: Snapshot; mobile?: boolean 
       {button("single", "实盘看盘", "看盘")}
       {mobile ? button("auction", "竞价", "竞价") : (
         <>
-          <Link href="/theme" aria-current={current.activeView === "theme" ? "page" : undefined} aria-label="市场主线">
+          <IntentLink href="/theme" aria-current={current.activeView === "theme" ? "page" : undefined} aria-label="市场主线">
             <span className={css.full}>市场主线</span><span className={css.short}>主线</span>
-          </Link>
-          <Link href="/echelon" aria-current={current.activeView === "echelon" ? "page" : undefined} aria-label="连板梯队">
+          </IntentLink>
+          <IntentLink href="/echelon" aria-current={current.activeView === "echelon" ? "page" : undefined} aria-label="连板梯队">
             <span className={css.full}>连板梯队</span><span className={css.short}>连板</span>
-          </Link>
+          </IntentLink>
         </>
       )}
       {button("compare", dual ? "四股同看" : "多股对比", "对比",
@@ -183,14 +183,14 @@ export function FlightDeckBar({ date, onOpenQuickFill, controls }: DeckProps) {
             {act === "watch" ? <WatchScenes current={current} /> : (
               <div role="group" aria-label="本幕视图" className={css.scenes} data-act={act}>
                 {destinations[act].map(([id, label, href]) => (
-                  <Link
+                  <IntentLink
                     key={id}
                     href={href}
                     aria-current={id === destination && !specialistLabel ? "page" : undefined}
                     className={act === "auction" && id === "screener" ? "font-mono-num tabular-nums" : ""}
                   >
                     {label}
-                  </Link>
+                  </IntentLink>
                 ))}
               </div>
             )}

@@ -217,7 +217,7 @@ export function AdvisorPicks({
               onClick={() => add(p, "ADD_RESEARCH_POOL")}
             >
               <FolderPlus size={14} />
-              加作战池
+              加待买预案
             </button>
             <button type="button" className="desk-button" onClick={() => add(p, "ADD_WATCHLIST")}>
               <Star size={14} className="text-gold" />

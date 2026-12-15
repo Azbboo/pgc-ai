@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { FetchingBar } from "@/components/shared/FetchingBar";
 import type { ApiSignalReview } from "@pgc-ai/api-contract";
 import { CalendarSearch, RefreshCw } from "lucide-react";
 import Link from "next/link";
@@ -205,18 +206,20 @@ function CloseArchive({ day, selectDay, switcher, ...actions }: Props & { switch
   const url = signalURL(day, settings);
   const query = useQuery({
     queryKey: ["strategy-review", url],
+    placeholderData: keepPreviousData,
     enabled: !!day,
     queryFn: ({ signal }) => request<ApiSignalReview>(url, { signal }),
     retry: 1,
     staleTime: 30_000,
     gcTime: 120_000,
   });
-  const data = query.data?.day === day ? query.data : undefined;
+  const data = day && (query.isPlaceholderData || query.data?.day === day) ? query.data : undefined;
   const valid = data?.state === "ready" || data?.state === "gap";
   const due = mode === "due";
   const other = data?.strategies?.length || strategy;
   return (
-    <section className={css.workspace} aria-label="信号复盘">
+    <section className={"relative " + css.workspace} aria-label="信号复盘">
+      <FetchingBar active={query.isFetching} />
       <div className={"panel-card flex-wrap " + css.toolbar}>
         {switcher}
         <div role="group" aria-label="信号时间">
@@ -245,7 +248,7 @@ function CloseArchive({ day, selectDay, switcher, ...actions }: Props & { switch
           </div>
         )}
         <span className="ml-auto flex items-center gap-1">
-          {day && <Link className="text-optic hover:underline" href={"/screener?day=" + (data?.signal_day ?? day)}>查看当天筛选 →</Link>}
+          {day && !query.isPlaceholderData && <Link className="text-optic hover:underline" href={"/screener?day=" + (data?.signal_day ?? day)}>查看当天筛选 →</Link>}
           <button className="desk-button" aria-label="刷新信号留档" title="刷新信号留档"
             disabled={query.isFetching || !day} onClick={() => void query.refetch()}>
             <RefreshCw size={14} className={query.isFetching ? "motion-safe:animate-spin" : ""} />
@@ -272,7 +275,7 @@ function CloseArchive({ day, selectDay, switcher, ...actions }: Props & { switch
         </p>
       )}
       {data && (
-        <div className={"panel-card " + css.desk} data-multiple={Boolean(other)}>
+        <div inert={query.isPlaceholderData} className={"panel-card " + css.desk} data-multiple={Boolean(other)}>
           <Sources data={data} active={strategy} change={change} />
           {valid
             ? <SignalTable data={data} change={change} offset={offset} url={url} {...actions} />

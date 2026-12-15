@@ -1,7 +1,8 @@
 "use client";
 
 import { type MouseEvent, Fragment, useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { FetchingBar } from "@/components/shared/FetchingBar";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSheetField } from "@/hooks/useSheetField";
 import { AlertTriangle, LineChart, Lock, Pin, ShieldCheck, Sliders, X } from "lucide-react";
 import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
@@ -25,8 +26,9 @@ import { AnomalyAlertRow, SafetyTile, type HoverCell } from "./AnomalyAlertRow";
 import css from "./AnomalyAlert.module.css";
 
 export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
-  const accessToken = useAuthStore((s) => s.accessToken);
-  const owner = useAuthStore((s) => s.authUser?.user_id);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const accessToken = useAuthStore((s) => hidden ? null : s.accessToken);
+  const owner = useAuthStore((s) => accessToken ? s.authUser?.user_id : undefined);
   const generation = useAuthStore((s) => s.generation);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -49,8 +51,11 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
     trade_date: tradeDate, pool, mode, assumed_index_pct: mode === "EXACT" ? assumedIdx : 0,
     sort_by: sortBy, filter_mode: filterMode, extra_symbols: pinnedSymbols.join(","), limit: 30,
   };
-  const { data, isPending: loading, isError: error, refetch } = useQuery({
-    queryKey: ["safety-space", owner, generation, params],
+  const { data, isPending: loading, isError: error, refetch, isPlaceholderData, isFetching } = useQuery({
+    queryKey: ["safety-space", owner, generation, params] as const,
+    placeholderData: (prev, last) =>
+      !hidden && last?.queryKey[1] === owner && last?.queryKey[2] === generation && last.queryKey[3].pool === pool
+        ? keepPreviousData(prev) : undefined,
     queryFn: async () => {
       const res = await api.echelonSafetySpace(params, accessToken);
       if (tradeDate && res.trade_date && res.trade_date !== tradeDate) throw new Error("所选日期与推演日期不符");
@@ -62,7 +67,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
   });
   const [expandedSymbol, setExpandedSymbol] = useSheetField<string | null>("safety/expanded/" + generation + "/" + tradeDate, null);
   const [hoveredCell, setHoveredCell] = useState<HoverCell>(null);
-  const current = !!data?.is_latest_close && data.trade_date === tradeDate && tradeDate === latest;
+  const current = !isPlaceholderData && !!data?.is_latest_close && data.trade_date === tradeDate && tradeDate === latest;
   const day = current ? undefined : data?.trade_date || tradeDate;
   const { onTactical, pendingSymbol } = useRankingTactical(tradeDate, !current, "echelon", "异动推演");
 
@@ -139,7 +144,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
   }
 
   return (
-    <section className={"space-y-2.5 " + css.workspace} data-preview-day={day}>
+    <section className={"relative space-y-2.5 " + css.workspace} data-preview-day={day}>
       <SafetySpaceToolbar
         viewMode={viewMode}
         onViewModeChange={(view) => {
@@ -171,7 +176,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
         data={data ?? null}
         tradeDate={tradeDate}
         hoveredCell={hoveredCell}
-        onExportPoster={() => data && exportSafetySpacePoster(data, opticTheme, colorScheme)}
+        onExportPoster={() => !isPlaceholderData && data && exportSafetySpacePoster(data, opticTheme, colorScheme)}
       />
 
       {data && !data.requires_login && (
@@ -204,7 +209,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
             ))}
         </div>
       )}
-      <div className="overflow-hidden rounded-md border border-hairline bg-panel">
+      <div inert={isPlaceholderData} className="overflow-hidden rounded-md border border-hairline bg-panel">
         {data?.requires_login && pool === "watchlist" ? (
           <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-xs text-ink2">
             <Lock className="h-6 w-6 text-optic" />
@@ -403,6 +408,7 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
           </div>
         )}
       </div>
+      <FetchingBar active={isFetching} />
     </section>
   );
 }

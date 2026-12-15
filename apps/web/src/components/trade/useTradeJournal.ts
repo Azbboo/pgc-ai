@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { journalQuery } from "@/lib/workspaceQueries";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, request } from "@/lib/httpClient";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { acceptJournal } from "./journalCache";
@@ -15,17 +16,17 @@ export function useTradeJournal({ userId, token, account, book, hidden }: Journa
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
-  const queryKey = ["trade-journal", userId, account, book];
-  const { data, isError, isFetching, refetch } = useQuery({
-    enabled: !hidden,
-    queryKey,
-    queryFn: ({ signal }) =>
-      request<Journal>("/user/trades?account=" + account + "&book_id=" + book, { token, signal }),
-    staleTime: 15_000,
-    retry: false,
+  const enabled = !hidden && !!userId && !!token;
+  const { data: snapshot, isError, isFetching, isPlaceholderData, refetch } = useQuery({
+    ...journalQuery(userId, token, account, book),
+    enabled,
+    placeholderData: (previous, query) =>
+      enabled && query?.queryKey[1] === userId ? keepPreviousData(previous) : undefined,
   });
+  // Disabled queries can still return a cache hit. Never expose it under the privacy cover.
+  const data = enabled ? snapshot : undefined;
   const save = async (event: Change) => {
-    if (!data || submitting.current || isError || hidden) return false;
+    if (!data || submitting.current || isError || isPlaceholderData || hidden) return false;
     if (useAuthStore.getState().authUser?.user_id !== userId) return false;
     submitting.current = true;
     setPending(true);
@@ -89,5 +90,5 @@ export function useTradeJournal({ userId, token, account, book, hidden }: Journa
       setPending(false);
     }
   };
-  return { data, isError, isFetching, refetch, pending, save, notice, setNotice };
+  return { data, isError, isFetching, isPlaceholderData, refetch, pending, save, notice, setNotice };
 }

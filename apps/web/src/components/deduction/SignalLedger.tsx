@@ -1,6 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { performanceQuery } from "@/lib/screenerQueries";
+import { FetchingBar } from "@/components/shared/FetchingBar";
 import { ArrowUpRight, RefreshCw, X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -25,12 +27,13 @@ export function SignalLedger({ switcher, day, historical, onSelectStock, onAddTo
   const [outcome, setOutcome] = useSheetField("signals/outcome", "ALL");
   const [date, setDate] = useSheetField("signals/date/" + day + "/" + historical, historical ? day : "");
   const performance = useQuery({
+    ...performanceQuery(days),
     ...queryPolicy,
-    queryKey: ["signals/performance", days],
-    queryFn: () => api.strategyPerformance(days),
+    placeholderData: keepPreviousData,
   });
   const history = useQuery({
     ...queryPolicy,
+    placeholderData: keepPreviousData,
     queryKey: ["signals/history", days, strategy, outcome],
     queryFn: () => api.strategyHistory({
       days, strategy_id: strategy || "ALL", outcome_filter: outcome, limit: 300,
@@ -45,12 +48,13 @@ export function SignalLedger({ switcher, day, historical, onSelectStock, onAddTo
   const log = history.data;
 
   return (
-    <section aria-label="信号复盘" className={css.workspace}>
+    <section aria-label="信号复盘" className={"relative " + css.workspace}>
+      <FetchingBar active={busy} />
       <div className={"panel-card " + css.toolbar}>
         {switcher}
         <div className={css.group} role="group" aria-label="账单窗口">
           {[20, 45, 60].map((n) => (
-            <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>近{n}日</button>
+            <button className="font-mono-num tabular-nums" key={n} aria-pressed={days === n} onClick={() => setDays(n)}>近{n}日</button>
           ))}
         </div>
         <div className={css.group} role="group" aria-label="按次日收盘及大面标记筛选" title="按次日收盘涨跌筛选，大面包含策略标记或次日收跌至少4%">
@@ -60,7 +64,7 @@ export function SignalLedger({ switcher, day, historical, onSelectStock, onAddTo
         </div>
         {date && (
           <button className={css.reset} onClick={() => setDate("")}>
-            <time>{date}</time> 查看全窗口 <X size={12} />
+            <time className="font-mono-num tabular-nums">{date}</time> 查看全窗口 <X size={12} />
           </button>
         )}
         <div className={css.tools}>
@@ -82,9 +86,11 @@ export function SignalLedger({ switcher, day, historical, onSelectStock, onAddTo
         focus={setStrategy} date={date} selectDate={setDate} />
       {history.isPending && <p className={css.notice} role="status">正在核对策略兑现记录…</p>}
       {log && (
-        <SignalOutcomeShowcase key={[days, strategy, outcome, date].join("/")}
-          items={log.items ?? []} total={log.total} date={date} day={day} historical={historical}
-          clearDate={() => setDate("")} onSelectStock={onSelectStock} onAddToPlan={onAddToPlan} />
+        <div className="contents" inert={history.isPlaceholderData}>
+          <SignalOutcomeShowcase key={[days, strategy, outcome, date].join("/")}
+            items={log.items ?? []} total={log.total} date={date} day={day} historical={historical}
+            clearDate={() => setDate("")} onSelectStock={onSelectStock} onAddToPlan={onAddToPlan} />
+        </div>
       )}
     </section>
   );

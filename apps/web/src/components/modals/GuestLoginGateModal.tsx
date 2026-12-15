@@ -60,7 +60,7 @@ export function GuestLoginGateModal() {
           <div className="mt-3.5 space-y-2 rounded-lg border border-hairline bg-subtle/45 p-3 text-[11.5px] text-ink2">
             <div className="flex items-center gap-2">
               <BookmarkCheck className="h-3.5 w-3.5 shrink-0 text-optic" />
-              <span>自选分组、研选作战池与买点止损线云端加密同步</span>
+              <span>自选分组、待买预案与买卖防守线云端加密同步</span>
             </div>
             <div className="flex items-center gap-2">
               <BellRing className="h-3.5 w-3.5 shrink-0 text-gold" />

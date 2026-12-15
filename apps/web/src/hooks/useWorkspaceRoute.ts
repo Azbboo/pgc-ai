@@ -147,6 +147,8 @@ export function useWorkspaceRoute() {
     routeView: view,
     effectiveMarketMode: market,
     sheetId: sheet,
-    ready: started && pending === null && active === view && mode === market,
+    // An incoming link already has the destination pathname and filters. Keep Next's
+    // route boundary mounted during that transition, but wait for restored sheets.
+    ready: started && pending === null && mode === market && (active === view || incoming),
   };
 }

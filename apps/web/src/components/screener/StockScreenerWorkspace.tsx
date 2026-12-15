@@ -1,12 +1,12 @@
 "use client";
 
+import { FetchingBar } from "@/components/shared/FetchingBar";
 import { useSheetField } from "@/hooks/useSheetField";
 
 import { useCandidatePage } from "./useCandidatePage";
 
 import { useStudy } from "@/hooks/useStudy";
-import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DiscoveryDay, InvalidDay } from "@/components/theme/DiscoveryDay";
@@ -25,7 +25,7 @@ import { selectCandidates, type CandidateScope } from "./candidateSelection";
 import { usePoolLayout } from "./usePoolLayout";
 import { PoolToggle, ScreenerModeBar, type RadarDisplayMode } from "./ScreenerModeBar";
 import { useBattlePlanActions } from "./useBattlePlanActions";
-import { cnSession } from "@/lib/domesticSession";
+import { isMorningAuctionFocusWindow } from "@/lib/screenerQueries";
 import { CallAuctionWorkspace } from "./CallAuctionWorkspace";
 import { FirstBoardLiveStrip } from "./FirstBoardLiveStrip";
 import { ResearchPoolSidebar } from "./ResearchPoolSidebar";
@@ -35,14 +35,9 @@ import { StrategyBriefBar } from "./StrategyBriefBar";
 import { StrategyNavSidebar } from "./StrategyNavSidebar";
 import { StrategyPlaybookDrawer } from "./StrategyPlaybookDrawer";
 
-const StrategyEvolutionPanel = dynamic(() => import("./StrategyEvolutionPanel").then((m) => m.StrategyEvolutionPanel), {
-  ssr: false,
-});
-
-function isMorningAuctionFocusWindow(): boolean {
-  const { state, minute } = cnSession(new Date());
-  return state === "trading" && minute >= 510 && minute <= 600;
-}
+const StrategyEvolutionPanel = lazy(() =>
+  import("./StrategyEvolutionPanel").then((m) => ({ default: m.StrategyEvolutionPanel }))
+);
 
 export function StockScreenerWorkspace() {
   const params = useSearchParams();
@@ -84,7 +79,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
   const [playbookOpen, setPlaybookOpen] = useState(false);
 
   const [selectedSyms, setSelectedSyms] = useState<string[]>([]);
-  const { arena, snapshot, arenaError, loading, refreshing, fetchArena } = useScreenerArena(
+  const { arena, changing, arenaError, loading, refreshing, fetchArena } = useScreenerArena(
     selectionId,
     drillSector,
     mode,
@@ -128,8 +123,9 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
     setSelectedSyms((prev) => (prev.includes(sym) ? prev.filter((x) => x !== sym) : [...prev, sym]));
   };
 
+  const displayedId = arena?.selected_strategy.strategy_id ?? selectionId;
   const activeStrategySummary =
-    selectionId === "resonance" ? null : (arena?.strategies.find((s) => s.strategy_id === selectionId) ?? null);
+    displayedId === "resonance" ? null : (arena?.strategies.find((s) => s.strategy_id === displayedId) ?? null);
 
   const evolutionFocusStrategy: StrategyId | null =
     selectionId === "resonance" || selectionId === "opportunities" ? null : selectionId;
@@ -178,13 +174,13 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
     return copy;
   }, [candidates, scope, sortCol, sortAsc, manualSort]);
 
-  const listKey = [selectionId, scope, arena?.trade_date, drillSector?.code, sortCol, manualSort, sortAsc].join("/");
+  const listKey = [displayedId, scope, arena?.trade_date, drillSector?.code, sortCol, manualSort, sortAsc].join("/");
   const { slice, paging, resultsRef, kolBadges } = useCandidatePage(
     items,
     listKey,
     narrow,
     mode === "radar",
-    !historical && displayMode !== "chart",
+    !historical && displayMode !== "chart" && !changing && mode === "radar",
     accessToken
   );
 
@@ -203,11 +199,11 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
     })),
   };
 
-  const listFirst = selectionId === "opportunities" && displayMode === "split" && items.length <= 5;
+  const listFirst = displayedId === "opportunities" && displayMode === "split" && items.length <= 5;
   const chart = !historical && (displayMode === "split" || displayMode === "chart") && arena && (
     <div className={displayMode === "split" ? "hidden sm:block" : ""}>
       <ScreenerQuadrantChart
-        key={selectionId + scope}
+        key={displayedId + scope}
         items={items}
         quadrant={arena.selected_strategy.quadrant}
         strategyName={arena.selected_strategy.name}
@@ -222,7 +218,8 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
 
   return (
     <div className="pgc-screen flex flex-col bg-app lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
-      <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <FetchingBar active={mode === "radar" && (refreshing || loading)} />
         <ScreenerModeBar
           mode={mode}
           displayMode={displayMode}
@@ -236,13 +233,12 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
           handleModeChange={handleModeChange}
           setDisplayMode={setDisplayMode}
           onTogglePool={togglePool}
-          onRefresh={() => fetchArena({ silent: true, refresh: true })}
+          onRefresh={fetchArena}
         />
 
         {mode === "auction" ? (
           <CallAuctionWorkspace
             poolToggle={poolToggle}
-            key={day}
             selectedDate={day}
             setSelectedDate={changeDate}
             onSelectStock={(sym) => selectStock(sym, true)}
@@ -254,19 +250,16 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
             initialFocusStrategy={evolutionFocusStrategy}
             currentEmotionStage={arena?.emotion?.stage_key ?? null}
             arenaStrategies={arena?.strategies}
-            onEvolutionChanged={() => {
-              fetchArena();
-              fetchPool();
-            }}
+            onEvolutionChanged={fetchPool}
           />
         ) : (
           <div className="pgc-section-row flex min-h-0 flex-1 overflow-hidden">
             {!historical && (!navCollapsed || mobileNavOpen) && (
               <StrategyNavSidebar
-                loading={!snapshot && !arenaError}
-                strategies={snapshot?.strategies ?? []}
-                categories={snapshot?.categories}
-                resonanceSummary={snapshot?.resonance_summary}
+                loading={!arena && !arenaError}
+                strategies={arena?.strategies ?? []}
+                categories={arena?.categories}
+                resonanceSummary={arena?.resonance_summary}
                 selectedId={selectionId}
                 mobileOpen={mobileNavOpen}
                 onCloseMobile={() => setMobileNavOpen(false)}
@@ -275,7 +268,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
               />
             )}
 
-            <div className="pgc-surface flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div inert={changing} className="pgc-surface flex min-w-0 flex-1 flex-col overflow-hidden">
               {arena && (
                 <CandidateScopeBar
                   arena={arena}
@@ -304,7 +297,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
               {!historical && arena && (
                 <StrategyBriefBar
                   arena={arena}
-                  selectionId={selectionId}
+                  selectionId={displayedId}
                   activeSummary={activeStrategySummary}
                   ranking={ranking.control}
                   selectedCount={visibleSelections.length}
@@ -330,10 +323,10 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                 />
               )}
 
-              {!historical && arena && (selectionId === "first_board" || arena.live_status?.is_live) && (
+              {!historical && arena && (displayedId === "first_board" || arena.live_status?.is_live) && (
                 <div className="shrink-0 px-3 py-1.5">
                   <FirstBoardLiveStrip
-                    strategyId={selectionId}
+                    strategyId={displayedId}
                     tradeDate={arena.trade_date}
                     liveStatus={arena.live_status}
                     brokenAlerts={arena.broken_alerts}
@@ -375,15 +368,15 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
               <div ref={resultsRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2 pt-1">
                 {arenaError && !arena ? (
                   <div className="mx-auto max-w-md rounded-md border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
-                    <div className="font-semibold">{arenaError}</div>
+                    <div className="font-mono-num tabular-nums font-semibold">{arenaError}</div>
                     {!day && origin && (
                       <button type="button" className="desk-button text-optic" onClick={() => changeDate(origin)}>
-                        回看 {origin}
+                        回看 <time className="font-mono-num tabular-nums">{origin}</time>
                       </button>
                     )}
                     <button
                       type="button"
-                      onClick={() => fetchArena({ refresh: true })}
+                      onClick={fetchArena}
                       className="mt-3 rounded-md border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
                     >
                       重新加载
@@ -463,7 +456,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
 
       {!historical && arena && (
         <StrategyPlaybookDrawer
-          open={playbookOpen}
+          open={playbookOpen && !changing}
           arena={arena}
           activeSummary={activeStrategySummary}
           onClose={() => setPlaybookOpen(false)}

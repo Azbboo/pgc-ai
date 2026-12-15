@@ -56,7 +56,7 @@ export function ResearchStart({
             </button>
             <button className="desk-button" onClick={() => onPlan(symbol)}>
               <FolderPlus size={14} />
-              加作战池
+              加待买预案
             </button>
           </>
         )}

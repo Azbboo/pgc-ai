@@ -147,28 +147,28 @@ export function AtlasWorkspace() {
   const handleAddToPlan = async (sym: string, name: string) => {
     const clean = sym.toUpperCase();
     if (!accessToken) {
-      openGuestAuthGate("登录后可将产业全景标的加入明日作战池与复盘计划");
+      openGuestAuthGate("登录后可将产业全景标的加入待买预案与复盘计划");
       return;
     }
     try {
       const pool = await api.addResearchPool(accessToken, [clean], "产业全景加入");
       setResearchPool(pool);
       if (sopPicks.includes(clean)) {
-        pushToast({ title: `${name} 已在明日作战池与复盘计划中`, tone: "info" });
+        pushToast({ title: `${name} 已在待买预案与复盘计划中`, tone: "info" });
         return;
       }
       if (!(await persistSopPicks(accessToken, [clean]))) {
-        pushToast({ title: "观察池已更新，明日观察未能保存，请重试", tone: "warn" });
+        pushToast({ title: "待买预案已更新，明日观察未能保存，请重试", tone: "warn" });
         return;
       }
       pushToast({
-        title: `已加入「明日作战池」：${name}`,
+        title: `已加入「待买预案」：${name}`,
         description: "已同步保存至实盘看盘「作战」页签与盘后复盘明日计划",
         tone: "success",
       });
     } catch (err) {
       pushToast({
-        title: "加入作战池失败",
+        title: "加入待买预案失败",
         description: err instanceof Error ? err.message : undefined,
         tone: "danger",
       });

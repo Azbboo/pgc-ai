@@ -3,7 +3,7 @@
 import { useAuctionMatrix } from "./useAuctionMatrix";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { option, replayStock, setFilters, withFilters } from "@/components/theme/discoveryRoute";
+import { replayStock, setFilters, withFilters } from "@/components/theme/discoveryRoute";
 import { cnSession } from "@/lib/domesticSession";
 import { AuctionExpectations } from "./AuctionExpectations";
 import { shanghaiDay } from "./auctionPlan";
@@ -14,7 +14,9 @@ import { fmtPct } from "@/lib/formatters";
 import { Play, RefreshCw, Sunrise } from "lucide-react";
 import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { FetchingBar } from "@/components/shared/FetchingBar";
 import type { AuctionStrategyFilter } from "@/types/callAuction";
+import { auctionFilters } from "@/lib/screenerQueries";
 import { AuctionCandidateCards } from "./AuctionCandidateCards";
 import { AuctionDatePicker } from "./AuctionDatePicker";
 import { AuctionSectorBoard } from "./AuctionSectorBoard";
@@ -36,12 +38,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
 
   const router = useRouter();
   const params = useSearchParams();
-  const strategyFilter = option<AuctionStrategyFilter>(
-    params.get("auctionScene"),
-    ["r08_weak_to_strong", "r03_leader_relay", "r09_anti_nuke", "auction_hunter"],
-    "all"
-  );
-  const selectedSector = params.get("auctionSector")?.slice(0, 80) || null;
+  const { strategyFilter, selectedSector } = auctionFilters(params);
   const setSelectedSector = (auctionSector: string | null) => setFilters({ auctionSector, mode: "auction" });
   const setStrategyFilter = (auctionScene: AuctionStrategyFilter) => setFilters({ auctionScene, mode: "auction" });
   const {
@@ -49,7 +46,8 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
     latestDate,
     matrix,
     allMarketCount,
-    setAllMarketCount,
+    changing,
+    fetching,
     outcomes,
     sectorHistory,
     sectorHistoryLoading,
@@ -59,7 +57,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
     fetchMatrix,
     handleManualRun,
   } = useAuctionMatrix(selectedDate, selectedSector, strategyFilter);
-  const tradeDate = selectedDate || matrix?.trade_date || (!loading ? shanghaiDay() : "");
+  const tradeDate = matrix?.trade_date || selectedDate || (!loading ? shanghaiDay() : "");
   const isReplay = Boolean(selectedDate || matrix?.is_historical_replay || (tradeDate && tradeDate !== shanghaiDay()));
   const comparison = useAuctionPlan(tradeDate, isReplay);
   const accountDay = tradeDate + ":" + (hidePersonal ? "private" : (authUser?.user_id ?? "guest"));
@@ -91,7 +89,8 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
     />
   );
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-app lg:overflow-hidden">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-app lg:overflow-hidden">
+      <FetchingBar active={fetching || sectorHistoryLoading} />
       <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-hairline bg-rail/60 px-2 py-1 lg:px-3">
         <div className="flex flex-wrap items-center gap-2 text-xs max-lg:contents">
           <Sunrise className="hidden h-4 w-4 text-gold lg:block" />
@@ -101,7 +100,6 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
             selectedDate={selectedDate}
             fallbackDate={tradeDate || latestDate}
             onSelectDate={(nextDate) => {
-              setAllMarketCount(0);
               setSelectedSector(null);
               setSelectedDate(nextDate);
             }}
@@ -148,18 +146,18 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
 
           <button
             type="button"
-            disabled={loading}
+            disabled={fetching}
             onClick={() => {
               comparison.refresh();
-              void fetchMatrix(strategyFilter, selectedDate, selectedSector);
+              void fetchMatrix();
             }}
             className="flex items-center gap-1 rounded-[4px] border border-hairline bg-panel px-2 py-1 text-ink1 hover:border-optic/60"
           >
-            <RefreshCw className={`h-3 w-3 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`h-3 w-3 ${fetching ? "animate-spin" : ""}`} />
             刷新
           </button>
 
-          {tradeDate && (
+          {tradeDate && !changing && (
             <AuctionScenarioDialog
               key={accountDay}
               day={tradeDate}
@@ -173,7 +171,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
             cnSession(new Date()).state === "trading" && (
               <button
                 type="button"
-                disabled={runningManual}
+                disabled={runningManual || changing}
                 onClick={() => void handleManualRun()}
                 className="flex items-center gap-1 rounded-[5px] bg-gold px-2 py-1 font-semibold text-[var(--gold-ink)] hover:brightness-105 disabled:opacity-50"
               >
@@ -184,91 +182,93 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
         </div>
       </div>
 
-      <AuctionExpectations {...comparison} inspect={inspect} />
+      <div className="contents" inert={changing}>
+        <AuctionExpectations {...comparison} inspect={inspect} />
 
-      {noSnapshot ? (
-        <section
-          role="status"
-          className="pgc-surface mt-2 flex min-h-48 flex-1 overflow-auto flex-col items-center justify-center gap-4 p-5 text-center"
-        >
-          <Sunrise size={28} className="text-gold" strokeWidth={1.6} />
-          <h2 className="font-semibold">{matrix ? "这一天还没有可核对的竞价记录" : "暂时无法读取该日竞价"}</h2>
-          <p className="max-w-sm text-xs leading-6 text-ink2">需要同日撮合价、竞价量和成交额才能核对。你可以先从日线回看板块表现。</p>
-          <div className="flex flex-wrap justify-center gap-2">
-            {selectedDate && (
-              <button className="desk-button" onClick={() => setSelectedDate("")}>
-                回到最新竞价
-              </button>
-            )}
-            {mostRecent && (
-              <button className="desk-button" onClick={() => setSelectedDate(mostRecent.trade_date)}>
-                查看 <time>{mostRecent.trade_date}</time> 竞价
-              </button>
-            )}
-            <Link className="desk-button bg-subtle" href={withFilters("/theme", { day: tradeDate })}>
-              板块热力图
-            </Link>
-            <Link className="desk-button replay-entry" href={withFilters("/replay", { day: tradeDate })}>
-              强弱回放
-            </Link>
-          </div>
-        </section>
-      ) : loading && !matrix ? (
-        <div className="p-4">
-          <TableRowsSkeleton rows={8} cols={6} />
-        </div>
-      ) : (
-        <>
-          <AuctionWindVaneStrip
-            bellwethers={matrix?.locked_limit_bellwethers ?? []}
-            nuclearWarnings={matrix?.nuclear_warnings ?? []}
-            overheatWarnings={matrix?.overheat_warnings ?? []}
-            onSelectStock={inspect}
-          />
-
-          <div className="pgc-section-row pgc-auction flex min-h-0 flex-none flex-col lg:flex-1 lg:flex-row lg:overflow-hidden">
-            {small ? (
-              <details key={selectedSector || "all"} className="rounded-md border border-hairline bg-panel text-xs">
-                <summary className="cursor-pointer py-2 pl-3 text-ink2">
-                  {activeSectorName || "按板块筛选"} · <span className="font-mono-num tabular-nums">{matrix?.sector_board.length || 0}</span> 个方向
-                </summary>
-                {board}
-              </details>
-            ) : (
-              board
-            )}
-
-            <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-hairline bg-panel">
-              {selectedSector && (
-                <AuctionSectorDiagnosisBar
-                  key={selectedSector}
-                  sector={activeSectorObj}
-                  fallbackName={activeSectorName || selectedSector}
-                  sectorHistory={sectorHistory}
-                  sectorHistoryLoading={sectorHistoryLoading}
-                  onClearSector={() => setSelectedSector(null)}
-                />
+        {noSnapshot ? (
+          <section
+            role="status"
+            className="pgc-surface mt-2 flex min-h-48 flex-1 overflow-auto flex-col items-center justify-center gap-4 p-5 text-center"
+          >
+            <Sunrise size={28} className="text-gold" strokeWidth={1.6} />
+            <h2 className="font-semibold">{matrix ? "这一天还没有可核对的竞价记录" : "暂时无法读取该日竞价"}</h2>
+            <p className="max-w-sm text-xs leading-6 text-ink2">需要同日撮合价、竞价量和成交额才能核对。你可以先从日线回看板块表现。</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {selectedDate && (
+                <button className="desk-button" onClick={() => setSelectedDate("")}>
+                  回到最新竞价
+                </button>
               )}
-              <AuctionCandidateCards
-                key={accountDay + ":" + matrix?.is_frozen + ":" + matrix?.phase}
-                strategyFilter={strategyFilter}
-                onChangeStrategyFilter={setStrategyFilter}
-                selectedSectorName={activeSectorName}
-                onClearSector={() => setSelectedSector(null)}
-                strategyCounts={matrix?.strategy_counts ?? {}}
-                candidates={matrix?.candidates ?? []}
-                tradeDate={matrix?.trade_date ?? ""}
-                isHistoricalReplay={isReplay}
-                preview={matrix?.phase === "PREVIEW_0920_0925"}
-                plans={comparison.plans}
-                pool={comparison.pool}
-                onSelectStock={inspect}
-                onAddToPool={onAddToPool}
-              />
-            </section>
+              {mostRecent && (
+                <button className="desk-button" onClick={() => setSelectedDate(mostRecent.trade_date)}>
+                  查看 <time className="font-mono-num tabular-nums">{mostRecent.trade_date}</time> 竞价
+                </button>
+              )}
+              <Link className="desk-button bg-subtle" href={withFilters("/theme", { day: tradeDate })}>
+                板块热力图
+              </Link>
+              <Link className="desk-button replay-entry" href={withFilters("/replay", { day: tradeDate })}>
+                强弱回放
+              </Link>
+            </div>
+          </section>
+        ) : loading && !matrix ? (
+          <div className="p-4">
+            <TableRowsSkeleton rows={8} cols={6} />
           </div>
-        </>
-      )}
+        ) : (
+          <>
+            <AuctionWindVaneStrip
+              bellwethers={matrix?.locked_limit_bellwethers ?? []}
+              nuclearWarnings={matrix?.nuclear_warnings ?? []}
+              overheatWarnings={matrix?.overheat_warnings ?? []}
+              onSelectStock={inspect}
+            />
+
+            <div className="pgc-section-row pgc-auction flex min-h-0 flex-none flex-col lg:flex-1 lg:flex-row lg:overflow-hidden">
+              {small ? (
+                <details key={selectedSector || "all"} className="rounded-md border border-hairline bg-panel text-xs">
+                  <summary className="cursor-pointer py-2 pl-3 text-ink2">
+                    {activeSectorName || "按板块筛选"} · <span className="font-mono-num tabular-nums">{matrix?.sector_board.length || 0}</span> 个方向
+                  </summary>
+                  {board}
+                </details>
+              ) : (
+                board
+              )}
+
+              <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-hairline bg-panel">
+                {selectedSector && (
+                  <AuctionSectorDiagnosisBar
+                    key={selectedSector}
+                    sector={activeSectorObj}
+                    fallbackName={activeSectorName || selectedSector}
+                    sectorHistory={sectorHistory}
+                    sectorHistoryLoading={sectorHistoryLoading}
+                    onClearSector={() => setSelectedSector(null)}
+                  />
+                )}
+                <AuctionCandidateCards
+                  key={accountDay + ":" + matrix?.is_frozen + ":" + matrix?.phase}
+                  strategyFilter={strategyFilter}
+                  onChangeStrategyFilter={setStrategyFilter}
+                  selectedSectorName={activeSectorName}
+                  onClearSector={() => setSelectedSector(null)}
+                  strategyCounts={matrix?.strategy_counts ?? {}}
+                  candidates={matrix?.candidates ?? []}
+                  tradeDate={matrix?.trade_date ?? ""}
+                  isHistoricalReplay={isReplay}
+                  preview={matrix?.phase === "PREVIEW_0920_0925"}
+                  plans={comparison.plans}
+                  pool={comparison.pool}
+                  onSelectStock={inspect}
+                  onAddToPool={onAddToPool}
+                />
+              </section>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

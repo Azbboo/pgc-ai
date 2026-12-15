@@ -45,7 +45,7 @@ function HiddenPicks() {
   const items = hidden.data?.pages.flat() ?? [];
   return (
     <div className="space-y-2">
-      <p className="py-2 leading-5 text-ink2">按入选日期恢复显示。自选和作战池需要你重新加入。</p>
+      <p className="py-2 leading-5 text-ink2">按入选日期恢复显示。自选和待买预案需要你重新加入。</p>
       {hidden.isLoading ? (
         <p>正在读取…</p>
       ) : hidden.isError ? (

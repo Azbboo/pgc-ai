@@ -54,12 +54,12 @@ export function tacticalRecords(
       const fromPool = chosen.id.startsWith("pool:");
       source = {
         source: fromPool ? "pool" : "plan",
-        sourceLabel: fromPool ? "作战池" : "实盘预案",
+        sourceLabel: fromPool ? "待买预案" : "实盘预案",
         levels: { ...planLevels(chosen), cost },
         planId: chosen.id,
       };
     } else if (poolLevels) {
-      source = { source: "pool", sourceLabel: "作战池", levels: { ...poolLevels, cost } };
+      source = { source: "pool", sourceLabel: "待买预案", levels: { ...poolLevels, cost } };
     } else if (cost) {
       source = { source: "position", sourceLabel: "持仓防守", levels: { cost } };
     } else if (chosen && Object.keys(planLevels(chosen)).length) {

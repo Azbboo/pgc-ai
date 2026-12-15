@@ -10,7 +10,7 @@ const settings = [
   ["max_single_pos_pct", "单只上限"],
   ["auto_sync_enabled", "盘后同步"],
   ["sync_watchlist", "自选精选"],
-  ["sync_research_pool", "作战池候选"],
+  ["sync_research_pool", "待买预案候选"],
   ["sync_review_plan", "复盘备选"],
   ["watchlist_retention_days", "自选保留"],
 ] as const;

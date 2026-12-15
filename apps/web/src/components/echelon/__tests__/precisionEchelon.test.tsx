@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
@@ -59,7 +60,7 @@ function launchHook(historical = false) {
 
 describe("涨停梯队工作区", () => {
   it("时间轨只显示四个视角、交易日历与连板梯队骨架", () => {
-    const html = renderToStaticMarkup(<EchelonWorkspace />);
+    const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><EchelonWorkspace /></QueryClientProvider>);
     expect(html).toContain('data-workspace-skeleton="ladder"');
     expect(html).not.toMatch(/正在构建主力资金流向图|正在构建板块强弱热力图|切换市场研究视图|主线雷达/);
     expect(html).toMatch(/晋级漏斗.*连板明细.*五日晋级.*异动推演.*打开交易日历/);
@@ -67,7 +68,7 @@ describe("涨停梯队工作区", () => {
 
   it("经典模式保留市场导航、四个视角和同一行的交易日历", () => {
     useTerminalStore.setState({ navMode: "classic" });
-    const html = renderToStaticMarkup(<EchelonWorkspace />);
+    const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><EchelonWorkspace /></QueryClientProvider>);
     expect(html.match(/<nav /g)).toHaveLength(1);
     const nav = html.match(/<nav .*?<\/nav>/)?.[0] ?? "";
     expect(nav).toContain("h-9");

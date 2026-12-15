@@ -347,7 +347,7 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   setSettingsModalOpen: (open) => set({ settingsModalOpen: open }),
   openGuestAuthGate: (reason, tab = "login") =>
     set({
-      guestAuthGate: { reason: reason.trim() || "登录后即可同步个人自选、作战池与盯盘提醒", tab },
+      guestAuthGate: { reason: reason.trim() || "登录后即可同步个人自选、待买预案与盯盘提醒", tab },
       stockContextMenu: null,
     }),
   closeGuestAuthGate: () => set({ guestAuthGate: null }),

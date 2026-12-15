@@ -123,7 +123,7 @@ describe("明日备选与研究总览", () => {
       price: 10, ma5: 9.5, ma10: 0, peak_chip: null, sec_zt: 0, crowd_score: null, anomaly_room_pct: "",
     }));
     expect(html).toMatch(/加入待买预案.*落入战术带.*全屏看盘.*更多/);
-    expect(html).not.toMatch(/忽略当日候选|追问参谋|加自选|加入作战池观察/);
+    expect(html).not.toMatch(/忽略当日候选|追问参谋|加自选|加待买预案/);
     expect(html).toMatch(/入选指标.*5日线.*9.50.*板块涨停.*0 家/);
     expect(html).not.toMatch(/10日线|筹码峰|拥挤度|异动余量/);
     expect(interact(() => overview())).not.toContain("入选指标");

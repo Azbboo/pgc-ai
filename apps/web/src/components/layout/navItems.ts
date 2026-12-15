@@ -27,7 +27,7 @@ export const CN_NAV_ITEMS: PrimaryNavItem[] = [
   { id: "theme", label: "市场主线", shortLabel: "市场", keyHint: "2", iconKey: "theme", group: "trade" },
   {
     id: "screener",
-    label: "智能选股",
+    label: "选股策略",
     shortLabel: "选股",
     keyHint: "3",
     iconKey: "screener",

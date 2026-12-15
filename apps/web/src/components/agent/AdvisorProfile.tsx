@@ -14,7 +14,7 @@ import { checkProfile, differences, profileForm, tiers, type ProfileForm } from 
 
 const targets = [
   ["sync_watchlist", "自选 · 精选", "只自动清理本组到期的自动记录，手动分组保留。"],
-  ["sync_research_pool", "作战池 · 待核对", "只加入候选，比例为零。下次盘后同步时，未保留的旧候选归档。"],
+  ["sync_research_pool", "待买预案 · 待核对", "只加入候选，比例为零。下次盘后同步时，未保留的旧候选归档。"],
   ["sync_review_plan", "盘后复盘 · 明日备选", "在公开备选中标记同步记录，五格计划保持原样。"],
 ] as const;
 const action =

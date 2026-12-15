@@ -38,16 +38,20 @@ export function useResearchActions() {
   const [actingKey, setActingKey] = useState("");
   const locks = useRef(new Set<string>());
   const [justChanged, setJustChanged] = useState<Record<string, AgentProposalItem>>({});
-  const pending = useSuggestionList("PENDING", owner, token);
-  const history = useSuggestionList("HISTORY", owner, token);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const reader = !hidden && token ? owner : undefined;
+  const pending = useSuggestionList("PENDING", reader, token);
+  const history = useSuggestionList("HISTORY", reader, token);
   const ledger = useQuery({
     ...common,
-    queryKey: ["advisor", owner, "ledger"],
+    queryKey: ["advisor", reader, "ledger"],
+    enabled: !!reader,
     queryFn: () => agent.getLedger(token, 25),
   });
   const memories = useQuery({
     ...common,
-    queryKey: ["advisor", owner, "memories"],
+    queryKey: ["advisor", reader, "memories"],
+    enabled: !!reader,
     queryFn: () => agent.getMemories(token),
   });
   const loadSideData = useCallback(
@@ -124,8 +128,8 @@ export function useResearchActions() {
           : action === "ADD_WATCHLIST"
             ? (result.existing ? name + " 已在" : "已将 " + name + " 保留在") + group
             : result.existing
-              ? name + " 已在作战池，保留原计划"
-              : "已将 " + name + " 加入作战池观察";
+              ? name + " 已在待买预案，保留原计划"
+              : "已将 " + name + " 加入待买预案";
       toast({
         title,
         tone: "success",

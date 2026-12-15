@@ -1,15 +1,12 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useAuctionRefresh } from "./useAuctionRefresh";
+
+import { useCallback, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { callAuctionApi } from "@/lib/callAuctionApi";
+import { matrixQuery } from "@/lib/screenerQueries";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import type {
-  AuctionDateItem,
-  AuctionMatrixPayload,
-  AuctionOutcomesSummary,
-  AuctionSectorHistoryPayload,
-  AuctionStrategyFilter,
-} from "@/types/callAuction";
+import type { AuctionStrategyFilter } from "@/types/callAuction";
+import { useAuctionRefresh } from "./useAuctionRefresh";
 
 export function useAuctionMatrix(
   selectedDate: string,
@@ -17,122 +14,49 @@ export function useAuctionMatrix(
   strategyFilter: AuctionStrategyFilter
 ) {
   const pushToast = useTerminalStore((s) => s.pushToast);
-  const [availableDates, setAvailableDates] = useState<AuctionDateItem[]>([]);
-  const [latestDate, setLatestDate] = useState<string>("");
-
-  const [matrix, setMatrix] = useState<AuctionMatrixPayload | null>(null);
-  const [allMarketCount, setAllMarketCount] = useState<number>(0);
-  const [outcomes, setOutcomes] = useState<AuctionOutcomesSummary | null>(null);
-  const [sectorHistory, setSectorHistory] = useState<AuctionSectorHistoryPayload | null>(null);
-  const [sectorHistoryLoading, setSectorHistoryLoading] = useState(false);
-  const [stale, setStale] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const requests = useRef({ sequence: 0 });
   const [runningManual, setRunningManual] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    callAuctionApi
-      .getAuctionDates(60)
-      .then((res) => {
-        if (!active) return;
-        setAvailableDates(res.dates ?? []);
-        setLatestDate(res.latest_date || "");
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [matrix?.trade_date, matrix?.is_frozen]);
-
-  const fetchMatrix = useCallback(
-    async (strat: AuctionStrategyFilter, td: string, sec: string | null, silent = false) => {
-      const id = ++requests.current.sequence;
-      if (!silent) setLoading(true);
-      try {
-        const [mtx, out] = await Promise.all([
-          callAuctionApi.getAuctionMatrix({
-            trade_date: td || undefined,
-            strategy: strat,
-            sector: sec,
-            include_preview: !td,
-          }),
-          silent || td ? null : callAuctionApi.getAuctionOutcomes(30).catch(() => null),
-        ]);
-        if (requests.current.sequence !== id) return;
-        if (td && mtx.trade_date !== td) {
-          setMatrix(null);
-          return;
-        }
-        setStale(false);
-        setMatrix(mtx);
-        if (!sec) {
-          setAllMarketCount(mtx.strategy_counts?.all ?? mtx.candidates.length);
-        }
-        if (!silent) setOutcomes(out);
-      } catch {
-        if (silent && requests.current.sequence === id) setStale(true);
-        if (!silent && requests.current.sequence === id) {
-          setMatrix(null);
-          pushToast({ title: "竞价行情暂时无法更新", tone: "danger" });
-        }
-      } finally {
-        if (requests.current.sequence === id) setLoading(false);
-      }
-    },
-    [pushToast]
-  );
-
-  useEffect(() => {
-    const batch = requests.current;
-    setStale(false);
-    setMatrix(null);
-    setOutcomes(null);
-    void fetchMatrix(strategyFilter, selectedDate, selectedSector);
-    return () => {
-      batch.sequence++;
-    };
-  }, [strategyFilter, selectedDate, selectedSector, fetchMatrix]);
-
-  useAuctionRefresh(
-    selectedDate,
-    matrix?.trade_date,
-    stale,
-    loading,
-    strategyFilter,
-    selectedSector,
-    fetchMatrix
-  );
-
-  useEffect(() => {
-    if (!selectedSector) {
-      setSectorHistory(null);
-      return;
+  const client = useQueryClient();
+  const query = useQuery({
+    ...matrixQuery(selectedDate, strategyFilter, selectedSector),
+    placeholderData: keepPreviousData,
+  });
+  const { refetch, data: matrix, isPlaceholderData: changing } = query;
+  const date = selectedDate || matrix?.trade_date;
+  const dates = useQuery({
+    queryKey: ["auction", "dates", 60],
+    queryFn: () => callAuctionApi.getAuctionDates(60),
+    staleTime: 30_000,
+  });
+  const outcomes = useQuery({
+    queryKey: ["auction", "outcomes", 30],
+    queryFn: () => callAuctionApi.getAuctionOutcomes(30),
+    staleTime: 30_000,
+    enabled: !selectedDate,
+  });
+  const sector = useQuery({
+    queryKey: ["auction", "sector", selectedSector, date],
+    enabled: !!selectedSector && !!date && !changing,
+    queryFn: () => callAuctionApi.getSectorAuctionHistory(selectedSector!, { trade_date: date, days: 10 }),
+    staleTime: 30_000,
+  });
+  const { refetch: reloadDates } = dates;
+  const refresh = useCallback(async () => {
+    const next = await refetch({ cancelRefetch: false });
+    if (next.data && (next.data.trade_date !== matrix?.trade_date || next.data.is_frozen !== matrix?.is_frozen)) {
+      void reloadDates();
     }
-    let alive = true;
-    setSectorHistory(null);
-    setSectorHistoryLoading(true);
-    callAuctionApi
-      .getSectorAuctionHistory(selectedSector, {
-        trade_date: selectedDate || matrix?.trade_date || undefined,
-        days: 10,
-      })
-      .then((res) => {
-        if (alive) setSectorHistory(res);
-      })
-      .catch(() => {
-        if (alive) setSectorHistory(null);
-      })
-      .finally(() => {
-        if (alive) setSectorHistoryLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [selectedSector, selectedDate, matrix?.trade_date]);
+  }, [refetch, reloadDates, matrix?.trade_date, matrix?.is_frozen]);
+  useAuctionRefresh(selectedDate, matrix?.trade_date, query.isError, query.isFetching, refresh);
+
+  const fetchMatrix = async () => {
+    if (!selectedDate) void outcomes.refetch();
+    void dates.refetch();
+    const result = await refetch({ cancelRefetch: false });
+    if (result.isError) pushToast({ title: "竞价行情暂时无法更新", tone: "danger" });
+  };
 
   const handleManualRun = async () => {
-    const id = requests.current.sequence;
+    if (changing || runningManual) return;
     setRunningManual(true);
     try {
       const res = await callAuctionApi.triggerManualAuctionRun({
@@ -140,7 +64,9 @@ export function useAuctionMatrix(
         is_frozen: true,
         run_dual_ai: true,
       });
-      if (requests.current.sequence === id) await fetchMatrix(strategyFilter, selectedDate, selectedSector);
+      await Promise.all(["matrix", "dates", "outcomes", "sector"].map((kind) =>
+        client.invalidateQueries({ queryKey: ["auction", kind] })
+      ));
       const msg = typeof res?.message === "string" && res.message ? res.message : "已提交竞价核对";
       pushToast({ title: msg, tone: res?.ok ? "success" : "danger" });
     } catch {
@@ -150,17 +76,21 @@ export function useAuctionMatrix(
     }
   };
 
+  const market = selectedSector
+    ? client.getQueryData(matrixQuery(selectedDate, strategyFilter, null).queryKey)
+    : matrix;
   return {
-    availableDates,
-    latestDate,
+    availableDates: dates.data?.dates ?? [],
+    latestDate: dates.data?.latest_date ?? "",
     matrix,
-    allMarketCount,
-    setAllMarketCount,
-    outcomes,
-    sectorHistory,
-    sectorHistoryLoading,
-    stale,
-    loading,
+    allMarketCount: market?.strategy_counts?.all ?? market?.candidates.length ?? 0,
+    outcomes: selectedDate ? null : outcomes.data,
+    sectorHistory: sector.data ?? null,
+    sectorHistoryLoading: sector.isLoading,
+    stale: query.isRefetchError,
+    loading: query.isPending,
+    fetching: query.isFetching,
+    changing,
     runningManual,
     fetchMatrix,
     handleManualRun,

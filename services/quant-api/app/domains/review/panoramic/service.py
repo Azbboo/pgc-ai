@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from functools import partial
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -14,7 +15,13 @@ from app.domains.market.broken_board_rebound import build_postmarket_broken_watc
 from app.domains.review.panoramic.assembler import _assemble_final_payload
 from app.domains.review.panoramic.diffusion_map import build_diffusion_map, load_stock_5d_metrics
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
-from app.domains.review.panoramic.evidence import classify_days, connected_day, high_feedback
+from app.domains.review.panoramic.evidence import (
+    classify_days,
+    connected_day,
+    high_feedback,
+    local_days,
+    reconcile_connected_days,
+)
 from app.domains.review.panoramic.flow_map import _build_flow_map
 from app.domains.review.panoramic.helpers import (
     _fetch_theme_window_10d,
@@ -39,6 +46,13 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
 
+def _default_review_date(db: DuckDBClient) -> str:
+    latest = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
+    if not latest:
+        latest = db.fetch_scalar("SELECT MAX(trade_date) FROM market_pulse_daily")
+    return str(latest or datetime.now(ZoneInfo("Asia/Shanghai")).date())
+
+
 def get_hotmoney_panoramic_review(
     db: DuckDBClient,
     trade_date: str | None = None,
@@ -47,84 +61,49 @@ def get_hotmoney_panoramic_review(
     """Build the complete hot-money post-market review payload for a selected trading date."""
     cfg = settings or get_settings()
     connected = cfg.has_meoz_api_key()
+    resolved_td = (trade_date or _default_review_date(db))[:10]
     return snapshot_cache(
-        db, "panoramic", (trade_date, connected),
-        lambda: _build_panoramic(db, trade_date, cfg), trade_date=trade_date, swr=True, max_entries=8,
+        db, "panoramic", (resolved_td, connected),
+        lambda: _build_panoramic(db, resolved_td, cfg), trade_date=resolved_td, swr=True, max_entries=8,
     )
 
 
-def _build_panoramic(db: DuckDBClient, trade_date: str | None, cfg: Settings) -> dict[str, Any]:
-    latest_snap = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
-    latest_pulse = db.fetch_scalar("SELECT MAX(trade_date) FROM market_pulse_daily")
-    default_td = str(latest_snap or latest_pulse or datetime.now(ZoneInfo("Asia/Shanghai")).date())
-    target_td = (trade_date or default_td)[:10]
+def _query(
+    cfg: Settings, td_compact: str, apiname: str, params: dict[str, Any], force_history: bool = False,
+) -> list[dict[str, Any]]:
+    ad = get_meoz_adapter(cfg)
+    try:
+        return ad.query(apiname, params=params, task_id=f"hmrev-{apiname}-{td_compact}", force_history=force_history)
+    except MeoZError:
+        return []
+    finally:
+        ad.close()
 
-    if not cfg.has_meoz_api_key():
-        return _build_offline_panoramic(db, target_td)
 
-    rt = get_redis_runtime(cfg)
-    version = getattr(getattr(db, "olap", db), "snapshot_version", "uncached")
-    cache_key = f"pgc:review:panoramic:v3:{version}:{target_td}"
-    cached_hit = rt.get_json(cache_key)
-    if isinstance(cached_hit, dict) and cached_hit.get("trade_date"):
-        return cached_hit
-
+def _load_session_evidence(
+    db: DuckDBClient, cfg: Settings, target_td: str, pool: ThreadPoolExecutor,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     td_compact = target_td.replace("-", "")
+    _q = partial(_query, cfg, td_compact)
+    recent = pool.submit(_q, "emoindic_daily", {"recentdays": 15})
+    selected = pool.submit(_q, "emoindic_daily", {"tradedate": td_compact})
+    emo15_raw, emo_day_raw = recent.result(), selected.result()
+    # 1. Build 15-day emotion cycle timeline + selected-day emotion classification
+    emo_by_iso: dict[str, dict[str, Any]] = {}
+    for er in emo15_raw:
+        iso = _iso_from_compact(str(er.get("tradedate") or ""))
+        if iso:
+            emo_by_iso[iso] = er
+    if emo_day_raw:
+        iso_sel = _iso_from_compact(str(emo_day_raw[0].get("tradedate") or target_td))
+        if iso_sel:
+            emo_by_iso[iso_sel] = emo_day_raw[0]
 
-    def _q(apiname: str, params: dict[str, Any], force_history: bool = False) -> list[dict[str, Any]]:
-        ad = get_meoz_adapter(cfg)
-        try:
-            return ad.query(apiname, params=params, task_id=f"hmrev-{apiname}-{td_compact}", force_history=force_history)
-        except MeoZError:
-            return []
-        finally:
-            ad.close()
+    ordered_isos = sorted(iso for iso in emo_by_iso if iso <= target_td)[-15:]
+    if target_td not in emo_by_iso:
+        return [], []
+    observations = [connected_day(iso, emo_by_iso[iso]) for iso in ordered_isos]
 
-    # Parallel fetch of real MeoZ post-market hot-money datasets
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        f_emo15 = pool.submit(_q, "emoindic_daily", {"recentdays": 15})
-        f_emo_day = pool.submit(_q, "emoindic_daily", {"tradedate": td_compact})
-        f_lpy = pool.submit(_q, "limit_pool_yes", {"tradedate": td_compact})
-        f_lp_ub = pool.submit(_q, "limit_pool", {"tradedate": td_compact, "type": "ub"})
-        f_themes = pool.submit(_q, "themedaily_jx", {"tradedate": td_compact})
-        f_fengk = pool.submit(_q, "fengk_kp", {"tradedate": td_compact})
-        f_reasons = pool.submit(_q, "theme_reason", {"tradedate": td_compact, "source": "xgb"})
-        f_lhb_stk = pool.submit(_q, "longhubang_stock", {"tradedate": td_compact}, True)
-        f_lhb_seat = pool.submit(_q, "longhubang_seat", {"tradedate": td_compact}, True)
-        f_hm_dict = pool.submit(_load_hotmoney_seat_dict, cfg)
-
-        emo15_raw = f_emo15.result()
-        emo_day_raw = f_emo_day.result()
-        lpy_raw = f_lpy.result()
-        lp_ub_raw = f_lp_ub.result()
-        themes_raw = f_themes.result()
-        fengk_raw = f_fengk.result()
-        reasons_raw = f_reasons.result()
-        lhb_stocks_raw = f_lhb_stk.result()
-        lhb_seats_raw = f_lhb_seat.result()
-        hm_entries = f_hm_dict.result()
-
-    # If MeoZ returned empty across the board (e.g. network hiccup), fall back safely
-    if not emo15_raw and not emo_day_raw and not themes_raw:
-        return _build_offline_panoramic(db, target_td)
-
-    # Local DuckDB lookups (full-market daily snapshot, limit_pool_history, theme members, stock directory)
-    quote_td = target_td
-    dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS sym, name, industry FROM stock_directory")
-    dir_map = {str(r["sym"]): r for r in dir_rows}
-
-    snap_rows: list[dict[str, Any]] = []
-    if quote_td:
-        snap_rows = db.fetchall_dicts(
-            """
-            SELECT s.symbol, s.name, s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.amount_yi,
-                   COALESCE(d.industry, 'A股') AS industry
-            FROM screener_daily_snapshot s
-            LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(s.symbol)
-            WHERE s.trade_date = ? AND UPPER(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'
-            """,
-            [quote_td],
-        )
     # If chosen historical date wasn't in local snapshot, fetch daily limit_pool directly from MeoZ
     lp_rows: list[dict[str, Any]] = []
     has_local_lp = int(
@@ -146,6 +125,9 @@ def _build_panoramic(db: DuckDBClient, trade_date: str | None, cfg: Settings) ->
         raw_lp = _q("limit_pool", {"tradedate": td_compact, "type": ["u", "d"]})
         for r in raw_lp:
             nm = str(r.get("name") or "")
+            raw_day = r.get("tradedate") or r.get("trade_date")
+            if raw_day and _iso_from_compact(str(raw_day)) != target_td:
+                continue
             if "ST" in nm.upper() or "退" in nm:
                 continue
             sym = normalize_symbol(str(r.get("symbol") or ""))
@@ -162,9 +144,104 @@ def _build_panoramic(db: DuckDBClient, trade_date: str | None, cfg: Settings) ->
                     "close": safe_float(r.get("close"), 0.0),
                     "pct_chg": round(safe_float(r.get("pct_chg"), 0.0), 2),
                     "amount_yi": round(safe_float(r.get("amount"), 0.0) / 1e8, 2),
-                    "industry": str((dir_map.get(sym) or {}).get("industry") or "A股"),
                 }
             )
+
+    sealed_rows = [r for r in lp_rows if r.get("limit_type") == "u" and not r.get("is_break")]
+    sealed_max_board = max((int(r.get("limit_times") or 0) for r in sealed_rows), default=0)
+    observations = reconcile_connected_days(
+        observations, local_days(db, target_td, size=len(observations) + 1),
+        target=target_td, sealed_max_board=sealed_max_board,
+    )
+
+    return observations, lp_rows
+
+
+def _session_evidence(
+    db: DuckDBClient, cfg: Settings, target_td: str, pool: ThreadPoolExecutor,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    # Only share the dated observations and limit pool. No themes, seats or review payload on the index path.
+    return snapshot_cache(
+        db, "session_evidence", (target_td,), lambda: _load_session_evidence(db, cfg, target_td, pool),
+        trade_date=target_td, intraday_ttl_s=60, postmarket_ttl_s=60, max_entries=4,
+    )
+
+
+def intraday_emotion(db: DuckDBClient, cfg: Settings, target_td: str) -> dict[str, Any]:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        days, _ = _session_evidence(db, cfg, target_td, pool)
+    if not days:
+        return {}
+    header = classify_days(days, target_td, [], local=False)
+    metrics = header["pulse_metrics"]
+    rate = metrics["break_rate_pct"]
+    return {
+        "emotion_score": header["temperature"], "stage_label": header["stage_label"],
+        "zt_cnt": metrics["zt_count"], "dt_cnt": metrics["dt_count"], "max_board": metrics["max_board"],
+        "broken_cnt": metrics["break_count"], "seal_rate": round(100 - rate, 1) if rate is not None else None,
+        "promotion_rate": metrics["l2_up_rate"], "market_amount_yi": metrics["turnover_yi"],
+    }
+
+
+def _build_panoramic(db: DuckDBClient, target_td: str, cfg: Settings) -> dict[str, Any]:
+    if not cfg.has_meoz_api_key():
+        return _build_offline_panoramic(db, target_td)
+
+    rt = get_redis_runtime(cfg)
+    version = getattr(getattr(db, "olap", db), "snapshot_version", "uncached")
+    cache_key = f"pgc:review:panoramic:v4:{version}:{target_td}"
+    cached_hit = rt.get_json(cache_key)
+    if isinstance(cached_hit, dict) and cached_hit.get("trade_date"):
+        return cached_hit
+
+    td_compact = target_td.replace("-", "")
+
+    _q = partial(_query, cfg, td_compact)
+    # Parallel fetch of real MeoZ post-market hot-money datasets
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        f_lpy = pool.submit(_q, "limit_pool_yes", {"tradedate": td_compact})
+        f_lp_ub = pool.submit(_q, "limit_pool", {"tradedate": td_compact, "type": "ub"})
+        f_themes = pool.submit(_q, "themedaily_jx", {"tradedate": td_compact})
+        f_fengk = pool.submit(_q, "fengk_kp", {"tradedate": td_compact})
+        f_reasons = pool.submit(_q, "theme_reason", {"tradedate": td_compact, "source": "xgb"})
+        f_lhb_stk = pool.submit(_q, "longhubang_stock", {"tradedate": td_compact}, True)
+        f_lhb_seat = pool.submit(_q, "longhubang_seat", {"tradedate": td_compact}, True)
+        f_hm_dict = pool.submit(_load_hotmoney_seat_dict, cfg)
+
+        observations, lp_rows = _session_evidence(db, cfg, target_td, pool)
+        lpy_raw = f_lpy.result()
+        lp_ub_raw = f_lp_ub.result()
+        themes_raw = f_themes.result()
+        fengk_raw = f_fengk.result()
+        reasons_raw = f_reasons.result()
+        lhb_stocks_raw = f_lhb_stk.result()
+        lhb_seats_raw = f_lhb_seat.result()
+        hm_entries = f_hm_dict.result()
+
+    # Never classify a different day when the selected observation is missing.
+    if not observations:
+        return _build_offline_panoramic(db, target_td)
+
+    # Local DuckDB lookups (full-market daily snapshot, limit_pool_history, theme members, stock directory)
+    quote_td = target_td
+    dir_rows = db.fetchall_dicts("SELECT UPPER(symbol) AS sym, name, industry FROM stock_directory")
+    dir_map = {str(r["sym"]): r for r in dir_rows}
+
+    snap_rows: list[dict[str, Any]] = []
+    if quote_td:
+        snap_rows = db.fetchall_dicts(
+            """
+            SELECT s.symbol, s.name, s.open, s.high, s.low, s.close, s.prev_close, s.pct_chg, s.amount_yi,
+                   COALESCE(d.industry, 'A股') AS industry
+            FROM screener_daily_snapshot s
+            LEFT JOIN stock_directory d ON UPPER(d.symbol) = UPPER(s.symbol)
+            WHERE s.trade_date = ? AND UPPER(s.name) NOT LIKE '%ST%' AND s.name NOT LIKE '%退%'
+            """,
+            [quote_td],
+        )
+    for row in lp_rows:
+        if "industry" not in row:
+            row["industry"] = str(dir_map.get(row["symbol"], {}).get("industry") or "A股")
 
     # Always merge real broken limit-up stocks from limit_pool(type="ub")
     existing_brk_syms = {
@@ -197,22 +274,6 @@ def _build_panoramic(db: DuckDBClient, trade_date: str | None, cfg: Settings) ->
             }
         )
 
-    # 1. Build 15-day emotion cycle timeline + selected-day emotion classification
-    emo_by_iso: dict[str, dict[str, Any]] = {}
-    for er in emo15_raw:
-        iso = _iso_from_compact(str(er.get("tradedate") or ""))
-        if iso:
-            emo_by_iso[iso] = er
-    if emo_day_raw:
-        iso_sel = _iso_from_compact(str(emo_day_raw[0].get("tradedate") or target_td))
-        if iso_sel:
-            emo_by_iso[iso_sel] = emo_day_raw[0]
-
-    ordered_isos = sorted(iso for iso in emo_by_iso if iso <= target_td)[-15:]
-    if target_td not in emo_by_iso:
-        return _build_offline_panoramic(db, target_td)
-    observations = [connected_day(iso, emo_by_iso[iso]) for iso in ordered_isos]
-
     # 2. Yesterday limit-up today performance (limit_pool_yes)
     lpy_clean = [
         r for r in lpy_raw
@@ -220,7 +281,6 @@ def _build_panoramic(db: DuckDBClient, trade_date: str | None, cfg: Settings) ->
     ]
     sealed_rows = [r for r in lp_rows if r.get("limit_type") == "u" and not r.get("is_break")]
     sealed_syms = {normalize_symbol(str(r["symbol"])) for r in sealed_rows}
-
     yesterday_high_feedback = high_feedback(lpy_clean, sealed_syms)
 
     # 3. Space dragons & ladder gaps
@@ -231,7 +291,7 @@ def _build_panoramic(db: DuckDBClient, trade_date: str | None, cfg: Settings) ->
     theme_10d_stats = _fetch_theme_window_10d(
         settings=cfg,
         target_td=target_td,
-        candidate_isos=ordered_isos,
+        candidate_isos=[day["iso"] for day in observations],
         today_rows=themes_raw,
     )
     reasons_list = [

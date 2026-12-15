@@ -2,7 +2,9 @@
 import { useSheetField } from "@/hooks/useSheetField";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { themeBoardQuery } from "@/lib/workspaceQueries";
+import { FetchingBar } from "@/components/shared/FetchingBar";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, Grid2X2, List, RefreshCw } from "lucide-react";
 import { useSectorActions } from "./useSectorActions";
@@ -72,38 +74,21 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
   }, [searchQ, keyword]);
 
   const boardQuery = useInfiniteQuery({
-    queryKey: ["theme", "board", dimension, sortBy, track, keyword, day],
-    initialPageParam: { offset: 0, trade_date: day || undefined },
-    queryFn: ({ pageParam }) =>
-      sectorResonanceApi
-        .getBoard({
-          level: dimension,
-          sort_by: sortBy,
-          q: keyword,
-          track,
-          limit: 120,
-          ...pageParam,
-        })
-        .then((data) => exactDay(data, pageParam.trade_date)),
-    getNextPageParam: (page) => {
-      const offset = nextOffset(page, page.sectors.length);
-      return offset == null ? undefined : { offset, trade_date: page.trade_date };
-    },
-    staleTime: 60000,
-    retry: false,
+    ...themeBoardQuery(config),
+    placeholderData: keepPreviousData,
   });
   const board = boardQuery.data?.pages[0];
   const ranked = useMemo(() => {
     const rows = boardQuery.data?.pages.flatMap((page) => page.sectors) ?? [];
-    if (track === "all" || board?.discovery_counts) return rows;
+    if (boardQuery.isPlaceholderData || track === "all" || board?.discovery_counts) return rows;
     return rows.filter((s) => s.discovery_tracks?.includes(track));
-  }, [boardQuery.data, board?.discovery_counts, track]);
+  }, [boardQuery.data, boardQuery.isPlaceholderData, board?.discovery_counts, track]);
   const effectiveLevel: ThemeDimKey = board?.level ?? dimension;
   const scope = board?.trade_date;
   const setSelectedCode = (pick: string) => setFilters({ level: effectiveLevel, pick, sector: null, name: null });
-  const exactLevel = effectiveLevel === dimension;
+  const exactLevel = boardQuery.isPlaceholderData || effectiveLevel === dimension;
   const fromBoard = exactLevel ? sectorTarget(ranked, selectedCode, !boardQuery.hasNextPage) : undefined;
-  const needsTarget = Boolean(exactLevel && selectedCode && scope && !fromBoard && boardQuery.hasNextPage && !keyword);
+  const needsTarget = Boolean(!boardQuery.isPlaceholderData && exactLevel && selectedCode && scope && !fromBoard && boardQuery.hasNextPage && !keyword);
   const target = useQuery({
     queryKey: ["theme", "target", effectiveLevel, scope, selectedCode, track],
     queryFn: () =>
@@ -130,7 +115,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
     : (sectors.find((s) => s.sector_name === keyword) ??
       (showMap ? sectors.reduce((a, b) => (a.amount_yi > b.amount_yi ? a : b), sectors[0]) : sectors[0]));
   const selected = selectedSector?.sector_code ?? "";
-  const boardLoading = boardQuery.isPending || keyword !== searchQ.trim() || (needsTarget && target.isPending);
+  const boardLoading = !board && (boardQuery.isPending || keyword !== searchQ.trim()) || (needsTarget && target.isPending);
   const targetMissing = !boardLoading && !boardQuery.isError && !!selectedCode && !selected;
   const missing = missingSectorMessage(board?.coverage, targetMissing, target.isError);
 
@@ -142,14 +127,15 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
   };
 
   useEffect(() => {
-    if (!selected && !boardLoading) {
+    if (!selected && !boardLoading && !boardQuery.isPlaceholderData) {
       setExpandedDetail(false);
       if (mobileDetail) setFilters({ panel: "list" });
     }
-  }, [selected, boardLoading, mobileDetail, setExpandedDetail]);
+  }, [selected, boardLoading, mobileDetail, setExpandedDetail, boardQuery.isPlaceholderData]);
 
   const days = intraday ? 5 : Number(horizon);
   const trend = useQuery({
+    placeholderData: selected && scope ? keepPreviousData : undefined,
     queryKey: ["theme", "history", selected, effectiveLevel, scope, horizon],
     queryFn: () =>
       sectorResonanceApi
@@ -159,6 +145,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
     staleTime: 60000,
   });
   const stocks = useInfiniteQuery({
+    placeholderData: selected && scope ? keepPreviousData : undefined,
     queryKey: ["theme", "member-pages", selected, effectiveLevel, scope],
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
@@ -180,6 +167,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
     return Array.from(new Map(rows.map((row) => [row.symbol, row])).values());
   }, [stocks.data]);
   const comparison = useQuery({
+    placeholderData: scope ? keepPreviousData : undefined,
     queryKey: ["theme", "compare", effectiveLevel, horizon, scope, selected],
     queryFn: () =>
       sectorResonanceApi
@@ -193,7 +181,12 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
         })
         .then((data) => exactDay(data, scope)),
     enabled: showCompare && Boolean(scope),
+    staleTime: 60_000,
   });
+  const changing = boardQuery.isPlaceholderData;
+  const changingDetail = changing || trend.isPlaceholderData || stocks.isPlaceholderData;
+  const updating = boardQuery.isFetching || target.isFetching || trend.isFetching || stocks.isFetching ||
+    (showCompare && comparison.isFetching);
   const refresh = () => {
     void boardQuery.refetch();
     if (needsTarget) void target.refetch();
@@ -220,15 +213,16 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
   return (
     <div
       data-preview-day={day || undefined}
-      className="flex h-[calc(100dvh-100px)] min-h-0 flex-col overflow-hidden bg-app md:h-[calc(100dvh-44px)] lg:h-full lg:min-h-0"
+      className="relative flex h-[calc(100dvh-100px)] min-h-0 flex-col overflow-hidden bg-app md:h-[calc(100dvh-44px)] lg:h-full lg:min-h-0"
     >
+      <FetchingBar active={updating} />
       <MarketSubnav>
         <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto text-xs text-ink2 [scrollbar-width:none] sm:gap-1">
           <button
             type="button"
             className="desk-button"
             aria-label={mapOpen ? "板块榜单" : "热力图"}
-            disabled={!selectedSector}
+            disabled={changing || !selectedSector}
             onClick={() => {
               setFilters({ level: effectiveLevel, panel: mapOpen ? "list" : "map", pick: selected });
               setShowCompare(false);
@@ -238,8 +232,10 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
             {mapOpen ? <List size={16} className="min-[400px]:hidden" /> : <Grid2X2 size={16} className="min-[400px]:hidden" />}
           </button>
           <DiscoveryDay day={day} asOf={scope} change={(day) => setFilters({ day })} />
-          <StyleDrawer day={scope} />
-          <SectorDossier key={selected + scope} row={selectedSector} />
+          <div className="contents" inert={changing}>
+            <StyleDrawer day={scope} />
+            <SectorDossier key={selected + scope} row={selectedSector} />
+          </div>
           {day && selectedSector && (
             <span className="font-mono-num hidden shrink-0 text-[11px] text-ink2 xl:inline">
               {selectedSector?.archived
@@ -276,56 +272,60 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
           </button>
         </div>
       </MarketSubnav>
-      {!mapOpen && (scope || mobileDetail) && (
-        <ThemeMainlineBar
-          scope={scope}
-          mobileDetail={mobileDetail}
-          missing={targetMissing ? missing : undefined}
-          selected={selected}
-          sectors={board?.focus_top5 ?? []}
-          onBack={() => {
-            setFilters({ panel: "list" });
-            setShowCompare(false);
-          }}
-          onReset={() => changeSearch("")}
-          onSelect={jumpToSector}
-        />
-      )}
-      {showCompare && (
-        <div className="mt-1 max-h-[62%] min-w-0 shrink-0 overflow-y-auto rounded-md border border-hairline bg-panel sm:max-h-[53%]">
-          <ThemeMainlineCompareChart
-            data={comparison.data ?? null}
-            loading={comparison.isFetching}
-            horizon={horizon}
-            stamp={config.stamp}
-            selectedCode={selected}
-            onChangeHorizon={setHorizon}
-            onSelectSector={jumpToSector}
-            onOpenDay={(day, code, at) => {
+      <div className="contents" inert={changing}>
+        {!mapOpen && (scope || mobileDetail) && (
+          <ThemeMainlineBar
+            scope={scope}
+            mobileDetail={mobileDetail}
+            missing={targetMissing ? missing : undefined}
+            selected={selected}
+            sectors={board?.focus_top5 ?? []}
+            onBack={() => {
+              setFilters({ panel: "list" });
               setShowCompare(false);
-              setFilters({ day, at, sector: code, pick: code, level: effectiveLevel, q: null, track: null, panel: "detail" });
             }}
+            onReset={() => changeSearch("")}
+            onSelect={jumpToSector}
           />
-          {comparison.isError && (
-            <button type="button" className="p-2 text-xs text-optic" onClick={() => void comparison.refetch()}>
-              重试轮动对比
-            </button>
-          )}
-        </div>
-      )}
+        )}
+        {showCompare && (
+          <div inert={comparison.isPlaceholderData} className="mt-1 max-h-[62%] min-w-0 shrink-0 overflow-y-auto rounded-md border border-hairline bg-panel sm:max-h-[53%]">
+            <ThemeMainlineCompareChart
+              data={comparison.data ?? null}
+              loading={comparison.isFetching}
+              horizon={horizon}
+              stamp={config.stamp}
+              selectedCode={selected}
+              onChangeHorizon={setHorizon}
+              onSelectSector={jumpToSector}
+              onOpenDay={(day, code, at) => {
+                setShowCompare(false);
+                setFilters({ day, at, sector: code, pick: code, level: effectiveLevel, q: null, track: null, panel: "detail" });
+              }}
+            />
+            {comparison.isError && (
+              <button type="button" className="p-2 text-xs text-optic" onClick={() => void comparison.refetch()}>
+                重试轮动对比
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       {mapOpen ? (
-        <SectorMap
-          historical={!!day}
-          rows={sectors}
-          selected={selectedSector}
-          stocks={stockRows}
-          history={trend.data}
-          loading={stocks.isPending}
-          failed={stocks.isError}
-          openStock={openStock}
-          onSelect={setSelectedCode}
-          inspect={inspect}
-        />
+        <div className="contents" inert={changingDetail}>
+          <SectorMap
+            historical={!!day}
+            rows={sectors}
+            selected={selectedSector}
+            stocks={stockRows}
+            history={trend.data}
+            loading={stocks.isPending}
+            failed={stocks.isError}
+            openStock={openStock}
+            onSelect={setSelectedCode}
+            inspect={inspect}
+          />
+        </div>
       ) : (
         <div className="pgc-section-row flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
           <div
@@ -340,7 +340,7 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
               loading={boardLoading}
               track={track}
               counts={board?.discovery_counts}
-              fallback={Boolean(board && effectiveLevel !== dimension && !missing)}
+              fallback={Boolean(!changing && board && effectiveLevel !== dimension && !missing)}
               missing={missing}
               onChangeDimension={(next) => {
                 changeSearch("");
@@ -349,15 +349,16 @@ function ThemeRadar({ config }: { config: ReturnType<typeof readTheme> }) {
               onTrack={setTrack}
               onChangeSortBy={setSortBy}
               onChangeSearchQ={setSearchQ}
-              onSelectSector={openSector}
+              onSelectSector={(code) => { if (!changing) openSector(code); }}
               error={boardQuery.isError}
               onRetry={refresh}
-              hasMore={boardQuery.hasNextPage}
+              hasMore={!changing && boardQuery.hasNextPage}
               fetchingMore={boardQuery.isFetchingNextPage}
               onMore={() => void boardQuery.fetchNextPage()}
             />
           </div>
           <section
+            inert={changingDetail && !!selectedSector}
             ref={detailRef}
             aria-label="板块详情"
             className={`pgc-theme-scroll ${mobileDetail ? "block" : "hidden"} min-w-0 flex-1 overflow-y-auto lg:block`}

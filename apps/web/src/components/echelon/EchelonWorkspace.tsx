@@ -8,7 +8,9 @@ import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { MarketSubnav } from "@/components/theme/MarketSubnav";
 import { LadderStockTile, useLadderTactical, type LadderActions } from "./LadderStockTile";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
-import type { EchelonResponse } from "@/types/terminal";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { ladderQuery } from "@/lib/workspaceQueries";
+import { FetchingBar } from "@/components/shared/FetchingBar";
 import { CapitalSankeyChart } from "./CapitalSankeyChart";
 import { LadderFunnelMap } from "./LadderFunnelMap";
 import { SafetySpaceMatrix } from "./SafetySpaceMatrix";
@@ -68,15 +70,17 @@ export function EchelonWorkspace() {
     }
   };
 
-  const [loaded, setLoaded] = useState<EchelonResponse | null>(null);
   const [sectorSort, setSectorSort] = useState<"resonance" | "turnover">("resonance");
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadSeq, setReloadSeq] = useState(0);
   const tradeDate = rollingDays[dayIdx]?.iso ?? "";
-  const data = loaded?.trade_date === tradeDate ? loaded : null;
-  const day = dayIdx < rollingDays.length - 1 ? tradeDate : undefined;
-
   const safetyMode = echelonMode === "SAFETY";
+  const query = useQuery({
+    ...ladderQuery(tradeDate, sectorSort),
+    enabled: !!tradeDate && !safetyMode,
+    placeholderData: keepPreviousData,
+  });
+  const data = tradeDate && !safetyMode ? query.data : undefined;
+  const loadError = !tradeDate ? "请在日历中选择有行情的日期。" : query.isError ? "连板梯队加载失败" : null;
+  const day = dayIdx < rollingDays.length - 1 ? tradeDate : undefined;
   const tactical = useLadderTactical(tradeDate, Boolean(day));
   const ladder: LadderActions = {
     ...tactical,
@@ -106,37 +110,9 @@ export function EchelonWorkspace() {
     }
   }, [setEchelonMode]);
 
-  useEffect(() => {
-    let active = true;
-    setLoaded(null);
-    if (!tradeDate) {
-      setLoadError("请在日历中选择有行情的日期。");
-      return;
-    }
-    if (safetyMode) return;
-    setLoadError(null);
-    api
-      .echelonBoardLadder(tradeDate, sectorSort)
-      .then((res) => {
-        if (!active) return;
-        if (res.trade_date !== tradeDate) {
-          setLoadError("未取得所选日期的梯队记录");
-          return;
-        }
-        setLoaded(res);
-        setLoadError(null);
-      })
-      .catch(() => {
-        if (!active) return;
-        setLoadError("连板梯队加载失败");
-      });
-    return () => {
-      active = false;
-    };
-  }, [tradeDate, sectorSort, reloadSeq, safetyMode]);
-
   return (
-    <div className="flex min-h-0 min-w-0 flex-col lg:h-full" data-preview-day={day}>
+    <div className="relative flex min-h-0 min-w-0 flex-col lg:h-full" data-preview-day={day}>
+      <FetchingBar active={!safetyMode && query.isFetching} />
       <MarketSubnav>
         <UnderlineTabs
           size="inline"
@@ -148,16 +124,16 @@ export function EchelonWorkspace() {
         />
       </MarketSubnav>
 
-      <div className="desk-scroll min-h-0 w-full space-y-2 p-1.5 lg:flex-1 lg:overflow-y-auto">
+      <div inert={!safetyMode && query.isPlaceholderData} className="desk-scroll min-h-0 w-full space-y-2 p-1.5 lg:flex-1 lg:overflow-y-auto">
         {echelonMode === "SAFETY" ? (
-          <SafetySpaceMatrix key={tradeDate} tradeDate={tradeDate} />
+          <SafetySpaceMatrix tradeDate={tradeDate} />
         ) : !data ? (
           loadError ? (
             <div className="mx-auto max-w-md rounded-md border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
               <div className="font-semibold">{loadError}</div>
               <button
                 type="button"
-                onClick={() => setReloadSeq((n) => n + 1)}
+                disabled={!tradeDate} onClick={() => void query.refetch()}
                 className="mt-3 rounded-md border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
               >
                 重新加载

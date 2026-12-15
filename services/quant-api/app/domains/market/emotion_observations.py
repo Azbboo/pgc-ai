@@ -73,7 +73,9 @@ def local_days(db: DuckDBClient, target: str, size: int = 16) -> list[Row]:
           GROUP BY trade_date
         ), pools AS (
           SELECT trade_date, COUNT(*) FILTER (WHERE limit_type='u' AND is_break) AS broken,
-                 COUNT(*) FILTER (WHERE limit_type='u' AND NOT is_break) AS sealed
+                 COUNT(*) FILTER (WHERE limit_type='u' AND NOT is_break) AS sealed,
+                 COUNT(*) FILTER (WHERE limit_type='d') AS fallen,
+                 MAX(limit_times) FILTER (WHERE limit_type='u' AND NOT is_break) AS sealed_height
           FROM limit_pool_history JOIN dates USING (trade_date)
           WHERE upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%' GROUP BY trade_date
         )
@@ -125,9 +127,15 @@ def local_days(db: DuckDBClient, target: str, size: int = 16) -> list[Row]:
         broken_rate = rate(observed(info.get("break_rate"), broken_rate))
         brk = count(observed(info.get("broken_cnt"), brk))
         turnover = observed(info.get("market_amount_yi"), p.get("amtYi"), positive=True)
+        height = count(observed(info.get("max_board"), p.get("ceil")))
+        if (row["sealed_height"] or 0) > (height or 0):
+            height = row["sealed_height"]
         prev = result[-1]["turnover_yi"] if result else None
         result.append({
             "iso": iso,
+            # Keep pool-only evidence separate from the inputs to historical strategy gates.
+            "_verified": trusted or row["sealed"] is not None,
+            "_pool_zt": row["sealed"], "_pool_dt": row["fallen"],
             "up_count": up, "down_count": down,
             "flat_count": row["flat_count"] if (up, down) == (row["up_count"], row["down_count"]) else None,
             "big_noodle_count": count(observed(info.get("deep_retrace_cnt"), row["big_noodle_count"])),
@@ -140,7 +148,7 @@ def local_days(db: DuckDBClient, target: str, size: int = 16) -> list[Row]:
             "source_mode": (archived.get("source_mode") or "market_pulse_daily") if cycle else "snapshot_st_filtered",
             "zt_count": zt, "dt_count": dt, "break_count": brk, "break_rate_pct": broken_rate,
             "turnover_yi": turnover, "turnover_diff_yi": round(turnover - prev, 1) if turnover and prev else None,
-            "max_board": count(observed(info.get("max_board"), p.get("ceil"))),
+            "max_board": height,
             "l2_up_rate": rate(observed(info.get("promotion_rate"), p.get("promRate") if checked else None)),
             "l1_to_2_rate": None,
             "one_word_count": None, "one_word_yi": None, "main_net_yi": None,

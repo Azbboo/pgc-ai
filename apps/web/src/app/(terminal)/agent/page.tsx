@@ -1,17 +1,14 @@
 "use client";
 
-import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
+import { AgentWarRoomWorkspace as Briefing } from "@/components/agent/AgentWarRoomWorkspace";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import { Fragment, Suspense, useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { ArrowLeft } from "lucide-react";
 import { resolveCnAct } from "@/components/layout/flightDeckModel";
 
-const Briefing = dynamic(() =>
-  import("@/components/agent/AgentWarRoomWorkspace").then((m) => m.AgentWarRoomWorkspace)
-);
 const PersonalSpace = dynamic(() =>
   import("@/components/research/library/PersonalSpace").then((m) => m.PersonalSpace)
 );
@@ -65,7 +62,7 @@ function ClassicResearchNav({ current }: { current: string }) {
   );
 }
 
-function Desk() {
+export default function AgentWarRoomPage() {
   const navMode = useTerminalStore((s) => s.navMode);
   const params = useSearchParams();
   const mode = params.get("mode");
@@ -94,12 +91,5 @@ function Desk() {
         </div>
       )}
     </div>
-  );
-}
-export default function AgentWarRoomPage() {
-  return (
-    <Suspense fallback={<WorkspaceRouteSkeleton variant="split" label="正在载入投研中心" />}>
-      <Desk />
-    </Suspense>
   );
 }

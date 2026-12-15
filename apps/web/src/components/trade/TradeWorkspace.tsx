@@ -11,6 +11,7 @@ import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { useMobileWorkspace } from "@/hooks/useNarrowScreen";
 import { TradeFilters, TradeNavigation } from "./TradeNavigation";
 import { HistoryPanel, RiskPanel } from "./TradeInsights";
+import { FetchingBar } from "@/components/shared/FetchingBar";
 import { useTradeJournal } from "./useTradeJournal";
 import { initialBook } from "./capital";
 import { TradeReport } from "./TradeReport";
@@ -40,7 +41,7 @@ function JournalHome({
   setBook,
 }: DeskProps & { selectedBook: string; setBook: (id: string) => void }) {
   const openFullWatch = useTerminalStore((s) => s.openFullWatch);
-  const hidden = useTerminalStore((s) => s.privacyMode);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   const togglePrivacy = useTerminalStore((s) => s.togglePrivacyMode);
   const params = useSearchParams();
   const requested = params.get("tab");
@@ -100,11 +101,11 @@ function JournalHome({
   }, [tab, focus, pinnedDay, setDiaryDay, today]);
   const day = isDiaryDay(pinnedDay, today) ? pinnedDay : today;
   const reviewDay = tab === "review" && !focus ? day : undefined;
-  const { data, isError, isFetching, refetch, pending, save, notice, setNotice } = useTradeJournal({
+  const { data, isError, isFetching, isPlaceholderData: changing, refetch, pending, save, notice, setNotice } = useTradeJournal({
     userId, token, account, book, hidden,
   });
   const { element: panel } = useScrollPlace<HTMLElement>(
-    !hidden && data ? ["trade", account, book, tab, focus].join("/") : ""
+    !hidden && !changing && data ? ["trade", account, book, tab, focus].join("/") : ""
   );
   const selectAccount = (next: Account) => {
     if (pending || next === account) return;
@@ -164,17 +165,22 @@ function JournalHome({
   };
   const empty = tab === "positions" ? !positions.length : tab === "fills" && !fills.length;
   return (
-    <div className={css.desk} data-book={account}>
+    <div className={"relative " + css.desk} data-book={account}>
+      <FetchingBar active={!hidden && isFetching} />
       <TradeNavigation
         tab={tab}
         open={open}
-        journal={data}
+        journal={changing ? undefined : data}
         account={account}
         selectAccount={selectAccount}
         userId={userId}
         token={token}
         book={book}
-        setBook={setBook}
+        setBook={(id) => {
+          setFocus(0);
+          setNotice("");
+          setBook(id);
+        }}
         pending={pending}
         refreshing={isFetching}
         failed={isError}
@@ -189,7 +195,7 @@ function JournalHome({
           else setCollapsed(true);
         }}
       />
-      {data && !hidden && params.has("record") && !seed && (
+      {data && !changing && !hidden && params.has("record") && !seed && (
         <p role="status" className="bg-gold/10 px-4 py-2 text-gold">
           {params.has("version")
             ? "预案版本有变，请重新核对。"
@@ -199,12 +205,12 @@ function JournalHome({
           </button>
         </p>
       )}
-      {notice && (
+      {!hidden && notice && (
         <p role="alert" className="bg-gold/10 px-4 py-2 text-gold">
           {notice}
         </p>
       )}
-      {isError && (
+      {!hidden && isError && (
         <p role="alert" className="bg-gold/10 px-4 py-2 text-gold">
           账本读取失败，暂时无法记账。
           <button onClick={() => void refetch()} className="underline">
@@ -223,7 +229,7 @@ function JournalHome({
       ) : !data ? (
         <div className="m-auto text-ink2">{isError ? "请检查登录状态或稍后重试" : "正在读取个人账本…"}</div>
       ) : (
-        <div className={css.body} data-editing={editing} data-composer-collapsed={collapsed}>
+        <div key={data.account + "/" + (data.book_id ?? "main")} inert={changing} className={css.body} data-editing={editing} data-composer-collapsed={collapsed}>
           <section ref={panel} className={css.contents}>
             <TradeFilters tab={tab} open={open} total={fills.length} mistakes={mistakes.length} successes={successes.length} />
             {tab !== "review" && tab !== "reports" && <JournalTotals data={data} />}
@@ -291,10 +297,10 @@ function JournalHome({
           </section>
           <aside id="trade-composer" ref={composer}>
             <TradeComposer
-              key={[account, book, seed?.symbol, planSeed, side, reviewDay].join(".")}
+              key={[data.account, data.book_id, seed?.symbol, planSeed, side, reviewDay].join(".")}
               reviewDay={reviewDay}
-              account={account}
-              book={book}
+              account={data.account}
+              book={data.book_id ?? "main"}
               side={side}
               setSide={setSide}
               available={available}
@@ -327,7 +333,7 @@ function JournalScope(props: DeskProps) {
     "cn-book/" + (params.has("book") ? params.toString() : ""),
     initialBook(params.get("book"))
   );
-  return <JournalHome key={selectedBook} {...props} selectedBook={selectedBook} setBook={setBook} />;
+  return <JournalHome {...props} selectedBook={selectedBook} setBook={setBook} />;
 }
 
 export function TradeWorkspace() {

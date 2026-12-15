@@ -27,7 +27,7 @@ function titleFor(snapshot: Workspace, search = "") {
   const dated = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? " · " + day.slice(5) : "";
   if (snapshot.activeView === "theme") return (p.get("name")?.slice(0, 10) || "市场主线") + dated;
   if (snapshot.activeView === "screener")
-    return (p.get("mode") === "auction" ? "竞价选股" : p.get("name")?.slice(0, 10) || "智能选股") + dated;
+    return (p.get("mode") === "auction" ? "竞价选股" : p.get("name")?.slice(0, 10) || VIEW_LABELS.screener) + dated;
   if (snapshot.activeView === "review" || snapshot.activeView === "echelon")
     return (
       VIEW_LABELS[snapshot.activeView] +

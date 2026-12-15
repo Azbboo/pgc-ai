@@ -104,6 +104,32 @@ OLTP_TABLES: frozenset[str] = frozenset(
     }
 )
 
+# Only writes to shared/public OLTP metadata may alter process-local public market caches.
+# Per-user/auth/audit/preference writes must never evict warm public market snapshots.
+PUBLIC_CACHE_OLTP_TABLES: frozenset[str] = frozenset(
+    {
+        "lhb_seat_aliases",
+        "strategy_versions",
+        "strategy_evolution_proposals",
+        "admin_metric_exclusions",
+        "platform_settings",
+        "sync_job_runs",
+        "intel_raw_items",
+        "intel_release_times",
+        "intel_agent_catalysts",
+        "intel_agent_picks",
+        "agent_daily_briefs",
+        "agent_episodic_memories",
+        "kol_authors",
+        "stock_kol_reviews",
+        "kol_scorecards",
+        "auction_candidates_daily",
+        "auction_ai_score_traces",
+        "auction_ai_outcomes",
+        "auction_calibration_bands",
+    }
+)
+
 _TABLE_REF_RE = re.compile(
     r"\b(?:FROM|JOIN|INTO|UPDATE)\s+([a-zA-Z_][a-zA-Z0-9_]*)",
     re.IGNORECASE,
@@ -383,10 +409,13 @@ class DualLayerStorageClient:
     def snapshot_version(self) -> str:
         return f"{self.olap.snapshot_version}:oltp:{id(self)}:{self.oltp_write_gen}"
 
-    def _written(self, target: Any) -> None:
-        if target is self.oltp:
-            with self._generation_lock:
-                self._oltp_write_gen += 1
+    def _written(self, target: Any, sql: str | None = None) -> None:
+        if target is not self.oltp:
+            return
+        if sql is not None and not (extract_referenced_tables(sql) & PUBLIC_CACHE_OLTP_TABLES):
+            return
+        with self._generation_lock:
+            self._oltp_write_gen += 1
 
     @property
     def read_only(self) -> bool:
@@ -412,12 +441,12 @@ class DualLayerStorageClient:
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> None:
         target = self._target(sql)
         target.execute(sql, params)
-        self._written(target)
+        self._written(target, sql)
 
     def executemany(self, sql: str, rows: Sequence[Sequence[Any]]) -> None:
         target = self._target(sql)
         target.executemany(sql, rows)
-        self._written(target)
+        self._written(target, sql)
 
     def fetchall_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
         return self._target(sql).fetchall_dicts(sql, params)
@@ -434,13 +463,13 @@ class DualLayerStorageClient:
     def execute_returning_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
         target = self._target(sql)
         result = target.execute_returning_dicts(sql, params)
-        self._written(target)
+        self._written(target, sql)
         return result
 
     def execute_returning_one(self, sql: str, params: Sequence[Any] | None = None) -> dict[str, Any] | None:
         target = self._target(sql)
         result = target.execute_returning_one(sql, params)
-        self._written(target)
+        self._written(target, sql)
         return result
 
     def close(self) -> None:

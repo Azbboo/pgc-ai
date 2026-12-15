@@ -100,7 +100,7 @@ describe("交易台加载状态", () => {
     const dir = resolve(app, "(terminal)");
     const read = (name: string) => readFileSync(resolve(dir, name), "utf8");
     expect(read("layout.tsx")).toContain("<TerminalBootScreen");
-    expect(read("loading.tsx")).toContain('variant="split" label="正在切换工作区"');
+    expect(read("layout.tsx")).toMatch(/<TerminalShell>[\s\S]*<Suspense fallback=\{<WorkspaceRouteSkeleton variant="split" label="正在切换工作区"[\s\S]*\{children\}[\s\S]*<\/Suspense>/);
     for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((s) => s.endsWith(".tsx"))) {
       const source = read(file);
       expect(source, file).not.toMatch(/>\s*正在(?:打开|载入)|fallback=\{?\s*["']正在/);

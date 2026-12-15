@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import type { AuctionStrategyFilter } from "@/types/callAuction";
 import { cnSession } from "@/lib/domesticSession";
 import { auctionRefresh } from "./auctionPlan";
 
@@ -8,14 +7,7 @@ export function useAuctionRefresh(
   date: string | undefined,
   stale: boolean,
   loading: boolean,
-  strategyFilter: AuctionStrategyFilter,
-  selectedSector: string | null,
-  action: (
-    strategy: AuctionStrategyFilter,
-    day: string,
-    sector: string | null,
-    silent: boolean
-  ) => Promise<void>
+  action: () => Promise<void>
 ) {
   useEffect(() => {
     if (selectedDate || loading) return;
@@ -41,7 +33,7 @@ export function useAuctionRefresh(
       ) {
         previous = now;
         running = true;
-        await action(strategyFilter, "", selectedSector, true);
+        await action();
         running = false;
       }
       next();
@@ -56,5 +48,5 @@ export function useAuctionRefresh(
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", resume);
     };
-  }, [selectedDate, date, stale, strategyFilter, selectedSector, action, loading]);
+  }, [selectedDate, date, stale, action, loading]);
 }

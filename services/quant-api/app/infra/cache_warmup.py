@@ -15,6 +15,7 @@ _logger = logging.getLogger(__name__)
 
 
 def _warm(db: Any, settings: Settings, stop: threading.Event) -> None:
+    from app.domains.overview.service import get_rolling_market_pulse
     from app.domains.sector.history_service import get_mainlines_compare_payload
     from app.domains.sector.radar_service import get_dual_engine_sector_board
     from app.domains.strategy.performance import get_strategy_performance_payload
@@ -22,11 +23,12 @@ def _warm(db: Any, settings: Settings, stop: threading.Event) -> None:
     from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
 
     for read, kwargs in (
+        (get_rolling_market_pulse, {"settings": settings, "days": 120}),
         (get_dual_engine_sector_board, {"level": "CONCEPT"}),
         (get_mainlines_compare_payload, {}),
         (get_hotmoney_panoramic_review, {"settings": settings}),
         (get_strategy_performance_payload, {"window_days": 45}),
-        (get_strategy_arena_payload, {"settings": settings}),
+        (get_strategy_arena_payload, {"strategy_id": "opportunities", "settings": settings}),
     ):
         if stop.is_set():
             return

@@ -191,7 +191,7 @@ export function RiskSandboxCard({ kdata, plan, source, onClose }: CardProps) {
   }
   const caption =
     source === "pool"
-      ? "作战池 · 按区间上沿"
+      ? "待买预案 · 按区间上沿"
       : source === "draft"
         ? "自定义试算"
         : "按快照试算 · 防守 −6%　目标 +15%";
@@ -229,7 +229,7 @@ export function RiskSandboxCard({ kdata, plan, source, onClose }: CardProps) {
           <>
             <button
               type="button"
-              title={fromPlan ? "恢复作战池价位" : "按快照重新试算"}
+              title={fromPlan ? "恢复待买预案价位" : "按快照重新试算"}
               aria-label="重置试算价位"
               onClick={() => {
                 setPrices({ ...defaultScenario(plan, kdata.quote.price), symbol });

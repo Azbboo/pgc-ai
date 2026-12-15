@@ -351,7 +351,7 @@ export function CenterChartTerminal({ onAskAgent }: { onAskAgent: (question: str
             : undefined;
           const low = linked ? planLevels.low : customTrigPrice;
           const px = tick?.price ?? kdata.quote.price;
-          const label = linked ? "作战池" : trial ? "假设试算" : "自定义";
+          const label = linked ? "待买预案" : trial ? "假设试算" : "自定义";
           return (
             <div className="bg-panel/80 px-3 py-1.5">
               <PriceRulerBar

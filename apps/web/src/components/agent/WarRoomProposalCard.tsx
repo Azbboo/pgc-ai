@@ -121,7 +121,7 @@ export function WarRoomProposalCard({
   if (type === "RESEARCH_POOL_ADD" && tactical) {
     return (
       <article className="flex flex-wrap items-center gap-2 rounded-lg bg-subtle p-3 text-xs text-ink1">
-        <strong>{item.name || "作战池建议"}</strong>
+        <strong>{item.name || "待买预案建议"}</strong>
         <span className="font-mono-num text-ink2">{shortCode(tactical.symbol)}</span>
         {launch}
       </article>

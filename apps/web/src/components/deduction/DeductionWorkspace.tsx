@@ -27,7 +27,9 @@ import css from "./ReviewActions.module.css";
 import { persistSopPicks } from "@/lib/sopSync";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { cycleQuery } from "@/lib/workspaceQueries";
+import { FetchingBar } from "@/components/shared/FetchingBar";
 import { HotmoneyWorkbar } from "./HotmoneyWorkbar";
 import { DragonTigerPanel } from "./DragonTigerPanel";
 import { ForumClipWorkspace } from "./ForumClipWorkspace";
@@ -86,20 +88,19 @@ export function DeductionWorkspace() {
   const needsReview = !specialist && primaryTab !== "signals";
   // Share the dated report with the market cycle and agent evidence panels.
   const review = useQuery({
-    queryKey: ["review", "cycle", tradeDate],
-    queryFn: () => api.hotmoneyReview(tradeDate),
+    ...cycleQuery(tradeDate),
     enabled: needsReview && !!tradeDate,
-    staleTime: 60_000,
-    retry: false,
+    placeholderData: keepPreviousData,
   });
-  const panoramic = review.data?.trade_date === tradeDate ? review.data : null;
+  const changing = needsReview && !!tradeDate && review.isPlaceholderData;
+  const panoramic = changing || review.data?.trade_date === tradeDate ? review.data : null;
   const loading = review.isFetching;
   const loadError = !tradeDate ? "暂无可核对的交易日，请稍后重试"
     : review.isError ? "复盘数据暂时无法读取，请稍后重试"
     : review.data && !panoramic ? "未取得所选日期的复盘资料" : null;
   useEffect(() => {
-    if (needsReview && !cutoff && panoramic) setMarketMoodStage(panoramic.emotion_header.stage_key);
-  }, [panoramic, setMarketMoodStage, needsReview, cutoff]);
+    if (needsReview && !changing && !cutoff && panoramic) setMarketMoodStage(panoramic.emotion_header.stage_key);
+  }, [panoramic, setMarketMoodStage, needsReview, cutoff, changing]);
 
   const handleSelectDateFromCycle = (iso: string) => {
     const idx = rollingDays.findIndex((d) => d.iso === iso);
@@ -112,9 +113,10 @@ export function DeductionWorkspace() {
   };
 
   const handleAddToPlan = async (sym: string, name: string) => {
+    if (changing) return;
     const clean = sym.toUpperCase();
     if (!accessToken) {
-      openGuestAuthGate("登录后可将复盘标的加入明日计划与研选作战池并云端同步");
+      openGuestAuthGate("登录后可将复盘标的加入明日计划与待买预案并云端同步");
       return;
     }
     try {
@@ -123,15 +125,15 @@ export function DeductionWorkspace() {
       if (!pool.some((x) => x.symbol === clean)) throw Error();
       setResearchPool(pool);
       if (sopPicks.includes(clean)) {
-        pushToast({ title: `${name} 已在明日计划与作战池中`, tone: "info" });
+        pushToast({ title: `${name} 已在明日计划与待买预案中`, tone: "info" });
         return;
       }
       if (!(await persistSopPicks(accessToken, [clean]))) {
-        pushToast({ title: "观察池已更新，明日观察未能保存，请重试", tone: "warn" });
+        pushToast({ title: "待买预案已更新，明日观察未能保存，请重试", tone: "warn" });
         return;
       }
       pushToast({
-        title: `已加入「明日计划」与作战池：${name}`,
+        title: `已加入「明日计划」与待买预案：${name}`,
         description: "可在复盘总览的「次日计划」中编辑保存",
         tone: "success",
       });
@@ -194,8 +196,8 @@ export function DeductionWorkspace() {
   }
 
   return (
-    <div className="pgc-workspace-frame flex min-h-full min-h-0 w-full flex-col bg-app lg:h-full lg:overflow-hidden">
-      {/* Clean Single Top Navigation Bar */}
+    <div className="pgc-workspace-frame relative flex min-h-full min-h-0 w-full flex-col bg-app lg:h-full lg:overflow-hidden">
+      <FetchingBar active={needsReview && loading} />
       <UnderlineTabs
         ariaLabel="盘后复盘主视图"
         items={topTabs}
@@ -217,7 +219,7 @@ export function DeductionWorkspace() {
                 正在更新 {tradeDate}
               </span>
             )}
-            {primaryTab !== "signals" && panoramic && (
+            {primaryTab !== "signals" && !changing && panoramic && (
               <ReviewExport key={tradeDate} data={panoramic} current={!cutoff} />
             )}
           </div>
@@ -234,7 +236,7 @@ export function DeductionWorkspace() {
         />
       )}
       {primaryTab === "overview" && (
-        <div data-preview-day={cutoff} ref={overview} className="min-h-0 flex-1 overflow-y-auto">
+        <div inert={changing} data-preview-day={cutoff} ref={overview} className="min-h-0 flex-1 overflow-y-auto">
           {!panoramic ? (
             <div className="mx-auto max-w-2xl p-6">
               {loadError ? (
@@ -254,9 +256,9 @@ export function DeductionWorkspace() {
             </div>
           ) : (
             <ReviewOverviewFlow
-              tradeDate={tradeDate}
+              tradeDate={panoramic.trade_date}
               panoramic={panoramic}
-              historical={Boolean(cutoff)}
+              historical={changing || Boolean(cutoff)}
               sopPicks={sopPicks}
               onSelectDate={handleSelectDateFromCycle}
               onSelectStock={preview}
@@ -269,6 +271,7 @@ export function DeductionWorkspace() {
 
       {primaryTab === "hotmoney" && (
         <div
+          inert={changing && hotmoneySub === "lhb"}
           data-hotmoney-desk=""
           data-preview-day={hotmoneySub === "lhb" ? cutoff : undefined}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -285,7 +288,7 @@ export function DeductionWorkspace() {
             />
           ) : panoramic ? (
             <DragonTigerPanel
-              key={tradeDate} hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub}
+              key={panoramic.trade_date} hotmoneySub={hotmoneySub} onChangeSub={setHotmoneySub}
               historical={!!cutoff || panoramic.dragon_tiger.data_date !== tradeDate}
               data={panoramic.dragon_tiger}
               sopPicks={sopPicks}

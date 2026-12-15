@@ -43,7 +43,7 @@ export const VIEW_LABELS: Record<WorkstationView, string> = {
   trade: "我的交易",
   research: "个股研究",
   agent: "投研中心",
-  screener: "智能选股",
+  screener: "选股策略",
   theme: "市场主线",
   echelon: "连板梯队",
   review: "盘后复盘",

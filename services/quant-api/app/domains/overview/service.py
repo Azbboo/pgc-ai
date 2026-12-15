@@ -5,9 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from app.config import Settings
+from app.domains.market import sessions
 from app.domains.market.emotion_service import attach_cycle, get_rolling_market_emotion
 from app.domains.market.pulse_fields import INDEX_KEYS, PULSE_KEYS, local_pulses, observed
+from app.domains.review.panoramic.service import intraday_emotion
 from app.infra.redis_client import get_redis_runtime
+from app.infra.snapshot_cache import is_ashare_intraday_session, snapshot_cache
 from app.schemas import HealthResponse, RollingDayPulse
 from app.services.market_data_service import get_real_index_history
 from app.storage.duckdb_client import DuckDBClient
@@ -90,17 +93,37 @@ def get_rolling_market_pulse(
     *,
     days: int = 20,
 ) -> list[RollingDayPulse]:
-    if settings.has_meoz_api_key():
-        snap_tag = str(db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot") or "none")
-        emo_tag = str(db.fetch_scalar("SELECT MAX(trade_date) FROM market_emotion_daily") or "none")
-        cache_key = f"pgc:overview:rolling_pulse:v4:{days}:{snap_tag}:{emo_tag}"
+    connected = settings.has_meoz_api_key()
+    live = is_ashare_intraday_session()
+    version = getattr(getattr(db, "olap", db), "snapshot_version", "uncached")
+    snap_tag = str(db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot") or "none")
+    emo_tag = str(db.fetch_scalar("SELECT MAX(trade_date) FROM market_emotion_daily") or "none")
+    # Include the publication even on same-day corrections and isolate live Redis entries from closes.
+    cache_key = f"pgc:overview:rolling_pulse:v4:{days}:{snap_tag}:{emo_tag}:{version}:{live}"
+    return snapshot_cache(
+        db, "rolling_pulse", (cache_key, connected),
+        lambda: _load_pulse(db, settings, days, cache_key if connected else None, live),
+        intraday_ttl_s=60.0, postmarket_ttl_s=3600.0, swr=True, max_entries=8,
+    )
 
+
+def _load_pulse(
+    db: DuckDBClient, settings: Settings, days: int, cache_key: str | None, live: bool,
+) -> list[RollingDayPulse]:
+    if cache_key:
         def _load_live() -> list[dict[str, Any]]:
             idx_hist = get_real_index_history(db, days=days, settings=settings)
             if not idx_hist:
                 return []
             stored = {row["iso"]: row for row in local_pulses(db, days)}
             emo_map = get_rolling_market_emotion(db, days=max(days, 30))
+            # The closed-session reader deliberately stops at yesterday during trading.
+            # Share today's dated evidence with review only if today's index is actually present.
+            today = sessions.now_cn().date().isoformat()
+            if live and idx_hist[-1]["iso"] == today and not emo_map.get(today, {}).get("published"):
+                current = intraday_emotion(db, settings, today)
+                if current:
+                    emo_map[today] = current
             lp_rows = db.fetchall_dicts(
                 """
                 SELECT trade_date,
@@ -152,7 +175,7 @@ def get_rolling_market_pulse(
             return out_live
 
         cached_live = get_redis_runtime(settings).single_flight(
-            cache_key, _load_live, ttl_seconds=180.0, cache_predicate=bool,
+            cache_key, _load_live, ttl_seconds=60.0 if live else 3600.0, cache_predicate=bool,
         )
         if isinstance(cached_live, list) and cached_live:
             return [RollingDayPulse.model_validate(row) for row in cached_live]

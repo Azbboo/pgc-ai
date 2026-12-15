@@ -95,7 +95,7 @@ describe("本机导航模式", () => {
   });
 
   it("默认不占用侧栏，经典模式替换时间轨并保留场景、速记和布局工具", () => {
-    expect(renderToStaticMarkup(<PrimaryNavRail />)).toBe("");
+    expect(renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>)).toBe("");
     const flight = shell();
     expect(flight).toContain("交易日作战导航");
     expect(flight).not.toMatch(/主视图导航栏|竞价矩阵/);
@@ -115,13 +115,13 @@ describe("本机导航模式", () => {
     ["US", "us_options", 5, "期权异动沙盘正股更多"],
   ] as const)("经典 %s 侧栏只显示本市场的页面和移动入口", (marketMode, activeView, count, mobile) => {
     useTerminalStore.setState({ navMode: "classic", marketMode, activeView });
-    const rail = renderToStaticMarkup(<PrimaryNavRail />);
+    const rail = renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>);
     expect(rail.match(/<a /g)).toHaveLength(count);
     expect(rail.match(/aria-current="page"/g)).toHaveLength(1);
     expect(rail).toContain("w-[64px]");
     expect(rail).toContain("切换为时间轨导航");
     state().toggleNavRail();
-    expect(renderToStaticMarkup(<PrimaryNavRail />)).toContain("w-[168px]");
+    expect(renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>)).toContain("w-[168px]");
     expect(renderToStaticMarkup(<MobileBottomNav />).replace(/<[^>]*>/g, "")).toBe(mobile);
     if (marketMode === "US") expect(shell()).not.toMatch(/速记成交|竞价矩阵|交易日作战导航/);
   });

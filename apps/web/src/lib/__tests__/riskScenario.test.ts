@@ -26,7 +26,7 @@ const item = {
 } as ResearchPoolItem;
 const budget = { capitalWan: 50, riskPct: 2 };
 
-describe("作战池、价位标尺和沙盘", () => {
+describe("待买预案、价位标尺和沙盘", () => {
   it("按相同的区间上沿、最新防守和第一目标计算，每股差额保持分位精度", () => {
     const lines = poolLevels(item)!;
     expect(lines).toMatchObject({ trig: 1497.4, stop: 1448.65, target: 1656.08, canTrack: true });

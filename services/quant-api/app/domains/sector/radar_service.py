@@ -12,17 +12,18 @@ Safe on read-only DuckDB API replicas (computes on-the-fly from OLAP snapshots i
 from __future__ import annotations
 
 from collections import Counter
+from copy import deepcopy
 from datetime import date
 from typing import Any
 
 from app.domains.sector.archive import overlay_history, rank_history, read_closes, read_universe
 from app.domains.sector.constituent_service import attach_core_leaders, query_sector_constituents
-from app.domains.sector.discovery import discover_sectors
+from app.domains.sector.discovery import discovery_details, discovery_page
 from app.domains.sector.inputs import _load_sector_inputs_from_db
 from app.domains.sector.membership import resolve_sector_def, strip_sector_prefix
 from app.domains.sector.rotation import trailing_returns
 from app.engines.sector_resonance import LIFECYCLE_LABELS_CN, compute_sector_universe_series
-from app.infra.snapshot_cache import cached_read
+from app.infra.snapshot_cache import snapshot_cache
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -113,34 +114,15 @@ def refresh_sector_universe(
     return len(batch)
 
 
-@cached_read("sector_board")
-def get_dual_engine_sector_board(
-    db: DuckDBClient,
-    *,
-    level: str = "CONCEPT",
-    trade_date: str | None = None,
-    sort_by: str = "resonance",
-    stage_filter: str = "ALL",
-    q: str = "",
-    limit: int = 40,
-    track: str | None = None,
-    include_members: bool = False,
-    as_of: str | None = None,
-    directory_projection: bool = False,
-    offset: int = 0,
+def _build_board(
+    db: DuckDBClient, lvl: str, end: str | None, directory_projection: bool,
 ) -> dict[str, Any]:
-    """Return unified sector resonance board (CONCEPT / INDUSTRY), dynamic Top 6 mainlines & anomaly pulses."""
-    lvl = str(level or "CONCEPT").upper()
-    if lvl not in ("SUPER", "INDUSTRY", "CONCEPT"):
-        lvl = "CONCEPT"
-
     inp = _load_sector_inputs_from_db(
-        db, days=50, end_trade_date=trade_date or as_of, directory_projection=directory_projection,
+        db, days=50, end_trade_date=end, directory_projection=directory_projection,
     )
     dates = inp.get("dates") or []
-    if not dates or (trade_date and dates[-1] != trade_date) or (as_of and dates[-1] > as_of):
-        return {"trade_date": trade_date or "", "level": lvl, "focus_top5": [],
-                "coverage": "no_quotes", "sectors": [], "sector_pulses": []}
+    if not dates:
+        return {}
     td_iso = dates[-1]
 
     stored = read_closes(db, dates[max(0, len(dates) - 15)], td_iso, lvl)
@@ -224,16 +206,62 @@ def get_dual_engine_sector_board(
             }
         )
 
-    filtered = list(today_rows)
-    if stage_filter and stage_filter.upper() != "ALL":
-        sf = stage_filter.upper()
-        filtered = [r for r in filtered if r["lifecycle_stage"] == sf]
-    kw = strip_sector_prefix(q).lower()
-    if kw:
-        filtered = [r for r in filtered if kw in str(r["sector_name"]).lower() or kw in str(r["sector_code"]).lower()]
+    definitions = stored[td_iso] if td_iso in stored else sdefs
+    return {
+        "trade_date": td_iso, "level": lvl, "focus_top5": focus_top5, "sector_pulses": pulses[:12],
+        "coverage": ("archived" if td_iso in stored else "no_members" if not sdefs
+                     else "thin" if not today_rows else "computed"),
+        "rows": today_rows,
+        "ranked": sorted(today_rows, key=lambda r: (-r["resonance_score"], -r["rs_5d_pct"])),
+        "details": discovery_details(today_rows, computed),
+        "membership": {code: sorted(item.get("members") or []) for code, item in definitions.items()},
+    }
 
+
+def get_dual_engine_sector_board(
+    db: DuckDBClient,
+    *,
+    level: str = "CONCEPT",
+    trade_date: str | None = None,
+    sort_by: str = "resonance",
+    stage_filter: str = "ALL",
+    q: str = "",
+    limit: int = 40,
+    track: str | None = None,
+    include_members: bool = False,
+    as_of: str | None = None,
+    directory_projection: bool = False,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Project a private, date-bounded cross-section. Copy only the public page."""
+    lvl = str(level or "CONCEPT").upper()
+    if lvl not in ("SUPER", "INDUSTRY", "CONCEPT"):
+        lvl = "CONCEPT"
+
+    def board(end: str | None) -> dict[str, Any]:
+        return snapshot_cache(
+            db, "sector_board", (lvl, end, directory_projection),
+            lambda: _build_board(db, lvl, end, directory_projection),
+            trade_date=end, swr=True, max_entries=6, copy_result=lambda value: value,
+        )
+
+    end = trade_date or as_of
+    if end:
+        latest = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
+        if latest and end >= str(latest):
+            end = None
+    base = board(end)
+    # A publication can race the MAX query. Reapply the original fence before exposing any rows.
+    bound = trade_date or as_of
+    if end is None and bound and base.get("trade_date", "") > bound:
+        base = board(bound)
+    if (not base or (trade_date and base["trade_date"] != trade_date)
+            or (as_of and base["trade_date"] > as_of)):
+        return {"trade_date": trade_date or "", "level": lvl, "focus_top5": [],
+                "coverage": "no_quotes", "sectors": [], "sector_pulses": []}
+
+    # Keep the original input order for ties on non-default sort keys.
     sort_map = {
-        "resonance": lambda x: (-x["resonance_score"], -x["rs_5d_pct"]),
         "pct_1d": lambda x: (-x["avg_pct"], -x["zt_cnt"], -x["resonance_score"]),
         "rs_5d": lambda x: (-x["rs_5d_pct"], -x["resonance_score"]),
         "rs_20d": lambda x: (-x["rs_20d_pct"], -x["resonance_score"]),
@@ -243,31 +271,35 @@ def get_dual_engine_sector_board(
         "vol_ratio": lambda x: (-x["vol_ratio_5d"], -x["resonance_score"]),
         "amount": lambda x: (-x["amount_yi"], -x["resonance_score"]),
     }
-    filtered.sort(key=sort_map.get(sort_by, sort_map["resonance"]))
+    sort_key = sort_map.get(sort_by)
+    filtered = base["rows"] if sort_key else base["ranked"]
+    if stage_filter and stage_filter.upper() != "ALL":
+        sf = stage_filter.upper()
+        filtered = [r for r in filtered if r["lifecycle_stage"] == sf]
+    kw = strip_sector_prefix(q).lower()
+    if kw:
+        filtered = [r for r in filtered if kw in str(r["sector_name"]).lower() or kw in str(r["sector_code"]).lower()]
+
+    if sort_key:
+        filtered = sorted(filtered, key=sort_key)
 
     size = max(1, min(120, int(limit)))
     start = max(0, int(offset))
     page = {"sectors": filtered[start : start + size]}
     if track:
-        page = discover_sectors(filtered, computed, track=track, limit=size, offset=start)
+        page = discovery_page(filtered, base["details"], track=track, limit=size, offset=start)
 
     if include_members:
         # One definition per displayed row. Never pass holdings to a shared market query.
-        definitions = stored[td_iso] if td_iso in stored else sdefs
         page["membership"] = {
-            row["sector_code"]:sorted((definitions.get(row["sector_code"]) or {}).get("members") or [])
+            row["sector_code"]: base["membership"].get(row["sector_code"], [])
             for row in page["sectors"]
         }
 
-    return {
-        "trade_date": td_iso,
-        "level": lvl,
-        "focus_top5": focus_top5,
-        "coverage": ("archived" if td_iso in stored else "no_members" if not sdefs
-                     else "thin" if not today_rows else "computed"),
+    return deepcopy({
+        **{k: base[k] for k in ("trade_date", "level", "focus_top5", "coverage", "sector_pulses")},
         **page,
-        "sector_pulses": pulses[:12],
-    }
+    })
 
 
 def get_sector_constituents(

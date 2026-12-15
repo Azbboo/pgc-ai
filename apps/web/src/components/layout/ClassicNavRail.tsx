@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "./IntentLink";
 import type { Ref } from "react";
 import {
   Activity, BookOpenText, CandlestickChart, ChartNoAxesCombined, GitBranch, History,
@@ -110,7 +110,7 @@ export function ClassicDesktopRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivE
               {domestic && index > 0 && item.group !== items[index - 1].group && (
                 <div className="mx-3 my-2 h-px bg-hairline" />
               )}
-              <Link
+              <IntentLink
                 href={viewToPath(item.id)}
                 title={`${item.label} (快捷键 ${item.keyHint})`}
                 aria-label={item.label}
@@ -130,7 +130,7 @@ export function ClassicDesktopRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivE
                 <Icon aria-hidden strokeWidth={1.8} size={20} className="shrink-0" />
                 <span className="truncate">{expanded ? item.label : item.shortLabel}</span>
                 {expanded && <span className="pgc-kbd ml-auto">{item.keyHint}</span>}
-              </Link>
+              </IntentLink>
             </div>
           );
         })}

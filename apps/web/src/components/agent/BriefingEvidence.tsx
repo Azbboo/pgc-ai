@@ -1,9 +1,10 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { FetchingBar } from "@/components/shared/FetchingBar";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, ChevronRight, FileSearch, MessagesSquare, Radio } from "lucide-react";
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { cycleQuery } from "@/lib/workspaceQueries";
 import { fmtPct } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { HotmoneyReviewPayload } from "@/types/review";
@@ -41,15 +42,13 @@ function amount(value: number | null | undefined) {
 
 /** An empty shortlist stays empty. These are observations, never substitute picks. */
 export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, context }: Props) {
-  const { data, isFetching, isError, refetch } = useQuery({
-    queryKey: ["review", "cycle", day],
-    queryFn: () => api.hotmoneyReview(day!),
+  const { data, isFetching, isError, refetch, isPlaceholderData } = useQuery({
+    ...cycleQuery(day ?? ""),
     enabled: !!day,
-    retry: false,
-    staleTime: 60_000,
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
   });
-  const report = day && data?.trade_date === day ? data : undefined;
+  const report = day && (isPlaceholderData || data?.trade_date === day) ? data : undefined;
   const header = report?.emotion_header;
   const m = header?.pulse_metrics;
   const ratio = m?.red_ratio_pct;
@@ -61,7 +60,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
       " 的盘面为起点，检查后续有哪些可以核对的板块和事件证据。逐条标明日期，没有可靠消息的标的请留空。"
     : "目前有哪些可以核对的市场事件？请标明日期、依据与尚未验证的影响。";
   return (
-    <div className="space-y-3 p-3 text-xs leading-relaxed text-ink2">
+    <div className="relative space-y-3 p-3 text-xs leading-relaxed text-ink2" inert={!!day && isPlaceholderData}>
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span>
           {context ? "核对入选当天的盘面" : feed ? "暂缺已核验事件，可先核对盘面" : "暂无通过核验的精选股"}
@@ -71,12 +70,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
         </button>
       </div>
       {isFetching && !report ? (
-        <div className="space-y-3 motion-safe:animate-pulse" role="status">
-          <span className="sr-only">正在读取同日复盘</span>
-          {[0, 1, 2].map((n) => (
-            <div key={n} className="h-16 rounded-[var(--subtle-radius)] border border-hairline bg-subtle" />
-          ))}
-        </div>
+        <p role="status" className="py-3">正在读取同日复盘</p>
       ) : (
         <>
           {header && m && (
@@ -88,7 +82,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <h3 className="text-base font-semibold text-ink1">{m.feel_tag}</h3>
-                <span className="font-mono-num">{day} · 收盘观察</span>
+                <span className="font-mono-num">{report?.trade_date} · 收盘观察</span>
               </div>
               <div className="flex min-h-8 items-center justify-between gap-4">
                 <div className="min-w-0 flex-1">
@@ -199,6 +193,7 @@ export function BriefingEvidence({ day, onInspect, onSwitch, onAsk, feed, contex
           查看筛选结果
         </Link>
       </div>
+      <FetchingBar active={isFetching} />
     </div>
   );
 }

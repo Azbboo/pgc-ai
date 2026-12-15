@@ -6,7 +6,9 @@ import { Award, BellRing, Flame, MessageSquare, RefreshCw, ShieldCheck, Sliders,
 import { CopilotSpark } from "@/components/workstation/CopilotStart";
 import { KolLeaderboardPanel } from "@/components/kol/KolLeaderboardPanel";
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { FetchingBar } from "@/components/shared/FetchingBar";
+import { briefingQuery } from "@/lib/workspaceQueries";
 import { useSheetField } from "@/hooks/useSheetField";
 import { useResearchActions } from "./useResearchActions";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
@@ -25,11 +27,12 @@ import { WarRoomOverviewTab } from "./WarRoomOverviewTab";
 import { resolveIntelHubTab, shortCode, type IntelHubTab } from "./warRoomFormat";
 
 export function AgentWarRoomWorkspace() {
-  const owner = useAuthStore((s) => s.authUser?.user_id);
-  return <ResearchRoom key={owner || "guest"} />;
+  const owner = useAuthStore((s) => s.accessToken ? s.authUser?.user_id : undefined);
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  return <ResearchRoom key={String(hidden) + "/" + (owner || "guest")} hidden={hidden} />;
 }
 
-function ResearchRoom() {
+function ResearchRoom({ hidden }: { hidden: boolean }) {
   const searchParams = useSearchParams();
   const urlSymbol = stockFromLink(searchParams);
   const urlMode = searchParams?.get("mode") ?? "";
@@ -49,18 +52,15 @@ function ResearchRoom() {
     resolveIntelHubTab(urlMode)
   );
   const [feedCat, setFeedCat] = useSheetField("agent/category", "ALL");
-  const owner = authUser?.user_id ?? null;
+  const owner = !hidden && accessToken ? authUser?.user_id ?? null : null;
   const {
     data: bundle,
     isFetching: loading,
     isError,
     refetch: loadBundle,
   } = useQuery({
-    queryKey: ["agent", "briefings", owner],
-    queryFn: () => tradingAgentApi.getBriefingsLatest(accessToken),
-    retry: false,
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
+    ...briefingQuery(owner, accessToken),
+    placeholderData: keepPreviousData,
   });
   const {
     proposals,
@@ -88,14 +88,13 @@ function ResearchRoom() {
   const pending = term !== keyword.trim();
   const feed = useQuery({
     queryKey: ["agent", "feed", owner, feedCat, term],
+    placeholderData: keepPreviousData,
     queryFn: () => tradingAgentApi.getFeed({ category: feedCat, q: term, limit: 50 }),
     enabled: activeTab === "feed" && !pending,
     retry: false,
     staleTime: 20_000,
   });
-  const feedItems = pending
-    ? []
-    : (feed.data ??
+  const feedItems = (feed.data ??
       (term ? [] : (bundle?.feed_preview ?? [])).filter((item) => feedCat === "ALL" || item.category === feedCat));
 
   const [chatPicks, setChatPicks] = useState<AgentPickItem[]>([]);
@@ -131,9 +130,10 @@ function ResearchRoom() {
   );
 
   const chosen = selectedPick?.symbol || focusedSymbol;
-  const { data: verdict } = useQuery({
+  const { data: verdict, isFetching: readingVerdict } = useQuery({
+    placeholderData: keepPreviousData,
     queryKey: ["agent", "verdict", owner, chosen, selectedPick?.pick_id],
-    queryFn: () => tradingAgentApi.getStockVerdict(chosen, accessToken, selectedPick?.pick_id),
+    queryFn: () => tradingAgentApi.getStockVerdict(chosen, owner ? accessToken : null, selectedPick?.pick_id),
     enabled: !!chosen,
     retry: false,
     staleTime: 30_000,
@@ -213,7 +213,8 @@ function ResearchRoom() {
   ];
 
   return (
-    <div className="flex min-h-full w-full flex-col lg:h-full lg:overflow-hidden">
+    <div className="relative flex min-h-full w-full flex-col lg:h-full lg:overflow-hidden">
+      <FetchingBar active={loading || readingVerdict || (activeTab === "feed" && (pending || feed.isFetching))} />
       <UnderlineTabs
         ariaLabel="情报主视图切换"
         items={topTabs}
@@ -352,7 +353,7 @@ function ResearchRoom() {
           briefs={bundle?.briefs ?? []}
           catalysts={mergedCatalysts}
           picks={mergedPicks}
-          loading={loading}
+          loading={loading && !bundle}
           selectedPick={selectedPick}
           selectedCatalyst={selectedCatalyst}
           stockVerdict={stockVerdict}
@@ -408,7 +409,7 @@ function ResearchRoom() {
           feedItems={feedItems}
           feedCat={feedCat}
           catalysts={mergedCatalysts}
-          loading={pending || feed.isFetching}
+          loading={!feedItems.length && (pending || feed.isFetching)}
           failed={!pending && feed.isError}
           keyword={keyword}
           setKeyword={setKeyword}

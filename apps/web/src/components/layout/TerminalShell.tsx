@@ -315,7 +315,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
             )}
           </WorkspaceTabs>
           <main
-            key={pathname + "." + sheetId}
+            key={sheetId}
             aria-label={VIEW_LABELS[routeView]}
             data-workspace={routeView}
             className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}

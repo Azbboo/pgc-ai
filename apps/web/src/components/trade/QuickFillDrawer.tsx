@@ -11,6 +11,7 @@ import { isLocalDay } from "@/lib/decisionSource";
 import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { amount, labels, type Account, type Direction, type Plan, type Stock } from "./journal";
 import { TradeComposer } from "./TradeComposer";
+import { FetchingBar } from "@/components/shared/FetchingBar";
 import { useTradeJournal } from "./useTradeJournal";
 import { usePlans } from "./usePlans";
 import css from "./QuickFillDrawer.module.css";
@@ -52,7 +53,7 @@ function Ticket({ open, onOpenChange, userId, token, initialSymbol, reviewDay }:
   const mark = reviewDay ? null : currentMark(symbol, tick, now);
   const day = tick?.trade_date && isLocalDay(tick.trade_date) ? tick.trade_date : null;
   const plans = usePlans();
-  const { data, isError, refetch, pending, save, notice, setNotice } = useTradeJournal({
+  const { data, isError, isPlaceholderData: changing, refetch, pending, save, notice, setNotice } = useTradeJournal({
     userId, token, account, book, hidden: false,
   });
 
@@ -98,6 +99,7 @@ function Ticket({ open, onOpenChange, userId, token, initialSymbol, reviewDay }:
           data-book={account}
           className={`${css.drawer} fixed inset-y-0 right-0 z-50 flex w-[min(396px,96vw)] flex-col border-l border-line-strong bg-panel text-xs text-ink1 shadow-2xl outline-none`}
         >
+          <FetchingBar active={changing} />
           <header className="flex h-11 shrink-0 items-center justify-between border-b border-hairline bg-rail">
             <Dialog.Title className="font-semibold">速记成交</Dialog.Title>
             <div role="group" aria-label="记账账户" className="flex rounded-md border border-hairline p-0.5">
@@ -137,16 +139,16 @@ function Ticket({ open, onOpenChange, userId, token, initialSymbol, reviewDay }:
           {isError && (
             <button className="p-4 text-gold" onClick={() => void refetch()}>账本读取失败，点击重试</button>
           )}
-          <div className="desk-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div inert={changing} className="desk-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {!data || plans.isPending ? (
               !isError && <p role="status" className="p-4 text-ink2">正在读取账本与计划…</p>
             ) : (
               <QuickComposer
-                key={[account, book, symbol, side].join("/")}
+                key={[data.account, data.book_id, symbol, side].join("/")}
                 quick={{ scope, reference, context }}
                 reviewDay={reviewDay}
-                account={account}
-                book={book}
+                account={data.account}
+                book={data.book_id ?? "main"}
                 side={side}
                 setSide={setSide}
                 seed={seed}
