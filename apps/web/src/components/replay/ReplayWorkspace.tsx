@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -250,20 +251,14 @@ type ToolsProps = { c: ReplayControls; stocks: ReplayStock[] };
 
 function StockPicker({ c, stocks, peer }: ToolsProps & { peer?: boolean }) {
   return (
-    <select
+    <PrecisionSelect
       aria-label={peer ? "对照股票" : "当前股票"}
       disabled={c.practice}
+      className="max-w-[98px] font-semibold md:max-w-[130px]"
       value={peer ? c.peer : c.selected}
-      onChange={(e) => (peer ? c.compare(e.target.value) : c.choose(e.target.value))}
-    >
-      {stocks
-        .filter((s) => !peer || s.symbol !== c.selected)
-        .map((s) => (
-          <option key={s.symbol} value={s.symbol}>
-            {s.name}
-          </option>
-        ))}
-    </select>
+      onChange={(symbol) => peer ? c.compare(symbol) : c.choose(symbol)}
+      options={stocks.filter((s) => !peer || s.symbol !== c.selected).map((s) => [s.symbol, s.name] as const)}
+    />
   );
 }
 
@@ -383,13 +378,13 @@ function HistoryInfo({ c, entry, dates }: { c: ReplayControls; entry: ReplayEntr
             <p>快照可能有补录或修订，无法还原当时已公布的完整信息。</p>
           </div>
           <div className="rp-actions">
-            <select value={day} onChange={(e) => setDay(e.target.value)} aria-label="跳转交易日">
-              {dates.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+            <PrecisionSelect
+              value={day}
+              onChange={setDay}
+              aria-label="跳转交易日"
+              className="max-w-[150px]"
+              options={dates.map((d) => [d, d] as const)}
+            />
             <Dialog.Close className="rp-primary" onClick={() => c.seek(dates.indexOf(day))}>
               跳到当天
             </Dialog.Close>

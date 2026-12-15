@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { hierarchy, treemap } from "d3";
 import Link from "next/link";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
@@ -102,6 +103,7 @@ function Curve({ values, area = false }: { values?: number[]; area?: boolean }) 
 
 function Heat({ rows, selected, onSelect }: Props) {
   const params = useSearchParams();
+  const areaId = useId();
   const scale = option<SizeMetric>(params.get("area"), ["member_count"], "amount_yi");
   const metric = option<Metric>(params.get("color"), ["mf_net_yi"], "avg_pct");
   const setScale = (area: SizeMetric) => setFilters({ area });
@@ -123,17 +125,15 @@ function Heat({ rows, selected, onSelect }: Props) {
     <section className={css.heat}>
       <header>
         <h2>{selected.level === "INDUSTRY" ? "行业" : selected.level === "SUPER" ? "大类" : "题材"}热力图</h2>
-        <label>
-          <span>面积按</span>
-          <select
-            aria-label="热力图面积"
-            value={scale}
-            onChange={(e) => setScale(e.target.value === "amount_yi" ? "amount_yi" : "member_count")}
-          >
-            <option value="amount_yi">成交额</option>
-            <option value="member_count">成分数</option>
-          </select>
-        </label>
+        <label htmlFor={areaId} className="max-[1100px]:hidden">面积按</label>
+        <PrecisionSelect<SizeMetric>
+          id={areaId}
+          aria-label="热力图面积"
+          size="xs"
+          value={scale}
+          onChange={setScale}
+          options={[["amount_yi", "成交额"], ["member_count", "成分数"]]}
+        />
         <div className={css.group}>
           <button aria-pressed={metric === "avg_pct"} onClick={() => setMetric("avg_pct")}>
             涨跌幅
@@ -284,7 +284,7 @@ function Leaders({ stocks, historical, selected, loading, failed, inspect, openS
             {!historical && <span className={css.memberAct}>推演</span>}
           </div>
           {rows.map((s) => (
-            <div className={css.memberRow + " pgc-quiet-row"} key={s.symbol}>
+            <div className={css.memberRow} key={s.symbol}>
               <button
                 type="button"
                 className={css.member}
@@ -305,7 +305,7 @@ function Leaders({ stocks, historical, selected, loading, failed, inspect, openS
                 <span>{fmtPrice(stockMeasure(s, "vol_ratio_5d"))}</span>
               </button>
               {!historical && (
-                <div className={css.memberAct + " pgc-quiet-actions"}>
+                <div className={css.memberAct}>
                   <ThemeTacticalLaunch symbol={s.symbol} price={s.price} />
                 </div>
               )}

@@ -4,6 +4,7 @@ import re
 
 from desk import Desk
 from playwright.sync_api import expect
+from selects import choose_option
 
 
 def earnings(d: Desk):
@@ -30,7 +31,7 @@ def earnings(d: Desk):
     p.reload(wait_until="domcontentloaded")
     d.see("57,006")
     expect(p.get_by_text("115,844")).to_have_count(0)
-    p.get_by_label("财报标的").select_option("AAPL")
+    choose_option(p.get_by_label("财报标的"), "AAPL")
     d.see("114,477")
     d.see("截至北京 2026-11-18 05:20:50")
     p.go_back()

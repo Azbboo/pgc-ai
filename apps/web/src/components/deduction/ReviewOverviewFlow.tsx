@@ -43,8 +43,6 @@ interface ReviewOverviewFlowProps {
 
 const head = "flex h-9 items-center justify-between gap-2 border-b border-hairline px-3.5";
 const heading = "flex items-center gap-1.5 text-sm font-bold";
-const rowAction =
-  "shrink-0 rounded border border-transparent px-1 py-0.5 text-[11px] text-ink2 enabled:group-hover/stock:text-optic enabled:group-focus-within/stock:text-optic enabled:hover:border-optic/50 disabled:bg-subtle";
 const jump = "shrink-0 text-[11px] font-semibold text-optic hover:underline";
 
 function tone(n?: number) {
@@ -68,7 +66,7 @@ function Launch({ symbol, onTactical, pendingSymbol }: ReturnType<typeof useRank
   if (!onTactical || !validTicker(symbol, "CN_A")) return null;
   const busy = pendingSymbol === symbol;
   return (
-    <button className={rowAction} title="核对当日不复权价格后推演" disabled={busy} aria-busy={busy}
+    <button className={jump} title="核对当日不复权价格后推演" disabled={busy} aria-busy={busy}
       onClick={() => onTactical(symbol)}>
       {busy ? "核对中…" : "推演"}
     </button>
@@ -181,14 +179,14 @@ export function ReviewOverviewFlow({
                       {leaders.map((st) => {
                         const added = sopPicks.includes(st.symbol.toUpperCase());
                         return (
-                          <div key={st.symbol} className="group/stock flex min-h-7 items-center gap-1.5">
+                          <div key={st.symbol} className="flex min-h-7 items-center gap-1.5">
                             <StockLink stock={st} onSelect={onSelectStock} queue={queue} />
                             <span className="max-w-[25%] truncate rounded bg-subtle px-1 text-[10px] text-ink2">{plainRoleLabel(st.role)}</span>
                             {st.boards > 0 && <span className="font-mono-num shrink-0 text-[10px] text-up">{st.boards}板</span>}
                             <b className={"font-mono-num ml-auto shrink-0 " + tone(st.pct_chg)}>{fmtPct(st.pct_chg)}</b>
                             <Launch symbol={st.symbol} {...tactical} />
                             <button disabled={added} onClick={() => onAddToPlan(st.symbol, st.name)}
-                              className={rowAction}>
+                              className="shrink-0 rounded border border-hairline px-1 py-0.5 text-[11px] text-ink2 enabled:hover:border-optic enabled:hover:text-optic disabled:bg-subtle">
                               {added ? "已加" : "+计划"}
                             </button>
                           </div>
@@ -230,7 +228,7 @@ export function ReviewOverviewFlow({
           <div className="divide-y divide-hairline px-3.5">
             {!dragons.length && <p className="py-4 text-ink2">当日暂无连板记录</p>}
             {dragons.map((d) => (
-              <div key={d.symbol} className="group/stock flex min-h-7 items-center gap-2">
+              <div key={d.symbol} className="flex min-h-7 items-center gap-2">
                 <span className="font-mono-num shrink-0 rounded bg-up/10 px-1.5 py-0.5 text-[11px] text-up">{d.boards}连板</span>
                 <StockLink stock={d} onSelect={onSelectStock} />
                 <span className="ml-auto truncate text-[11px] text-ink2" title={d.seal_quality}>{d.seal_quality}</span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useRef } from "react";
 import {
   BarController,
@@ -188,20 +189,18 @@ export function ReviewSimpleEmotionChart({ cycle15d: rows, selectedIso, onSelect
           ))}
         </div>
         {count > 0 && (
-          <label className={css.dates}>
-            <time>{selectedIso}</time>
-            <select
+          <label>
+            <PrecisionSelect
               aria-label="从趋势图选择复盘日期"
               value={selectedIso}
-              onChange={(e) => onSelectDate(e.target.value)}
-            >
-              {!rows.some((r) => r.iso === selectedIso) && <option value={selectedIso}>{selectedIso}</option>}
-              {reviewDescription(rows, mode).map((text, i) => (
-                <option value={rows[i].iso} key={rows[i].iso}>
-                  {text}
-                </option>
-              ))}
-            </select>
+              onChange={onSelectDate}
+              options={[
+                ...(!rows.some((r) => r.iso === selectedIso) ? [[selectedIso, selectedIso] as const] : []),
+                ...reviewDescription(rows, mode).map((text, i) => ({
+                  value: rows[i].iso, label: rows[i].iso, hint: text.slice(rows[i].iso.length).trim(),
+                })),
+              ]}
+            />
           </label>
         )}
       </div>

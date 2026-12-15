@@ -18,6 +18,7 @@
 .destinations svg { opacity: .7; }
 .more { display: none; }
 .export { background: rgb(var(--control-rgb)/.1); color: rgb(var(--control-rgb)); }
+:global([data-optic="daylight"]) .export { color: var(--control-label); }
 .destinations a:hover, .export:hover, .more:hover, .shortcuts a:hover, .title button:hover { background: var(--bg-subtle); color: var(--ink-1); }
 .subBar {
   background: var(--bg-panel);

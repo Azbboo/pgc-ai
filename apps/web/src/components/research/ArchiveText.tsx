@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useId, useState } from "react";
 import { Search } from "lucide-react";
 import type { ResearchNote, ThesisState } from "@/lib/researchNotesApi";
@@ -58,19 +59,13 @@ export function FindArchive({
           {count} 份
         </span>
       </label>
-      <select
+      <PrecisionSelect
+        variant="compact"
         aria-label="按判断状态筛选"
-        className="desk-button bg-subtle"
         value={value.state}
-        onChange={(e) => set({ ...value, state: e.target.value as ArchiveFilter["state"] })}
-      >
-        <option value="all">全部状态</option>
-        {Object.entries(labels).map(([k, v]) => (
-          <option key={k} value={k}>
-            {v}
-          </option>
-        ))}
-      </select>
+        onChange={(nextValue) => set({ ...value, state: nextValue as ArchiveFilter["state"] })}
+        options={[["all", "全部状态"], ...Object.entries(labels)]}
+      />
     </div>
   );
 }

@@ -128,7 +128,7 @@ export function readScreen(params: Params, morning: boolean) {
       sector ? "sector_resonance_trend" : params.get("scene") ? "r08_weak_to_strong" : "opportunities"
     ),
     scope: option(params.get("scope"), ["focus", "core", "all"] as const, sector ? "all" : "focus"),
-    displayMode: option(params.get("display"), ["table", "split", "chart"] as const, "table"),
+    displayMode: option(params.get("display"), ["chart", "table", "split"] as const, "split"),
     manualSort: ["pct_chg", "score", "amount_yi", "sector_zt_count"].includes(params.get("sort") ?? ""),
     sortCol: option(
       params.get("sort"),

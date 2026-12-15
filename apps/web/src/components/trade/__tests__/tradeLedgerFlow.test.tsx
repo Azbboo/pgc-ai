@@ -103,7 +103,8 @@ describe("交易账本", () => {
     const result = ledger(data).html;
     expect(result).toContain('data-composer-collapsed="false"');
     expect(result).toContain("股票，已选样本甲");
-    expect(result).toMatch(/option value="pool:one" selected/);
+    expect(result).toMatch(/关联交易预案<button[^>]*data-select-value="pool:one"/);
+    expect(result).toContain("情报研判 · 短线主线 · 观察");
   });
 
   it("手机空态可以进出录入页", () => {

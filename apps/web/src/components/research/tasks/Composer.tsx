@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, CalendarDays } from "lucide-react";
@@ -41,13 +42,14 @@ function Select<K extends string>({
   return (
     <label className={s.field}>
       {label}
-      <select value={value} onChange={(e) => set(e.target.value as K)} disabled={disabled}>
-        {(Object.keys(options) as K[]).map((k) => (
-          <option key={k} value={k}>
-            {options[k]}
-          </option>
-        ))}
-      </select>
+      <PrecisionSelect<K>
+        variant="field"
+        disabled={disabled}
+        value={value}
+        aria-label={label}
+        onChange={set}
+        options={(Object.keys(options) as K[]).map((k) => [k, options[k]] as const)}
+      />
     </label>
   );
 }

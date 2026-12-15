@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useMemo } from "react";
 import { ArrowUpRight, CalendarDays } from "lucide-react";
 import {
@@ -113,18 +114,13 @@ function PeriodicReport({
         </div>
         <label className="flex min-w-0 items-center gap-1 text-ink2">
           <CalendarDays size={14} />
-          <select
+          <PrecisionSelect
+            variant="compact"
             aria-label="报告范围"
-            className="font-mono-num min-w-0 rounded-lg bg-subtle p-2 text-ink1"
             value={selected}
-            onChange={(e) => choose(e.target.value)}
-          >
-            {days.map((day) => (
-              <option key={day} value={day}>
-                {day} 至 {windowFor(day, period).end}
-              </option>
-            ))}
-          </select>
+            onChange={choose}
+            options={days.map((day) => [day, `${day} 至 ${windowFor(day, period).end}`] as const)}
+          />
         </label>
       </div>
       <p className="text-ink2">

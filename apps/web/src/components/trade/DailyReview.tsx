@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { Check, ChevronLeft, ChevronRight, PenLine, Plus } from "lucide-react";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { useSheetField } from "@/hooks/useSheetField";
@@ -81,24 +82,20 @@ export function DailyReview({ journal, save, pending, record, day, select }: Dai
           </button>
         )}
         {days.length > 0 && (
-          <select
+          <PrecisionSelect
+            variant="compact"
             aria-label="跳到有记录的日期"
             disabled={pending}
             value=""
-            onChange={(e) => {
-              if (e.target.value) select(e.target.value);
+            size="md"
+            onChange={(nextValue) => {
+              if (nextValue) select(nextValue);
             }}
-          >
-            <option value="" disabled>
-              历史记录
-            </option>
-            {days.map((d) => (
-              <option key={d} value={d}>
-                {d}
-                {journal.daily[d] ? " · 已复盘" : ""}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: "历史记录", disabled: true },
+              ...days.map((d) => [d, d + (journal.daily[d] ? " · 已复盘" : "")] as const),
+            ]}
+          />
         )}
         <button className="desk-button ml-auto !text-optic" disabled={pending} onClick={record}>
           <Plus size={14} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
@@ -119,18 +120,15 @@ export function PreviewChart({
             </button>
           ))}
         </div>
-        <select
-          className={styles.rangeSelect}
-          aria-label="快览区间"
-          value={range}
-          onChange={(event) => setRange(event.target.value as KlineRange)}
-        >
-          {ranges.map(([id, label]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <div className={styles.rangeSelect}>
+          <PrecisionSelect<KlineRange>
+            aria-label="快览区间"
+            size="md"
+            value={range}
+            onChange={setRange}
+            options={ranges}
+          />
+        </div>
         <div className={`${styles.strip} ${styles.rangeStrip}`} role="group" aria-label="快览区间">
           {ranges.map(([id, label]) => (
             <button type="button" key={id} aria-pressed={id === range} onClick={() => setRange(id)}>

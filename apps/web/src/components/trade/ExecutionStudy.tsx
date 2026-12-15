@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/useTerminalStore";
@@ -91,13 +92,14 @@ function Comparison({ fill, journal }: { fill: Fill; journal: Journal }) {
             <>
               <label className={css.field}>
                 参考日和收盘价
-                <select value={selected.day} onChange={(e) => setDay(e.target.value)}>
-                  {alternatives.map((a) => (
-                    <option value={a.day} key={a.day}>
-                      {a.day} · {amount(a.close)} {a.issue ? "· 待核" : ""}
-                    </option>
-                  ))}
-                </select>
+                <PrecisionSelect
+                  variant="field"
+                  value={selected.day}
+                  onChange={setDay}
+                  options={alternatives.map((a) => [
+                    a.day, `${a.day} · ${amount(a.close)}${a.issue ? " · 待核" : ""}`,
+                  ] as const)}
+                />
               </label>
               {selected.issue ? (
                 <p className="text-gold">{selected.issue}</p>

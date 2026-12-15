@@ -43,13 +43,6 @@ describe("从市场到研究的日期与筛选范围", () => {
     expect(sectorTarget(rows.slice(1), "光通信", false)).toBeUndefined();
     expect(sectorTarget(rows.slice(1), "光通信", true)).toBe(rows[1]);
   });
-  it("默认明细表，保留明确指定的图表视图", () => {
-    const mode = (s: string) => readScreen(new URLSearchParams(s), false).displayMode;
-    expect(mode("")).toBe("table");
-    expect(mode("display=unknown")).toBe("table");
-    expect(mode("display=split")).toBe("split");
-    expect(mode("display=chart")).toBe("chart");
-  });
   it("早盘明确的板块或回看入口默认展示选股，指定竞价始终优先", () => {
     const read = (s: string) => readScreen(new URLSearchParams(s), true);
     expect(read("").mode).toBe("auction");

@@ -11,6 +11,7 @@ from desk import Desk
 from market_sample import DAY, STOCK
 from playwright.sync_api import expect
 from research import PEER, THESIS, write_note
+from selects import choose_option
 
 CN = ZoneInfo("Asia/Shanghai")
 
@@ -225,7 +226,7 @@ def manual(d: Desk):
     tab("风险")
     d.see("跟踪首次成交判断")
     d.btn("复核最近一笔").click()
-    d.page.get_by_label("原判断是否成立").select_option("changed")
+    choose_option(d.page.get_by_label("原判断是否成立"), "changed")
     d.page.get_by_placeholder("哪些判断得到验证？有什么值得再次检查？").fill("原依据需要核查")
     d.btn("保存复盘").click()
     d.see("复盘已保存")

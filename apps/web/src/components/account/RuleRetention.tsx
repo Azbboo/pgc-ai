@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiRuleRetention, ApiRunningRule } from "@pgc-ai/api-contract";
@@ -113,18 +114,14 @@ function Controls({ owner, token }: { owner: string; token: string }) {
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             {data.timeline.length > 1 ? (
-              <select
+              <PrecisionSelect
                 aria-label="名额生效时间"
                 value={period}
-                onChange={(e) => setPeriod(+e.target.value)}
-                className="font-mono-num h-9 max-w-full rounded-lg bg-subtle px-2 text-ink1"
-              >
-                {data.timeline.map((t, i) => (
-                  <option value={i} key={i}>
-                    {t.at ? fmtDateStr(t.at) + " 起" : "现在"} · {t.plan} · {t.cap ?? "不限"} 条
-                  </option>
-                ))}
-              </select>
+                onChange={setPeriod}
+                options={data.timeline.map((t, i) => [
+                  i, (t.at ? fmtDateStr(t.at) + " 起" : "现在") + " · " + t.plan + " · " + (t.cap ?? "不限") + " 条",
+                ] as const)}
+              />
             ) : (
               <span>
                 {current.plan} · {current.cap === null ? "不限名额" : "最多运行 " + current.cap + " 条"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ApiReconciliation } from "@pgc-ai/api-contract";
@@ -379,22 +380,19 @@ function HeldStock({
   return (
     <label className={css.field}>
       选择股票
-      <select
+      <PrecisionSelect
+        variant="field"
         value={value?.symbol ?? ""}
-        onChange={(e) => {
-          const item = known.get(e.target.value);
+        aria-label="选择股票"
+        onChange={(nextValue) => {
+          const item = known.get(nextValue);
           if (item) pick(item);
         }}
-      >
-        <option value="" disabled>
-          {known.size ? "选择要对账的股票" : "请先记入期初持仓或买入成交"}
-        </option>
-        {[...known.values()].map((s) => (
-          <option key={s.symbol} value={s.symbol}>
-            {s.name} · {s.symbol.slice(0, 6)}
-          </option>
-        ))}
-      </select>
+        options={[
+          { value: "", disabled: true, label: known.size ? "选择要对账的股票" : "请先记入期初持仓或买入成交" },
+          ...[...known.values()].map((s) => [s.symbol, `${s.name} · ${s.symbol.slice(0, 6)}`] as const),
+        ]}
+      />
       {includeClosed && <span className="text-[11px] text-ink2">可选择已卖出的股票。</span>}
     </label>
   );

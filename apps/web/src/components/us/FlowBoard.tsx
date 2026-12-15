@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useMemo, useState } from "react";
 import { useSheetField } from "@/hooks/useSheetField";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
@@ -76,20 +77,18 @@ export function FlowBoard({ rows, today, scope }: { rows: Event[]; today: string
             </button>
           ))}
         </div>
-        <select
+        <PrecisionSelect
+          variant="compact"
           aria-label="异动来源"
           value={origin}
-          onChange={(e) => {
-            source(e.target.value);
+          size="md"
+          onChange={(nextValue) => {
+            source(nextValue);
             drill("");
             inspect("");
           }}
-          className="h-8 rounded-md bg-rail px-2"
-        >
-          {options.map((o) => (
-            <option key={o}>{o}</option>
-          ))}
-        </select>
+          options={options.map((o) => [o, o] as const)}
+        />
         <span className="ml-auto text-[11px] text-ink2">按美东日及来源分组 · 筛选内 {events.length} 条</span>
       </div>
       <div className="flex min-h-0 flex-1 gap-1">

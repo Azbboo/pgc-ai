@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import { Filter, FlaskConical, RefreshCw, Search } from "lucide-react";
 import { StrategyEvolutionLabSection } from "@/components/screener/StrategyEvolutionLabSection";
@@ -68,19 +69,14 @@ export function OpsStrategyGovCard() {
       <div className="flex flex-wrap items-center gap-2.5">
         <label className="flex items-center gap-1.5 rounded-xl bg-panel px-3 text-ink2">
           <FlaskConical size={15} />
-          <select
+          <PrecisionSelect
+            variant="compact"
             aria-label="验证区间"
             disabled={busy}
             value={days}
-            className="cursor-pointer bg-panel text-ink1"
-            onChange={(e) => setDays(Number(e.target.value))}
-          >
-            {[20, 45, 60].map((n) => (
-              <option value={n} key={n}>
-                近 {n} 个交易日
-              </option>
-            ))}
-          </select>
+            onChange={(nextValue) => setDays(Number(nextValue))}
+            options={[20, 45, 60].map((n) => [n, `近 ${n} 个交易日`] as const)}
+          />
         </label>
         <label className="flex items-center gap-1.5 text-ink2">
           <input

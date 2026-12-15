@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { formatPoolPatternLabel, formatPoolText } from "@/lib/poolLabels";
 import { SelectionEvidence } from "./SelectionEvidence";
 import { useSearchParams } from "next/navigation";
@@ -296,19 +297,16 @@ export function HistoryPanel({ journal, watch, review }: Props) {
           <ClipboardCheck size={16} className="text-optic" />
           交易档案
         </h2>
-        <select
+        <PrecisionSelect
+          variant="compact"
           aria-label="筛选股票"
-          className="rounded-md bg-subtle px-2 py-1.5"
           value={symbol}
-          onChange={(e) => setPicked(e.target.value)}
-        >
-          <option value="">全部股票</option>
-          {[...choices].map(([code, name]) => (
-            <option key={code} value={code}>
-              {name} · {code.slice(0, 6)}
-            </option>
-          ))}
-        </select>
+          onChange={setPicked}
+          options={[
+            ["", "全部股票"],
+            ...[...choices].map(([code, name]) => [code, `${name} · ${code.slice(0, 6)}`] as const),
+          ]}
+        />
       </div>
       <p className="leading-5 text-ink2">
         {cycles.length

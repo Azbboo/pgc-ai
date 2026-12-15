@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Ban, Plus, RefreshCw } from "lucide-react";
@@ -88,34 +89,26 @@ export function MembershipCodesTab() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-4">
-          <select
+          <PrecisionSelect
+            variant="compact"
             aria-label="筛选码类型"
             value={codeType}
-            onChange={(e) => {
-              setCodeType(e.target.value);
+            onChange={(nextValue) => {
+              setCodeType(nextValue);
               setOffset(0);
             }}
-            className="rounded-md border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1"
-          >
-            <option value="">全部类型</option>
-            <option value="MEMBERSHIP">会员激活码</option>
-            <option value="INVITE">注册邀请码</option>
-          </select>
-          <select
+            options={[["", "全部类型"], ["MEMBERSHIP", "会员激活码"], ["INVITE", "注册邀请码"]]}
+          />
+          <PrecisionSelect
+            variant="compact"
             aria-label="筛选码状态"
             value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
+            onChange={(nextValue) => {
+              setStatus(nextValue);
               setOffset(0);
             }}
-            className="rounded-md border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1"
-          >
-            <option value="">全部状态</option>
-            <option value="ACTIVE">可用</option>
-            <option value="USED">已核销</option>
-            <option value="EXPIRED">已过期</option>
-            <option value="VOID">已作废</option>
-          </select>
+            options={[["", "全部状态"], ["ACTIVE", "可用"], ["USED", "已核销"], ["EXPIRED", "已过期"], ["VOID", "已作废"]]}
+          />
           <input
             value={batchNo}
             onChange={(e) => {

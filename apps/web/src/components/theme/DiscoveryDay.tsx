@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { CalendarDays, RotateCcw } from "lucide-react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { dayIsValid } from "./discoveryRoute";
@@ -28,22 +29,15 @@ export function DiscoveryDay({
         }
       >
         <CalendarDays size={14} />
-        <span className="font-mono-num hidden sm:inline">{day || asOf || "最新"}</span>
-        <span className="font-mono-num sm:hidden">{(day || asOf)?.slice(5)}</span>
         {day && <span className="hidden lg:inline">回看</span>}
-        <select
+        <PrecisionSelect
           value={day}
-          onChange={(e) => change(e.target.value)}
+          onChange={change}
           aria-label="选择交易日"
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-        >
-          <option value="">跟随最新交易日</option>
-          {dates.map((date) => (
-            <option key={date} value={date}>
-              {date}
-            </option>
-          ))}
-        </select>
+          className="max-sm:!px-1 max-sm:!text-[11px]"
+          placeholder={asOf || "最新"}
+          options={[["", "跟随最新交易日"], ...dates.map((date) => [date, date] as const)]}
+        />
       </label>
       {day && (
         <button

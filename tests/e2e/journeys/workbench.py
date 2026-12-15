@@ -2,6 +2,7 @@
 
 from desk import Desk
 from playwright.sync_api import expect
+from selects import choose_option
 
 
 def settled(page):
@@ -130,23 +131,23 @@ def linked(d: Desk):
     click(first, "专业模式")
     first.get_by_label("布局名称").fill("双屏研究")
     click(first, "同步本机布局")
-    expect(listing.locator("option").last).to_have_text("双屏研究 · 第 1 版")
+    expect(listing).to_have_text("双屏研究 · 第 1 版")
     mirror = sync(second)
-    mirror.select_option(label="双屏研究 · 第 1 版")
+    choose_option(mirror, label="双屏研究 · 第 1 版")
     click(first, "标准模式")
     click(first, "更新此版")
-    expect(listing.locator("option").last).to_have_text("双屏研究 · 第 2 版")
+    expect(listing).to_have_text("双屏研究 · 第 2 版")
     click(second, "更新此版")
     expect(second.get_by_role("alert").filter(has_text="另一台设备已更新")).to_be_visible()
     click(second, "刷新布局版本")
-    expect(mirror.locator("option").last).to_have_text("双屏研究 · 第 2 版")
+    expect(mirror).to_have_text("双屏研究 · 第 2 版")
     click(second, "应用")
     click(second, "撤销本机应用")
     click(second, "恢复为新版")
-    expect(mirror.locator("option").last).to_have_text("双屏研究 · 第 3 版")
+    expect(mirror).to_have_text("双屏研究 · 第 3 版")
     for page in (first, second):
         click(page, "关闭布局")
-        expect(page.get_by_label("切换窗口联动组")).to_have_value("amber")
+        expect(page.get_by_label("切换窗口联动组")).to_have_attribute("data-select-value", "amber")
 
     def choose(symbol):
         first.locator(f'aside [data-stock-symbol="{symbol}"]').first.click()
@@ -156,12 +157,12 @@ def linked(d: Desk):
     group = second.get_by_label("切换窗口联动组")
     choose("600519.SH")
     expect(chart).to_have_attribute("data-research-symbols", "600519.SH")
-    group.select_option("violet")
+    choose_option(group, "violet")
     group.blur()
     choose("600410.SH")
     settled(second)
     expect(chart).to_have_attribute("data-research-symbols", "600519.SH")
-    group.select_option("amber")
+    choose_option(group, "amber")
     click(second, "布局")
     choose("300502.SZ")
     click(second, "关闭布局")

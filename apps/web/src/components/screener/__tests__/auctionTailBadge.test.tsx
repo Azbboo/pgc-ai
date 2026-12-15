@@ -52,10 +52,10 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("竞价尾段标签和排序", () => {
   it.each([
-    [dump, "尾段砸盘警示", "dump", "border-gold/45 bg-subtle/60 text-gold", "bg-gold", dumpTitle],
-    [fade, "尾段回落", "fade", "border-hairline bg-subtle/50 text-ink2", "bg-gold",
+    [dump, "尾段砸盘警示", "dump", "border-gold/55 bg-gold/15 text-gold font-medium", "bg-gold", dumpTitle],
+    [fade, "尾段回落", "fade", "border-gold/40 bg-gold/10 text-gold", "bg-gold",
       fade.tail_summary + " · 尾60秒 -1.10% · 较09:20高点回落 -1.40%"],
-    [surge, "尾段抢筹", "surge", "border-hairline bg-subtle/50 text-ink1", "bg-up",
+    [surge, "尾段抢筹", "surge", "border-up/40 bg-up/10 text-up", "bg-up",
       surge.tail_summary + " · 尾60秒 +1.80%"],
   ] as const)("只显示有方向的 $0.name 标签", (item, label, tone, chipCls, dotCls, title) => {
     expect(tailPatternBadge(item)).toEqual({ label, tone, chipCls, dotCls, title });
@@ -142,8 +142,8 @@ describe("竞价候选列表与分时轨迹", () => {
   it("桌面保留八列和操作入口，手机展开保留其他警示", () => {
     const html = desktop();
     expect(html.match(/<th /g)).toHaveLength(8);
-    expect(html.match(/pgc-quiet-row/g)).toHaveLength(rows.length);
-    expect(html).toMatch(/pgc-quiet-actions.*pgc-quiet-plan/);
+    expect(html.match(/aria-label="战术推演"/g)).toHaveLength(rows.length);
+    expect(html.match(/bg-optic px-2 py-1 [^>]+>.*?待买预案<\/button>/g)).toHaveLength(rows.length);
     expect(html).toContain("逼近10日异动红线");
     const expanded = phone(dump.symbol);
     expect(expanded).toContain("逼近10日异动红线");

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { fmtDateTime, fmtSafeInt, labelOf, PLAN_LABELS } from "@/components/admin/adminHelpers";
@@ -76,40 +77,42 @@ export function MembershipLedgerTab() {
             placeholder="按用户标识精确筛选"
             className="font-mono-num rounded-md border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1"
           />
-          <select
+          <PrecisionSelect
+            variant="compact"
             aria-label="按变动来源筛选"
             value={source}
-            onChange={(e) => {
-              setSource(e.target.value);
+            onChange={(nextValue) => {
+              setSource(nextValue);
               setOffset(0);
             }}
-            className="rounded-md border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1"
-          >
-            <option value="">全部来源</option>
-            <option value="ADMIN_GRANT">管理员授权</option>
-            <option value="CODE_REDEEM">卡密兑换</option>
-            <option value="TRIAL">注册体验</option>
-            <option value="SYSTEM">系统默认</option>
-          </select>
-          <select
+            options={[
+              ["", "全部来源"],
+              ["ADMIN_GRANT", "管理员授权"],
+              ["CODE_REDEEM", "卡密兑换"],
+              ["TRIAL", "注册体验"],
+              ["SYSTEM", "系统默认"],
+            ]}
+          />
+          <PrecisionSelect
+            variant="compact"
             aria-label="按变动动作筛选"
             value={action}
-            onChange={(e) => {
-              setAction(e.target.value);
+            onChange={(nextValue) => {
+              setAction(nextValue);
               setOffset(0);
             }}
-            className="rounded-md border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1"
-          >
-            <option value="">全部动作</option>
-            <option value="TRIAL">注册体验</option>
-            <option value="QUEUE">到期接续</option>
-            <option value="REDEEM">会员兑换</option>
-            <option value="GRANT">开通授权</option>
-            <option value="EXTEND">顺延到期</option>
-            <option value="UPGRADE">升级套餐</option>
-            <option value="DOWNGRADE">降级套餐</option>
-            <option value="REVOKE">撤销</option>
-          </select>
+            options={[
+              ["", "全部动作"],
+              ["TRIAL", "注册体验"],
+              ["QUEUE", "到期接续"],
+              ["REDEEM", "会员兑换"],
+              ["GRANT", "开通授权"],
+              ["EXTEND", "顺延到期"],
+              ["UPGRADE", "升级套餐"],
+              ["DOWNGRADE", "降级套餐"],
+              ["REVOKE", "撤销"],
+            ]}
+          />
         </div>
         <button
           type="button"

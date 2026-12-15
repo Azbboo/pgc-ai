@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { composing } from "@/lib/composition";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -153,23 +154,18 @@ function RuleForm({ symbol, name }: { symbol: string; name: string }) {
         <p className="mt-1 text-ink2">{tip || "支持跌破、突破、止损、涨幅和量比。只用于当前股票。"}</p>
       </details>
       <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-        <select
+        <PrecisionSelect
           aria-label="提醒条件"
+          variant="field"
           value={type}
           disabled={saving}
-          onChange={(e) => {
+          options={Object.entries(CONFIG).map(([id, { label }]) => [id as RuleType, label] as const)}
+          onChange={(next) => {
             manual();
-            setType(e.target.value as RuleType);
+            setType(next);
             setValue(null);
           }}
-          className="h-9 rounded-lg border border-line-strong bg-subtle px-2 text-ink1"
-        >
-          {Object.entries(CONFIG).map(([id, { label }]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </select>
+        />
         <label className="flex h-9 items-center gap-1 whitespace-nowrap rounded-lg border border-line-strong bg-subtle px-2 text-ink2 focus-within:border-optic">
           <span className="mr-1 shrink-0">{config.condition}</span>
           <input

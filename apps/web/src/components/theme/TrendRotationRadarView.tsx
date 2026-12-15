@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import { Compass, Filter, FolderPlus, RefreshCw, Search, TrendingUp } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -162,18 +163,16 @@ export function TrendRotationRadarView({ onQuickPool }: Props) {
                 className="w-full rounded border border-hairline bg-panel py-1 pl-6 pr-2 text-[11px] text-ink1 placeholder:text-ink2/70 focus:border-optic focus:outline-none"
               />
             </div>
-            <select
+            <PrecisionSelect<SectorResonanceSortKey>
               aria-label="排序维度"
+              size="xs"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SectorResonanceSortKey)}
-              className="rounded border border-hairline bg-panel px-1.5 py-1 text-[10.5px] text-ink1 focus:border-optic focus:outline-none"
-            >
-              <option value="resonance">共振总分</option>
-              <option value="rs_5d">5日超额</option>
-              <option value="red_ratio">红盘率</option>
-              <option value="vol_ratio">放量倍数</option>
-              <option value="amount">成交规模</option>
-            </select>
+              onChange={setSortBy}
+              options={[
+                ["resonance", "共振总分"], ["rs_5d", "5日超额"], ["red_ratio", "红盘率"],
+                ["vol_ratio", "放量倍数"], ["amount", "成交规模"],
+              ]}
+            />
           </div>
         </div>
 

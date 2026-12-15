@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gift, RefreshCw } from "lucide-react";
@@ -85,19 +86,15 @@ export function TrialControl() {
           />
           赠送体验
         </label>
-        <select
+        <PrecisionSelect
+          variant="field"
           aria-label="注册赠送时长"
-          className="rounded-md bg-subtle px-2 py-2"
           disabled={!policy || !enabled || saving}
           value={days}
-          onChange={(e) => update({ days: Number(e.target.value) as 7 | 14 | 30 })}
-        >
-          {[7, 14, 30].map((d) => (
-            <option key={d} value={d}>
-              {d} 天
-            </option>
-          ))}
-        </select>
+          className="!w-auto"
+          onChange={(nextValue) => update({ days: Number(nextValue) as 7 | 14 | 30 })}
+          options={[7, 14, 30].map((d) => [d, `${d} 天`] as const)}
+        />
         <button
           type="button"
           disabled={!draft || saving || stale || (enabled && !policy?.available)}

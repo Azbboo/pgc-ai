@@ -59,8 +59,8 @@ const RED_DAYLIGHT = {
   upRgb: "225, 29, 72",
   upLight: "#fb7185",
   upDeep: "#9f1239",
-  down: "#059669",
-  downRgb: "5, 150, 105",
+  down: "#047857",
+  downRgb: "4, 120, 87",
   downLight: "#34d399",
   downDeep: "#065f46",
 };
@@ -76,8 +76,8 @@ const SURFACES = {
     ink1: "#f2f4f8", ink2: "#909bad",
   },
   daylight: {
-    chartBg: "#ffffff", bgApp: "#f4f5f7", panelBg: "#ffffff", subtleBg: "#eef0f4",
-    ink1: "#111827", ink2: "#5a6372",
+    chartBg: "#ffffff", bgApp: "#f7f9fc", panelBg: "#ffffff", subtleBg: "#f1f5f9",
+    ink1: "#0f172a", ink2: "#526071",
   },
 };
 
@@ -126,8 +126,8 @@ export function getThemeColors(
   const upRgb = rgbTripletToComma(readCssVar(styles, "--up-rgb", fallbackUpRgb), fallbackUpRgb);
   const downRgb = rgbTripletToComma(readCssVar(styles, "--down-rgb", fallbackDownRgb), fallbackDownRgb);
   const gold = readCssVar(styles, "--gold", isLight ? "#b45309" : "#f59e0b");
-  const optic = readCssVar(styles, "--optic", isLight ? "#0f4c81" : "#38bdf8");
-  const purple = readCssVar(styles, "--purple", isLight ? "#9333ea" : "#c084fc");
+  const optic = readCssVar(styles, "--optic", isLight ? "#2563eb" : "#38bdf8");
+  const purple = readCssVar(styles, "--purple", isLight ? "#7c3aed" : "#c084fc");
   const fallback = SURFACES[opticTheme] ?? SURFACES.midnight;
   const chartBg = readCssVar(styles, "--chart-bg", fallback.chartBg);
   const bgApp = readCssVar(styles, "--bg-app", fallback.bgApp);
@@ -138,9 +138,9 @@ export function getThemeColors(
 
   const fallbackGoldRgb = isLight ? "180, 83, 9" : "245, 158, 11";
   const goldRgb = rgbTripletToComma(readCssVar(styles, "--gold-rgb", fallbackGoldRgb), fallbackGoldRgb);
-  const fallbackOpticRgb = isLight ? "15, 76, 129" : "56, 189, 248";
+  const fallbackOpticRgb = isLight ? "37, 99, 235" : "56, 189, 248";
   const opticRgb = rgbTripletToComma(readCssVar(styles, "--optic-rgb", fallbackOpticRgb), fallbackOpticRgb);
-  const purpleRgb = isLight ? "147, 51, 234" : "192, 132, 252";
+  const purpleRgb = isLight ? "124, 58, 237" : "192, 132, 252";
 
   const darkPanel = opticTheme === "oled" ? "8, 9, 12" : "18, 22, 29";
   return {
@@ -159,8 +159,8 @@ export function getThemeColors(
     goldLight: isLight ? "#fbbf24" : "#fde68a",
     goldDeep: isLight ? "#92400e" : "#b45309",
     optic,
-    opticLight: isLight ? "#2563eb" : "#93e2ff",
-    opticDeep: isLight ? "#0a365c" : "#0369a1",
+    opticLight: isLight ? "#60a5fa" : "#93e2ff",
+    opticDeep: isLight ? "#1d4ed8" : "#0369a1",
     purple,
     bgApp,
     chartBg,
@@ -168,15 +168,15 @@ export function getThemeColors(
     subtleBg,
     ink1,
     ink2,
-    grid: isLight ? "rgba(17, 24, 39, 0.065)" : "rgba(212, 222, 238, 0.075)",
-    zeroLine: isLight ? "rgba(17, 24, 39, 0.22)" : "rgba(212, 222, 238, 0.28)",
+    grid: isLight ? "rgba(15, 23, 42, 0.065)" : "rgba(212, 222, 238, 0.075)",
+    zeroLine: isLight ? "rgba(15, 23, 42, 0.22)" : "rgba(212, 222, 238, 0.28)",
     axisText: ink2,
-    crosshair: isLight ? "rgba(17, 24, 39, 0.34)" : "rgba(212, 222, 238, 0.38)",
-    frameStroke: isLight ? "rgba(17, 24, 39, 0.1)" : "rgba(212, 222, 238, 0.14)",
+    crosshair: isLight ? "rgba(15, 23, 42, 0.34)" : "rgba(212, 222, 238, 0.38)",
+    frameStroke: isLight ? "rgba(15, 23, 42, 0.1)" : "rgba(212, 222, 238, 0.14)",
     pillBg: isLight ? "rgba(255, 255, 255, 0.92)" : `rgba(${darkPanel}, 0.9)`,
-    pillStroke: isLight ? "rgba(17, 24, 39, 0.12)" : "rgba(212, 222, 238, 0.22)",
+    pillStroke: isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(212, 222, 238, 0.22)",
     tooltipBg: isLight ? "rgba(255, 255, 255, 0.96)" : `rgba(${darkPanel}, 0.95)`,
-    tooltipBorder: isLight ? "rgba(17, 24, 39, 0.16)" : "rgba(212, 222, 238, 0.18)",
+    tooltipBorder: isLight ? "rgba(15, 23, 42, 0.16)" : "rgba(212, 222, 238, 0.18)",
     tooltipText: ink1,
     tooltipBody: isLight ? "#334155" : "#cbd5e1",
     upRgba: (alpha: number) => `rgba(${upRgb}, ${alpha})`,

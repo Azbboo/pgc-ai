@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Archive, Megaphone, Pencil, Plus, RefreshCw, Search, Send, Trash2 } from "lucide-react";
@@ -144,33 +145,26 @@ export function AnnouncementsPanel() {
             className="w-full rounded-md border border-hairline bg-subtle py-1.5 pl-8 pr-2.5 text-xs text-ink1"
           />
         </div>
-        <select
+        <PrecisionSelect
+          variant="compact"
           aria-label="筛选公告形式"
           value={kind}
-          onChange={(e) => {
-            setKind(e.target.value);
+          onChange={(nextValue) => {
+            setKind(nextValue);
             setOffset(0);
           }}
-          className="rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
-        >
-          <option value="">全部形式</option>
-          <option value="BANNER">顶栏横幅</option>
-          <option value="INBOX">站内信</option>
-        </select>
-        <select
+          options={[["", "全部形式"], ["BANNER", "顶栏横幅"], ["INBOX", "站内信"]]}
+        />
+        <PrecisionSelect
+          variant="compact"
           aria-label="筛选发布状态"
           value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
+          onChange={(nextValue) => {
+            setStatus(nextValue);
             setOffset(0);
           }}
-          className="rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
-        >
-          <option value="">全部状态</option>
-          <option value="PUBLISHED">已发布</option>
-          <option value="DRAFT">草稿</option>
-          <option value="ARCHIVED">已下线</option>
-        </select>
+          options={[["", "全部状态"], ["PUBLISHED", "已发布"], ["DRAFT", "草稿"], ["ARCHIVED", "已下线"]]}
+        />
       </div>
 
       {/* Table */}

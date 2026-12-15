@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ListChecks } from "lucide-react";
@@ -59,20 +60,19 @@ export function ReportPlanner({ report }: { report: Report }) {
               {!!options.length && (
                 <label className="grid min-w-0 gap-1 text-ink2">
                   写入方式
-                  <select
-                    className="min-w-0 max-w-full rounded-lg bg-panel p-2 text-ink1"
+                  <PrecisionSelect
+                    variant="field"
                     value={origin}
-                    onChange={(e) => setOrigin(e.target.value)}
-                  >
-                    <option value="">选择原计划或另建一份</option>
-                    {options.map((p, i) => (
-                      <option key={p.id} value={p.id}>
-                        {i + 1} · {p.source} · {p.goal.slice(0, 32)}
-                        {!p.book && "（保留原件）"}
-                      </option>
-                    ))}
-                    <option value="new">新建独立预案</option>
-                  </select>
+                    onChange={setOrigin}
+                    options={[
+                      ["", "选择原计划或另建一份"],
+                      ...options.map((p, i) => ({
+                        value: p.id,
+                        label: `${i + 1} · ${p.source} · ${p.goal.slice(0, 32)}${p.book ? "" : "（保留原件）"}`,
+                      })),
+                      ["new", "新建独立预案"],
+                    ]}
+                  />
                 </label>
               )}
               {(!options.length || prior || origin === "new") && (

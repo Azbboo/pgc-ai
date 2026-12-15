@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit3, Trash2 } from "lucide-react";
@@ -99,10 +100,11 @@ export function MemoryDesk({ owner }: { owner: string }) {
           <strong>{draft.key ? "更正记录" : "记一条"}</strong>
           <label className={s.field}>
             类别
-            <select
+            <PrecisionSelect
+              variant="field"
               value={draft.category}
-              onChange={(e) => {
-                const next = e.target.value as Layer;
+              onChange={(nextValue) => {
+                const next = nextValue as Layer;
                 setDraft({
                   ...draft,
                   category: next,
@@ -110,38 +112,30 @@ export function MemoryDesk({ owner }: { owner: string }) {
                   symbol: next === "stock" && !draft.symbol ? active : draft.symbol,
                 });
               }}
-            >
-              {Object.entries(layers).map(([key, label]) => (
-                <option value={key} key={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              options={Object.entries(layers)}
+            />
           </label>
           <label className={s.field}>
             依据
-            <select
-              value={draft.evidence_kind}
+            <PrecisionSelect
+              variant="field"
               disabled={draft.category === "principle"}
-              onChange={(e) => setDraft({ ...draft, evidence_kind: e.target.value as Edit["evidence_kind"] })}
-            >
-              {Object.entries(basis).map(([key, label]) => (
-                <option value={key} key={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              value={draft.evidence_kind}
+              onChange={(nextValue) => setDraft({ ...draft, evidence_kind: nextValue as Edit["evidence_kind"] })}
+              options={Object.entries(basis)}
+            />
           </label>
           <label className={s.field}>
             适用范围
-            <select value={draft.symbol} onChange={(e) => setDraft({ ...draft, symbol: e.target.value })}>
-              {!scoped && <option value="">所有股票</option>}
-              {[...new Set([active, draft.symbol])].filter(Boolean).map((x) => (
-                <option key={x} value={x}>
-                  仅 {x.slice(0, 6)}
-                </option>
-              ))}
-            </select>
+            <PrecisionSelect
+              variant="field"
+              value={draft.symbol}
+              onChange={(nextValue) => setDraft({ ...draft, symbol: nextValue })}
+              options={[
+                ...(scoped ? [] : [["", "所有股票"] as const]),
+                ...[...new Set([active, draft.symbol])].filter(Boolean).map((x) => [x, `仅 ${x.slice(0, 6)}`] as const),
+              ]}
+            />
           </label>
           <label className={s.field}>
             原文

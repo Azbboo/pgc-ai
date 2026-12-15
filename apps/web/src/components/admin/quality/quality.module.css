@@ -22,15 +22,7 @@
 .filters button:hover { color:var(--ink-1) }
 .filters button[aria-pressed=true] { background:var(--bg-subtle); color:var(--ink-1) }
 .history { color:var(--ink-2); padding-left:6px; min-width:0 }
-.history select {
-  background:transparent;
-  cursor:pointer;
-  font-size:12px;
-  white-space:nowrap;
-  text-overflow:ellipsis;
-  max-width:186px;
-}
-.history option { background:var(--bg-panel); color:var(--ink-1) }
+.history [aria-haspopup="listbox"] { max-width:186px }
 .primary {
   border-radius:10px;
   background:var(--optic);
@@ -115,7 +107,7 @@
   .row { padding:9px 8px; gap:8px }
   .buttons { gap:5px }
   .filters button { padding:6px 9px }
-  .history select { max-width:130px }
+  .history [aria-haspopup="listbox"] { max-width:130px }
 }
 :global([data-optic=daylight]) .panel [data-state=unknown] { --accent:#8551b6 }
 :global([data-optic=daylight]) .panel [data-state=attention] { --accent:#a25e05 }

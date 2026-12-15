@@ -65,9 +65,9 @@ export function ScreenerModeBar({
         >
           {(
             [
-              ["table", "明细表", Table2],
               ["split", "图+表", LayoutGrid],
               ["chart", "象限图", Activity],
+              ["table", "明细表", Table2],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -75,7 +75,10 @@ export function ScreenerModeBar({
               type="button"
               onClick={() => setDisplayMode(id)}
               aria-pressed={displayMode === id}
-              className="flex h-6 items-center gap-1 rounded-[3px] px-2 text-ink2 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic max-sm:px-1"
+              className={
+                (id === "split" ? "hidden sm:flex" : "flex") +
+                " h-6 items-center gap-1 rounded-[3px] px-2 text-ink2 max-sm:px-1.5 transition-colors hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic"
+              }
             >
               <Icon size={13} className="max-sm:hidden" />
               {label}
@@ -101,7 +104,7 @@ export function ScreenerModeBar({
   );
   if (flight) {
     return (
-      <div className="pgc-screen-modes flex min-h-[34px] shrink-0 flex-wrap items-center justify-between gap-1 bg-panel px-2 max-sm:px-1">
+      <div className="pgc-screen-modes flex h-[34px] shrink-0 items-center justify-between gap-1 bg-panel px-2 max-sm:px-1">
         {dayControl}
         {tools}
       </div>

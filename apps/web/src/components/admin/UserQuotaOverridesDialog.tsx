@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Plus, Trash2, X } from "lucide-react";
@@ -185,10 +186,13 @@ export function UserQuotaOverridesDialog({
                   return (
                     <div key={`${ov.quota_key}-${idx}`} className="subtle-card space-y-2 p-2.5">
                       <div className="grid grid-cols-12 gap-2">
-                        <select
+                        <PrecisionSelect
+                          variant="field"
                           value={ov.quota_key}
-                          onChange={(e) => {
-                            const nextKey = e.target.value;
+                          aria-label="额度项目"
+                          className="col-span-5"
+                          size="xs"
+                          onChange={(nextKey) => {
                             setValidationError(null);
                             setOverrides((prev) =>
                               prev.map((r, i) => {
@@ -204,29 +208,23 @@ export function UserQuotaOverridesDialog({
                               })
                             );
                           }}
-                          className="col-span-5 rounded border border-hairline bg-panel px-2 py-1 text-[11px] text-ink1"
-                        >
-                          {QUOTA_KEY_OPTIONS.map((k) => (
-                            <option key={k} value={k}>
-                              {quotaOptionLabel(k)}
-                            </option>
-                          ))}
-                        </select>
+                          options={QUOTA_KEY_OPTIONS.map((k) => [k, quotaOptionLabel(k)] as const)}
+                        />
                         {isBooleanKey ? (
-                          <select
+                          <PrecisionSelect
+                            variant="field"
                             aria-label={`${quotaOptionLabel(ov.quota_key)}开关值`}
                             value={ov.value}
-                            onChange={(e) => {
+                            className="col-span-3"
+                            size="xs"
+                            onChange={(nextValue) => {
                               setValidationError(null);
                               setOverrides((prev) =>
-                                prev.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r))
+                                prev.map((r, i) => (i === idx ? { ...r, value: nextValue } : r))
                               );
                             }}
-                            className="col-span-3 rounded border border-hairline bg-panel px-2 py-1 text-[11px] text-ink1"
-                          >
-                            <option value="true">开启</option>
-                            <option value="false">关闭</option>
-                          </select>
+                            options={[["true", "开启"], ["false", "关闭"]]}
+                          />
                         ) : (
                           <input
                             value={ov.value}

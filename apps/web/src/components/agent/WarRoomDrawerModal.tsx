@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { BookOpen, Scale, ShieldCheck, Sliders, Trophy, X } from "lucide-react";
 import { AgentLesson } from "@/components/research/library/Lesson";
@@ -214,24 +215,15 @@ export function WarRoomDrawerModal({
                             <div className="flex shrink-0 items-center gap-1">
                               {canEditMem ? (
                                 <>
-                                  <select
+                                  <PrecisionSelect
                                     aria-label="错题权重"
-                                    value={String(m.weight ?? 1)}
-                                    onChange={(e) =>
-                                      onUpdateMemory?.(m.memory_id, {
-                                        weight: Number(e.target.value),
-                                      })
-                                    }
-                                    className="font-mono-num rounded border border-hairline bg-subtle px-1 py-0.5 text-[10px] text-ink1"
-                                  >
-                                    {Array.from(new Set([0.5, 1, 1.1, 1.15, 1.3, 1.6, Number(m.weight ?? 1)]))
+                                    size="xs"
+                                    value={Number(m.weight ?? 1)}
+                                    onChange={(weight) => onUpdateMemory?.(m.memory_id, { weight })}
+                                    options={Array.from(new Set([0.5, 1, 1.1, 1.15, 1.3, 1.6, Number(m.weight ?? 1)]))
                                       .sort((a, b) => a - b)
-                                      .map((w) => (
-                                        <option key={w} value={String(w)}>
-                                          权重 {w}
-                                        </option>
-                                      ))}
-                                  </select>
+                                      .map((w) => [w, "权重 " + w] as const)}
+                                  />
                                   <button
                                     type="button"
                                     onClick={() => onUpdateMemory?.(m.memory_id, { is_active: !m.is_active })}

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useMemo, useRef } from "react";
 import { ChevronRight, X } from "lucide-react";
 import { useSheetField } from "@/hooks/useSheetField";
@@ -121,21 +122,16 @@ export function GrowthReport({ journal, review }: Props) {
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">分场景看执行</h3>
-            <select
-              className="rounded-lg bg-subtle px-2 py-1.5"
+            <PrecisionSelect
+              variant="compact"
               aria-label="场景分组"
               value={axis}
-              onChange={(e) => {
-                setAxis(e.target.value as ProfileAxis);
+              onChange={(nextValue) => {
+                setAxis(nextValue as ProfileAxis);
                 setFilter("");
               }}
-            >
-              {Object.entries(axes).map(([k, v]) => (
-                <option key={k} value={k}>
-                  按{v}
-                </option>
-              ))}
-            </select>
+              options={Object.entries(axes).map(([k, v]) => [k, "按" + v] as const)}
+            />
           </div>
           <div className={styles.sceneList}>
             <div className={styles.legend}>

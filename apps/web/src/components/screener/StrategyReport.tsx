@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Activity, ChevronRight, X } from "lucide-react";
@@ -148,7 +149,7 @@ export function StrategyReport({
         if (open) setSelected(active || "");
       }}
     >
-      <Dialog.Trigger className="desk-button">
+      <Dialog.Trigger className="desk-button text-optic">
         <Activity aria-hidden size={14} />
         策略成绩单
       </Dialog.Trigger>
@@ -169,18 +170,14 @@ export function StrategyReport({
               <X size={16} />
             </Dialog.Close>
           </div>
-          <select
+          <PrecisionSelect
             aria-label="查看策略成绩"
+            variant="field"
+            size="md"
             value={row.strategy_id}
-            onChange={(e) => setSelected(e.target.value)}
-            className="w-full rounded-[var(--subtle-radius)] bg-subtle px-3 py-2.5 text-ink1"
-          >
-            {strategies.map((s) => (
-              <option key={s.strategy_id} value={s.strategy_id}>
-                {s.name} · {s.version_tag}
-              </option>
-            ))}
-          </select>
+            onChange={setSelected}
+            options={strategies.map((s) => [s.strategy_id, s.name + " · " + s.version_tag] as const)}
+          />
           <div
             key={row.strategy_id}
             className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pb-6"

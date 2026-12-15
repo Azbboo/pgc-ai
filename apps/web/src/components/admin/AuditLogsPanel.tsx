@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import { Download, Eye, RefreshCw, Search } from "lucide-react";
 import {
@@ -124,36 +125,33 @@ export function AuditLogsPanel() {
 
       {/* Filters */}
       <div className="panel-card grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2 lg:grid-cols-4">
-        <select
+        <PrecisionSelect
+          variant="compact"
           aria-label="日志分类筛选"
           value={category}
-          onChange={(e) => {
-            setCategory(e.target.value);
+          onChange={(nextValue) => {
+            setCategory(nextValue);
             setOffset(0);
           }}
-          className="rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
-        >
-          <option value="">全部分类</option>
-          <option value="auth">认证安全</option>
-          <option value="user_action">用户操作</option>
-          <option value="admin_action">管理审计</option>
-        </select>
+          options={[["", "全部分类"], ["auth", "认证安全"], ["user_action", "用户操作"], ["admin_action", "管理审计"]]}
+        />
 
-        <select
+        <PrecisionSelect
+          variant="compact"
           aria-label="结果状态筛选"
           value={outcome}
-          onChange={(e) => {
-            setOutcome(e.target.value);
+          onChange={(nextValue) => {
+            setOutcome(nextValue);
             setOffset(0);
           }}
-          className="rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1"
-        >
-          <option value="">全部结果</option>
-          <option value="SUCCESS">成功</option>
-          <option value="FAILED">失败</option>
-          <option value="DENIED">已拒绝</option>
-          <option value="RATE_LIMITED">触发限流</option>
-        </select>
+          options={[
+            ["", "全部结果"],
+            ["SUCCESS", "成功"],
+            ["FAILED", "失败"],
+            ["DENIED", "已拒绝"],
+            ["RATE_LIMITED", "触发限流"],
+          ]}
+        />
 
         <input
           value={action}

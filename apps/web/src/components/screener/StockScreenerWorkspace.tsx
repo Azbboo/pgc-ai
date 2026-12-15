@@ -65,29 +65,12 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
 
   const { mode, selectionId, scope, sortCol, sortAsc, day, origin, drillSector } = config;
   const narrow = useNarrowScreen();
-  const { displayMode } = config;
+  const displayMode = narrow && config.displayMode === "split" ? "table" : config.displayMode;
   const historical = Boolean(day && mode !== "evolution");
   const setDisplayMode = (display: RadarDisplayMode) => setFilters({ display });
   const setSelectionId = (scene: StrategyArenaSelectionId) => setFilters({ scene, mode: "radar" });
   const changeDate = (day: string) => setFilters({ day, observed: null, mode });
-  const owner = useAuthStore((s) => s.authUser?.user_id ?? "guest");
-  const navKey = "pgc_screener_compact_nav:" + owner;
-  const [navCollapsed, setNavCollapsed] = useSheetField("screen-compact-nav", true);
-  useEffect(() => {
-    try {
-      setNavCollapsed(localStorage.getItem(navKey) !== "false");
-    } catch {
-      // The sheet keeps the choice when browser storage is unavailable.
-    }
-  }, [navKey, setNavCollapsed]);
-  function changeNav(collapsed: boolean) {
-    setNavCollapsed(collapsed);
-    try {
-      localStorage.setItem(navKey, String(collapsed));
-    } catch {
-      // Storage may be disabled.
-    }
-  }
+  const [navCollapsed, setNavCollapsed] = useSheetField("screen-compact-nav", false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { poolCollapsed, togglePool, handleModeChange } = usePoolLayout(mode, historical);
   const poolToggle = flight && !historical && (
@@ -218,17 +201,19 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
 
   const listFirst = displayedId === "opportunities" && displayMode === "split" && items.length <= 5;
   const chart = !historical && (displayMode === "split" || displayMode === "chart") && arena && (
-    <ScreenerQuadrantChart
-      key={displayedId + scope}
-      items={items}
-      quadrant={arena.selected_strategy.quadrant}
-      strategyName={arena.selected_strategy.name}
-      opticTheme={opticTheme}
-      inPoolSet={inPoolSet}
-      tall={displayMode === "chart"}
-      onSelectStock={(sym) => selectStock(sym, true, arenaQueue)}
-      onAddBattlePlan={(sym) => void handleAddToBattlePlan([sym])}
-    />
+    <div className={displayMode === "split" ? "hidden sm:block" : ""}>
+      <ScreenerQuadrantChart
+        key={displayedId + scope}
+        items={items}
+        quadrant={arena.selected_strategy.quadrant}
+        strategyName={arena.selected_strategy.name}
+        opticTheme={opticTheme}
+        inPoolSet={inPoolSet}
+        tall={displayMode === "chart"}
+        onSelectStock={(sym) => selectStock(sym, true, arenaQueue)}
+        onAddBattlePlan={(sym) => void handleAddToBattlePlan([sym])}
+      />
+    </div>
   );
 
   return (
@@ -278,7 +263,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                 selectedId={selectionId}
                 mobileOpen={mobileNavOpen}
                 onCloseMobile={() => setMobileNavOpen(false)}
-                onCollapseDesktop={() => changeNav(true)}
+                onCollapseDesktop={() => setNavCollapsed(true)}
                 onSelect={(id) => setSelectionId(id)}
               />
             )}
@@ -286,7 +271,6 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
             <div inert={changing} className="pgc-surface flex min-w-0 flex-1 flex-col overflow-hidden">
               {arena && (
                 <CandidateScopeBar
-                  navCollapsed={navCollapsed}
                   arena={arena}
                   selection={candidates}
                   historical={historical}
@@ -331,7 +315,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                   }
                   analyzing={analyzing}
                   navCollapsed={navCollapsed}
-                  onExpandNav={() => changeNav(false)}
+                  onExpandNav={() => setNavCollapsed(false)}
                   onOpenMobileNav={() => setMobileNavOpen(true)}
                   onOpenPlaybook={() => setPlaybookOpen(true)}
                   onGoEvolution={() => handleModeChange("evolution")}
@@ -400,9 +384,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                   </div>
                 ) : loading && !arena ? (
                   <div className="space-y-3">
-                    {!historical && displayMode !== "table" && (
-                      <ChartSkeleton heightClass="h-[260px]" label="正在读取当日候选与已有验真记录…" />
-                    )}
+                    <ChartSkeleton heightClass="h-[260px]" label="正在读取当日候选与已有验真记录…" />
                     <TableRowsSkeleton rows={6} cols={5} />
                   </div>
                 ) : arena && !items.length ? (

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Plus, RefreshCw, ShieldCheck, Trash2, X } from "lucide-react";
@@ -172,15 +173,13 @@ export function SeatAliasAdminModal({
                   />
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
-                  <select
+                  <PrecisionSelect<"S" | "A" | "B">
+                    variant="field"
+                    aria-label="席位分级"
                     value={tier}
-                    onChange={(e) => setTier(e.target.value as "S" | "A" | "B")}
-                    className="rounded border border-hairline bg-panel px-2 py-1.5 text-ink1 outline-none focus:border-optic"
-                  >
-                    <option value="S">S级主力</option>
-                    <option value="A">A级活跃</option>
-                    <option value="B">B级观察</option>
-                  </select>
+                    onChange={setTier}
+                    options={[["S", "S级主力"], ["A", "A级活跃"], ["B", "B级观察"]]}
+                  />
                   <input
                     value={styleTag}
                     onChange={(e) => setStyleTag(e.target.value)}

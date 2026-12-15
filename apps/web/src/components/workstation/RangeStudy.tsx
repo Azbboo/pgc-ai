@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useRef, type RefObject } from "react";
 import { markSelection, rememberReading } from "@/stores/studyViewport";
 import { calendarState, cnSession } from "@/lib/domesticSession";
@@ -191,23 +192,15 @@ export function RangeStudy({
     <div className="mx-2 mb-1 flex shrink-0 flex-wrap items-center gap-1 rounded-lg bg-optic/10 px-2 py-1 text-xs">
       <span aria-live="polite">{message}</span>
       {(["起点", "终点"] as const).map((label, i) => (
-        <select
-          className="font-mono-num cursor-pointer rounded-lg bg-panel p-1.5"
+        <PrecisionSelect
           key={i}
           aria-label={"选区" + label}
+          placeholder={label}
           value={days[i] ?? ""}
           disabled={i === 1 && !days[0]}
-          onChange={(e) => update(i === 0 ? [e.target.value] : nextDays([days[0]], e.target.value))}
-        >
-          <option disabled value="">
-            {label}
-          </option>
-          {frames.map((b) => (
-            <option key={b.iso} value={b.iso}>
-              {b.iso}
-            </option>
-          ))}
-        </select>
+          options={frames.map((b) => [b.iso, b.iso] as const)}
+          onChange={(day) => update(i === 0 ? [day] : nextDays([days[0]], day))}
+        />
       ))}
       <button className="desk-button ml-auto" disabled={!days.length} onClick={reset}>
         重选

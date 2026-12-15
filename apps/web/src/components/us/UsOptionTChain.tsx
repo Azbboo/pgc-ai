@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { labReference } from "./labReference";
 import { ArrowRight, Crosshair, Table2 } from "lucide-react";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
@@ -285,21 +286,17 @@ export function UsOptionTChain({
               <OptionTermTooltip term="ATM" />
             </button>
           )}
-          <select
+          <PrecisionSelect
+            variant="compact"
             aria-label="行权价档位"
-            className="h-8 rounded-md bg-rail px-1 text-ink2"
             value={range}
-            onChange={(e) => {
+            size="md"
+            onChange={(nextValue) => {
               locate(null);
-              patch({ usChainRange: e.target.value as ChainLayout["usChainRange"] });
+              patch({ usChainRange: nextValue as ChainLayout["usChainRange"] });
             }}
-          >
-            {Object.entries(chainRanges).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
+            options={Object.entries(chainRanges)}
+          />
           <ChainColumns />
         </div>
       </div>

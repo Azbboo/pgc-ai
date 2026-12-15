@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { Suspense, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -112,7 +113,6 @@ function VisibleReview({ tabs }: { tabs: React.ReactNode }) {
         (!status || row.status === status)
     );
   const summary = summarizeUsLedger(filtered);
-  const control = "font-mono-num h-8 rounded-md border border-hairline bg-subtle px-2 text-xs";
   const reset = () => {
     setCombination("");
     setDate("");
@@ -165,38 +165,27 @@ function VisibleReview({ tabs }: { tabs: React.ReactNode }) {
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-              <select
+              <PrecisionSelect
+                variant="compact"
                 aria-label="美东日期"
-                className={control}
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-              >
-                <option value="">全部日期 · 美东</option>
-                {dates.map((d) => (
-                  <option key={d}>{d}</option>
-                ))}
-              </select>
-              <select
+                onChange={setDate}
+                options={[["", "全部日期 · 美东"], ...dates.map((d) => [d, d] as const)]}
+              />
+              <PrecisionSelect
+                variant="compact"
                 aria-label="复盘标的"
-                className={control}
                 value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-              >
-                <option value="">全部标的</option>
-                {symbols.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-              <select
+                onChange={setFilter}
+                options={[["", "全部标的"], ...symbols.map((s) => [s, s] as const)]}
+              />
+              <PrecisionSelect
+                variant="compact"
                 aria-label="持仓状态"
-                className={control}
                 value={status}
-                onChange={(e) => setStatus(e.target.value)}
-              >
-                <option value="">全部状态</option>
-                <option value="OPEN">持仓中</option>
-                <option value="CLOSED">已平仓</option>
-              </select>
+                onChange={setStatus}
+                options={[["", "全部状态"], ["OPEN", "持仓中"], ["CLOSED", "已平仓"]]}
+              />
               {(filter || date || status) && (
                 <button type="button" onClick={reset} className="h-8 px-1 text-optic">
                   重置

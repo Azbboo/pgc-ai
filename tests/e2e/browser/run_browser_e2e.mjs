@@ -114,7 +114,7 @@ async function scenarioUsFlowRadar(session, { webUrl }) {
     `(() => {
       const main = document.querySelector("main") || document.body;
       const txt = main.innerText || "";
-      const hasControls = main.querySelectorAll("input, select").length >= 1;
+      const hasControls = main.querySelectorAll('input, button[aria-haspopup="listbox"]').length >= 1;
       const hasTableOrFeed =
         main.querySelectorAll("table, [role='table'], [role='grid'], [data-flow-row]").length >= 1 ||
         /暂无|没有|无异动|未发现|未捕获/.test(txt);
@@ -129,7 +129,7 @@ async function scenarioUsFlowRadar(session, { webUrl }) {
     const mainTxt = main.innerText || "";
     const hasDelayOrLiveBadge =
       /异动行情待补|延迟|快照增量|实时/.test(mainTxt);
-    const filterControlsCount = main.querySelectorAll("input, select").length;
+    const filterControlsCount = main.querySelectorAll('input, button[aria-haspopup="listbox"]').length;
     const rowCount = main.querySelectorAll("tbody tr, [role='row'], [data-flow-row]").length;
     const hasTableHeader = main.querySelectorAll("table thead th, [role='columnheader']").length >= 2;
     const hasChineseEmptyState = /暂无|没有|无异动|未发现|未捕获/.test(mainTxt);
@@ -152,12 +152,14 @@ async function scenarioUsFlowRadar(session, { webUrl }) {
     throw new Error(`Expected flow table/rows or explicit Chinese empty state on /us/flow: ${JSON.stringify(flowMeta)}`);
   }
 
-  await session.evalJs(`(() => {
-    const select = document.querySelector('select[aria-label="标的筛选"]');
-    select.value = "NVDA";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  })()`);
-  await session.waitFor(`document.querySelector('select[aria-label="标的筛选"]').value === "NVDA"`);
+  const filter = `document.querySelector('button[aria-haspopup="listbox"][aria-label="标的筛选"]')`;
+  await session.waitFor(`${filter}?.disabled === false`);
+  await session.evalJs(`${filter}.click()`);
+  const nvda = `document.getElementById(${filter}.getAttribute("aria-controls"))
+    ?.querySelector('[role="option"][data-value="NVDA"]')`;
+  await session.waitFor(`Boolean(${nvda})`);
+  await session.evalJs(`${nvda}.click()`);
+  await session.waitFor(`${filter}.dataset.selectValue === "NVDA"`);
 
   await checkViewportOverflow(session, undefined, "us_flow_radar");
   await checkNoNaNOrUndefined(session, "us_flow_radar");

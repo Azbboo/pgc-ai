@@ -31,9 +31,6 @@ export const STRATEGY_PILLS: Array<{ key: AuctionStrategyFilter; label: string }
   { key: "r09_anti_nuke", label: "断板低开防核反抽" },
 ];
 
-const neutralBadge = "border-hairline bg-subtle/50 text-ink2";
-const riskBadge = "border-hairline bg-subtle/50 text-gold";
-
 export type TailBadgeMeta = {
   label: string;
   tone: "dump" | "fade" | "surge";
@@ -44,10 +41,10 @@ export type TailBadgeMeta = {
 
 const tailBadges = {
   SEVERE_DUMP: {
-    label: "尾段砸盘警示", tone: "dump", chipCls: "border-gold/45 bg-subtle/60 text-gold", dotCls: "bg-gold",
+    label: "尾段砸盘警示", tone: "dump", chipCls: "border-gold/55 bg-gold/15 text-gold font-medium", dotCls: "bg-gold",
   },
-  MILD_FADE: { label: "尾段回落", tone: "fade", chipCls: neutralBadge, dotCls: "bg-gold" },
-  TAIL_SURGE: { label: "尾段抢筹", tone: "surge", chipCls: "border-hairline bg-subtle/50 text-ink1", dotCls: "bg-up" },
+  MILD_FADE: { label: "尾段回落", tone: "fade", chipCls: "border-gold/40 bg-gold/10 text-gold", dotCls: "bg-gold" },
+  TAIL_SURGE: { label: "尾段抢筹", tone: "surge", chipCls: "border-up/40 bg-up/10 text-up", dotCls: "bg-up" },
 } as const;
 
 export const TAIL_BLOCK_NOTE = "已拦截核心抢筹与S级";
@@ -108,14 +105,14 @@ export function secondaryRiskReason(item: AuctionCandidateItem): string {
 }
 
 export const SEAL_LABELS: Record<string, { label: string; cls: string }> = {
-  new_seal: { label: "新封涨停", cls: neutralBadge },
-  add: { label: "加单封强", cls: neutralBadge },
-  expanded: { label: "封单递增", cls: neutralBadge },
-  stable: { label: "封单稳固", cls: neutralBadge },
-  reduce: { label: "撤单缩水", cls: riskBadge },
-  shrunk: { label: "封单缩水", cls: riskBadge },
-  gone: { label: "最后撤单", cls: riskBadge },
-  none: { label: "常规竞价", cls: neutralBadge },
+  new_seal: { label: "新封涨停", cls: "bg-up/15 text-up" },
+  add: { label: "加单封强", cls: "bg-up/15 text-up" },
+  expanded: { label: "封单递增", cls: "bg-up/15 text-up" },
+  stable: { label: "封单稳固", cls: "bg-gold/15 text-gold" },
+  reduce: { label: "撤单缩水", cls: "bg-purpleWarn/15 text-purpleWarn" },
+  shrunk: { label: "封单缩水", cls: "bg-purpleWarn/15 text-purpleWarn" },
+  gone: { label: "最后撤单", cls: "bg-down/15 text-down" },
+  none: { label: "常规竞价", cls: "bg-subtle text-ink2" },
 };
 
 export function resolveSectorStrengthScore(input: {
@@ -217,13 +214,13 @@ export function filterAndSortSectors(
 }
 
 export function verdictBadge(item: AuctionCandidateItem): { label: string; cls: string } {
-  if (item.is_sector_supplement) return { label: "板块领涨", cls: neutralBadge };
+  if (item.is_sector_supplement) return { label: "板块领涨", cls: "border-optic/45 bg-optic/10 text-optic" };
   const t = item.verdict_tier;
-  if (t === "CORE_MEAT" || t === "S_PICK") return { label: "核心抢筹", cls: neutralBadge };
-  if (t === "A_PICK") return { label: "A级精选", cls: neutralBadge };
+  if (t === "CORE_MEAT" || t === "S_PICK") return { label: "核心抢筹", cls: "border-up/50 bg-up/15 text-up" };
+  if (t === "A_PICK") return { label: "A级精选", cls: "border-gold/50 bg-gold/15 text-gold" };
   if (t === "HIGH_RISK" || t === "REJECT")
-    return { label: "风控规避", cls: riskBadge };
-  return { label: "盘口观察", cls: neutralBadge };
+    return { label: "风控规避", cls: "border-down/45 bg-down/10 text-down" };
+  return { label: "盘口观察", cls: "border-hairline bg-subtle text-ink2" };
 }
 
 export function sortAuctionCandidates(

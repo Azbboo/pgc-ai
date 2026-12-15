@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
 
 import { Search, X } from "lucide-react";
@@ -144,18 +145,12 @@ export function ThemeSectorSidebar({
               </button>
             ))}
           </div>
-          <select
+          <PrecisionSelect<SectorResonanceSortKey>
             aria-label="板块排序"
             value={sortBy}
-            onChange={(e) => onChangeSortBy(e.target.value as SectorResonanceSortKey)}
-            className="h-9 min-w-0 rounded-md border border-hairline bg-rail px-1 text-xs text-ink1"
-          >
-            {SORT_PILLS.map((sp) => (
-              <option key={sp.id} value={sp.id}>
-                {sp.label}
-              </option>
-            ))}
-          </select>
+            onChange={onChangeSortBy}
+            options={SORT_PILLS.map((sp) => [sp.id, sp.label] as const)}
+          />
         </div>
 
         <div className="relative">

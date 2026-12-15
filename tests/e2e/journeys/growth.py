@@ -5,6 +5,7 @@ from datetime import date, timedelta
 
 from desk import Desk
 from playwright.sync_api import expect
+from selects import choose_option
 
 
 def seed_rounds(d: Desk):
@@ -67,7 +68,7 @@ def attribution(d: Desk):
     profile = page.get_by_label("个人能力画像")
     d.see("共 12 轮", profile)
     d.see("有 1 轮缺少费用", profile)
-    page.get_by_label("场景分组").select_option("duration")
+    choose_option(page.get_by_label("场景分组"), "duration")
     d.see("隔日", profile)
     page.get_by_role("button", name=re.compile("时机判断.*轮")).first.click()
     group = page.get_by_label("画像依据")
@@ -75,7 +76,7 @@ def attribution(d: Desk):
     group.locator("summary").first.click()
     d.see("核对每轮执行", group)
     d.btn("复盘与更正", group).click()
-    expect(page.get_by_label("加入交易错题")).to_have_value("timing")
+    expect(page.get_by_label("加入交易错题")).to_have_attribute("data-select-value", "timing")
     page.get_by_role("textbox", name="个人复盘").fill("平仓后按原始记录纠正")
     d.btn("保存复盘").click()
     d.see("复盘已保存")

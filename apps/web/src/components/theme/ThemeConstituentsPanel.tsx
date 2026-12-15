@@ -8,8 +8,6 @@ import { usePeers } from "./usePeers";
 import { PeerHistory } from "./PeerHistory";
 import { readTheme, researchHref, replayStock, withFilters } from "./discoveryRoute";
 import { replayHref } from "@/components/replay/model";
-import styles from "./ThemeConstituents.module.css";
-import { ConstituentRole } from "./ConstituentRole";
 import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 
 import { useMemo, useState } from "react";
@@ -185,7 +183,7 @@ export function ThemeConstituentsPanel({
             {id === TIERS[0] && !search && items.length && items.length === eligible
               ? "全部有行情"
               : roleLabel(id)}
-            <span className="font-mono-num ml-1 text-ink2">{matches.length}</span>
+            <span className="font-mono-num ml-1 opacity-80">{matches.length}</span>
           </button>
         ))}
       </div>
@@ -289,7 +287,7 @@ export function ThemeConstituentsPanel({
                 <th className="px-2 py-1 text-left font-normal text-ink2">主要角色</th>
                 {compared.map((s) => (
                   <td key={s.symbol} className="px-2 py-1">
-                    <ConstituentRole role={s.role_tag} />
+                    {roleLabel(s.role_tag)}
                   </td>
                 ))}
               </tr>
@@ -338,7 +336,7 @@ export function ThemeConstituentsPanel({
           )}
         </div>
       ) : (
-        <div className={styles.list + " max-h-[62dvh] overflow-auto rounded-md border border-hairline"}>
+        <div className="max-h-[62dvh] overflow-auto rounded-md border border-hairline">
           <table aria-label="成分股筛选结果" className="w-full whitespace-nowrap text-left text-xs">
             <thead className="sticky top-0 z-10 border-b border-hairline bg-rail text-[11px] text-ink2">
               <tr>
@@ -365,8 +363,7 @@ export function ThemeConstituentsPanel({
                     e.preventDefault();
                     onContextMenu({ x: e.clientX, y: e.clientY, symbol: s.symbol, name: s.name });
                   }}
-                  data-selected={picked.includes(s.symbol)}
-                  className="pgc-quiet-row group cursor-pointer transition-colors hover:bg-subtle focus-within:bg-subtle"
+                  className="group cursor-pointer transition-colors hover:bg-subtle"
                 >
                   <td className="sticky left-0 bg-panel px-2 py-1.5 group-hover:bg-subtle">
                     <div className="flex items-center gap-1">
@@ -391,8 +388,8 @@ export function ThemeConstituentsPanel({
                       </button>
                     </div>
                   </td>
-                  {MEASURES.map(([key, name]) => (
-                    <td key={key} data-label={name} className="font-mono-num px-2 py-1.5 text-right">
+                  {MEASURES.map(([key]) => (
+                    <td key={key} className="font-mono-num px-2 py-1.5 text-right">
                       {valueCell(s, key)}
                     </td>
                   ))}
@@ -401,13 +398,13 @@ export function ThemeConstituentsPanel({
                     title={s.note || s.industry}
                   >
                     <div className="text-ink1">
-                      <ConstituentRole role={s.role_tag} />
+                      {roleLabel(s.role_tag)}
                       {s.is_lhb && s.role_tag !== "龙虎榜" && " · 龙虎榜"}
                     </div>
                     {s.note || s.industry}
                   </td>
                   <td className="px-2 text-right" onClick={(e) => e.stopPropagation()}>
-                    <div className={`inline-flex items-center gap-1 ${historical ? "" : "pgc-quiet-actions"}`}>
+                    <div className="inline-flex gap-1">
                       {historical ? (
                         <>
                           <Link className="desk-button text-optic" href={replayStock(s.symbol, tradeDate)}>
@@ -436,7 +433,7 @@ export function ThemeConstituentsPanel({
                             type="button"
                             onClick={() => onAddBattlePlan(s.symbol, s.name, selection(s.symbol))}
                             title="加入待买预案"
-                            className="pgc-quiet-plan inline-flex h-7 items-center gap-1 rounded px-1.5 text-[11px]"
+                            className="inline-flex h-7 items-center gap-1 rounded bg-gold/10 px-1.5 text-[11px] text-gold hover:bg-gold/20"
                           >
                             <Plus size={12} />
                             计划

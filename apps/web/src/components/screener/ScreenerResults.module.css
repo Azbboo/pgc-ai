@@ -8,23 +8,10 @@
   border-collapse: collapse;
 }
 .results th { white-space: nowrap }
-.tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding-inline: 4px;
-  border-radius: 3px;
-  border: 1px solid var(--line);
-  background: rgb(var(--bg-subtle-rgb) / 50%);
-  font-size: 11px;
-  color: var(--ink-2);
-}
-button.tag:is(:hover, :focus-visible) { border-color: var(--optic); color: var(--control-label) }
-.results tbody tr:has(input:checked) { background: rgb(var(--control-rgb) / 7%) }
-@media (hover: hover) and (pointer: fine) and (min-width: 970px) {
-  @container (min-width: 970px) {
-    .results tr:not(:hover, :focus-within) input:not(:checked) { opacity: .25 }
-  }
+.actions button { border-color: transparent }
+.actions button:focus-visible { opacity: 1 }
+@media (hover: none) {
+  .actions button { opacity: 1 }
 }
 @container (max-width: 969px) {
   .results table, .results tbody, .results thead {
@@ -76,7 +63,6 @@ button.tag:is(:hover, :focus-visible) { border-color: var(--optic); color: var(-
     min-height: 31px;
     padding-inline: 10px;
     opacity: 1;
-    pointer-events: auto;
     border-radius: 4px;
     font-size: 11px;
   }
@@ -86,7 +72,7 @@ button.tag:is(:hover, :focus-visible) { border-color: var(--optic); color: var(-
   .results tbody tr { padding: 10px; gap: 7px }
   .results thead tr { gap: 6px }
   .results td:nth-last-child(5) > div { gap: 3px }
-  .results td:nth-last-child(5) > div:first-child > span:nth-child(3) { width: 100% }
+  .results td:nth-last-child(5) > div > span:nth-child(3) { width: 100% }
   .results .actions > div { justify-content: space-between; gap: 1px }
   .results .actions > div > :first-child { margin-right: 0 }
   .results .actions button, .results .actions a { padding-inline: 7px; min-height: 35px }

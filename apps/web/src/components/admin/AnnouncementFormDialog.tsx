@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Megaphone, X } from "lucide-react";
@@ -175,38 +176,30 @@ export function AnnouncementFormDialog({
             <div className="grid grid-cols-3 gap-2.5">
               <label className="space-y-1">
                 <span className="text-[11px] text-ink2">展示形式</span>
-                <select
+                <PrecisionSelect<typeof kind>
+                  variant="field"
                   value={kind}
-                  onChange={(e) => setKind(e.target.value === "INBOX" ? "INBOX" : "BANNER")}
-                  className="w-full rounded-md border border-hairline bg-subtle px-2 py-1.5 text-ink1"
-                >
-                  <option value="BANNER">顶栏横幅</option>
-                  <option value="INBOX">站内信</option>
-                </select>
+                  onChange={setKind}
+                  options={[["BANNER", "顶栏横幅"], ["INBOX", "站内信"]]}
+                />
               </label>
               <label className="space-y-1">
                 <span className="text-[11px] text-ink2">重要级别</span>
-                <select
+                <PrecisionSelect<typeof severity>
+                  variant="field"
                   value={severity}
-                  onChange={(e) => setSeverity(e.target.value as typeof severity)}
-                  className="w-full rounded-md border border-hairline bg-subtle px-2 py-1.5 text-ink1"
-                >
-                  <option value="INFO">常规通知</option>
-                  <option value="WARN">维护提醒</option>
-                  <option value="IMPORTANT">重要公告</option>
-                </select>
+                  onChange={setSeverity}
+                  options={[["INFO", "常规通知"], ["WARN", "维护提醒"], ["IMPORTANT", "重要公告"]]}
+                />
               </label>
               <label className="space-y-1">
                 <span className="text-[11px] text-ink2">发布状态</span>
-                <select
+                <PrecisionSelect<typeof status>
+                  variant="field"
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as typeof status)}
-                  className="w-full rounded-md border border-hairline bg-subtle px-2 py-1.5 text-ink1"
-                >
-                  <option value="PUBLISHED">立即发布</option>
-                  <option value="DRAFT">保存草稿</option>
-                  <option value="ARCHIVED">下线归档</option>
-                </select>
+                  onChange={setStatus}
+                  options={[["PUBLISHED", "立即发布"], ["DRAFT", "保存草稿"], ["ARCHIVED", "下线归档"]]}
+                />
               </label>
             </div>
 

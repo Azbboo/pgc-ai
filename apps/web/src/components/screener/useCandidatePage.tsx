@@ -1,4 +1,5 @@
 "use client";
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useState } from "react";
 import { useScrollPlace } from "@/hooks/useScrollPlace";
 import { useSheetField } from "@/hooks/useSheetField";
@@ -31,18 +32,13 @@ export function useCandidatePage<T extends { symbol: string }>(
         <button type="button" className="desk-button" disabled={!current} onClick={() => goPage(current - 1)}>
           上一页
         </button>
-        <select
+        <PrecisionSelect
           aria-label="候选页码"
-          className="font-mono-num tabular-nums rounded-md bg-panel px-2 py-1"
           value={current}
-          onChange={(e) => goPage(Number(e.target.value))}
-        >
-          {Array.from({ length: pageCount }, (_, i) => (
-            <option value={i} key={i}>
-              {i + 1} / {pageCount}
-            </option>
-          ))}
-        </select>
+          size="xs"
+          onChange={goPage}
+          options={Array.from({ length: pageCount }, (_, i) => [i, i + 1 + " / " + pageCount] as const)}
+        />
         <button type="button" className="desk-button" disabled={current + 1 >= pageCount} onClick={() => goPage(current + 1)}>
           下一页
         </button>

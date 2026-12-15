@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { Copy, History, RefreshCw } from "lucide-react";
 import type { ApiProfileChange } from "@pgc-ai/api-contract";
@@ -105,25 +106,25 @@ function CloudList({ owner, token, market }: { owner: string; token: string; mar
             只同步{market === "US" ? "美股" : "A 股"}的显示设置。打开其他设备时，手动选择要应用的版本。
           </p>
           <fieldset disabled={busy} className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <select
-              className="h-8 min-w-0 flex-1 rounded-md bg-panel px-2 text-ink1"
+            <PrecisionSelect
+              variant="field"
+              className="flex-1"
               value={picked}
               aria-label="已同步的布局"
-              onChange={(e) => {
-                setPicked(e.target.value);
+              onChange={(id) => {
+                setPicked(id);
                 setLabel("");
                 setAskArchive(false);
                 save.reset();
               }}
-            >
-              <option value="">新建布局</option>
-              {entries.map((r) => (
-                <option key={r.profile_id} value={r.profile_id}>
-                  {r.action === "archive" ? "已收起 · " : ""}
-                  {r.label} · 第 {r.revision} 版
-                </option>
-              ))}
-            </select>
+              options={[
+                ["", "新建布局"],
+                ...entries.map((r) => ({
+                  value: r.profile_id,
+                  label: (r.action === "archive" ? "已收起 · " : "") + r.label + " · 第 " + r.revision + " 版",
+                })),
+              ]}
+            />
             <button className="desk-button" aria-label="刷新布局版本" onClick={reload}>
               <RefreshCw size={13} />
             </button>

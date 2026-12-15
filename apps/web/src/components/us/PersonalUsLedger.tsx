@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, EyeOff, Plus, RefreshCw, Search } from "lucide-react";
@@ -177,22 +178,17 @@ function Books({
                 />
               </label>
               <div className="flex flex-wrap gap-1">
-                <select
+                <PrecisionSelect
+                  variant="compact"
                   aria-label="结算状态"
                   value={status}
-                  onChange={(e) => {
-                    setStatus(e.target.value);
+                  size="md"
+                  onChange={(nextValue) => {
+                    setStatus(nextValue);
                     setGroup(0);
                   }}
-                  className={control}
-                >
-                  <option value="">全部状态</option>
-                  {Object.entries(stateLabels).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
+                  options={[["", "全部状态"], ...Object.entries(stateLabels)]}
+                />
                 <input
                   className={control + " max-w-36"}
                   type="date"

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import Link from "next/link";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -100,19 +101,12 @@ function History({ data, token, owner, refresh }: Props) {
             {all ? "返回当前板块" : "全部复核记录"}
           </button>
         )}
-        <select
+        <PrecisionSelect
           aria-label="筛选已载入的复核记录"
-          className={field}
           value={kind}
-          onChange={(e) => setKind(e.target.value)}
-        >
-          <option value="">全部结果</option>
-          {Object.entries(outcomeNames).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
+          onChange={setKind}
+          options={[["", "全部结果"], ...Object.entries(outcomeNames)]}
+        />
       </div>
       {history.isPending ? (
         <p>正在读取复核记录…</p>
@@ -190,30 +184,20 @@ function Form({ data, initial, owner, token, refresh }: Props & { data: Assessme
         if (!save.isPending && !conflict) save.mutate();
       }}
     >
-      <select
-        className={field}
+      <PrecisionSelect
+        variant="field"
         aria-label="复核结论"
         value={form.outcome}
-        onChange={(e) => update("outcome", e.target.value as CaseForm["outcome"])}
-      >
-        {Object.entries(outcomeNames).map(([k, v]) => (
-          <option value={k} key={k}>
-            {v}
-          </option>
-        ))}
-      </select>
-      <select
-        className={field}
+        onChange={(next) => update("outcome", next as CaseForm["outcome"])}
+        options={Object.entries(outcomeNames)}
+      />
+      <PrecisionSelect
+        variant="field"
         aria-label="复核原因"
         value={form.reason}
-        onChange={(e) => update("reason", e.target.value as CaseForm["reason"])}
-      >
-        {Object.entries(reasonNames).map(([k, v]) => (
-          <option value={k} key={k}>
-            {v}
-          </option>
-        ))}
-      </select>
+        onChange={(next) => update("reason", next as CaseForm["reason"])}
+        options={Object.entries(reasonNames)}
+      />
       {form.outcome === "follow" && (
         <p className="col-span-2 text-[11px] leading-5 text-ink2">
           加入观察后，连续两个收盘日有归档时，阶段或核心变化会进入提醒中心。保存其他结论可停止观察。

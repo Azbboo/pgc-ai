@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 from desk import Desk
 from market_sample import DAY
 from playwright.sync_api import expect
+from selects import choose_option
 
 RANGE = {"起点": "2026-11-27", "终点": "2026-12-03"}
 QUESTION = "对照原判断，列出有哪些反证"
@@ -15,7 +16,7 @@ QUESTION = "对照原判断，列出有哪些反证"
 def assert_range(d: Desk):
     d.see("星桥样本", d.page.get_by_label("行情图", exact=True))
     for tag, key in RANGE.items():
-        expect(d.page.get_by_label("选区" + tag, exact=True)).to_have_value(key)
+        expect(d.page.get_by_label("选区" + tag, exact=True)).to_have_attribute("data-select-value", key)
 
 
 def handoff(d: Desk):
@@ -30,7 +31,7 @@ def handoff(d: Desk):
         d.btn("更多图表工具", chart).click()
     d.btn("选区研究").click()
     for tag, key in RANGE.items():
-        p.get_by_label("选区" + tag, exact=True).select_option(key)
+        choose_option(p.get_by_label("选区" + tag, exact=True), key)
     d.btn("研究选区").click()
     d.btn("核对范围与费用").wait_for()
     start = p.get_by_label("起点（可选）")
@@ -85,7 +86,7 @@ def background(d: Desk):
     d.page.get_by_label("添加研究股票").fill("600411")
     d.btn("星桥乙号 600411").click()
     d.page.get_by_label("研究问题").fill("对比两股的量价分歧")
-    d.page.get_by_label("检查频率").select_option("hourly")
+    choose_option(d.page.get_by_label("检查频率"), "hourly")
     d.page.get_by_label("累计次数上限").fill("2")
     d.btn("核对范围与费用").click()
     d.btn("确认并启动研究").click()
@@ -112,9 +113,9 @@ def background(d: Desk):
     d.btn("消息中心").click()
     d.dialog.get_by_role("button").filter(has_text="研究报告 · 第 1 版").first.click()
     primary = p.get_by_label("报告", exact=True)
-    expect(primary).to_have_value("1")
+    expect(primary).to_have_attribute("data-select-value", "1")
     d.btn("版本对照").click()
-    expect(p.get_by_label("对照", exact=True)).to_have_value("2")
+    expect(p.get_by_label("对照", exact=True)).to_have_attribute("data-select-value", "2")
     expect(p.locator("article[data-research-symbols]")).to_have_count(2)
     d.intact()
     d.see("结论与反证未见变化")
@@ -123,10 +124,10 @@ def background(d: Desk):
         expect(p.locator("article[data-research-symbols]:visible")).to_have_count(1)
         expect(p.locator("article[data-research-symbols]:visible")).to_contain_text("第 2 版")
         d.btn("读第 1 版").click()
-    primary.select_option("2")
-    expect(p.get_by_label("对照", exact=True)).to_have_value("1")
-    primary.select_option("1")
-    expect(p.get_by_label("对照", exact=True)).to_have_value("2")
+    choose_option(primary, "2")
+    expect(p.get_by_label("对照", exact=True)).to_have_attribute("data-select-value", "1")
+    choose_option(primary, "1")
+    expect(p.get_by_label("对照", exact=True)).to_have_attribute("data-select-value", "2")
     d.btn("结束对照").click()
     p.get_by_role("link", name=re.compile("星桥乙号 600411")).first.click()
     expect(p).to_have_url(re.compile("cutoff=1"))
@@ -134,15 +135,15 @@ def background(d: Desk):
     d.see("研究报告第 1 版")
     assert parse_qs(urlsplit(p.url).query)["day"] == [DAY]
     p.get_by_role("link", name="返回来源", exact=True).click()
-    expect(primary).to_have_value("1")
+    expect(primary).to_have_attribute("data-select-value", "1")
     d.go("/agent?mode=study&job=" + key + "&version=9")
     d.see("未找到指定的报告版本")
     expect(p.locator("article[data-research-symbols]")).to_have_count(0)
     d.btn("查看最新报告").click()
-    expect(primary).to_have_value("2")
+    expect(primary).to_have_attribute("data-select-value", "2")
     p.get_by_role("button", name=re.compile("^执行记录")).click()
     d.btn("查看第 1 版").click()
-    expect(primary).to_have_value("1")
+    expect(primary).to_have_attribute("data-select-value", "1")
     d.btn("沿用当时证据").click()
     d.see("沿用原报告对象")
     expect(p.get_by_text("追问第 1 版 · 沿用证据", exact=True)).to_be_visible()

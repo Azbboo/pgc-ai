@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Check, Copy, KeyRound, ShieldAlert, X } from "lucide-react";
@@ -352,35 +353,35 @@ export function UserDetailActionModals({ mode, detail, onClose, onUpdated }: Use
               <div className="grid grid-cols-2 gap-3">
                 <label className="space-y-1">
                   <span className="text-[11px] text-ink2">变更动作</span>
-                  <select
+                  <PrecisionSelect
+                    variant="field"
                     value={grantAction}
-                    onChange={(e) => {
-                      setGrantAction(e.target.value as typeof grantAction);
+                    onChange={(nextValue) => {
+                      setGrantAction(nextValue);
                       if (grantPlan === "free") setGrantPlan("pro");
                     }}
-                    className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-ink1"
-                  >
-                    <option value="grant">开通 / 授予</option>
-                    <option value="extend">顺延到期时间</option>
-                    <option value="upgrade">升级套餐</option>
-                    <option value="downgrade">降级套餐</option>
-                    <option value="revoke">撤销回落免费版</option>
-                  </select>
+                    options={[
+                      ["grant", "开通 / 授予"],
+                      ["extend", "顺延到期时间"],
+                      ["upgrade", "升级套餐"],
+                      ["downgrade", "降级套餐"],
+                      ["revoke", "撤销回落免费版"],
+                    ]}
+                  />
                 </label>
                 <label className="space-y-1">
                   <span className="text-[11px] text-ink2">目标套餐</span>
-                  <select
+                  <PrecisionSelect
+                    variant="field"
                     disabled={grantAction === "revoke"}
                     value={grantAction === "revoke" ? "free" : grantPlan}
-                    onChange={(e) => setGrantPlan(e.target.value)}
-                    className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-ink1 disabled:opacity-50"
-                  >
-                    {(grantAction === "downgrade" || grantAction === "revoke") && (
-                      <option value="free">免费版</option>
-                    )}
-                    <option value="pro">专业版</option>
-                    <option value="vip">旗舰版</option>
-                  </select>
+                    onChange={setGrantPlan}
+                    options={[
+                      ...(grantAction === "downgrade" || grantAction === "revoke" ? [["free", "免费版"] as const] : []),
+                      ["pro", "专业版"],
+                      ["vip", "旗舰版"],
+                    ]}
+                  />
                 </label>
               </div>
               <p className="text-xs text-gold">

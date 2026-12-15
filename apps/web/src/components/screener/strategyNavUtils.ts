@@ -26,10 +26,10 @@ export function suitabilityRank(suitability: string): number {
 }
 
 export function suitabilityPillClass(tone: "up" | "gold" | "optic" | "down"): string {
-  const dot = {
-    up: "before:bg-up", gold: "before:bg-gold", optic: "before:bg-optic", down: "before:bg-down",
-  };
-  return "inline-flex items-center gap-1 border border-hairline text-ink1 before:size-[5px] before:rounded-full " + dot[tone];
+  if (tone === "up") return "bg-up/15 text-up border-up/40";
+  if (tone === "gold") return "bg-gold/15 text-gold border-gold/40";
+  if (tone === "down") return "bg-down/15 text-down border-down/40";
+  return "bg-optic/15 text-optic border-optic/40";
 }
 
 export function sortStrategiesForSidebar(items: StrategyArenaSummaryItem[]): StrategyArenaSummaryItem[] {

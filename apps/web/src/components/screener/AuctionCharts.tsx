@@ -369,7 +369,7 @@ export function AuctionSectorTrendChart({ series }: { series: AuctionSectorHisto
 
 export function MiniAuctionSpark({ points }: { points?: AuctionSparkPoint[] }) {
   if (!points || points.length === 0) {
-    return <span className="text-[10px] text-ink2">--</span>;
+    return <span className="text-[10px] text-ink2/60">--</span>;
   }
   const maxAbs = Math.max(3, ...points.map((p) => Math.abs(p.auc_pct)));
   const w = 56;

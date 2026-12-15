@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { formatPoolPatternLabel, formatPoolText } from "@/lib/poolLabels";
 import { useSheetField } from "@/hooks/useSheetField";
 
@@ -296,19 +297,18 @@ export function TradeComposer({
                 {(!!linked.length || !!plan) && (
                   <label className={css.field}>
                     关联交易预案
-                    <select value={plan} onChange={(e) => setPlan(e.target.value)}>
-                      <option value="">不关联</option>
-                      {plan && !selected && (
-                        <option disabled value={plan}>
-                          原预案已失效
-                        </option>
-                      )}
-                      {linked.map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {formatPoolPatternLabel(x.source)} · {formatPoolPatternLabel(x.status)}
-                        </option>
-                      ))}
-                    </select>
+                    <PrecisionSelect
+                      variant="field"
+                      value={plan}
+                      onChange={setPlan}
+                      options={[
+                        ["", "不关联"],
+                        ...(plan && !selected ? [{ value: plan, label: "原预案已失效", disabled: true }] : []),
+                        ...linked.map((x) => [
+                          x.id, `${formatPoolPatternLabel(x.source)} · ${formatPoolPatternLabel(x.status)}`,
+                        ] as const),
+                      ]}
+                    />
                   </label>
                 )}
                 <label className={css.field}>

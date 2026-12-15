@@ -3,6 +3,7 @@
 from desk import Desk
 from playwright.sync_api import expect
 from research import PEER, THESIS, TITLE, write_note
+from selects import choose_option
 
 
 def issue(d: Desk):
@@ -12,13 +13,13 @@ def issue(d: Desk):
     d.btn("兑换码与邀请码").click()
     gift = page.get_by_role("checkbox", name="赠送体验")
     gift.check()
-    page.get_by_label("注册赠送时长").select_option("14")
+    choose_option(page.get_by_label("注册赠送时长"), "14")
     save = d.btn("保存赠送设置")
     if save.is_enabled():
         save.click()
         d.see("已开启注册赠送")
     d.btn("批量生成卡密").click()
-    d.dialog.get_by_label("卡密类型").select_option("INVITE")
+    choose_option(d.dialog.get_by_label("卡密类型"), "INVITE")
     d.dialog.get_by_label("生成张数").fill("3")
     d.btn("立即生成", d.dialog).click()
     d.btn("我已保存", d.dialog).wait_for()
@@ -26,7 +27,7 @@ def issue(d: Desk):
     d.btn("我已保存", d.dialog).click()
     assert len(set(codes)) == 3 and all(codes)
     d.go("/admin/ops")
-    page.get_by_label("注册准入模式").select_option("invite_only")
+    choose_option(page.get_by_label("注册准入模式"), "invite_only")
     d.btn("保存访问设置").click()
     d.see("访问设置已保存")
     return codes

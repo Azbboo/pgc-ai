@@ -2,6 +2,7 @@
 
 from desk import Desk
 from playwright.sync_api import expect
+from selects import choose_option
 
 
 def personal(d: Desk):
@@ -18,8 +19,8 @@ def personal(d: Desk):
     def fill(**values):
         for k, v in values.items():
             el = field(k)
-            if el.evaluate("el => el.tagName") == "SELECT":
-                el.select_option(v)
+            if el.get_attribute("type") == "hidden":
+                choose_option(el.locator('xpath=preceding-sibling::button[@aria-haspopup="listbox"][1]'), v)
             else:
                 el.fill(v)
 

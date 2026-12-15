@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -186,20 +187,18 @@ export function AuctionJudgePanel({ day, anchors }: Props) {
         ).map(([label, value, set, other]) => (
           <label key={label} className="min-w-0 text-ink2">
             {label}
-            <select
+            <PrecisionSelect
+              aria-label={label}
+              variant="field"
+              className="mt-1"
               value={value}
-              onChange={(e) => set(e.target.value)}
-              className="mt-1 h-9 w-full rounded-lg bg-subtle px-2 text-ink1"
-            >
-              <option value="">选择股票</option>
-              {choices
-                .filter((c) => c.symbol !== other)
-                .map((c) => (
-                  <option key={c.symbol} value={c.symbol}>
-                    {c.name} · {c.symbol.slice(0, 6)}
-                  </option>
-                ))}
-            </select>
+              onChange={set}
+              placeholder="选择股票"
+              options={[
+                ["", "选择股票"],
+                ...choices.filter((c) => c.symbol !== other).map((c) => [c.symbol, c.name + " · " + c.symbol.slice(0, 6)] as const),
+              ]}
+            />
           </label>
         ))}
       </div>

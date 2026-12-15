@@ -6,6 +6,7 @@ from datetime import datetime
 from desk import Desk
 from market_sample import DAY
 from playwright.sync_api import expect
+from selects import choose_option
 
 
 @contextmanager
@@ -61,8 +62,8 @@ def leaders(d: Desk):
         d.see("趋势核心变化", d.dialog)
         d.see("进入前五", d.dialog)
         d.btn("我的复核", d.dialog).click()
-        d.dialog.get_by_label("复核结论").select_option("miss")
-        d.dialog.get_by_label("复核原因").select_option("threshold")
+        choose_option(d.dialog.get_by_label("复核结论"), "miss")
+        choose_option(d.dialog.get_by_label("复核原因"), "threshold")
         d.dialog.get_by_label("核对依据").fill(memo)
         d.btn("保存复核", d.dialog).click()
         d.see("已保存复核和当时依据")

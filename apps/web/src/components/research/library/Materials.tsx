@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -265,22 +266,17 @@ export function Materials({
           </button>
         </form>
         <div className="grid grid-cols-2 gap-1">
-          <select
-            value={kind ?? ""}
-            disabled={busy}
+          <PrecisionSelect
+            variant="compact"
             aria-label="按资料类型筛选"
-            onChange={(e) => {
+            disabled={busy}
+            value={kind ?? ""}
+            onChange={(nextValue) => {
               reset();
-              setKind((e.target.value as Kind) || undefined);
+              setKind((nextValue as Kind) || undefined);
             }}
-          >
-            <option value="">全部类型</option>
-            {Object.entries(kinds).map(([k, v]) => (
-              <option value={k} key={k}>
-                {v}
-              </option>
-            ))}
-          </select>
+            options={[["", "全部类型"], ...Object.entries(kinds)]}
+          />
           <button
             className="desk-button"
             disabled={busy || !active}

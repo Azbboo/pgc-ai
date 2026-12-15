@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { contractInputs } from "@/lib/usContractInputs";
 import { Plus, Trash2 } from "lucide-react";
 import type { ApiUsExpirationItem, ApiUsOptionContractItem } from "@pgc-ai/api-contract";
@@ -40,40 +41,40 @@ export function UsLabLegBuilder({
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-ink1">组合合约 <span className="font-mono-num ml-1 text-xs text-ink2">{legs.length}</span></span>
           {expirations.length > 0 && (
-            <select
+            <PrecisionSelect
+              variant="compact"
               aria-label="基准到期日"
               value={activeExpiration}
-              onChange={(e) => setActiveExpiration(e.target.value)}
-              className="font-mono-num rounded-[5px] bg-subtle px-1.5 py-0.5 text-xs text-ink1 outline-none"
-            >
-              {expirations.map((exp) => (
-                <option key={exp.expiration} value={exp.expiration}>
-                  {exp.expiration} ({exp.dte} 天)
-                </option>
-              ))}
-            </select>
+              size="xs"
+              onChange={setActiveExpiration}
+              options={expirations.map((exp) => [exp.expiration, `${exp.expiration} (${exp.dte} 天)`] as const)}
+            />
           )}
         </div>
         <div className="flex items-center gap-1.5">
           {chainContracts.length > 0 && (
-            <select
+            <PrecisionSelect
+              variant="compact"
               aria-label="从期权链添加合约"
               value=""
-              onChange={(e) => {
-                if (e.target.value) onAddFromChain(e.target.value);
+              size="xs"
+              className="max-w-[165px]"
+              onChange={(nextValue) => {
+                if (nextValue) onAddFromChain(nextValue);
               }}
-              className="font-mono-num max-w-[165px] rounded-[5px] bg-subtle px-1.5 py-0.5 text-xs text-ink2 outline-none"
-            >
-              <option value="">+ 从期权链选合约</option>
-              {chainContracts.map((c) => {
-                const inputs = contractInputs(c);
-                return (
-                  <option key={c.occ_symbol} disabled={!inputs} value={c.occ_symbol}>
-                    {c.option_type === "call" ? "C" : "P"} {c.strike} · {inputs ? fmtUsd(inputs.entry_price) : "缺报价"}
-                  </option>
-                );
-              })}
-            </select>
+              options={[
+                ["", "+ 从期权链选合约"],
+                ...chainContracts.map((c) => {
+                  const inputs = contractInputs(c);
+                  return {
+                    value: c.occ_symbol,
+                    disabled: !inputs,
+                    label: `${c.option_type === "call" ? "C" : "P"} ${c.strike} · ` +
+                      (inputs ? fmtUsd(inputs.entry_price) : "缺报价"),
+                  };
+                }),
+              ]}
+            />
           )}
           <button
             type="button"
@@ -86,9 +87,9 @@ export function UsLabLegBuilder({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 text-xs [&_select]:h-8 [&_input]:h-8 max-sm:[&_select]:h-10 max-sm:[&_input]:h-10">
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 text-xs [&_input]:h-8 max-sm:[&_[data-variant=field]]:h-10 max-sm:[&_input]:h-10">
         {legs.map((leg, idx) => (
-          <fieldset key={leg.id} className="grid min-w-0 grid-cols-4 gap-2 py-3 [&_input]:w-full [&_select]:w-full [&_input]:min-w-0 [&_label]:min-w-0">
+          <fieldset key={leg.id} className="grid min-w-0 grid-cols-4 gap-2 py-3 [&_input]:w-full [&_input]:min-w-0 [&_label]:min-w-0">
             <legend className="sr-only">第 {idx + 1} 条合约</legend>
             <div className="font-mono-num col-span-full flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink2">
               <span>{leg.occ_symbol || "手填合约"}</span>
@@ -106,35 +107,26 @@ export function UsLabLegBuilder({
             {!leg.assumed && leg.reference && <div className="col-span-full -mt-1 text-[11px] text-ink2">{leg.reference.label}</div>}
             <label>
               <span className="mb-1 block text-ink2">方向{leg.assumed && <span className="ml-1 text-gold">假设</span>}</span>
-              <select
+              <PrecisionSelect<typeof leg.side>
+                variant="field"
                 aria-label="买卖方向"
                 value={leg.side}
-                onChange={(e) =>
-                  onUpdateLeg(leg.id, { side: e.target.value === "SELL" ? "SELL" : "BUY" })
-                }
-                className={`rounded-[5px] bg-subtle px-1 py-0.5 font-bold outline-none ${
-                  leg.side === "BUY" ? "text-up" : "text-down"
-                }`}
-              >
-                <option value="BUY">买入</option>
-                <option value="SELL">卖出</option>
-              </select>
+                size="xs"
+                className={leg.side === "BUY" ? "font-bold text-up" : "font-bold text-down"}
+                onChange={(side) => onUpdateLeg(leg.id, { side })}
+                options={[["BUY", "买入"], ["SELL", "卖出"]]}
+              />
             </label>
             <label>
               <span className="mb-1 block text-ink2">类型</span>
-              <select
+              <PrecisionSelect<typeof leg.option_type>
+                variant="field"
                 aria-label="期权类型"
                 value={leg.option_type}
-                onChange={(e) =>
-                  onUpdateLeg(leg.id, {
-                    option_type: e.target.value === "put" ? "put" : "call",
-                  })
-                }
-                className="font-mono-num rounded-[5px] bg-subtle px-1 py-0.5 text-ink1 outline-none"
-              >
-                <option value="call">Call</option>
-                <option value="put">Put</option>
-              </select>
+                size="xs"
+                onChange={(option_type) => onUpdateLeg(leg.id, { option_type })}
+                options={[["call", "Call"], ["put", "Put"]]}
+              />
             </label>
             <label className="col-span-2">
               <span className="mb-1 block text-ink2">到期日</span>

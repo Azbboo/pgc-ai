@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { BookmarkPlus, X } from "lucide-react";
@@ -91,32 +92,28 @@ function ReviewLesson({ initial, close }: { initial: Lesson; close: () => void }
               <div className="flex flex-wrap gap-2">
                 <label className="grid flex-1 gap-1.5 text-ink2">
                   类别
-                  <select
+                  <PrecisionSelect
+                    variant="field"
                     value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="min-h-10 rounded-xl bg-subtle px-3 text-ink1"
-                  >
-                    {(["learning", "mistake", "decision", "principle"] as const).map((k) =>
-                      initial.automatic && k === "principle" ? null : (
-                        <option key={k} value={k}>
-                          {layers[k]}
-                        </option>
-                      )
-                    )}
-                  </select>
+                    size="md"
+                    onChange={setCategory}
+                    options={(["learning", "mistake", "decision", "principle"] as const)
+                      .filter((k) => !initial.automatic || k !== "principle")
+                      .map((k) => [k, layers[k]] as const)}
+                  />
                 </label>
                 <label className="grid flex-1 gap-1.5 text-ink2">
                   适用范围
-                  <select
+                  <PrecisionSelect
+                    variant="field"
                     value={symbol}
-                    onChange={(e) => setSymbol(e.target.value)}
-                    className="min-h-10 rounded-xl bg-subtle px-3 text-ink1"
-                  >
-                    {initial.symbol && (
-                      <option value={initial.symbol}>仅 {initial.symbol.slice(0, 6)}</option>
-                    )}
-                    <option value="">所有股票</option>
-                  </select>
+                    size="md"
+                    onChange={setSymbol}
+                    options={[
+                      ...(initial.symbol ? [[initial.symbol, `仅 ${initial.symbol.slice(0, 6)}`] as const] : []),
+                      ["", "所有股票"],
+                    ]}
+                  />
                 </label>
               </div>
               <label className="grid gap-2 text-ink2">

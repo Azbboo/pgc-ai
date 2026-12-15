@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useState } from "react";
 import type { Policy, Settings } from "./memberAlerts";
 import css from "@/components/trade/TradeDesk.module.css";
@@ -64,27 +65,23 @@ export function AlertPreferences({
       <div className="grid grid-cols-[3fr_2fr] gap-2">
         <label className={css.field}>
           主动提示范围
-          <select
+          <PrecisionSelect<Settings["intensity"]>
+            aria-label="主动提示范围"
+            variant="field"
             value={form.intensity}
-            onChange={(e) => patch({ intensity: e.target.value as Settings["intensity"] })}
-          >
-            <option value="risk">仅个人风险</option>
-            <option value="priority">风险与已确认计划</option>
-            <option value="inbox">只收进消息中心</option>
-          </select>
+            onChange={(intensity) => patch({ intensity })}
+            options={[["risk", "仅个人风险"], ["priority", "风险与已确认计划"], ["inbox", "只收进消息中心"]]}
+          />
         </label>
         <label className={css.field}>
           重复合并时长
-          <select
+          <PrecisionSelect
+            aria-label="重复合并时长"
+            variant="field"
             value={form.cooldown}
-            onChange={(e) => patch({ cooldown: Number(e.target.value) as Settings["cooldown"] })}
-          >
-            {[5, 15, 30, 60].map((n) => (
-              <option value={n} key={n}>
-                {n} 分钟
-              </option>
-            ))}
-          </select>
+            onChange={(cooldown) => patch({ cooldown })}
+            options={([5, 15, 30, 60] as const).map((n) => [n, n + " 分钟"] as const)}
+          />
         </label>
       </div>
       <div className="flex items-center gap-5">
@@ -215,16 +212,13 @@ export function AlertPreferences({
           </label>
           <label className={css.field}>
             主动发现展示数量
-            <select
+            <PrecisionSelect
+              aria-label="主动发现展示数量"
+              variant="field"
               value={form.discoveries}
-              onChange={(e) => patch({ discoveries: Number(e.target.value) as Settings["discoveries"] })}
-            >
-              {[0, 3, 5, 10].map((n) => (
-                <option value={n} key={n}>
-                  {n ? n + " 条" : "收起"}
-                </option>
-              ))}
-            </select>
+              onChange={(discoveries) => patch({ discoveries })}
+              options={([0, 3, 5, 10] as const).map((n) => [n, n ? n + " 条" : "收起"] as const)}
+            />
           </label>
         </>
       )}

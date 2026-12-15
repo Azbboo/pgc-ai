@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowUpRight, GitCompareArrows, History, X } from "lucide-react";
@@ -384,13 +385,12 @@ function Versions({ note, close }: { note: ResearchNote; close: () => void }) {
             <div className="grid gap-3 pb-4">
               <label className={css.field}>
                 我的判断状态
-                <select value={compose.state} onChange={(e) => setCompose({ ...compose, state: e.target.value as ThesisState })}>
-                  {Object.entries(labels).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
+                <PrecisionSelect
+                  variant="field"
+                  value={compose.state}
+                  onChange={(nextValue) => setCompose({ ...compose, state: nextValue as ThesisState })}
+                  options={Object.entries(labels)}
+                />
               </label>
               <label className={css.field}>
                 为什么修订

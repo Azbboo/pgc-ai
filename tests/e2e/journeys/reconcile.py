@@ -4,6 +4,7 @@ import re
 
 from desk import Desk
 from playwright.sync_api import expect
+from selects import choose_option
 
 
 def statement(d: Desk):
@@ -27,7 +28,7 @@ def statement(d: Desk):
             d.dialog.get_by_label(k, exact=True).fill(v)
 
     def select_stock():
-        d.dialog.locator("select").first.select_option(value="600410.SH")
+        choose_option(d.dialog.get_by_label("选择股票", exact=True), value="600410.SH")
 
     def check():
         d.intact()
@@ -55,7 +56,7 @@ def statement(d: Desk):
     d.see("27.60")
     p.get_by_role("tab", name="统计与复盘").click()
     d.btn("周期报告").click()
-    p.get_by_label("报告范围").first.select_option("2026-11-01")
+    choose_option(p.get_by_label("报告范围").first, "2026-11-01")
     d.see("本期分红净额")
     d.see("27.60")
     d.see("期间未记录成交")

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { UserPlus, X } from "lucide-react";
@@ -138,14 +139,12 @@ export function CreateUserDialog({ open, onOpenChange, onCreated }: CreateUserDi
               </label>
               <label className="space-y-1">
                 <span className="block text-[11px] font-medium text-ink2">账号角色</span>
-                <select
+                <PrecisionSelect<typeof role>
+                  variant="field"
                   value={role}
-                  onChange={(e) => setRole(e.target.value === "admin" ? "admin" : "trader")}
-                  className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-ink1 outline-none focus:border-optic"
-                >
-                  <option value="trader">交易员</option>
-                  <option value="admin">系统管理员</option>
-                </select>
+                  onChange={setRole}
+                  options={[["trader", "交易员"], ["admin", "系统管理员"]]}
+                />
               </label>
               <label className="space-y-1">
                 <span className="block text-[11px] font-medium text-ink2">邮箱（选填）</span>
@@ -168,15 +167,12 @@ export function CreateUserDialog({ open, onOpenChange, onCreated }: CreateUserDi
               </label>
               <label className="space-y-1">
                 <span className="block text-[11px] font-medium text-ink2">初始会员档位</span>
-                <select
+                <PrecisionSelect
+                  variant="field"
                   value={planCode}
-                  onChange={(e) => setPlanCode(e.target.value)}
-                  className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-ink1 outline-none focus:border-optic"
-                >
-                  <option value="free">免费版</option>
-                  <option value="pro">专业版</option>
-                  <option value="vip">旗舰版</option>
-                </select>
+                  onChange={setPlanCode}
+                  options={[["free", "免费版"], ["pro", "专业版"], ["vip", "旗舰版"]]}
+                />
               </label>
               {planCode !== "free" && (
                 <label className="space-y-1">

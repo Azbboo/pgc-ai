@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { BookmarkPlus, GitCompareArrows } from "lucide-react";
@@ -271,13 +272,15 @@ function Versions({
 }) {
   return (
     <div className="max-w-44">
-      <select aria-label={label} value={value} onChange={(e) => choose(Number(e.target.value))}>
-        {Array.from({ length: total }, (_, i) => (
-          <option key={i} disabled={total - i === exclude} value={total - i}>
-            {label} · 第 {total - i} 版
-          </option>
-        ))}
-      </select>
+      <PrecisionSelect
+        variant="compact"
+        aria-label={label}
+        value={value}
+        onChange={(nextValue) => choose(Number(nextValue))}
+        options={Array.from({ length: total }, (_, i) => ({
+          value: total - i, disabled: total - i === exclude, label: `${label} · 第 ${total - i} 版`,
+        }))}
+      />
     </div>
   );
 }

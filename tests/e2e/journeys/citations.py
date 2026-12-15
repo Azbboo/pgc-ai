@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 from desk import Desk
 from market_sample import DAY
 from playwright.sync_api import expect
+from selects import choose_option
 
 
 def citations(d: Desk):
@@ -45,7 +46,7 @@ def citations(d: Desk):
         patch.object(billing, "route", return_value=billing.Route("local", "fixture", "unused")),
         patch.object(interpret, "call_openai_chat_metered", side_effect=answer),
     ):
-        p.get_by_label("研究方式").select_option("platform")
+        choose_option(p.get_by_label("研究方式"), "platform")
         d.btn("核对范围与费用").click()
         p.get_by_role("button", name=re.compile("将草案上限填为")).click()
         d.btn("核对范围与费用").click()

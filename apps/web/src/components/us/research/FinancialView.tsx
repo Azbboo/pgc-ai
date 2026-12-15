@@ -1,9 +1,10 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, CalendarClock, ChevronDown, RefreshCw } from "lucide-react";
+import { ArrowUpRight, CalendarClock, RefreshCw } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import type { ApiReport, ApiResults, ApiUsUniverseSymbolItem } from "@pgc-ai/api-contract";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -197,20 +198,16 @@ export function FinancialView({ pool, symbol, loading, cutoff, chosen }: Props) 
       <aside className={css.aside + " space-y-3"}>
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
-            <select
+            <PrecisionSelect
+              variant="compact"
               aria-label="财报标的"
-              value={symbol}
-              className={css.field + " appearance-none pr-8 font-semibold"}
               disabled={invalid}
-              onChange={(e) => visit(e.target.value)}
-            >
-              {pool.map((item) => (
-                <option key={item.symbol} value={item.symbol}>
-                  {item.symbol} · {item.name_cn}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2 top-2 text-ink2" size={17} />
+              value={symbol}
+              size="md"
+              className="w-full font-semibold"
+              onChange={visit}
+              options={pool.map((item) => [item.symbol, `${item.symbol} · ${item.name_cn}`] as const)}
+            />
           </div>
           <button
             className={css.tap + " md:!hidden"}

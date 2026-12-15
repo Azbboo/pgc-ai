@@ -83,47 +83,47 @@
 [data-optic="daylight"] {
   color-scheme: light;
   --chart-bg: #ffffff;
-  --bg-app-rgb: 244 245 247;
-  --bg-rail-rgb: 249 250 251;
+  --bg-app-rgb: 247 249 252;
+  --bg-rail-rgb: 255 255 255;
   --bg-panel-rgb: 255 255 255;
-  --bg-subtle-rgb: 238 240 244;
-  --ink-1-rgb: 17 24 39;
-  --ink-2-rgb: 90 99 114;
+  --bg-subtle-rgb: 241 245 249;
+  --ink-1-rgb: 15 23 42;
+  --ink-2-rgb: 82 96 113;
   --up-rgb: 225 29 72;
-  --down-rgb: 5 150 105;
+  --down-rgb: 4 120 87;
   --gold-rgb: 180 83 9;
-  --optic-rgb: 15 76 129;
-  --purple-rgb: 147 51 234;
+  --optic-rgb: 37 99 235;
+  --purple-rgb: 124 58 237;
   --mood-rgb: 180 83 9;
   --status-danger-rgb: 220 38 38;
-  --status-success-rgb: 5 150 105;
+  --status-success-rgb: 4 120 87;
 
-  --bg-app: #f4f5f7;
-  --bg-rail: #f9fafb;
+  --bg-app: #f7f9fc;
+  --bg-rail: #ffffff;
   --bg-panel: #ffffff;
-  --bg-subtle: #eef0f4;
-  --line: rgb(17 24 39 / 8.5%);
-  --line-strong: rgb(17 24 39 / 16%);
-  --ink-1: #111827;
-  --ink-2: #5a6372;
+  --bg-subtle: #f1f5f9;
+  --line: rgb(15 23 42 / 9.5%);
+  --line-strong: rgb(15 23 42 / 18%);
+  --ink-1: #0f172a;
+  --ink-2: #526071;
   --up: #e11d48;
-  --down: #059669;
+  --down: #047857;
   --gold: #b45309;
   --gold-ink: #ffffff;
-  --optic: #0f4c81;
-  --purple: #9333ea;
+  --optic: #2563eb;
+  --purple: #7c3aed;
 
-  --control-rgb: 15 76 129;
+  --control-rgb: 37 99 235;
   --control-ink: #ffffff;
-  --control-tone: 70%;
-  --direction-tone: 60%;
-  --control-selected: rgb(var(--control-rgb) / 9%);
-  --control-track: #e6e9ef;
-  --brand-start: #0f4c81;
-  --brand-mid: #111827;
+  --control-tone: 95%;
+  --direction-tone: 92%;
+  --control-selected: rgb(37 99 235 / 9%);
+  --control-track: #edf2f7;
+  --brand-start: #2563eb;
+  --brand-mid: #0f172a;
   --brand-end: #b45309;
-  --panel-shadow: 0 1px 2px rgb(17 24 39 / 4.5%), 0 6px 18px -10px rgb(17 24 39 / 9%), inset 0 1px 0 rgb(255 255 255 / 95%);
-  --header-bg: #fcfcfd;
+  --panel-shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 6px 20px -12px rgb(15 23 42 / 9%), inset 0 1px 0 rgb(255 255 255 / 100%);
+  --header-bg: #ffffff;
 }
 
 /* Tailwind uses --optic-rgb and CSS modules use --optic. Scope their
@@ -147,6 +147,30 @@
   color: color-mix(in srgb, rgb(var(--status-danger-rgb)) var(--direction-tone), var(--ink-1));
 }
 :is(button, a).text-statusSuccess { color: color-mix(in srgb, rgb(var(--status-success-rgb)) var(--direction-tone), var(--ink-1)); }
+
+/* Keep chart hues intact. Text over two layers of tint needs a stronger foreground. */
+[data-optic="daylight"] :is(tr, article).bg-optic\/10 {
+  --badge-direction-tone: 76%;
+  --badge-control-tone: 80%;
+}
+[data-optic="daylight"] :is(.text-up.bg-up\/10, .text-up.bg-up\/15) {
+  color: color-mix(in srgb, var(--up) var(--badge-direction-tone, 81%), var(--ink-1));
+}
+[data-optic="daylight"] :is(.text-down.bg-down\/10, .text-down.bg-down\/15) {
+  color: color-mix(in srgb, var(--down) var(--badge-direction-tone, 81%), var(--ink-1));
+}
+[data-optic="daylight"] :is(.text-gold.bg-gold\/10, .text-gold.bg-gold\/15) {
+  color: color-mix(in srgb, var(--gold) var(--badge-control-tone, 88%), var(--ink-1));
+}
+[data-optic="daylight"] .text-purpleWarn.bg-purpleWarn\/15 {
+  color: color-mix(in srgb, var(--purple) var(--badge-control-tone, 91%), var(--ink-1));
+}
+[data-optic="daylight"] :is(.text-optic.bg-optic\/10, .text-optic.bg-optic\/15, .text-optic.bg-optic\/20),
+[data-optic="daylight"] .aria-pressed\:text-optic[aria-pressed="true"],
+[data-optic="daylight"] [data-workspace="theme"] header button[aria-pressed="true"]:not(.bg-optic) {
+  color: color-mix(in srgb, var(--optic) var(--badge-control-tone, 88%), var(--ink-1));
+}
+.pgc-auction .text-ink2\/60 { color: var(--ink-2); }
 
 /* Deepen only filled actions and badges. Chart marks keep the market colors. */
 .bg-up.text-white, .hover\:bg-up.hover\:text-white:hover {
@@ -176,9 +200,9 @@
 }
 
 [data-optic="daylight"][data-color-scheme="green-up"] {
-  --up-rgb: 5 150 105;
+  --up-rgb: 4 120 87;
   --down-rgb: 225 29 72;
-  --up: #059669;
+  --up: #047857;
   --down: #e11d48;
 }
 
@@ -222,7 +246,10 @@
 }
 
 [data-style="frosted"][data-optic="daylight"] {
-  --line: rgb(17 24 39 / 10%);
-  --panel-shadow: 0 12px 30px -16px rgb(17 24 39 / 14%), inset 0 1px 0 rgb(255 255 255 / 95%);
-  --header-bg: rgb(252 252 253 / 84%);
+  --line: rgb(15 23 42 / 10%);
+  --panel-shadow: 0 12px 30px -16px rgb(15 23 42 / 12%), inset 0 1px 0 rgb(255 255 255 / 100%);
+  --header-bg: rgb(255 255 255 / 88%);
+  --bg-rail: rgb(255 255 255 / 88%);
+  --bg-panel: rgb(255 255 255 / 88%);
+  --bg-subtle: rgb(255 255 255 / 88%);
 }

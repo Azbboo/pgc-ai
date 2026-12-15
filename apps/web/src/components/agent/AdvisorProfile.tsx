@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, History, ShieldCheck } from "lucide-react";
@@ -207,18 +208,14 @@ export function AdvisorProfile() {
               {field === "sync_watchlist" && form.sync_watchlist && (
                 <label className="ml-6 mt-2 flex flex-wrap items-center gap-2 text-ink2">
                   保留时间
-                  <select
-                    className="font-mono-num h-9 rounded-xl bg-panel px-2 text-ink1"
+                  <PrecisionSelect
+                    variant="field"
+                    className="max-w-36"
                     aria-label="保留交易日"
                     value={form.watchlist_retention_days}
-                    onChange={(e) => update({ watchlist_retention_days: Number(e.target.value) })}
-                  >
-                    {[1, 2, 3, 4, 5, 6, 7].map((day) => (
-                      <option key={day} value={day}>
-                        {day} 个交易日
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(days) => update({ watchlist_retention_days: days })}
+                    options={[1, 2, 3, 4, 5, 6, 7].map((day) => [day, day + " 个交易日"] as const)}
+                  />
                 </label>
               )}
             </div>

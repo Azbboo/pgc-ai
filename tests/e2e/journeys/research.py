@@ -7,6 +7,7 @@ import secrets
 from desk import Desk
 from market_sample import DAY
 from playwright.sync_api import expect
+from selects import choose_option
 
 PEER = "600411.SH"
 TITLE = "观察复核记录"
@@ -117,7 +118,7 @@ def touch_queue(d: Desk):
     now = now_cn().date()
     opening = domestic_day(now - timedelta(days=1))
     close = bool(opening and opening < now + timedelta(days=10))
-    d.page.get_by_label("检查频率").select_option("close" if close else "daily")
+    choose_option(d.page.get_by_label("检查频率"), "close" if close else "daily")
     d.btn("核对范围与费用").click()
     if close:
         d.see("首次可核验")
@@ -241,7 +242,7 @@ def cycles(d: Desk):
     p.get_by_role("link", name="返回原处", exact=True).click()
     d.btn("修订与对照", note).click()
     d.btn("修订判断", d.dialog).click()
-    d.dialog.get_by_label("我的判断状态").select_option("diverged")
+    choose_option(d.dialog.get_by_label("我的判断状态"), "diverged")
     d.dialog.get_by_label("为什么修订").fill("同业样本发生分歧")
     d.dialog.get_by_label("已知反证").fill("重新核验同业")
     d.btn("核对变更", d.dialog).click()
@@ -258,7 +259,7 @@ def cycles(d: Desk):
     d.see("第 3 版", note)
     d.see("新发现", note)
     d.see("反证齐全", note)
-    p.get_by_label("按判断状态筛选").select_option("diverged")
+    choose_option(p.get_by_label("按判断状态筛选"), "diverged")
     d.see("当前筛选下暂无记录")
     d.btn("清除筛选").click()
     d.see("短线单独跟踪")

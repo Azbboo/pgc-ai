@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { Columns3, Unlink, Link2 } from "lucide-react";
 import { canFollow, followPending, groupNames, readGroupValue } from "@/hooks/useWindowGroup";
@@ -81,20 +82,12 @@ export function WindowGroupControl() {
   if (!owner || hidden || (group === "off" && !professional)) return null;
   return (
     <div className="hidden shrink-0 items-center gap-1 text-xs lg:flex">
-      <select
-        className="h-7 rounded-md bg-subtle px-1.5 text-ink1"
+      <PrecisionSelect
         value={group}
         aria-label="切换窗口联动组"
-        onChange={(e) =>
-          useTerminalStore.setState({ windowGroup: readGroupValue(e.target.value), waitingSymbol: null })
-        }
-      >
-        {Object.entries(groupNames).map(([key, name]) => (
-          <option value={key} key={key}>
-            {name}
-          </option>
-        ))}
-      </select>
+        onChange={(key) => useTerminalStore.setState({ windowGroup: readGroupValue(key), waitingSymbol: null })}
+        options={Object.entries(groupNames)}
+      />
       {waiting && (
         <button
           className="desk-button !text-optic"

@@ -35,7 +35,7 @@ describe("斜切几何字标", () => {
     expect(icon).toContain('rx="7"');
     for (const [attr, value] of Object.entries(brandAxis)) expect(icon).toContain(`${attr}="${value}"`);
     const tokens = readFileSync(resolve(app, "tokens.css"), "utf8");
-    for (const color of ["#0f4c81", "#111827", "#b45309", "#38bdf8", "#eef2f8", "#f59e0b"]) {
+    for (const color of ["#2563eb", "#0f172a", "#b45309", "#38bdf8", "#eef2f8", "#f59e0b"]) {
       expect(tokens).toMatch(new RegExp("--brand-(start|mid|end): " + color));
     }
     expect(icon).not.toMatch(/#F23645/i);

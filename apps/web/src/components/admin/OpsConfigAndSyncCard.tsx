@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useState } from "react";
 import { CommandLog, states } from "./CommandLog";
 import type { AdminTriggerSyncResponse } from "./adminTypes";
@@ -155,23 +156,12 @@ export function OpsConfigAndSyncCard({ section, overview, loading, onRefresh }: 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="space-y-1">
                     <span className="text-[11px] text-ink2">注册准入模式</span>
-                    <select
+                    <PrecisionSelect
+                      variant="field"
                       value={registrationMode}
-                      onChange={(e) =>
-                        setRegistrationMode(
-                          e.target.value === "invite_only" || e.target.value === "closed"
-                            ? e.target.value
-                            : "open"
-                        )
-                      }
-                      className="w-full rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-ink1"
-                    >
-                      {Object.entries(REGISTRATION_MODE_LABELS).map(([k, lbl]) => (
-                        <option key={k} value={k}>
-                          {lbl}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(mode) => setRegistrationMode(mode === "invite_only" || mode === "closed" ? mode : "open")}
+                      options={Object.entries(REGISTRATION_MODE_LABELS)}
+                    />
                   </label>
                   <label className="space-y-1">
                     <span className="text-[11px] text-ink2">操作日志留存天数（30~3650）</span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import Link from "next/link";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -92,13 +93,14 @@ export function ReportPicker({ symbol, select }: { symbol: string; select: (repo
             <>
               <label className={css.field}>
                 本人近期的个股报告
-                <select value={id} onChange={(e) => setId(Number(e.target.value))}>
-                  {query.data?.map((r, i) => (
-                    <option key={r.key + r.revision} value={i}>
-                      {labelFor(r)} · 第 {r.revision} 版 · {r.question}
-                    </option>
-                  ))}
-                </select>
+                <PrecisionSelect
+                  variant="field"
+                  value={id}
+                  onChange={(nextValue) => setId(Number(nextValue))}
+                  options={(query.data ?? []).map((r, i) => [
+                    i, `${labelFor(r)} · 第 ${r.revision} 版 · ${r.question}`,
+                  ] as const)}
+                />
               </label>
               <ReportText report={selected} />
               <p className="text-ink2">按剩余字数和条数补入待核依据与条件。保留原价位、应对及已填内容。</p>

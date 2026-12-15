@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { composing } from "@/lib/composition";
 import { Plus, Redo2, Sparkles, Undo2, X } from "lucide-react";
 import { useRef } from "react";
@@ -19,11 +20,8 @@ import {
 import css from "./Study.module.css";
 
 const phrases = ["涨幅大于3%，成交额大于10亿", "站上五日线且量比大于1.5", "涨幅在-2%到1%之间且成交额大于5亿"];
-const titles = Object.entries(metrics).map(([key, [title]]) => (
-  <option key={key} value={key}>
-    {title}
-  </option>
-));
+const titles = Object.entries(metrics).map(([key, [title]]) => [key as Field, title] as const);
+const comparisons = Object.entries(operators).map(([key, label]) => [key as Op, label] as const);
 const number = (n: number) => (Number.isFinite(n) ? n : "");
 const fresh = (): Clause => ({ field: "volume_ratio", op: "gte", value: 1.5 });
 
@@ -59,11 +57,7 @@ export function StudyEditor({ spec, days, draft, setDraft, update, warn, busy, u
       warn(error instanceof Error ? error.message : "请检查选股条件。");
     }
   };
-  const dateOptions = days.map((day) => (
-    <option key={day} value={day}>
-      {day}
-    </option>
-  ));
+  const dateOptions = days.map((day) => [day, day] as const);
   return (
     <div className="space-y-4">
       <fieldset disabled={busy} className="min-w-0 space-y-2">
@@ -179,24 +173,20 @@ export function StudyEditor({ spec, days, draft, setDraft, update, warn, busy, u
               const id = "第" + (i + 1) + "组第" + (j + 1) + "项";
               return (
                 <div className={css.row} key={j}>
-                  <select
+                  <PrecisionSelect
                     aria-label={id + "字段"}
+                    variant="field"
                     value={c.field}
-                    onChange={(e) => patch(i, j, { field: e.target.value as Field })}
-                  >
-                    {titles}
-                  </select>
-                  <select
+                    options={titles}
+                    onChange={(field) => patch(i, j, { field })}
+                  />
+                  <PrecisionSelect
                     aria-label={id + "比较"}
+                    variant="field"
                     value={c.op}
-                    onChange={(e) => patch(i, j, { op: e.target.value as Op })}
-                  >
-                    {Object.entries(operators).map(([key, value]) => (
-                      <option value={key} key={key}>
-                        {value}
-                      </option>
-                    ))}
-                  </select>
+                    options={comparisons}
+                    onChange={(op) => patch(i, j, { op })}
+                  />
                   <label className={css.number}>
                     <input
                       type="number"
@@ -237,39 +227,43 @@ export function StudyEditor({ spec, days, draft, setDraft, update, warn, busy, u
         <div className={css.params}>
           <label>
             起始交易日
-            <select
+            <PrecisionSelect
+              variant="field"
+              aria-label="起始交易日"
               value={spec.start}
-              className="font-mono-num tabular-nums"
-              onChange={(e) => update({ ...spec, start: e.target.value })}
-            >
-              {dateOptions}
-            </select>
+              options={dateOptions}
+              onChange={(start) => update({ ...spec, start })}
+            />
           </label>
           <label>
             截止交易日
-            <select
+            <PrecisionSelect
+              variant="field"
+              aria-label="截止交易日"
               value={spec.end}
-              className="font-mono-num tabular-nums"
-              onChange={(e) => update({ ...spec, end: e.target.value })}
-            >
-              {dateOptions}
-            </select>
+              options={dateOptions}
+              onChange={(end) => update({ ...spec, end })}
+            />
           </label>
           <label>
             每日排序
-            <select value={spec.rank} onChange={(e) => update({ ...spec, rank: e.target.value as Field })}>
-              {titles}
-            </select>
+            <PrecisionSelect
+              variant="field"
+              aria-label="每日排序"
+              value={spec.rank}
+              options={titles}
+              onChange={(rank) => update({ ...spec, rank })}
+            />
           </label>
           <label>
             排序方式
-            <select
+            <PrecisionSelect
+              variant="field"
+              aria-label="排序方式"
               value={spec.descending ? "desc" : "asc"}
-              onChange={(e) => update({ ...spec, descending: e.target.value === "desc" })}
-            >
-              <option value="desc">从高到低</option>
-              <option value="asc">从低到高</option>
-            </select>
+              options={[["desc", "从高到低"], ["asc", "从低到高"]]}
+              onChange={(order) => update({ ...spec, descending: order === "desc" })}
+            />
           </label>
           <label>
             每天取前几只
@@ -284,16 +278,13 @@ export function StudyEditor({ spec, days, draft, setDraft, update, warn, busy, u
           </label>
           <label>
             观察周期
-            <select
+            <PrecisionSelect
+              variant="field"
+              aria-label="观察周期"
               value={spec.horizon}
-              onChange={(e) => update({ ...spec, horizon: studyHorizon(Number(e.target.value)) })}
-            >
-              {horizons.map((d) => (
-                <option value={d} key={d}>
-                  {d} 个交易日
-                </option>
-              ))}
-            </select>
+              options={horizons.map((d) => [d, d + " 个交易日"] as const)}
+              onChange={(days) => update({ ...spec, horizon: studyHorizon(days) })}
+            />
           </label>
           <label>
             双边总成本（基点）

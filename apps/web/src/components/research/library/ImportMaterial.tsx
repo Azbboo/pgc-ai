@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Clipboard, Files, FileText, ChartCandlestick, UploadCloud } from "lucide-react";
@@ -194,11 +195,12 @@ export function ImportMaterial({
         {kind === "chart" && (
           <label className={s.field}>
             当前股票 {symbol?.slice(0, 6)} · 截至收盘
-            <select value={date} onChange={(e) => setDay(e.target.value)}>
-              {days.data?.map((d) => (
-                <option key={d}>{d}</option>
-              ))}
-            </select>
+            <PrecisionSelect
+              variant="field"
+              value={date}
+              onChange={setDay}
+              options={(days.data ?? []).map((d) => [d, d] as const)}
+            />
             {!date && <span>暂无可用收盘行情</span>}
           </label>
         )}

@@ -12,17 +12,6 @@
 .shell b { font-weight:600 }
 .shell p,.shell small { color:var(--ink-2) }
 .shell small { display:block; font-size:11px; font-weight:450 }
-.shell select {
-  padding:6px 10px;
-  background:var(--bg-subtle);
-  border-radius:11px;
-  min-width:0;
-  width:100%;
-  cursor:pointer;
-  text-overflow:ellipsis;
-  color:var(--ink-1);
-}
-.shell select option { background:var(--bg-panel) }
 .shell summary { color:var(--optic); cursor:pointer; width:fit-content }
 .shell summary:hover { text-decoration:underline }
 .row,.tools,.reason,.question,.main,.evidence a,.legend>div,.receipts,.choices button,.judgments>div {
@@ -33,8 +22,8 @@
 .row,.reason { justify-content:space-between }
 .row,.tools,.receipts,.judgments>div { flex-wrap:wrap }
 .tools { max-width:100% }
-.tools:has(select) { flex-wrap:nowrap; flex:1; max-width:500px }
-.tools select { flex:1; width:405px; background:var(--bg-rail) }
+.tools:has([aria-haspopup="listbox"]) { flex-wrap:nowrap; flex:1; max-width:500px }
+.tools [aria-haspopup="listbox"] { flex:1; width:405px }
 .main {
   background:var(--optic);
   color:#0b1522;
@@ -126,8 +115,8 @@
 }
 @container (max-width:590px) {
   .twins { grid-template-columns:minmax(0,1fr) }
-  .tools:has(select) { width:100%; flex:1 0 100%; max-width:100% }
-  .tools select { flex:1 }
+  .tools:has([aria-haspopup="listbox"]) { width:100%; flex:1 0 100%; max-width:100% }
+  .tools [aria-haspopup="listbox"] { flex:1 }
 }
 @container (max-width:460px) {
   .judgments,.choices { grid-template-columns:minmax(0,1fr); gap:4px }

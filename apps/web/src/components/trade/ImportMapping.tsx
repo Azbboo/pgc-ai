@@ -1,3 +1,4 @@
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { columns, fields, type Grid, type Mapping } from "./importTable";
 import css from "./TradeDesk.module.css";
 
@@ -25,19 +26,15 @@ export function ImportMapping({
           <label key={field} className={css.field}>
             {columns[field][0]}
             {["code", "at", "side", "price", "quantity"].includes(field) ? " *" : ""}
-            <select
+            <PrecisionSelect<number | "">
+              variant="field"
               value={mapping[field] ?? ""}
-              onChange={(e) =>
-                assign({ ...mapping, [field]: e.target.value === "" ? undefined : Number(e.target.value) })
-              }
-            >
-              <option value="">不导入</option>
-              {data.headers.map((label, i) => (
-                <option key={i} value={i}>
-                  {i + 1} · {label || "未命名"}
-                </option>
-              ))}
-            </select>
+              onChange={(index) => assign({ ...mapping, [field]: index === "" ? undefined : Number(index) })}
+              options={[
+                ["", "不导入"],
+                ...data.headers.map((label, i) => [i, `${i + 1} · ${label || "未命名"}`] as const),
+              ]}
+            />
           </label>
         ))}
       </div>

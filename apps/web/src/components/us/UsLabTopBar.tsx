@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { LabNumber } from "./LabNumber";
 import { composing } from "@/lib/composition";
 import Link from "next/link";
@@ -50,22 +51,18 @@ export function UsLabTopBar({
   onBackToOptions,
 }: UsLabTopBarProps) {
   return (
-    <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-panel px-3 py-1 [&_button]:h-8 [&_select]:h-8">
+    <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-hairline bg-panel px-3 py-1 [&_button]:h-8">
       <div className="flex flex-wrap items-center gap-2">
         <Activity className="h-[18px] w-[18px] text-optic" />
         <h1 className="sr-only">策略沙盘</h1>
-        <select
+        <PrecisionSelect
+          variant="compact"
           aria-label="沙盘标的"
           value={underlying}
-          onChange={(e) => onSelectUnderlying(e.target.value)}
-          className="font-mono-num rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs font-bold text-ink1 outline-none focus:border-optic"
-        >
-          {universeSymbols.map((sym) => (
-            <option key={sym} value={sym}>
-              {sym}
-            </option>
-          ))}
-        </select>
+          className="font-bold"
+          onChange={onSelectUnderlying}
+          options={universeSymbols.map((sym) => [sym, sym] as const)}
+        />
         {quoteLabel ? (
           <span className="font-mono-num text-xs font-semibold">
             {baseSpot > 0 && fmtUsd(baseSpot)} <span className="font-normal text-ink2">{quoteLabel}</span>
@@ -93,31 +90,24 @@ export function UsLabTopBar({
           </label>
         )}
 
-        <select
+        <PrecisionSelect<UsStrategyPresetId>
+          variant="compact"
           aria-label="策略组合预设"
           value={preset}
-          onChange={(e) => onSelectPreset(e.target.value as UsStrategyPresetId)}
-          className="rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
-        >
-          {US_STRATEGY_PRESETS.map((p) => (
-            <option key={p.id} value={p.id}>
-              预设：{p.label}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={onSelectPreset}
+          options={US_STRATEGY_PRESETS.map((p) => [p.id, `预设：${p.label}`] as const)}
+        />
+        <PrecisionSelect
+          variant="compact"
           aria-label="已保存策略模板"
           value={selectedStrategyId}
-          onChange={(e) => onLoadTemplate(e.target.value)}
-          className="max-w-[150px] rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
-        >
-          <option value="">我的策略模板 ({strategies.length})</option>
-          {strategies.map((s) => (
-            <option key={s.strategy_id} value={s.strategy_id}>
-              {s.underlying} · {s.strategy_name}
-            </option>
-          ))}
-        </select>
+          className="max-w-[150px]"
+          onChange={onLoadTemplate}
+          options={[
+            ["", `我的策略模板 (${strategies.length})`],
+            ...strategies.map((s) => [s.strategy_id, `${s.underlying} · ${s.strategy_name}`] as const),
+          ]}
+        />
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">

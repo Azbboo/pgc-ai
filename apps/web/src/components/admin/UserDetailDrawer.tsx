@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Crown, KeyRound, LogOut, MonitorSmartphone, RefreshCw, ShieldBan, SlidersHorizontal, X } from "lucide-react";
@@ -253,15 +254,13 @@ export function UserDetailDrawer({ userId, onClose, onChanged }: UserDetailDrawe
                         <span className="text-[11px] text-ink2">
                           系统角色 {isSelf ? "（当前登录本人不可降级）" : ""}
                         </span>
-                        <select
+                        <PrecisionSelect<typeof editRole>
+                          variant="field"
                           disabled={isSelf}
                           value={editRole}
-                          onChange={(e) => setEditRole(e.target.value === "admin" ? "admin" : "trader")}
-                          className="w-full rounded border border-hairline bg-panel px-2.5 py-1.5 text-ink1 disabled:opacity-50"
-                        >
-                          <option value="trader">交易员</option>
-                          <option value="admin">管理员</option>
-                        </select>
+                          onChange={setEditRole}
+                          options={[["trader", "交易员"], ["admin", "管理员"]]}
+                        />
                       </label>
                       <label className="space-y-1">
                         <span className="text-[11px] text-ink2">邮箱</span>

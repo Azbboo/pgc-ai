@@ -224,14 +224,7 @@
 .rangeSelect { display: none }
 @container chart (width < 368px) {
   .rangeStrip { display: none }
-  .rangeSelect {
-    display: block;
-    min-height: 42px;
-    padding-inline: 10px;
-    border-radius: 9px;
-    background-color: var(--bg-subtle);
-    color: var(--ink-1);
-    font-size: 13px;
-  }
+  .rangeSelect { display: flex; align-items: center; min-height: 42px; }
+  .rangeSelect button { min-height: 42px; }
   .controls { gap: 10px }
 }

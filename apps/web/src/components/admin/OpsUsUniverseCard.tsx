@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Check, Globe, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
@@ -203,15 +204,15 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
           aria-label="中文简称"
           className="rounded border border-hairline bg-panel px-2 py-1 text-ink1"
         />
-        <select
+        <PrecisionSelect<typeof newAssetClass>
+          variant="field"
           aria-label="资产类别"
           value={newAssetClass}
-          onChange={(e) => setNewAssetClass(e.target.value === "ETF" ? "ETF" : "EQUITY")}
-          className="rounded border border-hairline bg-panel px-2 py-1 text-ink1"
-        >
-          <option value="EQUITY">个股</option>
-          <option value="ETF">指数ETF</option>
-        </select>
+          className="!w-auto"
+          size="xs"
+          onChange={setNewAssetClass}
+          options={[["EQUITY", "个股"], ["ETF", "指数ETF"]]}
+        />
         <input
           value={newSector}
           onChange={(e) => setNewSector(e.target.value)}
@@ -279,14 +280,14 @@ export function OpsUsUniverseCard({ onMutated }: OpsUsUniverseCardProps) {
                     </td>
                     <td className="px-3 py-1.5">
                       {isEditing ? (
-                        <select
+                        <PrecisionSelect<typeof editAssetClass>
+                          variant="field"
                           value={editAssetClass}
-                          onChange={(e) => setEditAssetClass(e.target.value === "ETF" ? "ETF" : "EQUITY")}
-                          className="rounded border border-optic bg-panel px-1 py-0.5 text-ink1"
-                        >
-                          <option value="EQUITY">个股</option>
-                          <option value="ETF">ETF</option>
-                        </select>
+                          aria-label="编辑资产类别"
+                          size="xs"
+                          onChange={setEditAssetClass}
+                          options={[["EQUITY", "个股"], ["ETF", "ETF"]]}
+                        />
                       ) : (
                         <span>{item.asset_class === "ETF" ? "ETF" : "个股"}</span>
                       )}

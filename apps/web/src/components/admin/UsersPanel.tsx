@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Search, UserPlus } from "lucide-react";
 import type { ApiAdminUserSummary } from "@pgc-ai/api-contract";
@@ -106,49 +107,40 @@ export function UsersPanel() {
             className="w-full rounded-md border border-hairline bg-subtle py-1.5 pl-8 pr-2.5 text-xs text-ink1 outline-none focus:border-optic"
           />
         </div>
-        <select
+        <PrecisionSelect
+          variant="compact"
           aria-label="按账号状态筛选"
           value={status}
-          onChange={(e) => handleFilterChange(setStatus, e.target.value)}
-          className="rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
-        >
-          <option value="">全部状态</option>
-          <option value="active">正常</option>
-          <option value="disabled">已禁用</option>
-        </select>
-        <select
+          onChange={(nextValue) => handleFilterChange(setStatus, nextValue)}
+          options={[["", "全部状态"], ["active", "正常"], ["disabled", "已禁用"]]}
+        />
+        <PrecisionSelect
+          variant="compact"
           aria-label="按会员套餐筛选"
           value={planCode}
-          onChange={(e) => handleFilterChange(setPlanCode, e.target.value)}
-          className="rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
-        >
-          <option value="">全部套餐</option>
-          <option value="free">免费版</option>
-          <option value="pro">专业版</option>
-          <option value="vip">旗舰版</option>
-        </select>
-        <select
+          onChange={(nextValue) => handleFilterChange(setPlanCode, nextValue)}
+          options={[["", "全部套餐"], ["free", "免费版"], ["pro", "专业版"], ["vip", "旗舰版"]]}
+        />
+        <PrecisionSelect
+          variant="compact"
           aria-label="按活跃度筛选"
           value={activity}
-          onChange={(e) => handleFilterChange(setActivity, e.target.value)}
-          className="rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
-        >
-          <option value="">全部活跃度</option>
-          <option value="online">当前在线</option>
-          <option value="active_7d">近7日活跃</option>
-          <option value="dormant_14d">14日未活跃</option>
-          <option value="dormant_30d">30日未活跃</option>
-        </select>
-        <select
+          onChange={(nextValue) => handleFilterChange(setActivity, nextValue)}
+          options={[
+            ["", "全部活跃度"],
+            ["online", "当前在线"],
+            ["active_7d", "近7日活跃"],
+            ["dormant_14d", "14日未活跃"],
+            ["dormant_30d", "30日未活跃"],
+          ]}
+        />
+        <PrecisionSelect
+          variant="compact"
           aria-label="按角色筛选"
           value={role}
-          onChange={(e) => handleFilterChange(setRole, e.target.value)}
-          className="rounded-md border border-hairline bg-subtle px-2.5 py-1.5 text-xs text-ink1 outline-none focus:border-optic"
-        >
-          <option value="">全部角色</option>
-          <option value="trader">交易员</option>
-          <option value="admin">管理员</option>
-        </select>
+          onChange={(nextValue) => handleFilterChange(setRole, nextValue)}
+          options={[["", "全部角色"], ["trader", "交易员"], ["admin", "管理员"]]}
+        />
       </div>
 
       {/* Table */}

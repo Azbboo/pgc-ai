@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
 import Link from "next/link";
 import * as Dialog from "@/components/shared/ControlledDialog";
@@ -223,7 +224,6 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
     if (!owner) return useTerminalStore.getState().openGuestAuthGate("登录后可将推演保存为个人计划");
     if (draft) setEditing({ draft: draftToPlanTerms(symbol, draft) });
   }
-  const selectStyle = "min-w-0 max-w-32 truncate rounded-md bg-subtle p-1 text-ink1";
   return (
     <>
       <div
@@ -317,22 +317,19 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
               </>
             ) : chosen ? (
               <>
-                <select
-                  className={selectStyle}
+                <PrecisionSelect
+                  className="max-w-32"
                   value={showPlan ? chosen.id : ""}
                   aria-label="图上计划"
-                  onChange={(e) => {
-                    setShowPlan(!!e.target.value);
-                    if (e.target.value) setActive(e.target.value);
+                  options={[
+                    ["", "隐藏计划"],
+                    ...candidates.map((p) => [p.id, p.source + " · " + p.goal.slice(0, 30)] as const),
+                  ]}
+                  onChange={(id) => {
+                    setShowPlan(!!id);
+                    if (id) setActive(id);
                   }}
-                >
-                  <option value="">隐藏计划</option>
-                  {candidates.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.source} · {p.goal.slice(0, 30)}
-                    </option>
-                  ))}
-                </select>
+                />
                 <PlanButton plan={chosen} className="desk-button !h-6 !px-1.5 !text-optic">
                   {chosen.book ? "修改" : "转为预案"}
                 </PlanButton>
@@ -353,19 +350,16 @@ function Records({ candle, chart, host, refresh, symbol, bars, livePrice, record
               </PlanButton>
             )}
             {rules.length > 0 && (
-              <select
-                className={selectStyle}
+              <PrecisionSelect
+                className="max-w-32"
                 aria-label="图上价格提醒"
                 value={selectedRule?.rule_id ?? ""}
-                onChange={(e) => setAlertId(e.target.value)}
-              >
-                <option value="">隐藏提醒</option>
-                {rules.map((r) => (
-                  <option key={r.rule_id} value={r.rule_id}>
-                    {r.rule_label} · {r.threshold}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  ["", "隐藏提醒"],
+                  ...rules.map((r) => [r.rule_id, r.rule_label + " · " + r.threshold] as const),
+                ]}
+                onChange={setAlertId}
+              />
             )}
             {journal.isError && showFills ? (
               <button onClick={() => void journal.refetch()}>重试读取成交</button>

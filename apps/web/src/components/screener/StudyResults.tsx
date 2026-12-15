@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import Link from "next/link";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -99,18 +100,12 @@ export function StudyResults({
             >
               <ChevronLeft size={14} />
             </button>
-            <select
+            <PrecisionSelect
               aria-label="核对信号日"
-              className="font-mono-num tabular-nums rounded-lg bg-subtle px-2 py-1.5"
               value={idx}
-              onChange={(e) => setIdx(Number(e.target.value))}
-            >
-              {days.map((d, i) => (
-                <option key={d.day} value={i}>
-                  {d.day}
-                </option>
-              ))}
-            </select>
+              onChange={setIdx}
+              options={days.map((d, i) => [i, d.day] as const)}
+            />
             <button
               className="desk-button"
               aria-label="下个信号日"

@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { useSheetField } from "@/hooks/useSheetField";
@@ -123,14 +124,12 @@ export function ReviewEditor({ index, fill, save, pending, close, account, revis
           </div>
           <label className={css.field}>
             原判断是否成立
-            <select value={thesis} onChange={(e) => update({ thesis: e.target.value as Fill["thesis"] })}>
-              <option value="">暂不评价</option>
-              {Object.entries(thesisLabels).map(([id, title]) => (
-                <option key={id} value={id}>
-                  {title}
-                </option>
-              ))}
-            </select>
+            <PrecisionSelect
+              variant="field"
+              value={thesis ?? ""}
+              onChange={(nextValue) => update({ thesis: nextValue as Fill["thesis"] })}
+              options={[["", "暂不评价"], ...Object.entries(thesisLabels)]}
+            />
           </label>
           <label className={css.field}>
             个人复盘
@@ -144,14 +143,12 @@ export function ReviewEditor({ index, fill, save, pending, close, account, revis
           </label>
           <label className={css.field}>
             加入交易错题
-            <select value={mistake} onChange={(e) => update({ mistake: e.target.value as Fill["mistake"] })}>
-              <option value="">不标记</option>
-              {Object.entries(mistakeLabels).map(([id, title]) => (
-                <option key={id} value={id}>
-                  {title}
-                </option>
-              ))}
-            </select>
+            <PrecisionSelect
+              variant="field"
+              value={mistake}
+              onChange={(nextValue) => update({ mistake: nextValue as Fill["mistake"] })}
+              options={[["", "不标记"], ...Object.entries(mistakeLabels)]}
+            />
           </label>
           <label className="flex min-h-8 items-center gap-2 text-ink2">
             <input

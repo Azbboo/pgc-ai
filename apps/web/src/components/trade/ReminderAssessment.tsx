@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import type { ApiAlertAssessment } from "@pgc-ai/api-contract";
 import { BellRing } from "lucide-react";
 import { useState } from "react";
@@ -62,22 +63,21 @@ export function ReminderAssessment({
           <BellRing size={14} />
           核对到价提醒 · 选填
         </span>
-        <select
-          className="font-mono-num rounded-lg bg-panel px-2 py-1.5"
+        <PrecisionSelect
+          variant="field"
           aria-label="核对的提醒"
           value={selected.rule_id}
-          onChange={(e) => {
-            setChosen(e.target.value);
+          className="!w-auto"
+          size="xs"
+          onChange={(nextValue) => {
+            setChosen(nextValue);
             onChange();
           }}
-        >
-          {options.map((o) => (
-            <option key={o.rule_id} value={o.rule_id}>
-              {levelLabel[o.field]} {o.field === "stop" || o.field === "low" ? "≤" : "≥"}{" "}
-              {o.threshold.toFixed(2)}
-            </option>
-          ))}
-        </select>
+          options={options.map((o) => [
+            o.rule_id,
+            `${levelLabel[o.field]} ${o.field === "stop" || o.field === "low" ? "≤" : "≥"} ${o.threshold.toFixed(2)}`,
+          ] as const)}
+        />
       </div>
       <div className="flex flex-wrap gap-1.5">
         {(Object.keys(outcomes) as ApiAlertAssessment["outcome"][]).map((outcome) => {

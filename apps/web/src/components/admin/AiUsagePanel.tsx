@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Bot, Coins, Cpu, Flame, RefreshCw, ShieldAlert } from "lucide-react";
 import type {
@@ -119,27 +120,28 @@ export function AiUsagePanel() {
       <div className="flex flex-wrap items-center justify-between gap-3">
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <PrecisionSelect
+            variant="compact"
             aria-label="按助手角色筛选"
             value={agentRole}
-            onChange={(e) => setAgentRole(e.target.value)}
-            className="rounded-lg border border-hairline bg-panel px-2.5 py-1.5 text-xs text-ink1"
-          >
-            <option value="">全部助手角色</option>
-            <option value="analyst">个股诊股</option>
-            <option value="sentinel">盯盘哨兵</option>
-            <option value="reviewer">盘后复盘</option>
-            <option value="trading_advisor">作战室参谋</option>
-            <option value="intel_mission">深度专项调研</option>
-            <option value="research_quick">快速研究任务</option>
-            <option value="research_standard">标准研究任务</option>
-            <option value="research_deep">深度研究任务</option>
-            <option value="clip_parser">复盘剪报拆解</option>
-            <option value="kol_review">选手点评研判</option>
-            <option value="atlas_factory">产业链图谱</option>
-            <option value="us_options_copilot">美股期权分析</option>
-            <option value="us_options_draft">期权策略草案</option>
-          </select>
+            onChange={setAgentRole}
+            options={[
+              ["", "全部助手角色"],
+              ["analyst", "个股诊股"],
+              ["sentinel", "盯盘哨兵"],
+              ["reviewer", "盘后复盘"],
+              ["trading_advisor", "作战室参谋"],
+              ["intel_mission", "深度专项调研"],
+              ["research_quick", "快速研究任务"],
+              ["research_standard", "标准研究任务"],
+              ["research_deep", "深度研究任务"],
+              ["clip_parser", "复盘剪报拆解"],
+              ["kol_review", "选手点评研判"],
+              ["atlas_factory", "产业链图谱"],
+              ["us_options_copilot", "美股期权分析"],
+              ["us_options_draft", "期权策略草案"],
+            ]}
+          />
 
           <div className="flex items-center gap-1 rounded-lg border border-hairline bg-panel p-1 text-xs">
             {[7, 14, 30].map((d) => (

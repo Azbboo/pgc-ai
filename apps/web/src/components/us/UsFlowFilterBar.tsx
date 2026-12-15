@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { RotateCcw } from "lucide-react";
 import type { UsFlowSentimentFilter, UsFlowTagFilter } from "@/lib/usLabHelpers";
 import { OptionTermTooltip } from "./OptionTermTooltip";
@@ -60,53 +61,41 @@ export function UsFlowFilterBar({
   setFlowTag,
 }: UsFlowFilterBarProps) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-md border border-hairline bg-panel px-2.5 py-1.5 [&_select]:h-8 [&_input]:h-8">
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5 rounded-md border border-hairline bg-panel px-2.5 py-1.5 [&_input]:h-8">
       <label className="flex items-center gap-1.5 text-ink2">
         <span className="sr-only">标的</span>
-        <select
+        <PrecisionSelect
+          variant="compact"
           aria-label="标的筛选"
           value={underlying}
-          onChange={(e) => setUnderlying(e.target.value)}
-          className="font-mono-num rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
-        >
-          <option value="ALL">全部标的</option>
-          {universeSymbols.map((sym) => (
-            <option key={sym} value={sym}>
-              {sym}
-            </option>
-          ))}
-        </select>
+          size="md"
+          onChange={setUnderlying}
+          options={[["ALL", "全部标的"], ...universeSymbols.map((sym) => [sym, sym] as const)]}
+        />
       </label>
 
       <label className="flex items-center gap-1.5 text-ink2">
         <span className="sr-only">最小权利金</span>
-        <select
+        <PrecisionSelect
+          variant="compact"
           aria-label="最小权利金筛选"
-          value={String(minPremium)}
-          onChange={(e) => setMinPremium(Number(e.target.value) || 0)}
-          className="font-mono-num rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
-        >
-          {MIN_PREMIUM_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+          value={minPremium}
+          size="md"
+          onChange={(nextValue) => setMinPremium(Number(nextValue) || 0)}
+          options={MIN_PREMIUM_OPTIONS}
+        />
       </label>
 
       <label className="flex items-center gap-1.5 text-ink2">
         <span className="sr-only">方向</span>
-        <select
+        <PrecisionSelect<UsFlowSentimentFilter>
+          variant="compact"
           aria-label="方向情绪筛选"
           value={sentiment}
-          onChange={(e) => setSentiment(e.target.value as UsFlowSentimentFilter)}
-          className="rounded-[4px] border border-hairline bg-rail px-2 py-1 text-xs text-ink1 outline-none focus:border-optic"
-        >
-          <option value="ALL">全部方向</option>
-          <option value="BULLISH">看涨</option>
-          <option value="BEARISH">看跌</option>
-          <option value="NEUTRAL">中性或待核</option>
-        </select>
+          size="md"
+          onChange={setSentiment}
+          options={[["ALL", "全部方向"], ["BULLISH", "看涨"], ["BEARISH", "看跌"], ["NEUTRAL", "中性或待核"]]}
+        />
       </label>
 
       <div className="flex flex-wrap items-center gap-1 text-ink2">

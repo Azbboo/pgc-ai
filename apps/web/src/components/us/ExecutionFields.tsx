@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { OptionTermTooltip } from "./OptionTermTooltip";
@@ -102,15 +103,16 @@ function ClosingLine({ leg }: { leg: Leg }) {
           {leg.occ && (
             <label className={css.field}>
               退出方式
-              <select name={"outcome" + leg.leg} value={outcome} onChange={(e) => setOutcome(e.target.value)}>
-                {Object.entries(outcomes)
-                  .filter(([k]) => k !== (leg.side === "long" ? "assigned" : "exercise"))
-                  .map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-              </select>
+              <PrecisionSelect
+                variant="field"
+                name={"outcome" + leg.leg}
+                value={outcome}
+                aria-label="退出方式"
+                onChange={setOutcome}
+                options={Object.entries(outcomes).filter(
+                  ([k]) => k !== (leg.side === "long" ? "assigned" : "exercise")
+                )}
+              />
             </label>
           )}
           <CashFields option={!!leg.occ} id={leg.leg} limit={leg.remaining} canZero={outcome !== "trade"} />
@@ -140,16 +142,17 @@ export function ExecutionFields({ draft, lines, setLines }: Props) {
       <>
         <label className={css.field}>
           原判断与结果
-          <select name="result" required defaultValue="">
-            <option value="" disabled>
-              选择核验结果
-            </option>
-            {Object.entries(resultLabels).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
+          <PrecisionSelect
+            variant="field"
+            name="result"
+            defaultValue=""
+            required
+            aria-label="原判断与结果"
+            options={[
+              { value: "", disabled: true, label: "选择核验结果" },
+              ...Object.entries(resultLabels),
+            ]}
+          />
         </label>
         <p className="rounded-lg bg-subtle p-3 text-ink2">
           开仓事件 · {draft.group.event || "未记录"}
@@ -264,13 +267,18 @@ export function ExecutionFields({ draft, lines, setLines }: Props) {
                 )}
                 <label className={css.field}>
                   开仓方向
-                  <select name={"side" + k} defaultValue="" required>
-                    <option value="" disabled>
-                      选择方向
-                    </option>
-                    <option value="long">买入开仓</option>
-                    <option value="short">卖出开仓</option>
-                  </select>
+                  <PrecisionSelect
+                    variant="field"
+                    name={"side" + k}
+                    defaultValue=""
+                    required
+                    aria-label="开仓方向"
+                    options={[
+                      { value: "", disabled: true, label: "选择方向" },
+                      ["long", "买入开仓"],
+                      ["short", "卖出开仓"],
+                    ]}
+                  />
                 </label>
                 <CashFields id={k} option={option} />
               </div>

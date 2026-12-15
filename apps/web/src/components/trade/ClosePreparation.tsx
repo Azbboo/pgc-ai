@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -108,17 +109,16 @@ function PreparationDetail({
         ) : options.length > 1 ? (
           <label>
             选用计划
-            <select value={id} onChange={(e) => setId(e.target.value)}>
-              <option value="">请指定原计划</option>
-              {options.map(
-                (p, i) =>
-                  p && (
-                    <option key={p.id} value={p.id}>
-                      {i + 1} · {p.source} · {p.goal.slice(0, 36)}
-                    </option>
-                  )
-              )}
-            </select>
+            <PrecisionSelect
+              variant="field"
+              value={id}
+              className="flex-1"
+              onChange={setId}
+              options={[
+                ["", "请指定原计划"],
+                ...options.flatMap((p, i) => p ? [[p.id, `${i + 1} · ${p.source} · ${p.goal.slice(0, 36)}`] as const] : []),
+              ]}
+            />
           </label>
         ) : chosen ? (
           <p>沿用{chosen.source}的条件和价位，核对后可改写。</p>

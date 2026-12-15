@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { LayoutSync } from "@/components/layout/LayoutSync";
 import { WorkspacePreferences } from "@/components/layout/WorkspacePreferences";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -166,18 +167,14 @@ function QuoteSettings() {
     <fieldset className="min-w-0 text-xs">
       <legend className="mb-2 font-medium">行情列表</legend>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <select
+        <PrecisionSelect
+          variant="field"
           aria-label="选择行情列表"
+          className="max-w-36"
           value={scene}
-          onChange={(e) => setScene(e.target.value as LeftPaneTab)}
-          className="h-8 rounded-md bg-subtle px-2 text-ink1"
-        >
-          {Object.entries(lists).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
-        </select>
+          onChange={(key) => setScene(key as LeftPaneTab)}
+          options={Object.entries(lists)}
+        />
         {hasTrend && (
           <label className="flex cursor-pointer items-center gap-1.5">
             <input

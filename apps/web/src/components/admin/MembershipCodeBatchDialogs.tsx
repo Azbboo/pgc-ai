@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Check, Copy, Download, X } from "lucide-react";
@@ -121,16 +122,12 @@ export function MembershipCodeBatchDialogs({
               <div className="grid grid-cols-2 gap-3">
                 <label className="space-y-1">
                   <span className="text-[11px] text-ink2">卡密类型</span>
-                  <select
+                  <PrecisionSelect<typeof newType>
+                    variant="field"
                     value={newType}
-                    onChange={(e) =>
-                      setNewType(e.target.value === "INVITE" ? "INVITE" : "MEMBERSHIP")
-                    }
-                    className="w-full rounded border border-hairline bg-subtle px-2.5 py-1.5 text-ink1"
-                  >
-                    <option value="MEMBERSHIP">会员激活码</option>
-                    <option value="INVITE">注册邀请码</option>
-                  </select>
+                    onChange={setNewType}
+                    options={[["MEMBERSHIP", "会员激活码"], ["INVITE", "注册邀请码"]]}
+                  />
                 </label>
                 <label className="space-y-1">
                   <span className="text-[11px] text-ink2">生成张数（1~200）</span>
@@ -147,14 +144,12 @@ export function MembershipCodeBatchDialogs({
                   <>
                     <label className="space-y-1">
                       <span className="text-[11px] text-ink2">兑换套餐</span>
-                      <select
+                      <PrecisionSelect
+                        variant="field"
                         value={newPlan}
-                        onChange={(e) => setNewPlan(e.target.value)}
-                        className="w-full rounded border border-hairline bg-subtle px-2.5 py-1.5 text-ink1"
-                      >
-                        <option value="pro">专业版</option>
-                        <option value="vip">旗舰版</option>
-                      </select>
+                        onChange={setNewPlan}
+                        options={[["pro", "专业版"], ["vip", "旗舰版"]]}
+                      />
                     </label>
                     <label className="space-y-1">
                       <span className="text-[11px] text-ink2">有效天数</span>

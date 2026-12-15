@@ -50,25 +50,25 @@ export function StrategyBriefBar({
   const selectedMeta = arena.selected_strategy;
 
   return (
-    <div className="shrink-0 border-b border-hairline bg-rail/35 px-2 text-xs text-ink2">
-      <div className="flex min-h-8 flex-wrap items-center gap-1">
+    <div className="shrink-0 space-y-1 px-3 text-xs text-ink2">
+      <div className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           id="screener-nav-button"
           aria-haspopup="dialog"
           onClick={onOpenMobileNav}
-          className="inline-flex h-8 items-center gap-1 rounded px-1 hover:text-optic lg:hidden"
+          className="inline-flex h-9 items-center gap-1 rounded-lg bg-subtle px-2 font-medium text-ink1 lg:hidden"
         >
-          <PanelLeftOpen size={14} />
+          <PanelLeftOpen size={15} className="text-optic" />
           策略目录
         </button>
         {navCollapsed && (
           <button
             type="button"
             onClick={onExpandNav}
-            className="hidden h-7 items-center gap-1 rounded px-2 hover:bg-subtle hover:text-optic lg:inline-flex"
+            className="hidden h-8 items-center gap-1 rounded-lg px-2 font-semibold text-ink1 hover:bg-subtle lg:inline-flex"
           >
-            <PanelLeftOpen size={14} />
+            <PanelLeftOpen size={15} className="text-optic" />
             展开策略目录
           </button>
         )}
@@ -92,7 +92,7 @@ export function StrategyBriefBar({
           className={(more ? "flex" : "hidden") + " flex-wrap items-center gap-1 max-md:basis-full md:flex"}
         >
           <button type="button" className="desk-button" onClick={() => setLab(true)}>
-            <FlaskConical size={14} />
+            <FlaskConical size={14} className="text-optic" />
             条件实验室
           </button>
           {lab !== null && <StrategyLab open={lab} close={() => setLab(false)} />}
@@ -118,38 +118,38 @@ export function StrategyBriefBar({
             </button>
           </div>
         )}
-        {selectionId !== "opportunities" && (
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 whitespace-nowrap max-md:basis-full max-md:whitespace-normal md:min-w-40">
-            {!isResonance && activeSummary && (
-              <>
-                <span className="font-mono-num tabular-nums shrink-0 rounded bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
-                  {activeSummary.version_tag}
-                </span>
-                <span
-                  className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${suitabilityPillClass(
-                    activeSummary.suit_tone
-                  )}`}
-                >
-                  {activeSummary.suitability}
-                </span>
-              </>
-            )}
-
-            {isResonance && (
-              <span className="rounded-lg bg-gold/12 px-1.5 py-0.5 text-[11px] font-bold text-gold">
-                主战合流 · {arena.resonance_summary?.eligible_strategy_count ?? 0} 套参与
-              </span>
-            )}
-
-            <span
-              className="min-w-0 flex-1 text-[11px] leading-relaxed max-md:line-clamp-2 md:truncate"
-              title={selectedMeta.tagline}
-            >
-              {selectedMeta.tagline}
-            </span>
-          </div>
-        )}
       </div>
+      {selectionId !== "opportunities" && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {!isResonance && activeSummary && (
+            <>
+              <span className="font-mono-num tabular-nums rounded-lg bg-subtle px-1.5 py-0.5 text-[11px] text-ink2">
+                {activeSummary.version_tag}
+              </span>
+              <span
+                className={`rounded-lg px-1.5 py-0.5 text-[11px] font-bold ${suitabilityPillClass(
+                  activeSummary.suit_tone
+                )}`}
+              >
+                {activeSummary.suitability}
+              </span>
+            </>
+          )}
+
+          {isResonance && (
+            <span className="rounded-lg bg-gold/12 px-1.5 py-0.5 text-[11px] font-bold text-gold">
+              主战合流 · {arena.resonance_summary?.eligible_strategy_count ?? 0} 套参与
+            </span>
+          )}
+
+          <span
+            className="min-w-0 flex-1 text-[11px] leading-relaxed max-sm:line-clamp-2"
+            title={selectedMeta.tagline}
+          >
+            {selectedMeta.tagline}
+          </span>
+        </div>
+      )}
 
       {!isResonance && activeSummary?.is_observation_demoted && (
         <div className="flex items-center gap-1.5 rounded-lg bg-gold/10 px-2.5 py-1 text-[11px] text-gold">

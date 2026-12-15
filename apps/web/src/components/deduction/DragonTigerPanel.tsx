@@ -99,10 +99,10 @@ export function DragonTigerPanel({
           </div>
           <ul className="divide-y divide-hairline">
             {filteredStocks.map((st) => (
-              <li key={st.symbol} data-selected={current === st || pendingSymbol === st.symbol} onContextMenu={(e) => {
+              <li key={st.symbol} onContextMenu={(e) => {
                 e.preventDefault();
                 openStockContextMenu({ x: e.clientX, y: e.clientY, symbol: st.symbol, name: st.name });
-              }} className={`pgc-quiet-row flex items-center gap-1 border-l-2 pl-1.5 pr-2 ${structureEdge[st.structure_tone]} ${current === st ? "bg-optic/10" : "hover:bg-subtle"}`}>
+              }} className={`flex items-center gap-1 border-l-2 pl-1.5 pr-2 ${structureEdge[st.structure_tone]} ${current === st ? "bg-optic/10" : "hover:bg-subtle"}`}>
                 <button className={`${columns} py-2 text-[11px] text-ink1 sm:text-xs`}
                   aria-pressed={current === st} onClick={() => setSelected(st.symbol)}>
                   <span className="min-w-0 text-left">
@@ -122,7 +122,7 @@ export function DragonTigerPanel({
                   <b className={`font-mono-num ${direction(st.lhb_net_yi)}`}>{netYi(st.lhb_net_yi)}</b>
                   <span className="font-mono-num text-ink2">{turnover(st.turnover_rate)}</span>
                 </button>
-                <div className="pgc-quiet-actions flex w-16 flex-wrap items-center justify-end gap-x-1 text-[11px] text-optic sm:w-24">
+                <div className="flex w-16 flex-wrap items-center justify-end gap-x-1 text-[11px] text-optic sm:w-24">
                   <button data-preview-symbol={st.symbol} data-stock-name={st.name} onClick={() => onSelectStock(st.symbol)}
                     className="py-1 hover:underline">看图</button>
                   {onTactical && validTicker(st.symbol, "CN_A") && (

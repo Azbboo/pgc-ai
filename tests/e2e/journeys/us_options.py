@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from desk import Desk
 from playwright.sync_api import expect
+from selects import choose_option
 
 
 def assumptions(d: Desk):
@@ -101,7 +102,7 @@ def scenarios(d: Desk):
     price = page.get_by_label("入场价 ($)", exact=True)
     expect(price.first).not_to_have_value("")
     d.btn("加入比较").tap()
-    page.get_by_label("策略组合预设").select_option("VERTICAL_SPREAD")
+    choose_option(page.get_by_label("策略组合预设"), "VERTICAL_SPREAD")
     expect(price).to_have_count(2)
     price.last.fill("0.80")
     d.btn("加入比较").tap()
@@ -235,8 +236,9 @@ def draft(d: Desk):
     for index, leg in enumerate(result["legs"]):
         row = fields.nth(index)
         d.see("历史快照 · 美东", row)
-        for name, key in [("到期日", "expiration"), ("买卖方向", "side"), ("期权类型", "option_type")]:
-            expect(row.get_by_label(name, exact=True)).to_have_value(leg[key])
+        expect(row.get_by_label("到期日", exact=True)).to_have_value(leg["expiration"])
+        for name, key in [("买卖方向", "side"), ("期权类型", "option_type")]:
+            expect(row.get_by_label(name, exact=True)).to_have_attribute("data-select-value", leg[key])
         for name, key in [("入场价 ($)", "entry_price"), ("行权价", "strike"), ("张数", "contracts")]:
             assert float(row.get_by_label(name, exact=True).input_value()) == leg[key]
         assert math.isclose(float(row.get_by_label("IV (%)", exact=True).input_value()), 100 * leg["iv"])

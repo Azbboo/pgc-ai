@@ -4,8 +4,8 @@
   align-items: center;
 }
 .tools, .figures, .decision { flex-wrap: wrap; gap: 6px 10px; }
-.tools select, .date, .decision > div { background: var(--bg-rail); border-radius: 12px; }
-.tools select { height: 34px; padding-inline: 8px; width: 94px; color: var(--ink-2); }
+.date, .decision > div { background: var(--bg-rail); border-radius: 12px; }
+.tools [aria-haspopup="listbox"] { width: 94px; }
 .date input { appearance: none; background: transparent; padding-inline: 3px; max-width: 147px; min-width: 0; }
 .date button { display:grid; place-items:center; height:34px; width:32px; color:var(--ink-2); border-radius:12px; }
 .date button:disabled { opacity:.4; }
@@ -27,9 +27,9 @@
   .panel { padding-inline:12px; }
   .notes { grid-template-columns: minmax(0,1fr); }
   .tools { gap:5px; }
-  .tools select { width:86px; }
+  .tools [aria-haspopup="listbox"] { width:86px; }
   .decision button { min-width:72px; min-height:36px; }
-  .date button, .tools select { min-height:36px; }
+  .date button, .tools [aria-haspopup="listbox"] { min-height:36px; }
   .context { padding-inline:11px; }
 }
 @container (max-width:306px) {

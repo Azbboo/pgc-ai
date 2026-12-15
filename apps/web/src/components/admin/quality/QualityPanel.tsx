@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import { ArrowLeft, ChevronRight, Clock3, History, Pin, RefreshCw, Save } from "lucide-react";
 import { useInspections } from "./useInspections";
@@ -57,18 +58,21 @@ export function QualityPanel() {
         <div className={css.buttons}>
           <label className={css.history}>
             <History size={14} />
-            <select aria-label="检查记录" value={run} onChange={(e) => read(e.target.value)} disabled={busy}>
-              <option value="">当前检查</option>
-              {(history.data?.runs ?? []).map((r) => (
-                <option key={r.run_id} value={r.run_id}>
-                  {when(r.captured_at)} ·{" "}
-                  {(r.counts.error ?? 0) + (r.counts.attention ?? 0) + (r.counts.unknown ?? 0)} 项待处理
-                </option>
-              ))}
-              {run && !history.data?.runs.some((r) => r.run_id === run) && (
-                <option value={run}>历史记录</option>
-              )}
-            </select>
+            <PrecisionSelect
+              variant="compact"
+              aria-label="检查记录"
+              disabled={busy}
+              value={run}
+              onChange={read}
+              options={[
+                ["", "当前检查"],
+                ...(history.data?.runs ?? []).map((r) => {
+                  const total = (r.counts.error ?? 0) + (r.counts.attention ?? 0) + (r.counts.unknown ?? 0);
+                  return [r.run_id, `${when(r.captured_at)} · ${total} 项待处理`] as const;
+                }),
+                ...(run && !history.data?.runs.some((r) => r.run_id === run) ? [[run, "历史记录"] as const] : []),
+              ]}
+            />
           </label>
           {run ? (
             <button className="desk-button" onClick={() => read("")}>

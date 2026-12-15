@@ -1,5 +1,6 @@
 "use client";
 
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Play, Plus, RefreshCw } from "lucide-react";
@@ -99,17 +100,15 @@ function NewAssessment({ data, act }: { data: ApiAssessmentCatalog; act: Actions
         <div key={i} className={css.pick}>
           <label>
             <b>方案{i === 0 ? "甲" : "乙"}</b>
-            <select
-              value={m.key}
-              onChange={(e) => setKeys(keys.map((v, j) => (j === i ? e.target.value : v)))}
+            <PrecisionSelect
+              variant="field"
               aria-label={i === 0 ? "方案甲" : "方案乙"}
-            >
-              {data.methods.map((option) => (
-                <option key={option.key} disabled={!option.available} value={option.key}>
-                  {describe(option)}
-                </option>
-              ))}
-            </select>
+              value={m.key}
+              onChange={(nextValue) => setKeys(keys.map((v, j) => (j === i ? nextValue : v)))}
+              options={data.methods.map((option) => ({
+                value: option.key, label: describe(option), disabled: !option.available,
+              }))}
+            />
           </label>
           <p>{m.instruction}</p>
         </div>
@@ -171,16 +170,20 @@ export function Evaluations() {
             <Plus size={14} />
             新评测
           </button>
-          <select aria-label="评测记录" value={id} onChange={(e) => select(e.target.value)}>
-            <option value="">选择历史评测</option>
-            {data?.recent.map((item) => (
-              <option key={item.run_id} value={item.run_id}>
-                {stamp(item.submitted_at)} · {item.methods.map((m) => m.name).join(" / ")} ·{" "}
-                {states[item.state]}
-                {item.failed ? " · " + item.failed + " 例未完成" : ""}
-              </option>
-            ))}
-          </select>
+          <PrecisionSelect
+            variant="compact"
+            aria-label="评测记录"
+            value={id}
+            onChange={select}
+            options={[
+              ["", "选择历史评测"],
+              ...(data?.recent ?? []).map((item) => ({
+                value: item.run_id,
+                label: `${stamp(item.submitted_at)} · ${item.methods.map((m) => m.name).join(" / ")} · ` +
+                  states[item.state] + (item.failed ? " · " + item.failed + " 例未完成" : ""),
+              })),
+            ]}
+          />
         </div>
         <div className={css.tools}>
           {r && active(r) && (

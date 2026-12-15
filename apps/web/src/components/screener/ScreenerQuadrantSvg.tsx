@@ -79,83 +79,80 @@ export function ScreenerQuadrantSvg({
       <rect x={c.padL} y={c.midY} width={leftW} height={botH} fill={pal.quadTintAlt} />
 
       {/* Precision Grid & Tick Readouts */}
-      {(["x", "y"] as const).map((axis) => {
-        const horizontal = axis === "x";
-        const ticks = horizontal ? c.xTicks : c.yTicks;
-        return ticks.map((value, index) => {
-          const x = horizontal ? c.mapX(value) : c.padL;
-          const y = horizontal ? c.padT : c.mapY(value);
-          return (
-            <g key={axis + index}>
-              <line
-                x1={x} y1={y}
-                x2={horizontal ? x : c.padL + c.innerW}
-                y2={horizontal ? c.padT + c.innerH : y}
-                stroke={pal.grid}
-                strokeWidth="1"
-                strokeDasharray={index === 0 || index === ticks.length - 1 ? undefined : "2 4"}
-              />
-              <text
-                x={horizontal ? x : x - 8}
-                y={horizontal ? c.H - 21 : y + 3.4}
-                textAnchor={horizontal ? "middle" : "end"}
-                fill={pal.axis}
-                fontSize="9.8"
-                fontFamily="'JetBrains Mono', monospace"
-              >
-                {fmtAxisNum(value)}
-              </text>
-            </g>
-          );
-        });
+      {c.xTicks.map((t, idx) => {
+        const x = c.mapX(t);
+        return (
+          <g key={`xg-${idx}`}>
+            <line
+              x1={x} y1={c.padT} x2={x} y2={c.padT + c.innerH}
+              stroke={pal.grid} strokeWidth="1"
+              strokeDasharray={idx === 0 || idx === 4 ? undefined : "2 4"}
+            />
+            <text
+              x={x}
+              y={c.H - 21}
+              textAnchor="middle"
+              fill={pal.axis}
+              fontSize="9.8"
+              fontFamily="'JetBrains Mono', monospace"
+            >
+              {fmtAxisNum(t)}
+            </text>
+          </g>
+        );
+      })}
+      {c.yTicks.map((t, idx) => {
+        const y = c.mapY(t);
+        return (
+          <g key={`yg-${idx}`}>
+            <line
+              x1={c.padL} y1={y} x2={c.padL + c.innerW} y2={y}
+              stroke={pal.grid} strokeWidth="1"
+              strokeDasharray={idx === 0 || idx === 4 ? undefined : "2 4"}
+            />
+            <text
+              x={c.padL - 8}
+              y={y + 3.4}
+              textAnchor="end"
+              fill={pal.axis}
+              fontSize="9.8"
+              fontFamily="'JetBrains Mono', monospace"
+            >
+              {fmtAxisNum(t)}
+            </text>
+          </g>
+        );
       })}
 
       {/* Four-Quadrant Median Crosshairs & Corner Watermarks */}
       <line
-        x1={c.midX}
-        y1={c.padT}
-        x2={c.midX}
-        y2={c.padT + c.innerH}
-        stroke={pal.crosshair}
-        strokeWidth="1"
+        x1={c.midX} y1={c.padT} x2={c.midX} y2={c.padT + c.innerH}
+        stroke={pal.crosshair} strokeWidth="1"
         strokeDasharray="4 4"
       />
       <line
-        x1={c.padL}
-        y1={c.midY}
-        x2={c.padL + c.innerW}
-        y2={c.midY}
-        stroke={pal.crosshair}
-        strokeWidth="1"
+        x1={c.padL} y1={c.midY} x2={c.padL + c.innerW} y2={c.midY}
+        stroke={pal.crosshair} strokeWidth="1"
         strokeDasharray="4 4"
       />
       {/* Center Optical Crosshair Tick */}
       <path
         d={`M ${c.midX - 5} ${c.midY} L ${c.midX + 5} ${c.midY} M ${c.midX} ${c.midY - 5} L ${c.midX} ${c.midY + 5}`}
         stroke={pal.axis}
-        strokeOpacity="0.45"
-        strokeWidth="1.1"
+        strokeOpacity="0.45" strokeWidth="1.1"
       />
 
       {c.zeroX !== null && Math.abs(c.zeroX - c.midX) > 14 && (
         <line
-          x1={c.zeroX}
-          y1={c.padT}
-          x2={c.zeroX}
-          y2={c.padT + c.innerH}
-          stroke={pal.zeroLine}
-          strokeWidth="1"
+          x1={c.zeroX} y1={c.padT} x2={c.zeroX} y2={c.padT + c.innerH}
+          stroke={pal.zeroLine} strokeWidth="1"
           strokeDasharray="3 3"
         />
       )}
       {c.zeroY !== null && Math.abs(c.zeroY - c.midY) > 14 && (
         <line
-          x1={c.padL}
-          y1={c.zeroY}
-          x2={c.padL + c.innerW}
-          y2={c.zeroY}
-          stroke={pal.zeroLine}
-          strokeWidth="1"
+          x1={c.padL} y1={c.zeroY} x2={c.padL + c.innerW} y2={c.zeroY}
+          stroke={pal.zeroLine} strokeWidth="1"
           strokeDasharray="3 3"
         />
       )}
@@ -179,13 +176,10 @@ export function ScreenerQuadrantSvg({
       {/* Outer Optical Plot Frame */}
       <rect
         x={c.padL}
-        y={c.padT}
-        width={c.innerW}
-        height={c.innerH}
+        y={c.padT} width={c.innerW} height={c.innerH}
         rx={4}
         fill="none"
-        stroke={pal.frameStroke}
-        strokeWidth="1"
+        stroke={pal.frameStroke} strokeWidth="1"
       />
 
       {/* Golden Sweet-Zone Architectural Scope Box */}
@@ -195,13 +189,10 @@ export function ScreenerQuadrantSvg({
         <line x1={c.sx + c.sw} y1={c.padT} x2={c.sx + c.sw} y2={c.padT + c.innerH} stroke={pal.sweetGuide} strokeDasharray="2 4" />
         <rect
           x={c.sx}
-          y={c.sy}
-          width={c.sw}
-          height={c.sh}
+          y={c.sy} width={c.sw} height={c.sh}
           rx={3}
           fill={pal.sweetFill}
-          stroke={pal.sweetStroke}
-          strokeWidth="1"
+          stroke={pal.sweetStroke} strokeWidth="1"
           strokeDasharray="4 3"
         />
         {/* Crisp L-Corner Optical Brackets */}
@@ -215,13 +206,10 @@ export function ScreenerQuadrantSvg({
           <g>
             <rect
               x={c.sx + 6}
-              y={c.sy + 5}
-              width={badgeW}
-              height={16}
+              y={c.sy + 5} width={badgeW} height={16}
               rx={3}
               fill={isLight ? "rgba(255,251,235,0.94)" : "rgba(10,15,24,0.88)"}
-              stroke={pal.sweetStroke}
-              strokeWidth="0.8"
+              stroke={pal.sweetStroke} strokeWidth="0.8"
             />
             <text x={c.sx + 12} y={c.sy + 16} fill={pal.gold} fontSize="9.5" fontWeight="700">
               {badgeText}
@@ -234,35 +222,41 @@ export function ScreenerQuadrantSvg({
       {activeNode && (
         <g pointerEvents="none">
           <line
-            x1={activeNode.cx}
-            y1={c.padT}
-            x2={activeNode.cx}
-            y2={c.padT + c.innerH}
+            x1={activeNode.cx} y1={c.padT} x2={activeNode.cx} y2={c.padT + c.innerH}
             stroke={pal.optic}
-            strokeOpacity="0.42"
-            strokeWidth="1"
+            strokeOpacity="0.42" strokeWidth="1"
             strokeDasharray="2 3"
           />
           <line
-            x1={c.padL}
-            y1={activeNode.cy}
-            x2={c.padL + c.innerW}
-            y2={activeNode.cy}
+            x1={c.padL} y1={activeNode.cy} x2={c.padL + c.innerW} y2={activeNode.cy}
             stroke={pal.optic}
-            strokeOpacity="0.42"
-            strokeWidth="1"
+            strokeOpacity="0.42" strokeWidth="1"
             strokeDasharray="2 3"
           />
-          <g textAnchor="middle" fontSize="9.2" fontWeight="700" fontFamily="'JetBrains Mono', monospace">
-            <rect x={activeNode.cx - 21} y={c.padT + c.innerH + 3} width={42} height={14} rx={3} fill={pal.optic} />
-            <text x={activeNode.cx} y={c.padT + c.innerH + 13} fill={pal.opticInk}>
-              {fmtAxisNum(activeNode.item.quadrant.x)}
-            </text>
-            <rect x={8} y={activeNode.cy - 7.5} width={42} height={15} rx={3} fill={pal.optic} />
-            <text x={29} y={activeNode.cy + 3} fill={pal.opticInk}>
-              {fmtAxisNum(activeNode.item.quadrant.y)}
-            </text>
-          </g>
+          <rect x={activeNode.cx - 21} y={c.padT + c.innerH + 3} width={42} height={14} rx={3} fill={pal.optic} />
+          <text
+            x={activeNode.cx}
+            y={c.padT + c.innerH + 13}
+            textAnchor="middle"
+            fill="#06090e"
+            fontSize="9.2"
+            fontWeight="700"
+            fontFamily="'JetBrains Mono', monospace"
+          >
+            {fmtAxisNum(activeNode.item.quadrant.x)}
+          </text>
+          <rect x={8} y={activeNode.cy - 7.5} width={42} height={15} rx={3} fill={pal.optic} />
+          <text
+            x={29}
+            y={activeNode.cy + 3}
+            textAnchor="middle"
+            fill="#06090e"
+            fontSize="9.2"
+            fontWeight="700"
+            fontFamily="'JetBrains Mono', monospace"
+          >
+            {fmtAxisNum(activeNode.item.quadrant.y)}
+          </text>
         </g>
       )}
 
@@ -288,12 +282,13 @@ export function ScreenerQuadrantSvg({
         const isActive = activeItem?.symbol === item.symbol;
         const inPool = inPoolSet.has(item.symbol);
         const solidCol = item.grade === "S" ? pal.up : item.grade === "A" ? pal.gold : pal.optic;
-        const pctCol = item.pct_chg >= 0 ? pal.upLabel : pal.downLabel;
+        const pctCol = item.pct_chg >= 0 ? pal.up : pal.down;
 
         return (
           <g
             key={`lbl-${item.symbol}`}
-            className="cursor-pointer"
+            className="cursor-pointer transition-opacity duration-150"
+            opacity={hovered ? 0.28 : 0.96}
             onMouseEnter={() => onHover(item)}
             onClick={() => onSelectStock(item.symbol)}
             onContextMenu={(e) => {
@@ -304,19 +299,14 @@ export function ScreenerQuadrantSvg({
             <polyline
               points={`${cx},${cy} ${labelBox.elbowX},${labelBox.elbowY} ${labelBox.edgeX},${labelBox.edgeY}`}
               fill="none"
-              stroke={isActive ? pal.optic : pal.leaderStroke}
-              opacity={hovered ? 0.28 : 0.96}
-              strokeWidth={isActive ? "1.1" : "0.85"}
+              stroke={isActive ? pal.optic : pal.leaderStroke} strokeWidth={isActive ? "1.1" : "0.85"}
             />
             <rect
               x={labelBox.x}
-              y={labelBox.y}
-              width={labelBox.w}
-              height={labelBox.h}
+              y={labelBox.y} width={labelBox.w} height={labelBox.h}
               rx={3}
               fill={pal.pillBg}
-              stroke={isActive ? pal.optic : inPool ? pal.gold : pal.pillStroke}
-              strokeWidth={isActive ? 1.15 : 0.8}
+              stroke={isActive ? pal.optic : inPool ? pal.gold : pal.pillStroke} strokeWidth={isActive ? 1.15 : 0.8}
             />
             {/* Flat Left Grade Stripe */}
             <rect x={labelBox.x} y={labelBox.y} width={2.4} height={labelBox.h} rx={1} fill={solidCol} />
@@ -380,13 +370,10 @@ export function ScreenerQuadrantSvg({
             {inPool && !isActive && (
               <rect
                 x={cx - r - 2.6}
-                y={cy - r - 2.6}
-                width={(r + 2.6) * 2}
-                height={(r + 2.6) * 2}
+                y={cy - r - 2.6} width={(r + 2.6) * 2} height={(r + 2.6) * 2}
                 rx={2}
                 fill="none"
-                stroke={pal.gold}
-                strokeWidth="1.1"
+                stroke={pal.gold} strokeWidth="1.1"
               />
             )}
 
@@ -398,8 +385,7 @@ export function ScreenerQuadrantSvg({
                   fill={solidCol}
                   fillOpacity={isLight ? 0.14 : 0.18}
                   stroke={item.quadrant.sweet ? pal.gold : solidCol}
-                  strokeOpacity={item.quadrant.sweet ? 0.85 : 0.65}
-                  strokeWidth="1.1"
+                  strokeOpacity={item.quadrant.sweet ? 0.85 : 0.65} strokeWidth="1.1"
                 />
                 <path d={diamondPath(cx, cy, r - 0.6)} fill={solidCol} />
               </>
@@ -412,8 +398,7 @@ export function ScreenerQuadrantSvg({
                   fill={solidCol}
                   fillOpacity={isLight ? 0.12 : 0.15}
                   stroke={solidCol}
-                  strokeOpacity="0.65"
-                  strokeWidth="1"
+                  strokeOpacity="0.65" strokeWidth="1"
                 />
                 <circle cx={cx} cy={cy} r={Math.max(2.8, r - 1.0)} fill={solidCol} />
               </>
@@ -424,8 +409,7 @@ export function ScreenerQuadrantSvg({
                   cy={cy}
                   r={r}
                   fill={pal.bgEnd}
-                  stroke={solidCol}
-                  strokeWidth="1.5"
+                  stroke={solidCol} strokeWidth="1.5"
                 />
                 <circle cx={cx} cy={cy} r={1.4} fill={solidCol} />
               </>
@@ -456,13 +440,10 @@ export function ScreenerQuadrantSvg({
             <g pointerEvents="none">
               <rect
                 x={bx}
-                y={by}
-                width={bw}
-                height={bh}
+                y={by} width={bw} height={bh}
                 rx={5}
                 fill={pal.tooltipBg}
-                stroke={accent}
-                strokeWidth="1.15"
+                stroke={accent} strokeWidth="1.15"
               />
               <rect x={bx} y={by + 6} width={2.8} height={bh - 12} rx={1} fill={accent} />
               <text
