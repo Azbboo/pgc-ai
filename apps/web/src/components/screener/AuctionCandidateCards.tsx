@@ -11,10 +11,12 @@ import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { AuctionCandidateItem, AuctionStrategyFilter } from "@/types/callAuction";
 import { MiniAuctionSpark } from "./AuctionCharts";
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
+import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import {
   SEAL_LABELS,
   resolveSectorStrengthScore,
+  secondaryRiskReason,
   sectorGradeMeta,
   sortAuctionCandidates,
   verdictBadge,
@@ -47,12 +49,8 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
   const { expandedSym, historyMap, traceMap, detailLoading, toggleExpand } = useAuctionDetail(tradeDate);
 
   const toggleSort = (key: AuctionSortKey) => {
-    if (sortKey === key) {
-      setSortAsc((v) => !v);
-    } else {
-      setSortKey(key);
-      setSortAsc(false);
-    }
+    setSortAsc((ascending) => key === sortKey && !ascending);
+    setSortKey(key);
   };
 
   const ordered = useMemo(() => sortAuctionCandidates(candidates, sortKey, sortAsc), [candidates, sortKey, sortAsc]);
@@ -143,6 +141,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
             <tbody className="[&>tr:nth-child(even)]:bg-subtle/25">
               {sortedCandidates.map((item) => {
                 const badge = verdictBadge(item);
+                const risk = secondaryRiskReason(item);
                 const seal = SEAL_LABELS[item.seal_state] ?? SEAL_LABELS.none;
                 const isOpen = expandedSym === item.symbol;
                 const cacheKey = `${tradeDate}:${item.symbol}`;
@@ -214,10 +213,11 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                                   {lbl}
                                 </span>
                               ))}
-                              {(item.chg_risk_flag || item.veto_reasons.length > 0) && (
+                              <AuctionTailBadge item={item} />
+                              {risk && (
                                 <span className="inline-flex items-center gap-0.5 text-[10px] text-gold">
                                   <AlertTriangle className="h-3 w-3" />
-                                  {item.veto_reasons[0] || "高开防追风险"}
+                                  {risk}
                                 </span>
                               )}
                             </div>
@@ -282,7 +282,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                         ) : (
                           <>
                             <div className="font-bold text-ink1">{fmtPrice(scoreVal, 0)}分</div>
-                            <div className="text-[9.5px] text-ink2">猎手 {item.hunter_score.toFixed(0)}</div>
+                            <div className="text-[9.5px] text-ink2">猎手 {fmtPrice(item.hunter_score, 0)}</div>
                           </>
                         )}
                       </td>

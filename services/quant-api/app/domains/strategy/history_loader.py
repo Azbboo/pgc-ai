@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from duckdb import CatalogException
+
 from app.domains.market.emotion_service import strategy_inputs
 from app.domains.strategy.bundle_loader import (
     apply_dynamic_qfq_to_bars,
@@ -9,6 +11,7 @@ from app.domains.strategy.bundle_loader import (
     load_adr007_bundle_extras,
     load_industry_revisions,
 )
+from app.engines.call_auction import format_tail_feature_row
 from app.engines.strategy_arena import MarketHistoryBundle
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -235,14 +238,14 @@ def _load_market_history_bundle_unlocked(
         SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
                m_price, auc_pct_chg, auc_amt, auc_vol, auc_vol_ratio,
                auc_to_pre_vol_pct, auc_to_pre_auc_vol_ratio, auc_net,
-               auc_buy, auc_sell, kp_nuke_flag
+               auc_buy, auc_sell, kp_nuke_flag, open_bid_pct, auc_turnover_rate
         FROM daily_auction
         WHERE trade_date BETWEEN ? AND ?
         """,
         [min_td, dates[-1]],
     )
     auction_by_date: dict[str, dict[str, dict[str, Any]]] = {}
-    for td_raw, sym_raw, name_raw, mp, apc, aa, av, avr, atp, atpa, anet, abuy, asell, knf in auc_rows:
+    for td_raw, sym_raw, name_raw, mp, apc, aa, av, avr, atp, atpa, anet, abuy, asell, knf, obp, turnover in auc_rows:
         td = intern(str(td_raw)[:10])
         sym = intern(str(sym_raw).upper())
         auction_by_date.setdefault(td, {})[sym] = {
@@ -260,8 +263,25 @@ def _load_market_history_bundle_unlocked(
             "auc_buy": abuy,
             "auc_sell": asell,
             "kp_nuke_flag": knf,
+            "open_bid_pct": safe_float(obp),
+            "auc_turnover_rate": safe_float(turnover),
         }
     del auc_rows
+
+    auction_tick_features_by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    try:
+        tick_rows = db.fetchall_dicts(
+            "SELECT * FROM daily_auction_tick_features WHERE trade_date BETWEEN ? AND ? AND tick_count > 0",
+            [min_td, dates[-1]],
+        )
+    except CatalogException:
+        tick_rows = []  # Older read-only archives have no tick features.
+    for row in tick_rows:
+        td = intern(str(row["trade_date"])[:10])
+        if td in date_to_idx:
+            feature = format_tail_feature_row(row)
+            auction_tick_features_by_date.setdefault(td, {})[intern(feature["symbol"])] = feature
+    del tick_rows
 
     fd_rows = db.fetchall_tuples(
         """
@@ -309,6 +329,7 @@ def _load_market_history_bundle_unlocked(
         theme_flow_by_date=theme_flow_by_date,
         symbol_themes_by_date=symbol_themes_by_date,
         auction_by_date=auction_by_date,
+        auction_tick_features_by_date=auction_tick_features_by_date,
         fd_frames_by_date=fd_frames_by_date,
         seat_winrate_map=seat_winrate_map,
         benchmark_by_date=extras["benchmark_by_date"],

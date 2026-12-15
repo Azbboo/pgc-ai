@@ -1274,6 +1274,26 @@ CREATE TABLE IF NOT EXISTS daily_auction_fd_frames (
     PRIMARY KEY (trade_date, symbol)
 );
 
+CREATE TABLE IF NOT EXISTS daily_auction_tick_features (
+    trade_date DATE NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    tail_60s_chg DOUBLE DEFAULT 0.0,
+    drop_from_0920_peak DOUBLE DEFAULT 0.0,
+    peak_pct_0920_0925 DOUBLE DEFAULT 0.0,
+    pct_0920 DOUBLE DEFAULT 0.0,
+    pct_0924 DOUBLE DEFAULT 0.0,
+    pct_0925 DOUBLE DEFAULT 0.0,
+    um_side_0925 VARCHAR(4) DEFAULT '',
+    um_vol_ratio DOUBLE DEFAULT 0.0,
+    late_smash_zt BOOLEAN DEFAULT FALSE,
+    tail_pattern VARCHAR(24) DEFAULT 'STEADY',
+    tick_count INTEGER DEFAULT 0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (trade_date, symbol)
+);
+CREATE INDEX IF NOT EXISTS ix_daily_auction_tick_features_sym
+    ON daily_auction_tick_features (symbol, trade_date);
+
 CREATE TABLE IF NOT EXISTS theme_kpl_members (
     trade_date DATE NOT NULL,
     theme_code VARCHAR(64) NOT NULL,

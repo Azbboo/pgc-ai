@@ -18,6 +18,7 @@ from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, MeoZForbiddenError, get_meoz_adapter
 from app.infra.redis_client import get_redis_runtime
 from app.utils.auction_observations import session_symbol, value_of
+from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_div, safe_float
 
 logger = logging.getLogger("pgc_ai.meoz_flagship")
@@ -250,70 +251,126 @@ def fetch_minute_emotion_curve(
     return curve
 
 
+def _parse_auction_tick_rows(
+    rows: list[dict[str, Any]], sym: str, trade_date: str
+) -> list[dict[str, Any]]:
+    iso_td = _iso_td(trade_date)
+    ticks: list[dict[str, Any]] = []
+    for r in rows:
+        if session_symbol(r, iso_td) != sym:
+            continue
+        t_str = str(r.get("time") or r.get("trade_time") or "")[-8:]
+        if not "09:15:00" <= t_str <= "09:25:00":
+            continue
+        try:
+            datetime.strptime(t_str, "%H:%M:%S")
+        except ValueError:
+            continue
+        price_val = round(safe_float(r.get("m_price") or r.get("price") or r.get("match_price"), 0.0), 3)
+        pct = value_of(r.get("auc_pct_chg", r.get("pct_chg")))
+        if pct is None or price_val <= 0:
+            continue
+        pct_val = round(pct, 2)
+        vol_val = int(safe_float(r.get("auc_vol") or r.get("vol") or r.get("volume") or r.get("match_vol"), 0))
+        amt_val = round(safe_float(r.get("auc_amt") or r.get("amount"), 0.0), 1)
+        um_vol = int(safe_float(r.get("um_vol") or r.get("unmatched_vol") or r.get("bid_vol") or 0, 0))
+        um_side = str(r.get("um_side") or "").strip().lower()
+        if um_side not in ("b", "s"):
+            um_side = ""
+        ticks.append(
+            {
+                "time": t_str,
+                "price": price_val,
+                "m_price": price_val,
+                "auc_pct_chg": pct_val,
+                "vol": vol_val,
+                "auc_amt_wan": round(amt_val / 1e4, 1),
+                "unmatched_vol": um_vol,
+                "um_side": um_side,
+                "auc_to_pre_vol_pct": round(safe_float(r.get("auc_to_pre_vol_pct"), 0.0), 2),
+            }
+        )
+    return sorted(ticks, key=lambda r: r["time"])[-610:]
+
+
+def fetch_auction_tick_evolution_batch(
+    symbols: list[str],
+    trade_date: str,
+    *,
+    settings: Settings | None = None,
+    chunk_size: int = 15,
+) -> dict[str, list[dict[str, Any]]]:
+    """Share the single-stock cache and keep successful chunks on partial failure."""
+    cfg = settings or get_settings()
+    td = _compact_td(trade_date)
+    iso_td = _iso_td(td)
+    result: dict[str, list[dict[str, Any]]] = {}
+    keys = {
+        sym: f"pgc:meoz:aucdetail:v3:{sym}:{td}"
+        for sym in map(normalize_symbol, symbols)
+        if len(sym) == 9 and sym[:6].isdigit() and sym == normalize_symbol(sym[:6])
+    }
+    if not keys:
+        return {}
+    rt = get_redis_runtime(cfg)
+    read_many = getattr(rt, "get_json_many", None)
+    cache = read_many(list(keys.values())) if callable(read_many) else None
+    if not isinstance(cache, dict):
+        cache = {k: rt.get_json(k) for k in keys.values()}
+    # A 15-second preview cache can outlive the auction. Refresh incomplete entries at the freeze.
+    now = datetime.now(_CN_TZ)
+    freezing = now.date().isoformat() == iso_td and (now.hour, now.minute) == (9, 25) and now.second < 15
+    missing = []
+    for sym, key in keys.items():
+        cached = cache.get(key)
+        if isinstance(cached, list) and cached and (not freezing or cached[-1].get("time") == "09:25:00"):
+            result[sym] = cached
+        else:
+            missing.append(sym)
+    if not missing or not cfg.has_meoz_api_key():
+        return result
+
+    size = max(1, chunk_size)
+    queue: list[list[str]] = [missing[i : i + size] for i in range(0, len(missing), size)]
+    while queue:
+        chunk = queue.pop(0)
+        batch_limit = min(5000, max(500, len(chunk) * 260))
+        try:
+            rows, ok = _safe_flagship_query(
+                "daily_auc_detail",
+                params={"symbols": ",".join(s[:6] for s in chunk), "tradedate": td, "limit": batch_limit},
+                settings=cfg,
+                task_id=f"aucdetail-{chunk[0][:6]}",
+            )
+        except MeoZError:
+            continue
+        if not ok or not rows:
+            continue
+        if len(rows) >= batch_limit and len(chunk) > 1:
+            mid = len(chunk) // 2
+            queue = [chunk[:mid], chunk[mid:], *queue]
+            continue
+        grouped: dict[str, list[dict[str, Any]]] = {sym: [] for sym in chunk}
+        for row in rows:
+            sym = session_symbol(row, iso_td)
+            if sym in grouped:
+                grouped[sym].append(row)
+        for sym, group in grouped.items():
+            ticks = _parse_auction_tick_rows(group, sym, iso_td)
+            if ticks:
+                result[sym] = ticks
+                rt.set_json(keys[sym], ticks, ttl_seconds=15.0 if _is_cn_intraday() else 12 * 3600.0)
+    return result
+
+
 def fetch_auction_tick_evolution(
     symbol: str,
     trade_date: str,
     settings: Settings | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch MeoZ `09:15-09:25` call-auction detail ticks (`daily_auc_detail`)."""
-    cfg = settings or get_settings()
-    if not cfg.has_meoz_api_key():
-        return []
-    sym = symbol.strip().upper()
-    code6 = sym.split(".")[0]
-    td = _compact_td(trade_date)
-    cache_key = f"pgc:meoz:aucdetail:v3:{sym}:{td}"
-    rt = get_redis_runtime(cfg)
-    cached = rt.get_json(cache_key)
-    if isinstance(cached, list):
-        return cached
-
-    rows, ok = _safe_flagship_query(
-        "daily_auc_detail",
-        params={"symbols": code6, "tradedate": td},
-        settings=cfg,
-        task_id=f"aucdetail-{code6}",
-    )
-    ticks: list[dict[str, Any]] = []
-    if ok and rows:
-        for r in rows:
-            if session_symbol(r,_iso_td(trade_date))!=sym:
-                continue
-            t_str = str(r.get("time") or r.get("trade_time") or "")[-8:]
-            if not "09:15:00"<=t_str<="09:25:00":
-                continue
-            try:
-                datetime.strptime(t_str,"%H:%M:%S")
-            except ValueError:
-                continue
-            price_val = round(safe_float(r.get("m_price") or r.get("price") or r.get("match_price"), 0.0), 3)
-            pct=value_of(r.get("auc_pct_chg",r.get("pct_chg")))
-            if pct is None or price_val<=0:
-                continue
-            pct_val=round(pct,2)
-            vol_val = int(safe_float(r.get("auc_vol") or r.get("vol") or r.get("volume") or r.get("match_vol"), 0))
-            amt_val = round(safe_float(r.get("auc_amt") or r.get("amount"), 0.0), 1)
-            um_vol = int(safe_float(r.get("um_vol") or r.get("unmatched_vol") or r.get("bid_vol") or 0, 0))
-            um_side = str(r.get("um_side") or "").strip().lower()
-            if um_side not in ("b", "s"):
-                um_side = ""
-            ticks.append(
-                {
-                    "time": t_str,
-                    "price": price_val,
-                    "m_price": price_val,
-                    "auc_pct_chg": pct_val,
-                    "vol": vol_val,
-                    "auc_amt_wan": round(amt_val / 1e4, 1),
-                    "unmatched_vol": um_vol,
-                    "um_side": um_side,
-                    "auc_to_pre_vol_pct": round(safe_float(r.get("auc_to_pre_vol_pct"), 0.0), 2),
-                }
-            )
-    if ticks:
-        ticks=sorted(ticks,key=lambda r:r["time"])[-610:]
-        rt.set_json(cache_key, ticks, ttl_seconds=15.0 if _is_cn_intraday() else 12 * 3600.0)
-    return ticks
+    """Fetch validated, time-ordered auction detail ticks for one symbol."""
+    sym = normalize_symbol(symbol)
+    return fetch_auction_tick_evolution_batch([sym], trade_date, settings=settings).get(sym, [])
 
 
 def fetch_stock_risk_and_fundamentals(

@@ -7,8 +7,11 @@ import json
 from datetime import UTC, date, datetime, time
 from typing import Any
 
+from duckdb import CatalogException
+
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter
+from app.connectors.meoz_flagship import fetch_auction_tick_evolution_batch
 from app.domains.auction.active_params import (
     filter_auction_candidates_by_params,
     load_active_auction_params,
@@ -20,12 +23,15 @@ from app.domains.auction.sector_members_helper import (
 )
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.engines.call_auction import (
+    apply_tail_guard_to_candidate,
     build_8dim_stock_brief,
     compute_sector_strength_v3,
     eval_r03_leader_relay_auction,
     eval_r08_weak_to_strong_auction,
     eval_r09_anti_nuke_auction,
     evaluate_seal_state,
+    extract_auction_tick_features,
+    format_tail_feature_row,
     retrieve_similar_cases,
     score_auction_hunter_candidates,
     score_candidates_dual_async,
@@ -129,6 +135,89 @@ def _load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, di
     return load_prev_context_map(db, td)
 
 
+def _load_or_fetch_tick_features(
+    db: DuckDBClient,
+    cfg: Settings,
+    td: str,
+    symbols: list[str],
+    *,
+    persist_olap: bool,
+    fetch_live_ticks: bool,
+    is_live_today: bool,
+) -> dict[str, dict[str, Any]]:
+    """Prefer the day's archived observations. Old snapshots may lack this table."""
+    table_available = True
+    try:
+        rows = db.fetchall_dicts("SELECT * FROM daily_auction_tick_features WHERE trade_date = ?", [td])
+    except CatalogException:
+        rows = []
+        table_available = False
+    now = _cst_now()
+    preview = is_live_today and td == now.date().isoformat() and now.time() < time(9, 25)
+    features = (
+        {}
+        if preview
+        else {
+            str(r["symbol"]).upper(): format_tail_feature_row(r)
+            for r in rows
+            if safe_float(r.get("tick_count")) > 0
+        }
+    )
+    if not (fetch_live_ticks and is_live_today and cfg.has_meoz_api_key()):
+        return features
+    missing = list(dict.fromkeys(s.upper() for s in symbols if s and s.upper() not in features))[:60]
+    if not missing:
+        return features
+    ticks = fetch_auction_tick_evolution_batch(missing, td, settings=cfg)
+    cutoff = now.strftime("%H:%M:%S")
+    batch = []
+    for sym in missing:
+        observed = ticks.get(sym) or []
+        if preview:
+            observed = [t for t in observed if str(t.get("time") or "") <= cutoff]
+        feat = extract_auction_tick_features(sym, observed)
+        if not feat:
+            continue
+        features[sym] = feat
+        batch.append(
+            (
+                td,
+                sym,
+                feat["tail_60s_chg"],
+                feat["drop_from_0920_peak"],
+                feat["peak_pct_0920_0925"],
+                feat["pct_0920"],
+                feat["pct_0924"],
+                feat["pct_0925"],
+                feat["um_side_0925"],
+                feat["um_vol_ratio"],
+                feat["late_smash_zt"],
+                feat["tail_pattern"],
+                feat["tick_count"],
+            )
+        )
+    if batch and table_available and persist_olap and not preview and not getattr(db, "read_only", False):
+        db.executemany(
+            """
+            INSERT OR REPLACE INTO daily_auction_tick_features
+            (trade_date, symbol, tail_60s_chg, drop_from_0920_peak, peak_pct_0920_0925,
+             pct_0920, pct_0924, pct_0925, um_side_0925, um_vol_ratio, late_smash_zt, tail_pattern, tick_count)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            batch,
+        )
+    return features
+
+
+def _matrix_order(cand: dict[str, Any]) -> tuple[bool, bool, float, float]:
+    return (
+        bool(cand.get("tail_hard_block")),
+        "r08_weak_to_strong" not in cand["strategy_tags"],
+        -safe_float(cand["hunter_score"]),
+        -safe_float(cand["sector_score"]),
+    )
+
+
 def run_matrix_computation(
     db: DuckDBClient,
     cfg: Settings,
@@ -138,7 +227,9 @@ def run_matrix_computation(
     run_dual_ai: bool,
     samples: int,
     fetch_remote: bool = True,
+    fetch_live_ticks: bool | None = None,
 ) -> dict[str, Any]:
+    effective_fetch_ticks = fetch_remote if fetch_live_ticks is None else fetch_live_ticks
     emo = opening_context(db,td)
     stage = str(emo.get("emotion_stage") or "unknown")
     idx_regime = str(emo.get("index_regime") or "NEUTRAL")
@@ -210,16 +301,25 @@ def run_matrix_computation(
             if safe_float(row["hunter_score"]) > safe_float(merged[sym]["hunter_score"]):
                 merged[sym]["hunter_score"] = row["hunter_score"]
                 merged[sym]["hunter_grade"] = row["hunter_grade"]
+                merged[sym]["score"] = row["hunter_score"]
 
-    merged_list = sorted(merged.values(), key=lambda x: (0 if "r08_weak_to_strong" in x["strategy_tags"] else 1, -safe_float(x["hunter_score"]), -safe_float(x["sector_score"])))
-    gate_verdicts = evaluate_unified_batch(db, [{"symbol": x["symbol"], "base_score": x["hunter_score"]} for x in (merged_list[:30] + bellwethers[:10])], trade_date=prev_td or before(td), settings=cfg, point_in_time=True)
+    static_ranked = sorted(merged.values(), key=_matrix_order)
+    tick_features = _load_or_fetch_tick_features(
+        db, cfg, td, [c["symbol"] for c in static_ranked[:60]],
+        persist_olap=is_frozen, fetch_live_ticks=effective_fetch_ticks, is_live_today=is_live_today,
+    )
+    merged_list = sorted(
+        (apply_tail_guard_to_candidate(c, tick_features.get(c["symbol"])) for c in static_ranked),
+        key=_matrix_order,
+    )[:30]
+    gate_verdicts = evaluate_unified_batch(db, [{"symbol": x["symbol"], "base_score": x["hunter_score"]} for x in (merged_list + bellwethers[:10])], trade_date=prev_td or before(td), settings=cfg, point_in_time=True)
     lhb_latest = {
         str(r["symbol"]).upper(): r
         for r in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, seat_profile, net_yi FROM intel_lhb_summary WHERE trade_date <= ? ORDER BY trade_date DESC LIMIT 200", [prev_td or before(td)])
     }
 
     top_30: list[dict[str, Any]] = []
-    for cand in merged_list[:30]:
+    for cand in merged_list:
         gv = gate_verdicts.get(cand["symbol"])
         safety_ctx = {"risk_level": gv.layer1.anomaly_risk, "dev_10d_pct": gv.layer1.dev_10d_pct, "room_to_trigger_pct": gv.layer1.room_to_trigger_pct} if gv and gv.layer1 else {}
         brief = build_8dim_stock_brief(db, cand, trade_date=td, prev_ctx=prev_ctx.get(cand["symbol"], {}), lhb_ctx=lhb_latest.get(cand["symbol"]), safety_ctx=safety_ctx, emotion_stage=stage)

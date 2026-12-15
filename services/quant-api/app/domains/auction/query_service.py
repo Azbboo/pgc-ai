@@ -11,13 +11,14 @@ from app.domains.auction.calibration_service import get_latest_calibration_map
 from app.domains.auction.live_overlay_service import enrich_live_intraday_overlay
 from app.domains.auction.pipeline_service import (
     _cst_now,
+    _load_or_fetch_tick_features,
     _resolve_target_trade_date,
     run_matrix_computation,
 )
 from app.domains.auction.sector_members_helper import load_theme_members_for_date
 from app.domains.market.directory_service import normalize_symbol
 from app.domains.market.sessions import CONFIRMED
-from app.engines.call_auction import compute_sector_strength_v3
+from app.engines.call_auction import apply_tail_guard_to_candidate, compute_sector_strength_v3
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -120,7 +121,7 @@ def _format_matrix_response(
         "strategy_counts": counts,
         "candidates": [
             {
-                **{k:v for k,v in c.items() if k not in ("trace_payload","similar_cases")},
+                **{k:v for k,v in c.items() if k not in ("trace_payload", "similar_cases", "_tail_guard_applied")},
                 "strategy_labels": c.get("strategy_labels") or [_STRATEGY_META.get(t, t) for t in (c.get("strategy_tags") or [])],
             }
             for c in filtered
@@ -160,7 +161,7 @@ def get_auction_matrix_payload(
     is_frozen=bool(original)
     if is_live_today and not is_frozen and include_preview and phase == "PREVIEW_0920_0925" and cfg.has_meoz_api_key():
         preview = rt.single_flight(
-            f"pgc:auction:preview:v3:{td}",
+            f"pgc:auction:preview:v4:{td}",
             lambda: run_matrix_computation(db, cfg, td, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=True),
             ttl_seconds=15.0,
             cache_predicate=lambda v: bool(isinstance(v, dict) and (v.get("candidates") or v.get("themes"))),
@@ -216,10 +217,13 @@ def get_auction_matrix_payload(
         if not is_frozen or frozen_at_call(td,r.get("created_at"),at)}
 
     if not cand_rows and auc_map:
-        # Pure local DuckDB fast computation (zero remote network roundtrips) cached in Redis
+        # Keep historical recomputation offline. Today only the missing tick details may need a fetch.
         computed = rt.single_flight(
-            f"pgc:auction:localmtx:v4:{td}",
-            lambda: run_matrix_computation(db, cfg, td, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=False),
+            f"pgc:auction:localmtx:v5:{td}",
+            lambda: run_matrix_computation(
+                db, cfg, td, is_frozen=False, run_dual_ai=False, samples=1,
+                fetch_remote=False, fetch_live_ticks=is_live_today,
+            ),
             ttl_seconds=60.0 if is_live_today else 600.0,
             cache_predicate=lambda v: bool(isinstance(v, dict) and (v.get("candidates") or v.get("themes"))),
         )
@@ -257,6 +261,9 @@ def get_auction_matrix_payload(
 
     candidates: list[dict[str, Any]] = []
     bellwethers: list[dict[str, Any]] = []
+    tick_features = _load_or_fetch_tick_features(
+        db, cfg, td, [], persist_olap=False, fetch_live_ticks=False, is_live_today=is_live_today,
+    ) if cand_rows else {}
     for r in cand_rows:
         sym = str(r["symbol"]).upper()
         auc = auc_map.get(sym, {})
@@ -302,6 +309,7 @@ def get_auction_matrix_payload(
             "verdict_tier": str(r.get("verdict_tier") or "WATCH"),
             "engine_mode": engine_mode,
             "m_price": round(safe_float(auc.get("m_price"), 0.0), 2),
+            "open_bid_pct": round(safe_float(auc.get("open_bid_pct")), 2),
             "auc_pct_chg": round(safe_float(auc.get("auc_pct_chg"), 0.0), 2),
             "auc_amt_yi": round(safe_float(auc.get("auc_amt"), 0.0) / 1e8, 3),
             "auc_vol_ratio": round(safe_float(auc.get("auc_vol_ratio"), 0.0), 2),
@@ -312,7 +320,9 @@ def get_auction_matrix_payload(
         if row_out["verdict_tier"] == "LOCKED_LIMIT":
             bellwethers.append(row_out)
         else:
-            candidates.append(row_out)
+            # The archived score already incorporates the one-time adjustment.
+            row_out["_tail_guard_applied"] = True
+            candidates.append(apply_tail_guard_to_candidate(row_out, tick_features.get(sym)))
 
     c_out, s_out, b_out = enrich_live_intraday_overlay(
         db,

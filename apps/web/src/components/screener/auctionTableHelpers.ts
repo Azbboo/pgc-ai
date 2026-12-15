@@ -1,3 +1,4 @@
+import { fmtPct } from "@/lib/formatters";
 import type {
   AuctionCandidateItem,
   AuctionSectorBoardItem,
@@ -32,6 +33,79 @@ export const STRATEGY_PILLS: Array<{ key: AuctionStrategyFilter; label: string }
 
 const neutralBadge = "border-hairline bg-subtle/50 text-ink2";
 const riskBadge = "border-hairline bg-subtle/50 text-gold";
+
+export type TailBadgeMeta = {
+  label: string;
+  tone: "dump" | "fade" | "surge";
+  chipCls: string;
+  dotCls: string;
+  title: string;
+};
+
+const tailBadges = {
+  SEVERE_DUMP: {
+    label: "尾段砸盘警示", tone: "dump", chipCls: "border-gold/45 bg-subtle/60 text-gold", dotCls: "bg-gold",
+  },
+  MILD_FADE: { label: "尾段回落", tone: "fade", chipCls: neutralBadge, dotCls: "bg-gold" },
+  TAIL_SURGE: { label: "尾段抢筹", tone: "surge", chipCls: "border-hairline bg-subtle/50 text-ink1", dotCls: "bg-up" },
+} as const;
+
+export const TAIL_BLOCK_NOTE = "已拦截核心抢筹与S级";
+
+// Discard internal codes in snapshot text without hiding market terms such as ETF.
+const internalTokens = new Set([
+  "severe_dump", "mild_fade", "tail_surge", "steady", "nan", "undefined", "infinity",
+  "duckdb", "redis", "meoz", "api", "json", "object",
+]);
+
+export function auctionDisplayText(value?: string): string {
+  if (typeof value !== "string") return "";
+  const tokens = value.toLowerCase().match(/[a-z_]+/g);
+  return tokens?.some((token) => internalTokens.has(token)) ? "" : value.trim();
+}
+
+function tailChanges(item: AuctionCandidateItem) {
+  const { tail_60s_chg: last, drop_from_0920_peak: drop } = item;
+  return {
+    last60: Number.isFinite(last) ? fmtPct(last) : "",
+    drop: drop != null && Number.isFinite(drop) && drop < 0 ? fmtPct(drop) : "",
+  };
+}
+
+export function tailPatternBadge(item: AuctionCandidateItem): TailBadgeMeta | null {
+  const pattern = item.tail_pattern;
+  if (pattern !== "SEVERE_DUMP" && pattern !== "MILD_FADE" && pattern !== "TAIL_SURGE") return null;
+  const badge = tailBadges[pattern];
+  const { last60, drop } = tailChanges(item);
+  const title = [
+    auctionDisplayText(item.tail_summary),
+    last60 && `尾60秒 ${last60}`,
+    drop && `较09:20高点回落 ${drop}`,
+    item.late_smash_zt && "09:24涨停尾段砸开",
+    item.tail_hard_block && TAIL_BLOCK_NOTE,
+  ].filter(Boolean).join(" · ");
+  return { ...badge, title: title || badge.label };
+}
+
+export function formatTailDetailLine(item: AuctionCandidateItem, includeStandaloneChange = false) {
+  const summary = auctionDisplayText(item.tail_summary);
+  const bid = item.open_bid_pct;
+  const changes = tailChanges(item);
+  if (!summary && !Number.isFinite(bid) && !(includeStandaloneChange && changes.last60)) return null;
+  // Some unarchived rows have only a zero opening change. Avoid an empty strip.
+  if (!summary && !changes.last60 && !changes.drop && bid === 0 && !item.tail_pattern && !item.tail_hard_block) return null;
+  return { summary, ...changes, openBid: Number.isFinite(bid) && bid !== 0 ? fmtPct(bid) : "" };
+}
+
+export function auctionRiskReasons(item: AuctionCandidateItem): string[] {
+  return (item.veto_reasons ?? []).map(auctionDisplayText).filter(
+    (reason) => reason && !(item.tail_pattern === "SEVERE_DUMP" && reason.includes("尾段"))
+  );
+}
+
+export function secondaryRiskReason(item: AuctionCandidateItem): string {
+  return auctionRiskReasons(item)[0] || (item.chg_risk_flag ? "高开防追风险" : "");
+}
 
 export const SEAL_LABELS: Record<string, { label: string; cls: string }> = {
   new_seal: { label: "新封涨停", cls: neutralBadge },
@@ -166,7 +240,11 @@ export function sortAuctionCandidates(
     return (c.dual_ai_prob ?? c.hunter_score ?? 0) + (c.is_sector_supplement ? -100 : 0);
   };
   return [...candidates].sort((a, b) => {
-    if (sortKey !== "score") {
+    if (sortKey === "score") {
+      // Keep blocked rows last in both directions, sorting by score within each group.
+      const blocked = Number(Boolean(a.tail_hard_block)) - Number(Boolean(b.tail_hard_block));
+      if (blocked !== 0) return blocked;
+    } else {
       const missing = (row: AuctionCandidateItem) =>
         !Number.isFinite(row[sortKey]) ||
         ((sortKey === "auc_amt_yi" || sortKey === "auc_to_pre_vol_pct") && (row[sortKey] ?? 0) <= 0);

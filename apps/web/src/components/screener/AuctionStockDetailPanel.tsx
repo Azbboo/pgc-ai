@@ -5,6 +5,8 @@ import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/callAuction";
 import { AuctionIntradayTickChart, AuctionMultiDayHistoryChart } from "./AuctionCharts";
+import { AuctionTailBadge } from "./AuctionTailBadge";
+import { auctionDisplayText, formatTailDetailLine, TAIL_BLOCK_NOTE } from "./auctionTableHelpers";
 
 interface AuctionStockDetailPanelProps {
   item: AuctionCandidateItem;
@@ -21,8 +23,38 @@ function patternToneCls(tone?: string): string {
   return "border-hairline bg-subtle text-ink2";
 }
 
+function TailTrajectory({ item, line }: {
+  item: AuctionCandidateItem;
+  line: NonNullable<ReturnType<typeof formatTailDetailLine>>;
+}) {
+  return (
+    <div
+      aria-label="竞价尾段特征"
+      role="group"
+      className="font-mono-num tabular-nums mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-hairline pt-1.5 text-[10px] text-ink2 lg:col-span-2"
+    >
+      <span className="inline-flex items-center gap-1 whitespace-nowrap font-sans font-semibold text-ink1 max-lg:order-first">
+        尾段特征
+        {item.tail_pattern === "STEADY" ? (
+          <span className="rounded border border-hairline bg-subtle/50 px-1 py-0.5 font-normal text-ink2">尾段平稳</span>
+        ) : (
+          <AuctionTailBadge item={item} />
+        )}
+      </span>
+      {line.summary && <span className="min-w-0 break-words text-ink1 max-lg:w-full">{line.summary}</span>}
+      {line.last60 && <span className="whitespace-nowrap">尾60秒 {line.last60}</span>}
+      {line.drop && <span className="whitespace-nowrap">高点回落 {line.drop}</span>}
+      {line.openBid && <span className="whitespace-nowrap">尾盘变动 {line.openBid}</span>}
+      {item.tail_hard_block && <span className="whitespace-nowrap font-sans text-gold max-lg:order-first max-lg:ml-auto">{TAIL_BLOCK_NOTE}</span>}
+    </div>
+  );
+}
+
 export function AuctionStockDetailPanel({ item, history, trace, loading, historical }: AuctionStockDetailPanelProps) {
   const brief = item.brief || {};
+  const patternTag = auctionDisplayText(history?.pattern_tag);
+  // The matrix may have a last-minute change even before the trajectory is archived.
+  const tail = formatTailDetailLine(item, true);
   const cases = Array.isArray(trace?.fewshot_ids_json) ? trace.fewshot_ids_json.length : null;
   const series = history?.daily_series ?? [];
   const count = (v: unknown, suffix: string, digits = 0) =>
@@ -40,40 +72,39 @@ export function AuctionStockDetailPanel({ item, history, trace, loading, histori
         <div className="py-8 text-center text-ink2">正在加载 09:15–09:25 竞价分时与近 10 日历史轨迹...</div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <div className="min-w-0 rounded-lg bg-panel p-2.5">
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 font-semibold text-ink1">
-                  <Activity className="h-3.5 w-3.5 text-optic" />
-                  <span className="font-mono-num tabular-nums">09:15–09:25 竞价分时轨迹（撮合涨幅与未匹配买卖量）</span>
+          <div className={`grid grid-cols-1 gap-3 lg:grid-cols-2 ${tail ? "lg:gap-y-0 lg:rounded-lg lg:bg-panel lg:p-2.5" : ""}`}>
+            <div className={`min-w-0 rounded-lg bg-panel p-2.5 ${tail ? "lg:contents" : ""}`}>
+              <div className="min-w-0">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-ink1">
+                    <Activity className="h-3.5 w-3.5 text-optic" />
+                    <span className="font-mono-num tabular-nums">09:15–09:25 竞价分时轨迹（撮合涨幅与未匹配买卖量）</span>
+                  </div>
+                  {!historical && <AuctionTacticalLaunch item={item} />}
+                  {history && patternTag && (
+                    <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${patternToneCls(history.pattern_tone)}`}>
+                      {patternTag}
+                    </span>
+                  )}
                 </div>
-                {!historical && <AuctionTacticalLaunch item={item} />}
-                {history?.pattern_tag && (
-                  <span
-                    className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${patternToneCls(
-                      history.pattern_tone
-                    )}`}
-                  >
-                    {history.pattern_tag}
-                  </span>
-                )}
+                <AuctionIntradayTickChart ticks={history?.ticks ?? []} />
               </div>
 
-              <AuctionIntradayTickChart ticks={history?.ticks ?? []} />
+              {tail && <TailTrajectory item={item} line={tail} />}
 
               {history?.seal_timeline && history.seal_timeline.length > 0 && (
-                <div className="font-mono-num tabular-nums mt-2 flex flex-wrap items-center gap-1.5 border-t border-hairline/70 pt-1.5 text-[10px] text-ink2">
+                <div className="font-mono-num tabular-nums mt-2 flex flex-wrap items-center gap-1.5 border-t border-hairline/70 pt-1.5 text-[10px] text-ink2 lg:col-span-2">
                   <span className="font-sans font-semibold text-gold">封单演变</span>
                   {history.seal_timeline.map((sf) => (
                     <span key={sf.time} className="rounded bg-subtle px-1.5 py-0.5 text-ink1">
-                      {sf.time} <b>{sf.seal_wan.toFixed(0)}万</b>
+                      {sf.time} <b>{count(sf.seal_wan, "万")}</b>
                     </span>
                   ))}
                 </div>
               )}
             </div>
 
-            <div className="min-w-0 rounded-lg bg-panel p-2.5">
+            <div className={`min-w-0 rounded-lg bg-panel p-2.5 lg:col-start-2 lg:row-start-1 ${tail ? "lg:p-0" : ""}`}>
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 font-semibold text-ink1">
                   <CalendarRange className="h-3.5 w-3.5 text-gold" />

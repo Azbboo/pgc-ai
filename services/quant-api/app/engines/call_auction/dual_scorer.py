@@ -24,6 +24,13 @@ from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import clamp, safe_float
 
 from .case_selector import retrieve_similar_cases as retrieve_similar_cases
+from .tail_guard import TAIL_TRAJECTORY_FIELDS, anti_nuke_only
+
+_FORBIDDEN_TECH_TEXT_RE = re.compile(
+    r"\b(?:DuckDB|Redis|MeoZ|JSON|API|WebSocket|SEVERE_DUMP|MILD_FADE|TAIL_SURGE|STEADY|"
+    r"r09_anti_nuke|r08_weak_to_strong|r03_leader_relay|auction_hunter)\b",
+    re.IGNORECASE,
+)
 
 LlmJsonCaller = Callable[[str, str, str, str, str, float], Awaitable[dict[str, Any] | None]]
 
@@ -39,6 +46,8 @@ _RISK_SYSTEM_PROMPT = (
     "身份硬伤(跟风杂毛/独狼)、位置硬伤(题材第4+被动跟涨)、节点硬伤(退潮接力/高潮加速)、"
     "个股硬伤(撤封gone/高位滞涨/异动红线/拉萨套壳接盘)。"
     "若触及一字买不到、ST、重大利空、10日异动红线DANGER、套壳或撤封消失等一票否决硬伤，设veto为true。"
+    "尾段砸盘或09:24涨停封板尾段砸开（SEVERE_DUMP）属于硬风险，仅单独命中断板低开防核反抽"
+    "（r09_anti_nuke）时豁免这项风险。"
     '仅输出JSON对象：{"k3_risk": 0到100整数, "veto": true或false, "risk_reason": "不超过60字纯股民中文风控拦截理由"}。'
 )
 
@@ -95,7 +104,7 @@ def build_8dim_stock_brief(
     dev_10d = round(safe_float((safety_ctx or {}).get("dev_10d_pct"), 0.0), 1)
     room_pct = round(safe_float((safety_ctx or {}).get("room_to_trigger_pct"), 100.0), 1)
 
-    return {
+    brief = {
         "symbol": sym,
         "name": str(candidate.get("name") or sym),
         "trade_date": trade_date,
@@ -128,6 +137,7 @@ def build_8dim_stock_brief(
             "room_to_trigger_pct": room_pct,
         },
         "auction_metrics": {
+            "open_bid_pct": round(safe_float(candidate.get("open_bid_pct")), 2),
             "auc_pct_chg": round(safe_float(candidate.get("auc_pct_chg"), 0.0), 2),
             "auc_vol_ratio": round(safe_float(candidate.get("auc_vol_ratio"), 0.0), 2),
             "auc_to_pre_vol_pct": round(safe_float(candidate.get("auc_to_pre_vol_pct"), 0.0), 2),
@@ -135,6 +145,9 @@ def build_8dim_stock_brief(
             "hunter_score": round(safe_float(candidate.get("hunter_score"), 0.0), 1),
         },
     }
+    if candidate.get("tail_pattern"):
+        brief["tail_trajectory"] = {k: candidate.get(k) for k in TAIL_TRAJECTORY_FIELDS}
+    return brief
 
 
 def _extract_json_dict(raw_text: str) -> dict[str, Any] | None:
@@ -231,7 +244,15 @@ def _quant_stat_fallback(
         reasons.append("逼近10日异动红线")
     if "拉萨" in lhb_prof or "套壳" in lhb_prof:
         risk = max(risk, 86.0)
-        reasons.append(lhb_prof)
+        reasons.append("席位接盘风险" if _FORBIDDEN_TECH_TEXT_RE.search(lhb_prof) else lhb_prof)
+    if candidate.get("tail_hard_block"):
+        risk = max(risk + 35.0, 82.0)
+        reasons.append(candidate.get("tail_warning") or "尾段砸盘警示")
+    elif candidate.get("tail_pattern") == "MILD_FADE" and not anti_nuke_only(candidate):
+        risk += 12.0
+        reasons.append("竞价尾段回落")
+    elif candidate.get("tail_pattern") == "TAIL_SURGE":
+        pro = min(94.0, pro + 4.0)
 
     veto = (not gate_passed) or anom_risk == "DANGER" or bool(candidate.get("is_locked_yizi"))
     pro = round(pro, 1)
@@ -318,6 +339,7 @@ async def score_candidates_dual_async(
         else:
             prompt_payload = {
                 "stock_brief": brief,
+                "strategy_tags": cand.get("strategy_tags") or [cand.get("strategy_id")],
                 "market_context": {
                     k: v for k, v in market_ctx.items() if (is_live_today or k != "premarket_news")
                 },
@@ -381,8 +403,8 @@ async def score_candidates_dual_async(
                 k3_samples = [stat_risk]
                 veto_hits = [stat_veto]
 
-            thesis = theses[0] if theses else stat_thesis
-            risk_reason = risk_txts[0] if risk_txts else stat_risk_txt
+            thesis = next((t for t in theses if not _FORBIDDEN_TECH_TEXT_RE.search(t)), stat_thesis)
+            risk_reason = next((t for t in risk_txts if not _FORBIDDEN_TECH_TEXT_RE.search(t)), stat_risk_txt)
             routing = {
                 "mode": engine_mode,
                 "pro_model": pro_model,
@@ -403,6 +425,11 @@ async def score_candidates_dual_async(
         core_thresh = 68.0 if emo_stage == "ebb" else 55.0
         if cand.get("is_locked_yizi"):
             verdict_tier = "LOCKED_LIMIT"
+        elif cand.get("tail_hard_block"):
+            warning = cand.get("tail_warning") or "尾段砸盘警示"
+            reasons = list(dict.fromkeys([*(cand.get("veto_reasons") or []), warning]))
+            cand = {**cand, "hunter_grade": "B", "veto_reasons": reasons}
+            verdict_tier = "HIGH_RISK" if dual_veto or k3_med >= 75.0 else "WATCH"
         elif (pro_med < 15.0 and k3_med >= 75.0) or dual_veto:
             verdict_tier = "HIGH_RISK"
         elif ai_prob >= core_thresh and emo_stage != "unknown":

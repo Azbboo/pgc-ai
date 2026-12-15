@@ -10,6 +10,7 @@ from app.engines.call_auction.seal_state_machine import (
     is_locked_yizi,
 )
 from app.engines.call_auction.sector_strength import compute_stock_sector_score
+from app.engines.call_auction.tail_guard import apply_tail_guard_to_candidate
 from app.utils.math_safe import clamp, safe_float
 
 
@@ -17,47 +18,68 @@ def _price_score_sweet_spot(symbol: str, auc_pct: float) -> tuple[int, bool]:
     """Board-normalized inverted-U sweet-spot price score (0~30) + chg_risk_flag."""
     scale = 2.0 if is_20cm_symbol(symbol) else 1.0
     norm_pct = auc_pct / scale
-    chg_risk = auc_pct > (16.0 if is_20cm_symbol(symbol) else 8.0)
-
     if norm_pct < 0.0:
-        return 0, chg_risk
-    if norm_pct < 2.0:
-        return 14, chg_risk
-    if norm_pct <= 5.5:
-        return 30, chg_risk
-    if norm_pct <= 8.0:
-        return 22, chg_risk
-    return 15, True
+        return 0, False
+    if norm_pct > 7.0:
+        return 0, True
+    if norm_pct > 5.5:
+        return 10, True
+    return (30 if norm_pct >= 2.0 else 16), False
 
 
-def _volume_score_composite(
-    vr: float,
-    auc_to_pre_vol_pct: float,
-    auc_amt_yuan: float,
-) -> int:
-    """Liquidity-guarded composite volume score (0~30) from vr + auc_to_pre_vol_pct."""
-    if auc_amt_yuan > 0 and auc_amt_yuan < 1.5e7:
+def _volume_score_composite(vr: float, auc_to_pre_vol_pct: float, auc_amt_yuan: float) -> int:
+    if 0 < auc_amt_yuan < 1.5e7:
         return 6
     if vr >= 3.0:
         base = 24
     elif vr >= 2.0:
-        base = 20
+        base = 19
     elif vr >= 1.0:
-        base = 16
+        base = 13
     elif vr >= 0.3:
-        base = 8
+        base = 6
     else:
         base = 0
 
-    if auc_to_pre_vol_pct >= 5.0:
-        pv_bonus = 6
+    if auc_to_pre_vol_pct >= 12.0:
+        pv_bonus = -8
+    elif auc_to_pre_vol_pct >= 10.0:
+        pv_bonus = 1
     elif auc_to_pre_vol_pct >= 3.0:
-        pv_bonus = 4
+        pv_bonus = 6
     elif auc_to_pre_vol_pct >= 1.5:
-        pv_bonus = 2
+        pv_bonus = 5
     else:
-        pv_bonus = 0
-    return min(30, base + pv_bonus)
+        pv_bonus = -2
+    return int(clamp(base + pv_bonus, 0, 30))
+
+
+def _open_bid_momentum_adj(norm_pct: float, open_bid_pct: float) -> int:
+    if open_bid_pct <= -1.2:
+        return -14 if norm_pct > 4.5 else -10
+    if open_bid_pct <= -0.5:
+        return -10 if norm_pct > 4.5 else -5
+    return 2 if open_bid_pct >= 1.0 else 0
+
+
+def _liquidity_commitment_bonus(auc_amt_yuan: float) -> int:
+    if auc_amt_yuan >= 1.5e8:
+        return 4
+    return 2 if auc_amt_yuan >= 5e7 else 0
+
+
+def _momentum(item: dict[str, Any]) -> int:
+    scale = 2.0 if is_20cm_symbol(item["symbol"]) else 1.0
+    return _open_bid_momentum_adj(item["auc_pct_chg"] / scale, item["open_bid_pct"])
+
+
+def _apply_tail_features(
+    candidates: list[dict[str, Any]], tick_features_map: dict[str, dict[str, Any]] | None
+) -> None:
+    if tick_features_map:
+        for index, cand in enumerate(candidates):
+            if cand["symbol"] in tick_features_map:
+                candidates[index] = apply_tail_guard_to_candidate(cand, tick_features_map[cand["symbol"]])
 
 
 def _passes_net_gate(rows: list[dict[str, Any]]) -> bool:
@@ -104,6 +126,7 @@ def _enrich_base_fields(
         "name": str(row.get("name") or pctx.get("name") or sym)[:32],
         "m_price": round(safe_float(row.get("m_price"), 0.0), 2),
         "auc_pct_chg": auc_pct,
+        "open_bid_pct": round(safe_float(row.get("open_bid_pct")), 2),
         "auc_amt": auc_amt,
         "auc_amt_yi": round(auc_amt / 1e8, 3),
         "auc_vol_ratio": vr,
@@ -132,6 +155,7 @@ def score_auction_hunter_candidates(
     fd_map: dict[str, dict[str, Any]],
     prev_ctx: dict[str, dict[str, Any]],
     valuation_map: dict[str, dict[str, Any]],
+    tick_features_map: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Optimized Auction Hunter: returns `(buyable_candidates, locked_yizi_bellwethers)`."""
     enforce_net = _passes_net_gate(rows)
@@ -163,14 +187,16 @@ def score_auction_hunter_candidates(
             continue
 
         ps, chg_risk = _price_score_sweet_spot(sym, item["auc_pct_chg"])
-        if ps <= 0:
+        if ps <= 0 or item["auc_to_pre_vol_pct"] >= 12.0:
             continue
         vs = _volume_score_composite(item["auc_vol_ratio"], item["auc_to_pre_vol_pct"], item["auc_amt"])
         if vs < 14:
             continue
         ss = int(item["seal_score"])
         sc = int(item["sector_score"])
-        total = min(ps + vs + ss + sc, 100)
+        obp_adj = _momentum(item)
+        liq_b = _liquidity_commitment_bonus(item["auc_amt"])
+        total = int(clamp(ps + vs + ss + sc + obp_adj + liq_b, 0, 100))
         if total < 64:
             continue
 
@@ -188,7 +214,8 @@ def score_auction_hunter_candidates(
             }
         )
 
-    buyable.sort(key=lambda x: (-x["hunter_score"], -x["sector_score"], -x["auc_amt"]))
+    _apply_tail_features(buyable, tick_features_map)
+    buyable.sort(key=lambda x: (bool(x.get("tail_hard_block")), -x["hunter_score"], -x["sector_score"], -x["auc_amt"]))
     bellwethers.sort(key=lambda x: (-x["ztwme_0925"], -x["sector_score"], -x["auc_pct_chg"]))
     return buyable[:30], bellwethers[:15]
 
@@ -201,6 +228,7 @@ def eval_r08_weak_to_strong_auction(
     prev_ctx: dict[str, dict[str, Any]],
     valuation_map: dict[str, dict[str, Any]],
     emotion_stage: str,
+    tick_features_map: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """R08 Filtered Weak-to-Strong (only rule positive in both IS & Bear OOS in 279-day test)."""
     if emotion_stage == "ebb":
@@ -259,6 +287,9 @@ def eval_r08_weak_to_strong_auction(
             score += 4.0
         if item["seal_state"] == "gone":
             score -= 12.0
+        score += _momentum(item)
+        if item["auc_to_pre_vol_pct"] >= 12.0:
+            score -= 8.0
         score = round(clamp(score, 50.0, 98.0), 1)
         out.append(
             {
@@ -271,7 +302,8 @@ def eval_r08_weak_to_strong_auction(
             }
         )
 
-    out.sort(key=lambda x: (-x["score"], -x["auc_amt"]))
+    _apply_tail_features(out, tick_features_map)
+    out.sort(key=lambda x: (bool(x.get("tail_hard_block")), -x["score"], -x["auc_amt"]))
     return out[:25]
 
 
@@ -283,6 +315,7 @@ def eval_r03_leader_relay_auction(
     prev_ctx: dict[str, dict[str, Any]],
     valuation_map: dict[str, dict[str, Any]],
     emotion_stage: str,
+    tick_features_map: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """R03 2~4-Board Mainline Leader Moderate Call-Auction Confirmation."""
     if emotion_stage in ("ebb", "climax"):
@@ -332,6 +365,9 @@ def eval_r03_leader_relay_auction(
         score = 70.0 + min(8.0, prev_boards * 2.0) + min(10.0, (item["sector_score"] - 10) * 1.0)
         if item["seal_state"] == "gone":
             score -= 10.0
+        score += _momentum(item)
+        if item["auc_to_pre_vol_pct"] >= 12.0:
+            score -= 8.0
         score = round(clamp(score, 50.0, 98.0), 1)
         out.append(
             {
@@ -344,7 +380,8 @@ def eval_r03_leader_relay_auction(
             }
         )
 
-    out.sort(key=lambda x: (-x["score"], -x["auc_amt"]))
+    _apply_tail_features(out, tick_features_map)
+    out.sort(key=lambda x: (bool(x.get("tail_hard_block")), -x["score"], -x["auc_amt"]))
     return out[:20]
 
 
@@ -357,6 +394,7 @@ def eval_r09_anti_nuke_auction(
     valuation_map: dict[str, dict[str, Any]],
     emotion_stage: str,
     index_regime: str,
+    tick_features_map: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """R09 Broken-Board Low-Open Anti-Nuke Catch (strictly disabled in BEAR regime or ebb stage)."""
     if emotion_stage == "ebb" or str(index_regime or "").upper() == "BEAR":
@@ -408,5 +446,6 @@ def eval_r09_anti_nuke_auction(
             }
         )
 
-    out.sort(key=lambda x: (-x["score"], -x["auc_amt"]))
+    _apply_tail_features(out, tick_features_map)
+    out.sort(key=lambda x: (bool(x.get("tail_hard_block")), -x["score"], -x["auc_amt"]))
     return out[:20]

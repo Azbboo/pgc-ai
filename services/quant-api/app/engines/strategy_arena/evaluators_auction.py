@@ -131,8 +131,8 @@ def _to_arena_pick(
         "emotion_stage": ctx.stage_key,
         "emotion_temp": ctx.temp,
         "sector_zt_count": int(ctx.ind_zt_map.get(ind, 0)),
-        "signal_tag": signal_tag,
-        "reason_brief": reason_brief,
+        "signal_tag": item.get("tail_warning") or signal_tag,
+        "reason_brief": "尾段砸盘，暂不列入核心候选。" if item.get("tail_hard_block") else reason_brief,
         "quadrant": {
             "x": round(quadrant_x, 2),
             "y": round(quadrant_y, 2),
@@ -144,6 +144,8 @@ def _to_arena_pick(
             "entry_price": entry_price,
             "close_price": close_p,
             "auc_pct_chg": round(safe_float(item.get("auc_pct_chg"), 0.0), 2),
+            "open_bid_pct": round(safe_float(item.get("open_bid_pct")), 2),
+            "tail_pattern": str(item.get("tail_pattern") or ""),
             "auc_vol_ratio": round(safe_float(item.get("auc_vol_ratio"), 0.0), 2),
             "auc_to_pre_vol_pct": round(safe_float(item.get("auc_to_pre_vol_pct"), 0.0), 2),
             "sector_score": int(item.get("sector_score") or 10),
@@ -166,6 +168,7 @@ def eval_r08_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
         fd_map=fd_map,
         prev_ctx=prev_ctx,
         valuation_map=val_map,
+        tick_features_map=ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {},
         emotion_stage=ctx.stage_key,
     )
     picks: list[dict[str, Any]] = []
@@ -201,6 +204,7 @@ def eval_auction_hunter(ctx: EvalContext) -> list[dict[str, Any]]:
         fd_map=fd_map,
         prev_ctx=prev_ctx,
         valuation_map=val_map,
+        tick_features_map=ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {},
     )
     picks: list[dict[str, Any]] = []
     for item in buyable:
@@ -234,6 +238,7 @@ def eval_r03_leader_relay(ctx: EvalContext) -> list[dict[str, Any]]:
         fd_map=fd_map,
         prev_ctx=prev_ctx,
         valuation_map=val_map,
+        tick_features_map=ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {},
         emotion_stage=ctx.stage_key,
     )
     picks: list[dict[str, Any]] = []
@@ -269,6 +274,7 @@ def eval_r09_anti_nuke(ctx: EvalContext) -> list[dict[str, Any]]:
         fd_map=fd_map,
         prev_ctx=prev_ctx,
         valuation_map=val_map,
+        tick_features_map=ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {},
         emotion_stage=ctx.stage_key,
         index_regime=index_regime,
     )

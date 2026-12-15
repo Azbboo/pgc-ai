@@ -2,8 +2,9 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronUp } from "lucide-react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/callAuction";
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
+import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
-import { verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
+import { auctionRiskReasons, verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
 
 type Props = {
   tradeDate: string;
@@ -84,6 +85,7 @@ export function AuctionPhoneList({
       </div>
       {items.map((item) => {
         const opened = item.symbol === expanded;
+        const risks = opened ? auctionRiskReasons(item) : [];
         const badge = verdictBadge(item);
         const Chevron = opened ? ChevronUp : ChevronDown;
         const after = item.after_auc_pct;
@@ -105,7 +107,7 @@ export function AuctionPhoneList({
                   <b className="text-[13px]">{item.name}</b>
                   <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>
                 </span>
-                <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[10px] text-ink2">
+                <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] text-ink2">
                   {plans && (
                     <span className={plans.has(item.symbol) ? "text-optic" : ""}>
                       {plans.has(item.symbol) ? "计划内" : "计划外"}
@@ -113,6 +115,7 @@ export function AuctionPhoneList({
                   )}
                   {pool?.has(item.symbol) && <span className="text-gold">当前在跟</span>}
                   {item.sector_name}
+                  <AuctionTailBadge item={item} />
                 </span>
               </span>
               <span className="flex flex-col items-end gap-1">
@@ -166,8 +169,8 @@ export function AuctionPhoneList({
               <>
                 <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2 text-ink2">
                   <p className="w-full">{item.strategy_labels.join(" · ")}</p>
-                  {item.veto_reasons.length > 0 && (
-                    <p className="w-full text-gold">{item.veto_reasons.join("、")}</p>
+                  {risks.length > 0 && (
+                    <p className="w-full text-gold">{risks.join("、")}</p>
                   )}
                 </div>
                 <AuctionStockDetailPanel historical={historical} item={item} history={history} trace={trace} loading={loading} />

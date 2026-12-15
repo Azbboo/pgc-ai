@@ -29,6 +29,8 @@ export type AuctionSealState =
   | "gone"
   | "none";
 
+export type AuctionTailPattern = "SEVERE_DUMP" | "MILD_FADE" | "TAIL_SURGE" | "STEADY" | "";
+
 export interface AuctionSparkPoint {
   td: string;
   auc_pct: number;
@@ -113,6 +115,18 @@ export interface AuctionCandidateItem {
   engine_mode: string;
   m_price: number;
   auc_pct_chg: number;
+  open_bid_pct?: number | null;
+  tail_pattern?: AuctionTailPattern | string;
+  tail_label?: string;
+  tail_60s_chg?: number | null;
+  drop_from_0920_peak?: number | null;
+  pct_0920?: number | null;
+  pct_0924?: number | null;
+  pct_0925?: number | null;
+  late_smash_zt?: boolean;
+  tail_summary?: string;
+  tail_hard_block?: boolean;
+  tail_warning?: string;
   auc_amt_yi: number;
   auc_vol_ratio: number;
   auc_to_pre_vol_pct: number;
