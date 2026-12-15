@@ -22,7 +22,6 @@ export function useReferencePrice(symbol: string) {
   const { data } = useQuery<UniversalKlineResponse>({
     queryKey: chartQuoteKey(owner, symbol, period, range, adjust),
     queryFn: skipToken,
-    gcTime: 0,
   });
   return [live, data?.quote.price, watch].find(positivePrice);
 }
@@ -51,7 +50,6 @@ export function useChartQuote(symbol: string, period: KlinePeriod, range: KlineR
       queryFn: () => fetchQuote(false),
       manual: () => fetchQuote(true),
       retry: false,
-      gcTime: 0,
       staleTime: 15_000,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,

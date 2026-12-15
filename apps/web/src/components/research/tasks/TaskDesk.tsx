@@ -71,7 +71,6 @@ function Board({ owner }: { owner: string }) {
     refetchInterval: (query) => (query.state.data?.pages.some((g) => g.some(tracking)) ? 10_000 : 60_000),
     staleTime: 0,
     retry: 1,
-    gcTime: 0,
     refetchOnWindowFocus: true,
   });
   const records = Array.from(new Map(list.data?.pages.flat().map((row) => [row.key, row])).values());

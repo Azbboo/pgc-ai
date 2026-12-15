@@ -102,7 +102,6 @@ export function HoldingOverlap({ journal, watch }: { journal: Journal; watch: (s
       ),
     enabled: !!owner && !!token,
     staleTime: 60_000,
-    gcTime: 0,
     retry: false,
   });
   const data = query.data;

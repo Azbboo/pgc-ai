@@ -18,7 +18,6 @@ export function useEvaluation() {
   const catalog = useQuery({
     queryKey: root,
     enabled: !!owner,
-    gcTime: 0,
     retry: false,
     queryFn: () => adminRequest<ApiAssessmentCatalog>(base),
     refetchInterval: (q) => (q.state.data?.recent.some(active) ? 6000 : false),
@@ -27,7 +26,6 @@ export function useEvaluation() {
   const report = useQuery({
     queryKey: [...root, id],
     enabled: !!owner && !!id,
-    gcTime: 0,
     retry: false,
     queryFn: () => adminRequest<ApiAssessmentReport>(base + "/" + id),
     refetchInterval: (q) => (active(q.state.data) ? 3500 : false),

@@ -32,7 +32,6 @@ function Observations({ note }: { note: ResearchNote }) {
     },
     retry: 1,
     staleTime: 60_000,
-    gcTime: 0,
   });
   const checks = query.data?.pages.flatMap((p) => p.checks) ?? [];
   return (

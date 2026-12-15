@@ -5,6 +5,8 @@ import { ChevronRight, ArrowLeft, Clock, MessageSquare } from "lucide-react";
 import { MarketCycleReading } from "@/components/shared/MarketCycleReading";
 import { BriefingEvidence } from "./BriefingEvidence";
 import { ResearchStart } from "./ResearchStart";
+import { SetupPills } from "./SetupControls";
+import { filterSetups, type SetupFilter } from "./pickSetup";
 import { WarRoomPickList } from "./WarRoomPickList";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type {
@@ -79,10 +81,21 @@ export function WarRoomOverviewTab({
     [catalysts, selectedCatalystId]
   );
 
-  const visiblePicks = useMemo(() => {
+  const [setup, setSetup] = useState<SetupFilter>("ALL");
+  const catalystPicks = useMemo(() => {
     if (selectedCatalystId === "ALL" || !activeCatalyst) return picks;
     return picks.filter((p) => p.catalyst_id === selectedCatalystId);
   }, [picks, selectedCatalystId, activeCatalyst]);
+
+  const visiblePicks = useMemo(() => filterSetups(catalystPicks, setup), [catalystPicks, setup]);
+
+  function changeFilters(catalyst: string, next: SetupFilter) {
+    setSelectedCatalystId(catalyst);
+    setSetup(next);
+    const matches = filterSetups(picks, next).filter((p) => catalyst === "ALL" || p.catalyst_id === catalyst);
+    if (!matches.length || matches.some((p) => p.pick_id === selectedPick?.pick_id)) return;
+    if (window.matchMedia("(min-width: 1024px)").matches) onSelectPick(matches[0]);
+  }
 
   const countByCatalyst = useMemo(() => {
     const map = new Map<string, number>();
@@ -104,19 +117,18 @@ export function WarRoomOverviewTab({
     [visiblePicks]
   );
 
-  const showing =
-    activeCatalyst && selectedPick?.catalyst_id !== activeCatalyst.catalyst_id
-      ? (visiblePicks[0] ?? null)
-      : selectedPick;
-  const exact =
-    !activeCatalyst || (showing && showing.pick_id === stockVerdict?.pick?.pick_id) ? stockVerdict : null;
+  const filtering = !!activeCatalyst || setup !== "ALL";
+  const showing = filtering
+    ? visiblePicks.find((p) => p.pick_id === selectedPick?.pick_id) ?? visiblePicks[0] ?? null
+    : selectedPick;
+  const exact = !filtering || (showing && showing.pick_id === stockVerdict?.pick?.pick_id) ? stockVerdict : null;
   const empty = !picks.length && !selectedPick && !stockVerdict?.pick;
   const latestBrief = briefs[0] ?? null;
   const issue = visiblePicks[0]?.trade_date || activeCatalyst?.trade_date;
   const regime = gate?.market_known === false ? null : gate?.index_regime?.trim().toUpperCase();
   const direction = regime === "BULL" ? "border-l-up" : regime === "BEAR" ? "border-l-down" : "border-l-gold";
   return (
-    <div className="flex min-h-0 flex-1 flex-col lg:overflow-hidden">
+    <div data-pick-overview="" className="flex min-h-0 flex-1 flex-col lg:overflow-hidden">
       <div
         className={`flex shrink-0 items-center justify-between gap-1 rounded-b-[var(--desk-round)] border border-l-[3px] border-t-0 border-hairline bg-rail/70 px-3 py-1.5 text-xs ${direction}`}
       >
@@ -226,7 +238,7 @@ export function WarRoomOverviewTab({
                 <button
                   type="button"
                   aria-pressed={!activeCatalyst}
-                  onClick={() => setSelectedCatalystId("ALL")}
+                  onClick={() => changeFilters("ALL", setup)}
                   className={`rounded-[5px] border px-2.5 py-1 text-xs font-semibold transition-colors ${
                     !activeCatalyst
                       ? "border-optic/60 bg-optic/15 text-optic"
@@ -243,12 +255,7 @@ export function WarRoomOverviewTab({
                       key={cat.catalyst_id}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => {
-                        setSelectedCatalystId(active ? "ALL" : cat.catalyst_id);
-                        if (active || selectedPick?.catalyst_id === cat.catalyst_id) return;
-                        const first = picks.find((p) => p.catalyst_id === cat.catalyst_id);
-                        if (first && window.matchMedia("(min-width: 1024px)").matches) onSelectPick(first);
-                      }}
+                      onClick={() => changeFilters(active ? "ALL" : cat.catalyst_id, setup)}
                       className={`max-w-[200px] truncate rounded-[5px] border px-2.5 py-1 text-xs font-medium transition-colors ${
                         active
                           ? "border-gold/60 bg-gold/15 font-semibold text-gold"
@@ -286,7 +293,12 @@ export function WarRoomOverviewTab({
             </div>
           )}
 
-          {/* Clean Picks List */}
+          {picks.length > 0 && (
+            <div className="shrink-0 border-b border-hairline px-3 py-2">
+              <SetupPills picks={catalystPicks} value={setup}
+                onChange={(key) => changeFilters(activeCatalyst?.catalyst_id ?? "ALL", key)} />
+            </div>
+          )}
           {issue && issue !== gate?.trade_date && (
             <p className="px-4 pt-2 text-xs text-gold">
               以下为 <time className="font-mono-num">{issue}</time> 的研究记录，与市场参考日期不同。
@@ -298,10 +310,10 @@ export function WarRoomOverviewTab({
                 <div role="status" className="p-4 text-xs text-ink2">
                   正在核对精选依据…
                 </div>
-              ) : activeCatalyst ? (
+              ) : filtering ? (
                 <div className="space-y-2 px-4 py-6 text-center text-xs text-ink2">
-                  <p>这条主线暂时没有通过核验的股票。</p>
-                  <button className="desk-button" onClick={() => setSelectedCatalystId("ALL")}>
+                  <p>当前筛选下暂无精选标的。</p>
+                  <button className="desk-button" onClick={() => changeFilters("ALL", "ALL")}>
                     查看全部精选
                   </button>
                 </div>
@@ -327,7 +339,7 @@ export function WarRoomOverviewTab({
                     onInspectStock(pick.symbol, picksQueue);
                   }}
                 />
-                {visiblePicks.length <= 5 && !activeCatalyst && (
+                {visiblePicks.length <= 5 && !filtering && (
                   <BriefingEvidence
                     context
                     day={issue}
@@ -363,9 +375,9 @@ export function WarRoomOverviewTab({
               key={showing?.pick_id || focusedSymbol}
               onAskPrompt={onAskPrompt}
               selectedPick={showing}
-              selectedCatalyst={activeCatalyst || selectedCatalyst}
+              selectedCatalyst={catalysts.find((c) => c.catalyst_id === showing?.catalyst_id) ?? selectedCatalyst}
               stockVerdict={exact}
-              focusedSymbol={activeCatalyst ? showing?.symbol || "" : focusedSymbol}
+              focusedSymbol={filtering ? showing?.symbol || "" : focusedSymbol}
               focusedName={focusedName}
               actingKey={actingKey}
               picksQueue={picksQueue}

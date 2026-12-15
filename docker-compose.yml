@@ -144,6 +144,7 @@ services:
     ports:
       - "${WEB_PORT:-3000}:3000"
     environment:
+      INTERNAL_API_ORIGIN: ${INTERNAL_API_ORIGIN:-http://quant-api:8000}
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
       NEXT_PUBLIC_WS_BASE_URL: ${NEXT_PUBLIC_WS_BASE_URL:-ws://localhost:8000/ws/v1}
     depends_on:

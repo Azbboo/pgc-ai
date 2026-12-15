@@ -128,7 +128,6 @@ export function QueueView() {
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const query = useQuery({
     queryKey: ["admin-research-queue", owner],
-    gcTime: 0,
     enabled: !!owner,
     retry: false,
     queryFn: () => adminRequest<ApiQueueCounts>("/admin/research/queue"),

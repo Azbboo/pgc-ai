@@ -93,7 +93,6 @@ export function CommandLog({ strategy = false, refresh, onSettled }: Props) {
   const include = (r: ApiCommandReceipt) => !strategy || strategies.has(r.action);
   const history = useQuery({
     queryKey: ["manual-jobs", owner, refresh],
-    gcTime: 0,
     retry: 1,
     queryFn: ({ signal }) => adminRequest<ApiCommandHistory>("/admin/quality/commands", { signal }),
     refetchInterval: (q) => (q.state.data?.items.some((r) => include(r) && active(r)) ? 3500 : false),

@@ -50,7 +50,6 @@ export function Challenge({ terms }: { terms: Terms }) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const query = useQuery({
     queryKey: ["user", owner, "plan-check", terms],
-    gcTime: 0,
     retry: 0,
     staleTime: 60_000,
     queryFn: ({ signal }) =>

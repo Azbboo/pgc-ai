@@ -235,7 +235,7 @@ def load_market_history_bundle(
         val_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM daily_valuation") or 0)
         adj_cnt = int(db.fetch_scalar("SELECT COUNT(*) FROM stock_adj_factors") or 0)
         cache_sig = (
-            id(db),
+            id(db), getattr(getattr(db, "olap", db), "snapshot_version", None),
             int(max_days), as_of,
             snap_cnt,
             int(lim_sig.get("cnt") or 0),

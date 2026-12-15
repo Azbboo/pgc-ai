@@ -27,7 +27,6 @@ export function useRanking(available: boolean, manualSort: boolean, reset: () =>
     enabled: allowed,
     refetchOnWindowFocus: "always",
     retry: false,
-    gcTime: 0,
   });
 
   const enabled = allowed && !prefs.isError && !!prefs.data?.enabled;

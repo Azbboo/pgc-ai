@@ -42,7 +42,6 @@ function RulePanel({ underlying, owner }: { underlying: string; owner?: string }
     queryFn: () => usApi.listRules(token),
     enabled: member,
     staleTime: 10_000,
-    gcTime: 0,
     retry: false,
     refetchOnWindowFocus: true,
   });

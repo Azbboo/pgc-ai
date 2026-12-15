@@ -1,5 +1,7 @@
 """Member actions and opt-in profile history."""
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -42,3 +44,60 @@ class AdvisorProfileRevision(BaseModel):
     before: AdvisorPreferences
     after: AdvisorPreferences
     authorized_at: str | None
+
+
+class PickSetup(BaseModel, extra="allow"):
+    setup_type: Literal["TREND_BREAKOUT", "PULLBACK_DIP", "BOARD_RELAY"]
+    setup_label: Literal["趋势首动", "分歧低吸", "前排接力"]
+    setup_reason: str
+
+
+class PickFacts(PickSetup):
+    candidate_sources: list[str]
+    boards: int | None = None
+    pct_chg: float | None = None
+    price: float | None = None
+    had_recent_zt_5d: bool | None = None
+    had_surge_5d: bool | None = None
+    pullback_candidate: bool | None = None
+    resonance_sector: str | None = None
+
+
+class AgentPick(PickSetup):
+    pick_id: str
+    run_id: str
+    trade_date: str
+    symbol: str
+    name: str
+    industry: str
+    style_mode: str
+    conviction_summary: str
+    auto_sync_eligible: bool
+    grade: str
+    composite_score: float
+    quant_score: float
+    quant_facts: PickFacts
+    strike_low: float
+    strike_high: float
+    stop_price: float
+    target_price: float
+    rr_ratio: float
+
+
+class ReviewPick(AgentPick):
+    synced: bool
+
+
+class ReviewPicks(BaseModel):
+    trade_date: str
+    items: list[ReviewPick]
+
+
+class BriefingPicks(BaseModel, extra="allow"):
+    picks: list[AgentPick]
+
+
+class AgentVerdict(BaseModel, extra="allow"):
+    symbol: str
+    has_verdict: bool
+    pick: AgentPick | None = None

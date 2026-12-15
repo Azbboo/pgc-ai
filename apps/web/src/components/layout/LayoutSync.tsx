@@ -38,7 +38,6 @@ function CloudList({ owner, token, market }: { owner: string; token: string; mar
     enabled: open,
     refetchOnWindowFocus: false,
     retry: false,
-    gcTime: 0,
   });
   const history = useQuery({
     queryKey: [...key, picked],
@@ -47,7 +46,6 @@ function CloudList({ owner, token, market }: { owner: string; token: string; mar
     enabled: open && !!picked,
     refetchOnWindowFocus: false,
     retry: false,
-    gcTime: 0,
   });
   const entries = list.data ?? [];
   const current = entries.find((r) => r.profile_id === picked);

@@ -182,7 +182,6 @@ function Records({ symbol, day, token, owner }: Props & { token: string; owner: 
       const offset = page.offset + last.items.length;
       return last.items.length && offset < last.total ? { offset, through: last.through } : undefined;
     },
-    gcTime: 0,
     staleTime: 0,
     retry: 1,
   });

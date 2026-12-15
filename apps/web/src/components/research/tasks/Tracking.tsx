@@ -74,7 +74,6 @@ export function Tracking({
     },
     refetchOnWindowFocus: true,
     staleTime: 0,
-    gcTime: 0,
     retry: 1,
   });
   const write = useMutation({

@@ -26,6 +26,7 @@ import css from "./AnomalyAlert.module.css";
 
 export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
   const accessToken = useAuthStore((s) => s.accessToken);
+  const owner = useAuthStore((s) => s.authUser?.user_id);
   const generation = useAuthStore((s) => s.generation);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
@@ -49,14 +50,14 @@ export function SafetySpaceMatrix({ tradeDate }: { tradeDate: string }) {
     sort_by: sortBy, filter_mode: filterMode, extra_symbols: pinnedSymbols.join(","), limit: 30,
   };
   const { data, isPending: loading, isError: error, refetch } = useQuery({
-    queryKey: ["safety-space", generation, params],
+    queryKey: ["safety-space", owner, generation, params],
     queryFn: async () => {
       const res = await api.echelonSafetySpace(params, accessToken);
       if (tradeDate && res.trade_date && res.trade_date !== tradeDate) throw new Error("所选日期与推演日期不符");
       return res;
     },
     retry: false,
-    gcTime: 0,
+    staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
   const [expandedSymbol, setExpandedSymbol] = useSheetField<string | null>("safety/expanded/" + generation + "/" + tradeDate, null);

@@ -20,6 +20,8 @@ import { TacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { AgentCatalystItem, AgentPickItem, StockAgentVerdictPayload } from "@/types/tradingAgent";
+import { SetupBadge } from "./SetupControls";
+import { pickSetup } from "./pickSetup";
 import { gradeCls, gradeTitle, shortCode, formatIntelText } from "./warRoomFormat";
 
 const metricCell = "rounded-[5px] border border-hairline bg-subtle/80 p-2 [overflow-wrap:anywhere]";
@@ -79,22 +81,23 @@ export function WarRoomConclusionPane({
       </section>
     );
 
-  const price = safeNum(effectivePick.quant_facts.price, 0);
+  const setup = pickSetup(effectivePick);
+  const price = safeNum(effectivePick.quant_facts?.price, 0);
   const complete =
     effectivePick.stop_price > 0 &&
     effectivePick.stop_price < effectivePick.strike_low &&
     effectivePick.strike_high >= effectivePick.strike_low &&
     effectivePick.target_price > effectivePick.strike_high;
-  const pctChg = safeNum(effectivePick.quant_facts.pct_chg, NaN);
-  const ma5 = safeNum(effectivePick.quant_facts.ma5, 0);
-  const ma10 = safeNum(effectivePick.quant_facts.ma10, 0);
-  const peakChip = safeNum(effectivePick.quant_facts.peak_chip, 0);
-  const secZt = safeNum(effectivePick.quant_facts.sec_zt, NaN);
-  const crowdScore = safeNum(effectivePick.quant_facts.crowd_score, NaN);
-  const anomalyRoom = safeNum(effectivePick.quant_facts.anomaly_room_pct, NaN);
+  const pctChg = safeNum(effectivePick.quant_facts?.pct_chg, NaN);
+  const ma5 = safeNum(effectivePick.quant_facts?.ma5, 0);
+  const ma10 = safeNum(effectivePick.quant_facts?.ma10, 0);
+  const peakChip = safeNum(effectivePick.quant_facts?.peak_chip, 0);
+  const secZt = safeNum(effectivePick.quant_facts?.sec_zt, NaN);
+  const crowdScore = safeNum(effectivePick.quant_facts?.crowd_score, NaN);
+  const anomalyRoom = safeNum(effectivePick.quant_facts?.anomaly_room_pct, NaN);
 
   return (
-    <section className="flex min-h-0 flex-col min-w-0 lg:col-span-7">
+    <section className="flex min-h-0 min-w-0 flex-col lg:col-span-7">
       <div className="min-h-0 flex-1 space-y-[var(--desk-gap)] lg:overflow-y-auto">
         {/* 1. Hero Header + Conclusion + Action Bar */}
         <div className="rounded-[var(--desk-round)] border border-hairline bg-panel p-4">
@@ -149,7 +152,11 @@ export function WarRoomConclusionPane({
             </div>
           </div>
 
-          <p className="mt-3 text-[13px] leading-relaxed text-ink2">
+          <div className="mt-2 flex items-start gap-2 text-xs leading-5 text-ink1">
+            <SetupBadge setup={setup} />
+            <p className="min-w-0 break-words">{setup.reason}</p>
+          </div>
+          <p className="mt-2 text-[13px] leading-relaxed text-ink2">
             {formatIntelText(effectivePick.conviction_summary)}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline pt-3">

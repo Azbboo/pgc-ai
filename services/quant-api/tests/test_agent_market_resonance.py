@@ -13,6 +13,8 @@ from app.domains.trading_agent.catalyst_matching import match_candidates
 from app.domains.trading_agent.mapper_service import enrich_item_mappings
 from app.domains.trading_agent.market_candidates import build_market_candidates
 from app.domains.trading_agent.personas_loader import evaluate_hard_risk_gate
+from app.domains.trading_agent.pick_ranking import DIP, RELAY, TREND, infer_setup_type, select_balanced_picks
+from app.domains.trading_agent.response_schemas import ReviewPicks
 from app.storage.duckdb_client import DuckDBClient
 
 DAY, NEXT = "2026-12-04", "2026-12-07"
@@ -214,6 +216,9 @@ def test_style_penalty_overlay_and_s_requirements(db, open_gate):
     assert slow["grade"] in ("AVOID", "B") and slow["composite_score"] < 60
     assert any("短线弹性" in r for r in slow["risk_counterpoints"])
     assert trend["grade"] == "A" and trend["quant_score"] >= 60
+    defensive_core = evaluate(SLOW, {"resonance_sector": "电力", "pullback_candidate": True})
+    assert defensive_core["grade"] == "AVOID" and not select_balanced_picks([defensive_core])
+    assert any("短线弹性" in r for r in defensive_core["risk_counterpoints"])
     pure = evaluate(LEADER, {**strong, "has_catalyst_resonance": False})
     dual = evaluate(LEADER, {**strong, "has_catalyst_resonance": True})
     assert pure["grade"] == "A" and not pure["auto_sync_eligible"]
@@ -291,3 +296,129 @@ def test_historical_duplicates_read_best_eligible_symbol(db):
     ]
     assert all([p["pick_id"] for p in items] == ["high"] for items in views)
     assert service.get_stock_agent_verdict(db, LEADER)["pick"]["pick_id"] == "high"
+
+
+def setup_bars(db, sym, *, dip=False):
+    sessions = recent_sessions(DAY, 20)
+    prev, rows = 10, []
+    for td in sessions:
+        change = 0
+        if td == sessions[-4] and dip:
+            change = 10
+        if td == DAY:
+            change = -1.5 if dip else 4.2
+        close = prev * (1 + change / 100)
+        volume = (90 if dip else 160) if td == DAY else 100
+        rows.append((td, sym, prev, max(prev, close), min(prev, close), close, prev, change, volume))
+        prev = close
+    db.executemany(
+        """INSERT INTO screener_daily_snapshot
+        (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,vol,amount_yi)
+        VALUES (?,?,'样本',?,?,?,?,?,?,?,12)""",
+        rows,
+    )
+    db.execute(
+        """INSERT INTO limit_pool_history(trade_date,symbol,name,limit_type,is_break,limit_times)
+           VALUES (?,?,'样本','u',FALSE,1)""", [sessions[-4] if dip else NEXT, sym],
+    )
+
+
+async def test_real_bar_setup_grades_and_persisted_evidence(db, open_gate):
+    setup_bars(db, LEADER)
+    setup_bars(db, RADAR, dip=True)
+    db.execute(
+        """INSERT INTO sector_universe_daily
+           (trade_date,level,sector_code,sector_name,resonance_score,lifecycle_stage)
+           VALUES (?,'CONCEPT','robot','机器人',90,'FERMENTING')""", [DAY],
+    )
+    db.execute(
+        """INSERT INTO sector_member_map(trade_date,level,sector_code,sector_name,symbol)
+           VALUES (?,'CONCEPT','KPL:robot','机器人',?)""", [DAY, LEADER],
+    )
+    result = await funnel_engine.run_hybrid_funnel(db, run_id="balanced", trade_date=DAY, raw_items=[])
+    picks = {p["symbol"]: p for p in result["picks"]}
+    assert set(picks) == {LEADER, RADAR}
+    for symbol, setup, pct in [(LEADER, TREND, 4.2), (RADAR, DIP, -1.5)]:
+        pick = picks[symbol]
+        assert pick["grade"] == "A" and pick["composite_score"] >= 70
+        facts = json.loads(db.fetch_scalar(
+            "SELECT quant_facts_json FROM intel_agent_picks WHERE symbol=?", [symbol],
+        ))
+        assert facts["boards"] == 0 and facts["pct_chg"] == pct
+        assert facts["setup_type"] == pick["setup_type"] == setup
+        assert facts["setup_label"] and facts["setup_reason"]
+        assert facts["had_recent_zt_5d"] == (symbol == RADAR)
+        assert facts["candidate_sources"] == pick["quant_facts"]["market_sources"]
+        assert pick["stop_price"] < pick["strike_low"] <= pick["strike_high"] < pick["target_price"]
+        assert pick["rr_ratio"] > 0
+    assert "主线首动·机器人" in picks[LEADER]["quant_facts"]["candidate_sources"]
+    assert "强势分歧低吸" in picks[RADAR]["quant_facts"]["candidate_sources"]
+
+
+@pytest.mark.parametrize("stage,cap", [
+    ("启动", 2), ("ferment", 2), ("修复", 2), ("分歧", 1), ("climax", 1), ("待核验", 1),
+    ("退潮", 0), ("冰点", 0), ("freezing", 0),
+])
+def test_no_relay_backfill_or_duplicate_symbols(stage, cap):
+    rows = [
+        {"symbol": f"60{i:04}.SH", "grade": "S", "composite_score": 99 - i, "quant_facts": {"boards": 1}}
+        for i in range(10)
+    ]
+    assert len(select_balanced_picks(rows, emotion_stage=stage)) == cap
+    rows.extend([
+        {"symbol": f"00{i:04}.SZ", "grade": "A", "setup_type": DIP if i % 2 else TREND,
+         "composite_score": 85 - i} for i in range(10)
+    ])
+    rows.extend([
+        {"symbol": "000000.sz", "grade": "B", "composite_score": 100},
+        {"symbol": "600202.SH", "grade": "AVOID", "composite_score": 100},
+    ])
+    chosen = select_balanced_picks(rows, emotion_stage=stage)
+    assert len({p["symbol"] for p in chosen}) == len(chosen) == 8
+    assert chosen == select_balanced_picks(list(reversed(rows)), emotion_stage=stage)
+    assert all(p["grade"] in ("S", "A") for p in chosen)
+    setups = [infer_setup_type(p) for p in chosen]
+    assert setups.count(RELAY) == cap and setups.count(TREND) >= 3 and setups.count(DIP) >= 3
+
+
+def test_overextended_boards_and_legacy_classification(db, open_gate):
+    prices(db, LEADER)
+
+    def scored(n):
+        return candidate_review._evaluate_candidate_quant(
+            db, LEADER, {"catalyst_id": "c", "score": 82}, style_mode="short_mainline",
+            market_gate=GATE, trade_date=DAY, market_ctx={"boards": n, "resonance_sector": "机械"},
+        )
+
+    third, fourth = scored(3), scored(4)
+    assert fourth["quant_score"] == third["quant_score"] - 10
+    assert any("连板高度偏高" in s for s in fourth["risk_counterpoints"])
+    assert fourth["strike_high"] < fourth["quant_facts"]["price"]
+    assert infer_setup_type({"symbol": LEADER, "quant_facts": {"pct_chg": 9.7}}) == RELAY
+    assert infer_setup_type({"symbol": "688100.SH", "pct_chg": 11}) == TREND
+    assert infer_setup_type({"symbol": "300123.SZ", "pct_chg": 19.5}) == RELAY
+
+
+def test_review_only_latest_shared_run_with_picks_and_legacy_fallback(db, monkeypatch):
+    monkeypatch.setattr(service, "get_current_market_gate", lambda *a, **kw: {"emotion_stage": "分歧"})
+    for i, owner in enumerate(("", "", "private", "")):
+        db.execute(
+            """INSERT INTO agent_runs(run_id,owner_user_id,trade_date,run_kind,status,finished_at)
+               VALUES (?,?,?,'SCHEDULED_POSTMARKET','COMPLETED',?)""",
+            [f"r{i}", owner, DAY, f"{DAY} 12:0{i}:00"],
+        )
+    for i, (run, facts) in enumerate([
+        ("r0", {}), ("r1", {"boards": 2}), ("r1", {"pct_chg": 10}),
+        ("r1", {"setup_type": DIP, "market_sources": ["强势分歧低吸"]}),
+        ("r1", {"pct_chg": 4.2}), ("r2", {}),
+    ]):
+        db.execute(
+            """INSERT INTO intel_agent_picks(pick_id,run_id,trade_date,symbol,grade,composite_score,quant_facts_json)
+               VALUES (?,?,?,?,'A',?,?)""",
+            [f"p{i}", run, DAY, f"60010{i}.SH", 90 - i, json.dumps(facts)],
+        )
+    review = ReviewPicks.model_validate(service.get_review_ai_picks(db, user_id="", trade_date=DAY))
+    assert [p.pick_id for p in review.items] == ["p1", "p3", "p4"]
+    assert [p.setup_type for p in review.items] == [RELAY, DIP, TREND]
+    assert all(p.setup_reason and p.setup_label == p.quant_facts.setup_label for p in review.items)
+    assert review.items[1].quant_facts.candidate_sources == ["强势分歧低吸"]

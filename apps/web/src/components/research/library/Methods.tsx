@@ -23,25 +23,22 @@ export function Methods({
   const [editing, setEditing] = useState(false),
     [suspend, setSuspend] = useState(false);
   const root = ["user", owner, "library", "methods"];
-  const list = useQuery({ queryKey: root, gcTime: 0, queryFn: ({ signal }) => library.methods(signal) });
+  const list = useQuery({ queryKey: root, queryFn: ({ signal }) => library.methods(signal) });
   const active = list.data?.find((m) => m.key === selected?.key) ?? list.data?.[0];
   const wanted = selected ?? active;
   const versions = useQuery({
     queryKey: [...root, active?.key],
-    gcTime: 0,
     enabled: !!active,
     queryFn: ({ signal }) => library.methods(signal, active!.key),
   });
   const entry = useQuery({
     queryKey: [...root, wanted?.key, wanted?.revision],
-    gcTime: 0,
     enabled: !!wanted,
     queryFn: ({ signal }) => library.viewMethod(wanted!, signal),
   });
   const item = entry.data;
   const src = useQuery({
     queryKey: ["user", owner, "library", "read", item?.source.key],
-    gcTime: 0,
     enabled: !!item && editing,
     queryFn: ({ signal }) => library.open(item!.source, signal),
   });

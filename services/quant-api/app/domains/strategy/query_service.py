@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import copy
 import json
-import threading
-import time
 from typing import Any
 
 from fastapi import HTTPException
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.domains.market import sessions
 from app.domains.strategy import opportunities, tracking
 from app.domains.strategy.live_intraday_service import overlay_live_intraday_data
@@ -35,15 +32,15 @@ from app.engines.strategy_arena import (
     get_strategy_guide,
     get_strategy_track,
 )
+from app.infra.snapshot_cache import snapshot_cache
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
-_ARENA_SCAN_CACHE_TTL = 20.0
-_ARENA_SCAN_LOCK = threading.Lock()
-_ARENA_SCAN_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, list[dict[str, Any]]]]] = {}
+_ARENA_SCAN_CACHE_TTL = 60.0
 
 
 def _scan_all_strategies_cached(
+    db: DuckDBClient,
     eff_bundle: Any,
     *,
     latest_td: str,
@@ -69,7 +66,6 @@ def _scan_all_strategies_cached(
         for spec in STRATEGY_CATALOG
     )
     cache_key = (
-        id(eff_bundle.industry_map),
         latest_td,
         str(live_status.get("updated_at") or ""),
         len(eff_bundle.dates),
@@ -78,13 +74,17 @@ def _scan_all_strategies_cached(
         json.dumps(eff_bundle.emotion_by_date.get(latest_td), sort_keys=True, default=str),
         versions_sig,
     )
-    now = time.monotonic()
-    if not force_refresh:
-        with _ARENA_SCAN_LOCK:
-            hit = _ARENA_SCAN_CACHE.get(cache_key)
-            if hit is not None and (now - hit[0]) < _ARENA_SCAN_CACHE_TTL:
-                return copy.deepcopy(hit[1])
+    return snapshot_cache(
+        db, "arena_scan", cache_key,
+        lambda: _scan_strategies(eff_bundle, active_versions, latest_td),
+        trade_date=latest_td, intraday_ttl_s=_ARENA_SCAN_CACHE_TTL, swr=True, force_refresh=force_refresh,
+        max_entries=4,
+    )
 
+
+def _scan_strategies(
+    eff_bundle: Any, active_versions: dict[str, dict[str, Any]], latest_td: str,
+) -> dict[str, list[dict[str, Any]]]:
     picks_by_sid: dict[str, list[dict[str, Any]]] = {}
     for spec in STRATEGY_CATALOG:
         sid = spec["strategy_id"]
@@ -101,14 +101,44 @@ def _scan_all_strategies_cached(
             limit=48,
         )
 
-    with _ARENA_SCAN_LOCK:
-        if len(_ARENA_SCAN_CACHE) >= 16:
-            _ARENA_SCAN_CACHE.clear()
-        _ARENA_SCAN_CACHE[cache_key] = (now, copy.deepcopy(picks_by_sid))
     return picks_by_sid
 
 
 def get_strategy_arena_payload(
+    db: DuckDBClient,
+    strategy_id: str = "r08_weak_to_strong",
+    trade_date: str | None = None,
+    override_params: dict[str, Any] | None = None,
+    *,
+    sector_code: str | None = None,
+    sector_level: str = "CONCEPT",
+    refresh: bool = False,
+    settings: Settings | None = None,
+) -> dict[str, Any]:
+    """Return today's multi-strategy selector metadata, live quadrant picks, resonance & playbooks."""
+    cfg = settings or get_settings()
+
+    def compute() -> dict[str, Any]:
+        return _build_arena(
+            db, strategy_id, trade_date, override_params, sector_code=sector_code,
+            sector_level=sector_level, refresh=refresh, settings=cfg,
+        )
+
+    if override_params:
+        return compute()
+    versions = () if trade_date else tuple(db.fetchall_tuples(
+        """SELECT strategy_id, version_id, params_json FROM strategy_versions
+           WHERE status='ACTIVE' ORDER BY strategy_id, version_id"""
+    ))
+    key = (strategy_id, trade_date, sector_code, sector_level, cfg.has_meoz_api_key(),
+           tuple((sid, vid, str(params)) for sid, vid, params in versions))
+    return snapshot_cache(
+        db, "arena", key, compute, trade_date=trade_date, swr=True, force_refresh=refresh,
+        intraday_ttl_s=_ARENA_SCAN_CACHE_TTL,
+    )
+
+
+def _build_arena(
     db: DuckDBClient,
     strategy_id: str = "r08_weak_to_strong",
     trade_date: str | None = None,
@@ -167,7 +197,7 @@ def get_strategy_arena_payload(
     pos_cap = EMOTION_CAP_MAP.get(stage_key, 0)
 
     picks_by_sid = archive["picks"] if archive else _scan_all_strategies_cached(
-        eff_bundle, latest_td=latest_td, active_versions=active_versions,
+        db, eff_bundle, latest_td=latest_td, active_versions=active_versions,
         live_status=live_status, force_refresh=refresh,
     )
 

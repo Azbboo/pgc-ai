@@ -33,6 +33,7 @@ from app.domains.review.panoramic.offline_fallback import _build_offline_panoram
 from app.domains.sector.membership import member_lists
 from app.engines.seat_authenticity import classify_theme_multiday
 from app.infra.redis_client import get_redis_runtime
+from app.infra.snapshot_cache import snapshot_cache
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -45,6 +46,14 @@ def get_hotmoney_panoramic_review(
 ) -> dict[str, Any]:
     """Build the complete hot-money post-market review payload for a selected trading date."""
     cfg = settings or get_settings()
+    connected = cfg.has_meoz_api_key()
+    return snapshot_cache(
+        db, "panoramic", (trade_date, connected),
+        lambda: _build_panoramic(db, trade_date, cfg), trade_date=trade_date, swr=True, max_entries=8,
+    )
+
+
+def _build_panoramic(db: DuckDBClient, trade_date: str | None, cfg: Settings) -> dict[str, Any]:
     latest_snap = db.fetch_scalar("SELECT MAX(trade_date) FROM screener_daily_snapshot")
     latest_pulse = db.fetch_scalar("SELECT MAX(trade_date) FROM market_pulse_daily")
     default_td = str(latest_snap or latest_pulse or datetime.now(ZoneInfo("Asia/Shanghai")).date())
@@ -54,7 +63,8 @@ def get_hotmoney_panoramic_review(
         return _build_offline_panoramic(db, target_td)
 
     rt = get_redis_runtime(cfg)
-    cache_key = f"pgc:review:panoramic:v2:{target_td}"
+    version = getattr(getattr(db, "olap", db), "snapshot_version", "uncached")
+    cache_key = f"pgc:review:panoramic:v3:{version}:{target_td}"
     cached_hit = rt.get_json(cache_key)
     if isinstance(cached_hit, dict) and cached_hit.get("trade_date"):
         return cached_hit
@@ -365,5 +375,5 @@ def get_hotmoney_panoramic_review(
         deep_retrace_traps=deep_retrace_traps,
     )
 
-    rt.set_json(cache_key, payload, ttl_seconds=180.0)
+    rt.set_json(cache_key, payload, ttl_seconds=60.0)
     return payload

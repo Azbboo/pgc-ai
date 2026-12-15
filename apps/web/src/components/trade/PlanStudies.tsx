@@ -26,7 +26,6 @@ export function usePlanReports(symbol: string, ready: boolean, ref?: ApiPlanRepo
         { token, signal }
       ),
     staleTime: 0,
-    gcTime: 0,
     retry: false,
   });
 }

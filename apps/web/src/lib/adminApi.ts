@@ -50,7 +50,7 @@ import type {
   AdminUserDetailTyped,
 } from "@/components/admin/adminTypes";
 import {
-  API_BASE,
+  resolveRestBase,
   ApiError,
   checkingRetry,
   requestOwner,
@@ -105,7 +105,7 @@ export async function adminRequest<T>(
     finalHeaders["Authorization"] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${resolveRestBase()}${path}`, {
     ...rest,
     headers: finalHeaders,
     credentials: "include",
@@ -194,7 +194,7 @@ export async function exportLogsCsv(
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE}/admin/logs/export${query}`, {
+  const res = await fetch(`${resolveRestBase()}/admin/logs/export${query}`, {
     method: "GET",
     headers,
     credentials: "include",

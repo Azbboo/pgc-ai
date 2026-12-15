@@ -119,7 +119,6 @@ export function LeftMainlineTab() {
     queryFn: ({ signal }) => request<Journal>("/user/trades?account=actual", { token, signal }),
     enabled: personal,
     staleTime: 15_000,
-    gcTime: 0,
     retry: false,
   });
   const data = query.data;

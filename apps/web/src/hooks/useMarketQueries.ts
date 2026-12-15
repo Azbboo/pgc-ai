@@ -31,7 +31,6 @@ export function useUserSessionBundleQuery(accessToken: string | null, enabled = 
   return useQuery({
     queryKey: marketQueryKeys.userBundle(owner ?? "guest"),
     enabled: Boolean(accessToken && owner),
-    gcTime: 0,
     staleTime: 30_000,
     queryFn: async () => {
       if (!accessToken) {

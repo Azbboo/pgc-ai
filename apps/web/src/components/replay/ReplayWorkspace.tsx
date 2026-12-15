@@ -54,7 +54,6 @@ export function ReplayWorkspace() {
     enabled: entry !== null,
     queryFn: ({ signal }) => loadReplay(entry!, signal),
     staleTime: 60000,
-    gcTime: 0,
     retry: 1,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

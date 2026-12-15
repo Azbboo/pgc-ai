@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from app.domains.strategy.bundle_loader import load_performance_bundle
+from app.domains.strategy.bundle_loader import load_performance_bundle, load_recent_trade_dates
 from app.domains.strategy.repository import (
     list_strategy_versions,
 )
@@ -19,6 +19,7 @@ from app.engines.strategy_arena import (
     get_strategy_track,
     simulate_dual_track_metrics,
 )
+from app.infra.snapshot_cache import snapshot_cache
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 
@@ -28,9 +29,28 @@ def get_strategy_performance_payload(
     *,
     window_days: int = 45,
     strategy_id: str | None = None,
+    as_of: str | None = None,
 ) -> dict[str, Any]:
-    """Dual-track equity race (100万 disciplined portfolio vs unconstrained vs SH/CY) + 6x6 Emotion-Strategy heatmap."""
-    dates = _ensure_arena_bootstrapped(db, max_days=max(60, window_days))
+    """Score active and shadow strategies using only outcomes observable through as_of."""
+    versions = [v for v in list_strategy_versions(db) if v["status"] in ("ACTIVE", "SHADOW")]
+    signature = tuple(
+        (v["strategy_id"], v["version_id"], v["status"], v["version_tag"], json.dumps(v["params"], sort_keys=True))
+        for v in versions
+    )
+    # Rehydrate the many small points from an immutable representation instead
+    # of walking the full equity graph in Python on every cache hit.
+    encoded = snapshot_cache(
+        db, "performance", (window_days, strategy_id, as_of, signature),
+        lambda: json.dumps(_scorecard(db, versions, window_days, strategy_id, as_of), allow_nan=False),
+        trade_date=as_of, swr=True,
+    )
+    return json.loads(encoded)
+
+
+def _scorecard(
+    db: DuckDBClient, versions: list[dict[str, Any]], window_days: int, strategy_id: str | None, as_of: str | None,
+) -> dict[str, Any]:
+    dates = load_recent_trade_dates(db, max_days=max(60, window_days), as_of=as_of)
     if not dates:
         return {
             "window_days": 0, "dates": [], "leaderboard": [], "equity_series": [], "heatmap": [],
@@ -40,7 +60,7 @@ def get_strategy_performance_payload(
     win_dates = dates[-min(len(dates), max(10, window_days)) :]
     min_td = win_dates[0]
 
-    versions = [v for v in list_strategy_versions(db) if v["status"] in ("ACTIVE", "SHADOW")]
+    remaining = {day: len(dates) - 1 - i for i, day in enumerate(dates)}
     eligible_versions: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
     needed_symbols: set[str] = set()
     for v in versions:
@@ -60,13 +80,25 @@ def get_strategy_performance_payload(
             FROM strategy_daily_picks p
             LEFT JOIN strategy_pick_outcomes o
               ON o.trade_date = p.trade_date AND o.version_id = p.version_id AND o.symbol = p.symbol
-            WHERE p.version_id = ? AND p.trade_date >= ?
+              AND (o.next_trade_date IS NULL OR o.next_trade_date <= ?)
+            WHERE p.version_id = ? AND p.trade_date BETWEEN ? AND ?
             ORDER BY p.trade_date ASC, p.rank_idx ASC
             """,
-            [vid, min_td],
+            [dates[-1], vid, min_td, dates[-1]],
         )
         for r in rows:
             r["trade_date"] = str(r["trade_date"])[:10]
+            if as_of:
+                # A later snapshot can already contain settlements beyond the requested close.
+                ahead = remaining.get(r["trade_date"], 0)
+                if not ahead:
+                    for field in ("next_open_pct", "next_high_pct", "next_close_pct", "is_big_noodle"):
+                        r[field] = None
+                for horizon in (3, 5, 10, 20):
+                    if ahead < horizon:
+                        r[f"t{horizon}_max_pct"] = r[f"t{horizon}_close_pct"] = None
+                if ahead < 20:
+                    r["max_dd_20d_pct"] = r["split_trail_ret_pct"] = None
             if sid in AUCTION_STRATEGY_IDS:
                 try:
                     fj = json.loads(str(r.get("factors_json") or "{}"))

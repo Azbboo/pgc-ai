@@ -41,7 +41,7 @@ from app.domains.trading_agent.personas_loader import (
     normalize_emotion_stage,
     normalize_index_regime,
 )
-from app.domains.trading_agent.pick_ranking import best_picks
+from app.domains.trading_agent.pick_ranking import select_balanced_picks
 from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
 from app.services.llm_config_service import resolve_llm_route_chain
 from app.services.market_data_service import normalize_symbol
@@ -245,7 +245,9 @@ async def run_hybrid_funnel(
         if evaluated is not None:
             picks.append(evaluated)
 
-    picks = best_picks(picks)[:max(0, max_picks)]
+    picks = select_balanced_picks(
+        picks, max_picks=max_picks, emotion_stage=market_gate["emotion_stage"],
+    )
     # The existing pick_id primary key also makes a retry of the same run idempotent.
     for pick in picks:
         identity = f"{run_id}:{pick['symbol']}"

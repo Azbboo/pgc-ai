@@ -78,7 +78,6 @@ function VisibleReview({ tabs }: { tabs: React.ReactNode }) {
     queryKey: ["us", "review", user],
     queryFn: () => usApi.listPositions(token),
     enabled: Boolean(user && token),
-    gcTime: 0,
     retry: false,
   });
   const rows = useMemo(

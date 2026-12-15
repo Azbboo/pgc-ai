@@ -48,7 +48,7 @@ export function AdvisorProfile() {
   const [saving, setSaving] = useState(false);
   const locked = useRef(false);
   const [failure, setFailure] = useState("");
-  const options = { enabled: !!owner && !!token, gcTime: 0, retry: false, refetchOnWindowFocus: true };
+  const options = { enabled: !!owner && !!token, retry: false, refetchOnWindowFocus: true };
   const key = ["advisor", owner, "profile"];
   const profile = useQuery({ ...options, queryKey: key, queryFn: () => agent.getProfile(token) });
   const history = useQuery({

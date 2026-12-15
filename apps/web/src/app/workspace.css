@@ -109,12 +109,16 @@
   border-radius: 0;
 }
 /* Preserve the direction palette on bars. Lift small labels off tinted rows. */
-:is([data-workspace="review"], [data-research-quote], [data-us-copilot]) .text-up {
+:is([data-workspace="review"], [data-pick-overview], [data-research-quote], [data-us-copilot]) .text-up {
   color: color-mix(in srgb, var(--up) var(--direction-tone), var(--ink-1));
 }
-:is([data-workspace="review"], [data-research-quote], [data-us-copilot]) .text-down {
+:is([data-workspace="review"], [data-pick-overview], [data-research-quote], [data-us-copilot]) .text-down {
   color: color-mix(in srgb, var(--down) var(--direction-tone), var(--ink-1));
 }
+[data-pick-overview] :is(span, div).text-purpleWarn {
+  color: color-mix(in srgb, var(--purple) var(--control-tone), var(--ink-1));
+}
+[data-pick-overview] span.text-gold,
 [data-workspace="review"] .text-gold {
   color: color-mix(in srgb, var(--gold) var(--control-tone), var(--ink-1));
 }

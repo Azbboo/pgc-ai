@@ -15,7 +15,6 @@ export function useResearchPreferences() {
   const data = useQuery({
     queryKey,
     enabled: !!token && !!owner && !hidden,
-    gcTime: 0,
     staleTime: 30_000,
     retry: 1,
     queryFn: ({ signal }) => researchNotesApi.preferences(token!, signal),

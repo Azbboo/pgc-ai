@@ -27,9 +27,9 @@ from app.domains.trading_agent.briefing_reads import (
     get_stock_agent_verdict as get_stock_agent_verdict,
 )
 from app.domains.trading_agent.collector_service import collect_multilayer_intel
-from app.domains.trading_agent.funnel_engine import run_hybrid_funnel
+from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
 from app.domains.trading_agent.member_actions import handle_pick_user_action as handle_pick_user_action
-from app.domains.trading_agent.pick_ranking import best_picks
+from app.domains.trading_agent.pick_ranking import best_picks, select_balanced_picks
 from app.domains.trading_agent.profile_service import get_trading_profile
 from app.storage.duckdb_client import DuckDBClient
 
@@ -259,6 +259,14 @@ def get_review_ai_picks(db: DuckDBClient, *, user_id: str, trade_date: str | Non
         JOIN agent_runs r ON r.run_id = p.run_id
         WHERE r.owner_user_id='' AND r.market='CN_A' AND p.market=r.market AND r.status='COMPLETED'
           AND p.trade_date=r.trade_date AND p.trade_date = ? AND p.grade IN ('S', 'A')
+          AND r.run_id = (
+              SELECT latest.run_id FROM agent_runs latest
+              WHERE latest.market='CN_A' AND latest.owner_user_id='' AND latest.status='COMPLETED'
+                AND latest.trade_date=p.trade_date
+                AND EXISTS (SELECT 1 FROM intel_agent_picks ip WHERE ip.run_id=latest.run_id
+                            AND ip.market=latest.market AND ip.trade_date=latest.trade_date)
+              ORDER BY latest.finished_at DESC NULLS LAST, latest.started_at DESC, latest.run_id DESC LIMIT 1
+          )
           AND NOT EXISTS (SELECT 1 FROM user_agent_sync_log s
               WHERE s.user_id=? AND s.trade_date=p.trade_date AND upper(s.symbol)=upper(p.symbol) AND s.status='DISMISSED')
         ORDER BY CASE p.grade WHEN 'S' THEN 0 ELSE 1 END, p.composite_score DESC, p.created_at DESC
@@ -271,7 +279,9 @@ def get_review_ai_picks(db: DuckDBClient, *, user_id: str, trade_date: str | Non
             """SELECT pick_id FROM user_agent_sync_log WHERE user_id=? AND trade_date=?
                AND target_module='REVIEW_PLAN' AND status='ACTIVE'""", [user_id, str(td)[:10]],
         )}
-    items = [{**_format_pick(r), "synced": r["pick_id"] in synced} for r in best_picks(rows)[:8]]
+    stage = get_current_market_gate(db, trade_date=str(td)[:10])["emotion_stage"] if rows else "待核验"
+    balanced = select_balanced_picks([_format_pick(row) for row in rows], max_picks=8, emotion_stage=stage)
+    items = [{**r, "synced": r["pick_id"] in synced} for r in balanced]
     return {"trade_date": str(td)[:10], "items": items}
 
 

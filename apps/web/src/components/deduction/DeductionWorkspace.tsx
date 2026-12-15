@@ -27,7 +27,7 @@ import css from "./ReviewActions.module.css";
 import { persistSopPicks } from "@/lib/sopSync";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import type { HotmoneyReviewPayload } from "@/types/terminal";
+import { useQuery } from "@tanstack/react-query";
 import { HotmoneyWorkbar } from "./HotmoneyWorkbar";
 import { DragonTigerPanel } from "./DragonTigerPanel";
 import { ForumClipWorkspace } from "./ForumClipWorkspace";
@@ -67,16 +67,10 @@ export function DeductionWorkspace() {
   };
   const [hotmoneySub, setHotmoneySub] = useSheetField<HotmoneySubTab>("review/lhb", "lhb");
 
-  const [loaded, setLoaded] = useState<HotmoneyReviewPayload | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadSeq, setReloadSeq] = useState(0);
-
   const curDay = rollingDays[dayIdx] ?? rollingDays[rollingDays.length - 1];
   const storeDate = curDay?.iso ?? "";
   const badDate = overrideIso !== null && !isLocalDay(overrideIso);
   const tradeDate = badDate ? "" : overrideIso || storeDate;
-  const panoramic = loaded?.trade_date === tradeDate ? loaded : null;
   const cutoff =
     tradeDate && (overrideIso !== null || params.get("cutoff") === "1" || tradeDate !== rollingDays.at(-1)?.iso)
       ? tradeDate
@@ -90,42 +84,22 @@ export function DeductionWorkspace() {
     });
 
   const needsReview = !specialist && primaryTab !== "signals";
+  // Share the dated report with the market cycle and agent evidence panels.
+  const review = useQuery({
+    queryKey: ["review", "cycle", tradeDate],
+    queryFn: () => api.hotmoneyReview(tradeDate),
+    enabled: needsReview && !!tradeDate,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const panoramic = review.data?.trade_date === tradeDate ? review.data : null;
+  const loading = review.isFetching;
+  const loadError = !tradeDate ? "暂无可核对的交易日，请稍后重试"
+    : review.isError ? "复盘数据暂时无法读取，请稍后重试"
+    : review.data && !panoramic ? "未取得所选日期的复盘资料" : null;
   useEffect(() => {
-    if (!needsReview) {
-      setLoading(false);
-      return;
-    }
-    if (!tradeDate) {
-      setLoading(false);
-      setLoadError("暂无可核对的交易日，请稍后重试");
-      return;
-    }
-    let alive = true;
-    setLoading(true);
-    setLoadError(null);
-    api
-      .hotmoneyReview(tradeDate)
-      .then((res) => {
-        if (!alive) return;
-        if (res.trade_date !== tradeDate) {
-          setLoadError("未取得所选日期的复盘资料");
-          return;
-        }
-        setLoaded(res);
-        setLoadError(null);
-        if (!cutoff) setMarketMoodStage(res.emotion_header.stage_key);
-      })
-      .catch(() => {
-        if (!alive) return;
-        setLoadError("复盘数据暂时无法读取，请稍后重试");
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [tradeDate, reloadSeq, setMarketMoodStage, needsReview, cutoff]);
+    if (needsReview && !cutoff && panoramic) setMarketMoodStage(panoramic.emotion_header.stage_key);
+  }, [panoramic, setMarketMoodStage, needsReview, cutoff]);
 
   const handleSelectDateFromCycle = (iso: string) => {
     const idx = rollingDays.findIndex((d) => d.iso === iso);
@@ -268,7 +242,7 @@ export function DeductionWorkspace() {
                   <div className="font-semibold">{loadError}</div>
                   <button
                     type="button"
-                    onClick={() => setReloadSeq((n) => n + 1)}
+                    onClick={() => tradeDate && void review.refetch()}
                     className="mt-3 rounded-[5px] border border-statusDanger/50 px-3 py-1 font-semibold hover:bg-statusDanger hover:text-white"
                   >
                     重新加载
@@ -319,7 +293,7 @@ export function DeductionWorkspace() {
               onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)}
             />
           ) : loadError ? (
-            <button className="desk-button" onClick={() => setReloadSeq((v) => v + 1)}>
+            <button className="desk-button" onClick={() => tradeDate && void review.refetch()}>
               {loadError}
             </button>
           ) : (

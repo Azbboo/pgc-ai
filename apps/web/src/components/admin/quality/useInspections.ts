@@ -25,9 +25,8 @@ export function useInspections() {
   const history = useQuery({
     queryKey: [...key, "history"],
     queryFn: () => adminRequest<ApiQualityHistory>(root + "/history"),
-    gcTime: 0,
   });
-  const report = useQuery({ queryKey: [...key, "report", run], queryFn: () => fetchReport(run), gcTime: 0 });
+  const report = useQuery({ queryKey: [...key, "report", run], queryFn: () => fetchReport(run) });
   const request = useMutation({
     mutationFn: async (cmd: Action) => {
       if (cmd.kind === "review") {

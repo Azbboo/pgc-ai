@@ -77,7 +77,6 @@ export function DailyContext({
     queryFn: ({ signal }) =>
       request<ApiDailyRecap>("/user/trades/recap?day=" + day + "&account=" + account, { token, signal }),
     enabled: !!owner && !!token,
-    gcTime: 0,
     staleTime: 10_000,
     retry: false,
   });

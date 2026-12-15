@@ -168,7 +168,6 @@ export function MyShares({
     queryKey: ["user", owner, "my-shares"],
     queryFn: ({ signal }) => researchNotesApi.shares(token!, signal),
     enabled: Boolean(token && owner),
-    gcTime: 0,
     retry: 1,
     refetchInterval: 60_000,
   });

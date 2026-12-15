@@ -37,7 +37,6 @@ function useUpdates(countOnly: boolean) {
     refetchInterval: 60_000,
     refetchOnWindowFocus: "always",
     retry: 1,
-    gcTime: 0,
     staleTime: 10_000,
   });
   return { query, enabled, user, token, key };

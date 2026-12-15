@@ -1,25 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { TomorrowPickStrip } from "./TomorrowPickStrip";
+import { ReviewScript } from "./ReviewScript";
 import {
   Check,
   ClipboardCopy,
   ClipboardList,
-  Compass,
-  Plus,
   RefreshCw,
-  ShieldAlert,
   Sparkles,
   Swords,
   X,
 } from "lucide-react";
-import Link from "next/link";
 import { editBook } from "@/lib/bookEdits";
 import { reviewEdits } from "@/stores/bookState";
 import { api } from "@/lib/api";
-import { copyTextSafe, fmtPct, fmtPrice } from "@/lib/formatters";
-import { tradingAgentApi } from "@/lib/tradingAgentApi";
+import { copyTextSafe, fmtPrice } from "@/lib/formatters";
 import { persistSopPicks } from "@/lib/sopSync";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
@@ -37,11 +33,6 @@ interface SOPWizardProps {
   playScript?: PlayScriptData | null;
 }
 
-/**
- * Right Action Cockpit Tab 1:
- * - Upper: Instant Veteran Hot-Money Review & Next-Day Game Script (First-Hand / Second-Hand / 09:25 Anchors / Avoid Redlines)
- * - Lower: Interactive Tomorrow Watchlist, Editable Plan Text, Save & Copy
- */
 export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   const sopRegime = useTerminalStore((s) => s.sopRegime);
   const sopTheme = useTerminalStore((s) => s.sopTheme);
@@ -56,14 +47,6 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   const [aiDraft, setAiDraft] = useState("");
   const [generating, setGenerating] = useState(false);
   const owner = useAuthStore((s) => s.authUser?.user_id);
-  const candidates = useQuery({
-    queryKey: ["advisor", owner, "review", tradeDate],
-    enabled: !!tradeDate,
-    gcTime: 0,
-    retry: false,
-    queryFn: () => tradingAgentApi.getReviewPicks(tradeDate, accessToken),
-  });
-  const aiReviewPicks = candidates.data?.trade_date === tradeDate ? candidates.data.items : [];
   const context = useRef({ owner, tradeDate });
   context.current = { owner, tradeDate };
   useEffect(() => {
@@ -107,16 +90,12 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
 
   const handleSyncFromScript = () => {
     if (!playScript) return;
-    const anchorSyms = playScript.anchors.map((a) => a.symbol.toUpperCase());
-    const mergedPicks = Array.from(new Set([...sopPicks, ...anchorSyms]));
     setSopFields({
       sopRegime: playScript.regime_preset,
       sopTheme: playScript.main_theme_line,
-      sopPicks: mergedPicks,
     });
-    setAiDraft("");
     pushToast({
-      title: "已填入明日计划草稿，请核对后保存",
+      title: "已同步当日情绪定性与主线（风向标仅作看盘锚定，未自动加入关注池）",
       tone: "success",
     });
   };
@@ -196,180 +175,38 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   return (
     <div className="grid grid-cols-1 gap-4 p-3.5 text-xs xl:grid-cols-12">
       <div className="min-w-0 space-y-2.5 xl:col-span-7">
-      {/* Header + Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 font-bold text-ink1">
-          <Swords className="h-3.5 w-3.5 text-up" />
-          游资盘面研判与明日剧本
-        </span>
-        <div className="flex items-center gap-1.5">
-          {playScript && (
+        {/* Header + Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 font-bold text-ink1">
+            <Swords className="h-3.5 w-3.5 text-up" />
+            游资盘面研判与明日剧本
+          </span>
+          <div className="flex items-center gap-1.5">
+            {playScript && (
+              <button
+                type="button"
+                onClick={handleSyncFromScript}
+                title="只同步当日情绪定性与主线"
+                className="flex items-center gap-1 rounded-[5px] border border-hairline bg-panel px-2 py-1 text-[10.5px] font-medium text-ink1 hover:border-optic/60 hover:text-optic"
+              >
+                <RefreshCw className="h-3 w-3" />
+                同步定性
+              </button>
+            )}
             <button
               type="button"
-              onClick={handleSyncFromScript}
-              title="将当日盘面定性、主线与锚定标的同步到下方计划"
-              className="flex items-center gap-1 rounded-[5px] border border-hairline bg-panel px-2 py-1 text-[10.5px] font-medium text-ink1 hover:border-optic/60 hover:text-optic"
+              disabled={generating}
+              onClick={handleAiGenerate}
+              className="flex items-center gap-1 rounded-[5px] bg-optic px-2 py-1 text-[10.5px] font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
             >
-              <RefreshCw className="h-3 w-3" />
-              同步定性
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={generating}
-            onClick={handleAiGenerate}
-            className="flex items-center gap-1 rounded-[5px] bg-optic px-2 py-1 text-[10.5px] font-semibold text-[var(--control-ink)] hover:opacity-90 disabled:opacity-50"
-          >
-            <Sparkles className="h-3 w-3" />
-            {generating ? "推演中..." : "深度推演"}
-          </button>
-        </div>
-      </div>
-
-      {/* Non-clobbering AI Tomorrow Picks Strip (synced from 17:30 postmarket Agent) */}
-      {candidates.isError && (
-        <button className="desk-button" onClick={() => void candidates.refetch()}>
-          备选暂未载入，点击重试
-        </button>
-      )}
-      {aiReviewPicks.length > 0 && (
-        <div className="space-y-1.5 border-t border-hairline pt-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="flex items-center gap-1 text-[11px] font-bold text-optic">
               <Sparkles className="h-3 w-3" />
-              公开研判 · 明日备选 {aiReviewPicks.length} 只
-            </span>
-            <Link href="/agent?mode=intel" className="text-[10px] text-optic hover:underline">
-              查看研判 →
-            </Link>
-          </div>
-          <div className="space-y-1">
-            {aiReviewPicks.map((pk) => (
-              <div
-                key={pk.pick_id}
-                className="flex items-center justify-between gap-2 border-t border-hairline py-1.5 text-xs"
-              >
-                <div className="min-w-0 flex-1">
-                  <button
-                    type="button"
-                    data-preview-symbol={pk.symbol}
-                    data-stock-name={pk.name}
-                    onClick={() => selectStock(pk.symbol, true)}
-                    className="font-bold text-ink1 hover:text-optic"
-                  >
-                    {pk.grade === "S" ? "重点" : "关注"}　{pk.name}
-                    {pk.synced && <span className="ml-1 rounded bg-optic/10 px-1 text-optic">已同步</span>}
-                  </button>
-                  <span className="font-mono-num ml-1.5 text-[10px] text-ink2">
-                    低吸 {fmtPrice(pk.strike_low)}~{fmtPrice(pk.strike_high)} · 止损 {fmtPrice(pk.stop_price)}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => addPick(pk.symbol, pk.name)}
-                  className="shrink-0 rounded bg-optic/15 px-1.5 py-0.5 text-[10px] font-semibold text-optic hover:bg-optic hover:text-[var(--control-ink)]"
-                >
-                  +明日关注
-                </button>
-              </div>
-            ))}
+              {generating ? "推演中..." : "深度推演"}
+            </button>
           </div>
         </div>
-      )}
 
-      {/* Instant Veteran Tactical Readout (Zero-Wait Real Data) */}
-      {playScript && (
-        <div className="space-y-2 border-t border-hairline pt-2">
-          <div className="flex items-center justify-between gap-2 border-b border-hairline pb-1.5">
-            <span className="font-bold text-gold">{playScript.headline}</span>
-            <span className="font-mono-num shrink-0 text-[10px] text-ink2">{tradeDate}</span>
-          </div>
-
-          <p className="text-[11px] leading-relaxed text-ink1">{playScript.market_read}</p>
-
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-            <div className="border-l-2 border-up/50 bg-up/5 p-2">
-              <div className="text-[10.5px] font-bold text-up">先手 / 持仓应对</div>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-ink1">{playScript.first_hand_plan}</p>
-            </div>
-            <div className="border-l-2 border-optic/50 bg-optic/5 p-2">
-              <div className="text-[10.5px] font-bold text-optic">后手 / 空仓打法</div>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-ink1">{playScript.second_hand_plan}</p>
-            </div>
-            <div className="border-l-2 border-down/50 bg-down/5 p-2">
-              <div className="flex items-center gap-1 text-[10.5px] font-bold text-down">
-                <ShieldAlert className="h-3 w-3" />
-                明日避坑红线
-              </div>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-ink2">{playScript.avoid_list_note}</p>
-            </div>
-          </div>
-
-          {/* 09:25 Concrete Anchor Wind-Vanes */}
-          {playScript.anchors.length > 0 && (
-            <div className="border-t border-hairline pt-2">
-              <div className="mb-1.5 flex items-center gap-1 text-[10.5px] font-bold text-ink1">
-                <Compass className="h-3 w-3 text-gold" />
-                明早 09:25 必盯风向标（看它们定全天情绪）
-              </div>
-              <div className="space-y-1.5">
-                {playScript.anchors.map((anc) => {
-                  const inPlan = sopPicks.includes(anc.symbol);
-                  return (
-                    <div key={anc.symbol} className="border-t border-hairline py-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span className="shrink-0 rounded bg-gold/15 px-1 py-0.5 text-[9.5px] font-bold text-gold">
-                            {anc.role}
-                          </span>
-                          <button
-                            type="button"
-                            data-preview-symbol={anc.symbol}
-                            data-stock-name={anc.name}
-                            onClick={() => selectStock(anc.symbol, true)}
-                            className="truncate font-bold text-ink1 hover:text-optic"
-                          >
-                            {anc.name}
-                          </button>
-                          <span className="font-mono-num text-[10px] text-ink2">{anc.code}</span>
-                          {anc.boards > 0 && (
-                            <span className="font-mono-num rounded bg-up/15 px-1 text-[9.5px] font-bold text-up">
-                              {anc.boards}板
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span
-                            className={`font-mono-num text-[10.5px] font-bold ${
-                              anc.pct_chg >= 0 ? "text-up" : "text-down"
-                            }`}
-                          >
-                            {fmtPct(anc.pct_chg)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => addPick(anc.symbol, anc.name)}
-                            className={`flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9.5px] font-semibold ${
-                              inPlan
-                                ? "bg-gold/15 text-gold"
-                                : "bg-optic/15 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
-                            }`}
-                          >
-                            <Plus className="h-2.5 w-2.5" />
-                            {inPlan ? "已加" : "关注"}
-                          </button>
-                        </div>
-                      </div>
-                      <p className="mt-1 text-[10.5px] leading-snug text-ink2">{anc.watch_point}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
+        <TomorrowPickStrip key={tradeDate} tradeDate={tradeDate} onAdd={addPick} />
+        {playScript && <ReviewScript tradeDate={tradeDate} playScript={playScript} onAdd={addPick} />}
       </div>
       {/* Quick Emotion Regime Presets & Mainline Edit */}
       <div className="min-w-0 space-y-2 border-t border-hairline pt-3 xl:col-span-5 xl:border-l xl:border-t-0 xl:pl-4 xl:pt-0">

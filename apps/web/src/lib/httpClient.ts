@@ -6,6 +6,13 @@ export const API_BASE =
 
 export const WS_BASE = process.env.NEXT_PUBLIC_WS_BASE_URL?.replace(/\/$/, "") || "ws://localhost:8000/ws/v1";
 
+// Streaming requests keep using API_BASE directly to avoid buffering.
+export function resolveRestBase(): string {
+  if (typeof window === "undefined" || process.env.NEXT_PUBLIC_DISABLE_API_PROXY === "1") return API_BASE;
+  const protocol = window.location?.protocol;
+  return protocol === "http:" || protocol === "https:" ? "/api/v1" : API_BASE;
+}
+
 export class ApiError extends Error {
   status: number;
   retryAfter?: number;
@@ -144,7 +151,7 @@ export function notifySessionExpired(): void {
 
 async function refreshFor(owner: Owner): Promise<string | null> {
   try {
-    const res = await fetch(`${API_BASE}/auth/refresh`, {
+    const res = await fetch(`${resolveRestBase()}/auth/refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
@@ -200,7 +207,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     finalHeaders.set("Authorization", `Bearer ${effectiveToken}`);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${resolveRestBase()}${path}`, {
     ...rest,
     headers: finalHeaders,
     credentials: "include",
@@ -217,7 +224,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         const retryOwner = checkingRetry(owner, freshToken);
         const retryHeaders = new Headers(finalHeaders);
         retryHeaders.set("Authorization", `Bearer ${freshToken}`);
-        const retryRes = await fetch(`${API_BASE}${path}`, {
+        const retryRes = await fetch(`${resolveRestBase()}${path}`, {
           ...rest,
           headers: retryHeaders,
           credentials: "include",

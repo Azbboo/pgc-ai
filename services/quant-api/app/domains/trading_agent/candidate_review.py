@@ -7,6 +7,7 @@ from typing import Any
 
 from app.domains.market.pulse_fields import observed
 from app.domains.trading_agent.personas_loader import with_stock_limits
+from app.domains.trading_agent.pick_ranking import DIP, RELAY, TREND, breakout_ceiling, setup_fields
 from app.domains.trading_agent.stock_evidence import price_evidence
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.unified_selection import evaluate_unified_stock
@@ -66,7 +67,15 @@ def _evaluate_candidate_quant(
     ret_5d, ret_10d = quote["ret_5d"], quote["ret_10d"]
     ctx = market_ctx or {}
     ind = str(ctx.get("industry") or "")
-    boards = int(ctx.get("boards") or 0)
+    boards = int(safe_float(ctx.get("boards")))
+    recent = bool(ctx.get("had_recent_zt_5d"))
+    setup = setup_fields({
+        **ctx, "symbol": sym, "name": dir_row["name"], "boards": boards, "pct_chg": pct_chg,
+        "ret_5d": ret_5d, "ma10": ma10, "price": price,
+    })
+    track = setup["setup_type"]
+    confirmed_setup = False
+    stagnant = False
     resonance_sector = str(ctx.get("resonance_sector") or "")
     sources = list(ctx.get("market_sources") or [])
     strategy_hit = bool(ctx.get("strategy_hit"))
@@ -144,8 +153,11 @@ def _evaluate_candidate_quant(
         risk_points.append("盘面主线驱动，暂缺独立消息催化")
 
     lhb_positive = lhb_net_yi > 0 and "拉萨" not in lhb_profile
-    if boards:
-        quant_score += min(14, 8 + 2 * boards)
+    if 1 <= boards <= 3:
+        quant_score += min(4, 1 + boards)
+    elif boards >= 4:
+        quant_score -= 6
+        risk_points.insert(0, "连板高度偏高，谨防高位分歧与异动监管风险")
     if resonance_sector:
         quant_score += 9
     if strategy_hit:
@@ -161,7 +173,12 @@ def _evaluate_candidate_quant(
         bull_points.append({"label": "盘面验证", "detail": "、".join(sources), "evidence_ids": []})
     if 1.3 <= vol_mult <= 4.0:
         quant_score += 6
-    if price >= ma5 > ma10:
+    if style_mode == "short_mainline" and track == DIP and ma5 >= ma10:
+        quant_score += 10
+        bull_points.append({
+            "label": "短期均线支撑", "detail": f"5日线{ma5:.2f}元，10日线{ma10:.2f}元。", "evidence_ids": [],
+        })
+    elif price >= ma5 > ma10:
         quant_score += 10
         bull_points.append({
             "label": "均线承接扎实",
@@ -218,6 +235,18 @@ def _evaluate_candidate_quant(
             quant_score -= 15.0
             risk_points.append(f"近5日已大涨 {ret_5d:+.1f}%，事件明牌透支风险偏高")
     else:  # short_mainline (default)
+        if track == TREND:
+            breakout = 2.0 <= pct_chg <= breakout_ceiling(sym) and price >= ma5
+            expanded = 1.2 <= vol_mult <= 3.8
+            liquid = (turnover_yi or 0) >= 3.0
+            quant_score += 10 * breakout + 4 * expanded + 4 * liquid
+            confirmed_setup = breakout and expanded and liquid and bool(resonance_sector)
+        elif track == DIP:
+            strong = recent or bool(resonance_sector) or (ret_5d or 0) >= 8
+            support = -4.5 <= pct_chg <= 3.5 and price >= ma10 * 0.985
+            controlled = 0.55 <= vol_mult <= 2.2 and price >= ma5 * 0.97
+            quant_score += 8 * strong + 10 * support + 6 * controlled
+            confirmed_setup = strong and support and controlled
         if sec_zt >= 3 and not resonance_sector:
             quant_score += 6
             bull_points.append({
@@ -226,8 +255,14 @@ def _evaluate_candidate_quant(
         if price < ma10:
             quant_score -= 12
             risk_points.append(f"跌破10日均线({ma10:.2f})，留意趋势转弱")
-        if (not boards and not lhb_positive and not resonance_sector
-                and abs(pct_chg) < 2.2 and abs(ret_5d or 0) < 4 and vol_mult < 1.35):
+        # High turnover alone can put a stagnant defensive name in a leading sector.
+        stagnant = (
+            not boards and not lhb_positive and abs(pct_chg) < 2.2 and abs(ret_5d or 0) < 4
+            and vol_mult < 1.35 and (
+                not resonance_sector or (not recent and not ctx.get("had_surge_5d") and abs(pct_chg) < 2)
+            )
+        )
+        if stagnant:
             quant_score -= 18
             risk_points.insert(0, "短线弹性与资金活跃度偏弱（偏慢波段/防御属性）")
 
@@ -275,24 +310,32 @@ def _evaluate_candidate_quant(
         composite = min(composite, 45.0)
 
     # Deterministic price anchors (zero-div safe, strictly anchored to real K-line)
-    anchor_low = round(min(price, ma5) * 0.985, 2)
-    anchor_high = round(max(ma5, min(price * 1.01, ma5 * 1.02)), 2)
-    if anchor_high < anchor_low:
-        anchor_high = round(anchor_low * 1.02, 2)
-    stop_price = round(min(ma10 * 0.96, anchor_low * 0.94), 2)
-    if stop_price <= 0 or stop_price >= anchor_low:
-        stop_price = round(max(0.01, anchor_low * 0.94), 2)
-    target_price = round(price * (1.18 if style_mode == "trend_leader" else 1.15), 2)
-    rr_ratio = round(safe_div(target_price - anchor_high, max(anchor_high - stop_price, 0.01), 2.0), 2)
+    if track == DIP:
+        support_px = max(price * 0.98, min(ma5, ma10, price))
+        anchor_low, anchor_high = round(support_px, 2), round(price * 1.005, 2)
+        stop = min(ma10 * 0.98, price * 0.945)
+        target = price * 1.10
+    elif track == RELAY:
+        anchor_low, anchor_high = round(price * 0.96, 2), round(price * 0.99, 2)
+        stop, target = price * 0.93, price * 1.10
+    else:
+        anchor_low, anchor_high = round(price * 0.975, 2), round(price * 1.005, 2)
+        stop = max(price * 0.94, min(ma5, ma10, price) * 0.96)
+        target = price * (1.18 if style_mode == "trend_leader" else 1.12)
+    stop_price = round(min(stop, anchor_low - 0.01), 2)
+    target_price = round(target, 2)
+    if not 0 < stop_price < anchor_low <= anchor_high < target_price:
+        return None
+    rr_ratio = round(safe_div(target_price - anchor_high, anchor_high - stop_price), 2)
 
     # Determine final grade under Layer-1 constraints
     multi_market = sum((bool(boards), bool(resonance_sector or sec_zt >= 3), lhb_positive, strategy_hit)) >= 2
-    if has_stock_hard_veto or composite < 56:
+    if has_stock_hard_veto or stagnant or composite < 56:
         grade = "AVOID"
     elif (composite >= 82 and quant_score >= 70 and has_catalyst
           and stock_gate["allow_new_buy"] and unified.allow_new_buy):
         grade = "S"
-    elif composite >= 70 and quant_score >= 60 and (has_catalyst or multi_market):
+    elif composite >= 70 and quant_score >= 60 and (has_catalyst or multi_market or confirmed_setup):
         grade = "A"
     else:
         grade = "B"
@@ -331,8 +374,14 @@ def _evaluate_candidate_quant(
         "bull_points": bull_points[:4],
         "risk_counterpoints": list(dict.fromkeys(risk_points))[:4]
         or ["留意次日早盘竞价承接与板块活口持续性，跌破止损位果断离场"],
+        **setup,
         "quant_facts": {
+            **setup,
+            "candidate_sources": sources,
             "market_sources": sources,
+            "had_recent_zt_5d": recent,
+            "had_surge_5d": bool(ctx.get("had_surge_5d")),
+            "pullback_candidate": bool(ctx.get("pullback_candidate")),
             "has_catalyst_resonance": has_catalyst,
             "boards": boards,
             "resonance_sector": resonance_sector,

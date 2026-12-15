@@ -244,7 +244,6 @@ export function CycleOverview() {
     queryKey: ["member-cycles", owner, span],
     queryFn: () => adminApi.getCycles(span),
     enabled: !!owner,
-    gcTime: 0,
     retry: false,
     staleTime: 60_000,
   });

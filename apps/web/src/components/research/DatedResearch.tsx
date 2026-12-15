@@ -57,7 +57,6 @@ export function DatedResearch({ symbol, day, sourceHref, sourceEvidence, preview
           }),
         { signal }
       ),
-    gcTime: 0,
     staleTime: 60_000,
     retry: false,
   });

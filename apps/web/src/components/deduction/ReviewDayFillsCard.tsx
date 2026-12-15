@@ -33,7 +33,6 @@ function MemberDayFills({ tradeDate, owner, token }: { tradeDate: string; owner:
     queryFn: ({ signal }) => request<Journal>("/user/trades?account=actual", { token, signal }),
     staleTime: 15_000,
     retry: false,
-    gcTime: 0,
   });
   const fills = (journal.data?.fills ?? []).filter((f) => f.at.slice(0, 10) === tradeDate);
   const total = fills.length;

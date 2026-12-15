@@ -10,6 +10,7 @@ Commercial Layered Storage Architecture (ADR-001):
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, nullcontext
 from copy import copy
@@ -370,6 +371,22 @@ class DualLayerStorageClient:
         self.olap = olap_db
         self.oltp = oltp_store
         self.db_path = getattr(olap_db, "db_path", None)
+        self._generation_lock = threading.Lock()
+        self._oltp_write_gen = 0
+
+    @property
+    def oltp_write_gen(self) -> int:
+        with self._generation_lock:
+            return self._oltp_write_gen
+
+    @property
+    def snapshot_version(self) -> str:
+        return f"{self.olap.snapshot_version}:oltp:{id(self)}:{self.oltp_write_gen}"
+
+    def _written(self, target: Any) -> None:
+        if target is self.oltp:
+            with self._generation_lock:
+                self._oltp_write_gen += 1
 
     @property
     def read_only(self) -> bool:
@@ -379,7 +396,10 @@ class DualLayerStorageClient:
     def oltp_transaction(self) -> Iterator[DualLayerStorageClient]:
         """Atomic only for transactional tables. Market history remains read-only in a request."""
         with self.oltp.oltp_transaction() as view:
-            yield DualLayerStorageClient(self.olap, view)
+            scoped = DualLayerStorageClient(self.olap, view)
+            yield scoped
+        if scoped.oltp_write_gen:
+            self._written(self.oltp)
 
     def _target(self, sql: str) -> Any:
         layer = classify_sql_layer(sql)
@@ -390,10 +410,14 @@ class DualLayerStorageClient:
         return self.oltp if layer == "oltp" else self.olap
 
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> None:
-        self._target(sql).execute(sql, params)
+        target = self._target(sql)
+        target.execute(sql, params)
+        self._written(target)
 
     def executemany(self, sql: str, rows: Sequence[Sequence[Any]]) -> None:
-        self._target(sql).executemany(sql, rows)
+        target = self._target(sql)
+        target.executemany(sql, rows)
+        self._written(target)
 
     def fetchall_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
         return self._target(sql).fetchall_dicts(sql, params)
@@ -408,10 +432,16 @@ class DualLayerStorageClient:
         return self._target(sql).fetch_scalar(sql, params)
 
     def execute_returning_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
-        return self._target(sql).execute_returning_dicts(sql, params)
+        target = self._target(sql)
+        result = target.execute_returning_dicts(sql, params)
+        self._written(target)
+        return result
 
     def execute_returning_one(self, sql: str, params: Sequence[Any] | None = None) -> dict[str, Any] | None:
-        return self._target(sql).execute_returning_one(sql, params)
+        target = self._target(sql)
+        result = target.execute_returning_one(sql, params)
+        self._written(target)
+        return result
 
     def close(self) -> None:
         try:

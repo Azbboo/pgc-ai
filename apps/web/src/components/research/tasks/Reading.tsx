@@ -239,7 +239,6 @@ function useReport(owner: string, key: string, revision: number | undefined) {
     enabled: !!revision,
     queryFn: ({ signal }) => jobs.report({ key, revision: revision! }, signal),
     staleTime: Infinity,
-    gcTime: 0,
     retry: false,
   });
 }

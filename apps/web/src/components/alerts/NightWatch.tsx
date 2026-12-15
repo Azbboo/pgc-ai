@@ -25,7 +25,6 @@ export function NightWatch({ policy, start, busy, cancel }: Props) {
   const active = policy.away_from && !policy.away_until;
   const query = useQuery({
     queryKey: ["us-night", owner, policy.revision],
-    gcTime: 0,
     retry: false,
     refetchInterval: active ? 60_000 : false,
     enabled: !!owner && !!token,

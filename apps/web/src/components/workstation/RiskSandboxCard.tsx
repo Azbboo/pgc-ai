@@ -64,7 +64,6 @@ export function RiskSandboxCard({ kdata, plan, source, onClose }: CardProps) {
     queryKey: ["advisor", owner, "profile"],
     enabled: !!owner && !!accessToken,
     queryFn: () => tradingAgentApi.getProfile(accessToken),
-    gcTime: 0,
     retry: false,
     refetchOnWindowFocus: true,
   });

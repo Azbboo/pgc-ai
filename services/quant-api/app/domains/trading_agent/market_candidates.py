@@ -8,7 +8,9 @@ from typing import Any
 import duckdb
 
 from app.domains.market.industry_history import industries_at
+from app.domains.market.sessions import recent_sessions
 from app.domains.sector.membership import SECTOR_CODE_SQL
+from app.domains.trading_agent.pick_ranking import breakout_ceiling
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.market_symbols import normalize_symbol
 
@@ -49,55 +51,123 @@ def build_market_candidates(db: DuckDBClient, trade_date: str, catalysts: list[R
             ctx["is_market_strong"] = True
         ctx.update(fields)
 
-    ladder = _rows(
+    limits = _rows(
         db,
-        """
-        SELECT upper(symbol) AS symbol, greatest(limit_times,1) AS boards
-        FROM limit_pool_history
-        WHERE trade_date=? AND limit_type='u' AND is_break=FALSE
-          AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
-        QUALIFY row_number() OVER (PARTITION BY upper(symbol) ORDER BY limit_times DESC, fd_amount_yi DESC)=1
-        ORDER BY limit_times DESC, fd_amount_yi DESC, symbol""",
+        """SELECT upper(symbol) AS symbol, limit_type, is_break, greatest(limit_times,1) AS boards
+           FROM limit_pool_history WHERE trade_date=? AND limit_type IN ('u','d')
+             AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+           ORDER BY CASE WHEN limit_times BETWEEN 1 AND 3 THEN 0 ELSE 1 END,
+                    fd_amount_yi DESC NULLS LAST, open_times, limit_times, symbol""",
         [trade_date],
     )
-    for row in ladder[:14]:
-        add(row["symbol"], f"涨停梯队·{row['boards']}板", boards=row["boards"])
+    up = {r["symbol"] for r in limits if r["limit_type"] == "u"}
+    down = {r["symbol"] for r in limits if r["limit_type"] == "d"}
+    ladder = [r for r in limits if r["limit_type"] == "u" and r["is_break"] is False]
+    boards = {r["symbol"]: r["boards"] for r in ladder}
+    for sym in list(boards)[:10]:
+        add(sym, f"涨停梯队·{boards[sym]}板", boards=boards[sym])
 
-    leaders = _rows(
+    # Resolve all sector tags before limiting either channel. Membership is
+    # dated, and a sealed leader may have resonance evidence without taking a breakout slot.
+    themes: dict[str, dict[str, float]] = {}
+    for row in _rows(
         db,
-        f"""
-        WITH sectors AS (
-            SELECT level, {SECTOR_CODE_SQL} AS code, sector_name, resonance_score
-            FROM sector_universe_daily
-            WHERE trade_date=? AND level IN ('CONCEPT','INDUSTRY')
-              AND lifecycle_stage IN ('EMERGING','FERMENTING') AND trim(sector_name)<>''
-            ORDER BY resonance_score DESC, level, code LIMIT 10
-        ), members AS (
-            SELECT level, {SECTOR_CODE_SQL} AS code, upper(symbol) AS sym
-            FROM sector_member_map WHERE trade_date=? AND level IN ('CONCEPT','INDUSTRY')
-        )
-        SELECT m.sym, s.sector_name FROM sectors s JOIN members m USING (level,code)
-        JOIN screener_daily_snapshot q ON upper(q.symbol)=m.sym AND q.trade_date=?
-        WHERE q.pct_chg>=2.5 AND isfinite(q.pct_chg) AND q.close>0
-          AND q.amount_yi>=1 AND isfinite(q.amount_yi)
-          AND upper(q.name) NOT LIKE '%ST%' AND q.name NOT LIKE '%退%'
-        QUALIFY row_number() OVER (PARTITION BY m.sym ORDER BY s.resonance_score DESC, s.code)=1
-        ORDER BY s.resonance_score DESC, q.pct_chg DESC, q.amount_yi DESC, m.sym LIMIT 14""",
-        [trade_date] * 3,
+        f"""WITH sectors AS (
+              SELECT level, {SECTOR_CODE_SQL} AS code, sector_name, resonance_score
+              FROM sector_universe_daily
+              WHERE trade_date=? AND level IN ('CONCEPT','INDUSTRY')
+                AND lifecycle_stage IN ('EMERGING','FERMENTING') AND trim(sector_name)<>''
+                AND isfinite(resonance_score)
+              ORDER BY resonance_score DESC, level, code LIMIT 10
+            ), members AS (
+              SELECT level, {SECTOR_CODE_SQL} AS code, upper(symbol) AS sym
+              FROM sector_member_map WHERE trade_date=? AND level IN ('CONCEPT','INDUSTRY')
+            )
+            SELECT m.sym, s.sector_name, s.resonance_score FROM sectors s JOIN members m USING (level,code)
+            ORDER BY s.resonance_score DESC, s.sector_name, m.sym""",
+        [trade_date, trade_date],
+    ):
+        themes.setdefault(row["sym"], {}).setdefault(row["sector_name"], row["resonance_score"])
+
+    start = recent_sessions(trade_date, 6)[0]
+    recent = {r["sym"] for r in _rows(
+        db,
+        """SELECT DISTINCT upper(symbol) AS sym FROM limit_pool_history
+           WHERE trade_date>=? AND trade_date<? AND limit_type='u' AND is_break=FALSE""",
+        [start, trade_date],
+    )}
+    surge = {r["sym"] for r in _rows(
+        db,
+        """SELECT DISTINCT upper(symbol) AS sym FROM screener_daily_snapshot
+           WHERE trade_date>=? AND trade_date<? AND isfinite(pct_chg) AND pct_chg>=6""",
+        [start, trade_date],
+    )}
+    quotes = _rows(
+        db,
+        """SELECT upper(symbol) AS sym, pct_chg, amount_yi FROM screener_daily_snapshot
+           WHERE trade_date=? AND isfinite(close) AND close>0 AND isfinite(pct_chg)
+             AND isfinite(amount_yi) AND amount_yi>=1
+             AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+           ORDER BY amount_yi DESC, pct_chg DESC, sym""",
+        [trade_date],
     )
-    for row in leaders:
-        add(row["sym"], f"主线共振·{row['sector_name']}", resonance_sector=row["sector_name"])
+    # Top three by daily turnover within each active sector, measured before
+    # applying the divergence range, can qualify without an earlier surge.
+    cores: set[str] = set()
+    turnover_ranks: Counter[str] = Counter()
+    for row in quotes:
+        sym = row["sym"]
+        for name in themes.get(sym, {}):
+            turnover_ranks[name] += 1
+            if turnover_ranks[name] <= 3:
+                cores.add(sym)
+
+    def resonance(row: Row) -> float:
+        return max(themes.get(row["sym"], {}).values(), default=0.0)
+
+    blocked = up | down
+    eligible = [r for r in quotes if r["sym"] not in blocked]
+    trends = [
+        r for r in eligible if r["sym"] in themes and r["amount_yi"] >= 1.5
+        and 2.0 <= r["pct_chg"] <= breakout_ceiling(r["sym"])
+    ]
+    breakouts = sorted(trends, key=resonance, reverse=True)[:14]
+    trend_symbols = {r["sym"] for r in breakouts}
+    for row in breakouts:
+        sym = row["sym"]
+        for name in themes[sym]:
+            add(sym, f"主线首动·{name}", resonance_sector=next(iter(themes[sym])))
+
+    dips = [
+        r for r in eligible if -4.5 <= r["pct_chg"] <= 4.5 and (
+            r["sym"] in recent or (r["sym"] in themes and (r["sym"] in surge or r["sym"] in cores))
+        )
+    ]
+    for row in sorted(dips, key=lambda r: (r["sym"] in recent, resonance(r)), reverse=True)[:14]:
+        # A liquid first move can also rank as a turnover core. Preserve
+        # both sources without turning every such breakout into a pullback.
+        sym = row["sym"]
+        pullback = sym not in trend_symbols or sym in recent or (sym in surge and row["pct_chg"] <= 3.5)
+        add(sym, "强势分歧低吸", pullback_candidate=pullback)
+
+    for sym in list(candidates):
+        if sym in themes and not candidates[sym]["resonance_sector"]:
+            add(sym, f"主线共振·{next(iter(themes[sym]))}", resonance_sector=next(iter(themes[sym])))
 
     # Only the original ranked picks are known on this day. Outcomes are settled later.
     for row in _rows(
         db,
-        """
-        SELECT upper(symbol) AS sym, industry FROM strategy_daily_picks
-        WHERE trade_date=? AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
-          AND grade <> 'AVOID'
-        QUALIFY row_number() OVER (PARTITION BY upper(symbol) ORDER BY rank_idx, score DESC)=1
-        ORDER BY rank_idx, score DESC, sym LIMIT 10""",
-        [trade_date],
+        """WITH ranked AS (
+             SELECT upper(symbol) AS sym, industry, rank_idx, score,
+                    CASE WHEN upper(symbol) IN (SELECT unnest(?::VARCHAR[])) THEN 2
+                         WHEN regexp_matches(strategy_id, 'dip|trend|pullback|breakout') THEN 0 ELSE 1 END AS priority
+             FROM strategy_daily_picks
+             WHERE trade_date=? AND grade <> 'AVOID' AND upper(name) NOT LIKE '%ST%' AND name NOT LIKE '%退%'
+           )
+           SELECT * FROM ranked
+           QUALIFY row_number() OVER (PARTITION BY sym ORDER BY priority, rank_idx, score DESC)=1
+           ORDER BY priority, rank_idx, score DESC, sym LIMIT 14""",
+        [sorted(up), trade_date],
     ):
         add(row["sym"], "策略雷达", strategy_hit=True, industry=row["industry"])
 
@@ -122,6 +192,12 @@ def build_market_candidates(db: DuckDBClient, trade_date: str, catalysts: list[R
     for cat in catalysts:
         for symbol in cat.get("candidate_symbols") or []:
             add(symbol)
+    for row in _rows(
+        db,
+        """SELECT upper(symbol) AS sym FROM stock_directory
+           WHERE upper(name) LIKE '%ST%' OR name LIKE '%退%' OR list_status='D'""", [],
+    ):
+        candidates.pop(row["sym"], None)
     if not candidates:
         return []
 
@@ -146,8 +222,14 @@ def build_market_candidates(db: DuckDBClient, trade_date: str, catalysts: list[R
         elif sym in candidates:
             candidates[sym]["concepts"].append(row["sector_name"])
 
-    counts = Counter(industries.get(row["symbol"]) for row in ladder)
+    counts = Counter(industries.get(sym) for sym in boards)
     for sym, ctx in candidates.items():
+        ctx["boards"] = boards.get(sym, 0)
+        ctx["had_recent_zt_5d"] = sym in recent
+        ctx["had_surge_5d"] = sym in surge
+        if sym in themes and not ctx["resonance_sector"]:
+            name = next(iter(themes[sym]))
+            add(sym, f"主线共振·{name}", resonance_sector=name)
         ctx["industry"] = industries.get(sym) or ctx.get("industry") or ""
         ctx["sec_zt"] = counts[ctx["industry"]] if ctx["industry"] and ladder else None
     return list(candidates.values())

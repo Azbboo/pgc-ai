@@ -192,6 +192,19 @@ describe("复盘工作台", () => {
     expect(ledger().html).toContain("综合胜率");
   });
 
+  it("从研判返回复盘复用当日报告，切换日期不展示前一日的内容", () => {
+    client.setQueryData(["review", "cycle", day], {
+      ...panoramic, dragon_tiger: { summary_stats: { total_stocks: 0 } },
+    });
+    const current = render(<DeductionWorkspace />).html;
+    expect(current).toContain("次日计划 · 观察与执行清单");
+    expect(current).toContain("留意高位波动");
+    search.set("day", origin);
+    expect(render(<DeductionWorkspace />).html).not.toContain("留意高位波动");
+    client.setQueryData(["review", "cycle", origin], panoramic);
+    expect(render(<DeductionWorkspace />).html).toContain("未取得所选日期的复盘资料");
+  });
+
   it("忽略旧的账本偏好，主视图仅保留三个标签", () => {
     function Restore() {
       const [, save] = useSheetField("review/active", "overview");

@@ -157,7 +157,6 @@ function Checklist({ owner, plans }: { owner: string; plans: Plan[] }) {
     queryKey: ["close-preparation", owner],
     queryFn: ({ signal }) => request<ApiPreparation>("/user/plans/preparation", { token, signal }),
     retry: false,
-    gcTime: 0,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   });

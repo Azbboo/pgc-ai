@@ -15,7 +15,6 @@ export function useMemories(owner: string, enabled = true) {
   return useQuery({
     queryKey: keyFor(owner),
     enabled: !!owner && enabled,
-    gcTime: 0,
     retry: 1,
     staleTime: 0,
     queryFn: ({ signal }) => library.memory(signal),

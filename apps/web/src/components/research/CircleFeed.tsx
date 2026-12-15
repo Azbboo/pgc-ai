@@ -31,7 +31,6 @@ function FeedPage({
     queryKey: ["user", owner, "summary-feed", audience, page],
     queryFn: ({ signal }) => researchNotesApi.feed(token, audience, page, signal),
     retry: false,
-    gcTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
     refetchInterval: 15000,

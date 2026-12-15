@@ -20,7 +20,6 @@ export function usePlans(archived = false, enabled = true, entries = false) {
         signal,
       }),
     enabled: !!owner && !!token && !hidden && enabled,
-    gcTime: 0,
     staleTime: 15_000,
     retry: false,
   });
@@ -40,7 +39,6 @@ export function usePlanHistory(id: string | undefined) {
     getNextPageParam: (last) => (last.length === 30 ? last.at(-1)?.revision : undefined),
     enabled: !!owner && !!token && !!id,
     retry: false,
-    gcTime: 0,
   });
 }
 

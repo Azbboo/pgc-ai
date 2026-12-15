@@ -64,7 +64,6 @@ export function useMaterials(owner: string, term: string, archived = false, kind
   return useInfiniteQuery({
     queryKey: ["user", owner, "library", "find", term, archived, kind, symbol],
     initialPageParam: 0,
-    gcTime: 0,
     retry: 1,
     enabled: !!owner,
     queryFn: ({ pageParam, signal }) =>
@@ -78,7 +77,6 @@ function Document({ owner, item, onPick }: { owner: string; item: Material; onPi
   const history = useInfiniteQuery({
     queryKey: ["user", owner, "library", "versions", item.key],
     initialPageParam: undefined as number | undefined,
-    gcTime: 0,
     enabled: versions,
     queryFn: ({ signal, pageParam }) => library.history(item.key, signal, pageParam),
     getNextPageParam: (rows) => ((rows.at(-1)?.revision ?? 0) > 1 ? rows.at(-1)?.revision : undefined),
@@ -133,7 +131,6 @@ function Document({ owner, item, onPick }: { owner: string; item: Material; onPi
 function useRead(owner: string, ref?: Ref) {
   return useQuery({
     queryKey: ["user", owner, "library", "read", ref?.key, ref?.revision],
-    gcTime: 0,
     retry: 0,
     enabled: !!ref,
     queryFn: ({ signal }) => library.open(ref!, signal),

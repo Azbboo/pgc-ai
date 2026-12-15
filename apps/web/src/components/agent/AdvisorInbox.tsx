@@ -20,7 +20,6 @@ function HiddenPicks() {
   const hidden = useInfiniteQuery({
     queryKey: ["advisor", owner, "ignored"],
     retry: false,
-    gcTime: 0,
     enabled: !!token && !!owner,
     initialPageParam: 0,
     queryFn: ({ pageParam }) => agent.hiddenPicks(token, pageParam),

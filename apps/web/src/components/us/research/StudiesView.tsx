@@ -249,7 +249,6 @@ function PrivateShelf({ owner, token, us, cn, filing }: Location & { owner: stri
   const prefix = ["user", owner, "market-studies"];
   const shelf = useQuery({
     queryKey: [...prefix, us, cn, offset],
-    gcTime: 0,
     retry: false,
     queryFn: ({ signal }) =>
       request<Page>(route + "?" + new URLSearchParams({ us, cn, offset: String(offset) }), { signal, token }),

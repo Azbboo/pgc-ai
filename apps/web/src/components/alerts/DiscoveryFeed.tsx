@@ -56,7 +56,6 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
     enabled,
     staleTime: 60_000,
     retry: false,
-    gcTime: 0,
     queryFn: ({ signal }) => request<Feed>("/monitor/discoveries", { signal, token }),
   });
   const write = useMutation({

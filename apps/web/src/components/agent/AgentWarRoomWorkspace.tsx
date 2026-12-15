@@ -59,7 +59,7 @@ function ResearchRoom() {
     queryKey: ["agent", "briefings", owner],
     queryFn: () => tradingAgentApi.getBriefingsLatest(accessToken),
     retry: false,
-    gcTime: 0,
+    staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
   const {
@@ -87,7 +87,7 @@ function ResearchRoom() {
   }, [keyword]);
   const pending = term !== keyword.trim();
   const feed = useQuery({
-    queryKey: ["agent", "feed", feedCat, term],
+    queryKey: ["agent", "feed", owner, feedCat, term],
     queryFn: () => tradingAgentApi.getFeed({ category: feedCat, q: term, limit: 50 }),
     enabled: activeTab === "feed" && !pending,
     retry: false,
@@ -136,7 +136,7 @@ function ResearchRoom() {
     queryFn: () => tradingAgentApi.getStockVerdict(chosen, accessToken, selectedPick?.pick_id),
     enabled: !!chosen,
     retry: false,
-    gcTime: 0,
+    staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
   const stockVerdict =

@@ -2935,6 +2935,158 @@
         "title": "AgentConfigResponse",
         "type": "object"
       },
+      "AgentPick": {
+        "additionalProperties": true,
+        "properties": {
+          "auto_sync_eligible": {
+            "title": "Auto Sync Eligible",
+            "type": "boolean"
+          },
+          "composite_score": {
+            "title": "Composite Score",
+            "type": "number"
+          },
+          "conviction_summary": {
+            "title": "Conviction Summary",
+            "type": "string"
+          },
+          "grade": {
+            "title": "Grade",
+            "type": "string"
+          },
+          "industry": {
+            "title": "Industry",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pick_id": {
+            "title": "Pick Id",
+            "type": "string"
+          },
+          "quant_facts": {
+            "$ref": "#/components/schemas/PickFacts"
+          },
+          "quant_score": {
+            "title": "Quant Score",
+            "type": "number"
+          },
+          "rr_ratio": {
+            "title": "Rr Ratio",
+            "type": "number"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "setup_label": {
+            "enum": [
+              "趋势首动",
+              "分歧低吸",
+              "前排接力"
+            ],
+            "title": "Setup Label",
+            "type": "string"
+          },
+          "setup_reason": {
+            "title": "Setup Reason",
+            "type": "string"
+          },
+          "setup_type": {
+            "enum": [
+              "TREND_BREAKOUT",
+              "PULLBACK_DIP",
+              "BOARD_RELAY"
+            ],
+            "title": "Setup Type",
+            "type": "string"
+          },
+          "stop_price": {
+            "title": "Stop Price",
+            "type": "number"
+          },
+          "strike_high": {
+            "title": "Strike High",
+            "type": "number"
+          },
+          "strike_low": {
+            "title": "Strike Low",
+            "type": "number"
+          },
+          "style_mode": {
+            "title": "Style Mode",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "target_price": {
+            "title": "Target Price",
+            "type": "number"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "setup_type",
+          "setup_label",
+          "setup_reason",
+          "pick_id",
+          "run_id",
+          "trade_date",
+          "symbol",
+          "name",
+          "industry",
+          "style_mode",
+          "conviction_summary",
+          "auto_sync_eligible",
+          "grade",
+          "composite_score",
+          "quant_score",
+          "quant_facts",
+          "strike_low",
+          "strike_high",
+          "stop_price",
+          "target_price",
+          "rr_ratio"
+        ],
+        "title": "AgentPick",
+        "type": "object"
+      },
+      "AgentVerdict": {
+        "additionalProperties": true,
+        "properties": {
+          "has_verdict": {
+            "title": "Has Verdict",
+            "type": "boolean"
+          },
+          "pick": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentPick"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "has_verdict"
+        ],
+        "title": "AgentVerdict",
+        "type": "object"
+      },
       "AiDailyBudgetStatus": {
         "properties": {
           "daily_budget_cny": {
@@ -5176,6 +5328,23 @@
           "event"
         ],
         "title": "BookChange",
+        "type": "object"
+      },
+      "BriefingPicks": {
+        "additionalProperties": true,
+        "properties": {
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/AgentPick"
+            },
+            "title": "Picks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "picks"
+        ],
+        "title": "BriefingPicks",
         "type": "object"
       },
       "Bulletin": {
@@ -14190,6 +14359,125 @@
         "title": "PickActionRequest",
         "type": "object"
       },
+      "PickFacts": {
+        "additionalProperties": true,
+        "properties": {
+          "boards": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boards"
+          },
+          "candidate_sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidate Sources",
+            "type": "array"
+          },
+          "had_recent_zt_5d": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Had Recent Zt 5D"
+          },
+          "had_surge_5d": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Had Surge 5D"
+          },
+          "pct_chg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Chg"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "pullback_candidate": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pullback Candidate"
+          },
+          "resonance_sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resonance Sector"
+          },
+          "setup_label": {
+            "enum": [
+              "趋势首动",
+              "分歧低吸",
+              "前排接力"
+            ],
+            "title": "Setup Label",
+            "type": "string"
+          },
+          "setup_reason": {
+            "title": "Setup Reason",
+            "type": "string"
+          },
+          "setup_type": {
+            "enum": [
+              "TREND_BREAKOUT",
+              "PULLBACK_DIP",
+              "BOARD_RELAY"
+            ],
+            "title": "Setup Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "setup_type",
+          "setup_label",
+          "setup_reason",
+          "candidate_sources"
+        ],
+        "title": "PickFacts",
+        "type": "object"
+      },
       "Picks": {
         "additionalProperties": false,
         "properties": {
@@ -19445,6 +19733,155 @@
           "curve_b_pct"
         ],
         "title": "ReviewChart",
+        "type": "object"
+      },
+      "ReviewPick": {
+        "additionalProperties": true,
+        "properties": {
+          "auto_sync_eligible": {
+            "title": "Auto Sync Eligible",
+            "type": "boolean"
+          },
+          "composite_score": {
+            "title": "Composite Score",
+            "type": "number"
+          },
+          "conviction_summary": {
+            "title": "Conviction Summary",
+            "type": "string"
+          },
+          "grade": {
+            "title": "Grade",
+            "type": "string"
+          },
+          "industry": {
+            "title": "Industry",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pick_id": {
+            "title": "Pick Id",
+            "type": "string"
+          },
+          "quant_facts": {
+            "$ref": "#/components/schemas/PickFacts"
+          },
+          "quant_score": {
+            "title": "Quant Score",
+            "type": "number"
+          },
+          "rr_ratio": {
+            "title": "Rr Ratio",
+            "type": "number"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "setup_label": {
+            "enum": [
+              "趋势首动",
+              "分歧低吸",
+              "前排接力"
+            ],
+            "title": "Setup Label",
+            "type": "string"
+          },
+          "setup_reason": {
+            "title": "Setup Reason",
+            "type": "string"
+          },
+          "setup_type": {
+            "enum": [
+              "TREND_BREAKOUT",
+              "PULLBACK_DIP",
+              "BOARD_RELAY"
+            ],
+            "title": "Setup Type",
+            "type": "string"
+          },
+          "stop_price": {
+            "title": "Stop Price",
+            "type": "number"
+          },
+          "strike_high": {
+            "title": "Strike High",
+            "type": "number"
+          },
+          "strike_low": {
+            "title": "Strike Low",
+            "type": "number"
+          },
+          "style_mode": {
+            "title": "Style Mode",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "synced": {
+            "title": "Synced",
+            "type": "boolean"
+          },
+          "target_price": {
+            "title": "Target Price",
+            "type": "number"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "setup_type",
+          "setup_label",
+          "setup_reason",
+          "pick_id",
+          "run_id",
+          "trade_date",
+          "symbol",
+          "name",
+          "industry",
+          "style_mode",
+          "conviction_summary",
+          "auto_sync_eligible",
+          "grade",
+          "composite_score",
+          "quant_score",
+          "quant_facts",
+          "strike_low",
+          "strike_high",
+          "stop_price",
+          "target_price",
+          "rr_ratio",
+          "synced"
+        ],
+        "title": "ReviewPick",
+        "type": "object"
+      },
+      "ReviewPicks": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewPick"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade_date",
+          "items"
+        ],
+        "title": "ReviewPicks",
         "type": "object"
       },
       "RevisedQuarter": {
@@ -41600,9 +42037,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Trading Agent Latest Briefings Api V1 Trading Agent Briefings Latest Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/BriefingPicks"
                 }
               }
             },
@@ -42393,9 +42828,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Trading Agent Review Picks Api V1 Trading Agent Review Picks Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ReviewPicks"
                 }
               }
             },
@@ -42497,9 +42930,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Trading Agent Run Detail Api V1 Trading Agent Runs  Run Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/BriefingPicks"
                 }
               }
             },
@@ -42557,9 +42988,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Trading Agent Stock Verdict Api V1 Trading Agent Stock  Symbol  Verdict Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AgentVerdict"
                 }
               }
             },

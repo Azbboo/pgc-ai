@@ -46,7 +46,6 @@ export function AbsenceArchive({ market, open, back }: Props) {
     queryKey: ["member-inbox", user, market, "absences"],
     enabled,
     retry: false,
-    gcTime: 0,
     initialPageParam: 0,
     queryFn: ({ signal, pageParam }) =>
       request<Index>("/monitor/absences?market=" + market + (pageParam ? "&before=" + pageParam : ""), {
@@ -123,7 +122,6 @@ function PastWindow({ market, row, open }: Omit<Props, "back"> & { row: AbsenceW
     queryKey: ["member-inbox", user, market, "absences", row.revision],
     enabled,
     retry: false,
-    gcTime: 0,
     initialPageParam: "",
     queryFn: ({ signal, pageParam }) =>
       request<Detail>(

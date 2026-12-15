@@ -14,7 +14,7 @@ import type {
 } from "@/types/tradingAgent";
 import { shortCode } from "./warRoomFormat";
 
-const common = { retry: false, gcTime: 0, staleTime: 30_000 } as const;
+const common = { retry: false, staleTime: 30_000 } as const;
 
 function useSuggestionList(status: "PENDING" | "HISTORY", owner: string | undefined, token: string | null) {
   return useInfiniteQuery({

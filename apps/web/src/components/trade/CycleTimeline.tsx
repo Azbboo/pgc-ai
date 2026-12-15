@@ -152,7 +152,6 @@ function Timeline({ rows, journal, review }: Props) {
     queryKey: ["trade-trail", user, account, book, revision, first.seq],
     enabled: !!user && !!token,
     retry: false,
-    gcTime: 0,
     refetchOnWindowFocus: false,
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({ account, book_id: book, revision: String(revision) });

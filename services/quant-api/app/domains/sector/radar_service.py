@@ -22,6 +22,7 @@ from app.domains.sector.inputs import _load_sector_inputs_from_db
 from app.domains.sector.membership import resolve_sector_def, strip_sector_prefix
 from app.domains.sector.rotation import trailing_returns
 from app.engines.sector_resonance import LIFECYCLE_LABELS_CN, compute_sector_universe_series
+from app.infra.snapshot_cache import cached_read
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -112,6 +113,7 @@ def refresh_sector_universe(
     return len(batch)
 
 
+@cached_read("sector_board")
 def get_dual_engine_sector_board(
     db: DuckDBClient,
     *,

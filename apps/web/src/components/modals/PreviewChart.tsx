@@ -87,7 +87,6 @@ export function PreviewChart({
     queryKey: ["preview-events", symbol, range],
     queryFn: () => api.stockKlineMarkers(symbol, range),
     enabled: showEvents && !!data?.bars.length,
-    gcTime: 0,
     retry: false,
     staleTime: 60_000,
     refetchOnWindowFocus: false,

@@ -15,6 +15,5 @@ export function useNotebook() {
     staleTime: 15000,
     refetchInterval: 60000,
     retry: 1,
-    gcTime: 0,
   });
 }

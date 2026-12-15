@@ -7,9 +7,10 @@ from typing import Any
 
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.market import sessions
+from app.domains.market.pulse_fields import observed
 from app.domains.trading_agent.archive_reads import query_intel_raw_feed
 from app.domains.trading_agent.funnel_engine import get_current_market_gate
-from app.domains.trading_agent.pick_ranking import best_picks
+from app.domains.trading_agent.pick_ranking import best_picks, setup_fields
 from app.domains.trading_agent.profile_service import get_trading_profile
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
@@ -45,7 +46,18 @@ def _format_catalyst(r: dict[str, Any]) -> dict[str, Any]:
 
 
 def _format_pick(r: dict[str, Any]) -> dict[str, Any]:
+    decoded = _decode(r.get("quant_facts_json"), {})
+    facts = decoded if isinstance(decoded, dict) else {}
+    setup = setup_fields({**facts, **r})
+    sources = facts.get("candidate_sources") or facts.get("market_sources") or []
+    tags = [s for s in sources if isinstance(s, str)] if isinstance(sources, list) else []
+    facts = {**facts, **setup, "candidate_sources": tags}
+    for key in ("boards", "price", "pct_chg"):
+        if key in facts:
+            value = observed(facts[key], positive=key == "price")
+            facts[key] = int(value) if key == "boards" and value is not None else value
     return {
+        **setup,
         "pick_id": str(r["pick_id"]),
         "run_id": str(r["run_id"]),
         "catalyst_id": str(r.get("catalyst_id") or ""),
@@ -61,7 +73,7 @@ def _format_pick(r: dict[str, Any]) -> dict[str, Any]:
         "conviction_summary": str(r.get("conviction_summary") or ""),
         "bull_points": _decode(r.get("bull_points_json"), []),
         "risk_counterpoints": _decode(r.get("risk_counterpoints_json"), []),
-        "quant_facts": _decode(r.get("quant_facts_json"), {}),
+        "quant_facts": facts,
         "strike_low": safe_float(r.get("strike_low"), 0.0),
         "strike_high": safe_float(r.get("strike_high"), 0.0),
         "stop_price": safe_float(r.get("stop_price"), 0.0),

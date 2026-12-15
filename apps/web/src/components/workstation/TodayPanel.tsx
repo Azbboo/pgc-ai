@@ -108,7 +108,6 @@ function PersonalBrief({ priority, morning }: { priority: boolean; morning: bool
     queryFn: ({ signal }) => request<Journal>("/user/trades?account=actual", { token, signal }),
     enabled: Boolean(user && token),
     staleTime: 15_000,
-    gcTime: 0,
     retry: false,
   });
   const discipline = useDisciplinePreview(journal.data?.revision);

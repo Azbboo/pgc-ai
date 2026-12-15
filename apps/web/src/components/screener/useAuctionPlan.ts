@@ -15,7 +15,6 @@ export function useAuctionPlan(date: string, historical: boolean, withPool = tru
   const query = useQuery({
     queryKey: ["auction", "before-call", owner, date],
     enabled,
-    gcTime: 0,
     retry: false,
     staleTime: 10_000,
     refetchInterval: () => openingRefresh(date, new Date()),
@@ -30,7 +29,6 @@ export function useAuctionPlan(date: string, historical: boolean, withPool = tru
   const pool = useQuery({
     queryKey: ["auction", "pool", owner, date],
     enabled: current,
-    gcTime: 0,
     retry: false,
     staleTime: 30_000,
     queryFn: async () => {

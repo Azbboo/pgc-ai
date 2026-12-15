@@ -17,7 +17,6 @@ export function RelatedStudies({ symbol }: { symbol: string }) {
     queryKey: ["user", owner, "jobs", "recent"],
     enabled: !!owner && !hidden,
     queryFn: ({ signal }) => get<Shortcut[]>("/jobs/recent", signal),
-    gcTime: 0,
     staleTime: 30_000,
     retry: false,
     refetchInterval: (q) =>

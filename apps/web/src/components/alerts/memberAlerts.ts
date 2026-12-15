@@ -67,7 +67,6 @@ export function useAlertSummary(market: Market) {
     queryFn: ({ signal }) =>
       request<Summary>("/monitor/inbox?count_only=true&market=" + market, { token, signal }),
     staleTime: 15_000,
-    gcTime: 0,
     enabled,
     retry: false,
     refetchOnWindowFocus: true,
@@ -89,7 +88,6 @@ export function useInbox(market: Market, view: View) {
       ),
     getNextPageParam: (page) => page.cursor ?? undefined,
     staleTime: 10_000,
-    gcTime: 0,
     enabled,
     retry: false,
     refetchInterval: enabled ? 60_000 : false,

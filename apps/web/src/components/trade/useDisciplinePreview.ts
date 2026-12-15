@@ -18,7 +18,6 @@ export function useDisciplinePreview(revision?: number) {
       request<ApiDisciplinePreview>("/monitor/discipline?revision=" + revision, { token, signal }),
     enabled: ready,
     retry: false,
-    gcTime: 0,
     staleTime: 15_000,
   });
   const current = ready && preview.data?.revision === revision && preview.data.settings_revision === policy;

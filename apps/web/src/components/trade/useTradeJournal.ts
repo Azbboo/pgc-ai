@@ -22,7 +22,6 @@ export function useTradeJournal({ userId, token, account, book, hidden }: Journa
     queryFn: ({ signal }) =>
       request<Journal>("/user/trades?account=" + account + "&book_id=" + book, { token, signal }),
     staleTime: 15_000,
-    gcTime: 0,
     retry: false,
   });
   const save = async (event: Change) => {

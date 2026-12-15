@@ -458,6 +458,34 @@ export interface components {
       model: string;
       tier_routes?: Record<string, Record<string, unknown>>;
     };
+    AgentPick: {
+      auto_sync_eligible: boolean;
+      composite_score: number;
+      conviction_summary: string;
+      grade: string;
+      industry: string;
+      name: string;
+      pick_id: string;
+      quant_facts: components["schemas"]["PickFacts"];
+      quant_score: number;
+      rr_ratio: number;
+      run_id: string;
+      setup_label: "\u8d8b\u52bf\u9996\u52a8" | "\u5206\u6b67\u4f4e\u5438" | "\u524d\u6392\u63a5\u529b";
+      setup_reason: string;
+      setup_type: "TREND_BREAKOUT" | "PULLBACK_DIP" | "BOARD_RELAY";
+      stop_price: number;
+      strike_high: number;
+      strike_low: number;
+      style_mode: string;
+      symbol: string;
+      target_price: number;
+      trade_date: string;
+    };
+    AgentVerdict: {
+      has_verdict: boolean;
+      pick?: components["schemas"]["AgentPick"] | null;
+      symbol: string;
+    };
     AiDailyBudgetStatus: {
       daily_budget_cny?: number;
       date?: string;
@@ -794,6 +822,9 @@ export interface components {
     BookChange: {
       event: components["schemas"]["NewBook"] | components["schemas"]["Equity"] | components["schemas"]["Exchange"];
       revision: number;
+    };
+    BriefingPicks: {
+      picks: components["schemas"]["AgentPick"][];
     };
     Bulletin: {
       first_seen: string;
@@ -2167,6 +2198,19 @@ export interface components {
       group_name?: string;
       planned_pct?: number | null;
     };
+    PickFacts: {
+      boards?: number | null;
+      candidate_sources: string[];
+      had_recent_zt_5d?: boolean | null;
+      had_surge_5d?: boolean | null;
+      pct_chg?: number | null;
+      price?: number | null;
+      pullback_candidate?: boolean | null;
+      resonance_sector?: string | null;
+      setup_label: "\u8d8b\u52bf\u9996\u52a8" | "\u5206\u6b67\u4f4e\u5438" | "\u524d\u6392\u63a5\u529b";
+      setup_reason: string;
+      setup_type: "TREND_BREAKOUT" | "PULLBACK_DIP" | "BOARD_RELAY";
+    };
     Picks: {
       add?: string[];
       kind: "picks";
@@ -2948,6 +2992,34 @@ export interface components {
       curve_a_pct: number[];
       curve_b_pct: number[];
       labels: string[];
+    };
+    ReviewPick: {
+      auto_sync_eligible: boolean;
+      composite_score: number;
+      conviction_summary: string;
+      grade: string;
+      industry: string;
+      name: string;
+      pick_id: string;
+      quant_facts: components["schemas"]["PickFacts"];
+      quant_score: number;
+      rr_ratio: number;
+      run_id: string;
+      setup_label: "\u8d8b\u52bf\u9996\u52a8" | "\u5206\u6b67\u4f4e\u5438" | "\u524d\u6392\u63a5\u529b";
+      setup_reason: string;
+      setup_type: "TREND_BREAKOUT" | "PULLBACK_DIP" | "BOARD_RELAY";
+      stop_price: number;
+      strike_high: number;
+      strike_low: number;
+      style_mode: string;
+      symbol: string;
+      synced: boolean;
+      target_price: number;
+      trade_date: string;
+    };
+    ReviewPicks: {
+      items: components["schemas"]["ReviewPick"][];
+      trade_date: string;
     };
     RevisedQuarter: {
       currency: string | null;
@@ -5594,7 +5666,7 @@ export interface paths {
   "/api/v1/trading-agent/briefings/latest": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["BriefingPicks"];
     };
   };
   "/api/v1/trading-agent/chat/stream": {
@@ -5682,7 +5754,7 @@ export interface paths {
   "/api/v1/trading-agent/review-picks": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["ReviewPicks"];
     };
   };
   "/api/v1/trading-agent/runs": {
@@ -5694,13 +5766,13 @@ export interface paths {
   "/api/v1/trading-agent/runs/{run_id}": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["BriefingPicks"];
     };
   };
   "/api/v1/trading-agent/stock/{symbol}/verdict": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["AgentVerdict"];
     };
   };
   "/api/v1/us/copilot/analyze": {
@@ -6291,6 +6363,8 @@ export type ApiAdvisorChatRequest = components["schemas"]["AdvisorChatRequest"];
 export type ApiAdvisorPreferences = components["schemas"]["AdvisorPreferences"];
 export type ApiAdvisorProfileRevision = components["schemas"]["AdvisorProfileRevision"];
 export type ApiAgentConfigResponse = components["schemas"]["AgentConfigResponse"];
+export type ApiAgentPick = components["schemas"]["AgentPick"];
+export type ApiAgentVerdict = components["schemas"]["AgentVerdict"];
 export type ApiAiDailyBudgetStatus = components["schemas"]["AiDailyBudgetStatus"];
 export type ApiAiMeteringPolicyResponse = components["schemas"]["AiMeteringPolicyResponse"];
 export type ApiAiMeteringPolicyUpdateRequest = components["schemas"]["AiMeteringPolicyUpdateRequest"];
@@ -6332,6 +6406,7 @@ export type ApiBatchCodeCreateResponse = components["schemas"]["BatchCodeCreateR
 export type ApiBattlePlanMetaUpdateRequest = components["schemas"]["BattlePlanMetaUpdateRequest"];
 export type ApiBlock = components["schemas"]["Block"];
 export type ApiBookChange = components["schemas"]["BookChange"];
+export type ApiBriefingPicks = components["schemas"]["BriefingPicks"];
 export type ApiBulletin = components["schemas"]["Bulletin"];
 export type ApiCancelPosting = components["schemas"]["CancelPosting"];
 export type ApiCaseEntry = components["schemas"]["CaseEntry"];
@@ -6496,6 +6571,7 @@ export type ApiPeerRow = components["schemas"]["PeerRow"];
 export type ApiPermission = components["schemas"]["Permission"];
 export type ApiPhaseDecision = components["schemas"]["PhaseDecision"];
 export type ApiPickActionRequest = components["schemas"]["PickActionRequest"];
+export type ApiPickFacts = components["schemas"]["PickFacts"];
 export type ApiPicks = components["schemas"]["Picks"];
 export type ApiPlanChallenge = components["schemas"]["PlanChallenge"];
 export type ApiPlanCheck = components["schemas"]["PlanCheck"];
@@ -6585,6 +6661,8 @@ export type ApiResults = components["schemas"]["Results"];
 export type ApiReusableReport = components["schemas"]["ReusableReport"];
 export type ApiReviewCase = components["schemas"]["ReviewCase"];
 export type ApiReviewChart = components["schemas"]["ReviewChart"];
+export type ApiReviewPick = components["schemas"]["ReviewPick"];
+export type ApiReviewPicks = components["schemas"]["ReviewPicks"];
 export type ApiRevisedQuarter = components["schemas"]["RevisedQuarter"];
 export type ApiRevision = components["schemas"]["Revision"];
 export type ApiRevisionReceipt = components["schemas"]["RevisionReceipt"];

@@ -88,7 +88,6 @@ function History({ data, token, owner, refresh }: Props) {
       request<Entry[]>(withFilters(caseUrl, { ...scope, offset: pageParam }), { token, signal }),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.length < 20 ? undefined : pages.length * 20),
-    gcTime: 0,
     retry: false,
   });
   const rows = history.data?.pages.flat() ?? [];

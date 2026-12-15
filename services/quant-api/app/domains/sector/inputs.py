@@ -10,6 +10,7 @@ from app.domains.sector.archive import read_universe
 from app.domains.sector.catalysts import available_news
 from app.domains.sector.membership import membership_timeline
 from app.domains.sector.super_sectors import SUPER_SECTORS, resolve_super_sector_for_industry
+from app.infra.snapshot_cache import cached_read
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -74,6 +75,7 @@ def _safe_fetchall(db: DuckDBClient, sql: str, params: list[Any] | None = None) 
         return []
 
 
+@cached_read("sector_inputs", shared_inputs=True)
 def _load_sector_inputs_from_db(
     db: DuckDBClient,
     *,

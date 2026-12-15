@@ -1,12 +1,4 @@
-"""Unified Theme & Industry Multi-Day Trend, Capital Flow & LHB Aggregation Service.
-
-Replaces the split `12-Super-Sector` vs `Short-Term Wind` backend fragmentation by serving:
-  - `get_sector_history_payload`: 5/10/20/60D sector cumulative trend vs HS300/SH benchmark,
-    daily main-force net inflow, market turnover crowding share, 5D LHB hotmoney/institution
-    breakdown, linked ETF flow, catalysts & optional 5m intraday curve.
-  - `get_mainlines_compare_payload`: Dynamic Top 5~6 true market mainlines (zero hardcoded buckets)
-    with synchronized multi-day comparison curves.
-"""
+"""Date-bound theme history, capital flows and mainline comparison."""
 
 from __future__ import annotations
 
@@ -23,6 +15,7 @@ from app.domains.sector.minutes import sector_curves
 from app.domains.sector.rotation import comparison
 from app.domains.sector.super_sectors import CURATED_SECTOR_ETFS
 from app.engines.sector_resonance import LIFECYCLE_LABELS_CN
+from app.infra.snapshot_cache import cached_read
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -397,6 +390,7 @@ def get_sector_history_payload(
     }
 
 
+@cached_read("mainlines")
 def get_mainlines_compare_payload(
     db: DuckDBClient,
     *,

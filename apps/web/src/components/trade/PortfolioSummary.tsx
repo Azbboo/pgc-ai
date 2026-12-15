@@ -38,7 +38,6 @@ export function PortfolioSummary({ owner, token }: { owner: string; token: strin
   const query = useQuery({
     queryKey: ["capital-balance", owner],
     retry: false,
-    gcTime: 0,
     queryFn: ({ signal }) => request<Summary>("/user/capital/summary", { token, signal }),
   });
   const data = query.data;

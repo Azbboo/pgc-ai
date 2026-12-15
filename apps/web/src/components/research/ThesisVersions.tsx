@@ -169,7 +169,6 @@ function MoreSources({ symbol, sources, add }: { symbol: string; sources: Resear
   const events = useQuery({
     queryKey: ["research-events", owner, symbol, since, "now"],
     enabled: open && !!token,
-    gcTime: 0,
     retry: false,
     queryFn: ({ signal }) => api.events(token, symbol, since, signal),
   });
@@ -237,7 +236,6 @@ function Versions({ note, close }: { note: ResearchNote; close: () => void }) {
     enabled: !!token,
     queryKey: ["user", owner, "theses", note.id, revision],
     initialPageParam: undefined as number | undefined,
-    gcTime: 0,
     queryFn: ({ signal, pageParam }) => api.versions(token!, note.id, signal, pageParam),
     getNextPageParam: (rows) => ((rows.at(-1)?.revision ?? 0) > 1 ? rows.at(-1)?.revision : undefined),
   });

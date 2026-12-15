@@ -45,7 +45,6 @@ function Comparison({ fill, journal }: { fill: Fill; journal: Journal }) {
         { token, signal }
       ),
     retry: false,
-    gcTime: 0,
     staleTime: 60_000,
     enabled: !!token && !!user,
   });

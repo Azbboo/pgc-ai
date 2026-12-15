@@ -71,6 +71,9 @@ export interface AgentPickBullPoint {
 
 export interface AgentPickItem {
   synced?: boolean;
+  setup_type?: "TREND_BREAKOUT" | "PULLBACK_DIP" | "BOARD_RELAY" | string;
+  setup_label?: string;
+  setup_reason?: string;
   pick_id: string;
   run_id: string;
   catalyst_id: string;
@@ -86,7 +89,7 @@ export interface AgentPickItem {
   conviction_summary: string;
   bull_points: AgentPickBullPoint[];
   risk_counterpoints: string[];
-  quant_facts: Record<string, number | string | boolean | null>;
+  quant_facts: Record<string, number | string | string[] | boolean | null> & { candidate_sources?: string[] };
   strike_low: number;
   strike_high: number;
   stop_price: number;

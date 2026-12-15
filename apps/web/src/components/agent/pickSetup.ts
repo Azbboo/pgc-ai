@@ -1,0 +1,56 @@
+import { safeNum } from "@/lib/formatters";
+import type { AgentPickItem } from "@/types/tradingAgent";
+
+export const setups = [
+  {
+    key: "TREND_BREAKOUT", label: "趋势首动",
+    badgeClass: "border-optic/35 bg-optic/10 text-optic",
+    reason: "观察趋势延续与回踩时的量价承接",
+  },
+  {
+    key: "PULLBACK_DIP", label: "分歧低吸",
+    badgeClass: "border-gold/40 bg-gold/10 text-gold",
+    reason: "观察强势股分歧后能否守住短期均线",
+  },
+  {
+    key: "BOARD_RELAY", label: "前排接力",
+    badgeClass: "border-up/35 bg-up/10 text-up",
+    reason: "前排接力只观察分歧转强，避免追高",
+  },
+] as const;
+
+export type SetupFilter = "ALL" | (typeof setups)[number]["key"];
+
+// Match the dated evidence in pick_ranking.infer_setup_type for older snapshots.
+function legacySetup(pick: AgentPickItem) {
+  const facts = pick.quant_facts ?? {};
+  const limit = /^(43|83|87|92)/.test(pick.symbol) ? 29.5 : /^(300|301|688)/.test(pick.symbol) ? 19.5 : 9.7;
+  const pct = safeNum(facts.pct_chg, NaN);
+  if (safeNum(facts.boards) >= 1 || (pct >= limit && !/ST/i.test(pick.name))) return setups[2];
+  const ma = safeNum(facts.ma10);
+  if (facts.had_recent_zt_5d === true || facts.pullback_candidate === true ||
+      (safeNum(facts.ret_5d) >= 6 && pct >= -4.5 && pct <= 3.5 && ma > 0 && safeNum(facts.price) >= ma * 0.98)) {
+    return setups[1];
+  }
+  return setups[0];
+}
+
+function setupFor(pick: AgentPickItem) {
+  return setups.find((s) => s.key === pick.setup_type)
+    ?? setups.find((s) => s.key === pick.quant_facts?.setup_type)
+    ?? setups.find((s) => s.label === pick.setup_label)
+    ?? legacySetup(pick);
+}
+
+export function pickSetup(pick: AgentPickItem) {
+  const setup = setupFor(pick);
+  const reason = [pick.setup_reason, pick.quant_facts?.setup_reason].find(
+    (value): value is string => typeof value === "string" && /[\u4e00-\u9fff]/.test(value)
+      && !/\b(?:API|CORS|Proxy|JSON|SWR|Cache|[A-Z]+_[A-Z_]+)\b/i.test(value)
+  );
+  return { ...setup, reason: reason?.trim() || setup.reason };
+}
+
+export function filterSetups(picks: AgentPickItem[], key: SetupFilter) {
+  return key === "ALL" ? picks : picks.filter((p) => setupFor(p).key === key);
+}

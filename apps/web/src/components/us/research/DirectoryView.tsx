@@ -25,7 +25,6 @@ function Archive({ issuer }: { issuer: ApiIssuer }) {
     queryKey: ["user", owner, "research-eod", issuer.symbol, issuer.cik],
     enabled: !!owner && !!token && load,
     retry: false,
-    gcTime: 0,
     queryFn: ({ signal }) =>
       request<ApiIssuerArchive>(
         "/us/directory/" + encodeURIComponent(issuer.symbol) + "/history?cik=" + issuer.cik,

@@ -348,14 +348,15 @@ def delete_seat_alias(db: Any, alias_id: str) -> bool:
     return True
 
 
-def ensure_seed_seat_aliases(db: Any) -> int:
+def ensure_seed_seat_aliases(db: Any, *, existing_rows: list[dict[str, Any]] | None = None) -> int:
     """Idempotently ensure curated built-in seat aliases (including 彩田路 & 国泰海通) exist."""
     if db is None:
         return 0
-    try:
-        existing_rows = list_seat_aliases(db, active_only=False)
-    except Exception:
-        return 0
+    if existing_rows is None:
+        try:
+            existing_rows = list_seat_aliases(db, active_only=False)
+        except Exception:
+            return 0
     existing_norms = {str(r.get("normalized_pattern") or "") for r in existing_rows}
     inserted = 0
     for item in DEFAULT_NEWGEN_SEAT_ALIASES:

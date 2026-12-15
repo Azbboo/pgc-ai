@@ -1,5 +1,6 @@
 """Rank eligible records before applying a display or persistence limit."""
 
+import json
 from typing import Any
 
 from app.utils.math_safe import safe_float
@@ -14,9 +15,101 @@ def best_picks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         key=lambda r: (
             _GRADE_ORDER.get(r.get("grade"), 4),
             -safe_float(r.get("composite_score")),
+            str(r.get("symbol") or "").upper(),
         ),
     ):
         sym = str(row.get("symbol") or "").strip().upper()
         if sym:
             unique.setdefault((str(row.get("trade_date"))[:10], sym), {**row, "symbol": sym})
     return list(unique.values())
+
+
+TREND = "TREND_BREAKOUT"
+DIP = "PULLBACK_DIP"
+RELAY = "BOARD_RELAY"
+SETUP_LABELS = {TREND: "趋势首动", DIP: "分歧低吸", RELAY: "前排接力"}
+_FAVORABLE = {"启动", "发酵", "修复", "主升", "顺风", "试错", "startup", "start", "ferment", "repair"}
+_DEFENSIVE = {"退潮", "冰点", "ebb", "freezing", "ice"}
+Row = dict[str, Any]
+
+
+def breakout_ceiling(symbol: str) -> float:
+    return 14.5 if symbol.startswith(("300", "301", "688", "43", "83", "87", "92")) else 7.8
+
+
+def infer_setup_type(row: Row) -> str:
+    """Use a persisted decision first. Legacy rows only use their own dated evidence."""
+    facts = row.get("quant_facts") or row.get("quant_facts_json") or {}
+    if isinstance(facts, str):
+        try:
+            facts = json.loads(facts)
+        except ValueError:
+            facts = {}
+    data = {**(facts if isinstance(facts, dict) else {}), **row}
+    for setup in (row.get("setup_type"), facts.get("setup_type") if isinstance(facts, dict) else None):
+        if isinstance(setup, str) and setup in SETUP_LABELS:
+            return setup
+    symbol = str(row.get("symbol") or "")
+    threshold = 29.5 if symbol.startswith(("43", "83", "87", "92")) else (
+        19.5 if symbol.startswith(("300", "301", "688")) else 9.7
+    )
+    pct = safe_float(data.get("pct_chg"))
+    if safe_float(data.get("boards")) >= 1 or (
+        pct >= threshold and "ST" not in str(row.get("name") or "").upper()
+    ):
+        return RELAY
+    ma10 = safe_float(data.get("ma10"))
+    if data.get("had_recent_zt_5d") or data.get("pullback_candidate") or (
+        safe_float(data.get("ret_5d")) >= 6 and -4.5 <= pct <= 3.5
+        and ma10 > 0 and safe_float(data.get("price")) >= ma10 * 0.98
+    ):
+        return DIP
+    return TREND
+
+
+def setup_fields(row: Row) -> dict[str, str]:
+    setup = infer_setup_type(row)
+    reasons = {
+        TREND: "观察趋势延续与回踩时的量价承接",
+        DIP: "观察强势股分歧后能否守住短期均线",
+        RELAY: "前排接力只观察分歧转强，避免追高",
+    }
+    if setup == DIP and row.get("had_recent_zt_5d"):
+        reasons[DIP] = "前五个交易日曾封板，观察回踩均线后的承接"
+    if setup == TREND and row.get("resonance_sector"):
+        reasons[TREND] = f"所属「{row['resonance_sector']}」主线共振，观察回踩承接"
+    return {"setup_type": setup, "setup_label": SETUP_LABELS[setup],
+            "setup_reason": str(row.get("setup_reason") or reasons[setup])}
+
+
+def select_balanced_picks(
+    rows: list[Row], *, max_picks: int = 8, emotion_stage: str = "混沌",
+) -> list[Row]:
+    """Reserve non-limit-up slots first. Never backfill from the relay queue."""
+    if max_picks <= 0:
+        return []
+    ranked = [r for r in best_picks(rows) if r.get("grade") != "AVOID"]
+    groups: dict[str, list[Row]] = {TREND: [], DIP: [], RELAY: []}
+    for row in ranked:
+        groups[infer_setup_type(row)].append(row)
+    stage = str(emotion_stage).strip().lower()
+    cap = 0 if stage in _DEFENSIVE else 2 if stage in _FAVORABLE else 1
+    # Alternate the first slots for smaller member requests as well.
+    first, second = (DIP, TREND) if not cap else (TREND, DIP)
+    selected = []
+    for i in range(4):
+        for track in (first, second):
+            if i < len(groups[track]) and len(selected) < 8 - cap:
+                selected.append(groups[track][i])
+    selected.extend(groups[RELAY][:cap])
+
+    def identity(row: Row) -> tuple[str, str]:
+        return str(row.get("trade_date"))[:10], row["symbol"]
+
+    chosen = {identity(r) for r in selected}
+    for row in ranked:
+        if len(selected) >= max_picks:
+            break
+        if identity(row) not in chosen and infer_setup_type(row) != RELAY:
+            selected.append(row)
+    return best_picks(selected[:max_picks])

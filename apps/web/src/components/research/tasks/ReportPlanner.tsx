@@ -22,7 +22,6 @@ export function ReportPlanner({ report }: { report: Report }) {
     queryKey: ["trade-journal", owner, "actual"],
     enabled,
     staleTime: 0,
-    gcTime: 0,
     retry: false,
     queryFn: ({ signal }) => request<Journal>("/user/trades?account=actual", { signal, token }),
   });

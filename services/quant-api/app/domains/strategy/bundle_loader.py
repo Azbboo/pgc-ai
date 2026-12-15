@@ -136,25 +136,25 @@ def _safe_fetchall_tuples(db: DuckDBClient, sql: str, params: list[Any]) -> list
         return []
 
 
-def load_recent_trade_dates(db: DuckDBClient, max_days: int = 60) -> list[str]:
+def load_recent_trade_dates(db: DuckDBClient, max_days: int = 60, *, as_of: str | None = None) -> list[str]:
     """Return up to `max_days` sorted recent trade dates from DuckDB without loading wide-table rows."""
     rows = db.fetchall_tuples(
         """
         SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
-        FROM screener_daily_snapshot
+        FROM screener_daily_snapshot WHERE trade_date <= ?
         ORDER BY trade_date DESC
         LIMIT ?
         """,
-        [max_days],
+        [as_of or "9999-12-31", max_days],
     )
     # Preserve access to a retained outcome ledger if the quote snapshot is unavailable.
     if not rows:
         rows = db.fetchall_tuples(
             """
-            SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM strategy_daily_picks
+            SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM strategy_daily_picks WHERE trade_date <= ?
             ORDER BY trade_date DESC LIMIT ?
             """,
-            [max_days],
+            [as_of or "9999-12-31", max_days],
         )
     return sorted([str(r[0])[:10] for r in rows if r and r[0]])
 
@@ -215,10 +215,10 @@ def load_performance_bundle(
                    ) AS adj_factor
             FROM screener_daily_snapshot s
             LEFT JOIN stock_adj_factors a ON a.trade_date = s.trade_date AND UPPER(a.symbol) = UPPER(s.symbol)
-            WHERE s.trade_date >= ? AND UPPER(s.symbol) IN ({ph})
+            WHERE s.trade_date BETWEEN ? AND ? AND UPPER(s.symbol) IN ({ph})
             ORDER BY s.trade_date ASC
             """,
-            [min_td, *chunk],
+            [min_td, clean_dates[-1], *chunk],
         )
         for td_raw, sym_raw, name_raw, o_v, h_v, l_v, c_v, pc_v, pct_v, vol_v, amt_v, adj_v in bar_rows:
             td = intern(str(td_raw)[:10])
@@ -250,9 +250,9 @@ def load_performance_bundle(
             SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, name,
                    limit_type, is_break, limit_times, fd_amount_yi, first_time, open_times, close, pct_chg, amount_yi
             FROM limit_pool_history
-            WHERE trade_date >= ? AND UPPER(symbol) IN ({ph})
+            WHERE trade_date BETWEEN ? AND ? AND UPPER(symbol) IN ({ph})
             """,
-            [min_td, *chunk],
+            [min_td, clean_dates[-1], *chunk],
         )
         for td_raw, sym_raw, name_raw, lt_raw, brk_raw, ltimes_raw, fd_raw, ft_raw, ot_raw, c_v, pct_v, amt_v in lim_rows:
             td = intern(str(td_raw)[:10])

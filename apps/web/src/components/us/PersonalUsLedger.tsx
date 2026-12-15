@@ -61,7 +61,6 @@ function Books({
   const toggle = useTerminalStore((s) => s.togglePrivacyMode);
   const query = useQuery({
     queryKey: ["us-trades", owner, book],
-    gcTime: 0,
     staleTime: 10_000,
     retry: false,
     queryFn: ({ signal }) => request<Journal>("/user/us-trades?book_id=" + book, { token, signal }),

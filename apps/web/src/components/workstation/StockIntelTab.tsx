@@ -54,7 +54,6 @@ export function StockIntelTab({
   const openSeatDossier = useTerminalStore((s) => s.openSeatDossier);
 
   const options = {
-    gcTime: 0,
     staleTime: 15_000,
     retry: false,
     refetchOnWindowFocus: false,

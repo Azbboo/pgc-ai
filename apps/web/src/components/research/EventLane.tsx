@@ -44,7 +44,6 @@ export function EventLane({
   const [more, setMore] = useState(12);
   const prices = useQuery({
     queryKey: ["event-prices", symbol],
-    gcTime: 0,
     staleTime: 60000,
     retry: 1,
     enabled: !provided && !hidden && !!symbol,
@@ -63,7 +62,6 @@ export function EventLane({
   const since = rows[0]?.time ?? new Date(Date.now() - 90 * 86400_000).toISOString().slice(0, 10);
   const source = useQuery({
     queryKey: ["research-events", owner, symbol, since, day ?? "now"],
-    gcTime: 0,
     retry: 1,
     staleTime: 30_000,
     enabled: !!symbol && !hidden && (!!provided || !prices.isLoading),

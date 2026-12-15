@@ -96,7 +96,6 @@ function Workbench({
     queryFn: ({ signal }) => lab.list(history || undefined, signal),
     enabled: !!owner && active && library,
     retry: false,
-    gcTime: 0,
   });
 
   const replace = (next: Study, before: Study[] = [], after: Study[] = []) => {

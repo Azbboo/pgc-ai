@@ -37,7 +37,6 @@ export function BookCaption({ market, id }: { market: Market; id?: string | null
   const query = useQuery({
     queryKey: ["capital", owner],
     enabled: !!token && !!owner && !hidden,
-    gcTime: 0,
     staleTime: 30_000,
     retry: false,
     queryFn: ({ signal }) => request<Capital>("/user/capital", { token, signal }),
@@ -59,7 +58,6 @@ export function BookControl(props: Props) {
   const query = useQuery({
     queryKey,
     retry: false,
-    gcTime: 0,
     staleTime: 30_000,
     queryFn: ({ signal }) => request<Capital>("/user/capital", { token, signal }),
   });

@@ -93,7 +93,6 @@ export function useTacticalChart(
     queryFn: ({ signal }) => request<Journal>("/user/trades?account=actual", { token, signal }),
     staleTime: 15_000,
     retry: false,
-    gcTime: 0,
   });
   const records = useMemo(
     () =>

@@ -51,7 +51,6 @@ export function ImportMaterial({
   });
   const query = useQuery({
     queryKey: ["user", owner, "library", "import", kind, page],
-    gcTime: 0,
     queryFn: ({ signal }) => library.listSources(kind, page * 30, signal),
     enabled: kind === "clip" || kind === "note",
   });

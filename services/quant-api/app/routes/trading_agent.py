@@ -85,7 +85,7 @@ def trading_agent_intel_feed(
     return query_intel_raw_feed(db, category=category, track_key=track_key, q=q, limit=limit)
 
 
-@router.get("/trading-agent/briefings/latest")
+@router.get("/trading-agent/briefings/latest", response_model=responses.BriefingPicks, response_model_exclude_unset=True)
 def trading_agent_latest_briefings(
     market: str = Query(default="CN_A", pattern="^CN_A$"),
     user: AuthUser | None = Depends(get_optional_user),
@@ -104,7 +104,7 @@ def trading_agent_list_runs(
     return list_agent_runs(db, user_id=user.user_id if user else "", limit=limit)
 
 
-@router.get("/trading-agent/runs/{run_id}")
+@router.get("/trading-agent/runs/{run_id}", response_model=responses.BriefingPicks, response_model_exclude_unset=True)
 def trading_agent_run_detail(
     run_id: str,
     user: AuthUser | None = Depends(get_optional_user),
@@ -171,7 +171,7 @@ async def trading_agent_chat_stream(
     )
 
 
-@router.get("/trading-agent/stock/{symbol}/verdict")
+@router.get("/trading-agent/stock/{symbol}/verdict", response_model=responses.AgentVerdict, response_model_exclude_unset=True)
 def trading_agent_stock_verdict(
     symbol: str,
     pick_id: str = Query(default="", max_length=36),
@@ -189,7 +189,7 @@ def trading_agent_atlas_overlays(
     return get_atlas_catalyst_overlays(db, trade_date=trade_date)
 
 
-@router.get("/trading-agent/review-picks")
+@router.get("/trading-agent/review-picks", response_model=responses.ReviewPicks, response_model_exclude_unset=True)
 def trading_agent_review_picks(
     trade_date: str | None = Query(default=None, max_length=12),
     user: AuthUser | None = Depends(get_optional_user),

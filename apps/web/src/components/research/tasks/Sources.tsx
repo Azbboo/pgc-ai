@@ -160,7 +160,6 @@ export function Sources({ owner, q, set, memory }: { owner: string; q: Scope; se
   const key = ["user", owner, "library"];
   const docs = useInfiniteQuery({
     queryKey: [...key, "chooser", search],
-    gcTime: 0,
     retry: false,
     initialPageParam: 0,
     enabled: section === "materials" || !!q.materials.length,
@@ -170,14 +169,12 @@ export function Sources({ owner, q, set, memory }: { owner: string; q: Scope; se
   });
   const mem = useQuery({
     queryKey: [...key, "memory"],
-    gcTime: 0,
     retry: false,
     enabled: memory && (section === "memories" || !!q.memories.length),
     queryFn: ({ signal }) => library.memory(signal),
   });
   const methods = useQuery({
     queryKey: [...key, "available-methods"],
-    gcTime: 0,
     retry: false,
     enabled: section === "method" || !!q.method,
     queryFn: ({ signal }) => library.methods(signal),

@@ -7,7 +7,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -78,6 +78,11 @@ class DuckDBClient:
         self._lock = threading.RLock()
         self._snapshot_sig: tuple[int, int, int] | None = None
         self._last_stat_check: float = 0.0
+        self._write_gen = 0
+        self._closed = False
+        self._active_readers: dict[duckdb.DuckDBPyConnection, int] = {}
+        self._slots: dict[duckdb.DuckDBPyConnection, int] = {}
+        self.on_snapshot_reload: Callable[[], None] | None = None
         self._is_memory_placeholder = False
 
         if self._is_memory:
@@ -134,8 +139,20 @@ class DuckDBClient:
                 logger.warning("Read-only DuckDB open failed for %s (%s); using empty placeholder.", self.db_path, exc)
         return self._build_memory_placeholder()
 
+    @property
+    def snapshot_version(self) -> str:
+        with self._lock:
+            if not self.read_only or self._is_memory:
+                return f"rw:{id(self)}:{self._write_gen}"
+            self._reload_locked()
+            return f"ro:{self._snapshot_sig}"
+
     def _maybe_reload_ro(self) -> None:
-        if not self.read_only or self._is_memory:
+        with self._lock:
+            self._reload_locked()
+
+    def _reload_locked(self) -> None:
+        if self._closed or not self.read_only or self._is_memory:
             return
         now = time.monotonic()
         if (now - self._last_stat_check) < _RO_STAT_POLL_SECONDS:
@@ -152,22 +169,61 @@ class DuckDBClient:
                 return
         except OSError:
             return
-        old_conn = self._conn
+        # DuckDB caches database instances by path, even after os.replace.
+        # Give each still-open generation a distinct native URI. Recycle its
+        # spelling only after the last reader closes, without linking/copying files.
+        slot = next(i for i in range(len(self._slots) + 1) if i not in self._slots.values())
+        path = self.db_path.absolute()
+        uri = f"duckdb:{path.parent}/{'./' * slot}{path.name}"
         try:
-            old_conn.close()
-        except Exception:
-            pass
-        try:
-            self._conn = configure_duckdb_connection(
-                duckdb.connect(str(self.db_path), read_only=True),
-                memory_limit=self._memory_limit,
-                threads=self._threads,
+            new = configure_duckdb_connection(
+                duckdb.connect(uri, read_only=True), memory_limit=self._memory_limit, threads=self._threads,
             )
-            self._snapshot_sig = sig
-            self._is_memory_placeholder = False
-        except (duckdb.Error, OSError) as exc:
-            logger.warning("Read-only snapshot reload failed for %s (%s); using empty placeholder.", self.db_path, exc)
-            self._conn = self._build_memory_placeholder()
+        except (duckdb.Error, OSError):
+            logger.warning("Cannot open published DuckDB snapshot, keeping the previous generation")
+            return
+        if self._current_snapshot_sig() != sig:
+            new.close()
+            return
+        old, self._conn = self._conn, new
+        self._slots[new] = slot
+        self._snapshot_sig, self._is_memory_placeholder = sig, False
+        self._retire(old)
+        if self.on_snapshot_reload:
+            try:
+                self.on_snapshot_reload()
+            except Exception:
+                logger.warning("Snapshot warmup unavailable")
+
+    def _retire(self, conn: duckdb.DuckDBPyConnection) -> None:
+        if conn not in self._active_readers:
+            self._slots.pop(conn, None)
+            conn.close()
+
+    @contextmanager
+    def _reader(self) -> Iterator[duckdb.DuckDBPyConnection]:
+        with self._lock:
+            if self._closed:
+                raise duckdb.ConnectionException("Connection already closed")
+            if not self.read_only or self._is_memory:
+                yield self._conn
+                return
+            self._reload_locked()
+            conn = self._conn
+            cursor = conn.cursor()
+            self._active_readers[conn] = self._active_readers.get(conn, 0) + 1
+        try:
+            yield cursor
+        finally:
+            try:
+                cursor.close()
+            finally:
+                with self._lock:
+                    self._active_readers[conn] -= 1
+                    if not self._active_readers[conn]:
+                        del self._active_readers[conn]
+                        if conn is not self._conn or self._closed:
+                            self._retire(conn)
 
     def init_schema(self) -> None:
         """Execute sql/schema.sql idempotently."""
@@ -334,34 +390,34 @@ class DuckDBClient:
             except BaseException:
                 self._conn.execute("ROLLBACK")
                 raise
+            finally:
+                self._write_gen += 1
 
     def execute(self, sql: str, params: Sequence[Any] | None = None) -> None:
         with self._lock:
-            self._maybe_reload_ro()
-            if params is not None:
-                self._conn.execute(sql, list(params))
-            else:
-                self._conn.execute(sql)
+            self._reload_locked()
+            self._conn.execute(sql, list(params) if params is not None else None)
+            self._write_gen += 1
 
     def executemany(self, sql: str, rows: Sequence[Sequence[Any]]) -> None:
         if not rows:
             return
         with self._lock:
-            self._maybe_reload_ro()
-            self._conn.executemany(sql, [list(r) for r in rows])
+            self._reload_locked()
+            try:
+                self._conn.executemany(sql, [list(r) for r in rows])
+            finally:
+                self._write_gen += 1
 
     def fetchall_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
-        with self._lock:
-            self._maybe_reload_ro()
-            cursor = self._conn.execute(sql, list(params)) if params is not None else self._conn.execute(sql)
-            cols = [desc[0] for desc in cursor.description] if cursor.description else []
-            rows = cursor.fetchall()
-            return [dict(zip(cols, row, strict=False)) for row in rows]
+        with self._reader() as conn:
+            cursor = conn.execute(sql, list(params) if params is not None else None)
+            cols = [desc[0] for desc in cursor.description or ()]
+            return [dict(zip(cols, row, strict=False)) for row in cursor.fetchall()]
 
     def fetchall_tuples(self, sql: str, params: Sequence[Any] | None = None) -> list[tuple[Any, ...]]:
-        with self._lock:
-            self._maybe_reload_ro()
-            cursor = self._conn.execute(sql, list(params)) if params is not None else self._conn.execute(sql)
+        with self._reader() as conn:
+            cursor = conn.execute(sql, list(params) if params is not None else None)
             return list(cursor.fetchall())
 
     def fetchone_dict(self, sql: str, params: Sequence[Any] | None = None) -> dict[str, Any] | None:
@@ -369,19 +425,18 @@ class DuckDBClient:
         return rows[0] if rows else None
 
     def fetch_scalar(self, sql: str, params: Sequence[Any] | None = None) -> Any:
-        with self._lock:
-            self._maybe_reload_ro()
-            cursor = self._conn.execute(sql, list(params)) if params is not None else self._conn.execute(sql)
+        with self._reader() as conn:
+            cursor = conn.execute(sql, list(params) if params is not None else None)
             row = cursor.fetchone()
             return row[0] if row else None
 
     def execute_returning_dicts(self, sql: str, params: Sequence[Any] | None = None) -> list[dict[str, Any]]:
         with self._lock:
-            self._maybe_reload_ro()
+            self._reload_locked()
             cursor = self._conn.execute(sql, list(params)) if params is not None else self._conn.execute(sql)
-            cols = [desc[0] for desc in cursor.description] if cursor.description else []
-            rows = cursor.fetchall()
-            return [dict(zip(cols, row, strict=False)) for row in rows]
+            self._write_gen += 1
+            cols = [desc[0] for desc in cursor.description or ()]
+            return [dict(zip(cols, row, strict=False)) for row in cursor.fetchall()]
 
     def execute_returning_one(self, sql: str, params: Sequence[Any] | None = None) -> dict[str, Any] | None:
         rows = self.execute_returning_dicts(sql, params)
@@ -389,7 +444,8 @@ class DuckDBClient:
 
     def close(self) -> None:
         with self._lock:
-            self._conn.close()
+            self._closed = True
+            self._retire(self._conn)
 
 
 _db_instance: Any = None

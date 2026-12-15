@@ -51,7 +51,7 @@ function render(patch: Partial<SafetySpaceStockRow> = {}, latest = true) {
     trade_date: day, pool: "all_danger", sort_by: "danger_first", filter_mode: "all",
     mode: "EXACT", assumed_index_pct: 0, extra_symbols: "", limit: 30,
   };
-  client.setQueryData(["safety-space", useAuthStore.getState().generation, params], {
+  client.setQueryData(["safety-space", useAuthStore.getState().authUser?.user_id, useAuthStore.getState().generation, params], {
     trade_date: day, rows: [{ ...stock, ...patch }], is_latest_close: latest,
     summary: { total_count: 4, severe_tomorrow_count: 1, ord_3d_imminent_count: 2, near_redline_count: 3 },
   });

@@ -3,6 +3,8 @@
 import { ChartCandlestick } from "lucide-react";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
 import type { AgentPickItem } from "@/types/tradingAgent";
+import { BoardBadge, SetupBadge } from "./SetupControls";
+import { pickSetup } from "./pickSetup";
 import { gradeCls, gradeTitle, shortCode } from "./warRoomFormat";
 
 const columns =
@@ -28,8 +30,9 @@ export function WarRoomPickList({
       </div>
       {picks.map((pick) => {
         const active = selected.toUpperCase() === pick.symbol.toUpperCase();
-        const px = safeNum(pick.quant_facts.price);
-        const pct = safeNum(pick.quant_facts.pct_chg, NaN);
+        const setup = pickSetup(pick);
+        const px = safeNum(pick.quant_facts?.price);
+        const pct = safeNum(pick.quant_facts?.pct_chg, NaN);
         const rr = safeNum(pick.rr_ratio);
         const strike = safeNum(pick.strike_low);
         const stop = safeNum(pick.stop_price);
@@ -58,11 +61,16 @@ export function WarRoomPickList({
               >
                 {fmtPct(pct)}
               </span>
-              <span className="col-span-3 flex flex-wrap items-center gap-2 text-[11px] text-ink2">
+              <span className="col-span-3 flex min-w-0 items-center gap-1.5 text-[11px] text-ink2">
+                <SetupBadge setup={setup} />
                 <span className={`shrink-0 rounded border px-1.5 py-px font-medium ${gradeCls(pick.grade)}`}>
                   {gradeTitle(pick.grade)}
                 </span>
-                <span className="max-w-[28%] truncate">{pick.industry}</span>
+                <BoardBadge boards={pick.quant_facts?.boards} />
+                <span className="truncate">{pick.industry}</span>
+              </span>
+              <span className="col-span-3 flex min-w-0 items-center gap-2 text-[11px] text-ink2">
+                <span className="truncate text-left" title={setup.reason}>{setup.reason}</span>
                 <span className="ml-auto shrink-0">
                   低吸{" "}
                   <span className={`font-mono-num ${strike > 0 ? "text-gold" : "text-ink2"}`}>
