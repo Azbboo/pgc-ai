@@ -1,0 +1,35 @@
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+}
+.card .tools > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  min-height: 28px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  font-weight: 500;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+}
+.card .tools > button:is([aria-pressed="true"], [data-saved="true"], [aria-expanded="true"]) {
+  color: var(--control-label);
+  background: var(--control-selected);
+}
+.card:is(:hover, :focus-within) .tools > button {
+  color: var(--control-label);
+  border-color: var(--line);
+}
+.card .tools > button:is(:hover, :focus-visible) {
+  border-color: var(--optic);
+  background: var(--control-selected);
+}
+@media (hover: none), (pointer: coarse), (max-width: 969px) {
+  .card .tools > button { min-height: 34px; border-color: var(--line) }
+}

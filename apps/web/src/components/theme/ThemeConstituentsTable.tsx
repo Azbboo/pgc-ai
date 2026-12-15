@@ -2,6 +2,8 @@
 
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useSearchParams } from "next/navigation";
+import styles from "./ThemeConstituents.module.css";
+import { ConstituentRole } from "./ConstituentRole";
 import { ThemeTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
@@ -11,14 +13,6 @@ import type {
   ThemeConstituentItem,
   ThemeRadarDetailPayload,
 } from "@/types/terminal";
-
-function roleBadgeStyle(role: string) {
-  if (role === "前排领涨") return "bg-up/15 text-up border-up/40";
-  if (role === "容量中军") return "bg-optic/15 text-optic border-optic/40";
-  if (role === "强势助攻") return "bg-gold/15 text-gold border-gold/40";
-  if (role === "炸板警示" || role === "午后跟风") return "bg-purpleWarn/15 text-purpleWarn border-purpleWarn/40";
-  return "bg-subtle text-ink2 border-hairline";
-}
 
 interface ThemeConstituentsTableProps {
   detail: ThemeRadarDetailPayload | null;
@@ -119,8 +113,8 @@ export function ThemeConstituentsTable({
           </span>
         </div>
 
-        <div className="flex-1 overflow-auto rounded-md border border-hairline bg-panel">
-          <table className="w-full min-w-[640px] text-left text-xs">
+        <div className={styles.list + " flex-1 overflow-auto rounded-md border border-hairline bg-panel"}>
+          <table className={styles.formation + " w-full min-w-[640px] text-left text-xs"}>
             <thead className="sticky top-0 z-10 border-b border-hairline bg-rail text-[11px] text-ink2">
               <tr>
                 <th className="px-3 py-2 font-medium">阵型定位</th>
@@ -206,12 +200,10 @@ export function ThemeConstituentsTable({
                         e.preventDefault();
                         onOpenContextMenu({ x: e.clientX, y: e.clientY, symbol: c.symbol, name: c.name });
                       }}
-                      className="group transition-colors duration-150 hover:bg-subtle/60"
+                      className="pgc-quiet-row transition-colors hover:bg-subtle/60 focus-within:bg-subtle/60"
                     >
                       <td className="px-3 py-2">
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${roleBadgeStyle(c.roleGroup)}`}>
-                          {c.roleGroup}
-                        </span>
+                        <ConstituentRole role={c.roleGroup} />
                       </td>
                       <td className="px-3 py-2">
                         <button
@@ -223,16 +215,16 @@ export function ThemeConstituentsTable({
                         </button>
                         <span className="font-mono-num ml-1.5 text-[10px] text-ink2">{c.code}</span>
                       </td>
-                      <td className="font-mono-num px-3 py-2 text-right">
+                      <td data-label="现价 / 涨幅" className="font-mono-num px-3 py-2 text-right">
                         <span className="mr-1.5 font-semibold text-ink1">{fmtPrice(c.price)}</span>
                         <span className={c.pctChg >= 0 ? "font-bold text-up" : "font-bold text-down"}>
                           {fmtPct(c.pctChg)}
                         </span>
                       </td>
-                      <td className="font-mono-num px-3 py-2 text-right text-ink2">
+                      <td data-label="成交额" className="font-mono-num px-3 py-2 text-right text-ink2">
                         {c.amountYi == null ? "—" : c.amountYi.toFixed(1) + "亿"}
                       </td>
-                      <td className="font-mono-num px-3 py-2 text-right text-[11px]">
+                      <td data-label="连板 / 首封 / 封单" className="font-mono-num px-3 py-2 text-right text-[11px]">
                         {c.boards > 0 ? (
                           <span className="font-semibold text-up">
                             {c.boards}板 · {c.firstTime || "—"} · 封{c.fdAmountYi == null ? "—" : c.fdAmountYi.toFixed(1) + "亿"}
@@ -244,19 +236,19 @@ export function ThemeConstituentsTable({
                         )}
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <div className="flex items-center justify-end gap-1">
+                        <div className={`flex items-center justify-end gap-1 whitespace-nowrap ${day ? "" : "pgc-quiet-actions"}`}>
                           {!day && <ThemeTacticalLaunch symbol={c.symbol} price={c.price} />}
                           <button
                             type="button"
                             onClick={() => onOpenDualCompare(c.symbol)}
-                            className="rounded border border-hairline bg-subtle/80 px-1.5 py-0.5 text-[10px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-optic/60 hover:text-optic group-hover:opacity-100"
+                            className="rounded border border-hairline bg-subtle/80 px-1.5 py-0.5 text-[10px] text-ink2 hover:border-optic/60 hover:text-optic"
                           >
                             对比
                           </button>
                           <button
                             type="button"
                             onClick={() => onOpenDrill(c.symbol)}
-                            className="rounded border border-hairline bg-subtle/80 px-1.5 py-0.5 text-[10px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-gold/60 hover:text-gold group-hover:opacity-100"
+                            className="rounded border border-hairline bg-subtle/80 px-1.5 py-0.5 text-[10px] text-ink2 hover:border-gold/60 hover:text-gold"
                           >
                             练盘
                           </button>
@@ -270,7 +262,7 @@ export function ThemeConstituentsTable({
                           <button
                             type="button"
                             onClick={() => onQuickPool(c.symbol, c.name)}
-                            className="rounded bg-optic/15 px-2 py-0.5 text-[11px] text-optic hover:bg-optic hover:text-[var(--control-ink)]"
+                            className="pgc-quiet-plan rounded px-2 py-0.5 text-[11px]"
                           >
                             +入池
                           </button>

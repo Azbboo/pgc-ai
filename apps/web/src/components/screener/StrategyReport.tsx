@@ -148,7 +148,7 @@ export function StrategyReport({
         if (open) setSelected(active || "");
       }}
     >
-      <Dialog.Trigger className="desk-button text-optic">
+      <Dialog.Trigger className="desk-button">
         <Activity aria-hidden size={14} />
         策略成绩单
       </Dialog.Trigger>

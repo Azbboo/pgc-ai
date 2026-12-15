@@ -55,6 +55,7 @@ export function StrategyNavSidebar(props: StrategyNavSidebarProps) {
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[110] bg-black/50 backdrop-blur-[2px]" />
           <Dialog.Content
+            data-workspace="screener"
             aria-describedby={undefined}
             onOpenAutoFocus={(e) => {
               e.preventDefault();
@@ -149,23 +150,22 @@ function StrategyList({
               </span>
             )}
           </span>
-          {track?.samples ? (
-            <span className="font-mono-num tabular-nums mt-1 flex justify-between text-[11px] text-ink2">
-              跟踪 {track.samples} 笔
-              <span
-                className={
-                  (track.mean_pct ?? 0) > 0 ? "text-up" : (track.mean_pct ?? 0) < 0 ? "text-down" : ""
-                }
-              >
-                {track.mean_pct == null ? "—" : fmtPct(track.mean_pct)}
-              </span>
+          {(!!track?.samples || st.verified_picks > 0) && (
+            <span className="font-mono-num tabular-nums mt-1 flex flex-wrap justify-between gap-x-1 text-[11px] text-ink2">
+              {track?.samples ? (
+                <span>
+                  跟踪 {track.samples} 笔{" "}
+                  <span className={(track.mean_pct ?? 0) > 0 ? "text-up" : (track.mean_pct ?? 0) < 0 ? "text-down" : ""}>
+                    {track.mean_pct == null ? "—" : fmtPct(track.mean_pct)}
+                  </span>
+                </span>
+              ) : (
+                <span>回测 {st.verified_picks} 笔</span>
+              )}
+              {st.verified_picks > 0 && Number.isFinite(st.win_rate) && (
+                <span title={`回测样本 ${st.verified_picks} 笔`}>回测胜率 {fmtPct(st.win_rate, 1, false)}</span>
+              )}
             </span>
-          ) : (
-            st.verified_picks > 0 && (
-              <span className="font-mono-num tabular-nums mt-1 block text-[11px] text-ink2">
-                回测 {st.verified_picks} 笔
-              </span>
-            )
           )}
         </button>
         <button
@@ -174,7 +174,7 @@ function StrategyList({
           aria-pressed={pinned}
           title={pinned ? "取消常用置顶" : "星标置顶到常用"}
           aria-label={(pinned ? "取消置顶" : "置顶") + st.short_name}
-          className="grid size-8 shrink-0 place-items-center rounded-[5px] text-ink2 opacity-70 transition-opacity hover:bg-panel hover:text-gold focus-visible:opacity-100 aria-pressed:text-gold aria-pressed:opacity-100 lg:size-7 lg:opacity-40 lg:group-hover:opacity-100"
+          className="grid size-8 shrink-0 place-items-center rounded-[5px] text-ink2 hover:bg-panel hover:text-gold focus-visible:text-gold aria-pressed:text-gold lg:size-7"
         >
           <Star size={15} className={pinned ? "fill-current" : ""} />
         </button>

@@ -4,7 +4,9 @@ import Link from "next/link";
 import { replayHref } from "@/components/replay/model";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { ChevronDown, CircleHelp, ListFilter, History, X } from "lucide-react";
+import { CircleHelp, ListFilter, History, X } from "lucide-react";
+import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
+import { useSmallWorkspace } from "@/hooks/useNarrowScreen";
 import { MarketCycleReading } from "@/components/shared/MarketCycleReading";
 import type { StrategyArenaPayload, StrategyArenaSelectionId } from "@/types/terminal";
 import type { CandidateEvaluation, CandidateScope, CandidateSet } from "./candidateSelection";
@@ -29,6 +31,7 @@ const scopes = [
 ] as const;
 
 type ScopeBarProps = {
+  navCollapsed: boolean;
   historical: boolean;
   displayed: CandidateSet["all"];
   arena: StrategyArenaPayload;
@@ -41,36 +44,37 @@ type ScopeBarProps = {
 export function CandidateScopeBar({
   arena,
   selection,
+  navCollapsed,
   historical,
   displayed,
   scope,
   onChange,
   onScene,
 }: ScopeBarProps) {
-  const current = arena.selected_strategy;
+  const small = useSmallWorkspace();
   return (
     <section
       aria-label="按场景精选"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-1 pt-2 text-xs"
+      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 text-xs"
     >
-      <label className="relative flex shrink-0 items-center gap-1">
-        <ListFilter aria-hidden className="pointer-events-none absolute left-2 text-optic" size={15} />
-        <select
-          aria-label="切换选股场景"
-          value={current.strategy_id}
-          onChange={(e) => onScene(e.target.value as StrategyArenaSelectionId)}
-          className="h-9 max-w-[38vw] cursor-pointer appearance-none rounded-[5px] bg-subtle pl-7 pr-6 font-semibold md:max-w-40 text-ink1 focus-visible:outline-optic"
-        >
-          <option value="opportunities">全部机会</option>
-          <option value="resonance">多策略共振</option>
-          {arena.strategies.map((item) => (
-            <option key={item.strategy_id} value={item.strategy_id}>
-              {SCENES[item.strategy_id] ?? item.short_name}
-            </option>
-          ))}
-        </select>
-        <ChevronDown aria-hidden className="pointer-events-none absolute right-1.5 h-3 w-3 text-ink2" />
-      </label>
+      {(historical || navCollapsed || small) && (
+        <div className="relative flex max-w-[38vw] items-center md:max-w-40">
+          <ListFilter aria-hidden className="pointer-events-none absolute left-2 text-ink2" size={14} />
+          <PrecisionSelect<StrategyArenaSelectionId>
+            aria-label="切换选股场景"
+            value={arena.selected_strategy.strategy_id}
+            onChange={onScene}
+            options={[
+              ["opportunities", "全部机会"],
+              ["resonance", "多策略共振"],
+              ...arena.strategies.map((item) =>
+                [item.strategy_id, SCENES[item.strategy_id] ?? item.short_name] as const
+              ),
+            ]}
+            className="border border-hairline bg-subtle/50 !pl-7 !text-ink1"
+          />
+        </div>
+      )}
       <div className="shrink-0">
         <MarketCycleReading
           day={arena.trade_date}
@@ -92,7 +96,7 @@ export function CandidateScopeBar({
             type="button"
             onClick={() => onChange(id)}
             aria-pressed={id === scope}
-            className={`flex h-8 flex-1 items-center justify-center whitespace-nowrap rounded-[10px] px-1 text-[11px] transition-colors sm:px-2 sm:text-xs focus-visible:outline-optic ${
+            className={`flex h-7 flex-1 items-center justify-center whitespace-nowrap rounded-[4px] px-1 text-[11px] transition-colors sm:px-2 sm:text-xs focus-visible:outline-optic ${
               id === scope ? "bg-optic/15 font-semibold text-optic" : "text-ink2 hover:text-ink1"
             }`}
           >
@@ -161,13 +165,13 @@ export function CandidateEvidence({ evaluation }: { evaluation: CandidateEvaluat
   return (
     <details className="mt-1 text-xs leading-relaxed">
       <summary className="cursor-pointer text-[11.5px] text-ink2 hover:text-ink1">
-        <span className={level === "all" ? "text-ink2" : "font-medium text-optic"}>{label}</span>
+        <span className={level === "all" ? "text-ink2" : "font-medium text-ink1"}>{label}</span>
         <span className="font-mono-num tabular-nums">
           {" "}
           · 命中 {hits} 套 · {evaluation.count} 组证据
         </span>
-        {evaluation.adjustment && <span className="ml-1.5 text-gold">{evaluation.adjustment}</span>}
-        {evaluation.preference && <span className="ml-1.5 text-optic">{evaluation.preference}</span>}
+        {evaluation.adjustment && <span className="ml-1.5 text-ink1">{evaluation.adjustment}</span>}
+        {evaluation.preference && <span className="ml-1.5 text-ink2">{evaluation.preference}</span>}
         {reason && <span className="ml-1.5 text-ink2">{reason}</span>}
       </summary>
       <dl className="mt-2 space-y-1.5 rounded-[5px] bg-rail p-3">

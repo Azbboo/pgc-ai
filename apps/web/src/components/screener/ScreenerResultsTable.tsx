@@ -19,12 +19,13 @@ import type {
 export type ScreenerSortCol = "score" | "pct_chg" | "amount_yi" | "sector_zt_count";
 
 export function gradeBadgeClass(grade: ResearchPoolItem["ai_grade"]) {
-  if (grade === "PENDING") return "border-hairline text-ink2";
-  if (grade === "S") return "border-up/60 bg-up/15 text-up";
-  if (grade === "A") return "border-optic/60 bg-optic/15 text-optic";
-  if (grade === "B") return "border-gold/50 bg-gold/15 text-gold";
-  return "border-down/50 bg-down/15 text-down";
+  return grade === "S"
+    ? "border-ink1/25 bg-subtle font-bold text-ink1"
+    : "border-hairline bg-subtle/60 font-medium text-ink2";
 }
+
+const secondaryAction =
+  "pgc-quiet-actions whitespace-nowrap rounded border border-hairline px-1.5 py-1 text-[11px] text-ink2 hover:border-optic/60 hover:text-optic focus-visible:text-optic";
 
 interface ScreenerResultsTableProps {
   day: string;
@@ -151,6 +152,7 @@ export function ScreenerResultsTable({
             items.map((it) => {
               const evaluation = evaluations.get(it.symbol);
               const checked = selectedSyms.includes(it.symbol);
+              const direction = it.pct_chg > 0 ? "text-up" : it.pct_chg < 0 ? "text-down" : "text-ink1";
               const inPool = inPoolSet.has(it.symbol);
               return (
                 <tr
@@ -163,7 +165,8 @@ export function ScreenerResultsTable({
                     e.preventDefault();
                     onOpenContextMenu({ x: e.clientX, y: e.clientY, symbol: it.symbol, name: it.name });
                   }}
-                  className="group border-t border-hairline transition-colors hover:bg-subtle/60"
+                  data-selected={checked}
+                  className="pgc-quiet-row border-t border-hairline hover:bg-subtle/60 focus-within:bg-subtle/60"
                 >
                   {!historical && (
                     <td className="px-2.5 py-2 text-center">
@@ -181,7 +184,7 @@ export function ScreenerResultsTable({
                       <span
                         title="策略分，按当前场景计分"
                         className={
-                          "font-mono-num tabular-nums shrink-0 rounded-[3px] px-1.5 py-0.5 text-[11px] font-semibold " +
+                          "font-mono-num tabular-nums shrink-0 rounded-[3px] border px-1.5 py-0.5 text-[11px] " +
                           gradeBadgeClass(it.grade)
                         }
                       >
@@ -200,27 +203,27 @@ export function ScreenerResultsTable({
                     <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-ink2">
                       <span>{it.industry}</span>
                       {it.quadrant.sweet && (
-                        <span className="rounded bg-gold/15 px-1 font-semibold text-gold">★甜区</span>
+                        <span className={styles.tag}><span className="text-gold">★</span>甜区</span>
                       )}
                       {it.sector_countertrend_exempt && (
                         <span
                           title="所属超级主线逆势走强，趋势轮动轨豁免短线退潮一刀切"
-                          className="rounded border border-optic/40 bg-optic/10 px-1 font-semibold text-optic"
+                          className={styles.tag}
                         >
                           逆势豁免
                         </span>
                       )}
                       {it.lhb_auth_badge && (
-                        <span className="rounded bg-subtle px-1 font-medium text-ink1">
+                        <span className={styles.tag}>
                           {it.lhb_auth_badge}
                         </span>
                       )}
                       {it.fundamental_warnings && it.fundamental_warnings.length > 0 && (
                         <span
                           title={it.fundamental_warnings.join("；")}
-                          className="rounded border border-gold/50 bg-gold/15 px-1 font-semibold text-gold"
+                          className={styles.tag}
                         >
-                          基本面提示
+                          <span aria-hidden className="size-[5px] rounded-full bg-gold" />基本面提示
                         </span>
                       )}
                       {(() => {
@@ -235,11 +238,7 @@ export function ScreenerResultsTable({
                             data-preview-target
                             onClick={() => onSelectStock(it.symbol, true, arenaQueue)}
                             title={`看多${kb.bull} / 低吸${kb.pullback} / 分歧${kb.diverge} / 避险${kb.bear}`}
-                            className={`font-mono-num tabular-nums rounded border px-1 font-semibold ${
-                              isReal
-                                ? "border-up/40 bg-up/10 text-up hover:bg-up/20"
-                                : "border-optic/40 bg-optic/10 text-optic hover:bg-optic/20"
-                            }`}
+                            className={styles.tag + " font-mono-num tabular-nums"}
                           >
                             {isReal ? `大V·${cnt}评` : `流派·${cnt}评`}
                           </button>
@@ -248,8 +247,8 @@ export function ScreenerResultsTable({
                     </div>
                   </td>
                   <td className="font-mono-num tabular-nums px-2.5 py-2 text-right">
-                    <div className="font-semibold text-ink1">{fmtPrice(it.price)}</div>
-                    <div className={it.pct_chg >= 0 ? "text-up" : "text-down"}>{fmtPct(it.pct_chg)}</div>
+                    <div className={direction + " font-semibold"}>{fmtPrice(it.price)}</div>
+                    <div className={direction}>{fmtPct(it.pct_chg)}</div>
                   </td>
                   <td className="font-mono-num tabular-nums px-2.5 py-2 text-right">
                     <div className="font-semibold text-ink1">
@@ -266,20 +265,17 @@ export function ScreenerResultsTable({
                   <td className="px-2.5 py-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {!it.source_strategy && (
-                        <span className="inline-block rounded bg-optic/15 px-1.5 py-0.5 text-[11px] font-semibold text-optic">
+                        <span className={styles.tag}>
                           {it.signal_tag}
                         </span>
                       )}
                       {typeof it.factors?.seal_status === "string" && (
                         <span
-                          className={`font-mono-num tabular-nums inline-block rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
-                            it.factors.break_risk === "高"
-                              ? "border-down/45 bg-down/10 text-down"
-                              : it.factors.break_risk === "中"
-                                ? "border-gold/45 bg-gold/10 text-gold"
-                                : "border-up/45 bg-up/10 text-up"
-                          }`}
+                          className={styles.tag + " font-mono-num tabular-nums"}
                         >
+                          {["高", "中"].includes(String(it.factors.break_risk)) && (
+                            <span className="text-ink1">炸板风险{String(it.factors.break_risk)} ·</span>
+                          )}
                           封成比{" "}
                           {typeof it.factors.fd_ratio_pct === "number" &&
                           Number.isFinite(it.factors.fd_ratio_pct)
@@ -292,7 +288,7 @@ export function ScreenerResultsTable({
                         it.matched_strategies.map((ms) => (
                           <span
                             key={ms.strategy_id}
-                            className="inline-block rounded-md bg-gold/10 px-1.5 py-0.5 text-[11px] font-semibold text-gold"
+                            className={styles.tag}
                           >
                             {ms.short_name}
                             {ms.guard === "blocked"
@@ -311,7 +307,7 @@ export function ScreenerResultsTable({
                           </span>
                         ))}
                       {Number(it.factors?.sector_break_cnt ?? 0) > 0 && (
-                        <span className="font-mono-num tabular-nums inline-block rounded border border-down/40 bg-down/10 px-1.5 py-0.5 text-[11px] font-semibold text-down">
+                        <span className={styles.tag + " font-mono-num tabular-nums"}>
                           板块炸{Number(it.factors?.sector_break_cnt)}家
                         </span>
                       )}
@@ -347,14 +343,14 @@ export function ScreenerResultsTable({
                         <button
                           type="button"
                           onClick={() => onOpenDualCompare(it.symbol)}
-                          className="whitespace-nowrap rounded border border-hairline bg-subtle/80 px-1.5 py-1 text-[11px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-optic/60 hover:text-optic group-hover:opacity-100"
+                          className={secondaryAction}
                         >
                           对比
                         </button>
                         <button
                           type="button"
                           onClick={() => onOpenDrill(it.symbol)}
-                          className="whitespace-nowrap rounded border border-hairline bg-subtle/80 px-1.5 py-1 text-[11px] text-ink2 opacity-0 transition-opacity duration-150 hover:border-gold/60 hover:text-gold group-hover:opacity-100"
+                          className={secondaryAction}
                         >
                           练盘
                         </button>
@@ -362,12 +358,12 @@ export function ScreenerResultsTable({
                           type="button"
                           data-preview-target
                           onClick={() => onSelectStock(it.symbol, true, arenaQueue)}
-                          className="whitespace-nowrap rounded border border-hairline bg-subtle px-2 py-1 text-[11px] text-ink1 hover:border-optic"
+                          className={secondaryAction}
                         >
                           看K线
                         </button>
                         <Link
-                          className="desk-button text-optic"
+                          className={secondaryAction}
                           title={"研究" + it.name}
                           href={researchHref(
                             "screener",
@@ -385,13 +381,10 @@ export function ScreenerResultsTable({
                           type="button"
                           disabled={analyzing}
                           onClick={() => onAddBattlePlan([it.symbol])}
-                          className={`whitespace-nowrap rounded px-2 py-1 text-[11px] font-medium ${
-                            inPool
-                              ? "bg-gold/15 text-gold"
-                              : "bg-optic/15 text-optic hover:bg-optic hover:text-[var(--control-ink)]"
-                          }`}
+                          title={inPool ? "已在预案，点击重新评估" : "加入待买预案"}
+                          className="pgc-quiet-plan whitespace-nowrap rounded px-2 py-1 text-[11px] font-medium"
                         >
-                          {inPool ? "重评" : "+预案"}
+                          {inPool ? "已在预案 · 重评" : "+预案"}
                         </button>
                       </div>
                     )}

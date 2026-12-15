@@ -284,7 +284,7 @@ function Leaders({ stocks, historical, selected, loading, failed, inspect, openS
             {!historical && <span className={css.memberAct}>推演</span>}
           </div>
           {rows.map((s) => (
-            <div className={css.memberRow} key={s.symbol}>
+            <div className={css.memberRow + " pgc-quiet-row"} key={s.symbol}>
               <button
                 type="button"
                 className={css.member}
@@ -305,7 +305,7 @@ function Leaders({ stocks, historical, selected, loading, failed, inspect, openS
                 <span>{fmtPrice(stockMeasure(s, "vol_ratio_5d"))}</span>
               </button>
               {!historical && (
-                <div className={css.memberAct}>
+                <div className={css.memberAct + " pgc-quiet-actions"}>
                   <ThemeTacticalLaunch symbol={s.symbol} price={s.price} />
                 </div>
               )}

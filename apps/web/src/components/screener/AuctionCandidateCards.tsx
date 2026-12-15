@@ -162,7 +162,8 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                       data-stock-name={item.name}
                       data-preview-day={isHistoricalReplay ? tradeDate : undefined}
                       onClick={() => void toggleExpand(item.symbol)}
-                      className={`cursor-pointer transition-colors hover:bg-subtle/50 ${
+                      data-selected={isOpen}
+                      className={`pgc-quiet-row cursor-pointer transition-colors hover:bg-subtle/50 focus-within:bg-subtle/50 ${
                         isOpen ? "bg-optic/10" : item.is_sector_supplement ? "bg-subtle/20" : ""
                       }`}
                     >
@@ -177,11 +178,11 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                           </button>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {pool?.has(item.symbol.toUpperCase()) && <span className="text-[10px] text-gold">当前在跟</span>}
+                              {pool?.has(item.symbol.toUpperCase()) && <span className="text-[10px] text-ink2">当前在跟</span>}
                               {partition && (
                                 <span
                                   className={
-                                    plans?.has(item.symbol.toUpperCase()) ? "rounded bg-optic/10 px-1 text-optic" : "text-[10px] text-ink2"
+                                    plans?.has(item.symbol.toUpperCase()) ? "rounded border border-hairline px-1 text-ink1" : "text-[10px] text-ink2"
                                   }
                                 >
                                   {plans?.has(item.symbol.toUpperCase()) ? "计划内" : "计划外"}
@@ -200,21 +201,21 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                                 {item.name}
                               </button>
                               <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>
-                              <span className={`font-mono-num tabular-nums rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${secMeta.badgeCls}`}>
+                              <span className="font-mono-num tabular-nums rounded border border-hairline bg-subtle/50 px-1 py-0.5 text-[10px] text-ink2">
                                 {item.sector_name || "A股"} · {secMeta.grade} {secScore100}分
                               </span>
                               {item.seal_state !== "none" && (
-                                <span className={`rounded px-1 py-0.5 text-[9.5px] font-semibold ${seal.cls}`}>{seal.label}</span>
+                                <span className={`rounded border px-1 py-0.5 text-[10px] ${seal.cls}`}>{seal.label}</span>
                               )}
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-1">
                               {(item.strategy_labels || []).slice(0, 2).map((lbl) => (
-                                <span key={lbl} className="rounded bg-optic/10 px-1 py-0.5 text-[9.5px] text-optic">
+                                <span key={lbl} className="rounded border border-hairline bg-subtle/50 px-1 py-0.5 text-[10px] text-ink2">
                                   {lbl}
                                 </span>
                               ))}
                               {(item.chg_risk_flag || item.veto_reasons.length > 0) && (
-                                <span className="inline-flex items-center gap-0.5 text-[9.5px] text-down">
+                                <span className="inline-flex items-center gap-0.5 text-[10px] text-gold">
                                   <AlertTriangle className="h-3 w-3" />
                                   {item.veto_reasons[0] || "高开防追风险"}
                                 </span>
@@ -251,9 +252,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                         ) : (
                           <div>
                             <span
-                              className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-bold ${
-                                afterPct >= 0 ? "bg-up/15 text-up" : "bg-down/15 text-down"
-                              }`}
+                              className={`font-mono-num font-bold ${afterPct >= 0 ? "text-up" : "text-down"}`}
                             >
                               {fmtPct(afterPct)}
                             </span>
@@ -290,7 +289,11 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
 
                       <td className="py-2 pl-2 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1">
-                          {!isHistoricalReplay && <AuctionTacticalLaunch item={item} />}
+                          {!isHistoricalReplay && (
+                            <span className="pgc-quiet-actions inline-flex empty:hidden">
+                              <AuctionTacticalLaunch item={item} />
+                            </span>
+                          )}
                           {isHistoricalReplay ? (
                             <button
                               className="desk-button whitespace-nowrap text-optic"
@@ -308,7 +311,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                                 e.stopPropagation();
                                 onAddToPool(item.symbol, item.strategy_labels[0] || "早盘竞价精选");
                               }}
-                              className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-optic px-2 py-1 text-[10.5px] font-semibold text-[var(--control-ink)] hover:opacity-90"
+                              className="pgc-quiet-plan inline-flex items-center gap-0.5 whitespace-nowrap rounded px-2 py-1 text-[11px] font-medium"
                             >
                               <Plus className="h-3 w-3" />
                               待买预案

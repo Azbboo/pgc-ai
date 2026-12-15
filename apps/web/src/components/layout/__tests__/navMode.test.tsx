@@ -64,7 +64,7 @@ describe("本机导航模式", () => {
     expect(renderToStaticMarkup(<MarketSubnav />)).toBe("");
     expect(market()).toContain("日期");
     expect(market()).not.toMatch(/切换市场研究视图|主线雷达/);
-    expect(modes("radar")).toMatch(/日期.*图\+表.*象限图.*明细表.*刷新.*待买预案.*\(2\)/);
+    expect(modes("radar")).toMatch(/日期.*明细表.*图\+表.*象限图.*刷新.*待买预案.*\(2\)/);
     expect(modes("radar")).not.toContain("选股工作台模式");
     expect(modes("auction")).toBe("");
     expect(modes("evolution")).toBe("");

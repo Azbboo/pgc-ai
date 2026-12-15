@@ -1,10 +1,20 @@
 "use client";
 
-import { AlertTriangle, Flame } from "lucide-react";
+import { Flame } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { KolHotDirectionItem, KolStanceCounts } from "@/types/terminal";
+
+export function RiskFlag({ label }: { label: string }) {
+  const dot = label.includes("明灯") ? "bg-purpleWarn" : label.includes("过热") ? "bg-up" : "bg-gold";
+  return (
+    <span className="inline-flex items-center gap-1 rounded border border-hairline px-1.5 py-0.5 text-[10px] text-ink1">
+      <span aria-hidden className={`size-[5px] rounded-full ${dot}`} />
+      {label}
+    </span>
+  );
+}
 
 export function StanceDistributionBar({ counts }: { counts: KolStanceCounts }) {
   const total = Math.max(
@@ -14,17 +24,17 @@ export function StanceDistributionBar({ counts }: { counts: KolStanceCounts }) {
   const pct = (v: number) => `${Math.round((v / total) * 100)}%`;
   return (
     <div className="space-y-1">
-      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+      <div className="flex h-1 w-full overflow-hidden rounded-full bg-subtle">
         {counts.BULL > 0 && <div className="bg-up" style={{ width: pct(counts.BULL) }} />}
         {counts.PULLBACK > 0 && <div className="bg-gold" style={{ width: pct(counts.PULLBACK) }} />}
         {counts.DIVERGE > 0 && <div className="bg-ink2/50" style={{ width: pct(counts.DIVERGE) }} />}
         {counts.BEAR > 0 && <div className="bg-down" style={{ width: pct(counts.BEAR) }} />}
       </div>
       <div className="font-mono-num flex flex-wrap gap-2 text-[10px] text-ink2">
-        <span className="text-up">多{counts.BULL}</span>
-        <span className="text-gold">吸{counts.PULLBACK}</span>
+        <span>多{counts.BULL}</span>
+        <span>吸{counts.PULLBACK}</span>
         <span>歧{counts.DIVERGE}</span>
-        <span className="text-down">避{counts.BEAR}</span>
+        <span>避{counts.BEAR}</span>
       </div>
     </div>
   );
@@ -61,6 +71,7 @@ export function KolDirectionRankings({
               <div
                 key={d.direction_name}
                 role="button"
+                aria-pressed={active}
                 tabIndex={0}
                 onClick={() =>
                   setSelectedDirection((prev) =>
@@ -98,7 +109,7 @@ export function KolDirectionRankings({
                         {fmtPct(d.sector_gain_pct)}
                       </span>
                     )}
-                    <span className="rounded bg-gold/15 px-1.5 py-0.5 font-bold text-gold">
+                    <span className="rounded border border-hairline px-1.5 py-0.5 font-medium text-ink1">
                       热 {fmtPrice(d.consensus_score, 1)}
                     </span>
                   </div>
@@ -111,13 +122,7 @@ export function KolDirectionRankings({
                   {d.risk_flags.length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {d.risk_flags.map((rf) => (
-                        <span
-                          key={rf}
-                          className="inline-flex items-center gap-0.5 rounded border border-purpleWarn/50 bg-purpleWarn/15 px-1 py-0.5 text-[9.5px] font-semibold text-purpleWarn"
-                        >
-                          <AlertTriangle className="h-2.5 w-2.5" />
-                          {rf}
-                        </span>
+                        <RiskFlag key={rf} label={rf} />
                       ))}
                     </div>
                   )}

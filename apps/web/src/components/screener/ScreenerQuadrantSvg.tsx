@@ -79,57 +79,35 @@ export function ScreenerQuadrantSvg({
       <rect x={c.padL} y={c.midY} width={leftW} height={botH} fill={pal.quadTintAlt} />
 
       {/* Precision Grid & Tick Readouts */}
-      {c.xTicks.map((t, idx) => {
-        const x = c.mapX(t);
-        return (
-          <g key={`xg-${idx}`}>
-            <line
-              x1={x}
-              y1={c.padT}
-              x2={x}
-              y2={c.padT + c.innerH}
-              stroke={pal.grid}
-              strokeWidth="1"
-              strokeDasharray={idx === 0 || idx === 4 ? undefined : "2 4"}
-            />
-            <text
-              x={x}
-              y={c.H - 21}
-              textAnchor="middle"
-              fill={pal.axis}
-              fontSize="9.8"
-              fontFamily="'JetBrains Mono', monospace"
-            >
-              {fmtAxisNum(t)}
-            </text>
-          </g>
-        );
-      })}
-      {c.yTicks.map((t, idx) => {
-        const y = c.mapY(t);
-        return (
-          <g key={`yg-${idx}`}>
-            <line
-              x1={c.padL}
-              y1={y}
-              x2={c.padL + c.innerW}
-              y2={y}
-              stroke={pal.grid}
-              strokeWidth="1"
-              strokeDasharray={idx === 0 || idx === 4 ? undefined : "2 4"}
-            />
-            <text
-              x={c.padL - 8}
-              y={y + 3.4}
-              textAnchor="end"
-              fill={pal.axis}
-              fontSize="9.8"
-              fontFamily="'JetBrains Mono', monospace"
-            >
-              {fmtAxisNum(t)}
-            </text>
-          </g>
-        );
+      {(["x", "y"] as const).map((axis) => {
+        const horizontal = axis === "x";
+        const ticks = horizontal ? c.xTicks : c.yTicks;
+        return ticks.map((value, index) => {
+          const x = horizontal ? c.mapX(value) : c.padL;
+          const y = horizontal ? c.padT : c.mapY(value);
+          return (
+            <g key={axis + index}>
+              <line
+                x1={x} y1={y}
+                x2={horizontal ? x : c.padL + c.innerW}
+                y2={horizontal ? c.padT + c.innerH : y}
+                stroke={pal.grid}
+                strokeWidth="1"
+                strokeDasharray={index === 0 || index === ticks.length - 1 ? undefined : "2 4"}
+              />
+              <text
+                x={horizontal ? x : x - 8}
+                y={horizontal ? c.H - 21 : y + 3.4}
+                textAnchor={horizontal ? "middle" : "end"}
+                fill={pal.axis}
+                fontSize="9.8"
+                fontFamily="'JetBrains Mono', monospace"
+              >
+                {fmtAxisNum(value)}
+              </text>
+            </g>
+          );
+        });
       })}
 
       {/* Four-Quadrant Median Crosshairs & Corner Watermarks */}
@@ -275,30 +253,16 @@ export function ScreenerQuadrantSvg({
             strokeWidth="1"
             strokeDasharray="2 3"
           />
-          <rect x={activeNode.cx - 21} y={c.padT + c.innerH + 3} width={42} height={14} rx={3} fill={pal.optic} />
-          <text
-            x={activeNode.cx}
-            y={c.padT + c.innerH + 13}
-            textAnchor="middle"
-            fill="#06090e"
-            fontSize="9.2"
-            fontWeight="700"
-            fontFamily="'JetBrains Mono', monospace"
-          >
-            {fmtAxisNum(activeNode.item.quadrant.x)}
-          </text>
-          <rect x={8} y={activeNode.cy - 7.5} width={42} height={15} rx={3} fill={pal.optic} />
-          <text
-            x={29}
-            y={activeNode.cy + 3}
-            textAnchor="middle"
-            fill="#06090e"
-            fontSize="9.2"
-            fontWeight="700"
-            fontFamily="'JetBrains Mono', monospace"
-          >
-            {fmtAxisNum(activeNode.item.quadrant.y)}
-          </text>
+          <g textAnchor="middle" fontSize="9.2" fontWeight="700" fontFamily="'JetBrains Mono', monospace">
+            <rect x={activeNode.cx - 21} y={c.padT + c.innerH + 3} width={42} height={14} rx={3} fill={pal.optic} />
+            <text x={activeNode.cx} y={c.padT + c.innerH + 13} fill={pal.opticInk}>
+              {fmtAxisNum(activeNode.item.quadrant.x)}
+            </text>
+            <rect x={8} y={activeNode.cy - 7.5} width={42} height={15} rx={3} fill={pal.optic} />
+            <text x={29} y={activeNode.cy + 3} fill={pal.opticInk}>
+              {fmtAxisNum(activeNode.item.quadrant.y)}
+            </text>
+          </g>
         </g>
       )}
 
@@ -324,13 +288,12 @@ export function ScreenerQuadrantSvg({
         const isActive = activeItem?.symbol === item.symbol;
         const inPool = inPoolSet.has(item.symbol);
         const solidCol = item.grade === "S" ? pal.up : item.grade === "A" ? pal.gold : pal.optic;
-        const pctCol = item.pct_chg >= 0 ? pal.up : pal.down;
+        const pctCol = item.pct_chg >= 0 ? pal.upLabel : pal.downLabel;
 
         return (
           <g
             key={`lbl-${item.symbol}`}
-            className="cursor-pointer transition-opacity duration-150"
-            opacity={hovered ? 0.28 : 0.96}
+            className="cursor-pointer"
             onMouseEnter={() => onHover(item)}
             onClick={() => onSelectStock(item.symbol)}
             onContextMenu={(e) => {
@@ -342,6 +305,7 @@ export function ScreenerQuadrantSvg({
               points={`${cx},${cy} ${labelBox.elbowX},${labelBox.elbowY} ${labelBox.edgeX},${labelBox.edgeY}`}
               fill="none"
               stroke={isActive ? pal.optic : pal.leaderStroke}
+              opacity={hovered ? 0.28 : 0.96}
               strokeWidth={isActive ? "1.1" : "0.85"}
             />
             <rect

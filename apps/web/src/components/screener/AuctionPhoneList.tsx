@@ -130,7 +130,7 @@ export function AuctionPhoneList({
                 />
               </span>
               <span className="col-span-3 mt-2 flex flex-wrap items-center gap-1.5 text-ink2">
-                <span className={"rounded px-1 py-0.5 " + badge.cls}>{badge.label}</span>
+                <span className={"rounded border px-1 py-0.5 " + badge.cls}>{badge.label}</span>
                 {!item.is_sector_supplement && (
                   <span className="font-mono-num tabular-nums">
                     {fmtPrice(item.dual_ai_prob ?? item.hunter_score, 0)}分
@@ -140,29 +140,34 @@ export function AuctionPhoneList({
                   {item.auc_amt_yi > 0 ? fmtPrice(item.auc_amt_yi) + "亿" : ""}
                 </span>
                 <span className="ml-auto">
-                  竞价后 <span className="font-mono-num tabular-nums">{fmtPct(after)}</span>
+                  竞价后{" "}
+                  <span className={`font-mono-num tabular-nums font-bold ${after == null ? "" : after >= 0 ? "text-up" : "text-down"}`}>
+                    {fmtPct(after)}
+                  </span>
                 </span>
                 <Chevron size={14} />
               </span>
             </button>
+            <div className="flex flex-wrap items-center justify-end gap-1.5 px-2 pb-2 text-ink2">
+              <button className="desk-button h-9 text-optic" onClick={() => inspect(item.symbol)}>
+                {historical ? "当日回放" : "查看个股"}
+              </button>
+              {!historical && <AuctionTacticalLaunch item={item} />}
+              {!historical && (
+                <button
+                  className="pgc-quiet-plan min-h-8 rounded px-2"
+                  onClick={() => add(item.symbol, item.strategy_labels[0] || "早盘竞价精选")}
+                >
+                  加入待买预案
+                </button>
+              )}
+            </div>
             {opened && (
               <>
                 <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2 text-ink2">
                   <p className="w-full">{item.strategy_labels.join(" · ")}</p>
                   {item.veto_reasons.length > 0 && (
                     <p className="w-full text-gold">{item.veto_reasons.join("、")}</p>
-                  )}
-                  <button className="desk-button h-9 text-optic" onClick={() => inspect(item.symbol)}>
-                    {historical ? "当日回放" : "查看个股"}
-                  </button>
-                  {!historical && <AuctionTacticalLaunch item={item} />}
-                  {!historical && (
-                    <button
-                      className="desk-button h-9"
-                      onClick={() => add(item.symbol, item.strategy_labels[0] || "早盘竞价精选")}
-                    >
-                      加入待买预案
-                    </button>
                   )}
                 </div>
                 <AuctionStockDetailPanel historical={historical} item={item} history={history} trace={trace} loading={loading} />

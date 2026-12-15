@@ -91,6 +91,13 @@ describe("涨停梯队工作区", () => {
     expect(detail).toContain('aria-label="战术推演"');
     expect(detail).toContain('aria-label="加入待买预案"');
     expect(detail).toContain(stock.note);
+    expect(detail).toContain("pgc-tile-actions");
+    expect(detail).toContain("pgc-quiet-actions");
+    const busy = renderToStaticMarkup(
+      <LadderStockTile stock={stock} pendingSymbol={symbol} {...actions} onTactical={vi.fn()} />
+    );
+    expect(busy).toContain('aria-busy="true"');
+    expect(busy).not.toContain("pgc-quiet-actions");
     expect(useTerminalStore.getState().tacticalSeed).toBeNull();
   });
 
