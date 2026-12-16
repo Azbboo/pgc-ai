@@ -13,7 +13,7 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: -.02em;
 }
-.workspace :is(button,input):focus-visible { outline: 2px solid var(--optic); outline-offset: 1px; }
+.workspace button:focus-visible { outline: 2px solid var(--optic); outline-offset: 1px; }
 .toolbar { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; padding: 0 10px 8px; }
 .bar, .options, .views, .filters, .summary, .export, .filters button, .views button, .stock > div {
   display: flex;
@@ -76,6 +76,7 @@
 .export:disabled { color: var(--muted); cursor: default; }
 .search { position: relative; width: clamp(185px,15vw,255px); }
 .search input { min-height: 30px; border-radius: 16px; }
+.search input:focus-visible { outline: none; border-color: var(--optic); box-shadow: 0 0 0 2px rgb(var(--control-rgb) / 16%); }
 .summary { gap: 4px 18px; border-top: 1px solid var(--line); padding-top: 7px; color: var(--muted); font-size: 11px; }
 .summary :is(b, time) { color: var(--ink-1); }
 .summary > span:last-child { margin-left: auto; }

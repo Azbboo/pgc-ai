@@ -164,7 +164,8 @@
 }
 .field :is(input, select, textarea):focus {
   border-color: var(--optic);
-  outline: 1px solid var(--optic);
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(var(--control-rgb) / 18%);
 }
 .table {
   overflow-x: auto;
@@ -364,8 +365,9 @@
   background: var(--bg-subtle);
 }
 .composer .field :is(input,select,textarea):focus {
-  outline-color: rgb(var(--book-color));
   border-color: rgb(var(--book-color));
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(var(--book-color) / 18%);
 }
 .composer .segments { padding: 3px; background: var(--bg-rail); }
 .composer .segments button { min-height: 30px; border: 1px solid transparent; }

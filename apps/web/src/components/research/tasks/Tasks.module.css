@@ -20,7 +20,8 @@
   gap:10px;
   transition:box-shadow 140ms;
 }
-.prompt:focus-within { box-shadow:0 0 0 1px color-mix(in srgb,var(--optic) 56%,transparent); }
+.prompt:focus-within { box-shadow: inset 0 0 0 1px var(--optic), 0 0 0 2px rgb(var(--control-rgb) / 16%); }
+.prompt textarea.question:focus-visible { outline: none; box-shadow: none; }
 .prompt textarea.question {
   min-height:84px;
   font-size:16px;

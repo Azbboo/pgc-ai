@@ -193,7 +193,7 @@ export function WarRoomProposalCard({
               <label
                 key={key}
                 className={
-                  "flex min-w-0 rounded-xl bg-panel/80 px-3 py-2 " +
+                  "flex min-w-0 rounded-xl bg-panel/80 px-3 py-2 transition-shadow focus-within:ring-1 focus-within:ring-optic " +
                   (rule ? "flex-wrap items-center justify-between gap-2" : "flex-col")
                 }
               >
@@ -201,7 +201,7 @@ export function WarRoomProposalCard({
                 {pending && editing ? (
                   <span className="flex min-w-0 items-center gap-1">
                     <input
-                      className="font-mono-num w-0 min-w-[70px] flex-1 rounded-md bg-subtle px-1.5 py-1.5 text-[14px] outline-optic"
+                      className="font-mono-num w-0 min-w-[70px] flex-1 bg-transparent py-1.5 text-[14px] outline-none"
                       inputMode="decimal"
                       maxLength={9}
                       aria-label={name}

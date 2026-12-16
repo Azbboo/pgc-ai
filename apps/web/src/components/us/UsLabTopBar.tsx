@@ -70,7 +70,7 @@ export function UsLabTopBar({
         ) : (
           <label className="inline-flex items-center gap-2 text-gold">
             假设价格
-            <span className="font-mono-num flex h-8 items-center rounded-[4px] border border-hairline bg-rail px-2 focus-within:border-optic">
+            <span className="font-mono-num flex h-8 items-center rounded-[4px] border border-hairline bg-rail px-2 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
               $
               <LabNumber
                 key={underlying}

@@ -101,7 +101,7 @@ export function UsElitePoolPane({
         )}
       </div>
       <div className="shrink-0 space-y-1.5 px-2 pb-1.5">
-        <div className="flex h-9 items-center gap-2 rounded-md border border-hairline bg-subtle/70 px-2.5 text-ink2 focus-within:border-optic">
+        <div className="flex h-9 items-center gap-2 rounded-md border border-hairline bg-subtle/70 px-2.5 text-ink2 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
           <Search size={15} className="shrink-0" />
           <input
             maxLength={80}

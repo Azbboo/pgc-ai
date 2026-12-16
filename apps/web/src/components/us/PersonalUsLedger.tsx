@@ -163,7 +163,7 @@ function Books({
                   </button>
                 )}
               </div>
-              <label className="flex items-center gap-2 rounded-[4px] border border-hairline bg-rail pl-2 text-ink2">
+              <label className="flex items-center gap-2 rounded-[4px] border border-hairline bg-rail px-2 text-ink2 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
                 <Search size={14} />
                 <input
                   type="search"
@@ -172,7 +172,7 @@ function Books({
                     setFilter(e.target.value);
                     setGroup(0);
                   }}
-                  className={control + " flex-1 !bg-transparent"}
+                  className="font-mono-num h-8 min-w-0 max-w-full flex-1 bg-transparent text-xs text-ink1 outline-none"
                   placeholder="搜索标的、合约或交易名称"
                   aria-label="筛选个人成交"
                 />

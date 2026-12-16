@@ -233,7 +233,7 @@ export function AtlasDraftEditor({
 
               {searchingPartIdx === idx ? (
                 <div className="relative">
-                  <div className="flex items-center rounded-md border border-optic bg-panel px-1.5">
+                  <div className="flex items-center rounded-md border border-optic bg-panel px-1.5 transition-[border-color,box-shadow] focus-within:ring-2 focus-within:ring-optic/15">
                     <Search className="h-3 w-3 text-optic" />
                     <input
                       type="text"

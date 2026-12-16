@@ -166,7 +166,7 @@ function RuleForm({ symbol, name }: { symbol: string; name: string }) {
             setValue(null);
           }}
         />
-        <label className="flex h-9 items-center gap-1 whitespace-nowrap rounded-lg border border-line-strong bg-subtle px-2 text-ink2 focus-within:border-optic">
+        <label className="flex h-9 items-center gap-1 whitespace-nowrap rounded-lg border border-line-strong bg-subtle px-2 text-ink2 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
           <span className="mr-1 shrink-0">{config.condition}</span>
           <input
             type="number"

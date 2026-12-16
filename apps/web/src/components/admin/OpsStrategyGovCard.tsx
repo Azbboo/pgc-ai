@@ -124,7 +124,7 @@ export function OpsStrategyGovCard() {
       {data && (
         <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[232px_minmax(0,1fr)]">
           <div className="min-w-0 space-y-2 xl:sticky xl:top-0">
-            <label className="flex items-center gap-2 rounded-xl bg-subtle px-3 py-0.5 text-ink2">
+            <label className="flex items-center gap-2 rounded-xl bg-subtle px-3 py-0.5 text-ink2 focus-within:ring-1 focus-within:ring-optic">
               <Search size={14} />
               <input
                 className="min-w-0 flex-1 bg-transparent outline-none"

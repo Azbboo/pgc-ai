@@ -195,7 +195,7 @@ function StrategyList({
               maxLength={50}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜策略或关键词"
-              className="h-8 w-full rounded-[5px] border border-hairline bg-rail pl-8 pr-7 text-xs text-ink1 placeholder:text-ink2 focus-visible:outline-optic max-sm:text-base"
+              className="h-8 w-full rounded-[5px] border border-hairline bg-rail pl-8 pr-7 text-xs text-ink1 placeholder:text-ink2 outline-none focus:border-optic max-sm:text-base"
             />
             {query && (
               <button

@@ -10,19 +10,27 @@ import type { BarrageChannel } from "@/lib/barrageApi";
 export const BARRAGE_PREFS_KEY = "pgc_barrage_prefs_v1";
 export interface BarragePreferences {
   mode: "overlay" | "drawer" | "off";
-  lanes: 1 | 2 | 3;
+  lanes: 1 | 2 | 3 | 12;
   opacity: 0.6 | 0.8 | 0.85 | 0.95;
   channelScope: "FOLLOW" | BarrageChannel;
 }
 
-export type FloatingBarrage = { item: ApiBarrageMessageItem; lane: number };
+export type FloatingBarrage = {
+  item: ApiBarrageMessageItem;
+  lane: number;
+  delayMs: number;
+  releaseAt: number;
+  durationSec: number;
+};
 type Reaction = Omit<ApiBarrageReactResponse, "liked_by_me"> & { liked_by_me?: boolean };
 
 function preferences(value: Partial<BarragePreferences>): BarragePreferences {
   const { mode, lanes, opacity, channelScope } = value;
+  const normalizedLanes =
+    lanes === 1 || lanes === 3 || lanes === 12 ? lanes : (lanes as number) === 6 ? 12 : 2;
   return {
     mode: mode === "drawer" || mode === "off" ? mode : "overlay",
-    lanes: lanes === 1 || lanes === 3 ? lanes : 2,
+    lanes: normalizedLanes,
     opacity: opacity === 0.6 || opacity === 0.8 || opacity === 0.95 ? opacity : 0.85,
     channelScope: channelScope === "CN_A" || channelScope === "US" || channelScope === "ALL"
       ? channelScope : "FOLLOW",
@@ -73,18 +81,39 @@ export function mentionsStock(item: ApiBarrageMessageItem, symbol?: string) {
   return !symbol || item.symbol === symbol || item.mentions.some((entry) => entry.symbol === symbol);
 }
 
-// Leave the visible capsule in each lane undisturbed when a burst fills the queue.
+// Schedule multiple non-overlapping capsules per lane using tail-clearance spacing.
 function enqueue(state: Store, item: ApiBarrageMessageItem) {
+  const now = Date.now();
+  const limit = state.lanes >= 6 ? 48 : 16;
   const queue = state.floatingQueue.slice();
-  const counts = Array<number>(state.lanes).fill(0);
-  for (const entry of queue) counts[entry.lane]++;
-  if (queue.length >= 12) {
-    const waiting = queue.findIndex(({ lane }, i) => queue.findIndex((entry) => entry.lane === lane) < i);
-    const [removed] = queue.splice(waiting, 1);
-    counts[removed.lane]--;
+  if (queue.length >= limit) {
+    let dropIdx = -1;
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (queue[i].delayMs > 0) {
+        dropIdx = i;
+        break;
+      }
+    }
+    queue.splice(dropIdx >= 0 ? dropIdx : 0, 1);
   }
-  const lane = counts.indexOf(Math.min(...counts));
-  return [...queue, { item, lane }];
+  const laneReady = Array<number>(state.lanes).fill(now);
+  for (const entry of queue) {
+    if (entry.lane < state.lanes && entry.releaseAt > laneReady[entry.lane]) {
+      laneReady[entry.lane] = entry.releaseAt;
+    }
+  }
+  let lane = 0;
+  for (let i = 1; i < state.lanes; i++) {
+    if (laneReady[i] < laneReady[lane]) lane = i;
+  }
+  const startAt = Math.max(now, laneReady[lane]);
+  const textWeight =
+    item.content.length +
+    (item.symbol_name ? item.symbol_name.length + 7 : 0) +
+    (item.like_count > 0 ? 4 : 0);
+  const clearanceMs = Math.round(3200 + Math.min(3600, textWeight * 65));
+  const durationSec = Number((13.5 + Math.min(4.5, item.content.length / 14)).toFixed(2));
+  return [...queue, { item, lane, delayMs: Math.max(0, startAt - now), releaseAt: startAt + clearanceMs, durationSec }];
 }
 
 export const useBarrageStore = create<Store>((set, get) => ({
@@ -128,7 +157,7 @@ export const useBarrageStore = create<Store>((set, get) => ({
       { ...item, like_count, liked_by_me: liked_by_me ?? item.liked_by_me };
     return {
       items: s.items.map(update),
-      floatingQueue: s.floatingQueue.map(({ item, lane }) => ({ item: update(item), lane })),
+      floatingQueue: s.floatingQueue.map((entry) => ({ ...entry, item: update(entry.item) })),
     };
   }),
   removeMessage: (id) => set((s) => ({

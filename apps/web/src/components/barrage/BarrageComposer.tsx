@@ -163,17 +163,22 @@ export function MessageInput() {
       </div>
       <div className="flex items-center justify-between gap-1">
         <div className="inline-flex rounded-xl bg-subtle p-0.5" role="group" aria-label="发言立场">
-          {(Object.keys(stances) as Stance[]).map((key) => (
-            <button key={key} type="button" className={styles.pill} disabled={busy}
-              aria-pressed={key === stance} onClick={() => setStance(key)}>
-              <span className={"h-1.5 w-1.5 rounded-full " + stances[key].dot} />{stances[key].label}
-            </button>
-          ))}
+          {(Object.keys(stances) as Stance[]).map((key) => {
+            const meta = stances[key];
+            const Icon = meta.icon;
+            return (
+              <button key={key} type="button" className={styles.pill} disabled={busy} title={meta.title}
+                aria-pressed={key === stance} onClick={() => setStance(key)}>
+                <Icon size={12} strokeWidth={2.3} className={meta.iconClass} aria-hidden="true" />
+                {meta.label}
+              </button>
+            );
+          })}
         </div>
         <button type="button" className="shrink-0 px-1 py-1.5 font-semibold text-optic" disabled={busy || text.length >= 60}
           onClick={() => { if (!search) edit(text + "$"); input.current?.focus(); }}>$ 选股</button>
       </div>
-      <div className="relative flex items-center gap-2 rounded-xl border border-line-strong bg-panel px-1.5 py-1.5 focus-within:border-optic">
+      <div className="relative flex items-center gap-2 rounded-xl border border-line-strong bg-panel px-1.5 py-1.5 transition-[border-color,box-shadow] focus-within:border-optic focus-within:ring-2 focus-within:ring-optic/15">
         {search && (
           <div id="barrage-suggestions" role="listbox" aria-label="选择标的"
             className="desk-scroll absolute inset-x-0 bottom-full z-10 mb-1 max-h-[32dvh] overflow-y-auto rounded-xl border border-line-strong bg-panel p-1 shadow-lg">

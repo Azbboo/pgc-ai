@@ -6,7 +6,7 @@ import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { barrageApi } from "@/lib/barrageApi";
 import { useBarrageStore } from "@/stores/useBarrageStore";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import { localTime, mentionList, ReactButton, stances, StockChip } from "./BarrageParts";
+import { localTime, mentionList, ReactButton, StanceBadge, StockChip } from "./BarrageParts";
 
 type Duration = NonNullable<ApiBarrageMuteRequest["duration"]>;
 
@@ -59,13 +59,10 @@ export function Moderation({ id }: { id: string }) {
 
 export const BarrageMessage = memo(function BarrageMessage({ item }: { item: ApiBarrageMessageItem }) {
   const admin = useAuthStore((s) => s.authUser?.role === "admin");
-  const stance = stances[item.stance];
   return (
     <article className="border-b border-hairline px-4 py-3 last:border-0 hover:bg-subtle/30">
       <div className="flex items-center gap-1.5 text-[11px] text-ink2">
-        <span className={"h-1.5 w-1.5 shrink-0 rounded-full " + stance.dot} />
-        <span className="shrink-0">{stance.label}</span>
-        <span className="mx-0.5 h-2.5 border-l border-line-strong" />
+        <StanceBadge stance={item.stance} />
         <span className="truncate font-semibold text-ink1">{item.author_label}</span>
         {item.is_self && <span className="shrink-0 rounded bg-optic/10 px-1 text-optic">我</span>}
         {item.is_anonymous && <span className="shrink-0 rounded bg-subtle px-1">匿名</span>}

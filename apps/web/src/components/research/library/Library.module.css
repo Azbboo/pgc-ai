@@ -44,7 +44,10 @@
   width:100%;
   font-weight:400;
 }
-.space :is(input,textarea,select):focus-visible { box-shadow:0 0 0 1px var(--optic); }
+.space :is(input, textarea, select):where(:not([type=checkbox], [type=file])):focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--optic), 0 0 0 2px rgb(var(--control-rgb) / 16%);
+}
 .space textarea { line-height:1.8; }
 .space button:disabled { opacity:.5;cursor:default; }
 .space select { max-width:100%; }

@@ -269,7 +269,7 @@ export function WorldView({ us, cn }: { us: string; cn: string }) {
           <input
             aria-label="查找产业关联"
             placeholder="公司、代码、产业环节"
-            className="flex-1 bg-transparent"
+            className="flex-1 bg-transparent outline-none"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />

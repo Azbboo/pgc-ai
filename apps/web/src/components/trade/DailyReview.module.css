@@ -6,6 +6,8 @@
 .tools, .figures, .decision { flex-wrap: wrap; gap: 6px 10px; }
 .date, .decision > div { background: var(--bg-rail); border-radius: 12px; }
 .tools [aria-haspopup="listbox"] { width: 94px; }
+.date:focus-within { box-shadow: inset 0 0 0 1px var(--optic), 0 0 0 2px rgb(var(--control-rgb) / 16%); }
+.date input:focus-visible { outline: none; box-shadow: none; }
 .date input { appearance: none; background: transparent; padding-inline: 3px; max-width: 147px; min-width: 0; }
 .date button { display:grid; place-items:center; height:34px; width:32px; color:var(--ink-2); border-radius:12px; }
 .date button:disabled { opacity:.4; }

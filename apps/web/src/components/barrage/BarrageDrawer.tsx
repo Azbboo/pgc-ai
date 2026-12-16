@@ -36,11 +36,11 @@ function Controls({ expanded }: { expanded: boolean }) {
       {expanded && (
         <>
           <div className="flex items-center justify-between text-ink2">
-            <span>飘屏轨道<span className="sm:hidden">（小屏仅显示一轨）</span></span>
+            <span>飘屏轨道<span className="sm:hidden">（小屏最多两轨）</span></span>
             <div className={group + " font-mono-num tabular-nums"}>
-              {([1, 2, 3] as const).map((value) => (
+              {([[1, "1 轨"], [2, "2 轨"], [3, "3 轨"], [12, "满屏"]] as const).map(([value, label]) => (
                 <button key={value} type="button" className={styles.pill} aria-pressed={lanes === value}
-                  onClick={() => set({ lanes: value })}>{value} 轨</button>
+                  onClick={() => set({ lanes: value })}>{label}</button>
               ))}
             </div>
           </div>

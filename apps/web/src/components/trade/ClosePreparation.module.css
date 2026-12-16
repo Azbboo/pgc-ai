@@ -39,7 +39,8 @@
 .rail,.detail {min-height:0;min-width:0;display:flex;flex-direction:column}
 .rail {background:var(--bg-subtle); border-radius:14px; padding:6px; gap:6px}
 .rail label,.rail button {display:flex;align-items:center;gap:9px;padding:9px;border-radius:10px;color:var(--ink-2);width:100%;text-align:left}
-.rail label:focus-within {box-shadow: inset 0 0 0 1px var(--accent)}
+.rail label:focus-within { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 2px rgb(var(--control-rgb) / 16%); }
+.rail input:focus-visible { outline: none; box-shadow: none; }
 .rail input {flex:1;min-width:0;outline:none;background:transparent;color:var(--ink-1)}
 .rail button span:first-child {display:flex;flex-direction:column;align-items:flex-start;flex:1;min-width:0}
 .rail b {font-size:13px;color:var(--ink-1);font-weight:550;overflow-wrap:anywhere}

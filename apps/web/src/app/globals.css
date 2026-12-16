@@ -1,4 +1,26 @@
 @tailwind base;
+@layer base {
+  :where(button, a, select, [tabindex], input[type="checkbox"], input[type="radio"], input[type="range"]):focus-visible {
+    outline: 2px solid rgb(var(--control-rgb));
+    outline-offset: -2px;
+  }
+  input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"])):focus-visible,
+  textarea:focus-visible {
+    /* Chrome keeps a width for "none". Also zero Tailwind 3's transparent outline utilities. */
+    outline: none;
+    outline-width: 0 !important;
+    border-color: var(--optic);
+    box-shadow: 0 0 0 2px rgb(var(--control-rgb) / 18%);
+  }
+  :where(input, textarea).bg-transparent:focus-visible {
+    outline: none;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  /* Match the specificity of Preflight's [type="search"] reset. */
+  :where(input)[type="search"] { -webkit-appearance: none; appearance: none; outline-offset: 0; }
+  :where(input, textarea, select) { accent-color: var(--optic); }
+}
 @tailwind components;
 @tailwind utilities;
 
@@ -352,14 +374,6 @@ time {
   background: rgb(var(--ink-2-rgb) / 0.45);
 }
 
-/* Shared interactive states. Keep native focus for keyboard navigation. */
-:where(button, a, input, textarea, select, [tabindex]):focus-visible {
-  outline: 2px solid rgb(var(--control-rgb));
-  outline-offset: -2px;
-}
-:where(input, textarea, select) {
-  accent-color: var(--optic);
-}
 :where(button):disabled {
   cursor: not-allowed;
 }

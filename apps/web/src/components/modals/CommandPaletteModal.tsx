@@ -245,7 +245,7 @@ export function CommandPaletteModal() {
         >
           <Dialog.Title className="sr-only">{isUs ? "美股与期权搜索" : "股票与功能搜索"}</Dialog.Title>
 
-          <div className="flex items-center gap-2.5 border-b border-hairline px-4 py-3">
+          <div className="flex items-center gap-2.5 border-b border-hairline px-4 py-3 transition-colors focus-within:border-optic/60">
             <Search className="h-4 w-4 shrink-0 text-optic" />
             <input
               role="combobox"

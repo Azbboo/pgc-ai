@@ -126,9 +126,14 @@ describe("偏好与账户隔离", () => {
     state().removeMessage("m1");
     expect([state().items, state().floatingQueue]).toEqual([[], []]);
     for (let i = 0; i < 65; i++) state().pushIncoming({ ...item, message_id: String(i) });
-    expect(state().floatingQueue).toHaveLength(12);
+    expect(state().floatingQueue).toHaveLength(16);
     expect(state().items).toHaveLength(50);
     expect(state().items[0].message_id).toBe("64");
+    state().setPreferences({ lanes: 12 });
+    for (let i = 0; i < 55; i++) state().pushIncoming({ ...item, message_id: "full-" + i });
+    expect(state().floatingQueue).toHaveLength(48);
+    expect(new Set(state().floatingQueue.map((entry) => entry.lane)).size).toBe(12);
+    expect(state().floatingQueue.some((entry) => entry.delayMs >= 3200)).toBe(true);
     state().setEnabled(false);
     expect(state().floatingQueue).toEqual([]);
   });
@@ -138,6 +143,7 @@ describe("飘屏层与导航", () => {
   it("仅胶囊可点击，悬停与聚焦暂停，正文转义，高共识金边，点击切主图", () => {
     const css = readFileSync(resolve(__dirname, "../Barrage.module.css"), "utf8");
     expect(css).toMatch(/\.stage\s*\{[^}]*pointer-events: none/);
+    expect(css).toMatch(/\.stage\s*\{[^}]*z-index:\s*42/);
     expect(css).toMatch(/\.capsule\s*\{[^}]*pointer-events: auto/);
     expect(css).toMatch(/:hover, .capsule:focus-within\s*\{\s*animation-play-state: paused/);
     expect(css).toContain("prefers-reduced-motion: reduce");
@@ -146,6 +152,8 @@ describe("飘屏层与导航", () => {
     expect(html).toContain("border-gold/70");
     expect(html).toContain("&lt;img src=x&gt;");
     expect(html).toContain("-1.23%");
+    expect(html).toContain("看多");
+    expect(html).toContain("<svg");
     StockChip({ stock }).props.onClick();
     expect(desk().activeSymbol).toBe(stock.symbol);
   });
@@ -224,7 +232,7 @@ describe("交易大厅", () => {
         expect(send).not.toHaveBeenCalled();
         press(false);
       });
-    for (const label of ["闲聊", "看多", "打板", "避险", "60/60", "600001.SH"]) expect(html).toContain(label);
+    for (const label of ["闲聊", "看多", "打板", "看空", "60/60", "600001.SH"]) expect(html).toContain(label);
     expect(send).toHaveBeenCalledWith({ content: "量".repeat(60), symbol: "600001.SH",
       channel: "CN_A", stance: "RELAY", is_anonymous: true });
   });

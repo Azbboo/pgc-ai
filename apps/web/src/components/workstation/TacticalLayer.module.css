@@ -147,7 +147,11 @@
   border: 1px solid var(--line);
   background: var(--bg-subtle);
   border-radius: 4px;
-  outline-color: var(--optic);
+  outline: none;
+}
+.budget input:focus-visible {
+  border-color: var(--optic);
+  box-shadow: 0 0 0 2px rgb(var(--control-rgb) / 16%);
 }
 .budget input[aria-invalid="true"] { border-color: var(--gold); }
 .budget dd { text-align: right; font-weight: 600; }

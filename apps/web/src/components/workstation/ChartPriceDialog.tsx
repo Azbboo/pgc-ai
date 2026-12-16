@@ -124,7 +124,7 @@ export function ChartPriceDialog({ pick, close, onMarked }: {
               : "仅标线会在当前图表保留参考价。" +
                 (token ? "开启提醒后，真实行情到价时会通知你。" : "登录后还可开启提醒。")}
           </Dialog.Description>
-          <div className="flex items-center gap-3 rounded-xl bg-subtle p-3">
+          <div className="flex items-center gap-3 rounded-xl bg-subtle p-3 transition-shadow focus-within:ring-1 focus-within:ring-optic">
             {rule && (
               <>
                 <span className="font-mono-num text-sm text-ink2">{fmtPrice(rule.threshold)}</span>
@@ -146,7 +146,7 @@ export function ChartPriceDialog({ pick, close, onMarked }: {
                 setInput(e.target.value);
                 setError("");
               }}
-              className="font-mono-num min-w-0 flex-1 rounded-lg bg-panel p-2 text-right text-base text-ink1"
+              className="font-mono-num min-w-0 flex-1 bg-transparent py-2 text-right text-base text-ink1 outline-none"
             />
           </div>
           {error && (

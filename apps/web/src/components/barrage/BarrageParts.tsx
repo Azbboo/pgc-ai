@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Flame, MessageCircle, TrendingDown, TrendingUp } from "lucide-react";
 import type { ApiBarrageMention, ApiBarrageMessageItem } from "@pgc-ai/api-contract";
 import { barrageApi } from "@/lib/barrageApi";
 import { openBarrageSymbol } from "@/lib/barrageNavigation";
@@ -9,11 +10,52 @@ import { useBarrageStore } from "@/stores/useBarrageStore";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
 export const stances = {
-  CHAT: { label: "闲聊", dot: "bg-optic" },
-  BULL: { label: "看多", dot: "bg-up" },
-  RELAY: { label: "打板", dot: "bg-gold" },
-  BEAR: { label: "避险", dot: "bg-down" },
-};
+  CHAT: {
+    label: "闲聊",
+    title: "大厅闲聊",
+    icon: MessageCircle,
+    badge: "border-optic/25 bg-optic/10 text-optic",
+    iconClass: "text-optic",
+  },
+  BULL: {
+    label: "看多",
+    title: "看多 · 低吸",
+    icon: TrendingUp,
+    badge: "border-up/35 bg-up/15 text-up",
+    iconClass: "text-up",
+  },
+  RELAY: {
+    label: "打板",
+    title: "打板 · 接力",
+    icon: Flame,
+    badge: "border-gold/40 bg-gold/15 text-gold",
+    iconClass: "text-gold",
+  },
+  BEAR: {
+    label: "看空",
+    title: "看空 · 避险",
+    icon: TrendingDown,
+    badge: "border-down/35 bg-down/15 text-down",
+    iconClass: "text-down",
+  },
+} as const;
+
+export function StanceBadge({ stance, compact = false }: { stance: ApiBarrageMessageItem["stance"]; compact?: boolean }) {
+  const meta = stances[stance];
+  const Icon = meta.icon;
+  const iconOnly = compact && stance === "CHAT";
+  return (
+    <span
+      title={meta.title}
+      aria-label={meta.label}
+      className={"inline-flex shrink-0 items-center gap-1 rounded-full border font-semibold leading-none " +
+        (iconOnly ? "p-1 " : "px-1.5 py-0.5 text-[11px] ") + meta.badge}
+    >
+      <Icon size={12} strokeWidth={2.3} aria-hidden="true" />
+      {!iconOnly && <span>{meta.label}</span>}
+    </span>
+  );
+}
 
 export function mentionList(item: ApiBarrageMessageItem): ApiBarrageMention[] {
   if (item.mentions.length) return item.mentions;

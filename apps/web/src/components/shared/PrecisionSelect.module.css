@@ -70,11 +70,16 @@
   background: var(--bg-subtle);
   border-radius: 6px;
 }
-.search:focus-within { border-color: rgb(var(--control-rgb) / 55%); }
-.search input {
+.search:focus-within { border-color: var(--optic); box-shadow: 0 0 0 2px rgb(var(--control-rgb) / 14%); }
+/* A menu mounted inside a dialog must win over its host's field styles. */
+.menu .search input:focus-visible { outline: none; box-shadow: none; }
+.menu .search input {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   height: 30px;
+  border: 0;
+  padding: 0;
   background: transparent;
   outline: none;
   color: var(--ink-1);

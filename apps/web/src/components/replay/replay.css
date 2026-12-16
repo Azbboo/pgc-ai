@@ -30,7 +30,7 @@
 .rp-empty { display:grid; justify-items:center; place-content:center; height:100%; gap:18px }
 .rp-empty h1 { font-size: calc(17px + var(--type-step, 0px)) }
 .rp-empty button,.rp-empty a { margin:0 10px; color:var(--replay-accent) }
-.rp-desk :is(button,a):focus-visible,.rp-modal :focus-visible { outline:2px solid var(--replay-accent); outline-offset:-2px }
+.rp-desk :is(button,a):focus-visible,.rp-modal :is(button, a, select, [tabindex]):focus-visible { outline:2px solid var(--replay-accent); outline-offset:-2px }
 .rp-desk :is(button,a),.rp-modal button { transition:background-color .15s,color .15s; touch-action:manipulation }
 .rp-icon,.rp-play,.rp-history,.rp-brand,.rp-exchange,.rp-exercise,.rp-desktop-hint,.rp-mobile-picker,.rp-mast nav button,.rp-exchange a {
   display:inline-flex; align-items:center; justify-content:center; gap:7px; flex-shrink:0;
@@ -140,7 +140,8 @@
 .rp-modal p { color:var(--replay-muted); font-size: calc(12px + var(--type-step, 0px)); line-height:1.8; margin-block:8px }
 .rp-find,.rp-results button,.rp-picks,.rp-picks button,.rp-sources { display:flex; gap:7px; align-items:center }
 .rp-find { background:var(--replay-soft); border-radius:8px; padding:10px 12px; margin:15px 0 }
-.rp-find input { width:100%; min-width:0; background:none; outline:none!important }
+.rp-find input { width:100%; min-width:0; background:none; outline:none }
+.rp-find input:focus-visible { outline: none; box-shadow: none; }
 .rp-find:focus-within { box-shadow:0 0 0 1px var(--replay-accent) }
 .rp-picks { flex-wrap:wrap; margin-block:8px; min-height:26px }
 .rp-picks button,.rp-sources button { padding:5px 8px; border-radius:6px; font-size: calc(12px + var(--type-step, 0px)); background:var(--replay-soft) }

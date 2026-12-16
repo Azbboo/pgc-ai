@@ -76,7 +76,10 @@
   color: var(--ink-1);
   background: var(--bg-subtle);
 }
-.shell :is(input,select):focus-visible { outline: 1px solid var(--optic) }
+.shell :is(input, select):focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--optic), 0 0 0 2px rgb(var(--control-rgb) / 16%); }
+.number:focus-within { box-shadow: inset 0 0 0 1px var(--optic), 0 0 0 2px rgb(var(--control-rgb) / 16%); }
+.number input { background: transparent; outline: none; }
+.number input:focus-visible { outline: none; box-shadow: none; }
 .shell input[type=number] {
   font-family: var(--font-mono), "JetBrains Mono", monospace;
   font-variant-numeric: tabular-nums;

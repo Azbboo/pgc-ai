@@ -2,7 +2,7 @@
   position: absolute;
   top: 6px;
   inset-inline: 0;
-  z-index: 25;
+  z-index: 42;
   overflow: hidden;
   pointer-events: none;
   container-type: inline-size;

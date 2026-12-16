@@ -101,7 +101,11 @@
   display: block; padding: 11px; margin-top: 7px; width: 100%; resize: vertical;
   background: var(--soft); color: var(--text); border-radius: 9px; border: 1px solid var(--rule);
 }
-.content textarea:focus { outline: 1px solid var(--accent); }
+.content textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
 .content .primary, .content .subtle { width: 100%; }
 .content .quoteRef { color: var(--accent); text-wrap: balance; }
 .content .quoteRef span { display: inline-block; margin-right: 12px; }
