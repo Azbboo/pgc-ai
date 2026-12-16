@@ -144,7 +144,7 @@
 main[data-workspace="research"] [data-research-pane] { background: var(--bg-panel) }
 
 @media (min-width: 768px) and (max-width: 1023px) {
-  main[data-workspace]:not(.pgc-workbar + main):not([data-workspace="watch"],[data-workspace="replay"],[data-workspace^="us_"]) {
+  [data-barrage-host]:not(.pgc-workbar + *):has(> main[data-workspace]:not([data-workspace="watch"],[data-workspace="replay"],[data-workspace^="us_"])) {
     margin-top: var(--desk-gap);
   }
 }

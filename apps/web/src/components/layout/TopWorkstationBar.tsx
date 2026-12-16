@@ -1,5 +1,7 @@
 "use client";
 
+import { BarrageTopButton } from "@/components/barrage/BarrageTopButton";
+
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { useMarketDate } from "@/hooks/useMarketDate";
@@ -212,6 +214,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
           )}
           <WindowGroupControl />
           <span className="desk-separator hidden lg:block" />
+          <BarrageTopButton />
           <button
             type="button"
             aria-label="消息中心"

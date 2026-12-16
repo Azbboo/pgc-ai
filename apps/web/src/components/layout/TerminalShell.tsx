@@ -1,6 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { BarrageStage } from "@/components/barrage/BarrageStage";
+import { useBarrageSocket } from "@/hooks/useBarrageSocket";
+import { useBarrageStore } from "@/stores/useBarrageStore";
 import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { useMarketDate } from "@/hooks/useMarketDate";
 import { syncAppearance } from "@/lib/syncAppearance";
@@ -36,6 +39,10 @@ import {
   useTerminalStore,
 } from "@/stores/useTerminalStore";
 
+const BarrageDrawer = dynamic(
+  () => import("@/components/barrage/BarrageDrawer").then((m) => m.BarrageDrawer),
+  { ssr: false }
+);
 const QuickFillDrawer = dynamic(
   () => import("@/components/trade/QuickFillDrawer").then((m) => m.QuickFillDrawer),
   { ssr: false }
@@ -141,6 +148,9 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
     if (quickFillOpen && (!allowFill || !ready)) setQuickFillOpen(false);
   }, [quickFillOpen, allowFill, ready, setQuickFillOpen]);
   const canSubscribe = !hideSymbols && Boolean(accessToken || refreshAttempted);
+  const allowBarrage = !privacyMode && !hideSymbols && !hideResearch;
+  const barrageOpen = useBarrageStore((s) => s.drawerOpen);
+  useBarrageSocket(canSubscribe && allowBarrage);
   useWindowGroup(effectiveMarketMode);
   useMemberChanges();
   useGlobalShortcuts();
@@ -314,23 +324,26 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
               />
             )}
           </WorkspaceTabs>
-          <main
-            key={sheetId}
-            aria-label={VIEW_LABELS[routeView]}
-            data-workspace={routeView}
-            className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
-          >
-            {!ready ? (
-              <WorkspaceRouteSkeleton
-                variant={loadingVariant(routeView)}
-                label={`正在载入${VIEW_LABELS[routeView]}`}
-              />
-            ) : covered ? (
-              <PrivacyCover field={covered} />
-            ) : (
-              children
-            )}
-          </main>
+          <div data-barrage-host="" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {ready && allowBarrage && !replay && <BarrageStage />}
+            <main
+              key={sheetId}
+              aria-label={VIEW_LABELS[routeView]}
+              data-workspace={routeView}
+              className={`pgc-view-enter min-h-0 min-w-0 flex-1 ${replay ? "" : "pb-14 md:pb-0"} ${locked ? "overflow-hidden" : "lg:overflow-y-auto"}`}
+            >
+              {!ready ? (
+                <WorkspaceRouteSkeleton
+                  variant={loadingVariant(routeView)}
+                  label={`正在载入${VIEW_LABELS[routeView]}`}
+                />
+              ) : covered ? (
+                <PrivacyCover field={covered} />
+              ) : (
+                children
+              )}
+            </main>
+          </div>
           {!replay && <MobileBottomNav />}
         </div>
       </div>
@@ -364,6 +377,7 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
       {settingsModalOpen && <SettingsModal />}
       {guestAuthGate && <GuestLoginGateModal />}
       {notificationDrawerOpen && <UnifiedNotificationDrawer />}
+      {allowBarrage && barrageOpen && <BarrageDrawer />}
       {!hideSymbols && !hideResearch && <ToastViewport />}
     </div>
   );

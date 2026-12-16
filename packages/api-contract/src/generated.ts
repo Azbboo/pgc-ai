@@ -797,6 +797,83 @@ export interface components {
       user_id: string;
       username: string;
     };
+    BarrageActionResponse: {
+      ok: boolean;
+    };
+    BarrageFeedResponse: {
+      channel: "CN_A" | "US" | "ALL";
+      enabled: boolean;
+      hot_symbols: components["schemas"]["BarrageHotSymbol"][];
+      items: components["schemas"]["BarrageMessageItem"][];
+      mute_reason: string;
+      muted_until: string | null;
+      online_count: number;
+    };
+    BarrageHotSymbol: {
+      bear_count: number;
+      bull_count: number;
+      market: "CN_A" | "US";
+      mention_count: number;
+      name: string;
+      pct_chg?: number | null;
+      relay_count: number;
+      symbol: string;
+    };
+    BarrageMention: {
+      market: "CN_A" | "US";
+      name: string;
+      pct_chg?: number | null;
+      symbol: string;
+    };
+    BarrageMessageItem: {
+      author_label: string;
+      channel: "CN_A" | "US" | "ALL";
+      content: string;
+      created_at: string;
+      is_anonymous: boolean;
+      is_self: boolean;
+      like_count: number;
+      liked_by_me: boolean;
+      mentions: components["schemas"]["BarrageMention"][];
+      message_id: string;
+      stance: "CHAT" | "BULL" | "RELAY" | "BEAR";
+      symbol: string;
+      symbol_market: "CN_A" | "US" | "";
+      symbol_name: string;
+    };
+    BarrageMuteItem: {
+      created_at: string;
+      display_name: string;
+      muted_by: string;
+      muted_until: string | null;
+      reason: string;
+      user_id: string;
+      username: string;
+    };
+    BarrageMuteRequest: {
+      duration?: "10m" | "24h" | "permanent";
+      message_id?: string | null;
+      reason?: string;
+      user_id?: string | null;
+    };
+    BarragePostRequest: {
+      channel?: "CN_A" | "US" | "ALL";
+      content: string;
+      is_anonymous?: boolean;
+      stance?: "CHAT" | "BULL" | "RELAY" | "BEAR";
+      symbol?: string | null;
+    };
+    BarrageReactResponse: {
+      like_count: number;
+      liked_by_me: boolean;
+      message_id: string;
+    };
+    BarrageSettingsRequest: {
+      enabled: boolean;
+    };
+    BarrageSettingsResponse: {
+      enabled: boolean;
+    };
     BatchCodeCreateRequest: {
       batch_no?: string | null;
       code_type: "INVITE" | "MEMBERSHIP";
@@ -5029,6 +5106,56 @@ export interface paths {
       response: components["schemas"]["SignupBenefit"];
     };
   };
+  "/api/v1/barrage/messages": {
+    post: {
+      requestBody: components["schemas"]["BarragePostRequest"];
+      response: components["schemas"]["BarrageMessageItem"];
+    };
+  };
+  "/api/v1/barrage/messages/{message_id}": {
+    delete: {
+      requestBody: never;
+      response: components["schemas"]["BarrageActionResponse"];
+    };
+  };
+  "/api/v1/barrage/messages/{message_id}/react": {
+    post: {
+      requestBody: never;
+      response: components["schemas"]["BarrageReactResponse"];
+    };
+  };
+  "/api/v1/barrage/mutes": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["BarrageMuteItem"][];
+    };
+    post: {
+      requestBody: components["schemas"]["BarrageMuteRequest"];
+      response: components["schemas"]["BarrageMuteItem"];
+    };
+  };
+  "/api/v1/barrage/mutes/{user_id}": {
+    delete: {
+      requestBody: never;
+      response: components["schemas"]["BarrageActionResponse"];
+    };
+  };
+  "/api/v1/barrage/recent": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["BarrageFeedResponse"];
+    };
+  };
+  "/api/v1/barrage/settings": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["BarrageSettingsResponse"];
+    };
+    put: {
+      requestBody: components["schemas"]["BarrageSettingsRequest"];
+      response: components["schemas"]["BarrageSettingsResponse"];
+    };
+  };
   "/api/v1/deduction/auction-judge": {
     post: {
       requestBody: components["schemas"]["AuctionJudgeRequest"];
@@ -6534,6 +6661,17 @@ export type ApiAuditLogsListResponse = components["schemas"]["AuditLogsListRespo
 export type ApiAuthMeResponse = components["schemas"]["AuthMeResponse"];
 export type ApiAuthTokenResponse = components["schemas"]["AuthTokenResponse"];
 export type ApiAuthUser = components["schemas"]["AuthUser"];
+export type ApiBarrageActionResponse = components["schemas"]["BarrageActionResponse"];
+export type ApiBarrageFeedResponse = components["schemas"]["BarrageFeedResponse"];
+export type ApiBarrageHotSymbol = components["schemas"]["BarrageHotSymbol"];
+export type ApiBarrageMention = components["schemas"]["BarrageMention"];
+export type ApiBarrageMessageItem = components["schemas"]["BarrageMessageItem"];
+export type ApiBarrageMuteItem = components["schemas"]["BarrageMuteItem"];
+export type ApiBarrageMuteRequest = components["schemas"]["BarrageMuteRequest"];
+export type ApiBarragePostRequest = components["schemas"]["BarragePostRequest"];
+export type ApiBarrageReactResponse = components["schemas"]["BarrageReactResponse"];
+export type ApiBarrageSettingsRequest = components["schemas"]["BarrageSettingsRequest"];
+export type ApiBarrageSettingsResponse = components["schemas"]["BarrageSettingsResponse"];
 export type ApiBatchCodeCreateRequest = components["schemas"]["BatchCodeCreateRequest"];
 export type ApiBatchCodeCreateResponse = components["schemas"]["BatchCodeCreateResponse"];
 export type ApiBattlePlanMetaUpdateRequest = components["schemas"]["BattlePlanMetaUpdateRequest"];

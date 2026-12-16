@@ -6,6 +6,7 @@ import { US_NAV_ITEMS } from "@/components/layout/navItems";
 import { composing } from "@/lib/composition";
 import { useEffect } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useBarrageStore } from "@/stores/useBarrageStore";
 import type { WorkstationView } from "@/types/terminal";
 
 const CN_VIEW_KEYS: Record<string, WorkstationView> = {
@@ -44,6 +45,25 @@ export function useGlobalShortcuts() {
         tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(target?.isContentEditable);
 
       const store = useTerminalStore.getState();
+      const barrage = useBarrageStore.getState();
+      if (e.key === "Escape" && barrage.drawerOpen) {
+        e.preventDefault();
+        barrage.closeDrawer();
+        return;
+      }
+      if (e.key.toLowerCase() === "d" && !e.repeat && !isEditable && !e.altKey && !e.ctrlKey && !e.metaKey &&
+        !store.privacyMode && !store.hideSymbols && !store.hideResearch && !store.planDraft &&
+        !store.quickFillOpen && !store.notificationDrawerOpen && !store.guestAuthGate && !store.stockContextMenu &&
+        !store.commandPaletteOpen && !store.shortcutsHelpOpen && !store.settingsModalOpen &&
+        !store.seatDossierTrader && !store.drillModalOpen && !store.quickViewSymbol &&
+        !target?.closest('[role="menu"], [role="listbox"]') &&
+        !document.querySelector('[role="dialog"]:not([data-barrage-drawer]), [role="alertdialog"], [aria-modal="true"]:not([data-barrage-drawer])')
+      ) {
+        e.preventDefault();
+        barrage.toggleDrawer();
+        return;
+      }
+      if (barrage.drawerOpen) return;
       if (store.hideSymbols || store.planDraft || target?.closest('[role="menu"]')) return;
 
       // A dialog owns its keyboard events, including Escape and form shortcuts.

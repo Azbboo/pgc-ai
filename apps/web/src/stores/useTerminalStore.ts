@@ -3,6 +3,7 @@
 import { closedPreview } from "@/stores/stockPreview";
 import { chainLayout } from "@/lib/usChainLayout";
 import { create } from "zustand";
+import { useBarrageStore } from "./useBarrageStore";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { registerSessionHandlers } from "@/lib/httpClient";
 import { createLayoutSlice, type LayoutSlice } from "./slices/layoutSlice";
@@ -155,6 +156,7 @@ useAuthStore.subscribe((next, prev) => {
 });
 
 function resetPersonalState(owner?: string) {
+  useBarrageStore.getState().resetSession();
   if (owner) {
     const keys = [
       "pgc_screener_pinned_strategies:v2:" + owner,

@@ -76,12 +76,14 @@ async def market_connection(
     session: str,
     greeting: dict[str, Any],
     forward: Forward,
+    *,
+    include_viewer_id: bool = True,
 ) -> AsyncIterator[MarketConnection]:
     stack = AsyncExitStack()
     try:
         messages = await stack.enter_async_context(channel_messages(runtime, channels))
         # The browser checks the authenticated account before accepting any market data.
-        await socket.send_json({**greeting, "viewer_id": user or None})
+        await socket.send_json({**greeting, "viewer_id": user or None} if include_viewer_id else greeting)
         closed = asyncio.Event()
         task = asyncio.create_task(forward(messages, socket, user, session, closed))
         stream = MarketConnection(socket, task, closed)

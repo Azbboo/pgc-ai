@@ -5114,6 +5114,475 @@
         "title": "AuthUser",
         "type": "object"
       },
+      "BarrageActionResponse": {
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "BarrageActionResponse",
+        "type": "object"
+      },
+      "BarrageFeedResponse": {
+        "properties": {
+          "channel": {
+            "enum": [
+              "CN_A",
+              "US",
+              "ALL"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "hot_symbols": {
+            "items": {
+              "$ref": "#/components/schemas/BarrageHotSymbol"
+            },
+            "title": "Hot Symbols",
+            "type": "array"
+          },
+          "items": {
+            "description": "按发送时间倒序，最新在前",
+            "items": {
+              "$ref": "#/components/schemas/BarrageMessageItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "mute_reason": {
+            "title": "Mute Reason",
+            "type": "string"
+          },
+          "muted_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "未禁言时为空，永久禁言时也为空且禁言原因非空",
+            "title": "Muted Until"
+          },
+          "online_count": {
+            "title": "Online Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "channel",
+          "online_count",
+          "muted_until",
+          "mute_reason",
+          "hot_symbols",
+          "items"
+        ],
+        "title": "BarrageFeedResponse",
+        "type": "object"
+      },
+      "BarrageHotSymbol": {
+        "properties": {
+          "bear_count": {
+            "title": "Bear Count",
+            "type": "integer"
+          },
+          "bull_count": {
+            "title": "Bull Count",
+            "type": "integer"
+          },
+          "market": {
+            "enum": [
+              "CN_A",
+              "US"
+            ],
+            "title": "Market",
+            "type": "string"
+          },
+          "mention_count": {
+            "title": "Mention Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pct_chg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Chg"
+          },
+          "relay_count": {
+            "title": "Relay Count",
+            "type": "integer"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "market",
+          "mention_count",
+          "bull_count",
+          "relay_count",
+          "bear_count"
+        ],
+        "title": "BarrageHotSymbol",
+        "type": "object"
+      },
+      "BarrageMention": {
+        "properties": {
+          "market": {
+            "enum": [
+              "CN_A",
+              "US"
+            ],
+            "title": "Market",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pct_chg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Chg"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "market"
+        ],
+        "title": "BarrageMention",
+        "type": "object"
+      },
+      "BarrageMessageItem": {
+        "properties": {
+          "author_label": {
+            "title": "Author Label",
+            "type": "string"
+          },
+          "channel": {
+            "enum": [
+              "CN_A",
+              "US",
+              "ALL"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "is_anonymous": {
+            "title": "Is Anonymous",
+            "type": "boolean"
+          },
+          "is_self": {
+            "title": "Is Self",
+            "type": "boolean"
+          },
+          "like_count": {
+            "title": "Like Count",
+            "type": "integer"
+          },
+          "liked_by_me": {
+            "title": "Liked By Me",
+            "type": "boolean"
+          },
+          "mentions": {
+            "items": {
+              "$ref": "#/components/schemas/BarrageMention"
+            },
+            "maxItems": 3,
+            "title": "Mentions",
+            "type": "array"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "stance": {
+            "enum": [
+              "CHAT",
+              "BULL",
+              "RELAY",
+              "BEAR"
+            ],
+            "title": "Stance",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "symbol_market": {
+            "enum": [
+              "CN_A",
+              "US",
+              ""
+            ],
+            "title": "Symbol Market",
+            "type": "string"
+          },
+          "symbol_name": {
+            "title": "Symbol Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "channel",
+          "author_label",
+          "is_anonymous",
+          "is_self",
+          "content",
+          "stance",
+          "symbol",
+          "symbol_name",
+          "symbol_market",
+          "mentions",
+          "like_count",
+          "liked_by_me",
+          "created_at"
+        ],
+        "title": "BarrageMessageItem",
+        "type": "object"
+      },
+      "BarrageMuteItem": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "muted_by": {
+            "title": "Muted By",
+            "type": "string"
+          },
+          "muted_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muted Until"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "display_name",
+          "muted_until",
+          "reason",
+          "muted_by",
+          "created_at"
+        ],
+        "title": "BarrageMuteItem",
+        "type": "object"
+      },
+      "BarrageMuteRequest": {
+        "properties": {
+          "duration": {
+            "default": "24h",
+            "enum": [
+              "10m",
+              "24h",
+              "permanent"
+            ],
+            "title": "Duration",
+            "type": "string"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Reason",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "BarrageMuteRequest",
+        "type": "object"
+      },
+      "BarragePostRequest": {
+        "properties": {
+          "channel": {
+            "default": "CN_A",
+            "enum": [
+              "CN_A",
+              "US",
+              "ALL"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "content": {
+            "description": "清理空白与控制字符后限 1 至 60 字",
+            "title": "Content",
+            "type": "string"
+          },
+          "is_anonymous": {
+            "default": false,
+            "title": "Is Anonymous",
+            "type": "boolean"
+          },
+          "stance": {
+            "default": "CHAT",
+            "enum": [
+              "CHAT",
+              "BULL",
+              "RELAY",
+              "BEAR"
+            ],
+            "title": "Stance",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "BarragePostRequest",
+        "type": "object"
+      },
+      "BarrageReactResponse": {
+        "properties": {
+          "like_count": {
+            "title": "Like Count",
+            "type": "integer"
+          },
+          "liked_by_me": {
+            "title": "Liked By Me",
+            "type": "boolean"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "like_count",
+          "liked_by_me"
+        ],
+        "title": "BarrageReactResponse",
+        "type": "object"
+      },
+      "BarrageSettingsRequest": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "BarrageSettingsRequest",
+        "type": "object"
+      },
+      "BarrageSettingsResponse": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "BarrageSettingsResponse",
+        "type": "object"
+      },
       "BatchCodeCreateRequest": {
         "properties": {
           "batch_no": {
@@ -34581,6 +35050,420 @@
         "summary": "Signup Benefit",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/barrage/messages": {
+      "post": {
+        "operationId": "post_barrage_message_api_v1_barrage_messages_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BarragePostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarrageMessageItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Post Barrage Message",
+        "tags": [
+          "barrage"
+        ]
+      }
+    },
+    "/api/v1/barrage/messages/{message_id}": {
+      "delete": {
+        "operationId": "delete_barrage_message_api_v1_barrage_messages__message_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarrageActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Barrage Message",
+        "tags": [
+          "barrage"
+        ]
+      }
+    },
+    "/api/v1/barrage/messages/{message_id}/react": {
+      "post": {
+        "operationId": "toggle_barrage_reaction_api_v1_barrage_messages__message_id__react_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarrageReactResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Toggle Barrage Reaction",
+        "tags": [
+          "barrage"
+        ]
+      }
+    },
+    "/api/v1/barrage/mutes": {
+      "get": {
+        "operationId": "list_barrage_mutes_api_v1_barrage_mutes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BarrageMuteItem"
+                  },
+                  "title": "Response List Barrage Mutes Api V1 Barrage Mutes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Barrage Mutes",
+        "tags": [
+          "barrage"
+        ]
+      },
+      "post": {
+        "operationId": "mute_barrage_user_api_v1_barrage_mutes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BarrageMuteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarrageMuteItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mute Barrage User",
+        "tags": [
+          "barrage"
+        ]
+      }
+    },
+    "/api/v1/barrage/mutes/{user_id}": {
+      "delete": {
+        "operationId": "unmute_barrage_user_api_v1_barrage_mutes__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarrageActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unmute Barrage User",
+        "tags": [
+          "barrage"
+        ]
+      }
+    },
+    "/api/v1/barrage/recent": {
+      "get": {
+        "description": "最新弹幕在前。热议统计所选频道近 30 分钟的全部弹幕，不受标的筛选和条数限制。",
+        "operationId": "get_barrage_recent_api_v1_barrage_recent_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "CN_A",
+              "enum": [
+                "CN_A",
+                "US",
+                "ALL"
+              ],
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarrageFeedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Barrage Recent",
+        "tags": [
+          "barrage"
+        ]
+      }
+    },
+    "/api/v1/barrage/settings": {
+      "get": {
+        "operationId": "get_barrage_settings_api_v1_barrage_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarrageSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Barrage Settings",
+        "tags": [
+          "barrage"
+        ]
+      },
+      "put": {
+        "operationId": "update_barrage_settings_api_v1_barrage_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BarrageSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarrageSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Barrage Settings",
+        "tags": [
+          "barrage"
         ]
       }
     },

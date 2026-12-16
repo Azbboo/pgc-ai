@@ -16,6 +16,7 @@ from app.routes import (
     announcements,
     auction,
     auth,
+    barrage,
     capital,
     deduction,
     deduction_tracks,
@@ -41,7 +42,7 @@ from app.routes import (
     workspace,
 )
 from app.storage.duckdb_client import DuckDBClient, get_db
-from app.ws import intraday_flash, us_options_ws
+from app.ws import barrage_ws, intraday_flash, us_options_ws
 
 API_V1_ROUTERS = (
     auth.router,
@@ -49,6 +50,7 @@ API_V1_ROUTERS = (
     account.router,
     workspace.router,
     announcements.router,
+    barrage.router,
     admin.router,
     admin_ops.router,
     admin_quality.router,
@@ -95,4 +97,5 @@ def register_domain_routers(app: FastAPI, *, api_prefix: str = "/api/v1") -> Non
         dependencies = [] if router is auth.router else [Depends(require_workspace_access)]
         app.include_router(router, prefix=api_prefix, dependencies=dependencies)
     app.include_router(intraday_flash.router)
+    app.include_router(barrage_ws.router)
     app.include_router(us_options_ws.router)

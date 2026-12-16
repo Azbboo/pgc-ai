@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.storage.duckdb_client import DuckDBClient
 
 KEY_ALLOW_GUEST_WORKSPACE = "allow_guest_workspace"
+KEY_BARRAGE_ENABLED = "barrage_enabled"
 KEY_REGISTRATION_MODE = "registration_mode"
 KEY_AUDIT_RETENTION_DAYS = "audit_retention_days"
 KEY_LLM_CONFIG = "llm_config"
@@ -70,6 +71,15 @@ def get_registration_mode(db: DuckDBClient) -> RegistrationMode:
 def guest_workspace_enabled(db: DuckDBClient) -> bool:
     """Changes made by an admin take precedence over the deployment fallback."""
     return get_setting(db, KEY_ALLOW_GUEST_WORKSPACE, get_settings().allow_guest_workspace) is True
+
+
+def barrage_enabled(db: DuckDBClient) -> bool:
+    return get_setting(db, KEY_BARRAGE_ENABLED, True) is True
+
+
+def set_barrage_enabled(db: DuckDBClient, enabled: bool, *, updated_by: str | None = None) -> bool:
+    set_setting(db, KEY_BARRAGE_ENABLED, enabled, updated_by=updated_by)
+    return enabled
 
 
 def set_registration_mode(

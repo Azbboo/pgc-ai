@@ -1,0 +1,79 @@
+.stage {
+  position: absolute;
+  top: 6px;
+  inset-inline: 0;
+  z-index: 25;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: inline-size;
+}
+.capsule {
+  position: absolute;
+  left: 0;
+  width: max-content;
+  max-width: calc(100% - 12px);
+  height: 32px;
+  background: rgb(var(--bg-panel-rgb) / var(--glass-opacity));
+  backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: 0 2px 5px rgb(var(--ink-1-rgb) / .07);
+  pointer-events: auto;
+  animation: drift linear both;
+  will-change: transform;
+}
+.capsule:hover, .capsule:focus-within {
+  animation-play-state: paused;
+  background: rgb(var(--bg-panel-rgb));
+}
+@keyframes drift {
+  from { transform: translate3d(100cqw, 0, 0) }
+  to { transform: translate3d(-100%, 0, 0) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .capsule {
+    inset-inline: auto 6px;
+    animation-name: fade;
+    animation-duration: 5s !important;
+    will-change: opacity;
+  }
+  @keyframes fade {
+    0%, 100% { opacity: 0 }
+    8%, 92% { opacity: 1 }
+  }
+}
+.drawer {
+  animation: slideIn 180ms cubic-bezier(.18,.82,.24,1);
+  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  box-shadow: -12px 0 36px rgb(var(--ink-1-rgb) / .08);
+}
+@keyframes slideIn { from { transform: translateX(36px); opacity: .5 } }
+.drawer button { touch-action: manipulation }
+.drawer button:disabled { opacity: .55; cursor: default }
+.drawer button:focus-visible, .capsule button:focus-visible {
+  outline: 2px solid rgb(var(--optic-rgb));
+  outline-offset: -2px;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding-inline: 8px;
+  border-radius: 9px;
+  white-space: nowrap;
+  color: rgb(var(--ink-2-rgb));
+}
+.pill:hover { background: rgb(var(--optic-rgb) / .07) }
+.pill[aria-pressed="true"] {
+  color: rgb(var(--ink-1-rgb));
+  font-weight: 600;
+  background: rgb(var(--bg-panel-rgb));
+  box-shadow: 0 1px 3px rgb(var(--ink-1-rgb) / .10), inset 0 0 0 1px var(--line);
+}
+@media (max-width: 375px) {
+  .pill { padding-inline: 5px }
+}
+@media (max-height: 560px) {
+  .drawer { overflow-y: auto }
+  .drawer [role="log"] { min-height: 120px }
+}

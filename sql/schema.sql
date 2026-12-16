@@ -2054,3 +2054,39 @@ CREATE TABLE IF NOT EXISTS strategy_intraday_signals (
 );
 CREATE INDEX IF NOT EXISTS ix_strat_intraday_date_strat ON strategy_intraday_signals (trade_date, strategy_id, first_seen_at);
 CREATE INDEX IF NOT EXISTS ix_strat_intraday_date_sym ON strategy_intraday_signals (trade_date, symbol);
+
+-- 0037 · Global barrage (OLTP)
+CREATE TABLE IF NOT EXISTS barrage_messages (
+    message_id VARCHAR(32) PRIMARY KEY,
+    channel VARCHAR(8) NOT NULL,
+    user_id VARCHAR(64) NOT NULL,
+    author_name VARCHAR(64) NOT NULL DEFAULT '',
+    is_anonymous BOOLEAN NOT NULL DEFAULT FALSE,
+    content VARCHAR(120) NOT NULL,
+    stance VARCHAR(16) NOT NULL DEFAULT 'CHAT',
+    symbol VARCHAR(32) NOT NULL DEFAULT '',
+    symbol_name VARCHAR(64) NOT NULL DEFAULT '',
+    symbol_market VARCHAR(8) NOT NULL DEFAULT '',
+    mentions_json TEXT NOT NULL DEFAULT '[]',
+    like_count INTEGER NOT NULL DEFAULT 0,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_by VARCHAR(64) NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_barrage_msg_channel_ts ON barrage_messages (channel, created_at);
+CREATE INDEX IF NOT EXISTS ix_barrage_msg_sym_ts ON barrage_messages (symbol, created_at);
+
+CREATE TABLE IF NOT EXISTS barrage_reactions (
+    message_id VARCHAR(32) NOT NULL,
+    user_id VARCHAR(64) NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (message_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS barrage_mutes (
+    user_id VARCHAR(64) PRIMARY KEY,
+    muted_until TIMESTAMP,
+    reason VARCHAR(160) NOT NULL DEFAULT '',
+    muted_by VARCHAR(64) NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL
+);

@@ -36,7 +36,7 @@ from app.infra.redis_keys import llm_day_quota_key, llm_hour_quota_key
 from app.storage.duckdb_client import DuckDBClient
 
 BASE = "0011_dual_engine_track"
-HEAD = "0036_simulation_receipts"
+HEAD = "0037_global_barrage"
 NOW = datetime(2026, 5, 12, 10)
 OWNER = str(uuid4())
 
@@ -95,7 +95,7 @@ def test_migrations_and_conflict_keys(pg):
         }
 
     assert db.read_only and db.fetch_scalar("SELECT price FROM quotes") == 12
-    assert len(OLTP_TABLES) == 80
+    assert len(OLTP_TABLES) == 83
     assert set(_OLTP_CONFLICT_KEYS) == OLTP_TABLES <= tables()
     assert store.fetch_scalar("SELECT version_num FROM alembic_version") == HEAD
     inspector = inspect(store._engine)
@@ -104,7 +104,7 @@ def test_migrations_and_conflict_keys(pg):
     command.downgrade(cfg, BASE)
     assert store.fetch_scalar("SELECT version_num FROM alembic_version") == BASE
     removed = OLTP_TABLES - tables()
-    assert len(removed) == 33
+    assert len(removed) == 36
     # Simulate an interrupted installation with nullable columns and actual old rows.
     store.execute("ALTER TABLE user_risk_book ADD COLUMN revision BIGINT")
     store.execute(

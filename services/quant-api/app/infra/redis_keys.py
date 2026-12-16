@@ -13,6 +13,20 @@ US_ALERT_CHANNEL = "pgc:us:alerts"
 US_ALL_CHANNELS: tuple[str, ...] = (US_TICK_CHANNEL, US_FLOW_CHANNEL, US_ALERT_CHANNEL)
 
 PRESENCE_ONLINE_KEY = "pgc:presence:online"
+BARRAGE_EVENTS_CHANNEL = "pgc:barrage:events"
+BARRAGE_ONLINE_KEY = "pgc:barrage:online"
+
+
+def barrage_cooldown_key(user_id: str) -> str:
+    return f"pgc:barrage:cd:{user_id}"
+
+
+def barrage_minute_rate_key(user_id: str) -> str:
+    return f"pgc:barrage:rate:{user_id}"
+
+
+def barrage_dup_key(user_id: str) -> str:
+    return f"pgc:barrage:dup:{user_id}"
 
 
 def us_quote_key(symbol: str) -> str:
