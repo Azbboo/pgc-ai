@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -30,6 +31,7 @@ def run_market_ingest_once(
     force: bool = False,
     publish_path: str = "",
     publish_duckdb: bool = True,
+    publisher: Callable[[DuckDBClient, str], bool] | None = None,
 ) -> dict[str, Any]:
     """Run one centralized market directory + rolling snapshot hydration pass.
 
@@ -38,11 +40,12 @@ def run_market_ingest_once(
     intraday ticks do not trigger heavy disk copies every minute.
     """
     ensure_starter_directory(db)
+    publish = publisher or publish_duckdb_snapshot
     published = False
     if not settings.has_meoz_api_key():
         logger.info("MEOZ_API_KEY not configured; skipping remote market ingestion.")
         if publish_path.strip() and publish_duckdb:
-            published = bool(publish_duckdb_snapshot(db, publish_path.strip()))
+            published = bool(publish(db, publish_path.strip()))
         return {"skipped": True, "reason": "meoz_key_missing", "duckdb_published": published}
 
     dir_res = sync_directory_if_stale(db, settings=settings)
@@ -50,7 +53,7 @@ def run_market_ingest_once(
 
     window_res = ensure_screener_window(db, days=screener_days, force=force, settings=settings)
     if publish_path.strip() and publish_duckdb:
-        published = bool(publish_duckdb_snapshot(db, publish_path.strip()))
+        published = bool(publish(db, publish_path.strip()))
 
     rt = get_redis_runtime(settings)
     meta_payload = {

@@ -167,6 +167,16 @@ describe("账号和条款", () => {
     }
   });
 
+  it.each(["previous", " previous "])("复用当前密码时提示并保留改密限制（%s）", async (password) => {
+    auth().setAuth({ ...user, must_change_password: true }, "current");
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    expect(await changeSessionPassword("current", "previous", password)).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(desk().toasts.at(-1)?.title).toBe("新密码不能与当前密码相同");
+    expect(auth()).toMatchObject({ accessToken: "current", authUser: { must_change_password: true } });
+  });
+
   it("改密时同账号自动续期后应用新凭据，立即解除限制", async () => {
     const pending = { ...user, must_change_password: true };
     auth().setAuth(pending, "current");

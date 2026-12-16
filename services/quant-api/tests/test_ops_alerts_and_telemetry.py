@@ -136,6 +136,37 @@ def _send(provider="dingtalk"):
     return alerts.send_ops_webhook(config, title="运维", message="测试", severity="info", alert_key="check")
 
 
+def test_total_budget_includes_queue_time_and_cancels_pending_delivery(monkeypatch):
+    clock = Mock(return_value=100.0)
+    job = Mock()
+    job.result.side_effect = TimeoutError
+
+    def submit(*args):
+        clock.return_value += 1.5
+        return job
+
+    monkeypatch.setattr(alerts, "monotonic", clock)
+    monkeypatch.setattr(alerts._WEBHOOK_POOL, "submit", submit)
+    assert not _send().ok
+    job.result.assert_called_once_with(timeout=3.5)
+    job.cancel.assert_called_once()
+
+
+def test_slow_resolution_never_starts_late_webhook(monkeypatch):
+    clock = Mock(return_value=100.0)
+
+    def late_address(host, port):
+        clock.return_value += 5.1
+        return "8.8.8.8"
+
+    monkeypatch.setattr(alerts, "monotonic", clock)
+    monkeypatch.setattr(alerts, "resolve_webhook_host", late_address)
+    transport = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", transport)
+    assert not _send().ok
+    transport.assert_not_called()
+
+
 def test_private_or_mixed_resolution_never_connects(monkeypatch):
     transport = Mock(side_effect=AssertionError)
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", transport)
@@ -155,7 +186,7 @@ def test_payloads_and_pinned_connection(monkeypatch, provider):
     def deliver(self, request):
         assert request.url.host == "8.8.8.8"
         assert request.headers["host"] == request.extensions["sni_hostname"] == "example.org"
-        assert set(request.extensions["timeout"].values()) == {5.0}
+        assert request.extensions["timeout"] == {"pool": 5.0, "connect": 2.0, "read": 3.0, "write": 3.0}
         sent.append(json.loads(request.content))
         return httpx.Response(200, stream=httpx.ByteStream(b'{"errcode":0,"code":0}'))
 
@@ -198,6 +229,32 @@ def test_test_alert_does_not_follow_redirect_or_echo_sensitive_values(desk, monk
         assert res.json()["ok"] is expected and res.json()["status_code"] == status
         runtime = client.get(ALERTS, headers=admin).json()["runtime"]
         assert bool(runtime["last_alert_at"]) is expected and bool(runtime["last_alert_title"]) is expected
+
+
+def test_anonymous_telemetry_skips_guest_settings(desk, monkeypatch):
+    client, *_ = desk
+    guest = Mock(side_effect=AssertionError("Unexpected guest workspace lookup"))
+    monkeypatch.setattr("app.domains.registry.guest_workspace_enabled", guest)
+    response = client.post(REPORT, json={"route": "/review", "message": "加载失败"})
+    assert response.status_code == 401
+    guest.assert_not_called()
+
+
+def test_client_report_scrubs_relative_queries_and_fragments(desk):
+    client, db, admin, trader = desk
+    report = {
+        "route": "auth?code=sample#private",
+        "message": "加载失败？请重试 auth?code=sample#private，查看 main.js?invite=sample#private。",
+        "stack_summary": "?token=xyz#frag foo/bar?a=1#b #private at view.js:210",
+    }
+    assert client.post(REPORT, json=report, headers=trader).status_code == 200
+    detail = db.fetch_scalar("SELECT detail_json FROM audit_logs WHERE action='client_runtime_error'")
+    for secret in ("code=sample", "invite=sample", "#private", "xyz", "#frag", "?a=1", "#b"):
+        assert secret not in str(detail)
+    (row,) = client.get(ERRORS, headers=admin).json()["items"]
+    assert row["route"] == "auth"
+    assert row["message"] == "加载失败？请重试 auth，查看 main.js。"
+    assert row["stack_summary"].split() == ["foo/bar", "at", "view.js:210"]
 
 
 def test_client_reports_private_and_rate_limited(desk):

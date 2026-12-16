@@ -1,10 +1,12 @@
 """S42 public visibility, initial-password gates, trusted peers and read-only liveness."""
 
+import asyncio
 import json
 import os
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -12,7 +14,7 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from app.auth.security import create_user_account
+from app.auth.security import ACCESS_COOKIE_NAME, AuthUser, create_user_account
 from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZAdapter
 from app.domains.admin.settings_store import (
@@ -20,17 +22,30 @@ from app.domains.admin.settings_store import (
     set_setting,
     us_market_enabled,
 )
+from app.domains.admin.users_service import reset_user_password
 from app.domains.audit.logger import extract_client_context
 from app.domains.market import sessions
 from app.domains.overview import freshness
 from app.infra.redis_client import get_redis_runtime
+from app.infra.redis_keys import (
+    BARRAGE_EVENTS_CHANNEL,
+    CONTROL_EVENTS_CHANNEL,
+    INTRADAY_EVENTS_CHANNEL,
+    US_ALERT_CHANNEL,
+)
 from app.main import create_app
 from app.storage.duckdb_client import get_db, reset_db_singleton
+from app.ws import market_connection
 
 PUBLIC = "/api/v1/auth/public-config"
 ADMIN = "/api/v1/admin/settings"
 HEALTH = "/api/v1/health"
 SNAPSHOT = "pgc:market:snapshot:latest"
+FEEDS = {
+    "/ws/v1/intraday-flash": INTRADAY_EVENTS_CHANNEL,
+    "/ws/us/options": US_ALERT_CHANNEL,
+    "/ws/v1/barrage": BARRAGE_EVENTS_CHANNEL,
+}
 
 
 @pytest.fixture
@@ -114,6 +129,14 @@ def test_initial_password_blocks_http_and_all_streams_even_with_guest_access(pub
     assert runtime.get_auth_cache(user.user_id)["must_change_password"] is True
     assert client.get(PUBLIC).status_code == client.get(HEALTH).status_code == 200
     assert client.post("/api/v1/auth/refresh").status_code == 200
+    before = db.fetchone_dict("SELECT token_version, password_hash FROM users WHERE user_id=?", [user.user_id])
+    for reused in (password, f" {password} "):
+        rejected = client.post("/api/v1/account/password", json={"old_password": password, "new_password": reused})
+        assert rejected.status_code == 400
+        assert rejected.json()["detail"] == "新密码不能与当前密码相同，请重新设置。"
+        assert db.fetch_scalar("SELECT must_change_password FROM users WHERE user_id=?", [user.user_id]) is True
+        assert db.fetchone_dict("SELECT token_version, password_hash FROM users WHERE user_id=?", [user.user_id]) == before
+        assert client.get("/api/v1/auth/me").json()["user"]["must_change_password"] is True
     paths = ("/api/v1/watchlist", "/api/v1/barrage/recent", "/api/v1/account/profile")
     for path in paths:
         denied = client.get(path)
@@ -139,6 +162,86 @@ def test_initial_password_blocks_http_and_all_streams_even_with_guest_access(pub
         assert client.get(path).status_code == 200
     with client.websocket_connect("/ws/v1/intraday-flash") as ws:
         assert ws.receive_json()["viewer_id"] == user.user_id
+
+
+@pytest.fixture()
+def signed_in_stream(workspace):
+    client, db = workspace
+    password = token_urlsafe()
+    user = create_user_account(db, "stream_member", password)
+    _login(client, user.username, password)
+    return client, db, user, get_redis_runtime()
+
+
+@pytest.mark.parametrize("path,channel", FEEDS.items())
+def test_missed_logout_blocks_personal_frames(signed_in_stream, monkeypatch, path, channel):
+    client, db, user, rt = signed_in_stream
+    missed = Mock(return_value=0)
+    monkeypatch.setattr(rt, "publish_force_logout", missed)
+    if channel == BARRAGE_EVENTS_CHANNEL:
+        item = client.post("/api/v1/barrage/messages", json={"content": "盘中观察"}).json()
+        assert item["is_self"]
+        event = {"type": "barrage_new", "channel": item["channel"], "item": item, "_sender_uid": user.user_id}
+    else:
+        event = {"type": "rule_triggered", "target_user_id": user.user_id, "symbol": "TEST"}
+
+    with client.websocket_connect(path) as ws:
+        assert ws.receive_json()["type"] in {"barrage_ready", "session_status"}
+        assert rt.publish_event(event, channel=channel) == 1
+        assert ws.receive_json()["type"] == event["type"]
+        reset_user_password(
+            db, actor=AuthUser(user_id="admin", username="admin", display_name="管理员", role="admin"),
+            user_id=user.user_id, rt=rt,
+        )
+        missed.assert_called_once()
+        assert db.fetchone_dict("SELECT token_version, must_change_password FROM users WHERE user_id=?", [user.user_id]) == {
+            "token_version": 2, "must_change_password": True,
+        }
+        assert rt.publish_event(event, channel=channel) == 1
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+        assert closed.value.code == 1008
+    assert not rt._local_multi_subs[channel]
+
+
+@pytest.mark.parametrize("path", FEEDS)
+def test_session_rechecked_after_subscribe_before_greeting(signed_in_stream, monkeypatch, path):
+    client, db, user, rt = signed_in_stream
+    subscribe = market_connection.channel_messages
+
+    @asynccontextmanager
+    async def subscribe_during_password_change(runtime, channels):
+        async with subscribe(runtime, channels) as messages:
+            assert CONTROL_EVENTS_CHANNEL in channels
+            db.execute("UPDATE users SET must_change_password=TRUE WHERE user_id=?", [user.user_id])
+            rt.invalidate_auth_cache(user.user_id)
+            yield messages
+
+    monkeypatch.setattr(market_connection, "channel_messages", subscribe_during_password_change)
+    with client.websocket_connect(path) as ws, pytest.raises(WebSocketDisconnect) as closed:
+        ws.receive_json()
+    assert closed.value.code == 1008
+    assert not rt._local_multi_subs[CONTROL_EVENTS_CHANNEL]
+
+
+async def test_idle_stream_rechecks_token_version_without_control_message(signed_in_stream, monkeypatch):
+    client, db, user, rt = signed_in_stream
+    now = 100.0
+    monkeypatch.setattr(market_connection, "monotonic", lambda: now)
+    socket = AsyncMock()
+    socket.receive_text = asyncio.Event().wait
+    async with market_connection.market_connection(
+        socket, rt, [CONTROL_EVENTS_CHANNEL], user.user_id, "", {}, lambda *_: asyncio.Event().wait(),
+        db=db, settings=get_settings(), token=client.cookies[ACCESS_COOKIE_NAME],
+    ) as stream:
+        db.execute("UPDATE users SET token_version=token_version+1 WHERE user_id=?", [user.user_id])
+        rt.invalidate_auth_cache(user.user_id)
+        assert await stream.read(0) is None
+        now += 15
+        with pytest.raises(WebSocketDisconnect) as closed:
+            await stream.read(0)
+        assert closed.value.code == 1008 and stream.closed.is_set()
+        socket.close.assert_awaited_once_with(code=1008)
 
 
 @pytest.mark.parametrize(
@@ -245,8 +348,10 @@ def test_health_grace_newest_observation_and_redis_failure(monkeypatch, workspac
     rt.set_json("pgc:screener:last_sync:2026-12-17", {"ts": now.timestamp() - 150})
     assert _health(client)["stale_seconds"] == 150
     rt.set_json("pgc:strategy:live_limit_pool:v2:2026-12-17", {"fetched_at": "15:04:59"})
-    assert _health(client)["stale_seconds"] == 1
+    assert _health(client)["stale_seconds"] == 150
     rt.set_json(SNAPSHOT, {"updated_at": "malformed"})
+    assert _health(client)["source"] == "redis:screener"
+    rt.delete_key("pgc:screener:last_sync:2026-12-17")
     assert _health(client)["source"] == "redis:live_limit_pool"
 
     def unavailable(*args, **kwargs):
@@ -260,6 +365,38 @@ def test_health_grace_newest_observation_and_redis_failure(monkeypatch, workspac
     result = _health(client)
     assert result["source"] == "duckdb_mtime" and result["stale_seconds"] == 30
     assert result["status"] == "live"
+
+
+@pytest.mark.parametrize("age,expected", [(3600, "stale"), (30, "live")])
+def test_primary_quote_time_takes_priority_over_live_limit_pool(monkeypatch, workspace, age, expected):
+    client, _ = workspace
+    now = datetime(2026, 12, 17, 10, 40, tzinfo=sessions.CN)
+    monkeypatch.setattr(sessions, "now_cn", lambda: now)
+    rt = get_redis_runtime()
+    rt.set_json(SNAPSHOT, {"updated_at": (now - timedelta(seconds=age)).isoformat(), "synced": True})
+    rt.set_json("pgc:strategy:live_limit_pool:v2:2026-12-17", {"fetched_at": "10:39:55"})
+    result = _health(client)
+    assert result["status"] == expected and result["stale_seconds"] == age
+    assert result["source"] == "redis:market_snapshot"
+
+
+@pytest.mark.parametrize("failure", [
+    {"synced": False}, {"synced": True, "daily_days_fetched": 0}, {"synced": False, "trade_date": "2026-12-16"},
+])
+def test_failed_primary_sync_blocks_fresh_mtime_and_grace(monkeypatch, workspace, failure):
+    client, db = workspace
+    rt = get_redis_runtime()
+    monkeypatch.setattr(sessions, "now_cn", lambda: now)
+    for hour, minute in ((10, 40), (9, 25)):
+        now = datetime(2026, 12, 17, hour, minute, tzinfo=sessions.CN)
+        recent = now.timestamp() - 5
+        os.utime(db.db_path, (recent, recent))
+        rt.set_json(SNAPSHOT, {"updated_at": now.isoformat(), **failure})
+        result = _health(client)
+        assert result["status"] == "stale" and result["last_snapshot_at"] is None
+        assert result["source"] == "redis:market_snapshot"
+    rt.set_json(SNAPSHOT, {"updated_at": (now - timedelta(days=1)).isoformat(), "synced": False})
+    assert _health(client)["source"] == "duckdb_mtime"
 
 
 def test_health_reads_one_redis_batch_when_market_store_unavailable(monkeypatch, workspace):

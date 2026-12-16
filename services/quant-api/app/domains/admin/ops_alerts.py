@@ -7,7 +7,9 @@ import json
 import re
 import shutil
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
@@ -34,6 +36,7 @@ Provider = Literal["dingtalk", "feishu", "generic"]
 Cooldown = Annotated[int, Field(ge=5, le=120, strict=True)]
 DiskThreshold = Annotated[int, Field(ge=60, le=98, strict=True)]
 StaleThreshold = Annotated[int, Field(ge=3, le=60, strict=True)]
+_WEBHOOK_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ops-webhook")
 
 
 class OpsAlertConfig(BaseModel):
@@ -195,14 +198,14 @@ class _PinnedTransport(httpx.HTTPTransport):
             request.url = public_url
 
 
-def _provider_accepted(response: httpx.Response, provider: Provider) -> bool:
+def _provider_accepted(response: httpx.Response, provider: Provider, deadline: float) -> bool:
     if not response.is_success or provider == "generic":
         return response.is_success
     # Both chat providers can reject delivery with HTTP 200. Never echo their body.
     body = bytearray()
     for chunk in response.iter_raw():
         body.extend(chunk)
-        if len(body) > 16384:
+        if monotonic() >= deadline or len(body) > 16384:
             return False
     data = json.loads(body)
     key = "errcode" if provider == "dingtalk" else "code"
@@ -218,6 +221,21 @@ def send_ops_webhook(
     alert_key: str,
     settings: Settings | None = None,
 ) -> OpsAlertTestResponse:
+    # HTTPX timeouts bound individual operations, not DNS or a slowly streaming response.
+    deadline = monotonic() + 5.0
+    job = _WEBHOOK_POOL.submit(
+        _deliver_webhook, config, settings, _payload(config.provider, title, message, severity, alert_key), deadline
+    )
+    try:
+        return job.result(timeout=max(0.0, deadline - monotonic()))
+    except TimeoutError:
+        job.cancel()
+        return OpsAlertTestResponse(ok=False, status_code=None, message="发送超时，请稍后重试")
+
+
+def _deliver_webhook(
+    config: OpsAlertConfig, settings: Settings | None, payload: dict[str, Any], deadline: float,
+) -> OpsAlertTestResponse:
     code = None
     ok = False
     try:
@@ -225,12 +243,13 @@ def send_ops_webhook(
         parsed = urlsplit(url)
         host = parsed.hostname or ""
         ip = resolve_webhook_host(host, parsed.port or 443)
+        if monotonic() >= deadline:
+            raise TimeoutError
         target = httpx.URL(url).copy_with(host=ip, fragment=None)
-        payload = _payload(config.provider, title, message, severity, alert_key)
         with (
             httpx.Client(
                 transport=_PinnedTransport(target),
-                timeout=5.0,
+                timeout=httpx.Timeout(5.0, connect=2.0, read=3.0, write=3.0),
                 follow_redirects=False,
                 trust_env=False,
             ) as client,
@@ -243,7 +262,7 @@ def send_ops_webhook(
             ) as response,
         ):
             code = response.status_code
-            ok = _provider_accepted(response, config.provider)
+            ok = monotonic() < deadline and _provider_accepted(response, config.provider, deadline)
     except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL):
         pass
     return OpsAlertTestResponse(

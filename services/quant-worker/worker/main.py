@@ -283,6 +283,14 @@ def run_once(
     return summary
 
 
+def _safe_publish_duckdb(db: DuckDBClient, publish_path: str) -> bool:
+    try:
+        return publish_duckdb_snapshot(db, publish_path)
+    except OSError as exc:
+        logger.warning("DuckDB publish failed (disk/IO error), deferring retry: %s", exc)
+        return False
+
+
 def run_daemon(
     db: DuckDBClient,
     api_settings: Settings,
@@ -321,8 +329,7 @@ def run_daemon(
                     logger.info("Startup LHB 60D backfill summary: %s", bf)
             except Exception as exc:
                 logger.warning("Startup LHB backfill skipped: %s", exc)
-        if publish_path:
-            publish_duckdb_snapshot(db, publish_path)
+        startup_published = bool(publish_path) and _safe_publish_duckdb(db, publish_path)
 
         if worker_settings.enable_market_ingestor:
             watchdog.ingest(
@@ -330,6 +337,8 @@ def run_daemon(
                 api_settings,
                 screener_days=worker_settings.screener_window_days,
                 publish_path=publish_path,
+                publish_duckdb=startup_published,
+                publisher=_safe_publish_duckdb,
             )
         if api_settings.has_meoz_api_key():
             if worker_settings.enable_intel_scheduler:
@@ -381,15 +390,19 @@ def run_daemon(
                     now_m, last_pub_ts, worker_settings
                 )
                 if worker_settings.enable_market_ingestor:
-                    ingest_result = watchdog.ingest(
+                    watchdog.ingest(
                         db,
                         api_settings,
                         screener_days=worker_settings.screener_window_days,
                         publish_path=publish_path,
                         publish_duckdb=due_for_publish,
+                        publisher=_safe_publish_duckdb,
                     )
-                    if due_for_publish and ingest_result.get("duckdb_published"):
-                        last_pub_ts = time.monotonic()
+                elif due_for_publish:
+                    _safe_publish_duckdb(db, publish_path)
+                if due_for_publish:
+                    # Count attempts, including disk failures, to avoid immediate retries.
+                    last_pub_ts = time.monotonic()
 
             watchdog.tick(db, api_settings, now_m)
 
@@ -419,8 +432,8 @@ def run_daemon(
                     except Exception:
                         logger.warning("Research checks unavailable, retrying on the next poll")
             elif publish_path and should_publish_duckdb_snapshot(now_m, last_pub_ts, worker_settings):
-                publish_duckdb_snapshot(db, publish_path)
-                last_pub_ts = now_m
+                _safe_publish_duckdb(db, publish_path)
+                last_pub_ts = time.monotonic()
 
     finally:
         if research_sched is not None:

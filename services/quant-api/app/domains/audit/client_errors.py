@@ -21,7 +21,7 @@ _ACTION = "client_runtime_error"
 _JWT = re.compile(r"eyJ[\w.-]+")
 _BEARER = re.compile(r"(?i)\bbearer\s+[^\s,;&]+")
 _HOOK = re.compile(r"(?i)(/hooks?/)[^\s?#]+")
-_URL_QUERY = re.compile(r"""((?:https?://|/)[^\s?#'"]*)[?#][^\s'"]*""")
+_URL_QUERY = re.compile(r"""[?#][^\s'"，。！？；、（）【】]+""")
 
 
 class ClientErrorReportRequest(BaseModel):
@@ -55,7 +55,7 @@ class ClientErrorListResponse(BaseModel):
 
 def _clean(value: str) -> str:
     text = _BEARER.sub(REDACTED_VALUE, value.replace("\x00", ""))
-    text = _URL_QUERY.sub(r"\1", text)
+    text = _URL_QUERY.sub("", text)
     text = _HOOK.sub(r"\1" + REDACTED_VALUE, text)
     return redact_sensitive(_JWT.sub(REDACTED_VALUE, text))
 

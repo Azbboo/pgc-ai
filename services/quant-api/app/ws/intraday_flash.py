@@ -31,7 +31,7 @@ from app.infra.redis_client import CONTROL_EVENTS_CHANNEL, INTRADAY_EVENTS_CHANN
 from app.services.agent_service import _quant_sentinel_fallback
 from app.storage.duckdb_client import get_db
 from app.utils.math_safe import safe_float
-from app.ws.market_connection import accept_market_socket, market_connection
+from app.ws.market_connection import MarketConnection, accept_market_socket, market_connection
 
 router = APIRouter()
 
@@ -182,13 +182,13 @@ def _load_real_snapshot_feed(
 
 async def _pubsub_forwarder(
     messages: Messages,
-    websocket: WebSocket,
+    stream: MarketConnection,
     effective_uid: str,
     effective_sid: str,
-    force_closed: asyncio.Event,
     snapshot_dirty: asyncio.Event,
 ) -> None:
     """Forward intraday Pub/Sub events and immediate `force_logout` control frames."""
+    websocket = stream.socket
     async for ch, event in messages:
         if ch == CONTROL_EVENTS_CHANNEL:
             if not effective_uid:
@@ -206,7 +206,7 @@ async def _pubsub_forwarder(
                         await websocket.close(code=4001)
                     except Exception:
                         pass
-                    force_closed.set()
+                    stream.closed.set()
                     return
             continue
         if event.get("type") == "snapshot_updated":
@@ -217,6 +217,8 @@ async def _pubsub_forwarder(
             continue
         if target_uid and str(target_uid) != effective_uid:
             continue
+        if target_uid:
+            await stream.recheck()
         payload = {k: v for k, v in event.items() if k != "target_user_id"}
         await websocket.send_json(payload)
 
@@ -264,7 +266,8 @@ async def intraday_flash_ws(
     forward = partial(_pubsub_forwarder, snapshot_dirty=snapshot_dirty)
     try:
         async with market_connection(
-            websocket, rt, channels, effective_uid, effective_sid, greeting, forward
+            websocket, rt, channels, effective_uid, effective_sid, greeting, forward,
+            db=db, settings=settings, token=raw_token,
         ) as stream:
             subscribed_symbols: list[str] = []
             quotes, flashes = await asyncio.to_thread(
@@ -299,6 +302,7 @@ async def intraday_flash_ws(
                             continue
                         if msg.get("type") == "ping":
                             if effective_uid:
+                                await stream.recheck()
                                 record_user_activity(db, effective_uid, rt=rt, settings=settings)
                             await websocket.send_json({"type": "pong", "ts": datetime.now(UTC).isoformat()})
                             continue
@@ -331,6 +335,8 @@ async def intraday_flash_ws(
                 ticks = _build_tick_items(quotes)
 
                 if ticks and (step == 0 or force_push_ticks):
+                    # These ticks can include symbols from the user's private watchlist.
+                    await stream.recheck()
                     await websocket.send_json(
                         {
                             "type": "vwap_tick",

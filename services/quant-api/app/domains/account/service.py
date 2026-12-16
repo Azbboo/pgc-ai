@@ -164,6 +164,8 @@ def change_account_password(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="账号不存在")
     if not verify_password(old_password, str(row["password_hash"])):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="原密码输入错误")
+    if new_password.strip() == old_password.strip():
+        raise HTTPException(status_code=400, detail="新密码不能与当前密码相同，请重新设置。")
 
     new_hash = hash_password(new_password)
     cfg = settings or get_settings()

@@ -73,6 +73,15 @@ describe("客户端异常上报", () => {
     expect(sanitizeErrorText("abcdefgh", 4)).toBe("abcd");
   });
 
+  it("去除相对地址和独立的查询或锚点，保留中文说明和行号", () => {
+    const clean = sanitizeErrorText(
+      "加载失败？请重试 auth?code=sample#private，查看 main.js?invite=sample#private。" +
+      " ?token=xyz#frag foo/bar?a=1#b #private at view.js:210", 300,
+    );
+    expect(clean).not.toMatch(/code=sample|invite=sample|#private|xyz|#frag|\?a=1|#b/);
+    expect(clean.replace(/\s+/g, " ")).toBe("加载失败？请重试 auth，查看 main.js。 foo/bar at view.js:210");
+  });
+
   it("过滤浏览器噪声并保留有堆栈的脚本错误", () => {
     for (const message of ["ResizeObserver loop limit exceeded", "AbortError", "Script error.", "chrome-extension://abc"]) {
       expect(shouldIgnoreClientError(message)).toBe(true);

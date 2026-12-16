@@ -20,7 +20,7 @@ from app.infra.channel_stream import Messages
 from app.infra.redis_client import get_redis_runtime
 from app.infra.redis_keys import BARRAGE_EVENTS_CHANNEL, CONTROL_EVENTS_CHANNEL
 from app.storage.duckdb_client import get_db
-from app.ws.market_connection import accept_market_socket, market_connection
+from app.ws.market_connection import MarketConnection, accept_market_socket, market_connection
 
 router = APIRouter()
 _CHANNELS = ("ALL", "CN_A", "US")
@@ -82,19 +82,23 @@ class Subscription:
     async def forward(
         self,
         messages: Messages,
-        socket: WebSocket,
+        stream: MarketConnection,
         uid: str,
         sid: str,
-        closed: asyncio.Event,
     ) -> None:
         async for topic, event in messages:
             if topic == CONTROL_EVENTS_CHANNEL:
                 if _revoked(event, uid, sid):
-                    await _logout(socket)
-                    closed.set()
+                    await _logout(stream.socket)
+                    stream.closed.set()
                     return
             elif topic == BARRAGE_EVENTS_CHANNEL and (frame := self.frame(event, uid)):
-                await socket.send_json(frame)
+                target = event.get("target_user_id")
+                if target and target != uid:
+                    continue
+                if target or frame["type"] == "barrage_new":
+                    await stream.recheck()
+                await stream.socket.send_json(frame)
 
 
 @router.websocket("/ws/v1/barrage")
@@ -138,6 +142,9 @@ async def barrage_ws(websocket: WebSocket) -> None:
             sid,
             greeting,
             subscription.forward,
+            db=db,
+            settings=settings,
+            token=token,
             include_viewer_id=False,
         ) as stream:
             loop = asyncio.get_running_loop()
@@ -152,21 +159,13 @@ async def barrage_ws(websocket: WebSocket) -> None:
                     msg = {}
                 ping = isinstance(msg, dict) and msg.get("type") == "ping"
                 if ping or loop.time() >= next_check:
-                    if token is not None:
-                        valid = await run_in_threadpool(verify_token_session, db, token, settings, rt)
-                    else:
-                        valid = await run_in_threadpool(guest_workspace_enabled, db)
-                    if stream.closed.is_set():
-                        return
-                    if not valid:
+                    if token is None and not await run_in_threadpool(guest_workspace_enabled, db):
                         await _logout(websocket)
-                        return
-                    if token is not None and valid[0].must_change_password:
-                        await websocket.close(code=1008)
                         return
                     count = await run_in_threadpool(online_count, rt, connection)
                     next_check = loop.time() + LEASE_SECONDS / 3
                     if ping and not stream.closed.is_set():
+                        await stream.recheck()
                         await websocket.send_json({"type": "pong", "online_count": count})
                 if isinstance(msg, dict) and msg.get("type") == "channel" and msg.get("channel") in _CHANNELS:
                     subscription.channel = msg["channel"]

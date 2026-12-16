@@ -434,11 +434,14 @@ def test_ws_revoke_only_the_matching_connection(lobby, kind):
         if kind == "blacklist":
             rt.revoke_session_id(sid)
             ws.send_json({"type": "ping"})
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+            assert closed.value.code == 1008
         else:
             rt.publish_event(
                 {"type": kind, "user_id": A.user_id, "session_id": sid}, channel=CONTROL_EVENTS_CHANNEL
             )
-        assert_logout(ws)
+            assert_logout(ws)
 
 
 def test_separate_stores_no_market_cache_eviction(tmp_path):

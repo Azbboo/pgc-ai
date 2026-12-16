@@ -24,11 +24,11 @@ export function sanitizeErrorRoute(raw: string): string {
 export function sanitizeErrorText(raw: string, maxLen: number): string {
   return raw
     .replaceAll("\0", "")
+    .replace(/[?#][^\s'"，。！？；、（）【】]+/g, "")
     .replace(/\bbearer\s+[^\s,;&"']+/gi, "[已隐藏]")
     .replace(/\b[\w-]*(?:token|api[_-]?key|password)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;&]+)/gi, "[已隐藏]")
     .replace(/eyJ[\w.-]+/g, "[已隐藏]")
     .replace(/\/hooks?\/[^\s?#"']+/gi, "/hook/[已隐藏]")
-    .replace(/(?:https?:\/\/|\/)[^\s"']+/gi, (url) => url.split(/[?#]/, 1)[0])
     .slice(0, Math.max(0, maxLen));
 }
 

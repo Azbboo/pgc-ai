@@ -31,7 +31,7 @@ from app.infra.redis_client import (
     get_redis_runtime,
 )
 from app.storage.duckdb_client import get_db
-from app.ws.market_connection import accept_market_socket, market_connection
+from app.ws.market_connection import MarketConnection, accept_market_socket, market_connection
 
 router = APIRouter()
 
@@ -55,12 +55,12 @@ def _resolve_delay_meta(settings: Settings) -> tuple[bool, int, str]:
 
 async def _us_pubsub_forwarder(
     messages: Messages,
-    websocket: WebSocket,
+    stream: MarketConnection,
     effective_uid: str,
     effective_sid: str,
-    force_closed: asyncio.Event,
 ) -> None:
     """Forward US Redis Pub/Sub frames and handle `force_logout` control messages."""
+    websocket = stream.socket
     async for ch, event in messages:
         if ch == CONTROL_EVENTS_CHANNEL:
             if not effective_uid:
@@ -78,16 +78,18 @@ async def _us_pubsub_forwarder(
                         await websocket.close(code=4001)
                     except Exception:
                         pass
-                    force_closed.set()
+                    stream.closed.set()
                     return
             continue
 
         target_uid = event.get("target_user_id")
-        if ch == US_ALERT_CHANNEL:
+        if ch == US_ALERT_CHANNEL or event.get("type") == "rule_triggered":
             if not target_uid or not effective_uid or str(target_uid) != effective_uid:
                 continue
         elif target_uid and str(target_uid) != effective_uid:
             continue
+        if target_uid:
+            await stream.recheck()
         frame: dict[str, Any] = {k: v for k, v in event.items() if k != "target_user_id"}
         frame["synthetic_ticks"] = False
         await websocket.send_json(frame)
@@ -132,7 +134,8 @@ async def us_options_ws(
     }
     try:
         async with market_connection(
-            websocket, rt, channels, effective_uid, effective_sid, greeting, _us_pubsub_forwarder
+            websocket, rt, channels, effective_uid, effective_sid, greeting, _us_pubsub_forwarder,
+            db=db, settings=settings, token=raw_token,
         ) as stream:
             while not stream.closed.is_set():
                 if not effective_uid and not guest_workspace_enabled(db):
@@ -146,6 +149,7 @@ async def us_options_ws(
                         msg = json.loads(raw_msg)
                         if isinstance(msg, dict) and msg.get("type") == "ping":
                             if effective_uid:
+                                await stream.recheck()
                                 record_user_activity(db, effective_uid, rt=rt, settings=settings)
                             await websocket.send_json(
                                 {

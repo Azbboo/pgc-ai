@@ -35,6 +35,10 @@ function fmtTime(raw: string | null | undefined): string {
 export async function changeSessionPassword(token: string, oldPassword: string, newPassword: string) {
   const owner = useAuthStore.getState();
   if (!owner.authUser || owner.accessToken !== token) return false;
+  if (newPassword.trim() === oldPassword.trim()) {
+    useTerminalStore.getState().pushToast({ title: "新密码不能与当前密码相同", tone: "danger" });
+    return false;
+  }
   const result = await accountApi.changePassword(token, {
     old_password: oldPassword,
     new_password: newPassword,

@@ -33,11 +33,10 @@ def _alert(
     title: str,
     message: str,
 ) -> None:
-    # RedisRuntime implements SET NX EX and a locked process-local fallback.
-    if not get_redis_runtime(settings).acquire_throttle_slot(
-        f"pgc:ops:alert:cooldown:{key}",
-        ttl_seconds=config.cooldown_minutes * 60,
-    ):
+    runtime = get_redis_runtime(settings)
+    slot = f"pgc:ops:alert:cooldown:{key}"
+    # Reserve a short retry window atomically. Only confirmed delivery earns the full cooldown.
+    if not runtime.acquire_throttle_slot(slot, ttl_seconds=min(3, config.cooldown_minutes) * 60):
         return
     result = send_ops_webhook(
         config,
@@ -48,6 +47,7 @@ def _alert(
         settings=settings,
     )
     if result.ok:
+        runtime.set_json(slot, 1, ttl_seconds=config.cooldown_minutes * 60)
         record_alert_event(db, title)
     else:
         logger.warning("Alert delivery failed for %s (status=%s)", key, result.status_code)
