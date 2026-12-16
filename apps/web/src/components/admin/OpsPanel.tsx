@@ -5,6 +5,8 @@ import { RefreshCw } from "lucide-react";
 import type { AdminOpsOverviewTyped } from "./adminTypes";
 import { OpsConfigAndSyncCard } from "./OpsConfigAndSyncCard";
 import { OpsBarrageCard } from "./OpsBarrageCard";
+import { OpsHealthAlertsCard } from "./OpsHealthAlertsCard";
+import { OpsClientErrorsCard } from "./OpsClientErrorsCard";
 import { adminApi } from "@/lib/adminApi";
 
 export function OpsPanel({ section = "access" }: { section?: "access" | "sync" | "model" } = {}) {
@@ -36,7 +38,13 @@ export function OpsPanel({ section = "access" }: { section?: "access" | "sync" |
           </button>
         </p>
       )}
-      {section === "access" && <OpsBarrageCard />}
+      {section === "access" && (
+        <>
+          <OpsHealthAlertsCard />
+          <OpsClientErrorsCard />
+          <OpsBarrageCard />
+        </>
+      )}
       <OpsConfigAndSyncCard
         section={section}
         overview={overview}

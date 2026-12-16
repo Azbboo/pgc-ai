@@ -1,0 +1,38 @@
+{
+	# Compose expands this to email {$ACME_EMAIL} or removes the entire option.
+	{$ACME_EMAIL_DIRECTIVE} {$ACME_EMAIL}
+}
+
+{$PGC_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	@blocked path /docs /docs/* /redoc /redoc/* /openapi.json
+	route {
+		respond @blocked 404
+
+		handle /ws/* {
+			reverse_proxy quant-api:8000 {
+				header_up X-Real-IP {remote_host}
+			}
+		}
+
+		handle /api/v1/* {
+			reverse_proxy quant-api:8000 {
+				header_up X-Real-IP {remote_host}
+				flush_interval -1
+			}
+		}
+
+		handle {
+			reverse_proxy web:3000 {
+				header_up X-Real-IP {remote_host}
+			}
+		}
+	}
+}

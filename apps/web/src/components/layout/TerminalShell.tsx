@@ -7,6 +7,7 @@ import { useBarrageStore } from "@/stores/useBarrageStore";
 import { UsMarketAccessContext, useUsMarketAccess } from "@/hooks/usePublicConfig";
 import { UsMarketGate } from "@/components/us/UsMarketGate";
 import { TerminalBootScreen, WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
+import { ClientErrorBoundary, ClientErrorListeners } from "@/components/shared/ClientErrorBoundary";
 import { useMarketDate } from "@/hooks/useMarketDate";
 import { syncAppearance } from "@/lib/syncAppearance";
 import { useEffect, useLayoutEffect, useState } from "react";
@@ -103,7 +104,10 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const access = useUsMarketAccess();
   return (
     <UsMarketAccessContext.Provider value={access.canAccessUsMarket}>
-      <MarketWorkspace {...access}>{children}</MarketWorkspace>
+      <ClientErrorListeners />
+      <ClientErrorBoundary>
+        <MarketWorkspace {...access}>{children}</MarketWorkspace>
+      </ClientErrorBoundary>
     </UsMarketAccessContext.Provider>
   );
 }

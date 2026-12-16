@@ -6496,6 +6496,142 @@
         "title": "CheckedRule",
         "type": "object"
       },
+      "ClientErrorItem": {
+        "properties": {
+          "app_version": {
+            "title": "App Version",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_label": {
+            "title": "Device Label",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "error_boundary",
+              "window_error",
+              "unhandled_rejection"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stack_summary": {
+            "title": "Stack Summary",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "created_at",
+          "username",
+          "route",
+          "source",
+          "message",
+          "stack_summary",
+          "device_label",
+          "app_version"
+        ],
+        "title": "ClientErrorItem",
+        "type": "object"
+      },
+      "ClientErrorListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClientErrorItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total_24h": {
+            "title": "Total 24H",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_24h",
+          "items"
+        ],
+        "title": "ClientErrorListResponse",
+        "type": "object"
+      },
+      "ClientErrorReportRequest": {
+        "properties": {
+          "app_version": {
+            "default": "",
+            "maxLength": 40,
+            "title": "App Version",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "route": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Route",
+            "type": "string"
+          },
+          "source": {
+            "default": "error_boundary",
+            "enum": [
+              "error_boundary",
+              "window_error",
+              "unhandled_rejection"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stack_summary": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Stack Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "route",
+          "message"
+        ],
+        "title": "ClientErrorReportRequest",
+        "type": "object"
+      },
+      "ClientErrorReportResponse": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "title": "ClientErrorReportResponse",
+        "type": "object"
+      },
       "ClipParseRequest": {
         "properties": {
           "author_name": {
@@ -14340,6 +14476,255 @@
           "checked"
         ],
         "title": "OpeningBook",
+        "type": "object"
+      },
+      "OpsAlertConfigUpdateRequest": {
+        "properties": {
+          "clear_webhook": {
+            "default": false,
+            "title": "Clear Webhook",
+            "type": "boolean"
+          },
+          "cooldown_minutes": {
+            "anyOf": [
+              {
+                "maximum": 120.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooldown Minutes"
+          },
+          "disk_threshold_pct": {
+            "anyOf": [
+              {
+                "maximum": 98.0,
+                "minimum": 60.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Threshold Pct"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dingtalk",
+                  "feishu",
+                  "generic"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "stale_threshold_minutes": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 3.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Threshold Minutes"
+          },
+          "webhook_url": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 512,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Url"
+          }
+        },
+        "title": "OpsAlertConfigUpdateRequest",
+        "type": "object"
+      },
+      "OpsAlertConfigView": {
+        "properties": {
+          "cooldown_minutes": {
+            "maximum": 120.0,
+            "minimum": 5.0,
+            "title": "Cooldown Minutes",
+            "type": "integer"
+          },
+          "disk_threshold_pct": {
+            "maximum": 98.0,
+            "minimum": 60.0,
+            "title": "Disk Threshold Pct",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "provider": {
+            "enum": [
+              "dingtalk",
+              "feishu",
+              "generic"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "stale_threshold_minutes": {
+            "maximum": 60.0,
+            "minimum": 3.0,
+            "title": "Stale Threshold Minutes",
+            "type": "integer"
+          },
+          "webhook_configured": {
+            "title": "Webhook Configured",
+            "type": "boolean"
+          },
+          "webhook_preview": {
+            "title": "Webhook Preview",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "provider",
+          "webhook_configured",
+          "webhook_preview",
+          "cooldown_minutes",
+          "disk_threshold_pct",
+          "stale_threshold_minutes"
+        ],
+        "title": "OpsAlertConfigView",
+        "type": "object"
+      },
+      "OpsAlertOverviewResponse": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/OpsAlertConfigView"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/OpsAlertRuntime"
+          }
+        },
+        "required": [
+          "config",
+          "runtime"
+        ],
+        "title": "OpsAlertOverviewResponse",
+        "type": "object"
+      },
+      "OpsAlertRuntime": {
+        "properties": {
+          "disk_free_gb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Free Gb"
+          },
+          "disk_used_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Used Pct"
+          },
+          "intraday_freshness": {
+            "$ref": "#/components/schemas/IntradayFreshnessStatus"
+          },
+          "last_alert_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Alert At"
+          },
+          "last_alert_title": {
+            "title": "Last Alert Title",
+            "type": "string"
+          },
+          "recent_client_errors_24h": {
+            "title": "Recent Client Errors 24H",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "disk_used_pct",
+          "disk_free_gb",
+          "intraday_freshness",
+          "recent_client_errors_24h",
+          "last_alert_at",
+          "last_alert_title"
+        ],
+        "title": "OpsAlertRuntime",
+        "type": "object"
+      },
+      "OpsAlertTestResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          }
+        },
+        "required": [
+          "ok",
+          "status_code",
+          "message"
+        ],
+        "title": "OpsAlertTestResponse",
         "type": "object"
       },
       "OptionStrategyDraft": {
@@ -32398,6 +32783,158 @@
         ]
       }
     },
+    "/api/v1/admin/ops/alerts": {
+      "get": {
+        "operationId": "admin_ops_alerts_api_v1_admin_ops_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsAlertOverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Ops Alerts",
+        "tags": [
+          "admin-ops"
+        ]
+      },
+      "put": {
+        "operationId": "admin_update_ops_alerts_api_v1_admin_ops_alerts_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpsAlertConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsAlertOverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "接收地址无效"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Update Ops Alerts",
+        "tags": [
+          "admin-ops"
+        ]
+      }
+    },
+    "/api/v1/admin/ops/alerts/test": {
+      "post": {
+        "operationId": "admin_test_ops_alerts_api_v1_admin_ops_alerts_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsAlertTestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "未配置接收地址"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Test Ops Alerts",
+        "tags": [
+          "admin-ops"
+        ]
+      }
+    },
+    "/api/v1/admin/ops/client-errors": {
+      "get": {
+        "operationId": "admin_client_errors_api_v1_admin_ops_client_errors_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientErrorListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Client Errors",
+        "tags": [
+          "admin-ops"
+        ]
+      }
+    },
     "/api/v1/admin/ops/overview": {
       "get": {
         "operationId": "admin_ops_overview_api_v1_admin_ops_overview_get",
@@ -42784,6 +43321,55 @@
         "summary": "Trigger Meoz Sync",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/v1/telemetry/client-error": {
+      "post": {
+        "operationId": "telemetry_client_error_api_v1_telemetry_client_error_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientErrorReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientErrorReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "每位用户每五分钟最多上报十次"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Telemetry Client Error",
+        "tags": [
+          "telemetry"
         ]
       }
     },

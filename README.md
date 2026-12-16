@@ -45,6 +45,13 @@ pnpm dev:web
 docker compose up --build
 ```
 
+## 单机云主机公网部署与运维（`deploy/`）
+
+1. **配置主机与密钥**。在装有 Docker Compose v2 的 Linux 主机上，将域名解析到公网地址，应用仅开放 TCP 80、443 和 UDP 443。在仓库根目录运行 `install -m 600 deploy/.env.prod.example deploy/.env.prod`（仅首次），填写域名、首个管理员和行情服务提供的密钥。用 `openssl rand -hex 32` 分别生成数据库密码、Redis 密码、签名密钥和配置加密密钥，单独保管原 `PGC_CONFIG_ENC_KEY`。
+2. **启动并验收**。运行 `docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod up -d --build`。确认 `https://你的域名/api/v1/health` 可访问、`/docs` 返回 404。首次登录并改密后，清空两项 `ADMIN_BOOTSTRAP_*` 再执行启动命令。默认仅邀请注册，关闭游客访问。
+3. **备份与恢复**。先运行 `deploy/scripts/backup.sh`，将 `deploy/scripts/backup.sh --print-cron` 的输出加入 `crontab -e`。每日主机时间 03:15 备份到 `/var/backups/pgc-ai`，默认保留 14 天，可用 `BACKUP_DIR` 和 `KEEP_DAYS` 调整。另存加密异地副本。恢复前保留当前备份，在维护窗口运行 `deploy/scripts/restore.sh /var/backups/pgc-ai/实际文件名.pg.sql.gz --confirm-restore`。脚本先核对同名 `.sha256`（如有），再停写并恢复 PostgreSQL，DuckDB 快照单独留存。核对密钥、缓存与数据后按原配置重新启动。
+4. **启用告警与美股**。管理员通过 `PUT /api/v1/admin/ops/alerts` 保存钉钉、飞书或通用 HTTPS 地址，调用 `POST /api/v1/admin/ops/alerts/test` 确认送达后开启告警。美股默认关闭，填好 `MASSIVE_API_KEY` 和实际套餐后，在第 2 步的 `up` 前加入 `--profile us`，核对采集状态后再从后台开启美股入口。
+
 ## 安全与权限模型（Phase 0 ~ Phase 3 生效）
 
 - **HttpOnly Cookie + 轮换 Refresh Token**：登录/注册下发 `HttpOnly` Cookie（`pgc_access_token` / `pgc_refresh_token`），支持 `POST /api/v1/auth/refresh` 令牌轮换与 `POST /api/v1/auth/logout` 撤销吊销；前端 `localStorage` 与 WebSocket URL 均不暴露 JWT。

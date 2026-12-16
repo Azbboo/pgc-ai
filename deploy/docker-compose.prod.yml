@@ -1,0 +1,176 @@
+name: pgc-ai-prod
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+x-backend: &backend
+  PGC_ENV: production
+  TRUST_PROXY_HEADERS: "true"
+  COOKIE_SECURE: "true"
+  CORS_ORIGINS: "https://${PGC_DOMAIN:?}"
+  PGC_DEFAULT_REGISTRATION_MODE: invite_only
+  PGC_ALLOW_GUEST_WORKSPACE: "false"
+  PGC_DEFAULT_US_MARKET_ENABLED: "${PGC_DEFAULT_US_MARKET_ENABLED:-false}"
+  ENABLE_EMBEDDED_SCHEDULERS: "false"
+  AUTO_SEED_FALLBACK: "false"
+  JWT_SECRET_KEY: "${JWT_SECRET_KEY:?}"
+  PGC_CONFIG_ENC_KEY: "${PGC_CONFIG_ENC_KEY:?}"
+  DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-pgc}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-pgc_ai}"
+  REDIS_URL: "redis://:${REDIS_PASSWORD:?}@redis:6379/0"
+  MEOZ_API_KEY: "${MEOZ_API_KEY:-}"
+  LLM_API_KEY: "${LLM_API_KEY:-}"
+  LLM_BASE_URL: "${LLM_BASE_URL:-https://api.deepseek.com/v1}"
+  LLM_MODEL: "${LLM_MODEL:-deepseek-chat}"
+  US_PARQUET_DIR: /app/data/us_parquet
+
+x-worker: &worker
+  <<: *service
+  build:
+    context: ..
+    dockerfile: services/quant-worker/Dockerfile
+  depends_on:
+    quant-api:
+      condition: service_healthy
+  mem_limit: 1536m
+  stop_grace_period: 90s
+  volumes:
+    - pgc_ai_data:/app/data
+
+services:
+  caddy:
+    <<: *service
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PGC_DOMAIN: "${PGC_DOMAIN:?}"
+      ACME_EMAIL: "${ACME_EMAIL:-}"
+      ACME_EMAIL_DIRECTIVE: "${ACME_EMAIL:+email}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+
+  postgres:
+    <<: *service
+    image: postgres:16-alpine
+    mem_limit: 1g
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-pgc_ai}"
+      POSTGRES_USER: "${POSTGRES_USER:-pgc}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}"
+    volumes:
+      - pgc_ai_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    mem_limit: 512m
+    environment:
+      REDISCLI_AUTH: "${REDIS_PASSWORD:?}"
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--requirepass", "${REDIS_PASSWORD:?}"]
+    volumes:
+      - pgc_ai_redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  quant-api:
+    <<: *service
+    build:
+      context: ..
+      dockerfile: services/quant-api/Dockerfile
+    mem_limit: 1536m
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        .venv/bin/alembic upgrade head
+        exec .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips='*'
+    environment:
+      <<: *backend
+      ADMIN_BOOTSTRAP_USERNAME: "${ADMIN_BOOTSTRAP_USERNAME:-}"
+      ADMIN_BOOTSTRAP_PASSWORD: "${ADMIN_BOOTSTRAP_PASSWORD:-}"
+      DUCKDB_PATH: /app/data/pgc_ai_20d.duckdb
+      DUCKDB_READ_ONLY: "true"
+      DUCKDB_MEMORY_LIMIT: "${DUCKDB_API_MEMORY_LIMIT:-512MB}"
+      DUCKDB_THREADS: "${DUCKDB_API_THREADS:-2}"
+      US_DUCKDB_PATH: /app/data/pgc_us_options.duckdb
+      US_DUCKDB_READ_ONLY: "true"
+      MASSIVE_API_KEY: "${MASSIVE_API_KEY:-}"
+      MASSIVE_TIER: "${MASSIVE_TIER:-auto}"
+    volumes:
+      - pgc_ai_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  quant-worker:
+    <<: *worker
+    environment:
+      <<: *backend
+      DUCKDB_PATH: /app/data/pgc_worker_20d.duckdb
+      DUCKDB_PUBLISH_PATH: /app/data/pgc_ai_20d.duckdb
+      DUCKDB_MEMORY_LIMIT: "${DUCKDB_MEMORY_LIMIT:-1024MB}"
+      DUCKDB_THREADS: "${DUCKDB_THREADS:-2}"
+
+  quant-worker-us:
+    <<: *worker
+    profiles: ["us"]
+    command: ["/app/services/quant-api/.venv/bin/python", "-m", "worker.us_main"]
+    environment:
+      <<: *backend
+      DUCKDB_PATH: /app/data/pgc_worker_us_stub.duckdb
+      US_DUCKDB_PATH: /app/data/pgc_worker_us_options.duckdb
+      US_DUCKDB_PUBLISH_PATH: /app/data/pgc_us_options.duckdb
+      US_DUCKDB_READ_ONLY: "false"
+      DUCKDB_MEMORY_LIMIT: "${DUCKDB_US_MEMORY_LIMIT:-512MB}"
+      DUCKDB_THREADS: "${DUCKDB_US_THREADS:-2}"
+      MASSIVE_API_KEY: "${MASSIVE_API_KEY:-}"
+      MASSIVE_TIER: "${MASSIVE_TIER:-auto}"
+
+  web:
+    <<: *service
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ""
+        NEXT_PUBLIC_WS_BASE_URL: ""
+    mem_limit: 768m
+    environment:
+      INTERNAL_API_ORIGIN: http://quant-api:8000
+    depends_on:
+      quant-api:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgc_ai_pgdata:
+  pgc_ai_redis:
+  pgc_ai_data:

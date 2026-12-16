@@ -20,6 +20,8 @@ KEY_LLM_CONFIG = "llm_config"
 KEY_INTEL_SEARCH_CONFIG = "intel_search_config"
 KEY_AGENT_POLICY = "intel_agent_policy"
 KEY_AI_METERING_POLICY = "ai_metering_policy"
+KEY_OPS_ALERT_CONFIG = "ops_alert_config"
+KEY_OPS_ALERT_LAST_EVENT = "ops_alert_last_event"
 
 VALID_REGISTRATION_MODES: tuple[str, ...] = ("open", "invite_only", "closed")
 RegistrationMode = Literal["open", "invite_only", "closed"]

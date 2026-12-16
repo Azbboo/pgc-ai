@@ -24,10 +24,14 @@ import type {
   ApiAnnouncementDeleteResponse,
   ApiAnnouncementUpdateRequest,
   ApiBatchCodeCreateRequest,
+  ApiClientErrorListResponse,
   ApiForceLogoutRequest,
   ApiForceLogoutResponse,
   ApiIntelRefreshRequest,
   ApiMembershipGrantRequest,
+  ApiOpsAlertConfigUpdateRequest,
+  ApiOpsAlertOverviewResponse,
+  ApiOpsAlertTestResponse,
   ApiPlanUpdateRequest,
   ApiProposalActionRequest,
   ApiQuotaOverridesRequest,
@@ -396,6 +400,19 @@ export const adminApi = {
     }),
 
   getOpsOverview: () => adminRequest<AdminOpsOverviewTyped>("/admin/ops/overview"),
+
+  getOpsAlerts: () => adminRequest<ApiOpsAlertOverviewResponse>("/admin/ops/alerts"),
+
+  updateOpsAlerts: (payload: ApiOpsAlertConfigUpdateRequest) =>
+    adminRequest<ApiOpsAlertOverviewResponse>("/admin/ops/alerts", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  testOpsAlerts: () => adminRequest<ApiOpsAlertTestResponse>("/admin/ops/alerts/test", { method: "POST" }),
+
+  getClientErrors: (limit = 30) =>
+    adminRequest<ApiClientErrorListResponse>(`/admin/ops/client-errors${buildQuery({ limit })}`),
 
   listUsUniverse: (includeDisabled = true) =>
     adminRequest<ApiAdminUsUniverseResponse>(

@@ -169,6 +169,7 @@ def write_audit_log(
     before: Any = None,
     after: Any = None,
     created_at: datetime | None = None,
+    required: bool = False,
 ) -> str:
     """Persist a redacted structured audit log entry (`auth` / `user_action` / `admin_action`)."""
     log_id = str(uuid.uuid4())
@@ -207,5 +208,7 @@ def write_audit_log(
             ],
         )
     except Exception as exc:
+        if required:
+            raise RuntimeError("Audit persistence unavailable") from None
         logger.warning("Failed to write audit_log (%s/%s): %s", category, action, redact_sensitive(exc))
     return log_id

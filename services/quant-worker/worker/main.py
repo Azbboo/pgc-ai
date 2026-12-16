@@ -26,6 +26,7 @@ from worker.intel_scheduler import build_intel_scheduler, run_intel_sync_once
 from worker.intraday_timeline_runner import run_intraday_timeline_tick, settle_once
 from worker.kol_scheduler import KolReviewScheduler, run_kol_backfill_once, run_kol_sync_once
 from worker.market_ingestor import run_market_ingest_once, run_wide_backfill_once
+from worker.ops_watchdog import OpsWatchdog
 from worker.research_checks import evaluate_research_tracking
 from worker.research_queue import ResearchScheduler, check_once
 from worker.rule_evaluator import evaluate_all_active_rules_from_latest_snapshot
@@ -105,6 +106,7 @@ def _handle_worker_command(
     db: DuckDBClient,
     api_settings: Settings,
     worker_settings: WorkerSettings,
+    watchdog: OpsWatchdog | None = None,
 ) -> None:
     action = str(cmd.get("action") or "").strip().lower()
     publish_path = worker_settings.duckdb_publish_path.strip()
@@ -120,7 +122,8 @@ def _handle_worker_command(
             result = sync_full_ashare_directory(db, settings=api_settings)
         elif action == "screener_refresh":
             days = int(cmd.get("days") or worker_settings.screener_window_days)
-            result = run_market_ingest_once(
+            ingest = watchdog.ingest if watchdog is not None else run_market_ingest_once
+            result = ingest(
                 db,
                 api_settings,
                 screener_days=days,
@@ -287,6 +290,7 @@ def run_daemon(
 ) -> None:
     """Run background schedulers in a single standalone worker process until signaled."""
     stop_event = threading.Event()
+    watchdog = OpsWatchdog(run_market_ingest_once)
     publish_path = worker_settings.duckdb_publish_path.strip()
 
     def _handle_stop(signum: int, _frame: Any) -> None:
@@ -321,7 +325,7 @@ def run_daemon(
             publish_duckdb_snapshot(db, publish_path)
 
         if worker_settings.enable_market_ingestor:
-            run_market_ingest_once(
+            watchdog.ingest(
                 db,
                 api_settings,
                 screener_days=worker_settings.screener_window_days,
@@ -364,7 +368,7 @@ def run_daemon(
             pop_t0 = time.monotonic()
             cmd = rt.pop_worker_command(timeout_seconds=1.0)
             if cmd:
-                _handle_worker_command(cmd, db, api_settings, worker_settings)
+                _handle_worker_command(cmd, db, api_settings, worker_settings, watchdog)
                 last_pub_ts = time.monotonic()
             elif (time.monotonic() - pop_t0) < 0.5 and stop_event.wait(timeout=1.0):
                 break
@@ -377,15 +381,17 @@ def run_daemon(
                     now_m, last_pub_ts, worker_settings
                 )
                 if worker_settings.enable_market_ingestor:
-                    run_market_ingest_once(
+                    ingest_result = watchdog.ingest(
                         db,
                         api_settings,
                         screener_days=worker_settings.screener_window_days,
                         publish_path=publish_path,
                         publish_duckdb=due_for_publish,
                     )
-                    if due_for_publish:
+                    if due_for_publish and ingest_result.get("duckdb_published"):
                         last_pub_ts = time.monotonic()
+
+            watchdog.tick(db, api_settings, now_m)
 
             # The auction job starts at 09:25:15. Sample after it has had a chance
             # to publish, then on the same second of each subsequent minute.

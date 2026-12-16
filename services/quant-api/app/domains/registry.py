@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user
 from app.domains.admin.settings_store import guest_workspace_enabled
@@ -33,6 +36,7 @@ from app.routes import (
     screener,
     strategy,
     system,
+    telemetry,
     theme_live,
     themes,
     trading_agent,
@@ -68,6 +72,7 @@ API_V1_ROUTERS = (
     research_notes.router,
     deduction_tracks.router,
     system.router,
+    telemetry.router,
     market.router,
     watchlist.router,
     monitor.router,
@@ -94,6 +99,16 @@ def require_workspace_access(
 
 def register_domain_routers(app: FastAPI, *, api_prefix: str = "/api/v1") -> None:
     """Attach all domain HTTP routers and WebSocket endpoints onto the FastAPI app."""
+    sensitive_endpoints = {admin_ops.admin_update_ops_alerts, telemetry.telemetry_client_error}
+
+    @app.exception_handler(RequestValidationError)
+    async def safe_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # Default validation details include the submitted input, even for a malformed body.
+        if request.scope.get("endpoint") in sensitive_endpoints:
+            detail = {"loc": ["body"], "type": "value_error", "msg": "请检查字段格式和长度"}
+            return JSONResponse(status_code=422, content={"detail": [detail]})
+        return await request_validation_exception_handler(request, exc)
+
     app.include_router(overview.health_router, prefix=api_prefix)
     for router in API_V1_ROUTERS:
         dependencies = [] if router is auth.router else [Depends(require_workspace_access)]

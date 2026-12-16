@@ -38,6 +38,9 @@
   background:linear-gradient(100deg,rgb(var(--optic-rgb)/.16),rgb(var(--optic-rgb)/.055));
 }
 .links a[aria-current] b { color:var(--optic) }
+:global([data-optic="daylight"]) .links a[aria-current] b {
+  color:color-mix(in srgb, var(--optic) 86%, var(--ink-1));
+}
 .links a[aria-current] small { color:var(--ink-2) }
 .actions { gap:5px; padding:10px 6px 10px 12px; color:var(--ink-2) }
 .back {

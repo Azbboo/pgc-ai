@@ -9,6 +9,14 @@ from fastapi import APIRouter, Depends, Query, Request
 from app.auth.security import AuthUser, require_admin
 from app.config import Settings, get_settings
 from app.domains.admin.ai_usage_service import get_ai_usage_dashboard
+from app.domains.admin.ops_alerts import (
+    OpsAlertConfigUpdateRequest,
+    OpsAlertOverviewResponse,
+    OpsAlertTestResponse,
+    ops_alert_overview,
+    send_test_alert,
+    update_ops_alerts,
+)
 from app.domains.admin.ops_service import (
     admin_delete_us_universe,
     admin_list_us_universe,
@@ -29,6 +37,7 @@ from app.domains.admin.schemas_ops import (
     AiMeteringPolicyResponse,
     AiMeteringPolicyUpdateRequest,
 )
+from app.domains.audit.client_errors import ClientErrorListResponse, list_client_errors
 from app.domains.audit.logger import extract_client_context
 from app.domains.us_options.schemas import (
     UsUniverseCreateRequest,
@@ -118,6 +127,45 @@ def admin_ops_overview(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     return get_admin_ops_overview(db, settings)
+
+
+@router.get("/ops/alerts")
+def admin_ops_alerts(
+    _admin: AuthUser = Depends(require_admin),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> OpsAlertOverviewResponse:
+    return ops_alert_overview(db, settings)
+
+
+@router.put("/ops/alerts", responses={400: {"description": "接收地址无效"}})
+def admin_update_ops_alerts(
+    body: OpsAlertConfigUpdateRequest,
+    request: Request,
+    admin: AuthUser = Depends(require_admin),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> OpsAlertOverviewResponse:
+    ctx = extract_client_context(request, settings=settings)
+    return update_ops_alerts(db, settings, admin, body, ctx["ip_address"])
+
+
+@router.post("/ops/alerts/test", responses={400: {"description": "未配置接收地址"}})
+def admin_test_ops_alerts(
+    _admin: AuthUser = Depends(require_admin),
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> OpsAlertTestResponse:
+    return send_test_alert(db, settings)
+
+
+@router.get("/ops/client-errors")
+def admin_client_errors(
+    limit: int = Query(default=30, ge=1, le=100),
+    _admin: AuthUser = Depends(require_admin),
+    db: DuckDBClient = Depends(get_db),
+) -> ClientErrorListResponse:
+    return list_client_errors(db, limit)
 
 
 @router.get("/ops/us-universe", response_model=AdminUsUniverseResponse)

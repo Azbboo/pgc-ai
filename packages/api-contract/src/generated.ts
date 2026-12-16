@@ -997,6 +997,31 @@ export interface components {
       threshold: number;
       underlying_symbol?: string | null;
     };
+    ClientErrorItem: {
+      app_version: string;
+      created_at: string;
+      device_label: string;
+      event_id: string;
+      message: string;
+      route: string;
+      source: "error_boundary" | "window_error" | "unhandled_rejection";
+      stack_summary: string;
+      username: string;
+    };
+    ClientErrorListResponse: {
+      items: components["schemas"]["ClientErrorItem"][];
+      total_24h: number;
+    };
+    ClientErrorReportRequest: {
+      app_version?: string;
+      message: string;
+      route: string;
+      source?: "error_boundary" | "window_error" | "unhandled_rejection";
+      stack_summary?: string;
+    };
+    ClientErrorReportResponse: {
+      accepted: boolean;
+    };
     ClipParseRequest: {
       author_name?: string;
       image_base64?: string | null;
@@ -2199,6 +2224,41 @@ export interface components {
       day: string;
       items: components["schemas"]["AuctionExpectation"][];
       phase: "before" | "auction" | "ended" | "closed" | "unknown";
+    };
+    OpsAlertConfigUpdateRequest: {
+      clear_webhook?: boolean;
+      cooldown_minutes?: number | null;
+      disk_threshold_pct?: number | null;
+      enabled?: boolean | null;
+      provider?: "dingtalk" | "feishu" | "generic" | null;
+      stale_threshold_minutes?: number | null;
+      webhook_url?: string | null;
+    };
+    OpsAlertConfigView: {
+      cooldown_minutes: number;
+      disk_threshold_pct: number;
+      enabled: boolean;
+      provider: "dingtalk" | "feishu" | "generic";
+      stale_threshold_minutes: number;
+      webhook_configured: boolean;
+      webhook_preview: string;
+    };
+    OpsAlertOverviewResponse: {
+      config: components["schemas"]["OpsAlertConfigView"];
+      runtime: components["schemas"]["OpsAlertRuntime"];
+    };
+    OpsAlertRuntime: {
+      disk_free_gb: number | null;
+      disk_used_pct: number | null;
+      intraday_freshness: components["schemas"]["IntradayFreshnessStatus"];
+      last_alert_at: string | null;
+      last_alert_title: string;
+      recent_client_errors_24h: number;
+    };
+    OpsAlertTestResponse: {
+      message: string;
+      ok: boolean;
+      status_code: number | null;
     };
     OptionStrategyDraft: {
       as_of?: string;
@@ -4789,6 +4849,28 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/admin/ops/alerts": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["OpsAlertOverviewResponse"];
+    };
+    put: {
+      requestBody: components["schemas"]["OpsAlertConfigUpdateRequest"];
+      response: components["schemas"]["OpsAlertOverviewResponse"];
+    };
+  };
+  "/api/v1/admin/ops/alerts/test": {
+    post: {
+      requestBody: never;
+      response: components["schemas"]["OpsAlertTestResponse"];
+    };
+  };
+  "/api/v1/admin/ops/client-errors": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["ClientErrorListResponse"];
+    };
+  };
   "/api/v1/admin/ops/overview": {
     get: {
       requestBody: never;
@@ -5861,6 +5943,12 @@ export interface paths {
       response: Record<string, unknown>;
     };
   };
+  "/api/v1/telemetry/client-error": {
+    post: {
+      requestBody: components["schemas"]["ClientErrorReportRequest"];
+      response: components["schemas"]["ClientErrorReportResponse"];
+    };
+  };
   "/api/v1/theme-radar/board": {
     get: {
       requestBody: never;
@@ -6701,6 +6789,10 @@ export type ApiCheckHistory = components["schemas"]["CheckHistory"];
 export type ApiCheckResult = components["schemas"]["CheckResult"];
 export type ApiCheckTerms = components["schemas"]["CheckTerms"];
 export type ApiCheckedRule = components["schemas"]["CheckedRule"];
+export type ApiClientErrorItem = components["schemas"]["ClientErrorItem"];
+export type ApiClientErrorListResponse = components["schemas"]["ClientErrorListResponse"];
+export type ApiClientErrorReportRequest = components["schemas"]["ClientErrorReportRequest"];
+export type ApiClientErrorReportResponse = components["schemas"]["ClientErrorReportResponse"];
 export type ApiClipParseRequest = components["schemas"]["ClipParseRequest"];
 export type ApiCloseCheck = components["schemas"]["CloseCheck"];
 export type ApiClosing = components["schemas"]["Closing"];
@@ -6842,6 +6934,11 @@ export type ApiOpenCase = components["schemas"]["OpenCase"];
 export type ApiOpening = components["schemas"]["Opening"];
 export type ApiOpeningBalance = components["schemas"]["OpeningBalance"];
 export type ApiOpeningBook = components["schemas"]["OpeningBook"];
+export type ApiOpsAlertConfigUpdateRequest = components["schemas"]["OpsAlertConfigUpdateRequest"];
+export type ApiOpsAlertConfigView = components["schemas"]["OpsAlertConfigView"];
+export type ApiOpsAlertOverviewResponse = components["schemas"]["OpsAlertOverviewResponse"];
+export type ApiOpsAlertRuntime = components["schemas"]["OpsAlertRuntime"];
+export type ApiOpsAlertTestResponse = components["schemas"]["OpsAlertTestResponse"];
 export type ApiOptionStrategyDraft = components["schemas"]["OptionStrategyDraft"];
 export type ApiOptionStrategyLegDraft = components["schemas"]["OptionStrategyLegDraft"];
 export type ApiOvernightDiscoveries = components["schemas"]["OvernightDiscoveries"];

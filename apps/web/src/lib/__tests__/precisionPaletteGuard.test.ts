@@ -62,4 +62,22 @@ describe("Precision Desk 调色板", () => {
     expect(day["gold-rgb"]).toBe("180 83 9");
     expect(day["mood-rgb"]).toBe(day["gold-rgb"]);
   });
+
+  it("管理后台日间选中标题在侧栏渐变最深处仍满足正文对比度", () => {
+    const admin = readFileSync(resolve(src, "components/admin/admin.module.css"), "utf8");
+    const mix = admin.match(/daylight"\]\) \.links a\[aria-current\] b\s*\{[^}]*var\(--optic\) (\d+)%/);
+    const tint = admin.match(/\.links a\[aria-current\]\s*\{[^}]*linear-gradient\([^}]*?var\(--optic-rgb\)\/([\d.]+)/);
+    expect(mix).toBeTruthy();
+    expect(tint).toBeTruthy();
+    const day = themeTokens("daylight");
+    const blend = (background: string, weight: number) => {
+      const base = background.split(" ").map(Number);
+      return day["optic-rgb"].split(" ").map((channel, i) =>
+        Math.round(Number(channel) * weight + base[i] * (1 - weight))
+      ).join(" ");
+    };
+    const ink = blend(day["ink-1-rgb"], Number(mix![1]) / 100);
+    const fill = blend(day["bg-rail-rgb"], Number(tint![1]));
+    expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
+  });
 });
