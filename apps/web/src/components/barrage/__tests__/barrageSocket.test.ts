@@ -129,6 +129,44 @@ it("隐藏标签关闭连接，断线按 2、5、10 秒退避，4001 后停止�
   expect(sockets).toHaveLength(6);
 });
 
+it.each([false, true])("同账号换凭据时只重连一次，旧连接停用（策略关闭 %s）", async (closed) => {
+  const user = { user_id: "member", username: "member", role: "trader", display_name: "甲" };
+  const auth = useAuthStore.getState;
+  auth().setAuth(user, "original");
+  const generation = auth().generation;
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ user: { ...user, must_change_password: true } })));
+  stop = connectBarrage();
+  const old = sockets[0];
+  old.ready();
+  const signal = vi.mocked(barrageApi.getRecent).mock.calls.at(-1)![0].signal;
+  if (closed) {
+    old.onclose?.({ code: 1008 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    visible(false);
+    visible(true);
+    expect(auth().authUser?.must_change_password).toBe(true);
+    expect(sockets).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  }
+  auth().setAuth({ ...user, must_change_password: false }, "replacement");
+  expect(auth().generation).toBe(generation);
+  expect(old.close).toHaveBeenCalledOnce();
+  expect(signal?.aborted).toBe(true);
+  expect(sockets).toHaveLength(2);
+  sockets[1].ready();
+  expect(sockets[1].send).toHaveBeenCalledWith(JSON.stringify({ type: "channel", channel: "CN_A" }));
+  auth().setAuth(user, "replacement");
+  old.frame({ type: "force_logout", reason: "旧会话" });
+  old.onclose?.({ code: 1013 });
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(auth().accessToken).toBe("replacement");
+  expect(sockets).toHaveLength(2);
+  expect(sockets[1].send).toHaveBeenCalledTimes(2);
+  expect(state().connected).toBe(true);
+  stop();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it.each(["隐私", "关闭", "登出", "异地退出", "卸载"])("%s 时清理心跳与在途数据", async (reason) => {
   useAuthStore.getState().setAuth({ user_id: "user", username: "user", role: "member", display_name: "甲" }, "test");
   stop = connectBarrage();

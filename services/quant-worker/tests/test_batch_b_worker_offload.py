@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
+
+import pytest
 
 from worker import main as worker_main
 from worker import market_ingestor
@@ -72,6 +76,38 @@ def test_market_ingest_decouples_redis_push_from_duckdb_publish(monkeypatch: Any
         assert published_calls == ["/tmp/fake_pub.duckdb"]
     finally:
         db.close()
+
+
+@pytest.mark.parametrize("backfill", [0, 300])
+def test_market_ingestor_preserves_quote_time_across_backfill_and_publish(monkeypatch, backfill):
+    rt = RedisRuntime(redis_url="")
+    settings = Mock()
+    settings.has_meoz_api_key.return_value = True
+    clock = Mock()
+    observed = datetime(2026, 12, 17, 2, 30, tzinfo=UTC)
+    monkeypatch.setattr(market_ingestor, "datetime", clock)
+    monkeypatch.setattr(market_ingestor, "get_redis_runtime", lambda _: rt)
+    monkeypatch.setattr(market_ingestor, "ensure_starter_directory", Mock())
+    monkeypatch.setattr(market_ingestor, "sync_directory_if_stale", Mock(return_value={}))
+
+    def publish(*_):
+        clock.now.return_value += timedelta(seconds=600)
+        return True
+
+    clock.now.return_value = observed - timedelta(seconds=1 if backfill else 0)
+
+    def fetch(*_, **kwargs):
+        result = {"synced": True, "latest_trade_date": "2026-12-17", "daily_days_fetched": 1}
+        if backfill:
+            result["quotes_observed_at"] = observed.isoformat()
+            clock.now.return_value = observed + timedelta(seconds=backfill)
+        return result
+
+    monkeypatch.setattr(market_ingestor, "ensure_screener_window", fetch)
+    market_ingestor.run_market_ingest_once(Mock(), settings, publish_path="snapshot", publisher=publish)
+    meta = rt.get_json(market_ingestor.LIVE_SNAPSHOT_META_KEY)
+    assert meta["quotes_observed_at"] == observed.isoformat()
+    assert meta["updated_at"] == (observed + timedelta(seconds=backfill + 600)).isoformat()
 
 
 def test_backfill_120d_worker_command_dispatch(monkeypatch: Any, tmp_path: Path) -> None:

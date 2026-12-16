@@ -51,16 +51,20 @@ def run_market_ingest_once(
     dir_res = sync_directory_if_stale(db, settings=settings)
     dir_synced = bool(dir_res.get("synced", dir_res.get("source") == "meoz_live"))
 
+    # Older screeners have no observation stamp. Bound their age from the start of the fetch.
+    fetch_started = datetime.now(UTC).isoformat()
     window_res = ensure_screener_window(db, days=screener_days, force=force, settings=settings)
+    quotes_observed_at = window_res.get("quotes_observed_at", fetch_started)
     if publish_path.strip() and publish_duckdb:
         published = bool(publish(db, publish_path.strip()))
 
     rt = get_redis_runtime(settings)
     meta_payload = {
         "trade_date": window_res.get("latest_trade_date"),
-        "synced": bool(window_res.get("synced")),
+        "synced": bool(window_res.get("synced") and quotes_observed_at),
         "daily_days_fetched": int(window_res.get("daily_days_fetched") or 0),
         "duckdb_published": published,
+        "quotes_observed_at": quotes_observed_at,
         "updated_at": datetime.now(UTC).isoformat(),
     }
     rt.set_json(LIVE_SNAPSHOT_META_KEY, meta_payload, ttl_seconds=180.0)

@@ -1,6 +1,7 @@
 """An empty or partial upstream response cannot certify the whole stored day for alerts."""
 
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
@@ -29,6 +30,10 @@ def test_sync_coverage_requires_dated_rows_and_positive_prices(monkeypatch, vali
     monkeypatch.setattr(svc, "get_meoz_adapter", lambda cfg: adapter)
     monkeypatch.setattr(svc, "get_redis_runtime", lambda cfg: runtime)
     monkeypatch.setattr(svc, "_last_today_sync_meta", {})
+    observed = datetime(2026, 12, 4, 2, tzinfo=UTC)
+    clock = Mock()
+    clock.time.side_effect = [observed.timestamp() - 1, observed.timestamp()]
+    monkeypatch.setattr(svc, "time", clock)
     for name in ("hydrate_unified_emotion_daily", "hydrate_daily_valuation", "hydrate_daily_auction",
                  "hydrate_theme_daily_flow", "hydrate_theme_kpl_members", "hydrate_dual_engine_wide_tables"):
         monkeypatch.setattr(svc, name, Mock())
@@ -37,8 +42,11 @@ def test_sync_coverage_requires_dated_rows_and_positive_prices(monkeypatch, vali
     assert result["synced"] is valid
     assert result["daily_days_fetched"] == int(valid)
     if valid:
+        assert result["quotes_observed_at"] == observed.isoformat()
+        assert runtime.set_json.call_args.args[1]["ts"] == observed.timestamp() - 1
         assert runtime.set_json.call_args.args[1]["verified_symbols"] == ["600413.SH"]
         assert [r[1] for r in db.executemany.call_args.args[1]] == ["600413.SH"]
     else:
+        assert result["quotes_observed_at"] is None
         runtime.set_json.assert_not_called()
         db.executemany.assert_not_called()

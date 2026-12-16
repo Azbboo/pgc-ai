@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import errno
+import threading
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import duckdb
 import httpx
@@ -25,6 +28,7 @@ from app.domains.watchlist.service import fetch_enriched_watchlist
 from app.infra.redis_client import INTRADAY_EVENTS_CHANNEL, RedisRuntime, reset_redis_runtime
 from app.main import create_app
 from app.services.monitor_service import create_monitor_rule, evaluate_rules_for_ticks, list_monitor_rules
+from app.storage import snapshot_publisher
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
 from app.storage.seed_loader import seed_database_if_empty
 from app.storage.snapshot_publisher import publish_duckdb_snapshot
@@ -182,6 +186,33 @@ def test_sentinel_alert_uses_publish_event_and_zero_close_never_triggers_stop_lo
         assert alerts == []
     finally:
         db.close()
+
+
+@pytest.mark.parametrize("stage", ["copy", "fsync"])
+def test_snapshot_disk_full_removes_partial_copy_and_keeps_last_snapshot(tmp_path, monkeypatch, stage):
+    src, dst = tmp_path / "writer.duckdb", tmp_path / "snapshot.duckdb"
+    src.write_bytes(b"new snapshot")
+    dst.write_bytes(b"previous snapshot")
+
+    def fail_copy(source, temp):
+        temp.write_bytes(source.read_bytes()[:3])
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    def fail_sync(temp):
+        assert temp.read_bytes() == src.read_bytes()
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    if stage == "copy":
+        monkeypatch.setattr(snapshot_publisher.shutil, "copy2", fail_copy)
+    else:
+        monkeypatch.setattr(snapshot_publisher, "_fsync_file", fail_sync)
+    with pytest.raises(OSError) as failure:
+        snapshot_publisher.publish_duckdb_file(
+            conn=Mock(), lock=threading.RLock(), source_path=src, target_path=dst,
+        )
+    assert failure.value.errno == errno.ENOSPC
+    assert dst.read_bytes() == b"previous snapshot"
+    assert set(tmp_path.iterdir()) == {src, dst}
 
 
 def test_duckdb_readonly_placeholder_stale_wal_and_atomic_snapshot_reload(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

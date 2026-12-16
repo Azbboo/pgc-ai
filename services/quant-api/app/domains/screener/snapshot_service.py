@@ -160,6 +160,7 @@ def ensure_screener_window(
         verified_symbols: set[str] = set()
         daily_synced = 0
         received_at = 0.0
+        quotes_observed_at = None
         if missing_daily:
             # Invalidate the previous batch even if this refresh fails or returns no rows.
             if latest_td in missing_daily:
@@ -177,6 +178,9 @@ def ensure_screener_window(
                     # Alert expiry starts at request time, before slow secondary backfills.
                     received_at = started
                     verified_symbols = daily.verified
+                    # Use the upstream response time even if other fetches or backfills finish much later.
+                    if verified_symbols:
+                        quotes_observed_at = datetime.fromtimestamp(received, UTC).isoformat()
                 daily_synced += 1
 
         if missing_limit:
@@ -311,6 +315,7 @@ def ensure_screener_window(
         return {
             "synced": latest_td not in missing_daily or bool(verified_symbols),
             "latest_trade_date": latest_td,
+            "quotes_observed_at": quotes_observed_at,
             "daily_days_fetched": daily_synced,
             "limit_days_fetched": len(missing_limit),
             "pulse_days_backfilled": len(missing_emo),

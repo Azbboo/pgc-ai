@@ -21,7 +21,7 @@ _ACTION = "client_runtime_error"
 _JWT = re.compile(r"eyJ[\w.-]+")
 _BEARER = re.compile(r"(?i)\bbearer\s+[^\s,;&]+")
 _HOOK = re.compile(r"(?i)(/hooks?/)[^\s?#]+")
-_URL_QUERY = re.compile(r"""[?#][^\s'"，。！？；、（）【】]+""")
+_URL_QUERY = re.compile(r"""[?#][^\s"<>，。！？；、（）【】]+""")
 
 
 class ClientErrorReportRequest(BaseModel):

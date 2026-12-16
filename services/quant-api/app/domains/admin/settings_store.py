@@ -12,6 +12,7 @@ from app.config import Settings, get_settings
 from app.storage.duckdb_client import DuckDBClient
 
 KEY_ALLOW_GUEST_WORKSPACE = "allow_guest_workspace"
+KEY_SESSION_NOT_BEFORE = "session_not_before"
 KEY_US_MARKET_ENABLED = "us_market_enabled"
 KEY_BARRAGE_ENABLED = "barrage_enabled"
 KEY_REGISTRATION_MODE = "registration_mode"
@@ -59,6 +60,15 @@ def set_setting(
         """,
         [key, raw, updated_by, now],
     )
+
+
+def get_session_not_before(db: DuckDBClient) -> int:
+    """Latest restore time in whole UTC seconds, or zero before the first restore."""
+    value = get_setting(db, KEY_SESSION_NOT_BEFORE, 0)
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
 def get_registration_mode(db: DuckDBClient) -> RegistrationMode:

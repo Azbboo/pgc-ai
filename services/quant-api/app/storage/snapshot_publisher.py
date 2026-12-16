@@ -53,26 +53,25 @@ def publish_duckdb_file(
     tmp = dst.parent / f".{dst.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
     dst_wal = Path(f"{dst}.wal")
 
-    with lock:
-        try:
-            conn.execute("CHECKPOINT")
-        except Exception as exc:
-            logger.warning("DuckDB CHECKPOINT before snapshot publish failed (%s): %s", source_path, exc)
-        if not source_path.is_file() or source_path.stat().st_size <= 0:
-            return False
-        shutil.copy2(source_path, tmp)
-        _fsync_file(tmp)
-
     try:
+        with lock:
+            try:
+                conn.execute("CHECKPOINT")
+            except Exception as exc:
+                logger.warning("DuckDB CHECKPOINT before snapshot publish failed (%s): %s", source_path, exc)
+            if not source_path.is_file() or source_path.stat().st_size <= 0:
+                return False
+            shutil.copy2(source_path, tmp)
+            _fsync_file(tmp)
+
         # Remove any stale WAL adjacent to the read-only snapshot before readers reopen it.
         dst_wal.unlink(missing_ok=True)
         os.replace(tmp, dst)
         dst_wal.unlink(missing_ok=True)
         _fsync_dir(dst.parent)
         return True
-    except Exception:
+    finally:
         tmp.unlink(missing_ok=True)
-        raise
 
 
 def publish_duckdb_snapshot(db: Any, target_path: str | Path) -> bool:

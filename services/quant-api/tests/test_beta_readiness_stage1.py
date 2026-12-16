@@ -367,6 +367,21 @@ def test_health_grace_newest_observation_and_redis_failure(monkeypatch, workspac
     assert result["status"] == "live"
 
 
+def test_slow_snapshot_publish_does_not_renew_quote_time(monkeypatch, workspace):
+    client, db = workspace
+    now = datetime(2026, 12, 17, 10, 40, tzinfo=sessions.CN)
+    monkeypatch.setattr(sessions, "now_cn", lambda: now)
+    observed = (now - timedelta(seconds=600)).astimezone(UTC).isoformat()
+    get_redis_runtime().set_json(SNAPSHOT, {
+        "synced": True, "daily_days_fetched": 1, "trade_date": "2026-12-17",
+        "quotes_observed_at": observed, "updated_at": now.isoformat(),
+    })
+    status = freshness.intraday_freshness(db, get_settings())
+    assert status.status == "stale" and status.stale_seconds == 600
+    assert status.last_snapshot_at == observed
+    assert _health(client)["stale_seconds"] == 600
+
+
 @pytest.mark.parametrize("age,expected", [(3600, "stale"), (30, "live")])
 def test_primary_quote_time_takes_priority_over_live_limit_pool(monkeypatch, workspace, age, expected):
     client, _ = workspace

@@ -34,6 +34,7 @@ export function connectBarrage() {
   let request: AbortController | null = null;
   let failures = 0;
   let stopped = false;
+  let waitingForToken = false;
   let pending: { deleted: Set<string>; counts: Map<string, number>; enabled?: boolean; online?: number } | null = null;
 
   function disconnect() {
@@ -170,7 +171,7 @@ export function connectBarrage() {
   }
 
   function connect() {
-    if (stopped || document.hidden || socket) return;
+    if (stopped || waitingForToken || document.hidden || socket) return;
     window.clearTimeout(retry);
     try {
       const ws = new WebSocket(resolveWsBase().split(/[?#]/)[0].replace(/\/+$/, "") + "/barrage");
@@ -184,7 +185,7 @@ export function connectBarrage() {
       ws.onclose = (event) => {
         if (socket !== ws) return;
         if (event.code === 1008) {
-          stopped = true;
+          waitingForToken = true;
           disconnect();
           void checkSocketPasswordRequirement();
         } else if (event.code === 4001) {
@@ -226,6 +227,12 @@ export function connectBarrage() {
     if (next.generation !== prev.generation) {
       stopped = true;
       disconnect();
+    } else if (!stopped && next.authUser && next.accessToken !== prev.accessToken) {
+      // The account can stay the same while its cookie and session ID rotate.
+      waitingForToken = !next.accessToken || Boolean(next.authUser.must_change_password);
+      failures = 0;
+      disconnect();
+      connect();
     }
   });
   document.addEventListener("visibilitychange", visible);

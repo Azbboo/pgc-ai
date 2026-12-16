@@ -82,6 +82,16 @@ describe("客户端异常上报", () => {
     expect(clean.replace(/\s+/g, " ")).toBe("加载失败？请重试 auth，查看 main.js。 foo/bar at view.js:210");
   });
 
+  it("查询值中的撇号不会提前结束脱敏，路径中的撇号保留", () => {
+    const clean = sanitizeErrorText(
+      "加载 user?name=o'connor&code=secret#private，检查 o'connor?code=secret#private " +
+      "'auth?name=o'connor&code=secret#private' view.js:210", 300,
+    );
+    expect(clean).not.toMatch(/name=o|&code|secret|#private/);
+    expect(clean).toContain("加载 user，检查 o'connor");
+    expect(clean).toContain("view.js:210");
+  });
+
   it("过滤浏览器噪声并保留有堆栈的脚本错误", () => {
     for (const message of ["ResizeObserver loop limit exceeded", "AbortError", "Script error.", "chrome-extension://abc"]) {
       expect(shouldIgnoreClientError(message)).toBe(true);

@@ -257,6 +257,22 @@ def test_client_report_scrubs_relative_queries_and_fragments(desk):
     assert row["stack_summary"].split() == ["foo/bar", "at", "view.js:210"]
 
 
+def test_apostrophes_do_not_expose_telemetry_queries_in_audit_log(desk):
+    client, db, _, trader = desk
+    report = {
+        "route": "user?name=o'connor&code=secret#private",
+        "message": "加载 user?name=o'connor&code=secret#private，检查 o'connor?code=secret#private",
+        "stack_summary": "'auth?name=o'connor&code=secret#private' view.js:210",
+    }
+    assert client.post(REPORT, json=report, headers=trader).status_code == 200
+    row = db.fetchone_dict("SELECT * FROM audit_logs WHERE action='client_runtime_error'")
+    for sensitive in ("name=o", "&code", "secret", "#private"):
+        assert sensitive not in str(row)
+    detail = json.loads(row["detail_json"])
+    assert detail["message"] == "加载 user，检查 o'connor"
+    assert detail["stack_summary"].endswith("view.js:210")
+
+
 def test_client_reports_private_and_rate_limited(desk):
     client, db, admin, trader = desk
     marker = secrets.token_hex(12)

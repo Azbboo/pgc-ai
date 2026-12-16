@@ -43,6 +43,7 @@ if ! "${compose[@]}" exec -T postgres sh -ec \
   'exec psql -X -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -v VERBOSITY=terse -f -' <<'SQL'
 BEGIN;
 SELECT to_regclass('public.refresh_tokens') IS NOT NULL AS has_refresh,
+       to_regclass('public.platform_settings') IS NOT NULL AS has_settings,
        EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.users')
                AND attname = 'token_version' AND NOT attisdropped) AS has_version
 \gset
@@ -52,6 +53,12 @@ UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, NOW()) WHERE revoked
 \if :has_version
 UPDATE users SET token_version = COALESCE(token_version, 1) + 1;
 \endif
+\if :has_settings
+INSERT INTO platform_settings (setting_key, value_json, updated_at)
+VALUES ('session_not_before', floor(extract(epoch from NOW()))::bigint::text, NOW())
+ON CONFLICT (setting_key) DO UPDATE
+SET value_json = EXCLUDED.value_json, updated_at = EXCLUDED.updated_at, updated_by = NULL;
+\endif
 COMMIT;
 SQL
 then
@@ -59,7 +66,7 @@ then
   exit 1
 fi
 
-# A session issued after backup can already have the restored version + 1.
+# The pgc:auth:* sweep also removes any cached pgc:auth:session_not_before.
 # Deny known session IDs for their remaining lease, leaving queues and quotes intact.
 if ! "${compose[@]}" exec -T redis redis-cli -e EVAL '
 for _, pattern in ipairs({"pgc:auth:*", "pgc:user:auth:*", "pgc:session:ver:*", "pgc:entitlement:*"}) do

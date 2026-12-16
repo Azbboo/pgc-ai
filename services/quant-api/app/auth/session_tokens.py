@@ -73,9 +73,9 @@ def create_access_token(
     return jwt.encode(payload, cfg.jwt_secret_key.get_secret_value(), algorithm=cfg.jwt_algorithm)
 
 
-def decode_access_token_claims(
+def decode_session_claims(
     token: str, settings: Settings | None = None
-) -> tuple[AuthUser, int, str] | None:
+) -> tuple[AuthUser, int, str, int | None] | None:
     cfg = settings or get_settings()
     try:
         payload = jwt.decode(
@@ -105,9 +105,17 @@ def decode_access_token_claims(
             display_name=str(payload.get("display_name", username)),
             role=str(payload.get("role", "trader")),
         )
-        return user, ver, sid
+        issued = payload.get("iat")
+        return user, ver, sid, int(issued) if issued is not None else None
     except Exception:
         return None
+
+
+def decode_access_token_claims(
+    token: str, settings: Settings | None = None
+) -> tuple[AuthUser, int, str] | None:
+    claims = decode_session_claims(token, settings)
+    return claims[:3] if claims is not None else None
 
 
 def decode_access_token(token: str, settings: Settings | None = None) -> AuthUser | None:

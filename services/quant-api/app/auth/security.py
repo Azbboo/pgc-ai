@@ -26,6 +26,7 @@ from app.auth.session_tokens import (
     create_access_token,
     decode_access_token,
     decode_access_token_claims,
+    decode_session_claims,
     hash_password,
     issue_refresh_token,
     resolve_user_plan,
@@ -36,12 +37,17 @@ from app.auth.session_tokens import (
     verify_password,
 )
 from app.config import Settings, get_settings
-from app.domains.admin.settings_store import guest_workspace_enabled
+from app.domains.admin.settings_store import (
+    KEY_SESSION_NOT_BEFORE,
+    get_session_not_before,
+    guest_workspace_enabled,
+)
 from app.domains.audit.presence import record_user_activity
 from app.infra.redis_client import RedisRuntime, get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 _bearer = HTTPBearer(auto_error=False)
+_SESSION_CUTOFF_KEY = f"pgc:auth:{KEY_SESSION_NOT_BEFORE}"
 _PASSWORD_CHANGE_ALLOWED_PATHS = frozenset({
     "/api/v1/auth/me",
     "/api/v1/auth/logout",
@@ -136,16 +142,23 @@ def verify_token_session(
     settings: Settings | None = None,
     rt: RedisRuntime | None = None,
 ) -> tuple[AuthUser, int, str] | None:
-    """Validate JWT signature, `sid` blacklist, `status == 'active'`, and `ver == token_version`."""
+    """Validate signature, restore cutoff, session revocation and the current account state."""
     cfg = settings or get_settings()
-    claims = decode_access_token_claims(raw_token, cfg)
+    claims = decode_session_claims(raw_token, cfg)
     if claims is None:
         return None
-    token_user, token_ver, sid = claims
+    token_user, token_ver, sid, issued_at = claims
     if token_user.user_id == "user-demo-trader" and not guest_workspace_enabled(db):
         return None
     runtime = rt or get_redis_runtime(cfg)
 
+    # A restored version can coincide with a newer token even if Redis lost every session.
+    cutoff = runtime.get_json(_SESSION_CUTOFF_KEY)
+    if type(cutoff) is not int or cutoff < 0:
+        cutoff = get_session_not_before(db)
+        runtime.set_json(_SESSION_CUTOFF_KEY, cutoff, ttl_seconds=30)
+    if cutoff > 0 and (issued_at is None or issued_at <= cutoff):
+        return None
     if sid and runtime.is_session_revoked(sid):
         return None
 

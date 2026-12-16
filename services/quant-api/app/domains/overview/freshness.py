@@ -49,7 +49,7 @@ def _timestamp(source: str, row: object, day: date) -> datetime | None:
         return None
     try:
         if source == "market_snapshot":
-            stamp = datetime.fromisoformat(row["updated_at"])
+            stamp = datetime.fromisoformat(row.get("quotes_observed_at") or row.get("updated_at"))
             if stamp.tzinfo is None:
                 stamp = stamp.replace(tzinfo=UTC)
         elif source == "screener":
