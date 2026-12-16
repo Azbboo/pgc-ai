@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { exactDay, option } from "@/components/theme/discoveryRoute";
+import { exactDay, option, stripSectorPrefix } from "@/components/theme/discoveryRoute";
 import type { AuctionStrategyFilter } from "@/types/callAuction";
 import type { StrategyArenaSelectionId } from "@/types/terminal";
 import { api } from "./api";
@@ -7,6 +7,7 @@ import { callAuctionApi } from "./callAuctionApi";
 import { cnSession } from "./domesticSession";
 import { ApiError } from "./httpClient";
 import type { SectorLevelKey } from "./sectorResonanceApi";
+import { strategyTimeline, type TimelineParams } from "./timelineApi";
 
 const policy = { staleTime: 30_000, retry: false };
 
@@ -65,6 +66,25 @@ export function arenaQuery(
       }
       if (res.selected_strategy.strategy_id !== selection) throw new Error("当前场景暂不可用，请切换其他策略。");
       return res;
+    },
+  });
+}
+
+export function timelineQuery(params: TimelineParams, origin = "") {
+  return queryOptions({
+    queryKey: ["screener", "timeline", params, origin] as const,
+    staleTime: 20_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const payload = exactDay(await strategyTimeline(params, signal), params.trade_date || origin);
+      if (payload.strategy_id !== (params.strategy_id ?? "opportunities")) {
+        throw new Error("策略与时间轴不一致，请刷新重试。");
+      }
+      if (params.sector_code && stripSectorPrefix(payload.sector_scope?.sector_code ?? "").toUpperCase()
+        !== stripSectorPrefix(params.sector_code).toUpperCase()) {
+        throw new Error("无法核对该板块的盘中信号，请清除板块限定后重试。");
+      }
+      return payload;
     },
   });
 }

@@ -10,16 +10,15 @@ from fastapi import HTTPException
 from app.config import Settings, get_settings
 from app.domains.market import sessions
 from app.domains.strategy import opportunities, tracking
-from app.domains.strategy.live_intraday_service import overlay_live_intraday_data
+from app.domains.strategy.intraday_timeline_query import arena_timeline
+from app.domains.strategy.live_intraday_service import is_ashare_intraday_session, overlay_live_intraday_data
 from app.domains.strategy.performance import (
     get_strategy_history_payload as get_strategy_history_payload,
 )
 from app.domains.strategy.performance import (
     get_strategy_performance_payload as get_strategy_performance_payload,
 )
-from app.domains.strategy.repository import (
-    list_strategy_versions,
-)
+from app.domains.strategy.repository import list_strategy_versions
 from app.domains.strategy.verification_service import _ensure_arena_ready
 from app.engines.strategy_arena import (
     EMOTION_CAP_MAP,
@@ -84,10 +83,13 @@ def _scan_all_strategies_cached(
 
 def _scan_strategies(
     eff_bundle: Any, active_versions: dict[str, dict[str, Any]], latest_td: str,
+    *, strategy_ids: set[str] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     picks_by_sid: dict[str, list[dict[str, Any]]] = {}
     for spec in STRATEGY_CATALOG:
         sid = spec["strategy_id"]
+        if strategy_ids is not None and sid not in strategy_ids:
+            continue
         ver = active_versions.get(sid)
         eff_params = dict((ver or {}).get("params") or spec["default_params"])
         scan_params = dict(eff_params)
@@ -117,11 +119,13 @@ def get_strategy_arena_payload(
 ) -> dict[str, Any]:
     """Return today's multi-strategy selector metadata, live quadrant picks, resonance & playbooks."""
     cfg = settings or get_settings()
+    now = sessions.now_cn()
+    hot = not override_params and trade_date in (None, now.date().isoformat()) and is_ashare_intraday_session(now)
 
     def compute() -> dict[str, Any]:
         return _build_arena(
             db, strategy_id, trade_date, override_params, sector_code=sector_code,
-            sector_level=sector_level, refresh=refresh, settings=cfg,
+            sector_level=sector_level, refresh=refresh, settings=cfg, defer_timeline=hot,
         )
 
     if override_params:
@@ -130,12 +134,17 @@ def get_strategy_arena_payload(
         """SELECT strategy_id, version_id, params_json FROM strategy_versions
            WHERE status='ACTIVE' ORDER BY strategy_id, version_id"""
     ))
-    key = (strategy_id, trade_date, sector_code, sector_level, cfg.has_meoz_api_key(),
+    key = (strategy_id, trade_date, sector_code, sector_level, cfg.has_meoz_api_key(), hot,
            tuple((sid, vid, str(params)) for sid, vid, params in versions))
-    return snapshot_cache(
+    result = snapshot_cache(
         db, "arena", key, compute, trade_date=trade_date, swr=True, force_refresh=refresh,
         intraday_ttl_s=_ARENA_SCAN_CACHE_TTL,
     )
+    # The expensive scan keeps its 60s TTL. Annotate only the per-request copy with live prices.
+    if hot and "items" in result:
+        sid = result["selected_strategy"]["strategy_id"]
+        result.update(arena_timeline(db, result["items"], result["trade_date"], sid, sector_code, sector_level, cfg))
+    return result
 
 
 def _build_arena(
@@ -148,6 +157,7 @@ def _build_arena(
     sector_level: str = "CONCEPT",
     refresh: bool = False,
     settings: Settings | None = None,
+    defer_timeline: bool = False,
 ) -> dict[str, Any]:
     """Return today's multi-strategy selector metadata, live quadrant picks, resonance & playbooks."""
     if trade_date:
@@ -433,5 +443,6 @@ def _build_arena(
         "categories": STRATEGY_CATEGORIES,
         "resonance_summary": resonance_summary,
         "strategies": strategies_summary,
-        "items": picks,
+        **({"items": picks} if defer_timeline else
+           arena_timeline(db, picks, latest_td, strategy_id, sector_code, sector_level, settings)),
     }

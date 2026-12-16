@@ -1,4 +1,5 @@
 import type { EmotionStageKey } from "./review";
+import type { IntradayTrace, StrategyTimelineItem, IntradayTimelineMeta } from "./intradayTimeline";
 
 export interface VolumeScreenerItem {
   symbol: string;
@@ -272,6 +273,7 @@ export interface StrategyArenaSummaryItem {
 }
 
 export interface StrategyArenaPickItem {
+  intraday_trace?: IntradayTrace | null;
   source_strategy?: StrategyId;
   selection_guard?: StrategyGuard;
   risk_unverified?: boolean;
@@ -359,6 +361,8 @@ export interface FirstBoardBrokenAlertItem {
 }
 
 export interface StrategyArenaPayload {
+  intraday_faded_items?: StrategyTimelineItem[];
+  intraday_timeline_meta?: IntradayTimelineMeta;
   stage_verified?: boolean;
   basis?: "archived" | "recomputed" | "current";
   published_at?: string | null;

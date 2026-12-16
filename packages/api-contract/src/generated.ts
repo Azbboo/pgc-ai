@@ -691,6 +691,10 @@ export interface components {
       plan_id: string;
       revision: number;
     };
+    ArenaTimelinePick: {
+      intraday_trace?: components["schemas"]["IntradayTrace"] | null;
+      symbol: string;
+    };
     AssessmentCatalog: {
       docket: components["schemas"]["Docket"];
       methods: components["schemas"]["AssessmentMethod"][];
@@ -1566,6 +1570,29 @@ export interface components {
     IntelRefreshRequest: {
       mode?: "intraday" | "postmarket" | "all";
       trade_date?: string | null;
+    };
+    IntradayTimelineMeta: {
+      active_count: number;
+      faded_count: number;
+      has_data: boolean;
+      limit_up_count: number;
+      total_triggered: number;
+      updated_at: string;
+    };
+    IntradayTrace: {
+      after_trigger_pct: number | null;
+      exited_at: string;
+      first_pct_chg: number;
+      first_price: number;
+      first_seen_at: string;
+      hit_count: number;
+      max_drawdown_after_pct: number | null;
+      max_gain_after_pct: number | null;
+      peak_at: string;
+      reentry_count: number;
+      status: "ACTIVE" | "LIMIT_UP" | "FADED";
+      strategy_trail: components["schemas"]["StrategyTrailEntry"][];
+      streak_count: number;
     };
     InventoryAdjustment: {
       amount?: string | null;
@@ -3525,6 +3552,12 @@ export interface components {
       retained?: boolean | null;
       symbol: string;
     };
+    StrategyArenaResponse: {
+      intraday_faded_items: components["schemas"]["StrategyTimelineItem"][];
+      intraday_timeline_meta: components["schemas"]["IntradayTimelineMeta"];
+      items: components["schemas"]["ArenaTimelinePick"][];
+      trade_date: string;
+    };
     StrategyEvolutionRunRequest: {
       days?: number;
       force_rescan?: boolean;
@@ -3543,6 +3576,68 @@ export interface components {
       review_key: string;
       strategy_name: string;
       target_version: string;
+    };
+    StrategyTimelineItem: {
+      after_trigger_pct: number | null;
+      close_after_trigger_pct: number | null;
+      close_pct_chg: number | null;
+      close_price: number | null;
+      code: string;
+      events: components["schemas"]["TimelineEvent"][];
+      exited_at: string;
+      first_grade: string;
+      first_pct_chg: number;
+      first_price: number;
+      first_reason: string;
+      first_score: number;
+      first_seen_at: string;
+      first_signal_tag: string;
+      hit_count: number;
+      industry: string;
+      last_active_at: string;
+      last_seen_at: string;
+      latest_pct_chg: number;
+      latest_price: number;
+      max_drawdown_after_pct: number | null;
+      max_gain_after_pct: number | null;
+      max_score: number;
+      name: string;
+      peak_at: string;
+      peak_price_after: number;
+      reentry_count: number;
+      segment_key: "AUCTION_0925" | "MORNING_EARLY" | "MORNING_LATE" | "AFTERNOON_MAIN" | "TAIL_CLOSE";
+      status: "ACTIVE" | "LIMIT_UP" | "FADED";
+      strategy_id: string;
+      strategy_track: string;
+      strategy_trail: components["schemas"]["StrategyTrailEntry"][];
+      streak_count: number;
+      symbol: string;
+      t1_after_trigger_pct: number | null;
+      t1_close_price: number | null;
+      trade_date: string;
+      trough_at: string;
+      trough_price_after: number;
+      updated_at: string;
+    };
+    StrategyTimelineResponse: {
+      empty_reason: string;
+      has_timeline_data: boolean;
+      items: components["schemas"]["StrategyTimelineItem"][];
+      sector_scope: components["schemas"]["TimelineSectorScope"] | null;
+      segments: components["schemas"]["TimelineSegment"][];
+      strategy_id: string;
+      summary: components["schemas"]["TimelineSummary"];
+      trade_date: string;
+      updated_at: string;
+    };
+    StrategyTrailEntry: {
+      first_pct_chg: number;
+      first_price: number;
+      first_seen_at: string;
+      score: number;
+      short_name: string;
+      status: "ACTIVE" | "LIMIT_UP" | "FADED";
+      strategy_id: string;
     };
     StressCandidate: {
       legs: components["schemas"]["StressLeg"][];
@@ -3758,6 +3853,37 @@ export interface components {
       available: boolean | null;
       points: number;
       title: string;
+    };
+    TimelineEvent: {
+      at: string;
+      pct_chg: number;
+      price: number;
+      type: "FIRST_HIT" | "REENTRY" | "LIMIT_UP" | "FADED";
+    };
+    TimelineSectorScope: {
+      level: string;
+      member_count: number;
+      sector_code: string;
+      sector_name: string;
+      strategy_matched_count: number;
+      total_returned: number;
+    };
+    TimelineSegment: {
+      count: number;
+      key: "AUCTION_0925" | "MORNING_EARLY" | "MORNING_LATE" | "AFTERNOON_MAIN" | "TAIL_CLOSE";
+      label: string;
+    };
+    TimelineSummary: {
+      active_count: number;
+      avg_after_pct: number;
+      avg_peak_pct: number;
+      faded_count: number;
+      flash_count: number;
+      limit_up_count: number;
+      limit_up_rate_pct: number;
+      positive_after_count: number;
+      total_count: number;
+      win_rate_after_pct: number;
     };
     ToggleRuleRequest: {
       enabled: boolean;
@@ -5472,7 +5598,7 @@ export interface paths {
   "/api/v1/strategy/arena": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["StrategyArenaResponse"];
     };
   };
   "/api/v1/strategy/evolution": {
@@ -5553,6 +5679,12 @@ export interface paths {
     get: {
       requestBody: never;
       response: Record<string, unknown>;
+    };
+  };
+  "/api/v1/strategy/timeline": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["StrategyTimelineResponse"];
     };
   };
   "/api/v1/strategy/versions/{version_id}/retire": {
@@ -6389,6 +6521,7 @@ export type ApiAnnouncementUpdateRequest = components["schemas"]["AnnouncementUp
 export type ApiArchiveAnalytics = components["schemas"]["ArchiveAnalytics"];
 export type ApiArchiveStats = components["schemas"]["ArchiveStats"];
 export type ApiArchiveTerms = components["schemas"]["ArchiveTerms"];
+export type ApiArenaTimelinePick = components["schemas"]["ArenaTimelinePick"];
 export type ApiAssessmentCatalog = components["schemas"]["AssessmentCatalog"];
 export type ApiAssessmentMethod = components["schemas"]["AssessmentMethod"];
 export type ApiAssessmentReport = components["schemas"]["AssessmentReport"];
@@ -6496,6 +6629,8 @@ export type ApiImportRequest = components["schemas"]["ImportRequest"];
 export type ApiImportSource = components["schemas"]["ImportSource"];
 export type ApiImportTotals = components["schemas"]["ImportTotals"];
 export type ApiIntelRefreshRequest = components["schemas"]["IntelRefreshRequest"];
+export type ApiIntradayTimelineMeta = components["schemas"]["IntradayTimelineMeta"];
+export type ApiIntradayTrace = components["schemas"]["IntradayTrace"];
 export type ApiInventoryAdjustment = components["schemas"]["InventoryAdjustment"];
 export type ApiInventoryItem = components["schemas"]["InventoryItem"];
 export type ApiInventoryReconciliation = components["schemas"]["InventoryReconciliation"];
@@ -6720,8 +6855,12 @@ export type ApiStartAssessment = components["schemas"]["StartAssessment"];
 export type ApiStatement = components["schemas"]["Statement"];
 export type ApiStatementEntry = components["schemas"]["StatementEntry"];
 export type ApiStockObservation = components["schemas"]["StockObservation"];
+export type ApiStrategyArenaResponse = components["schemas"]["StrategyArenaResponse"];
 export type ApiStrategyEvolutionRunRequest = components["schemas"]["StrategyEvolutionRunRequest"];
 export type ApiStrategyImpact = components["schemas"]["StrategyImpact"];
+export type ApiStrategyTimelineItem = components["schemas"]["StrategyTimelineItem"];
+export type ApiStrategyTimelineResponse = components["schemas"]["StrategyTimelineResponse"];
+export type ApiStrategyTrailEntry = components["schemas"]["StrategyTrailEntry"];
 export type ApiStressCandidate = components["schemas"]["StressCandidate"];
 export type ApiStressCase = components["schemas"]["StressCase"];
 export type ApiStressLeg = components["schemas"]["StressLeg"];
@@ -6748,6 +6887,10 @@ export type ApiSummaryFeed = components["schemas"]["SummaryFeed"];
 export type ApiTarget = components["schemas"]["Target"];
 export type ApiTask = components["schemas"]["Task"];
 export type ApiTaskCost = components["schemas"]["TaskCost"];
+export type ApiTimelineEvent = components["schemas"]["TimelineEvent"];
+export type ApiTimelineSectorScope = components["schemas"]["TimelineSectorScope"];
+export type ApiTimelineSegment = components["schemas"]["TimelineSegment"];
+export type ApiTimelineSummary = components["schemas"]["TimelineSummary"];
 export type ApiToggleRuleRequest = components["schemas"]["ToggleRuleRequest"];
 export type ApiTrackRequest = components["schemas"]["TrackRequest"];
 export type ApiTradeCaseRef = components["schemas"]["TradeCaseRef"];

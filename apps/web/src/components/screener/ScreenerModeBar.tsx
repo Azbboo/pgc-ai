@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  Clock,
   LayoutGrid,
   PanelRightClose,
   PanelRightOpen,
@@ -16,7 +17,11 @@ import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
 import type { StrategyArenaPayload } from "@/types/terminal";
 
 export type ScreenerWorkspaceMode = "auction" | "radar" | "evolution";
-export type RadarDisplayMode = "split" | "chart" | "table";
+export type RadarDisplayMode = "split" | "chart" | "table" | "timeline";
+
+export function effectiveDisplayMode(display: RadarDisplayMode, historical: boolean, narrow: boolean) {
+  return (historical && display === "chart") || ((historical || narrow) && display === "split") ? "table" : display;
+}
 
 type Props = {
   mode: ScreenerWorkspaceMode;
@@ -50,26 +55,29 @@ export function ScreenerModeBar({
   onRefresh,
 }: Props) {
   const strategyCountLabel = arena?.strategies.length;
+  const triggered = arena?.intraday_timeline_meta?.total_triggered ?? 0;
   const navMode = useTerminalStore((s) => s.navMode);
   const flight = navMode === "flight";
   if (flight && mode !== "radar") return null;
 
   const tools = (
-    <div className="flex flex-wrap items-center gap-1 whitespace-nowrap text-xs">
+    <div className={"flex flex-wrap items-center gap-1 whitespace-nowrap text-xs" + (flight && !historical ? " max-sm:contents" : "")}>
       {!flight && dayControl}
-      {!historical && mode === "radar" && (
+      {mode === "radar" && (
         <div
           role="group"
           aria-label="选股视图"
-          className="flex items-center gap-0.5 rounded-[5px] border border-hairline bg-rail p-0.5 text-xs"
+          className={"flex items-center gap-0.5 rounded-[5px] border border-hairline bg-rail p-0.5 text-xs" +
+            (!historical ? " max-sm:order-last max-sm:w-full max-sm:[&>button]:flex-1 max-sm:[&>button]:justify-center" : "")}
         >
           {(
             [
               ["split", "图+表", LayoutGrid],
               ["chart", "象限图", Activity],
               ["table", "明细表", Table2],
+              ["timeline", "时间轴", Clock],
             ] as const
-          ).map(([id, label, Icon]) => (
+          ).filter(([id]) => !historical || id === "table" || id === "timeline").map(([id, label, Icon]) => (
             <button
               key={id}
               type="button"
@@ -82,6 +90,9 @@ export function ScreenerModeBar({
             >
               <Icon size={13} className="max-sm:hidden" />
               {label}
+              {id === "timeline" && Number.isFinite(triggered) && triggered > 0 && (
+                <span className="font-mono-num tabular-nums rounded bg-subtle px-1 text-[10px]">{triggered}</span>
+              )}
             </button>
           ))}
         </div>
@@ -94,7 +105,7 @@ export function ScreenerModeBar({
           onClick={onRefresh}
           aria-label="刷新"
           title="刷新"
-          className="flex size-8 shrink-0 items-center justify-center rounded-[5px] text-ink2 hover:bg-subtle hover:text-optic"
+          className="flex size-8 shrink-0 items-center justify-center rounded-[5px] text-ink2 hover:bg-subtle hover:text-optic max-sm:ml-auto"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading || refreshing ? "animate-spin" : ""}`} />
         </button>
@@ -104,7 +115,7 @@ export function ScreenerModeBar({
   );
   if (flight) {
     return (
-      <div className="pgc-screen-modes flex h-[34px] shrink-0 items-center justify-between gap-1 bg-panel px-2 max-sm:px-1">
+      <div className="pgc-screen-modes flex min-h-[34px] shrink-0 flex-wrap items-center justify-between gap-1 bg-panel px-2 max-sm:px-1">
         {dayControl}
         {tools}
       </div>

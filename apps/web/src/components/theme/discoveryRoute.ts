@@ -115,7 +115,7 @@ export function readScreen(params: Params, morning: boolean) {
   const mode = option(
     params.get("mode"),
     ["auction", "radar", "evolution"] as const,
-    sector || day || !morning ? "radar" : "auction"
+    sector || day || params.get("display") === "timeline" || !morning ? "radar" : "auction"
   );
   return {
     day,
@@ -128,7 +128,7 @@ export function readScreen(params: Params, morning: boolean) {
       sector ? "sector_resonance_trend" : params.get("scene") ? "r08_weak_to_strong" : "opportunities"
     ),
     scope: option(params.get("scope"), ["focus", "core", "all"] as const, sector ? "all" : "focus"),
-    displayMode: option(params.get("display"), ["chart", "table", "split"] as const, "split"),
+    displayMode: option(params.get("display"), ["chart", "table", "split", "timeline"] as const, "split"),
     manualSort: ["pct_chg", "score", "amount_yi", "sector_zt_count"].includes(params.get("sort") ?? ""),
     sortCol: option(
       params.get("sort"),

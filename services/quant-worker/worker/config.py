@@ -31,6 +31,7 @@ class WorkerSettings(BaseSettings):
     enable_market_ingestor: bool = Field(default=True, alias="WORKER_ENABLE_MARKET_INGESTOR")
     enable_intel_scheduler: bool = Field(default=True, alias="WORKER_ENABLE_INTEL_SCHEDULER")
     enable_strategy_scheduler: bool = Field(default=True, alias="WORKER_ENABLE_STRATEGY_SCHEDULER")
+    enable_intraday_timeline: bool = Field(default=True, alias="WORKER_ENABLE_INTRADAY_TIMELINE")
     enable_rule_evaluator: bool = Field(default=True, alias="WORKER_ENABLE_RULE_EVALUATOR")
     enable_research_checks: bool = Field(default=True, alias="WORKER_ENABLE_RESEARCH_CHECKS")
     enable_research_queue: bool = Field(default=True, alias="WORKER_ENABLE_RESEARCH_QUEUE")

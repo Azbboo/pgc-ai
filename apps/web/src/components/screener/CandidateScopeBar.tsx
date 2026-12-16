@@ -186,6 +186,7 @@ export function NoQualifiedCandidates({
   arena,
   selection,
   scope,
+  triggeredToday,
   onReset,
   onScene,
 }: {
@@ -193,6 +194,7 @@ export function NoQualifiedCandidates({
   onScene: (id: StrategyArenaSelectionId) => void;
   selection: CandidateSet;
   scope: CandidateScope;
+  triggeredToday?: number;
   onReset: () => void;
 }) {
   if (!selection.all.length) {
@@ -210,9 +212,13 @@ export function NoQualifiedCandidates({
           .slice(0, 3);
     return (
       <div className="grid min-h-48 place-content-center justify-items-center gap-2 px-4 text-center text-xs text-ink2">
-        <strong className="text-sm text-ink1">当前场景暂无结果</strong>
+        <strong className="text-sm text-ink1">
+          {triggeredToday ? (
+            <>当前暂无入选，今日曾触发 <span className="font-mono-num tabular-nums">{triggeredToday}</span> 只</>
+          ) : "当前场景暂无结果"}
+        </strong>
         <p>
-          {alternatives.length
+          {triggeredToday ? "展开下方列表，查看已退出和触发后封板的标的。" : alternatives.length
             ? "可切换场景查看其他策略的原始命中，精选条件保持不变。"
             : "请切换场景或刷新，当前没有可供精选的标的。"}
         </p>

@@ -2014,3 +2014,43 @@ CREATE TABLE IF NOT EXISTS user_us_position_receipts (
     created_at TIMESTAMP NOT NULL,
     PRIMARY KEY (user_id, request_id)
 );
+
+-- PGC-S39: Intraday strategy trigger timeline & post-trigger tracking (OLAP)
+CREATE TABLE IF NOT EXISTS strategy_intraday_signals (
+    trade_date DATE NOT NULL,
+    strategy_id VARCHAR(32) NOT NULL,
+    symbol VARCHAR(16) NOT NULL,
+    name VARCHAR(64) DEFAULT '',
+    industry VARCHAR(64) DEFAULT '',
+    strategy_track VARCHAR(24) DEFAULT 'SHORT_TERM',
+    first_seen_at VARCHAR(8) NOT NULL,
+    first_price DOUBLE NOT NULL,
+    first_pct_chg DOUBLE NOT NULL,
+    first_score DOUBLE DEFAULT 0.0,
+    first_grade VARCHAR(8) DEFAULT 'B',
+    first_signal_tag VARCHAR(64) DEFAULT '',
+    first_reason VARCHAR(256) DEFAULT '',
+    last_seen_at VARCHAR(8) NOT NULL,
+    last_active_at VARCHAR(8) NOT NULL,
+    exited_at VARCHAR(8) DEFAULT '',
+    hit_count INTEGER DEFAULT 1,
+    streak_count INTEGER DEFAULT 1,
+    reentry_count INTEGER DEFAULT 0,
+    status VARCHAR(16) DEFAULT 'ACTIVE',
+    latest_price DOUBLE DEFAULT 0.0,
+    latest_pct_chg DOUBLE DEFAULT 0.0,
+    peak_price_after DOUBLE DEFAULT 0.0,
+    peak_at VARCHAR(8) DEFAULT '',
+    trough_price_after DOUBLE DEFAULT 0.0,
+    trough_at VARCHAR(8) DEFAULT '',
+    max_score DOUBLE DEFAULT 0.0,
+    close_price DOUBLE,
+    close_pct_chg DOUBLE,
+    t1_close_price DOUBLE,
+    t1_after_trigger_pct DOUBLE,
+    events_json VARCHAR DEFAULT '[]',
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (trade_date, strategy_id, symbol)
+);
+CREATE INDEX IF NOT EXISTS ix_strat_intraday_date_strat ON strategy_intraday_signals (trade_date, strategy_id, first_seen_at);
+CREATE INDEX IF NOT EXISTS ix_strat_intraday_date_sym ON strategy_intraday_signals (trade_date, symbol);

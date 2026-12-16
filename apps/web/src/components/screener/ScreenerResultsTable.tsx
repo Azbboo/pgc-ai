@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { researchHref, replayStock } from "@/components/theme/discoveryRoute";
 import { CandidateEvidence } from "./CandidateScopeBar";
+import { IntradayTraceBadge } from "./IntradayTimelineRow";
 import type { CandidateEvaluation } from "./candidateSelection";
 import styles from "./ScreenerResults.module.css";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
@@ -246,6 +247,7 @@ export function ScreenerResultsTable({
                         );
                       })()}
                     </div>
+                    {!historical && it.intraday_trace && <IntradayTraceBadge trace={it.intraday_trace} />}
                   </td>
                   <td className="font-mono-num tabular-nums px-2.5 py-2 text-right">
                     <div className="font-semibold text-ink1">{fmtPrice(it.price)}</div>

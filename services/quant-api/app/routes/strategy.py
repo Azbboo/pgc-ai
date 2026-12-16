@@ -13,6 +13,13 @@ from app.config import Settings, get_settings
 from app.domains.admin.command_results import finish_manual
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.strategy import impact
+from app.domains.strategy.intraday_timeline_query import get_strategy_timeline_payload
+from app.domains.strategy.intraday_timeline_schemas import (
+    StrategyArenaResponse,
+    StrategyTimelineResponse,
+    TimelineFilter,
+    TimelineSort,
+)
 from app.domains.strategy.lifecycle_service import get_proposal_snapshot, get_version_snapshot
 from app.domains.strategy.service import polish_top_pending_proposal_with_llm
 from app.infra.redis_client import get_redis_runtime
@@ -62,7 +69,25 @@ def strategy_impact(
         raise HTTPException(404, detail="找不到可核对的策略版本或提案") from exc
 
 
-@router.get("/arena")
+@router.get("/timeline", response_model=StrategyTimelineResponse)
+def strategy_timeline(
+    strategy_id: str = Query(default="opportunities", max_length=32),
+    trade_date: str | None = Query(default=None, max_length=12),
+    sector_code: str | None = Query(default=None, max_length=64),
+    sector_level: Literal["SUPER", "INDUSTRY", "CONCEPT"] = "CONCEPT",
+    status: TimelineFilter = "ALL",
+    hide_flash: bool = False,
+    sort_by: TimelineSort = "latest_first",
+    db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    return get_strategy_timeline_payload(
+        db, strategy_id, trade_date, sector_code=sector_code, sector_level=sector_level,
+        status=status, hide_flash=hide_flash, sort_by=sort_by, settings=settings,
+    )
+
+
+@router.get("/arena", response_model=StrategyArenaResponse, response_model_exclude_unset=True)
 def strategy_arena(
     strategy_id: str = Query(default="r08_weak_to_strong", max_length=32),
     trade_date: str | None = Query(default=None, max_length=12),

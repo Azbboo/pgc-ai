@@ -4452,6 +4452,30 @@
         "title": "ArchiveTerms",
         "type": "object"
       },
+      "ArenaTimelinePick": {
+        "additionalProperties": true,
+        "properties": {
+          "intraday_trace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntradayTrace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "ArenaTimelinePick",
+        "type": "object"
+      },
       "AssessmentCatalog": {
         "properties": {
           "docket": {
@@ -10165,6 +10189,146 @@
           }
         },
         "title": "IntelRefreshRequest",
+        "type": "object"
+      },
+      "IntradayTimelineMeta": {
+        "properties": {
+          "active_count": {
+            "title": "Active Count",
+            "type": "integer"
+          },
+          "faded_count": {
+            "title": "Faded Count",
+            "type": "integer"
+          },
+          "has_data": {
+            "title": "Has Data",
+            "type": "boolean"
+          },
+          "limit_up_count": {
+            "title": "Limit Up Count",
+            "type": "integer"
+          },
+          "total_triggered": {
+            "title": "Total Triggered",
+            "type": "integer"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_data",
+          "total_triggered",
+          "active_count",
+          "limit_up_count",
+          "faded_count",
+          "updated_at"
+        ],
+        "title": "IntradayTimelineMeta",
+        "type": "object"
+      },
+      "IntradayTrace": {
+        "properties": {
+          "after_trigger_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Trigger Pct"
+          },
+          "exited_at": {
+            "title": "Exited At",
+            "type": "string"
+          },
+          "first_pct_chg": {
+            "title": "First Pct Chg",
+            "type": "number"
+          },
+          "first_price": {
+            "title": "First Price",
+            "type": "number"
+          },
+          "first_seen_at": {
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "hit_count": {
+            "title": "Hit Count",
+            "type": "integer"
+          },
+          "max_drawdown_after_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown After Pct"
+          },
+          "max_gain_after_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Gain After Pct"
+          },
+          "peak_at": {
+            "title": "Peak At",
+            "type": "string"
+          },
+          "reentry_count": {
+            "title": "Reentry Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "LIMIT_UP",
+              "FADED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy_trail": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyTrailEntry"
+            },
+            "title": "Strategy Trail",
+            "type": "array"
+          },
+          "streak_count": {
+            "title": "Streak Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "first_seen_at",
+          "first_price",
+          "first_pct_chg",
+          "after_trigger_pct",
+          "max_gain_after_pct",
+          "peak_at",
+          "max_drawdown_after_pct",
+          "hit_count",
+          "streak_count",
+          "reentry_count",
+          "status",
+          "exited_at",
+          "strategy_trail"
+        ],
+        "title": "IntradayTrace",
         "type": "object"
       },
       "InventoryAdjustment": {
@@ -23329,6 +23493,40 @@
         "title": "StockObservation",
         "type": "object"
       },
+      "StrategyArenaResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "intraday_faded_items": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyTimelineItem"
+            },
+            "title": "Intraday Faded Items",
+            "type": "array"
+          },
+          "intraday_timeline_meta": {
+            "$ref": "#/components/schemas/IntradayTimelineMeta"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ArenaTimelinePick"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade_date",
+          "items",
+          "intraday_faded_items",
+          "intraday_timeline_meta"
+        ],
+        "title": "StrategyArenaResponse",
+        "type": "object"
+      },
       "StrategyEvolutionRunRequest": {
         "properties": {
           "days": {
@@ -23431,6 +23629,400 @@
           "review_key"
         ],
         "title": "StrategyImpact",
+        "type": "object"
+      },
+      "StrategyTimelineItem": {
+        "properties": {
+          "after_trigger_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Trigger Pct"
+          },
+          "close_after_trigger_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close After Trigger Pct"
+          },
+          "close_pct_chg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Pct Chg"
+          },
+          "close_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Price"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "exited_at": {
+            "title": "Exited At",
+            "type": "string"
+          },
+          "first_grade": {
+            "title": "First Grade",
+            "type": "string"
+          },
+          "first_pct_chg": {
+            "title": "First Pct Chg",
+            "type": "number"
+          },
+          "first_price": {
+            "title": "First Price",
+            "type": "number"
+          },
+          "first_reason": {
+            "title": "First Reason",
+            "type": "string"
+          },
+          "first_score": {
+            "title": "First Score",
+            "type": "number"
+          },
+          "first_seen_at": {
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "first_signal_tag": {
+            "title": "First Signal Tag",
+            "type": "string"
+          },
+          "hit_count": {
+            "title": "Hit Count",
+            "type": "integer"
+          },
+          "industry": {
+            "title": "Industry",
+            "type": "string"
+          },
+          "last_active_at": {
+            "title": "Last Active At",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "latest_pct_chg": {
+            "title": "Latest Pct Chg",
+            "type": "number"
+          },
+          "latest_price": {
+            "title": "Latest Price",
+            "type": "number"
+          },
+          "max_drawdown_after_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown After Pct"
+          },
+          "max_gain_after_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Gain After Pct"
+          },
+          "max_score": {
+            "title": "Max Score",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "peak_at": {
+            "title": "Peak At",
+            "type": "string"
+          },
+          "peak_price_after": {
+            "title": "Peak Price After",
+            "type": "number"
+          },
+          "reentry_count": {
+            "title": "Reentry Count",
+            "type": "integer"
+          },
+          "segment_key": {
+            "enum": [
+              "AUCTION_0925",
+              "MORNING_EARLY",
+              "MORNING_LATE",
+              "AFTERNOON_MAIN",
+              "TAIL_CLOSE"
+            ],
+            "title": "Segment Key",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "LIMIT_UP",
+              "FADED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy_id": {
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "strategy_track": {
+            "title": "Strategy Track",
+            "type": "string"
+          },
+          "strategy_trail": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyTrailEntry"
+            },
+            "title": "Strategy Trail",
+            "type": "array"
+          },
+          "streak_count": {
+            "title": "Streak Count",
+            "type": "integer"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "t1_after_trigger_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T1 After Trigger Pct"
+          },
+          "t1_close_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T1 Close Price"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "trough_at": {
+            "title": "Trough At",
+            "type": "string"
+          },
+          "trough_price_after": {
+            "title": "Trough Price After",
+            "type": "number"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_seen_at",
+          "first_price",
+          "first_pct_chg",
+          "after_trigger_pct",
+          "max_gain_after_pct",
+          "peak_at",
+          "max_drawdown_after_pct",
+          "hit_count",
+          "streak_count",
+          "reentry_count",
+          "status",
+          "exited_at",
+          "strategy_trail",
+          "trade_date",
+          "strategy_id",
+          "strategy_track",
+          "symbol",
+          "code",
+          "name",
+          "industry",
+          "segment_key",
+          "first_score",
+          "first_grade",
+          "first_signal_tag",
+          "first_reason",
+          "last_seen_at",
+          "last_active_at",
+          "latest_price",
+          "latest_pct_chg",
+          "peak_price_after",
+          "trough_price_after",
+          "trough_at",
+          "max_score",
+          "close_price",
+          "close_pct_chg",
+          "close_after_trigger_pct",
+          "t1_close_price",
+          "t1_after_trigger_pct",
+          "events",
+          "updated_at"
+        ],
+        "title": "StrategyTimelineItem",
+        "type": "object"
+      },
+      "StrategyTimelineResponse": {
+        "properties": {
+          "empty_reason": {
+            "title": "Empty Reason",
+            "type": "string"
+          },
+          "has_timeline_data": {
+            "title": "Has Timeline Data",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyTimelineItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "sector_scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineSectorScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineSegment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "strategy_id": {
+            "title": "Strategy Id",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TimelineSummary"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade_date",
+          "strategy_id",
+          "has_timeline_data",
+          "empty_reason",
+          "updated_at",
+          "sector_scope",
+          "summary",
+          "segments",
+          "items"
+        ],
+        "title": "StrategyTimelineResponse",
+        "type": "object"
+      },
+      "StrategyTrailEntry": {
+        "properties": {
+          "first_pct_chg": {
+            "title": "First Pct Chg",
+            "type": "number"
+          },
+          "first_price": {
+            "title": "First Price",
+            "type": "number"
+          },
+          "first_seen_at": {
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "LIMIT_UP",
+              "FADED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy_id": {
+            "title": "Strategy Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy_id",
+          "short_name",
+          "first_seen_at",
+          "first_price",
+          "first_pct_chg",
+          "status",
+          "score"
+        ],
+        "title": "StrategyTrailEntry",
         "type": "object"
       },
       "StressCandidate": {
@@ -24856,6 +25448,166 @@
           "available"
         ],
         "title": "TaskCost",
+        "type": "object"
+      },
+      "TimelineEvent": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "pct_chg": {
+            "title": "Pct Chg",
+            "type": "number"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "FIRST_HIT",
+              "REENTRY",
+              "LIMIT_UP",
+              "FADED"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "at",
+          "price",
+          "pct_chg"
+        ],
+        "title": "TimelineEvent",
+        "type": "object"
+      },
+      "TimelineSectorScope": {
+        "properties": {
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "sector_code": {
+            "title": "Sector Code",
+            "type": "string"
+          },
+          "sector_name": {
+            "title": "Sector Name",
+            "type": "string"
+          },
+          "strategy_matched_count": {
+            "title": "Strategy Matched Count",
+            "type": "integer"
+          },
+          "total_returned": {
+            "title": "Total Returned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sector_code",
+          "sector_name",
+          "level",
+          "member_count",
+          "strategy_matched_count",
+          "total_returned"
+        ],
+        "title": "TimelineSectorScope",
+        "type": "object"
+      },
+      "TimelineSegment": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "enum": [
+              "AUCTION_0925",
+              "MORNING_EARLY",
+              "MORNING_LATE",
+              "AFTERNOON_MAIN",
+              "TAIL_CLOSE"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "count"
+        ],
+        "title": "TimelineSegment",
+        "type": "object"
+      },
+      "TimelineSummary": {
+        "properties": {
+          "active_count": {
+            "title": "Active Count",
+            "type": "integer"
+          },
+          "avg_after_pct": {
+            "title": "Avg After Pct",
+            "type": "number"
+          },
+          "avg_peak_pct": {
+            "title": "Avg Peak Pct",
+            "type": "number"
+          },
+          "faded_count": {
+            "title": "Faded Count",
+            "type": "integer"
+          },
+          "flash_count": {
+            "title": "Flash Count",
+            "type": "integer"
+          },
+          "limit_up_count": {
+            "title": "Limit Up Count",
+            "type": "integer"
+          },
+          "limit_up_rate_pct": {
+            "title": "Limit Up Rate Pct",
+            "type": "number"
+          },
+          "positive_after_count": {
+            "title": "Positive After Count",
+            "type": "integer"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          },
+          "win_rate_after_pct": {
+            "title": "Win Rate After Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "total_count",
+          "active_count",
+          "limit_up_count",
+          "faded_count",
+          "flash_count",
+          "positive_after_count",
+          "win_rate_after_pct",
+          "avg_after_pct",
+          "avg_peak_pct",
+          "limit_up_rate_pct"
+        ],
+        "title": "TimelineSummary",
         "type": "object"
       },
       "ToggleRuleRequest": {
@@ -39777,9 +40529,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Strategy Arena Api V1 Strategy Arena Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StrategyArenaResponse"
                 }
               }
             },
@@ -40661,6 +41411,146 @@
           }
         ],
         "summary": "Strategy Performance",
+        "tags": [
+          "strategy"
+        ]
+      }
+    },
+    "/api/v1/strategy/timeline": {
+      "get": {
+        "operationId": "strategy_timeline_api_v1_strategy_timeline_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "strategy_id",
+            "required": false,
+            "schema": {
+              "default": "opportunities",
+              "maxLength": 32,
+              "title": "Strategy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "trade_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 12,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trade Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sector_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sector Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sector_level",
+            "required": false,
+            "schema": {
+              "default": "CONCEPT",
+              "enum": [
+                "SUPER",
+                "INDUSTRY",
+                "CONCEPT"
+              ],
+              "title": "Sector Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "enum": [
+                "ALL",
+                "ACTIVE",
+                "LIMIT_UP",
+                "FADED"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hide_flash",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Hide Flash",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "latest_first",
+              "enum": [
+                "latest_first",
+                "earliest_first",
+                "after_pct",
+                "peak_pct"
+              ],
+              "title": "Sort By",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StrategyTimelineResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Strategy Timeline",
         "tags": [
           "strategy"
         ]

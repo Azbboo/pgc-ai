@@ -36,6 +36,7 @@ def _fetch_live_limit_pool_cached(
     today_cn: str,
     *,
     force_refresh: bool = False,
+    cache_only: bool = False,
 ) -> dict[str, Any] | None:
     """Fetch today's real-time MeoZ `limit_pool` with a 20s Redis single-flight cache."""
     rt = get_redis_runtime(settings)
@@ -44,6 +45,8 @@ def _fetch_live_limit_pool_cached(
         existing = rt.get_json(hot_key)
         if isinstance(existing, dict) and existing.get("limits"):
             return existing
+    if cache_only:
+        return None
 
     def _loader() -> dict[str, Any]:
         adapter = get_meoz_adapter(settings)
@@ -113,14 +116,24 @@ def _fetch_live_daily_cached(
     today_cn: str,
     *,
     force_refresh: bool = False,
+    cache_only: bool = False,
+    opening_quotes: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Best-effort 30s Redis cached intraday full-market `daily` snapshot for accurate open/low/prev_close."""
     rt = get_redis_runtime(settings)
     hot_key = f"pgc:strategy:live_daily:v2:{today_cn}"
+
+    def _bars(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        if opening_quotes is not None:
+            opening_quotes.update(snapshot.get("opening_quotes") or {})
+        return dict(snapshot.get("bars") or {})
+
     if not force_refresh:
         existing = rt.get_json(hot_key)
         if isinstance(existing, dict) and existing.get("bars"):
-            return dict(existing["bars"])
+            return _bars(existing)
+    if cache_only:
+        return {}
 
     def _loader() -> dict[str, Any]:
         adapter = get_meoz_adapter(settings)
@@ -140,10 +153,21 @@ def _fetch_live_daily_cached(
             return {}
 
         bars: dict[str, dict[str, Any]] = {}
+        opening: dict[str, dict[str, Any]] = {}
         for row in rows:
             if bar := live_bar(row, today_cn):
                 bars[bar["symbol"]] = bar
-        return {"trade_date": today_cn, "bars": bars} if bars else {}
+            elif (matches_day(row, today_cn) and safe_float(row.get("open")) > 0
+                  and safe_float(row.get("close")) <= 0):
+                # A genuine uncrossing price can arrive before any continuous-session bar.
+                # Keep it separate from candles and the market-wide pulse.
+                sym = normalize_symbol(str(row.get("symbol") or ""))
+                if sym:
+                    opening[sym] = {
+                        "symbol": sym, "trade_date": today_cn, "open": safe_float(row["open"]),
+                        "prev_close": safe_float(row.get("pre_close")), "name": row.get("name"),
+                    }
+        return {"trade_date": today_cn, "bars": bars, "opening_quotes": opening} if bars or opening else {}
 
     sf_key = f"{hot_key}:f:{int(time.time() // 5)}" if force_refresh else hot_key
     res = rt.single_flight(
@@ -152,10 +176,10 @@ def _fetch_live_daily_cached(
         ttl_seconds=30.0,
         cache_predicate=lambda v: bool(isinstance(v, dict) and v.get("bars")),
     )
-    if isinstance(res, dict) and res.get("bars"):
-        if force_refresh:
+    if isinstance(res, dict):
+        if force_refresh and res.get("bars"):
             rt.set_json(hot_key, res, ttl_seconds=30.0)
-        return dict(res["bars"])
+        return _bars(res)
     return {}
 
 
@@ -165,10 +189,12 @@ def overlay_live_intraday_data(
     settings: Settings | None = None,
     force_refresh: bool = False,
     target_trade_date: str | None = None,
+    now_cn: datetime | None = None,
+    opening_quotes: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[MarketHistoryBundle, dict[str, Any], list[dict[str, Any]]]:
     """Overlay real-time intraday `limit_pool` & bars onto a shallow copy of `bundle` without DuckDB writes."""
     cfg = settings or get_settings()
-    cn_now = _cst_now()
+    cn_now = now_cn or _cst_now()
     today_cn = cn_now.date().isoformat()
     trading_session = is_ashare_intraday_session(cn_now)
 
@@ -179,10 +205,13 @@ def overlay_live_intraday_data(
 
     if target_trade_date is None and cfg.has_meoz_api_key() and (trading_session or force_refresh):
         live_lp = _fetch_live_limit_pool_cached(cfg, today_cn, force_refresh=force_refresh)
+        if not live_lp and opening_quotes is not None and cn_now.strftime("%H:%M") < "09:30":
+            live_lp = {"trade_date": today_cn, "limits": {}}
         if live_lp and isinstance(live_lp.get("limits"), dict):
             live_td = str(live_lp.get("trade_date") or today_cn)[:10]
             live_limits: dict[str, dict[str, Any]] = dict(live_lp["limits"])
-            live_bars_map = _fetch_live_daily_cached(cfg, live_td, force_refresh=force_refresh)
+            kwargs = {"opening_quotes": opening_quotes} if opening_quotes is not None else {}
+            live_bars_map = _fetch_live_daily_cached(cfg, live_td, force_refresh=force_refresh, **kwargs)
 
             dates = list(bundle.dates)
             if live_td not in bundle.date_to_idx:

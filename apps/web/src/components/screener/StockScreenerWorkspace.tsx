@@ -11,9 +11,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DiscoveryDay, InvalidDay } from "@/components/theme/DiscoveryDay";
 import { dayIsValid, readScreen, replayStock, setFilters, withFilters } from "@/components/theme/discoveryRoute";
-import { X } from "lucide-react";
+import { ScreenerSectorBar } from "./ScreenerSectorBar";
+import { useIntradayTimeline } from "./useIntradayTimeline";
+import { IntradayTimelineView } from "./IntradayTimelineView";
+import { FadedSignalsSection } from "./FadedSignalsSection";
 import { ChartSkeleton, TableRowsSkeleton } from "@/components/shared/SkeletonLoader";
 import { api } from "@/lib/api";
+import { safeNum } from "@/lib/formatters";
 import { useNarrowScreen } from "@/hooks/useNarrowScreen";
 import { useRanking } from "./useRanking";
 import { useScreenerArena } from "./useScreenerArena";
@@ -23,7 +27,7 @@ import type { StrategyArenaSelectionId, StrategyId } from "@/types/terminal";
 import { CandidateScopeBar, NoQualifiedCandidates } from "./CandidateScopeBar";
 import { selectCandidates, type CandidateScope } from "./candidateSelection";
 import { usePoolLayout } from "./usePoolLayout";
-import { PoolToggle, ScreenerModeBar, type RadarDisplayMode } from "./ScreenerModeBar";
+import { effectiveDisplayMode, PoolToggle, ScreenerModeBar, type RadarDisplayMode } from "./ScreenerModeBar";
 import { useBattlePlanActions } from "./useBattlePlanActions";
 import { isMorningAuctionFocusWindow } from "@/lib/screenerQueries";
 import { CallAuctionWorkspace } from "./CallAuctionWorkspace";
@@ -65,9 +69,11 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
 
   const { mode, selectionId, scope, sortCol, sortAsc, day, origin, drillSector } = config;
   const narrow = useNarrowScreen();
-  const displayMode = narrow && config.displayMode === "split" ? "table" : config.displayMode;
   const historical = Boolean(day && mode !== "evolution");
-  const setDisplayMode = (display: RadarDisplayMode) => setFilters({ display });
+  const displayMode = effectiveDisplayMode(config.displayMode, historical, narrow);
+  const showTimeline = displayMode === "timeline";
+  const timeline = useIntradayTimeline(config);
+  const setDisplayMode = (display: RadarDisplayMode) => setFilters({ display, mode: "radar" });
   const setSelectionId = (scene: StrategyArenaSelectionId) => setFilters({ scene, mode: "radar" });
   const changeDate = (day: string) => setFilters({ day, observed: null, mode });
   const [navCollapsed, setNavCollapsed] = useSheetField("screen-compact-nav", false);
@@ -145,6 +151,11 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
   } = useBattlePlanActions(arena, selectionId, setSelectedSyms);
 
   const inPoolSet = new Set(historical ? [] : researchPool.map((p) => p.symbol));
+  const signalActions = {
+    inPoolSet, analyzing, onAddBattlePlan: handleAddToBattlePlan,
+    onSelectStock: (symbol: string) => historical ? router.push(replayStock(symbol, day)) : selectStock(symbol, true),
+  };
+  const faded = !historical && (displayMode === "table" || displayMode === "split") ? arena?.intraday_faded_items : null;
 
   const ranking = useRanking(mode === "radar" && !historical, manualSort, () => {
     if (manualSort) setFilters({ sort: null, direction: null });
@@ -177,10 +188,10 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
   const listKey = [displayedId, scope, arena?.trade_date, drillSector?.code, sortCol, manualSort, sortAsc].join("/");
   const { slice, paging, resultsRef, kolBadges } = useCandidatePage(
     items,
-    listKey,
+    showTimeline ? ["timeline", selectionId, day, drillSector?.code, drillSector?.level].join("/") : listKey,
     narrow,
     mode === "radar",
-    !historical && displayMode !== "chart" && !changing && mode === "radar",
+    !historical && !showTimeline && displayMode !== "chart" && !changing && mode === "radar",
     accessToken
   );
 
@@ -219,7 +230,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
   return (
     <div className="pgc-screen flex flex-col bg-app lg:h-full lg:min-h-0 lg:flex-row lg:overflow-hidden">
       <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        <FetchingBar active={mode === "radar" && (refreshing || loading)} />
+        <FetchingBar active={mode === "radar" && (refreshing || loading || timeline.fetching)} />
         <ScreenerModeBar
           mode={mode}
           displayMode={displayMode}
@@ -227,13 +238,16 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
           historical={historical}
           dayControl={mode === "radar" && <DiscoveryDay day={day} asOf={arena?.trade_date || origin} change={changeDate} />}
           loading={loading}
-          refreshing={refreshing}
+          refreshing={refreshing || timeline.fetching}
           poolCollapsed={poolCollapsed}
           poolCount={historical ? 0 : researchPool.length}
           handleModeChange={handleModeChange}
           setDisplayMode={setDisplayMode}
           onTogglePool={togglePool}
-          onRefresh={fetchArena}
+          onRefresh={() => {
+            fetchArena();
+            if (showTimeline) void timeline.refetchTimeline();
+          }}
         />
 
         {mode === "auction" ? (
@@ -268,8 +282,8 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
               />
             )}
 
-            <div inert={changing} className="pgc-surface flex min-w-0 flex-1 flex-col overflow-hidden">
-              {arena && (
+            <div inert={changing && !showTimeline} className="pgc-surface flex min-w-0 flex-1 flex-col overflow-hidden">
+              {!showTimeline && arena && (
                 <CandidateScopeBar
                   arena={arena}
                   selection={candidates}
@@ -284,7 +298,8 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
               {historical && (
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-rail/60 px-2.5 py-1.5 text-[11px] text-ink2">
                   <span>
-                    {arena?.basis === "archived" ? "当日收盘留档" : "按内置规则重算 · 缺少当时留档"} · 只使用截至当日的行情
+                    {showTimeline ? "盘中记录回看 · 次日表现仅供复盘" :
+                      (arena?.basis === "archived" ? "当日收盘留档" : "按内置规则重算 · 缺少当时留档") + " · 只使用截至当日的行情"}
                   </span>
                   <Link
                     className="text-optic"
@@ -294,7 +309,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                   </Link>
                 </div>
               )}
-              {!historical && arena && (
+              {!showTimeline && !historical && arena && (
                 <StrategyBriefBar
                   arena={arena}
                   selectionId={displayedId}
@@ -323,7 +338,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                 />
               )}
 
-              {!historical && arena && (displayedId === "first_board" || arena.live_status?.is_live) && (
+              {!showTimeline && !historical && arena && (displayedId === "first_board" || arena.live_status?.is_live) && (
                 <div className="shrink-0 px-3 py-1.5">
                   <FirstBoardLiveStrip
                     strategyId={displayedId}
@@ -336,37 +351,25 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
               )}
 
               {drillSector && (
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-optic/35 bg-optic/10 px-2.5 py-1 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-optic px-1.5 py-0.5 text-[10px] font-bold text-[var(--control-ink)]">限定板块</span>
-                    <span className="font-bold text-ink1">
-                      {arena?.sector_scope?.sector_name || drillSector.name || drillSector.code}
-                    </span>
-                    {arena?.sector_scope && (
-                      <span className="font-mono-num tabular-nums text-[10.5px] text-ink2">
-                        策略命中 <b className="text-up">{arena.sector_scope.strategy_matched_count}</b> 只 · 已返回成分{" "}
-                        <b className="text-ink1">{arena.sector_scope.total_returned}</b> / {arena.sector_scope.member_count} 只
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleClearDrillSector}
-                    className="inline-flex items-center gap-1 rounded border border-optic/40 bg-panel px-2 py-0.5 text-[10.5px] font-medium text-optic hover:bg-optic hover:text-[var(--control-ink)]"
-                  >
-                    清除板块限定
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
+                <ScreenerSectorBar drillSector={drillSector} onClear={handleClearDrillSector}
+                  scope={showTimeline ? (timeline.changing ? null : timeline.payload?.sector_scope) : arena?.sector_scope} />
               )}
 
-              {arenaError && arena && (
+              {!showTimeline && arenaError && arena && (
                 <span role="status" className="px-3 py-1 text-xs text-gold">
                   更新失败，暂时保留上次结果。可点击刷新重试。
                 </span>
               )}
               <div ref={resultsRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2 pt-1">
-                {arenaError && !arena ? (
+                {showTimeline ? (
+                  <IntradayTimelineView
+                    timeline={timeline} actions={signalActions} historical={historical}
+                    selectionId={selectionId} strategies={arena?.strategies ?? []}
+                    onScene={setSelectionId} onTable={() => setDisplayMode("table")}
+                    navCollapsed={navCollapsed} onExpandNav={() => setNavCollapsed(false)}
+                    onOpenMobileNav={() => setMobileNavOpen(true)}
+                  />
+                ) : arenaError && !arena ? (
                   <div className="mx-auto max-w-md rounded-md border border-statusDanger/35 bg-statusDanger/10 p-5 text-center text-xs text-statusDanger">
                     <div className="font-mono-num tabular-nums font-semibold">{arenaError}</div>
                     {!day && origin && (
@@ -390,6 +393,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                 ) : arena && !items.length ? (
                   <NoQualifiedCandidates
                     arena={arena}
+                    triggeredToday={faded?.length ? Math.max(faded.length, safeNum(arena.intraday_timeline_meta?.total_triggered)) : undefined}
                     onScene={setSelectionId}
                     selection={candidates}
                     scope={scope}
@@ -401,7 +405,7 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                 ) : (
                   <>
                     {!listFirst && chart}
-                    {arena && (historical || displayMode === "split" || displayMode === "table") && (
+                    {arena && (displayMode === "split" || displayMode === "table") && (
                       <div id="screener-rows" className="scroll-mt-12">
                         {paging}
                         <ScreenerResultsTable
@@ -428,9 +432,14 @@ function StockScreen({ config, flight }: { config: ReturnType<typeof readScreen>
                         {narrow && paging}
                       </div>
                     )}
-                    {listFirst && chart}
                   </>
                 )}
+                {faded && faded.length > 0 && (
+                  <FadedSignalsSection key={displayedId + arena?.trade_date} items={faded} actions={signalActions}
+                    aggregate={selectionId === "opportunities" || selectionId === "resonance"}
+                    onTimeline={() => setDisplayMode("timeline")} />
+                )}
+                {listFirst && items.length > 0 && chart}
               </div>
             </div>
           </div>

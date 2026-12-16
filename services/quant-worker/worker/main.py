@@ -23,6 +23,7 @@ from worker.auction_scheduler import CallAuctionScheduler
 from worker.config import WorkerSettings, ensure_quant_api_importable
 from worker.discovery_checks import evaluate_market_shifts
 from worker.intel_scheduler import build_intel_scheduler, run_intel_sync_once
+from worker.intraday_timeline_runner import run_intraday_timeline_tick, settle_once
 from worker.kol_scheduler import KolReviewScheduler, run_kol_backfill_once, run_kol_sync_once
 from worker.market_ingestor import run_market_ingest_once, run_wide_backfill_once
 from worker.research_checks import evaluate_research_tracking
@@ -254,7 +255,11 @@ def run_once(
     if worker_settings.enable_intel_scheduler:
         summary["intel"] = run_intel_sync_once(db, api_settings)
     if worker_settings.enable_strategy_scheduler:
-        summary["strategy"] = run_strategy_verify_once(db, api_settings)
+        summary["strategy"] = run_strategy_verify_once(
+            db, api_settings, settle_timeline=worker_settings.enable_intraday_timeline,
+        )
+    elif worker_settings.enable_intraday_timeline:
+        summary["intraday_timeline"] = settle_once(db, api_settings)
     if worker_settings.enable_rule_evaluator:
         summary["rules"] = evaluate_all_active_rules_from_latest_snapshot(db)
     if worker_settings.enable_research_checks:
@@ -352,6 +357,7 @@ def run_daemon(
             publish_path or "disabled",
         )
         last_poll_ts = time.monotonic()
+        last_timeline_minute = -1
         last_discovery_ts = 0.0
         last_pub_ts = time.monotonic()
         while not stop_event.is_set():
@@ -360,12 +366,12 @@ def run_daemon(
             if cmd:
                 _handle_worker_command(cmd, db, api_settings, worker_settings)
                 last_pub_ts = time.monotonic()
-                continue
-            if (time.monotonic() - pop_t0) < 0.5 and stop_event.wait(timeout=1.0):
+            elif (time.monotonic() - pop_t0) < 0.5 and stop_event.wait(timeout=1.0):
                 break
 
             now_m = time.monotonic()
-            if (now_m - last_poll_ts) >= _effective_poll_seconds(worker_settings):
+            poll_due = (now_m - last_poll_ts) >= _effective_poll_seconds(worker_settings)
+            if poll_due:
                 last_poll_ts = now_m
                 due_for_publish = bool(publish_path) and should_publish_duckdb_snapshot(
                     now_m, last_pub_ts, worker_settings
@@ -380,6 +386,15 @@ def run_daemon(
                     )
                     if due_for_publish:
                         last_pub_ts = time.monotonic()
+
+            # The auction job starts at 09:25:15. Sample after it has had a chance
+            # to publish, then on the same second of each subsequent minute.
+            minute, second = divmod(int(time.time()), 60)
+            if worker_settings.enable_intraday_timeline and second >= 30 and minute != last_timeline_minute:
+                last_timeline_minute = minute
+                run_intraday_timeline_tick(db, api_settings)
+
+            if poll_due:
                 if worker_settings.enable_rule_evaluator:
                     evaluate_all_active_rules_from_latest_snapshot(db)
                 if worker_settings.enable_research_checks:
@@ -400,6 +415,7 @@ def run_daemon(
             elif publish_path and should_publish_duckdb_snapshot(now_m, last_pub_ts, worker_settings):
                 publish_duckdb_snapshot(db, publish_path)
                 last_pub_ts = now_m
+
     finally:
         if research_sched is not None:
             research_sched.close()

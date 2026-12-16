@@ -6,6 +6,7 @@ import gc
 from typing import Any
 
 from worker.config import ensure_quant_api_importable
+from worker.intraday_timeline_runner import settle_once
 
 ensure_quant_api_importable()
 
@@ -23,7 +24,9 @@ def build_strategy_scheduler(db: DuckDBClient, settings: Settings) -> StrategyEv
     return StrategyEvolutionScheduler(db, settings)
 
 
-def run_strategy_verify_once(db: DuckDBClient, settings: Settings) -> dict[str, Any]:
+def run_strategy_verify_once(
+    db: DuckDBClient, settings: Settings, *, settle_timeline: bool = True,
+) -> dict[str, Any]:
     ensure_default_strategy_versions(db)
     try:
         return sync_and_verify_strategy_arena(
@@ -34,5 +37,7 @@ def run_strategy_verify_once(db: DuckDBClient, settings: Settings) -> dict[str, 
             hydrate_remote=settings.has_meoz_api_key(),
         )
     finally:
+        if settle_timeline:
+            settle_once(db, settings)
         clear_bundle_cache()
         gc.collect()

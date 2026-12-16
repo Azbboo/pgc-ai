@@ -245,6 +245,7 @@ export const API_CONTRACT_PATHS = [
   "/api/v1/strategy/lab/studies",
   "/api/v1/strategy/lab/studies/{key}",
   "/api/v1/strategy/performance",
+  "/api/v1/strategy/timeline",
   "/api/v1/strategy/versions/{version_id}/retire",
   "/api/v1/strategy/versions/{version_id}/rollback",
   "/api/v1/system/import-snapshot",
