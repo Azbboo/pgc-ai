@@ -104,8 +104,8 @@
   border-radius: 10px;
   background: var(--bg-subtle);
 }
-.price:global(.text-up) .percent { background: rgb(var(--up-rgb) / .12) }
-.price:global(.text-down) .percent { background: rgb(var(--down-rgb) / .12) }
+.price:global(.text-up) .percent { background: rgb(var(--up-rgb) / .08) }
+.price:global(.text-down) .percent { background: rgb(var(--down-rgb) / .08) }
 .metrics {
   display: grid;
   flex: 1;

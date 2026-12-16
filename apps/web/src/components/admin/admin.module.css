@@ -63,7 +63,7 @@
   border-radius:10px;
 }
 .pages a:hover {color:var(--ink-1)}
-.pages a[aria-current] { color:var(--optic); background:rgb(var(--optic-rgb)/.13) }
+.pages a[aria-current] { color:color-mix(in srgb, var(--optic) 86%, var(--ink-1)); background:rgb(var(--optic-rgb)/.13) }
 .solo,.mobile { display:none }
 .content {
   min-width:0;

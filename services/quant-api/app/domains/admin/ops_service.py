@@ -16,11 +16,14 @@ from app.domains.admin.settings_store import (
     KEY_AUDIT_RETENTION_DAYS,
     KEY_LLM_CONFIG,
     KEY_REGISTRATION_MODE,
+    KEY_US_MARKET_ENABLED,
     get_audit_retention_days,
     get_registration_mode,
     guest_workspace_enabled,
     set_registration_mode,
     set_setting,
+    set_us_market_enabled,
+    us_market_enabled,
 )
 from app.domains.audit.logger import write_audit_log
 from app.domains.audit.redaction import REDACTED_VALUE
@@ -60,7 +63,8 @@ def get_admin_settings(db: DuckDBClient, settings: Settings) -> dict[str, Any]:
     updated_val = db.fetch_scalar(
         f"""
         SELECT MAX(updated_at) FROM platform_settings
-        WHERE setting_key IN ('{KEY_REGISTRATION_MODE}', '{KEY_ALLOW_GUEST_WORKSPACE}', '{KEY_AUDIT_RETENTION_DAYS}', '{KEY_LLM_CONFIG}')
+        WHERE setting_key IN ('{KEY_REGISTRATION_MODE}', '{KEY_ALLOW_GUEST_WORKSPACE}',
+                              '{KEY_US_MARKET_ENABLED}', '{KEY_AUDIT_RETENTION_DAYS}', '{KEY_LLM_CONFIG}')
         """
     )
     updated_at = (
@@ -71,6 +75,7 @@ def get_admin_settings(db: DuckDBClient, settings: Settings) -> dict[str, Any]:
     return {
         "registration_mode": get_registration_mode(db),
         "allow_guest_workspace": guest_workspace_enabled(db),
+        "us_market_enabled": us_market_enabled(db, settings),
         "audit_retention_days": get_audit_retention_days(db),
         "llm_config": get_redacted_llm_status(settings=settings, db=db),
         "updated_at": updated_at,
@@ -97,6 +102,7 @@ def update_admin_settings(
     actor: AuthUser,
     registration_mode: str | None = None,
     allow_guest_workspace: bool | None = None,
+    us_market_enabled: bool | None = None,
     audit_retention_days: int | None = None,
     llm_config: dict[str, Any] | None = None,
     ip_address: str = "",
@@ -106,6 +112,9 @@ def update_admin_settings(
 
     if allow_guest_workspace is not None:
         set_setting(db, KEY_ALLOW_GUEST_WORKSPACE, allow_guest_workspace, updated_by=actor.user_id)
+
+    if us_market_enabled is not None:
+        set_us_market_enabled(db, us_market_enabled, updated_by=actor.user_id)
 
     if registration_mode is not None:
         set_registration_mode(db, registration_mode, updated_by=actor.user_id)
@@ -155,6 +164,7 @@ def update_admin_settings(
         llm_config is not None
         and registration_mode is None
         and allow_guest_workspace is None
+        and us_market_enabled is None
         and audit_retention_days is None
     )
     audit_action = "llm_config_update" if only_llm else "system_config_update"

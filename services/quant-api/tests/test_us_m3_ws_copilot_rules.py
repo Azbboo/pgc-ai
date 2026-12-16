@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,7 +22,9 @@ from app.connectors.us_market.base import (
     UsQuoteSnapshot,
 )
 from app.domains.copilot.us_options_context import build_us_options_context
+from app.domains.us_options.expirations import previous_or_same
 from app.domains.us_options.rules_service import evaluate_us_monitor_rules
+from app.domains.us_options.trading_clock import NY_TZ
 from app.infra.redis_client import US_ALERT_CHANNEL, get_redis_runtime
 from app.main import create_app
 from app.storage.duckdb_client import get_db, reset_db_singleton
@@ -32,7 +33,15 @@ from tests._us_test_helpers import seed_test_us_symbol
 
 
 @pytest.fixture()
-def m3_ws_client(public_workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def expirations() -> list[UsExpirationMeta]:
+    today = date.today()
+    # A weekend or holiday would be filtered out by current_listings.
+    dates = [previous_or_same(today + timedelta(days=n)) for n in (16, 23)]
+    return [UsExpirationMeta(expiration=d.isoformat(), dte=(d - today).days, contract_count=1) for d in dates]
+
+
+@pytest.fixture()
+def m3_ws_client(public_workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, expirations) -> TestClient:
     monkeypatch.setenv("DUCKDB_PATH", str(tmp_path / "cn_ws.duckdb"))
     monkeypatch.setenv("US_DUCKDB_PATH", str(tmp_path / "us_ws.duckdb"))
     monkeypatch.setenv("US_PARQUET_DIR", str(tmp_path / "us_parquet"))
@@ -42,6 +51,7 @@ def m3_ws_client(public_workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPat
     cfg_mod.get_settings.cache_clear()
     reset_db_singleton(None)
     reset_us_duckdb_singleton(None)
+    monkeypatch.setattr("tests._us_test_helpers.build_baseline_expirations", lambda _: expirations)
     seed_test_us_symbol(tmp_path / "us_ws.duckdb", tmp_path / "us_parquet", "NVDA")
     app = create_app()
     with TestClient(app) as client:
@@ -108,7 +118,7 @@ def test_copilot_context_ivr_and_invalid_llm_recovery(
     us_db = UsDuckDBClient(tmp_path / "ivr_test.duckdb", tmp_path / "ivr_pq")
     try:
         rows = []
-        base = datetime(2026, 1, 1, tzinfo=UTC).date()
+        base = date.today() - timedelta(days=60)
         for i in range(60):
             iv = 0.20 if i == 0 else (0.70 if i == 1 else (0.55 if i == 59 else 0.40))
             rows.append(((base + timedelta(days=i)).isoformat(), "NVDA", iv, None, 145.0))
@@ -153,7 +163,7 @@ def test_copilot_context_ivr_and_invalid_llm_recovery(
     assert all(m["market"] == "US" for m in hist)
 
 
-def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -> None:
+def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient, expirations) -> None:
     import sys
 
     worker_root = str(Path(__file__).resolve().parents[2] / "quant-worker")
@@ -165,7 +175,7 @@ def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -
 
     trader = _register(m3_ws_client, "rule_eval_user")
     headers = {"Authorization": f"Bearer {trader['access_token']}"}
-    occ = "O:NVDA261218C00150000"
+    occ = f"O:NVDA{date.fromisoformat(expirations[0].expiration):%y%m%d}C00150000"
     created = m3_ws_client.post(
         "/api/v1/us/monitor/rules",
         json={
@@ -179,8 +189,9 @@ def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -
     ).json()
     rid = created["rule_id"]
 
-    base=datetime(2026,12,1,10,5,tzinfo=ZoneInfo("America/New_York"))
-    get_db().execute("UPDATE monitor_rules SET created_at=? WHERE rule_id=?", [datetime(2026,12,1,14),rid])
+    base = datetime.combine(previous_or_same(date.today()), time(10, 5), NY_TZ)
+    created_at = (base - timedelta(hours=1)).astimezone(UTC).replace(tzinfo=None)
+    get_db().execute("UPDATE monitor_rules SET created_at=? WHERE rule_id=?", [created_at, rid])
     assert not evaluate_us_monitor_rules(quotes={occ:{"price":6.0}},at=base)
     point={"source_mode":"advanced_live","is_delayed":False,"delay_minutes":0,"price":6.0,"iv":0.5,"timestamp_et":base.isoformat()}
     first=evaluate_us_monitor_rules(quotes={occ:point},at=base)
@@ -204,7 +215,7 @@ def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -
             return []
 
         def get_option_expirations(self, underlying: str) -> list[UsExpirationMeta]:
-            return [UsExpirationMeta(expiration=f"2026-12-{day:02d}",dte=day-1,contract_count=1) for day in [4,11,18]]
+            return expirations
 
         def get_option_chain(self, underlying: str, expiration: str) -> UsOptionChainSnapshot:
             return UsOptionChainSnapshot(
@@ -216,7 +227,7 @@ def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -
                 as_of=open_dt.isoformat() if self.live else "",
                 calls=[
                     UsOptionContract(
-                        occ_symbol=occ,
+                        occ_symbol=f"O:NVDA{date.fromisoformat(expiration):%y%m%d}C00150000",
                         underlying=underlying,
                         expiration=expiration,
                         contract_type="call",
@@ -239,8 +250,8 @@ def test_evaluate_us_rules_cooldown_and_worker_hooks(m3_ws_client: TestClient) -
     cfg = cfg_mod.get_settings()
     rt = get_redis_runtime(cfg)
     hooks = build_default_us_hooks(db, cfg, rt)
-    closed_dt = datetime(2026, 12, 5, 12, 0, tzinfo=ZoneInfo("America/New_York"))
-    open_dt = datetime(2026, 12, 1, 10, 45, tzinfo=ZoneInfo("America/New_York"))
+    closed_dt = base.replace(hour=1)
+    open_dt = base.replace(minute=45)
 
     res_closed = run_us_once(db, None, cfg, WorkerSettings(), adapter=_StubAdapter(), redis_runtime=rt, hooks=hooks, now_utc=closed_dt)
     assert res_closed["rules_triggered"] == 0
@@ -291,7 +302,9 @@ def test_ws_us_options_immediate_publish_and_empty_target_uid_blocked(m3_ws_clie
 def test_copilot_draft_forbidden_terms_cross_occ_and_degenerate_chain(
     m3_ws_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
+    expirations: list[UsExpirationMeta],
 ) -> None:
+    expiry = date.fromisoformat(expirations[0].expiration)
     trader = _register(m3_ws_client, "cop_guard_user")
     headers = {"Authorization": f"Bearer {trader['access_token']}"}
     monkeypatch.setenv("LLM_API_KEY", "dummy_secret_key")
@@ -313,14 +326,14 @@ def test_copilot_draft_forbidden_terms_cross_occ_and_degenerate_chain(
             "risk_warnings": ["注意 Theta 时间衰减。"],
             "legs": [
                 {
-                    "occ_symbol": "O:NVDA261218C00145000",
-                    "option_symbol": "O:NVDA261218C00145000",
+                    "occ_symbol": f"O:NVDA{expiry:%y%m%d}C00145000",
+                    "option_symbol": f"O:NVDA{expiry:%y%m%d}C00145000",
                     "underlying": "NVDA",
                     "option_type": "call",
                     "side": "BUY",
                     "strike": 145.0,
-                    "expiration": "2026-12-18",
-                    "dte": 16,
+                    "expiration": expiry.isoformat(),
+                    "dte": expirations[0].dte,
                     "quantity": 1,
                     "contracts": 1,
                     "entry_price": 5.5,
@@ -333,17 +346,22 @@ def test_copilot_draft_forbidden_terms_cross_occ_and_degenerate_chain(
             "engine_mode": "大模型",
         }
 
-    async def _llm_clean(*_a: Any, **_kw: Any) -> str:
-        return json.dumps(_valid_payload(), ensure_ascii=False)
+    def request_draft(payload: dict[str, Any]) -> dict[str, Any]:
+        async def _llm(*_a: Any, **_kw: Any) -> str:
+            return json.dumps(payload, ensure_ascii=False)
 
-    monkeypatch.setattr(us_cop, "_call_llm_json", _llm_clean)
-    ok_res = m3_ws_client.post(
-        "/api/v1/us/copilot/strategy-draft",
-        json={"underlying": "NVDA", "prompt": "NVDA 看涨"},
-        headers=headers,
-    )
-    assert ok_res.status_code == 200
-    assert ok_res.json()["engine_mode"] == "大模型"
+        monkeypatch.setattr(us_cop, "_call_llm_json", _llm)
+        res = m3_ws_client.post(
+            "/api/v1/us/copilot/strategy-draft",
+            json={"underlying": "NVDA", "prompt": "NVDA 看涨"},
+            headers=headers,
+        )
+        assert res.status_code == 200
+        return res.json()
+
+    clean = request_draft(_valid_payload())
+    assert clean["engine_mode"] == "大模型"
+    assert clean["legs"][0]["expiration"] == expiry.isoformat()
 
     for patch_fn in (
         lambda p: p.__setitem__("strategy_name", "NVDA Massive API 策略"),
@@ -353,66 +371,47 @@ def test_copilot_draft_forbidden_terms_cross_occ_and_degenerate_chain(
         payload = _valid_payload()
         patch_fn(payload)
 
-        async def _llm_bad_term(*_a: Any, _p: dict[str, Any] = payload, **_kw: Any) -> str:
-            return json.dumps(_p, ensure_ascii=False)
-
-        monkeypatch.setattr(us_cop, "_call_llm_json", _llm_bad_term)
-        res = m3_ws_client.post(
-            "/api/v1/us/copilot/strategy-draft",
-            json={"underlying": "NVDA", "prompt": "NVDA 看涨"},
-            headers=headers,
-        )
-        assert res.status_code == 200
-        body = res.json()
+        body = request_draft(payload)
         assert body["engine_mode"] == "内置量化策略引擎"
         assert not us_cop._draft_has_forbidden_terms(us_cop.OptionStrategyDraft.model_validate(body))
 
     # 3. Cross-underlying OCC in occ_symbol or option_symbol -> fallback
     for leg_patch in (
-        lambda lg: lg.__setitem__("occ_symbol", "O:SPY261218C00500000"),
-        lambda lg: lg.__setitem__("option_symbol", "O:SPY261218C00500000"),
+        lambda lg: lg.__setitem__("occ_symbol", f"O:SPY{expiry:%y%m%d}C00500000"),
+        lambda lg: lg.__setitem__("option_symbol", f"O:SPY{expiry:%y%m%d}C00500000"),
     ):
         payload = _valid_payload()
         leg_patch(payload["legs"][0])
 
-        async def _llm_cross_occ(*_a: Any, _p: dict[str, Any] = payload, **_kw: Any) -> str:
-            return json.dumps(_p, ensure_ascii=False)
-
-        monkeypatch.setattr(us_cop, "_call_llm_json", _llm_cross_occ)
-        res = m3_ws_client.post(
-            "/api/v1/us/copilot/strategy-draft",
-            json={"underlying": "NVDA", "prompt": "NVDA 看涨"},
-            headers=headers,
-        )
-        assert res.status_code == 200
-        body = res.json()
+        body = request_draft(payload)
         assert body["engine_mode"] == "内置量化策略引擎"
         assert all(lg["occ_symbol"].startswith("O:NVDA") for lg in body["legs"])
 
     # 4. Degenerate chain fallbacks (calls=[] & puts=[...], and single-put bearish)
+    far = date.fromisoformat(expirations[1].expiration)
     ctx = {"underlying": "NVDA", "spot_price": 145.0, "ivr": 55.0, "is_delayed": True, "delay_minutes": 15}
     put_one = {
-        "occ_symbol": "O:NVDA261218P00140000",
+        "occ_symbol": f"O:NVDA{far:%y%m%d}P00140000",
         "underlying": "NVDA",
         "contract_type": "put",
         "strike": 140.0,
-        "expiration": "2026-12-18",
+        "expiration": far.isoformat(),
         "mid": 3.2,
         "implied_volatility": 0.48,
     }
     call_one = {
-        "occ_symbol": "O:NVDA261218C00150000",
+        "occ_symbol": f"O:NVDA{far:%y%m%d}C00150000",
         "underlying": "NVDA",
         "contract_type": "call",
         "strike": 150.0,
-        "expiration": "2026-12-18",
+        "expiration": far.isoformat(),
         "mid": 4.1,
         "implied_volatility": 0.45,
     }
 
     bull_puts_only = us_cop._quant_strategy_draft_fallback(
         ctx,
-        {"expiration": "2026-12-18", "spot_price": 145.0, "calls": [], "puts": [put_one]},
+        {"expiration": far.isoformat(), "spot_price": 145.0, "calls": [], "puts": [put_one]},
         "温和看涨策略",
         None,
         "内置量化策略引擎",
@@ -422,7 +421,7 @@ def test_copilot_draft_forbidden_terms_cross_occ_and_degenerate_chain(
 
     bear_single_put = us_cop._quant_strategy_draft_fallback(
         ctx,
-        {"expiration": "2026-12-18", "spot_price": 145.0, "calls": [call_one], "puts": [put_one]},
+        {"expiration": far.isoformat(), "spot_price": 145.0, "calls": [call_one], "puts": [put_one]},
         "看跌回调策略",
         None,
         "内置量化策略引擎",

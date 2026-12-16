@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -60,6 +61,26 @@ def parse_device_label(user_agent: str | None) -> str:
     return label[:96]
 
 
+def _valid_ip(raw: str) -> str:
+    # Scope IDs are local interface names, not part of a remote client identity.
+    if "%" in raw:
+        return ""
+    try:
+        return str(ipaddress.ip_address(raw.strip()))
+    except ValueError:
+        return ""
+
+
+def _is_trusted_peer(host: str) -> bool:
+    if host in {"", "testclient", "localhost"}:
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_private or address.is_loopback or address.is_link_local
+
+
 def extract_client_context(
     request: Request | None,
     *,
@@ -69,16 +90,22 @@ def extract_client_context(
     if request is None:
         return {"ip_address": "", "user_agent": "", "device_label": ""}
     cfg = settings or get_settings()
-    xff = request.headers.get("x-forwarded-for", "") if cfg.trust_proxy_headers else ""
-    if xff.strip():
-        ip = xff.split(",")[0].strip()[:64]
-    elif request.client and request.client.host:
-        ip = str(request.client.host).strip()[:64]
-    else:
-        ip = ""
+    peer_host = request.client.host.strip() if request.client and request.client.host else ""
+    ip = peer_host
+    if cfg.trust_proxy_headers and _is_trusted_peer(peer_host):
+        real = request.headers.getlist("x-real-ip")
+        ip = _valid_ip(real[-1]) if real else ""
+        if not ip:
+            # A proxy appends the observed address after any client-supplied values.
+            for header in reversed(request.headers.getlist("x-forwarded-for")):
+                for token in reversed(header.split(",")):
+                    if ip := _valid_ip(token):
+                        break
+                if ip:
+                    break
     ua = (request.headers.get("user-agent") or "").strip()[:256]
     return {
-        "ip_address": ip,
+        "ip_address": (ip or peer_host)[:64],
         "user_agent": ua,
         "device_label": parse_device_label(ua),
     }

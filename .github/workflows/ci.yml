@@ -1,10 +1,6 @@
 name: CI
 
-on:
-  push:
-    branches: [main, "refactor/**"]
-  pull_request:
-    branches: [main]
+on: [push, pull_request]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -36,7 +32,7 @@ jobs:
 
       - name: Alembic PostgreSQL migration SQL check
         env:
-          DATABASE_URL: postgresql+psycopg://pgc:pgc@localhost:5432/pgc_ai
+          DATABASE_URL: postgresql+psycopg://pgc@localhost:5432/pgc_ai
         run: uv run alembic upgrade head --sql > /dev/null
 
       - name: OpenAPI contract zero-drift check
@@ -52,6 +48,61 @@ jobs:
         env:
           PYTHONPATH: ".:../quant-worker"
         run: uv run pytest -q ../quant-worker/tests
+
+  pg16-redis7-integration:
+    name: PostgreSQL 16 and Redis 7 integration
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/quant-api
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pgc
+          POSTGRES_DB: pgc_test
+          # Disposable CI instance, published only on the runner's loopback.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U pgc -d pgc_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - "127.0.0.1:6379:6379"
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGC_TEST_POSTGRES_URL: postgresql+psycopg://pgc@127.0.0.1:5432/pgc_test
+      PGC_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --python 3.12 --frozen --extra dev
+      - name: Apply migrations to the disposable database
+        env:
+          DATABASE_URL: ${{ env.PGC_TEST_POSTGRES_URL }}
+        run: uv run alembic upgrade head
+      - name: Run all PG16 and Redis 7 checks
+        env:
+          PYTEST_ADDOPTS: --junitxml=integration.xml
+        run: uv run pytest tests/test_pg16_redis7_integration.py -q -rs
+      - name: Require at least nine integration tests and zero skips
+        run: |
+          uv run python -c '
+          import xml.etree.ElementTree as ET
+          report = ET.parse("integration.xml")
+          tests = len(report.findall(".//testcase"))
+          skipped = len(report.findall(".//skipped"))
+          if tests < 9 or skipped:
+              raise SystemExit(f"Integration tests collected {tests}, skipped {skipped}")
+          '
 
   web:
     name: Frontend Typecheck, Lint, Test & Build (web)

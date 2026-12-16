@@ -114,6 +114,9 @@ async def barrage_ws(websocket: WebSocket) -> None:
         if not verified:
             await _logout(websocket)
             return
+        if verified[0].must_change_password:
+            await websocket.close(code=1008)
+            return
         uid, sid = verified[0].user_id, verified[2]
     elif not await run_in_threadpool(guest_workspace_enabled, db):
         await websocket.close(code=4001, reason="请登录后查看弹幕")
@@ -157,6 +160,9 @@ async def barrage_ws(websocket: WebSocket) -> None:
                         return
                     if not valid:
                         await _logout(websocket)
+                        return
+                    if token is not None and valid[0].must_change_password:
+                        await websocket.close(code=1008)
                         return
                     count = await run_in_threadpool(online_count, rt, connection)
                     next_check = loop.time() + LEASE_SECONDS / 3

@@ -84,19 +84,20 @@ def test_registration_modes_open_invite_only_closed_and_concurrency(m1_client) -
     # 1. Explicit public mode
     pub = client.get("/api/v1/auth/public-config")
     assert pub.status_code == 200
-    assert pub.json() == {"registration_mode": "open", "invite_required": False, "allow_guest_workspace": True}
+    flags = {"allow_guest_workspace": True, "us_market_enabled": False}
+    assert pub.json() == {"registration_mode": "open", "invite_required": False, **flags}
 
     # 2. Closed mode blocks registration (403)
     set_registration_mode(db, "closed", updated_by="admin-test")
     pub_closed = client.get("/api/v1/auth/public-config")
-    assert pub_closed.json() == {"registration_mode": "closed", "invite_required": False, "allow_guest_workspace": True}
+    assert pub_closed.json() == {"registration_mode": "closed", "invite_required": False, **flags}
     res_closed = client.post("/api/v1/auth/register", json={"username": "m1_closed_u", "password": "secret123"})
     assert res_closed.status_code == 403
 
     # 3. Invite-only mode validates invite code & rejects expired/invalid/missing
     set_registration_mode(db, "invite_only", updated_by="admin-test")
     pub_inv = client.get("/api/v1/auth/public-config")
-    assert pub_inv.json() == {"registration_mode": "invite_only", "invite_required": True, "allow_guest_workspace": True}
+    assert pub_inv.json() == {"registration_mode": "invite_only", "invite_required": True, **flags}
 
     no_inv = client.post("/api/v1/auth/register", json={"username": "m1_inv_no", "password": "secret123"})
     assert no_inv.status_code == 400

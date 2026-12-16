@@ -30,6 +30,7 @@ def test_private_workspace_still_has_public_liveness(monkeypatch):
                 "trading_days_count",
                 "meoz_configured",
                 "data_source",
+                "intraday_freshness",
             }
             assert client.get("/api/v1/overview/rolling20d").status_code == 401
     finally:

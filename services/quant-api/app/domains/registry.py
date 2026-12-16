@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 
 from app.auth.security import AuthUser, get_current_user, get_optional_user
 from app.domains.admin.settings_store import guest_workspace_enabled
@@ -82,12 +82,14 @@ API_V1_ROUTERS = (
 
 
 def require_workspace_access(
+    request: Request,
     user: AuthUser | None = Depends(get_optional_user),
     db: DuckDBClient = Depends(get_db),
 ) -> None:
     """The whole terminal is private unless guest access was explicitly enabled."""
-    if user is None and not guest_workspace_enabled(db):
-        get_current_user(user)
+    # Restrict signed-in users even on routes that also allow anonymous reads.
+    if (user is None and not guest_workspace_enabled(db)) or (user is not None and user.must_change_password):
+        get_current_user(request, user)
 
 
 def register_domain_routers(app: FastAPI, *, api_prefix: str = "/api/v1") -> None:

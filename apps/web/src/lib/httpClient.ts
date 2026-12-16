@@ -6,7 +6,30 @@ export const API_BASE =
 
 export const WS_BASE = process.env.NEXT_PUBLIC_WS_BASE_URL?.replace(/\/$/, "") || "ws://localhost:8000/ws/v1";
 
-// Streaming requests keep using API_BASE directly to avoid buffering.
+type BrowserLocation = Pick<Location, "protocol" | "host" | "hostname">;
+const isLocalHost = (name: string) => ["localhost", "127.0.0.1", "[::1]", "::1"].includes(name.toLowerCase());
+
+function publicOrigin(configured: string, loc?: BrowserLocation) {
+  const page = loc ?? (typeof window !== "undefined" ? window.location : undefined);
+  if (!page?.hostname || !["http:", "https:"].includes(page.protocol) || isLocalHost(page.hostname)) return;
+  if (!configured.trim()) return page;
+  try {
+    const base = new URL(configured, page.protocol + "//" + page.host);
+    if (isLocalHost(base.hostname)) return page;
+  } catch {
+    // Preserve explicit nonstandard overrides.
+  }
+}
+
+export function resolveWsBase(configured = WS_BASE, loc?: BrowserLocation): string {
+  const page = publicOrigin(configured, loc);
+  return page ? (page.protocol === "https:" ? "wss://" : "ws://") + page.host + "/ws/v1" : configured.replace(/\/+$/, "");
+}
+
+export function resolveStreamBase(configured = API_BASE, loc?: BrowserLocation): string {
+  return publicOrigin(configured, loc) ? "/api/v1" : configured.replace(/\/+$/, "");
+}
+
 export function resolveRestBase(): string {
   if (typeof window === "undefined" || process.env.NEXT_PUBLIC_DISABLE_API_PROXY === "1") return API_BASE;
   const protocol = window.location?.protocol;
@@ -16,6 +39,8 @@ export function resolveRestBase(): string {
 export class ApiError extends Error {
   status: number;
   retryAfter?: number;
+  reason?: string;
+  code?: string;
 
   constructor(message: string, status: number, retryAfter?: number) {
     super(message);
@@ -131,18 +156,49 @@ export function formatApiErrorDetail(rawDetail: unknown, status: number): string
   return fallback;
 }
 
-async function parseErrorResponse(res: Response): Promise<ApiError> {
+export async function parseErrorResponse(res: Response, owner: Owner, token?: string | null): Promise<ApiError> {
+  let reason: string | undefined;
+  let code: string | undefined;
   let detail = `操作失败 (${res.status})`;
   try {
     const errBody = await res.json();
     if (errBody?.detail !== undefined && errBody?.detail !== null) {
       detail = formatApiErrorDetail(errBody.detail, res.status);
+      if (typeof errBody.detail.reason === "string") reason = errBody.detail.reason;
+      if (typeof errBody.detail.code === "string") code = errBody.detail.code;
     }
   } catch {
     // ignore non-JSON error body
   }
   const retryAfter = parseRetryAfterSeconds(res, detail);
-  return new ApiError(detail, res.status, retryAfter);
+  const error = new ApiError(detail, res.status, retryAfter);
+  error.reason = reason;
+  error.code = code ?? reason;
+  if (res.status === 403 && reason === "PASSWORD_CHANGE_REQUIRED") {
+    markPasswordRequired(owner, token);
+  }
+  return error;
+}
+
+function markPasswordRequired(owner: Owner, token?: string | null) {
+  const session = useAuthStore.getState();
+  if (!session.authUser || session.generation !== owner.generation || session.accessToken !== token) return;
+  if (!session.authUser.must_change_password) {
+    useAuthStore.setState({ authUser: { ...session.authUser, must_change_password: true } });
+  }
+}
+
+// A policy close can have other causes. Confirm the current account before redirecting.
+export async function checkSocketPasswordRequirement() {
+  const owner = requestOwner();
+  const token = useAuthStore.getState().accessToken;
+  if (!owner.user || !token) return;
+  try {
+    const { user } = await request<{ user: AuthUser }>("/auth/me", { token });
+    if (user.user_id === owner.user && user.must_change_password) markPasswordRequired(owner, token);
+  } catch {
+    // A failed check alone is not evidence of a pending password change.
+  }
 }
 
 export function notifySessionExpired(): void {
@@ -239,13 +295,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
         if (retryRes.status === 401) {
           handleSessionExpired();
         }
-        throw await parseErrorResponse(retryRes);
+        throw await parseErrorResponse(retryRes, retryOwner, freshToken);
       }
     }
   }
 
   if (!res.ok) {
-    throw await parseErrorResponse(res);
+    throw await parseErrorResponse(res, owner, effectiveToken);
   }
   const data = await res.json();
   if (owner.user) requireRequestOwner(owner);

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiBarrageFeedResponse, ApiBarrageMessageItem } from "@pgc-ai/api-contract";
 import { BarrageSettings, OpsBarrageCard } from "@/components/admin/OpsBarrageCard";
+import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { barrageApi } from "@/lib/barrageApi";
 import { openBarrageSymbol } from "@/lib/barrageNavigation";
@@ -88,7 +89,7 @@ function steps(component: () => Element, ...actions: Array<(tree: Element) => vo
     actions.shift()?.(tree);
     return tree;
   }
-  return render(<Probe />);
+  return render(<UsMarketAccessContext.Provider value={true}><Probe /></UsMarketAccessContext.Provider>);
 }
 
 describe("偏好与账户隔离", () => {
@@ -154,7 +155,7 @@ describe("飘屏层与导航", () => {
     expect(html).toContain("-1.23%");
     expect(html).toContain("看多");
     expect(html).toContain("<svg");
-    StockChip({ stock }).props.onClick();
+    steps(() => StockChip({ stock }), (tree) => tree.props.onClick?.());
     expect(desk().activeSymbol).toBe(stock.symbol);
   });
   it("隐私遮挡、回放、关闭、仅抽屉和全站暂停均不展示", () => {
@@ -177,12 +178,12 @@ describe("飘屏层与导航", () => {
   it("选股页保持原路由，美股跨市场进入期权，其他美股页打开快览", () => {
     useTerminalStore.setState({ activeView: "screener" });
     const us = { market: "US", symbol: "AMD", name: "超威" } as const;
-    openBarrageSymbol(stock, { routeView: "screener", marketMode: "CN_A" });
+    openBarrageSymbol(stock, { canAccessUsMarket: false, routeView: "screener", marketMode: "CN_A" });
     expect(desk()).toMatchObject({ activeView: "screener", quickViewSymbol: stock.symbol });
-    openBarrageSymbol(us, { routeView: "screener", marketMode: "CN_A" });
+    openBarrageSymbol(us, { canAccessUsMarket: true, routeView: "screener", marketMode: "CN_A" });
     expect(desk()).toMatchObject({ activeView: "us_options", marketMode: "US", usSelectedSymbol: "AMD" });
     useTerminalStore.setState({ activeView: "us_flow" });
-    openBarrageSymbol(us, { routeView: "us_flow", marketMode: "US" });
+    openBarrageSymbol(us, { canAccessUsMarket: true, routeView: "us_flow", marketMode: "US" });
     expect(desk().quickViewSymbol).toBe("AMD");
   });
   it("游客点共鸣打开登录，登录后更新本人选择", async () => {

@@ -2,6 +2,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
 import AgentPage from "@/app/(terminal)/agent/page";
 import { viewToPath } from "@/lib/routes";
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -55,7 +56,11 @@ describe("本机导航模式", () => {
   });
 
   it("时间轨保留页内工具，经典模式恢复市场切换与选股模式", () => {
-    const market = () => renderToStaticMarkup(<MarketSubnav><button>日期</button></MarketSubnav>);
+    const market = (enabled = true) => renderToStaticMarkup(
+      <UsMarketAccessContext.Provider value={enabled}>
+        <MarketSubnav><button>日期</button></MarketSubnav>
+      </UsMarketAccessContext.Provider>
+    );
     const modes = (mode: "radar" | "auction" | "evolution") => renderToStaticMarkup(
       <ScreenerModeBar mode={mode} displayMode="split" historical={false} dayControl={<button>日期</button>}
         arena={null} loading={false} refreshing={false} poolCollapsed poolCount={2} handleModeChange={vi.fn()}
@@ -69,6 +74,7 @@ describe("本机导航模式", () => {
     expect(modes("auction")).toBe("");
     expect(modes("evolution")).toBe("");
     state().setNavMode("classic");
+    expect(market(false)).not.toContain("跨市场");
     expect(market()).toMatch(/切换市场研究视图.*主线雷达.*涨停梯队.*产业全景.*跨市场.*日期/);
     for (const mode of ["radar", "auction", "evolution"] as const) {
       expect(modes(mode)).toMatch(/竞价选股.*选股雷达.*策略进化.*日期.*待买预案/);
@@ -114,6 +120,7 @@ describe("本机导航模式", () => {
     ["CN_A", "watch", 7, "看盘市场交易精选更多"],
     ["US", "us_options", 5, "期权异动沙盘正股更多"],
   ] as const)("经典 %s 侧栏只显示本市场的页面和移动入口", (marketMode, activeView, count, mobile) => {
+    client.setQueryData(["public-config"], { us_market_enabled: true });
     useTerminalStore.setState({ navMode: "classic", marketMode, activeView });
     const rail = renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>);
     expect(rail.match(/<a /g)).toHaveLength(count);

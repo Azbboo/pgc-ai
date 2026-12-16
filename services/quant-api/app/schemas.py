@@ -7,6 +7,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
+class IntradayFreshnessStatus(BaseModel):
+    status: Literal["live", "stale", "closed"]
+    is_trading_session: bool
+    last_snapshot_at: str | None = None
+    stale_seconds: int | None = None
+    source: str = ""
+
+
 class HealthResponse(BaseModel):
     status: str = "ok"
     window_mode: str = "rolling_20_trading_days"
@@ -14,6 +22,7 @@ class HealthResponse(BaseModel):
     trading_days_count: int
     meoz_configured: bool
     data_source: str
+    intraday_freshness: IntradayFreshnessStatus | None = None
 
 
 class RollingDayPulse(BaseModel):

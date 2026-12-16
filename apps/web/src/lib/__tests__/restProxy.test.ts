@@ -11,9 +11,9 @@ afterEach(() => {
 });
 
 describe("浏览器请求路径", () => {
-  it.each(["http:", "https:"])("%s 下普通请求同源，流式对话和行情连接仍直连", async (protocol) => {
+  it.each(["http:", "https:"])("%s 本机开发时普通请求同源，流式对话和行情连接仍直连", async (protocol) => {
     vi.stubEnv("NEXT_PUBLIC_DISABLE_API_PROXY", "");
-    vi.stubGlobal("window", { location: { protocol } });
+    vi.stubGlobal("window", { location: { protocol, hostname: "localhost", host: "localhost:3000" } });
     const fetcher = vi.fn(async (_url: string, _options: RequestInit) => new Response("{}"));
     vi.stubGlobal("fetch", fetcher);
     expect(resolveRestBase()).toBe("/api/v1");

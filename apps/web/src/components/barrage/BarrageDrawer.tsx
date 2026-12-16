@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
+import { useContext, useState } from "react";
 import { MessageSquareText, SlidersHorizontal, X } from "lucide-react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
@@ -10,6 +11,7 @@ import { BarrageMessage } from "./BarrageMessage";
 import { BarrageComposer } from "./BarrageComposer";
 import styles from "./Barrage.module.css";
 
+const channels = [["FOLLOW", "跟随市场"], ["CN_A", "A股大厅"], ["US", "美股大厅"], ["ALL", "全站大厅"]] as const;
 const modes = [["overlay", "飘屏开"], ["drawer", "仅抽屉"], ["off", "已关闭"]] as const;
 const opacityLevels = [[0.6, "轻柔 60%"], [0.85, "标准 85%"], [0.95, "清晰 100%"]] as const;
 const group = "inline-flex items-center rounded-xl bg-subtle p-0.5";
@@ -18,6 +20,7 @@ function Controls({ expanded }: { expanded: boolean }) {
   const mode = useBarrageStore((s) => s.mode);
   const lanes = useBarrageStore((s) => s.lanes);
   const opacity = useBarrageStore((s) => s.opacity);
+  const canAccessUsMarket = useContext(UsMarketAccessContext);
   const scope = useBarrageStore((s) => s.channelScope);
   const set = useBarrageStore((s) => s.setPreferences);
   return (
@@ -31,7 +34,7 @@ function Controls({ expanded }: { expanded: boolean }) {
         </div>
         <PrecisionSelect<BarragePreferences["channelScope"]> aria-label="弹幕频道" variant="compact"
           value={scope} onChange={(channelScope) => set({ channelScope })}
-          options={[["FOLLOW", "跟随市场"], ["CN_A", "A股大厅"], ["US", "美股大厅"], ["ALL", "全站大厅"]]} />
+          options={channels.filter(([channel]) => channel !== "US" || canAccessUsMarket)} />
       </div>
       {expanded && (
         <>
@@ -61,6 +64,7 @@ function Controls({ expanded }: { expanded: boolean }) {
 }
 
 export function HotSymbols() {
+  const canAccessUsMarket = useContext(UsMarketAccessContext);
   const stocks = useBarrageStore((s) => s.hotSymbols);
   const filter = useBarrageStore((s) => s.symbolFilter);
   const select = useBarrageStore((s) => s.setSymbolFilter);
@@ -95,7 +99,7 @@ export function HotSymbols() {
       {filter && (
         <div className="mt-2 flex items-center gap-2 rounded-lg bg-optic/10 px-2 py-1.5">
           <span className="mr-auto truncate">仅看 {filter.name} 相关弹幕</span>
-          <button className="shrink-0 text-optic" onClick={() => openStock(filter)}>快览</button>
+          <button className="shrink-0 text-optic" onClick={() => openStock(filter, canAccessUsMarket)}>快览</button>
           <button className="shrink-0 text-ink2" onClick={() => select(null)}>清除</button>
         </div>
       )}

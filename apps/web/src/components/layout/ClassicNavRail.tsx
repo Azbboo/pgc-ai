@@ -1,5 +1,6 @@
 "use client";
 
+import { useUsMarketAccess } from "@/hooks/usePublicConfig";
 import { IntentLink } from "./IntentLink";
 import { useState, type Ref } from "react";
 import {
@@ -109,7 +110,8 @@ export function ClassicDesktopRail({ tabToolsRef }: { tabToolsRef?: Ref<HTMLDivE
   const domestic = useTerminalStore((s) => s.marketMode === "CN_A");
   const current = useTerminalStore((s) => activeSection(s.activeView));
   const expanded = useTerminalStore((s) => s.navRailExpanded);
-  const items = domestic ? CN_NAV_ITEMS : US_NAV_ITEMS;
+  const { canAccessUsMarket } = useUsMarketAccess();
+  const items = domestic || !canAccessUsMarket ? CN_NAV_ITEMS : US_NAV_ITEMS;
 
   return (
     <aside
@@ -175,12 +177,13 @@ const usMore = US_NAV_ITEMS.filter((item) => item.id === "us_review").map(mobile
 
 export function ClassicMobileBottomNav() {
   const domestic = useTerminalStore((s) => s.marketMode === "CN_A");
+  const { canAccessUsMarket } = useUsMarketAccess();
   const active = useTerminalStore((s) => activeSection(s.activeView));
   return (
     <MobileNavBar
-      items={domestic ? cnTabs : usTabs}
+      items={domestic || !canAccessUsMarket ? cnTabs : usTabs}
       active={active}
-      more={domestic ? cnMore : usMore}
+      more={domestic || !canAccessUsMarket ? cnMore : usMore}
     />
   );
 }

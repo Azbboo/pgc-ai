@@ -1,5 +1,6 @@
 import {
-  API_BASE,
+  resolveStreamBase,
+  parseErrorResponse,
   checkingRetry,
   requestOwner,
   requireRequestOwner,
@@ -73,8 +74,8 @@ export async function consumeSsePost(
   };
 
   const owner = requestOwner();
-  const effectiveToken = token ?? useAuthStore.getState().accessToken;
-  let res = await fetch(`${API_BASE}${path}`, {
+  let effectiveToken = token ?? useAuthStore.getState().accessToken;
+  let res = await fetch(`${resolveStreamBase()}${path}`, {
     method: "POST",
     headers: buildHeaders(effectiveToken),
     credentials: "include",
@@ -89,7 +90,8 @@ export async function consumeSsePost(
     const freshToken = owner.user && (await silentRefreshAccessToken(owner));
     if (freshToken) {
       checkingRetry(owner, freshToken);
-      res = await fetch(`${API_BASE}${path}`, {
+      effectiveToken = freshToken;
+      res = await fetch(`${resolveStreamBase()}${path}`, {
         method: "POST",
         headers: buildHeaders(freshToken),
         credentials: "include",
@@ -107,16 +109,7 @@ export async function consumeSsePost(
     }
   }
 
-  if (!res.ok) {
-    let msg = `请求失败 (${res.status})`;
-    try {
-      const errJson = (await res.json()) as { detail?: string };
-      if (errJson?.detail) msg = String(errJson.detail);
-    } catch {
-      // ignore parse failure
-    }
-    throw new ApiError(msg, res.status);
-  }
+  if (!res.ok) throw await parseErrorResponse(res, owner, effectiveToken);
 
   const reader = res.body?.getReader();
   if (!reader) return;

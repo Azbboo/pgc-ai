@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import { useEffect, useState } from "react";
 import { CommandLog, states } from "./CommandLog";
@@ -39,6 +40,8 @@ const TABLE_LABELS: Record<string, string> = {
 };
 
 export function OpsConfigAndSyncCard({ section, overview, loading, onRefresh }: OpsConfigAndSyncCardProps) {
+  const queryClient = useQueryClient();
+  const [usMarketEnabled, setUsMarketEnabled] = useState(false);
   const isModel = section === "model";
   const pushToast = useTerminalStore((s) => s.pushToast);
 
@@ -58,6 +61,7 @@ export function OpsConfigAndSyncCard({ section, overview, loading, onRefresh }: 
     const mode = s.registration_mode;
     setRegistrationMode(mode === "invite_only" || mode === "closed" ? mode : "open");
     setAllowGuest(s.allow_guest_workspace === true);
+    setUsMarketEnabled(s.us_market_enabled === true);
     setAuditRetentionDays(String(s.audit_retention_days ?? 180));
     setLlmBaseUrl(s.llm_config?.base_url ?? "");
     setLlmModel(s.llm_config?.model ?? "");
@@ -91,9 +95,11 @@ export function OpsConfigAndSyncCard({ section, overview, loading, onRefresh }: 
           : {
               registration_mode: registrationMode,
               allow_guest_workspace: allowGuest,
+              us_market_enabled: usMarketEnabled,
               audit_retention_days: daysNum,
             }
       );
+      if (!isModel) await queryClient.invalidateQueries({ queryKey: ["public-config"] });
       setLlmSecretInput("");
       pushToast({ title: isModel ? "模型服务已保存" : "访问设置已保存", tone: "success" });
       await onRefresh();
@@ -189,6 +195,20 @@ export function OpsConfigAndSyncCard({ section, overview, loading, onRefresh }: 
                       {allowGuest
                         ? "访客可浏览行情、榜单和公开复盘。用户个人记录和写入操作仍需登录。"
                         : "私人模式下，未登录访客只能查看产品介绍、登录和注册页。"}
+                    </span>
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-hairline bg-subtle p-3">
+                  <input
+                    type="checkbox"
+                    checked={usMarketEnabled}
+                    onChange={(e) => setUsMarketEnabled(e.target.checked)}
+                    className="mt-0.5 accent-optic"
+                  />
+                  <span>
+                    <span className="font-medium text-ink1">开放美股与期权工作台（普通成员可见）</span>
+                    <span className="mt-1 block text-xs leading-relaxed text-ink2">
+                      关闭时普通内测成员隐藏美股入口，管理员仍可进入调试
                     </span>
                   </span>
                 </label>

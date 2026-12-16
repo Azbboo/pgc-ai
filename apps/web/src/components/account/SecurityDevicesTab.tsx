@@ -31,7 +31,21 @@ function fmtTime(raw: string | null | undefined): string {
   });
 }
 
-export function SecurityDevicesTab() {
+// A retry may rotate the token while keeping the same signed-in account.
+export async function changeSessionPassword(token: string, oldPassword: string, newPassword: string) {
+  const owner = useAuthStore.getState();
+  if (!owner.authUser || owner.accessToken !== token) return false;
+  const result = await accountApi.changePassword(token, {
+    old_password: oldPassword,
+    new_password: newPassword,
+  });
+  const current = useAuthStore.getState();
+  if (current.generation !== owner.generation || current.authUser?.user_id !== owner.authUser.user_id) return false;
+  current.setAuth({ ...current.authUser, must_change_password: false }, result.access_token);
+  return true;
+}
+
+export function SecurityDevicesTab({ required = false }: { required?: boolean }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const accessToken = useAuthStore((s) => s.accessToken);
@@ -44,13 +58,13 @@ export function SecurityDevicesTab() {
   const profileQuery = useQuery({
     queryKey: ["account", "profile", uid],
     queryFn: () => accountApi.getProfile(accessToken),
-    enabled: Boolean(accessToken),
+    enabled: Boolean(accessToken) && !required,
   });
 
   const sessionsQuery = useQuery({
     queryKey: ["account", "sessions", uid],
     queryFn: () => accountApi.listSessions(accessToken),
-    enabled: Boolean(accessToken),
+    enabled: Boolean(accessToken) && !required,
   });
 
   const [displayName, setDisplayName] = useState("");
@@ -127,17 +141,10 @@ export function SecurityDevicesTab() {
     if (!accessToken) return;
     setPwdBusy(true);
     try {
-      const result = await accountApi.changePassword(accessToken, {
-        old_password: oldPassword,
-        new_password: newPassword,
-      });
-      if (useAuthStore.getState().accessToken !== accessToken) return;
+      if (!(await changeSessionPassword(accessToken, oldPassword, newPassword))) return;
       setOldPassword("");
       setNewPassword("");
-      if (authUser) {
-        setAuth({ ...authUser, must_change_password: false }, result.access_token);
-      }
-      router.replace("/account?tab=security", { scroll: false });
+      router.replace(required ? "/" : "/account?tab=security", { scroll: false });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["account", "profile"] }),
         queryClient.invalidateQueries({ queryKey: ["account", "sessions"] }),
@@ -172,6 +179,65 @@ export function SecurityDevicesTab() {
       setKickBusy(false);
     }
   };
+
+  const passwordForm = (
+    <section className="panel-card p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <KeyRound className="h-4 w-4 text-gold" />
+        <h3 className="text-sm font-bold text-ink1">修改登录密码</h3>
+      </div>
+      <form onSubmit={handleChangePassword} className="space-y-3 text-xs">
+        <div>
+          <label htmlFor="current-password" className="mb-1 block text-ink1">当前密码</label>
+          <input
+            type="password"
+            id="current-password"
+            autoComplete="current-password"
+            value={oldPassword}
+            onChange={(e) => {
+              setOldPassword(e.target.value);
+              if (pwdError) setPwdError(null);
+            }}
+            placeholder="请输入当前密码"
+            className="h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none placeholder:text-ink2 focus:border-optic"
+          />
+        </div>
+        <div>
+          <label htmlFor="new-password" className="mb-1 block text-ink1">新密码（至少 6 位）</label>
+          <input
+            type="password"
+            id="new-password"
+            autoComplete="new-password"
+            value={newPassword}
+            onChange={(e) => {
+              setNewPassword(e.target.value);
+              if (pwdError) setPwdError(null);
+            }}
+            placeholder="请输入新密码"
+            className="h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none placeholder:text-ink2 focus:border-optic"
+          />
+        </div>
+        {pwdError && (
+          <div className="flex items-center gap-1.5 rounded border border-up/40 bg-up/10 px-2.5 py-1.5 text-up">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>{pwdError}</span>
+          </div>
+        )}
+        <p className="text-[11px] text-ink2">
+          修改密码后将自动保留当前浏览器会话，并令其余已登录设备立即下线。
+        </p>
+        <button
+          type="submit"
+          disabled={pwdBusy}
+          className="inline-flex h-9 items-center gap-1.5 rounded-[5px] border border-gold/60 bg-gold/15 px-4 font-bold text-gold hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-50"
+        >
+          {pwdBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          更新密码
+        </button>
+      </form>
+    </section>
+  );
+  if (required) return passwordForm;
 
   const sessions = sessionsQuery.data?.items ?? sessionsQuery.data?.sessions ?? [];
 
@@ -215,7 +281,7 @@ export function SecurityDevicesTab() {
                 onChange={(e) => setDisplayName(e.target.value)}
                 maxLength={32}
                 placeholder="请输入交易昵称"
-                className="h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none focus:border-optic"
+                className="h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none placeholder:text-ink2 focus:border-optic"
               />
             </div>
             <div>
@@ -248,58 +314,7 @@ export function SecurityDevicesTab() {
           </form>
         </section>
 
-        {/* Password Change Form */}
-        <section className="panel-card p-4">
-          <div className="mb-3 flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-gold" />
-            <h3 className="text-sm font-bold text-ink1">修改登录密码</h3>
-          </div>
-          <form onSubmit={handleChangePassword} className="space-y-3 text-xs">
-            <div>
-              <label className="mb-1 block text-ink1">当前密码</label>
-              <input
-                type="password"
-                value={oldPassword}
-                onChange={(e) => {
-                  setOldPassword(e.target.value);
-                  if (pwdError) setPwdError(null);
-                }}
-                placeholder="请输入当前密码"
-                className="h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none focus:border-optic"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-ink1">新密码（至少 6 位）</label>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => {
-                  setNewPassword(e.target.value);
-                  if (pwdError) setPwdError(null);
-                }}
-                placeholder="请输入新密码"
-                className="h-9 w-full rounded-lg border border-hairline bg-subtle px-3 text-ink1 outline-none focus:border-optic"
-              />
-            </div>
-            {pwdError && (
-              <div className="flex items-center gap-1.5 rounded border border-up/40 bg-up/10 px-2.5 py-1.5 text-up">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span>{pwdError}</span>
-              </div>
-            )}
-            <p className="text-[11px] text-ink2">
-              修改密码后将自动保留当前浏览器会话，并令其余已登录设备立即下线。
-            </p>
-            <button
-              type="submit"
-              disabled={pwdBusy}
-              className="inline-flex h-9 items-center gap-1.5 rounded-[5px] border border-gold/60 bg-gold/15 px-4 font-bold text-gold hover:bg-gold hover:text-[var(--gold-ink)] disabled:opacity-50"
-            >
-              {pwdBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              更新密码
-            </button>
-          </form>
-        </section>
+        {passwordForm}
       </div>
 
       {/* Active Login Devices */}

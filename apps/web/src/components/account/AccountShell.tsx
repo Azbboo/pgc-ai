@@ -27,6 +27,7 @@ import { SettingsModal } from "@/components/modals/SettingsModal";
 import { ShortcutsHelpModal } from "@/components/modals/ShortcutsHelpModal";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
 import { UnderlineTabs } from "@/components/shared/UnderlineTabs";
+import { usePublicConfig } from "@/hooks/usePublicConfig";
 import { accountApi } from "@/lib/accountApi";
 import { api } from "@/lib/api";
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -136,17 +137,19 @@ export function AccountShell() {
   }, [accessToken, router, setAuth]);
 
   const uid = authUser?.user_id ?? "guest";
+  const { data: config } = usePublicConfig();
+  const mustChangePwd = searchParams.get("required") === "password" || (authUser && Boolean(authUser.must_change_password));
 
   const membershipQuery = useQuery({
     queryKey: ["account", "membership", uid],
     queryFn: () => accountApi.getMembership(accessToken),
-    enabled: Boolean(accessToken),
+    enabled: Boolean(accessToken) && !mustChangePwd,
   });
 
   const announcementsQuery = useQuery({
     queryKey: ["announcements", "active", "all", uid],
     queryFn: () => accountApi.getActiveAnnouncements(accessToken),
-    enabled: Boolean(accessToken),
+    enabled: Boolean(accessToken) && !mustChangePwd,
   });
 
   const switchTab = (tab: AccountTabId) => {
@@ -180,50 +183,73 @@ export function AccountShell() {
   const planCode = (membershipQuery.data?.plan_code || authUser.plan_code || "free").toLowerCase();
   const planName = membershipQuery.data?.plan_name || PLAN_LABELS[planCode] || "免费版";
   const unreadCount = announcementsQuery.data?.unread_count ?? 0;
-  const mustChangePwd = Boolean(authUser.must_change_password);
-  const backTerminalHref = marketMode === "US" ? "/us/options" : "/";
+  const usAccess = authUser.role === "admin" || config?.us_market_enabled;
+  const backTerminalHref = marketMode === "US" && usAccess ? "/us/options" : "/";
+
+  const header = (
+    <header className="terminal-topbar sticky top-0 z-30 flex h-11 shrink-0 items-center gap-2 border-b border-hairline px-2 sm:px-4">
+      {!mustChangePwd && <Link href={backTerminalHref} className="desk-button" title="返回看盘终端">
+        <ArrowLeft size={16} />
+        返回看盘
+      </Link>}
+      {!mustChangePwd && <span className="desk-separator" />}
+      <PgcBrandBadge size="sm" className="hidden sm:inline-flex" />
+      <h1 className="text-sm font-bold">个人中心</h1>
+      <div className="ml-auto flex items-center gap-0.5 sm:gap-2">
+        {!mustChangePwd && <button
+          type="button"
+          title="看盘偏好设置"
+          onClick={() => setSettingsModalOpen(true)}
+          className="desk-button"
+        >
+          <Settings size={16} />
+          <span className="hidden sm:inline">看盘偏好设置</span>
+        </button>}
+        <button
+          type="button"
+          onClick={toggleOpticTheme}
+          title="切换深色 / 浅色主题"
+          className="desk-button"
+        >
+          {opticTheme === "midnight" ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+        <button
+          type="button"
+          disabled={loggingOut}
+          title="退出登录"
+          onClick={() => void handleLogout()}
+          className="desk-button"
+        >
+          {loggingOut ? <Loader2 size={16} className="animate-spin" /> : <LogOut size={16} />}
+          <span className="hidden sm:inline">{loggingOut ? "正在退出…" : "退出登录"}</span>
+        </button>
+      </div>
+    </header>
+  );
+
+  if (mustChangePwd) {
+    return (
+      <div className="min-h-screen bg-app text-ink1">
+        {header}
+        <main className="mx-auto w-full max-w-lg flex-1 space-y-4 px-4 py-8 sm:py-16">
+          <h2 className="text-lg font-bold">账号安全与登录设备</h2>
+          <div role="alert" className="flex items-start gap-2 rounded-lg border border-gold/45 bg-gold/10 p-3 text-sm leading-6 text-gold">
+            <ShieldAlert size={16} className="mt-1 shrink-0" aria-hidden />
+            <span>
+              {authUser.must_change_password && <strong className="mb-1 block">当前登录密码为临时密码</strong>}
+              首次登录或密码已重置，请先修改密码后再进入看盘工作台。
+            </span>
+          </div>
+          <SecurityDevicesTab required />
+        </main>
+        <ToastViewport />
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-app text-ink1">
-      <header className="terminal-topbar sticky top-0 z-30 flex h-11 shrink-0 items-center gap-2 border-b border-hairline px-2 sm:px-4">
-        <Link href={backTerminalHref} className="desk-button" title="返回看盘终端">
-          <ArrowLeft size={16} />
-          返回看盘
-        </Link>
-        <span className="desk-separator" />
-        <PgcBrandBadge size="sm" className="hidden sm:inline-flex" />
-        <h1 className="text-sm font-bold">个人中心</h1>
-        <div className="ml-auto flex items-center gap-0.5 sm:gap-2">
-          <button
-            type="button"
-            title="看盘偏好设置"
-            onClick={() => setSettingsModalOpen(true)}
-            className="desk-button"
-          >
-            <Settings size={16} />
-            <span className="hidden sm:inline">看盘偏好设置</span>
-          </button>
-          <button
-            type="button"
-            onClick={toggleOpticTheme}
-            title="切换深色 / 浅色主题"
-            className="desk-button"
-          >
-            {opticTheme === "midnight" ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-          <button
-            type="button"
-            disabled={loggingOut}
-            title="退出登录"
-            onClick={() => void handleLogout()}
-            className="desk-button"
-          >
-            {loggingOut ? <Loader2 size={16} className="animate-spin" /> : <LogOut size={16} />}
-            <span className="hidden sm:inline">{loggingOut ? "正在退出…" : "退出登录"}</span>
-          </button>
-        </div>
-      </header>
-
+      {header}
       <AnnouncementBanner />
 
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-3 px-3 py-4 sm:px-6 md:py-5">
@@ -240,25 +266,6 @@ export function AccountShell() {
             {planName}
           </span>
         </div>
-        {mustChangePwd && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-statusDanger/50 bg-statusDanger/10 px-4 py-2.5 text-xs">
-            <div className="flex items-center gap-2 text-statusDanger">
-              <ShieldAlert className="h-4 w-4 shrink-0" />
-              <span className="font-semibold">
-                当前登录密码为临时密码，请尽快前往「账号安全与登录设备」完成修改。
-              </span>
-            </div>
-            {activeTab !== "security" && (
-              <button
-                type="button"
-                onClick={() => switchTab("security")}
-                className="rounded bg-statusDanger px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
-              >
-                立即改密
-              </button>
-            )}
-          </div>
-        )}
 
         <div className="md:hidden">
           <UnderlineTabs

@@ -83,6 +83,7 @@ class Settings(BaseSettings):
         default="invite_only", alias="PGC_DEFAULT_REGISTRATION_MODE"
     )
     allow_guest_workspace: bool = Field(default=False, alias="PGC_ALLOW_GUEST_WORKSPACE")
+    default_us_market_enabled: bool | None = Field(default=None, alias="PGC_DEFAULT_US_MARKET_ENABLED")
     auto_seed_fallback: bool = Field(default=False, alias="AUTO_SEED_FALLBACK")
     enable_embedded_schedulers: bool = Field(default=True, alias="ENABLE_EMBEDDED_SCHEDULERS")
 

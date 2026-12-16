@@ -129,6 +129,7 @@ class AdminSettingsLlmConfig(BaseModel):
 class AdminSettingsResponse(BaseModel):
     registration_mode: str = "invite_only"
     allow_guest_workspace: bool = False
+    us_market_enabled: bool = False
     audit_retention_days: int = 90
     llm_config: AdminSettingsLlmConfig
     updated_at: str | None = None
@@ -144,6 +145,7 @@ class AdminLlmConfigUpdate(BaseModel):
 
 class AdminSettingsUpdateRequest(BaseModel):
     allow_guest_workspace: bool | None = None
+    us_market_enabled: bool | None = None
     registration_mode: Literal["open", "invite_only", "closed"] | None = None
     audit_retention_days: int | None = Field(default=None, ge=30, le=3650)
     llm_config: AdminLlmConfigUpdate | None = None

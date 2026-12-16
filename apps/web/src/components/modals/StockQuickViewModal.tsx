@@ -1,5 +1,7 @@
 "use client";
 
+import { useContext } from "react";
+import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
 import { composing } from "@/lib/composition";
 import dynamic from "next/dynamic";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -108,6 +110,7 @@ function PreviewActions({ symbol, name }: { symbol: string; name: string }) {
 }
 
 function CurrentStock() {
+  const canAccessUsMarket = useContext(UsMarketAccessContext);
   const symbol = useTerminalStore((s) => s.quickViewSymbol ?? "");
   const queue = useTerminalStore((s) => s.quickViewQueue);
   const title = useTerminalStore((s) => s.quickViewQueueTitle);
@@ -282,17 +285,19 @@ function CurrentStock() {
           <Grid2X2 size={14} />
           四股同看<kbd>Q</kbd>
         </button>
-        <Link
-          className="desk-button"
-          href={"/us/stocks?zone=world&cn=" + encodeURIComponent(symbol)}
-          onClick={close}
-          aria-label="跨市场关联"
-        >
-          <ArrowUpRight size={13} />
-          <span>
-            跨市场<span className={styles.longLabel}>关联</span>
-          </span>
-        </Link>
+        {canAccessUsMarket && (
+          <Link
+            className="desk-button"
+            href={"/us/stocks?zone=world&cn=" + encodeURIComponent(symbol)}
+            onClick={close}
+            aria-label="跨市场关联"
+          >
+            <ArrowUpRight size={13} />
+            <span>
+              跨市场<span className={styles.longLabel}>关联</span>
+            </span>
+          </Link>
+        )}
       </footer>
     </PreviewFrame>
   );

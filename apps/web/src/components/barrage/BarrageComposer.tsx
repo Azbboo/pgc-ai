@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
+import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Send, X } from "lucide-react";
 import type { ApiBarrageMention, ApiBarrageMessageItem } from "@pgc-ai/api-contract";
 import { api } from "@/lib/api";
@@ -16,17 +17,18 @@ import styles from "./Barrage.module.css";
 type Stance = ApiBarrageMessageItem["stance"];
 
 function useSuggestions(query: string | undefined) {
+  const canAccessUsMarket = useContext(UsMarketAccessContext);
   const universe = useTerminalStore((s) => s.usUniverse);
   const [domestic, setDomestic] = useState<{ query: string; hits: ApiBarrageMention[] }>();
   const open = query !== undefined;
   useEffect(() => {
-    if (!open || universe.length) return;
+    if (!canAccessUsMarket || !open || universe.length) return;
     let active = true;
     usApi.universe().then((rows) => {
       if (active) useTerminalStore.getState().setUsUniverse(rows);
     }).catch(() => {});
     return () => { active = false; };
-  }, [universe.length, open]);
+  }, [universe.length, open, canAccessUsMarket]);
   useEffect(() => {
     if (query === undefined) return;
     let active = true;
@@ -41,7 +43,7 @@ function useSuggestions(query: string | undefined) {
     };
   }, [query]);
   if (!open) return [];
-  const us = universe.filter((row) => row.enabled !== false &&
+  const us = !canAccessUsMarket ? [] : universe.filter((row) => row.enabled !== false &&
     (row.symbol + " " + row.name_cn).toLowerCase().includes(query.toLowerCase()))
     .map(({ symbol, name_cn }) => ({ symbol, name: name_cn, market: "US" as const }));
   const cn = domestic?.query === query ? domestic.hits : [];

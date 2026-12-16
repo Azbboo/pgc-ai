@@ -1,5 +1,6 @@
 "use client";
 
+import { checkSocketPasswordRequirement } from "@/lib/httpClient";
 import { initialMarketFrame, marketWindow } from "./marketWindow";
 import { useQueryClient } from "@tanstack/react-query";
 import { allowsInterruption, localTime } from "@/components/alerts/memberAlerts";
@@ -205,6 +206,11 @@ export function useUsOptionsSocket(enabled: boolean) {
       ws.onclose = (evt) => {
         clearTimers();
         if (!alive) return;
+        if (evt?.code === 1008) {
+          setUsWsStatus(false);
+          void checkSocketPasswordRequirement();
+          return;
+        }
         if (shouldStopReconnectOnClose(evt?.code, localForceLoggedOut || forceLoggedOutRef.current)) {
           if (!localForceLoggedOut) {
             triggerForceLogout(evt?.reason || DEFAULT_FORCE_LOGOUT_REASON);

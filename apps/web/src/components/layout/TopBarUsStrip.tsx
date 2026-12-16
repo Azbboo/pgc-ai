@@ -87,7 +87,7 @@ export function TopBarUsSessionPill() {
   const sessionText = usSession?.session_label_cn || "美股盘段同步中";
   const delayShort = streamMode === "LIVE" ? status.label : "已暂停";
   const delayText = "核心标的推送 · " + delayShort + "，各标的以报价时间为准";
-  const tooltip = usSession
+  const tooltip = usSession?.et_time_str && usSession.timezone_abbr && usSession.bjt_time_str
     ? `美东 ${usSession.et_time_str} (${usSession.timezone_abbr}) · 北京 ${usSession.bjt_time_str} · ${delayText}`
     : `点击切换美股行情推送 / 静默浏览（${delayText}）`;
 

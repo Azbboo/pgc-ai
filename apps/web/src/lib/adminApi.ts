@@ -51,6 +51,7 @@ import type {
 } from "@/components/admin/adminTypes";
 import {
   resolveRestBase,
+  parseErrorResponse,
   ApiError,
   checkingRetry,
   requestOwner,
@@ -81,6 +82,12 @@ async function parseErrorDetail(res: Response, fallback: string): Promise<string
     // ignore non-JSON error responses
   }
   return fallback;
+}
+
+async function adminForbidden(res: Response, owner: ReturnType<typeof requestOwner>, token: string | null) {
+  const error = await parseErrorResponse(res, owner, token);
+  if (error.reason !== "PASSWORD_CHANGE_REQUIRED") error.message = "权限不足：仅管理员可执行此操作";
+  return error;
 }
 
 export const refreshAdminSession = silentRefreshAccessToken;
@@ -125,9 +132,7 @@ export async function adminRequest<T>(
     throw new ApiError("登录状态已失效，请重新登录", 401);
   }
 
-  if (res.status === 403) {
-    throw new ApiError("权限不足：仅管理员可执行此操作", 403);
-  }
+  if (res.status === 403) throw await adminForbidden(res, owner, token);
 
   if (!res.ok) {
     const detail = await parseErrorDetail(res, `操作失败 (${res.status})`);
@@ -214,9 +219,7 @@ export async function exportLogsCsv(
     throw new ApiError("登录状态已失效，请重新登录", 401);
   }
 
-  if (res.status === 403) {
-    throw new ApiError("权限不足：仅管理员可执行此操作", 403);
-  }
+  if (res.status === 403) throw await adminForbidden(res, owner, token);
 
   if (!res.ok) {
     const detail = await parseErrorDetail(res, `导出失败 (${res.status})`);

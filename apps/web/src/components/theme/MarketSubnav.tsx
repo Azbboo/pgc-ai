@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Children, type ReactNode } from "react";
+import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
+import { Children, useContext, type ReactNode } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { ChevronDown, Globe2, Layers3, Network, Radar } from "lucide-react";
 
@@ -16,6 +17,8 @@ const PAGES = [
 /** These pages stay directly addressable, including the legacy URLs. */
 export function MarketSubnav({ children }: { children?: ReactNode }) {
   const pathname = usePathname();
+  const canAccessUsMarket = useContext(UsMarketAccessContext);
+  const pages = PAGES.filter((page) => canAccessUsMarket || !page.href.startsWith("/us/"));
   const navMode = useTerminalStore((s) => s.navMode);
   if (navMode === "flight") {
     if (!Children.toArray(children).some((child) => child !== "")) return null;
@@ -47,13 +50,13 @@ export function MarketSubnav({ children }: { children?: ReactNode }) {
           className="flex h-8 cursor-pointer list-none items-center gap-1 border-b-2 border-optic px-1 text-xs font-semibold text-ink1 [&::-webkit-details-marker]:hidden"
         >
           <span className="max-[479px]:hidden">
-            {PAGES.find((p) => p.href === pathname)?.label || "市场"}
+            {pages.find((p) => p.href === pathname)?.label || "市场"}
           </span>
           <Layers3 size={13} className="min-[480px]:hidden" />
           <ChevronDown size={12} />
         </summary>
         <div className="absolute left-0 top-full z-50 mt-1 grid w-36 rounded-md border border-line-strong bg-panel p-1 shadow-lg">
-          {PAGES.map(({ href, label, Icon }) => (
+          {pages.map(({ href, label, Icon }) => (
             <Link
               key={href}
               href={href}
@@ -70,7 +73,7 @@ export function MarketSubnav({ children }: { children?: ReactNode }) {
         </div>
       </details>
       <div className="hidden h-full shrink-0 items-center lg:flex">
-        {PAGES.map(({ href, label, Icon }) => (
+        {pages.map(({ href, label, Icon }) => (
           <Link
             key={href}
             href={href}

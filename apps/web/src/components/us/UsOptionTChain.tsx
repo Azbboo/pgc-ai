@@ -371,7 +371,7 @@ export function UsOptionTChain({
                   >
                     {row.strike}
                     {row.isAtm && (
-                      <span className="ml-1 rounded bg-gold/25 px-1 text-[9px] text-gold">ATM</span>
+                      <span className="ml-1 rounded bg-gold px-1 text-[9px] text-[var(--gold-ink)]">ATM</span>
                     )}
                   </td>
                   {side === "call" ? renderCells(row.call, "call") : renderCells(row.put, "put")}

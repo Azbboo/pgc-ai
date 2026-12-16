@@ -104,6 +104,7 @@ def admin_put_settings(
         actor=admin,
         registration_mode=body.registration_mode,
         allow_guest_workspace=body.allow_guest_workspace,
+        us_market_enabled=body.us_market_enabled,
         audit_retention_days=body.audit_retention_days,
         llm_config=llm_payload,
         ip_address=ctx["ip_address"],

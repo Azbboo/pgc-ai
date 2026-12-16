@@ -244,6 +244,9 @@ async def intraday_flash_ws(
                 pass
             return
         user, _ver, effective_sid = verified
+        if user.must_change_password:
+            await websocket.close(code=1008)
+            return
         effective_uid = user.user_id
         record_user_activity(db, effective_uid, rt=rt, settings=settings)
 

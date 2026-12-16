@@ -4,6 +4,7 @@ import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
 import { api } from "@/lib/api";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { EchelonResponse, RollingDayPulse, UniversalKlineResponse } from "@/types/terminal";
@@ -68,7 +69,9 @@ describe("涨停梯队工作区", () => {
 
   it("经典模式保留市场导航、四个视角和同一行的交易日历", () => {
     useTerminalStore.setState({ navMode: "classic" });
-    const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><EchelonWorkspace /></QueryClientProvider>);
+    const workspace = <QueryClientProvider client={new QueryClient()}><EchelonWorkspace /></QueryClientProvider>;
+    expect(renderToStaticMarkup(workspace)).not.toContain("跨市场");
+    const html = renderToStaticMarkup(<UsMarketAccessContext.Provider value>{workspace}</UsMarketAccessContext.Provider>);
     expect(html.match(/<nav /g)).toHaveLength(1);
     const nav = html.match(/<nav .*?<\/nav>/)?.[0] ?? "";
     expect(nav).toContain("h-9");

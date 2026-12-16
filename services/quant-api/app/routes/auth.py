@@ -35,6 +35,7 @@ class PublicAuthConfigResponse(BaseModel):
     registration_mode: str
     invite_required: bool
     allow_guest_workspace: bool = False
+    us_market_enabled: bool = False
 
 
 class UsernameCheckResponse(BaseModel):
@@ -77,9 +78,11 @@ def check_username(
     request: Request,
     username: str = Query(..., min_length=1, max_length=64),
     db: DuckDBClient = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, object]:
     """Real-time username availability & format validation for registration form."""
-    return check_username_availability(db, username, ip_address=extract_client_context(request)["ip_address"])
+    ctx = extract_client_context(request, settings=settings)
+    return check_username_availability(db, username, ip_address=ctx["ip_address"])
 
 
 @router.post("/register", response_model=AuthTokenResponse)

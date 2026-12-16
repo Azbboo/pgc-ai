@@ -25,9 +25,9 @@ import type {
   ApiUsUniversePatchRequest,
   ApiUsUniverseSymbolItem,
 } from "@pgc-ai/api-contract";
-import { WS_BASE, request } from "./httpClient";
+import { resolveWsBase, request } from "./httpClient";
 
-export function resolveUsWsUrl(wsBase: string = WS_BASE): string {
+export function resolveUsWsUrl(wsBase: string = resolveWsBase()): string {
   const origin = wsBase
     .split(/[?#]/)[0]
     .replace(/\/+$/, "")

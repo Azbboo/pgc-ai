@@ -42,6 +42,14 @@ from app.infra.redis_client import RedisRuntime, get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 _bearer = HTTPBearer(auto_error=False)
+_PASSWORD_CHANGE_ALLOWED_PATHS = frozenset({
+    "/api/v1/auth/me",
+    "/api/v1/auth/logout",
+    "/api/v1/auth/refresh",
+    "/api/v1/auth/public-config",
+    "/api/v1/account/password",
+    "/api/v1/health",
+})
 
 __all__ = [
     "ACCESS_COOKIE_NAME",
@@ -142,7 +150,7 @@ def verify_token_session(
         return None
 
     cached = runtime.get_auth_cache(token_user.user_id)
-    if cached is None:
+    if cached is None or not isinstance(cached.get("must_change_password"), bool):
         cached = _load_live_auth_record(db, token_user.user_id)
         if cached is None:
             return None
@@ -176,7 +184,7 @@ def verify_token_session(
         display_name=str(cached["display_name"]),
         role=str(cached.get("role") or "trader"),
         status=str(cached.get("status") or "active"),
-        must_change_password=bool(cached.get("must_change_password") or False),
+        must_change_password=cached["must_change_password"],
         email=cached.get("email"),
         phone=cached.get("phone"),
         plan_code=plan_code,
@@ -223,7 +231,7 @@ def get_optional_user(
     return user
 
 
-def get_current_user(user: AuthUser | None = Depends(get_optional_user)) -> AuthUser:
+def get_current_user(request: Request, user: AuthUser | None = Depends(get_optional_user)) -> AuthUser:
     if user is not None and (not user.user_id.strip() or user.user_id == "user-demo-trader"):
         raise HTTPException(status_code=403, detail="请先登录个人账户")
     if user is None:
@@ -231,6 +239,11 @@ def get_current_user(user: AuthUser | None = Depends(get_optional_user)) -> Auth
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="请先登录账号以继续操作",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+    if user.must_change_password and request.url.path.rstrip("/") not in _PASSWORD_CHANGE_ALLOWED_PATHS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"reason": "PASSWORD_CHANGE_REQUIRED", "message": "请先修改初始密码后再继续使用。"},
         )
     return user
 

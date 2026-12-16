@@ -13,6 +13,7 @@ import { api, ApiError } from "@/lib/api";
 import { PATH_TO_VIEW } from "@/lib/routes";
 import { sanitizeNextUrl } from "@/lib/authRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { usePublicConfig } from "@/hooks/usePublicConfig";
 import { AuthFormFields } from "./AuthFormFields";
 import { useUsernameAvailability } from "./useUsernameAvailability";
 import { AuthHeroColumn, evaluatePasswordStrength } from "./AuthHeroShowcase";
@@ -64,9 +65,10 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
     tabParam === "register" ? "register" : tabParam === "login" ? "login" : defaultTab
   );
 
-  const [registrationMode, setRegistrationMode] = useState<"open" | "invite_only" | "closed">("invite_only");
-  const [inviteRequired, setInviteRequired] = useState(true);
-  const [allowGuest, setAllowGuest] = useState(false);
+  const { data: config } = usePublicConfig();
+  const registrationMode = config?.registration_mode ?? "invite_only";
+  const inviteRequired = config?.invite_required ?? true;
+  const allowGuest = config?.allow_guest_workspace === true;
 
   const [formFocused, setFormFocused] = useState(false);
   const [username, setUsername] = useState("");
@@ -95,30 +97,11 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
   }, [opticTheme, colorScheme, visualStyle]);
 
   useEffect(() => {
-    if (tabParam === "register") setMode("register");
-    else if (tabParam === "login") setMode("login");
+    if (tabParam !== "register" && tabParam !== "login") return;
+    setMode(tabParam);
+    setShowPwd(false);
+    setFormError(null);
   }, [tabParam]);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .publicConfig()
-      .then((cfg) => {
-        if (!alive) return;
-        const m = cfg.registration_mode;
-        if (m === "invite_only" || m === "closed" || m === "open") {
-          setRegistrationMode(m);
-        }
-        setInviteRequired(cfg.invite_required || m === "invite_only");
-        setAllowGuest(cfg.allow_guest_workspace === true);
-      })
-      .catch(() => {
-        // Keep the invite-only form while the server is offline.
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -166,6 +149,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
       else writeRememberedUsername(null);
 
       setAuth(res.user, res.access_token);
+      if (res.user.must_change_password) return;
 
       const [rb, wl, rules, pool] = await Promise.allSettled([
         api.getRiskBook(res.access_token),
@@ -179,15 +163,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
       if (rules.status === "fulfilled") setMonitorRules(rules.value);
       if (pool.status === "fulfilled") setResearchPool(pool.value);
 
-      if (res.user.must_change_password) {
-        pushToast({
-          title: "请先修改临时密码",
-          description: "当前为管理员重置的临时密码，请及时完成密码更新",
-          tone: "warn",
-        });
-        router.replace("/account?tab=security&force_pwd=1");
-        return;
-      }
+      if (useAuthStore.getState().authUser?.must_change_password) return;
 
       const title = isRegister ? "账号创建成功" : "欢迎回来";
       const incomplete =
@@ -283,7 +259,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
               游客看盘
             </Link>
           ) : (
-            <span className="text-ink2">私人投研工作台</span>
+            <span className="hidden text-ink2 sm:inline">私人投研工作台</span>
           )}
           <Link href="/about" className="text-[13px] text-ink2 hover:text-optic lg:hidden">
             了解产品
@@ -361,6 +337,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
             </p>
           )}
           <AuthFormFields
+            key={mode}
             mode={mode}
             registrationClosed={registrationClosed}
             showInviteInput={showInviteInput}

@@ -1,3 +1,4 @@
+import { PasswordChangeGate } from "@/components/auth/PrivateWorkspaceGate";
 import { WorkspaceInstall } from "@/components/layout/WorkspaceInstall";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
@@ -47,7 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-screen bg-app text-ink1 antialiased selection:bg-optic/25">
         <QueryProvider>
           <WorkspaceInstall />
-          {children}
+          <PasswordChangeGate>{children}</PasswordChangeGate>
         </QueryProvider>
       </body>
     </html>

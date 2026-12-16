@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -39,8 +41,17 @@ export interface AuthFormFieldsProps {
 }
 
 export function AuthFormFields(p: AuthFormFieldsProps) {
+  const [agreed, setAgreed] = useState(false);
+  const [missingConsent, setMissingConsent] = useState(false);
+  const needsConsent = p.mode === "register" && !agreed;
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    if (!needsConsent) return p.onSubmit(event);
+    event.preventDefault();
+    setMissingConsent(true);
+    event.currentTarget.querySelector<HTMLInputElement>("#pgc-consent")?.focus();
+  }
   return (
-    <form onSubmit={p.onSubmit} aria-busy={p.busy} className="space-y-5">
+    <form noValidate onSubmit={submit} aria-busy={p.busy} className="space-y-5">
       <div>
         <label htmlFor="pgc-auth-username" className="mb-1.5 block text-[13px] font-semibold text-ink1">
           用户名
@@ -59,7 +70,7 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             value={p.username}
             onChange={(e) => p.onUsernameChange(e.target.value)}
             placeholder={p.mode === "login" ? "输入用户名" : "3~32 位字母、数字或下划线"}
-            className={`h-11 w-full rounded-lg border bg-panel pl-9 pr-9 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2/75 focus:ring-2 disabled:opacity-50 ${
+            className={`h-11 w-full rounded-lg border bg-panel pl-9 pr-9 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2 focus:ring-2 disabled:opacity-50 ${
               p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid")
                 ? "border-statusDanger focus:border-statusDanger focus:ring-statusDanger/20"
                 : p.mode === "register" && p.unameStatus === "available"
@@ -108,7 +119,7 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             onChange={(e) => p.onDisplayNameChange(e.target.value)}
             placeholder="显示在个人中心的昵称"
             maxLength={32}
-            className="h-11 w-full rounded-lg border border-line-strong bg-panel px-3 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2/75 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
+            className="h-11 w-full rounded-lg border border-line-strong bg-panel px-3 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
           />
         </div>
       )}
@@ -128,7 +139,7 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             value={p.password}
             onChange={(e) => p.onPasswordChange(e.target.value)}
             placeholder={p.mode === "login" ? "输入密码" : "至少 6 位，可用字母和数字"}
-            className="h-11 w-full rounded-lg border border-line-strong bg-panel pl-9 pr-10 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2/75 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
+            className="h-11 w-full rounded-lg border border-line-strong bg-panel pl-9 pr-10 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
           />
           <button
             type="button"
@@ -190,21 +201,59 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
               onChange={(e) => p.onInviteCodeChange(e.target.value)}
               placeholder="请输入内测邀请码"
               maxLength={64}
-              className="font-mono-num h-11 w-full rounded-lg border border-line-strong bg-panel pl-9 pr-3 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2/75 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
+              className="font-mono-num h-11 w-full rounded-lg border border-line-strong bg-panel pl-9 pr-3 text-base text-ink1 outline-none transition-colors sm:text-sm placeholder:text-ink2 focus:border-optic focus:ring-2 focus:ring-optic/20 disabled:opacity-50"
             />
           </div>
         </div>
       )}
 
+      {p.mode === "register" && (
+        <div className="space-y-1.5 text-xs leading-5">
+          <label className="flex cursor-pointer items-start gap-2 text-ink2">
+            <input
+              id="pgc-consent"
+              name="consent"
+              type="checkbox"
+              required
+              disabled={p.busy || p.registrationClosed}
+              checked={agreed}
+              aria-invalid={missingConsent}
+              aria-describedby={missingConsent ? "consent-error" : undefined}
+              onChange={(e) => {
+                setAgreed(e.target.checked);
+                setMissingConsent(false);
+              }}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-optic"
+            />
+            <span>
+              我已阅读并同意{" "}
+              <Link href="/terms" target="_blank" rel="noopener noreferrer" className="text-optic hover:underline">
+                服务条款与免责声明
+              </Link>
+              {" 及 "}
+              <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-optic hover:underline">
+                隐私说明
+              </Link>
+            </span>
+          </label>
+          {missingConsent && (
+            <p id="consent-error" role="alert" className="text-statusDanger">请先阅读并勾选同意服务条款与隐私说明</p>
+          )}
+        </div>
+      )}
+
       <button
         type="submit"
+        data-ready={!needsConsent}
         disabled={
           p.busy ||
           p.registrationClosed ||
           (p.mode === "login" && p.cooldownSec > 0) ||
           (p.mode === "register" && (p.unameStatus === "taken" || p.unameStatus === "invalid"))
         }
-        className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-optic text-sm font-semibold text-[var(--control-ink)] transition hover:brightness-105 disabled:opacity-45"
+        className={`flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold transition disabled:opacity-45 ${
+          needsConsent ? "border border-line-strong bg-subtle text-ink2 hover:text-ink1" : "bg-optic text-[var(--control-ink)] hover:brightness-105"
+        }`}
       >
         {p.busy ? (
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -227,6 +276,7 @@ export function AuthFormFields(p: AuthFormFieldsProps) {
             : "注册并进入工作台"}
         </span>
       </button>
+      {p.mode === "login" && <p className="text-center text-xs text-ink2">忘记密码？请联系内测管理员重置</p>}
     </form>
   );
 }

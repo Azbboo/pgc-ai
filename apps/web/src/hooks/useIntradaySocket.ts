@@ -1,11 +1,12 @@
 "use client";
 
+import { checkSocketPasswordRequirement } from "@/lib/httpClient";
 import { initialMarketFrame, marketWindow } from "./marketWindow";
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { allowsInterruption, localTime } from "@/components/alerts/memberAlerts";
 import { signalAlert } from "@/components/alerts/channels";
-import { WS_BASE } from "@/lib/api";
+import { resolveWsBase } from "@/lib/api";
 import {
   performLocalLogout,
   useAuthStore,
@@ -90,7 +91,7 @@ export function useIntradaySocket(enabled = true) {
       let awaitingViewer = true;
       if (!alive || localForceLoggedOut || forceLoggedOutRef.current) return;
       try {
-        const base = WS_BASE.split(/[?#]/)[0].replace(/\/+$/, "");
+        const base = resolveWsBase().split(/[?#]/)[0].replace(/\/+$/, "");
         ws = new WebSocket(base + "/intraday-flash");
       } catch {
         setWsStatus(false);
@@ -173,6 +174,11 @@ export function useIntradaySocket(enabled = true) {
 
       ws.onclose = (evt) => {
         if (!alive) return;
+        if (evt?.code === 1008) {
+          setWsStatus(false);
+          void checkSocketPasswordRequirement();
+          return;
+        }
         processIntradayWsClose({
           code: evt?.code,
           reason: evt?.reason,

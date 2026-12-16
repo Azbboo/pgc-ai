@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import type { ApiBarrageMessageItem } from "@pgc-ai/api-contract";
 import { barrageApi, type BarrageChannel } from "@/lib/barrageApi";
-import { WS_BASE } from "@/lib/httpClient";
+import { checkSocketPasswordRequirement, resolveWsBase } from "@/lib/httpClient";
 import { inChannel, mentionsStock, useBarrageStore } from "@/stores/useBarrageStore";
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
@@ -173,7 +173,7 @@ export function connectBarrage() {
     if (stopped || document.hidden || socket) return;
     window.clearTimeout(retry);
     try {
-      const ws = new WebSocket(WS_BASE.split(/[?#]/)[0].replace(/\/+$/, "") + "/barrage");
+      const ws = new WebSocket(resolveWsBase().split(/[?#]/)[0].replace(/\/+$/, "") + "/barrage");
       socket = ws;
       ws.onmessage = (event) => {
         if (socket !== ws) return;
@@ -183,7 +183,11 @@ export function connectBarrage() {
       };
       ws.onclose = (event) => {
         if (socket !== ws) return;
-        if (event.code === 4001) {
+        if (event.code === 1008) {
+          stopped = true;
+          disconnect();
+          void checkSocketPasswordRequirement();
+        } else if (event.code === 4001) {
           stopped = true;
           if (useAuthStore.getState().authUser) expired();
           else disconnect();

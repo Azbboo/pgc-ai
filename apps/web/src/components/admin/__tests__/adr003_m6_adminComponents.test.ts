@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ADMIN_NAV_ITEMS, AdminSidebar, isAdminNavActive } from "@/components/admin/AdminSidebar";
@@ -14,6 +15,10 @@ import { OverviewPanel } from "@/components/admin/OverviewPanel";
 import { UsersPanel } from "@/components/admin/UsersPanel";
 
 (globalThis as { React?: typeof React }).React = React;
+
+function renderPanel(child: React.ReactElement) {
+  return renderToStaticMarkup(React.createElement(QueryClientProvider, { client: new QueryClient() }, child));
+}
 
 const FORBIDDEN_UI_TERMS = [
   "DuckDB",
@@ -104,7 +109,7 @@ describe("M6 admin components SSR & compliance", () => {
     ] as const;
 
     for (const [name, Component] of panels) {
-      const html = renderToStaticMarkup(React.createElement(Component));
+      const html = renderPanel(React.createElement(Component));
       assertCleanRenderedHtml(html, name);
     }
   });
@@ -132,7 +137,7 @@ describe("M6 admin components SSR & compliance", () => {
   });
 
   it("renders OpsConfigAndSyncCard with neutral placeholder (zero API jargon in attributes)", () => {
-    const html = renderToStaticMarkup(
+    const html = renderPanel(
       React.createElement(OpsConfigAndSyncCard, {
         section: "model",
         overview: null,

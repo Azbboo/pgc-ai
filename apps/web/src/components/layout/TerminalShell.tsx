@@ -4,7 +4,9 @@ import dynamic from "next/dynamic";
 import { BarrageStage } from "@/components/barrage/BarrageStage";
 import { useBarrageSocket } from "@/hooks/useBarrageSocket";
 import { useBarrageStore } from "@/stores/useBarrageStore";
-import { WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
+import { UsMarketAccessContext, useUsMarketAccess } from "@/hooks/usePublicConfig";
+import { UsMarketGate } from "@/components/us/UsMarketGate";
+import { TerminalBootScreen, WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { useMarketDate } from "@/hooks/useMarketDate";
 import { syncAppearance } from "@/lib/syncAppearance";
 import { useEffect, useLayoutEffect, useState } from "react";
@@ -30,7 +32,7 @@ import { useRollingDaysQuery, useUserSessionBundleQuery } from "@/hooks/useMarke
 import { api } from "@/lib/api";
 import { useWorkspaceRoute } from "@/hooks/useWorkspaceRoute";
 import { ApiError } from "@/lib/httpClient";
-import { VIEW_LABELS } from "@/lib/routes";
+import { isUsPath, VIEW_LABELS } from "@/lib/routes";
 import {
   hasSessionHint,
   performLocalLogout,
@@ -98,9 +100,29 @@ function loadingVariant(view: keyof typeof VIEW_LABELS) {
 }
 
 export function TerminalShell({ children }: { children: React.ReactNode }) {
+  const access = useUsMarketAccess();
+  return (
+    <UsMarketAccessContext.Provider value={access.canAccessUsMarket}>
+      <MarketWorkspace {...access}>{children}</MarketWorkspace>
+    </UsMarketAccessContext.Provider>
+  );
+}
+
+function MarketWorkspace({
+  children, canAccessUsMarket, isLoading,
+}: React.PropsWithChildren<ReturnType<typeof useUsMarketAccess>>) {
   const { pathname, search, routeView, effectiveMarketMode, sheetId, ready } = useWorkspaceRoute();
   const date = useMarketDate(routeView, search);
   const domestic = effectiveMarketMode === "CN_A";
+  const usRoute = isUsPath(pathname);
+  const blocked = !canAccessUsMarket && (usRoute || !domestic);
+  const mode = useTerminalStore((s) => s.marketMode);
+  const barrageScope = useBarrageStore((s) => s.channelScope);
+  useEffect(() => {
+    if (isLoading || canAccessUsMarket) return;
+    if (!usRoute && mode === "US") useTerminalStore.getState().setMarketMode("CN_A");
+    if (barrageScope === "US") useBarrageStore.getState().setPreferences({ channelScope: "FOLLOW" });
+  }, [isLoading, canAccessUsMarket, mode, usRoute, barrageScope]);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const density = useTerminalStore((s) => s.density);
@@ -147,17 +169,17 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (quickFillOpen && (!allowFill || !ready)) setQuickFillOpen(false);
   }, [quickFillOpen, allowFill, ready, setQuickFillOpen]);
-  const canSubscribe = !hideSymbols && Boolean(accessToken || refreshAttempted);
+  const canSubscribe = !blocked && !hideSymbols && Boolean(accessToken || refreshAttempted);
   const allowBarrage = !privacyMode && !hideSymbols && !hideResearch;
   const barrageOpen = useBarrageStore((s) => s.drawerOpen);
-  useBarrageSocket(canSubscribe && allowBarrage);
+  useBarrageSocket(canSubscribe && allowBarrage && (barrageScope !== "US" || canAccessUsMarket));
   useWindowGroup(effectiveMarketMode);
   useMemberChanges();
   useGlobalShortcuts();
   useStockPreview();
   useIntelFollowAlertPoller(domestic && !historical && !hideSymbols && !hideResearch);
   useIntradaySocket(canSubscribe && !historical && effectiveMarketMode === "CN_A");
-  useUsOptionsSocket(canSubscribe && effectiveMarketMode === "US");
+  useUsOptionsSocket(canSubscribe && canAccessUsMarket && effectiveMarketMode === "US");
 
   useEffect(() => {
     if (!followSystem) return;
@@ -270,6 +292,8 @@ export function TerminalShell({ children }: { children: React.ReactNode }) {
   const locked = isWatch || replay || routeView === "trade";
   const bootError =
     !replay && effectiveMarketMode === "CN_A" && rollingQuery.isError ? "大盘行情暂时无法更新" : null;
+
+  if (blocked) return isLoading ? <TerminalBootScreen /> : <UsMarketGate />;
 
   return (
     <div

@@ -321,12 +321,14 @@ export interface components {
       llm_config: components["schemas"]["AdminSettingsLlmConfig"];
       registration_mode?: string;
       updated_at?: string | null;
+      us_market_enabled?: boolean;
     };
     AdminSettingsUpdateRequest: {
       allow_guest_workspace?: boolean | null;
       audit_retention_days?: number | null;
       llm_config?: components["schemas"]["AdminLlmConfigUpdate"] | null;
       registration_mode?: "open" | "invite_only" | "closed" | null;
+      us_market_enabled?: boolean | null;
     };
     AdminUsUniverseResponse: {
       items?: components["schemas"]["UsUniverseSymbolItem"][];
@@ -1569,6 +1571,7 @@ export interface components {
     };
     HealthResponse: {
       data_source: string;
+      intraday_freshness?: components["schemas"]["IntradayFreshnessStatus"] | null;
       latest_trade_date: string;
       meoz_configured: boolean;
       status?: string;
@@ -1647,6 +1650,13 @@ export interface components {
     IntelRefreshRequest: {
       mode?: "intraday" | "postmarket" | "all";
       trade_date?: string | null;
+    };
+    IntradayFreshnessStatus: {
+      is_trading_session: boolean;
+      last_snapshot_at?: string | null;
+      source?: string;
+      stale_seconds?: number | null;
+      status: "live" | "stale" | "closed";
     };
     IntradayTimelineMeta: {
       active_count: number;
@@ -2651,6 +2661,7 @@ export interface components {
       allow_guest_workspace?: boolean;
       invite_required: boolean;
       registration_mode: string;
+      us_market_enabled?: boolean;
     };
     QualityCase: {
       case_id: string;
@@ -6767,6 +6778,7 @@ export type ApiImportRequest = components["schemas"]["ImportRequest"];
 export type ApiImportSource = components["schemas"]["ImportSource"];
 export type ApiImportTotals = components["schemas"]["ImportTotals"];
 export type ApiIntelRefreshRequest = components["schemas"]["IntelRefreshRequest"];
+export type ApiIntradayFreshnessStatus = components["schemas"]["IntradayFreshnessStatus"];
 export type ApiIntradayTimelineMeta = components["schemas"]["IntradayTimelineMeta"];
 export type ApiIntradayTrace = components["schemas"]["IntradayTrace"];
 export type ApiInventoryAdjustment = components["schemas"]["InventoryAdjustment"];

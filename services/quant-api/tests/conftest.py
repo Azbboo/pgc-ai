@@ -20,6 +20,7 @@ def _isolate_home_meoz_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     monkeypatch.delenv("PGC_ENV", raising=False)
     monkeypatch.delenv("PGC_DEFAULT_REGISTRATION_MODE", raising=False)
     monkeypatch.delenv("PGC_ALLOW_GUEST_WORKSPACE", raising=False)
+    monkeypatch.delenv("PGC_DEFAULT_US_MARKET_ENABLED", raising=False)
     monkeypatch.setattr(cfg_mod, "_load_meoz_key_from_home_config", lambda: None)
     monkeypatch.delenv("MEOZ_API_KEY", raising=False)
     monkeypatch.delenv("MASSIVE_API_KEY", raising=False)

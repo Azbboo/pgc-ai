@@ -3,6 +3,8 @@
 import { BarrageTopButton } from "@/components/barrage/BarrageTopButton";
 
 import Link from "next/link";
+import { useUsMarketAccess } from "@/hooks/usePublicConfig";
+import { FeedFreshnessIndicator } from "./FeedFreshnessIndicator";
 import { useEffect, useRef, useState } from "react";
 import type { useMarketDate } from "@/hooks/useMarketDate";
 import { dayIsValid } from "@/components/theme/discoveryRoute";
@@ -65,10 +67,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
   const toggleVisualStyle = useTerminalStore((s) => s.toggleVisualStyle);
-  const streamMode = useRealtimeTickStore((s) => s.streamMode);
-  const setStreamMode = useRealtimeTickStore((s) => s.setStreamMode);
-  const wsConnected = useRealtimeTickStore((s) => s.wsConnected);
-  const sessionLabel = useRealtimeTickStore((s) => s.sessionLabel);
+  const { canAccessUsMarket } = useUsMarketAccess();
   const ruleAlerts = useRealtimeTickStore((s) => s.ruleAlerts);
   const usRuleAlerts = useRealtimeTickStore((s) => s.usRuleAlerts);
   const setCommandPaletteOpen = useTerminalStore((s) => s.setCommandPaletteOpen);
@@ -91,7 +90,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
   const [menuOpen, setMenuOpen] = useState(false);
   const menuBoxRef = useRef<HTMLDivElement | null>(null);
 
-  const isUs = marketMode === "US";
+  const isUs = canAccessUsMarket && marketMode === "US";
   const updates = useTrackingCount();
   const personal = useAlertSummary(isUs ? "US" : "CN_A");
   const alertCount = privacy
@@ -139,24 +138,26 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
           <PgcBrandMark size={27} />
           <span className="hidden sm:inline">PGC</span>
         </Link>
-        <div
-          role="group"
-          aria-label="全局市场切换"
-          data-market={marketMode}
-          className="pgc-exchange relative isolate flex shrink-0 rounded-lg p-[3px] text-xs text-ink2"
-        >
-          {(["CN_A", "US"] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => handleSwitchMarket(mode)}
-              aria-pressed={marketMode === mode}
-              className="h-[22px] w-10 rounded-md font-medium transition-colors hover:text-ink1 aria-pressed:font-semibold aria-pressed:text-optic sm:w-[45px]"
-            >
-              {mode === "US" ? "美股" : "A股"}
-            </button>
-          ))}
-        </div>
+        {canAccessUsMarket && (
+          <div
+            role="group"
+            aria-label="全局市场切换"
+            data-market={marketMode}
+            className="pgc-exchange relative isolate flex shrink-0 rounded-lg p-[3px] text-xs text-ink2"
+          >
+            {(["CN_A", "US"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => handleSwitchMarket(mode)}
+                aria-pressed={marketMode === mode}
+                className="h-[22px] w-10 rounded-md font-medium transition-colors hover:text-ink1 aria-pressed:font-semibold aria-pressed:text-optic sm:w-[45px]"
+              >
+                {mode === "US" ? "美股" : "A股"}
+              </button>
+            ))}
+          </div>
+        )}
         {isUs ? <TopBarUsIndexStrip /> : <MarketIndexStrip days={rollingDays} index={dayIdx} />}
         <div
           className={`flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2 ${isUs ? "" : "lg:min-w-min"}`}
@@ -200,17 +201,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
               {dayIdx < 0 && rollingDays.length > 0 && <span className="hidden xl:inline">· 缺指数</span>}
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={() => setStreamMode(streamMode === "LIVE" ? "REVIEW" : "LIVE")}
-              title="切换行情推送与静默浏览"
-              className="hidden h-[30px] shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-1.5 text-xs text-ink2 transition-colors hover:bg-subtle hover:text-ink1 md:flex"
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${streamMode === "LIVE" && wsConnected ? "bg-statusSuccess" : "bg-ink2/60"}`}
-              />
-              {streamMode === "LIVE" ? sessionLabel : "静默模式"}
-            </button>
+            <FeedFreshnessIndicator discoveryDay={discoveryDay} />
           )}
           <WindowGroupControl />
           <span className="desk-separator hidden lg:block" />

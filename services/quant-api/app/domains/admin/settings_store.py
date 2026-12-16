@@ -8,10 +8,11 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.storage.duckdb_client import DuckDBClient
 
 KEY_ALLOW_GUEST_WORKSPACE = "allow_guest_workspace"
+KEY_US_MARKET_ENABLED = "us_market_enabled"
 KEY_BARRAGE_ENABLED = "barrage_enabled"
 KEY_REGISTRATION_MODE = "registration_mode"
 KEY_AUDIT_RETENTION_DAYS = "audit_retention_days"
@@ -73,6 +74,22 @@ def guest_workspace_enabled(db: DuckDBClient) -> bool:
     return get_setting(db, KEY_ALLOW_GUEST_WORKSPACE, get_settings().allow_guest_workspace) is True
 
 
+def us_market_enabled(db: DuckDBClient, settings: Settings | None = None) -> bool:
+    """Workspace visibility only. An explicit platform setting wins over deployment defaults."""
+    value = get_setting(db, KEY_US_MARKET_ENABLED, None)
+    if isinstance(value, bool):
+        return value
+    cfg = settings or get_settings()
+    if isinstance(cfg.default_us_market_enabled, bool):
+        return cfg.default_us_market_enabled
+    return bool(cfg.massive_api_key and cfg.massive_api_key.get_secret_value().strip())
+
+
+def set_us_market_enabled(db: DuckDBClient, enabled: bool, *, updated_by: str | None = None) -> bool:
+    set_setting(db, KEY_US_MARKET_ENABLED, enabled, updated_by=updated_by)
+    return enabled
+
+
 def barrage_enabled(db: DuckDBClient) -> bool:
     return get_setting(db, KEY_BARRAGE_ENABLED, True) is True
 
@@ -113,4 +130,5 @@ def get_public_auth_config(db: DuckDBClient) -> dict[str, Any]:
         "registration_mode": mode,
         "invite_required": mode == "invite_only",
         "allow_guest_workspace": guest_workspace_enabled(db),
+        "us_market_enabled": us_market_enabled(db),
     }

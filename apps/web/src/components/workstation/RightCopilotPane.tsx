@@ -3,7 +3,8 @@
 import { copilotSourceLabel } from "@/lib/researchSource";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { API_BASE, api } from "@/lib/api";
+import { parseErrorResponse, requestOwner } from "@/lib/httpClient";
+import { resolveStreamBase, api } from "@/lib/api";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type { FlashEvent, RightPaneTab } from "@/types/terminal";
@@ -148,13 +149,15 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       append({ id: replyId, agent: "个股诊股助手", role: "assistant", symbol, content: "", ts });
 
       async function diagnose() {
-        const response = await fetch(`${API_BASE}/agents/diagnose/stream`, {
+        const owner = requestOwner();
+        const response = await fetch(`${resolveStreamBase()}/agents/diagnose/stream`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           credentials: "include",
           signal,
           body: JSON.stringify({ symbol, question: q }),
         });
+        if (response.status === 403) throw await parseErrorResponse(response, owner, token);
         if (response.status === 429) {
           update(replyId, "当前时段诊股次数已达上限，请稍后再试。", "额度提示");
           return;

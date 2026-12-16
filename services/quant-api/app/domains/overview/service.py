@@ -8,6 +8,7 @@ from app.config import Settings
 from app.domains.market import sessions
 from app.domains.market.emotion_service import attach_cycle, get_rolling_market_emotion
 from app.domains.market.pulse_fields import INDEX_KEYS, PULSE_KEYS, local_pulses, observed
+from app.domains.overview.freshness import intraday_freshness
 from app.domains.review.panoramic.service import intraday_emotion
 from app.infra.redis_client import get_redis_runtime
 from app.infra.snapshot_cache import is_ashare_intraday_session, snapshot_cache
@@ -37,7 +38,7 @@ def _latest_trade_date(db: DuckDBClient) -> str:
     return str(val) if val else ""
 
 
-def get_health_status(db: DuckDBClient, settings: Settings) -> HealthResponse:
+def _health_market_summary(db: DuckDBClient, settings: Settings, configured: bool) -> tuple[str, int, str]:
     latest = _latest_trade_date(db)
     snap_days = int(db.fetch_scalar("SELECT COUNT(DISTINCT trade_date) FROM screener_daily_snapshot") or 0)
     pulse_days = int(db.fetch_scalar("SELECT COUNT(*) FROM market_pulse_daily") or 0)
@@ -45,7 +46,6 @@ def get_health_status(db: DuckDBClient, settings: Settings) -> HealthResponse:
     last_job = db.fetchone_dict(
         "SELECT source_mode FROM sync_job_runs ORDER BY started_at DESC LIMIT 1"
     )
-    configured = settings.has_meoz_api_key()
     if not cnt:
         # Keep the string contract and distinguish a connected but empty store
         # from a previously recorded job whose snapshot has since been removed.
@@ -58,6 +58,16 @@ def get_health_status(db: DuckDBClient, settings: Settings) -> HealthResponse:
         src = "seed_fallback"
     else:
         src = "local_snapshot"
+    return latest, cnt, src
+
+
+def get_health_status(db: DuckDBClient, settings: Settings) -> HealthResponse:
+    configured = settings.has_meoz_api_key()
+    try:
+        latest, cnt, src = _health_market_summary(db, settings, configured)
+    except Exception:
+        # Keep liveness and the independent feed observation available during a store outage.
+        latest, cnt, src = "", 0, "unavailable"
     return HealthResponse(
         status="ok",
         window_mode="rolling_20_trading_days",
@@ -65,6 +75,7 @@ def get_health_status(db: DuckDBClient, settings: Settings) -> HealthResponse:
         trading_days_count=cnt,
         meoz_configured=configured,
         data_source=src,
+        intraday_freshness=intraday_freshness(db, settings),
     )
 
 

@@ -5,14 +5,28 @@ import { type ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { PgcBrandBadge } from "@/components/shared/PgcBrandMark";
-import { api } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { publicConfigQuery } from "@/hooks/usePublicConfig";
 import { silentRefreshAccessToken } from "@/lib/httpClient";
 import { hasSessionHint, useAuthStore } from "@/stores/useAuthStore";
+
+/** Cover every route, including direct admin visits and mid-session password resets. */
+export function PasswordChangeGate({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const required = useAuthStore((s) => Boolean(s.accessToken && s.authUser?.must_change_password));
+  const redirect = required && pathname !== "/account";
+  useEffect(() => {
+    if (redirect) router.replace("/account?tab=security&required=password");
+  }, [redirect, router]);
+  return redirect ? <TerminalBootScreen label="正在进入账号安全" /> : <>{children}</>;
+}
 
 /** Resolve the session before mounting the terminal, including quotes and both market feeds. */
 export function PrivateWorkspaceGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const client = useQueryClient();
   const authenticated = useAuthStore((s) => Boolean(s.authUser && s.accessToken));
   const [allowGuest, setAllowGuest] = useState(false);
   const [failure, setFailure] = useState(false);
@@ -28,7 +42,7 @@ export function PrivateWorkspaceGate({ children }: { children: ReactNode }) {
       if (hasSessionHint() && (await silentRefreshAccessToken())) return;
       if (!active) return;
       try {
-        const config = await api.publicConfig();
+        const config = await client.fetchQuery(publicConfigQuery);
         if (!active || useAuthStore.getState().accessToken) return;
         if (config.allow_guest_workspace === true) {
           setAllowGuest(true);
@@ -48,7 +62,7 @@ export function PrivateWorkspaceGate({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [authenticated, pathname, router, attempt]);
+  }, [authenticated, pathname, router, attempt, client]);
 
   if (authenticated || allowGuest) return <>{children}</>;
   if (!failure) return <TerminalBootScreen />;

@@ -53,6 +53,7 @@ export type AuctionJudgeContractResponse = ApiSchemas["AuctionJudgeResponse"];
 export type HealthContractResponse = ApiSchemas["HealthResponse"];
 
 export { API_BASE, ApiError, WS_BASE };
+export { resolveWsBase, resolveStreamBase } from "./httpClient";
 
 export const api = {
   health: () => request<HealthContractResponse>("/health"),

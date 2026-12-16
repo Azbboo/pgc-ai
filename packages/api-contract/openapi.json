@@ -2002,6 +2002,11 @@
               }
             ],
             "title": "Updated At"
+          },
+          "us_market_enabled": {
+            "default": false,
+            "title": "Us Market Enabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2061,6 +2066,17 @@
               }
             ],
             "title": "Registration Mode"
+          },
+          "us_market_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Us Market Enabled"
           }
         },
         "title": "AdminSettingsUpdateRequest",
@@ -10131,6 +10147,16 @@
             "title": "Data Source",
             "type": "string"
           },
+          "intraday_freshness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntradayFreshnessStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "latest_trade_date": {
             "title": "Latest Trade Date",
             "type": "string"
@@ -10658,6 +10684,56 @@
           }
         },
         "title": "IntelRefreshRequest",
+        "type": "object"
+      },
+      "IntradayFreshnessStatus": {
+        "properties": {
+          "is_trading_session": {
+            "title": "Is Trading Session",
+            "type": "boolean"
+          },
+          "last_snapshot_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Snapshot At"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          },
+          "stale_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Seconds"
+          },
+          "status": {
+            "enum": [
+              "live",
+              "stale",
+              "closed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "is_trading_session"
+        ],
+        "title": "IntradayFreshnessStatus",
         "type": "object"
       },
       "IntradayTimelineMeta": {
@@ -17536,6 +17612,11 @@
           "registration_mode": {
             "title": "Registration Mode",
             "type": "string"
+          },
+          "us_market_enabled": {
+            "default": false,
+            "title": "Us Market Enabled",
+            "type": "boolean"
           }
         },
         "required": [

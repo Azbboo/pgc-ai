@@ -7,6 +7,7 @@ import * as Dialog from "@/components/shared/ControlledDialog";
 import { Clock, Flame, LayoutGrid, Moon, Search, Star, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
+import { useUsMarketAccess } from "@/hooks/usePublicConfig";
 import { useAuthRedirect } from "@/hooks/useAuthRedirect";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { MarketSearchHit } from "@/types/terminal";
@@ -57,7 +58,8 @@ export function CommandPaletteModal() {
   const [loading, setLoading] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const isUs = marketMode === "US";
+  const { canAccessUsMarket } = useUsMarketAccess();
+  const isUs = canAccessUsMarket && marketMode === "US";
   const { intent, keyword } = stockRequest(query);
 
   const commands = useMemo(
@@ -78,8 +80,9 @@ export function CommandPaletteModal() {
         toggleFocusMode,
         setShortcutsHelpOpen,
         pushToast,
-      }),
+      }).filter((cmd) => canAccessUsMarket || cmd.id !== "switch-us"),
     [
+      canAccessUsMarket,
       opticTheme,
       visualStyle,
       setMarketMode,

@@ -31,6 +31,7 @@ def test_workspace_invite_and_both_markets(workspace):
         "registration_mode": "invite_only",
         "invite_required": True,
         "allow_guest_workspace": False,
+        "us_market_enabled": False,
     }
     assert not db.fetch_scalar("SELECT COUNT(*) FROM users WHERE user_id = 'user-demo-trader'")
     for path in (

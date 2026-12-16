@@ -81,7 +81,7 @@ export function ChainFilters({ expirations, chain, loading }: ChainProps) {
               type="button"
               aria-pressed={selected === exp.expiration}
               onClick={() => setExpiration(exp.expiration)}
-              className="font-mono-num shrink-0 rounded-[4px] px-2 py-1 text-ink2 hover:bg-subtle aria-pressed:bg-gold/10 aria-pressed:text-gold"
+              className="font-mono-num shrink-0 rounded-[4px] px-2 py-1 text-ink2 hover:bg-subtle aria-pressed:bg-gold/10 aria-pressed:text-[color:color-mix(in_srgb,var(--gold)_85%,var(--ink-1))]"
             >
               {exp.expiration} · {exp.dte === 0 ? "今日到期" : exp.dte + " 天"}
             </button>

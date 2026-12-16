@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
+import { useContext, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, ChevronDown, RefreshCw } from "lucide-react";
 import type { ApiDiscoveryChoice } from "@pgc-ai/api-contract";
@@ -47,6 +48,7 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const token = useAuthStore((s) => s.accessToken);
   const privacy = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const canAccessUsMarket = useContext(UsMarketAccessContext);
   const [tab, setTab] = useState<Tab>(morning ? "overnight" : "items");
   const cache = useQueryClient();
   const key = ["member-inbox", owner, "CN_A", "discoveries"];
@@ -107,7 +109,7 @@ export function DiscoveryFeed({ morning = false }: { morning?: boolean }) {
           <RefreshCw size={13} />
         </button>
       </div>
-      {tab === "overnight" && (
+      {canAccessUsMarket && tab === "overnight" && (
         <Link
           className="desk-button text-optic"
           href="/us/stocks?zone=world"
@@ -173,6 +175,7 @@ function DiscoveryEntry({
   busy: boolean;
   save: (payload: ApiDiscoveryChoice) => void;
 }) {
+  const canAccessUsMarket = useContext(UsMarketAccessContext);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState("");
@@ -232,7 +235,7 @@ function DiscoveryEntry({
             )}
             <time className="font-mono-num">{item.published ? localTime(item.published) : item.day}</time>
             {(item.repeats ?? 0) > 1 && <span>已合并 {item.repeats} 条</span>}
-            {item.kind === "overnight" && item.symbols[0] && (
+            {canAccessUsMarket && item.kind === "overnight" && item.symbols[0] && (
               <Link
                 href={"/us/stocks?zone=world&cn=" + encodeURIComponent(item.symbols[0])}
                 onClick={() => store().closeNotificationDrawer()}
