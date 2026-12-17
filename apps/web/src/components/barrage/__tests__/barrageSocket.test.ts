@@ -15,6 +15,7 @@ const item: ApiBarrageMessageItem = {
 const feed: ApiBarrageFeedResponse = {
   channel: "CN_A", enabled: true, hot_symbols: [], muted_until: null, mute_reason: "", online_count: 15, items: [item],
 };
+const signal: ApiBarrageMessageItem = { ...item, stance: "SIGNAL", message_id: "sig" };
 const sockets: Socket[] = [];
 const state = useBarrageStore.getState;
 const page = Object.assign(new EventTarget(), { hidden: false });
@@ -103,6 +104,86 @@ it("推送优先于迟到的快照，撤回不复活，共鸣不回退，暂停�
   expect(state().items.map((row) => row.message_id)).toEqual(["2", "1"]);
   expect(state().items[1].like_count).toBe(5);
   expect(state()).toMatchObject({ onlineCount: 33, enabled: false, floatingQueue: [] });
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(barrageApi.getRecent).toHaveBeenCalledTimes(2);
+});
+
+it("切换来源只读取对应历史，保留标的和原连接，迟到的快照不覆盖新来源", async () => {
+  vi.mocked(barrageApi.getRecent).mockRestore();
+  const slow = Promise.withResolvers<Response>();
+  const fetch = vi.fn().mockImplementation(async (url: string) => {
+    const source = new URL(url).searchParams.get("source");
+    if (source === "SIGNAL") return slow.promise;
+    return Response.json({ ...feed, items: source === "ALL" ? [item, signal] : [item] });
+  });
+  vi.stubGlobal("fetch", fetch);
+  stop = connectBarrage();
+  const ws = sockets[0];
+  ws.ready();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(state().items).toEqual([item, signal]);
+  state().setSymbolFilter(item.mentions[0]);
+  await vi.advanceTimersByTimeAsync(1);
+  const subscriptions = ws.send.mock.calls.length;
+  state().setSourceFilter("SIGNAL");
+  expect(state().items).toEqual([signal]);
+  const previous = fetch.mock.calls.at(-1)![1].signal;
+  state().setSourceFilter("TRADER");
+  expect(previous.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(1);
+  slow.resolve(Response.json({ ...feed, enabled: false, items: [signal] }));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(state()).toMatchObject({ items: [item], sourceFilter: "TRADER", enabled: true, feedError: false });
+  state().setSourceFilter("ALL");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(state().items).toEqual([item, signal]);
+  const requests = fetch.mock.calls.slice(-3).map(([url, init]) => {
+    expect(init.method ?? "GET").toBe("GET");
+    expect(url).toContain("/barrage/recent?");
+    return Object.fromEntries(new URL(url).searchParams);
+  });
+  expect(requests).toEqual(["SIGNAL", "TRADER", "ALL"].map((source) =>
+    ({ source, channel: "CN_A", limit: "50", symbol: item.symbol })));
+  expect(ws.send).toHaveBeenCalledTimes(subscriptions);
+  expect(sockets).toHaveLength(1);
+  expect(ws.close).not.toHaveBeenCalled();
+});
+
+it("后台开关分开推送，快照在途时独立保留最新值，暂停策略不影响交易员", async () => {
+  const pending = Promise.withResolvers<ApiBarrageFeedResponse>();
+  vi.mocked(barrageApi.getRecent).mockReturnValueOnce(pending.promise);
+  stop = connectBarrage();
+  const ws = sockets[0];
+  ws.frame({ type: "barrage_ready", enabled: true, strategy_signals_enabled: false, online_count: 12 });
+  expect(state()).toMatchObject({ enabled: true, strategySignalsEnabled: false, onlineCount: 12 });
+  ws.frame({ type: "barrage_new", channel: "CN_A", item: signal });
+  expect(state().items).toEqual([signal]);
+  expect(state().floatingQueue).toEqual([]);
+  ws.frame({ type: "barrage_config", enabled: false });
+  ws.frame({ type: "barrage_config", strategy_signals_enabled: true });
+  expect(state()).toMatchObject({ enabled: false, strategySignalsEnabled: true });
+  ws.frame({ type: "barrage_config", enabled: true });
+  ws.frame({ type: "barrage_new", channel: "CN_A", item });
+  ws.frame({ type: "barrage_new", channel: "CN_A", item: { ...signal, message_id: "second" } });
+  expect(state().floatingQueue).toHaveLength(2);
+  ws.frame({ type: "barrage_config", strategy_signals_enabled: false });
+  pending.resolve({ ...feed, enabled: false, strategy_signals_enabled: true });
+  await pending.promise;
+  expect(state()).toMatchObject({ enabled: true, strategySignalsEnabled: false });
+  expect(state().floatingQueue.map((entry) => entry.item)).toEqual([item]);
+  expect(state().items.map((row) => row.message_id)).toEqual(["second", "1", "sig"]);
+});
+
+it("含标的的策略消息不刷新热议，交易员消息仍会刷新", async () => {
+  stop = connectBarrage();
+  const ws = sockets[0];
+  ws.ready();
+  await Promise.resolve();
+  ws.frame({ type: "barrage_new", channel: "CN_A", item: signal });
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(barrageApi.getRecent).toHaveBeenCalledTimes(1);
+  expect(state().floatingQueue).toHaveLength(1);
+  ws.frame({ type: "barrage_new", channel: "CN_A", item: { ...item, message_id: "second" } });
   await vi.advanceTimersByTimeAsync(1500);
   expect(barrageApi.getRecent).toHaveBeenCalledTimes(2);
 });

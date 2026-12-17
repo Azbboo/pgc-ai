@@ -10,7 +10,7 @@ import { localTime, mentionList, ReactButton, StanceBadge, StockChip } from "./B
 
 type Duration = NonNullable<ApiBarrageMuteRequest["duration"]>;
 
-export function Moderation({ id }: { id: string }) {
+export function Moderation({ id, canMute = true }: { id: string; canMute?: boolean }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [duration, setDuration] = useState<Duration>("24h");
@@ -41,9 +41,9 @@ export function Moderation({ id }: { id: string }) {
     <>
       <button type="button" disabled={busy} onClick={() => moderate(true)}
         className="py-1 text-ink2 hover:text-statusDanger">撤回</button>
-      <button type="button" disabled={busy} aria-expanded={open} onClick={() => setOpen(!open)}
-        className="py-1 text-ink2 hover:text-statusDanger">禁言</button>
-      {open && (
+      {canMute && <button type="button" disabled={busy} aria-expanded={open} onClick={() => setOpen(!open)}
+        className="py-1 text-ink2 hover:text-statusDanger">禁言</button>}
+      {canMute && open && (
         <div className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-hairline bg-rail p-2">
           <PrecisionSelect<Duration> aria-label="禁言时长" variant="compact" value={duration} onChange={setDuration}
             options={[["10m", "10 分钟"], ["24h", "24 小时"], ["permanent", "永久"]]} />
@@ -60,9 +60,10 @@ export function Moderation({ id }: { id: string }) {
 export const BarrageMessage = memo(function BarrageMessage({ item }: { item: ApiBarrageMessageItem }) {
   const admin = useAuthStore((s) => s.authUser?.role === "admin");
   return (
-    <article className="border-b border-hairline px-4 py-3 last:border-0 hover:bg-subtle/30">
+    <article className={"border-b border-hairline px-4 py-3 last:border-b-0 hover:bg-subtle/30 " +
+      (item.is_resonance ? "border-l-2 border-l-gold" : "")}>
       <div className="flex items-center gap-1.5 text-[11px] text-ink2">
-        <StanceBadge stance={item.stance} />
+        <StanceBadge stance={item.stance} resonance={item.is_resonance} />
         <span className="truncate font-semibold text-ink1">{item.author_label}</span>
         {item.is_self && <span className="shrink-0 rounded bg-optic/10 px-1 text-optic">我</span>}
         {item.is_anonymous && <span className="shrink-0 rounded bg-subtle px-1">匿名</span>}
@@ -75,7 +76,7 @@ export const BarrageMessage = memo(function BarrageMessage({ item }: { item: Api
         {mentionList(item).map((stock) => <StockChip key={stock.symbol} stock={stock} />)}
         <span className="ml-auto" />
         <ReactButton item={item} />
-        {admin && <Moderation id={item.message_id} />}
+        {admin && <Moderation id={item.message_id} canMute={item.stance !== "SIGNAL"} />}
       </div>
     </article>
   );

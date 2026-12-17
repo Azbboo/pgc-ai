@@ -5,14 +5,16 @@ import type {
   ApiBarrageFeedResponse, ApiBarrageHotSymbol, ApiBarrageMention,
   ApiBarrageMessageItem, ApiBarrageReactResponse,
 } from "@pgc-ai/api-contract";
-import type { BarrageChannel } from "@/lib/barrageApi";
+import type { BarrageChannel, BarrageSource } from "@/lib/barrageApi";
 
 export const BARRAGE_PREFS_KEY = "pgc_barrage_prefs_v1";
+export const BARRAGE_MOBILE_QUERY = "(max-width: 639px)";
 export interface BarragePreferences {
   mode: "overlay" | "drawer" | "off";
   lanes: 1 | 2 | 3 | 12;
   opacity: 0.6 | 0.8 | 0.85 | 0.95;
   channelScope: "FOLLOW" | BarrageChannel;
+  showStrategySignals: boolean;
 }
 
 export type FloatingBarrage = {
@@ -23,6 +25,7 @@ export type FloatingBarrage = {
   durationSec: number;
 };
 type Reaction = Omit<ApiBarrageReactResponse, "liked_by_me"> & { liked_by_me?: boolean };
+type BarrageConfig = { enabled?: boolean; strategySignalsEnabled?: boolean };
 
 function preferences(value: Partial<BarragePreferences>): BarragePreferences {
   const { mode, lanes, opacity, channelScope } = value;
@@ -34,6 +37,7 @@ function preferences(value: Partial<BarragePreferences>): BarragePreferences {
     opacity: opacity === 0.6 || opacity === 0.8 || opacity === 0.95 ? opacity : 0.85,
     channelScope: channelScope === "CN_A" || channelScope === "US" || channelScope === "ALL"
       ? channelScope : "FOLLOW",
+    showStrategySignals: value.showStrategySignals !== false,
   };
 }
 
@@ -48,6 +52,7 @@ function readPreferences() {
 function session() {
   return {
     drawerOpen: false, enabled: true, connected: false, onlineCount: 0,
+    strategySignalsEnabled: true, sourceFilter: "ALL" as BarrageSource,
     mutedUntil: null as string | null, muteReason: "",
     symbolFilter: null as ApiBarrageMention | null,
     hotSymbols: [] as ApiBarrageHotSymbol[],
@@ -64,11 +69,13 @@ type Store = BarragePreferences & ReturnType<typeof session> & {
   closeDrawer: () => void;
   toggleDrawer: () => void;
   setSymbolFilter: (symbol: ApiBarrageMention | null) => void;
+  setSourceFilter: (sourceFilter: BarrageSource) => void;
   hydrateFeed: (feed: ApiBarrageFeedResponse) => void;
   pushIncoming: (item: ApiBarrageMessageItem, float?: boolean) => void;
   applyReaction: (event: Reaction) => void;
   removeMessage: (id: string) => void;
   finishFlight: (id: string) => void;
+  setConfig: (patch: BarrageConfig) => void;
   setEnabled: (enabled: boolean) => void;
   resetSession: () => void;
 };
@@ -81,9 +88,32 @@ export function mentionsStock(item: ApiBarrageMessageItem, symbol?: string) {
   return !symbol || item.symbol === symbol || item.mentions.some((entry) => entry.symbol === symbol);
 }
 
-// Schedule multiple non-overlapping capsules per lane using tail-clearance spacing.
+function inSource(source: BarrageSource, item: ApiBarrageMessageItem) {
+  return source === "ALL" || source === (item.stance === "SIGNAL" ? "SIGNAL" : "TRADER");
+}
+
+function withoutSignals(queue: FloatingBarrage[]) {
+  return queue.filter(({ item }) => item.stance !== "SIGNAL");
+}
+
+function configured(state: Store, patch: BarrageConfig) {
+  const enabled = patch.enabled ?? state.enabled;
+  const strategySignalsEnabled = patch.strategySignalsEnabled ?? state.strategySignalsEnabled;
+  return {
+    enabled, strategySignalsEnabled,
+    floatingQueue: !enabled ? [] : strategySignalsEnabled ? state.floatingQueue : withoutSignals(state.floatingQueue),
+  };
+}
+
+export function barrageLaneCount(lanes: BarragePreferences["lanes"], mobile: boolean) {
+  return mobile ? Math.min(lanes, lanes === 12 ? 4 : 2) : lanes;
+}
+
+// Schedule on the displayed lanes so simultaneous signals never share a mobile track.
 function enqueue(state: Store, item: ApiBarrageMessageItem) {
   const now = Date.now();
+  const mobile = typeof window !== "undefined" && !!window.matchMedia?.(BARRAGE_MOBILE_QUERY).matches;
+  const lanes = barrageLaneCount(state.lanes, mobile);
   const limit = state.lanes >= 6 ? 48 : 16;
   const queue = state.floatingQueue.slice();
   if (queue.length >= limit) {
@@ -96,14 +126,13 @@ function enqueue(state: Store, item: ApiBarrageMessageItem) {
     }
     queue.splice(dropIdx >= 0 ? dropIdx : 0, 1);
   }
-  const laneReady = Array<number>(state.lanes).fill(now);
+  const laneReady = Array<number>(lanes).fill(now);
   for (const entry of queue) {
-    if (entry.lane < state.lanes && entry.releaseAt > laneReady[entry.lane]) {
-      laneReady[entry.lane] = entry.releaseAt;
-    }
+    const lane = entry.lane % lanes;
+    laneReady[lane] = Math.max(laneReady[lane], entry.releaseAt);
   }
   let lane = 0;
-  for (let i = 1; i < state.lanes; i++) {
+  for (let i = 1; i < lanes; i++) {
     if (laneReady[i] < laneReady[lane]) lane = i;
   }
   const startAt = Math.max(now, laneReady[lane]);
@@ -111,8 +140,9 @@ function enqueue(state: Store, item: ApiBarrageMessageItem) {
     item.content.length +
     (item.symbol_name ? item.symbol_name.length + 7 : 0) +
     (item.like_count > 0 ? 4 : 0);
-  const clearanceMs = Math.round(3200 + Math.min(3600, textWeight * 65));
   const durationSec = Number((13.5 + Math.min(4.5, item.content.length / 14)).toFixed(2));
+  // A full-width capsule clears the right edge halfway through its flight.
+  const clearanceMs = Math.round(mobile ? durationSec * 500 : 3200 + Math.min(3600, textWeight * 65));
   return [...queue, { item, lane, delayMs: Math.max(0, startAt - now), releaseAt: startAt + clearanceMs, durationSec }];
 }
 
@@ -128,28 +158,41 @@ export const useBarrageStore = create<Store>((set, get) => ({
     } catch { /* Restricted browser storage. Keep the in-memory preference. */ }
     set({
       ...prefs,
+      ...(current.showStrategySignals && !prefs.showStrategySignals
+        ? { floatingQueue: withoutSignals(current.floatingQueue) } : {}),
       ...(prefs.mode !== "overlay" || prefs.lanes !== current.lanes ? { floatingQueue: [] } : {}),
       ...(prefs.channelScope !== current.channelScope
         ? { symbolFilter: null, items: [], hotSymbols: [], floatingQueue: [] } : {}),
-      ...(prefs.mode === "off" ? { ...session(), drawerOpen: current.drawerOpen, enabled: current.enabled } : {}),
+      ...(prefs.mode === "off" ? {
+        ...session(), drawerOpen: current.drawerOpen, enabled: current.enabled,
+        strategySignalsEnabled: current.strategySignalsEnabled,
+      } : {}),
     });
   },
   openDrawer: () => set({ drawerOpen: true }),
   closeDrawer: () => set({ drawerOpen: false }),
   toggleDrawer: () => set((s) => ({ drawerOpen: !s.drawerOpen })),
   setSymbolFilter: (symbolFilter) => set({ symbolFilter }),
-  hydrateFeed: (feed) => set({
-    feedChannel: feed.channel, feedError: false, enabled: feed.enabled, onlineCount: feed.online_count,
-    mutedUntil: feed.muted_until, muteReason: feed.mute_reason, hotSymbols: feed.hot_symbols.slice(0, 5),
-    items: feed.items.slice(0, 50), ...(!feed.enabled ? { floatingQueue: [] } : {}),
+  setSourceFilter: (sourceFilter) => set((s) => s.sourceFilter === sourceFilter ? s : {
+    sourceFilter, items: s.items.filter((item) => inSource(sourceFilter, item)), feedError: false,
   }),
+  hydrateFeed: (feed) => set((s) => ({
+    ...configured(s, { enabled: feed.enabled, strategySignalsEnabled: feed.strategy_signals_enabled ?? true }),
+    feedChannel: feed.channel, feedError: false, onlineCount: feed.online_count,
+    mutedUntil: feed.muted_until, muteReason: feed.mute_reason, hotSymbols: feed.hot_symbols.slice(0, 5),
+    items: feed.items.filter((item) => inSource(s.sourceFilter, item)).slice(0, 50),
+  })),
   pushIncoming: (item, float = true) => set((s) => {
     if (s.mode === "off" || !s.enabled || (s.feedChannel && !inChannel(s.feedChannel, item.channel)) ||
         s.items.some((entry) => entry.message_id === item.message_id) ||
         s.floatingQueue.some((entry) => entry.item.message_id === item.message_id)) return s;
+    const showInFeed = inSource(s.sourceFilter, item);
+    const showOnScreen = s.mode === "overlay" && float &&
+      (item.stance !== "SIGNAL" || (s.showStrategySignals && s.strategySignalsEnabled));
+    if (!showInFeed && !showOnScreen) return s;
     return {
-      items: [item, ...s.items].slice(0, 50),
-      ...(s.mode === "overlay" && float ? { floatingQueue: enqueue(s, item) } : {}),
+      ...(showInFeed ? { items: [item, ...s.items].slice(0, 50) } : {}),
+      ...(showOnScreen ? { floatingQueue: enqueue(s, item) } : {}),
     };
   }),
   applyReaction: ({ message_id, like_count, liked_by_me }) => set((s) => {
@@ -167,6 +210,7 @@ export const useBarrageStore = create<Store>((set, get) => ({
   finishFlight: (id) => set((s) => ({
     floatingQueue: s.floatingQueue.filter(({ item }) => item.message_id !== id),
   })),
-  setEnabled: (enabled) => set({ enabled, ...(!enabled ? { floatingQueue: [] } : {}) }),
+  setConfig: (patch) => set((s) => configured(s, patch)),
+  setEnabled: (enabled) => get().setConfig({ enabled }),
   resetSession: () => set(session()),
 }));

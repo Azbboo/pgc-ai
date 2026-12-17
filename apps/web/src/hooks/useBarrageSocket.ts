@@ -8,9 +8,9 @@ import { inChannel, mentionsStock, useBarrageStore } from "@/stores/useBarrageSt
 import { performLocalLogout, useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
 type Frame =
-  | { type: "barrage_ready"; enabled: boolean; online_count: number }
+  | { type: "barrage_ready"; enabled: boolean; strategy_signals_enabled?: boolean; online_count: number }
   | { type: "pong"; online_count: number }
-  | { type: "barrage_config"; enabled: boolean }
+  | { type: "barrage_config"; enabled?: boolean; strategy_signals_enabled?: boolean }
   | { type: "force_logout"; reason: string }
   | { type: "barrage_new"; channel: BarrageChannel; item: ApiBarrageMessageItem }
   | { type: "barrage_react"; channel: BarrageChannel; message_id: string; like_count: number }
@@ -35,7 +35,10 @@ export function connectBarrage() {
   let failures = 0;
   let stopped = false;
   let waitingForToken = false;
-  let pending: { deleted: Set<string>; counts: Map<string, number>; enabled?: boolean; online?: number } | null = null;
+  let pending: {
+    deleted: Set<string>; counts: Map<string, number>; online?: number;
+    enabled?: boolean; strategySignalsEnabled?: boolean;
+  } | null = null;
 
   function disconnect() {
     window.clearInterval(heartbeat);
@@ -58,11 +61,12 @@ export function connectBarrage() {
     request = controller;
     const active = channel();
     const symbol = state().symbolFilter?.symbol;
+    const source = state().sourceFilter;
     const before = new Map(state().items.map((item) => [item.message_id, item]));
     pending = { deleted: new Set(), counts: new Map() };
     try {
-      const feed = await barrageApi.getRecent({ channel: active, symbol, signal: controller.signal });
-      if (controller.signal.aborted || !pending || feed.channel !== active) return;
+      const feed = await barrageApi.getRecent({ channel: active, symbol, source, signal: controller.signal });
+      if (controller.signal.aborted || !pending || feed.channel !== active || state().sourceFilter !== source) return;
       if (metadataOnly) {
         update({ hotSymbols: feed.hot_symbols.slice(0, 5), mutedUntil: feed.muted_until, muteReason: feed.mute_reason });
         return;
@@ -81,6 +85,7 @@ export function connectBarrage() {
       });
       state().hydrateFeed({
         ...feed, enabled: pending.enabled ?? feed.enabled, online_count: pending.online ?? feed.online_count,
+        strategy_signals_enabled: pending.strategySignalsEnabled ?? feed.strategy_signals_enabled ?? state().strategySignalsEnabled,
         items: [...added, ...items],
       });
     } catch {
@@ -120,12 +125,20 @@ export function connectBarrage() {
     useTerminalStore.getState().pushToast({ title: "登录状态已失效，请重新登录", tone: "warn" });
   }
 
+  function configure(enabled?: boolean, strategySignalsEnabled?: boolean) {
+    if (pending) {
+      if (enabled !== undefined) pending.enabled = enabled;
+      if (strategySignalsEnabled !== undefined) pending.strategySignalsEnabled = strategySignalsEnabled;
+    }
+    state().setConfig({ enabled, strategySignalsEnabled });
+  }
+
   function receive(frame: Frame) {
     if (!frame || ("channel" in frame && !inChannel(channel(), frame.channel))) return;
     switch (frame.type) {
       case "barrage_ready": {
         failures = 0;
-        state().setEnabled(frame.enabled);
+        configure(frame.enabled, frame.strategy_signals_enabled ?? true);
         update({ connected: true, onlineCount: frame.online_count });
         subscribe();
         let pings = 0;
@@ -144,7 +157,7 @@ export function connectBarrage() {
       case "barrage_new":
         if (!frame.item?.message_id || !Array.isArray(frame.item.mentions)) return;
         state().pushIncoming(frame.item, useTerminalStore.getState().activeView !== "replay");
-        if (frame.item.mentions.length || frame.item.symbol) refreshHot();
+        if (frame.item.stance !== "SIGNAL" && (frame.item.mentions.length || frame.item.symbol)) refreshHot();
         break;
       case "barrage_react":
         pending?.counts.set(frame.message_id, frame.like_count);
@@ -156,8 +169,7 @@ export function connectBarrage() {
         refreshHot();
         break;
       case "barrage_config":
-        if (pending) pending.enabled = frame.enabled;
-        state().setEnabled(frame.enabled);
+        configure(frame.enabled, frame.strategy_signals_enabled);
         break;
       case "force_logout":
         expired();
@@ -211,6 +223,8 @@ export function connectBarrage() {
     if (next.feedChannel !== prev.feedChannel) return;
     if (next.channelScope !== prev.channelScope || next.symbolFilter?.symbol !== prev.symbolFilter?.symbol) {
       subscribe();
+    } else if (next.sourceFilter !== prev.sourceFilter) {
+      void load();
     } else if (next.drawerOpen && !prev.drawerOpen) void load(true);
   });
   const unwatchMarket = useTerminalStore.subscribe((next, prev) => {

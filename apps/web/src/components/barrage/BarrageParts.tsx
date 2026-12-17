@@ -2,7 +2,7 @@
 
 import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
 import { useContext, useState } from "react";
-import { Flame, MessageCircle, TrendingDown, TrendingUp } from "lucide-react";
+import { Flame, MessageCircle, TrendingDown, TrendingUp, Zap } from "lucide-react";
 import type { ApiBarrageMention, ApiBarrageMessageItem } from "@pgc-ai/api-contract";
 import { barrageApi } from "@/lib/barrageApi";
 import { openBarrageSymbol } from "@/lib/barrageNavigation";
@@ -10,7 +10,7 @@ import { fmtPct } from "@/lib/formatters";
 import { useBarrageStore } from "@/stores/useBarrageStore";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
-export const stances = {
+export const userStances = {
   CHAT: {
     label: "闲聊",
     title: "大厅闲聊",
@@ -41,8 +41,27 @@ export const stances = {
   },
 } as const;
 
-export function StanceBadge({ stance, compact = false }: { stance: ApiBarrageMessageItem["stance"]; compact?: boolean }) {
-  const meta = stances[stance];
+export const stances = {
+  ...userStances,
+  SIGNAL: {
+    label: "策略",
+    title: "策略出股信号",
+    icon: Zap,
+    badge: "border-optic/40 bg-optic/15 text-optic",
+  },
+} as const;
+
+const resonanceBadge = {
+  label: "共振",
+  title: "多策略共振出股",
+  icon: Zap,
+  badge: "border-gold/50 bg-gold/15 text-gold",
+};
+
+export function StanceBadge({ stance, resonance, compact = false }: {
+  stance: ApiBarrageMessageItem["stance"]; resonance?: boolean; compact?: boolean;
+}) {
+  const meta = stance === "SIGNAL" && resonance ? resonanceBadge : stances[stance];
   const Icon = meta.icon;
   const iconOnly = compact && stance === "CHAT";
   return (
@@ -92,7 +111,7 @@ export function StockChip({ stock }: { stock: ApiBarrageMention }) {
   const canAccessUsMarket = useContext(UsMarketAccessContext);
   return (
     <button type="button" onClick={() => openStock(stock, canAccessUsMarket)} title={stock.symbol}
-      className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-full bg-optic/10 px-2 py-1 text-[11px] font-medium leading-4 text-optic hover:bg-optic/20">
+      className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-full bg-optic/10 px-2 py-1 text-[11px] font-medium leading-4 text-optic hover:bg-optic/15">
       <span className="max-w-[6em] truncate">{stock.name || stock.symbol}</span>
       <Change value={stock.pct_chg} />
     </button>
@@ -119,8 +138,10 @@ export function ReactButton({ item }: { item: ApiBarrageMessageItem }) {
     <button type="button" aria-pressed={item.liked_by_me} disabled={busy || !enabled}
       aria-label={(item.liked_by_me ? "取消共鸣" : "共鸣 +1") + "，已有 " + item.like_count + " 赞"}
       onClick={react}
-      className={"font-mono-num shrink-0 rounded-full border px-2 py-1 text-[11px] leading-4 tabular-nums hover:bg-gold/10 aria-pressed:bg-gold/15 aria-pressed:text-gold " +
-        (item.like_count >= 3 ? "border-gold/60 text-gold" : "border-hairline text-ink2")}>
+      className={"font-mono-num shrink-0 rounded-full border px-2 py-1 text-[11px] leading-4 tabular-nums " +
+        (item.like_count >= 3 ? "border-gold/60 " : "border-hairline ") +
+        (item.liked_by_me ? "bg-gold/15 text-gold" : item.like_count >= 3
+          ? "hover:bg-gold/10 text-gold" : "hover:bg-gold/10 text-ink2")}>
       +1{item.like_count > 0 && <span className="ml-1.5">{item.like_count}</span>}
     </button>
   );

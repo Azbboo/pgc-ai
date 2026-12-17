@@ -3,7 +3,7 @@
 import { UsMarketAccessContext } from "@/hooks/usePublicConfig";
 import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Send, X } from "lucide-react";
-import type { ApiBarrageMention, ApiBarrageMessageItem } from "@pgc-ai/api-contract";
+import type { ApiBarrageMention, ApiBarragePostRequest } from "@pgc-ai/api-contract";
 import { api } from "@/lib/api";
 import { barrageApi } from "@/lib/barrageApi";
 import { composing } from "@/lib/composition";
@@ -11,10 +11,10 @@ import { ApiError } from "@/lib/httpClient";
 import { usApi } from "@/lib/usApi";
 import { useBarrageStore } from "@/stores/useBarrageStore";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import { askToLogin, localTime, stances } from "./BarrageParts";
+import { askToLogin, localTime, userStances } from "./BarrageParts";
 import styles from "./Barrage.module.css";
 
-type Stance = ApiBarrageMessageItem["stance"];
+type PostStance = NonNullable<ApiBarragePostRequest["stance"]>;
 
 function useSuggestions(query: string | undefined) {
   const canAccessUsMarket = useContext(UsMarketAccessContext);
@@ -82,7 +82,7 @@ export function BarrageComposer() {
 }
 
 export function MessageInput() {
-  const [stance, setStance] = useState<Stance>("CHAT");
+  const [stance, setStance] = useState<PostStance>("CHAT");
   const [anonymous, setAnonymous] = useState(false);
   const [stock, setStock] = useState<ApiBarrageMention>();
   const [text, setText] = useState("");
@@ -165,8 +165,8 @@ export function MessageInput() {
       </div>
       <div className="flex items-center justify-between gap-1">
         <div className="inline-flex rounded-xl bg-subtle p-0.5" role="group" aria-label="发言立场">
-          {(Object.keys(stances) as Stance[]).map((key) => {
-            const meta = stances[key];
+          {(Object.keys(userStances) as PostStance[]).map((key) => {
+            const meta = userStances[key];
             const Icon = meta.icon;
             return (
               <button key={key} type="button" className={styles.pill} disabled={busy} title={meta.title}

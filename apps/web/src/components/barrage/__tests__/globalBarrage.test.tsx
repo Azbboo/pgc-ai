@@ -13,7 +13,7 @@ import { openBarrageSymbol } from "@/lib/barrageNavigation";
 import { BARRAGE_PREFS_KEY, useBarrageStore } from "@/stores/useBarrageStore";
 import { useAuthStore, useTerminalStore, performLocalLogout } from "@/stores/useTerminalStore";
 import { BarrageComposer, MessageInput } from "../BarrageComposer";
-import { BarrageDrawer, HotSymbols } from "../BarrageDrawer";
+import { BarrageDrawer, HotSymbols, SourceControls } from "../BarrageDrawer";
 import { BarrageMessage, Moderation } from "../BarrageMessage";
 import { ReactButton, StockChip } from "../BarrageParts";
 import { BarrageStage } from "../BarrageStage";
@@ -48,6 +48,10 @@ const feed: ApiBarrageFeedResponse = {
   items: [item],
 };
 const login = () => useAuthStore.getState().setAuth(user, "unit");
+const signal: ApiBarrageMessageItem = {
+  ...item, message_id: "sig", author_label: "首板精选", stance: "SIGNAL", content: "盘中首次触发",
+  is_anonymous: false, is_self: false, like_count: 0,
+};
 
 beforeEach(() => {
   vi.stubGlobal("React", React);
@@ -67,6 +71,7 @@ type Control = {
   children?: ReactNode;
   role?: string;
   type?: string;
+  disabled?: boolean;
   "aria-label"?: string;
   onClick?: () => unknown;
   onChange?: (value: unknown) => void;
@@ -93,16 +98,18 @@ function steps(component: () => Element, ...actions: Array<(tree: Element) => vo
 }
 
 describe("偏好与账户隔离", () => {
-  it("只写入四项偏好，推送、筛选和登出不会泄露或保留会话", async () => {
+  it("只写入五项偏好，推送、筛选和登出不会泄露或保留会话", async () => {
     const storage = new Map();
     const save = vi.fn((key, value) => storage.set(key, value));
     vi.stubGlobal("localStorage", { setItem: save, getItem: (key: string) => storage.get(key) });
     login();
-    const prefs = { mode: "overlay", lanes: 3, opacity: 0.6, channelScope: "US" } as const;
+    const prefs = { mode: "overlay", lanes: 3, opacity: 0.6, channelScope: "US", showStrategySignals: false } as const;
     state().setPreferences(prefs);
     state().hydrateFeed({ ...feed, mute_reason: "禁言" });
     state().openDrawer();
     state().setSymbolFilter(stock);
+    state().setSourceFilter("TRADER");
+    state().setConfig({ strategySignalsEnabled: false });
     useBarrageStore.setState({ connected: true });
     state().pushIncoming({ ...item, message_id: "m2" });
     expect(state().floatingQueue).toHaveLength(1);
@@ -110,6 +117,7 @@ describe("偏好与账户隔离", () => {
     expect(JSON.parse(storage.get(BARRAGE_PREFS_KEY))).toEqual(prefs);
     expect(save.mock.calls.filter(([key]) => key === BARRAGE_PREFS_KEY)).toHaveLength(1);
     expect(state()).toMatchObject({ ...prefs, connected: false, enabled: true, drawerOpen: false,
+      sourceFilter: "ALL", strategySignalsEnabled: true,
       onlineCount: 0, mutedUntil: null, muteReason: "", symbolFilter: null, hotSymbols: [], items: [], floatingQueue: [] });
     vi.resetModules();
     const restored = await import("@/stores/useBarrageStore");
@@ -141,6 +149,46 @@ describe("偏好与账户隔离", () => {
 });
 
 describe("飘屏层与导航", () => {
+  it("小屏按实际可见轨道调度并发策略，第三条等待前一条让出位置", () => {
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: query.includes("max-width") }) });
+    state().setPreferences({ lanes: 3 });
+    state().pushIncoming(signal);
+    state().pushIncoming({ ...signal, message_id: "res", is_resonance: true });
+    state().pushIncoming({ ...signal, message_id: "another" });
+    const [first, second, third] = state().floatingQueue;
+    expect([first.lane, second.lane]).toEqual([0, 1]);
+    expect(third.delayMs).toBeGreaterThan(6000);
+    const html = render(<BarrageStage />);
+    expect(html).toContain("top:40px");
+    expect(html).not.toContain("top:80px");
+  });
+  it("单策略和共振胶囊有独立标识，零赞共振也有金边，均可选股和共鸣", async () => {
+    login();
+    state().pushIncoming(signal);
+    const single = render(<BarrageStage />);
+    expect(single).toContain("border-optic/55");
+    expect(single).toContain('title="策略出股信号"');
+    expect(single).toContain("lucide-zap");
+    expect(single).toContain(">策略<");
+    expect(single).not.toContain("border-gold/70");
+    const resonance = { ...signal, message_id: "res", is_resonance: true };
+    state().pushIncoming(resonance);
+    const both = render(<BarrageStage />);
+    expect(both).toContain("border-gold/70");
+    expect(both).toContain('title="多策略共振出股"');
+    expect(both).toContain(">共振<");
+    expect(both.match(/共鸣 \+1/g)).toHaveLength(2);
+    expect(both.match(/江南/g)).toHaveLength(2);
+    const card = render(<BarrageMessage item={resonance} />);
+    expect(card).toContain("border-l-2 border-l-gold");
+    expect(card).toContain(">撤回<");
+    expect(card).not.toContain("禁言");
+    steps(() => StockChip({ stock: signal.mentions[0] }), (tree) => tree.props.onClick?.());
+    expect(desk().activeSymbol).toBe(signal.symbol);
+    vi.spyOn(barrageApi, "react").mockResolvedValue({ message_id: "sig", liked_by_me: true, like_count: 1 });
+    steps(() => ReactButton({ item: signal }), (tree) => tree.props.onClick?.());
+    await vi.waitFor(() => expect(state().floatingQueue[0].item.liked_by_me).toBe(true));
+  });
   it("仅胶囊可点击，悬停与聚焦暂停，正文转义，高共识金边，点击切主图", () => {
     const css = readFileSync(resolve(__dirname, "../Barrage.module.css"), "utf8");
     expect(css).toMatch(/\.stage\s*\{[^}]*pointer-events: none/);
@@ -199,6 +247,43 @@ describe("飘屏层与导航", () => {
 });
 
 describe("交易大厅", () => {
+  it("关掉策略出股立即清除策略飘屏，仍可单独查看历史，交易员筛选不影响飘屏", () => {
+    const save = vi.fn();
+    vi.stubGlobal("localStorage", { setItem: save });
+    const drawer = () => render(<BarrageDrawer />);
+    const click = (name: string) => steps(SourceControls, (tree) => control(tree, name).onClick?.());
+    state().pushIncoming(signal);
+    state().pushIncoming(item);
+    expect(drawer()).toContain("盘中首次触发");
+    click("策略出股飘屏开关");
+    expect(save).toHaveBeenCalledWith(BARRAGE_PREFS_KEY, expect.stringContaining('"showStrategySignals":false'));
+    expect(state().floatingQueue.map((entry) => entry.item)).toEqual([item]);
+    expect(drawer()).not.toContain("盘中首次触发");
+    click("策略信号");
+    state().pushIncoming({ ...item, message_id: "new" });
+    expect(state().items).toEqual([signal]);
+    expect(state().floatingQueue).toHaveLength(2);
+    expect(drawer()).toContain("盘中首次触发");
+    expect(drawer()).not.toContain("看看量能");
+    state().setConfig({ strategySignalsEnabled: false });
+    expect(drawer()).toContain("后台已暂停盘中策略自动播报");
+    click("交易员");
+    expect(drawer()).toContain("暂无交易员弹幕");
+    click("策略出股飘屏开关");
+    state().pushIncoming({ ...signal, message_id: "paused" });
+    expect(state().floatingQueue).toHaveLength(2);
+    state().setConfig({ strategySignalsEnabled: true });
+    state().pushIncoming({ ...signal, message_id: "visible" });
+    expect(state().items).toEqual([]);
+    expect(state().floatingQueue).toHaveLength(3);
+    state().setConfig({ strategySignalsEnabled: false });
+    expect(state().floatingQueue).toHaveLength(2);
+    click("策略信号");
+    expect(drawer()).toContain("暂无策略信号弹幕");
+    click("全部");
+    expect(drawer()).toContain("暂无相关弹幕");
+    expect(save).toHaveBeenCalledTimes(2);
+  });
   it("顶栏人数、近半小时只取前五、按股筛选与清除、管理员权限", () => {
     state().hydrateFeed(feed);
     useBarrageStore.setState({ connected: true, drawerOpen: true });
@@ -234,6 +319,7 @@ describe("交易大厅", () => {
         press(false);
       });
     for (const label of ["闲聊", "看多", "打板", "看空", "60/60", "600001.SH"]) expect(html).toContain(label);
+    expect(html).not.toMatch(/策略|共振|SIGNAL/);
     expect(send).toHaveBeenCalledWith({ content: "量".repeat(60), symbol: "600001.SH",
       channel: "CN_A", stance: "RELAY", is_anonymous: true });
   });
@@ -279,12 +365,17 @@ describe("交易大厅", () => {
 
 const muted = { user_id: "u2", username: "sky", display_name: "阿天", muted_until: null,
   reason: "刷屏", muted_by: "u1", created_at: item.created_at };
+const switches = { enabled: true, strategy_signals_enabled: true };
+function loaded(settings = switches, busy = false, error = false, testing = false) {
+  for (const value of [settings, [muted], busy, error, testing]) vi.mocked(useState).mockReturnValueOnce([value, vi.fn()]);
+  return BarrageSettings();
+}
 
 it("管理端读取总开关与名单，切换及解禁调用正确账号", async () => {
   login();
-  const get = vi.spyOn(barrageApi, "getSettings").mockResolvedValue({ enabled: true });
+  const get = vi.spyOn(barrageApi, "getSettings").mockResolvedValue(switches);
   const list = vi.spyOn(barrageApi, "getMutes").mockResolvedValue([muted]);
-  const toggle = vi.spyOn(barrageApi, "setEnabled").mockResolvedValue({ enabled: false });
+  const toggle = vi.spyOn(barrageApi, "setSettings").mockResolvedValue({ ...switches, enabled: false });
   const release = vi.spyOn(barrageApi, "unmute").mockResolvedValue({ ok: true });
   render(<OpsBarrageCard />);
   const dispose = vi.mocked(useEffect).mock.calls.at(-1)?.[0]();
@@ -292,16 +383,44 @@ it("管理端读取总开关与名单，切换及解禁调用正确账号", asyn
   expect(list).toHaveBeenCalled();
   await Promise.resolve();
   dispose?.();
-  function loaded() {
-    for (const value of [true, [muted], false, false]) vi.mocked(useState).mockReturnValueOnce([value, vi.fn()]);
-    return BarrageSettings();
-  }
   const html = steps(loaded, (tree) => control(tree, "全站弹幕总开关").onClick?.());
   expect(html).toContain("永久禁言");
   expect(html).toContain("sky");
-  expect(toggle).toHaveBeenCalledWith(false);
+  expect(toggle).toHaveBeenCalledWith({ enabled: false });
   steps(loaded, (tree) => control(tree, "解禁").onClick?.());
   expect(release).toHaveBeenCalledWith("u2");
+});
+
+const preview = "试播一条最新实盘出股";
+it("只提交策略开关，立即同步飘屏，任一开关暂停或处理中都不能试播", async () => {
+  login();
+  state().pushIncoming(signal);
+  const paused = { ...switches, strategy_signals_enabled: false };
+  const fetch = vi.fn().mockResolvedValue(Response.json(paused));
+  vi.stubGlobal("fetch", fetch);
+  steps(loaded, (tree) => control(tree, "策略出股弹幕总开关").onClick?.());
+  expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/barrage\/settings$/),
+    expect.objectContaining({ method: "PUT", body: JSON.stringify({ strategy_signals_enabled: false }) }));
+  await vi.waitFor(() => expect(state()).toMatchObject({ enabled: true, strategySignalsEnabled: false, floatingQueue: [] }));
+  expect(desk().toasts.at(-1)?.title).toBe("策略出股弹幕已暂停");
+  for (const setup of [() => loaded(paused), () => loaded({ ...switches, enabled: false }),
+    () => loaded(switches, true), () => loaded(switches, false, true), () => loaded(switches, false, false, true)]) {
+    steps(setup, (tree) => expect(control(tree, preview).disabled).toBe(true));
+  }
+});
+
+it.each([
+  [200, "已试播实盘出股：江南"], [404, "暂无可用实盘策略出股样本"],
+  [429, "操作过于频繁，请 5 秒后再试"], [403, "策略出股弹幕当前已暂停，请先开启后再试播"],
+] as const)("试播空请求并显示结果 %s", async (status, title) => {
+  login();
+  const fetch = vi.fn().mockResolvedValue(Response.json(status === 200 ? signal : { detail: title }, { status }));
+  vi.stubGlobal("fetch", fetch);
+  steps(loaded, (tree) => control(tree, preview).onClick?.());
+  expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/barrage\/admin\/test-signal$/),
+    expect.objectContaining({ method: "POST" }));
+  expect(fetch.mock.calls[0][1].body).toBeUndefined();
+  await vi.waitFor(() => expect(desk().toasts.at(-1)).toMatchObject({ title, tone: status === 200 ? "success" : "warn" }));
 });
 
 it("D 是双向开关，输入、隐私和其他弹层排除，退出键优先收起弹幕", () => {

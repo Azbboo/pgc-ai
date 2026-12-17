@@ -48,6 +48,14 @@
 @keyframes slideIn { from { transform: translateX(36px); opacity: .5 } }
 .drawer button { touch-action: manipulation }
 .drawer button:disabled { opacity: .55; cursor: default }
+.drawer input::placeholder { color: var(--ink-2) }
+/* Small price changes and stance labels sit on a second layer of tint. */
+.drawer :global(.text-up), .capsule :global(.text-up) {
+  color: color-mix(in srgb, var(--up) min(76%, var(--direction-tone)), var(--ink-1));
+}
+.drawer :global(.text-down), .capsule :global(.text-down) {
+  color: color-mix(in srgb, var(--down) min(76%, var(--direction-tone)), var(--ink-1));
+}
 .drawer button:focus-visible, .capsule button:focus-visible {
   outline: 2px solid rgb(var(--optic-rgb));
   outline-offset: -2px;

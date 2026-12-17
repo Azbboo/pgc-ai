@@ -13,6 +13,8 @@ import styles from "./Barrage.module.css";
 
 const channels = [["FOLLOW", "跟随市场"], ["CN_A", "A股大厅"], ["US", "美股大厅"], ["ALL", "全站大厅"]] as const;
 const modes = [["overlay", "飘屏开"], ["drawer", "仅抽屉"], ["off", "已关闭"]] as const;
+const sources = [["ALL", "全部"], ["SIGNAL", "策略信号"], ["TRADER", "交易员"]] as const;
+const emptyFeed = { ALL: "暂无相关弹幕", SIGNAL: "暂无策略信号弹幕", TRADER: "暂无交易员弹幕" };
 const opacityLevels = [[0.6, "轻柔 60%"], [0.85, "标准 85%"], [0.95, "清晰 100%"]] as const;
 const group = "inline-flex items-center rounded-xl bg-subtle p-0.5";
 
@@ -39,7 +41,7 @@ function Controls({ expanded }: { expanded: boolean }) {
       {expanded && (
         <>
           <div className="flex items-center justify-between text-ink2">
-            <span>飘屏轨道<span className="sm:hidden">（小屏最多两轨）</span></span>
+            <span>飘屏轨道<span className="sm:hidden">{lanes === 12 ? "（小屏满屏四轨）" : "（小屏最多两轨）"}</span></span>
             <div className={group + " font-mono-num tabular-nums"}>
               {([[1, "1 轨"], [2, "2 轨"], [3, "3 轨"], [12, "满屏"]] as const).map(([value, label]) => (
                 <button key={value} type="button" className={styles.pill} aria-pressed={lanes === value}
@@ -107,15 +109,48 @@ export function HotSymbols() {
   );
 }
 
+export function SourceControls() {
+  const source = useBarrageStore((s) => s.sourceFilter);
+  const select = useBarrageStore((s) => s.setSourceFilter);
+  const show = useBarrageStore((s) => s.showStrategySignals);
+  const set = useBarrageStore((s) => s.setPreferences);
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-1 border-b border-hairline px-3 py-2">
+      <div className={group} role="group" aria-label="消息来源">
+        {sources.map(([value, label]) => (
+          <button key={value} type="button" className={styles.pill} aria-pressed={source === value}
+            onClick={() => select(value)}>{label}</button>
+        ))}
+      </div>
+      <button type="button" role="switch" aria-checked={show} aria-label="策略出股飘屏开关"
+        onClick={() => set({ showStrategySignals: !show })}
+        className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-1 text-ink2 hover:bg-subtle">
+        策略出股
+        <span aria-hidden="true" className={"flex h-4 w-7 items-center rounded-full p-0.5 " +
+          (show ? "bg-optic/20" : "bg-ink2/20")}>
+          <span className={"h-3 w-3 rounded-full transition-transform " + (show ? "translate-x-3 bg-optic" : "bg-ink2")} />
+        </span>
+      </button>
+    </div>
+  );
+}
+
 function Feed() {
   const items = useBarrageStore((s) => s.items);
   const filter = useBarrageStore((s) => s.symbolFilter);
   const error = useBarrageStore((s) => s.feedError);
-  const rows = items.filter((item) => mentionsStock(item, filter?.symbol));
+  const source = useBarrageStore((s) => s.sourceFilter);
+  const show = useBarrageStore((s) => s.showStrategySignals);
+  const enabled = useBarrageStore((s) => s.strategySignalsEnabled);
+  const rows = items.filter((item) => mentionsStock(item, filter?.symbol) &&
+    (source !== "ALL" || show || item.stance !== "SIGNAL"));
   return (
     <div role="log" aria-live="off" aria-label="最新弹幕" className="desk-scroll min-h-0 flex-1 overflow-y-auto">
+      {source === "SIGNAL" && !enabled && (
+        <p role="status" className="bg-subtle px-4 py-2 text-ink2">后台已暂停盘中策略自动播报</p>
+      )}
       {error && <p role="status" className="px-4 py-2 text-gold">暂时无法更新弹幕，稍后自动重试</p>}
-      {!rows.length && !error && <p className="mt-8 text-center text-ink2">暂无{filter ? "相关" : ""}弹幕</p>}
+      {!rows.length && !error && <p className="mt-8 text-center text-ink2">{emptyFeed[source]}</p>}
       {rows.map((item) => <BarrageMessage key={item.message_id} item={item} />)}
     </div>
   );
@@ -150,6 +185,7 @@ export function BarrageDrawer() {
           {off ? <p className="my-auto text-center text-ink2">弹幕已关闭，选择飘屏或仅抽屉可重新参与</p> : (
             <>
               <HotSymbols />
+              <SourceControls />
               <Feed />
               <BarrageComposer />
             </>

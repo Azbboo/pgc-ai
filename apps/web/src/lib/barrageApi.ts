@@ -1,19 +1,25 @@
 import type {
   ApiBarrageActionResponse, ApiBarrageFeedResponse, ApiBarrageMessageItem,
   ApiBarrageMuteItem, ApiBarrageMuteRequest, ApiBarragePostRequest,
-  ApiBarrageReactResponse, ApiBarrageSettingsResponse,
+  ApiBarrageReactResponse, ApiBarrageSettingsRequest, ApiBarrageSettingsResponse,
 } from "@pgc-ai/api-contract";
 import { request } from "./httpClient";
 
 export type BarrageChannel = ApiBarrageFeedResponse["channel"];
+export type BarrageSource = "ALL" | "SIGNAL" | "TRADER";
 
 const messagePath = (id: string) => "/barrage/messages/" + encodeURIComponent(id);
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
+const setSettings = (patch: ApiBarrageSettingsRequest) =>
+  request<ApiBarrageSettingsResponse>("/barrage/settings", { method: "PUT", body: JSON.stringify(patch) });
 
 export const barrageApi = {
-  getRecent({ channel, symbol, signal }: { channel: BarrageChannel; symbol?: string; signal?: AbortSignal }) {
+  getRecent({ channel, symbol, source, signal }: {
+    channel: BarrageChannel; symbol?: string; source?: BarrageSource; signal?: AbortSignal;
+  }) {
     const params = new URLSearchParams({ channel, limit: "50" });
     if (symbol) params.set("symbol", symbol);
+    if (source) params.set("source", source);
     return request<ApiBarrageFeedResponse>("/barrage/recent?" + params, { signal });
   },
   postMessage: (body: ApiBarragePostRequest) =>
@@ -25,6 +31,7 @@ export const barrageApi = {
   unmute: (id: string) =>
     request<ApiBarrageActionResponse>("/barrage/mutes/" + encodeURIComponent(id), { method: "DELETE" }),
   getSettings: () => request<ApiBarrageSettingsResponse>("/barrage/settings"),
-  setEnabled: (enabled: boolean) =>
-    request<ApiBarrageSettingsResponse>("/barrage/settings", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  setSettings,
+  setEnabled: (enabled: boolean) => setSettings({ enabled }),
+  testStrategySignal: () => request<ApiBarrageMessageItem>("/barrage/admin/test-signal", { method: "POST" }),
 };
