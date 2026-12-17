@@ -275,6 +275,7 @@ def _seed_5d_auction_fixture(db: DuckDBClient) -> tuple[list[str], list[str]]:
     dates = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]
     syms = [f"6005{i:02d}.SH" for i in range(16)]
     codes = [s.split(".")[0] for s in syms]
+    member_date = date(2026, 12, 4)  # Friday close, available before the first Monday auction.
 
     db.executemany(
         "INSERT OR REPLACE INTO stock_directory (symbol, code, name, industry) VALUES (?, ?, ?, ?)",
@@ -282,11 +283,11 @@ def _seed_5d_auction_fixture(db: DuckDBClient) -> tuple[list[str], list[str]]:
     )
     db.execute(
         "INSERT OR REPLACE INTO theme_daily_flow (trade_date, theme_code, theme_name) VALUES (?, ?, ?)",
-        [date(2026, 12, 7), "801999k", "商业航天"],
+        [member_date, "801999k", "商业航天"],
     )
     db.execute(
         "INSERT OR REPLACE INTO theme_members_cache (trade_date, theme_symbol, symbols_json) VALUES (?, ?, ?)",
-        [date(2026, 12, 7), "801999k", json.dumps(codes)],
+        [member_date, "801999k", json.dumps(codes)],
     )
 
     auc_batch = []

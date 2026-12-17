@@ -14,7 +14,7 @@ from app.engines.strategy_arena.stock_dna import compute_stock_dna
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
 
-from .time_rules import now_cn, opening_limit, prior_session
+from .time_rules import before, now_cn, opening_limit, prior_session
 
 
 def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dict[str, Any]]]:
@@ -323,7 +323,7 @@ def backfill_theme_auction_daily(db: DuckDBClient, *, max_days: int = 60) -> dic
         )
         if not auc_rows:
             continue
-        members = load_theme_members_for_date(db, td, code_to_sym=code_map)
+        members = load_theme_members_for_date(db, before(td), code_to_sym=code_map)
         if not members:
             continue
         sec_res = compute_sector_strength_v3(auc_rows, members, is_live_today=False)

@@ -356,7 +356,7 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
 
         # Volatility contraction check: recent 5 pre-breakout bars tighter than prior 10 bars
         prev_bars = st.get("prev_bars") or []
-        if params.get("max_tight_ratio", 99) < 1.15 and len(prev_bars) < 10:
+        if "max_tight_ratio" in params and len(prev_bars) < 10:
             continue
         tight_ratio = 1.0
         if len(prev_bars) >= 10:

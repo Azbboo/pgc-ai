@@ -22,6 +22,7 @@ from app.engines.strategy_arena import (
     simulate_dual_track_metrics,
     simulate_trade_exit_on_bundle,
 )
+from app.engines.strategy_arena.exit_simulator import simulate_multiday_slot_portfolio
 from app.storage.duckdb_client import DuckDBClient
 from tests.test_strategy_dna_v2 import AUCTIONS, BEFORE, DAILY, DAYS, PREV, SEALED, SYM, TD, market, picks
 
@@ -112,7 +113,7 @@ def test_inst_breakout_needs_ten_prior_bars_for_contraction():
     b = market(sid)
     b.bars_by_sym[SYM] = {d: b.bars_by_sym[SYM][d] for d in DAYS[-8:]}
     assert not picks(b, sid)
-    assert picks(b, sid, max_tight_ratio=1.15)
+    assert not picks(b, sid, max_tight_ratio=1.15)
     assert evaluate_strategy_on_date(b, sid, LEGACY_V1_PARAMS[sid], TD)
 
 
@@ -274,3 +275,111 @@ def test_archived_daily_scores_match_before_s43(sid, score):
         b.sector_universe_by_date[TD] = {"SUPER:SUPER_CONSUMER": {"lifecycle_stage": "EMERGING"}}
     hit, = evaluate_strategy_on_date(b, sid, LEGACY_V1_PARAMS[sid], TD)
     assert hit["score"] == score and "dna_score" not in hit["factors"]
+
+
+@pytest.mark.parametrize("threshold", [1.15, 1.2, 1.5])
+def test_explicit_contraction_limit_requires_ten_prior_bars_even_if_relaxed(threshold):
+    sid = "inst_vcp_breakout"
+    b = market(sid)
+    bars = b.bars_by_sym[SYM]
+    b.bars_by_sym[SYM] = {d: bars[d] for d in DAYS[-10:]}  # nine prior bars plus the signal
+    assert not picks(b, sid, max_tight_ratio=threshold)
+    assert evaluate_strategy_on_date(b, sid, LEGACY_V1_PARAMS[sid], TD)
+    b.bars_by_sym[SYM][DAYS[-11]] = bars[DAYS[-11]]
+    hit, = picks(b, sid, max_tight_ratio=threshold)
+    assert hit["factors"]["tight_ratio"] < 1
+
+
+def _signal(day, sym, rank, next_pct):
+    return dict(trade_date=day, symbol=sym, entry_close=10., rank_idx=rank, score=85-rank, grade="A",
+                emotion_stage="ferment", emotion_temp=68, next_open_pct=0., next_high_pct=next_pct,
+                next_close_pct=next_pct, industry="银行")
+
+
+def test_locked_rank_one_keeps_its_slot_before_and_after_later_unlock():
+    b = market()
+    other = "600002.SH"
+    entry, following = DAYS[:2]
+    b.dates = DAYS[:9]
+    b.date_to_idx = {d: i for i, d in enumerate(b.dates)}
+    b.pulse_by_date = {d: {"emotion_stage": "ferment", "sentiment_temp": 68} for d in b.dates}
+    first = {d: b.bars_by_sym[SYM][d] for d in b.dates}
+    second = {d: dict(bar, symbol=other) for d, bar in first.items()}
+    b.bars_by_sym = {SYM: first, other: second}
+    b.bars_by_date = {d: [first[d], second[d]] for d in b.dates}
+    for d in b.dates[1:]:
+        second[d].update(open=10.5, high=10.5, low=10.5, close=10.5, pct_chg=5. if d == following else 0.)
+    first[DAYS[8]].update(open=9., high=9., low=9., close=9., pct_chg=-10.)
+    signals = [_signal(entry, SYM, 1, 0.), _signal(entry, other, 2, 5.), _signal(following, other, 1, 0.)]
+
+    def simulate():
+        return simulate_dual_track_metrics(b, signals, strategy_id="vol_breakout", max_daily_picks=1)
+
+    before = simulate()
+    curve = before["equity_curve"]
+    assert before["verified_picks"] == 2 and sum(s["count"] for s in before["stage_matrix"]) == 2
+    assert [d["picks_count"] for d in curve] == [2, 1]
+    assert curve[0]["pos_cap_pct"] == 70
+    assert [d["disc_equity_wan"] for d in curve] == [100., 100.]
+    assert [d["raw_return_pct"] for d in curve] == [0., 0.]
+    assert all(d["day_signal_pct"] == 0 for d in curve)
+
+    signals[0]["next_close_pct"] = None
+    assert simulate()["equity_curve"] == curve
+    signals[0]["next_close_pct"] = 0.
+    unlock = DAYS[9]
+    b.dates.append(unlock)
+    b.date_to_idx[unlock] = 9
+    first[unlock] = dict(first[DAYS[8]], trade_date=unlock, open=8.8, high=9.2, low=8.7, close=9., pct_chg=0.)
+    second[unlock] = dict(second[DAYS[8]], trade_date=unlock)
+    b.bars_by_date[unlock] = [first[unlock], second[unlock]]
+    after = simulate()
+    assert after["verified_picks"] == 3 and sum(s["count"] for s in after["stage_matrix"]) == 3
+    assert after["avg_close_pct"] < before["avg_close_pct"]
+    assert after["equity_curve"] == curve
+
+
+@pytest.mark.parametrize("source", ["emotion", "pulse", "first_pick", "unknown"])
+def test_auction_cap_never_uses_the_current_closing_pulse(source):
+    b = market()
+    day = DAYS[0] if source in ("first_pick", "unknown") else DAYS[2]
+    signal = _signal(day, SYM, 1, 10.)
+    if source == "unknown":
+        signal.pop("emotion_stage")
+    b.pulse_by_date[day] = {"emotion_stage": "start", "sentiment_temp": 55}
+    if source == "emotion":
+        b.emotion_by_date[DAYS[1]] = {"emotion_stage": "ferment", "emotion_score": 68}
+        b.pulse_by_date[DAYS[1]] = {"emotion_stage": "ebb", "sentiment_temp": 39}
+    elif source == "pulse":
+        b.pulse_by_date[DAYS[1]] = {"emotion_stage": "ferment", "sentiment_temp": 68}
+
+    def simulate():
+        return simulate_dual_track_metrics(b, [signal], strategy_id="auction_hunter", cost_pct=0)["equity_curve"][0]
+
+    original = simulate()
+    assert original["pos_cap_pct"] == (0 if source == "unknown" else 70)
+    assert original["disc_equity_wan"] == (100. if source == "unknown" else 103.5)
+    b.pulse_by_date[day].update(emotion_stage="ebb", sentiment_temp=39)
+    b.emotion_by_date[day] = {"emotion_stage": "ebb", "emotion_score": 39}
+    assert simulate() == original
+
+
+def test_unsettled_position_keeps_industry_slot_and_marks_to_market():
+    b = market()
+    first, second, last = DAYS[:3]
+    b.pulse_by_date = {d: {"emotion_stage": "ferment", "sentiment_temp": 68} for d in DAYS[:3]}
+    b.bars_by_sym[SYM][second]["close"] = 9.
+    b.bars_by_sym[SYM][last]["close"] = 8.
+    other = "600002.SH"
+    b.bars_by_sym[other] = {second: {"close": 10.}, last: {"close": 11.}}
+    signals = {
+        first: [dict(_signal(first, SYM, 1, None), exit_trade_date=None, exit_net_ret_pct=None)],
+        second: [dict(_signal(second, other, 1, 10.), exit_trade_date=None, exit_net_ret_pct=None)],
+    }
+    curve = simulate_multiday_slot_portfolio(
+        b, DAYS[:3], signals, max_slots=2, max_per_industry=1,
+    )["equity_curve"]
+    # Only the unconstrained portfolio can buy the second bank at 47.5, earning 4.75.
+    assert [d["disc_equity_wan"] for d in curve] == [100., 95., 90.]
+    assert [d["raw_return_pct"] for d in curve] == [0., -5., -5.25]
+    assert all(d["day_signal_pct"] == 0 for d in curve)

@@ -52,7 +52,7 @@ DUMP = {"tick_count": 3, "tail_pattern": "SEVERE_DUMP", "tail_60s_chg": -2}
 BANNED = re.compile(r"DNA|scumbag|DuckDB|Redis|API|JSON|MeoZ|VBP|VWAP|SOP|EMA|ATR|OOS|\bIS\b|VCP", re.I)
 
 
-def market(sid=""):
+def market(sid="", *, members=None):
     bars = {
         day: dict(symbol=SYM, name="测试股份", close=10., open=10., prev_close=10., trade_date=day,
                   high=10.14, low=9.86, vol=100, amount_yi=10., pct_chg=0.)
@@ -61,7 +61,7 @@ def market(sid=""):
     b = MarketHistoryBundle(
         DAYS[:], {d: i for i, d in enumerate(DAYS)}, {d: [bar] for d, bar in bars.items()},
         {SYM: bars}, {}, {SYM: "银行"}, {}, {}, {}, emotion_by_date={d: {"emotion_stage": "start"} for d in (PREV, TD)},
-        valuation_by_date={TD: {SYM: {"circ_mv_yi": 200}}},
+        valuation_by_date={TD: {SYM: {"circ_mv_yi": 200}}}, symbol_themes_by_date={PREV: members or {}},
         capital_flow_by_date={TD: {SYM: {"main_net_yi": 0.6}}},
     )
     bars[TD].update(open=10.02, high=10.42, low=9.99, close=10.4, vol=160, pct_chg=4.)
@@ -228,7 +228,7 @@ def test_sector_alternatives_and_regime_cutoff():
     sid = "r08_weak_to_strong"
     b = market(sid)
     assert picks(b, sid)[0]["factors"]["prev_is_broken"]
-    b.symbol_themes_by_date[TD] = {"同行": [("银行", "银行")]}
+    b.symbol_themes_by_date[PREV] = {"同行": [("银行", "银行")]}
     assert not picks(b, sid)
     b.industry_map.update({"同行": "银行", "同业": "银行"})
     b.limits_by_date[PREV] = {"同行": SEALED, "同业": SEALED}

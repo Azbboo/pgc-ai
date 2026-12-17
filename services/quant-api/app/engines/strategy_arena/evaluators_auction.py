@@ -83,10 +83,16 @@ def _prepare_auction_inputs(ctx: EvalContext, *, hunter: bool = False) -> tuple[
             "ret_10d": round(ret_10d, 2),
         }
 
+    # Membership is published after the close. Use one complete, dated snapshot.
+    snapshots = bundle.symbol_themes_by_date
     kpl_members: list[dict[str, Any]] = []
-    for sym, pairs in (bundle.symbol_themes_by_date.get(td) or {}).items():
-        for tc, tn in pairs:
-            kpl_members.append({"symbol": sym, "theme_code": tc, "theme_name": tn})
+    for day in sorted((d for d in snapshots if d <= prev_td), reverse=True):
+        kpl_members = [
+            {"symbol": sym, "theme_code": tc, "theme_name": tn}
+            for sym, pairs in snapshots[day].items() for tc, tn in pairs
+        ]
+        if kpl_members:
+            break
 
     auc_rows = list(auc_map.values())
     sector_result = compute_sector_strength_v3(auc_rows, kpl_members, is_live_today=False)

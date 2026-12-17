@@ -1,10 +1,13 @@
 """Auction inputs, opening-rank causality and matching live/replay decisions."""
 
+import json
+from datetime import datetime
 from unittest.mock import Mock
 
 import pytest
 
 from app.config import DEFAULT_SCHEMA_PATH, Settings
+from app.domains.auction import input_rows
 from app.domains.auction import pipeline_service as pipeline
 from app.domains.auction import sector_members_helper as live
 from app.domains.strategy import performance, repository
@@ -208,3 +211,79 @@ def test_limit_pool_overrules_near_limit_close_without_double_counting():
     assert state["prev_is_broken"] and state["prev_was_duanban"] and not state["prev_boards"]
     bar["close"] = 10.2
     assert is_bar_sealed_limit_up(SYM, bar, SEALED) and not is_bar_broken_board(SYM, bar, SEALED)
+
+
+PEERS = tuple(f"60001{i}.SH" for i in range(1, 6))
+
+
+def _theme_market(sid):
+    members = {s: [("BANK", "银行")] for s in (SYM, *PEERS)}
+    b = market(sid, members=members)
+    for i, sym in enumerate(PEERS):
+        chg = 7.0 if i < 4 else 1.0
+        b.auction_by_date[TD][sym] = dict(
+            symbol=sym, name="银行同业", m_price=10 + chg / 10, auc_pct_chg=chg, auc_vol_ratio=5,
+            auc_to_pre_vol_pct=5., auc_amt=2e8, auc_net=1.9e8 if i < 4 else 0.,
+        )
+    return b
+
+
+@pytest.mark.parametrize("sid", (*AUCTIONS, HUNTER))
+def test_opening_rank_uses_latest_nonempty_prior_theme_snapshot(sid):
+    b = _theme_market(sid)
+    baseline = picks(b, sid)
+    candidate = next(p for p in baseline if p["symbol"] == SYM)
+    assert candidate["factors"]["sector_score"] == 15
+    b.symbol_themes_by_date[DAYS[-3]] = {SYM: [("OLD", "早期题材")]}
+    b.symbol_themes_by_date[TD] = {SYM: [("NEW", "收盘新增")]}
+    assert picks(b, sid) == baseline
+    b.symbol_themes_by_date[TD] = {s: [("NEW", "收盘新增")] for s in PEERS}
+    assert picks(b, sid) == baseline
+    b.symbol_themes_by_date[DAYS[-3]] = b.symbol_themes_by_date.pop(PREV)
+    b.symbol_themes_by_date[PREV] = {}
+    assert picks(b, sid) == baseline
+
+
+@pytest.mark.parametrize("prior_source", ["cache", "kpl"])
+def test_matrix_and_backfill_ignore_same_day_membership_from_both_tables(db, prior_source, monkeypatch):
+    now = datetime.fromisoformat(f"{TD}T09:25:30+08:00")
+    for module in (input_rows, live, pipeline):
+        monkeypatch.setattr(module, "now_cn", lambda: now)
+
+    rows = _theme_market(HUNTER).auction_by_date[TD]
+    db.executemany(
+        """INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_pct_chg,auc_vol_ratio,
+             auc_to_pre_vol_pct,auc_amt,auc_net,auc_vol) VALUES (?,?,?,?,?,?,?,?,?,10000)""",
+        [(TD, s, r["name"], r["m_price"], r["auc_pct_chg"], r["auc_vol_ratio"],
+          r["auc_to_pre_vol_pct"], r["auc_amt"], r.get("auc_net", 0)) for s, r in rows.items()],
+    )
+
+    def snapshot(source, day, code, members):
+        if source == "kpl":
+            db.executemany(
+                "INSERT INTO theme_kpl_members(trade_date,theme_code,symbol,theme_name) VALUES (?,?,?,'银行')",
+                [(day, code, s) for s in members],
+            )
+        else:
+            db.execute("INSERT INTO theme_daily_flow(trade_date,theme_code,theme_name) VALUES (?,?,'银行')", [day, code])
+            db.execute("INSERT INTO theme_members_cache VALUES (?,?,?)", [day, code, json.dumps(list(members))])
+
+    def matrix():
+        return pipeline.run_matrix_computation(
+            db, Settings(), TD, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=False,
+        )
+
+    snapshot(prior_source, PREV, "BANK", rows)
+    original = matrix()
+    theme, = original["themes"]
+    assert (theme["stock_count"], theme["strong_cnt"], theme["sector_score"]) == (6, 4, 18)
+    assert any(r["symbol"] == SYM and r["sector_score"] == 15 for r in original["candidates"])
+    snapshot("cache", TD, "NEW_CACHE", PEERS)
+    assert matrix() == original
+    snapshot("kpl", TD, "NEW_KPL", [SYM])
+    assert live.load_theme_members_for_date(db, TD)[0]["theme_code"] == "NEW_KPL"
+    assert matrix() == original
+    assert live.backfill_theme_auction_daily(db)["backfilled_days"] == 1
+    assert db.fetchall_tuples("SELECT theme_code,stock_count,strong_cnt,sector_score FROM theme_auction_daily") == [
+        ("BANK", 6, 4, 18)
+    ]

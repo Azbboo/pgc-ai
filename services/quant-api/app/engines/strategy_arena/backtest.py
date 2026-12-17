@@ -37,60 +37,49 @@ def simulate_dual_track_metrics(
     track = get_strategy_track(strategy_id)
     is_auction = strategy_id in AUCTION_STRATEGY_IDS
     eval_horizon = "T10_T20" if track == "TREND_ROTATION" else "T1_T3"
-    use_multiday_label = profile.mode == "split_trail"
+    use_multiday = profile.mode == "split_trail"
     primary_metric_label = (
-        "策略平仓均益" if use_multiday_label else ("次日兑现均益" if is_auction else "次日收盘均益")
+        "策略平仓均益" if use_multiday else ("次日兑现均益" if is_auction else "次日收盘均益")
     )
     primary_win_label = (
-        "策略平仓胜率" if use_multiday_label else ("次日兑现胜率" if is_auction else "次日收盘胜率")
+        "策略平仓胜率" if use_multiday else ("次日兑现胜率" if is_auction else "次日收盘胜率")
     )
-    verified = [p for p in picks_with_outcomes if p.get("next_close_pct") is not None]
-    # For trend/pullback strategies, compute realistic multi-day split-TP + structural stop exits
-    use_multiday = profile.mode == "split_trail"
+    t1_verified = [p for p in picks_with_outcomes if p.get("next_close_pct") is not None]
+    closed_verified = t1_verified
+    portfolio_entries = t1_verified
     multiday_rets: list[float] = []
     hold_days_list: list[int] = []
-    tp1_hits = 0
-    escape_3d_hits = 0
-    enriched_verified: list[dict[str, Any]] = []
+    tp1_hits = escape_3d_hits = 0
     if use_multiday:
-        for p in verified:
+        # A later inability to sell cannot free a slot on the original entry date.
+        portfolio_entries, closed_verified = [], []
+        for p in picks_with_outcomes:
             sym = str(p.get("symbol") or "").upper()
             td = str(p.get("trade_date") or "")[:10]
             ep = resolve_canonical_entry_price(
-                bundle, sym, td, safe_float(p.get("entry_close") or p.get("price"), 0.0), strategy_id=strategy_id
+                bundle, sym, td, safe_float(p.get("entry_close") or p.get("price")), strategy_id=strategy_id
             )
+            observed = p.get("next_close_pct") is not None
             ex = simulate_trade_exit_on_bundle(bundle, sym, td, ep, profile) if ep > 0 else None
-            if ex is not None:
+            if observed and (ep <= 0 or not bundle.bars_by_sym.get(sym)):
+                # Verified archives without daily bars retain their T+1 fallback.
+                ex = {"exit_trade_date": td, "net_ret_pct": safe_float(p["next_close_pct"]) - cost_pct, "hold_days": 1}
+            if ep <= 0 and ex is None:
+                continue
+            entry = {
+                **p, "entry_close": ep, "exit_trade_date": ex["exit_trade_date"] if ex else None,
+                "exit_net_ret_pct": ex["net_ret_pct"] if ex else None,
+            }
+            portfolio_entries.append(entry)
+            if observed and ex is not None:
+                closed_verified.append(entry)
                 multiday_rets.append(ex["net_ret_pct"])
                 hold_days_list.append(int(ex["hold_days"]))
-                if ex["tp1_hit"]:
-                    tp1_hits += 1
-                if ex["escape_3d"]:
-                    escape_3d_hits += 1
-                enriched_verified.append(
-                    {
-                        **p,
-                        "entry_close": ep,
-                        "exit_trade_date": ex["exit_trade_date"],
-                        "exit_net_ret_pct": ex["net_ret_pct"],
-                        "exit_reason": ex["exit_reason"],
-                        "hold_days": ex["hold_days"],
-                        "tp1_hit": ex["tp1_hit"],
-                    }
-                )
-            elif ep <= 0 or not bundle.bars_by_sym.get(sym):
-                # Some archives have verified T+1 returns but no daily price history.
-                # A simulated position still locked at expiry must stay unsettled.
-                fallback_ret = safe_float(p["next_close_pct"]) - cost_pct
-                multiday_rets.append(fallback_ret)
-                hold_days_list.append(1)
-                enriched_verified.append({**p, "entry_close": ep, "exit_trade_date": td, "exit_net_ret_pct": fallback_ret})
-        verified = enriched_verified
-    else:
-        enriched_verified = verified
+                tp1_hits += bool(ex.get("tp1_hit"))
+                escape_3d_hits += bool(ex.get("escape_3d"))
 
     total_picks = len(picks_with_outcomes)
-    v_cnt = len(verified)
+    v_cnt = len(closed_verified)
 
     if v_cnt == 0:
         empty_stages = [
@@ -142,22 +131,22 @@ def simulate_dual_track_metrics(
             "equity_curve": [],
         }
 
-    opens = [safe_float(p["next_open_pct"]) for p in verified]
-    highs = [safe_float(p["next_high_pct"]) for p in verified]
-    closes = [safe_float(p["next_close_pct"]) for p in verified]
-    t0_o2cs = [safe_float(p["t0_o2c_pct"]) for p in verified if p.get("t0_o2c_pct") is not None]
-    t3s = [safe_float(p["t3_close_pct"]) for p in verified if p.get("t3_close_pct") is not None]
-    t5s = [safe_float(p["t5_close_pct"]) for p in verified if p.get("t5_close_pct") is not None]
-    t10s = [safe_float(p["t10_close_pct"]) for p in verified if p.get("t10_close_pct") is not None]
-    t20s = [safe_float(p["t20_close_pct"]) for p in verified if p.get("t20_close_pct") is not None]
-    dd20s = [safe_float(p["max_dd_20d_pct"]) for p in verified if p.get("max_dd_20d_pct") is not None]
+    opens = [safe_float(p.get("next_open_pct")) for p in closed_verified]
+    highs = [safe_float(p.get("next_high_pct")) for p in closed_verified]
+    closes = [safe_float(p["next_close_pct"]) for p in closed_verified]
+    t0_o2cs = [safe_float(p["t0_o2c_pct"]) for p in closed_verified if p.get("t0_o2c_pct") is not None]
+    t3s = [safe_float(p["t3_close_pct"]) for p in closed_verified if p.get("t3_close_pct") is not None]
+    t5s = [safe_float(p["t5_close_pct"]) for p in closed_verified if p.get("t5_close_pct") is not None]
+    t10s = [safe_float(p["t10_close_pct"]) for p in closed_verified if p.get("t10_close_pct") is not None]
+    t20s = [safe_float(p["t20_close_pct"]) for p in closed_verified if p.get("t20_close_pct") is not None]
+    dd20s = [safe_float(p["max_dd_20d_pct"]) for p in closed_verified if p.get("max_dd_20d_pct") is not None]
 
     eval_rets = multiday_rets if (use_multiday and multiday_rets) else closes
     wins = [c for c in eval_rets if c > 0]
     losses = [abs(c) for c in eval_rets if c < 0]
     win_rate = round(safe_div(len(wins), len(eval_rets), 0.0) * 100.0, 1)
     meat_rate = round(safe_div(sum(1 for h in highs if h >= 2.0), v_cnt, 0.0) * 100.0, 1)
-    noodles = sum(1 for p in verified if bool(p.get("is_big_noodle")))
+    noodles = sum(1 for p in closed_verified if bool(p.get("is_big_noodle")))
     noodle_rate = round(safe_div(noodles, v_cnt, 0.0) * 100.0, 1)
 
     avg_win = safe_div(sum(wins), len(wins), 0.0)
@@ -165,20 +154,19 @@ def simulate_dual_track_metrics(
     pl_ratio = round(safe_div(avg_win, max(avg_loss, 0.25), 0.0), 2) if wins else 0.0
 
     # Group by trade_date for Track B: 100万 disciplined portfolio vs unconstrained full-position
-    by_date: dict[str, list[dict[str, Any]]] = {}
-    for p in enriched_verified:
-        by_date.setdefault(str(p["trade_date"]), []).append(p)
+    portfolio_by_date: dict[str, list[dict[str, Any]]] = {}
+    for p in portfolio_entries:
+        portfolio_by_date.setdefault(str(p["trade_date"])[:10], []).append(p)
 
-    sorted_pick_dates = sorted(by_date.keys())
-    min_td = sorted_pick_dates[0]
-    max_td = sorted_pick_dates[-1]
+    signal_dates = [str(p["trade_date"])[:10] for p in t1_verified]
+    min_td, max_td = min(signal_dates), max(signal_dates)
     timeline = [d for d in bundle.dates if min_td <= d <= max_td]
 
     if use_multiday and timeline:
         port_res = simulate_multiday_slot_portfolio(
             bundle,
             timeline,
-            by_date,
+            portfolio_by_date,
             max_slots=max_daily_picks,
             max_per_industry=1,
         )
@@ -205,15 +193,21 @@ def simulate_dual_track_metrics(
         cy_eq = 100.0
         equity_curve = []
         for td in timeline:
-            day_picks = sorted(by_date.get(td, []), key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score"))))
-            pulse = bundle.pulse_by_date.get(td)
+            day_picks = sorted(portfolio_by_date.get(td, []), key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score"))))
             d_idx = bundle.date_to_idx.get(td, 0)
-            prev_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx - 1]) if d_idx > 0 else None
-            stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
+            prev_td = bundle.dates[d_idx - 1] if d_idx > 0 else None
+            pulse = bundle.pulse_by_date.get(prev_td) if prev_td else None
+            emotion = (bundle.emotion_by_date.get(prev_td) or {}) if prev_td else {}
+            if emotion.get("emotion_stage"):
+                stage_key, temp = emotion["emotion_stage"], emotion.get("emotion_score")
+            elif not prev_td and day_picks and day_picks[0].get("emotion_stage"):
+                stage_key, temp = day_picks[0]["emotion_stage"], day_picks[0].get("emotion_temp")
+            else:
+                prior = bundle.pulse_by_date.get(bundle.dates[d_idx - 2]) if d_idx > 1 else None
+                stage_key, temp = derive_emotion_stage_from_pulse(pulse, prior)
 
-            nxt_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx + 1]) if (d_idx + 1) < len(bundle.dates) else None
-            sh_chg = safe_float((nxt_pulse or {}).get("sh_pct"), 0.0)
-            cy_chg = safe_float((nxt_pulse or {}).get("cy_pct"), 0.0)
+            sh_chg = safe_float((pulse or {}).get("sh_pct"))
+            cy_chg = safe_float((pulse or {}).get("cy_pct"))
             sh_eq *= max(0.5, min(1.5, 1.0 + sh_chg / 100.0))
             cy_eq *= max(0.5, min(1.5, 1.0 + cy_chg / 100.0))
 
@@ -313,7 +307,7 @@ def simulate_dual_track_metrics(
 
         equity_curve = []
         for td in timeline:
-            day_picks = sorted(by_date.get(td, []), key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score"))))
+            day_picks = sorted(portfolio_by_date.get(td, []), key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score"))))
             pulse = bundle.pulse_by_date.get(td)
             d_idx = bundle.date_to_idx.get(td, 0)
             prev_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx - 1]) if d_idx > 0 else None
@@ -375,7 +369,7 @@ def simulate_dual_track_metrics(
     stage_matrix: list[dict[str, Any]] = []
     for st in EMOTION_STAGES:
         sk = st["key"]
-        sub = [p for p in enriched_verified if str(p.get("emotion_stage") or "start") == sk]
+        sub = [p for p in closed_verified if str(p.get("emotion_stage") or "start") == sk]
         cnt = len(sub)
         if cnt == 0:
             stage_matrix.append(

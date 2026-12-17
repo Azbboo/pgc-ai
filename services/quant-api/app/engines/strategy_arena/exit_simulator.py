@@ -20,7 +20,7 @@ from app.engines.strategy_arena.models import (
     _compute_symbol_rolling_stats,
     derive_emotion_stage_from_pulse,
 )
-from app.utils.math_safe import safe_div, safe_float
+from app.utils.math_safe import safe_div, safe_float, safe_mean
 
 COST_ONE_WAY = 0.0015  # 0.15% each side = 0.30% round-trip
 
@@ -337,6 +337,8 @@ def simulate_multiday_slot_portfolio(
     cy_eq = 100.0
     equity_curve: list[dict[str, Any]] = []
 
+    signal_returns: dict[str, list[float]] = {}
+
     def _mtm_equity(cash: float, positions: dict[str, dict[str, Any]], td: str) -> float:
         pv = 0.0
         for sym, pos in positions.items():
@@ -348,10 +350,10 @@ def simulate_multiday_slot_portfolio(
 
     for td in timeline:
         # 1. Settle positions exiting on or before td
-        for sym in [s for s, p in pos_disc.items() if p["exit_td"] <= td]:
+        for sym in [s for s, p in pos_disc.items() if p["exit_td"] is not None and p["exit_td"] <= td]:
             p = pos_disc.pop(sym)
             cash_disc += p["alloc"] * max(0.2, min(2.5, 1.0 + p["net_ret_pct"] / 100.0))
-        for sym in [s for s, p in pos_raw.items() if p["exit_td"] <= td]:
+        for sym in [s for s, p in pos_raw.items() if p["exit_td"] is not None and p["exit_td"] <= td]:
             p = pos_raw.pop(sym)
             cash_raw += p["alloc"] * max(0.2, min(2.5, 1.0 + p["net_ret_pct"] / 100.0))
 
@@ -365,19 +367,17 @@ def simulate_multiday_slot_portfolio(
         stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
         pos_cap = EMOTION_CAP_MAP.get(stage_key, 0)
 
-        nxt_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx + 1]) if (d_idx + 1) < len(bundle.dates) else None
-        sh_eq *= max(0.5, 1.0 + safe_float((nxt_pulse or {}).get("sh_pct"), 0.0) / 100.0)
-        cy_eq *= max(0.5, 1.0 + safe_float((nxt_pulse or {}).get("cy_pct"), 0.0) / 100.0)
+        sh_eq *= max(0.5, 1.0 + safe_float((pulse or {}).get("sh_pct")) / 100.0)
+        cy_eq *= max(0.5, 1.0 + safe_float((pulse or {}).get("cy_pct")) / 100.0)
 
-        day_signal_avg = 0.0
         if day_picks:
             sa_picks = [x for x in day_picks if x.get("grade") in ("S", "A")]
             pool = sa_picks if sa_picks else day_picks
-            day_signal_avg = safe_div(
-                sum(safe_float(x.get("exit_net_ret_pct"), safe_float(x.get("next_close_pct"))) for x in pool[:max_slots]),
-                min(len(pool), max_slots),
-                0.0,
-            )
+            # Report the signal return only when it becomes observable.
+            for cand in pool[:max_slots]:
+                exit_td = cand.get("exit_trade_date")
+                if exit_td is not None and cand.get("exit_net_ret_pct") is not None:
+                    signal_returns.setdefault(exit_td, []).append(safe_float(cand["exit_net_ret_pct"]))
 
             # Disciplined entries: respect emotion cap & max_per_industry
             cur_disc_eq = _mtm_equity(cash_disc, pos_disc, td)
@@ -406,8 +406,8 @@ def simulate_multiday_slot_portfolio(
                     "industry": ind,
                     "entry_px": entry_px,
                     "last_px": entry_px,
-                    "exit_td": str(cand.get("exit_trade_date") or td),
-                    "net_ret_pct": safe_float(cand.get("exit_net_ret_pct"), safe_float(cand.get("next_close_pct"))),
+                    "exit_td": cand.get("exit_trade_date"),
+                    "net_ret_pct": safe_float(cand.get("exit_net_ret_pct")),
                     "alloc": alloc,
                 }
 
@@ -429,8 +429,8 @@ def simulate_multiday_slot_portfolio(
                     "industry": "",
                     "entry_px": entry_px,
                     "last_px": entry_px,
-                    "exit_td": str(cand.get("exit_trade_date") or td),
-                    "net_ret_pct": safe_float(cand.get("exit_net_ret_pct"), safe_float(cand.get("next_close_pct"))),
+                    "exit_td": cand.get("exit_trade_date"),
+                    "net_ret_pct": safe_float(cand.get("exit_net_ret_pct")),
                     "alloc": alloc,
                 }
 
@@ -451,7 +451,7 @@ def simulate_multiday_slot_portfolio(
                 "temp": temp,
                 "pos_cap_pct": pos_cap,
                 "picks_count": len(day_picks),
-                "day_signal_pct": round(day_signal_avg, 2),
+                "day_signal_pct": round(safe_mean(signal_returns.pop(td, [])), 2),
                 "disc_return_pct": round(eq_disc - 100.0, 2),
                 "disc_equity_wan": round(eq_disc, 2),
                 "raw_return_pct": round(eq_raw - 100.0, 2),

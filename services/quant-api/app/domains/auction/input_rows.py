@@ -10,7 +10,7 @@ from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_float
 
 from .sector_members_helper import load_theme_members_for_date, parse_fd_seal_amounts
-from .time_rules import now_cn, opening_limit
+from .time_rules import before, now_cn, opening_limit
 
 
 def _fetch_live_auction_inputs(
@@ -25,7 +25,7 @@ def _fetch_live_auction_inputs(
     auc_rows = [] if preview else db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date = ?", [td])
     fd_rows = [] if preview else db.fetchall_dicts("SELECT * FROM daily_auction_fd_frames WHERE trade_date = ?", [td])
     fd_map: dict[str, dict[str, Any]] = {str(r["symbol"]).upper(): dict(r) for r in fd_rows}
-    kpl_members = load_theme_members_for_date(db, td)
+    kpl_members = load_theme_members_for_date(db, before(td))
     live_fallback_members: list[dict[str, Any]] = []
     burst_themes: list[dict[str, Any]] = []
 
