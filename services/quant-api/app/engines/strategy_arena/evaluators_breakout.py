@@ -9,6 +9,7 @@ from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.strategy_arena.models import (
     EvalContext,
     _compute_symbol_rolling_stats,
+    _make_trade_levels,
 )
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
 
@@ -16,12 +17,13 @@ from .evaluators_first_board import _classify_seal_and_break_risk as _classify_s
 from .evaluators_first_board import eval_first_board as eval_first_board
 from .evaluators_trend import _make_trend_levels, _quality_bonus
 from .exit_simulator import BURST_PULLBACK_PROFILE
-from .selection import daily_evidence, effective_params, quality_note
+from .selection import daily_evidence, effective_params, legacy_rules, quality_note
 
 
 def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = ctx.bundle
     params = effective_params(ctx, "vol_breakout")
+    legacy = legacy_rules("vol_breakout", params)
     date_idx = ctx.date_idx
     day_bars = ctx.day_bars
     stage_key = ctx.stage_key
@@ -59,9 +61,12 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
         ma5 = safe_float(st["ma5"], c)
         ma10 = safe_float(st["ma10"], c)
         ma20 = st["ma20"]
-        if c < ma5 or c < ma20 or ma5 < ma10 * params["min_ma5_ma10_ratio"]:
+        if "min_ma5_ma10_ratio" not in params:
+            if c < ma5 * 0.99:
+                continue
+        elif c < ma5 or c < ma20 or ma5 < ma10 * params["min_ma5_ma10_ratio"]:
             continue
-        if st["pre_10d_pct"] > params["max_pre_10d_pct"]:
+        if "max_pre_10d_pct" in params and st["pre_10d_pct"] > params["max_pre_10d_pct"]:
             continue
 
         ind = bundle.industry_map.get(sym, "A股")
@@ -75,7 +80,7 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
         if drv.meta_pct > max_meta_pct:
             continue
 
-        evidence = daily_evidence(ctx, sym, bar, params)
+        evidence = daily_evidence(ctx, sym, bar, params, legacy=legacy)
         if evidence is None:
             continue
         score = 56.0
@@ -92,8 +97,8 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
             score -= 12.0
         score = round(clamp(score, 35.0, 98.0), 1)
         grade = "S" if score >= 80 else ("A" if score >= 68 else "B")
-        sweet = ma5 >= ma10
-        levels = _make_trend_levels(c, ma10, ma20, BURST_PULLBACK_PROFILE, ma5=ma5)
+        sweet = ma5 >= ma10 and (not legacy or (1.5 <= vm <= 3.0 and 2.5 <= pct <= 9.5))
+        levels = _make_trade_levels(c, ma5, ma10) if legacy else _make_trend_levels(c, ma10, ma20, BURST_PULLBACK_PROFILE, ma5=ma5)
 
         picks.append(
             {
@@ -113,7 +118,10 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
                 "reason_brief": f"成交 {amt:.1f} 亿，5日量比 {vm:.2f} 倍落在健康放量带，收盘站稳5日线 {ma5:.2f}（所属「{ind}」{sec_zt}家涨停）。" + quality_note(evidence),
                 "quadrant": {"x": round(vm, 2), "y": round(pct, 2), "size": round(amt, 2), "sweet": sweet},
                 "factors": {
-                    **evidence, "vol_mult": vm, "pre_10d_pct": st["pre_10d_pct"], "ma5": ma5, "ma10": ma10, "boards": boards, "meta_pct": drv.meta_pct, "sector_zt": sec_zt},
+                    **evidence, "vol_mult": vm, "ma5": ma5, "ma10": ma10, "boards": boards,
+                    "meta_pct": drv.meta_pct, "sector_zt": sec_zt,
+                    **({} if legacy else {"pre_10d_pct": st["pre_10d_pct"]}),
+                },
                 "levels": levels,
             }
         )
@@ -125,6 +133,7 @@ def eval_vol_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
 def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = ctx.bundle
     params = effective_params(ctx, "first_board_pullback")
+    legacy = legacy_rules("first_board_pullback", params)
     trade_date = ctx.trade_date
     date_idx = ctx.date_idx
     stage_key = ctx.stage_key
@@ -205,11 +214,13 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
         ma20 = safe_float(st.get("ma20"), ma10)
         fb_half = round((fb_open + fb_close) / 2.0, 2)
 
-        if require_above_ma20 and c < ma20 * params["min_ma20_ratio"]:
+        if require_above_ma20 and (not legacy or st["bar_depth"] >= 3) and c < ma20 * params.get("min_ma20_ratio", 0.995):
             continue
 
         above_ma10 = c >= ma10 * 0.99
-        if c < fb_open * params["min_fb_open_ratio"] or (above_ma10_only and not above_ma10):
+        if ("min_fb_open_ratio" in params and c < fb_open * params["min_fb_open_ratio"]) or (
+            above_ma10_only and (not above_ma10 or c < fb_open * 0.99)
+        ):
             continue
 
         fb_idx = bundle.date_to_idx.get(fb_td)
@@ -224,7 +235,7 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
         if drv.meta_pct > max_meta_pct:
             continue
 
-        evidence = daily_evidence(ctx, sym, cur, params)
+        evidence = daily_evidence(ctx, sym, cur, params, legacy=legacy)
         if evidence is None:
             continue
         score = 52.0
@@ -254,8 +265,9 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
             score -= 14.0
         score = round(clamp(score, 35.0, 98.0), 1)
         grade = "S" if score >= 82 else ("A" if score >= 70 else "B")
+        support = f"关注10日线({ma10:.2f})" if legacy else f"守稳20日线({ma20:.2f})"
         sweet = (0.35 <= shrink <= 0.55) and (-4.0 <= pb_pct <= 2.5) and (days_since in (2, 3)) and (score >= 76.0)
-        levels = _make_trend_levels(c, ma10, ma20, BURST_PULLBACK_PROFILE, ma5=ma5)
+        levels = _make_trade_levels(c, ma5, ma10) if legacy else _make_trend_levels(c, ma10, ma20, BURST_PULLBACK_PROFILE, ma5=ma5)
 
         picks.append(
             {
@@ -272,7 +284,7 @@ def eval_first_board_pullback(ctx: EvalContext) -> list[dict[str, Any]]:
                 "emotion_temp": temp,
                 "sector_zt_count": sec_zt,
                 "signal_tag": f"{days_since}天前低位首板 · 缩量{int(shrink * 100)}%",
-                "reason_brief": f"{fb_td} 低位首板（前10日 {pre_fb_10d:+.1f}%）后温和缩量至 {int(shrink * 100)}% 浅调第 {days_since} 天，较首板 {pb_pct:+.1f}%，守稳20日线({ma20:.2f})与起涨位 {fb_open:.2f}。" + quality_note(evidence),
+                "reason_brief": f"{fb_td} 低位首板（前10日 {pre_fb_10d:+.1f}%）后温和缩量至 {int(shrink * 100)}% 浅调第 {days_since} 天，较首板 {pb_pct:+.1f}%，{support}与起涨位 {fb_open:.2f}。" + quality_note(evidence),
                 "quadrant": {"x": round(shrink * 100.0, 1), "y": pb_pct, "size": round(amt, 2), "sweet": sweet},
                 "factors": {
                     **evidence,

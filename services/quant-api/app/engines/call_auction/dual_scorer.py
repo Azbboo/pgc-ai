@@ -278,6 +278,14 @@ def _lookup_band_adjust(ai_raw: float, calibration_map: dict[str, float]) -> flo
     return safe_float(calibration_map.get(key), 0.0)
 
 
+def observation_only(cand: dict[str, Any]) -> bool:
+    from app.engines.strategy_arena.models import STRATEGY_BY_ID
+
+    tags = cand.get("matched_strategies") or cand.get("strategy_tags") or [cand.get("strategy_id")]
+    ids = (tag.get("strategy_id") if isinstance(tag, dict) else tag for tag in tags)
+    return all(STRATEGY_BY_ID.get(sid, {}).get("is_observation_demoted") for sid in ids)
+
+
 async def score_candidates_dual_async(
     db: DuckDBClient,
     candidates: list[dict[str, Any]],
@@ -432,7 +440,7 @@ async def score_candidates_dual_async(
             verdict_tier = "HIGH_RISK" if dual_veto or k3_med >= 75.0 else "WATCH"
         elif (pro_med < 15.0 and k3_med >= 75.0) or dual_veto:
             verdict_tier = "HIGH_RISK"
-        elif ai_prob >= core_thresh and emo_stage != "unknown":
+        elif ai_prob >= core_thresh and emo_stage != "unknown" and not observation_only(cand):
             verdict_tier = "CORE_MEAT"
         else:
             verdict_tier = "WATCH"

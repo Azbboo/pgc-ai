@@ -18,154 +18,9 @@ from app.engines.strategy_arena.models import (
     derive_emotion_stage_from_pulse,
     get_strategy_track,
 )
+from app.engines.strategy_arena.outcomes import compute_pick_outcome, resolve_canonical_entry_price
 from app.engines.strategy_arena.registry import evaluate_strategy_on_date
-from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
-
-
-def resolve_canonical_entry_price(
-    bundle: MarketHistoryBundle,
-    symbol: str,
-    trade_date: str,
-    stored_entry_close: float,
-    *,
-    strategy_id: str = "",
-    entry_mode: str = "",
-) -> float:
-    """Resolve buy price on the EXACT same QFQ scale as `bundle.bars_by_sym`.
-
-    Eliminates stale/unadjusted `entry_close` vs dynamic-QFQ `b1` ratio mismatches
-    while preserving explicit intraday/open buy prices (e.g. 09:25 auction `m_price`).
-    """
-    sym = str(symbol or "").upper()
-    b0 = bundle.bars_by_sym.get(sym, {}).get(trade_date)
-    stored = safe_float(stored_entry_close, 0.0)
-    is_auction = entry_mode == "AUCTION_OPEN" or strategy_id in AUCTION_STRATEGY_IDS
-    if b0 is not None:
-        qfq_ratio = safe_float(b0.get("qfq_ratio"), 1.0)
-        o0 = safe_float(b0.get("open"), 0.0)
-        h0 = safe_float(b0.get("high"), 0.0)
-        l0 = safe_float(b0.get("low"), 0.0)
-        c0 = safe_float(b0.get("close"), 0.0)
-        if is_auction:
-            auc_row = (bundle.auction_by_date.get(trade_date) or {}).get(sym)
-            raw_mp = safe_float((auc_row or {}).get("m_price"), 0.0)
-            if raw_mp > 0.0:
-                return round(raw_mp * qfq_ratio, 4)
-            if o0 > 0.0:
-                return o0
-        elif strategy_id:
-            if c0 > 0.0:
-                return c0
-        else:
-            # Direct caller without strategy_id: preserve in-bar custom entry prices (e.g. open price),
-            # while snapping stale/unadjusted scale-corrupted prices onto current QFQ scale.
-            lo_bound = min(x for x in (o0, l0, c0) if x > 0.0) * 0.95 if any(x > 0.0 for x in (o0, l0, c0)) else 0.0
-            hi_bound = max(o0, h0, c0) * 1.05
-            if stored > 0.0 and lo_bound <= stored <= hi_bound:
-                return stored
-            raw_o0 = safe_float(b0.get("raw_open"), 0.0)
-            if stored > 0.0 and raw_o0 > 0.0 and abs(stored - raw_o0) / raw_o0 <= 0.03:
-                return round(stored * qfq_ratio, 4)
-            if c0 > 0.0:
-                return c0
-    return stored
-
-
-def compute_pick_outcome(
-    bundle: MarketHistoryBundle,
-    symbol: str,
-    trade_date: str,
-    entry_close: float,
-    *,
-    strategy_id: str = "",
-    entry_mode: str = "",
-) -> dict[str, Any]:
-    """Compute strictly forward real T+1 / T+3 / T+5 / T+10 / T+20 performance on unified QFQ scale."""
-    d_idx = bundle.date_to_idx.get(trade_date)
-    sym = str(symbol or "").upper()
-    buy_px = resolve_canonical_entry_price(
-        bundle, sym, trade_date, entry_close, strategy_id=strategy_id, entry_mode=entry_mode
-    )
-    if d_idx is None or buy_px <= 0:
-        return {"outcome_status": "PENDING"}
-
-    sym_bars = bundle.bars_by_sym.get(sym, {})
-    b0 = sym_bars.get(trade_date)
-    is_auction = entry_mode == "AUCTION_OPEN" or strategy_id in AUCTION_STRATEGY_IDS
-    t0_o2c_pct: float | None = None
-    if b0 is not None and safe_float(b0.get("close")) > 0:
-        t0_base = buy_px if is_auction else safe_float(b0.get("open"), 0.0)
-        if t0_base > 0:
-            t0_o2c_pct = round(safe_pct_change(safe_float(b0["close"]), t0_base, 0.0), 2)
-
-    future_bars: list[tuple[str, dict[str, Any]]] = []
-    for i in range(d_idx + 1, min(len(bundle.dates), d_idx + 21)):
-        td = bundle.dates[i]
-        b = sym_bars.get(td)
-        if b is not None and safe_float(b.get("close")) > 0:
-            future_bars.append((td, b))
-
-    if not future_bars:
-        return {"t0_o2c_pct": t0_o2c_pct, "canonical_entry_price": round(buy_px, 2), "outcome_status": "PENDING"}
-
-    nxt_td, b1 = future_bars[0]
-    next_open_pct = round(safe_pct_change(safe_float(b1["open"]), buy_px, 0.0), 2)
-    next_high_pct = round(safe_pct_change(safe_float(b1["high"]), buy_px, 0.0), 2)
-    next_close_pct = round(safe_pct_change(safe_float(b1["close"]), buy_px, 0.0), 2)
-    is_big_noodle = bool(
-        next_close_pct <= -5.0
-        or (next_high_pct - next_close_pct >= 7.0 and next_close_pct < 0.0)
-        or (t0_o2c_pct is not None and t0_o2c_pct <= -5.0 and next_close_pct < 0.0)
-    )
-
-    t3_slice = future_bars[:3]
-    t3_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t3_slice), 2) if len(t3_slice) >= 2 else None
-    t3_close_pct = round(safe_pct_change(safe_float(t3_slice[-1][1]["close"]), buy_px, 0.0), 2) if len(t3_slice) >= 3 else None
-
-    t5_slice = future_bars[:5]
-    t5_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t5_slice), 2) if len(t5_slice) >= 4 else None
-    t5_close_pct = round(safe_pct_change(safe_float(t5_slice[-1][1]["close"]), buy_px, 0.0), 2) if len(t5_slice) >= 5 else None
-
-    # ADR-007 T+10 / T+20 swing horizon & 20D max drawdown from entry
-    t10_slice = future_bars[:10]
-    t10_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t10_slice), 2) if len(t10_slice) >= 8 else None
-    t10_close_pct = round(safe_pct_change(safe_float(t10_slice[-1][1]["close"]), buy_px, 0.0), 2) if len(t10_slice) >= 10 else None
-
-    t20_slice = future_bars[:20]
-    t20_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t20_slice), 2) if len(t20_slice) >= 15 else None
-    t20_close_pct = round(safe_pct_change(safe_float(t20_slice[-1][1]["close"]), buy_px, 0.0), 2) if len(t20_slice) >= 20 else None
-
-    peak_20 = buy_px
-    max_dd_20 = 0.0
-    for _, fb in t20_slice:
-        hi = safe_float(fb.get("high"), buy_px)
-        lo = safe_float(fb.get("low"), buy_px)
-        peak_20 = max(peak_20, hi)
-        if peak_20 > 0 and lo > 0:
-            dd = max(0.0, (1.0 - lo / peak_20) * 100.0)
-            max_dd_20 = max(max_dd_20, dd)
-    max_dd_20d_pct = round(max_dd_20, 2) if len(t20_slice) >= 3 else None
-
-    status = "COMPLETE" if len(future_bars) >= 5 else "PARTIAL"
-    return {
-        "next_trade_date": nxt_td,
-        "canonical_entry_price": round(buy_px, 2),
-        "t0_o2c_pct": t0_o2c_pct,
-        "next_open_pct": next_open_pct,
-        "next_high_pct": next_high_pct,
-        "next_close_pct": next_close_pct,
-        "t3_max_pct": t3_max_pct,
-        "t3_close_pct": t3_close_pct,
-        "t5_max_pct": t5_max_pct,
-        "t5_close_pct": t5_close_pct,
-        "t10_max_pct": t10_max_pct,
-        "t10_close_pct": t10_close_pct,
-        "t20_max_pct": t20_max_pct,
-        "t20_close_pct": t20_close_pct,
-        "max_dd_20d_pct": max_dd_20d_pct,
-        "is_big_noodle": is_big_noodle,
-        "outcome_status": status,
-    }
+from app.utils.math_safe import clamp, safe_div, safe_float
 
 
 def simulate_dual_track_metrics(
@@ -175,9 +30,10 @@ def simulate_dual_track_metrics(
     max_daily_picks: int = 3,
     cost_pct: float = 0.20,
     strategy_id: str = "",
+    version_tag: str | None = None,
 ) -> dict[str, Any]:
     """Compute Track A (signal stats + 6-emotion breakdown) & Track B (100w portfolio; split-TP multi-day for trend strategies)."""
-    profile = get_exit_profile(strategy_id)
+    profile = get_exit_profile(strategy_id, version_tag)
     track = get_strategy_track(strategy_id)
     is_auction = strategy_id in AUCTION_STRATEGY_IDS
     eval_horizon = "T10_T20" if track == "TREND_ROTATION" else "T1_T3"
@@ -189,6 +45,50 @@ def simulate_dual_track_metrics(
         "策略平仓胜率" if use_multiday_label else ("次日兑现胜率" if is_auction else "次日收盘胜率")
     )
     verified = [p for p in picks_with_outcomes if p.get("next_close_pct") is not None]
+    # For trend/pullback strategies, compute realistic multi-day split-TP + structural stop exits
+    use_multiday = profile.mode == "split_trail"
+    multiday_rets: list[float] = []
+    hold_days_list: list[int] = []
+    tp1_hits = 0
+    escape_3d_hits = 0
+    enriched_verified: list[dict[str, Any]] = []
+    if use_multiday:
+        for p in verified:
+            sym = str(p.get("symbol") or "").upper()
+            td = str(p.get("trade_date") or "")[:10]
+            ep = resolve_canonical_entry_price(
+                bundle, sym, td, safe_float(p.get("entry_close") or p.get("price"), 0.0), strategy_id=strategy_id
+            )
+            ex = simulate_trade_exit_on_bundle(bundle, sym, td, ep, profile) if ep > 0 else None
+            if ex is not None:
+                multiday_rets.append(ex["net_ret_pct"])
+                hold_days_list.append(int(ex["hold_days"]))
+                if ex["tp1_hit"]:
+                    tp1_hits += 1
+                if ex["escape_3d"]:
+                    escape_3d_hits += 1
+                enriched_verified.append(
+                    {
+                        **p,
+                        "entry_close": ep,
+                        "exit_trade_date": ex["exit_trade_date"],
+                        "exit_net_ret_pct": ex["net_ret_pct"],
+                        "exit_reason": ex["exit_reason"],
+                        "hold_days": ex["hold_days"],
+                        "tp1_hit": ex["tp1_hit"],
+                    }
+                )
+            elif ep <= 0 or not bundle.bars_by_sym.get(sym):
+                # Some archives have verified T+1 returns but no daily price history.
+                # A simulated position still locked at expiry must stay unsettled.
+                fallback_ret = safe_float(p["next_close_pct"]) - cost_pct
+                multiday_rets.append(fallback_ret)
+                hold_days_list.append(1)
+                enriched_verified.append({**p, "entry_close": ep, "exit_trade_date": td, "exit_net_ret_pct": fallback_ret})
+        verified = enriched_verified
+    else:
+        enriched_verified = verified
+
     total_picks = len(picks_with_outcomes)
     v_cnt = len(verified)
 
@@ -251,47 +151,6 @@ def simulate_dual_track_metrics(
     t10s = [safe_float(p["t10_close_pct"]) for p in verified if p.get("t10_close_pct") is not None]
     t20s = [safe_float(p["t20_close_pct"]) for p in verified if p.get("t20_close_pct") is not None]
     dd20s = [safe_float(p["max_dd_20d_pct"]) for p in verified if p.get("max_dd_20d_pct") is not None]
-
-    # For trend/pullback strategies, compute realistic multi-day split-TP + structural stop exits
-    use_multiday = profile.mode == "split_trail"
-    multiday_rets: list[float] = []
-    hold_days_list: list[int] = []
-    tp1_hits = 0
-    escape_3d_hits = 0
-    enriched_verified: list[dict[str, Any]] = []
-    if use_multiday:
-        for p in verified:
-            sym = str(p.get("symbol") or "").upper()
-            td = str(p.get("trade_date") or "")[:10]
-            ep = resolve_canonical_entry_price(
-                bundle, sym, td, safe_float(p.get("entry_close") or p.get("price"), 0.0), strategy_id=strategy_id
-            )
-            ex = simulate_trade_exit_on_bundle(bundle, sym, td, ep, profile) if ep > 0 else None
-            if ex is not None:
-                multiday_rets.append(ex["net_ret_pct"])
-                hold_days_list.append(int(ex["hold_days"]))
-                if ex["tp1_hit"]:
-                    tp1_hits += 1
-                if ex["escape_3d"]:
-                    escape_3d_hits += 1
-                enriched_verified.append(
-                    {
-                        **p,
-                        "entry_close": ep,
-                        "exit_trade_date": ex["exit_trade_date"],
-                        "exit_net_ret_pct": ex["net_ret_pct"],
-                        "exit_reason": ex["exit_reason"],
-                        "hold_days": ex["hold_days"],
-                        "tp1_hit": ex["tp1_hit"],
-                    }
-                )
-            else:
-                fallback_ret = safe_float(p["next_close_pct"]) - cost_pct
-                multiday_rets.append(fallback_ret)
-                hold_days_list.append(1)
-                enriched_verified.append({**p, "entry_close": ep, "exit_trade_date": td, "exit_net_ret_pct": fallback_ret})
-    else:
-        enriched_verified = verified
 
     eval_rets = multiday_rets if (use_multiday and multiday_rets) else closes
     wins = [c for c in eval_rets if c > 0]
@@ -610,6 +469,7 @@ def backtest_strategy_params(
     params: dict[str, Any],
     *,
     per_day_limit: int = 12,
+    version_tag: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run full historical scan + T+1/T+3/T+5 verification + dual-track metrics for any strategy params."""
     all_rows: list[dict[str, Any]] = []
@@ -628,8 +488,6 @@ def backtest_strategy_params(
         bundle,
         all_rows,
         max_daily_picks=int(params.get("max_daily_picks", 3)),
-        strategy_id=strategy_id,
+        strategy_id=strategy_id, version_tag=version_tag,
     )
     return all_rows, metrics
-
-

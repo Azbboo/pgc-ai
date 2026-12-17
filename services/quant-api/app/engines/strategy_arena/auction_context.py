@@ -54,3 +54,20 @@ def prior_board(bundle: MarketHistoryBundle, sym: str, idx: int) -> dict[str, An
         "prev_was_duanban": not sealed and (broken or sealed2),
         "prev_pct_chg": bars.get(day, {}).get("pct_chg"),
     }
+
+
+def is_two_day_zt_reclaim(bundle: MarketHistoryBundle, sym: str, idx: int) -> bool:
+    """Last close above its 5-session average after a seal in the last 20 sessions."""
+    if idx < 5:
+        return False
+    history = bundle.bars_by_sym.get(sym, {})
+    recent = bundle.dates[idx - 5:idx]
+    if safe_float(history.get(recent[-1], {}).get("pct_chg")) <= 1.5:
+        return False
+    closes = [safe_float(history.get(day, {}).get("close")) for day in recent]
+    if min(closes) <= 0 or closes[-1] < safe_mean(closes):
+        return False
+    return any(
+        is_bar_sealed_limit_up(sym, history.get(day, {}), bundle.limits_by_date.get(day, {}).get(sym))
+        for day in bundle.dates[max(0, idx - 20):idx]
+    )

@@ -108,7 +108,7 @@ def _scorecard(
                         r["t0_o2c_pct"] = round(safe_pct_change(cp, ep, 0.0), 2)
                 except Exception:
                     pass
-        if get_exit_profile(sid).mode == "split_trail":
+        if get_exit_profile(sid, v.get("version_tag")).mode == "split_trail":
             for r in rows:
                 sym = str(r.get("symbol") or "").upper()
                 if sym:
@@ -135,7 +135,7 @@ def _scorecard(
             bundle,
             rows,
             max_daily_picks=int((v.get("params") or {}).get("max_daily_picks", 3)),
-            strategy_id=sid,
+            strategy_id=sid, version_tag=v.get("version_tag"),
         )
         spec = STRATEGY_BY_ID.get(sid, {"name": v["strategy_name"], "short_name": v["strategy_name"]})
         is_shadow = v["status"] == "SHADOW"
@@ -234,7 +234,9 @@ def get_strategy_history_payload(
         return {"total": 0, "items": [], "history_notice": "暂无历史验真记录"}
 
     min_td = dates[-min(len(dates), max(5, days))]
-    active_ids = [v["version_id"] for v in list_strategy_versions(db, status_filter="ACTIVE")]
+    active = list_strategy_versions(db, status_filter="ACTIVE")
+    active_ids = [v["version_id"] for v in active]
+    version_tag = next((v.get("version_tag") for v in active if v["strategy_id"] == strategy_id), None)
     if not active_ids:
         return {"total": 0, "items": [], "history_notice": "暂无历史验真记录"}
 
@@ -256,13 +258,13 @@ def get_strategy_history_payload(
         conds.append("(o.is_big_noodle = TRUE OR o.next_close_pct <= -4.0)")
 
     where_sql = " AND ".join(conds)
-    is_focused_split = bool(strategy_id and strategy_id != "ALL" and get_exit_profile(strategy_id).mode == "split_trail")
+    is_focused_split = bool(strategy_id and strategy_id != "ALL" and get_exit_profile(strategy_id, version_tag).mode == "split_trail")
     is_focused_auction = bool(strategy_id and strategy_id != "ALL" and strategy_id in AUCTION_STRATEGY_IDS)
-    primary_ret_expr = "COALESCE(o.split_trail_ret_pct, o.next_close_pct)" if is_focused_split else "o.next_close_pct"
+    primary_ret_expr = "o.split_trail_ret_pct" if is_focused_split else "o.next_close_pct"
     agg_row = db.fetchall_dicts(
         f"""
         SELECT COUNT(*) AS total_cnt,
-               COUNT(o.next_close_pct) AS verified_cnt,
+               COUNT({primary_ret_expr}) AS verified_cnt,
                SUM(CASE WHEN {primary_ret_expr} > 0 THEN 1 ELSE 0 END) AS win_cnt,
                AVG(o.next_close_pct) AS avg_t1_pct,
                AVG({primary_ret_expr}) AS avg_primary_pct,
@@ -348,7 +350,7 @@ def get_strategy_history_payload(
                 "amount_yi": round(safe_float(r.get("amount_yi")), 2),
                 "emotion_stage": sk,
                 "emotion_label": EMOTION_LABEL_MAP.get(sk, "启动"),
-                "emotion_temp": int(r.get("emotion_temp") or 55),
+                "emotion_temp": int(r["emotion_temp"]) if r.get("emotion_temp") is not None else None,
                 "sector_zt_count": int(r.get("sector_zt_count") or 0),
                 "reason_brief": str(r.get("reason_brief") or ""),
                 "next_trade_date": str(r["next_trade_date"])[:10] if r.get("next_trade_date") else None,

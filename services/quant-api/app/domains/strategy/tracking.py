@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from app.domains.market import sessions
 from app.engines.strategy_arena import (
+    AUCTION_STRATEGY_IDS,
     EMOTION_LABEL_MAP,
     STRATEGY_BY_ID,
     derive_emotion_stage_from_pulse,
@@ -46,6 +47,17 @@ def effective_stage(bundle: Any, day: str) -> tuple[str, int | None]:
     if record.get("emotion_stage") in EMOTION_LABEL_MAP:
         return record["emotion_stage"], int(record["emotion_score"]) if record.get("emotion_score") is not None else temp
     return key, temp
+
+
+def decision_stage(bundle: Any, day: str, sid: str, current: str) -> str:
+    """Only the previous session's reading is available at the uncrossing print."""
+    if sid not in AUCTION_STRATEGY_IDS:
+        return current
+    idx = bundle.date_to_idx.get(day, 0)
+    if idx < 1:
+        return "unknown"
+    stage, temp = effective_stage(bundle, bundle.dates[idx - 1])
+    return stage if temp is not None else "unknown"
 
 
 def protected(sid: str, stage: str, params: Row) -> bool:
@@ -236,7 +248,7 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
         # checking the gate, or a symbol-keyed verdict could leak across these independent scores.
         rows = [p for p in raw if p["symbol"] in changes]
         data["picks"][sid] = verdicts_for(db, rows, day, None, dated=True) if rows else []
-        reason = protection(sid, data["stage"], params, rate)
+        reason = protection(sid, decision_stage(bundle, day, sid, data["stage"]), params, rate)
         tracked = []
         if not reason:
             tracked = evaluate_strategy_on_date(bundle, sid, params, day, limit=LIMIT)
@@ -253,7 +265,7 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
         if sid not in versions or v["parent_version_id"] != versions[sid]["version_id"]:
             continue
         params = v["params"] or STRATEGY_BY_ID[sid]["default_params"]
-        reason = protection(sid, data["stage"], params, rate)
+        reason = protection(sid, decision_stage(bundle, day, sid, data["stage"]), params, rate)
         tracked = []
         if not reason:
             tracked = evaluate_strategy_on_date(bundle, sid, params, day, limit=LIMIT)

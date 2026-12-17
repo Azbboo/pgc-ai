@@ -70,7 +70,7 @@ def _scan_all_strategies_cached(
     cache_key = (
         latest_td,
         str(live_status.get("updated_at") or ""),
-        live_status.get("volume_pace_fraction"),
+        live_status.get("bars_fingerprint"), live_status.get("volume_pace_fraction"),
         len(eff_bundle.dates),
         len(eff_bundle.bars_by_date.get(latest_td, [])),
         json.dumps(eff_bundle.pulse_by_date.get(latest_td), sort_keys=True, default=str),
@@ -127,10 +127,18 @@ def get_strategy_arena_payload(
     now = sessions.now_cn()
     hot = not override_params and trade_date in (None, now.date().isoformat()) and is_ashare_intraday_session(now)
 
+    # The outer key and its cache fill must refer to exactly the same observation.
+    prepared = None
+    if not trade_date and (hot or refresh) and cfg.has_meoz_api_key():
+        prepared = overlay_live_intraday_data(
+            _ensure_arena_ready(db), settings=cfg, force_refresh=refresh, now_cn=now,
+        )
+    observation = prepared[1] if prepared else {}
+
     def compute() -> dict[str, Any]:
         return _build_arena(
             db, strategy_id, trade_date, override_params, sector_code=sector_code,
-            sector_level=sector_level, refresh=refresh, settings=cfg, defer_timeline=hot,
+            sector_level=sector_level, refresh=refresh, settings=cfg, defer_timeline=hot, prepared=prepared,
         )
 
     if override_params:
@@ -140,7 +148,8 @@ def get_strategy_arena_payload(
            WHERE status='ACTIVE' ORDER BY strategy_id, version_id"""
     ))
     key = (strategy_id, trade_date, sector_code, sector_level, cfg.has_meoz_api_key(), hot,
-           tuple((sid, vid, str(params)) for sid, vid, params in versions))
+           observation.get("bars_fingerprint"), observation.get("volume_pace_fraction"),
+           observation.get("updated_at"), tuple((sid, vid, str(params)) for sid, vid, params in versions))
     result = snapshot_cache(
         db, "arena", key, compute, trade_date=trade_date, swr=True, force_refresh=refresh,
         intraday_ttl_s=_ARENA_SCAN_CACHE_TTL,
@@ -163,6 +172,7 @@ def _build_arena(
     refresh: bool = False,
     settings: Settings | None = None,
     defer_timeline: bool = False,
+    prepared: tuple[MarketHistoryBundle, dict[str, Any], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Return today's multi-strategy selector metadata, live quadrant picks, resonance & playbooks."""
     if trade_date:
@@ -172,7 +182,7 @@ def _build_arena(
                 raise ValueError
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="请选择有效交易日") from exc
-    bundle = _ensure_arena_ready(db, trade_date)
+    bundle = prepared[0] if prepared else _ensure_arena_ready(db, trade_date)
     if trade_date and trade_date not in bundle.date_to_idx:
         raise HTTPException(status_code=404, detail="指定交易日暂无选股快照，请选择已有行情的日期")
     is_resonance = strategy_id == "resonance"
@@ -180,7 +190,7 @@ def _build_arena(
     if not is_resonance and not all_scenes and strategy_id not in STRATEGY_BY_ID:
         strategy_id = "r08_weak_to_strong"
 
-    eff_bundle, live_status, broken_alerts = overlay_live_intraday_data(
+    eff_bundle, live_status, broken_alerts = prepared or overlay_live_intraday_data(
         bundle,
         settings=settings,
         force_refresh=refresh,
@@ -224,10 +234,11 @@ def _build_arena(
         builtin_tag = BUILTIN_UPGRADES.get(sid, {}).get("version_tag", "v1.0")
         summary = (ver or {}).get("summary") or {}
         stage_mat = summary.get("stage_matrix") or []
-        stage_row = next((s for s in stage_mat if s.get("stage_key") == stage_key), None)
+        decision = tracking.decision_stage(eff_bundle, latest_td, sid, stage_key)
+        stage_row = next((s for s in stage_mat if s.get("stage_key") == decision), None)
         params = (ver or {}).get("params") or spec["default_params"]
         cat_meta = get_strategy_category(spec)
-        reason = tracking.protection(sid, stage_key, params, live_status.get("market_break_rate"))
+        reason = tracking.protection(sid, decision, params, live_status.get("market_break_rate"))
         if archive and ver:
             reason = ver.get("protection", reason or ("发布时策略暂停" if ver.get("stage_blocked") else ""))
         is_blocked_stage = bool(reason)
@@ -238,7 +249,7 @@ def _build_arena(
         if archive and ver:
             scorecard["guard"] = ver["guard"]
         status = scorecard["guard"]["level"]
-        if not known:
+        if decision not in EMOTION_LABEL_MAP:
             suitability = "阶段待核"
             suit_tone = "optic"
         elif is_blocked_stage:
@@ -260,7 +271,7 @@ def _build_arena(
         elif not summary.get("verified_picks"):
             suitability = "历史待验"
             suit_tone = "optic"
-        elif stage_key in spec["best_stages"]:
+        elif decision in spec["best_stages"]:
             suitability = "今日主推"
             suit_tone = "up"
         else:
@@ -377,7 +388,8 @@ def _build_arena(
         blocked_stage_labels = [EMOTION_LABEL_MAP.get(x, x) for x in raw_blocked]
         if override_params:
             eff_params.update({k: v for k, v in override_params.items() if v is not None})
-            reason = reason or tracking.protection(strategy_id, stage_key, eff_params, live_status.get("market_break_rate"))
+            decision = tracking.decision_stage(eff_bundle, latest_td, strategy_id, stage_key)
+            reason = reason or tracking.protection(strategy_id, decision, eff_params, live_status.get("market_break_rate"))
             scan_params = dict(eff_params)
             scan_params["blocked_stages"] = []
             scan_params["max_market_break_rate"] = 100.0
@@ -387,7 +399,7 @@ def _build_arena(
         base_spec = dict(STRATEGY_BY_ID[strategy_id])
         base_spec["strategy_track"] = sel_track
         base_spec["eval_horizon"] = "T10_T20" if sel_track == "TREND_ROTATION" else "T1_T3"
-        base_spec["guide"] = get_strategy_guide(strategy_id, eff_params)
+        base_spec["guide"] = get_strategy_guide(strategy_id, eff_params, version_tag=(sel_ver or {}).get("version_tag"))
         selected_strategy_payload = base_spec
 
         stage_blocked = bool(reason)

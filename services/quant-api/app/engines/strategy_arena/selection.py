@@ -5,11 +5,22 @@ from typing import Any
 from app.engines.strategy_arena.models import STRATEGY_BY_ID, EvalContext
 from app.engines.strategy_arena.observed import main_flow
 from app.engines.strategy_arena.stock_dna import close_position, scan_dna
+from app.engines.strategy_arena.upgrades import LEGACY_V1_PARAMS
 from app.utils.math_safe import safe_div, safe_float
 
 
 def effective_params(ctx: EvalContext, sid: str) -> dict[str, Any]:
-    return {**STRATEGY_BY_ID[sid]["default_params"], **ctx.params}
+    if not ctx.params:
+        return STRATEGY_BY_ID[sid]["default_params"]
+    return {**LEGACY_V1_PARAMS.get(sid, {}), **ctx.params}
+
+
+def legacy_rules(sid: str, params: dict[str, Any] | None) -> bool:
+    """Archived parameter sets predate the strategy-specific quality gates."""
+    if not params or sid not in LEGACY_V1_PARAMS:
+        return False
+    added = STRATEGY_BY_ID[sid]["default_params"].keys() - LEGACY_V1_PARAMS[sid].keys()
+    return not (params.keys() & (added - {"blocked_stages", "max_daily_picks"}))
 
 
 def passes_dna(dna: dict[str, Any], params: dict[str, Any]) -> bool:
@@ -28,17 +39,21 @@ def passes_dna(dna: dict[str, Any], params: dict[str, Any]) -> bool:
             return False
     return not (
         "min_follow_cnt" in params
+        and "weak_follow_avg" in params
         and dna["up_follow_cnt"] >= params["min_follow_cnt"]
         and dna["up_follow_avg"] <= params["weak_follow_avg"]
     )
 
 
 def daily_evidence(
-    ctx: EvalContext, sym: str, bar: dict[str, Any], params: dict[str, Any],
+    ctx: EvalContext, sym: str, bar: dict[str, Any], params: dict[str, Any], *, legacy: bool = False,
 ) -> dict[str, Any] | None:
     pos = close_position(bar)
-    if pos < params["min_close_pos"]:
+    if pos < params.get("min_close_pos", 0.0):
         return None
+    if legacy:
+        flow = (ctx.bundle.capital_flow_by_date.get(ctx.trade_date) or {}).get(sym) or {}
+        return {"main_net_yi": safe_float(flow.get("main_net_yi"))}
     val = ctx.bundle.valuation_by_date.get(ctx.trade_date, {}).get(sym) or {}
     mv = safe_float(val.get("circ_mv_yi"))
     if 0 < mv < params.get("min_circ_mv_yi", 0):
@@ -60,5 +75,7 @@ def daily_evidence(
 
 
 def quality_note(evidence: dict[str, Any]) -> str:
+    if "dna_tag" not in evidence:
+        return ""
     prefix = "量能按盘中进度折算，" if evidence["is_volume_projected"] else ""
     return f"{prefix}{evidence['dna_tag']}。"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -184,6 +185,15 @@ def _fetch_live_daily_cached(
     return {}
 
 
+def _bars_fingerprint(bars: dict[str, dict[str, Any]]) -> str:
+    digest = hashlib.blake2b(digest_size=16)
+    fields = ("vol", "amount_yi", "open", "high", "low", "close", "prev_close", "pct_chg")
+    for symbol, bar in sorted(bars.items()):
+        values = tuple(safe_float(bar.get(key)) for key in fields)
+        digest.update(repr((symbol, values)).encode())
+    return digest.hexdigest()
+
+
 def overlay_live_intraday_data(
     bundle: MarketHistoryBundle,
     *,
@@ -201,6 +211,7 @@ def overlay_live_intraday_data(
 
     eff_bundle = bundle
     pace = 1.0
+    bars_fingerprint = ""
     is_live = False
     updated_at = ""
     data_source = "收盘行情快照"
@@ -216,6 +227,7 @@ def overlay_live_intraday_data(
             live_bars_map = _fetch_live_daily_cached(cfg, live_td, force_refresh=force_refresh, **kwargs)
 
             observed_bars = live_bars_map
+            bars_fingerprint = _bars_fingerprint(observed_bars)
             if live_bars_map and live_td == today_cn:
                 live_bars_map, pace = project_intraday_bars(observed_bars, cn_now)
             dates = list(bundle.dates)
@@ -245,13 +257,15 @@ def overlay_live_intraday_data(
                 pulse_by_date[live_td] = intraday_pulse(live_td, observed_bars, live_limits, previous)
                 emotion_by_date.pop(live_td, None)
 
+            fallback_fields = ("valuation_by_date", "sector_universe_by_date", "symbol_sectors_by_date")
+            overlays = {key: with_previous_day(getattr(bundle, key), live_td) for key in fallback_fields}
+            originals = {key: getattr(bundle, key) for key, value in overlays.items() if value is not getattr(bundle, key)}
             eff_bundle = replace(
                 bundle, dates=dates, date_to_idx=date_to_idx,
                 bars_by_date=bars_by_date, bars_by_sym=bars_by_sym, limits_by_date=limits_by_date,
                 pulse_by_date=pulse_by_date, emotion_by_date=emotion_by_date,
-                valuation_by_date=with_previous_day(bundle.valuation_by_date, live_td),
-                sector_universe_by_date=with_previous_day(bundle.sector_universe_by_date, live_td),
-                symbol_sectors_by_date=with_previous_day(bundle.symbol_sectors_by_date, live_td),
+                intraday_fallbacks={live_td: originals} if originals else {},
+                **overlays,
             )
             is_live = True
             updated_at = str(live_lp.get("fetched_at") or cn_now.strftime("%H:%M:%S"))
@@ -316,6 +330,7 @@ def overlay_live_intraday_data(
     live_status = {
         "observation": (pulse_today or {}).get("observation"),
         "is_live": is_live,
+        "bars_fingerprint": bars_fingerprint,
         "volume_projected": pace < 0.995,
         "volume_pace_fraction": round(pace, 3),
         "is_trading_session": trading_session,

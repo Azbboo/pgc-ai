@@ -17,13 +17,14 @@ from .evaluators_rebound_flow import eval_broken_board_rebound as eval_broken_bo
 from .evaluators_rebound_flow import eval_hotmoney_resonance as eval_hotmoney_resonance
 from .evaluators_trend import _make_trend_levels, is_trend_fundamental_mine
 from .exit_simulator import TREND_CORE_PROFILE
-from .selection import daily_evidence, effective_params, quality_note
+from .selection import daily_evidence, effective_params, legacy_rules, quality_note
 from .stock_dna import is_bar_broken_board
 
 
 def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = ctx.bundle
     params = effective_params(ctx, "mainline_leader_dip")
+    legacy = legacy_rules("mainline_leader_dip", params)
     date_idx = ctx.date_idx
     day_bars = ctx.day_bars
     stage_key = ctx.stage_key
@@ -45,9 +46,9 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
         amt = safe_float(bar["amount_yi"])
         c = safe_float(bar["close"])
         pct = safe_float(bar["pct_chg"])
-        if amt < min_amt or c <= 0 or not params["min_pct"] < pct < params["max_pct"]:
+        if amt < min_amt or c <= 0 or not params.get("min_pct", float("-inf")) < pct < params.get("max_pct", 9.4):
             continue
-        if is_trend_fundamental_mine(bundle, sym):
+        if not legacy and is_trend_fundamental_mine(bundle, sym):
             continue
 
         st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
@@ -56,7 +57,7 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
         ma5 = safe_float(st["ma5"], c)
         ma10 = safe_float(st["ma10"], c)
         ma20 = safe_float(st["ma20"], c)
-        if not (ma5 >= ma10 * params["min_ma5_ma10_ratio"] and ma10 >= ma20 * params["min_ma10_ma20_ratio"]):
+        if not (ma5 >= ma10 * params.get("min_ma5_ma10_ratio", 0.992) and ma10 >= ma20 * params.get("min_ma10_ma20_ratio", 0.985)):
             continue
 
         tr5 = safe_float(st["trend_5d_pct"], 0.0)
@@ -73,7 +74,7 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
 
         ind = bundle.industry_map.get(sym, "A股")
         sec_zt = ind_zt_map.get(ind, 0)
-        evidence = daily_evidence(ctx, sym, bar, params)
+        evidence = daily_evidence(ctx, sym, bar, params, legacy=legacy)
         if evidence is None:
             continue
         score = 58.0
@@ -81,13 +82,13 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
             score += 16.0
         else:
             score += 8.0
-        if vm <= params["shrink_vol_mult"]:
-            score += 7.0
-        if evidence["depth"] >= 5:
+        if vm <= params.get("shrink_vol_mult", 1.05):
+            score += 10.0 if legacy else 7.0
+        if not legacy and evidence["depth"] >= 5:
             score += max(0, evidence["dna_score"] - 50) * 0.15
-        if evidence["close_pos"] >= params["strong_close_pos"]:
+        if "strong_close_pos" in params and evidence["close_pos"] >= params["strong_close_pos"]:
             score += 4.0
-        if (evidence["mf_ratio"] or 0) > 0:
+        if not legacy and (evidence["mf_ratio"] or 0) > 0:
             score += 4.0
         if ma5 > ma10 > ma20:
             score += 8.0
@@ -96,7 +97,7 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
         score = round(clamp(score, 40.0, 97.0), 1)
         grade = "S" if score >= 82 else ("A" if score >= 70 else "B")
         sweet = (-2.0 <= ma5_dev <= 2.0) and (3.0 <= tr5 <= 20.0) and vm <= 1.25
-        levels = _make_trend_levels(c, ma10, ma20, TREND_CORE_PROFILE, ma5=ma5)
+        levels = _make_trade_levels(c, ma5, ma10) if legacy else _make_trend_levels(c, ma10, ma20, TREND_CORE_PROFILE, ma5=ma5)
 
         picks.append(
             {
@@ -128,6 +129,7 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
 def eval_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
     bundle = ctx.bundle
     params = effective_params(ctx, "weak_to_strong")
+    legacy = legacy_rules("weak_to_strong", params)
     date_idx = ctx.date_idx
     day_bars = ctx.day_bars
     stage_key = ctx.stage_key
@@ -157,7 +159,7 @@ def eval_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
             continue
 
         st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
-        prev_bar = bundle.bars_by_sym.get(sym, {}).get(prev_td)
+        prev_bar = st.get("prev_bar") if legacy else bundle.bars_by_sym.get(sym, {}).get(prev_td)
         if not prev_bar:
             continue
 
@@ -166,7 +168,7 @@ def eval_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
         prev_close = safe_float(prev_bar["close"])
         prev_open = safe_float(prev_bar["open"])
         prev_lp = prev_lims.get(sym)
-        was_broken = is_bar_broken_board(sym, prev_bar, prev_lp)
+        was_broken = bool(prev_lp and prev_lp.get("is_break")) if legacy else is_bar_broken_board(sym, prev_bar, prev_lp)
         upper_shadow_pct = safe_pct_change(prev_high, max(prev_close, prev_open), 0.0)
         had_diverge = was_broken or (prev_pct <= max_prev_pct and (prev_pct < -0.5 or upper_shadow_pct >= 2.2))
         if not had_diverge:
@@ -188,7 +190,7 @@ def eval_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
 
         ma5 = safe_float(st.get("ma5"), c)
         ma10 = safe_float(st.get("ma10"), c)
-        evidence = daily_evidence(ctx, sym, bar, params)
+        evidence = daily_evidence(ctx, sym, bar, params, legacy=legacy)
         if evidence is None:
             continue
         score = 58.0

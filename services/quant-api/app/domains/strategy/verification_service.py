@@ -120,6 +120,7 @@ def compute_shadow_forward_eval(
     shadow_version: dict[str, Any],
     shadow_picks: list[dict[str, Any]],
     active_picks: list[dict[str, Any]],
+    *, active_version_tag: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate strictly forward out-of-sample live performance of a SHADOW version since its creation date."""
     created_raw = str(shadow_version.get("created_at") or "").strip()
@@ -140,8 +141,8 @@ def compute_shadow_forward_eval(
     ]
     sid = str(shadow_version.get("strategy_id") or "")
     max_dp = int((shadow_version.get("params") or {}).get("max_daily_picks", 3))
-    sh_m = simulate_dual_track_metrics(bundle, sh_fwd, max_daily_picks=max_dp, strategy_id=sid)
-    act_m = simulate_dual_track_metrics(bundle, act_fwd, max_daily_picks=max_dp, strategy_id=sid)
+    sh_m = simulate_dual_track_metrics(bundle, sh_fwd, max_daily_picks=max_dp, strategy_id=sid, version_tag=shadow_version.get("version_tag"))
+    act_m = simulate_dual_track_metrics(bundle, act_fwd, max_daily_picks=max_dp, strategy_id=sid, version_tag=active_version_tag)
 
     sh_picks_cnt = int(sh_m.get("verified_picks") or 0)
     excess_avg = round(safe_float(sh_m.get("avg_close_pct")) - safe_float(act_m.get("avg_close_pct")), 2)
@@ -209,7 +210,9 @@ def rescan_single_strategy_version(
             if active_ver:
                 act_res = _persist_version_picks_and_outcomes(db, bundle, active_ver, force_rescan=False)
                 active_picks = act_res["picks"]
-            fwd = compute_shadow_forward_eval(bundle, target, res["picks"], active_picks)
+            fwd = compute_shadow_forward_eval(
+                bundle, target, res["picks"], active_picks, active_version_tag=(active_ver or {}).get("version_tag"),
+            )
             compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
             compact["shadow_forward"] = fwd
             db.execute(
@@ -272,6 +275,7 @@ def sync_and_verify_strategy_arena(
                 sv,
                 sres["picks"],
                 act_pack["picks"] if act_pack else [],
+                active_version_tag=act_pack["version"].get("version_tag") if act_pack else None,
             )
             compact = {k: v for k, v in sres["metrics"].items() if k != "equity_curve"}
             compact["shadow_forward"] = fwd

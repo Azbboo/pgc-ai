@@ -22,17 +22,17 @@ def is_bar_touched_limit_up(symbol: str, bar: dict[str, Any]) -> bool:
 
 
 def is_bar_sealed_limit_up(symbol: str, bar: dict[str, Any], lp: dict[str, Any] | None = None) -> bool:
-    if lp and lp.get("limit_type") == "u" and not lp.get("is_break"):
-        return True
+    if lp is not None and lp.get("limit_type") == "u":
+        return not bool(lp.get("is_break"))
     c, h = safe_float(bar.get("close")), safe_float(bar.get("high"))
     pc = safe_float(bar.get("prev_close"))
     return pc > 0 and h > 0 and c >= h * 0.998 and safe_pct_change(c, pc) >= limit_up_threshold(symbol)
 
 
 def is_bar_broken_board(symbol: str, bar: dict[str, Any], lp: dict[str, Any] | None = None) -> bool:
-    if lp and lp.get("limit_type") == "u" and lp.get("is_break"):
-        return True
-    return is_bar_touched_limit_up(symbol, bar) and not is_bar_sealed_limit_up(symbol, bar, lp)
+    if lp is not None and lp.get("limit_type") == "u":
+        return bool(lp.get("is_break"))
+    return is_bar_touched_limit_up(symbol, bar) and not is_bar_sealed_limit_up(symbol, bar)
 
 
 def close_position(bar: dict[str, Any]) -> float:

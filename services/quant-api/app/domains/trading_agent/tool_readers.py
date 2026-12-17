@@ -247,7 +247,7 @@ def exec_strategy_arena_signals(db: DuckDBClient, arguments: dict[str, Any]) -> 
             "eval_horizon": s.get("eval_horizon", "T1_T3"),
             "name": s["name"],
             "suitability": s["suitability"],
-            "exit_mode_label": get_exit_profile(s["strategy_id"]).label,
+            "exit_mode_label": get_exit_profile(s["strategy_id"], s.get("version_tag")).label,
             "today_hit_count": s.get("today_hit_count", 0),
             "win_rate": s["win_rate"],
             "avg_close_pct": s["avg_close_pct"],

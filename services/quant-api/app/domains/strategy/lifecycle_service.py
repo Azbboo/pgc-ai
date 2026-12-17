@@ -173,7 +173,9 @@ def _rescan_or_enqueue_version(
                 if act_obj
                 else []
             )
-            fwd = compute_shadow_forward_eval(bundle, ver_obj, res["picks"], act_picks)
+            fwd = compute_shadow_forward_eval(
+                bundle, ver_obj, res["picks"], act_picks, active_version_tag=(act_obj or {}).get("version_tag"),
+            )
             compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
             compact["shadow_forward"] = fwd
             db.execute(

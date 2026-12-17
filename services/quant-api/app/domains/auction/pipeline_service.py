@@ -36,6 +36,8 @@ from app.engines.call_auction import (
     score_auction_hunter_candidates,
     score_candidates_dual_async,
 )
+from app.engines.call_auction.dual_scorer import observation_only
+from app.engines.call_auction.strategies import rank_auction_candidates
 from app.engines.unified_selection import evaluate_unified_batch
 from app.infra.redis_client import get_redis_runtime
 from app.infra.redis_keys import INTRADAY_EVENTS_CHANNEL
@@ -289,6 +291,7 @@ def run_matrix_computation(
     auction_args = dict(
         sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage,
     )
+    auction_args["limit"] = None
     r08 = eval_r08_weak_to_strong_auction(
         auc_rows, **auction_args, params=active_auc_params.get("r08_weak_to_strong", {}),
     )
@@ -301,6 +304,17 @@ def run_matrix_computation(
         auc_rows, **auction_args, index_regime=idx_regime, params=active_auc_params.get("r09_anti_nuke", {}),
     )
 
+    symbols = list(dict.fromkeys(r["symbol"] for r in r08 + r03 + hunter_buyable + r09))
+    tick_features = {}
+    for start in range(0, len(symbols), 60):
+        tick_features.update(_load_or_fetch_tick_features(
+            db, cfg, td, symbols[start:start + 60], persist_olap=is_frozen,
+            fetch_live_ticks=effective_fetch_ticks, is_live_today=is_live_today,
+        ))
+    r08 = rank_auction_candidates(r08, tick_features, 25)
+    r03 = rank_auction_candidates(r03, tick_features, 20)
+    r09 = rank_auction_candidates(r09, tick_features, 20)
+    hunter_buyable = [apply_tail_guard_to_candidate(r, tick_features.get(r["symbol"])) for r in hunter_buyable]
     merged: dict[str, dict[str, Any]] = {}
     for row in r08 + r03 + hunter_buyable + r09:
         sym, sid = row["symbol"], row["strategy_id"]
@@ -314,15 +328,7 @@ def run_matrix_computation(
                 merged[sym]["hunter_grade"] = row["hunter_grade"]
                 merged[sym]["score"] = row["hunter_score"]
 
-    static_ranked = sorted(merged.values(), key=_matrix_order)
-    tick_features = _load_or_fetch_tick_features(
-        db, cfg, td, [c["symbol"] for c in static_ranked[:60]],
-        persist_olap=is_frozen, fetch_live_ticks=effective_fetch_ticks, is_live_today=is_live_today,
-    )
-    merged_list = sorted(
-        (apply_tail_guard_to_candidate(c, tick_features.get(c["symbol"])) for c in static_ranked),
-        key=_matrix_order,
-    )[:30]
+    merged_list = sorted(merged.values(), key=_matrix_order)[:30]
     gate_verdicts = evaluate_unified_batch(db, [{"symbol": x["symbol"], "base_score": x["hunter_score"]} for x in (merged_list + bellwethers[:10])], trade_date=prev_td or before(td), settings=cfg, point_in_time=True)
     lhb_latest = {
         str(r["symbol"]).upper(): r
@@ -359,6 +365,9 @@ def run_matrix_computation(
         else []
     )
     scored_top = scored_head + scored_tail
+    for cand in scored_top:
+        if cand.get("verdict_tier") == "CORE_MEAT" and observation_only(cand):
+            cand["verdict_tier"] = "WATCH"
     scored_bellwethers = [
         {**b, "strategy_tags": ["auction_hunter"], "gate_passed": True, "veto_reasons": [], "dual_ai_prob": 0.0, "dual_ai_raw": 0.0, "pro_score": 0.0, "k3_risk": 0.0, "dual_veto": False, "verdict_tier": "LOCKED_LIMIT", "engine_mode": "一字封单风向标", "pro_thesis": "竞价已封死一字板，仅作板块高度风向标。", "risk_reason": "一字封死买不进，不占可买候选名额"}
         for b in bellwethers[:10]
@@ -441,7 +450,7 @@ def run_0925_auction_pipeline(
                 ],
             )
 
-    core_syms = [c["symbol"] for c in res["candidates"] if c.get("verdict_tier") == "CORE_MEAT"]
+    core_syms = [c["symbol"] for c in res["candidates"] if c.get("verdict_tier") == "CORE_MEAT" and not observation_only(c)]
     if recorded and (res["candidates"] or res["bellwethers"]):
         get_redis_runtime(cfg).publish_event(
             {"type": "auction_matrix_ready", "trade_date": td, "core_count": len(core_syms), "top_symbols": core_syms[:5], "ts": _cst_now().strftime("%H:%M:%S")},

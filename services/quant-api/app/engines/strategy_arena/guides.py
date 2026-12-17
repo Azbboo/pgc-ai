@@ -6,6 +6,8 @@ from typing import Any
 
 from app.engines.strategy_arena.exit_simulator import get_exit_profile
 from app.engines.strategy_arena.models import EMOTION_LABEL_MAP, STRATEGY_BY_ID
+from app.engines.strategy_arena.selection import legacy_rules
+from app.engines.strategy_arena.upgrades import LEGACY_V1_PARAMS
 from app.utils.math_safe import safe_float
 
 STRATEGY_CATEGORIES: list[dict[str, Any]] = [
@@ -37,9 +39,11 @@ _STRATEGY_CATEGORY_MAP: dict[str, str] = {
     "first_board_pullback": "observation",
 }
 
-def _exit_note(sid: str) -> str:
-    profile = get_exit_profile(sid)
-    days = 5 if profile.trail_ma == "ma5" else 10
+def _exit_note(sid: str, version_tag: str | None = None) -> str:
+    profile = get_exit_profile(sid, version_tag)
+    if profile.mode == "t1_close":
+        return profile.label
+    days = profile.trail_ma.removeprefix("ma")
     structure = "收盘跌破结构支撑也离场。" if profile.use_close_struct_stop else ""
     return (
         f"涨{profile.tp1_pct * 100:g}%先兑现一半，余仓设保本位，沿{days}日线或高点回撤"
@@ -229,6 +233,7 @@ def _fmt_num(val: Any, digits: int = 1) -> str:
 def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) -> list[dict[str, str]]:
     """Translate active_params dict into pure-Chinese trader-readable threshold rows."""
     p = params or {}
+    legacy = legacy_rules(strategy_id, p)
     rows: list[dict[str, str]] = []
 
     if "min_vol_mult" in p or "max_vol_mult" in p:
@@ -239,6 +244,8 @@ def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) ->
                     "value": f"{safe_float(p['min_vol_mult']):g} ~ {safe_float(p['max_vol_mult']):g} 倍",
                 }
             )
+        elif "min_vol_mult" in p:
+            rows.append({"label": "5日量比下限", "value": f"≥ {_fmt_num(p['min_vol_mult'], 2)} 倍"})
         elif "max_vol_mult" in p:
             rows.append({"label": "5日量比上限", "value": f"≤ {_fmt_num(p['max_vol_mult'], 2)} 倍（缩量踩线）"})
 
@@ -305,7 +312,8 @@ def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) ->
     if "min_rs_1d" in p:
         rows.append({"label": "当日逆势超额下限", "value": f"≥ +{_fmt_num(p['min_rs_1d'])}%"})
     if "min_dv_ratio" in p:
-        rows.append({"label": "参考股息率门槛", "value": f"≥ {_fmt_num(p['min_dv_ratio'])}%（仅加分）"})
+        note = "与估值、业绩或板块热度择一" if legacy else "仅加分"
+        rows.append({"label": "参考股息率门槛", "value": f"≥ {_fmt_num(p['min_dv_ratio'])}%（{note}）"})
     if "min_circ_mv_yi" in p:
         rows.append({"label": "流通市值下限", "value": f"≥ {_fmt_num(p['min_circ_mv_yi'], 0)} 亿"})
     if "min_close_pos" in p:
@@ -365,7 +373,7 @@ def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) ->
         ("min_resonance_score", "非起势、发酵板块共振分下限", "分"),
         ("min_ma20_dev_pct", "距20日线偏离下限", "%"),
         ("max_ma10_dev_pct", "距10日线偏离上限", "%"),
-        ("max_pe_ttm", "市盈率加分上限", "倍"),
+        ("max_pe_ttm", "参考市盈率上限" if legacy else "市盈率加分上限", "倍"),
         ("max_pv_pct", "竞价占昨量上限", "%"),
         ("min_prev_amount_yi", "昨日成交额下限", "亿"),
         ("min_prev_pct", "昨日涨跌幅下限", "%"),
@@ -396,7 +404,24 @@ def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) ->
     return rows
 
 
-def get_strategy_guide(strategy_id: str, active_params: dict[str, Any] | None = None) -> dict[str, Any]:
+_V1_LOGIC = {
+    "vol_breakout": "寻找放量收阳、收盘守住5日线下方1%以内的个股。",
+    "mainline_leader_dip": "寻找均线向上、回踩5日线的主线中军，关注缩量承接。",
+    "first_board_pullback": "观察首板后缩量回踩，留意10日线和首板起涨位附近的支撑。",
+    "weak_to_strong": "昨日炸板或冲高回落，今日放量收阳并反包昨日实体。",
+    "sector_resonance_trend": "寻找板块走强、放量跑赢大盘且守住20日线附近的个股。",
+    "inst_vcp_breakout": "关注接近60日高点、放量走强的个股，比较突破前后的振幅。",
+    "trend_core_dip_v2": "关注趋势中军缩量回踩10日线和20日线，流通盘偏小时需有更高成交额。",
+    "consumer_dividend_rotation": "防御板块中结合股息、估值、业绩或板块热度，观察10日线支撑。",
+    "r08_weak_to_strong": "昨日出现分歧，今日竞价温和高开，关注主线热度和竞价量能。",
+    "r03_leader_relay": "昨日连板且未炸板，今日竞价温和高开，有板块助攻。",
+    "r09_anti_nuke": "昨日炸板，今日低开，观察早盘抛压能否消化。",
+}
+
+
+def get_strategy_guide(
+    strategy_id: str, active_params: dict[str, Any] | None = None, *, version_tag: str | None = None,
+) -> dict[str, Any]:
     """Build complete trader-facing strategy explanation payload for `selected_strategy.guide`."""
     if strategy_id == "resonance":
         return dict(RESONANCE_GUIDE)
@@ -409,6 +434,23 @@ def get_strategy_guide(strategy_id: str, active_params: dict[str, Any] | None = 
         "risk_warnings": ["大盘情绪进入退潮期时应优先防守。"],
         "exit_discipline": "跌破关键均线或支撑位及时止损，严守交易纪律。",
     }
+    legacy = strategy_id in _V1_LOGIC and (version_tag == "v1.0" or legacy_rules(strategy_id, active_params))
+    params = active_params or (LEGACY_V1_PARAMS[strategy_id] if legacy else STRATEGY_BY_ID.get(strategy_id, {}).get("default_params", {}))
+    if strategy_id == "r03_leader_relay" and "min_boards" in params and "max_boards" in params:
+        raw = {**raw, "core_logic": f"从昨日封住{params['min_boards']}至{params['max_boards']}板的龙头里，筛选竞价温和高开的个股。"}
+    elif strategy_id == "first_board_pullback" and "min_days_since_fb" in params and "lookback_days" in params:
+        raw = {**raw, "core_logic": f"低位换手首板后第{params['min_days_since_fb']}至{params['lookback_days']}日观察缩量浅调。",
+               "entry_discipline": "注意较首板日的缩量幅度、收盘位置和下影线。"}
+    elif strategy_id == "consumer_dividend_rotation" and "max_market_med_pct" in params:
+        raw = {**raw, "best_stage_note": f"全市场涨跌幅中位数不超过{params['max_market_med_pct']:g}%时观察。"}
+    if legacy:
+        raw = {
+            "core_logic": _V1_LOGIC[strategy_id],
+            "best_stage_note": "结合前一日情绪和板块强弱判断承接，弱市注意仓位。",
+            "entry_discipline": "对照下方筛选条件，关注量价配合，避免追高。",
+            "risk_warnings": ["成交不足或冲高回落时，留意次日抛压。"],
+            "exit_discipline": _exit_note(strategy_id, "v1.0"),
+        }
     return {
         "category": cat["key"],
         "category_label": cat["label"],
@@ -417,5 +459,5 @@ def get_strategy_guide(strategy_id: str, active_params: dict[str, Any] | None = 
         "entry_discipline": raw["entry_discipline"],
         "risk_warnings": list(raw["risk_warnings"]),
         "exit_discipline": raw["exit_discipline"],
-        "thresholds": format_active_params_thresholds(strategy_id, active_params or STRATEGY_BY_ID.get(strategy_id, {}).get("default_params", {})),
+        "thresholds": format_active_params_thresholds(strategy_id, params),
     }

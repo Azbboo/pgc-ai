@@ -60,7 +60,7 @@ def market(sid=""):
     }
     b = MarketHistoryBundle(
         DAYS[:], {d: i for i, d in enumerate(DAYS)}, {d: [bar] for d, bar in bars.items()},
-        {SYM: bars}, {}, {SYM: "银行"}, {}, {}, {}, emotion_by_date={TD: {"emotion_stage": "start"}},
+        {SYM: bars}, {}, {SYM: "银行"}, {}, {}, {}, emotion_by_date={d: {"emotion_stage": "start"} for d in (PREV, TD)},
         valuation_by_date={TD: {SYM: {"circ_mv_yi": 200}}},
         capital_flow_by_date={TD: {SYM: {"main_net_yi": 0.6}}},
     )
@@ -220,7 +220,7 @@ def test_auction_hard_block_and_causal_ranking(sid):
     assert hit["score"] == pytest.approx(clean["score"] - (0 if sid == "r09_anti_nuke" else 18))
     if sid == "r09_anti_nuke":
         assert hit["factors"]["prev_was_duanban"] and not hit["factors"]["prev_is_broken"]
-        b.emotion_by_date[TD]["index_regime"] = "BEAR"
+        b.emotion_by_date[PREV]["index_regime"] = "BEAR"
         assert not picks(b, sid)
 
 
@@ -235,7 +235,7 @@ def test_sector_alternatives_and_regime_cutoff():
     assert picks(b, sid)
     assert not picks(b, sid, min_prev_sector_zt=3)
     b = market("r09_anti_nuke")
-    b.emotion_by_date[TD].update(index_regime="UNKNOWN", emotion_stage="ice")
+    b.emotion_by_date[PREV].update(index_regime="UNKNOWN", emotion_stage="ice")
     for i, day in enumerate(DAYS):
         b.benchmark_by_date[day] = {"000300.SH": {"close": 100 - i if day != TD else 1000}}
     assert benchmark_regime(b, 49) == ("BEAR", False)

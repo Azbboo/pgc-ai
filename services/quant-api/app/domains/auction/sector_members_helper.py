@@ -8,7 +8,7 @@ from typing import Any
 
 from app.domains.market.directory_service import normalize_symbol
 from app.engines.call_auction import compute_sector_strength_v3
-from app.engines.strategy_arena.auction_context import benchmark_regime, prior_board
+from app.engines.strategy_arena.auction_context import benchmark_regime, is_two_day_zt_reclaim, prior_board
 from app.engines.strategy_arena.models import MarketHistoryBundle
 from app.engines.strategy_arena.stock_dna import compute_stock_dna
 from app.storage.duckdb_client import DuckDBClient
@@ -102,7 +102,6 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
         if c_now <= 0:
             continue
         returns = {n: safe_pct_change(c_now, closes[n]) if len(closes) > n else None for n in (5, 10, 20)}
-        ma5 = sum(closes[:5]) / 5 if len(closes) >= 5 else None
         zt20 = zt20_map.get(sym, {})
         state = prior_board(bundle, sym, len(days))
         prev_boards = state["prev_boards"]
@@ -115,12 +114,7 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
             "prev_index_regime": index_regime,
             "prev_first_time": str(lr.get("first_time") or ""),
             "prev_open_times": int(lr.get("open_times") or 0),
-            "prev_two_day_zt_reclaim": bool(
-                ma5 is not None
-                and c_now >= ma5
-                and safe_float(b.get("pct_chg"), 0.0) > 1.5
-                and int(zt20.get("zt_cnt") or 0) >= 1
-            ),
+            "prev_two_day_zt_reclaim": is_two_day_zt_reclaim(bundle, sym, len(days)),
             "prev_sector_zt": sec_zt_cnt.get(ind, 0),
             "ret_5d": returns[5],
             "ret_10d": returns[10],

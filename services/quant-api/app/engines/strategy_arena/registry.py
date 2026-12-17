@@ -34,6 +34,7 @@ from app.engines.strategy_arena.evaluators_trend_defensive import (
     eval_trend_core_dip_v2,
 )
 from app.engines.strategy_arena.models import (
+    AUCTION_STRATEGY_IDS,
     STRATEGY_BY_ID,
     EvalContext,
     MarketHistoryBundle,
@@ -79,11 +80,16 @@ def evaluate_strategy_on_date(
         return []
 
     day_bars = bundle.bars_by_date.get(trade_date, [])
-    if not day_bars:
+    auction = strategy_id in AUCTION_STRATEGY_IDS
+    if auction and date_idx == 0:
+        return []
+    if not day_bars and not (auction and bundle.auction_by_date.get(trade_date)):
         return []
 
     original_rules = strategy_id in {"auction_hunter", "first_board", "broken_board_rebound", "hotmoney_resonance"}
-    if original_rules and day_bars[0].get("is_volume_projected"):
+    if original_rules and trade_date in bundle.intraday_fallbacks:
+        bundle = replace(bundle, **bundle.intraday_fallbacks[trade_date])
+    if original_rules and day_bars and day_bars[0].get("is_volume_projected"):
         # Existing intraday strategies consume observed turnover only.
         day_bars = [{**b, "vol": b["raw_vol"], "amount_yi": b["raw_amount_yi"]} for b in day_bars]
         histories = dict(bundle.bars_by_sym)
@@ -91,12 +97,14 @@ def evaluate_strategy_on_date(
             sym = b["symbol"]
             histories[sym] = {**histories.get(sym, {}), trade_date: b}
         bundle = replace(bundle, bars_by_sym=histories, bars_by_date={**bundle.bars_by_date, trade_date: day_bars})
-    if not original_rules and strategy_id in STRATEGY_BY_ID:
-        params = {**STRATEGY_BY_ID[strategy_id]["default_params"], **params}
+    if not params and strategy_id in STRATEGY_BY_ID:
+        params = STRATEGY_BY_ID[strategy_id]["default_params"]
 
-    pulse = bundle.pulse_by_date.get(trade_date)
-    prev_pulse = bundle.pulse_by_date.get(bundle.dates[date_idx - 1]) if date_idx > 0 else None
-    emo_row = bundle.emotion_by_date.get(trade_date)
+    asof_idx = date_idx - 1 if auction else date_idx
+    asof = bundle.dates[asof_idx]
+    pulse = bundle.pulse_by_date.get(asof)
+    prev_pulse = bundle.pulse_by_date.get(bundle.dates[asof_idx - 1]) if asof_idx > 0 else None
+    emo_row = bundle.emotion_by_date.get(asof)
     if emo_row and emo_row.get("emotion_stage"):
         stage_key = str(emo_row["emotion_stage"])
         temp = int(emo_row["emotion_score"]) if emo_row.get("emotion_score") is not None else None
@@ -115,9 +123,9 @@ def evaluate_strategy_on_date(
     if evaluator is None:
         return []
 
-    bundle = on_date(bundle, trade_date)
-    lims_today = bundle.limits_by_date.get(trade_date, {})
-    live_brk = market_break_rate(bundle, trade_date)
+    bundle = on_date(bundle, asof)
+    lims_today = bundle.limits_by_date.get(asof, {})
+    live_brk = market_break_rate(bundle, asof)
 
     ctx = EvalContext(
         bundle=bundle,
@@ -128,20 +136,20 @@ def evaluate_strategy_on_date(
         stage_key=stage_key,
         temp=temp,
         lims_today=lims_today,
-        ind_zt_map=_industry_zt_counts_on_date(bundle, trade_date),
+        ind_zt_map=_industry_zt_counts_on_date(bundle, asof),
         max_meta_pct=int(params.get("max_meta_pct", 70)),
-        ind_break_map=_industry_break_counts_on_date(bundle, trade_date),
+        ind_break_map=_industry_break_counts_on_date(bundle, asof),
         market_break_rate=live_brk,
         dna_cache=bundle.scan_dna_cache if bundle.scan_dna_cache is not None else {},
     )
     picks = [p for p in evaluator(ctx) if not is_excluded_new_or_st_stock(str(p.get("name") or ""))]
 
     # Layer-2 objective theme-flow, capital-flow & four-dim sector resonance feedback
-    tflow_today = bundle.theme_flow_by_date.get(trade_date, {})
-    sym_themes_today = bundle.symbol_themes_by_date.get(trade_date, {})
-    su_today = bundle.sector_universe_by_date.get(trade_date, {})
-    sym_secs_today = bundle.symbol_sectors_by_date.get(trade_date, {})
-    cf_today = bundle.capital_flow_by_date.get(trade_date, {})
+    tflow_today = {} if auction else bundle.theme_flow_by_date.get(trade_date, {})
+    sym_themes_today = {} if auction else bundle.symbol_themes_by_date.get(trade_date, {})
+    su_today = {} if auction else bundle.sector_universe_by_date.get(trade_date, {})
+    sym_secs_today = {} if auction else bundle.symbol_sectors_by_date.get(trade_date, {})
+    cf_today = {} if auction else bundle.capital_flow_by_date.get(trade_date, {})
     for p in picks:
         p.setdefault("strategy_track", track)
         sym = str(p.get("symbol") or "").upper()
@@ -150,7 +158,7 @@ def evaluate_strategy_on_date(
             p["industry"] = "未分类"
         elif not lims_today:
             p["sector_zt_count"] = None
-        if strategy_id in {"r08_weak_to_strong", "r03_leader_relay", "r09_anti_nuke"}:
+        if auction:
             # Closing fund flows and sector rankings cannot influence 09:25 ranking.
             p["sector_zt_count"] = p["factors"].get("prev_sector_zt")
             p["factors"]["main_net_yi"] = None

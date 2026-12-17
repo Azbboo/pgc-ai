@@ -60,6 +60,18 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
     if getattr(db, "read_only", False):
         return list_strategy_versions(db)
 
+    from app.infra.oltp_store import PostgresOLTPStore
+
+    with db.oltp_transaction() as tx:
+        # A row lock alone cannot cover a new strategy or an activation inserting a new row.
+        store = getattr(tx, "oltp", tx)
+        if isinstance(store, PostgresOLTPStore):
+            store.execute("LOCK TABLE strategy_versions IN SHARE ROW EXCLUSIVE MODE")
+        _seed_strategy_versions(tx)
+    return list_strategy_versions(db)
+
+
+def _seed_strategy_versions(db: DuckDBClient) -> None:
     now = datetime.now(UTC).replace(tzinfo=None)
     v1_ts = now - timedelta(seconds=1)
     existing_rows = db.fetchall_dicts(
@@ -166,20 +178,24 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
                 )
 
     if insert_rows:
-        with db.oltp_transaction() as tx:
-            for vid in archive_vids:
-                tx.execute("UPDATE strategy_versions SET status = 'ARCHIVED' WHERE version_id = ?", [vid])
-
-            tx.executemany(
-                """
-                INSERT OR IGNORE INTO strategy_versions
-                (version_id, strategy_id, strategy_name, version_tag, parent_version_id,
-                 status, params_json, summary_json, change_note, created_at, promoted_at, strategy_track)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                insert_rows,
+        for vid in archive_vids:
+            archived = db.execute_returning_one(
+                "UPDATE strategy_versions SET status='ARCHIVED' WHERE version_id=? AND status='ACTIVE' RETURNING version_id",
+                [vid],
             )
-    return list_strategy_versions(db)
+            if not archived:
+                # The old version no longer owns the active slot. Re-evaluate it on the next seed.
+                insert_rows = [row for row in insert_rows if row[1] != vid.partition("@")[0]]
+
+        db.executemany(
+            """
+            INSERT OR IGNORE INTO strategy_versions
+            (version_id, strategy_id, strategy_name, version_tag, parent_version_id,
+             status, params_json, summary_json, change_note, created_at, promoted_at, strategy_track)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            insert_rows,
+        )
 
 
 def list_strategy_versions(db: DuckDBClient, status_filter: str | None = None) -> list[dict[str, Any]]:
@@ -331,7 +347,7 @@ def _persist_version_picks_and_outcomes(
                     safe_float(p["pct_chg"]),
                     safe_float(p["amount_yi"]),
                     p["emotion_stage"],
-                    int(p["emotion_temp"]),
+                    int(p["emotion_temp"]) if p.get("emotion_temp") is not None else None,
                     p.get("sector_zt_count"),
                     json.dumps(p["factors"], ensure_ascii=False),
                     p["reason_brief"],
@@ -364,7 +380,7 @@ def _persist_version_picks_and_outcomes(
         bounds,
     )
     now = datetime.now(UTC).replace(tzinfo=None)
-    profile = get_exit_profile(sid)
+    profile = get_exit_profile(sid, version.get("version_tag"))
     outcome_batch = []
     entry_fix_batch: list[tuple[float, date, str, str]] = []
     combined_for_sim: list[dict[str, Any]] = []
@@ -393,6 +409,8 @@ def _persist_version_picks_and_outcomes(
             if ex is not None:
                 split_ret = safe_float(ex.get("net_ret_pct"), 0.0)
                 exit_rsn = str(ex.get("exit_reason") or "")
+            else:
+                out["outcome_status"] = "PENDING"
         outcome_batch.append(
             (
                 date.fromisoformat(td),
@@ -451,7 +469,7 @@ def _persist_version_picks_and_outcomes(
         bundle,
         combined_for_sim,
         max_daily_picks=int(params.get("max_daily_picks", 3)),
-        strategy_id=sid,
+        strategy_id=sid, version_tag=version.get("version_tag"),
     )
     metrics.update(start_date=window[0], end_date=window[-1], history_days=len(window))
     compact_summary = {k: v for k, v in metrics.items() if k != "equity_curve"}

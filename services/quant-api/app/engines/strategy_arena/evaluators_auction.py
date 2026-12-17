@@ -17,9 +17,9 @@ from app.engines.strategy_arena.models import (
     _industry_zt_counts_on_date,
     _make_trade_levels,
 )
-from app.utils.math_safe import safe_float, safe_mean, safe_pct_change
+from app.utils.math_safe import safe_float, safe_pct_change
 
-from .auction_context import benchmark_regime, prior_board
+from .auction_context import benchmark_regime, is_two_day_zt_reclaim, prior_board
 from .stock_dna import scan_dna
 
 
@@ -54,7 +54,8 @@ def _prepare_auction_inputs(ctx: EvalContext, *, hunter: bool = False) -> tuple[
         if hunter:
             # Keep the hunter inputs limited to the fields its original scorer uses.
             prev_ctx[sym] = {"industry": ind, "name": str(b.get("name") or sym),
-                             "prev_amount_yi": safe_float(b.get("amount_yi"))}
+                             "prev_amount_yi": safe_float(b.get("amount_yi")),
+                             "prev_sector_zt": prev_sec_zt.get(ind, 0)}
             continue
         # The sector ranking still uses every auction row. Skip expensive history
         # construction only when even the configured cash floor is impossible.
@@ -68,7 +69,6 @@ def _prepare_auction_inputs(ctx: EvalContext, *, hunter: bool = False) -> tuple[
         ]
         c_prev = safe_float(b.get("close"))
         ret_10d = safe_pct_change(c_prev, closes[0]) if closes else 0.0
-        ma5 = safe_mean(closes[-5:], c_prev)
         prev_ctx[sym] = {
             "name": str(b.get("name") or sym),
             "industry": ind,
@@ -78,9 +78,7 @@ def _prepare_auction_inputs(ctx: EvalContext, *, hunter: bool = False) -> tuple[
             "prev_hs300_above_ma10": above,
             "prev_first_time": str(lr.get("first_time") or ""),
             "prev_open_times": int(lr.get("open_times") or 0),
-            "prev_two_day_zt_reclaim": bool(
-                c_prev >= ma5 and safe_float(b.get("pct_chg"), 0.0) > 1.5 and state["prev_boards"] >= 1
-            ),
+            "prev_two_day_zt_reclaim": is_two_day_zt_reclaim(bundle, sym, ctx.date_idx),
             "prev_sector_zt": prev_sec_zt.get(ind, 0),
             "ret_10d": round(ret_10d, 2),
         }
@@ -93,9 +91,9 @@ def _prepare_auction_inputs(ctx: EvalContext, *, hunter: bool = False) -> tuple[
     auc_rows = list(auc_map.values())
     sector_result = compute_sector_strength_v3(auc_rows, kpl_members, is_live_today=False)
     fd_map = bundle.fd_frames_by_date.get(td) or {}
-    valuation_map = bundle.valuation_by_date.get(td) or {}
+    valuation_map = bundle.valuation_by_date.get(prev_td) or {}
     day_bar_map = {str(b.get("symbol") or "").upper(): b for b in ctx.day_bars}
-    index_regime = str((bundle.emotion_by_date.get(td) or {}).get("index_regime") or "").upper()
+    index_regime = str((bundle.emotion_by_date.get(prev_td) or {}).get("index_regime") or "").upper()
     if index_regime in ("", "UNKNOWN"):
         index_regime = derived
     return auc_rows, sector_result, fd_map, prev_ctx, valuation_map, day_bar_map, index_regime
@@ -118,16 +116,11 @@ def _to_arena_pick(
     raw_mp = safe_float(item.get("m_price"), 0.0)
     open_p = round(raw_mp * qfq_ratio, 2) if raw_mp > 0 else round(safe_float(bar.get("open"), 0.0), 2)
     # Report the closing mark separately from the opening inputs used to rank picks.
-    close_p = round(safe_float(bar.get("close") or open_p, 0.0), 2)
+    raw_close = safe_float(bar.get("close"))
+    close_p = round(raw_close, 2) if raw_close > 0 else None
     dna = item.get("dna") or {}
-    if dna:
-        # Only the uncrossing print is known when ranking 09:25 entries.
-        amt_yi, pct_chg = item["auc_amt_yi"], item["auc_pct_chg"]
-        entry_price = open_p
-    else:
-        entry_price = open_p if open_p > 0 else close_p
-        pct_chg = round(safe_float(bar.get("pct_chg"), item.get("auc_pct_chg", 0.0)), 2)
-        amt_yi = round(safe_float(bar.get("amount_yi"), item.get("auc_amt_yi", 0.0)), 2)
+    amt_yi, pct_chg = item["auc_amt_yi"], item["auc_pct_chg"]
+    entry_price = open_p
     # Strictly causal: at 09:25 only t-1 closing MA5/MA10 are known (zero T+0 close lookahead)
     st = _compute_symbol_rolling_stats(ctx.bundle, sym, max(0, ctx.date_idx - 1))
     ma5 = safe_float(st.get("ma5"), entry_price)
@@ -163,9 +156,11 @@ def _to_arena_pick(
         "factors": {
             **dna,
             **({key: item.get(key) for key in (
-                "tail_hard_block", "prev_boards", "prev_sector_zt", "prev_is_broken", "prev_was_duanban",
+                "prev_boards", "prev_is_broken", "prev_was_duanban",
                 "norm_auc", "circ_mv_yi", "auc_net_wan",
             )} if dna else {}),
+            "tail_hard_block": bool(item.get("tail_hard_block")),
+            "prev_sector_zt": item.get("prev_sector_zt"),
             "entry_mode": "AUCTION_OPEN",
             "entry_price": entry_price,
             "close_price": close_p,
@@ -199,7 +194,10 @@ def eval_auction_hunter(ctx: EvalContext) -> list[dict[str, Any]]:
     for item in buyable:
         if safe_float(item["hunter_score"]) < min_score or safe_float(item["auc_amt_yi"]) < min_amt_yi:
             continue
+        item["prev_sector_zt"] = prev_ctx.get(item["symbol"], {}).get("prev_sector_zt")
         chg = safe_float(item["auc_pct_chg"])
+        if item["m_price"] <= 0 and safe_float(bar_map.get(item["symbol"], {}).get("open")) <= 0:
+            continue
         vr = safe_float(item["auc_vol_ratio"])
         picks.append(
             _to_arena_pick(

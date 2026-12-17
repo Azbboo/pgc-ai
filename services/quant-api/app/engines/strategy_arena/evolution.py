@@ -81,14 +81,15 @@ def _split_is_oos_metrics(
     split_date: str,
     max_daily_picks: int,
     strategy_id: str,
+    version_tag: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     is_picks = [p for p in picks if str(p.get("trade_date") or "")[:10] < split_date]
     oos_picks = [p for p in picks if str(p.get("trade_date") or "")[:10] >= split_date]
     is_m = simulate_dual_track_metrics(
-        bundle, is_picks, max_daily_picks=max_daily_picks, strategy_id=strategy_id
+        bundle, is_picks, max_daily_picks=max_daily_picks, strategy_id=strategy_id, version_tag=version_tag
     )
     oos_m = simulate_dual_track_metrics(
-        bundle, oos_picks, max_daily_picks=max_daily_picks, strategy_id=strategy_id
+        bundle, oos_picks, max_daily_picks=max_daily_picks, strategy_id=strategy_id, version_tag=version_tag
     )
     return is_m, oos_m
 
@@ -176,7 +177,7 @@ def build_attribution_and_proposal(
     split_date = window[split_idx]
     max_dp = int(base_params.get("max_daily_picks", 3))
     base_is, base_oos = _split_is_oos_metrics(
-        bundle, base_picks, split_date=split_date, max_daily_picks=max_dp, strategy_id=strategy_id
+        bundle, base_picks, split_date=split_date, max_daily_picks=max_dp, strategy_id=strategy_id, version_tag=base_version_tag
     )
 
     winners = [p for p in verified if safe_float(p.get("next_close_pct")) >= 3.0]

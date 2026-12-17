@@ -37,9 +37,10 @@ def load_active_auction_params(db: DuckDBClient, *, archived:bool=False) -> dict
     for ver in active_vers:
         sid = str(ver.get("strategy_id") or "")
         if sid in defaults and isinstance(ver.get("params"), dict):
-            merged = dict(defaults[sid])
-            merged.update(ver["params"])
-            defaults[sid] = merged
+            if sid == "auction_hunter":
+                defaults[sid].update(ver["params"])
+            elif ver["params"]:
+                defaults[sid] = dict(ver["params"])
     return defaults
 
 

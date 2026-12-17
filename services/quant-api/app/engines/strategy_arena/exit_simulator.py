@@ -83,8 +83,56 @@ STRATEGY_EXIT_PROFILES: dict[str, ExitProfile] = {
 }
 
 
-def get_exit_profile(strategy_id: str | None) -> ExitProfile:
-    return STRATEGY_EXIT_PROFILES.get((strategy_id or "").strip(), DEFAULT_T1_PROFILE)
+_V1_BURST_PULLBACK_PROFILE = ExitProfile(
+    mode="split_trail",
+    label="分批止盈+5日结构防守",
+    hard_stop_pct=0.075,
+    use_close_struct_stop=True,
+    tp1_pct=0.08,
+    tp1_fraction=0.50,
+    trail_ma="ma5",
+    trail_dd_pct=0.06,
+    max_hold=9,
+)
+
+_V1_TREND_CORE_PROFILE = ExitProfile(
+    mode="split_trail",
+    label="分批止盈+10日趋势防守",
+    hard_stop_pct=0.085,
+    use_close_struct_stop=True,
+    tp1_pct=0.10,
+    tp1_fraction=0.50,
+    trail_ma="ma10",
+    trail_dd_pct=0.075,
+    max_hold=18,
+)
+
+_V1_TREND_ROTATION_PROFILE = ExitProfile(
+    mode="split_trail",
+    label="分批止盈+20日波段防守",
+    hard_stop_pct=0.08,
+    use_close_struct_stop=True,
+    tp1_pct=0.12,
+    tp1_fraction=0.50,
+    trail_ma="ma20",
+    trail_dd_pct=0.09,
+    max_hold=25,
+)
+
+_V1_STRATEGY_EXIT_PROFILES: dict[str, ExitProfile] = {
+    "first_board_pullback": _V1_BURST_PULLBACK_PROFILE,
+    "mainline_leader_dip": _V1_TREND_CORE_PROFILE,
+    "vol_breakout": _V1_TREND_CORE_PROFILE,
+    "sector_resonance_trend": _V1_TREND_ROTATION_PROFILE,
+    "inst_vcp_breakout": _V1_TREND_ROTATION_PROFILE,
+    "trend_core_dip_v2": _V1_TREND_ROTATION_PROFILE,
+    "consumer_dividend_rotation": _V1_TREND_ROTATION_PROFILE,
+}
+
+
+def get_exit_profile(strategy_id: str | None, version_tag: str | None = None) -> ExitProfile:
+    profiles = _V1_STRATEGY_EXIT_PROFILES if version_tag == "v1.0" else STRATEGY_EXIT_PROFILES
+    return profiles.get((strategy_id or "").strip(), DEFAULT_T1_PROFILE)
 
 
 def _limit_threshold_pct(symbol: str) -> float:
@@ -151,12 +199,14 @@ def simulate_trade_exit_on_bundle(
         struct_low = min(b0_low, ma10_0 * 0.985)
 
     fwd: list[tuple[int, str, dict[str, Any]]] = []
-    for i in range(d_idx + 1, min(len(bundle.dates), d_idx + 1 + profile.max_hold + 4)):
+    for i in range(d_idx + 1, len(bundle.dates)):
         td = bundle.dates[i]
         b = sym_bars.get(td)
         if b is not None and safe_float(b.get("close"), 0.0) > 0:
             fwd.append((i, td, b))
-    if not fwd:
+            if len(fwd) >= max(3, profile.max_hold) and not _is_locked_limit_down(sym, b):
+                break
+    if not fwd or profile.max_hold < 1:
         return None
 
     f3 = fwd[:3]
@@ -239,6 +289,15 @@ def simulate_trade_exit_on_bundle(
                 break
 
     if rem_weight > 0.0:
+        if _is_locked_limit_down(sym, last_bar):
+            for pos, (idx, day, bar) in enumerate(fwd[horizon:], start=horizon):
+                if _is_locked_limit_down(sym, bar):
+                    continue
+                final_exit_pos, final_exit_idx, final_exit_date = pos, idx, day
+                final_exit_px = safe_float(bar.get("open") or bar.get("close"), buy_px)
+                break
+            else:
+                return None
         realized_pnl_frac += rem_weight * _sell_ret(final_exit_px)
 
     return {
