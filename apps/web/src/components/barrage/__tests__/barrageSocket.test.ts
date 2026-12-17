@@ -174,6 +174,167 @@ it("后台开关分开推送，快照在途时独立保留最新值，暂停策�
   expect(state().items.map((row) => row.message_id)).toEqual(["second", "1", "sig"]);
 });
 
+it.each(["全站", "策略"])("先暂停%s，再暂停另一项，迟到的抽屉元数据不能重新开启任一项", async (first) => {
+  stop = connectBarrage();
+  const ws = sockets[0];
+  ws.ready();
+  await Promise.resolve();
+  const pending = Promise.withResolvers<ApiBarrageFeedResponse>();
+  vi.mocked(barrageApi.getRecent).mockReturnValueOnce(pending.promise);
+  state().openDrawer();
+  expect(barrageApi.getRecent).toHaveBeenCalledTimes(2);
+  const site = { type: "barrage_config", enabled: false };
+  const strategy = { type: "barrage_config", strategy_signals_enabled: false };
+  ws.frame(first === "全站" ? site : strategy);
+  expect(state()).toMatchObject({ enabled: first !== "全站", strategySignalsEnabled: first !== "策略" });
+  ws.frame(first === "全站" ? strategy : site);
+  expect(state()).toMatchObject({ enabled: false, strategySignalsEnabled: false });
+  pending.resolve({ ...feed, strategy_signals_enabled: true });
+  await pending.promise;
+  expect(state()).toMatchObject({ enabled: false, strategySignalsEnabled: false });
+});
+
+it("打开抽屉和每分钟刷新补齐缺失的开关变化，保留列表，按开关清理飘屏", async () => {
+  stop = connectBarrage();
+  sockets[0].ready();
+  await Promise.resolve();
+  state().pushIncoming({ ...item, message_id: "trader" });
+  state().pushIncoming(signal);
+  const history = state().items;
+  vi.mocked(barrageApi.getRecent)
+    .mockResolvedValueOnce({ ...feed, items: [], strategy_signals_enabled: false })
+    .mockResolvedValueOnce({ ...feed, items: [], enabled: false, strategy_signals_enabled: true });
+  state().openDrawer();
+  await Promise.resolve();
+  expect(state()).toMatchObject({ enabled: true, strategySignalsEnabled: false });
+  expect(state().floatingQueue.map(({ item }) => item.message_id)).toEqual(["trader"]);
+  expect(state().items).toBe(history);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(barrageApi.getRecent).toHaveBeenCalledTimes(3);
+  expect(state()).toMatchObject({ enabled: false, strategySignalsEnabled: true, floatingQueue: [] });
+  expect(state().items).toBe(history);
+});
+
+async function startTraderView() {
+  state().setSourceFilter("TRADER");
+  stop = connectBarrage();
+  const ws = sockets[0];
+  ws.ready();
+  await Promise.resolve();
+  expect(state().items).toEqual([item]);
+  return ws;
+}
+
+function requestSignals() {
+  const pending = Promise.withResolvers<ApiBarrageFeedResponse>();
+  vi.mocked(barrageApi.getRecent).mockReturnValueOnce(pending.promise);
+  state().setSourceFilter("SIGNAL");
+  expect(barrageApi.getRecent).toHaveBeenLastCalledWith(expect.objectContaining({ source: "SIGNAL" }));
+  return pending;
+}
+
+it.each([
+  { finished: false, count: 3 }, { finished: true, count: 3 },
+  { finished: true, count: undefined }, { finished: false, count: 4 },
+])("策略快照迟到时保留仅飘屏消息的本人共鸣，飘屏结束 $finished，推送计数 $count", async ({ finished, count }) => {
+  const ws = await startTraderView();
+  ws.frame({ type: "barrage_new", channel: "CN_A", item: signal });
+  expect(state().items).toEqual([item]);
+  const pending = requestSignals();
+  expect(state().items).toEqual([]);
+  state().applyReaction({ message_id: signal.message_id, like_count: 3, liked_by_me: true });
+  if (count !== undefined) {
+    ws.frame({ type: "barrage_react", channel: "CN_A", message_id: signal.message_id, like_count: count });
+  }
+  const liked = { ...signal, liked_by_me: true, like_count: count ?? 3 };
+  expect(state().floatingQueue[0].item).toEqual(liked);
+  if (finished) state().finishFlight(signal.message_id);
+  pending.resolve({ ...feed, items: [signal] });
+  await pending.promise;
+  expect(state().items).toEqual([liked]);
+  expect(state().floatingQueue.map((entry) => entry.item)).toEqual(finished ? [] : [liked]);
+  expect(state().reactionSeq).toBe(1);
+});
+
+it("切换来源后重复推送先补入列表，迟到的快照仍保留飘屏期间的共鸣", async () => {
+  const ws = await startTraderView();
+  const frame = { type: "barrage_new", channel: "CN_A", item: signal };
+  ws.frame(frame);
+  const pending = requestSignals();
+  state().applyReaction({ message_id: signal.message_id, like_count: 3, liked_by_me: true });
+  state().finishFlight(signal.message_id);
+  ws.frame(frame);
+  pending.resolve({ ...feed, items: [signal] });
+  await pending.promise;
+  expect(state().items).toEqual([{ ...signal, liked_by_me: true, like_count: 3 }]);
+  expect(state().floatingQueue).toEqual([]);
+});
+
+it("请求中取消共鸣保留 false，后续新请求仍可采用服务端的新选择", async () => {
+  const ws = await startTraderView();
+  const liked = { ...signal, liked_by_me: true, like_count: 3 };
+  ws.frame({ type: "barrage_new", channel: "CN_A", item: liked });
+  const pending = requestSignals();
+  state().applyReaction({ message_id: signal.message_id, like_count: 2, liked_by_me: false });
+  pending.resolve({ ...feed, items: [liked] });
+  await pending.promise;
+  expect(state().items).toEqual([signal]);
+  vi.mocked(barrageApi.getRecent).mockResolvedValueOnce({ ...feed, items: [liked] });
+  state().setSourceFilter("ALL");
+  await Promise.resolve();
+  expect(state().items).toEqual([liked]);
+});
+
+it.each(["快照", "推送"])("策略%s先到，列表和首次飘屏各一次，飞完后重复推送不再飘", async (first) => {
+  const ws = await startTraderView();
+  const pending = requestSignals();
+  const broadcast = () => ws.frame({ type: "barrage_new", channel: "CN_A", item: signal });
+  if (first === "推送") broadcast();
+  pending.resolve({ ...feed, items: [signal] });
+  await pending.promise;
+  if (first === "快照") {
+    expect(state().floatingQueue).toEqual([]);
+    broadcast();
+  }
+  expect(state().items).toEqual([signal]);
+  expect(state().floatingQueue.map((entry) => entry.item)).toEqual([signal]);
+  broadcast();
+  expect(state().floatingQueue).toHaveLength(1);
+  state().finishFlight(signal.message_id);
+  broadcast();
+  expect(state().items).toEqual([signal]);
+  expect(state().floatingQueue).toEqual([]);
+});
+
+it("已飘过的消息可以补入列表，未飘过的列表消息可以在首次推送时飘屏", () => {
+  state().setSourceFilter("TRADER");
+  state().pushIncoming(signal);
+  state().setSourceFilter("ALL");
+  state().pushIncoming(signal);
+  expect(state().items).toEqual([signal]);
+  expect(state().floatingQueue).toHaveLength(1);
+  state().pushIncoming(item, false);
+  state().pushIncoming(item);
+  expect(state().items).toEqual([item, signal]);
+  expect(state().floatingQueue.map((entry) => entry.item)).toEqual([signal, item]);
+});
+
+it.each(["关闭", "重置"])("%s 前限制会话记录容量，之后清除共鸣与飘屏记录", (action) => {
+  for (let i = 0; i <= 200; i++) {
+    const message_id = String(i);
+    state().pushIncoming({ ...signal, message_id });
+    state().applyReaction({ message_id, like_count: 3, liked_by_me: true });
+  }
+  expect(state().reactionSeq).toBe(201);
+  expect(Object.keys(state().localReactions)).toHaveLength(200);
+  expect(state().localReactions["0"]).toBeUndefined();
+  expect(state().floatedIds).toEqual(Array.from({ length: 200 }, (_, i) => String(i + 1)));
+  if (action === "关闭") state().setPreferences({ mode: "off" });
+  else state().resetSession();
+  expect(state()).toMatchObject({ floatedIds: [], reactionSeq: 0, localReactions: {} });
+  expect(Object.keys(state().localReactions)).toHaveLength(0);
+});
+
 it("含标的的策略消息不刷新热议，交易员消息仍会刷新", async () => {
   stop = connectBarrage();
   const ws = sockets[0];

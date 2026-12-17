@@ -302,7 +302,7 @@ describe("交易大厅", () => {
     login();
     expect(render(<BarrageMessage item={item} />)).toContain(">撤回<");
   });
-  it("当前股、立场、匿名与字数限制，中文输入确认键不会发出", () => {
+  it("当前股、立场、匿名与字数限制，中文输入确认键不会发出，发送回声不重复飘屏", async () => {
     login();
     const send = vi.spyOn(barrageApi, "postMessage").mockResolvedValue(item);
     const html = steps(MessageInput,
@@ -322,6 +322,13 @@ describe("交易大厅", () => {
     expect(html).not.toMatch(/策略|共振|SIGNAL/);
     expect(send).toHaveBeenCalledWith({ content: "量".repeat(60), symbol: "600001.SH",
       channel: "CN_A", stance: "RELAY", is_anonymous: true });
+    await Promise.resolve();
+    expect(state().floatingQueue.map((entry) => entry.item)).toEqual([item]);
+    state().finishFlight(item.message_id);
+    state().pushIncoming(item);
+    expect(state().items).toEqual([item]);
+    expect(state().floatingQueue).toEqual([]);
+    expect(state().floatedIds).toEqual([item.message_id]);
   });
   it("美元符号联想、上下键确认挂载美股并保留前文", () => {
     useTerminalStore.setState({ usUniverse: [{ symbol: "AAPL", name_cn: "苹果" }, { symbol: "AMD", name_cn: "超威" }] });
@@ -366,10 +373,29 @@ describe("交易大厅", () => {
 const muted = { user_id: "u2", username: "sky", display_name: "阿天", muted_until: null,
   reason: "刷屏", muted_by: "u1", created_at: item.created_at };
 const switches = { enabled: true, strategy_signals_enabled: true };
-function loaded(settings = switches, busy = false, error = false, testing = false) {
-  for (const value of [settings, [muted], busy, error, testing]) vi.mocked(useState).mockReturnValueOnce([value, vi.fn()]);
+function loaded(settings = switches, busy = false, error = false, testing = false, save = vi.fn()) {
+  vi.mocked(useState).mockReturnValueOnce([settings, save]);
+  for (const value of [[muted], busy, error, testing]) vi.mocked(useState).mockReturnValueOnce([value, vi.fn()]);
   return BarrageSettings();
 }
+
+it.each([
+  ["全站弹幕总开关", "enabled", "strategy_signals_enabled"],
+  ["策略出股弹幕总开关", "strategy_signals_enabled", "enabled"],
+] as const)("%s 的迟到回执不覆盖另一个开关的并发更新", async (label, key, sibling) => {
+  login();
+  const reply = Promise.withResolvers<typeof switches>();
+  const put = vi.spyOn(barrageApi, "setSettings").mockReturnValueOnce(reply.promise);
+  const save = vi.fn();
+  steps(() => loaded(switches, false, false, false, save), (tree) => control(tree, label).onClick?.());
+  expect(put).toHaveBeenCalledWith({ [key]: false });
+  state().setConfig(sibling === "enabled" ? { enabled: false } : { strategySignalsEnabled: false });
+  reply.resolve({ ...switches, [key]: false });
+  await reply.promise;
+  expect(state()).toMatchObject({ enabled: false, strategySignalsEnabled: false });
+  const merge = save.mock.calls[0][0];
+  expect(merge({ ...switches, [sibling]: false })).toEqual({ enabled: false, strategy_signals_enabled: false });
+});
 
 it("管理端读取总开关与名单，切换及解禁调用正确账号", async () => {
   login();

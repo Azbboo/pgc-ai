@@ -47,10 +47,11 @@ export function BarrageSettings() {
     setBusy(true);
     try {
       const result = await barrageApi.setSettings({ [key]: !settings[key] });
-      setSettings(result);
-      useBarrageStore.getState().setConfig({
-        enabled: result.enabled, strategySignalsEnabled: result.strategy_signals_enabled,
-      });
+      // The other switch may have changed while this request was in flight.
+      setSettings((prev) => prev ? { ...prev, [key]: result[key] } : result);
+      useBarrageStore.getState().setConfig(key === "enabled"
+        ? { enabled: result.enabled }
+        : { strategySignalsEnabled: result.strategy_signals_enabled });
       toast({ title: label + (result[key] ? "已开启" : "已暂停"), tone: "success" });
     } catch {
       toast({ title: "弹幕设置未保存，请稍后再试", tone: "warn" });

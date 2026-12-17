@@ -62,12 +62,17 @@ export function connectBarrage() {
     const active = channel();
     const symbol = state().symbolFilter?.symbol;
     const source = state().sourceFilter;
+    const startReactionSeq = state().reactionSeq;
     const before = new Map(state().items.map((item) => [item.message_id, item]));
     pending = { deleted: new Set(), counts: new Map() };
     try {
       const feed = await barrageApi.getRecent({ channel: active, symbol, source, signal: controller.signal });
       if (controller.signal.aborted || !pending || feed.channel !== active || state().sourceFilter !== source) return;
+      const enabled = pending.enabled ?? feed.enabled;
+      const strategySignalsEnabled = pending.strategySignalsEnabled ??
+        feed.strategy_signals_enabled ?? state().strategySignalsEnabled;
       if (metadataOnly) {
+        state().setConfig({ enabled, strategySignalsEnabled });
         update({ hotSymbols: feed.hot_symbols.slice(0, 5), mutedUntil: feed.muted_until, muteReason: feed.mute_reason });
         return;
       }
@@ -77,16 +82,20 @@ export function connectBarrage() {
       const added = state().items.filter((item) => !before.has(item.message_id) && mentionsStock(item, symbol));
       const rows = feed.items.filter(({ message_id: id }) => !pending?.deleted.has(id) &&
         !(before.has(id) && !live.has(id)) && !(live.has(id) && !before.has(id)));
-      const items = rows.map((item) => {
+      // An echo may also have added the capsule to the drawer while the request was pending.
+      const items = [...added, ...rows].map((item) => {
         const id = item.message_id;
+        const local = state().localReactions[id];
+        if (local && local.seq > startReactionSeq) {
+          return { ...item, liked_by_me: local.liked_by_me, like_count: pending?.counts.get(id) ?? local.like_count };
+        }
         const latest = live.get(id);
         if (latest && latest !== before.get(id)) return latest;
         return { ...item, like_count: pending?.counts.get(id) ?? item.like_count };
       });
       state().hydrateFeed({
-        ...feed, enabled: pending.enabled ?? feed.enabled, online_count: pending.online ?? feed.online_count,
-        strategy_signals_enabled: pending.strategySignalsEnabled ?? feed.strategy_signals_enabled ?? state().strategySignalsEnabled,
-        items: [...added, ...items],
+        ...feed, enabled, strategy_signals_enabled: strategySignalsEnabled, online_count: pending.online ?? feed.online_count,
+        items,
       });
     } catch {
       if (!controller.signal.aborted && !metadataOnly) update({ feedError: true });

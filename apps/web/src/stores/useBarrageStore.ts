@@ -25,7 +25,9 @@ export type FloatingBarrage = {
   durationSec: number;
 };
 type Reaction = Omit<ApiBarrageReactResponse, "liked_by_me"> & { liked_by_me?: boolean };
+type LocalReaction = Pick<ApiBarrageReactResponse, "like_count" | "liked_by_me"> & { seq: number };
 type BarrageConfig = { enabled?: boolean; strategySignalsEnabled?: boolean };
+const sessionHistoryLimit = 200;
 
 function preferences(value: Partial<BarragePreferences>): BarragePreferences {
   const { mode, lanes, opacity, channelScope } = value;
@@ -58,6 +60,9 @@ function session() {
     hotSymbols: [] as ApiBarrageHotSymbol[],
     items: [] as ApiBarrageMessageItem[],
     floatingQueue: [] as FloatingBarrage[],
+    floatedIds: [] as string[],
+    reactionSeq: 0,
+    localReactions: {} as Record<string, LocalReaction>,
     feedError: false,
     feedChannel: null as BarrageChannel | null,
   };
@@ -183,25 +188,39 @@ export const useBarrageStore = create<Store>((set, get) => ({
     items: feed.items.filter((item) => inSource(s.sourceFilter, item)).slice(0, 50),
   })),
   pushIncoming: (item, float = true) => set((s) => {
-    if (s.mode === "off" || !s.enabled || (s.feedChannel && !inChannel(s.feedChannel, item.channel)) ||
-        s.items.some((entry) => entry.message_id === item.message_id) ||
-        s.floatingQueue.some((entry) => entry.item.message_id === item.message_id)) return s;
-    const showInFeed = inSource(s.sourceFilter, item);
-    const showOnScreen = s.mode === "overlay" && float &&
+    if (s.mode === "off" || !s.enabled || (s.feedChannel && !inChannel(s.feedChannel, item.channel))) return s;
+    // A snapshot can fill the drawer before the first broadcast, and filters can hide a live capsule.
+    const id = item.message_id;
+    const showInFeed = inSource(s.sourceFilter, item) && !s.items.some((entry) => entry.message_id === id);
+    const alreadyFloated = s.floatedIds.includes(id) || s.floatingQueue.some((entry) => entry.item.message_id === id);
+    const showOnScreen = s.mode === "overlay" && float && !alreadyFloated &&
       (item.stance !== "SIGNAL" || (s.showStrategySignals && s.strategySignalsEnabled));
     if (!showInFeed && !showOnScreen) return s;
     return {
       ...(showInFeed ? { items: [item, ...s.items].slice(0, 50) } : {}),
-      ...(showOnScreen ? { floatingQueue: enqueue(s, item) } : {}),
+      ...(showOnScreen ? {
+        floatingQueue: enqueue(s, item),
+        floatedIds: [...s.floatedIds, id].slice(-sessionHistoryLimit),
+      } : {}),
     };
   }),
   applyReaction: ({ message_id, like_count, liked_by_me }) => set((s) => {
+    if (s.mode === "off") return s;
     const update = (item: ApiBarrageMessageItem) => item.message_id !== message_id ? item :
       { ...item, like_count, liked_by_me: liked_by_me ?? item.liked_by_me };
-    return {
+    const changes = {
       items: s.items.map(update),
       floatingQueue: s.floatingQueue.map((entry) => ({ ...entry, item: update(entry.item) })),
     };
+    if (liked_by_me === undefined) return changes;
+    const reactionSeq = s.reactionSeq + 1;
+    const localReactions = { ...s.localReactions, [message_id]: { like_count, liked_by_me, seq: reactionSeq } };
+    const ids = Object.keys(localReactions);
+    if (ids.length > sessionHistoryLimit) {
+      const oldest = ids.reduce((a, b) => localReactions[a].seq < localReactions[b].seq ? a : b);
+      delete localReactions[oldest];
+    }
+    return { ...changes, localReactions, reactionSeq };
   }),
   removeMessage: (id) => set((s) => ({
     items: s.items.filter((entry) => entry.message_id !== id),
