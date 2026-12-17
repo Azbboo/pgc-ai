@@ -15,6 +15,7 @@ KEY_ALLOW_GUEST_WORKSPACE = "allow_guest_workspace"
 KEY_SESSION_NOT_BEFORE = "session_not_before"
 KEY_US_MARKET_ENABLED = "us_market_enabled"
 KEY_BARRAGE_ENABLED = "barrage_enabled"
+KEY_BARRAGE_STRATEGY_SIGNALS_ENABLED = "barrage_strategy_signals_enabled"
 KEY_REGISTRATION_MODE = "registration_mode"
 KEY_AUDIT_RETENTION_DAYS = "audit_retention_days"
 KEY_LLM_CONFIG = "llm_config"
@@ -108,6 +109,17 @@ def barrage_enabled(db: DuckDBClient) -> bool:
 
 def set_barrage_enabled(db: DuckDBClient, enabled: bool, *, updated_by: str | None = None) -> bool:
     set_setting(db, KEY_BARRAGE_ENABLED, enabled, updated_by=updated_by)
+    return enabled
+
+
+def barrage_strategy_signals_enabled(db: DuckDBClient) -> bool:
+    return get_setting(db, KEY_BARRAGE_STRATEGY_SIGNALS_ENABLED, True) is True
+
+
+def set_barrage_strategy_signals_enabled(
+    db: DuckDBClient, enabled: bool, *, updated_by: str | None = None
+) -> bool:
+    set_setting(db, KEY_BARRAGE_STRATEGY_SIGNALS_ENABLED, enabled, updated_by=updated_by)
     return enabled
 
 

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 
 from app.auth.security import AuthUser
-from app.domains.admin.settings_store import barrage_enabled
+from app.domains.admin.settings_store import barrage_enabled, barrage_strategy_signals_enabled
 from app.domains.barrage.mentions import (
     compute_hot_symbols,
     hydrate_pct_chg,
@@ -26,6 +26,7 @@ from app.domains.barrage.schemas import (
     BarragePostRequest,
     BarrageReactResponse,
     Channel,
+    SourceFilter,
 )
 from app.infra.redis_client import RedisRuntime
 from app.infra.redis_keys import BARRAGE_EVENTS_CHANNEL
@@ -78,15 +79,20 @@ def _display_label(user: AuthUser) -> str:
 
 def _public_item(row: dict[str, Any], viewer: str) -> BarrageMessageItem:
     # An anonymous row must remain private even if its stored display name is incorrect.
-    label = (
-        _anonymous_author(row["user_id"], row["created_at"]) if row["is_anonymous"] else row["author_name"]
-    )
+    signal = row["stance"] == "SIGNAL"
+    anonymous = not signal and row["is_anonymous"]
+    label = row["author_name"]
+    if signal:
+        label = label or "策略信号"
+    elif anonymous:
+        label = _anonymous_author(row["user_id"], row["created_at"])
     return BarrageMessageItem(
         message_id=row["message_id"],
         channel=row["channel"],
         author_label=label,
-        is_anonymous=row["is_anonymous"],
-        is_self=bool(viewer) and viewer == row["user_id"],
+        is_anonymous=anonymous,
+        is_self=not signal and bool(viewer) and viewer == row["user_id"],
+        is_resonance=signal and (str(row["message_id"]).startswith("sig_r_") or label == "多策略共振"),
         content=row["content"],
         stance=row["stance"],
         symbol=row["symbol"],
@@ -106,6 +112,7 @@ def recent_barrage(
     channel: Channel,
     symbol: str | None,
     limit: int,
+    source: SourceFilter = "ALL",
 ) -> BarrageFeedResponse:
     uid = user.user_id if user else ""
     now = utc_now()
@@ -115,12 +122,17 @@ def recent_barrage(
     if channel != "ALL":
         where += " AND m.channel IN (?, 'ALL')"
         params.append(channel)
-    # A stock filter affects the message list only. Hot symbols cover the entire selected lobby.
+    # Count traders across the channel before applying source, stock or pagination filters.
     hot = db.fetchall_dicts(
         f"""SELECT m.mentions_json, m.stance, m.created_at FROM barrage_messages m
-            WHERE {where} AND m.created_at BETWEEN ? AND ? AND m.mentions_json <> '[]'""",
+            WHERE {where} AND m.stance <> 'SIGNAL'
+            AND m.created_at BETWEEN ? AND ? AND m.mentions_json <> '[]'""",
         [*params, now - timedelta(minutes=30), now],
     )
+    if source == "SIGNAL":
+        where += " AND m.stance = 'SIGNAL'"
+    elif source == "TRADER":
+        where += " AND m.stance <> 'SIGNAL'"
     if symbol and symbol.strip():
         key = normalize_symbol(symbol)
         # Match the exact symbol field, never a ticker prefix or a substring of a stock name.
@@ -146,6 +158,7 @@ def recent_barrage(
     hydrate_pct_chg(db, rt, mentions + hot_symbols)
     return BarrageFeedResponse(
         enabled=barrage_enabled(db),
+        strategy_signals_enabled=barrage_strategy_signals_enabled(db),
         channel=channel,
         online_count=online_count(rt),
         muted_until=until,

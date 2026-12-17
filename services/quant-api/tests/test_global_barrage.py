@@ -301,7 +301,7 @@ def test_reaction_and_admin_loop(lobby):
         ("PUT", SETTINGS, {"enabled": False}),
     ]:
         assert c.request(method, url, json=body, headers=cookie(B)).status_code == 403
-    assert c.get(SETTINGS, headers=admin).json() == {"enabled": True}
+    assert c.get(SETTINGS, headers=admin).json() == {"enabled": True, "strategy_signals_enabled": True}
     for user, count, liked in [(A, 1, True), (B, 2, True), (A, 1, False), (B, 0, False)]:
         assert c.post(react, headers=cookie(user)).json() == {
             "message_id": mid,
@@ -321,7 +321,8 @@ def test_reaction_and_admin_loop(lobby):
     assert denied.status_code == 403 and "刷屏" in denied.text and record["muted_until"] in denied.text
     assert c.delete(MUTES + "/" + A.user_id, headers=admin).json() == {"ok": True}
     assert post(c, "再次讨论")
-    assert c.put(SETTINGS, headers=admin, json={"enabled": False}).json() == {"enabled": False}
+    paused = {"enabled": False, "strategy_signals_enabled": True}
+    assert c.put(SETTINGS, headers=admin, json={"enabled": False}).json() == paused
     assert not feed(c)["enabled"] and c.post(react, headers=cookie(A)).status_code == 403
     assert c.post(POST, headers=cookie(B), json={"content": "暂停"}).status_code == 403
     assert c.put(SETTINGS, headers=admin, json={"enabled": True}).json()["enabled"]
@@ -329,9 +330,8 @@ def test_reaction_and_admin_loop(lobby):
     assert c.delete(path, headers=admin).json() == {"ok": True}
     assert c.post(react, headers=cookie(A)).status_code == 404
     assert mid not in [m["message_id"] for m in feed(c)["items"]]
-    assert (
-        db.fetch_scalar("SELECT deleted_by FROM barrage_messages WHERE message_id=?", [mid]) == ADMIN.user_id
-    )
+    deleted_by = db.fetch_scalar("SELECT deleted_by FROM barrage_messages WHERE message_id=?", [mid])
+    assert deleted_by == ADMIN.user_id
     assert db.fetchall_tuples(
         "SELECT action FROM audit_logs WHERE resource_type='barrage' AND actor_user_id=? ORDER BY created_at",
         [ADMIN.user_id],
@@ -391,9 +391,10 @@ def test_ws_fanout_privacy_subscriptions_and_cleanup(lobby):
     c, db, clock = lobby
     headers = {**cookie(A), "origin": get_settings().cors_origin_list()[0]}
     with c.websocket_connect(WS, headers=headers) as a:
-        assert a.receive_json() == {"type": "barrage_ready", "enabled": True, "online_count": 1}
+        ready = {"type": "barrage_ready", "enabled": True, "strategy_signals_enabled": True}
+        assert a.receive_json() == {**ready, "online_count": 1}
         with c.websocket_connect(WS, headers=cookie(B)) as b:
-            assert b.receive_json() == {"type": "barrage_ready", "enabled": True, "online_count": 2}
+            assert b.receive_json() == {**ready, "online_count": 2}
             b.send_json({"type": "channel", "channel": "US"})
             b.send_json({"type": "ping"})
             assert b.receive_json() == {"type": "pong", "online_count": 2}
@@ -414,7 +415,7 @@ def test_ws_fanout_privacy_subscriptions_and_cleanup(lobby):
                 expected = {"message_id": item["message_id"], "channel": "ALL"}
                 assert ws.receive_json() == {"type": "barrage_react", **expected, "like_count": 1}
                 assert ws.receive_json() == {"type": "barrage_delete", **expected}
-                assert ws.receive_json() == {"type": "barrage_config", "enabled": False}
+                assert ws.receive_json() == {**ready, "type": "barrage_config", "enabled": False}
         assert feed(c)["online_count"] == 1
     assert feed(c)["online_count"] == 0
     assert not get_redis_runtime()._local_multi_subs[BARRAGE_EVENTS_CHANNEL]

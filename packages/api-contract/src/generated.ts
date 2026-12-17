@@ -810,6 +810,7 @@ export interface components {
       mute_reason: string;
       muted_until: string | null;
       online_count: number;
+      strategy_signals_enabled?: boolean;
     };
     BarrageHotSymbol: {
       bear_count: number;
@@ -833,12 +834,13 @@ export interface components {
       content: string;
       created_at: string;
       is_anonymous: boolean;
+      is_resonance?: boolean;
       is_self: boolean;
       like_count: number;
       liked_by_me: boolean;
       mentions: components["schemas"]["BarrageMention"][];
       message_id: string;
-      stance: "CHAT" | "BULL" | "RELAY" | "BEAR";
+      stance: "CHAT" | "BULL" | "RELAY" | "BEAR" | "SIGNAL";
       symbol: string;
       symbol_market: "CN_A" | "US" | "";
       symbol_name: string;
@@ -871,10 +873,12 @@ export interface components {
       message_id: string;
     };
     BarrageSettingsRequest: {
-      enabled: boolean;
+      enabled?: boolean | null;
+      strategy_signals_enabled?: boolean | null;
     };
     BarrageSettingsResponse: {
       enabled: boolean;
+      strategy_signals_enabled: boolean;
     };
     BatchCodeCreateRequest: {
       batch_no?: string | null;
@@ -5197,6 +5201,12 @@ export interface paths {
     get: {
       requestBody: never;
       response: components["schemas"]["SignupBenefit"];
+    };
+  };
+  "/api/v1/barrage/admin/test-signal": {
+    post: {
+      requestBody: never;
+      response: components["schemas"]["BarrageMessageItem"];
     };
   };
   "/api/v1/barrage/messages": {

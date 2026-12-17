@@ -13,7 +13,11 @@ from starlette.websockets import WebSocketState
 
 from app.auth.security import ACCESS_COOKIE_NAME, verify_token_session
 from app.config import get_settings
-from app.domains.admin.settings_store import barrage_enabled, guest_workspace_enabled
+from app.domains.admin.settings_store import (
+    barrage_enabled,
+    barrage_strategy_signals_enabled,
+    guest_workspace_enabled,
+)
 from app.domains.barrage.presence import LEASE_SECONDS, online_count
 from app.domains.barrage.schemas import BarrageMessageItem
 from app.infra.channel_stream import Messages
@@ -48,8 +52,13 @@ class Subscription:
 
     def frame(self, event: dict[str, Any], uid: str) -> dict[str, Any] | None:
         kind = event.get("type")
-        if kind == "barrage_config" and isinstance(event.get("enabled"), bool):
-            return {"type": kind, "enabled": event["enabled"]}
+        if kind == "barrage_config":
+            flags = {
+                key: event[key]
+                for key in ("enabled", "strategy_signals_enabled")
+                if isinstance(event.get(key), bool)
+            }
+            return {"type": kind, **flags} if flags else None
         channel = event.get("channel")
         if channel not in _CHANNELS or (self.channel != "ALL" and channel not in ("ALL", self.channel)):
             return None
@@ -59,7 +68,9 @@ class Subscription:
                 item = BarrageMessageItem.model_validate(
                     {
                         **event["item"],
-                        "is_self": bool(uid) and event.get("_sender_uid") == uid,
+                        "is_self": event["item"].get("stance") != "SIGNAL"
+                        and bool(uid)
+                        and event.get("_sender_uid") == uid,
                     }
                 )
             except ValidationError:
@@ -132,6 +143,7 @@ async def barrage_ws(websocket: WebSocket) -> None:
         greeting = {
             "type": "barrage_ready",
             "enabled": await run_in_threadpool(barrage_enabled, db),
+            "strategy_signals_enabled": await run_in_threadpool(barrage_strategy_signals_enabled, db),
             "online_count": await run_in_threadpool(online_count, rt, connection),
         }
         async with market_connection(

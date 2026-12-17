@@ -20,6 +20,7 @@ from app.domains.strategy.intraday_timeline_store import load_timeline_rows_db  
 from app.domains.strategy.repository import clear_bundle_cache  # noqa: E402
 from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID  # noqa: E402
 from app.infra.redis_client import get_redis_runtime  # noqa: E402
+from app.infra.redis_keys import BARRAGE_EVENTS_CHANNEL  # noqa: E402
 from app.storage.duckdb_client import DuckDBClient  # noqa: E402
 
 TD = "2026-12-08"
@@ -128,6 +129,45 @@ def test_auction_open_without_a_candle_or_limit_pool(db, feed, monkeypatch):
     assert result["saved"] == 1
     row = load_timeline_rows_db(db, TD)[0]
     assert row["first_seen_at"] == "09:25" and row["first_price"] == 10.2 and row["first_pct_chg"] == 2
+
+
+def test_broadcast_only_on_first_hit_even_after_cache_loss(db, feed, monkeypatch):
+    rt = get_redis_runtime(feed.cfg)
+    send = Mock()
+    monkeypatch.setattr(rt, "publish_event", send)
+    picks = {MOMENTUM: [{"symbol": C, "grade": "A", "score": 85, "signal_tag": "温和放量"}]}
+    monkeypatch.setattr(runner, "_scan_strategies", Mock(return_value=picks))
+
+    run = runner.run_intraday_timeline_tick
+    assert run(db, feed.cfg, now_cn=when("09:36"))["signals_published"] == 1
+    assert load_timeline_rows_db(db, TD)[0]["events"][0]["type"] == "FIRST_HIT"
+    assert run(db, feed.cfg, now_cn=when("09:37"))["signals_published"] == 0
+    rt.delete_key(f"pgc:strategy:intraday_timeline:v1:{TD}")
+    assert run(db, feed.cfg, now_cn=when("09:38"))["signals_published"] == 0
+    assert load_timeline_rows_db(db, TD)[0]["hit_count"] == 3
+    assert db.fetch_scalar("SELECT COUNT(*) FROM barrage_messages WHERE stance='SIGNAL'") == 1
+    send.assert_called_once()
+    assert send.call_args.kwargs["channel"] == BARRAGE_EVENTS_CHANNEL
+    event = send.call_args.args[0]
+    assert event["type"] == "barrage_new" and event["channel"] == "CN_A"
+    assert event["item"]["stance"] == "SIGNAL" and event["item"]["symbol"] == C
+    assert event["item"]["mentions"][0]["pct_chg"] == 4
+
+
+def test_barrage_failure_leaves_timeline_and_cache_intact(db, feed, monkeypatch, caplog):
+    publish = Mock(side_effect=RuntimeError("private details"))
+    monkeypatch.setattr(runner, "publish_intraday_strategy_signals", publish)
+    result = runner.run_intraday_timeline_tick(db, feed.cfg, now_cn=when("09:36"))
+    assert not result["skipped"] and result["saved"] == 1 and result["signals_published"] == 0
+    assert "Strategy barrage publication failed (RuntimeError)" in caplog.text
+    assert "private details" not in caplog.text
+    assert publish.call_args.kwargs["prev_rows"] == []
+    rows = load_timeline_rows_db(db, TD)
+    cached = get_redis_runtime(feed.cfg).get_json(f"pgc:strategy:intraday_timeline:v1:{TD}")
+    assert rows[0]["symbol"] == cached[0]["symbol"] == C
+    assert runner.run_intraday_timeline_tick(db, feed.cfg, now_cn=when("09:37"))["saved"] == 1
+    assert publish.call_args.kwargs["prev_rows"][0]["hit_count"] == 1
+    assert load_timeline_rows_db(db, TD)[0]["hit_count"] == 2
 
 
 def test_automatic_settlement_once_per_session_and_failure_isolation(db, feed, monkeypatch):

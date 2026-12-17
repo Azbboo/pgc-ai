@@ -13,6 +13,7 @@ from worker.config import ensure_quant_api_importable
 ensure_quant_api_importable()
 
 from app.config import Settings  # noqa: E402
+from app.domains.barrage.strategy_signals import publish_intraday_strategy_signals  # noqa: E402
 from app.domains.market import sessions  # noqa: E402
 from app.domains.strategy.intraday_timeline import (  # noqa: E402
     MIN_LIVE_BARS,
@@ -32,6 +33,7 @@ from app.domains.strategy.query_service import _scan_strategies  # noqa: E402
 from app.domains.strategy.repository import list_strategy_versions, load_market_history_bundle  # noqa: E402
 from app.engines.call_auction import format_tail_feature_row  # noqa: E402
 from app.engines.strategy_arena import STRATEGY_BY_ID, MarketHistoryBundle  # noqa: E402
+from app.infra.redis_client import get_redis_runtime  # noqa: E402
 from app.storage.duckdb_client import DuckDBClient  # noqa: E402
 from app.utils.math_safe import safe_float  # noqa: E402
 
@@ -115,18 +117,31 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
         live = _auction_inputs(db, live, td)
     versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")}
     picks = _scan_strategies(live, versions, td, strategy_ids=ids)
+    prev_rows = load_timeline_state(db, settings, td)
+    bars_map = {**(opening or {}), **bars}
     result = apply_intraday_timeline_tick(
-        load_timeline_state(db, settings, td), trade_date=td, tick_hhmm=at,
-        bars_map={**(opening or {}), **bars}, limits_map=live.limits_by_date.get(td, {}),
+        prev_rows, trade_date=td, tick_hhmm=at,
+        bars_map=bars_map, limits_map=live.limits_by_date.get(td, {}),
         picks_by_sid=picks,
     )
     if result["skipped"]:
         return {"skipped": True}
     rows = result["rows"]
     saved = upsert_timeline_rows_db(db, rows)
+    published = 0
     if saved:
         save_timeline_rows_redis(settings, td, rows)
-    return {"skipped": False, "tick_hhmm": at, "trade_date": td, "saved": saved}
+        try:
+            published = publish_intraday_strategy_signals(
+                db, get_redis_runtime(settings), trade_date=td, prev_rows=prev_rows,
+                next_rows=rows, picks_by_sid=picks, bars_map=bars_map,
+            )["published"]
+        except Exception as exc:
+            _logger.warning("Strategy barrage publication failed (%s)", type(exc).__name__)
+    return {
+        "skipped": False, "tick_hhmm": at, "trade_date": td, "saved": saved,
+        "signals_published": published,
+    }
 
 
 def settle_once(db: DuckDBClient, settings: Settings, *, now_cn: datetime | None = None) -> Row:

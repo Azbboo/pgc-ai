@@ -149,7 +149,7 @@ def compute_hot_symbols(messages_30m: Iterable[dict[str, Any]]) -> list[BarrageH
     totals: dict[tuple[str, str], BarrageHotSymbol] = {}
     latest: dict[tuple[str, str], datetime] = {}
     for row in messages_30m:
-        if row.get("is_deleted"):
+        if row.get("is_deleted") or row.get("stance") == "SIGNAL":
             continue
         seen = set()
         for mention in read_mentions(row):

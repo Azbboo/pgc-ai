@@ -6,7 +6,12 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.auth.security import AuthUser
-from app.domains.admin.settings_store import set_barrage_enabled
+from app.domains.admin.settings_store import (
+    barrage_enabled,
+    barrage_strategy_signals_enabled,
+    set_barrage_enabled,
+    set_barrage_strategy_signals_enabled,
+)
 from app.domains.audit.logger import write_audit_log
 from app.domains.barrage.moderation import clean_text
 from app.domains.barrage.schemas import (
@@ -16,6 +21,7 @@ from app.domains.barrage.schemas import (
     BarrageSettingsResponse,
 )
 from app.domains.barrage.service import timestamp, utc_now
+from app.domains.barrage.strategy_signals import STRATEGY_SIGNAL_USER_ID
 from app.infra.redis_client import RedisRuntime
 from app.infra.redis_keys import BARRAGE_EVENTS_CHANNEL
 from app.storage.duckdb_client import DuckDBClient
@@ -99,6 +105,8 @@ def mute_barrage_user(
             )
             if not uid:
                 raise HTTPException(404, "弹幕不存在")
+        if uid == STRATEGY_SIGNAL_USER_ID:
+            raise HTTPException(400, "系统策略播报不可禁言，可在设置中关闭策略出股弹幕")
         lock = " FOR UPDATE" if hasattr(tx, "oltp") else ""
         target = tx.fetchone_dict(
             "SELECT user_id, username, display_name, role FROM users WHERE user_id = ?" + lock, [uid]
@@ -141,11 +149,23 @@ def unmute_barrage_user(db: DuckDBClient, user_id: str, actor: AuthUser) -> Barr
 def update_barrage_settings(
     db: DuckDBClient,
     rt: RedisRuntime,
-    enabled: bool,
+    *,
+    enabled: bool | None = None,
+    strategy_signals_enabled: bool | None = None,
     actor: AuthUser,
 ) -> BarrageSettingsResponse:
+    changes = {}
     with db.oltp_transaction() as tx:
-        set_barrage_enabled(tx, enabled, updated_by=actor.user_id)
-        _audit(tx, actor, "barrage_config", "barrage_enabled", enabled=enabled)
-    rt.publish_event({"type": "barrage_config", "enabled": enabled}, channel=BARRAGE_EVENTS_CHANNEL)
-    return BarrageSettingsResponse(enabled=enabled)
+        if enabled is not None:
+            changes["enabled"] = set_barrage_enabled(tx, enabled, updated_by=actor.user_id)
+        if strategy_signals_enabled is not None:
+            changes["strategy_signals_enabled"] = set_barrage_strategy_signals_enabled(
+                tx, strategy_signals_enabled, updated_by=actor.user_id
+            )
+        resource = f"barrage_{next(iter(changes))}" if len(changes) == 1 else "barrage"
+        _audit(tx, actor, "barrage_config", resource, **changes)
+        current = BarrageSettingsResponse(
+            enabled=barrage_enabled(tx), strategy_signals_enabled=barrage_strategy_signals_enabled(tx)
+        )
+    rt.publish_event({"type": "barrage_config", **current.model_dump()}, channel=BARRAGE_EVENTS_CHANNEL)
+    return current

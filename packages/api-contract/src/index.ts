@@ -148,6 +148,7 @@ export const API_CONTRACT_PATHS = [
   "/api/v1/auth/refresh",
   "/api/v1/auth/register",
   "/api/v1/auth/signup-benefit",
+  "/api/v1/barrage/admin/test-signal",
   "/api/v1/barrage/messages",
   "/api/v1/barrage/messages/{message_id}",
   "/api/v1/barrage/messages/{message_id}/react",

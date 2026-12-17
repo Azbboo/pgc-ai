@@ -5192,6 +5192,11 @@
           "online_count": {
             "title": "Online Count",
             "type": "integer"
+          },
+          "strategy_signals_enabled": {
+            "default": true,
+            "title": "Strategy Signals Enabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5329,6 +5334,11 @@
             "title": "Is Anonymous",
             "type": "boolean"
           },
+          "is_resonance": {
+            "default": false,
+            "title": "Is Resonance",
+            "type": "boolean"
+          },
           "is_self": {
             "title": "Is Self",
             "type": "boolean"
@@ -5358,7 +5368,8 @@
               "CHAT",
               "BULL",
               "RELAY",
-              "BEAR"
+              "BEAR",
+              "SIGNAL"
             ],
             "title": "Stance",
             "type": "string"
@@ -5576,13 +5587,28 @@
       "BarrageSettingsRequest": {
         "properties": {
           "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "strategy_signals_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy Signals Enabled"
           }
         },
-        "required": [
-          "enabled"
-        ],
         "title": "BarrageSettingsRequest",
         "type": "object"
       },
@@ -5591,10 +5617,15 @@
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
+          },
+          "strategy_signals_enabled": {
+            "title": "Strategy Signals Enabled",
+            "type": "boolean"
           }
         },
         "required": [
-          "enabled"
+          "enabled",
+          "strategy_signals_enabled"
         ],
         "title": "BarrageSettingsResponse",
         "type": "object"
@@ -35671,6 +35702,32 @@
         ]
       }
     },
+    "/api/v1/barrage/admin/test-signal": {
+      "post": {
+        "operationId": "test_strategy_signal_api_v1_barrage_admin_test_signal_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarrageMessageItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Test Strategy Signal",
+        "tags": [
+          "barrage"
+        ]
+      }
+    },
     "/api/v1/barrage/messages": {
       "post": {
         "operationId": "post_barrage_message_api_v1_barrage_messages_post",
@@ -35934,7 +35991,7 @@
     },
     "/api/v1/barrage/recent": {
       "get": {
-        "description": "最新弹幕在前。热议统计所选频道近 30 分钟的全部弹幕，不受标的筛选和条数限制。",
+        "description": "最新弹幕在前。热议仅统计所选频道近 30 分钟的股民发言，不受来源、标的和条数限制。",
         "operationId": "get_barrage_recent_api_v1_barrage_recent_get",
         "parameters": [
           {
@@ -35979,6 +36036,21 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "enum": [
+                "ALL",
+                "SIGNAL",
+                "TRADER"
+              ],
+              "title": "Source",
+              "type": "string"
             }
           }
         ],
