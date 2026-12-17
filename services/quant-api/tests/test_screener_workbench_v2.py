@@ -36,8 +36,8 @@ def test_arena_returns_categories_guides_hit_counts_and_pure_chinese(screener_cl
     assert cat_keys == ["auction", "breakout", "pullback", "trend_rotation", "flow", "observation"]
 
     obs_items = [s for s in body["strategies"] if s.get("is_observation_demoted")]
-    assert len(obs_items) == 1
-    assert obs_items[0]["category"] == "observation"
+    assert {s["strategy_id"] for s in obs_items} == {"first_board_pullback", "weak_to_strong", "r09_anti_nuke"}
+    assert all(s["category"] == "observation" for s in obs_items)
 
     for s in body["strategies"]:
         assert isinstance(s["today_hit_count"], int) and s["today_hit_count"] >= 0
@@ -78,7 +78,7 @@ def test_arena_resonance_mode_excludes_observation_and_sorts_by_hit_count(screen
     for idx, it in enumerate(items):
         assert it["hit_strategy_count"] >= 2
         matched_ids = {m["strategy_id"] for m in it["matched_strategies"]}
-        assert "first_board_pullback" not in matched_ids
+        assert matched_ids.isdisjoint({"first_board_pullback", "weak_to_strong", "r09_anti_nuke"})
         if idx > 0:
             prev = items[idx - 1]
             assert (prev["hit_strategy_count"], prev["score"]) >= (it["hit_strategy_count"], it["score"])

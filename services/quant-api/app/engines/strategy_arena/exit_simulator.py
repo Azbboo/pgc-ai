@@ -2,7 +2,7 @@
 
 Replaces one-size-fits-all T+1 close liquidation for trend/pullback strategies with:
 - Dual-layer structural stop: intraday hard floor + close-confirm structure stop (avoids intraday fake-out washouts)
-- Split Take-Profit TP1: lock 50% at +8%/+10% and raise remaining stop to breakeven (+0.3%)
+- Split Take-Profit TP1: lock 50% at the profile threshold and raise remaining stop to breakeven (+0.3%)
 - Trailing MA5/MA10 & peak-drawdown exit on remaining tranche (skipping sealed limit-up days)
 - T+1 holding constraint, locked limit-down handling, 0.30% round-trip cost & max-1-per-industry slot cap
 """
@@ -49,49 +49,37 @@ class ExitProfile:
 DEFAULT_T1_PROFILE = ExitProfile(mode="t1_close", label="次日收盘兑现")
 
 BURST_PULLBACK_PROFILE = ExitProfile(
-    mode="split_trail",
-    label="分批止盈+5日结构防守",
-    hard_stop_pct=0.075,
-    use_close_struct_stop=True,
-    tp1_pct=0.08,
-    tp1_fraction=0.50,
-    trail_ma="ma5",
-    trail_dd_pct=0.06,
-    max_hold=9,
+    mode="split_trail", label="短波分批止盈+5日防守",
+    hard_stop_pct=0.07, use_close_struct_stop=True, tp1_pct=0.065, tp1_fraction=0.50,
+    trail_ma="ma5", trail_dd_pct=0.05, max_hold=8,
 )
 
 TREND_CORE_PROFILE = ExitProfile(
-    mode="split_trail",
-    label="分批止盈+10日趋势防守",
-    hard_stop_pct=0.085,
-    use_close_struct_stop=True,
-    tp1_pct=0.10,
-    tp1_fraction=0.50,
-    trail_ma="ma10",
-    trail_dd_pct=0.075,
-    max_hold=18,
+    mode="split_trail", label="中军低吸分批止盈+均线防守",
+    hard_stop_pct=0.075, use_close_struct_stop=False, tp1_pct=0.07, tp1_fraction=0.50,
+    trail_ma="ma10", trail_dd_pct=0.055, max_hold=15,
 )
 
 TREND_ROTATION_PROFILE = ExitProfile(
-    mode="split_trail",
-    label="分批止盈+20日波段防守",
-    hard_stop_pct=0.08,
-    use_close_struct_stop=True,
-    tp1_pct=0.12,
-    tp1_fraction=0.50,
-    trail_ma="ma20",
-    trail_dd_pct=0.09,
-    max_hold=25,
+    mode="split_trail", label="趋势突破分批止盈+10日防守",
+    hard_stop_pct=0.08, use_close_struct_stop=True, tp1_pct=0.075, tp1_fraction=0.50,
+    trail_ma="ma10", trail_dd_pct=0.055, max_hold=16,
+)
+
+DEFENSIVE_ROTATION_PROFILE = ExitProfile(
+    mode="split_trail", label="防御轮动稳健止盈+10日防守",
+    hard_stop_pct=0.065, use_close_struct_stop=False, tp1_pct=0.06, tp1_fraction=0.50,
+    trail_ma="ma10", trail_dd_pct=0.045, max_hold=15,
 )
 
 STRATEGY_EXIT_PROFILES: dict[str, ExitProfile] = {
     "first_board_pullback": BURST_PULLBACK_PROFILE,
     "mainline_leader_dip": TREND_CORE_PROFILE,
-    "vol_breakout": TREND_CORE_PROFILE,
+    "vol_breakout": BURST_PULLBACK_PROFILE,
     "sector_resonance_trend": TREND_ROTATION_PROFILE,
     "inst_vcp_breakout": TREND_ROTATION_PROFILE,
-    "trend_core_dip_v2": TREND_ROTATION_PROFILE,
-    "consumer_dividend_rotation": TREND_ROTATION_PROFILE,
+    "trend_core_dip_v2": TREND_CORE_PROFILE,
+    "consumer_dividend_rotation": DEFENSIVE_ROTATION_PROFILE,
 }
 
 
@@ -222,7 +210,7 @@ def simulate_trade_exit_on_bundle(
             final_exit_px, final_exit_pos, final_exit_idx, final_exit_date = active_hard, pos, b_idx, b_td
             break
 
-        # 2. Split Take-Profit TP1 (lock 50% at +8%/+10%)
+        # 2. Split Take-Profit TP1 (lock 50% at the profile threshold)
         if profile.mode == "split_trail" and not tp1_hit:
             tp1_px = buy_px * (1.0 + profile.tp1_pct)
             if h >= tp1_px:

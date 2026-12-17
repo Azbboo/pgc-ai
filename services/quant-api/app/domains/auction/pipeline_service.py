@@ -232,7 +232,7 @@ def run_matrix_computation(
     effective_fetch_ticks = fetch_remote if fetch_live_ticks is None else fetch_live_ticks
     emo = opening_context(db,td)
     stage = str(emo.get("emotion_stage") or "unknown")
-    idx_regime = str(emo.get("index_regime") or "NEUTRAL")
+    idx_regime = str(emo.get("index_regime") or "UNKNOWN")
     prev_td, prev_ctx = _load_prev_context_map(db, td)
     is_live_today = td == _cst_now().date().isoformat()
 
@@ -286,9 +286,20 @@ def run_matrix_computation(
     active_auc_params = load_active_auction_params(db,archived=not is_live_today)
     hunter_raw, bellwethers = score_auction_hunter_candidates(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map)
     hunter_buyable = filter_auction_candidates_by_params("auction_hunter", hunter_raw, active_auc_params.get("auction_hunter", {}), emotion_stage=stage)
-    r08 = filter_auction_candidates_by_params("r08_weak_to_strong", eval_r08_weak_to_strong_auction(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage), active_auc_params.get("r08_weak_to_strong", {}), emotion_stage=stage)
-    r03 = filter_auction_candidates_by_params("r03_leader_relay", eval_r03_leader_relay_auction(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage), active_auc_params.get("r03_leader_relay", {}), emotion_stage=stage)
-    r09 = filter_auction_candidates_by_params("r09_anti_nuke", eval_r09_anti_nuke_auction(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage, index_regime=idx_regime), active_auc_params.get("r09_anti_nuke", {}), emotion_stage=stage)
+    auction_args = dict(
+        sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage,
+    )
+    r08 = eval_r08_weak_to_strong_auction(
+        auc_rows, **auction_args, params=active_auc_params.get("r08_weak_to_strong", {}),
+    )
+    r03 = eval_r03_leader_relay_auction(
+        auc_rows, **auction_args, params=active_auc_params.get("r03_leader_relay", {}),
+    )
+    if idx_regime.upper() in ("", "UNKNOWN"):
+        idx_regime = next(iter(prev_ctx.values()), {}).get("prev_index_regime", "NEUTRAL")
+    r09 = eval_r09_anti_nuke_auction(
+        auc_rows, **auction_args, index_regime=idx_regime, params=active_auc_params.get("r09_anti_nuke", {}),
+    )
 
     merged: dict[str, dict[str, Any]] = {}
     for row in r08 + r03 + hunter_buyable + r09:

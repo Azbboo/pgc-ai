@@ -13,15 +13,17 @@ from app.engines.call_auction import (
 )
 from app.engines.strategy_arena.models import (
     EvalContext,
-    _compute_pre_10d_pct,
     _compute_symbol_rolling_stats,
     _industry_zt_counts_on_date,
     _make_trade_levels,
 )
-from app.utils.math_safe import safe_float
+from app.utils.math_safe import safe_float, safe_mean, safe_pct_change
+
+from .auction_context import benchmark_regime, prior_board
+from .stock_dna import scan_dna
 
 
-def _prepare_auction_inputs(ctx: EvalContext) -> tuple[
+def _prepare_auction_inputs(ctx: EvalContext, *, hunter: bool = False) -> tuple[
     list[dict[str, Any]],
     dict[str, Any],
     dict[str, dict[str, Any]],
@@ -41,35 +43,43 @@ def _prepare_auction_inputs(ctx: EvalContext) -> tuple[
     prev_lims = bundle.limits_by_date.get(prev_td, {})
     prev_sec_zt = _industry_zt_counts_on_date(bundle, prev_td)
 
+    derived, above = benchmark_regime(bundle, ctx.date_idx)
     prev_ctx: dict[str, dict[str, Any]] = {}
     for b in prev_bars:
         sym = str(b.get("symbol") or "").upper()
-        if not sym:
+        if not sym or (not hunter and sym not in auc_map):
             continue
         lr = prev_lims.get(sym, {})
         ind = bundle.industry_map.get(sym, "A股")
-        st = _compute_symbol_rolling_stats(bundle, sym, ctx.date_idx - 1)
-        prev_bars_seq = [
-            bundle.bars_by_sym.get(sym, {}).get(d, {})
-            for d in bundle.dates[max(0, ctx.date_idx - 11) : ctx.date_idx]
-            if d in bundle.bars_by_sym.get(sym, {})
+        if hunter:
+            # Keep the hunter inputs limited to the fields its original scorer uses.
+            prev_ctx[sym] = {"industry": ind, "name": str(b.get("name") or sym),
+                             "prev_amount_yi": safe_float(b.get("amount_yi"))}
+            continue
+        # The sector ranking still uses every auction row. Skip expensive history
+        # construction only when even the configured cash floor is impossible.
+        if safe_float(auc_map[sym].get("auc_amt")) < safe_float(ctx.params.get("min_auc_amt_yi")) * 1e8:
+            continue
+        state = prior_board(bundle, sym, ctx.date_idx)
+        history = bundle.bars_by_sym.get(sym, {})
+        closes = [
+            safe_float(history[d].get("close"))
+            for d in bundle.dates[max(0, ctx.date_idx - 11):ctx.date_idx] if d in history
         ]
-        ret_10d = _compute_pre_10d_pct(prev_bars_seq, safe_float(st.get("trend_5d_pct"), 0.0))
-        is_u = lr.get("limit_type") == "u"
-        prev_broken = bool(is_u and lr.get("is_break"))
-        prev_boards = int(lr.get("limit_times") or 0) if (is_u and not prev_broken) else 0
-        c_prev = safe_float(b.get("close"), 0.0)
-        ma5 = safe_float(st.get("ma5"), c_prev)
+        c_prev = safe_float(b.get("close"))
+        ret_10d = safe_pct_change(c_prev, closes[0]) if closes else 0.0
+        ma5 = safe_mean(closes[-5:], c_prev)
         prev_ctx[sym] = {
             "name": str(b.get("name") or sym),
             "industry": ind,
             "prev_amount_yi": safe_float(b.get("amount_yi"), 0.0),
-            "prev_boards": prev_boards,
-            "prev_is_broken": prev_broken,
+            **state,
+            "dna": scan_dna(ctx, sym),
+            "prev_hs300_above_ma10": above,
             "prev_first_time": str(lr.get("first_time") or ""),
             "prev_open_times": int(lr.get("open_times") or 0),
             "prev_two_day_zt_reclaim": bool(
-                c_prev >= ma5 and safe_float(b.get("pct_chg"), 0.0) > 1.5 and prev_boards >= 1
+                c_prev >= ma5 and safe_float(b.get("pct_chg"), 0.0) > 1.5 and state["prev_boards"] >= 1
             ),
             "prev_sector_zt": prev_sec_zt.get(ind, 0),
             "ret_10d": round(ret_10d, 2),
@@ -85,7 +95,9 @@ def _prepare_auction_inputs(ctx: EvalContext) -> tuple[
     fd_map = bundle.fd_frames_by_date.get(td) or {}
     valuation_map = bundle.valuation_by_date.get(td) or {}
     day_bar_map = {str(b.get("symbol") or "").upper(): b for b in ctx.day_bars}
-    index_regime = str((bundle.emotion_by_date.get(td) or {}).get("index_regime") or "NEUTRAL")
+    index_regime = str((bundle.emotion_by_date.get(td) or {}).get("index_regime") or "").upper()
+    if index_regime in ("", "UNKNOWN"):
+        index_regime = derived
     return auc_rows, sector_result, fd_map, prev_ctx, valuation_map, day_bar_map, index_regime
 
 
@@ -105,10 +117,17 @@ def _to_arena_pick(
     qfq_ratio = safe_float(bar.get("qfq_ratio"), 1.0)
     raw_mp = safe_float(item.get("m_price"), 0.0)
     open_p = round(raw_mp * qfq_ratio, 2) if raw_mp > 0 else round(safe_float(bar.get("open"), 0.0), 2)
+    # Report the closing mark separately from the opening inputs used to rank picks.
     close_p = round(safe_float(bar.get("close") or open_p, 0.0), 2)
-    entry_price = open_p if open_p > 0 else close_p
-    pct_chg = round(safe_float(bar.get("pct_chg"), item.get("auc_pct_chg", 0.0)), 2)
-    amt_yi = round(safe_float(bar.get("amount_yi"), item.get("auc_amt_yi", 0.0)), 2)
+    dna = item.get("dna") or {}
+    if dna:
+        # Only the uncrossing print is known when ranking 09:25 entries.
+        amt_yi, pct_chg = item["auc_amt_yi"], item["auc_pct_chg"]
+        entry_price = open_p
+    else:
+        entry_price = open_p if open_p > 0 else close_p
+        pct_chg = round(safe_float(bar.get("pct_chg"), item.get("auc_pct_chg", 0.0)), 2)
+        amt_yi = round(safe_float(bar.get("amount_yi"), item.get("auc_amt_yi", 0.0)), 2)
     # Strictly causal: at 09:25 only t-1 closing MA5/MA10 are known (zero T+0 close lookahead)
     st = _compute_symbol_rolling_stats(ctx.bundle, sym, max(0, ctx.date_idx - 1))
     ma5 = safe_float(st.get("ma5"), entry_price)
@@ -118,6 +137,8 @@ def _to_arena_pick(
     score = round(safe_float(item.get("score") or item.get("hunter_score"), 65.0), 1)
     grade = str(item.get("hunter_grade") or ("S" if score >= 85 else ("A" if score >= 70 else "B")))
 
+    note = "尾段砸盘，暂不列入核心候选。" if item.get("tail_hard_block") else reason_brief
+    warning = str(item.get("tail_warning") or "").replace("60s", "60秒")
     return {
         "symbol": sym,
         "code": sym.split(".")[0],
@@ -131,8 +152,8 @@ def _to_arena_pick(
         "emotion_stage": ctx.stage_key,
         "emotion_temp": ctx.temp,
         "sector_zt_count": int(ctx.ind_zt_map.get(ind, 0)),
-        "signal_tag": item.get("tail_warning") or signal_tag,
-        "reason_brief": "尾段砸盘，暂不列入核心候选。" if item.get("tail_hard_block") else reason_brief,
+        "signal_tag": warning or signal_tag,
+        "reason_brief": note + (dna["dna_tag"] + "。" if dna else ""),
         "quadrant": {
             "x": round(quadrant_x, 2),
             "y": round(quadrant_y, 2),
@@ -140,6 +161,11 @@ def _to_arena_pick(
             "sweet": sweet,
         },
         "factors": {
+            **dna,
+            **({key: item.get(key) for key in (
+                "tail_hard_block", "prev_boards", "prev_sector_zt", "prev_is_broken", "prev_was_duanban",
+                "norm_auc", "circ_mv_yi", "auc_net_wan",
+            )} if dna else {}),
             "entry_mode": "AUCTION_OPEN",
             "entry_price": entry_price,
             "close_price": close_p,
@@ -155,45 +181,8 @@ def _to_arena_pick(
     }
 
 
-def eval_r08_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
-    auc_rows, sector_result, fd_map, prev_ctx, val_map, bar_map, _ = _prepare_auction_inputs(ctx)
-    if not auc_rows:
-        return []
-    min_sec = int(ctx.params.get("min_sector_score", 14))
-    min_amt_yi = safe_float(ctx.params.get("min_auc_amt_yi"), 0.3)
-    min_pv = safe_float(ctx.params.get("min_pv_pct"), 4.0)
-    raw = eval_r08_weak_to_strong_auction(
-        auc_rows,
-        sector_result=sector_result,
-        fd_map=fd_map,
-        prev_ctx=prev_ctx,
-        valuation_map=val_map,
-        tick_features_map=ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {},
-        emotion_stage=ctx.stage_key,
-    )
-    picks: list[dict[str, Any]] = []
-    for item in raw:
-        if int(item["sector_score"]) < min_sec or safe_float(item["auc_amt_yi"]) < min_amt_yi or safe_float(item["auc_to_pre_vol_pct"]) < min_pv:
-            continue
-        chg = safe_float(item["auc_pct_chg"])
-        pv = safe_float(item["auc_to_pre_vol_pct"])
-        picks.append(
-            _to_arena_pick(
-                ctx,
-                item,
-                bar_map,
-                quadrant_x=pv,
-                quadrant_y=chg,
-                sweet=(4.0 <= pv <= 12.0 and 1.0 <= chg <= 4.5),
-                signal_tag=f"分歧弱转强 · 竞价{chg:+.2f}% · 占昨量{pv:.1f}%",
-                reason_brief=f"昨日分歧换手后今日早盘主动转强高开 {chg:+.2f}%，竞价成交达昨日 {pv:.1f}%，所属{item['sector_name']}主线承接有力。",
-            )
-        )
-    return picks
-
-
 def eval_auction_hunter(ctx: EvalContext) -> list[dict[str, Any]]:
-    auc_rows, sector_result, fd_map, prev_ctx, val_map, bar_map, _ = _prepare_auction_inputs(ctx)
+    auc_rows, sector_result, fd_map, prev_ctx, val_map, bar_map, _ = _prepare_auction_inputs(ctx, hunter=True)
     if not auc_rows:
         return []
     min_score = safe_float(ctx.params.get("min_hunter_score"), 64.0)
@@ -227,73 +216,45 @@ def eval_auction_hunter(ctx: EvalContext) -> list[dict[str, Any]]:
     return picks
 
 
-def eval_r03_leader_relay(ctx: EvalContext) -> list[dict[str, Any]]:
-    auc_rows, sector_result, fd_map, prev_ctx, val_map, bar_map, _ = _prepare_auction_inputs(ctx)
-    if not auc_rows:
+def _evaluate_opening(ctx: EvalContext, sid: str) -> list[dict[str, Any]]:
+    rows, sector, fd, prev, val, bars, regime = _prepare_auction_inputs(ctx)
+    if not rows:
         return []
-    min_pv = safe_float(ctx.params.get("min_pv_pct"), 3.0)
-    raw = eval_r03_leader_relay_auction(
-        auc_rows,
-        sector_result=sector_result,
-        fd_map=fd_map,
-        prev_ctx=prev_ctx,
-        valuation_map=val_map,
+    options = dict(
+        sector_result=sector, fd_map=fd, prev_ctx=prev, valuation_map=val,
         tick_features_map=ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {},
-        emotion_stage=ctx.stage_key,
+        emotion_stage=ctx.stage_key, params=ctx.params,
     )
-    picks: list[dict[str, Any]] = []
+    if sid == "r08_weak_to_strong":
+        raw = eval_r08_weak_to_strong_auction(rows, **options)
+        label, setup = "分歧弱转强", "昨日分歧后，竞价高开"
+    elif sid == "r03_leader_relay":
+        raw = eval_r03_leader_relay_auction(rows, **options)
+        label, setup = "连板龙头接力", "连板股换手后，竞价温和高开"
+    else:
+        raw = eval_r09_anti_nuke_auction(rows, **options, index_regime=regime)
+        label, setup = "断板低开承接", "昨日断板或炸板，观察低开反抽"
+    picks = []
     for item in raw:
-        pv = safe_float(item["auc_to_pre_vol_pct"])
-        if pv < min_pv:
+        chg, pv = item["auc_pct_chg"], item["auc_to_pre_vol_pct"]
+        if item["m_price"] <= 0 and safe_float(bars.get(item["symbol"], {}).get("open")) <= 0:
             continue
-        chg = safe_float(item["auc_pct_chg"])
-        picks.append(
-            _to_arena_pick(
-                ctx,
-                item,
-                bar_map,
-                quadrant_x=pv,
-                quadrant_y=chg,
-                sweet=(3.0 <= pv <= 10.0 and 1.0 <= chg <= 4.5),
-                signal_tag=f"连板龙头接力 · 竞价{chg:+.2f}%",
-                reason_brief=f"昨日主线连板龙头今日温和红开 {chg:+.2f}%，早盘量能承接占昨量 {pv:.1f}%，未透支溢价具备换手接力空间。",
-            )
-        )
+        picks.append(_to_arena_pick(
+            ctx, item, bars, quadrant_x=pv, quadrant_y=chg,
+            sweet=not item.get("tail_hard_block") and item["hunter_grade"] != "B",
+            signal_tag=f"{label} · 竞价{chg:+.2f}%",
+            reason_brief=f"{setup}，竞价涨跌 {chg:+.2f}%，成交占昨量 {pv:.1f}%。",
+        ))
     return picks
+
+
+def eval_r08_weak_to_strong(ctx: EvalContext) -> list[dict[str, Any]]:
+    return _evaluate_opening(ctx, "r08_weak_to_strong")
+
+
+def eval_r03_leader_relay(ctx: EvalContext) -> list[dict[str, Any]]:
+    return _evaluate_opening(ctx, "r03_leader_relay")
 
 
 def eval_r09_anti_nuke(ctx: EvalContext) -> list[dict[str, Any]]:
-    auc_rows, sector_result, fd_map, prev_ctx, val_map, bar_map, index_regime = _prepare_auction_inputs(ctx)
-    if not auc_rows:
-        return []
-    min_amt_yi = safe_float(ctx.params.get("min_auc_amt_yi"), 0.2)
-    min_pv = safe_float(ctx.params.get("min_pv_pct"), 1.5)
-    raw = eval_r09_anti_nuke_auction(
-        auc_rows,
-        sector_result=sector_result,
-        fd_map=fd_map,
-        prev_ctx=prev_ctx,
-        valuation_map=val_map,
-        tick_features_map=ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {},
-        emotion_stage=ctx.stage_key,
-        index_regime=index_regime,
-    )
-    picks: list[dict[str, Any]] = []
-    for item in raw:
-        pv = safe_float(item["auc_to_pre_vol_pct"])
-        if safe_float(item["auc_amt_yi"]) < min_amt_yi or pv < min_pv:
-            continue
-        chg = safe_float(item["auc_pct_chg"])
-        picks.append(
-            _to_arena_pick(
-                ctx,
-                item,
-                bar_map,
-                quadrant_x=pv,
-                quadrant_y=chg,
-                sweet=(1.8 <= pv <= 8.0 and -6.5 <= chg <= -1.8),
-                signal_tag=f"断板低开承接 · 竞价{chg:+.2f}%",
-                reason_brief=f"昨日大面炸板后今日低开 {chg:+.2f}% 充分释放抛压，竞价主动承接占昨量 {pv:.1f}%，处于非弱势环境反抽修复窗。",
-            )
-        )
-    return picks
+    return _evaluate_opening(ctx, "r09_anti_nuke")

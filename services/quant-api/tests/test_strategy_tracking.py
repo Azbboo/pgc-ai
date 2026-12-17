@@ -8,10 +8,11 @@ from app.config import DEFAULT_SCHEMA_PATH
 from app.domains.strategy import lifecycle_service, tracking
 from app.domains.strategy.query_service import get_strategy_arena_payload
 from app.domains.strategy.repository import clear_bundle_cache, ensure_default_strategy_versions
+from app.engines.strategy_arena import BUILTIN_UPGRADES
 from app.storage.duckdb_client import DuckDBClient
 
 SID = "vol_breakout"
-VERSION = "vol_breakout@v1.0"
+VERSION = f"{SID}@{BUILTIN_UPGRADES[SID]['version_tag']}"
 SHADOW = "vol_breakout@shadow-1"
 
 

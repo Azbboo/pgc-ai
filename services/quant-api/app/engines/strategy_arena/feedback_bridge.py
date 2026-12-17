@@ -267,6 +267,17 @@ def build_feedback_driven_mutations(
                 )
             )
 
+    elif ledger_bad and strategy_id == "r03_leader_relay":
+        # Do not displace an existing veto when the two-stage budget is exhausted.
+        old_pv = safe_float(base_params.get("min_pv_pct"))
+        new_pv = min(6.0, old_pv + 0.5)
+        if new_pv > old_pv:
+            cands.append((
+                "依据实盘错题账本提高龙头接力竞价占昨量下限",
+                {**base_params, "min_pv_pct": new_pv},
+                [{"field": "竞价占昨量", "old": f"{old_pv:g}%", "new": f"{new_pv:g}%"}],
+            ))
+
     # 2. Calibration-driven & defensive mutations for all 4 call-auction strategies
     if strategy_id not in AUCTION_STRATEGY_IDS:
         return cands
@@ -280,9 +291,9 @@ def build_feedback_driven_mutations(
 
     if strategy_id == "r08_weak_to_strong":
         p = copy.deepcopy(base_params)
-        old_max = safe_float(base_params.get("max_open_pct"), 5.5)
+        old_max = safe_float(base_params.get("max_norm_auc"), 5.0)
         old_sec = int(base_params.get("min_sector_score", 14))
-        p["max_open_pct"] = round(min(old_max, 4.2 if cal_tight else 4.5), 1)
+        p["max_norm_auc"] = round(min(old_max, 4.2 if cal_tight else 4.5), 1)
         p["min_sector_score"] = max(old_sec + (2 if sec_edge >= 4.0 else 1), 16)
         p["blocked_stages"] = cap_blocked_stages(cur_blocked | {"ebb", "ice"})
         cands.append(
@@ -290,7 +301,7 @@ def build_feedback_driven_mutations(
                 f"压低弱转强高开上限防早盘接盘 + 抬升主线强度{reason_suffix}",
                 p,
                 [
-                    {"field": "高开幅度上限", "old": f"+{old_max:.1f}%", "new": f"+{p['max_open_pct']:.1f}%"},
+                    {"field": "高开幅度上限", "old": f"+{old_max:.1f}%", "new": f"+{p['max_norm_auc']:.1f}%"},
                     {"field": "主线题材强度", "old": f"≥{old_sec}", "new": f"≥{p['min_sector_score']}"},
                 ],
             )
@@ -314,38 +325,36 @@ def build_feedback_driven_mutations(
         )
     elif strategy_id == "r03_leader_relay":
         p = copy.deepcopy(base_params)
-        old_max = safe_float(base_params.get("max_open_pct"), 7.5)
+        old_max = safe_float(base_params.get("max_norm_auc"), 6.0)
         old_sec = int(base_params.get("min_sector_score", 14))
-        p["max_open_pct"] = round(min(old_max, 5.5 if cal_tight else 6.0), 1)
+        p["max_norm_auc"] = round(min(old_max, 5.5 if cal_tight else 6.0), 1)
         p["min_sector_score"] = max(old_sec + 2, 16)
-        p["blocked_stages"] = cap_blocked_stages(cur_blocked | {"ebb", "ice"})
+        p["blocked_stages"] = cap_blocked_stages(cur_blocked | {"ebb", "climax"})
         cands.append(
             (
                 f"收敛连板接力高开甜区并收严主线活口保护{reason_suffix}",
                 p,
                 [
-                    {"field": "接力高开上限", "old": f"+{old_max:.1f}%", "new": f"+{p['max_open_pct']:.1f}%"},
+                    {"field": "接力高开上限", "old": f"+{old_max:.1f}%", "new": f"+{p['max_norm_auc']:.1f}%"},
                     {"field": "主线题材强度", "old": f"≥{old_sec}", "new": f"≥{p['min_sector_score']}"},
                 ],
             )
         )
     elif strategy_id == "r09_anti_nuke":
-        p = copy.deepcopy(base_params)
-        old_min = safe_float(base_params.get("min_open_pct"), -8.0)
-        old_sec = int(base_params.get("min_sector_score", 13))
-        p["min_open_pct"] = round(max(old_min, -6.0 if cal_tight else -6.5), 1)
-        p["min_sector_score"] = max(old_sec + 2, 15)
-        p["blocked_stages"] = sorted(cur_blocked | {"ebb"})
-        cands.append(
-            (
-                f"过滤深水核按钮陷阱并强化主线反核承接{reason_suffix}",
+        old_min = safe_float(base_params.get("min_norm_auc"), -6.0)
+        old_pv = safe_float(base_params.get("min_pv_pct"), 2.0)
+        new_min = min(-2.0, old_min + (0.5 if cal_tight else 0.25))
+        new_pv = min(4.0, old_pv + 0.5)
+        if new_min > old_min or new_pv > old_pv:
+            p = {**base_params, "min_norm_auc": max(old_min, new_min), "min_pv_pct": max(old_pv, new_pv)}
+            cands.append((
+                f"回避深水低开并提高竞价承接要求{reason_suffix}",
                 p,
                 [
-                    {"field": "反核低开底线", "old": f"{old_min:+.1f}%", "new": f"{p['min_open_pct']:+.1f}%"},
-                    {"field": "主线题材强度", "old": f"≥{old_sec}", "new": f"≥{p['min_sector_score']}"},
+                    {"field": "折算低开底线", "old": f"{old_min:+g}%", "new": f"{p['min_norm_auc']:+g}%"},
+                    {"field": "竞价占昨量", "old": f"{old_pv:g}%", "new": f"{p['min_pv_pct']:g}%"},
                 ],
-            )
-        )
+            ))
 
     return cands
 

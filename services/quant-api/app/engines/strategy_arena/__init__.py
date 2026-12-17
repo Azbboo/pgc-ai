@@ -14,6 +14,10 @@ from app.engines.strategy_arena.evolution import (
     evaluate_is_oos_gate,
 )
 from app.engines.strategy_arena.exit_simulator import (
+    BURST_PULLBACK_PROFILE,
+    DEFAULT_T1_PROFILE,
+    DEFENSIVE_ROTATION_PROFILE,
+    TREND_CORE_PROFILE,
     TREND_ROTATION_PROFILE,
     ExitProfile,
     get_exit_profile,
@@ -68,6 +72,10 @@ __all__ = [
     "STRATEGY_CATALOG",
     "STRATEGY_CATEGORIES",
     "STRATEGY_EVALUATORS",
+    "BURST_PULLBACK_PROFILE",
+    "DEFAULT_T1_PROFILE",
+    "DEFENSIVE_ROTATION_PROFILE",
+    "TREND_CORE_PROFILE",
     "TREND_ROTATION_PROFILE",
     "_candidate_mutations_for_strategy",
     "backtest_strategy_params",

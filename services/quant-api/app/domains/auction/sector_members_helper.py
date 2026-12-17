@@ -8,6 +8,9 @@ from typing import Any
 
 from app.domains.market.directory_service import normalize_symbol
 from app.engines.call_auction import compute_sector_strength_v3
+from app.engines.strategy_arena.auction_context import benchmark_regime, prior_board
+from app.engines.strategy_arena.models import MarketHistoryBundle
+from app.engines.strategy_arena.stock_dna import compute_stock_dna
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
 
@@ -41,22 +44,37 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
             sec_zt_cnt[ind] = sec_zt_cnt.get(ind, 0) + 1
 
     sessions = [prev_td]
-    while len(sessions) < 21:
+    while len(sessions) < 40:
         last = prior_session(sessions[-1])
         if not last:
             break
         sessions.append(last)
-    history = db.fetchall_dicts(
+    history = db.fetchall_tuples(
         f"""
-        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, close
+        SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, close, open, high, low, prev_close, pct_chg
         FROM screener_daily_snapshot
         WHERE trade_date IN ({",".join("?" for _ in sessions)})
         """,
         sessions,
     )
-    by_sym_closes: dict[str, dict[str, float]] = {}
-    for row in history:
-        by_sym_closes.setdefault(row["symbol"], {})[row["td"]] = safe_float(row["close"])
+    days = list(reversed(sessions))
+    bundle = MarketHistoryBundle(days, {day: i for i, day in enumerate(days)}, {}, {}, {}, ind_map, {}, {}, {})
+    for day, sym, close, op, high, low, pc, pct in history:
+        bundle.bars_by_sym.setdefault(sym, {})[day] = {
+            "close": close, "open": op, "high": high, "low": low, "prev_close": pc, "pct_chg": pct,
+        }
+    del history
+    for row in db.fetchall_dicts(
+        "SELECT CAST(trade_date AS VARCHAR) AS td, UPPER(symbol) AS symbol, limit_type, is_break, limit_times "
+        "FROM limit_pool_history WHERE trade_date BETWEEN ? AND ?", [days[0], prev_td],
+    ):
+        bundle.limits_by_date.setdefault(row["td"], {})[row["symbol"]] = row
+    for day, close in db.fetchall_tuples(
+        "SELECT CAST(trade_date AS VARCHAR), close FROM index_benchmark_daily "
+        "WHERE symbol = '000300.SH' AND trade_date BETWEEN ? AND ?", [days[0], prev_td],
+    ):
+        bundle.benchmark_by_date[day] = {"000300.SH": {"close": close}}
+    index_regime, above = benchmark_regime(bundle, len(days))
 
     zt20_rows = db.fetchall_dicts(
         f"""
@@ -74,27 +92,27 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
         sym = str(b["symbol"]).upper()
         lr = lim_map.get(sym, {})
         ind = ind_map.get(sym, "A股")
-        prices = by_sym_closes.get(sym, {})
+        prices = bundle.bars_by_sym.get(sym, {})
         closes = []
-        for day in sessions:
-            if prices.get(day, 0) <= 0:
+        for day in sessions[:21]:
+            if safe_float(prices.get(day, {}).get("close")) <= 0:
                 break
-            closes.append(prices[day])
+            closes.append(safe_float(prices[day]["close"]))
         c_now = safe_float(b.get("close"), 0.0)
         if c_now <= 0:
             continue
         returns = {n: safe_pct_change(c_now, closes[n]) if len(closes) > n else None for n in (5, 10, 20)}
         ma5 = sum(closes[:5]) / 5 if len(closes) >= 5 else None
         zt20 = zt20_map.get(sym, {})
-        is_u = lr.get("limit_type") == "u"
-        prev_broken = bool(is_u and lr.get("is_break"))
-        prev_boards = int(lr.get("limit_times") or 0) if (is_u and not prev_broken) else 0
+        state = prior_board(bundle, sym, len(days))
+        prev_boards = state["prev_boards"]
         out[sym] = {
             "name": str(b.get("name") or sym),
             "industry": ind,
             "prev_amount_yi": safe_float(b.get("amount_yi"), 0.0),
-            "prev_boards": prev_boards,
-            "prev_is_broken": prev_broken,
+            **state,
+            "prev_hs300_above_ma10": above,
+            "prev_index_regime": index_regime,
             "prev_first_time": str(lr.get("first_time") or ""),
             "prev_open_times": int(lr.get("open_times") or 0),
             "prev_two_day_zt_reclaim": bool(
@@ -111,6 +129,8 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
             "zt_count_20d": int(zt20.get("zt_cnt") or 0),
             "max_board_20d": int(zt20.get("max_b") or prev_boards),
         }
+        if prev_boards or state["prev_was_duanban"] or out[sym]["prev_two_day_zt_reclaim"]:
+            out[sym]["dna"] = compute_stock_dna(bundle, sym, len(days))
     return prev_td, out
 
 

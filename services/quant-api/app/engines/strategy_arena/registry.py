@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from app.domains.sector.super_sectors import normalize_theme_key
@@ -33,6 +34,7 @@ from app.engines.strategy_arena.evaluators_trend_defensive import (
     eval_trend_core_dip_v2,
 )
 from app.engines.strategy_arena.models import (
+    STRATEGY_BY_ID,
     EvalContext,
     MarketHistoryBundle,
     _industry_break_counts_on_date,
@@ -80,6 +82,18 @@ def evaluate_strategy_on_date(
     if not day_bars:
         return []
 
+    original_rules = strategy_id in {"auction_hunter", "first_board", "broken_board_rebound", "hotmoney_resonance"}
+    if original_rules and day_bars[0].get("is_volume_projected"):
+        # Existing intraday strategies consume observed turnover only.
+        day_bars = [{**b, "vol": b["raw_vol"], "amount_yi": b["raw_amount_yi"]} for b in day_bars]
+        histories = dict(bundle.bars_by_sym)
+        for b in day_bars:
+            sym = b["symbol"]
+            histories[sym] = {**histories.get(sym, {}), trade_date: b}
+        bundle = replace(bundle, bars_by_sym=histories, bars_by_date={**bundle.bars_by_date, trade_date: day_bars})
+    if not original_rules and strategy_id in STRATEGY_BY_ID:
+        params = {**STRATEGY_BY_ID[strategy_id]["default_params"], **params}
+
     pulse = bundle.pulse_by_date.get(trade_date)
     prev_pulse = bundle.pulse_by_date.get(bundle.dates[date_idx - 1]) if date_idx > 0 else None
     emo_row = bundle.emotion_by_date.get(trade_date)
@@ -118,6 +132,7 @@ def evaluate_strategy_on_date(
         max_meta_pct=int(params.get("max_meta_pct", 70)),
         ind_break_map=_industry_break_counts_on_date(bundle, trade_date),
         market_break_rate=live_brk,
+        dna_cache=bundle.scan_dna_cache if bundle.scan_dna_cache is not None else {},
     )
     picks = [p for p in evaluator(ctx) if not is_excluded_new_or_st_stock(str(p.get("name") or ""))]
 
@@ -135,6 +150,11 @@ def evaluate_strategy_on_date(
             p["industry"] = "未分类"
         elif not lims_today:
             p["sector_zt_count"] = None
+        if strategy_id in {"r08_weak_to_strong", "r03_leader_relay", "r09_anti_nuke"}:
+            # Closing fund flows and sector rankings cannot influence 09:25 ranking.
+            p["sector_zt_count"] = p["factors"].get("prev_sector_zt")
+            p["factors"]["main_net_yi"] = None
+            continue
         bonus = 0.0
         if tflow_today and sym_themes_today:
             for tcode, tname in sym_themes_today.get(sym, []):
@@ -160,16 +180,17 @@ def evaluate_strategy_on_date(
                         elif st == "CROWDED":
                             bonus -= 3.0
                     break
-        net = main_flow(cf_today.get(sym), p.get("amount_yi"))
+        factors = p.setdefault("factors", {})
+        net = factors.get("main_net_yi") if "mf_ratio" in factors else main_flow(cf_today.get(sym), p.get("amount_yi"))
         # Freeze the actual cross-strategy evidence with the pick, before any archive is written.
-        p.setdefault("factors", {})["main_net_yi"] = net
+        factors["main_net_yi"] = net
         if net is not None and net >= 0.4:
             bonus += 2.0
         if bonus != 0.0:
             p["score"] = round(max(35.0, min(99.0, safe_float(p.get("score"), 60.0) + bonus)), 1)
             p["grade"] = "S" if p["score"] >= 82 else ("A" if p["score"] >= 68 else "B")
 
-    picks.sort(key=lambda x: (-x["score"], -x["amount_yi"]))
+    picks.sort(key=lambda x: (bool(x.get("factors", {}).get("tail_hard_block")), -x["score"], -x["amount_yi"]))
     for idx, p in enumerate(picks[:limit], start=1):
         p["rank_idx"] = idx
     return picks[:limit]

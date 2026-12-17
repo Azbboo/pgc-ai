@@ -18,7 +18,9 @@ from app.domains.trading_agent.daily_orchestrator import _build_dual_engine_sect
 from app.domains.trading_agent.tool_registry import execute_tool_call
 from app.domains.trading_agent.tool_schemas import TOOL_DISPLAY_LABELS
 from app.engines.strategy_arena import (
+    DEFENSIVE_ROTATION_PROFILE,
     STRATEGY_CATALOG,
+    TREND_CORE_PROFILE,
     TREND_ROTATION_PROFILE,
     MarketHistoryBundle,
     compute_pick_outcome,
@@ -59,6 +61,8 @@ def _seed_phase3_db(db: DuckDBClient) -> list[str]:
         ("601398.SH", "工商银行", "银行", "DIV_CORE"),
         # VCP breakout candidate
         ("000333.SZ", "美的集团", "家用电器", "VCP"),
+        # Keep the benchmark cross-section in a weak session despite the consumer rally.
+        *[(f"6009{i:02}.SH", f"弱势样本{i}", "通信设备", "TECH") for i in range(5)],
         # Tech weak/lagging
         ("300308.SZ", "中际旭创", "通信设备", "TECH"),
         ("300502.SZ", "新易盛", "通信设备", "TECH"),
@@ -102,7 +106,7 @@ def _seed_phase3_db(db: DuckDBClient) -> list[str]:
                 elif idx in (12, 13, 14):
                     pct, amt, rng = 1.4, 3.0, 0.025
                 elif idx == 15:
-                    pct, amt, rng = 4.2, 5.2, 0.045
+                    pct, amt, rng = 4.2, 4.1, 0.045
                 elif idx == 16:
                     pct, amt, rng = 5.5, 6.8, 0.055
                 elif idx == 17:
@@ -110,7 +114,7 @@ def _seed_phase3_db(db: DuckDBClient) -> list[str]:
                 else:
                     pct, amt, rng = 1.2, 3.8, 0.025
                 mf_net = 0.7 if idx in (14, 15, 16) else 0.1
-                mv, pe, dv = 95.0, 18.0, 3.2
+                mv, pe, dv = 195.0, 18.0, 3.2
             elif grp == "DIV_CORE":
                 # Smooth bull trend days 0..11, then shrinking pullback onto MA10/MA20 days 12..15
                 if idx < 12:
@@ -142,6 +146,9 @@ def _seed_phase3_db(db: DuckDBClient) -> list[str]:
             open_px = round(prev_c * (1.0 + (pct * 0.2) / 100.0), 3)
             high_px = round(max(open_px, close) * (1.0 + (0.004 if grp == "VCP" and idx == 15 else rng * 0.45)), 3)
             low_px = round(min(open_px, close) * (1.0 - rng * 0.55), 3)
+            if idx == 15 and grp in {"CON", "MINE", "DIV_CORE"}:
+                high_px = round(max(open_px, close) * 1.002, 3)
+                low_px = round(min(open_px, close) * 0.98, 3)
             prices[sym] = close
             vol = round(amt * 1e6 / max(close, 1.0), 1)
             snap_rows.append((td, sym, name, open_px, high_px, low_px, close, prev_c, pct, vol, amt, 1.0))
@@ -291,7 +298,11 @@ def test_four_trend_strategies_t10_t20_evolution_and_arena_api(public_workspace,
     assert len(STRATEGY_CATALOG) == 15
     for sid in trend_ids:
         assert get_strategy_track(sid) == "TREND_ROTATION"
-        assert get_exit_profile(sid) == TREND_ROTATION_PROFILE
+        expected = {
+            "trend_core_dip_v2": TREND_CORE_PROFILE,
+            "consumer_dividend_rotation": DEFENSIVE_ROTATION_PROFILE,
+        }.get(sid, TREND_ROTATION_PROFILE)
+        assert get_exit_profile(sid) == expected
 
     # Evaluate all 4 trend strategies on ebb day (dates[15]) — must NOT return empty due to ebb & must NEVER emit fundamental mine 000716.SZ!
     p_sec = evaluate_strategy_on_date(bundle, "sector_resonance_trend", {"min_rs_20d": 1.0, "min_vol_mult": 1.1}, td_focus)

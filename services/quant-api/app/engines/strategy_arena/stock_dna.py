@@ -1,0 +1,127 @@
+"""Point-in-time trading behaviour. One optional memo per evaluation, never global."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from app.utils.math_safe import clamp, safe_div, safe_float, safe_mean, safe_pct_change
+
+if TYPE_CHECKING:
+    from .models import EvalContext, MarketHistoryBundle
+
+
+def limit_up_threshold(symbol: str) -> float:
+    if symbol.startswith(("300", "301", "688", "689")):
+        return 19.5
+    return 29.5 if symbol.startswith(("8", "4", "92")) else 9.5
+
+
+def is_bar_touched_limit_up(symbol: str, bar: dict[str, Any]) -> bool:
+    pc = safe_float(bar.get("prev_close"))
+    return pc > 0 and safe_pct_change(safe_float(bar.get("high")), pc) >= limit_up_threshold(symbol) - 0.2
+
+
+def is_bar_sealed_limit_up(symbol: str, bar: dict[str, Any], lp: dict[str, Any] | None = None) -> bool:
+    if lp and lp.get("limit_type") == "u" and not lp.get("is_break"):
+        return True
+    c, h = safe_float(bar.get("close")), safe_float(bar.get("high"))
+    pc = safe_float(bar.get("prev_close"))
+    return pc > 0 and h > 0 and c >= h * 0.998 and safe_pct_change(c, pc) >= limit_up_threshold(symbol)
+
+
+def is_bar_broken_board(symbol: str, bar: dict[str, Any], lp: dict[str, Any] | None = None) -> bool:
+    if lp and lp.get("limit_type") == "u" and lp.get("is_break"):
+        return True
+    return is_bar_touched_limit_up(symbol, bar) and not is_bar_sealed_limit_up(symbol, bar, lp)
+
+
+def close_position(bar: dict[str, Any]) -> float:
+    c, h, low = (safe_float(bar.get(k)) for k in ("close", "high", "low"))
+    if low <= 0 or h < low:
+        return 0.0
+    return round(clamp(safe_div(c - low, max(h - low, 0.01)), 0.0, 1.0), 10)
+
+
+def compute_stock_dna(bundle: MarketHistoryBundle, symbol: str, date_idx: int) -> dict[str, Any]:
+    history = bundle.bars_by_sym.get(symbol, {})
+    seq = []
+    for i in range(max(0, date_idx - 40), min(date_idx, len(bundle.dates))):
+        day = bundle.dates[i]
+        bar = history.get(day)
+        if not bar:
+            continue
+        o, h, low, c, pc = (safe_float(bar.get(k)) for k in ("open", "high", "low", "close", "prev_close"))
+        if min(o, low, c, pc) <= 0 or h < low:
+            continue
+        pct = safe_float(bar.get("pct_chg"), safe_pct_change(c, pc))
+        lp = bundle.limits_by_date.get(day, {}).get(symbol)
+        sealed = is_bar_sealed_limit_up(symbol, bar, lp)
+        broken = is_bar_broken_board(symbol, bar, lp)
+        seq.append((o, h, low, c, pc, pct, sealed, broken))
+    depth = len(seq)
+    if depth < 5:
+        return {
+            "depth": depth, "zt_cnt_20d": 0, "zt_cnt_40d": 0, "broken_cnt_40d": 0,
+            "seal_rate_40d": 0.0, "scumbag_rate_20d": 0.0, "big_yang_20d": 0, "noodle_cnt_20d": 0,
+            "up_follow_avg": 0.0, "up_follow_wr": 0.0, "up_follow_cnt": 0, "avg_amp_20d": 0.0,
+            "avg_up_cpos_20d": 0.0, "dna_score": 50.0, "dna_tag": "样本观察中",
+        }
+
+    zt40 = broken40 = 0
+    follow = []
+    previous_up = False
+    for o, _, _, c, _, pct, sealed, broken in seq:
+        zt40 += sealed
+        broken40 += broken
+        if previous_up:
+            follow.append(pct)
+        previous_up = pct >= 3.0 and c > o
+
+    seq20 = seq[-20:]
+    amps, up_pos = [], []
+    fades = noodles = big_yang = zt20 = 0
+    for o, h, low, c, pc, pct, sealed, _ in seq20:
+        zt20 += sealed
+        retrace = round(safe_pct_change(h, pc) - pct, 8)
+        fades += safe_pct_change(h, max(o, c)) >= 3.0 or retrace >= 4.5
+        noodles += pct <= -6.0 or (retrace >= 7.0 and pct < 0)
+        amps.append(safe_pct_change(h, low))
+        if pct >= 1.5 and c > o:
+            pos = safe_div(c - low, max(h - low, 0.01))
+            up_pos.append(pos)
+            big_yang += pct >= 4.5 and round(pos, 10) >= 0.65
+
+    fade = safe_div(fades, len(seq20))
+    seal = safe_div(zt40, zt40 + broken40)
+    avg_follow = safe_mean(follow)
+    avg_amp = safe_mean(amps)
+    # Penalize repeated reversals and large losses more heavily than isolated strength.
+    score = 65 + min(10, big_yang * 2) + 5 * seal + clamp(avg_follow * 3, -10, 10)
+    score += 10 * (safe_mean(up_pos, 0.5) - 0.5) - fade * 80 - noodles * 9
+    if fade > 0.2:
+        tag = "冲高回落偏多"
+    elif noodles >= 2 or score < 48:
+        tag = "股性偏弱"
+    elif avg_amp <= 3.2 and not noodles:
+        tag = "低波抗跌股性"
+    elif avg_follow >= 0.5 and big_yang:
+        tag = "股性活跃有溢价"
+    elif fade <= 0.1 and not noodles:
+        tag = "股性干净稳健"
+    else:
+        tag = "股性活跃有分歧"
+    return {
+        "depth": depth, "zt_cnt_20d": zt20, "zt_cnt_40d": zt40, "broken_cnt_40d": broken40,
+        "seal_rate_40d": seal, "scumbag_rate_20d": fade, "big_yang_20d": big_yang,
+        "noodle_cnt_20d": noodles, "up_follow_avg": avg_follow,
+        "up_follow_wr": safe_div(sum(x > 0 for x in follow), len(follow)), "up_follow_cnt": len(follow),
+        "avg_amp_20d": avg_amp, "avg_up_cpos_20d": safe_mean(up_pos),
+        "dna_score": round(clamp(score, 5, 98), 1), "dna_tag": tag,
+    }
+
+
+def scan_dna(ctx: EvalContext, symbol: str) -> dict[str, Any]:
+    key = (ctx.date_idx, symbol)
+    if key not in ctx.dna_cache:
+        ctx.dna_cache[key] = compute_stock_dna(ctx.bundle, symbol, ctx.date_idx)
+    return ctx.dna_cache[key]

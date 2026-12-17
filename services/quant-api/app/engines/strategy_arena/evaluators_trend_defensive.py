@@ -11,26 +11,28 @@ from app.engines.strategy_arena.evaluators_trend import (
     _etf_inflow_for_super,
     _make_trend_levels,
     _market_median_pct,
+    _quality_bonus,
     _resolve_symbol_sector_info,
     is_trend_fundamental_mine,
 )
 from app.engines.strategy_arena.models import EvalContext, _compute_symbol_rolling_stats
 from app.utils.math_safe import clamp, safe_float, safe_pct_change
 
+from .exit_simulator import DEFENSIVE_ROTATION_PROFILE, TREND_CORE_PROFILE
+from .selection import daily_evidence, effective_params, quality_note
+
 
 def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
     """Strategy 14: 趋势中军·均线低吸 2.0 — large-cap QFQ bull trend shrinking pullback to MA10/MA20."""
     bundle = on_date(ctx.bundle, ctx.trade_date)
-    params = ctx.params
+    params = effective_params(ctx, "trend_core_dip_v2")
     td = ctx.trade_date
     date_idx = ctx.date_idx
-    min_mv = safe_float(params.get("min_circ_mv_yi"), 80.0)
-    min_amt = safe_float(params.get("min_amount_yi"), 5.0)
-    max_vm = safe_float(params.get("max_vol_mult"), 1.35)
-    max_ma20_dev = safe_float(params.get("max_ma20_dev_pct"), 4.5)
+    min_amt = safe_float(params["min_amount_yi"])
+    max_vm = safe_float(params["max_vol_mult"])
+    max_ma20_dev = safe_float(params["max_ma20_dev_pct"])
 
     val_today = bundle.valuation_by_date.get(td) or {}
-    cf_today = bundle.capital_flow_by_date.get(td) or {}
     picks: list[dict[str, Any]] = []
 
     for bar in ctx.day_bars:
@@ -43,17 +45,11 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
         amt = safe_float(bar.get("amount_yi"))
         c = safe_float(bar.get("close"))
         pct = safe_float(bar.get("pct_chg"))
-        if c <= 0 or pct >= 7.5 or pct <= -6.5:
+        if c <= 0 or amt < min_amt or not params["min_pct"] < pct < params["max_pct"]:
             continue
 
         val = val_today.get(sym) or {}
         circ_mv = safe_float(val.get("circ_mv_yi"), 0.0)
-        if circ_mv > 0:
-            if circ_mv < min_mv and amt < min_amt * 1.4:
-                continue
-        elif amt < min_amt:
-            continue
-
         ind = bundle.industry_map.get(sym, "A股")
         _super_code, sec_row = _resolve_symbol_sector_info(bundle, sym, td, ind)
         if str(sec_row.get("lifecycle_stage") or "").upper() == "CROWDED":
@@ -65,14 +61,14 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
         ma10 = safe_float(st["ma10"], c)
         ma20 = safe_float(st["ma20"], ma10)
         ma60 = safe_float(st["ma60"], ma20)
-        if not (ma10 >= ma20 * 0.992 and ma20 >= ma60 * 0.982):
+        if not (ma10 >= ma20 * params["min_ma10_ma20_ratio"] and ma20 >= ma60 * params["min_ma20_ma60_ratio"]):
             continue
 
         ma20_dev = round(safe_pct_change(c, ma20, 0.0), 2)
         ma10_dev = round(safe_pct_change(c, ma10, 0.0), 2)
-        if not (-2.5 <= ma20_dev <= max_ma20_dev):
+        if not (params["min_ma20_dev_pct"] <= ma20_dev <= max_ma20_dev):
             continue
-        if ma10_dev > 3.5:
+        if ma10_dev > params["max_ma10_dev_pct"]:
             continue
 
         vm = safe_float(st["vol_mult_5d"], 1.0)
@@ -80,11 +76,13 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
             continue
 
         ret_20d = safe_float(st.get("ret_20d_pct"), safe_float(st.get("trend_5d_pct"), 0.0))
-        if ret_20d < 1.5 or ret_20d > 42.0:
+        if not params["min_ret_20d"] <= ret_20d <= params["max_ret_20d"]:
             continue
 
-        cf = cf_today.get(sym) or {}
-        mf_net = safe_float(cf.get("main_net_yi"), 0.0)
+        evidence = daily_evidence(ctx, sym, bar, params)
+        if evidence is None:
+            continue
+        mf_net = evidence["main_net_yi"] or 0.0
         fr = bundle.fundamental_risk_by_sym.get(sym) or {}
         roe = safe_float(fr.get("roe_pct"), 0.0)
 
@@ -101,6 +99,7 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
             score += 4.0
         if str(sec_row.get("lifecycle_stage") or "").upper() in ("EMERGING", "FERMENTING"):
             score += 5.0
+        score += _quality_bonus(evidence, params, close_bonus=6.0)
         score = round(clamp(score, 45.0, 96.0), 1)
         grade = "S" if score >= 82 else ("A" if score >= 70 else "B")
         sweet = (-1.5 <= ma20_dev <= 2.5) and (vm <= 1.05) and (ret_20d >= 4.0)
@@ -122,10 +121,11 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
                 "strategy_track": "TREND_ROTATION",
                 "signal_tag": f"趋势回踩 · 距{min(st['bar_depth'], 20)}日线 {ma20_dev:+.1f}%",
                 "reason_brief": (f"近 {min(st['bar_depth'] - 1, 20)} 日涨跌 {ret_20d:+.1f}%，量比 {vm:.2f} 倍，"
-                                 f"距 {min(st['bar_depth'], 20)} 日均价 {ma20:.2f} 元 {ma20_dev:+.1f}%。"),
+                                 f"距 {min(st['bar_depth'], 20)} 日均价 {ma20:.2f} 元 {ma20_dev:+.1f}%。") + quality_note(evidence),
                 "insufficient_history": st["bar_depth"] < 21,
                 "quadrant": {"x": ma20_dev, "y": ret_20d, "size": round(amt, 2), "sweet": sweet},
                 "factors": {
+                    **evidence,
                     "ma10_dev_pct": ma10_dev,
                     "ma20_dev_pct": ma20_dev,
                     "ret_20d_pct": ret_20d,
@@ -133,7 +133,7 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
                     "circ_mv_yi": round(circ_mv, 1),
                     "roe_pct": round(roe, 1),
                 },
-                "levels": _make_trend_levels(c, ma10, ma20),
+                "levels": _make_trend_levels(c, ma10, ma20, TREND_CORE_PROFILE, ma5=st["ma5"]),
             }
         )
     return picks
@@ -142,17 +142,18 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
 def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
     """Strategy 15: 消费红利·景气防御轮动 — consumer/dividend counter-trend RS + value/yield/forecast anchor."""
     bundle = on_date(ctx.bundle, ctx.trade_date)
-    params = ctx.params
+    params = effective_params(ctx, "consumer_dividend_rotation")
     td = ctx.trade_date
     date_idx = ctx.date_idx
-    min_amt = safe_float(params.get("min_amount_yi"), 1.5)
-    min_rs_1d = safe_float(params.get("min_rs_1d"), 0.8)
-    min_dv_ratio = safe_float(params.get("min_dv_ratio"), 2.0)
-    max_pe_ttm = safe_float(params.get("max_pe_ttm"), 35.0)
+    min_amt = safe_float(params["min_amount_yi"])
+    min_rs_1d = safe_float(params["min_rs_1d"])
+    min_dv_ratio = safe_float(params["min_dv_ratio"])
+    max_pe_ttm = safe_float(params["max_pe_ttm"])
 
     med_pct = _market_median_pct(ctx.day_bars)
+    if med_pct > params["max_market_med_pct"]:
+        return []
     val_today = bundle.valuation_by_date.get(td) or {}
-    cf_today = bundle.capital_flow_by_date.get(td) or {}
     picks: list[dict[str, Any]] = []
 
     for bar in ctx.day_bars:
@@ -165,7 +166,7 @@ def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
         amt = safe_float(bar.get("amount_yi"))
         c = safe_float(bar.get("close"))
         pct = safe_float(bar.get("pct_chg"))
-        if amt < min_amt or c <= 0 or pct < -1.5:
+        if amt < min_amt or c <= 0 or not params["min_pct"] <= pct <= params["max_pct"]:
             continue
 
         ind = bundle.industry_map.get(sym, "A股")
@@ -184,9 +185,9 @@ def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
         ma20 = safe_float(st["ma20"], ma10)
         tr5 = safe_float(st["trend_5d_pct"], 0.0)
         vm = safe_float(st["vol_mult_5d"], 1.0)
-        if c < ma10 * 0.982:
+        if c < ma20 or ma20 < st["ma60"] * params["min_ma20_ma60_ratio"]:
             continue
-        if rs_1d < min_rs_1d and tr5 < 3.0:
+        if rs_1d < min_rs_1d or vm > params["max_vol_mult"]:
             continue
 
         val = val_today.get(sym) or {}
@@ -196,18 +197,10 @@ def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
         roe = safe_float(fr.get("roe_pct"), 0.0)
         ft = str(fr.get("forecast_type") or "").strip()
 
-        has_value_anchor = (
-            dv >= min_dv_ratio
-            or (0.0 < pe <= max_pe_ttm)
-            or roe >= 8.0
-            or ft in _POSITIVE_FORECASTS
-            or sec_stage in ("EMERGING", "FERMENTING")
-        )
-        if not has_value_anchor:
+        evidence = daily_evidence(ctx, sym, bar, params)
+        if evidence is None:
             continue
-
-        cf = cf_today.get(sym) or {}
-        mf_net = safe_float(cf.get("main_net_yi"), 0.0)
+        mf_net = evidence["main_net_yi"] or 0.0
         etf_5d = safe_float(sec_row.get("etf_net_5d_yi"), _etf_inflow_for_super(bundle, date_idx, super_code))
         sec_name = str(sec_row.get("sector_name") or ("大消费" if super_code == "SUPER_CONSUMER" else "红利防御"))
 
@@ -217,11 +210,13 @@ def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
         if med_pct < 0 and pct > 0:
             score += 8.0
         score += min(10.0, max(0.0, rs_1d * 1.6))
-        if dv >= 3.0:
-            score += 6.0
-        elif dv >= min_dv_ratio:
-            score += 3.5
-        if ft in _POSITIVE_FORECASTS or roe >= 10.0:
+        if dv >= min_dv_ratio:
+            score += 6.0 if dv >= 3.0 else 3.5
+        if 0 < pe <= max_pe_ttm:
+            score += 3.0
+        if roe >= 8:
+            score += 3.0
+        if ft in _POSITIVE_FORECASTS:
             score += 4.0
         if mf_net > 0.1 or etf_5d > 0.3:
             score += 5.0
@@ -246,11 +241,13 @@ def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
                 "sector_zt_count": ctx.ind_zt_map.get(ind, 0),
                 "strategy_track": "TREND_ROTATION",
                 "signal_tag": f"{sec_name}轮动 · 逆势超额{rs_1d:+.1f}%",
-                "reason_brief": f"隶属「{sec_name}」（{anchor_note}），当日相对全市场超额 {rs_1d:+.1f}%、近5日 {tr5:+.1f}%，站稳10日线承接良好，契合高低切换防御轮动。",
+                "reason_brief": f"隶属「{sec_name}」（{anchor_note}），当日相对全市场超额 {rs_1d:+.1f}%、近5日 {tr5:+.1f}%，站稳20日线承接良好，契合高低切换防御轮动。" + quality_note(evidence),
                 "quadrant": {"x": rs_1d, "y": tr5, "size": round(amt, 2), "sweet": sweet},
                 "factors": {
+                    **evidence,
                     "super_sector": super_code,
                     "sector_name": sec_name,
+                    "market_median_pct": med_pct,
                     "rs_1d_pct": rs_1d,
                     "trend_5d_pct": tr5,
                     "dv_ratio": round(dv, 2),
@@ -258,7 +255,7 @@ def eval_consumer_dividend_rotation(ctx: EvalContext) -> list[dict[str, Any]]:
                     "vol_mult": vm,
                     "etf_net_5d_yi": round(etf_5d, 2),
                 },
-                "levels": _make_trend_levels(c, ma10, ma20),
+                "levels": _make_trend_levels(c, ma10, ma20, DEFENSIVE_ROTATION_PROFILE, ma5=st["ma5"]),
             }
         )
     return picks

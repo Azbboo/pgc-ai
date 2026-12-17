@@ -27,15 +27,13 @@ from app.engines.strategy_arena.exit_simulator import (
     simulate_trade_exit_on_bundle,
 )
 from app.engines.strategy_arena.models import MarketHistoryBundle
-from app.engines.v3_buy_lifecycle import (
-    compute_v3_defense_levels,
-    evaluate_v3_pool_state,
-    infer_default_entry_mode,
-)
 from app.infra.redis_client import reset_redis_runtime
 from app.main import create_app
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
 from app.storage.seed_loader import seed_database_if_empty
+from tests.r2_v3_lifecycle_guards import (
+    test_v3_buy_lifecycle_triple_gate_modes_eliminations_and_t0_guard as test_v3_buy_lifecycle_triple_gate_modes_eliminations_and_t0_guard,
+)
 
 QUANT_API_ROOT = Path(__file__).resolve().parents[1]
 
@@ -80,14 +78,14 @@ def test_exit_simulator_close_confirm_tp1_sealed_limit_and_trail_exit() -> None:
     # History before entry (index 0..5) around 10.0 so MA5/MA10 ~ 10.0
     for d in dates[:6]:
         bars[d] = {"open": 10.0, "high": 10.1, "low": 9.9, "close": 10.0, "pct_chg": 0.0, "vol": 1000.0}
-    # Entry day = dates[5] ("2026-11-06"), buy_px = 10.00, struct_low = 9.65 -> struct_stop = 9.57, hard_stop = 9.25
-    # T+1: intraday washout low=9.45 (< struct_stop 9.57, > hard_stop 9.25), closes 10.10 -> MUST NOT exit
+    # Entry day = dates[5] ("2026-11-06"), buy_px = 10.00, struct_low = 9.65 -> struct_stop = 9.57, hard_stop = 9.30
+    # T+1: intraday washout low=9.45 (< struct_stop 9.57, > hard_stop 9.30), closes 10.10 -> MUST NOT exit
     bars[dates[6]] = {"open": 9.95, "high": 10.15, "low": 9.45, "close": 10.10, "pct_chg": 1.0, "vol": 900.0}
-    # T+2: hits TP1 (10.80) intraday at 10.90 -> locks 50%, raises floor to breakeven (10.03)
+    # T+2: hits TP1 (10.65) intraday at 10.90 -> locks 50%, raises floor to breakeven (10.03)
     bars[dates[7]] = {"open": 10.20, "high": 10.90, "low": 10.15, "close": 10.75, "pct_chg": 6.44, "vol": 1400.0}
     # T+3: sealed limit-up (+10.0%, close == high == 11.83) -> MUST skip trailing exit
     bars[dates[8]] = {"open": 11.20, "high": 11.83, "low": 11.10, "close": 11.83, "pct_chg": 10.05, "vol": 1600.0}
-    # T+4: drops sharply below peak*(1-0.06)=11.12 -> triggers TRAIL_TP on remaining 50%
+    # T+4: drops sharply below peak*(1-0.05)=11.24 -> triggers TRAIL_TP on remaining 50%
     bars[dates[9]] = {"open": 11.40, "high": 11.45, "low": 10.55, "close": 10.60, "pct_chg": -10.4, "vol": 1800.0}
 
     bundle = _make_bundle(
@@ -109,8 +107,8 @@ def test_exit_simulator_close_confirm_tp1_sealed_limit_and_trail_exit() -> None:
     assert res["exit_trade_date"] == dates[9]
     assert res["hold_days"] == 4
     assert res["escape_3d"] is True
-    # 50% locked at 10.80 (+8%) + 50% exited at 10.60 (+6%) minus 0.30% RT cost => ~+6.7%
-    assert 6.0 <= res["net_ret_pct"] <= 7.2
+    # 50% locked at 10.65 (+6.5%) + 50% exited at 10.60 (+6%) minus 0.30% RT cost => ~+5.93%
+    assert res["net_ret_pct"] == pytest.approx(5.93, abs=0.01)
 
 
 def test_exit_simulator_locked_limit_down_and_breakeven_floor() -> None:
@@ -128,7 +126,7 @@ def test_exit_simulator_locked_limit_down_and_breakeven_floor() -> None:
     }
     bars_be = {
         dates[0]: {"open": 10.0, "high": 10.1, "low": 9.9, "close": 10.0, "pct_chg": 0.0, "vol": 1000.0},
-        # T+1 hits TP1 (+10% for TREND_CORE_PROFILE = 11.00)
+        # T+1 hits TP1 (+7% for TREND_CORE_PROFILE = 10.70)
         dates[1]: {"open": 10.3, "high": 11.15, "low": 10.2, "close": 10.95, "pct_chg": 9.5, "vol": 1500.0},
         # T+2 falls intraday below breakeven +0.3% (10.03) -> exits at BE_STOP
         dates[2]: {"open": 10.5, "high": 10.6, "low": 9.90, "close": 10.10, "pct_chg": -7.76, "vol": 1400.0},
@@ -147,8 +145,8 @@ def test_exit_simulator_locked_limit_down_and_breakeven_floor() -> None:
     assert r_be["tp1_hit"] is True
     assert r_be["exit_reason"] == "BE_STOP"
     assert r_be["hold_days"] == 2
-    # 50% at +10% + 50% at +0.3% minus cost => positive ~+4.8%
-    assert r_be["net_ret_pct"] > 4.0
+    # 50% at +7% + 50% at +0.3% minus cost => positive ~+3.34%
+    assert r_be["net_ret_pct"] == pytest.approx(3.34, abs=0.01)
 
 
 def test_simulate_dual_track_metrics_routes_split_trail_with_industry_cap_and_keeps_t1_for_first_board() -> None:
@@ -192,7 +190,7 @@ def test_simulate_dual_track_metrics_routes_split_trail_with_industry_cap_and_ke
 
     m_split = simulate_dual_track_metrics(bundle, picks, max_daily_picks=3, strategy_id="first_board_pullback")
     assert m_split["exit_mode"] == "split_trail"
-    assert m_split["exit_mode_label"] == "分批止盈+5日结构防守"
+    assert m_split["exit_mode_label"] == "短波分批止盈+5日防守"
     assert m_split["avg_hold_days"] > 1.0
     assert m_split["tp1_hit_rate"] > 0.0
     # Disciplined portfolio skipped 688002.SH (same industry as 688001.SH) so avoids its -9% hit
@@ -202,150 +200,6 @@ def test_simulate_dual_track_metrics_routes_split_trail_with_industry_cap_and_ke
     assert m_t1["exit_mode"] == "t1_close"
     assert m_t1["exit_mode_label"] == "次日收盘兑现"
     assert m_t1["avg_hold_days"] == 1.0
-
-
-def test_v3_buy_lifecycle_triple_gate_modes_eliminations_and_t0_guard() -> None:
-    """Verify V3 triple gate, all 3 buy modes, 4 eliminations, holding exits, T+0 guard & pure-Chinese copy."""
-    assert infer_default_entry_mode(source_tag="竞价分歧弱转强") == "AUC_CONFIRM"
-    assert infer_default_entry_mode(source_tag="首板回踩", has_today_zt=True) == "BREAKOUT_RETEST"
-    assert infer_default_entry_mode(source_tag="温和放量") == "RIGHT_DIP"
-
-    # 1. Triple gate failure blocks trigger
-    blocked = evaluate_v3_pool_state(
-        current_stage="WATCHING",
-        entry_mode="RIGHT_DIP",
-        entry_ref_price=10.0,
-        entry_price=None,
-        watch_days=1,
-        bar={"open": 10.0, "high": 10.4, "low": 9.95, "close": 10.35, "pct_chg": 3.5},
-        ma5=10.1,
-        ma10=10.0,
-        ma20=9.8,
-        vol_mult=1.1,
-        market_above_ma10=False,
-        theme_above_ma10=True,
-        theme_mf_net_yi=5.2,
-    )
-    assert blocked["lifecycle_stage"] == "WATCHING"
-    assert blocked["v3_gate"]["passed"] is False
-    assert "V3" not in blocked["action_hint"]
-
-    # 2. All three buy-point modes trigger when triple gate passes
-    t_dip = evaluate_v3_pool_state(
-        current_stage="WATCHING",
-        entry_mode="RIGHT_DIP",
-        entry_ref_price=10.0,
-        entry_price=None,
-        watch_days=2,
-        bar={"open": 10.05, "high": 10.40, "low": 10.00, "close": 10.35, "pct_chg": 3.5},
-        ma5=10.2,
-        ma10=10.0,
-        ma20=9.7,
-        vol_mult=1.05,
-        market_above_ma10=True,
-        theme_above_ma10=True,
-        theme_mf_net_yi=3.8,
-    )
-    assert t_dip["lifecycle_stage"] == "TRIGGERED"
-    assert t_dip["v3_gate"]["passed"] is True
-
-    t_retest = evaluate_v3_pool_state(
-        current_stage="WATCHING",
-        entry_mode="BREAKOUT_RETEST",
-        entry_ref_price=10.0,
-        entry_price=None,
-        watch_days=1,
-        bar={"open": 10.10, "high": 10.65, "low": 10.05, "close": 10.60, "pct_chg": 5.2},
-        prev_bar={"open": 10.45, "close": 10.08},
-        ma5=10.20,
-        ma10=10.00,
-        ma20=9.50,
-        vol_mult=1.45,
-        market_above_ma10=True,
-        theme_above_ma10=True,
-        theme_mf_net_yi=6.1,
-    )
-    assert t_retest["lifecycle_stage"] == "TRIGGERED"
-
-    t_auc = evaluate_v3_pool_state(
-        current_stage="WATCHING",
-        entry_mode="AUC_CONFIRM",
-        entry_ref_price=10.0,
-        entry_price=None,
-        watch_days=1,
-        bar={"open": 10.25, "high": 10.40, "low": 10.15, "close": 10.30, "pct_chg": 2.5},
-        ma5=10.1,
-        ma10=10.0,
-        ma20=9.6,
-        vol_mult=1.3,
-        auc_pct=2.2,
-        auc_vol_ratio=1.6,
-        market_above_ma10=True,
-        theme_above_ma10=True,
-        theme_mf_net_yi=2.0,
-    )
-    assert t_auc["lifecycle_stage"] == "TRIGGERED"
-    assert "V3" not in t_auc["action_hint"]
-
-    # 3. Four elimination rules
-    e_break = evaluate_v3_pool_state(
-        current_stage="WATCHING", entry_mode="RIGHT_DIP", entry_ref_price=10.0, entry_price=None, watch_days=1,
-        bar={"open": 9.8, "high": 9.9, "low": 9.1, "close": 9.2, "pct_chg": -6.0},
-        ma5=9.9, ma10=10.0, ma20=9.8, vol_mult=1.2, struct_low=9.6,
-    )
-    assert e_break["lifecycle_stage"] == "ELIMINATED"
-
-    e_climax = evaluate_v3_pool_state(
-        current_stage="WATCHING", entry_mode="RIGHT_DIP", entry_ref_price=10.0, entry_price=None, watch_days=1,
-        bar={"open": 10.6, "high": 10.7, "low": 9.8, "close": 9.85, "pct_chg": -4.5},
-        ma5=10.0, ma10=9.9, ma20=9.5, vol_mult=3.1,
-    )
-    assert e_climax["lifecycle_stage"] == "ELIMINATED"
-
-    e_runaway = evaluate_v3_pool_state(
-        current_stage="WATCHING", entry_mode="RIGHT_DIP", entry_ref_price=10.0, entry_price=None, watch_days=2,
-        bar={"open": 11.5, "high": 12.1, "low": 11.4, "close": 12.0, "pct_chg": 5.0},
-        ma5=11.0, ma10=10.5, ma20=9.8, vol_mult=1.2,
-    )
-    assert e_runaway["lifecycle_stage"] == "ELIMINATED"
-
-    e_timeout = evaluate_v3_pool_state(
-        current_stage="WATCHING", entry_mode="BREAKOUT_RETEST", entry_ref_price=10.0, entry_price=None, watch_days=5,
-        bar={"open": 10.0, "high": 10.1, "low": 9.9, "close": 10.0, "pct_chg": 0.0},
-        ma5=10.0, ma10=9.9, ma20=9.6, vol_mult=1.0,
-    )
-    assert e_timeout["lifecycle_stage"] == "ELIMINATED"
-
-    # 4. Holding defense: T+0 guard blocks same-day stop-out; T+1 executes hard/struct/BE/trail stops
-    hold_t0 = evaluate_v3_pool_state(
-        current_stage="HOLDING", entry_mode="RIGHT_DIP", entry_ref_price=10.0, entry_price=10.0, watch_days=1,
-        bar={"open": 9.5, "high": 10.2, "low": 9.0, "close": 10.0, "pct_chg": 0.0},
-        ma5=10.0, ma10=9.9, ma20=9.6, struct_low=9.6, can_exit_today=False,
-    )
-    assert hold_t0["lifecycle_stage"] == "HOLDING"
-
-    hold_hard = evaluate_v3_pool_state(
-        current_stage="HOLDING", entry_mode="RIGHT_DIP", entry_ref_price=10.0, entry_price=10.0, watch_days=2,
-        bar={"open": 9.5, "high": 9.6, "low": 9.10, "close": 9.20, "pct_chg": -8.0},
-        ma5=9.8, ma10=9.7, ma20=9.5, struct_low=9.6, can_exit_today=True,
-    )
-    assert hold_hard["lifecycle_stage"] == "EXITED"
-    assert "硬止损" in hold_hard["exit_reason"]
-
-    hold_be = evaluate_v3_pool_state(
-        current_stage="HOLDING", entry_mode="BREAKOUT_RETEST", entry_ref_price=10.0, entry_price=10.0, watch_days=3,
-        bar={"open": 10.5, "high": 10.6, "low": 9.98, "close": 10.10, "pct_chg": -4.0},
-        ma5=10.4, ma10=10.1, ma20=9.6, high_since_entry=10.95, struct_low=9.6, can_exit_today=True,
-    )
-    assert hold_be["lifecycle_stage"] == "EXITED"
-    assert hold_be["tp1_hit"] is True
-    assert "保本" in hold_be["exit_reason"]
-
-    defense = compute_v3_defense_levels(
-        entry_price=10.0, struct_low=9.6, entry_mode="BREAKOUT_RETEST", high_since_entry=11.0, ma5=10.6, ma10=10.2
-    )
-    assert defense["tp1_hit"] is True
-    assert defense["trailing_stop"] >= 10.03
 
 
 def test_alembic_0010_and_duckdb_legacy_migration_idempotency(monkeypatch, tmp_path) -> None:

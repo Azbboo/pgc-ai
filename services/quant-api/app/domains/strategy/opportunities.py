@@ -38,6 +38,10 @@ def guide() -> Row:
     }
 
 
+def _tail_blocked(pick: Row) -> bool:
+    return bool((pick.get("factors") or {}).get("tail_hard_block"))
+
+
 def opportunities(
     scans: dict[str, list[Row]], strategies: list[Row], stage: str,
 ) -> list[Row]:
@@ -54,7 +58,7 @@ def opportunities(
     for hits in by_symbol.values():
         def active(key: str, hits: dict[str, Row] = hits) -> bool:
             return not (meta[key]["stage_blocked"] or meta[key]["is_observation_demoted"]
-                        or hits[key].get("insufficient_history"))
+                        or hits[key].get("insufficient_history") or _tail_blocked(hits[key]))
 
         def weighted(key: str, hits: dict[str, Row] = hits) -> float:
             return safe_float(hits[key]["score"]) * meta[key]["tracking"]["guard"]["weight"]
@@ -80,6 +84,7 @@ def opportunities(
         pick["selection_blocked"] = not allowed
         if not allowed:
             pick["protection"] = meta[representative].get("protection") or (
+                "竞价尾段砸盘，仅供观察" if _tail_blocked(pick) else
                 "策略处于观察期" if meta[representative]["is_observation_demoted"] else "历史行情或对照不全"
             )
         pick["preferred_stage"] = any(stage in STRATEGY_BY_ID[key]["best_stages"] for key in allowed)
@@ -110,7 +115,10 @@ def resonance(scans: dict[str, list[Row]], strategies: list[Row], stage: str) ->
     """Raw resonance is ordered by distinct hits. Only one eligible signal supplies a research score."""
     eligible = [s for s in strategies if not s["stage_blocked"] and not s["is_observation_demoted"]]
     usable = {
-        s["strategy_id"]: [pick for pick in scans.get(s["strategy_id"], []) if not pick.get("insufficient_history")]
+        s["strategy_id"]: [
+            pick for pick in scans.get(s["strategy_id"], [])
+            if not pick.get("insufficient_history") and not _tail_blocked(pick)
+        ]
         for s in eligible
     }
     items = []

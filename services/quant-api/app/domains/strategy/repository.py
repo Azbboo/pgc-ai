@@ -56,7 +56,7 @@ def _parse_json(raw: Any, default: Any) -> Any:
 
 
 def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
-    """Idempotently seed v1.0 and migrate built-in v2.0 ACTIVE versions without overwriting user rollbacks."""
+    """Seed and promote a built-in version at most once, preserving manual rollbacks."""
     if getattr(db, "read_only", False):
         return list_strategy_versions(db)
 
@@ -140,16 +140,21 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
             v2_vid = f"{sid}@{v2_tag}"
             if v2_vid not in existing_vids:
                 active_vids = {v["version_id"] for v in by_sid[sid] if v["status"] == "ACTIVE"}
-                promote_v2 = active_vids == {v1_vid} or not active_vids
-                if promote_v2 and v1_vid in active_vids:
-                    archive_vids.append(v1_vid)
+                prefixes = upgrade.get("replaces_active_prefixes")
+                replaceable = all(
+                    vid.removeprefix(f"{sid}@").startswith(prefixes) if prefixes else vid == v1_vid
+                    for vid in active_vids
+                )
+                promote_v2 = not active_vids or replaceable
+                if promote_v2:
+                    archive_vids.extend(active_vids)
                 insert_rows.append(
                     (
                         v2_vid,
                         sid,
                         spec["name"],
                         v2_tag,
-                        v1_vid,
+                        min(active_vids) if promote_v2 and active_vids else v1_vid,
                         "ACTIVE" if promote_v2 else "ARCHIVED",
                         json.dumps(spec["default_params"], ensure_ascii=False),
                         json.dumps({}, ensure_ascii=False),
@@ -160,19 +165,20 @@ def ensure_default_strategy_versions(db: DuckDBClient) -> list[dict[str, Any]]:
                     )
                 )
 
-    for vid in archive_vids:
-        db.execute("UPDATE strategy_versions SET status = 'ARCHIVED' WHERE version_id = ?", [vid])
-
     if insert_rows:
-        db.executemany(
-            """
-            INSERT OR IGNORE INTO strategy_versions
-            (version_id, strategy_id, strategy_name, version_tag, parent_version_id,
-             status, params_json, summary_json, change_note, created_at, promoted_at, strategy_track)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            insert_rows,
-        )
+        with db.oltp_transaction() as tx:
+            for vid in archive_vids:
+                tx.execute("UPDATE strategy_versions SET status = 'ARCHIVED' WHERE version_id = ?", [vid])
+
+            tx.executemany(
+                """
+                INSERT OR IGNORE INTO strategy_versions
+                (version_id, strategy_id, strategy_name, version_tag, parent_version_id,
+                 status, params_json, summary_json, change_note, created_at, promoted_at, strategy_track)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                insert_rows,
+            )
     return list_strategy_versions(db)
 
 

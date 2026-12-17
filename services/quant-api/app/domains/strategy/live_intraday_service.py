@@ -11,6 +11,7 @@ from app.config import Settings, get_settings
 from app.connectors.meoz_adapter import MeoZError, get_meoz_adapter, normalize_limit_pool_rows
 from app.domains.market.live_cycle import intraday_pulse, live_bar, matches_day
 from app.domains.market.sessions import session_day
+from app.domains.strategy.intraday_projection import project_intraday_bars, with_previous_day
 from app.engines.strategy_arena import MarketHistoryBundle
 from app.engines.strategy_arena.observed import market_break_rate
 from app.infra.redis_client import get_redis_runtime
@@ -199,6 +200,7 @@ def overlay_live_intraday_data(
     trading_session = is_ashare_intraday_session(cn_now)
 
     eff_bundle = bundle
+    pace = 1.0
     is_live = False
     updated_at = ""
     data_source = "收盘行情快照"
@@ -213,6 +215,9 @@ def overlay_live_intraday_data(
             kwargs = {"opening_quotes": opening_quotes} if opening_quotes is not None else {}
             live_bars_map = _fetch_live_daily_cached(cfg, live_td, force_refresh=force_refresh, **kwargs)
 
+            observed_bars = live_bars_map
+            if live_bars_map and live_td == today_cn:
+                live_bars_map, pace = project_intraday_bars(observed_bars, cn_now)
             dates = list(bundle.dates)
             if live_td not in bundle.date_to_idx:
                 dates = sorted(set(dates) | {live_td})
@@ -237,13 +242,16 @@ def overlay_live_intraday_data(
                     bars_by_sym[sym] = {**bars_by_sym.get(sym, {}), live_td: bar}
                 idx = date_to_idx[live_td]
                 previous = pulse_by_date.get(dates[idx - 1], {}) if idx else {}
-                pulse_by_date[live_td] = intraday_pulse(live_td, live_bars_map, live_limits, previous)
+                pulse_by_date[live_td] = intraday_pulse(live_td, observed_bars, live_limits, previous)
                 emotion_by_date.pop(live_td, None)
 
             eff_bundle = replace(
                 bundle, dates=dates, date_to_idx=date_to_idx,
                 bars_by_date=bars_by_date, bars_by_sym=bars_by_sym, limits_by_date=limits_by_date,
                 pulse_by_date=pulse_by_date, emotion_by_date=emotion_by_date,
+                valuation_by_date=with_previous_day(bundle.valuation_by_date, live_td),
+                sector_universe_by_date=with_previous_day(bundle.sector_universe_by_date, live_td),
+                symbol_sectors_by_date=with_previous_day(bundle.symbol_sectors_by_date, live_td),
             )
             is_live = True
             updated_at = str(live_lp.get("fetched_at") or cn_now.strftime("%H:%M:%S"))
@@ -308,6 +316,8 @@ def overlay_live_intraday_data(
     live_status = {
         "observation": (pulse_today or {}).get("observation"),
         "is_live": is_live,
+        "volume_projected": pace < 0.995,
+        "volume_pace_fraction": round(pace, 3),
         "is_trading_session": trading_session,
         "data_source": data_source,
         "updated_at": updated_at or latest_td,

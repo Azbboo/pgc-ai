@@ -30,6 +30,7 @@ from app.infra.redis_client import RedisRuntime, reset_redis_runtime
 from app.services.market_data_service import ensure_starter_directory
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
 from app.storage.seed_loader import seed_database_if_empty
+from tests.strategy_evolution_samples import seed_breakout_samples
 
 QUANT_API_ROOT = Path(__file__).resolve().parents[1]
 
@@ -137,6 +138,7 @@ def test_feedback_bridge_loads_three_islands_and_drives_auction_and_ledger_mutat
 def test_sync_and_verify_strategy_arena_never_auto_mutates_active_versions(r3_db: DuckDBClient) -> None:
     """Strict human-in-the-loop: evolution run ONLY writes PROPOSED rows and preserves ACTIVE versions."""
     _seed_three_island_feedback(r3_db)
+    seed_breakout_samples(r3_db)
     before_active = {v["strategy_id"]: v["version_id"] for v in list_strategy_versions(r3_db, status_filter="ACTIVE")}
 
     res = sync_and_verify_strategy_arena(r3_db, days=25, run_evolution=True, force_rescan=True, hydrate_remote=False)

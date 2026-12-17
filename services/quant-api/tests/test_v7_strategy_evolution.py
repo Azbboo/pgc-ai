@@ -12,6 +12,7 @@ from app.domains.strategy.verification_service import sync_and_verify_strategy_a
 from app.main import create_app
 from app.storage.duckdb_client import DuckDBClient, reset_db_singleton
 from app.storage.seed_loader import seed_database_if_empty
+from tests.strategy_evolution_samples import seed_breakout_samples
 
 
 @pytest.fixture()
@@ -85,6 +86,7 @@ def test_v7_six_strategy_arena_and_dual_track_performance(v7_client) -> None:
 
 def test_v7_self_evolving_agent_lifecycle_shadow_adopt_and_rollback(v7_client) -> None:
     client, db = v7_client
+    seed_breakout_samples(db)
     reg = client.post("/api/v1/auth/register", json={"username": "evo_admin", "password": "password123"})
     assert reg.status_code == 200
     uid = reg.json()["user"]["user_id"]

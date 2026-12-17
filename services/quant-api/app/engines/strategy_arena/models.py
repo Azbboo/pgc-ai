@@ -19,6 +19,8 @@ from app.domains.market.emotion_cycle import (
 )
 from app.domains.market.pulse_fields import observed
 from app.engines.strategy_arena.strategy_catalog import STRATEGY_CATALOG
+from app.engines.strategy_arena.upgrades import BUILTIN_UPGRADES as BUILTIN_UPGRADES
+from app.engines.strategy_arena.upgrades import LEGACY_V1_PARAMS as LEGACY_V1_PARAMS
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 
 AUCTION_STRATEGY_IDS: frozenset[str] = frozenset(
@@ -47,76 +49,6 @@ def get_strategy_track(strategy_id: str | None) -> str:
     if not spec:
         return "SHORT_TERM"
     return "TREND_ROTATION" if str(spec.get("strategy_track") or "").upper() == "TREND_ROTATION" else "SHORT_TERM"
-
-LEGACY_V1_PARAMS: dict[str, dict[str, Any]] = {
-    "first_board": {
-        "before_time": "15:00",
-        "zero_break_only": False,
-        "max_open_times": 99,
-        "exclude_yizi": False,
-        "max_open_pct": 25.0,
-        "require_above_ma20": False,
-        "max_pre_10d_pct": 999.0,
-        "min_fd_yi": 0.0,
-        "min_fd_ratio": 0.0,
-        "max_market_break_rate": 100.0,
-        "min_amount_yi": 1.0,
-        "min_sector_zt": 1,
-        "max_meta_pct": 65,
-        "blocked_stages": [],
-        "max_daily_picks": 3,
-    },
-    "first_board_pullback": {
-        "min_days_since_fb": 1,
-        "lookback_days": 8,
-        "min_shrink_ratio": 0.0,
-        "max_shrink_ratio": 0.85,
-        "min_pct_chg": -25.0,
-        "max_pct_chg": 25.0,
-        "min_pullback_pct": -30.0,
-        "max_pullback_pct": 30.0,
-        "max_lower_shadow_pct": 99.0,
-        "max_pre_fb_10d_pct": 999.0,
-        "exclude_yizi_fb": False,
-        "require_above_ma20": False,
-        "above_ma10_only": True,
-        "min_amount_yi": 1.2,
-        "max_meta_pct": 65,
-        "blocked_stages": [],
-        "max_daily_picks": 3,
-    },
-    "broken_board_rebound": {
-        "min_open_pct": 1.5,
-        "max_open_pct": 8.5,
-        "min_break_day_pct": -3.0,
-        "min_pre_boards": 1,
-        "min_1b_sector_zt": 0,
-        "min_1b_amount_yi": 0.0,
-        "max_gain_10d_pct": 999.0,
-        "min_amount_yi": 1.8,
-        "max_meta_pct": 65,
-        "blocked_stages": [],
-        "max_daily_picks": 3,
-    },
-}
-
-BUILTIN_UPGRADES: dict[str, dict[str, Any]] = {
-    "first_board": {
-        "version_tag": "v2.0",
-        "change_note": "剔除一字板与薄封陷阱，纳入封成比与板块/全市场炸板率实时风控，要求站稳20日线与低位真实换手",
-        "legacy_v1_params": LEGACY_V1_PARAMS["first_board"],
-    },
-    "first_board_pullback": {
-        "version_tag": "v2.0",
-        "change_note": "收敛为低位换手首板后2~3日极致缩量(30%~60%)浅调，修正评分倒挂并隔离退潮/分歧期",
-        "legacy_v1_params": LEGACY_V1_PARAMS["first_board_pullback"],
-    },
-    "broken_board_rebound": {
-        "version_tag": "v2.0",
-        "change_note": "校准红开甜区为+1.2%~+5.5%避开一致高开砸盘坑，叠加10日异动红线与1板强助攻门槛",
-        "legacy_v1_params": LEGACY_V1_PARAMS["broken_board_rebound"],
-    },
-}
 
 
 @dataclass
@@ -148,6 +80,9 @@ class MarketHistoryBundle:
     symbol_sectors_by_date: dict[str, dict[str, list[dict[str, Any]]]] = field(default_factory=dict)
     evaluation_days: int | None = None
     auction_tick_features_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+
+    # Set only on a short-lived shallow copy shared by one multi-strategy scan.
+    scan_dna_cache: dict[tuple[int, str], dict[str, Any]] | None = field(default=None, repr=False, compare=False)
 
     @property
     def evaluation_dates(self) -> list[str]:
@@ -362,3 +297,4 @@ class EvalContext:
     max_meta_pct: int
     ind_break_map: dict[str, int] = field(default_factory=dict)
     market_break_rate: float | None = None
+    dna_cache: dict[tuple[int, str], dict[str, Any]] = field(default_factory=dict, repr=False)

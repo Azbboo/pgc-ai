@@ -220,6 +220,120 @@ def score_auction_hunter_candidates(
     return buyable[:30], bellwethers[:15]
 
 
+def _auction_candidates(
+    sid: str, rows: list[dict[str, Any]], *, sector_result: dict[str, Any],
+    fd_map: dict[str, dict[str, Any]], prev_ctx: dict[str, dict[str, Any]],
+    valuation_map: dict[str, dict[str, Any]], emotion_stage: str, index_regime: str = "",
+    tick_features_map: dict[str, dict[str, Any]] | None, params: dict[str, Any] | None,
+    prev_hs300_above_ma10: bool | None = None,
+) -> list[dict[str, Any]]:
+    # Import lazily: the arena registers all four auction scorers on package initialization.
+    from app.engines.strategy_arena.models import STRATEGY_BY_ID
+    from app.engines.strategy_arena.selection import passes_dna
+    from app.engines.strategy_arena.stock_dna import limit_up_threshold
+
+    p = {**STRATEGY_BY_ID[sid]["default_params"], **(params or {})}
+    relay = sid == "r03_leader_relay"
+    rebound = sid == "r09_anti_nuke"
+    # Raw scan views clear optional stage protection. Retain the auction rules' original vetoes.
+    vetoes = STRATEGY_BY_ID[sid]["default_params"]["blocked_stages"]
+    if emotion_stage in vetoes or emotion_stage in (p.get("blocked_stages") or []):
+        return []
+    if rebound and index_regime.upper() == "BEAR":
+        return []
+    out = []
+    for row in rows:
+        sym = str(row.get("symbol") or "").upper()
+        prev = prev_ctx.get(sym)
+        if not prev:
+            continue
+        name = str(row.get("name") or prev.get("name") or "")
+        if "ST" in name.upper() or "退" in name:
+            continue
+        boards = int(safe_float(prev.get("prev_boards")))
+        broken = bool(prev.get("prev_is_broken"))
+        lost = bool(prev.get("prev_was_duanban")) or broken
+        if safe_float(prev.get("prev_amount_yi")) < p["min_prev_amount_yi"]:
+            continue
+        if safe_float(prev.get("ret_10d")) >= p["max_ret_10d"]:
+            continue
+        if relay:
+            if broken or not p["min_boards"] <= boards <= p["max_boards"]:
+                continue
+        elif rebound:
+            above = prev.get("prev_hs300_above_ma10") if prev_hs300_above_ma10 is None else prev_hs300_above_ma10
+            if not lost or (emotion_stage == "ice" and not above):
+                continue
+            if prev.get("prev_pct_chg") is not None and safe_float(prev["prev_pct_chg"]) < p["min_prev_pct"]:
+                continue
+        elif not (lost or prev.get("prev_two_day_zt_reclaim") or (
+            boards >= p["min_boards"] and safe_float(prev.get("prev_open_times")) >= p["min_open_times"]
+        )):
+            continue
+        dna = prev.get("dna") or {}
+        if not passes_dna(dna, p):
+            continue
+        item = _enrich_base_fields(
+            row, sector_result=sector_result, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=valuation_map,
+        )
+        scale = (limit_up_threshold(sym) + 0.5) / 10
+        norm = safe_float(row.get("auc_pct_chg")) / scale
+        if scale == 3:
+            item["is_locked_yizi"] = item["auc_pct_chg"] >= limit_up_threshold(sym)
+        if not p["min_norm_auc"] <= norm <= p["max_norm_auc"] or item["is_locked_yizi"]:
+            continue
+        mv = safe_float((valuation_map.get(sym) or {}).get("circ_mv_yi"))
+        if 0 < mv < p["min_circ_mv_yi"] or item["auc_amt"] < p["min_auc_amt_yi"] * 1e8:
+            continue
+        pv = safe_float(row.get("auc_to_pre_vol_pct"))
+        bid = safe_float(row.get("open_bid_pct"))
+        if pv < p["min_pv_pct"] or item["auc_pct_chg"] > p.get("max_open_pct", 100):
+            continue
+        # Historical callers without a parameter set or trading history request the
+        # original S37 score (including adverse bids). Both production paths supply params.
+        legacy_score = params is None and not any(
+            key in prev for key in ("dna", "prev_was_duanban", "prev_pct_chg", "prev_hs300_above_ma10")
+        )
+        if not legacy_score:
+            if pv > p.get("max_pv_pct", pv):
+                continue
+            bid_floor = p["min_open_bid_pct"]
+            if bid < bid_floor or (not rebound and bid == bid_floor):
+                continue
+
+        sec, assists = item["sector_score"], int(safe_float(prev.get("prev_sector_zt")))
+        if not rebound and sector_result.get("sym_themes"):
+            if sec < p["min_sector_score"] and assists < p["min_prev_sector_zt"]:
+                continue
+        score = 62.0 + min(10, max(0, sec - 10)) + min(6, assists * 1.5) + min(8, pv * 0.9)
+        if rebound:
+            score += 4 if not item["kp_nuke_flag"] else -6
+        else:
+            score += min(10, boards * 2) if relay else (5 if lost else 1)
+            if bid >= p["bonus_open_bid_pct"]:
+                score += 3
+            if dna.get("depth", 0) >= 5:
+                if not relay and safe_float(dna.get("scumbag_rate_20d"), 1) <= p["clean_scumbag_rate"]:
+                    score += 4
+                if safe_float(dna.get("up_follow_avg")) >= p["bonus_up_follow_avg"]:
+                    score += 3
+            if item["seal_state"] == "gone":
+                score -= 10
+            if legacy_score:
+                score += _momentum(item) - (8 if pv >= 12 else 0)
+        score = round(clamp(score, 48, 98), 1)
+        out.append({
+            **item, "strategy_id": sid, "score": score, "hunter_score": score,
+            "hunter_grade": "S" if score >= 85 and not rebound else ("A" if score >= 70 else "B"),
+            "chg_risk_flag": False, "prev_sector_zt": assists, "prev_boards": boards,
+            "prev_is_broken": broken, "prev_was_duanban": bool(prev.get("prev_was_duanban")),
+            "norm_auc": norm, "dna": dna,
+        })
+    _apply_tail_features(out, tick_features_map)
+    out.sort(key=lambda x: (bool(x.get("tail_hard_block")), -x["score"], -x["auc_amt"]))
+    return out[:20 if relay or rebound else 25]
+
+
 def eval_r08_weak_to_strong_auction(
     rows: list[dict[str, Any]],
     *,
@@ -229,82 +343,13 @@ def eval_r08_weak_to_strong_auction(
     valuation_map: dict[str, dict[str, Any]],
     emotion_stage: str,
     tick_features_map: dict[str, dict[str, Any]] | None = None,
+    params: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """R08 Filtered Weak-to-Strong (only rule positive in both IS & Bear OOS in 279-day test)."""
-    if emotion_stage == "ebb":
-        return []
-    has_val = len(valuation_map) > 0
-    out: list[dict[str, Any]] = []
-
-    for r in rows:
-        sym = str(r.get("symbol") or "").upper()
-        pctx = prev_ctx.get(sym, {})
-        if not pctx:
-            continue
-        name = str(r.get("name") or pctx.get("name") or "")
-        if "ST" in name.upper() or "退" in name:
-            continue
-
-        prev_broken = bool(pctx.get("prev_is_broken"))
-        prev_open_times = int(pctx.get("prev_open_times") or 0)
-        prev_two_day_zt_reclaim = bool(pctx.get("prev_two_day_zt_reclaim"))
-        if not (prev_broken or prev_open_times >= 1 or prev_two_day_zt_reclaim):
-            continue
-
-        if safe_float(pctx.get("prev_amount_yi"), 0.0) < 5.0:
-            continue
-        if safe_float(pctx.get("ret_10d"), 0.0) >= 75.0:
-            continue
-
-        item = _enrich_base_fields(
-            r,
-            sector_result=sector_result,
-            fd_map=fd_map,
-            prev_ctx=prev_ctx,
-            valuation_map=valuation_map,
-        )
-        if item["is_locked_yizi"]:
-            continue
-        if has_val and item["circ_mv_yi"] > 0 and item["circ_mv_yi"] < 30.0:
-            continue
-
-        sec_zt = int(pctx.get("prev_sector_zt") or 0)
-        if item["sector_score"] < 14 and sec_zt < 2:
-            continue
-
-        low_p, high_p = (1.5, 8.5) if is_20cm_symbol(sym) else (1.0, 4.5)
-        if not (low_p <= item["auc_pct_chg"] <= high_p):
-            continue
-        if item["auc_amt"] < 3e7:
-            continue
-        if item["auc_to_pre_vol_pct"] < 4.0:
-            continue
-        if item["auc_to_pre_auc_vol_ratio"] > 0 and item["auc_to_pre_auc_vol_ratio"] < 1.5:
-            continue
-
-        score = 72.0 + min(10.0, (item["sector_score"] - 10) * 1.0) + min(8.0, item["auc_to_pre_vol_pct"] * 0.9)
-        if prev_broken:
-            score += 4.0
-        if item["seal_state"] == "gone":
-            score -= 12.0
-        score += _momentum(item)
-        if item["auc_to_pre_vol_pct"] >= 12.0:
-            score -= 8.0
-        score = round(clamp(score, 50.0, 98.0), 1)
-        out.append(
-            {
-                **item,
-                "strategy_id": "r08_weak_to_strong",
-                "hunter_score": score,
-                "hunter_grade": "S" if score >= 85 else ("A" if score >= 70 else "B"),
-                "chg_risk_flag": False,
-                "score": score,
-            }
-        )
-
-    _apply_tail_features(out, tick_features_map)
-    out.sort(key=lambda x: (bool(x.get("tail_hard_block")), -x["score"], -x["auc_amt"]))
-    return out[:25]
+    return _auction_candidates(
+        "r08_weak_to_strong", rows, sector_result=sector_result, fd_map=fd_map,
+        prev_ctx=prev_ctx, valuation_map=valuation_map, emotion_stage=emotion_stage,
+        tick_features_map=tick_features_map, params=params,
+    )
 
 
 def eval_r03_leader_relay_auction(
@@ -316,73 +361,13 @@ def eval_r03_leader_relay_auction(
     valuation_map: dict[str, dict[str, Any]],
     emotion_stage: str,
     tick_features_map: dict[str, dict[str, Any]] | None = None,
+    params: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """R03 2~4-Board Mainline Leader Moderate Call-Auction Confirmation."""
-    if emotion_stage in ("ebb", "climax"):
-        return []
-    has_val = len(valuation_map) > 0
-    out: list[dict[str, Any]] = []
-
-    for r in rows:
-        sym = str(r.get("symbol") or "").upper()
-        pctx = prev_ctx.get(sym, {})
-        if not pctx:
-            continue
-        name = str(r.get("name") or pctx.get("name") or "")
-        if "ST" in name.upper() or "退" in name:
-            continue
-
-        prev_boards = int(pctx.get("prev_boards") or 0)
-        if not (2 <= prev_boards <= 4) or bool(pctx.get("prev_is_broken")):
-            continue
-        if safe_float(pctx.get("prev_amount_yi"), 0.0) < 5.0:
-            continue
-        if safe_float(pctx.get("ret_10d"), 0.0) >= 75.0:
-            continue
-
-        item = _enrich_base_fields(
-            r,
-            sector_result=sector_result,
-            fd_map=fd_map,
-            prev_ctx=prev_ctx,
-            valuation_map=valuation_map,
-        )
-        if item["is_locked_yizi"]:
-            continue
-        if has_val and item["circ_mv_yi"] > 0 and item["circ_mv_yi"] < 30.0:
-            continue
-
-        sec_zt = int(pctx.get("prev_sector_zt") or 0)
-        if item["sector_score"] < 15 and sec_zt < 3:
-            continue
-
-        low_p, high_p = (1.5, 8.5) if is_20cm_symbol(sym) else (1.0, 4.5)
-        if not (low_p <= item["auc_pct_chg"] <= high_p):
-            continue
-        if item["auc_amt"] < 2e7 or item["auc_to_pre_vol_pct"] < 3.0:
-            continue
-
-        score = 70.0 + min(8.0, prev_boards * 2.0) + min(10.0, (item["sector_score"] - 10) * 1.0)
-        if item["seal_state"] == "gone":
-            score -= 10.0
-        score += _momentum(item)
-        if item["auc_to_pre_vol_pct"] >= 12.0:
-            score -= 8.0
-        score = round(clamp(score, 50.0, 98.0), 1)
-        out.append(
-            {
-                **item,
-                "strategy_id": "r03_leader_relay",
-                "hunter_score": score,
-                "hunter_grade": "S" if score >= 85 else ("A" if score >= 70 else "B"),
-                "chg_risk_flag": False,
-                "score": score,
-            }
-        )
-
-    _apply_tail_features(out, tick_features_map)
-    out.sort(key=lambda x: (bool(x.get("tail_hard_block")), -x["score"], -x["auc_amt"]))
-    return out[:20]
+    return _auction_candidates(
+        "r03_leader_relay", rows, sector_result=sector_result, fd_map=fd_map,
+        prev_ctx=prev_ctx, valuation_map=valuation_map, emotion_stage=emotion_stage,
+        tick_features_map=tick_features_map, params=params,
+    )
 
 
 def eval_r09_anti_nuke_auction(
@@ -395,57 +380,12 @@ def eval_r09_anti_nuke_auction(
     emotion_stage: str,
     index_regime: str,
     tick_features_map: dict[str, dict[str, Any]] | None = None,
+    prev_hs300_above_ma10: bool | None = None,
+    params: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """R09 Broken-Board Low-Open Anti-Nuke Catch (strictly disabled in BEAR regime or ebb stage)."""
-    if emotion_stage == "ebb" or str(index_regime or "").upper() == "BEAR":
-        return []
-    has_val = len(valuation_map) > 0
-    out: list[dict[str, Any]] = []
-
-    for r in rows:
-        sym = str(r.get("symbol") or "").upper()
-        pctx = prev_ctx.get(sym, {})
-        if not pctx:
-            continue
-        name = str(r.get("name") or pctx.get("name") or "")
-        if "ST" in name.upper() or "退" in name:
-            continue
-        if not bool(pctx.get("prev_is_broken")):
-            continue
-        if safe_float(pctx.get("prev_amount_yi"), 0.0) < 5.0:
-            continue
-        if safe_float(pctx.get("ret_10d"), 0.0) >= 70.0:
-            continue
-
-        item = _enrich_base_fields(
-            r,
-            sector_result=sector_result,
-            fd_map=fd_map,
-            prev_ctx=prev_ctx,
-            valuation_map=valuation_map,
-        )
-        if has_val and item["circ_mv_yi"] > 0 and item["circ_mv_yi"] < 30.0:
-            continue
-        if not (-6.5 <= item["auc_pct_chg"] <= -1.8):
-            continue
-        if item["auc_amt"] < 2e7 or item["auc_to_pre_vol_pct"] < 1.5:
-            continue
-
-        score = 68.0 + min(10.0, (item["sector_score"] - 10) * 1.0) + min(8.0, item["auc_to_pre_vol_pct"] * 1.2)
-        if item["kp_nuke_flag"]:
-            score -= 10.0
-        score = round(clamp(score, 48.0, 94.0), 1)
-        out.append(
-            {
-                **item,
-                "strategy_id": "r09_anti_nuke",
-                "hunter_score": score,
-                "hunter_grade": "A" if score >= 70 else "B",
-                "chg_risk_flag": False,
-                "score": score,
-            }
-        )
-
-    _apply_tail_features(out, tick_features_map)
-    out.sort(key=lambda x: (bool(x.get("tail_hard_block")), -x["score"], -x["auc_amt"]))
-    return out[:20]
+    return _auction_candidates(
+        "r09_anti_nuke", rows, sector_result=sector_result, fd_map=fd_map,
+        prev_ctx=prev_ctx, valuation_map=valuation_map, emotion_stage=emotion_stage,
+        index_regime=index_regime or "", prev_hs300_above_ma10=prev_hs300_above_ma10,
+        tick_features_map=tick_features_map, params=params,
+    )

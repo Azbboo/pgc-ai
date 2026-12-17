@@ -8,6 +8,7 @@ All user-facing copy is 100% pure A-share trader Chinese with zero dev/vendor ja
 from __future__ import annotations
 
 import math
+from statistics import median
 from typing import Any
 
 from app.domains.sector.super_sectors import resolve_super_sector_for_industry
@@ -18,10 +19,13 @@ from app.engines.strategy_arena.models import (
     _compute_symbol_rolling_stats,
     _make_trade_levels,
 )
-from app.engines.strategy_arena.observed import main_flow
 from app.utils.math_safe import clamp, safe_div, safe_float, safe_pct_change
 
-_DEFENSIVE_SUPER_SECTORS = frozenset({"SUPER_CONSUMER", "SUPER_DIVIDEND", "SUPER_PHARMA", "SUPER_CYCLICAL"})
+from .exit_simulator import DEFENSIVE_ROTATION_PROFILE, TREND_ROTATION_PROFILE, ExitProfile
+from .selection import daily_evidence, effective_params, quality_note
+from .stock_dna import close_position
+
+_DEFENSIVE_SUPER_SECTORS = frozenset({"SUPER_DIVIDEND_UTIL", "SUPER_FIN_PROP", "SUPER_CONSUMER"})
 _SEVERE_FORECASTS = frozenset({"首亏", "续亏"})
 _POSITIVE_FORECASTS = frozenset({"预增", "略增", "扭亏", "续盈"})
 
@@ -43,10 +47,10 @@ def is_trend_fundamental_mine(bundle: MarketHistoryBundle, sym: str) -> bool:
 
 
 def _market_median_pct(day_bars: list[dict[str, Any]]) -> float:
-    pcts = sorted(safe_float(b.get("pct_chg"), 0.0) for b in day_bars if safe_float(b.get("close")) > 0)
+    pcts = [safe_float(b.get("pct_chg"), 0.0) for b in day_bars if safe_float(b.get("close")) > 0]
     if not pcts:
         return 0.0
-    return pcts[len(pcts) // 2]
+    return median(pcts)
 
 
 def _benchmark_ret_pct(bundle: MarketHistoryBundle, date_idx: int, lookback: int, fallback_med: float) -> float:
@@ -87,15 +91,18 @@ def _resolve_symbol_sector_info(
     return super_code, row
 
 
-def _make_trend_levels(close_p: float, ma10: float, ma20: float) -> dict[str, float]:
-    """Swing-horizon trade levels anchored on MA10/MA20 (hard stop <= -8%, target +15%~+20%)."""
-    base = _make_trade_levels(close_p, ma10, ma20)
-    strike_low = round(min(ma10 * 0.99, ma20 * 1.01, close_p * 0.965), 2)
-    strike_high = round(max(ma10 * 1.01, close_p * 0.995), 2)
-    if strike_low > strike_high:
-        strike_low, strike_high = round(strike_high * 0.97, 2), strike_low
-    stop_price = round(max(close_p * 0.92, min(ma20 * 0.965, strike_low * 0.94)), 2)
-    target_price = round(max(close_p * 1.18, strike_high * 1.20), 2)
+def _make_trend_levels(
+    close_p: float, ma10: float, ma20: float, profile: ExitProfile = TREND_ROTATION_PROFILE,
+    *, ma5: float | None = None,
+) -> dict[str, float]:
+    """Use the same entry price and hard floor as the multi-day simulation."""
+    base = _make_trade_levels(close_p, ma5 or ma10, ma10)
+    stop_price = round(close_p * (1 - profile.hard_stop_pct), 2)
+    target = 0.09 if profile == DEFENSIVE_ROTATION_PROFILE else clamp(1.7 * profile.tp1_pct, 0.10, 0.14)
+    target_price = round(close_p * (1 + target), 2)
+    strike_low = round(max(stop_price + 0.01, min(ma10 * 0.99, ma20 * 1.01, close_p * 0.965)), 2)
+    strike_high = round(min(close_p * 1.01, max(ma10 * 1.01, close_p * 0.995)), 2)
+    strike_low = min(strike_low, strike_high)
     risk = max(0.01, (strike_low + strike_high) / 2.0 - stop_price)
     reward = max(0.0, target_price - (strike_low + strike_high) / 2.0)
     base.update(
@@ -123,17 +130,26 @@ def _etf_inflow_for_super(bundle: MarketHistoryBundle, date_idx: int, super_code
     return round(total, 2)
 
 
+def _quality_bonus(evidence: dict[str, Any], params: dict[str, Any], *, close_bonus: float) -> float:
+    bonus = clamp(safe_float(evidence["mf_ratio"]) * 60.0, 0.0, 8.0)
+    if evidence["depth"] >= 5:
+        bonus += 6.0 if evidence["scumbag_rate_20d"] <= params["clean_scumbag_rate"] else 2.0
+    if evidence["close_pos"] >= params["strong_close_pos"]:
+        bonus += close_bonus
+    return bonus
+
+
 def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
     """Strategy 12: 板块共振·趋势启动 — active emerging/fermenting sector + QFQ trend + healthy volume."""
     bundle = on_date(ctx.bundle, ctx.trade_date)
-    params = ctx.params
+    params = effective_params(ctx, "sector_resonance_trend")
     td = ctx.trade_date
     date_idx = ctx.date_idx
-    min_amt = safe_float(params.get("min_amount_yi"), 2.0)
-    min_vm = safe_float(params.get("min_vol_mult"), 1.2)
-    max_vm = safe_float(params.get("max_vol_mult"), 3.2)
-    min_rs20 = safe_float(params.get("min_rs_20d"), 2.0)
-    max_turn = safe_float(params.get("max_turnover_pct"), 18.0)
+    min_amt = safe_float(params["min_amount_yi"])
+    min_vm = safe_float(params["min_vol_mult"])
+    max_vm = safe_float(params["max_vol_mult"])
+    min_rs20 = safe_float(params["min_rs_20d"])
+    max_turn = safe_float(params["max_turnover_pct"])
 
     med_pct = _market_median_pct(ctx.day_bars)
     bm_20d = _benchmark_ret_pct(bundle, date_idx, 20, 0.0)
@@ -142,7 +158,6 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
         for d in (td, bundle.dates[date_idx - 20])
     )
     val_today = bundle.valuation_by_date.get(td) or {}
-    cf_today = bundle.capital_flow_by_date.get(td) or {}
     picks: list[dict[str, Any]] = []
 
     for bar in ctx.day_bars:
@@ -155,7 +170,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
         amt = safe_float(bar.get("amount_yi"))
         c = safe_float(bar.get("close"))
         pct = safe_float(bar.get("pct_chg"))
-        if amt < min_amt or c <= 0 or pct < 0.8 or pct > 11.2:
+        if amt < min_amt or c <= 0 or c <= safe_float(bar.get("open")) or not params["min_pct"] <= pct <= params["max_pct"]:
             continue
 
         ind = bundle.industry_map.get(sym, "A股")
@@ -163,15 +178,13 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
         sec_stage = str(sec_row.get("lifecycle_stage") or "NEUTRAL").upper()
         sec_score = safe_float(sec_row.get("resonance_score"), 0.0)
         sec_name = str(sec_row.get("sector_name") or ind)
-        # Require active sector resonance (or strong relative sub-industry when sector_universe_daily not yet built)
         if sec_row:
-            if sec_stage not in ("EMERGING", "FERMENTING") and sec_score < 60.0:
+            if sec_stage == "CROWDED" or (
+                sec_stage not in ("EMERGING", "FERMENTING") and sec_score < params["min_resonance_score"]
+            ):
                 continue
-            if sec_stage == "CROWDED":
-                continue
-        else:
-            if pct - med_pct < 2.2:
-                continue
+        elif round(pct - med_pct, 8) < params["min_market_excess_pct"]:
+            continue
 
         st = _compute_symbol_rolling_stats(bundle, sym, date_idx)
         if st.get("bar_depth", 0) < 5:
@@ -179,7 +192,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
         ma10 = safe_float(st["ma10"], c)
         ma20 = safe_float(st["ma20"], ma10)
         ma60 = safe_float(st["ma60"], ma20)
-        if c < ma20 * 0.992 or ma20 < ma60 * 0.975:
+        if c < ma20 or ma20 < ma60 * params["min_ma20_ma60_ratio"]:
             continue
 
         vm = safe_float(st["vol_mult_5d"], 1.0)
@@ -193,11 +206,13 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
 
         ret_20d = safe_float(st.get("ret_20d_pct"), safe_float(st.get("trend_5d_pct"), 0.0))
         rs_20d = round(ret_20d - bm_20d, 2)
-        if rs_20d < min_rs20:
+        if rs_20d < min_rs20 or ret_20d > params["max_ret_20d"]:
             continue
 
-        cf = cf_today.get(sym) or {}
-        mf_net = main_flow(cf, amt) or 0.0
+        evidence = daily_evidence(ctx, sym, bar, params)
+        if evidence is None:
+            continue
+        mf_net = evidence["main_net_yi"] or 0.0
         etf_5d = safe_float(sec_row.get("etf_net_5d_yi"), _etf_inflow_for_super(bundle, date_idx, super_code))
 
         score = 60.0
@@ -215,6 +230,7 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
         if etf_5d > 0.3:
             score += 4.0
         score += min(5.0, math.log1p(amt) * 1.4)
+        score += _quality_bonus(evidence, params, close_bonus=5.0)
         score = round(clamp(score, 45.0, 97.0), 1)
         grade = "S" if score >= 82 else ("A" if score >= 70 else "B")
         sweet = (1.3 <= vm <= 2.6) and (rs_20d >= 4.0) and (sec_stage in ("EMERGING", "FERMENTING"))
@@ -241,19 +257,19 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
                 "sector_zt_count": ctx.ind_zt_map.get(ind, 0),
                 "strategy_track": "TREND_ROTATION",
                 "signal_tag": f"{sec_name} · {stage_cn}" if sec_row else "量价走强 · 板块待核",
-                "reason_brief": f"{leading}。{gain}，量比 {vm:.2f} 倍。",
+                "reason_brief": f"{leading}。{gain}，量比 {vm:.2f} 倍。" + quality_note(evidence),
                 "insufficient_history": depth < 21 or not benchmark_available,
                 "quadrant": {"x": vm, "y": rs_20d, "size": round(amt, 2), "sweet": sweet},
                 "factors": {
+                    **evidence,
                     "sector_name": sec_name,
                     "sector_stage": sec_stage,
                     "resonance_score": round(sec_score, 1),
                     "rs_20d_pct": rs_20d,
                     "vol_mult": vm,
-                    "main_net_yi": main_flow(cf, amt),
                     "etf_net_5d_yi": round(etf_5d, 2),
                 },
-                "levels": _make_trend_levels(c, ma10, ma20),
+                "levels": _make_trend_levels(c, ma10, ma20, ma5=st["ma5"]),
             }
         )
     return picks
@@ -262,14 +278,14 @@ def eval_sector_resonance_trend(ctx: EvalContext) -> list[dict[str, Any]]:
 def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
     """Strategy 13: 机构吸筹·缩量收敛突破 — range tightening near 60D high + clean volume breakout."""
     bundle = on_date(ctx.bundle, ctx.trade_date)
-    params = ctx.params
+    params = effective_params(ctx, "inst_vcp_breakout")
     td = ctx.trade_date
     date_idx = ctx.date_idx
-    min_amt = safe_float(params.get("min_amount_yi"), 3.0)
-    min_vm = safe_float(params.get("min_vol_mult"), 1.3)
-    min_high60_ratio = safe_float(params.get("min_high60_ratio"), 0.88)
-    min_close_pos = safe_float(params.get("min_close_pos"), 0.65)
-    max_atr_pct = safe_float(params.get("max_atr_pct"), 6.5)
+    min_amt = safe_float(params["min_amount_yi"])
+    min_vm = safe_float(params["min_vol_mult"])
+    min_high60_ratio = safe_float(params["min_high60_ratio"])
+    min_close_pos = safe_float(params["min_close_pos"])
+    max_atr_pct = safe_float(params["max_atr_pct"])
 
     cf_today = bundle.capital_flow_by_date.get(td) or {}
     picks: list[dict[str, Any]] = []
@@ -283,13 +299,11 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
             continue
         amt = safe_float(bar.get("amount_yi"))
         c = safe_float(bar.get("close"))
-        h = safe_float(bar.get("high"), c)
-        l_px = safe_float(bar.get("low"), c)
         pct = safe_float(bar.get("pct_chg"))
-        if amt < min_amt or c <= 0 or pct < 1.8 or pct > 10.8:
+        if amt < min_amt or c <= 0 or c <= safe_float(bar.get("open")) or not params["min_pct"] <= pct <= params["max_pct"]:
             continue
 
-        close_pos = safe_div(c - l_px, max(h - l_px, 0.01), 0.5)
+        close_pos = close_position(bar)
         if close_pos < min_close_pos:
             continue
 
@@ -301,7 +315,9 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
         high_60d = safe_float(st.get("high_60d"), c)
         atr_14 = safe_float(st.get("atr_14_pct"), 4.0)
         vm = safe_float(st["vol_mult_5d"], 1.0)
-        if c < ma20 or vm < min_vm or atr_14 > max_atr_pct:
+        if c < ma20 or st["ma20"] < st["ma60"] * params["min_ma20_ma60_ratio"]:
+            continue
+        if not min_vm <= vm <= params["max_vol_mult"] or atr_14 > max_atr_pct:
             continue
         if high_60d > 0 and c < high_60d * min_high60_ratio:
             continue
@@ -315,11 +331,14 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
             r5_rng = sum(safe_div(safe_float(b["high"]) - safe_float(b["low"]), max(safe_float(b["close"]), 0.01), 0.03) for b in recent5) / max(1, len(recent5))
             p10_rng = sum(safe_div(safe_float(b["high"]) - safe_float(b["low"]), max(safe_float(b["close"]), 0.01), 0.03) for b in prior10) / max(1, len(prior10))
             tight_ratio = round(safe_div(r5_rng, max(p10_rng, 0.005), 1.0), 2)
-            if tight_ratio > 1.15:
+            if tight_ratio > params["max_tight_ratio"]:
                 continue
 
+        evidence = daily_evidence(ctx, sym, bar, params)
+        if evidence is None:
+            continue
         cf = cf_today.get(sym) or {}
-        mf_net = main_flow(cf, amt) or 0.0
+        mf_net = evidence["main_net_yi"] or 0.0
         nb_net = safe_float(cf.get("northbound_net_yi"), 0.0)
         fr = bundle.fundamental_risk_by_sym.get(sym) or {}
         holder_chg = fr.get("holder_num_chg_pct")
@@ -357,18 +376,18 @@ def eval_inst_vcp_breakout(ctx: EvalContext) -> list[dict[str, Any]]:
                 "emotion_temp": ctx.temp,
                 "sector_zt_count": ctx.ind_zt_map.get(ind, 0),
                 "strategy_track": "TREND_ROTATION",
-                "signal_tag": f"收敛突破(振幅比{tight_ratio:.2f}) · 量比{vm:.1f}x",
-                "reason_brief": f"近5日振幅较前期收敛至 {tight_ratio:.2f} 倍并紧贴60日箱体上沿（距高点 {dist_high_pct:+.1f}%），今日实体阳线放量 {vm:.2f} 倍有效突破。",
+                "signal_tag": f"收敛突破(振幅比{tight_ratio:.2f}) · 量比{vm:.1f}倍",
+                "reason_brief": f"近5日振幅较前期收敛至 {tight_ratio:.2f} 倍并紧贴60日箱体上沿（距高点 {dist_high_pct:+.1f}%），今日实体阳线放量 {vm:.2f} 倍有效突破。" + quality_note(evidence),
                 "quadrant": {"x": vm, "y": round(close_pos * 100.0, 1), "size": round(amt, 2), "sweet": sweet},
                 "factors": {
+                    **evidence,
                     "tight_ratio": tight_ratio,
-                    "close_pos_pct": round(close_pos * 100.0, 1),
+                    "atr_14_pct": atr_14,
                     "dist_high60_pct": dist_high_pct,
                     "vol_mult": vm,
-                    "main_net_yi": main_flow(cf, amt),
                     "northbound_net_yi": round(nb_net, 2),
                 },
-                "levels": _make_trend_levels(c, ma10, ma20),
+                "levels": _make_trend_levels(c, ma10, ma20, ma5=st["ma5"]),
             }
         )
     return picks

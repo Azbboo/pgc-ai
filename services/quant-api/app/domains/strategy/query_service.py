@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 from fastapi import HTTPException
@@ -21,11 +22,13 @@ from app.domains.strategy.performance import (
 from app.domains.strategy.repository import list_strategy_versions
 from app.domains.strategy.verification_service import _ensure_arena_ready
 from app.engines.strategy_arena import (
+    BUILTIN_UPGRADES,
     EMOTION_CAP_MAP,
     EMOTION_LABEL_MAP,
     STRATEGY_BY_ID,
     STRATEGY_CATALOG,
     STRATEGY_CATEGORIES,
+    MarketHistoryBundle,
     evaluate_strategy_on_date,
     get_strategy_category,
     get_strategy_guide,
@@ -67,6 +70,7 @@ def _scan_all_strategies_cached(
     cache_key = (
         latest_td,
         str(live_status.get("updated_at") or ""),
+        live_status.get("volume_pace_fraction"),
         len(eff_bundle.dates),
         len(eff_bundle.bars_by_date.get(latest_td, [])),
         json.dumps(eff_bundle.pulse_by_date.get(latest_td), sort_keys=True, default=str),
@@ -82,10 +86,11 @@ def _scan_all_strategies_cached(
 
 
 def _scan_strategies(
-    eff_bundle: Any, active_versions: dict[str, dict[str, Any]], latest_td: str,
+    eff_bundle: MarketHistoryBundle, active_versions: dict[str, dict[str, Any]], latest_td: str,
     *, strategy_ids: set[str] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     picks_by_sid: dict[str, list[dict[str, Any]]] = {}
+    scan_bundle = replace(eff_bundle, scan_dna_cache={})
     for spec in STRATEGY_CATALOG:
         sid = spec["strategy_id"]
         if strategy_ids is not None and sid not in strategy_ids:
@@ -96,7 +101,7 @@ def _scan_strategies(
         scan_params["blocked_stages"] = []
         scan_params["max_market_break_rate"] = 100.0
         picks_by_sid[sid] = evaluate_strategy_on_date(
-            eff_bundle,
+            scan_bundle,
             sid,
             scan_params,
             latest_td,
@@ -216,6 +221,7 @@ def _build_arena(
         sid = spec["strategy_id"]
         track = get_strategy_track(sid)
         ver = active_versions.get(sid)
+        builtin_tag = BUILTIN_UPGRADES.get(sid, {}).get("version_tag", "v1.0")
         summary = (ver or {}).get("summary") or {}
         stage_mat = summary.get("stage_matrix") or []
         stage_row = next((s for s in stage_mat if s.get("stage_key") == stage_key), None)
@@ -261,6 +267,8 @@ def _build_arena(
             suitability = "轻仓观察"
             suit_tone = "optic"
 
+        if spec.get("is_observation_demoted"):
+            suitability, suit_tone = "仅供观察", "optic"
         strategies_summary.append(
             {
                 "strategy_id": sid,
@@ -276,7 +284,7 @@ def _build_arena(
                 "stage_blocked": is_blocked_stage,
                 "protection": reason,
                 "tracking": scorecard,
-                "version_id": (ver or {}).get("version_id", f"{sid}@v1.0"),
+                "version_id": (ver or {}).get("version_id", f"{sid}@{builtin_tag}"),
                 "version_tag": (ver or {}).get("version_tag", "内置规则"),
                 "suitability": suitability,
                 "suit_tone": suit_tone,
@@ -297,7 +305,7 @@ def _build_arena(
 
     has_history = any(s["verified_picks"] > 0 for s in strategies_summary)
     ranked_for_today = sorted(
-        strategies_summary,
+        (s for s in strategies_summary if not s["is_observation_demoted"]),
         key=lambda x: (
             1 if x["suitability"] == "今日主推" else (0 if x["suitability"] == "适度参与" else -1),
             x["stage_avg_pct"],
@@ -386,7 +394,10 @@ def _build_arena(
         control = selection["tracking"]["guard"]
         for pick in picks:
             pick["selection_guard"] = control
-            pick["core_paused"] = control["level"] == "pause"
+            pick["core_paused"] = (
+                control["level"] == "pause" or selection["is_observation_demoted"]
+                or bool((pick.get("factors") or {}).get("tail_hard_block"))
+            )
 
     # Wire arena picks through UnifiedSelectionEngine (Layer-1 dual-track gate + Layer-2 inst/NB/resonance)
     if archive and not override_params:
