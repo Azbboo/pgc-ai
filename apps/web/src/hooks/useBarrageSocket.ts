@@ -63,7 +63,8 @@ export function connectBarrage() {
     const symbol = state().symbolFilter?.symbol;
     const source = state().sourceFilter;
     const startReactionSeq = state().reactionSeq;
-    const before = new Map(state().items.map((item) => [item.message_id, item]));
+    const startCountSeq = state().countSeq;
+    const before = new Set(state().items.map((item) => item.message_id));
     pending = { deleted: new Set(), counts: new Map() };
     try {
       const feed = await barrageApi.getRecent({ channel: active, symbol, source, signal: controller.signal });
@@ -76,23 +77,31 @@ export function connectBarrage() {
         update({ hotSymbols: feed.hot_symbols.slice(0, 5), mutedUntil: feed.muted_until, muteReason: feed.mute_reason });
         return;
       }
-      // A snapshot may arrive after broadcasts or our own post. Preserve those changes,
-      // including deletes for rows we had not received when the delete arrived.
-      const live = new Map(state().items.map((item) => [item.message_id, item]));
-      const added = state().items.filter((item) => !before.has(item.message_id) && mentionsStock(item, symbol));
-      const rows = feed.items.filter(({ message_id: id }) => !pending?.deleted.has(id) &&
-        !(before.has(id) && !live.has(id)) && !(live.has(id) && !before.has(id)));
-      // An echo may also have added the capsule to the drawer while the request was pending.
-      const items = [...added, ...rows].map((item) => {
+      const { counts, deleted } = pending;
+      const { items: current, reactions } = state();
+      const live = new Map(current.map((item) => [item.message_id, item]));
+      const feedIds = new Set(feed.items.map((item) => item.message_id));
+      const added = current.flatMap((item, index) => {
         const id = item.message_id;
-        const local = state().localReactions[id];
-        if (local && local.seq > startReactionSeq) {
-          return { ...item, liked_by_me: local.liked_by_me, like_count: pending?.counts.get(id) ?? local.like_count };
-        }
-        const latest = live.get(id);
-        if (latest && latest !== before.get(id)) return latest;
-        return { ...item, like_count: pending?.counts.get(id) ?? item.like_count };
+        return !before.has(id) && !feedIds.has(id) && !deleted.has(id) && mentionsStock(item, symbol)
+          ? [{ item, index }] : [];
       });
+      // An echoed public message must not mask the viewer-specific snapshot for the same ID.
+      const rows = feed.items.filter(({ message_id: id }) => !deleted.has(id) && !(before.has(id) && !live.has(id)));
+      const items = rows.map((item) => {
+        const id = item.message_id;
+        const local = reactions[id];
+        const choice = local && local.localSeq > startReactionSeq ? local.liked_by_me : undefined;
+        const count = local && local.countSeq > startCountSeq ? local.like_count : undefined;
+        return {
+          ...item,
+          liked_by_me: choice ?? item.liked_by_me,
+          like_count: counts.get(id) ?? count ?? item.like_count,
+          is_self: item.is_self || live.get(id)?.is_self || false,
+        };
+      });
+      // Keep new arrivals in their live positions when a snapshot overlaps only part of the stream.
+      for (const { item, index } of added) items.splice(index, 0, item);
       state().hydrateFeed({
         ...feed, enabled, strategy_signals_enabled: strategySignalsEnabled, online_count: pending.online ?? feed.online_count,
         items,
@@ -227,6 +236,13 @@ export function connectBarrage() {
       stopped = true;
       disconnect();
       return;
+    }
+    // An accepted HTTP total supersedes any older count buffered for this ID.
+    // A receipt that only changed the viewer's choice leaves the broadcast intact.
+    if (pending && next.reactionSeq > prev.reactionSeq && next.countSeq > prev.countSeq) {
+      for (const id of pending.counts.keys()) {
+        if (next.reactions[id]?.countSeq === next.countSeq) pending.counts.delete(id);
+      }
     }
     // Clearing an obsolete stock filter during a channel change is part of the same subscription.
     if (next.feedChannel !== prev.feedChannel) return;

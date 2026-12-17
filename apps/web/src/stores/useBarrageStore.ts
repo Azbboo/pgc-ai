@@ -24,8 +24,16 @@ export type FloatingBarrage = {
   releaseAt: number;
   durationSec: number;
 };
-type Reaction = Omit<ApiBarrageReactResponse, "liked_by_me"> & { liked_by_me?: boolean };
-type LocalReaction = Pick<ApiBarrageReactResponse, "like_count" | "liked_by_me"> & { seq: number };
+type Reaction = Omit<ApiBarrageReactResponse, "liked_by_me"> & { liked_by_me?: boolean; baseWsSeq?: number };
+type ReactionState = {
+  like_count?: number;
+  liked_by_me?: boolean;
+  localSeq: number;
+  countSeq: number;
+  wsSeq: number;
+  touchSeq: number;
+};
+type ReactionPatch = { message_id: string } & Partial<Omit<ReactionState, "touchSeq">>;
 type BarrageConfig = { enabled?: boolean; strategySignalsEnabled?: boolean };
 const sessionHistoryLimit = 200;
 
@@ -62,7 +70,9 @@ function session() {
     floatingQueue: [] as FloatingBarrage[],
     floatedIds: [] as string[],
     reactionSeq: 0,
-    localReactions: {} as Record<string, LocalReaction>,
+    countSeq: 0,
+    touchSeq: 0,
+    reactions: {} as Record<string, ReactionState>,
     feedError: false,
     feedChannel: null as BarrageChannel | null,
   };
@@ -99,6 +109,23 @@ function inSource(source: BarrageSource, item: ApiBarrageMessageItem) {
 
 function withoutSignals(queue: FloatingBarrage[]) {
   return queue.filter(({ item }) => item.stance !== "SIGNAL");
+}
+
+// Cache reads and snapshots refresh recency without advancing the local or broadcast clocks.
+function rememberReactions(state: Store, patches: ReactionPatch[]) {
+  if (!patches.length) return {};
+  const reactions = { ...state.reactions };
+  let touchSeq = state.touchSeq;
+  for (const { message_id, ...patch } of patches) {
+    const previous = reactions[message_id] ?? { localSeq: 0, countSeq: 0, wsSeq: 0 };
+    reactions[message_id] = { ...previous, ...patch, touchSeq: ++touchSeq };
+  }
+  const ids = Object.keys(reactions);
+  if (ids.length > sessionHistoryLimit) {
+    ids.sort((a, b) => reactions[a].touchSeq - reactions[b].touchSeq);
+    for (const id of ids.slice(0, -sessionHistoryLimit)) delete reactions[id];
+  }
+  return { reactions, touchSeq };
 }
 
 function configured(state: Store, patch: BarrageConfig) {
@@ -181,51 +208,87 @@ export const useBarrageStore = create<Store>((set, get) => ({
   setSourceFilter: (sourceFilter) => set((s) => s.sourceFilter === sourceFilter ? s : {
     sourceFilter, items: s.items.filter((item) => inSource(sourceFilter, item)), feedError: false,
   }),
-  hydrateFeed: (feed) => set((s) => ({
-    ...configured(s, { enabled: feed.enabled, strategySignalsEnabled: feed.strategy_signals_enabled ?? true }),
-    feedChannel: feed.channel, feedError: false, onlineCount: feed.online_count,
-    mutedUntil: feed.muted_until, muteReason: feed.mute_reason, hotSymbols: feed.hot_symbols.slice(0, 5),
-    items: feed.items.filter((item) => inSource(s.sourceFilter, item)).slice(0, 50),
-  })),
+  hydrateFeed: (feed) => set((s) => {
+    const config = configured(s, { enabled: feed.enabled, strategySignalsEnabled: feed.strategy_signals_enabled ?? true });
+    const items = feed.items.filter((item) => inSource(s.sourceFilter, item)).slice(0, 50);
+    const visible = new Map(items.map((item) => [item.message_id, item]));
+    const patches = items.filter((item) => s.reactions[item.message_id] || item.liked_by_me || item.like_count > 0)
+      .map(({ message_id, liked_by_me, like_count }) => ({ message_id, liked_by_me, like_count }));
+    return {
+      ...config, ...rememberReactions(s, patches),
+      feedChannel: feed.channel, feedError: false, onlineCount: feed.online_count,
+      mutedUntil: feed.muted_until, muteReason: feed.mute_reason, hotSymbols: feed.hot_symbols.slice(0, 5),
+      items,
+      floatingQueue: config.floatingQueue.map((entry) => {
+        const row = visible.get(entry.item.message_id);
+        if (!row) return entry;
+        const { liked_by_me, like_count, is_self } = row;
+        return { ...entry, item: { ...entry.item, liked_by_me, like_count, is_self } };
+      }),
+    };
+  }),
   pushIncoming: (item, float = true) => set((s) => {
     if (s.mode === "off" || !s.enabled || (s.feedChannel && !inChannel(s.feedChannel, item.channel))) return s;
     // A snapshot can fill the drawer before the first broadcast, and filters can hide a live capsule.
     const id = item.message_id;
-    const showInFeed = inSource(s.sourceFilter, item) && !s.items.some((entry) => entry.message_id === id);
-    const alreadyFloated = s.floatedIds.includes(id) || s.floatingQueue.some((entry) => entry.item.message_id === id);
+    const row = s.items.find((entry) => entry.message_id === id);
+    const capsule = s.floatingQueue.find((entry) => entry.item.message_id === id);
+    const showInFeed = inSource(s.sourceFilter, item) && !row;
+    const alreadyFloated = s.floatedIds.includes(id) || !!capsule;
     const showOnScreen = s.mode === "overlay" && float && !alreadyFloated &&
       (item.stance !== "SIGNAL" || (s.showStrategySignals && s.strategySignalsEnabled));
     if (!showInFeed && !showOnScreen) return s;
+    const existing = row ?? capsule?.item;
+    const known = s.reactions[id];
+    const hydrated = {
+      ...item,
+      is_self: item.is_self || existing?.is_self || false,
+      liked_by_me: known?.liked_by_me ?? existing?.liked_by_me ?? item.liked_by_me,
+      like_count: known?.like_count ?? existing?.like_count ?? item.like_count,
+    };
     return {
-      ...(showInFeed ? { items: [item, ...s.items].slice(0, 50) } : {}),
+      ...(known ? rememberReactions(s, [{ message_id: id }]) : {}),
+      ...(showInFeed ? { items: [hydrated, ...s.items].slice(0, 50) } : {}),
       ...(showOnScreen ? {
-        floatingQueue: enqueue(s, item),
+        floatingQueue: enqueue(s, hydrated),
         floatedIds: [...s.floatedIds, id].slice(-sessionHistoryLimit),
       } : {}),
     };
   }),
-  applyReaction: ({ message_id, like_count, liked_by_me }) => set((s) => {
+  applyReaction: ({ message_id, like_count, liked_by_me, baseWsSeq }) => set((s) => {
     if (s.mode === "off") return s;
-    const update = (item: ApiBarrageMessageItem) => item.message_id !== message_id ? item :
-      { ...item, like_count, liked_by_me: liked_by_me ?? item.liked_by_me };
-    const changes = {
-      items: s.items.map(update),
-      floatingQueue: s.floatingQueue.map((entry) => ({ ...entry, item: update(entry.item) })),
+    const prev = s.reactions[message_id];
+    const existingCount = prev?.like_count;
+    const local = liked_by_me !== undefined;
+    // Public totals can fall as well as rise. An acknowledged like still requires at least one.
+    const hasNewerWsCount = local && baseWsSeq !== undefined && (prev?.wsSeq ?? 0) > baseWsSeq &&
+      existingCount !== undefined && (!liked_by_me || existingCount >= 1);
+    const count = hasNewerWsCount ? existingCount : like_count;
+    const countSeq = hasNewerWsCount ? s.countSeq : s.countSeq + 1;
+    const reactionSeq = local ? s.reactionSeq + 1 : s.reactionSeq;
+    const patch = {
+      message_id,
+      ...(hasNewerWsCount ? {} : { like_count: count, countSeq }),
+      ...(local ? { liked_by_me, localSeq: reactionSeq } : { wsSeq: countSeq }),
     };
-    if (liked_by_me === undefined) return changes;
-    const reactionSeq = s.reactionSeq + 1;
-    const localReactions = { ...s.localReactions, [message_id]: { like_count, liked_by_me, seq: reactionSeq } };
-    const ids = Object.keys(localReactions);
-    if (ids.length > sessionHistoryLimit) {
-      const oldest = ids.reduce((a, b) => localReactions[a].seq < localReactions[b].seq ? a : b);
-      delete localReactions[oldest];
-    }
-    return { ...changes, localReactions, reactionSeq };
+    const update = (item: ApiBarrageMessageItem) => item.message_id !== message_id ? item :
+      { ...item, like_count: count, liked_by_me: liked_by_me ?? item.liked_by_me };
+    return {
+      ...rememberReactions(s, [patch]), reactionSeq, countSeq,
+      items: s.items.map(update),
+      floatingQueue: s.floatingQueue.map((entry) => entry.item.message_id === message_id
+        ? { ...entry, item: update(entry.item) } : entry),
+    };
   }),
-  removeMessage: (id) => set((s) => ({
-    items: s.items.filter((entry) => entry.message_id !== id),
-    floatingQueue: s.floatingQueue.filter(({ item }) => item.message_id !== id),
-  })),
+  removeMessage: (id) => set((s) => {
+    const reactions = { ...s.reactions };
+    delete reactions[id];
+    return {
+      reactions,
+      items: s.items.filter((entry) => entry.message_id !== id),
+      floatingQueue: s.floatingQueue.filter(({ item }) => item.message_id !== id),
+    };
+  }),
   finishFlight: (id) => set((s) => ({
     floatingQueue: s.floatingQueue.filter(({ item }) => item.message_id !== id),
   })),

@@ -326,13 +326,13 @@ it.each(["关闭", "重置"])("%s 前限制会话记录容量，之后清除共�
     state().applyReaction({ message_id, like_count: 3, liked_by_me: true });
   }
   expect(state().reactionSeq).toBe(201);
-  expect(Object.keys(state().localReactions)).toHaveLength(200);
-  expect(state().localReactions["0"]).toBeUndefined();
+  expect(Object.keys(state().reactions)).toHaveLength(200);
+  expect(state().reactions["0"]).toBeUndefined();
   expect(state().floatedIds).toEqual(Array.from({ length: 200 }, (_, i) => String(i + 1)));
   if (action === "关闭") state().setPreferences({ mode: "off" });
   else state().resetSession();
-  expect(state()).toMatchObject({ floatedIds: [], reactionSeq: 0, localReactions: {} });
-  expect(Object.keys(state().localReactions)).toHaveLength(0);
+  expect(state()).toMatchObject({ floatedIds: [], reactionSeq: 0, reactions: {} });
+  expect(Object.keys(state().reactions)).toHaveLength(0);
 });
 
 it("含标的的策略消息不刷新热议，交易员消息仍会刷新", async () => {
