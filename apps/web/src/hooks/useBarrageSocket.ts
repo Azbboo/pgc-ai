@@ -32,6 +32,7 @@ export function connectBarrage() {
   let retry: number | undefined;
   let refresh: number | undefined;
   let request: AbortController | null = null;
+  let reconcileAfterLoad = false;
   let failures = 0;
   let stopped = false;
   let waitingForToken = false;
@@ -47,6 +48,7 @@ export function connectBarrage() {
     refresh = undefined;
     request?.abort();
     request = null;
+    reconcileAfterLoad = false;
     pending = null;
     const old = socket;
     socket = null;
@@ -54,64 +56,78 @@ export function connectBarrage() {
     update({ connected: false, onlineCount: 0, floatingQueue: [] });
   }
 
-  async function load(metadataOnly = false) {
+  async function load(metadataOnly = false, quiet = false) {
     if (stopped || !state().connected || !socket || (metadataOnly && request)) return;
+    const { sourceFilter: source, symbolFilter, floatingQueue, reconcileId } = state();
+    const symbol = symbolFilter?.symbol;
+    // An overlay can belong to a different source or stock than the current drawer.
+    const target = quiet ? floatingQueue.find(({ item }) => item.message_id === reconcileId)?.item : undefined;
+    const targetSource = target?.stance === "SIGNAL" ? "SIGNAL" : "TRADER";
+    const overlayOnly = !!target && ((source !== "ALL" && source !== targetSource) || !mentionsStock(target, symbol));
+    if (overlayOnly && request) {
+      reconcileAfterLoad = true;
+      return;
+    }
+    if (quiet) reconcileAfterLoad = false;
+    const preserveRows = metadataOnly || overlayOnly;
     request?.abort();
     const controller = new AbortController();
     request = controller;
     const active = channel();
-    const symbol = state().symbolFilter?.symbol;
-    const source = state().sourceFilter;
+    const loadSeq = metadataOnly ? undefined : state().beginFeedLoad();
     const startReactionSeq = state().reactionSeq;
     const startCountSeq = state().countSeq;
     const before = new Set(state().items.map((item) => item.message_id));
     pending = { deleted: new Set(), counts: new Map() };
     try {
-      const feed = await barrageApi.getRecent({ channel: active, symbol, source, signal: controller.signal });
+      const feed = await barrageApi.getRecent({
+        channel: active, symbol: overlayOnly ? undefined : symbol,
+        source: overlayOnly ? targetSource : source, signal: controller.signal,
+      });
       if (controller.signal.aborted || !pending || feed.channel !== active || state().sourceFilter !== source) return;
       const enabled = pending.enabled ?? feed.enabled;
       const strategySignalsEnabled = pending.strategySignalsEnabled ??
         feed.strategy_signals_enabled ?? state().strategySignalsEnabled;
-      if (metadataOnly) {
-        state().setConfig({ enabled, strategySignalsEnabled });
-        update({ hotSymbols: feed.hot_symbols.slice(0, 5), mutedUntil: feed.muted_until, muteReason: feed.mute_reason });
-        return;
-      }
       const { counts, deleted } = pending;
       const { items: current, reactions } = state();
       const live = new Map(current.map((item) => [item.message_id, item]));
-      const feedIds = new Set(feed.items.map((item) => item.message_id));
-      const added = current.flatMap((item, index) => {
-        const id = item.message_id;
-        return !before.has(id) && !feedIds.has(id) && !deleted.has(id) && mentionsStock(item, symbol)
-          ? [{ item, index }] : [];
-      });
       // An echoed public message must not mask the viewer-specific snapshot for the same ID.
-      const rows = feed.items.filter(({ message_id: id }) => !deleted.has(id) && !(before.has(id) && !live.has(id)));
+      const rows = feed.items.filter(({ message_id: id }) =>
+        !deleted.has(id) && (preserveRows || !before.has(id) || live.has(id)));
       const items = rows.map((item) => {
         const id = item.message_id;
         const local = reactions[id];
         const choice = local && local.localSeq > startReactionSeq ? local.liked_by_me : undefined;
         const count = local && local.countSeq > startCountSeq ? local.like_count : undefined;
+        const like_count = counts.get(id) ?? count ?? item.like_count;
         return {
           ...item,
-          liked_by_me: choice ?? item.liked_by_me,
-          like_count: counts.get(id) ?? count ?? item.like_count,
+          like_count,
+          liked_by_me: like_count === 0 ? false : (choice ?? item.liked_by_me),
           is_self: item.is_self || live.get(id)?.is_self || false,
         };
       });
       // Keep new arrivals in their live positions when a snapshot overlaps only part of the stream.
-      for (const { item, index } of added) items.splice(index, 0, item);
+      if (!preserveRows) {
+        const feedIds = new Set(feed.items.map((item) => item.message_id));
+        current.forEach((item, index) => {
+          const id = item.message_id;
+          if (!before.has(id) && !feedIds.has(id) && !deleted.has(id) && mentionsStock(item, symbol)) {
+            items.splice(index, 0, item);
+          }
+        });
+      }
       state().hydrateFeed({
         ...feed, enabled, strategy_signals_enabled: strategySignalsEnabled, online_count: pending.online ?? feed.online_count,
         items,
-      });
+      }, loadSeq, preserveRows);
     } catch {
-      if (!controller.signal.aborted && !metadataOnly) update({ feedError: true });
+      if (!controller.signal.aborted && !metadataOnly && !quiet) update({ feedError: true });
     } finally {
       if (request === controller) {
         request = null;
         pending = null;
+        if (reconcileAfterLoad) void load(false, true);
       }
     }
   }
@@ -250,6 +266,8 @@ export function connectBarrage() {
       subscribe();
     } else if (next.sourceFilter !== prev.sourceFilter) {
       void load();
+    } else if (next.reconcileSeq > prev.reconcileSeq) {
+      void load(false, true);
     } else if (next.drawerOpen && !prev.drawerOpen) void load(true);
   });
   const unwatchMarket = useTerminalStore.subscribe((next, prev) => {

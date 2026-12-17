@@ -126,10 +126,11 @@ export function ReactButton({ item }: { item: ApiBarrageMessageItem }) {
     if (!authUser) return askToLogin();
     setBusy(true);
     try {
-      const baseWsSeq = useBarrageStore.getState().reactions[item.message_id]?.wsSeq ?? 0;
+      const { reactions, loadSeq: baseLoadSeq } = useBarrageStore.getState();
+      const baseWsSeq = reactions[item.message_id]?.wsSeq ?? 0;
       const result = await barrageApi.react(item.message_id);
       if (generation === useAuthStore.getState().generation) {
-        useBarrageStore.getState().applyReaction({ ...result, baseWsSeq });
+        useBarrageStore.getState().applyReaction({ ...result, baseWsSeq, baseLoadSeq });
       }
     } catch {
       useTerminalStore.getState().pushToast({ title: "共鸣未更新，请稍后再试", tone: "warn" });
