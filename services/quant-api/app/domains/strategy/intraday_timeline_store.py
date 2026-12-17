@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from itertools import chain
 from typing import Any
 
 from duckdb import CatalogException
@@ -99,5 +100,23 @@ def upsert_timeline_rows_db(db: DuckDBClient, rows: list[Row]) -> int:
     return len(rows)
 
 
-def load_timeline_state(db: DuckDBClient, settings: Settings, trade_date: str) -> list[Row]:
-    return load_timeline_rows_redis(settings, trade_date) or load_timeline_rows_db(db, trade_date)
+def merge_timeline_rows(trade_date: str, cached: list[Row], persisted: list[Row]) -> list[Row]:
+    """Keep the latest observation per hit, preferring the archive on same-minute ties."""
+    latest: dict[tuple[str, str], Row] = {}
+    for row in chain(cached, persisted):
+        if row.get("trade_date") != trade_date:
+            continue
+        key = row["strategy_id"], row["symbol"]
+        old = latest.get(key)
+        if old is None or (row.get("last_seen_at") or "") >= (old.get("last_seen_at") or ""):
+            latest[key] = row
+    return list(latest.values())
+
+
+def load_timeline_state(
+    db: DuckDBClient, settings: Settings, trade_date: str, *, persisted_rows: list[Row] | None = None,
+) -> list[Row]:
+    cached = load_timeline_rows_redis(settings, trade_date)
+    if persisted_rows is not None:
+        return merge_timeline_rows(trade_date, cached, persisted_rows)
+    return cached or load_timeline_rows_db(db, trade_date)

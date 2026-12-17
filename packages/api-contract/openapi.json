@@ -5510,6 +5510,7 @@
         "type": "object"
       },
       "BarragePostRequest": {
+        "additionalProperties": false,
         "properties": {
           "channel": {
             "default": "CN_A",

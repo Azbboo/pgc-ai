@@ -216,14 +216,16 @@ def test_burst_quota_prioritizes_resonance_then_grade_score_and_symbol(db):
     rt = Mock()
     a, b, c, d, e, f = [f"60001{i}.SH" for i in range(6)]
     picks = {
-        FIRST: [hit(c, "S", 86), hit(b, "S", 86), hit(a, "S", 90), hit(X), hit(Y)],
-        VOL: [hit(d, "A", 97), hit(e, "S", 70), hit(X, "A", 99), hit(Y)],
-        DIP: [hit(f, "A", 98), hit(Y, "A", 89, signal_tag="强" * 60)],
+        FIRST: [hit(c, "S", 99), hit(X, "S", 95), hit(Y, "A", 60)],
+        VOL: [hit(d, "S", 97), hit(X, "A", 99), hit(Y, "A", 65)],
+        DIP: [hit(f, "A", 97), hit(e, "A", 98), hit(Y, "A", 70, signal_tag="强" * 60)],
+        "hotmoney_resonance": [hit(b, "S", 86), hit(a, "S", 86)],
     }
     assert tick(db, rt, picks)["published"] == 5
     items = [call.args[0]["item"] for call in rt.publish_event.call_args_list]
-    assert [i["symbol"] for i in items] == [Y, X, a, b, e]
-    assert items[0]["content"] == "3策略共振（首板精选+温和放量等3策略）· A级 89分"
+    assert [i["symbol"] for i in items] == [X, Y, a, b, e]
+    assert items[0]["content"].startswith("双策略共振（首板精选+温和放量）· S级 95分")
+    assert items[1]["content"] == "3策略共振（首板精选+温和放量等3策略）· A级 70分"
     assert all(len(i["content"]) <= 60 and len(i["message_id"]) == 30 for i in items)
 
 
@@ -258,10 +260,9 @@ def test_source_symbol_hot_symbols_and_human_reactions(http, db):
 def test_spoof_mute_delete_and_settings_broadcast(http, db):
     auth, user = headers(ADMIN), headers(TRADER)
     for actor in (auth, user):
-        assert (
-            http.post(MESSAGES, headers=actor, json={"content": "假冒", "stance": "SIGNAL"}).status_code
-            == 422
-        )
+        for extra in ({"stance": "SIGNAL"}, {"is_resonance": True}, {"author_label": "多策略共振"}):
+            denied = http.post(MESSAGES, headers=actor, json={"content": "看好走势", **extra})
+            assert denied.status_code == 422
     assert not db.fetch_scalar("SELECT COUNT(*) FROM barrage_messages")
     rt = get_redis_runtime()
     with http.websocket_connect("/ws/v1/barrage", headers=user) as ws:
@@ -292,7 +293,7 @@ def test_spoof_mute_delete_and_settings_broadcast(http, db):
             current.update(change)
             assert http.put(SETTINGS, headers=auth, json=change).json() == current
             assert http.get(SETTINGS, headers=auth).json() == current
-            assert ws.receive_json() == {"type": "barrage_config", **current}
+            assert ws.receive_json() == {"type": "barrage_config", **change}
             assert tick(db, rt, {FIRST: [hit(Y)]}) == {"published": 0, "reason": "disabled"}
             assert (
                 http.get(RECENT, headers=user).json()["strategy_signals_enabled"]
@@ -345,11 +346,7 @@ def test_admin_preview_real_pick_audit_and_throttle(http, db):
         assert not db.fetch_scalar("SELECT COUNT(*) FROM audit_logs WHERE action='barrage_test_signal'")
         enabled = http.put(SETTINGS, headers=headers(ADMIN), json={"strategy_signals_enabled": True})
         assert enabled.status_code == 200
-        assert ws.receive_json() == {
-            "type": "barrage_config",
-            "enabled": True,
-            "strategy_signals_enabled": True,
-        }
+        assert ws.receive_json() == {"type": "barrage_config", "strategy_signals_enabled": True}
         response = http.post(PREVIEW, headers=headers(ADMIN))
         assert response.status_code == 200
         item = response.json()
@@ -365,6 +362,20 @@ def test_admin_preview_real_pick_audit_and_throttle(http, db):
     retry = http.post(PREVIEW, headers=headers(ADMIN))
     assert retry.status_code == 429 and retry.json()["detail"] == "操作过于频繁，请 5 秒后再试"
     assert db.fetch_scalar("SELECT COUNT(*) FROM barrage_messages") == 1
+
+
+@pytest.mark.parametrize("reason,tag", [("尾段砸盘，暂不参与", "竞价抢筹"), ("", "竞价抢筹 · 尾段砸盘")])
+def test_preview_skips_tail_blocked_intraday_samples(http, db, reason, tag):
+    sql = """INSERT INTO strategy_intraday_signals (trade_date,strategy_id,symbol,first_seen_at,
+             first_price,first_pct_chg,first_grade,first_score,first_reason,first_signal_tag,last_seen_at,last_active_at)
+             VALUES (?, 'auction_hunter', ?, '09:25', 10, 2, 'S', ?, ?, ?, '09:25', '09:25')"""
+    db.execute(sql, [TD, X, 99, reason, tag])
+    denied = http.post(PREVIEW, headers=headers(ADMIN))
+    assert denied.status_code == 404 and denied.json()["detail"] == "暂无可用实盘策略出股样本"
+    assert db.fetch_scalar("SELECT COUNT(*) FROM barrage_messages") == 0
+    db.execute(sql, [TD, Y, 94, "", "竞价抢筹"])
+    sent = http.post(PREVIEW, headers=headers(ADMIN))
+    assert sent.status_code == 200 and sent.json()["symbol"] == Y
 
 
 def test_admin_preview_empty_does_not_consume_cooldown(http, db):

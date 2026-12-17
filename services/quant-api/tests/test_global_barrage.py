@@ -415,7 +415,7 @@ def test_ws_fanout_privacy_subscriptions_and_cleanup(lobby):
                 expected = {"message_id": item["message_id"], "channel": "ALL"}
                 assert ws.receive_json() == {"type": "barrage_react", **expected, "like_count": 1}
                 assert ws.receive_json() == {"type": "barrage_delete", **expected}
-                assert ws.receive_json() == {**ready, "type": "barrage_config", "enabled": False}
+                assert ws.receive_json() == {"type": "barrage_config", "enabled": False}
         assert feed(c)["online_count"] == 1
     assert feed(c)["online_count"] == 0
     assert not get_redis_runtime()._local_multi_subs[BARRAGE_EVENTS_CHANNEL]

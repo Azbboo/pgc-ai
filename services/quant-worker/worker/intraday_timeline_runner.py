@@ -6,6 +6,7 @@ import logging
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime
+from datetime import time as clock_time
 from weakref import ReferenceType, WeakKeyDictionary, ref
 
 from worker.config import ensure_quant_api_importable
@@ -24,6 +25,7 @@ from app.domains.strategy.intraday_timeline import (  # noqa: E402
 )
 from app.domains.strategy.intraday_timeline_store import (  # noqa: E402
     Row,
+    load_timeline_rows_db,
     load_timeline_state,
     save_timeline_rows_redis,
     upsert_timeline_rows_db,
@@ -83,6 +85,11 @@ def _auction_inputs(db: DuckDBClient, bundle: MarketHistoryBundle, td: str) -> M
     )
 
 
+def in_broadcast_window(at_dt: datetime) -> bool:
+    t = at_dt.time()
+    return clock_time(9, 25) <= t <= clock_time(11, 30) or clock_time(13, 0) <= t <= clock_time(15, 0)
+
+
 def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetime | None) -> Row:
     base = _history(db, state)
     observed = now or sessions.now_cn()
@@ -117,7 +124,9 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
         live = _auction_inputs(db, live, td)
     versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")}
     picks = _scan_strategies(live, versions, td, strategy_ids=ids)
-    prev_rows = load_timeline_state(db, settings, td)
+    # Freeze the archive before the upsert so this minute's new hits stay distinguishable.
+    persisted = load_timeline_rows_db(db, td)
+    prev_rows = load_timeline_state(db, settings, td, persisted_rows=persisted)
     bars_map = {**(opening or {}), **bars}
     result = apply_intraday_timeline_tick(
         prev_rows, trade_date=td, tick_hhmm=at,
@@ -131,10 +140,11 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
     published = 0
     if saved:
         save_timeline_rows_redis(settings, td, rows)
+    if saved and in_broadcast_window(received):
         try:
             published = publish_intraday_strategy_signals(
                 db, get_redis_runtime(settings), trade_date=td, prev_rows=prev_rows,
-                next_rows=rows, picks_by_sid=picks, bars_map=bars_map,
+                next_rows=rows, picks_by_sid=picks, bars_map=bars_map, persisted_prev_rows=persisted,
             )["published"]
         except Exception as exc:
             _logger.warning("Strategy barrage publication failed (%s)", type(exc).__name__)

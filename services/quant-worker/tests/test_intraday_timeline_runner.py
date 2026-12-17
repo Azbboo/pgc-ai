@@ -154,6 +154,56 @@ def test_broadcast_only_on_first_hit_even_after_cache_loss(db, feed, monkeypatch
     assert event["item"]["mentions"][0]["pct_chg"] == 4
 
 
+def test_failed_mirror_write_cannot_regress_history_or_downgrade_resonance(db, feed, monkeypatch):
+    rt = get_redis_runtime(feed.cfg)
+    key = f"pgc:strategy:intraday_timeline:v1:{TD}"
+    send = Mock()
+    monkeypatch.setattr(rt, "publish_event", send)
+    first = {"symbol": C, "grade": "A", "score": 82}
+    fresh = {"symbol": A, "grade": "S", "score": 94}
+    scan = Mock(side_effect=[
+        {MOMENTUM: [first]},
+        {MOMENTUM: [first, fresh], "first_board": [fresh]},
+        {MOMENTUM: [first, fresh]},
+    ])
+    monkeypatch.setattr(runner, "_scan_strategies", scan)
+    run = runner.run_intraday_timeline_tick
+    assert run(db, feed.cfg, now_cn=when("09:36"))["signals_published"] == 1
+    with monkeypatch.context() as patch:
+        patch.setattr(rt, "set_json", Mock(side_effect=RuntimeError("mirror unavailable")))
+        feed.price = 10.9
+        assert run(db, feed.cfg, now_cn=when("09:37"))["signals_published"] == 1
+    assert len(rt.get_json(key)) == 1 and len(load_timeline_rows_db(db, TD)) == 3
+    feed.price = 10.5
+    result = run(db, feed.cfg, now_cn=when("09:38"))
+    assert result["saved"] == 3 and result["signals_published"] == 0
+    for state in (load_timeline_rows_db(db, TD), rt.get_json(key)):
+        rows = {(r["strategy_id"], r["symbol"]): r for r in state}
+        assert rows[MOMENTUM, C]["hit_count"] == 3 and rows[MOMENTUM, C]["peak_price_after"] == 10.9
+        assert rows[MOMENTUM, A]["first_seen_at"] == "09:37" and rows[MOMENTUM, A]["hit_count"] == 2
+        assert rows["first_board", A]["status"] == "FADED"
+    assert [call.args[0]["item"]["is_resonance"] for call in send.call_args_list] == [False, True]
+
+
+@pytest.mark.parametrize("at,expected", [
+    ("09:25:00", 1), ("11:30:00", 1), ("11:30:01", 0), ("11:31:30", 0),
+    ("13:00:00", 1), ("15:00:00", 1), ("15:00:01", 0), ("15:01:30", 0),
+])
+def test_grace_period_persists_without_broadcast(db, feed, monkeypatch, at, expected):
+    sid = AUCTION if at.startswith("09:25") else MOMENTUM
+    picks = {sid: [{"symbol": A, "grade": "S", "score": 93}]}
+    monkeypatch.setattr(runner, "_scan_strategies", Mock(return_value=picks))
+    publish = Mock(wraps=runner.publish_intraday_strategy_signals)
+    monkeypatch.setattr(runner, "publish_intraday_strategy_signals", publish)
+    result = runner.run_intraday_timeline_tick(db, feed.cfg, now_cn=when(at))
+    assert result["saved"] == 1 and result["signals_published"] == expected
+    assert publish.call_count == expected
+    assert db.fetch_scalar("SELECT COUNT(*) FROM barrage_messages") == expected
+    assert load_timeline_rows_db(db, TD)[0]["first_seen_at"] == at[:5]
+    cached = get_redis_runtime(feed.cfg).get_json(f"pgc:strategy:intraday_timeline:v1:{TD}")
+    assert cached[0]["first_seen_at"] == at[:5]
+
+
 def test_barrage_failure_leaves_timeline_and_cache_intact(db, feed, monkeypatch, caplog):
     publish = Mock(side_effect=RuntimeError("private details"))
     monkeypatch.setattr(runner, "publish_intraday_strategy_signals", publish)

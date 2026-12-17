@@ -167,5 +167,5 @@ def update_barrage_settings(
         current = BarrageSettingsResponse(
             enabled=barrage_enabled(tx), strategy_signals_enabled=barrage_strategy_signals_enabled(tx)
         )
-    rt.publish_event({"type": "barrage_config", **current.model_dump()}, channel=BARRAGE_EVENTS_CHANNEL)
+    rt.publish_event({"type": "barrage_config", **changes}, channel=BARRAGE_EVENTS_CHANNEL)
     return current

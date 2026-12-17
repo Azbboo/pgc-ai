@@ -17,6 +17,7 @@ from app.domains.barrage.mentions import _CN, _percentage, hydrate_pct_chg
 from app.domains.barrage.moderation import clean_text
 from app.domains.barrage.schemas import BarrageMention, BarrageMessageItem
 from app.domains.barrage.service import timestamp, utc_now
+from app.domains.strategy.intraday_timeline_store import Row, load_timeline_rows_db, merge_timeline_rows
 from app.domains.strategy.repository import list_strategy_versions
 from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID
 from app.infra.redis_client import RedisRuntime
@@ -28,7 +29,6 @@ STRATEGY_SIGNAL_USER_ID = "__system_strategy__"
 MAX_PER_STRATEGY_PER_TICK = 2
 MAX_SIGNALS_PER_TICK = 5
 TEST_SIGNAL_COOLDOWN_SEC = 5
-Row = dict[str, Any]
 _GRADE_RANK = {"S": 2, "A": 1}
 _INVALID_NAME = re.compile(r"DNA|scumbag|DuckDB|Redis|API|JSON|MeoZ|VWAP|VBP|SOP|NaN|undefined|Infinity", re.I)
 _INSERT = """
@@ -43,6 +43,11 @@ _INSERT = """
 
 def _eligible_strategy(sid: str) -> bool:
     return sid in STRATEGY_BY_ID and not STRATEGY_BY_ID[sid].get("is_observation_demoted")
+
+
+def _is_tail_blocked_row(row: Row) -> bool:
+    reason, tag = str(row.get("first_reason") or ""), str(row.get("first_signal_tag") or "")
+    return reason.startswith("尾段砸盘") or "尾段砸盘" in tag
 
 
 def _eligible_hit(sid: str, hit: Row) -> bool:
@@ -75,20 +80,21 @@ def _rank(hit: Row) -> tuple[int, float]:
 @dataclass
 class _Candidate:
     symbol: str
-    sids: list[str]
+    all_sids: list[str]
+    fresh_sids: list[str]
     hit: Row
 
-    def priority(self) -> tuple[int, int, float, str]:
+    def priority(self) -> tuple[int, int, float, int, str]:
         grade, score = _rank(self.hit)
-        # Strategy count already puts every resonance ahead of all single hits.
-        return -len(self.sids), -grade, -score, self.symbol
+        is_res = len(self.all_sids) >= 2
+        return -int(is_res), -grade, -score, -len(self.all_sids), self.symbol
 
     def text(self, *, preview: bool) -> tuple[str, str]:
-        names = [STRATEGY_BY_ID[sid]["short_name"] for sid in self.sids[:2]]
+        names = [STRATEGY_BY_ID[sid]["short_name"] for sid in self.all_sids[:2]]
         grade = self.hit["grade"].upper()
         rating = f"{grade}级 {safe_float(self.hit.get('score')):.0f}分"
         tag = _tag(self.hit)
-        count = len(self.sids)
+        count = len(self.all_sids)
         if count == 1:
             prefix = "实盘示例 · " if preview else ""
             return names[0], f"{prefix}{rating} · {tag}"[:60]
@@ -110,12 +116,8 @@ def _select(
             continue
         sid, sym = row["strategy_id"], row["symbol"]
         previous.add((sid, sym))
-        if (
-            _eligible_strategy(sid)
-            and str(row.get("first_grade")).upper() in _GRADE_RANK
-            and not str(row.get("first_reason") or "").startswith("尾段砸盘")
-            and "尾段砸盘" not in str(row.get("first_signal_tag") or "")
-        ):
+        grade = str(row.get("first_grade")).upper()
+        if _eligible_strategy(sid) and grade in _GRADE_RANK and not _is_tail_blocked_row(row):
             prior[sym].add(sid)
 
     lookup = {
@@ -140,22 +142,10 @@ def _select(
         fresh[sym][sid] = {**hit, "name": hit.get("name") or row.get("name") or bar.get("name")}
 
     candidates = [
-        _Candidate(sym, [*sorted(prior[sym]), *hits], max(hits.values(), key=_rank))
+        _Candidate(sym, [*sorted(prior[sym]), *hits], list(hits), max(hits.values(), key=_rank))
         for sym, hits in fresh.items()
     ]
-    # A global ordered pass also visits each strategy's singles in descending rank.
-    selected = []
-    singles = Counter()
-    for candidate in sorted(candidates, key=_Candidate.priority):
-        if len(candidate.sids) == 1:
-            sid = candidate.sids[0]
-            singles[sid] += 1
-            if singles[sid] > MAX_PER_STRATEGY_PER_TICK:
-                continue
-        selected.append(candidate)
-        if len(selected) == MAX_SIGNALS_PER_TICK:
-            break
-    return selected
+    return sorted(candidates, key=_Candidate.priority)
 
 
 def _insert(
@@ -176,38 +166,52 @@ def _insert(
         return None
     return BarrageMessageItem(
         message_id=mid, channel="CN_A", author_label=author, is_anonymous=False, is_self=False,
-        content=content, stance="SIGNAL", is_resonance=len(candidate.sids) >= 2,
+        content=content, stance="SIGNAL", is_resonance=len(candidate.all_sids) >= 2,
         symbol=sym, symbol_name=name, symbol_market="CN_A", mentions=[mention],
         like_count=0, liked_by_me=False, created_at=timestamp(now),
     )
 
 
 def _publish(rt: RedisRuntime, item: BarrageMessageItem) -> None:
-    rt.publish_event(
-        {
-            "type": "barrage_new", "channel": "CN_A", "_sender_uid": STRATEGY_SIGNAL_USER_ID,
-            "item": item.model_dump(exclude={"is_self"}),
-        },
-        channel=BARRAGE_EVENTS_CHANNEL,
-    )
+    event = {"type": "barrage_new", "channel": item.channel, "item": item.model_dump(exclude={"is_self"})}
+    rt.publish_event({**event, "_sender_uid": STRATEGY_SIGNAL_USER_ID}, channel=BARRAGE_EVENTS_CHANNEL)
+
+
+def _signal_id(trade_date: str, symbol: str, kind: str) -> str:
+    digest = sha256(f"{trade_date}|{symbol}|{kind}".encode()).hexdigest()[:24]
+    return f"sig_{kind.lower()}_{digest}"
 
 
 def publish_intraday_strategy_signals(
     db: DuckDBClient, rt: RedisRuntime, *, trade_date: str, prev_rows: list[Row], next_rows: list[Row],
     picks_by_sid: dict[str, list[Row]], bars_map: dict[str, Row],
+    persisted_prev_rows: list[Row] | None = None,
 ) -> dict[str, Any]:
     if not barrage_enabled(db) or not barrage_strategy_signals_enabled(db):
         return {"published": 0, "reason": "disabled"}
+    if persisted_prev_rows is None:
+        persisted_prev_rows = load_timeline_rows_db(db, trade_date)
+    previous = merge_timeline_rows(trade_date, prev_rows, persisted_prev_rows)
     published = 0
-    for candidate in _select(trade_date, prev_rows, next_rows, picks_by_sid, bars_map):
-        kind = "R" if len(candidate.sids) >= 2 else "S"
-        digest = sha256(f"{trade_date}|{candidate.symbol}|{kind}".encode()).hexdigest()[:24]
+    strategy_published: Counter[str] = Counter()
+    for candidate in _select(trade_date, previous, next_rows, picks_by_sid, bars_map):
+        if published >= MAX_SIGNALS_PER_TICK:
+            break
+        if not any(strategy_published[sid] < MAX_PER_STRATEGY_PER_TICK for sid in candidate.fresh_sids):
+            continue
+        kind = "R" if len(candidate.all_sids) >= 2 else "S"
         with db.oltp_transaction() as tx:
-            item = _insert(tx, candidate, f"sig_{kind.lower()}_{digest}")
-        if item:
-            item.mentions[0].pct_chg = _percentage(bars_map[candidate.symbol].get("pct_chg"))
-            _publish(rt, item)
-            published += 1
+            if kind == "S" and tx.fetch_scalar(
+                "SELECT 1 FROM barrage_messages WHERE message_id = ?", [_signal_id(trade_date, candidate.symbol, "R")]
+            ):
+                continue
+            item = _insert(tx, candidate, _signal_id(trade_date, candidate.symbol, kind))
+        if item is None:
+            continue
+        published += 1
+        strategy_published.update(candidate.fresh_sids)
+        item.mentions[0].pct_chg = _percentage(bars_map[candidate.symbol].get("pct_chg"))
+        _publish(rt, item)
     return {"published": published}
 
 
@@ -229,20 +233,20 @@ def _sample(db: DuckDBClient) -> _Candidate:
             except ValueError:
                 continue
             if sid == pick["strategy_id"] and _eligible_hit(sid, pick):
-                return _Candidate(pick["symbol"], [sid], pick)
+                return _Candidate(pick["symbol"], [sid], [], pick)
 
         sids = sorted(set(vids.values()))
         slots = ",".join("?" for _ in sids)
         intraday = db.fetchall_dicts(
             f"""SELECT trade_date, strategy_id, symbol, name, first_grade AS grade, first_score AS score,
-                       first_signal_tag FROM strategy_intraday_signals
+                       first_signal_tag, first_reason FROM strategy_intraday_signals
                 WHERE strategy_id IN ({slots}) AND first_grade IN ('S', 'A')
                 ORDER BY trade_date DESC, first_seen_at DESC, first_score DESC LIMIT 20""", sids,
         )
         for pick in intraday:
             sid = pick["strategy_id"]
-            if _eligible_hit(sid, pick):
-                return _Candidate(pick["symbol"], [sid], pick)
+            if _eligible_hit(sid, pick) and not _is_tail_blocked_row(pick):
+                return _Candidate(pick["symbol"], [sid], [], pick)
     raise HTTPException(404, "暂无可用实盘策略出股样本")
 
 
@@ -265,7 +269,7 @@ def publish_admin_test_strategy_signal(
             tx, category="admin_action", action="barrage_test_signal", actor_user_id=actor.user_id,
             actor_username=actor.username, resource_type="barrage", resource_id=item.message_id,
             detail={
-                "strategy_id": candidate.sids[0], "symbol": item.symbol,
+                "strategy_id": candidate.all_sids[0], "symbol": item.symbol,
                 "trade_date": str(candidate.hit["trade_date"]),
             },
             required=True,

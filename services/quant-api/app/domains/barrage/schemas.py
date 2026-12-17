@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 Channel = Literal["CN_A", "US", "ALL"]
 UserStance = Literal["CHAT", "BULL", "RELAY", "BEAR"]
@@ -54,6 +54,8 @@ class BarrageFeedResponse(BaseModel):
 
 
 class BarragePostRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     channel: Channel = "CN_A"
     content: str = Field(description="清理空白与控制字符后限 1 至 60 字")
     stance: UserStance = "CHAT"
