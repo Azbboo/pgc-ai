@@ -19,6 +19,7 @@ from app.engines.strategy_arena import (
     get_strategy_track,
     simulate_dual_track_metrics,
 )
+from app.engines.strategy_arena.benchmark import build_benchmark_curve
 from app.infra.snapshot_cache import snapshot_cache
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
@@ -54,7 +55,7 @@ def _scorecard(
     if not dates:
         return {
             "window_days": 0, "dates": [], "leaderboard": [], "equity_series": [], "heatmap": [],
-            "history_notice": "暂无历史行情与验真记录",
+            "benchmark_curve": [], "history_notice": "暂无历史行情与验真记录",
         }
 
     win_dates = dates[-min(len(dates), max(10, window_days)) :]
@@ -72,7 +73,7 @@ def _scorecard(
             """
             SELECT CAST(p.trade_date AS VARCHAR) AS trade_date, p.symbol, p.name, p.industry, p.rank_idx,
                    p.score, p.grade, p.entry_close, p.emotion_stage, p.emotion_temp, p.amount_yi, p.sector_zt_count,
-                   p.factors_json,
+                   p.factors_json, CAST(o.next_trade_date AS VARCHAR) AS next_trade_date,
                    o.next_open_pct, o.next_high_pct, o.next_close_pct,
                    o.t3_max_pct, o.t3_close_pct, o.t5_max_pct, o.t5_close_pct,
                    o.t10_max_pct, o.t10_close_pct, o.t20_max_pct, o.t20_close_pct,
@@ -88,11 +89,12 @@ def _scorecard(
         )
         for r in rows:
             r["trade_date"] = str(r["trade_date"])[:10]
+            r["next_trade_date"] = str(r["next_trade_date"])[:10] if r.get("next_trade_date") else None
             if as_of:
                 # A later snapshot can already contain settlements beyond the requested close.
                 ahead = remaining.get(r["trade_date"], 0)
                 if not ahead:
-                    for field in ("next_open_pct", "next_high_pct", "next_close_pct", "is_big_noodle"):
+                    for field in ("next_trade_date", "next_open_pct", "next_high_pct", "next_close_pct", "is_big_noodle"):
                         r[field] = None
                 for horizon in (3, 5, 10, 20):
                     if ahead < horizon:
@@ -126,7 +128,6 @@ def _scorecard(
     leaderboard: list[dict[str, Any]] = []
     equity_series: list[dict[str, Any]] = []
     heatmap_rows: list[dict[str, Any]] = []
-    benchmark_curve: list[dict[str, Any]] = []
 
     for v, rows in eligible_versions:
         vid = v["version_id"]
@@ -201,8 +202,6 @@ def _scorecard(
                     "cells": metrics["stage_matrix"],
                 }
             )
-        if len(metrics["equity_curve"]) > len(benchmark_curve):
-            benchmark_curve = metrics["equity_curve"]
 
     leaderboard.sort(key=lambda x: (0 if x["status"] == "ACTIVE" else 1, -x["portfolio_return_pct"], -x["avg_close_pct"]))
 
@@ -214,7 +213,7 @@ def _scorecard(
         "history_notice": "" if any(row["verified_picks"] for row in leaderboard) else "暂未取得验真结果",
         "leaderboard": leaderboard,
         "equity_series": equity_series,
-        "benchmark_curve": benchmark_curve,
+        "benchmark_curve": build_benchmark_curve(bundle, equity_series),
         "heatmap": heatmap_rows,
     }
 

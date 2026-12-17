@@ -17,7 +17,9 @@ def seed_breakout_samples(db: DuckDBClient) -> None:
             # One stock generates at most one setup, so later failures cannot affect its history.
             setup = 6 if i < 8 else 15
             winner = i % 4 != 3
-            change = 3 if n == setup else (8 if winner else -5) if n == setup + 1 else 0
+            # The holdout has only four forward sessions. A pullback after the first
+            # gain or loss triggers a trailing or hard stop before the sample ends.
+            change = {setup: 3, setup + 1: 8 if winner else -5, setup + 2: -5.5}.get(n, 0)
             price = round(previous * (1 + change / 100), 2)
             high = round(max(price, previous) * (1.002 if change else 1.015), 2)
             low = round(min(price, previous) * .985, 2)

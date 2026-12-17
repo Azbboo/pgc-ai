@@ -309,6 +309,8 @@ def test_locked_rank_one_keeps_its_slot_before_and_after_later_unlock():
     b.bars_by_date = {d: [first[d], second[d]] for d in b.dates}
     for d in b.dates[1:]:
         second[d].update(open=10.5, high=10.5, low=10.5, close=10.5, pct_chg=5. if d == following else 0.)
+    # The follow-up signal bought at 10.50 hits its stop. The 10.00 entry survives until day 8.
+    second[DAYS[3]]["low"] = 9.60
     first[DAYS[8]].update(open=9., high=9., low=9., close=9., pct_chg=-10.)
     signals = [_signal(entry, SYM, 1, 0.), _signal(entry, other, 2, 5.), _signal(following, other, 1, 0.)]
 
@@ -318,11 +320,13 @@ def test_locked_rank_one_keeps_its_slot_before_and_after_later_unlock():
     before = simulate()
     curve = before["equity_curve"]
     assert before["verified_picks"] == 2 and sum(s["count"] for s in before["stage_matrix"]) == 2
-    assert [d["picks_count"] for d in curve] == [2, 1]
+    assert [d["trade_date"] for d in curve] == DAYS[:9]
+    assert [d["picks_count"] for d in curve] == [2, 1] + [0] * 7
     assert curve[0]["pos_cap_pct"] == 70
-    assert [d["disc_equity_wan"] for d in curve] == [100., 100.]
-    assert [d["raw_return_pct"] for d in curve] == [0., 0.]
-    assert all(d["day_signal_pct"] == 0 for d in curve)
+    assert [d["disc_equity_wan"] for d in curve] == [100.] * 8 + [93.]
+    assert [d["raw_return_pct"] for d in curve] == [0.] * 8 + [-10.]
+    assert all(d["day_signal_pct"] == 0 for d in curve[:2])
+    assert curve[3]["day_signal_pct"] < 0
 
     signals[0]["next_close_pct"] = None
     assert simulate()["equity_curve"] == curve
@@ -336,7 +340,9 @@ def test_locked_rank_one_keeps_its_slot_before_and_after_later_unlock():
     after = simulate()
     assert after["verified_picks"] == 3 and sum(s["count"] for s in after["stage_matrix"]) == 3
     assert after["avg_close_pct"] < before["avg_close_pct"]
-    assert after["equity_curve"] == curve
+    assert after["equity_curve"][:-1] == curve
+    assert after["equity_curve"][-1]["trade_date"] == unlock
+    assert after["equity_curve"][-1]["raw_return_pct"] == -12.26
 
 
 @pytest.mark.parametrize("source", ["emotion", "pulse", "first_pick", "unknown"])

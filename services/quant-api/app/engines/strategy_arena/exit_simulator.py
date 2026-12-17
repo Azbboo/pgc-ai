@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.engines.strategy_arena.as_of import industries_on
+from app.engines.strategy_arena.benchmark import benchmark_days
 from app.engines.strategy_arena.models import (
     EMOTION_CAP_MAP,
     EMOTION_LABEL_MAP,
@@ -289,6 +290,9 @@ def simulate_trade_exit_on_bundle(
                 break
 
     if rem_weight > 0.0:
+        # The last available quote is not a time exit until the full holding period elapses.
+        if horizon < profile.max_hold:
+            return None
         if _is_locked_limit_down(sym, last_bar):
             for pos, (idx, day, bar) in enumerate(fwd[horizon:], start=horizon):
                 if _is_locked_limit_down(sym, bar):
@@ -333,8 +337,6 @@ def simulate_multiday_slot_portfolio(
     peak_raw = 100.0
     max_dd_raw = 0.0
 
-    sh_eq = 100.0
-    cy_eq = 100.0
     equity_curve: list[dict[str, Any]] = []
 
     signal_returns: dict[str, list[float]] = {}
@@ -348,7 +350,7 @@ def simulate_multiday_slot_portfolio(
             pv += pos["alloc"] * max(0.2, min(3.0, safe_div(pos["last_px"], pos["entry_px"], 1.0)))
         return cash + pv
 
-    for td in timeline:
+    for td, sh_ret, cy_ret in benchmark_days(bundle, timeline):
         # 1. Settle positions exiting on or before td
         for sym in [s for s, p in pos_disc.items() if p["exit_td"] is not None and p["exit_td"] <= td]:
             p = pos_disc.pop(sym)
@@ -366,9 +368,6 @@ def simulate_multiday_slot_portfolio(
         prev_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx - 1]) if d_idx > 0 else None
         stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
         pos_cap = EMOTION_CAP_MAP.get(stage_key, 0)
-
-        sh_eq *= max(0.5, 1.0 + safe_float((pulse or {}).get("sh_pct")) / 100.0)
-        cy_eq *= max(0.5, 1.0 + safe_float((pulse or {}).get("cy_pct")) / 100.0)
 
         if day_picks:
             sa_picks = [x for x in day_picks if x.get("grade") in ("S", "A")]
@@ -455,8 +454,8 @@ def simulate_multiday_slot_portfolio(
                 "disc_return_pct": round(eq_disc - 100.0, 2),
                 "disc_equity_wan": round(eq_disc, 2),
                 "raw_return_pct": round(eq_raw - 100.0, 2),
-                "sh_return_pct": round(sh_eq - 100.0, 2),
-                "cy_return_pct": round(cy_eq - 100.0, 2),
+                "sh_return_pct": sh_ret,
+                "cy_return_pct": cy_ret,
             }
         )
 

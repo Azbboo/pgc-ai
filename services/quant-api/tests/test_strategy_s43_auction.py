@@ -245,8 +245,9 @@ def test_opening_rank_uses_latest_nonempty_prior_theme_snapshot(sid):
 
 
 @pytest.mark.parametrize("prior_source", ["cache", "kpl"])
-def test_matrix_and_backfill_ignore_same_day_membership_from_both_tables(db, prior_source, monkeypatch):
-    now = datetime.fromisoformat(f"{TD}T09:25:30+08:00")
+@pytest.mark.parametrize("td,previous", [(TD, PREV), ("2026-11-16", "2026-11-13")])
+def test_matrix_and_backfill_ignore_same_day_membership_from_both_tables(db, prior_source, monkeypatch, td, previous):
+    now = datetime.fromisoformat(f"{td}T09:25:30+08:00")
     for module in (input_rows, live, pipeline):
         monkeypatch.setattr(module, "now_cn", lambda: now)
 
@@ -254,7 +255,7 @@ def test_matrix_and_backfill_ignore_same_day_membership_from_both_tables(db, pri
     db.executemany(
         """INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_pct_chg,auc_vol_ratio,
              auc_to_pre_vol_pct,auc_amt,auc_net,auc_vol) VALUES (?,?,?,?,?,?,?,?,?,10000)""",
-        [(TD, s, r["name"], r["m_price"], r["auc_pct_chg"], r["auc_vol_ratio"],
+        [(td, s, r["name"], r["m_price"], r["auc_pct_chg"], r["auc_vol_ratio"],
           r["auc_to_pre_vol_pct"], r["auc_amt"], r.get("auc_net", 0)) for s, r in rows.items()],
     )
 
@@ -270,18 +271,21 @@ def test_matrix_and_backfill_ignore_same_day_membership_from_both_tables(db, pri
 
     def matrix():
         return pipeline.run_matrix_computation(
-            db, Settings(), TD, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=False,
+            db, Settings(), td, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=False,
         )
 
-    snapshot(prior_source, PREV, "BANK", rows)
+    snapshot(prior_source, previous, "BANK", rows)
     original = matrix()
     theme, = original["themes"]
     assert (theme["stock_count"], theme["strong_cnt"], theme["sector_score"]) == (6, 4, 18)
     assert any(r["symbol"] == SYM and r["sector_score"] == 15 for r in original["candidates"])
-    snapshot("cache", TD, "NEW_CACHE", PEERS)
+    if td == "2026-11-16":
+        snapshot(prior_source, "2026-11-15", "SUNDAY", PEERS)
+        assert matrix() == original
+    snapshot("cache", td, "NEW_CACHE", PEERS)
     assert matrix() == original
-    snapshot("kpl", TD, "NEW_KPL", [SYM])
-    assert live.load_theme_members_for_date(db, TD)[0]["theme_code"] == "NEW_KPL"
+    snapshot("kpl", td, "NEW_KPL", [SYM])
+    assert live.load_theme_members_for_date(db, td)[0]["theme_code"] == "NEW_KPL"
     assert matrix() == original
     assert live.backfill_theme_auction_daily(db)["backfilled_days"] == 1
     assert db.fetchall_tuples("SELECT theme_code,stock_count,strong_cnt,sector_score FROM theme_auction_daily") == [

@@ -218,9 +218,10 @@ def test_build_attribution_and_proposal_returns_none_without_fake_fallback() -> 
     assert res is None
 
 
-def _make_pick(trade_date: str, close_pct: float) -> dict[str, Any]:
+def _make_pick(trade_date: str, next_trade_date: str, close_pct: float) -> dict[str, Any]:
     return {
         "trade_date": trade_date,
+        "next_trade_date": next_trade_date,
         "symbol": "600001.SH",
         "next_open_pct": round(close_pct * 0.4, 2),
         "next_high_pct": round(max(close_pct + 1.2, 0.5), 2),
@@ -238,15 +239,15 @@ def test_shadow_forward_eval_collecting_promote_and_retire_verdicts() -> None:
     collecting = compute_shadow_forward_eval(
         bundle,
         {"strategy_id": "vol_breakout", "created_at": "2026-11-10 15:25:00", "params": {"max_daily_picks": 3}},
-        shadow_picks=[_make_pick("2026-11-10", 3.5)],
-        active_picks=[_make_pick("2026-11-10", 1.0)],
+        shadow_picks=[_make_pick(dates[9], dates[10], 3.5)],
+        active_picks=[_make_pick(dates[9], dates[10], 1.0)],
     )
     assert collecting["verdict"] == "COLLECTING"
     assert collecting["forward_days"] == 2
 
     # 2. >= 5 forward days and >= 3 forward picks outperforming -> READY_TO_PROMOTE
-    sh_win_picks = [_make_pick(d, 4.2) for d in dates[2:8]]
-    act_base_picks = [_make_pick(d, 1.0) for d in dates[2:8]]
+    sh_win_picks = [_make_pick(dates[i], dates[i + 1], 4.2) for i in range(2, 8)]
+    act_base_picks = [_make_pick(dates[i], dates[i + 1], 1.0) for i in range(2, 8)]
     promote = compute_shadow_forward_eval(
         bundle,
         {"strategy_id": "vol_breakout", "created_at": "2026-11-02 15:25:00", "params": {"max_daily_picks": 3}},
@@ -258,7 +259,7 @@ def test_shadow_forward_eval_collecting_promote_and_retire_verdicts() -> None:
     assert promote["excess_avg_close_pct"] > 0
 
     # 3. >= 5 forward days underperforming -> RECOMMEND_RETIRE
-    sh_lose_picks = [_make_pick(d, -3.2) for d in dates[2:8]]
+    sh_lose_picks = [_make_pick(dates[i], dates[i + 1], -3.2) for i in range(2, 8)]
     retire = compute_shadow_forward_eval(
         bundle,
         {"strategy_id": "vol_breakout", "created_at": "2026-11-02 15:25:00", "params": {"max_daily_picks": 3}},

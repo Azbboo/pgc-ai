@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.engines.strategy_arena.benchmark import benchmark_days
 from app.engines.strategy_arena.exit_simulator import (
     get_exit_profile,
     simulate_multiday_slot_portfolio,
@@ -62,8 +63,14 @@ def simulate_dual_track_metrics(
             observed = p.get("next_close_pct") is not None
             ex = simulate_trade_exit_on_bundle(bundle, sym, td, ep, profile) if ep > 0 else None
             if observed and (ep <= 0 or not bundle.bars_by_sym.get(sym)):
-                # Verified archives without daily bars retain their T+1 fallback.
-                ex = {"exit_trade_date": td, "net_ret_pct": safe_float(p["next_close_pct"]) - cost_pct, "hold_days": 1}
+                # A suspension may postpone the first tradable close by several sessions.
+                exit_td = str(p.get("next_trade_date") or "")[:10]
+                if exit_td > td and (not bundle.dates or exit_td <= bundle.dates[-1]):
+                    ex = {
+                        "exit_trade_date": exit_td,
+                        "net_ret_pct": safe_float(p["next_close_pct"]) - cost_pct,
+                        "hold_days": 1,
+                    }
             if ep <= 0 and ex is None:
                 continue
             entry = {
@@ -78,59 +85,18 @@ def simulate_dual_track_metrics(
                 tp1_hits += bool(ex.get("tp1_hit"))
                 escape_3d_hits += bool(ex.get("escape_3d"))
 
+    # Portfolio time is determined by entries and the evaluation cutoff, even without a settlement.
+    portfolio_by_date: dict[str, list[dict[str, Any]]] = {}
+    for p in portfolio_entries:
+        portfolio_by_date.setdefault(str(p["trade_date"])[:10], []).append(p)
+    timeline = []
+    if portfolio_by_date and bundle.dates:
+        min_td = min(portfolio_by_date)
+        max_td = bundle.dates[-1] if use_multiday else max(portfolio_by_date)
+        timeline = [d for d in bundle.dates if min_td <= d <= max_td]
+
     total_picks = len(picks_with_outcomes)
     v_cnt = len(closed_verified)
-
-    if v_cnt == 0:
-        empty_stages = [
-            {
-                "stage_key": s["key"],
-                "stage_label": s["label"],
-                "count": 0,
-                "win_rate": 0.0,
-                "avg_close_pct": 0.0,
-                "noodle_rate": 0.0,
-                "advice": "样本不足",
-            }
-            for s in EMOTION_STAGES
-        ]
-        return {
-            "total_picks": total_picks,
-            "verified_picks": 0,
-            "win_rate": 0.0,
-            "meat_rate": 0.0,
-            "avg_open_pct": 0.0,
-            "avg_high_pct": 0.0,
-            "avg_close_pct": 0.0,
-            "avg_t1_close_pct": 0.0,
-            "avg_t0_o2c_pct": 0.0,
-            "is_auction_strategy": is_auction,
-            "primary_metric_label": primary_metric_label,
-            "primary_win_label": primary_win_label,
-            "avg_t3_pct": 0.0,
-            "avg_t5_pct": 0.0,
-            "avg_t10_pct": 0.0,
-            "avg_t20_pct": 0.0,
-            "avg_max_dd_20d_pct": 0.0,
-            "sharpe_proxy": 0.0,
-            "strategy_track": track,
-            "eval_horizon": eval_horizon,
-            "profit_loss_ratio": 0.0,
-            "big_noodle_rate": 0.0,
-            "portfolio_return_pct": 0.0,
-            "portfolio_final_wan": 100.0,
-            "portfolio_max_dd_pct": 0.0,
-            "unconstrained_return_pct": 0.0,
-            "saved_dd_pct": 0.0,
-            "exit_mode": profile.mode,
-            "exit_mode_label": profile.label,
-            "avg_hold_days": 1.0,
-            "tp1_hit_rate": 0.0,
-            "escape_3d_rate": 0.0,
-            "stage_matrix": empty_stages,
-            "equity_curve": [],
-        }
-
     opens = [safe_float(p.get("next_open_pct")) for p in closed_verified]
     highs = [safe_float(p.get("next_high_pct")) for p in closed_verified]
     closes = [safe_float(p["next_close_pct"]) for p in closed_verified]
@@ -153,16 +119,7 @@ def simulate_dual_track_metrics(
     avg_loss = safe_div(sum(losses), len(losses), 0.0)
     pl_ratio = round(safe_div(avg_win, max(avg_loss, 0.25), 0.0), 2) if wins else 0.0
 
-    # Group by trade_date for Track B: 100万 disciplined portfolio vs unconstrained full-position
-    portfolio_by_date: dict[str, list[dict[str, Any]]] = {}
-    for p in portfolio_entries:
-        portfolio_by_date.setdefault(str(p["trade_date"])[:10], []).append(p)
-
-    signal_dates = [str(p["trade_date"])[:10] for p in t1_verified]
-    min_td, max_td = min(signal_dates), max(signal_dates)
-    timeline = [d for d in bundle.dates if min_td <= d <= max_td]
-
-    if use_multiday and timeline:
+    if use_multiday:
         port_res = simulate_multiday_slot_portfolio(
             bundle,
             timeline,
@@ -189,10 +146,9 @@ def simulate_dual_track_metrics(
         peak_raw = 100.0
         max_dd_raw = 0.0
 
-        sh_eq = 100.0
-        cy_eq = 100.0
+        eq_disc = eq_raw = 100.0
         equity_curve = []
-        for td in timeline:
+        for td, sh_ret, cy_ret in benchmark_days(bundle, timeline):
             day_picks = sorted(portfolio_by_date.get(td, []), key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score"))))
             d_idx = bundle.date_to_idx.get(td, 0)
             prev_td = bundle.dates[d_idx - 1] if d_idx > 0 else None
@@ -205,11 +161,6 @@ def simulate_dual_track_metrics(
             else:
                 prior = bundle.pulse_by_date.get(bundle.dates[d_idx - 2]) if d_idx > 1 else None
                 stage_key, temp = derive_emotion_stage_from_pulse(pulse, prior)
-
-            sh_chg = safe_float((pulse or {}).get("sh_pct"))
-            cy_chg = safe_float((pulse or {}).get("cy_pct"))
-            sh_eq *= max(0.5, min(1.5, 1.0 + sh_chg / 100.0))
-            cy_eq *= max(0.5, min(1.5, 1.0 + cy_chg / 100.0))
 
             pos_cap = EMOTION_CAP_MAP.get(stage_key, 0)
             day_signal_avg = 0.0
@@ -274,8 +225,8 @@ def simulate_dual_track_metrics(
                     "disc_return_pct": round(eq_disc - 100.0, 2),
                     "disc_equity_wan": round(eq_disc, 2),
                     "raw_return_pct": round(eq_raw - 100.0, 2),
-                    "sh_return_pct": round(sh_eq - 100.0, 2),
-                    "cy_return_pct": round(cy_eq - 100.0, 2),
+                    "sh_return_pct": sh_ret,
+                    "cy_return_pct": cy_ret,
                 }
             )
 
@@ -302,22 +253,13 @@ def simulate_dual_track_metrics(
         peak_raw = 100.0
         max_dd_raw = 0.0
 
-        sh_eq = 100.0
-        cy_eq = 100.0
-
         equity_curve = []
-        for td in timeline:
+        for td, sh_ret, cy_ret in benchmark_days(bundle, timeline):
             day_picks = sorted(portfolio_by_date.get(td, []), key=lambda x: (int(x.get("rank_idx") or 99), -safe_float(x.get("score"))))
             pulse = bundle.pulse_by_date.get(td)
             d_idx = bundle.date_to_idx.get(td, 0)
             prev_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx - 1]) if d_idx > 0 else None
             stage_key, temp = derive_emotion_stage_from_pulse(pulse, prev_pulse)
-
-            nxt_pulse = bundle.pulse_by_date.get(bundle.dates[d_idx + 1]) if (d_idx + 1) < len(bundle.dates) else None
-            sh_chg = safe_float((nxt_pulse or {}).get("sh_pct"), 0.0)
-            cy_chg = safe_float((nxt_pulse or {}).get("cy_pct"), 0.0)
-            sh_eq *= max(0.5, min(1.5, 1.0 + sh_chg / 100.0))
-            cy_eq *= max(0.5, min(1.5, 1.0 + cy_chg / 100.0))
 
             day_signal_avg = 0.0
             day_disc_ret = 0.0
@@ -360,8 +302,8 @@ def simulate_dual_track_metrics(
                     "disc_return_pct": round(eq_disc - 100.0, 2),
                     "disc_equity_wan": round(eq_disc, 2),
                     "raw_return_pct": round(eq_raw - 100.0, 2),
-                    "sh_return_pct": round(sh_eq - 100.0, 2),
-                    "cy_return_pct": round(cy_eq - 100.0, 2),
+                    "sh_return_pct": sh_ret,
+                    "cy_return_pct": cy_ret,
                 }
             )
 
@@ -380,7 +322,7 @@ def simulate_dual_track_metrics(
                     "win_rate": 0.0,
                     "avg_close_pct": 0.0,
                     "noodle_rate": 0.0,
-                    "advice": "暂无样本",
+                    "advice": "暂无样本" if v_cnt else "样本不足",
                 }
             )
             continue

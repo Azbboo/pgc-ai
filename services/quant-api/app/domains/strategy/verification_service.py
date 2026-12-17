@@ -129,16 +129,9 @@ def compute_shadow_forward_eval(
     # Only dates that already have a next trading day can settle T+1 forward outcomes
     settled_fwd_days = max(0, len(fwd_dates) - 1) if len(fwd_dates) > 0 else 0
 
-    sh_fwd = [
-        p
-        for p in shadow_picks
-        if str(p.get("trade_date") or "")[:10] >= start_date and p.get("next_close_pct") is not None
-    ]
-    act_fwd = [
-        p
-        for p in active_picks
-        if str(p.get("trade_date") or "")[:10] >= start_date and p.get("next_close_pct") is not None
-    ]
+    # Pending multi-day positions still occupy slots. The simulator selects closed samples.
+    sh_fwd = [p for p in shadow_picks if str(p.get("trade_date") or "")[:10] >= start_date]
+    act_fwd = [p for p in active_picks if str(p.get("trade_date") or "")[:10] >= start_date]
     sid = str(shadow_version.get("strategy_id") or "")
     max_dp = int((shadow_version.get("params") or {}).get("max_daily_picks", 3))
     sh_m = simulate_dual_track_metrics(bundle, sh_fwd, max_daily_picks=max_dp, strategy_id=sid, version_tag=shadow_version.get("version_tag"))
