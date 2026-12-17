@@ -152,11 +152,10 @@ def load_recent_trade_dates(db: DuckDBClient, max_days: int = 60, *, as_of: str 
         """,
         [cutoff, max_days],
     )
-    if rows:
-        return sorted(str(r[0])[:10] for r in rows if r and r[0])
+    snapshot_dates = {str(r[0])[:10] for r in rows if r and r[0]}
 
-    # Without snapshots, only observable entries and settlements bound the calendar.
-    rows = db.fetchall_tuples(
+    rows = _safe_fetchall_tuples(
+        db,
         """
         SELECT CAST(trade_date AS VARCHAR) AS td FROM strategy_daily_picks WHERE trade_date <= ?
         UNION
@@ -167,14 +166,16 @@ def load_recent_trade_dates(db: DuckDBClient, max_days: int = 60, *, as_of: str 
         [cutoff, cutoff, cutoff, max_days],
     )
     ledger_dates = {str(r[0])[:10] for r in rows if r and r[0]}
-    if len(ledger_dates) > 1:
-        start = date.fromisoformat(min(ledger_dates))
-        end = date.fromisoformat(max(ledger_dates))
+    all_dates = snapshot_dates | ledger_dates
+    # Only reconstruct gaps when snapshots miss an observable entry or settlement.
+    if len(all_dates) > 1 and (not snapshot_dates or not ledger_dates.issubset(snapshot_dates)):
+        start = date.fromisoformat(min(all_dates))
+        end = date.fromisoformat(max(all_dates))
         for offset in range(1, (end - start).days):
             day = start + timedelta(days=offset)
             if session_day(day):
-                ledger_dates.add(day.isoformat())
-    return sorted(ledger_dates)[-max_days:]
+                all_dates.add(day.isoformat())
+    return sorted(all_dates)[-max_days:]
 
 
 def load_industry_revisions(

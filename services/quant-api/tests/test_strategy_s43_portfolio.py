@@ -178,6 +178,15 @@ def test_archive_cash_and_signal_change_only_on_actual_settlement(ledger):
     assert pending_curve[-1]["day_signal_pct"] == 0. and pending_curve[-1]["disc_equity_wan"] == 100.
 
 
+def _add_thursday_quote(db):
+    db.execute(
+        """INSERT INTO screener_daily_snapshot
+           (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,amount_yi)
+           VALUES (?,?,'样本',10,10,10,10,10,0,2)""", [THU, A],
+    )
+    clear_snapshot_caches()
+
+
 @pytest.mark.parametrize("change,net,equity", [(5., 4.8, 103.36), (-5., -5.2, 96.36)])
 def test_later_quote_cannot_undo_an_archived_settlement(ledger, change, net, equity):
     db, _ = ledger
@@ -189,12 +198,7 @@ def test_later_quote_cannot_undo_an_archived_settlement(ledger, change, net, equ
     assert settled["leaderboard"][0]["verified_picks"] == 1
 
     before = performance.get_strategy_performance_payload(db, as_of=THU)
-    db.execute(
-        """INSERT INTO screener_daily_snapshot
-           (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,amount_yi)
-           VALUES (?,?,'样本',10,10,10,10,10,0,2)""", [THU, A],
-    )
-    clear_snapshot_caches()
+    _add_thursday_quote(db)
     after = performance.get_strategy_performance_payload(db, as_of=THU)
     for report in (before, after):
         assert report["leaderboard"][0]["verified_picks"] == 1
@@ -202,10 +206,11 @@ def test_later_quote_cannot_undo_an_archived_settlement(ledger, change, net, equ
         assert report["equity_series"][0]["points"][-1]["disc_equity_wan"] == equity
 
 
-def test_ledger_alone_reconstructs_sessions_through_observable_settlement(ledger):
+@pytest.mark.parametrize("change,net,equity", [(5., 4.8, 103.36), (-5., -5.2, 96.36)])
+def test_ledger_alone_reconstructs_sessions_through_observable_settlement(ledger, change, net, equity):
     db, _ = ledger
     db.execute("DELETE FROM screener_daily_snapshot")
-    save_signal(db, MULTI, FRI, A, WED, 5.)
+    save_signal(db, MULTI, FRI, A, WED, change)
     pending = performance.get_strategy_performance_payload(db, as_of=TUE)
     assert pending["end_date"] == FRI and pending["leaderboard"][0]["verified_picks"] == 0
 
@@ -213,8 +218,8 @@ def test_ledger_alone_reconstructs_sessions_through_observable_settlement(ledger
     assert settled["end_date"] == WED and settled["leaderboard"][0]["verified_picks"] == 1
     prefix = settled["equity_series"][0]["points"]
     assert [p["trade_date"] for p in prefix] == [FRI, MON, TUE, WED]
-    assert [p["disc_equity_wan"] for p in prefix] == [100., 100., 100., 103.36]
-    assert [p["day_signal_pct"] for p in prefix] == [0., 0., 0., 4.8]
+    assert [p["disc_equity_wan"] for p in prefix] == [100., 100., 100., equity]
+    assert [p["day_signal_pct"] for p in prefix] == [0., 0., 0., net]
     assert bundle_loader.load_recent_trade_dates(db, max_days=2, as_of=WED) == [TUE, WED]
     assert performance.get_strategy_performance_payload(db, as_of=THU)["equity_series"][0]["points"] == prefix
 
@@ -223,6 +228,34 @@ def test_ledger_alone_reconstructs_sessions_through_observable_settlement(ledger
     later = performance.get_strategy_performance_payload(db, as_of=THU)
     assert later["end_date"] == THU and later["leaderboard"][0]["verified_picks"] == 1
     assert later["equity_series"][0]["points"][:-1] == prefix
+
+    _add_thursday_quote(db)
+    recovered = performance.get_strategy_performance_payload(db, as_of=THU)
+    assert recovered["end_date"] == THU and recovered["leaderboard"][0]["verified_picks"] == 1
+    curve = recovered["equity_series"][0]["points"]
+    assert [p["trade_date"] for p in curve] == [FRI, MON, TUE, WED, THU]
+    assert curve == later["equity_series"][0]["points"]
+    assert (curve[3]["day_signal_pct"], curve[3]["disc_equity_wan"]) == (net, equity)
+
+
+@pytest.mark.parametrize("change,net,equity", [(5., 4.8, 103.36), (-5., -5.2, 96.36)])
+def test_missing_snapshot_on_settlement_day_does_not_delay_the_exit(ledger, change, net, equity):
+    db, _ = ledger
+    db.execute("DELETE FROM screener_daily_snapshot WHERE trade_date IN (?, ?)", [PREV, WED])
+    save_signal(db, MULTI, FRI, A, WED, change)
+    report = performance.get_strategy_performance_payload(db, as_of=THU)
+    assert report["leaderboard"][0]["verified_picks"] == 1
+    curve = report["equity_series"][0]["points"]
+    assert [p["trade_date"] for p in curve] == [FRI, MON, TUE, WED, THU]
+    assert [p["day_signal_pct"] for p in curve] == [0., 0., 0., net, 0.]
+    assert [p["disc_equity_wan"] for p in curve] == [100., 100., 100., equity, equity]
+
+
+def test_covered_ledger_leaves_snapshot_calendar_unchanged(ledger):
+    db, _ = ledger
+    db.execute("DELETE FROM screener_daily_snapshot WHERE trade_date = ?", [MON])
+    save_signal(db, MULTI, FRI, A, WED, 5.)
+    assert bundle_loader.load_recent_trade_dates(db, as_of=WED) == [PREV, FRI, TUE, WED]
 
 
 def test_only_valid_forward_quotes_through_settlement_override_archive():
