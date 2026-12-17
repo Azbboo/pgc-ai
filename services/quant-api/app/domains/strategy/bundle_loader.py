@@ -11,10 +11,12 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Callable
+from datetime import date, timedelta
 from typing import Any
 
 from app.domains.market.emotion_service import strategy_inputs
 from app.domains.market.industry_history import revisions
+from app.domains.market.sessions import session_day
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.engines.strategy_arena import MarketHistoryBundle
 from app.engines.strategy_arena.as_of import Revisions
@@ -138,6 +140,9 @@ def _safe_fetchall_tuples(db: DuckDBClient, sql: str, params: list[Any]) -> list
 
 def load_recent_trade_dates(db: DuckDBClient, max_days: int = 60, *, as_of: str | None = None) -> list[str]:
     """Return up to `max_days` sorted recent trade dates from DuckDB without loading wide-table rows."""
+    if max_days <= 0:
+        return []
+    cutoff = as_of or "9999-12-31"
     rows = db.fetchall_tuples(
         """
         SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td
@@ -145,18 +150,31 @@ def load_recent_trade_dates(db: DuckDBClient, max_days: int = 60, *, as_of: str 
         ORDER BY trade_date DESC
         LIMIT ?
         """,
-        [as_of or "9999-12-31", max_days],
+        [cutoff, max_days],
     )
-    # Preserve access to a retained outcome ledger if the quote snapshot is unavailable.
-    if not rows:
-        rows = db.fetchall_tuples(
-            """
-            SELECT DISTINCT CAST(trade_date AS VARCHAR) AS td FROM strategy_daily_picks WHERE trade_date <= ?
-            ORDER BY trade_date DESC LIMIT ?
-            """,
-            [as_of or "9999-12-31", max_days],
-        )
-    return sorted([str(r[0])[:10] for r in rows if r and r[0]])
+    if rows:
+        return sorted(str(r[0])[:10] for r in rows if r and r[0])
+
+    # Without snapshots, only observable entries and settlements bound the calendar.
+    rows = db.fetchall_tuples(
+        """
+        SELECT CAST(trade_date AS VARCHAR) AS td FROM strategy_daily_picks WHERE trade_date <= ?
+        UNION
+        SELECT CAST(next_trade_date AS VARCHAR) AS td FROM strategy_pick_outcomes
+        WHERE trade_date <= ? AND next_trade_date IS NOT NULL AND next_trade_date <= ?
+        ORDER BY td DESC LIMIT ?
+        """,
+        [cutoff, cutoff, cutoff, max_days],
+    )
+    ledger_dates = {str(r[0])[:10] for r in rows if r and r[0]}
+    if len(ledger_dates) > 1:
+        start = date.fromisoformat(min(ledger_dates))
+        end = date.fromisoformat(max(ledger_dates))
+        for offset in range(1, (end - start).days):
+            day = start + timedelta(days=offset)
+            if session_day(day):
+                ledger_dates.add(day.isoformat())
+    return sorted(ledger_dates)[-max_days:]
 
 
 def load_industry_revisions(

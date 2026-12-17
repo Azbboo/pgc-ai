@@ -61,16 +61,21 @@ def simulate_dual_track_metrics(
                 bundle, sym, td, safe_float(p.get("entry_close") or p.get("price")), strategy_id=strategy_id
             )
             observed = p.get("next_close_pct") is not None
-            ex = simulate_trade_exit_on_bundle(bundle, sym, td, ep, profile) if ep > 0 else None
-            if observed and (ep <= 0 or not bundle.bars_by_sym.get(sym)):
-                # A suspension may postpone the first tradable close by several sessions.
-                exit_td = str(p.get("next_trade_date") or "")[:10]
-                if exit_td > td and (not bundle.dates or exit_td <= bundle.dates[-1]):
-                    ex = {
-                        "exit_trade_date": exit_td,
-                        "net_ret_pct": safe_float(p["next_close_pct"]) - cost_pct,
-                        "hold_days": 1,
-                    }
+            exit_td = str(p.get("next_trade_date") or "")[:10]
+            archive_ready = observed and exit_td > td and (not bundle.dates or exit_td <= bundle.dates[-1])
+            sym_bars = bundle.bars_by_sym.get(sym) or {}
+            # Quotes arriving after the archived settlement cannot reopen the trade.
+            has_forward_bars = archive_ready and any(
+                td < d <= exit_td and safe_float(b.get("close")) > 0 for d, b in sym_bars.items()
+            )
+            if archive_ready and (ep <= 0 or not has_forward_bars):
+                ex = {
+                    "exit_trade_date": exit_td,
+                    "net_ret_pct": safe_float(p["next_close_pct"]) - cost_pct,
+                    "hold_days": 1,
+                }
+            else:
+                ex = simulate_trade_exit_on_bundle(bundle, sym, td, ep, profile) if ep > 0 else None
             if ep <= 0 and ex is None:
                 continue
             entry = {
