@@ -14,14 +14,16 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
-from typing import Any, TypeVar
+from collections.abc import AsyncIterator, Sequence
+from typing import Any
 
 import redis
 import redis.asyncio as aioredis
 
 from app.config import Settings, get_settings
 from app.infra.channel_stream import channel_messages
+from app.infra.redis_cache import RedisCacheMixin
+from app.infra.redis_flight import RedisFlightMixin
 from app.infra.redis_keys import (
     CONTROL_EVENTS_CHANNEL,
     INTRADAY_EVENTS_CHANNEL,
@@ -50,8 +52,6 @@ from app.infra.redis_ops import RedisSecurityOpsMixin
 from app.infra.worker_commands import WorkerCommandsMixin
 
 logger = logging.getLogger("pgc_ai.redis_runtime")
-
-T = TypeVar("T")
 
 __all__ = [
     "CONTROL_EVENTS_CHANNEL",
@@ -120,7 +120,7 @@ return redis.call('DECRBY', k, units)
 """
 
 
-class RedisRuntime(RedisSecurityOpsMixin, WorkerCommandsMixin):
+class RedisRuntime(RedisFlightMixin, RedisCacheMixin, RedisSecurityOpsMixin, WorkerCommandsMixin):
     """Unified Redis / in-memory runtime providing cache, Single-Flight, quota, and Pub/Sub."""
 
     def __init__(self, redis_url: str = "") -> None:
@@ -164,27 +164,6 @@ class RedisRuntime(RedisSecurityOpsMixin, WorkerCommandsMixin):
                 self._key_locks[key] = lk
             return lk
 
-    # --- 1. JSON Hot Cache ---
-    def get_json_many(self, keys: list[str]) -> dict[str, Any]:
-        """Read several independent observations with a single timeout budget."""
-        keys = list(dict.fromkeys(keys))
-        if not keys:
-            return {}
-        if self._sync_client is None:
-            return {key: self.get_json(key) for key in keys}
-        try:
-            raw = self._sync_client.mget(keys)
-        except Exception:
-            return {}
-        result = {}
-        for key, value in zip(keys, raw, strict=False):
-            if value is not None:
-                try:
-                    result[key] = json.loads(value)
-                except (TypeError, ValueError):
-                    continue
-        return result
-
     def get_json(self, key: str) -> Any | None:
         if self._sync_client is not None:
             try:
@@ -202,91 +181,20 @@ class RedisRuntime(RedisSecurityOpsMixin, WorkerCommandsMixin):
                 return None
             return json.loads(raw)
 
-    def set_json(self, key: str, value: Any, *, ttl_seconds: float = 60.0) -> None:
+    def set_json(self, key: str, value: Any, *, ttl_seconds: float = 60.0, shared: bool = False) -> bool:
         raw = json.dumps(value, ensure_ascii=False)
         if self._sync_client is not None:
             try:
-                self._sync_client.setex(key, max(1, int(ttl_seconds)), raw)
-                return
+                stored = self._sync_client.setex(key, max(1, int(ttl_seconds)), raw)
+                return bool(stored) or (stored is None and self._sync_client.get(key) == raw)
             except Exception:
-                pass
+                if shared:
+                    return False
+        if shared and self.redis_url:
+            return False
         with self._mem_lock:
             self._mem_cache[key] = (time.time() + max(1.0, ttl_seconds), raw)
-
-    def delete_key(self, key: str) -> None:
-        if self._sync_client is not None:
-            try:
-                self._sync_client.delete(key)
-            except Exception:
-                pass
-        with self._mem_lock:
-            self._mem_cache.pop(key, None)
-            self._mem_lists.pop(key, None)
-            self._mem_quotas.pop(key, None)
-            self._mem_zsets.pop(key, None)
-
-    def append_capped_json(
-        self,
-        key: str,
-        item: Any,
-        *,
-        max_items: int = 200,
-        ttl_seconds: float = 86400.0,
-    ) -> list[Any]:
-        """Prepend `item` to a bounded JSON list (newest first) in Redis or in-memory fallback."""
-        cap = max(1, int(max_items))
-        raw = json.dumps(item, ensure_ascii=False)
-        if self._sync_client is not None:
-            try:
-                pipe = self._sync_client.pipeline()
-                pipe.lpush(key, raw)
-                pipe.ltrim(key, 0, cap - 1)
-                pipe.expire(key, max(1, int(ttl_seconds)))
-                pipe.lrange(key, 0, cap - 1)
-                res = pipe.execute()
-                items = res[-1] if res else []
-                return [json.loads(x) for x in items]
-            except Exception:
-                pass
-
-        with self._mem_lock:
-            now = time.time()
-            entry = self._mem_lists.get(key)
-            existing = list(entry[1]) if entry and now <= entry[0] else []
-            updated = [raw, *existing][:cap]
-            self._mem_lists[key] = (now + max(1.0, ttl_seconds), updated)
-            return [json.loads(x) for x in updated]
-
-    def get_json_list(self, key: str, *, limit: int | None = None) -> list[Any]:
-        """Read bounded JSON list (newest first) from Redis or in-memory fallback."""
-        if limit is not None and limit <= 0:
-            return []
-        if self._sync_client is not None:
-            try:
-                end = (limit - 1) if limit is not None else -1
-                items = self._sync_client.lrange(key, 0, end)
-                return [json.loads(x) for x in items]
-            except Exception:
-                pass
-
-        with self._mem_lock:
-            entry = self._mem_lists.get(key)
-            if not entry:
-                return []
-            exp_ts, raw_items = entry
-            if time.time() > exp_ts:
-                self._mem_lists.pop(key, None)
-                return []
-            sliced = raw_items[:limit] if limit is not None else raw_items
-            return [json.loads(x) for x in sliced]
-
-    @staticmethod
-    def resolve_sf_lock_key(key: str, lock_key: str | None = None) -> str:
-        if lock_key:
-            return lock_key
-        if key.startswith("pgc:us:"):
-            return us_sf_key(key)
-        return f"sf:lock:{key}"
+        return True
 
     def acquire_single_flight(self, key: str, *, ttl_seconds: float = 120.0) -> bool:
         """Acquire a non-blocking distributed lock / debounce key (Redis SET NX EX + in-memory fallback)."""
@@ -308,74 +216,56 @@ class RedisRuntime(RedisSecurityOpsMixin, WorkerCommandsMixin):
         """Release a lock key previously acquired via `acquire_single_flight`."""
         self.delete_key(key)
 
-    # --- 2. Distributed Single-Flight Anti-Stampede Lock ---
-    def single_flight(
-        self,
-        key: str,
-        loader: Callable[[], T],
-        *,
-        ttl_seconds: float = 60.0,
-        lock_timeout_seconds: float = 15.0,
-        lock_key: str | None = None,
-        cache_predicate: Callable[[Any], bool] | None = None,
-    ) -> T:
-        """Coalesce concurrent cold misses for `key` into a single upstream call."""
-        should_cache = cache_predicate or (lambda v: v is not None)
-        cached = self.get_json(key)
-        if cached is not None and should_cache(cached):
-            return cached
+    def acquire_lease(self, key: str, ttl_seconds: float) -> str | None:
+        """A configured but unavailable lock service must not elect a local writer."""
+        token = uuid.uuid4().hex
+        ttl = max(1, int(ttl_seconds))
+        if self._sync_client is not None or self.redis_url:
+            try:
+                return token if self._sync_client.set(key, token, nx=True, ex=ttl) else None
+            except Exception:
+                return None
+        with self._mem_lock:
+            now = time.time()
+            if self._mem_cache.get(key, (0, ""))[0] > now:
+                return None
+            self._mem_cache[key] = (now + ttl, token)
+            return token
 
-        local_lock = self._get_key_lock(key)
-        with local_lock:
-            cached = self.get_json(key)
-            if cached is not None and should_cache(cached):
-                return cached
+    def _owned(self, key: str, token: str, ttl: int | None) -> bool:
+        if not token:
+            return False
+        if self._sync_client is not None or self.redis_url:
+            try:
+                if ttl is None:
+                    return self._sync_client.get(key) == token
+                script = """
+                    if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+                    if ARGV[2] == '0' then return redis.call('DEL', KEYS[1]) end
+                    return redis.call('EXPIRE', KEYS[1], ARGV[2])
+                """
+                return bool(self._sync_client.eval(script, 1, key, token, ttl))
+            except Exception:
+                return False
+        with self._mem_lock:
+            now = time.time()
+            expires, owner = self._mem_cache.get(key, (0, ""))
+            if owner != token or expires <= now:
+                return False
+            if ttl == 0:
+                del self._mem_cache[key]
+            elif ttl is not None:
+                self._mem_cache[key] = (now + ttl, token)
+            return True
 
-            if self._sync_client is not None:
-                dist_lock_key = self.resolve_sf_lock_key(key, lock_key=lock_key)
-                token = uuid.uuid4().hex
-                deadline = time.time() + lock_timeout_seconds
-                acquired = False
-                redis_failed = False
-                try:
-                    try:
-                        while time.time() < deadline:
-                            acquired = bool(
-                                self._sync_client.set(
-                                    dist_lock_key,
-                                    token,
-                                    nx=True,
-                                    px=int(lock_timeout_seconds * 1000),
-                                )
-                            )
-                            if acquired:
-                                break
-                            time.sleep(0.05)
-                            cached = self.get_json(key)
-                            if cached is not None and should_cache(cached):
-                                return cached
-                    except redis.RedisError:
-                        redis_failed = True
+    def holds_lease(self, key: str, token: str) -> bool:
+        return self._owned(key, token, None)
 
-                    if not redis_failed:
-                        val = loader()
-                        if should_cache(val):
-                            self.set_json(key, val, ttl_seconds=ttl_seconds)
-                        return val
-                finally:
-                    if acquired:
-                        try:
-                            if self._sync_client.get(dist_lock_key) == token:
-                                self._sync_client.delete(dist_lock_key)
-                        except redis.RedisError:
-                            pass
-                        except Exception:
-                            pass
+    def renew_lease(self, key: str, token: str, ttl_seconds: float) -> bool:
+        return self._owned(key, token, max(1, int(ttl_seconds)))
 
-            val = loader()
-            if should_cache(val):
-                self.set_json(key, val, ttl_seconds=ttl_seconds)
-            return val
+    def release_lease(self, key: str, token: str) -> bool:
+        return self._owned(key, token, 0)
 
     # --- 3. Fixed/Sliding-Window Quota & Rate Limiter ---
     def consume_quota(

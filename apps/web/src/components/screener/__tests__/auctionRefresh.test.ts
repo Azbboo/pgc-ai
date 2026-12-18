@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useAuctionRefresh } from "../useAuctionRefresh";
 
-vi.mock("react", () => ({ useEffect: vi.fn() }));
+vi.mock("react", () => ({ useEffect: vi.fn(), useRef: (current: unknown) => ({ current }) }));
 
 const at = (time: string) => new Date(`2026-12-04T${time}+08:00`);
 const refresh = vi.fn(async () => undefined);
@@ -52,9 +52,24 @@ it("竞价十秒，开盘十五秒，盘后即停", async () => {
   expect(refresh).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(1);
   expect(refresh).toHaveBeenCalledTimes(2);
-  vi.setSystemTime(at("15:05:00"));
-  await vi.advanceTimersByTimeAsync(120_000);
+});
+
+it("跨过收盘核对点只补拉一次，随后停止轮询", async () => {
+  vi.setSystemTime(at("15:04:10"));
+  useAuctionRefresh("", false, refresh);
+  await vi.advanceTimersByTimeAsync(49_999);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
   expect(refresh).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(3600_000);
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+it("盘后打开无需额外补拉", async () => {
+  vi.setSystemTime(at("15:05:00"));
+  useAuctionRefresh("", false, refresh);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(refresh).not.toHaveBeenCalled();
 });
 
 it("历史回看不启动定时器", () => {

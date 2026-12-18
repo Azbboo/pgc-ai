@@ -1,6 +1,7 @@
 """Opening batch, independent reader snapshot, causal clocks and batch-scoped refusal handling."""
 
 import asyncio
+import json
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -93,7 +94,7 @@ def test_pending_hot_matrix_on_reader_before_snapshot_and_sector_premium(desk, m
     reader = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     try:
         data = query_service.get_auction_matrix_payload(reader, settings=cfg, sector="T")
-        assert data["is_frozen"] and data["ai_status"] == "pending"
+        assert data["is_frozen"] and data["ai_status"] == "degraded"
         row = next(c for c in data["candidates"] if c["symbol"] == SYM)
         assert row["cur_price"] == 11.33 and row["after_auc_pct"] == 10
         assert data["sector_board"][0]["after_auc_premium"] == 10.3
@@ -191,7 +192,13 @@ def test_no_late_or_degraded_overwrite(desk, monkeypatch, case):
 
         monkeypatch.setattr(stage_runner, "write_scores", slow_write)
     assert stage_runner.run_0925_ai_enrichment(db, cfg)["ai_status"] == "degraded"
-    assert stored() == before and frozen_at_call(DAY, before[0][0]["updated_at"], clock.at)
+    after = stored()
+    assert after[0] == before[0] and frozen_at_call(DAY, before[0][0]["updated_at"], clock.at)
+    for old, new in zip(before[1], after[1], strict=True):
+        original = json.loads(old.pop("model_routing_json"))
+        routing = json.loads(new.pop("model_routing_json"))
+        assert new == old and original.items() <= routing.items()
+        assert routing["ai_degraded_reason"] == ("no_route" if case == "no_route" else "timeout")
     assert hot_cache.load_hot_auction_matrix(cfg, DAY)["ai_status_label"] == "AI 通道受限 · 量化定格"
     assert rt.publish_event.call_args.args[0]["engine_mode"] == "量化规则视图"
 
@@ -335,3 +342,103 @@ def test_tick_quota_does_not_skip_other_strategies_when_priority_list_is_long():
     batch = pipeline_service._tick_shortlist(priority, [others[0]], [others[1]], [others[2]])
     assert len(batch) == len(set(batch)) == 60
     assert {r["symbol"] for r in priority[:25] + others} <= set(batch)
+
+
+@pytest.mark.parametrize("alias", [True, False])
+async def test_route_identity_and_consecutive_auth_refusals(monkeypatch, alias):
+    route = ("HTTPS://EXAMPLE.invalid:443/v1/", "main", "sample")
+    backup = ("https://example.invalid/v1" if alias else "https://example.invalid/V1", "main", "sample")
+    assert (llm_transport.route_id(route) == llm_transport.route_id(backup)) is alias
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    responses = iter([401, None, 403, 403, 401, 403])
+    calls = []
+
+    async def fail(url, *_):
+        calls.append(url)
+        status = next(responses)
+        if not status:
+            raise httpx.ReadTimeout("timeout")
+        httpx.Response(status, request=httpx.Request("POST", url)).raise_for_status()
+
+    breaker = llm_transport.AuctionLlmCircuitBreaker(backup, fail)
+    routing = {}
+    for _ in range(2):
+        await breaker.request(route, "", "", 0, routing)
+    assert not breaker.forbidden and len(calls) == 3
+    for _ in range(10):
+        await breaker.request(route, "", "", 0, routing)
+    assert breaker.forbidden and len(calls) == (4 if alias else 6)
+    assert bool(routing.get("failover")) is not alias
+
+
+async def test_concurrent_refusals_after_success_stay_open():
+    calls = []
+    route = ("https://example.invalid", "main", "sample")
+
+    async def fail(url, *_):
+        calls.append(url)
+        if len(calls) == 1:
+            return {"pro_score": 88}
+        await asyncio.sleep(0.001)
+        httpx.Response(401, request=httpx.Request("POST", url)).raise_for_status()
+
+    breaker = llm_transport.AuctionLlmCircuitBreaker(route, fail)
+    assert await breaker.request(route, "", "", 0, {})
+    await asyncio.gather(*(breaker.request(route, "", "", 0, {}) for _ in range(30)))
+    assert breaker.forbidden and 3 <= len(calls) <= 5
+
+
+@pytest.mark.parametrize("mixed", [True, False])
+def test_independent_failure_recovery_and_sanitized_diagnostics(desk, monkeypatch, mixed):
+    db, cfg, clock, adapter, rt = desk
+    stage_runner.run_0925_quant_freeze(db, cfg)
+    monkeypatch.setattr(dual_scorer, "resolve_llm_for_tier", lambda tier, **kw: (
+        "https://example.invalid", tier, None if mixed and tier == "fallback" else "sample"
+    ))
+
+    async def fail(url, key, model, *_):
+        if mixed and model == "risk":
+            raise httpx.ConnectError("unavailable")
+        httpx.Response(403, request=httpx.Request("POST", url)).raise_for_status()
+
+    async def score(db, head, **kw):
+        return await dual_scorer.score_candidates_dual_async(db, head, **kw, llm_caller=fail)
+
+    monkeypatch.setattr(stage_runner, "score_candidates_dual_async", score)
+    if mixed:
+        assert stage_runner.run_0925_ai_enrichment(db, cfg) == {"ok": False, "reason": "temporary"}
+        assert rt.get_json(auction_frozen_matrix_key(DAY))["ai_status"] == "pending"
+        clock.at = clock.at.replace(minute=29, second=46)
+    result = stage_runner.run_0925_ai_enrichment(db, cfg)
+    assert result["ai_status"] == "degraded"
+    hot = rt.get_json(auction_frozen_matrix_key(DAY))
+    routing = json.loads(db.fetch_scalar("SELECT model_routing_json FROM auction_ai_score_traces LIMIT 1"))
+    expected = "temporary" if mixed else "gateway_forbidden"
+    assert hot["ai_degraded_reason"] == routing["ai_degraded_reason"] == expected
+    assert hot["failover"] == bool(routing.get("failover")) == (not mixed)
+    assert routing["channels"]["pro"]["primary"]["forbidden"]
+    assert routing["channels"]["risk"]["primary"]["temporary"] == mixed
+    assert "sample" not in json.dumps(routing)
+
+
+@pytest.mark.parametrize(("risk", "gate", "veto"), [
+    ({"k3_risk": 21, "veto": "false"}, True, False),
+    ({"k3_risk": 21, "veto": "true"}, True, True),
+    ({"k3_risk": 21, "veto": False}, False, True),
+    ({"k3_risk": "bad", "veto": True}, True, False),
+    ({"k3_risk": "bad", "veto": "false"}, True, False),
+    ({"k3_risk": 21, "veto": "FALSE"}, True, False),
+])
+async def test_veto_requires_valid_risk_sample_and_explicit_boolean(monkeypatch, risk, gate, veto):
+    monkeypatch.setattr(dual_scorer, "resolve_llm_for_tier", lambda tier, **kw: ("", tier, None))
+
+    async def caller(url, key, model, *_):
+        return risk if model == "risk" else {"pro_score": 90}
+
+    row, = await dual_scorer.score_candidates_dual_async(
+        Mock(), [{"symbol": SYM, "hunter_score": 70, "gate_passed": gate}],
+        trade_date=DAY, market_ctx={}, llm_caller=caller,
+    )
+    assert row["dual_veto"] is veto
+    if risk["k3_risk"] == "bad" or risk["veto"] == "FALSE":
+        assert row["k3_risk"] == 22 and row["trace_payload"]["k3_samples_json"] == []

@@ -242,6 +242,7 @@ def enrich_live_intraday_overlay(
     phase: str,
     sector_filter: str | None = None,
     matched_auctions_override: dict[str, float] | None = None,
+    theme_members_override: list[dict[str, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Attach live/close quotes, relative post-auction gains, 5d sparklines & sector-click top-10 leads."""
     now=now_cn()
@@ -251,6 +252,9 @@ def enrich_live_intraday_overlay(
     closed=selected<=closed_through(now)
     quote_status="PRE_OPEN" if pre_open else ("CLOSED" if closed else "SNAPSHOT")
     members = load_theme_members_for_date(db, td)
+    if is_live_today and theme_members_override:
+        covered = {m["theme_code"] for m in theme_members_override}
+        members = [*theme_members_override, *(m for m in members if m["theme_code"] not in covered)]
     theme_to_syms: dict[str, set[str]] = {}
     sym_to_themes: dict[str, set[str]] = {}
     name_to_code: dict[str, str] = {}

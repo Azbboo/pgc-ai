@@ -50,6 +50,11 @@ export function openingRefresh(date: string, now: Date): number | false {
   return minute >= 554 ? 15_000 : 60_000;
 }
 
+export function auctionCloseAt(now: Date) {
+  const { state, day } = cnSession(now);
+  return state === "trading" ? Date.parse(day + "T15:05:00+08:00") : null;
+}
+
 export function auctionRefresh(now: Date) {
   const { state, minute } = cnSession(now);
   if (state !== "trading" || minute < 554 || minute >= 905 || (minute >= 691 && minute < 779)) return 60_000;

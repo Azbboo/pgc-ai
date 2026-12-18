@@ -22,6 +22,83 @@ def _decode(row, key, default):
         return default
 
 
+def _stamp(value):
+    return (value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
+
+
+def _evidence(trace, routing):
+    expected = _decode(trace, "fewshot_ids_json", [])
+    cases = routing.get("case_inputs") or []
+    if not isinstance(cases, list) or any(not isinstance(c, dict) for c in cases):
+        return None
+    return cases if [c.get("outcome_id") for c in cases] == expected else None
+
+
+def committed_revision(db, td, at, batch):
+    """Recover a committed score using only transactional rows plus the original hot quotes."""
+    until = at.astimezone(UTC).replace(tzinfo=None)
+    rows = db.fetchall_dicts(
+        """SELECT c.symbol,c.updated_at,c.hunter_score,c.dual_ai_prob,c.dual_ai_raw,c.pro_score,
+                  c.k3_risk,c.dual_veto,c.verdict_tier,t.model_routing_json
+           FROM auction_candidates_daily c JOIN auction_ai_score_traces t
+             ON c.trade_date=t.trade_date AND c.symbol=t.symbol
+           WHERE c.trade_date=? AND c.is_frozen=TRUE AND c.updated_at<=? AND t.created_at<=?""",
+        [td, until, until],
+    )
+    by_symbol = {r["symbol"]: r for r in rows if frozen_at_call(td, r["updated_at"], at)}
+    result = []
+    latest = None
+    failure = None
+    failover = False
+    for c in batch["candidates"]:
+        row = by_symbol.get(c["symbol"])
+        if not row:
+            result.append(c)
+            continue
+        routing = _decode(row, "model_routing_json", {})
+        failover |= bool(routing.get("failover"))
+        mode = routing.get("mode")
+        if mode in AI_MODES:
+            latest = max(latest or row["updated_at"], row["updated_at"])
+            scores = {
+                key: row[key]
+                for key in (
+                    "dual_ai_prob",
+                    "dual_ai_raw",
+                    "pro_score",
+                    "k3_risk",
+                    "dual_veto",
+                    "verdict_tier",
+                )
+            }
+            result.append({**c, **scores, "engine_mode": mode})
+        else:
+            decision = routing.get("decision_at_utc")
+            if decision and datetime.fromisoformat(decision) <= at and routing.get("ai_degraded_reason"):
+                failure = routing
+                c = {**c, "ai_degraded_reason": routing["ai_degraded_reason"]}
+            result.append(c)
+    if latest:
+        return {
+            **batch,
+            "ai_status": "ready",
+            "ai_updated_at_utc": _stamp(latest),
+            "engine_mode": matrix_engine(result),
+            "candidates": result,
+            "failover": failover,
+        }
+    if failure:
+        return {
+            **batch,
+            "ai_status": "degraded",
+            "ai_updated_at_utc": failure["decision_at_utc"],
+            "ai_degraded_reason": failure["ai_degraded_reason"],
+            "failover": failover,
+            "candidates": result,
+        }
+    return None
+
+
 def frozen_rows(db, td: str, at: datetime) -> list[dict]:
     rows = db.fetchall_dicts(
         "SELECT * FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE AND updated_at<=?",
@@ -85,6 +162,7 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
         else {}
     )
     ranks = {}
+    members_at_call = []
     for r in cand_rows:
         sym = str(r["symbol"]).upper()
         auc = auc_map[sym]
@@ -93,6 +171,8 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
         vetos = _decode(r, "veto_reasons_json", [])
         brief = _decode(trc, "briefs_json", {})
         routing = _decode(trc, "model_routing_json", {})
+        if is_live_today and routing.get("theme_members"):
+            members_at_call = routing["theme_members"]
         ranks[sym] = safe_float(routing.get("quant_rank"), 99)
         mode = routing.get("mode")
         engine_mode = mode if mode in AI_MODES else QUANT
@@ -132,6 +212,9 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
             bellwethers.append(row_out)
         else:
             # The archived score already incorporates the one-time adjustment.
+            row_out["similar_cases"] = _evidence(trc, routing)
+            row_out["_original_updated_at"] = _stamp(r["updated_at"])
+            row_out["_original_hunter_score"] = r["hunter_score"]
             row_out["_tail_guard_applied"] = True
             candidates.append(apply_tail_guard_to_candidate(row_out, tick_features.get(sym)))
 
@@ -145,6 +228,7 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
         candidates.sort(key=lambda c: ranks[c["symbol"]])
     result = {
         "trade_date": td,
+        "theme_members": members_at_call,
         "is_frozen": is_frozen,
         "themes": themes if auc_map else [],
         "candidates": candidates,
@@ -154,5 +238,15 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
     }
     if is_frozen:
         latest = max(r["updated_at"] for r in cand_rows)
-        result["recorded_at_utc"] = (latest if latest.tzinfo else latest.replace(tzinfo=UTC)).isoformat()
+        original = max(
+            (
+                r["created_at"]
+                for r in cand_rows
+                if frozen_at_call(td, r.get("created_at"), at) and r["created_at"] <= r["updated_at"]
+            ),
+            default=latest,
+        )
+        result["recorded_at_utc"] = _stamp(original)
+        if result["engine_mode"] in AI_MODES:
+            result["ai_updated_at_utc"] = _stamp(latest)
     return result

@@ -186,7 +186,7 @@
 
 .rowWrap { position: relative; min-width: 0; }
 .rowWrap:hover .row::before { background-color: var(--bg-subtle); }
-.rowWrap[aria-current="true"] .row::before { background-color: rgb(var(--control-rgb) / 8.5%); }
+.rowWrap .row[aria-current="true"]::before { background-color: rgb(var(--control-rgb) / 8.5%); }
 .rowWrap .auctionMeta { padding-inline-end: 44px; }
 .rowAction {
   position: absolute;

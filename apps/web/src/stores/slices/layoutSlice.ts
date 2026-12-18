@@ -229,6 +229,7 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
     set({
       ...(jump ? st.parkedWatch : {}),
       ...chartForStock(jump ? atWatch(st) : st, symbol, target),
+      ...(target === "auction" ? { leftTab: "auction" as const, listControls: st.listControls } : {}),
       ...(jump ? { activeView: "watch", previousView: st.activeView, parkedWatch: null, pendingTabSearch: null } : {}),
       marketMode: "CN_A", watchPanel: "chart", mobileWatchPane: "chart", chartLayoutMode: "single",
       klinePeriod: "day", klineAdjustMode: "none", pickMode: null,

@@ -180,7 +180,7 @@ export function AuctionSectorBoard({
                       {netWan.toFixed(0)}万
                     </span>
                   ) : (
-                    <span>量{sec.avg_vr.toFixed(1)}x</span>
+                    <span>{Number.isFinite(sec.avg_vr) ? `量${sec.avg_vr.toFixed(1)}倍` : "待核"}</span>
                   )}
                 </div>
 

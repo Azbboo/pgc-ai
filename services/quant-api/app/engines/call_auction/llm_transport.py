@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 from collections.abc import Awaitable, Callable
@@ -13,6 +14,7 @@ import certifi
 import httpx
 
 from app.domains.copilot.metering import extract_usage_from_response
+from app.utils.auction_observations import value_of
 
 Route = tuple[str, str, str | None]
 LlmJsonCaller = Callable[[str, str, str, str, str, float], Awaitable[dict[str, Any] | None]]
@@ -37,15 +39,31 @@ def _extract_json_dict(raw_text: str) -> dict[str, Any] | None:
     return None
 
 
+def route_id(route: Route) -> tuple[str, str, bytes]:
+    url, model, key = route
+    parsed = httpx.URL(url)
+    if (parsed.scheme, parsed.port) in {("https", 443), ("http", 80)}:
+        parsed = parsed.copy_with(port=None)
+    return str(parsed).rstrip("/"), model, hashlib.sha256((key or "").encode()).digest()
+
+
+def valid_sample(response, channel):
+    if not isinstance(response, dict):
+        return False
+    if channel == "risk" and "veto" in response:
+        veto = response["veto"]
+        if not isinstance(veto, bool) and veto not in ("true", "false"):
+            return False
+    return value_of(response.get("k3_risk" if channel == "risk" else "pro_score")) is not None
+
+
 @dataclass
 class _Circuit:
     refusals: int = 0
     confirmed: bool = False
+    temporary: bool = False
+    open: bool = False
     probe: asyncio.Lock = field(default_factory=asyncio.Lock)
-
-    @property
-    def open(self) -> bool:
-        return self.refusals >= 2
 
 
 class AuctionLlmCircuitBreaker:
@@ -54,10 +72,16 @@ class AuctionLlmCircuitBreaker:
         self.caller = caller
         self.client: httpx.AsyncClient | None = None
         self.slots = asyncio.Semaphore(4)
-        self.routes: dict[Route, _Circuit] = {}
+        self.routes: dict[tuple[str, str, bytes], _Circuit] = {}
         self.usage: list[tuple[int, int]] = []
-        self.temporary = False
-        self.forbidden = False
+
+    @property
+    def temporary(self):
+        return any(c.temporary and not c.open for c in self.routes.values())
+
+    @property
+    def forbidden(self):
+        return any(c.open for c in self.routes.values())
 
     async def aclose(self):
         if self.client is not None:
@@ -104,30 +128,31 @@ class AuctionLlmCircuitBreaker:
                     if code in (401, 403):
                         circuit.refusals += 1
                         circuit.confirmed = False
+                        circuit.open = circuit.refusals >= 2
                         return None
-                    if not circuit.open:
-                        circuit.refusals = 0
+                    circuit.refusals = 0
                     if code != 429 and code < 500:
                         return None
                 except (httpx.TimeoutException, TimeoutError):
-                    pass
+                    circuit.refusals = 0
                 except httpx.TransportError:
-                    self.temporary = True
+                    circuit.refusals = 0
+                    circuit.temporary = True
                     return None
                 except Exception:
+                    circuit.refusals = 0
                     return None
                 else:
-                    if not circuit.open:
-                        circuit.refusals = 0
-                        circuit.confirmed = True
+                    circuit.refusals = 0
+                    circuit.confirmed = not circuit.open
                     return result
             if not attempt and not circuit.open:
                 await asyncio.sleep(0.6)
-        self.temporary = True
+        circuit.temporary = True
         return None
 
     async def _call(self, route: Route, sp, up, temp):
-        state = self.routes.setdefault(route, _Circuit())
+        state = self.routes.setdefault(route_id(route), _Circuit())
         # Serialize only the first authentication probes. On success all four slots are available.
         if not state.confirmed:
             async with state.probe:
@@ -135,16 +160,38 @@ class AuctionLlmCircuitBreaker:
                     return await self._attempt(state, route, sp, up, temp)
         return await self._attempt(state, route, sp, up, temp)
 
-    async def request(self, primary: Route, sp: str, up: str, temp: float, routing: dict):
+    async def request(self, primary: Route, sp: str, up: str, temp: float, routing: dict, channel="pro"):
         if not (primary[2] or self.caller):
             return None
-        result = await self._call(primary, sp, up, temp)
-        if result is not None or not self.routes[primary].open:
-            return result
-        if self.fallback[2] and self.fallback != primary:
-            routing["failover"] = True
-            result = await self._call(self.fallback, sp, up, temp)
-            if not self.routes[self.fallback].open:
+        stats = routing.setdefault("channels", {}).setdefault(channel, {})
+        for label, route in (("primary", primary), ("fallback", self.fallback)):
+            if label == "fallback":
+                if not route[2] or route_id(primary) == route_id(route):
+                    return None
+                routing["failover"] = True
+            result = await self._call(route, sp, up, temp)
+            state = self.routes[route_id(route)]
+            record = stats.setdefault(label, {"valid": 0})
+            record.update(forbidden=state.open, temporary=state.temporary and not state.open)
+            if valid_sample(result, channel):
+                record["valid"] += 1
+            if result is not None or not state.open:
                 return result
-        self.forbidden = True
         return None
+
+    def diagnostics(self, results, pro, risk):
+        """Resolve late changes in shared circuits after all in-flight requests have settled."""
+        for row in results:
+            routing = row["trace_payload"]["model_routing_json"]
+            transient = blocked = False
+            for channel, primary in (("pro", pro), ("risk", risk)):
+                attempts = routing.get("channels", {}).get(channel, {})
+                for label, record in attempts.items():
+                    route = self.fallback if label == "fallback" else primary
+                    state = self.routes[route_id(route)]
+                    record.update(forbidden=state.open, temporary=state.temporary and not state.open)
+                    transient |= record["temporary"]
+                    blocked |= record["forbidden"]
+            if row["engine_mode"] == "量化规则视图":
+                reason = "temporary" if transient else "gateway_forbidden" if blocked else "no_route"
+                row["ai_degraded_reason"] = routing["ai_degraded_reason"] = reason

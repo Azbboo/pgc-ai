@@ -6,6 +6,7 @@ const labels: Record<string, string> = {
   degraded: "AI 通道受限 · 量化定格",
   quant_only: "量化规则定格",
   historical: "历史复核",
+  recomputed: "实时量化复算 · 未定格",
 };
 
 export function AuctionAiBadge({ status, label, compact = false }: {

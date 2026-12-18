@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, time
+from datetime import UTC, date, datetime, time
 from typing import Any
 
 from app.config import Settings, get_settings
@@ -19,7 +19,7 @@ from app.domains.market.sessions import CONFIRMED
 from app.infra.redis_client import get_redis_runtime
 from app.storage.duckdb_client import DuckDBClient
 
-from .archive import read_archive
+from .archive import committed_revision, read_archive
 from .hot_cache import AI_MODES, QUANT, format_ai_status_label, load_hot_auction_matrix, visible_at
 from .outcomes import get_auction_outcomes_summary as get_auction_outcomes_summary
 from .pipeline_service import opening_context
@@ -82,10 +82,14 @@ def _format_matrix_response(
 
     cal_map = get_latest_calibration_map(db, opening_day=td)
     engine_mode = matrix.get("engine_mode", QUANT)
-    if not ai_status and (is_historical_replay or phase in ("FROZEN_0925", "AFTER_MARKET")):
-        ai_status = (
-            "historical" if is_historical_replay else ("ready" if engine_mode in AI_MODES else "quant_only")
-        )
+    if not (filtered or themes or bellwethers):
+        ai_status = None
+    elif is_historical_replay:
+        ai_status = "historical"
+    elif not ai_status and is_frozen:
+        ai_status = "ready" if engine_mode in AI_MODES else "quant_only"
+    elif not ai_status and phase in ("FROZEN_0925", "AFTER_MARKET"):
+        ai_status = "recomputed"
     return {
         **(
             {
@@ -113,7 +117,8 @@ def _format_matrix_response(
                 **{
                     k: v
                     for k, v in c.items()
-                    if k not in ("trace_payload", "similar_cases", "_tail_guard_applied")
+                    if not k.startswith("_")
+                    and k not in ("trace_payload", "similar_cases", "ai_degraded_reason")
                 },
                 "strategy_labels": c.get("strategy_labels")
                 or [_STRATEGY_META.get(t, t) for t in (c.get("strategy_tags") or [])],
@@ -165,6 +170,7 @@ def get_auction_matrix_payload(
                 phase=phase,
                 sector_filter=sector,
                 matched_auctions_override=matrix.get("matched_auctions"),
+                theme_members_override=matrix.get("theme_members") if is_live_today else None,
             )
         return _format_matrix_response(
             td=td,
@@ -187,20 +193,49 @@ def get_auction_matrix_payload(
     def nonempty(value):
         return bool(isinstance(value, dict) and (value.get("candidates") or value.get("themes")))
 
-    def realtime(key, ttl):
-        return rt.single_flight(
-            key,
-            lambda: run_matrix_computation(
-                db, cfg, td, is_frozen=False, run_dual_ai=False, samples=1, fetch_remote=True
-            ),
-            ttl_seconds=ttl,
-            cache_predicate=nonempty,
-        )
+    def realtime(key, ttl, *, remote=True):
+        def observed(value):
+            if isinstance(value, dict) and value.get("trade_date") == td:
+                try:
+                    stamp = datetime.fromisoformat(value["observed_at_utc"])
+                    if stamp.tzinfo:
+                        return stamp.astimezone(UTC)
+                except (KeyError, TypeError, ValueError):
+                    pass
+            return None
+
+        fresh = None
+
+        def load():
+            nonlocal fresh
+            fresh = run_matrix_computation(
+                db,
+                cfg,
+                td,
+                is_frozen=False,
+                run_dual_ai=False,
+                samples=1,
+                fetch_remote=remote,
+                fetch_live_ticks=remote or is_live_today,
+            )
+            fresh.update(trade_date=td, observed_at_utc=_cst_now().astimezone(UTC).isoformat())
+            return fresh
+
+        def visible(value):
+            stamp = observed(value)
+            return nonempty(value) and stamp is not None and (value is fresh or stamp <= at.astimezone(UTC))
+
+        def store(value):
+            rt.set_json_if(key, value, ttl, lambda old: not observed(old) or observed(old) <= observed(value))
+
+        return rt.single_flight(key, load, ttl_seconds=ttl, cache_predicate=visible, cache_writer=store)
 
     if is_live_today and phase in ("FROZEN_0925", "AFTER_MARKET"):
         hot = load_hot_auction_matrix(cfg, td)
         if hot and visible_at(hot, at):
-            return render(hot, "09:25 已定格", hot["ai_status"], hot.get("ai_status_label"))
+            if hot["ai_status"] == "pending" and at.time() >= time(9, 30):
+                hot = committed_revision(db, td, at, hot) or {**hot, "ai_status": "degraded"}
+            return render(hot, "09:25 已定格", hot["ai_status"])
 
     if waiting:
         if is_live_today and include_preview and phase == "PREVIEW_0920_0925" and cfg.has_meoz_api_key():
@@ -218,21 +253,7 @@ def get_auction_matrix_payload(
         phase_label = "缺少当日竞价量价记录"
 
     if not (data["candidates"] or data["bellwethers"]) and data["matched_auctions"]:
-        computed = rt.single_flight(
-            f"pgc:auction:localmtx:v5:{td}",
-            lambda: run_matrix_computation(
-                db,
-                cfg,
-                td,
-                is_frozen=False,
-                run_dual_ai=False,
-                samples=1,
-                fetch_remote=False,
-                fetch_live_ticks=is_live_today,
-            ),
-            ttl_seconds=60.0 if is_live_today else 600.0,
-            cache_predicate=nonempty,
-        )
+        computed = realtime(f"pgc:auction:localmtx:v5:{td}", 60.0 if is_live_today else 600.0, remote=False)
         if isinstance(computed, dict):
             data = {**data, **computed, "themes": computed.get("themes") or data["themes"]}
 
@@ -245,6 +266,8 @@ def get_auction_matrix_payload(
     ):
         live = realtime(f"pgc:auction:live_fallback:v1:{td}", 20.0)
         if nonempty(live):
+            if at.time() >= time(9, 30):
+                return render({**live, "is_frozen": False}, "当日实时复算 · 无开盘前定格", "recomputed")
             return render(
                 {**live, "is_frozen": False}, "09:25 实时量化 · 等待定格", "pending", "量化秒出 · 等待定格"
             )
@@ -283,5 +306,9 @@ def get_auction_trace_detail(
             row[jf] = json.loads(str(row.get(jf) or "{}"))
         except Exception:
             pass
+    routing = row.get("model_routing_json")
+    if isinstance(routing, dict):
+        for key in ("case_inputs", "theme_members", "decision_at_utc", "channels", "ai_degraded_reason"):
+            routing.pop(key, None)
     row["trade_date"] = str(row["trade_date"])[:10]
     return row

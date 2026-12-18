@@ -164,3 +164,72 @@ def test_startup_catches_up_before_backfill(monkeypatch, minute, second, expecte
     monkeypatch.setattr(sched._stop, "wait", lambda **kw: True)
     sched._loop()
     assert calls == expected
+
+
+def test_fd_retry_and_notification_only_after_publication(monkeypatch):
+    start = datetime(2026, 12, 8, 9, 20, 5)
+    frames = Mock(side_effect=[{"captured": 0}, {"captured": 1}])
+    monkeypatch.setattr(auction_scheduler, "capture_0920_fd_frame", frames)
+    sched = auction_scheduler.CallAuctionScheduler(Mock(), Settings(), publish_path="test")
+    rt = auction_scheduler.get_redis_runtime(sched.settings)
+    order = []
+    monkeypatch.setattr(auction_scheduler, "publish_duckdb_snapshot", lambda *_: order.append("published") or True)
+    monkeypatch.setattr(rt, "publish_event", lambda payload, **kw: order.append((payload, kw["channel"])))
+    assert sched.tick_once(start)["actions"]["FD_0920"]["captured"] == 0
+    assert not sched.tick_once(start + timedelta(seconds=9))["actions"] and not order
+    assert sched.tick_once(start + timedelta(seconds=10))["actions"]["FD_0920"]["captured"] == 1
+    assert frames.call_count == 2 and order[0] == "published"
+    event, channel = order[1]
+    assert channel == auction_scheduler.INTRADAY_EVENTS_CHANNEL
+    assert event["type"] == "auction_snapshot_ready" and event["slot"] == "FD_0920"
+    assert event["trade_date"] == "2026-12-08" and event["ts"]
+
+
+@pytest.mark.parametrize("failure", ["compute", "publish", "permanent"])
+def test_bounded_post_open_catchup_and_publish_retry(monkeypatch, failure):
+    start = datetime(2026, 12, 8, 9, 31)
+    data = {"ok": True, "is_frozen": False, "candidate_count": 1}
+    quant = Mock(side_effect=[{"ok": False}, data] if failure == "compute" else None, return_value=data)
+    publish = Mock(side_effect=[False, True] if failure == "publish" else None, return_value=failure != "permanent")
+    ai = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(auction_scheduler, "run_0925_quant_freeze", quant)
+    monkeypatch.setattr(auction_scheduler, "run_0925_ai_enrichment", ai)
+    monkeypatch.setattr(auction_scheduler, "publish_duckdb_snapshot", publish)
+    monkeypatch.setattr(auction_scheduler, "expire_pending_auction", lambda *_a, **_kw: {"ok": True})
+    sched = auction_scheduler.CallAuctionScheduler(Mock(), Settings(), publish_path="test")
+    rt = auction_scheduler.get_redis_runtime(sched.settings)
+    monkeypatch.setattr(rt, "publish_event", Mock())
+    sched._freeze(start, {}, startup=True)
+    assert not sched.tick_once(start + timedelta(seconds=9))["actions"]
+    for idx in range(1, 8):
+        sched.tick_once(start + timedelta(seconds=30 * idx))
+    assert publish.call_count == {"compute": 1, "publish": 2, "permanent": 4}[failure]
+    assert quant.call_count == (2 if failure == "compute" else 1)
+    assert not quant.call_args.kwargs["expect_ai"] and not ai.called
+    assert rt.publish_event.call_count == int(failure != "permanent")
+    if failure != "permanent":
+        assert rt.publish_event.call_args.args[0]["slot"] == auction_scheduler.QUANT
+
+
+def test_lost_owner_and_failed_hot_publication_are_not_done(monkeypatch):
+    start = datetime(2026, 12, 8, 9, 25, 5)
+    sched = auction_scheduler.CallAuctionScheduler(Mock(), Settings(), publish_path="test")
+    rt = auction_scheduler.get_redis_runtime(sched.settings)
+    monkeypatch.setattr(auction_scheduler, "publish_duckdb_snapshot", Mock(return_value=True))
+    monkeypatch.setattr(auction_scheduler, "run_0925_quant_freeze", Mock(side_effect=[
+        {"ok": False, "reason": "hot_cache_publish_failed"}, {"unchanged": True}
+    ]))
+    with monkeypatch.context() as context:
+        context.setattr(rt, "renew_lease", Mock(return_value=False))
+        result = sched._run_with_lock("FD_0920", "2026-12-08", lambda: {"captured": 2})
+        assert result["reason"] == "lease_lost"
+    monkeypatch.setattr(auction_scheduler, "run_0925_ai_enrichment", Mock(side_effect=[
+        {"ok": False, "reason": "hot_cache_publish_failed"}, {"ok": True, "ai_status": "ready"}
+    ]))
+    sched.tick_once(start)
+    assert not auction_scheduler.publish_duckdb_snapshot.called
+    sched.tick_once(start + timedelta(seconds=10))
+    assert sched._done_by_day["2026-12-08"] == {auction_scheduler.QUANT}
+    sched.tick_once(start + timedelta(seconds=25))
+    assert sched._done_by_day["2026-12-08"] == {auction_scheduler.QUANT, auction_scheduler.AI}
+    assert auction_scheduler.publish_duckdb_snapshot.call_count == 2

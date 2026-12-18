@@ -1,5 +1,6 @@
 "use client";
 
+import { invalidateAuctionQueries } from "@/lib/auctionUpdates";
 import { checkSocketPasswordRequirement } from "@/lib/httpClient";
 import { initialMarketFrame, marketWindow } from "./marketWindow";
 import { useEffect, useRef } from "react";
@@ -130,11 +131,9 @@ export function useIntradaySocket(enabled = true) {
           awaitingViewer = false;
         }
         const result = dispatchIntradayWsFrame(evt.data, {
-          onAuctionUpdated: () => {
-            if (useTerminalStore.getState().marketMode !== "CN_A") return;
-            for (const queryKey of [["auction", "matrix"], ["auction", "dates"], ["market", "auction-list"]]) {
-              void cache.invalidateQueries({ queryKey });
-            }
+          onAuctionUpdated: ({ trade_date }) => {
+            if (useTerminalStore.getState().marketMode !== "CN_A" || typeof trade_date !== "string") return;
+            void invalidateAuctionQueries(cache, trade_date);
           },
           onSessionStatus: (label) => setWsStatus(true, label),
           onTicks: (ticks) => applyLiveTicks(ticks),

@@ -24,7 +24,8 @@ def _fetch_live_auction_inputs(
     fetch_remote: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     preview=date.fromisoformat(td)>opening_limit(now_cn())
-    auc_rows = [] if preview else db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date = ?", [td])
+    require_remote = persist_olap and fetch_remote and td == now_cn().date().isoformat()
+    auc_rows = [] if preview or require_remote else db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date = ?", [td])
     fd_rows = [] if preview else db.fetchall_dicts("SELECT * FROM daily_auction_fd_frames WHERE trade_date = ?", [td])
     fd_map: dict[str, dict[str, Any]] = {str(r["symbol"]).upper(): dict(r) for r in fd_rows}
     prev_td = prior_session(td)
@@ -176,6 +177,7 @@ def _fetch_live_auction_inputs(
                 )
                 for r in auc_rows
             ],
+            replace_day="daily_auction",
         )
     return auc_rows, fd_map, kpl_members, live_fallback_members, burst_themes
 

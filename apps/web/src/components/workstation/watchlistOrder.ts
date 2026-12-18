@@ -29,8 +29,9 @@ export function auctionQuote(item: {
   cur_pct_chg?: number | null;
   m_price: number;
   auc_pct_chg: number;
-}) {
+}, liveColumns = false) {
   const live = item.quote_status !== "PRE_OPEN" && item.cur_price != null && item.cur_price > 0 &&
     Number.isFinite(item.cur_price) && Number.isFinite(item.cur_pct_chg);
+  if (liveColumns && !live) return { live, price: null, change: null };
   return { live, price: live ? item.cur_price : item.m_price, change: live ? item.cur_pct_chg : item.auc_pct_chg };
 }

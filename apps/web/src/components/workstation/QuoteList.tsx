@@ -114,14 +114,14 @@ export function QuoteRow({
   );
   const changeCell = (
     <span key="change" className={`font-mono-num tabular-nums text-right font-semibold ${tone}`}>
-      {fmtPct(change)}
+      {change != null && Number.isFinite(change) ? fmtPct(change) : "—"}
     </span>
   );
   const main = (
     <button
       type="button"
       title={title || `${name} ${symbol.split(".")[0]}`}
-      data-stock-symbol={action ? undefined : symbol}
+      data-stock-symbol={symbol}
       data-stock-name={name}
       aria-keyshortcuts="Space Shift+F10"
       aria-current={active}
@@ -146,7 +146,7 @@ export function QuoteRow({
   );
   if (!action) return main;
   return (
-    <div className={styles.rowWrap} data-stock-symbol={symbol} data-stock-name={name} aria-current={active}>
+    <div className={styles.rowWrap}>
       {main}
       <span className={styles.rowAction}>{action}</span>
     </div>
@@ -186,7 +186,7 @@ export function QuoteScroll({
     const options = s.listControls;
     return [
       "stocks",
-      s.chartLayoutMode,
+      s.leftTab === "auction" ? "auction" : s.chartLayoutMode,
       s.leftTab,
       s.leftTab === "mainline"
         ? s.mainlineLevel

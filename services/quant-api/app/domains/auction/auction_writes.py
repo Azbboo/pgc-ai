@@ -1,30 +1,48 @@
 """Write the analytical slices in batches and the full candidate/trace set in one transaction."""
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from app.utils.math_safe import safe_float
 
+from .lease import renew_active
 from .time_rules import utc_stamp
 
 
-def write_slice(db, statement: str, rows: list[tuple]) -> None:
+def write_slice(db, statement: str, rows: list[tuple], *, replace_day: str = "") -> None:
     # DuckDB executemany otherwise runs a transaction for each of 5,000+ stocks.
     prefix, values = statement.split("VALUES", 1)
-    for i in range(0, len(rows), 500):
-        batch = rows[i : i + 500]
-        db.execute(
-            prefix + "VALUES " + ",".join([values.strip()] * len(batch)),
-            [value for row in batch for value in row],
-        )
+    if not rows:
+        return
+    olap = getattr(db, "olap", db)
+    renew_active()
+    # DuckDBClient's transaction holds the connection RLock across BEGIN, all chunks and COMMIT.
+    with olap.oltp_transaction():
+        renew_active()
+        if replace_day:
+            if replace_day not in {"daily_auction", "theme_auction_daily"}:
+                raise ValueError("Invalid auction slice")
+            olap.execute(f"DELETE FROM {replace_day} WHERE trade_date=?", [rows[0][0]])
+        for i in range(0, len(rows), 500):
+            batch = rows[i : i + 500]
+            olap.execute(
+                prefix + "VALUES " + ",".join([values.strip()] * len(batch)),
+                [value for row in batch for value in row],
+            )
+        renew_active()
 
 
-def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int) -> None:
+def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, members=None) -> None:
     tp = c.get("trace_payload")
     if not isinstance(tp, dict):
         return
     routing = {**(tp.get("model_routing_json") or {}), "quant_rank": rank}
+
+    if c.get("similar_cases"):
+        routing["case_inputs"] = c["similar_cases"]
+    if rank == 0 and members:
+        routing["theme_members"] = members
 
     def dump(key, default):
         return json.dumps(tp.get(key) or default, ensure_ascii=False)
@@ -62,12 +80,54 @@ def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int) -> No
     )
 
 
-def write_scores(db, td: str, candidates: list[dict], now: datetime) -> None:
+class BatchChanged(RuntimeError):
+    pass
+
+
+def _version(c):
+    stamp = c.get("_original_updated_at")
+    if not stamp or "_original_hunter_score" not in c:
+        raise BatchChanged("Missing original candidate revision")
+    if isinstance(stamp, str):
+        stamp = datetime.fromisoformat(stamp)
+    if stamp.tzinfo:
+        stamp = stamp.astimezone(UTC).replace(tzinfo=None)
+    return stamp, c["_original_hunter_score"]
+
+
+def write_degradation(db, td, candidates, reason, at):
+    """Keep the quant inputs, samples, references and timestamps intact."""
+    for c in candidates:
+        row = db.fetchone_dict(
+            "SELECT model_routing_json FROM auction_ai_score_traces WHERE trade_date=? AND symbol=?",
+            [td, c["symbol"]],
+        )
+        if not row:
+            continue
+        routing = row["model_routing_json"] or {}
+        if isinstance(routing, str):
+            routing = json.loads(routing)
+        routing.update(
+            c.get("_diagnostics", {}),
+            ai_degraded_reason=reason,
+            decision_at_utc=at.astimezone(UTC).isoformat(),
+        )
+        if not db.execute_returning_one(
+            """UPDATE auction_ai_score_traces SET model_routing_json=? WHERE trade_date=? AND symbol=?
+               AND EXISTS (SELECT 1 FROM auction_candidates_daily WHERE trade_date=? AND symbol=?
+                 AND is_frozen=TRUE AND updated_at=? AND hunter_score=?) RETURNING symbol""",
+            [json.dumps(routing, ensure_ascii=False), td, c["symbol"], td, c["symbol"], *_version(c)],
+        ):
+            raise BatchChanged("Frozen candidate changed during scoring")
+
+
+def write_scores(db, td: str, candidates: list[dict], now: datetime, members=None) -> None:
     for rank, c in enumerate(candidates):
         updated = db.execute_returning_one(
             """UPDATE auction_candidates_daily SET dual_ai_prob=?, dual_ai_raw=?, pro_score=?,
                k3_risk=?, dual_veto=?, verdict_tier=?, updated_at=?
-               WHERE trade_date=? AND symbol=? AND is_frozen=TRUE AND updated_at>=? AND updated_at<=? RETURNING symbol""",
+               WHERE trade_date=? AND symbol=? AND is_frozen=TRUE AND updated_at>=? AND updated_at<=?
+               AND updated_at=? AND hunter_score=? RETURNING symbol""",
             [
                 c["dual_ai_prob"],
                 c["dual_ai_raw"],
@@ -80,15 +140,19 @@ def write_scores(db, td: str, candidates: list[dict], now: datetime) -> None:
                 c["symbol"],
                 utc_stamp(td),
                 now,
+                *_version(c),
             ],
         )
         if not updated:
-            raise RuntimeError("Frozen candidate changed during scoring")
-        _write_trace(db, td, c, now, rank)
+            raise BatchChanged("Frozen candidate changed during scoring")
+        _write_trace(db, td, c, now, rank, members)
 
 
 def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> None:
     for rank, c in enumerate(res["candidates"] + res["bellwethers"]):
+        if c.get("trace_payload"):
+            c["_original_updated_at"] = now.replace(tzinfo=UTC).isoformat()
+            c["_original_hunter_score"] = c["hunter_score"]
         cid = f"auc_{td}_{c['symbol']}"
         db.execute(
             "DELETE FROM auction_candidates_daily WHERE candidate_id = ? OR (trade_date = ? AND symbol = ?)",
@@ -129,4 +193,4 @@ def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> N
                 now,
             ],
         )
-        _write_trace(db, td, c, now, rank)
+        _write_trace(db, td, c, now, rank, res.get("theme_members"))

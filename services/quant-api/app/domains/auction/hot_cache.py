@@ -25,6 +25,7 @@ def format_ai_status_label(ai_status: str, engine_mode: str = "") -> str:
         "degraded": "AI 通道受限 · 量化定格",
         "quant_only": "量化规则定格",
         "historical": "历史复核",
+        "recomputed": "实时量化复算 · 未定格",
     }.get(ai_status, "")
 
 
@@ -66,9 +67,15 @@ def _utc(value: str) -> datetime:
 
 
 def visible_at(payload: dict, at: datetime) -> bool:
+    if payload.get("ai_status") == "ready" and not payload.get("ai_updated_at_utc"):
+        return False
     recorded = _utc(payload["recorded_at_utc"])
     revision = _utc(payload.get("ai_updated_at_utc") or payload["recorded_at_utc"])
     return recorded <= revision <= at.astimezone(UTC)
+
+
+def _finite(value):
+    return isinstance(value, (int, float)) and value_of(value) is not None
 
 
 def _valid(td: str, data: Any) -> bool:
@@ -93,11 +100,26 @@ def _valid(td: str, data: Any) -> bool:
             return False
         if "sector_score" in item and value_of(item["sector_score"]) is None:
             return False
-    for sector in data["themes"]:
-        if "sector_score" in sector and value_of(sector["sector_score"]) is None:
+    fields = {
+        "themes": ("stock_count", "strong_cnt", "avg_chg", "avg_vr", "auc_net", "sector_score"),
+        "candidates": ("m_price", "auc_pct_chg", "hunter_score", "dual_ai_prob"),
+        "nuclear_warnings": ("auc_pct_chg", "auc_amt_yi"),
+        "overheat_warnings": ("auc_pct_chg", "auc_amt_yi"),
+    }
+    for key, required in fields.items():
+        if any(not _finite(row.get(name)) for row in data[key] for name in required):
             return False
+    members = data.get("theme_members", [])
+    if not isinstance(members, list) or not all(
+        isinstance(r, dict)
+        and all(isinstance(r.get(k), str) and r[k].strip() for k in ("symbol", "theme_code", "theme_name"))
+        for r in members
+    ):
+        return False
     matched = data.get("matched_auctions")
-    if not isinstance(matched, dict) or any(value_of(v) is None for v in matched.values()):
+    if not isinstance(matched, dict) or any(not _finite(v) for v in matched.values()):
+        return False
+    if data["ai_status"] == "ready" and not data.get("ai_updated_at_utc"):
         return False
     recorded = _utc(data["recorded_at_utc"])
     revision = _utc(data.get("ai_updated_at_utc") or data["recorded_at_utc"])
@@ -126,6 +148,7 @@ def save_hot_auction_matrix(
             "nuclear_warnings": [],
             "overheat_warnings": [],
             "matched_auctions": {},
+            "theme_members": [],
             "ai_updated_at_utc": None,
             "engine_mode": QUANT,
             **payload,
@@ -134,8 +157,9 @@ def save_hot_auction_matrix(
             return False
         data["ai_status_label"] = format_ai_status_label(data["ai_status"], data["engine_mode"])
         clean = json.loads(json.dumps(data, default=_encode_date, ensure_ascii=False, allow_nan=False))
-        get_redis_runtime(cfg).set_json(auction_frozen_matrix_key(td), clean, ttl_seconds=ttl_seconds)
-        return True
+        return get_redis_runtime(cfg).set_json(
+            auction_frozen_matrix_key(td), clean, ttl_seconds=ttl_seconds, shared=True
+        )
     except Exception:
         return False
 

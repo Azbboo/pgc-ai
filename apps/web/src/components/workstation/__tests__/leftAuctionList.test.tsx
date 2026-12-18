@@ -9,7 +9,11 @@ import { CallAuctionWorkspace } from "@/components/screener/CallAuctionWorkspace
 import { shanghaiDay } from "@/components/screener/auctionPlan";
 import { getAuctionRows, LeftAuctionList } from "../LeftAuctionList";
 import { auctionAction } from "../AuctionRowDetails";
-import { auctionQuote } from "../watchlistOrder";
+import { auctionQuote, type QuoteOrder } from "../watchlistOrder";
+import { AuctionSectorBoard } from "@/components/screener/AuctionSectorBoard";
+import { AuctionWindVaneStrip } from "@/components/screener/AuctionWindVaneStrip";
+import { AuctionAiBadge } from "@/components/screener/AuctionAiBadge";
+import type { AuctionSectorBoardItem, AuctionWarningItem } from "@/types/callAuction";
 import { buildAnchorTactical } from "../tacticalModel";
 
 const up: AuctionCandidateItem = {
@@ -30,6 +34,12 @@ const matrix: AuctionMatrixPayload = {
   strategy_counts: { all: 2 }, candidates: [up, down], calibration_summary: {},
 };
 
+const initial = vi.hoisted(() => new Map<unknown, string>());
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof React>();
+  return { ...react, useState: (value: unknown) => react.useState(initial.get(value) ?? value) };
+});
+
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/components/screener/useAuctionPlan", () => ({
   useAuctionPlan: () => ({ plans: new Set([down.symbol]), book: null, pool: null }),
@@ -48,19 +58,20 @@ beforeEach(() => {
   useTerminalStore.setState({ ...useTerminalStore.getInitialState(), leftTab: "auction", activeView: "watch" });
 });
 afterEach(() => {
+  initial.clear();
   client.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   useTerminalStore.setState(useTerminalStore.getInitialState());
 });
 
-async function renderList(data = matrix) {
+async function renderList(data = matrix, order: QuoteOrder = null) {
   vi.spyOn(callAuctionApi, "getAuctionMatrix").mockResolvedValue(data);
   client.setQueryData(["market", "auction-list", "matrix", "selected"], await getAuctionRows("matrix", "selected"));
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <LeftAuctionList mode="matrix" broken="selected" setMode={vi.fn()} setBroken={vi.fn()}
-        order={null} onOrder={vi.fn()} onSelect={vi.fn()} />
+        order={order} onOrder={vi.fn()} onSelect={vi.fn()} />
     </QueryClientProvider>
   );
 }
@@ -133,4 +144,75 @@ describe("左栏竞价精选", () => {
     expect(html).toMatch(/aria-pressed="false"[^>]*>相对竞价强弱</);
     expect(html).toContain('aria-sort="descending"');
   });
+});
+
+function selectable(html: string) {
+  expect(html).not.toMatch(/<div[^>]*data-stock-symbol/);
+  expect(html).not.toMatch(/<button\b(?:(?!<\/button>)[\s\S])*<button\b/);
+  return Array.from(html.matchAll(/<button[^>]*data-stock-symbol="([^"]+)"[^>]*data-stock-name="([^"]+)"/g),
+    ([, symbol, name]) => [symbol, name]);
+}
+
+it("主按钮按筛选排序提供键盘翻股与滑动切股序列", async () => {
+  const order = { metric: "change" as const, ascending: true };
+  expect(selectable(await renderList(matrix, order))).toEqual([[down.symbol, down.name], [up.symbol, up.name]]);
+  for (const [key, row] of [["rising", up], ["planned", down]] as const) {
+    initial.set("all", key);
+    expect(selectable(await renderList(matrix, order))).toEqual([[row.symbol, row.name]]);
+  }
+});
+
+it.each([true, false])("现价与缺价混合时缺价留空且排在末尾，明细为 %s", async (details) => {
+  useTerminalStore.setState({ quoteColumns: { auction: { details } } });
+  const missing = { ...down, m_price: 9.95, auc_pct_chg: 3.21, cur_price: null, cur_pct_chg: null, after_auc_pct: null };
+  for (const ascending of [true, false]) {
+    const html = await renderList({ ...matrix, candidates: [missing, up] }, { metric: "price", ascending });
+    expect(selectable(html)).toEqual([[up.symbol, up.name], [missing.symbol, missing.name]]);
+    expect(html).toContain("撮合价 9.95");
+    const text = html.replace(/<[^>]*>/g, " ");
+    expect(text).toContain("现价");
+    expect(text).toContain("10.51");
+    expect(text).not.toMatch(/9\.95|3\.21%/);
+    expect(text.match(/—/g)).toHaveLength(2);
+  }
+});
+
+it("对比总览原地推演沿用当前竞价模式和排序，跨页仍进入单图", () => {
+  const state = useTerminalStore.getState;
+  state().setListControls({ mode: "all_strong", orders: { auction: { metric: "price", ascending: true } } });
+  state().selectWatchScene("dual");
+  state().selectWatchScene("overview");
+  state().setLeftTab("auction");
+  state().setListControls({ mode: "matrix", broken: "all", orders: { auction: { metric: "change", ascending: false } } });
+  const current = state().listControls;
+  expect(state()).toMatchObject({ leftTab: "auction", chartLayoutMode: "dual", watchPanel: "overview" });
+  auctionAction(up)?.props.onClick({ stopPropagation: vi.fn() });
+  expect(state().listControls).toBe(current);
+  expect(state()).toMatchObject({ leftTab: "auction", chartLayoutMode: "single", watchPanel: "chart",
+    chartPlan: "draft", activeSymbol: up.symbol, mobileWatchPane: "chart" });
+  useTerminalStore.setState({ activeView: "screener", leftTab: "auction" });
+  state().openTacticalSeed({ symbol: down.symbol, sourceLabel: "竞价推演", ...buildAnchorTactical(down.m_price)! });
+  expect(state()).toMatchObject({ activeView: "watch", previousView: "screener", activeSymbol: down.symbol });
+  expect(state().leftTab).not.toBe("auction");
+});
+
+it("未定格和空态不出现已定格徽章", () => {
+  expect(renderToStaticMarkup(<AuctionAiBadge />)).toBe("");
+  expect(renderToStaticMarkup(<AuctionAiBadge status="recomputed" />)).toContain("实时量化复算 · 未定格");
+});
+
+it("板块量比与两类风向标金额缺失时展示待核", () => {
+  const sector = { theme_code: "T", theme_name: "样本", avg_chg: 1, stock_count: 5, strong_cnt: 2,
+    sector_score: 15, auc_net: 0 } as AuctionSectorBoardItem;
+  const board = renderToStaticMarkup(<AuctionSectorBoard sectors={[sector]} selectedSector={null}
+    allCandidateCount={2} onSelectSector={vi.fn()} />);
+  expect(board).toContain("待核");
+  for (const tab of ["nuclear", "overheat"]) {
+    initial.set(null, tab);
+    const warning = { symbol: up.symbol, name: up.name, auc_pct_chg: 1 } as AuctionWarningItem;
+    const html = renderToStaticMarkup(<AuctionWindVaneStrip bellwethers={[]} nuclearWarnings={[warning]}
+      overheatWarnings={[{ ...warning, auc_amt_yi: Infinity }]} onSelectStock={vi.fn()} />);
+    expect(html).toContain("待核");
+    expect(html).not.toMatch(/NaN|undefined|Infinity/);
+  }
 });

@@ -90,17 +90,17 @@ const shortStrategies: Record<string, string> = {
   r09_anti_nuke: "反抽",
 };
 
-function matrixRow(item: AuctionCandidateItem) {
+function matrixRow(item: AuctionCandidateItem, liveColumns: boolean) {
   return {
     symbol: item.symbol,
     name: item.name,
     item,
-    ...auctionQuote(item),
+    ...auctionQuote(item, liveColumns),
     strength: Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : item.hunter_score,
     tier: matrixTierBadge(item.verdict_tier),
     amount: item.auc_amt_yi,
     details: [item.sector_name, shortStrategies[item.strategy_tags?.[0]] ?? item.strategy_labels?.[0]].filter(Boolean).join(" · "),
-    tooltip: buildAuctionTooltip({
+    tooltip: (item.m_price > 0 ? `撮合价 ${fmtPrice(item.m_price)} · ` : "") + buildAuctionTooltip({
       aucStrength: item.hunter_score,
       aucSignal: item.strategy_labels?.[0],
       aucPct: item.auc_pct_chg,
@@ -134,12 +134,14 @@ type AuctionRow = ReturnType<typeof auctionRow> | ReturnType<typeof matrixRow>;
 export async function getAuctionRows(mode: AuctionMode, broken: BrokenFilter) {
   if (mode === "matrix") {
     const result = await callAuctionApi.getAuctionMatrix({ strategy: "all" });
+    const candidates = result.candidates.slice(0, 30);
+    const liveColumns = candidates.some((item) => auctionQuote(item).live);
     return {
       day: result.trade_date,
       stage: result.phase_label,
       ai_status: result.ai_status,
       ai_status_label: result.ai_status_label,
-      rows: result.candidates.slice(0, 30).map(matrixRow) as AuctionRow[],
+      rows: candidates.map((item) => matrixRow(item, liveColumns)) as AuctionRow[],
     };
   }
   const items =

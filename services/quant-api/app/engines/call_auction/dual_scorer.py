@@ -16,11 +16,10 @@ from app.domains.copilot.metering import (
 )
 from app.services.llm_config_service import resolve_llm_for_tier
 from app.storage.duckdb_client import DuckDBClient
-from app.utils.auction_observations import value_of
 from app.utils.math_safe import clamp, safe_float
 
 from .case_selector import retrieve_similar_cases as retrieve_similar_cases
-from .llm_transport import AuctionLlmCircuitBreaker, LlmJsonCaller
+from .llm_transport import AuctionLlmCircuitBreaker, LlmJsonCaller, valid_sample
 from .tail_guard import TAIL_TRAJECTORY_FIELDS, anti_nuke_only
 
 _FORBIDDEN_TECH_TEXT_RE = re.compile(
@@ -292,29 +291,29 @@ async def score_candidates_dual_async(
 
             async def _run_pro():
                 return await transport.request(
-                    (pro_url, pro_model, pro_key), _PRO_SYSTEM_PROMPT, user_prompt, 0.15, routing
+                    (pro_url, pro_model, pro_key), _PRO_SYSTEM_PROMPT, user_prompt, 0.15, routing, "pro"
                 )
 
             async def _run_risk():
                 return await transport.request(
-                    (risk_url, risk_model, risk_key), _RISK_SYSTEM_PROMPT, user_prompt, 0.20, routing
+                    (risk_url, risk_model, risk_key), _RISK_SYSTEM_PROMPT, user_prompt, 0.20, routing, "risk"
                 )
 
             pro_res_list, risk_res_list = await asyncio.gather(
                 asyncio.gather(*[_run_pro() for _ in range(sample_n)]),
                 asyncio.gather(*[_run_risk() for _ in range(sample_n)]),
             )
+            pro_res_list = [r for r in pro_res_list if valid_sample(r, "pro")]
+            risk_res_list = [r for r in risk_res_list if valid_sample(r, "risk")]
             pro_samples = [
                 round(clamp(safe_float(r.get("pro_score"), stat_pro), 0.0, 100.0), 1)
                 for r in pro_res_list
-                if isinstance(r, dict) and value_of(r.get("pro_score")) is not None
             ]
             k3_samples = [
                 round(clamp(safe_float(r.get("k3_risk"), stat_risk), 0.0, 100.0), 1)
                 for r in risk_res_list
-                if isinstance(r, dict) and value_of(r.get("k3_risk")) is not None
             ]
-            veto_hits = [bool(r.get("veto")) for r in risk_res_list if isinstance(r, dict)]
+            veto_hits = [r.get("veto") is True or r.get("veto") == "true" for r in risk_res_list]
             theses = [
                 str(r.get("thesis") or "").strip()
                 for r in pro_res_list
@@ -401,12 +400,8 @@ async def score_candidates_dual_async(
         results = await asyncio.gather(*(_score_one(c) for c in candidates))
     finally:
         await transport.aclose()
-    if transport.forbidden or transport.temporary:
-        for row in results:
-            if row["engine_mode"] == "量化规则视图":
-                reason = "gateway_forbidden" if transport.forbidden else "temporary"
-                row["ai_degraded_reason"] = reason
-                row["trace_payload"]["model_routing_json"]["ai_degraded_reason"] = reason
+    if is_live_today:
+        transport.diagnostics(results, (pro_url, pro_model, pro_key), (risk_url, risk_model, risk_key))
     usage_acc = transport.usage
     if usage_acc:
         record_background_llm_usage(

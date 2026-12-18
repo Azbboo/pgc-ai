@@ -17,12 +17,14 @@ from app.domains.auction import (
     run_0925_quant_freeze,
     settle_auction_outcomes,
 )
-from app.domains.auction.stage_runner import AI_SLOT as AI
-from app.domains.auction.stage_runner import QUANT_SLOT as QUANT
+from app.domains.auction.lease import AI_SLOT as AI
+from app.domains.auction.lease import QUANT_SLOT as QUANT
+from app.domains.auction.lease import renew_active, run_leased
 from app.domains.auction.stage_runner import expire_pending_auction
 from app.domains.auction.time_rules import now_cn as market_clock
 from app.domains.auction.time_rules import session_day
 from app.infra.redis_client import get_redis_runtime
+from app.infra.redis_keys import INTRADAY_EVENTS_CHANNEL
 from app.storage.duckdb_client import DuckDBClient
 from app.storage.snapshot_publisher import publish_duckdb_snapshot
 
@@ -50,6 +52,8 @@ class CallAuctionScheduler:
         self._thread: threading.Thread | None = None
         self._done_by_day: dict[str, set[str]] = {}
         self._retry_after: dict[str, datetime] = {}
+        self._catchup_left: dict[str, int] = {}
+        self._pending_publish: dict[tuple[str, str], dict] = {}
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -72,22 +76,32 @@ class CallAuctionScheduler:
 
     def _run_with_lock(self, slot_key: str, td_iso: str, fn: Any) -> dict[str, Any]:
         rt = get_redis_runtime(self.settings)
-        lock_key = f"pgc:auction:lock:{slot_key}:{td_iso}"
-        if not rt.acquire_single_flight(lock_key, ttl_seconds=310.0 if slot_key == AI else 120.0):
-            return {"skipped": "locked", "slot": slot_key}
-        try:
-            res = fn()
+        key = (td_iso, slot_key)
+
+        def run():
+            res = self._pending_publish.get(key) or fn()
             if self.publish_path and self._success(slot_key, res):
+                renew_active()
+                self._pending_publish[key] = res
                 if publish_duckdb_snapshot(self.db, self.publish_path) is False:
                     return {"ok": False, "reason": "publish_failed"}
+                renew_active()
+                rt.publish_event(
+                    {"type": "auction_snapshot_ready", "trade_date": td_iso, "slot": slot_key,
+                     "ts": _cst_now().isoformat()},
+                    channel=INTRADAY_EVENTS_CHANNEL,
+                )
+                self._pending_publish.pop(key, None)
             return res if isinstance(res, dict) else {"ok": True}
-        finally:
-            rt.release_single_flight(lock_key)
+
+        return run_leased(rt, slot_key, td_iso, run)
 
     @staticmethod
     def _success(slot, result):
         if not isinstance(result, dict) or result.get("skipped") or result.get("ok") is False:
             return False
+        if slot == "FD_0920":
+            return (result.get("captured") or 0) > 0
         if slot == QUANT:
             return bool(result.get("unchanged") or result.get("candidate_count") or result.get("theme_count"))
         if slot == AI:
@@ -117,15 +131,28 @@ class CallAuctionScheduler:
         stamp = now.strftime("%H:%M:%S")
         if stamp < "09:25:05":
             return
-        if startup or stamp <= "09:29:50":
-            attempt(QUANT, lambda: run_0925_quant_freeze(self.db, self.settings, trade_date=td), 10)
+        if startup and stamp >= "09:29:50":
+            self._catchup_left[td] = 4
+        if stamp <= "09:29:50" or self._catchup_left.get(td, 0):
+            attempt(QUANT, lambda: run_0925_quant_freeze(
+                self.db, self.settings, trade_date=td, expect_ai=stamp < "09:29:45"
+            ), 10)
+            if QUANT in actions and td in self._catchup_left:
+                self._catchup_left[td] -= 1
         stamp = (clock() if clock else now).strftime("%H:%M:%S")
         if QUANT in done and stamp < "09:29:45":
             attempt(AI, lambda: run_0925_ai_enrichment(self.db, self.settings, trade_date=td, samples=3), 15)
         elif stamp >= "09:29:50" and AI not in done and "AI_EXPIRED" not in done:
             # Close a pending badge after a restart/backoff without scheduling another model request.
-            expire_pending_auction(self.settings, td, clock() if clock else now)
-            done.add("AI_EXPIRED")
+            def close_pending():
+                return expire_pending_auction(self.settings, td, clock() if clock else now, db=self.db)
+
+            if (td, AI) in self._pending_publish:
+                attempt(AI, close_pending, 15)
+            else:
+                result = self._run_with_lock(AI, td, close_pending)
+                if result.get("ok"):
+                    done.add("AI_EXPIRED")
 
     def tick_once(self, now_cn: datetime | None = None) -> dict[str, Any]:
         now = now_cn or _cst_now()
@@ -138,15 +165,20 @@ class CallAuctionScheduler:
         done = self._done_by_day.setdefault(td_iso, set())
         actions: dict[str, Any] = {}
 
-        if "FD_0920" not in done and "09:20:05" <= hhmmss <= "09:24:45":
-            actions["FD_0920"] = self._run_with_lock(
-                "FD_0920",
-                td_iso,
-                lambda: capture_0920_fd_frame(self.db, self.settings, trade_date=td_iso),
-            )
-
-            if self._success("FD_0920", actions["FD_0920"]):
-                done.add("FD_0920")
+        fd = "FD_0920"
+        if fd not in done and "09:20:05" <= hhmmss <= "09:24:45" and now >= self._retry_after.get(fd, now):
+            try:
+                actions[fd] = self._run_with_lock(
+                    fd, td_iso, lambda: capture_0920_fd_frame(self.db, self.settings, trade_date=td_iso),
+                )
+            except Exception as exc:
+                logger.warning("Auction frame failed (%s)", type(exc).__name__)
+                actions[fd] = {"ok": False, "reason": "temporary"}
+            if self._success(fd, actions[fd]):
+                done.add(fd)
+                self._retry_after.pop(fd, None)
+            else:
+                self._retry_after[fd] = (now if now_cn else _cst_now()) + timedelta(seconds=10)
 
         self._freeze(now, actions, clock=None if now_cn else _cst_now)
 

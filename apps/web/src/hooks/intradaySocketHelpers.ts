@@ -62,7 +62,7 @@ export function dispatchIntradayWsFrame(
     return "force_logout";
   }
 
-  if (type === "auction_matrix_ready" || type === "auction_ai_ready") {
+  if (type === "auction_matrix_ready" || type === "auction_ai_ready" || type === "auction_snapshot_ready") {
     callbacks.onAuctionUpdated?.(msg);
     return "handled";
   }

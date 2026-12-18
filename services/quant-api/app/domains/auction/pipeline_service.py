@@ -299,6 +299,7 @@ def run_matrix_computation(
                 )
                 for t in sec_res["themes"]
             ],
+            replace_day="theme_auction_daily",
         )
 
     val_map = {str(v["symbol"]): v for v in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, circ_mv_yi FROM daily_valuation WHERE trade_date = ?", [prev_td or before(td)])}
@@ -387,9 +388,16 @@ def run_matrix_computation(
         {**b, "strategy_tags": ["auction_hunter"], "gate_passed": True, "veto_reasons": [], "dual_ai_prob": 0.0, "dual_ai_raw": 0.0, "pro_score": 0.0, "k3_risk": 0.0, "dual_veto": False, "verdict_tier": "LOCKED_LIMIT", "engine_mode": "一字封单风向标", "pro_thesis": "竞价已封死一字板，仅作板块高度风向标。", "risk_reason": "一字封死买不进，不占可买候选名额"}
         for b in bellwethers[:10]
     ]
+    matched_symbols = {r["symbol"] for r in auc_rows}
     return {
         "trade_date": td, "is_frozen": is_frozen, "emotion": emo, "themes": sec_res["themes"],
         "candidates": scored_top, "bellwethers": scored_bellwethers, "engine_mode": matrix_engine(scored_top),
+        "theme_members": [
+            {"symbol": sym, "theme_code": code, "theme_name": name}
+            for sym, pairs in sec_res["sym_themes"].items()
+            if sym in matched_symbols
+            for code, name in pairs if code in sec_res["theme_scores"]
+        ],
         **auction_context(auc_rows),
     }
 

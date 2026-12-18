@@ -197,7 +197,7 @@ export function AuctionWindVaneStrip({
                   >
                     <span className="font-semibold text-ink1">{w.name}</span>
                     <span className="font-mono-num tabular-nums font-bold text-down">{fmtPct(w.auc_pct_chg)}</span>
-                    <span className="font-mono-num tabular-nums text-[10px] text-ink2">{w.auc_amt_yi.toFixed(2)}亿</span>
+                    <span className="font-mono-num tabular-nums text-[10px] text-ink2">{Number.isFinite(w.auc_amt_yi) ? `${w.auc_amt_yi.toFixed(2)}亿` : "待核"}</span>
                   </button>
                 ))}
               </div>
@@ -215,7 +215,7 @@ export function AuctionWindVaneStrip({
                 >
                   <span className="font-semibold text-ink1">{w.name}</span>
                   <span className="font-mono-num tabular-nums font-bold text-up">{fmtPct(w.auc_pct_chg)}</span>
-                  <span className="font-mono-num tabular-nums text-[10px] text-ink2">{w.auc_amt_yi.toFixed(2)}亿</span>
+                  <span className="font-mono-num tabular-nums text-[10px] text-ink2">{Number.isFinite(w.auc_amt_yi) ? `${w.auc_amt_yi.toFixed(2)}亿` : "待核"}</span>
                 </button>
               ))}
             </div>

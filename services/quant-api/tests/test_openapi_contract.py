@@ -45,6 +45,11 @@ def test_pending_auction_response_keeps_legacy_fields_and_private_trace_out(publ
                             "strategy_tags": ["auction_hunter"],
                             "m_price": 10.1,
                             "auc_pct_chg": 1,
+                            "hunter_score": 70,
+                            "dual_ai_prob": 66,
+                            "ai_degraded_reason": "temporary",
+                            "_original_hunter_score": 70,
+                            "_original_updated_at": "2026-12-04T01:25:08Z",
                             "trace_payload": {"internal": True},
                             "similar_cases": [],
                             "_tail_guard_applied": True,
@@ -76,6 +81,7 @@ def test_pending_auction_response_keeps_legacy_fields_and_private_trace_out(publ
             assert result["phase_label"] == "09:25 已定格"
             row = result["candidates"][0]
             assert not {"trace_payload", "similar_cases", "_tail_guard_applied"} & row.keys()
+            assert "ai_degraded_reason" not in row and not any(k.startswith("_") for k in row)
             assert row["quote_status"] == "PRE_OPEN" and row["cur_price"] is None
     finally:
         reset_db_singleton(None)

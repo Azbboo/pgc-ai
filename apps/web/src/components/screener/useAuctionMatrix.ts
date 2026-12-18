@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { callAuctionApi } from "@/lib/callAuctionApi";
+import { invalidateAuctionQueries } from "@/lib/auctionUpdates";
 import { matrixQuery } from "@/lib/screenerQueries";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AuctionStrategyFilter } from "@/types/callAuction";
@@ -39,6 +40,15 @@ export function useAuctionMatrix(
     queryFn: () => callAuctionApi.getSectorAuctionHistory(selectedSector!, { trade_date: date, days: 10 }),
     staleTime: 30_000,
   });
+  const published = dates.data?.dates.some((item) => item.trade_date === date && item.is_frozen);
+  useEffect(() => {
+    if (selectedDate || !date || !matrix?.is_frozen || published) return;
+    // Bound recovery if the publication event was missed during a reconnect.
+    const timers = [20_000, 50_000].map((delay) => window.setTimeout(() => {
+      if (document.visibilityState === "visible") void invalidateAuctionQueries(client, date, true);
+    }, delay));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [client, date, matrix?.is_frozen, published, selectedDate]);
   const { refetch: reloadDates } = dates;
   const refresh = useCallback(async () => {
     const next = await refetch({ cancelRefetch: false });
@@ -64,9 +74,9 @@ export function useAuctionMatrix(
         is_frozen: true,
         run_dual_ai: true,
       });
-      await Promise.all(["matrix", "dates", "outcomes", "sector"].map((kind) =>
-        client.invalidateQueries({ queryKey: ["auction", kind] })
-      ));
+      if (date) await invalidateAuctionQueries(client, date);
+      else await client.invalidateQueries({ queryKey: ["auction", "matrix"] });
+      await client.invalidateQueries({ queryKey: ["auction", "outcomes"] });
       const msg = typeof res?.message === "string" && res.message ? res.message : "已提交竞价核对";
       pushToast({ title: msg, tone: res?.ok ? "success" : "danger" });
     } catch {
