@@ -15,7 +15,7 @@ import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import {
   SEAL_LABELS,
-  auctionStrategyLabels,
+  auctionStrategyLabels, displayStockName,
   resolveSectorStrengthScore,
   secondaryRiskReason,
   sectorGradeMeta,
@@ -143,6 +143,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
             </thead>
             <tbody className="[&>tr:nth-child(even)]:bg-subtle/25">
               {sortedCandidates.map((item) => {
+                const stockName = displayStockName(item);
                 const labels = auctionStrategyLabels(item);
                 const badge = verdictBadge(item);
                 const risk = secondaryRiskReason(item);
@@ -162,7 +163,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                   <Fragment key={item.symbol}>
                     <tr
                       data-preview-symbol={item.symbol}
-                      data-stock-name={item.name}
+                      data-stock-name={stockName}
                       data-preview-day={isHistoricalReplay ? tradeDate : undefined}
                       onClick={() => void toggleExpand(item.symbol)}
                       className={`cursor-pointer transition-colors hover:bg-subtle/50 ${
@@ -172,7 +173,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                       <td className="min-w-[154px] py-2 pr-2">
                         <div className="flex items-start gap-1.5">
                           <button
-                            aria-label={(isOpen ? "收起" : "展开") + item.name + "竞价轨迹"}
+                            aria-label={(isOpen ? "收起" : "展开") + stockName + "竞价轨迹"}
                             aria-expanded={isOpen}
                             className="mt-0.5 text-ink2 focus-visible:text-optic"
                           >
@@ -198,11 +199,11 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                                   e.stopPropagation();
                                   onSelectStock(item.symbol);
                                 }}
-                                className="text-xs font-bold text-ink1 hover:text-optic"
+                                className={`text-xs font-bold text-ink1 hover:text-optic ${item.name?.trim() ? "" : "font-mono-num tabular-nums"}`}
                               >
-                                {item.name}
+                                {stockName}
                               </button>
-                              <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>
+                              {stockName !== item.code && <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>}
                               <span className={`font-mono-num tabular-nums rounded border px-1.5 py-0.5 text-[9.5px] font-semibold ${secMeta.badgeCls}`}>
                                 {item.sector_name || "A股"} · {secMeta.grade} {secScore100}分
                               </span>

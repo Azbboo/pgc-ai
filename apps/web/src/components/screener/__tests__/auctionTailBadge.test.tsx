@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/callAuction";
 import { AuctionCandidateCards } from "../AuctionCandidateCards";
 import { AuctionPhoneList } from "../AuctionPhoneList";
+import { AuctionWindVaneStrip } from "../AuctionWindVaneStrip";
 import { AuctionStockDetailPanel } from "../AuctionStockDetailPanel";
 import {
   formatTailDetailLine,
@@ -125,6 +126,25 @@ function expectClean(html: string) {
 }
 
 describe("竞价候选列表与分时轨迹", () => {
+  it.each([undefined, "   "])("旧记录股票名为 %s 时，列表、风向标与读屏文案用代码", (name) => {
+    const candidate = { ...base, name } as AuctionCandidateItem;
+    const card = desktop([candidate]);
+    const mobile = phone(candidate.symbol, [candidate]);
+    const warning = { ...candidate, code: "", symbol: "600411.SH" };
+    const strip = renderToStaticMarkup(
+      <AuctionWindVaneStrip bellwethers={[candidate]} nuclearWarnings={[warning]}
+        overheatWarnings={[{ ...warning, symbol: "600412.SH" }]} onSelectStock={vi.fn()} />
+    );
+    for (const html of [card, mobile, strip]) expectClean(html);
+    expect(card).toContain('aria-label="展开600410竞价轨迹"');
+    expect(mobile).toContain('aria-label="收起600410竞价轨迹"');
+    for (const html of [card, mobile]) {
+      expect(html).toContain('data-stock-name="600410"');
+      expect(html).toMatch(/>600410<\/(button|b)>/);
+    }
+    for (const code of ["600410", "600411.SH", "600412.SH"]) expect(strip).toContain(">" + code + "<");
+  });
+
   it.each([["桌面", desktop], ["手机", (items: AuctionCandidateItem[]) => phone(base.symbol, items)]] as const)(
     "%s 收到损坏的策略标签仍可查看候选与操作入口", (_, render) => {
       for (const bad of ["错误", null, [null, { label: "错误" }]]) {

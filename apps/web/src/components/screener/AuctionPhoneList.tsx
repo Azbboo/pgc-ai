@@ -4,7 +4,7 @@ import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/c
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
 import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
-import { auctionRiskReasons, auctionStrategyLabels, verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
+import { auctionRiskReasons, auctionStrategyLabels, displayStockName, verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
 
 type Props = {
   tradeDate: string;
@@ -85,6 +85,7 @@ export function AuctionPhoneList({
       </div>
       {items.map((item) => {
         const opened = item.symbol === expanded;
+        const stockName = displayStockName(item);
         const labels = auctionStrategyLabels(item);
         const risks = opened ? auctionRiskReasons(item) : [];
         const badge = verdictBadge(item);
@@ -97,16 +98,16 @@ export function AuctionPhoneList({
           >
             <button
               data-preview-symbol={item.symbol}
-              data-stock-name={item.name}
+              data-stock-name={stockName}
               className="grid w-full min-w-0 grid-cols-[1fr_auto_auto] items-center gap-x-3 p-2.5 text-left"
               aria-expanded={opened}
-              aria-label={(opened ? "收起" : "展开") + item.name + "竞价轨迹"}
+              aria-label={(opened ? "收起" : "展开") + stockName + "竞价轨迹"}
               onClick={() => toggle(item.symbol)}
             >
               <span className="min-w-0">
                 <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-                  <b className="text-[13px]">{item.name}</b>
-                  <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>
+                  <b className={item.name?.trim() ? "text-[13px]" : "font-mono-num tabular-nums text-[13px]"}>{stockName}</b>
+                  {stockName !== item.code && <span className="font-mono-num tabular-nums text-[10px] text-ink2">{item.code}</span>}
                 </span>
                 <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] text-ink2">
                   {plans && (

@@ -61,6 +61,10 @@ export function auctionDisplayText(value?: string): string {
   return tokens?.some((token) => internalTokens.has(token)) ? "" : value.trim();
 }
 
+export function displayStockName(item: { name?: string | null; code?: string | null; symbol: string }): string {
+  return item.name?.trim() || item.code?.trim() || item.symbol;
+}
+
 export function auctionStrategyLabels(item: AuctionCandidateItem): string[] {
   const labels = item.strategy_labels;
   if (Array.isArray(labels) && labels.length && labels.every((v) => typeof v === "string")) {

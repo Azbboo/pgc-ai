@@ -256,28 +256,40 @@ def test_real_time_sector_members_are_shared_by_filter_counts_and_premium(desk, 
 
 @pytest.mark.parametrize("edit", [
     "valid", "legacy", "missing", "partial", "future", "same_day", "altered", "legacy_partial",
-    "legacy_future", "invalid_ids", "{", "[]",
+    "legacy_future", "invalid_ids", "{", "[]", "legacy_changed", "legacy_missing", "legacy_late",
+    "legacy_unsettled", "invalid_digest", "empty_digest", "legacy_symbol", "legacy_type", "legacy_flag",
 ])
 def test_cold_recovery_preserves_exact_cases_or_declines_to_score(desk, monkeypatch, edit):
-    db, cfg, clock, adapter, rt = desk
-    cases = [{
-        "outcome_id": "prior", "symbol": SYM, "trade_date": "2026-12-01", "entry_strategy": "auction_hunter",
-        "record_type": "原始竞价跟踪", "t0_o2c_pct": 0.5, "t1_open_pct": 1.2, "t1_close_pct": 1.6,
-        "is_t0_zt": False, "is_big_meat": False,
-    }]
-    monkeypatch.setattr(pipeline_service, "retrieve_similar_cases", lambda *a, **kw: cases)
-    stage_runner.run_0925_quant_freeze(db, cfg)
+    db, cfg, clock, _, rt = desk
+    db.execute("""INSERT INTO auction_ai_outcomes
+        (outcome_id, trade_date, symbol, t0_o2c_pct, t1_open_pct, t1_close_pct, feature_vector_json, audited_at)
+        VALUES ('prior', '2026-12-01', ?, 0.5, 1.2, 1.6, ?, '2026-12-02 08:01:00')""", [SYM, '{"auc_pct_chg":3}'])
+    assert stage_runner.run_0925_quant_freeze(db, cfg)["ok"]
     rt.delete_key(KEY)
-    routing = json.loads(db.fetch_scalar(
-        "SELECT model_routing_json FROM auction_ai_score_traces WHERE symbol=?", [SYM]
-    ))
+    sql = "SELECT model_routing_json FROM auction_ai_score_traces WHERE symbol=?"
+    routing = json.loads(db.fetch_scalar(sql, [SYM]))
     corrupt = edit not in ("valid", "legacy")
-    if edit == "valid":
-        assert len(routing["case_inputs_sha256"]) == 64
+    assert len(routing["case_inputs_sha256"]) == 64
     if edit.startswith("legacy"):
-        routing.pop("case_inputs_sha256", None)
+        routing.pop("case_inputs_sha256")
     case = routing["case_inputs"][0]
-    if edit == "missing":
+    if edit == "legacy_changed":
+        case["t1_close_pct"] = 8.5
+    elif edit == "legacy_missing":
+        db.execute("DELETE FROM auction_ai_outcomes WHERE outcome_id='prior'")
+    elif edit == "legacy_late":
+        db.execute("UPDATE auction_ai_outcomes SET audited_at='2026-12-04 01:15:00'")
+    elif edit == "legacy_unsettled":
+        db.execute("UPDATE auction_ai_outcomes SET t1_close_pct=NULL")
+    elif edit == "legacy_symbol":
+        case["symbol"] = SYMS[-1]
+    elif edit == "legacy_type":
+        case["record_type"] = "历史复算"
+    elif edit == "legacy_flag":
+        case["is_big_meat"] = True
+    elif edit in ("invalid_digest", "empty_digest"):
+        routing["case_inputs_sha256"] = None if edit == "invalid_digest" else ""
+    elif edit == "missing":
         routing = {}
     elif edit.endswith("partial"):
         routing["case_inputs"] = [{"outcome_id": "prior"}]
@@ -292,21 +304,27 @@ def test_cold_recovery_preserves_exact_cases_or_declines_to_score(desk, monkeypa
     db.execute("UPDATE auction_ai_score_traces SET model_routing_json=? WHERE symbol=?", [raw, SYM])
     clock.at += timedelta(seconds=20)
 
+    calls = []
+
     async def verify(db, rows, **kw):
-        assert all(c["similar_cases"] == cases for c in rows)
-        return await score(db, rows, **kw)
+        async def model(*args):
+            calls.append(json.loads(args[4])["similar_cases"][0]["t1_close_pct"])
+            return {"pro_score": 92, "k3_risk": 16, "veto": False}
+
+        return await dual_scorer.score_candidates_dual_async(db, rows, **kw, llm_caller=model)
 
     scorer = AsyncMock(side_effect=verify)
     monkeypatch.setattr(stage_runner, "score_candidates_dual_async", scorer)
     result = stage_runner.run_0925_ai_enrichment(db, cfg)
     assert result["ai_status"] == ("degraded" if corrupt else "ready")
     assert scorer.await_count == int(not corrupt)
+    assert calls == ([] if corrupt else [1.6] * (len(SYMS) * 6))
     assert rt.get_json(KEY)["ai_status"] == result["ai_status"]
     assert rt.publish_event.call_args.args[0]["ai_status"] == result["ai_status"]
+    decision = json.loads(db.fetch_scalar(sql, [SYM]))
+    if edit.startswith("legacy"):
+        assert ("case_inputs_sha256" in decision) == (not corrupt)
     if corrupt:
-        decision = json.loads(db.fetch_scalar(
-            "SELECT model_routing_json FROM auction_ai_score_traces WHERE symbol=?", [SYM]
-        ))
         assert decision["ai_degraded_reason"] == "missing_evidence"
         assert decision["decision_at_utc"] == clock.at.astimezone(UTC).isoformat()
     assert all(

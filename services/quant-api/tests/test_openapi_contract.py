@@ -215,3 +215,31 @@ def test_immediate_read_after_manual_publication_rechecks_already_open_reader(tm
     finally:
         reader.close()
         writer.close()
+
+
+@pytest.mark.parametrize("collection", ["candidates", "bellwethers", "nuclear_warnings", "overheat_warnings"])
+@pytest.mark.parametrize("name", [None, "   ", ""])
+def test_missing_auction_name_rejected_and_restored_from_archive(desk, collection, name):
+    db, cfg, _, adapter, rt = desk
+    adapter.fetch_daily_auc.return_value[-1].update(auc_pct_chg=10.0, m_price=11.0)
+    adapter.fetch_auc_kp_down.return_value = [adapter.fetch_daily_auc.return_value[0]]
+    assert stage_runner.run_0925_quant_freeze(db, cfg)["ok"]
+    key = auction_frozen_matrix_key(DAY)
+    saved = rt.get_json(key)
+    item = saved[collection][0]
+    original = item.pop("name")
+    if name is not None:
+        item["name"] = name
+    assert not hot_cache.save_hot_auction_matrix(cfg, DAY, saved)
+    rt.set_json(key, saved)
+    assert hot_cache.load_hot_auction_matrix(cfg, DAY) is None
+    app = FastAPI()
+    app.include_router(auction.router, prefix="/api/v1")
+    app.dependency_overrides[auction.get_db] = lambda: db
+    app.dependency_overrides[auction.get_settings] = lambda: cfg
+    with TestClient(app) as client:
+        response = client.get("/api/v1/auction/matrix")
+    assert response.status_code == 200
+    field = "locked_limit_bellwethers" if collection == "bellwethers" else collection
+    found = next(row for row in response.json()[field] if row["symbol"] == item["symbol"])
+    assert found["name"] == original == "样本股"

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronUp, Lock, ShieldAlert, TrendingUp, X } from "lucide-react";
 import { fmtPct } from "@/lib/formatters";
 import type { AuctionCandidateItem, AuctionWarningItem } from "@/types/callAuction";
+import { displayStockName } from "./auctionTableHelpers";
 
 type WindVaneTab = "bellwethers" | "nuclear" | "overheat";
 
@@ -59,7 +60,7 @@ export function AuctionWindVaneStrip({
                 onClick={() => onSelectStock(b.symbol)}
                 className="inline-flex items-center gap-1 rounded bg-subtle/80 px-1.5 py-0.5 text-[10px] hover:bg-subtle"
               >
-                <span className="font-semibold text-ink1">{b.name}</span>
+                <span className="font-semibold text-ink1 font-mono-num tabular-nums">{displayStockName(b)}</span>
                 {b.sector_name && <span className="text-ink2">{b.sector_name}</span>}
               </button>
             ))}
@@ -97,7 +98,7 @@ export function AuctionWindVaneStrip({
                 onClick={() => onSelectStock(w.symbol)}
                 className="inline-flex items-center gap-1 rounded bg-down/10 px-1.5 py-0.5 text-[10px] hover:bg-down/20"
               >
-                <span className="font-medium text-ink1">{w.name}</span>
+                <span className="font-medium text-ink1 font-mono-num tabular-nums">{displayStockName(w)}</span>
                 <span className="font-mono-num tabular-nums text-down">{fmtPct(w.auc_pct_chg)}</span>
               </button>
             ))}
@@ -135,7 +136,7 @@ export function AuctionWindVaneStrip({
                 onClick={() => onSelectStock(w.symbol)}
                 className="inline-flex items-center gap-1 rounded bg-purpleWarn/10 px-1.5 py-0.5 text-[10px] hover:bg-purpleWarn/20"
               >
-                <span className="font-medium text-ink1">{w.name}</span>
+                <span className="font-medium text-ink1 font-mono-num tabular-nums">{displayStockName(w)}</span>
                 <span className="font-mono-num tabular-nums text-up">{fmtPct(w.auc_pct_chg)}</span>
               </button>
             ))}
@@ -176,7 +177,7 @@ export function AuctionWindVaneStrip({
                     onClick={() => onSelectStock(b.symbol)}
                     className="inline-flex items-center gap-1.5 rounded border border-gold/40 bg-gold/10 px-2 py-1 text-[10.5px] hover:border-gold"
                   >
-                    <span className="font-semibold text-ink1">{b.name}</span>
+                    <span className="font-semibold text-ink1 font-mono-num tabular-nums">{displayStockName(b)}</span>
                     {b.sector_name && <span className="text-ink2">{b.sector_name}</span>}
                     <span className="font-mono-num tabular-nums font-bold text-up">{fmtPct(b.auc_pct_chg)}</span>
                   </button>
@@ -195,7 +196,7 @@ export function AuctionWindVaneStrip({
                     onClick={() => onSelectStock(w.symbol)}
                     className="inline-flex items-center gap-1.5 rounded border border-down/35 bg-down/10 px-2 py-1 text-[10.5px] hover:border-down"
                   >
-                    <span className="font-semibold text-ink1">{w.name}</span>
+                    <span className="font-semibold text-ink1 font-mono-num tabular-nums">{displayStockName(w)}</span>
                     <span className="font-mono-num tabular-nums font-bold text-down">{fmtPct(w.auc_pct_chg)}</span>
                     <span className="font-mono-num tabular-nums text-[10px] text-ink2">{Number.isFinite(w.auc_amt_yi) ? `${w.auc_amt_yi.toFixed(2)}亿` : "待核"}</span>
                   </button>
@@ -213,7 +214,7 @@ export function AuctionWindVaneStrip({
                   onClick={() => onSelectStock(w.symbol)}
                   className="inline-flex items-center gap-1.5 rounded border border-purpleWarn/35 bg-purpleWarn/10 px-2 py-1 text-[10.5px] hover:border-purpleWarn"
                 >
-                  <span className="font-semibold text-ink1">{w.name}</span>
+                  <span className="font-semibold text-ink1 font-mono-num tabular-nums">{displayStockName(w)}</span>
                   <span className="font-mono-num tabular-nums font-bold text-up">{fmtPct(w.auc_pct_chg)}</span>
                   <span className="font-mono-num tabular-nums text-[10px] text-ink2">{Number.isFinite(w.auc_amt_yi) ? `${w.auc_amt_yi.toFixed(2)}亿` : "待核"}</span>
                 </button>

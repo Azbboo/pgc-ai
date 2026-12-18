@@ -77,6 +77,13 @@ async function renderList(data = matrix, order: QuoteOrder = null) {
 }
 
 describe("左栏竞价精选", () => {
+  it("缺少名称的历史响应使用代码作为左栏名称和提示", async () => {
+    const html = await renderList({ ...matrix, candidates: [{ ...up, name: "   " }] });
+    expect(html).toContain('data-stock-name="600410"');
+    expect(html).toContain('title="600410 ');
+    expect(html).not.toContain("undefined");
+  });
+
   it("显示现价、强弱、尾段、计划筛选及独立推演按钮", async () => {
     const html = await renderList();
     for (const label of ["现价", "涨跌幅", "10.51", "+5.10%", "竞后 +1.84%", "竞后 -3.10%", "竞 +3.20%",

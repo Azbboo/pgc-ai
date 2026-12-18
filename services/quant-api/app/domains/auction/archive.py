@@ -52,7 +52,7 @@ def committed_revision(db, td, at, batch, *, verify_inputs=False):
         if verify_inputs:
             # The cache can disappear or diverge. Never score a different set of examples.
             evidence = (
-                verified_cases(td, row["fewshot_ids_json"], decode_routing(row["model_routing_json"]))
+                verified_cases(td, row["fewshot_ids_json"], decode_routing(row["model_routing_json"]), db=db)
                 if row
                 else None
             )
@@ -226,7 +226,7 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
         else:
             # The archived score already incorporates the one-time adjustment.
             row_out["similar_cases"] = verified_cases(
-                td, trc.get("fewshot_ids_json"), decode_routing(trc.get("model_routing_json"))
+                td, trc.get("fewshot_ids_json"), decode_routing(trc.get("model_routing_json")), db=db
             )
             row_out["_original_updated_at"] = _stamp(r["updated_at"])
             row_out["_original_hunter_score"] = r["hunter_score"]

@@ -6,7 +6,7 @@ from typing import Any
 
 from app.utils.math_safe import safe_float
 
-from .case_evidence import case_digest, decode_routing, verified_cases
+from .case_evidence import case_digest, checked_inputs, decode_routing
 from .lease import renew_active
 from .time_rules import utc_stamp
 
@@ -50,7 +50,7 @@ def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, membe
         return
     routing = {**(tp.get("model_routing_json") or {}), "quant_rank": rank}
 
-    cases = verified_cases(td, tp.get("fewshot_ids_json", []), {"case_inputs": c.get("similar_cases", [])})
+    cases = checked_inputs(td, tp.get("fewshot_ids_json", []), c.get("similar_cases", []))
     if cases is None:
         routing["case_inputs_invalid"] = True
         c["similar_cases"] = None

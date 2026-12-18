@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { displayStockName } from "@/components/screener/auctionTableHelpers";
 import { useAuctionPlan } from "@/components/screener/useAuctionPlan";
 import { auctionRefresh, shanghaiDay } from "@/components/screener/auctionPlan";
 import { useCallback, useState } from "react";
@@ -93,7 +94,7 @@ const shortStrategies: Record<string, string> = {
 function matrixRow(item: AuctionCandidateItem, liveColumns: boolean) {
   return {
     symbol: item.symbol,
-    name: item.name,
+    name: displayStockName(item),
     item,
     ...auctionQuote(item, liveColumns),
     strength: Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : item.hunter_score,
@@ -115,7 +116,7 @@ function auctionRow(item: BrokenBoardAuctionItem | AuctionScanItem) {
   const broken = "grade" in item;
   return {
     symbol: item.symbol,
-    name: item.name,
+    name: displayStockName(item),
     item: null,
     live: false,
     price: item.matchPrice,

@@ -91,8 +91,12 @@ def _strings(value):
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
+def _has_name(item):
+    return isinstance(item.get("name"), str) and bool(item["name"].strip())
+
+
 def _valid_candidate(item):
-    if not isinstance(item["symbol"], str) or not _strings(item.get("strategy_tags")):
+    if not _has_name(item) or not isinstance(item["symbol"], str) or not _strings(item.get("strategy_tags")):
         return False
     for field in ("strategy_labels", "veto_reasons"):
         if field in item and not _strings(item[field]):
@@ -108,7 +112,6 @@ def _valid_candidate(item):
             return False
     for field in (
         "code",
-        "name",
         "sector_name",
         "verdict_tier",
         "engine_mode",
@@ -173,6 +176,8 @@ def _valid(td: str, data: Any) -> bool:
     if not _finite_tree(data) or not all(
         _valid_candidate(c) for c in data["candidates"] + data["bellwethers"]
     ):
+        return False
+    if not all(_has_name(w) for w in data["nuclear_warnings"] + data["overheat_warnings"]):
         return False
     fields = {
         "themes": ("stock_count", "strong_cnt", "avg_chg", "avg_vr", "auc_net", "sector_score"),
