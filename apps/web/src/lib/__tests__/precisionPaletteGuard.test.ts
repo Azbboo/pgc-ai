@@ -1,6 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
+import { heatTileColors, sankeyLabelColors } from "@/components/echelon/echelonPalette";
+import { buildThemeQuadrantPalette } from "@/components/theme/themeQuadrantLayout";
+import { buildScreenerQuadrantPalette } from "@/components/screener/screenerQuadrantLayout";
 import { LIGHT_THEMES, OPTIC_THEMES, THEME_META } from "../themeRegistry";
 import { getThemeColors } from "../themeColors";
 
@@ -35,6 +38,12 @@ function contrast(ink: string, background: string) {
   const a = luminance(ink);
   const b = luminance(background);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function mix(overlay: string, base: string, weight: number) {
+  const values = (c: string) => (c.startsWith("#") ? channels(c) : c).split(" ").map(Number);
+  const background = values(base);
+  return values(overlay).map((n, i) => Math.round(n * weight + background[i] * (1 - weight))).join(" ");
 }
 
 describe("Precision Desk 调色板", () => {
@@ -98,6 +107,80 @@ describe("Precision Desk 调色板", () => {
       }
       expect(contrast(values.up, values["bg-panel"])).toBeGreaterThanOrEqual(4.5);
       expect(contrast(values.down, values["bg-panel"])).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each(OPTIC_THEMES)("%s 梯队热力图整条渐变和三列流向标签保持清晰", (theme) => {
+    for (const scheme of ["red-up", "green-up"] as const) {
+      const pal = getThemeColors(theme, scheme);
+      for (const pct of [1, 6, 10, -2, -8, "meta"] as const) {
+        const tile = pct === "meta" ? heatTileColors(3, pal, "meta") : heatTileColors(pct, pal);
+        for (const stop of [0, 0.25, 0.5, 0.75, 1]) {
+          expect(contrast(tile.ink, mix(tile.top, tile.bottom, stop)), scheme + "/" + pct).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      const { fill, name, amount } = sankeyLabelColors(pal);
+      expect(fill).toMatch(/^#[0-9a-f]{6}$/);
+      expect(contrast(name, fill)).toBeGreaterThanOrEqual(6);
+      expect(contrast(amount, fill)).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it("主线缺值和选股悬浮说明在深色浮层上使用浅字", () => {
+    const themeSvg = readFileSync(resolve(src, "components/theme/ThemeQuadrantSvg.tsx"), "utf8");
+    const screenerSvg = readFileSync(resolve(src, "components/screener/ScreenerQuadrantSvg.tsx"), "utf8");
+    const missing = themeSvg.match(/hovered\.pct_chg == null \? "(#[\da-f]{6})"/)?.[1];
+    expect(missing).toBe("#cbd5e1");
+    expect(screenerSvg.slice(screenerSvg.indexOf("fill={pal.tooltipBg}"))).not.toContain("pal.axis");
+    for (const theme of LIGHT_THEMES) {
+      for (const build of [buildThemeQuadrantPalette, buildScreenerQuadrantPalette]) {
+        expect(contrast(missing!, build(theme).tooltipBg)).toBeGreaterThan(10);
+      }
+    }
+  });
+
+  it("分时价使用各主题的高对比蓝色", () => {
+    const workstation = resolve(src, "components/workstation");
+    expect(readFileSync(resolve(workstation, "MinuteChart.tsx"), "utf8")).toContain('className="text-optic">分时价');
+    for (const file of readdirSync(workstation, { recursive: true, encoding: "utf8" })) {
+      if (file.endsWith(".tsx") && !file.includes("__tests__")) {
+        expect(readFileSync(resolve(workstation, file), "utf8"), file).not.toContain("text-sky-400");
+      }
+    }
+    for (const theme of OPTIC_THEMES) {
+      const { optic, panelBg, bgApp } = getThemeColors(theme);
+      expect(Math.min(contrast(optic, panelBg), contrast(optic, bgApp))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each(OPTIC_THEMES)("%s 后台五种状态在磨砂及暗房的最深叠色下满足正文对比度", (theme) => {
+    const quality = readFileSync(resolve(src, "components/admin/quality/quality.module.css"), "utf8");
+    const tokens = { ...themeTokens("midnight"), ...themeTokens(theme) };
+    const light = THEME_META[theme].tone === "light";
+    const prefix = ':global([data-tone="light"]) ';
+    const rule = (selector: string) => {
+      const lines = quality.split("\n");
+      const find = (key: string) => lines.find((line) => line.startsWith(key + " {"));
+      return (light && find(prefix + selector)) || find(selector) || "";
+    };
+    const weight = (line: string) => Number(line.match(/var\(--accent\) (\d+)%/)?.[1]) / 100;
+    expect(rule(".state")).toContain("color:var(--state-ink)");
+    const inkRatio = weight(rule(".panel [data-state]"));
+    const radial = weight(quality.split("background:radial-gradient(")[1].split("}")[0]);
+    const badge = weight(rule(".top .state"));
+    expect([inkRatio, radial, badge]).toEqual([light ? 0.62 : 0.78, 0.09, 0.11]);
+    const frostPanel = theme === "oled" ? "12 15 21" : tokens["bg-panel"];
+    const frosted = mix(frostPanel, tokens["bg-app"], light ? 0.88 : theme === "oled" ? 0.82 : 0.78);
+    for (const state of ["error", "attention", "unknown", "pass", "idle"]) {
+      const raw = rule(".panel [data-state=" + state + "]").match(/--accent:([^\s;}]+)/)?.[1] ?? "";
+      const key = raw.match(/var\(--([-\w]+)\)/)?.[1];
+      const accent = key ? tokens[key] : raw;
+      expect(accent, state).toMatch(/^(?:#[\da-f]{6}|\d+ \d+ \d+)$/);
+      const ink = mix(accent, tokens["ink-1"], inkRatio);
+      for (const panel of [tokens["bg-panel"], frosted]) {
+        const backdrop = mix(accent, panel, radial);
+        expect(contrast(ink, mix(accent, backdrop, badge)), state).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 

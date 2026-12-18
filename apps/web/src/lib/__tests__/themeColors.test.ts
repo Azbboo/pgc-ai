@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DARK_THEMES, LIGHT_THEMES, OPTIC_THEMES, isDarkTheme, isLightTheme, isOpticTheme, normalizeOpticTheme } from "../themeRegistry";
-import { getThemeColors } from "../themeColors";
+import { getThemeColors, normalizeCanvasColor } from "../themeColors";
 
 describe("getThemeColors", () => {
   afterEach(() => {
@@ -42,6 +42,48 @@ describe("getThemeColors", () => {
     const duringSwitch = getThemeColors(theme);
     expect(staleStyle).not.toHaveBeenCalled();
     expect(duringSwitch).toMatchObject({ chartBg: panelBg, bgApp, optic, grid: palette.grid, tooltipBg: palette.tooltipBg });
+  });
+
+  it.each(OPTIC_THEMES)("%s 磨砂表面合成为实色，日 K 轴标不接收斜杠颜色", (theme) => {
+    const base = getThemeColors(theme);
+    const triplet = (hex: string) => hex.slice(1).match(/../g)!.map((pair) => parseInt(pair, 16)).join(" ");
+    const panel = theme === "oled" ? "12 15 21" : triplet(base.panelBg);
+    const subtle = theme === "oled" ? "26 31 41" : triplet(base.subtleBg);
+    const vars: Record<string, string> = {
+      "--bg-app": "rgb(" + triplet(base.bgApp) + " / 100%)",
+      "--chart-bg": "rgb(" + panel + " / 80%)",
+      "--bg-panel": "rgb(" + panel + " / " + (base.isLight ? "88%" : theme === "oled" ? ".82" : ".78") + ")",
+      "--bg-subtle": "rgb(" + subtle + " / " + (base.isLight ? "88%" : theme === "oled" ? ".78" : ".74") + ")",
+      "--up": "rgb(" + triplet(base.up) + ")",
+      "--down": "rgba(" + base.downRgb + ", 1)",
+      "--optic": "invalid",
+    };
+    vi.stubGlobal("document", { documentElement: { getAttribute: (key: string) => key === "data-optic" ? theme : null } });
+    vi.stubGlobal("window", { getComputedStyle: () => ({ getPropertyValue: (key: string) => vars[key] ?? "" }) });
+    const pal = getThemeColors(theme);
+    for (const key of ["bgApp", "chartBg", "panelBg", "subtleBg", "up", "down", "gold", "optic", "purple"] as const) {
+      expect(pal[key]).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    expect(pal).toMatchObject({ up: base.up, down: base.down, optic: base.optic });
+    const composite = (rgb: string, opacity: number) => {
+      const app = triplet(base.bgApp).split(" ").map(Number);
+      return rgb.split(" ").map((c, i) => Math.round(app[i] + (Number(c) - app[i]) * opacity)).join(" ");
+    };
+    expect(triplet(pal.chartBg)).toBe(composite(panel, 0.8));
+    expect(triplet(pal.panelBg)).toBe(composite(panel, base.isLight ? 0.88 : theme === "oled" ? 0.82 : 0.78));
+    expect(triplet(pal.subtleBg)).toBe(composite(subtle, base.isLight ? 0.88 : theme === "oled" ? 0.78 : 0.74));
+  });
+
+  it("兼容旧式颜色、百分比与透明度，无效分量回退到主题色", () => {
+    const parse = (value: string) => normalizeCanvasColor(value, "#123456");
+    expect(parse("#FED")).toBe("#ffeedd");
+    expect(parse("rgb(16, 34, 30)")).toBe("#10221e");
+    expect(parse("rgb(16 34 30 / 88%)")).toBe("rgba(16, 34, 30, 0.88)");
+    expect(parse("rgba(33,29,24,.74)")).toBe("rgba(33, 29, 24, 0.74)");
+    expect(normalizeCanvasColor("#ffffff80", "#123456", "#000000")).toBe("#808080");
+    for (const value of ["#ff", "rgb(1 / 4)", "rgb(256 0 1)", "rgb(0 1 2 / 101%)", "rgb(1, 2, 3 / .4)"]) {
+      expect(parse(value)).toBe("#123456");
+    }
   });
 
   it("画布优先读取当前主题色，兼容空格分隔的颜色通道并跳过无效通道", () => {

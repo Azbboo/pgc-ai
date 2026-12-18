@@ -9,7 +9,7 @@ import { UsMarketGate } from "@/components/us/UsMarketGate";
 import { TerminalBootScreen, WorkspaceRouteSkeleton } from "@/components/shared/WorkspaceBootLoader";
 import { ClientErrorBoundary, ClientErrorListeners } from "@/components/shared/ClientErrorBoundary";
 import { useMarketDate } from "@/hooks/useMarketDate";
-import { syncAppearance } from "@/lib/syncAppearance";
+import { useAppearanceSync } from "@/hooks/useAppearanceSync";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { FirstLoginOnboarding } from "@/components/onboarding/FirstLoginOnboarding";
 import { BetaOnboardingBanner } from "@/components/layout/BetaOnboardingBanner";
@@ -127,13 +127,10 @@ function MarketWorkspace({
     if (!usRoute && mode === "US") useTerminalStore.getState().setMarketMode("CN_A");
     if (barrageScope === "US") useBarrageStore.getState().setPreferences({ channelScope: "FOLLOW" });
   }, [isLoading, canAccessUsMarket, mode, usRoute, barrageScope]);
-  const colorScheme = useTerminalStore((s) => s.colorScheme);
-  const opticTheme = useTerminalStore((s) => s.opticTheme);
+  useAppearanceSync();
   const density = useTerminalStore((s) => s.density);
-  const followSystem = useTerminalStore((s) => s.followSystem);
   const fontLevel = useTerminalStore((s) => s.fontLevel);
   const privacyMode = useTerminalStore((s) => s.privacyMode);
-  const visualStyle = useTerminalStore((s) => s.visualStyle);
   const navMode = useTerminalStore((s) => s.navMode);
   const marketMoodStage = useTerminalStore((s) => s.marketMoodStage);
   const setRollingDays = useTerminalStore((s) => s.setRollingDays);
@@ -186,28 +183,14 @@ function MarketWorkspace({
   useUsOptionsSocket(canSubscribe && canAccessUsMarket && effectiveMarketMode === "US");
 
   useLayoutEffect(() => {
-    if (!followSystem) return;
-    const pref = window.matchMedia("(prefers-color-scheme: dark)");
-    const applyTheme = () => {
-      const { lastDarkTheme, lastLightTheme, followSystem } = useTerminalStore.getState();
-      if (followSystem) useTerminalStore.setState({ opticTheme: pref.matches ? lastDarkTheme : lastLightTheme });
-    };
-    applyTheme();
-    pref.addEventListener("change", applyTheme);
-    return () => pref.removeEventListener("change", applyTheme);
-  }, [followSystem]);
-
-  // Keep HTML data attributes synced for dual skins, dark/light theme, color scheme & ambient mood pulse
-  useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.navMode = navMode;
     root.dataset.density = density;
     root.dataset.fontLevel = fontLevel;
     root.dataset.privacy = String(privacyMode);
-    syncAppearance(opticTheme, visualStyle, colorScheme);
     root.setAttribute("data-mood", marketMoodStage);
     root.setAttribute("data-terminal-ready", "1");
-  }, [opticTheme, visualStyle, marketMoodStage, colorScheme, density, fontLevel, privacyMode, navMode]);
+  }, [marketMoodStage, density, fontLevel, privacyMode, navMode]);
 
   // TanStack Query: rolling trading days pulse (deduplicated & cached across all routes)
   const rollingQuery = useRollingDaysQuery(120, domestic);

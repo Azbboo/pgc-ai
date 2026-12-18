@@ -1,8 +1,8 @@
 "use client";
 
 import { isLightTheme } from "@/lib/themeRegistry";
-import { syncAppearance } from "@/lib/syncAppearance";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useAppearanceSync } from "@/hooks/useAppearanceSync";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { MotionConfig } from "motion/react";
 import { Activity, ArrowRight, Moon, Sun } from "lucide-react";
@@ -44,9 +44,8 @@ function TelemetryStrip() {
 }
 
 export function AboutLandingPage() {
-  const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const opticTheme = useAppearanceSync();
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
-  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const authUser = useAuthStore((s) => s.authUser);
   const accessToken = useAuthStore((s) => s.accessToken);
   const setAuth = useAuthStore((s) => s.setAuth);
@@ -72,10 +71,6 @@ export function AboutLandingPage() {
       alive = false;
     };
   }, [accessToken, setAuth]);
-
-  useLayoutEffect(() => {
-    syncAppearance(opticTheme, undefined, colorScheme);
-  }, [opticTheme, colorScheme]);
 
   useEffect(() => {
     setLatest(null);

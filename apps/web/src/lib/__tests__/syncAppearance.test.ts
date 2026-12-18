@@ -1,10 +1,19 @@
+import React, { useLayoutEffect } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { useAppearanceSync } from "@/hooks/useAppearanceSync";
 import { afterEach, expect, it, vi } from "vitest";
 import { createJSONStorage } from "zustand/middleware";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import { OPTIC_THEMES, getThemeTone } from "../themeRegistry";
 import { syncAppearance } from "../syncAppearance";
 
+vi.mock("react", async (original) => ({
+  ...await original<typeof import("react")>(),
+  useLayoutEffect: vi.fn(),
+}));
+
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   useTerminalStore.setState(useTerminalStore.getInitialState());
 });
@@ -78,6 +87,49 @@ it.each(OPTIC_THEMES)("%s 在首次布局前写好主题和基调，单独换皮
   expect(attrs.has("data-theme-switching")).toBe(false);
 });
 
+it("各入口首次布局同步皮肤，立即跟随系统，手选后忽略残留事件并清理监听", () => {
+  const attrs = new Map<string, string>();
+  vi.stubGlobal("document", { documentElement: {
+    getAttribute: (key: string) => attrs.get(key),
+    setAttribute: (key: string, value: string) => attrs.set(key, value),
+    removeAttribute: (key: string) => attrs.delete(key),
+  } });
+  const pref = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  const matchMedia = vi.fn(() => pref);
+  vi.stubGlobal("window", { matchMedia });
+  vi.spyOn(React, "useSyncExternalStore").mockImplementation((_, snapshot) => snapshot());
+  useTerminalStore.setState({
+    followSystem: true, lastLightTheme: "paper", lastDarkTheme: "amber",
+    opticTheme: "amber", visualStyle: "frosted", colorScheme: "green-up",
+  });
+  function Entry() {
+    useAppearanceSync();
+    return null;
+  }
+  const layout = vi.mocked(useLayoutEffect);
+  layout.mockClear();
+  renderToStaticMarkup(React.createElement(Entry));
+  const cleanups = layout.mock.calls.map(([effect]) => effect());
+  expect(attrs.get("data-style")).toBe("frosted");
+  expect(attrs.get("data-color-scheme")).toBe("green-up");
+  expect(matchMedia).toHaveBeenCalledWith("(prefers-color-scheme: dark)");
+  expect(useTerminalStore.getState().opticTheme).toBe("paper");
+  const change = pref.addEventListener.mock.calls[0][1];
+  pref.matches = true;
+  change();
+  expect(useTerminalStore.getState().opticTheme).toBe("amber");
+  useTerminalStore.getState().setOpticTheme("slate");
+  pref.matches = false;
+  change();
+  expect(useTerminalStore.getState().opticTheme).toBe("slate");
+  cleanups.forEach((cleanup) => cleanup?.());
+  expect(pref.removeEventListener).toHaveBeenCalledWith("change", change);
+  layout.mockClear();
+  renderToStaticMarkup(React.createElement(Entry));
+  layout.mock.calls.forEach(([effect]) => effect());
+  expect(matchMedia).toHaveBeenCalledTimes(1);
+});
+
 it("手动选择退出跟随系统，记住并持久化上次深浅主题", () => {
   useTerminalStore.setState({ followSystem: true });
   const { setOpticTheme, toggleOpticTheme } = useTerminalStore.getState();
@@ -92,6 +144,8 @@ it("手动选择退出跟随系统，记住并持久化上次深浅主题", () =
 });
 
 it.each([
+  [{ opticTheme: "paper", followSystem: "false" }, "paper", "midnight", "paper"],
+  [{ opticTheme: "paper", followSystem: true }, "paper", "midnight", "paper"],
   [{ opticTheme: "constructor", lastDarkTheme: "paper", lastLightTheme: null }, "midnight", "midnight", "daylight"],
   [{ opticTheme: null, lastDarkTheme: "abyss", lastLightTheme: "paper" }, "midnight", "abyss", "paper"],
   [{ opticTheme: "oled" }, "oled", "oled", "daylight"],
@@ -107,7 +161,9 @@ it.each([
       removeItem: vi.fn(),
     })) });
     await persist.rehydrate();
-    expect(useTerminalStore.getState()).toMatchObject({ opticTheme, lastDarkTheme, lastLightTheme });
+    expect(useTerminalStore.getState()).toMatchObject({
+      opticTheme, lastDarkTheme, lastLightTheme, followSystem: "followSystem" in saved && saved.followSystem === true,
+    });
   } finally {
     persist.setOptions({ storage });
   }

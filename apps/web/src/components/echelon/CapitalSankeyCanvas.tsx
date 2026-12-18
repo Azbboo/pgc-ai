@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import * as d3 from "d3";
+import { sankeyLabelColors } from "./echelonPalette";
 import { safeDiv } from "@/lib/formatters";
 import { getThemeColors } from "@/lib/themeColors";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -38,6 +39,7 @@ export function CapitalSankeyCanvas({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
+  const visualStyle = useTerminalStore((s) => s.visualStyle);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const [hover, setHover] = useState<HoverCardState | null>(null);
 
@@ -55,10 +57,9 @@ export function CapitalSankeyCanvas({
       down: pal.down,
     };
     const isLight = pal.isLight;
-    const textPrimary = pal.ink1;
+    const labelColors = sankeyLabelColors(pal);
     const textMuted = pal.ink2;
     const gridStroke = pal.grid;
-    const pillBg = pal.pillBg;
     const pillStroke = pal.pillStroke;
 
     const render = () => {
@@ -75,8 +76,8 @@ export function CapitalSankeyCanvas({
         .attr("cx", "50%")
         .attr("cy", "45%")
         .attr("r", "65%");
-      bgGrad.append("stop").attr("offset", "0%").attr("stop-color", isLight ? "#f8fafc" : "#111927");
-      bgGrad.append("stop").attr("offset", "100%").attr("stop-color", isLight ? "#f1f5f9" : "#080c14");
+      bgGrad.append("stop").attr("offset", "0%").attr("stop-color", pal.chartBg);
+      bgGrad.append("stop").attr("offset", "100%").attr("stop-color", pal.bgApp);
 
       const sheen = defs
         .append("linearGradient")
@@ -343,40 +344,37 @@ export function CapitalSankeyCanvas({
         const anchor = isRight ? "end" : "start";
         const midY = node.y + node.h / 2;
 
-        if (node.col === 1) {
-          const estW = Math.min(130, node.label.length * 10.5 + 14);
-          g.append("rect")
-            .attr("x", textX - 4)
-            .attr("y", midY - 9)
-            .attr("width", estW)
-            .attr("height", 18)
-            .attr("rx", 4)
-            .attr("fill", pillBg)
-            .attr("stroke", pillStroke)
-            .attr("stroke-width", 0.75);
-        }
-
-        g.append("text")
+        const showAmount = node.h >= 24 && node.col !== 1;
+        const labels = g.append("g").attr("text-anchor", anchor);
+        labels.append("text")
           .attr("x", textX)
-          .attr("y", midY)
+          .attr("y", showAmount ? midY - 6 : midY)
           .attr("dy", "0.35em")
-          .attr("text-anchor", anchor)
-          .attr("fill", textPrimary)
+          .attr("fill", labelColors.name)
           .attr("font-size", "11px")
           .attr("font-weight", node.col === 2 ? "650" : "550")
           .text(node.label);
 
-        if (node.h >= 24 && node.col !== 1) {
-          const subX = isRight ? node.x - 8 : node.x + nodeW + 8;
-          g.append("text")
-            .attr("x", subX)
-            .attr("y", midY + 11)
-            .attr("text-anchor", anchor)
-            .attr("fill", textMuted)
+        if (showAmount) {
+          labels.append("text")
+            .attr("x", textX)
+            .attr("y", midY + 10)
+            .attr("fill", labelColors.amount)
             .attr("font-family", "'JetBrains Mono', monospace")
             .attr("font-size", "9.5px")
-            .text(`${node.val.toFixed(0)}亿`);
+            .text(node.val.toFixed(0) + "亿");
         }
+
+        const box = labels.node()!.getBBox();
+        labels.insert("rect", ":first-child")
+          .attr("x", box.x - 4)
+          .attr("y", box.y - 2)
+          .attr("width", box.width + 8)
+          .attr("height", box.height + 4)
+          .attr("rx", 4)
+          .attr("fill", labelColors.fill)
+          .attr("stroke", pillStroke)
+          .attr("stroke-width", 0.75);
       }
     };
 
@@ -387,7 +385,7 @@ export function CapitalSankeyCanvas({
       ro.disconnect();
       d3.select(svgEl).selectAll("*").remove();
     };
-  }, [sankey, opticTheme, colorScheme, height, onSelectSymbol, openStockContextMenu, uid]);
+  }, [sankey, opticTheme, colorScheme, visualStyle, height, onSelectSymbol, openStockContextMenu, uid]);
 
   return (
     <div ref={wrapRef} className="relative w-full overflow-x-auto">

@@ -87,10 +87,45 @@ function channels(hex: string) {
 
 function rgbTripletToComma(raw: string, fallback: string): string {
   const parts = raw.trim().split(/[\s,]+/).filter(Boolean);
-  if (parts.length === 3 && parts.every((p) => Number.isFinite(Number(p)))) {
+  if (parts.length === 3 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)) {
     return `${parts[0]}, ${parts[1]}, ${parts[2]}`;
   }
   return fallback;
+}
+
+// Lightweight Charts 4.x accepts legacy rgba() but cannot parse CSS Color 4
+// syntax. Composite surfaces once so axis labels also hide the plot beneath.
+export function normalizeCanvasColor(raw: string, fallback: string, background?: string): string {
+  const value = raw.trim().toLowerCase();
+  if (/^#[\da-f]{6}$/.test(value)) return value;
+  let rgb: number[];
+  let alpha = 1;
+  if (/^#(?:[\da-f]{3,4}|[\da-f]{8})$/.test(value)) {
+    const hex = value.length <= 5 ? value.slice(1).replace(/./g, "$&$&") : value.slice(1);
+    rgb = hex.match(/../g)!.map((pair) => parseInt(pair, 16));
+    if (rgb.length === 4) alpha = rgb.pop()! / 255;
+  } else {
+    const body = /^rgba?\(\s*(.*?)\s*\)$/.exec(value)?.[1];
+    if (!body) return fallback;
+    const legacy = body.includes(",");
+    const parts = body.split(legacy ? /\s*,\s*/ : /\s*\/\s*/);
+    const opacity = parts.length === (legacy ? 4 : 2) ? parts.pop() : undefined;
+    if (!legacy && parts.length !== 1) return fallback;
+    const channels = legacy ? parts : parts[0].split(/\s+/);
+    if (channels.length !== 3 || !channels.every((c) => /^\d{1,3}$/.test(c) && Number(c) <= 255)) return fallback;
+    rgb = channels.map(Number);
+    if (opacity !== undefined) {
+      if (!/^(?:\d+|\d*\.\d+)%?$/.test(opacity)) return fallback;
+      alpha = parseFloat(opacity) / (opacity.endsWith("%") ? 100 : 1);
+      if (alpha > 1) return fallback;
+    }
+  }
+  if (alpha < 1) {
+    if (!background) return `rgba(${rgb.join(", ")}, ${alpha})`;
+    const base = background.slice(1).match(/../g)!.map((pair) => parseInt(pair, 16));
+    rgb = rgb.map((channel, i) => Math.round(channel * alpha + base[i] * (1 - alpha)));
+  }
+  return "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
 function readCssVar(styles: CSSStyleDeclaration | null, name: string, fallback: string): string {
@@ -122,10 +157,12 @@ export function getThemeColors(
     }
   }
 
-  const color = (name: string, value: string) => readCssVar(styles, "--" + name, value);
+  const color = (name: string, value: string, background?: string) =>
+    normalizeCanvasColor(readCssVar(styles, "--" + name, value), value, background);
+  const bgApp = color("bg-app", swatch.app, swatch.app);
   const rgb = (name: string, value: string) => {
     const triplet = channels(value);
-    return rgbTripletToComma(color(name + "-rgb", triplet), triplet);
+    return rgbTripletToComma(readCssVar(styles, "--" + name + "-rgb", triplet), triplet);
   };
   const upBase = greenUp ? fallback.green : fallback.red;
   const downBase = greenUp ? fallback.red : fallback.green;
@@ -158,10 +195,10 @@ export function getThemeColors(
     opticLight: isLight ? "#60a5fa" : "#93e2ff",
     opticDeep: isLight ? "#1d4ed8" : "#0369a1",
     purple: color("purple", fallback.purple),
-    bgApp: color("bg-app", swatch.app),
-    chartBg: color("chart-bg", swatch.panel),
-    panelBg: color("bg-panel", swatch.panel),
-    subtleBg: color("bg-subtle", fallback.subtle),
+    bgApp,
+    chartBg: color("chart-bg", swatch.panel, bgApp),
+    panelBg: color("bg-panel", swatch.panel, bgApp),
+    subtleBg: color("bg-subtle", fallback.subtle, bgApp),
     ink1,
     ink2,
     grid: line(isLight ? 0.065 : 0.075),

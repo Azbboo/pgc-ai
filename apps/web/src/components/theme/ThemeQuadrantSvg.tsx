@@ -439,7 +439,7 @@ export function ThemeQuadrantSvg({
               <rect x={bx} y={by + 6} width={3} height={bh - 12} rx={1.5} fill={accent} />
               <text x={bx + 10} y={by + 16} fill="#f8fafc" fontSize="10.5" fontWeight="700">
                 {hovered.theme_name}{" "}
-                <tspan fill={hovered.pct_chg == null ? pal.axis : hovered.pct_chg >= 0 ? pal.upLight : pal.downLight} fontFamily="'JetBrains Mono', monospace">
+                <tspan fill={hovered.pct_chg == null ? "#cbd5e1" : hovered.pct_chg >= 0 ? pal.upLight : pal.downLight} fontFamily="'JetBrains Mono', monospace">
                   {fmtPct(hovered.pct_chg)}
                 </tspan>
               </text>

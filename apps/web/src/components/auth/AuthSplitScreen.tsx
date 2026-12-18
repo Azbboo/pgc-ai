@@ -3,8 +3,8 @@
 import { isLightTheme } from "@/lib/themeRegistry";
 import { PrivacyCover } from "@/components/layout/PrivacyControls";
 
-import { syncAppearance } from "@/lib/syncAppearance";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useAppearanceSync } from "@/hooks/useAppearanceSync";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowLeft, Moon, ShieldAlert, Sun } from "lucide-react";
@@ -45,10 +45,8 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
   const searchParams = useSearchParams();
 
   const hiddenAccount = useTerminalStore((s) => s.hideIdentity);
-  const opticTheme = useTerminalStore((s) => s.opticTheme);
+  const opticTheme = useAppearanceSync();
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
-  const visualStyle = useTerminalStore((s) => s.visualStyle);
-  const colorScheme = useTerminalStore((s) => s.colorScheme);
   const authUser = useAuthStore((s) => s.authUser);
   const setAuth = useAuthStore((s) => s.setAuth);
   const applyRiskBook = useTerminalStore((s) => s.applyRiskBook);
@@ -92,10 +90,6 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
       setRememberUsername(true);
     }
   }, []);
-
-  useLayoutEffect(() => {
-    syncAppearance(opticTheme, visualStyle, colorScheme);
-  }, [opticTheme, colorScheme, visualStyle]);
 
   useEffect(() => {
     if (tabParam !== "register" && tabParam !== "login") return;

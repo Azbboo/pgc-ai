@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import * as d3 from "d3";
+import { heatTileColors } from "./echelonPalette";
 import { Download, Maximize2, X } from "lucide-react";
 import { exportSvgToPng } from "@/lib/svgExport";
 import { getThemeColors, type ThemePalette } from "@/lib/themeColors";
@@ -36,15 +37,6 @@ interface HoverTile {
   drvHex: string;
 }
 
-function heatGradientStops(pct: number, pal: ThemePalette, drvClass?: string): [string, string] {
-  if (drvClass === "meta") return [pal.purpleRgba(0.72), pal.purpleRgba(0.56)];
-  if (pct >= 9.5) return [pal.upRgba(0.94), pal.upRgba(0.8)];
-  if (pct >= 5.0) return [pal.upRgba(0.72), pal.upRgba(0.56)];
-  if (pct > 0) return [pal.upRgba(0.44), pal.upRgba(0.32)];
-  if (pct <= -4.0) return [pal.downRgba(0.88), pal.downRgba(0.74)];
-  return [pal.downRgba(0.56), pal.downRgba(0.42)];
-}
-
 function drvLabelInfo(pct: number, pal: ThemePalette, drvClass?: string): { tag: string; hex: string } {
   if (drvClass === "meta") return { tag: "玄学/热梗情绪", hex: pal.purple };
   if (pct >= 9.5) return { tag: "涨停领涨标", hex: pal.up };
@@ -70,6 +62,7 @@ function SectorTreemapCanvas({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
+  const visualStyle = useTerminalStore((s) => s.visualStyle);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const [hover, setHover] = useState<HoverTile | null>(null);
 
@@ -79,9 +72,8 @@ function SectorTreemapCanvas({
     if (!wrap || !svgEl) return;
 
     const pal = getThemeColors(opticTheme, colorScheme);
-    const isLight = pal.isLight;
-    const borderCol = isLight ? "rgba(15,23,42,0.14)" : "rgba(148,163,184,0.16)";
-    const groupBg = isLight ? "#eef2f7" : "#0b111c";
+    const borderCol = pal.frameStroke;
+    const groupBg = pal.subtleBg;
     const ink1 = pal.ink1;
     const ink2 = pal.ink2;
 
@@ -92,18 +84,6 @@ function SectorTreemapCanvas({
       svg.attr("viewBox", `0 0 ${width} ${height}`).attr("width", width).attr("height", height);
 
       const defs = svg.append("defs");
-
-      // Top glass specular sheen for tiles
-      const tileGloss = defs
-        .append("linearGradient")
-        .attr("id", `tm-gloss-${uid}`)
-        .attr("x1", "0%")
-        .attr("y1", "0%")
-        .attr("x2", "0%")
-        .attr("y2", "100%");
-      tileGloss.append("stop").attr("offset", "0%").attr("stop-color", "#ffffff").attr("stop-opacity", 0.18);
-      tileGloss.append("stop").attr("offset", "35%").attr("stop-color", "#ffffff").attr("stop-opacity", 0.02);
-      tileGloss.append("stop").attr("offset", "100%").attr("stop-color", "#000000").attr("stop-opacity", 0.12);
 
       const root = d3
         .hierarchy<LeafDatum>(treemap as unknown as LeafDatum)
@@ -156,10 +136,10 @@ function SectorTreemapCanvas({
         .text((d) => (d.x1 - d.x0 > 125 ? `${(d.value || 0).toFixed(0)}亿` : ""));
 
       const leafData = layoutRoot.leaves();
+      const tiles = leafData.map(({ data }) => heatTileColors(data.pct_chg ?? 0, pal, data.drv_class));
 
       // Create per-tile vertical gradients
-      leafData.forEach((d, idx) => {
-        const [topCol, botCol] = heatGradientStops(d.data.pct_chg || 0, pal, d.data.drv_class);
+      tiles.forEach(({ top, bottom }, idx) => {
         const lg = defs
           .append("linearGradient")
           .attr("id", `tm-tile-${uid}-${idx}`)
@@ -167,8 +147,8 @@ function SectorTreemapCanvas({
           .attr("y1", "0%")
           .attr("x2", "0%")
           .attr("y2", "100%");
-        lg.append("stop").attr("offset", "0%").attr("stop-color", topCol);
-        lg.append("stop").attr("offset", "100%").attr("stop-color", botCol);
+        lg.append("stop").attr("offset", "0%").attr("stop-color", top);
+        lg.append("stop").attr("offset", "100%").attr("stop-color", bottom);
       });
 
       const updateHover = (evt: MouseEvent, d: d3.HierarchyRectangularNode<LeafDatum>) => {
@@ -196,12 +176,10 @@ function SectorTreemapCanvas({
         .attr("class", "leaf")
         .attr("transform", (d) => `translate(${d.x0},${d.y0})`)
         .style("cursor", (d) => (d.data.symbol ? "pointer" : "default"))
-        .style("transition", "opacity 140ms ease")
         .on("mouseenter", function (evt: MouseEvent, d) {
-          leaves.style("opacity", (o) => (o === d ? 1 : 0.78));
           d3.select(this)
             .select("rect.tile-bg")
-            .attr("stroke", "#38bdf8")
+            .attr("stroke", pal.optic)
             .attr("stroke-width", 1.75);
           updateHover(evt, d);
         })
@@ -209,7 +187,6 @@ function SectorTreemapCanvas({
           updateHover(evt, d);
         })
         .on("mouseleave", function () {
-          leaves.style("opacity", 1);
           d3.select(this)
             .select("rect.tile-bg")
             .attr("stroke", "rgba(255,255,255,0.16)")
@@ -240,15 +217,6 @@ function SectorTreemapCanvas({
         .attr("stroke", "rgba(255,255,255,0.16)")
         .attr("stroke-width", 0.8);
 
-      // Subtle glossy top overlay
-      leaves
-        .append("rect")
-        .attr("width", (d) => Math.max(0, d.x1 - d.x0))
-        .attr("height", (d) => Math.max(0, d.y1 - d.y0))
-        .attr("rx", 4.5)
-        .attr("fill", `url(#tm-gloss-${uid})`)
-        .style("pointer-events", "none");
-
       // Crisp top specular edge
       leaves
         .append("line")
@@ -264,17 +232,16 @@ function SectorTreemapCanvas({
         .append("text")
         .attr("x", 6)
         .attr("y", 16)
-        .attr("fill", "#ffffff")
+        .attr("fill", (_, i) => tiles[i].ink)
         .attr("font-size", "11px")
         .attr("font-weight", "700")
-        .style("text-shadow", "0 1px 2px rgba(0,0,0,0.45)")
         .text((d) => (d.x1 - d.x0 > 50 && d.y1 - d.y0 > 22 ? d.data.name : ""));
 
       leaves
         .append("text")
         .attr("x", 6)
         .attr("y", 30)
-        .attr("fill", "rgba(255,255,255,0.92)")
+        .attr("fill", (_, i) => tiles[i].ink)
         .attr("font-family", "'JetBrains Mono', monospace")
         .attr("font-size", "10px")
         .attr("font-weight", "600")
@@ -292,7 +259,7 @@ function SectorTreemapCanvas({
       ro.disconnect();
       d3.select(svgEl).selectAll("*").remove();
     };
-  }, [treemap, opticTheme, colorScheme, height, onSelectSymbol, openStockContextMenu, uid]);
+  }, [treemap, opticTheme, colorScheme, visualStyle, height, onSelectSymbol, openStockContextMenu, uid]);
 
   return (
     <div ref={wrapRef} className="relative w-full overflow-x-auto">

@@ -17,6 +17,8 @@ export function ThemeSwitcherPopover() {
   const [open, setOpen] = useState(false);
   const group = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const pointerInsideRef = useRef(false);
+  const beginInteraction = () => { pointerInsideRef.current = open; };
   const id = useId();
   const dismiss = useCallback(() => setOpen(false), []);
   const close = useCallback(() => {
@@ -32,9 +34,14 @@ export function ThemeSwitcherPopover() {
     const outside = (event: PointerEvent) => {
       if (!group.current?.contains(event.target as Node)) dismiss();
     };
+    const reset = () => { pointerInsideRef.current = false; };
+    const endings = ["pointerup", "pointercancel", "mouseup", "click"];
+    endings.forEach((type) => document.addEventListener(type, reset, true));
     document.addEventListener("pointerdown", outside, true);
     window.addEventListener("blur", dismiss);
     return () => {
+      reset();
+      endings.forEach((type) => document.removeEventListener(type, reset, true));
       document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("blur", dismiss);
     };
@@ -44,8 +51,11 @@ export function ThemeSwitcherPopover() {
     <div
       className="relative shrink-0"
       ref={group}
+      onPointerDownCapture={beginInteraction}
+      onMouseDownCapture={beginInteraction}
       onBlur={(event) => {
-        if (open && !event.currentTarget.contains(event.relatedTarget)) dismiss();
+        // WebKit blurs the trigger with no relatedTarget before a button receives its click.
+        if (open && !pointerInsideRef.current && !event.currentTarget.contains(event.relatedTarget)) dismiss();
       }}
       onKeyDown={(event) => {
         if (open && event.key === "Escape") {
@@ -77,6 +87,11 @@ export function ThemeSwitcherPopover() {
         <section
           id={id}
           aria-label="看盘主题"
+          onClickCapture={(event) => {
+            if (!group.current?.contains(document.activeElement)) {
+              (event.target as Element).closest("button")?.focus({ preventScroll: true });
+            }
+          }}
           onMouseDown={(event) => {
             // A click on the checkbox label must reach its input before blur can dismiss the panel.
             if (!(event.target as Element).closest("button, input")) event.preventDefault();

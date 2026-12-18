@@ -104,7 +104,7 @@ export function MinuteChart({ data }: { data: UniversalKlineResponse }) {
         <time>
           {day} {point.time}
         </time>
-        <span className="text-sky-400">分时价 {fmtPrice(point.price)}</span>
+        <span className="text-optic">分时价 {fmtPrice(point.price)}</span>
         <span className="text-gold">均价 {fmtPrice(point.vwap)}</span>
         {point.pct != null && (
           <span className={point.pct < 0 ? "text-down" : point.pct > 0 ? "text-up" : ""}>

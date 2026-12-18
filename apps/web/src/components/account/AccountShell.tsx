@@ -3,8 +3,8 @@
 import { isLightTheme } from "@/lib/themeRegistry";
 import { PrivacyCover } from "@/components/layout/PrivacyControls";
 
-import { syncAppearance } from "@/lib/syncAppearance";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useAppearanceSync } from "@/hooks/useAppearanceSync";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -67,9 +67,7 @@ export function AccountShell() {
   const tabParam = searchParams.get("tab");
 
   const hiddenAccount = useTerminalStore((s) => s.hideIdentity);
-  const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const visualStyle = useTerminalStore((s) => s.visualStyle);
-  const colorScheme = useTerminalStore((s) => s.colorScheme);
+  const opticTheme = useAppearanceSync();
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const settingsModalOpen = useTerminalStore((s) => s.settingsModalOpen);
   const setSettingsModalOpen = useTerminalStore((s) => s.setSettingsModalOpen);
@@ -86,10 +84,6 @@ export function AccountShell() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [hydrating, setHydrating] = useState(!accessToken);
   const [activeTab, setActiveTab] = useState<AccountTabId>(() => parseTab(tabParam));
-
-  useLayoutEffect(() => {
-    syncAppearance(opticTheme, visualStyle, colorScheme);
-  }, [opticTheme, visualStyle, colorScheme]);
 
   useEffect(() => {
     if (tabParam) {

@@ -135,6 +135,7 @@ export const useTerminalStore = create<TerminalStore>()(
         const dark = isDarkTheme(opticTheme) ? opticTheme : lastDarkTheme;
         const light = isLightTheme(opticTheme) ? opticTheme : lastLightTheme;
         state.opticTheme = normalizeOpticTheme(opticTheme);
+        state.followSystem = state.followSystem === true;
         state.lastDarkTheme = isDarkTheme(dark) ? dark : "midnight";
         state.lastLightTheme = isLightTheme(light) ? light : "daylight";
         if (state.navMode !== "classic") state.navMode = "flight";

@@ -34,6 +34,8 @@ function renderSwitcher(open: boolean) {
     return { ...button, label: button["aria-label"] ?? renderToStaticMarkup(<>{children}</>) };
   });
   const wrapper = calls.find(([tag, props]) => tag === "div" && props && "onKeyDown" in props)?.[1] as {
+    onPointerDownCapture: () => void;
+    onMouseDownCapture: () => void;
     onKeyDown: (event: { key: string; stopPropagation: () => void; preventDefault: () => void }) => void;
     onBlur: (event: { currentTarget: { contains: () => boolean }; relatedTarget: EventTarget | null }) => void;
   };
@@ -92,6 +94,17 @@ it("暗金终端在顶栏与色卡均显示琥珀金和暖象牙白", () => {
   expect(trigger).toContain("background:#f5f1e8");
   expect(card).toContain("background-color:#f59e0b");
   expect(card).toContain("background-color:#f5f1e8");
+});
+
+it("WebKit 内部按钮按下先失焦时仍能点击切换主题", () => {
+  const panel = renderSwitcher(true);
+  panel.wrapper.onPointerDownCapture();
+  panel.wrapper.onMouseDownCapture();
+  panel.wrapper.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null });
+  expect(panel.change).not.toHaveBeenCalled();
+  panel.click("金融暖纸");
+  expect(useTerminalStore.getState().opticTheme).toBe("paper");
+  expect(panel.focus).not.toHaveBeenCalled();
 });
 
 it("焦点在色盘内移动时保持展开，移出时收起且不抢焦点", () => {

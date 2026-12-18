@@ -2,8 +2,8 @@
 
 import { PrivacyCover } from "@/components/layout/PrivacyControls";
 
-import { syncAppearance } from "@/lib/syncAppearance";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useAppearanceSync } from "@/hooks/useAppearanceSync";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useRouter } from "next/navigation";
@@ -20,9 +20,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const accessToken = useAuthStore((s) => s.accessToken);
 
   const hiddenAccount = useTerminalStore((s) => s.hideIdentity);
-  const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const visualStyle = useTerminalStore((s) => s.visualStyle);
-  const colorScheme = useTerminalStore((s) => s.colorScheme);
+  useAppearanceSync();
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const [authReady, setAuthReady] = useState(false);
@@ -30,10 +28,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const redirectedRef = useRef(false);
 
   // Sync HTML theme/color scheme attributes so /admin inherits user visual preferences
-  useLayoutEffect(() => {
-    syncAppearance(opticTheme, visualStyle, colorScheme);
-  }, [opticTheme, visualStyle, colorScheme]);
-
   // Hydrate in-memory auth session via HttpOnly cookie before enforcing admin RBAC
   useEffect(() => {
     let active = true;

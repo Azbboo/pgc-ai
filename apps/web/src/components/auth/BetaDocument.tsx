@@ -1,11 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useLayoutEffect } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { PgcBrandMark } from "@/components/shared/PgcBrandMark";
-import { syncAppearance } from "@/lib/syncAppearance";
-import { useTerminalStore } from "@/stores/useTerminalStore";
+import { useAppearanceSync } from "@/hooks/useAppearanceSync";
 
 type DocumentProps = {
   title: string;
@@ -14,10 +12,7 @@ type DocumentProps = {
 };
 
 export function BetaDocument({ title, sections, related }: DocumentProps) {
-  const theme = useTerminalStore((s) => s.opticTheme);
-  const style = useTerminalStore((s) => s.visualStyle);
-  const scheme = useTerminalStore((s) => s.colorScheme);
-  useLayoutEffect(() => syncAppearance(theme, style, scheme), [theme, style, scheme]);
+  useAppearanceSync();
 
   return (
     <main className="min-h-dvh bg-app px-5 py-6 text-ink1 sm:py-12">
