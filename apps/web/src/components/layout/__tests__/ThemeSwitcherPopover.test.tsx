@@ -34,16 +34,20 @@ function renderSwitcher(open: boolean) {
     return { ...button, label: button["aria-label"] ?? renderToStaticMarkup(<>{children}</>) };
   });
   const wrapper = calls.find(([tag, props]) => tag === "div" && props && "onKeyDown" in props)?.[1] as {
+    ref: React.RefObject<{ contains: (element: unknown) => boolean }>;
     onPointerDownCapture: () => void;
     onMouseDownCapture: () => void;
     onKeyDown: (event: { key: string; stopPropagation: () => void; preventDefault: () => void }) => void;
     onBlur: (event: { currentTarget: { contains: () => boolean }; relatedTarget: EventTarget | null }) => void;
   };
+  const section = calls.find(([tag]) => tag === "section")?.[1] as {
+    onClickCapture: (event: { target: { closest: (selector: string) => unknown } }) => void;
+  };
   const focus = vi.fn();
   const trigger = buttons.find((button) => button["aria-label"] === "切换看盘主题");
   if (trigger?.ref) trigger.ref.current = { focus };
   return {
-    html, change, focus, wrapper,
+    html, change, focus, wrapper, section,
     click(label: string) {
       const target = buttons.find((button) => button.label.includes(label));
       expect(target, label).toBeDefined();
@@ -105,6 +109,51 @@ it("WebKit 内部按钮按下先失焦时仍能点击切换主题", () => {
   panel.click("金融暖纸");
   expect(useTerminalStore.getState().opticTheme).toBe("paper");
   expect(panel.focus).not.toHaveBeenCalled();
+});
+
+it.each(["Escape", "Tab"])("WebKit 直接点复选框后恢复输入焦点，再按 %s 正常关闭", (key) => {
+  const panel = renderSwitcher(true);
+  const doc = { activeElement: { tagName: "BODY" } };
+  vi.stubGlobal("document", doc);
+  const input = {
+    tagName: "INPUT",
+    focus: vi.fn(() => { doc.activeElement = input; }),
+    click: vi.fn(),
+    closest: (selector: string): unknown => selector.split(/,\s*/).includes("input") ? input : null,
+  };
+  panel.wrapper.ref.current = { contains: (element) => element === input };
+  panel.section.onClickCapture({ target: input });
+  expect(doc.activeElement).toBe(input);
+  expect(input.focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(input.click).not.toHaveBeenCalled();
+  expect(panel.change).not.toHaveBeenCalled();
+  expect(panel.focus).not.toHaveBeenCalled();
+
+  const event = { key, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+  panel.wrapper.onKeyDown(event);
+  if (key === "Tab") {
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(panel.change).not.toHaveBeenCalled();
+    panel.wrapper.onBlur({ currentTarget: { contains: () => false }, relatedTarget: new EventTarget() });
+    expect(panel.focus).not.toHaveBeenCalled();
+  } else {
+    expect(panel.focus).toHaveBeenCalledTimes(1);
+    expect(panel.focus).toHaveBeenCalledWith({ preventScroll: true });
+  }
+  expect(panel.change).toHaveBeenCalledWith(false);
+});
+
+it("点击色盘空白处仅在焦点已离开时回焦触发按钮", () => {
+  const panel = renderSwitcher(true);
+  vi.stubGlobal("document", { activeElement: { tagName: "BODY" } });
+  const target = { closest: () => null };
+  panel.wrapper.ref.current = { contains: () => true };
+  panel.section.onClickCapture({ target });
+  expect(panel.focus).not.toHaveBeenCalled();
+  panel.wrapper.ref.current = { contains: () => false };
+  panel.section.onClickCapture({ target });
+  expect(panel.focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(panel.change).not.toHaveBeenCalled();
 });
 
 it("焦点在色盘内移动时保持展开，移出时收起且不抢焦点", () => {

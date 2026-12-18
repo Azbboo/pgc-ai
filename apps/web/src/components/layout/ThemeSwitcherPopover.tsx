@@ -89,7 +89,8 @@ export function ThemeSwitcherPopover() {
           aria-label="看盘主题"
           onClickCapture={(event) => {
             if (!group.current?.contains(document.activeElement)) {
-              (event.target as Element).closest("button")?.focus({ preventScroll: true });
+              const target = (event.target as Element).closest<HTMLElement>("button, input");
+              (target ?? trigger.current)?.focus({ preventScroll: true });
             }
           }}
           onMouseDown={(event) => {
