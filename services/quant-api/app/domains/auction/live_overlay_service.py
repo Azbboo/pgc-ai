@@ -173,6 +173,8 @@ def _apply_sector_filter_and_supplement(
         """,
         [td, *sorted(member_syms)],
     )
+    if not sup_rows:
+        return kept
     fd_rows = db.fetchall_dicts(
         "SELECT UPPER(symbol) AS symbol, ztwme_0920, ztwme_0925, seal_state FROM daily_auction_fd_frames WHERE trade_date = ?",
         [td],
@@ -239,6 +241,7 @@ def enrich_live_intraday_overlay(
     is_live_today: bool,
     phase: str,
     sector_filter: str | None = None,
+    matched_auctions_override: dict[str, float] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Attach live/close quotes, relative post-auction gains, 5d sparklines & sector-click top-10 leads."""
     now=now_cn()
@@ -304,8 +307,8 @@ def enrich_live_intraday_overlay(
         targets = [str(x["symbol"]).upper() for x in (working_cands + bellwethers) if x.get("symbol")]
         snap_map.update(_fetch_fresh_intraday_quotes(cfg, td, targets))
 
-    matched_auctions = {}
-    if snap_map:
+    matched_auctions = matched_auctions_override or {}
+    if snap_map and not matched_auctions:
         matched_auctions = {r["symbol"]:value_of(r["auc_pct_chg"]) for r in db.fetchall_dicts(
             """SELECT symbol,auc_pct_chg FROM daily_auction
             WHERE trade_date=? AND m_price>0 AND auc_amt>0 AND auc_vol>0 AND auc_pct_chg IS NOT NULL""",[td]

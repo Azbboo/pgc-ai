@@ -23,7 +23,11 @@ from app.domains.auction.query_service import (
 )
 from app.domains.auction.sector_members_helper import backfill_theme_auction_daily
 
+from .stage_runner import run_0925_ai_enrichment, run_0925_quant_freeze
+
 __all__ = [
+    "run_0925_ai_enrichment",
+    "run_0925_quant_freeze",
     "backfill_cold_start_outcomes",
     "backfill_theme_auction_daily",
     "capture_0920_fd_frame",

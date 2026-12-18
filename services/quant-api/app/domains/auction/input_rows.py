@@ -1,4 +1,5 @@
 """Collect the requested auction only. Never fall back to a pre-loaded close during preview."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any
 
@@ -9,6 +10,7 @@ from app.utils.auction_observations import has_match, session_matches, session_s
 from app.utils.market_symbols import normalize_symbol
 from app.utils.math_safe import safe_float
 
+from .auction_writes import write_slice
 from .sector_members_helper import load_theme_members_for_date, parse_fd_seal_amounts
 from .time_rules import now_cn, opening_limit, prior_session
 
@@ -34,10 +36,18 @@ def _fetch_live_auction_inputs(
         ad = get_meoz_adapter(cfg)
         try:
             remote_auc = ad.fetch_daily_auc(td, task_id=f"mtx-auc-{td}")
+            # The four independent books share the adapter's connection pool. Join before
+            # merging them so completion order cannot change the sector or seal evidence.
+            with ThreadPoolExecutor(max_workers=4, thread_name_prefix="auction-books") as pool:
+                if remote_auc:
+                    kp = pool.submit(ad.fetch_auc_kp, td, force_history=False, task_id=f"mtx-kp-{td}")
+                    down = pool.submit(ad.fetch_auc_kp_down, td, task_id=f"mtx-dn-{td}")
+                frames = pool.submit(ad.fetch_daily_auc_fd, td, task_id=f"mtx-fd-{td}")
+                themes = pool.submit(ad.fetch_theme_auc_kp, td, task_id=f"mtx-th-{td}")
             if remote_auc:
                 kp_map: dict[str, dict[str, Any]] = {}
                 try:
-                    for kr in ad.fetch_auc_kp(td, force_history=False, task_id=f"mtx-kp-{td}"):
+                    for kr in kp.result():
                         s = session_symbol(kr,td)
                         if s:
                             kp_map[s] = kr
@@ -58,7 +68,7 @@ def _fetch_live_auction_inputs(
                     pass
                 nuke_syms: set[str] = set()
                 try:
-                    for dr in ad.fetch_auc_kp_down(td, task_id=f"mtx-dn-{td}"):
+                    for dr in down.result():
                         s = session_symbol(dr,td)
                         if s:
                             nuke_syms.add(s)
@@ -100,7 +110,7 @@ def _fetch_live_auction_inputs(
                     auc_rows = merged_auc
 
             try:
-                for fr in ad.fetch_daily_auc_fd(td, task_id=f"mtx-fd-{td}"):
+                for fr in frames.result():
                     sym = session_symbol(fr,td)
                     if sym:
                         s20, s25 = parse_fd_seal_amounts(fr)
@@ -113,7 +123,7 @@ def _fetch_live_auction_inputs(
                 pass
 
             try:
-                for tr in ad.fetch_theme_auc_kp(td, task_id=f"mtx-th-{td}"):
+                for tr in themes.result():
                     if not session_matches(tr,td):
                         continue
                     burst_themes.append(tr)
@@ -136,7 +146,8 @@ def _fetch_live_auction_inputs(
             fd["ztwme_0925"]=0
     if persist_olap and not preview and not getattr(db, "read_only", False) and auc_rows:
         d_obj = date.fromisoformat(td)
-        db.executemany(
+        write_slice(
+            db,
             """
             INSERT OR REPLACE INTO daily_auction
             (trade_date, symbol, name, m_price, auc_pct_chg, auc_amt, auc_vol,

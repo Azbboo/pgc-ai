@@ -25,6 +25,7 @@ export interface IntradaySentinelPayload {
 }
 
 export interface IntradayWsCallbacks {
+  onAuctionUpdated?: (payload: Record<string, unknown>) => void;
   onSessionStatus: (label: string) => void;
   onTicks: (ticks: LiveTick[]) => void;
   onFlash: (event: Record<string, unknown>) => void;
@@ -59,6 +60,11 @@ export function dispatchIntradayWsFrame(
       typeof msg.reason === "string" && msg.reason.trim() ? msg.reason.trim() : DEFAULT_FORCE_LOGOUT_REASON;
     callbacks.onForceLogout(reason);
     return "force_logout";
+  }
+
+  if (type === "auction_matrix_ready" || type === "auction_ai_ready") {
+    callbacks.onAuctionUpdated?.(msg);
+    return "handled";
   }
 
   if (type === "session_status" || type === "heartbeat") {

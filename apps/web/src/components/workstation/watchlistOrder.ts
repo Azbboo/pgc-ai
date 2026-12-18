@@ -21,3 +21,16 @@ export function orderQuotes<T extends Partial<Record<QuoteMetric, number | null>
     return order.ascending ? a - b : b - a;
   });
 }
+
+/** Keep the price and change on the same basis, including when only a partial quote arrives. */
+export function auctionQuote(item: {
+  quote_status?: string;
+  cur_price?: number | null;
+  cur_pct_chg?: number | null;
+  m_price: number;
+  auc_pct_chg: number;
+}) {
+  const live = item.quote_status !== "PRE_OPEN" && item.cur_price != null && item.cur_price > 0 &&
+    Number.isFinite(item.cur_price) && Number.isFinite(item.cur_pct_chg);
+  return { live, price: live ? item.cur_price : item.m_price, change: live ? item.cur_pct_chg : item.auc_pct_chg };
+}

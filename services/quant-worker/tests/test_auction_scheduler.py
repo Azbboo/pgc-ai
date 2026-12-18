@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
+from unittest.mock import Mock
 
+import pytest
 from app.config import DEFAULT_SCHEMA_PATH, Settings
 from app.storage.duckdb_client import DuckDBClient
 
@@ -22,8 +24,13 @@ def test_call_auction_scheduler_time_windows_and_idempotency(tmp_path, monkeypat
     )
     monkeypatch.setattr(
         auction_scheduler,
-        "run_0925_auction_pipeline",
-        lambda *_a, **_kw: calls.append("FREEZE_0925") or {"ok": True},
+        "run_0925_quant_freeze",
+        lambda *_a, **_kw: calls.append("QUANT") or {"ok": True, "theme_count": 1},
+    )
+    monkeypatch.setattr(
+        auction_scheduler,
+        "run_0925_ai_enrichment",
+        lambda *_a, **_kw: calls.append("AI") or {"ok": True, "ai_status": "ready"},
     )
     monkeypatch.setattr(
         auction_scheduler,
@@ -52,14 +59,17 @@ def test_call_auction_scheduler_time_windows_and_idempotency(tmp_path, monkeypat
     res1_repeat = sched.tick_once(datetime(2026, 12, 8, 9, 20, 30))
     assert res1_repeat["actions"] == {}
 
-    # Weekday 09:25:20 -> fires FREEZE_0925 once
-    res2 = sched.tick_once(datetime(2026, 12, 8, 9, 25, 20))
-    assert "FREEZE_0925" in res2["actions"]
+    assert not sched.tick_once(datetime(2026, 12, 8, 9, 25, 4))["actions"]
+    res2 = sched.tick_once(datetime(2026, 12, 8, 9, 25, 5))
+    assert list(res2["actions"]) == ["FREEZE_0925_QUANT", "FREEZE_0925_AI"]
+    assert not sched.tick_once(datetime(2026, 12, 8, 9, 25, 10))["actions"]
+    assert sched._poll_interval_seconds(datetime(2026, 12, 8, 9, 30)) == 5.0
 
     # Weekday 15:35:05 -> fires SETTLE_1535 once
     res3 = sched.tick_once(datetime(2026, 12, 8, 15, 35, 5))
     assert "SETTLE_1535" in res3["actions"]
-    assert calls == ["FD_0920", "FREEZE_0925", "SETTLE", "CALIB"]
+    assert calls == ["FD_0920", "QUANT", "AI", "SETTLE", "CALIB"]
+    db.close()
 
 
 def test_worker_auction_backfill_command_runs_theme_auction_backfill(tmp_path, monkeypatch) -> None:
@@ -90,3 +100,67 @@ def test_worker_auction_backfill_command_runs_theme_auction_backfill(tmp_path, m
         assert calls == ["theme_bf", "cold_bf", "settle", "calib"]
     finally:
         db.close()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [RuntimeError(), {"ok": False}, {"skipped": "locked"}, {"candidate_count": 0, "theme_count": 0}],
+)
+def test_freeze_retry_and_publish_after_success(monkeypatch, failure):
+    start = datetime(2026, 12, 8, 9, 25, 5)
+    calls = []
+
+    def publish(*_):
+        calls.append("publish")
+        return True
+
+    quant = Mock(side_effect=[failure, {"unchanged": True}])
+    ai = Mock(side_effect=[{"skipped": "locked"}, {"ai_status": "degraded"}])
+    monkeypatch.setattr(auction_scheduler, "run_0925_quant_freeze", quant)
+    monkeypatch.setattr(auction_scheduler, "run_0925_ai_enrichment", ai)
+    monkeypatch.setattr(auction_scheduler, "publish_duckdb_snapshot", publish)
+    sched = auction_scheduler.CallAuctionScheduler(Mock(), Settings(), publish_path="test")
+
+    def tick(seconds):
+        return list(sched.tick_once(start + timedelta(seconds=seconds))["actions"])
+
+    assert tick(0) == [auction_scheduler.QUANT]
+    assert tick(9) == [] and calls == []
+    assert tick(10) == [auction_scheduler.QUANT, auction_scheduler.AI]
+    assert calls == ["publish"]
+    assert tick(24) == []
+    assert tick(25) == [auction_scheduler.AI]
+    assert calls == ["publish", "publish"] and tick(55) == []
+    assert quant.call_count == ai.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ("minute", "second", "expected"),
+    [
+        (25, 5, ["quant", "publish", "ai", "publish"]),
+        (29, 48, ["quant", "publish"]),
+        (31, 10, ["quant", "publish"]),
+    ],
+)
+def test_startup_catches_up_before_backfill(monkeypatch, minute, second, expected):
+    start = datetime(2026, 12, 8, 9, minute, second)
+    calls = []
+    monkeypatch.setattr(auction_scheduler, "_cst_now", lambda: start)
+    monkeypatch.setattr(auction_scheduler, "publish_duckdb_snapshot", lambda *_: calls.append("publish"))
+    monkeypatch.setattr(
+        auction_scheduler,
+        "run_0925_quant_freeze",
+        lambda *a, **kw: calls.append("quant") or {"candidate_count": 1},
+    )
+    monkeypatch.setattr(
+        auction_scheduler,
+        "run_0925_ai_enrichment",
+        lambda *a, **kw: calls.append("ai") or {"ai_status": "ready"},
+    )
+    db = Mock()
+    db.fetch_scalar.return_value = 0
+    sched = auction_scheduler.CallAuctionScheduler(db, Settings(), publish_path="test")
+    monkeypatch.setattr(sched, "_backfill", Mock())
+    monkeypatch.setattr(sched._stop, "wait", lambda **kw: True)
+    sched._loop()
+    assert calls == expected

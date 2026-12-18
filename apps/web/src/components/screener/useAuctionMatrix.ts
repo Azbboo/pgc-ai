@@ -46,7 +46,7 @@ export function useAuctionMatrix(
       void reloadDates();
     }
   }, [refetch, reloadDates, matrix?.trade_date, matrix?.is_frozen]);
-  useAuctionRefresh(selectedDate, matrix?.trade_date, query.isError, query.isFetching, refresh);
+  useAuctionRefresh(selectedDate, query.isFetching, refresh);
 
   const fetchMatrix = async () => {
     if (!selectedDate) void outcomes.refetch();

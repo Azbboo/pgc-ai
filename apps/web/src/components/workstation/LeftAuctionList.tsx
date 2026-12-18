@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { cnSession } from "@/lib/domesticSession";
 import { useAuctionPlan } from "@/components/screener/useAuctionPlan";
-import { shanghaiDay } from "@/components/screener/auctionPlan";
-import { useEffect } from "react";
+import { auctionRefresh, shanghaiDay } from "@/components/screener/auctionPlan";
+import { useCallback, useState } from "react";
+import { AuctionAiBadge } from "@/components/screener/AuctionAiBadge";
+import { useAuctionRefresh } from "@/components/screener/useAuctionRefresh";
+import { useTerminalStore } from "@/stores/useTerminalStore";
+import { auctionAction, AuctionRowDetails } from "./AuctionRowDetails";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { callAuctionApi } from "@/lib/callAuctionApi";
@@ -18,7 +21,7 @@ import {
   QuoteScroll,
   type QuoteListProps,
 } from "./QuoteList";
-import { orderQuotes } from "./watchlistOrder";
+import { auctionQuote, orderQuotes } from "./watchlistOrder";
 import styles from "./QuoteList.module.css";
 
 export function aucStrengthBadgeCls(score: number): string {
@@ -59,10 +62,8 @@ export function buildAuctionTooltip(item: {
   return parts.join(" · ");
 }
 
-/** Check whether Beijing time is inside CN A-share 09:15~09:37 opening window. */
 export function isCnAuctionWindow(): boolean {
-  const { state, minute } = cnSession(new Date());
-  return state === "trading" && minute >= 555 && minute <= 577;
+  return auctionRefresh(new Date()) !== 60_000;
 }
 
 function matrixTierBadge(tier: string): { label: string; cls: string } {
@@ -82,20 +83,26 @@ const auctionModes = [
 export type AuctionMode = (typeof auctionModes)[number]["id"];
 export type BrokenFilter = "selected" | "all";
 
+const shortStrategies: Record<string, string> = {
+  auction_hunter: "抢筹",
+  r08_weak_to_strong: "弱转强",
+  r03_leader_relay: "接力",
+  r09_anti_nuke: "反抽",
+};
+
 function matrixRow(item: AuctionCandidateItem) {
   return {
     symbol: item.symbol,
     name: item.name,
-    price: item.m_price,
-    change: item.auc_pct_chg,
+    item,
+    ...auctionQuote(item),
     strength: Number.isFinite(item.dual_ai_prob) ? item.dual_ai_prob : item.hunter_score,
     tier: matrixTierBadge(item.verdict_tier),
     amount: item.auc_amt_yi,
-    details: [item.sector_name, item.strategy_labels[0]].filter(Boolean).join(" · "),
-    flags: [],
+    details: [item.sector_name, shortStrategies[item.strategy_tags?.[0]] ?? item.strategy_labels?.[0]].filter(Boolean).join(" · "),
     tooltip: buildAuctionTooltip({
       aucStrength: item.hunter_score,
-      aucSignal: item.strategy_labels[0],
+      aucSignal: item.strategy_labels?.[0],
       aucPct: item.auc_pct_chg,
       aucAmtYi: item.auc_amt_yi,
       aucVolRatio: item.auc_vol_ratio,
@@ -109,6 +116,8 @@ function auctionRow(item: BrokenBoardAuctionItem | AuctionScanItem) {
   return {
     symbol: item.symbol,
     name: item.name,
+    item: null,
+    live: false,
     price: item.matchPrice,
     change: item.aucPct,
     strength: item.aucStrength,
@@ -122,18 +131,20 @@ function auctionRow(item: BrokenBoardAuctionItem | AuctionScanItem) {
 
 type AuctionRow = ReturnType<typeof auctionRow> | ReturnType<typeof matrixRow>;
 
-async function getAuctionRows(mode: AuctionMode, broken: BrokenFilter) {
+export async function getAuctionRows(mode: AuctionMode, broken: BrokenFilter) {
   if (mode === "matrix") {
     const result = await callAuctionApi.getAuctionMatrix({ strategy: "all" });
     return {
       day: result.trade_date,
       stage: result.phase_label,
+      ai_status: result.ai_status,
+      ai_status_label: result.ai_status_label,
       rows: result.candidates.slice(0, 30).map(matrixRow) as AuctionRow[],
     };
   }
   const items =
     mode === "broken_rebound" ? (await api.brokenBoardAuction(broken)).items : await api.auctionScan();
-  return { day: items[0]?.tradeDate || "", stage: "竞价记录", rows: items.map(auctionRow) as AuctionRow[] };
+  return { day: items[0]?.tradeDate || "", stage: "竞价记录", ai_status: undefined, ai_status_label: undefined, rows: items.map(auctionRow) as AuctionRow[] };
 }
 
 export function LeftAuctionList({
@@ -150,33 +161,24 @@ export function LeftAuctionList({
   setMode: (mode: AuctionMode) => void;
   setBroken: (filter: BrokenFilter) => void;
 }) {
-  const { data, isPending, isError, refetch } = useQuery({
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
+  const [filter, setFilter] = useState<"all" | "planned" | "rising">("all");
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ["market", "auction-list", mode, broken],
     queryFn: () => getAuctionRows(mode, broken),
   });
   const day = data?.day || "";
   const history = Boolean(day && day !== shanghaiDay());
   const { book, plans } = useAuctionPlan(day, history, false);
-  const rows = orderQuotes(data?.rows ?? [], order);
+  const all = data?.rows ?? [];
+  const live = all.some((row) => row.live);
+  const planned = all.filter((row) => !hidden && plans?.has(row.symbol));
+  const rising = all.filter(({ item }) => item && Number.isFinite(item.after_auc_pct) && (item.after_auc_pct ?? 0) > 0);
+  const groups = { all, planned, rising };
+  const rows = orderQuotes(mode === "matrix" ? groups[filter] : all, order);
   const link = "/screener?mode=auction" + (history ? "&day=" + day : "");
-
-  useEffect(() => {
-    let previous = shanghaiDay();
-    const check = (force = false) => {
-      const day = shanghaiDay();
-      if (document.visibilityState === "visible" && (force || isCnAuctionWindow() || day !== previous)) {
-        previous = day;
-        void refetch({ cancelRefetch: false });
-      }
-    };
-    const resume = () => check(true);
-    const timer = window.setInterval(() => check(), 15_000);
-    document.addEventListener("visibilitychange", resume);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", resume);
-    };
-  }, [refetch]);
+  const refresh = useCallback(() => refetch({ cancelRefetch: false }), [refetch]);
+  useAuctionRefresh("", isFetching, refresh);
 
   return (
     <>
@@ -184,7 +186,7 @@ export function LeftAuctionList({
         <div className="flex flex-wrap items-center justify-between">
           {auctionModes.map(({ id, label }) => (
             <FilterButton key={id} active={mode === id} onClick={() => setMode(id)}>
-              {id === "matrix" && <span className="font-mono-num">09:25</span>}
+              {id === "matrix" && <span className="font-mono-num tabular-nums">09:25</span>}
               {label}
             </FilterButton>
           ))}
@@ -205,18 +207,31 @@ export function LeftAuctionList({
         className="mx-1.5 mb-1.5 flex shrink-0 flex-col rounded-lg bg-optic/[0.07] px-2 py-1.5 text-[11px] text-ink2 hover:bg-optic/15"
       >
         <span className="flex items-center justify-between gap-1">
-          <time className="font-mono-num">{day || "竞价记录待核"}</time>
+          <time className="font-mono-num tabular-nums">{day || "竞价记录待核"}</time>
           <span className="text-optic">核对计划 ↗</span>
         </span>
-        <span>{isError ? "更新中断" : data?.stage}</span>
+        <span className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5">
+          <span className="font-mono-num tabular-nums">{isError ? "更新中断" : data?.stage}</span>
+          {mode === "matrix" && <AuctionAiBadge compact status={data?.ai_status} label={data?.ai_status_label} />}
+        </span>
         {book && book.items.length > 0 && (
-          <span>
+          <span className="font-mono-num tabular-nums">
             盘前 {book.items.length} 项 · 已核价 {book.checked} 项
           </span>
         )}
       </Link>
-      <QuoteHeader auction order={order} onOrder={onOrder} leading={[["strength", "评分"]]} />
-      <QuoteScroll key={mode + broken} order={order}>
+      {mode === "matrix" && (
+        <div role="group" aria-label="精选筛选" className="mx-1.5 flex h-7 shrink-0 items-center gap-0.5 rounded-full bg-subtle p-0.5 text-[11px]">
+          {([["all", "全部"], ["planned", "计划内"], ["rising", "开盘走强"]] as const).map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}
+              className="h-6 flex-auto whitespace-nowrap rounded-full px-1 text-ink2 hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic">
+              {label}{id !== "all" && <span className="ml-1 font-mono-num tabular-nums">{groups[id].length}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      <QuoteHeader auction={!live} order={order} onOrder={onOrder} leading={[["strength", "评分"]]} />
+      <QuoteScroll key={mode + broken + filter} order={order}>
         {!rows.length && (
           <ListMessage
             title={mode === "broken_rebound" ? "暂无符合条件的断板股" : "暂无符合条件的竞价股"}
@@ -224,11 +239,15 @@ export function LeftAuctionList({
             pending={isPending}
             retry={() => void refetch()}
           >
-            {mode === "broken_rebound" && broken === "selected" ? (
+            {mode === "matrix" && filter === "rising" ? (
+              <p className="font-mono-num tabular-nums">{live ? "还没有股票高于竞价撮合价" : "09:30 开盘后按相对竞价涨幅自动筛选"}</p>
+            ) : mode === "matrix" && filter === "planned" ? (
+              <p>暂无计划内候选，切到「全部」查看其余股票。</p>
+            ) : mode === "broken_rebound" && broken === "selected" ? (
               <p>切到「全部红开」查看昨日断板、今日高开的股票。</p>
             ) : (
               <p>
-                集合竞价期间每 15 秒刷新一次。
+                交易时段自动刷新。
                 <br />
                 尚无入选股票时，也可查看盘前计划。
               </p>
@@ -244,11 +263,12 @@ export function LeftAuctionList({
             change={row.change}
             onSelect={onSelect}
             title={`${row.name}  ${row.details}\n${row.tooltip}`}
+            action={row.item && !hidden ? auctionAction(row.item) : null}
             badge={
               row.strength != null &&
               Number.isFinite(row.strength) && (
                 <span
-                  className={`font-mono-num shrink-0 rounded px-1 text-[10px] leading-4 ${aucStrengthBadgeCls(row.strength)}`}
+                  className={`font-mono-num tabular-nums shrink-0 rounded px-1 text-[10px] leading-4 ${aucStrengthBadgeCls(row.strength)}`}
                 >
                   {Math.round(row.strength)}
                   <span className={styles.scoreUnit}>分</span>
@@ -256,18 +276,23 @@ export function LeftAuctionList({
               )
             }
           >
-            <span className="flex min-w-0 flex-1 items-center gap-1">
-              {plans?.has(row.symbol) && <span className="font-semibold text-optic">计划内</span>}
-              {row.tier && <span className={`rounded px-1 ${row.tier.cls}`}>{row.tier.label}</span>}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate">{row.details}</span>
-                {row.flags.length > 0 && (
-                  <span className="block text-purpleWarn">{row.flags.join("、")}</span>
-                )}
+            {row.item ? (
+              <AuctionRowDetails item={row.item} planned={!hidden && Boolean(plans?.has(row.symbol))}
+                tier={row.tier} details={row.details} showMatch={live && !row.live} />
+            ) : (
+              <span className="flex min-w-0 flex-1 items-center gap-1">
+                {plans?.has(row.symbol) && <span className="font-semibold text-optic">计划内</span>}
+                {row.tier && <span className={`rounded px-1 ${row.tier.cls}`}>{row.tier.label}</span>}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{row.details}</span>
+                  {row.flags.length > 0 && (
+                    <span className="block text-purpleWarn">{row.flags.join("、")}</span>
+                  )}
+                </span>
               </span>
-            </span>
-            {row.amount > 0 && Number.isFinite(row.amount) && (
-              <span className="font-mono-num shrink-0">{fmtPrice(row.amount)}亿</span>
+            )}
+            {!row.item && row.amount > 0 && Number.isFinite(row.amount) && (
+              <span className="font-mono-num tabular-nums shrink-0">{fmtPrice(row.amount)}亿</span>
             )}
           </QuoteRow>
         ))}

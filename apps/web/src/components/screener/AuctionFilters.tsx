@@ -1,9 +1,11 @@
 import { X } from "lucide-react";
 import type { AuctionStrategyFilter } from "@/types/callAuction";
 import type { PlanGroup } from "./auctionPlan";
-import { STRATEGY_PILLS } from "./auctionTableHelpers";
+import { STRATEGY_PILLS, type AuctionSortKey } from "./auctionTableHelpers";
 
 type Props = {
+  sortKey: AuctionSortKey;
+  toggleSort: (key: AuctionSortKey) => void;
   group: PlanGroup;
   setGroup: (group: PlanGroup) => void;
   partition: { included: number; outside: number } | null;
@@ -16,6 +18,8 @@ type Props = {
 };
 
 export function AuctionFilters({
+  sortKey,
+  toggleSort,
   partition,
   group,
   setGroup,
@@ -47,7 +51,7 @@ export function AuctionFilters({
                 key={id}
                 onClick={() => setGroup(id)}
                 aria-pressed={id === group}
-                className="rounded px-2 py-1 text-ink2 aria-pressed:bg-panel aria-pressed:text-optic"
+                className="font-mono-num tabular-nums rounded px-2 py-1 text-ink2 aria-pressed:bg-panel aria-pressed:text-optic"
               >
                 {label}
               </button>
@@ -88,9 +92,24 @@ export function AuctionFilters({
           </button>
         )}
       </div>
-      <span className="font-mono-num tabular-nums hidden text-[11px] text-ink2 lg:inline">
-        共 <b className="text-ink1">{total}</b> 只 · 展开查看竞价轨迹
-      </span>
+      <div className="ml-auto flex shrink-0 items-center gap-2 text-[11px] text-ink2">
+        <span className="font-mono-num tabular-nums hidden xl:inline">
+          共 <b className="text-ink1">{total}</b> 只 · 展开查看竞价轨迹
+        </span>
+        <div role="group" aria-label="快捷排序" className="flex rounded-md bg-subtle p-0.5">
+          {([["score", "综合分"], ["after_auc_pct", "相对竞价强弱"]] as const).map(([key, label]) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={sortKey === key}
+              className="whitespace-nowrap rounded px-2 py-1 hover:text-ink1 aria-pressed:bg-panel aria-pressed:text-optic"
+              onClick={() => toggleSort(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from datetime import UTC, date, datetime, time
 from typing import Any
 
@@ -39,21 +38,19 @@ from app.engines.call_auction import (
 from app.engines.call_auction.dual_scorer import observation_only
 from app.engines.call_auction.strategies import rank_auction_candidates
 from app.engines.unified_selection import evaluate_unified_batch
-from app.infra.redis_client import get_redis_runtime
-from app.infra.redis_keys import INTRADAY_EVENTS_CHANNEL
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.auction_observations import session_symbol
 from app.utils.math_safe import safe_float
 
+from .auction_writes import write_slice
+from .hot_cache import auction_context, matrix_engine
 from .input_rows import _fetch_live_auction_inputs
 from .time_rules import (
     before,
-    frozen_at_call,
     now_cn,
     opening_limit,
     prior_session,
     request_day,
-    require_run_day,
     session_day,
 )
 
@@ -122,7 +119,8 @@ def capture_0920_fd_frame(
         s20, _s25 = parse_fd_seal_amounts(r)
         batch.append((d_obj, sym, s20, 0.0, "none", 0.0, now))
     if batch:
-        db.executemany(
+        write_slice(
+            db,
             """
             INSERT OR REPLACE INTO daily_auction_fd_frames
             (trade_date, symbol, ztwme_0920, ztwme_0925, seal_state, fd_ratio, updated_at)
@@ -199,7 +197,8 @@ def _load_or_fetch_tick_features(
             )
         )
     if batch and table_available and persist_olap and not preview and not getattr(db, "read_only", False):
-        db.executemany(
+        write_slice(
+            db,
             """
             INSERT OR REPLACE INTO daily_auction_tick_features
             (trade_date, symbol, tail_60s_chg, drop_from_0920_peak, peak_pct_0920_0925,
@@ -218,6 +217,22 @@ def _matrix_order(cand: dict[str, Any]) -> tuple[bool, bool, float, float]:
         -safe_float(cand["hunter_score"]),
         -safe_float(cand["sector_score"]),
     )
+
+
+def _tick_shortlist(r08, r03, hunter, r09) -> list[str]:
+    # Protect every strategy's leading names before using spare capacity on reserves.
+    # An unusually long first strategy alone must not consume all 60 observations.
+    primary = r08[:25] + r03[:20] + hunter + r09[:20]
+    reserves = r08[25:] + r03[20:] + r09[20:]
+    if len(primary) + len(reserves) <= 60:
+        return list(dict.fromkeys(row["symbol"] for row in r08 + r03 + hunter + r09))
+
+    def order(row):
+        return (row["strategy_id"] != "r08_weak_to_strong",
+                -safe_float(row["hunter_score"]), -safe_float(row["sector_score"]))
+
+    ranked = sorted(primary, key=order) + sorted(reserves, key=order)
+    return list(dict.fromkeys(row["symbol"] for row in ranked))[:60]
 
 
 def run_matrix_computation(
@@ -252,7 +267,8 @@ def run_matrix_computation(
             s20, s25 = safe_float(fr.get("ztwme_0920"), 0.0), safe_float(fr.get("ztwme_0925"), 0.0)
             st, _sc, fdr = evaluate_seal_state(s20, s25, prev_amount_yi=safe_float((prev_ctx.get(sym) or {}).get("prev_amount_yi"), 0.0))
             fd_batch.append((d_obj, sym, s20, s25, st, fdr, now))
-        db.executemany(
+        write_slice(
+            db,
             "INSERT OR REPLACE INTO daily_auction_fd_frames (trade_date, symbol, ztwme_0920, ztwme_0925, seal_state, fd_ratio, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             fd_batch,
         )
@@ -266,7 +282,8 @@ def run_matrix_computation(
     )
     if is_frozen and not getattr(db, "read_only", False) and sec_res["themes"]:
         d_obj = date.fromisoformat(td)
-        db.executemany(
+        write_slice(
+            db,
             """
             INSERT OR REPLACE INTO theme_auction_daily
             (trade_date, theme_code, theme_name, stock_count, strong_cnt, strong_ratio,
@@ -304,13 +321,11 @@ def run_matrix_computation(
         auc_rows, **auction_args, index_regime=idx_regime, params=active_auc_params.get("r09_anti_nuke", {}),
     )
 
-    symbols = list(dict.fromkeys(r["symbol"] for r in r08 + r03 + hunter_buyable + r09))
-    tick_features = {}
-    for start in range(0, len(symbols), 60):
-        tick_features.update(_load_or_fetch_tick_features(
-            db, cfg, td, symbols[start:start + 60], persist_olap=is_frozen,
-            fetch_live_ticks=effective_fetch_ticks, is_live_today=is_live_today,
-        ))
+    symbols = _tick_shortlist(r08, r03, hunter_buyable, r09)
+    tick_features = _load_or_fetch_tick_features(
+        db, cfg, td, symbols, persist_olap=is_frozen,
+        fetch_live_ticks=effective_fetch_ticks, is_live_today=is_live_today,
+    ) if symbols else {}
     r08 = rank_auction_candidates(r08, tick_features, 25)
     r03 = rank_auction_candidates(r03, tick_features, 20)
     r09 = rank_auction_candidates(r09, tick_features, 20)
@@ -372,7 +387,11 @@ def run_matrix_computation(
         {**b, "strategy_tags": ["auction_hunter"], "gate_passed": True, "veto_reasons": [], "dual_ai_prob": 0.0, "dual_ai_raw": 0.0, "pro_score": 0.0, "k3_risk": 0.0, "dual_veto": False, "verdict_tier": "LOCKED_LIMIT", "engine_mode": "一字封单风向标", "pro_thesis": "竞价已封死一字板，仅作板块高度风向标。", "risk_reason": "一字封死买不进，不占可买候选名额"}
         for b in bellwethers[:10]
     ]
-    return {"trade_date": td, "is_frozen": is_frozen, "emotion": emo, "themes": sec_res["themes"], "candidates": scored_top, "bellwethers": scored_bellwethers, "engine_mode": scored_top[0]["engine_mode"] if scored_top else "量化规则视图"}
+    return {
+        "trade_date": td, "is_frozen": is_frozen, "emotion": emo, "themes": sec_res["themes"],
+        "candidates": scored_top, "bellwethers": scored_bellwethers, "engine_mode": matrix_engine(scored_top),
+        **auction_context(auc_rows),
+    }
 
 
 def run_0925_auction_pipeline(
@@ -384,76 +403,6 @@ def run_0925_auction_pipeline(
     run_dual_ai: bool = True,
     samples: int = 3,
 ) -> dict[str, Any]:
-    """Run full 09:25 call-auction pipeline, persist OLTP tables, and publish WS alert."""
-    if getattr(db, "read_only", False):
-        return {"ok": False, "reason": "read_only"}
-    cfg = settings or get_settings()
-    td = _resolve_target_trade_date(db, cfg, trade_date)
-    at=_cst_now()
-    require_run_day(td, is_frozen, at)
-    existing = db.fetchall_dicts("SELECT updated_at FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE",[td])
-    if existing and any(frozen_at_call(td,r["updated_at"],at) for r in existing):
-        return {"ok":True,"trade_date":td,"is_frozen":True,"message":"已保留竞价时确认的原始记录","unchanged":True}
-    res = run_matrix_computation(db, cfg, td, is_frozen=is_frozen, run_dual_ai=run_dual_ai, samples=samples)
-    now = datetime.now(UTC).replace(tzinfo=None)
-    d_obj = date.fromisoformat(td)
+    from .stage_runner import run_manual_pipeline
 
-    if not is_frozen:
-        return {"ok": True, "trade_date":td,"is_frozen":False,"candidate_count":len(res["candidates"]),"message":"试盘仅供查看，未写入定格记录"}
-    recorded=frozen_at_call(td,now,datetime.now(UTC))
-    for c in list(res["candidates"]) + list(res["bellwethers"]):
-        cid = f"auc_{td}_{c['symbol']}"
-        db.execute(
-            "DELETE FROM auction_candidates_daily WHERE candidate_id = ? OR (trade_date = ? AND symbol = ?)",
-            [cid, d_obj, c["symbol"]],
-        )
-        db.execute(
-            """
-            INSERT INTO auction_candidates_daily
-            (candidate_id, trade_date, symbol, name, strategy_tags_json, hunter_score, hunter_grade,
-             sector_name, sector_score, peer_rank, seal_state, chg_risk_flag, gate_passed,
-             veto_reasons_json, dual_ai_prob, dual_ai_raw, pro_score, k3_risk, dual_veto,
-             verdict_tier, is_frozen, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                cid, d_obj, c["symbol"], c["name"][:64], json.dumps(c.get("strategy_tags") or [], ensure_ascii=False),
-                safe_float(c.get("hunter_score"), 0.0), str(c.get("hunter_grade") or "B"), str(c.get("sector_name") or "")[:120],
-                int(c.get("sector_score") or 10), int(c.get("peer_rank") or 99), str(c.get("seal_state") or "none"),
-                bool(c.get("chg_risk_flag")), bool(c.get("gate_passed", True)), json.dumps(c.get("veto_reasons") or [], ensure_ascii=False),
-                safe_float(c.get("dual_ai_prob"), 0.0), safe_float(c.get("dual_ai_raw"), 0.0), safe_float(c.get("pro_score"), 0.0),
-                safe_float(c.get("k3_risk"), 0.0), bool(c.get("dual_veto")), str(c.get("verdict_tier") or "WATCH"), recorded, now, now,
-            ],
-        )
-        tp = c.get("trace_payload")
-        if isinstance(tp, dict):
-            tid = f"trc_{td}_{c['symbol']}"
-            db.execute(
-                "DELETE FROM auction_ai_score_traces WHERE trace_id = ? OR (trade_date = ? AND symbol = ?)",
-                [tid, d_obj, c["symbol"]],
-            )
-            db.execute(
-                """
-                INSERT INTO auction_ai_score_traces
-                (trace_id, trade_date, symbol, briefs_json, market_ctx_json, fewshot_ids_json,
-                 pro_samples_json, k3_samples_json, pro_median, k3_median, band_adjust,
-                 ai_raw, ai_prob, model_routing_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    tid, d_obj, c["symbol"],
-                    json.dumps(tp.get("briefs_json") or {}, ensure_ascii=False), json.dumps(tp.get("market_ctx_json") or {}, ensure_ascii=False),
-                    json.dumps(tp.get("fewshot_ids_json") or [], ensure_ascii=False), json.dumps(tp.get("pro_samples_json") or [], ensure_ascii=False),
-                    json.dumps(tp.get("k3_samples_json") or [], ensure_ascii=False), safe_float(tp.get("pro_median"), 0.0),
-                    safe_float(tp.get("k3_median"), 0.0), safe_float(tp.get("band_adjust"), 0.0), safe_float(tp.get("ai_raw"), 0.0),
-                    safe_float(tp.get("ai_prob"), 0.0), json.dumps(tp.get("model_routing_json") or {}, ensure_ascii=False), now,
-                ],
-            )
-
-    core_syms = [c["symbol"] for c in res["candidates"] if c.get("verdict_tier") == "CORE_MEAT" and not observation_only(c)]
-    if recorded and (res["candidates"] or res["bellwethers"]):
-        get_redis_runtime(cfg).publish_event(
-            {"type": "auction_matrix_ready", "trade_date": td, "core_count": len(core_syms), "top_symbols": core_syms[:5], "ts": _cst_now().strftime("%H:%M:%S")},
-            channel=INTRADAY_EVENTS_CHANNEL,
-        )
-    return {"ok": True, "trade_date": td, "is_frozen": recorded and bool(res["candidates"] or res["bellwethers"]), "message": "暂无符合条件的竞价记录" if not (res["candidates"] or res["bellwethers"]) else ("竞价已定格" if recorded else "已按历史资料复算，保留与原始记录的区别"), "candidate_count": len(res["candidates"]), "bellwether_count": len(res["bellwethers"]), "core_count": len(core_syms), "theme_count": len(res["themes"]), "engine_mode": res["engine_mode"]}
+    return run_manual_pipeline(db, settings, trade_date, is_frozen, run_dual_ai, samples)

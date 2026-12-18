@@ -130,6 +130,12 @@ export function useIntradaySocket(enabled = true) {
           awaitingViewer = false;
         }
         const result = dispatchIntradayWsFrame(evt.data, {
+          onAuctionUpdated: () => {
+            if (useTerminalStore.getState().marketMode !== "CN_A") return;
+            for (const queryKey of [["auction", "matrix"], ["auction", "dates"], ["market", "auction-list"]]) {
+              void cache.invalidateQueries({ queryKey });
+            }
+          },
           onSessionStatus: (label) => setWsStatus(true, label),
           onTicks: (ticks) => applyLiveTicks(ticks),
           onFlash: (event) => pushLiveFlash(event as never),

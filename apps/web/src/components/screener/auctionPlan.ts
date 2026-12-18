@@ -53,5 +53,5 @@ export function openingRefresh(date: string, now: Date): number | false {
 export function auctionRefresh(now: Date) {
   const { state, minute } = cnSession(now);
   if (state !== "trading" || minute < 554 || minute >= 905 || (minute >= 691 && minute < 779)) return 60_000;
-  return minute < 566 ? 15_000 : 30_000;
+  return minute < 570 ? 10_000 : minute < 575 ? 15_000 : 30_000;
 }

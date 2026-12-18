@@ -152,6 +152,8 @@ export interface AuctionCalibrationBand {
 }
 
 export interface AuctionMatrixPayload {
+  ai_status?: "pending" | "ready" | "degraded" | "quant_only" | "historical" | string;
+  ai_status_label?: string;
   trade_date: string;
   phase: AuctionPhase | string;
   phase_label: string;

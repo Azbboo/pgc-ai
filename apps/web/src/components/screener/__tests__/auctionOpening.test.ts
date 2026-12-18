@@ -36,8 +36,10 @@ describe("竞价前的预期", () => {
     expect(openingRefresh("2026-12-04", at("09:14"))).toBe(15000);
     expect(openingRefresh("2026-12-04", at("09:35"))).toBe(false);
     expect(openingRefresh("2026-12-03", at("09:18"))).toBe(false);
-    expect(auctionRefresh(at("09:16"))).toBe(15000);
-    expect(auctionRefresh(at("09:30"))).toBe(30000);
+    for (const time of ["09:14", "09:15", "09:25", "09:29"]) expect(auctionRefresh(at(time))).toBe(10000);
+    for (const time of ["09:30", "09:34"]) expect(auctionRefresh(at(time))).toBe(15000);
+    for (const time of ["09:35", "11:30", "12:59", "15:04"]) expect(auctionRefresh(at(time))).toBe(30000);
+    for (const time of ["09:13", "11:31", "12:58", "15:05"]) expect(auctionRefresh(at(time))).toBe(60000);
     expect(auctionRefresh(at("09:20", "2026-10-01"))).toBe(60000);
   });
 });

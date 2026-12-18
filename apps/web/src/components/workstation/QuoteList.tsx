@@ -82,6 +82,7 @@ interface QuoteRowProps extends QuoteActions {
   flash?: TickFlashInfo;
   prefix?: ReactNode;
   badge?: ReactNode;
+  action?: ReactNode;
   children?: ReactNode;
   title?: string;
 }
@@ -95,6 +96,7 @@ export function QuoteRow({
   flash,
   prefix,
   badge,
+  action,
   children,
   title,
   onSelect,
@@ -105,21 +107,21 @@ export function QuoteRow({
   const priceCell = (
     <span
       key={flash?.seq ?? "price"}
-      className={`font-mono-num text-right font-medium text-ink1 ${flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""}`}
+      className={`font-mono-num tabular-nums text-right font-medium text-ink1 ${flash ? (flash.dir === "up" ? "tick-flash-up" : "tick-flash-down") : ""}`}
     >
       {amountLabel ?? (price != null && price > 0 ? fmtPrice(price) : "—")}
     </span>
   );
   const changeCell = (
-    <span key="change" className={`font-mono-num text-right font-semibold ${tone}`}>
+    <span key="change" className={`font-mono-num tabular-nums text-right font-semibold ${tone}`}>
       {fmtPct(change)}
     </span>
   );
-  return (
+  const main = (
     <button
       type="button"
       title={title || `${name} ${symbol.split(".")[0]}`}
-      data-stock-symbol={symbol}
+      data-stock-symbol={action ? undefined : symbol}
       data-stock-name={name}
       aria-keyshortcuts="Space Shift+F10"
       aria-current={active}
@@ -141,6 +143,13 @@ export function QuoteRow({
         </span>
       )}
     </button>
+  );
+  if (!action) return main;
+  return (
+    <div className={styles.rowWrap} data-stock-symbol={symbol} data-stock-name={name} aria-current={active}>
+      {main}
+      <span className={styles.rowAction}>{action}</span>
+    </div>
   );
 }
 

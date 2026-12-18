@@ -225,9 +225,10 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
     if (!levels) return;
     const id = Math.max(Date.now(), (st.tacticalSeed?.id ?? 0) + 1);
     const jump = seed.navigate !== false && st.activeView !== "watch";
+    const target = !jump && st.leftTab === "auction" ? "auction" : "single";
     set({
       ...(jump ? st.parkedWatch : {}),
-      ...chartForStock(jump ? atWatch(st) : st, symbol, "single"),
+      ...chartForStock(jump ? atWatch(st) : st, symbol, target),
       ...(jump ? { activeView: "watch", previousView: st.activeView, parkedWatch: null, pendingTabSearch: null } : {}),
       marketMode: "CN_A", watchPanel: "chart", mobileWatchPane: "chart", chartLayoutMode: "single",
       klinePeriod: "day", klineAdjustMode: "none", pickMode: null,

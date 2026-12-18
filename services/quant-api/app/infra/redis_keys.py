@@ -124,3 +124,7 @@ def agent_source_cb_key(source_name: str) -> str:
 
 def agent_sentinel_debounce_key(symbol: str, event_kind: str) -> str:
     return f"pgc:agent:sentinel_debounce:{symbol.strip().upper()}:{event_kind.strip().lower()}"
+
+
+def auction_frozen_matrix_key(trade_date: str) -> str:
+    return f"pgc:auction:frozen_matrix:v1:{trade_date.strip()}"

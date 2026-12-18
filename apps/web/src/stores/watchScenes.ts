@@ -128,7 +128,7 @@ export function changeScene(
 }
 
 /** An explicit expand or chart action carries the chosen stock into the destination. */
-export function chartForStock(st: TerminalStore, symbol: string, target: "single" | "dual" | "quad") {
+export function chartForStock(st: TerminalStore, symbol: string, target: "single" | "auction" | "dual" | "quad") {
   const scene = changeScene(st, target);
   const quad = scene.quadSymbols ?? st.quadSymbols;
   const same = (scene.activeSymbol ?? st.activeSymbol) === symbol;

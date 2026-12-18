@@ -7,32 +7,28 @@ import json
 import re
 import statistics
 import time
-from collections.abc import Awaitable, Callable
 from typing import Any
-
-import certifi
-import httpx
 
 from app.config import Settings, get_settings
 from app.domains.copilot.metering import (
-    extract_usage_from_response,
     record_background_llm_usage,
     should_degrade_llm_for_budget,
 )
 from app.services.llm_config_service import resolve_llm_for_tier
 from app.storage.duckdb_client import DuckDBClient
+from app.utils.auction_observations import value_of
 from app.utils.math_safe import clamp, safe_float
 
 from .case_selector import retrieve_similar_cases as retrieve_similar_cases
+from .llm_transport import AuctionLlmCircuitBreaker, LlmJsonCaller
 from .tail_guard import TAIL_TRAJECTORY_FIELDS, anti_nuke_only
 
 _FORBIDDEN_TECH_TEXT_RE = re.compile(
-    r"\b(?:DuckDB|Redis|MeoZ|JSON|API|WebSocket|SEVERE_DUMP|MILD_FADE|TAIL_SURGE|STEADY|"
-    r"r09_anti_nuke|r08_weak_to_strong|r03_leader_relay|auction_hunter)\b",
+    r"(?:DuckDB|Redis|MeoZ|JSON|API|WebSocket|HTTP|403|fallback|proaiapi|VWAP|VBP|SOP|SEVERE_DUMP|MILD_FADE|TAIL_SURGE|STEADY|"
+    r"r09_anti_nuke|r08_weak_to_strong|r03_leader_relay|auction_hunter)",
     re.IGNORECASE,
 )
 
-LlmJsonCaller = Callable[[str, str, str, str, str, float], Awaitable[dict[str, Any] | None]]
 
 _PRO_SYSTEM_PROMPT = (
     "你是A股超短线龙头战法主买决策专家。基于严格T-1及以前事实与09:25竞价数据，"
@@ -150,63 +146,6 @@ def build_8dim_stock_brief(
     return brief
 
 
-def _extract_json_dict(raw_text: str) -> dict[str, Any] | None:
-    txt = str(raw_text or "").strip()
-    if not txt:
-        return None
-    try:
-        obj = json.loads(txt)
-        return obj if isinstance(obj, dict) else None
-    except Exception:
-        pass
-    m = re.search(r"\{[\s\S]*\}", txt)
-    if m:
-        try:
-            obj = json.loads(m.group(0))
-            return obj if isinstance(obj, dict) else None
-        except Exception:
-            return None
-    return None
-
-
-async def _default_openai_json_caller(
-    base_url: str,
-    api_key: str,
-    model: str,
-    system_prompt: str,
-    user_prompt: str,
-    temperature: float,
-    *,
-    usage_acc: list[tuple[int, int]] | None = None,
-) -> dict[str, Any] | None:
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    body = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        "temperature": temperature,
-        "max_tokens": 260,
-    }
-    try:
-        async with httpx.AsyncClient(verify=certifi.where(), timeout=18.0) as client:
-            resp = await client.post(f"{base_url.rstrip('/')}/chat/completions", headers=headers, json=body)
-            resp.raise_for_status()
-            data = resp.json()
-            content = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
-            if usage_acc is not None:
-                p_t, c_t, _ = extract_usage_from_response(
-                    data,
-                    prompt_chars=len(system_prompt) + len(user_prompt),
-                    completion_chars=len(content),
-                )
-                usage_acc.append((p_t, c_t))
-            return _extract_json_dict(content)
-    except Exception:
-        return None
-
-
 def _quant_stat_fallback(
     candidate: dict[str, Any],
     brief: dict[str, Any],
@@ -314,17 +253,11 @@ async def score_candidates_dual_async(
             db, plan_code="vip", is_background=True, settings=cfg
         )
     has_llm = is_live_today and (not budget_degraded) and bool(pro_key or risk_key or llm_caller is not None)
-    usage_acc: list[tuple[int, int]] = []
-
-    async def _invoke_llm(u: str, k: str, m: str, sp: str, up: str, temp: float) -> dict[str, Any] | None:
-        if llm_caller is not None:
-            return await llm_caller(u, k, m, sp, up, temp)
-        return await _default_openai_json_caller(u, k, m, sp, up, temp, usage_acc=usage_acc)
-
+    fallback = resolve_llm_for_tier("fallback", settings=cfg, db=db) if has_llm else ("", "", None)
+    transport = AuctionLlmCircuitBreaker(fallback, llm_caller)
     cal_map = calibration_map or {}
     emo_stage = str(market_ctx.get("emotion_stage") or "ferment")
     sample_n = max(1, min(5, int(samples)))
-    sem = asyncio.Semaphore(12)
 
     async def _score_one(cand: dict[str, Any]) -> dict[str, Any]:
         brief = cand.get("brief") or {}
@@ -355,21 +288,17 @@ async def score_candidates_dual_async(
             }
             user_prompt = json.dumps(prompt_payload, ensure_ascii=False)
 
-            async def _run_pro() -> dict[str, Any] | None:
-                if not (pro_key or llm_caller):
-                    return None
-                async with sem:
-                    return await _invoke_llm(
-                        pro_url, pro_key or "", pro_model, _PRO_SYSTEM_PROMPT, user_prompt, 0.15
-                    )
+            routing = {"pro_model": pro_model, "risk_model": risk_model, "samples": sample_n}
 
-            async def _run_risk() -> dict[str, Any] | None:
-                if not (risk_key or llm_caller):
-                    return None
-                async with sem:
-                    return await _invoke_llm(
-                        risk_url, risk_key or "", risk_model, _RISK_SYSTEM_PROMPT, user_prompt, 0.20
-                    )
+            async def _run_pro():
+                return await transport.request(
+                    (pro_url, pro_model, pro_key), _PRO_SYSTEM_PROMPT, user_prompt, 0.15, routing
+                )
+
+            async def _run_risk():
+                return await transport.request(
+                    (risk_url, risk_model, risk_key), _RISK_SYSTEM_PROMPT, user_prompt, 0.20, routing
+                )
 
             pro_res_list, risk_res_list = await asyncio.gather(
                 asyncio.gather(*[_run_pro() for _ in range(sample_n)]),
@@ -378,12 +307,12 @@ async def score_candidates_dual_async(
             pro_samples = [
                 round(clamp(safe_float(r.get("pro_score"), stat_pro), 0.0, 100.0), 1)
                 for r in pro_res_list
-                if isinstance(r, dict) and r.get("pro_score") is not None
+                if isinstance(r, dict) and value_of(r.get("pro_score")) is not None
             ]
             k3_samples = [
                 round(clamp(safe_float(r.get("k3_risk"), stat_risk), 0.0, 100.0), 1)
                 for r in risk_res_list
-                if isinstance(r, dict) and r.get("k3_risk") is not None
+                if isinstance(r, dict) and value_of(r.get("k3_risk")) is not None
             ]
             veto_hits = [bool(r.get("veto")) for r in risk_res_list if isinstance(r, dict)]
             theses = [
@@ -401,10 +330,9 @@ async def score_candidates_dual_async(
                 engine_mode = "大模型双通道"
             elif pro_samples or k3_samples:
                 engine_mode = "大模型单通道降级"
-                if not pro_samples:
-                    pro_samples = [round(100.0 - statistics.median(k3_samples), 1)]
-                if not k3_samples:
-                    k3_samples = [round(100.0 - statistics.median(pro_samples), 1)]
+                # Leave missing model samples empty in the trace. Only the quant baseline
+                # can supply the corresponding input to the composite score.
+                routing["quant_channel"] = "risk" if pro_samples else "pro"
             else:
                 engine_mode = "量化规则视图"
                 pro_samples = [stat_pro]
@@ -413,15 +341,10 @@ async def score_candidates_dual_async(
 
             thesis = next((t for t in theses if not _FORBIDDEN_TECH_TEXT_RE.search(t)), stat_thesis)
             risk_reason = next((t for t in risk_txts if not _FORBIDDEN_TECH_TEXT_RE.search(t)), stat_risk_txt)
-            routing = {
-                "mode": engine_mode,
-                "pro_model": pro_model,
-                "risk_model": risk_model,
-                "samples": sample_n,
-            }
+            routing["mode"] = engine_mode
 
-        pro_med = round(float(statistics.median(pro_samples)), 1)
-        k3_med = round(float(statistics.median(k3_samples)), 1)
+        pro_med = round(float(statistics.median(pro_samples or [stat_pro])), 1)
+        k3_med = round(float(statistics.median(k3_samples or [stat_risk])), 1)
         dual_veto = any(veto_hits) or stat_veto or (not bool(cand.get("gate_passed", True)))
 
         ai_raw = round(0.5 * pro_med + 0.5 * (100.0 - k3_med), 1)
@@ -474,12 +397,17 @@ async def score_candidates_dual_async(
             },
         }
 
-    # Chunk in batches of 4 to avoid burst overload
-    results: list[dict[str, Any]] = []
-    for idx in range(0, len(candidates), 4):
-        chunk = candidates[idx : idx + 4]
-        chunk_res = await asyncio.gather(*[_score_one(c) for c in chunk])
-        results.extend(chunk_res)
+    try:
+        results = await asyncio.gather(*(_score_one(c) for c in candidates))
+    finally:
+        await transport.aclose()
+    if transport.forbidden or transport.temporary:
+        for row in results:
+            if row["engine_mode"] == "量化规则视图":
+                reason = "gateway_forbidden" if transport.forbidden else "temporary"
+                row["ai_degraded_reason"] = reason
+                row["trace_payload"]["model_routing_json"]["ai_degraded_reason"] = reason
+    usage_acc = transport.usage
     if usage_acc:
         record_background_llm_usage(
             db,

@@ -1,0 +1,153 @@
+"""Single-key auction snapshots. The time of the AI revision is distinct from the freeze."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime
+from typing import Any
+
+from app.config import Settings
+from app.infra.redis_client import get_redis_runtime
+from app.infra.redis_keys import auction_frozen_matrix_key
+from app.utils.auction_observations import value_of
+
+from .time_rules import frozen_at_call
+
+QUANT = "量化规则视图"
+AI_MODES = ("大模型双通道", "大模型单通道降级")
+_STATUSES = {"pending", "ready", "degraded", "quant_only"}
+
+
+def format_ai_status_label(ai_status: str, engine_mode: str = "") -> str:
+    return {
+        "pending": "量化秒出 · AI 评分中",
+        "ready": "AI 单通道已就绪" if "单通道" in engine_mode else "AI 双通道已就绪",
+        "degraded": "AI 通道受限 · 量化定格",
+        "quant_only": "量化规则定格",
+        "historical": "历史复核",
+    }.get(ai_status, "")
+
+
+def matrix_engine(candidates: list[dict]) -> str:
+    modes = {row.get("engine_mode") for row in candidates}
+    return next((mode for mode in AI_MODES if mode in modes), QUANT)
+
+
+def auction_context(rows: list[dict]) -> dict:
+    """Only matched auctions enter the quote comparison or the warning lists."""
+
+    def warnings(pool: list[dict]) -> list[dict]:
+        return [
+            {
+                "symbol": r["symbol"],
+                "name": r.get("name") or r["symbol"],
+                "auc_pct_chg": round(float(r["auc_pct_chg"]), 2),
+                "auc_amt_yi": round(float(r["auc_amt"]) / 1e8, 2),
+            }
+            for r in pool[:8]
+        ]
+
+    return {
+        "matched_auctions": {str(r["symbol"]).upper(): float(r["auc_pct_chg"]) for r in rows},
+        "nuclear_warnings": warnings(
+            sorted((r for r in rows if r.get("kp_nuke_flag")), key=lambda r: r["auc_pct_chg"])
+        ),
+        "overheat_warnings": warnings(
+            sorted((r for r in rows if r["auc_pct_chg"] >= 6), key=lambda r: -r["auc_amt"])
+        ),
+    }
+
+
+def _utc(value: str) -> datetime:
+    stamp = datetime.fromisoformat(value)
+    if stamp.tzinfo is None:
+        raise ValueError("missing offset")
+    return stamp.astimezone(UTC)
+
+
+def visible_at(payload: dict, at: datetime) -> bool:
+    recorded = _utc(payload["recorded_at_utc"])
+    revision = _utc(payload.get("ai_updated_at_utc") or payload["recorded_at_utc"])
+    return recorded <= revision <= at.astimezone(UTC)
+
+
+def _valid(td: str, data: Any) -> bool:
+    if not isinstance(data, dict) or data.get("trade_date") != td or data.get("is_frozen") is not True:
+        return False
+    if data.get("ai_status") not in _STATUSES or data.get("engine_mode") not in (*AI_MODES, QUANT):
+        return False
+    if not isinstance(data.get("emotion"), dict) or not (data.get("candidates") or data.get("themes")):
+        return False
+    for field in ("candidates", "themes", "bellwethers", "nuclear_warnings", "overheat_warnings"):
+        rows = data.get(field)
+        if not isinstance(rows, list) or not all(
+            isinstance(r, dict)
+            and ((r.get("theme_name") or r.get("theme_code")) if field == "themes" else r.get("symbol"))
+            for r in rows
+        ):
+            return False
+    for item in data["candidates"] + data["bellwethers"]:
+        if not isinstance(item["symbol"], str) or not isinstance(item.get("strategy_tags", []), list):
+            return False
+        if not all(isinstance(tag, str) for tag in item.get("strategy_tags", [])):
+            return False
+        if "sector_score" in item and value_of(item["sector_score"]) is None:
+            return False
+    for sector in data["themes"]:
+        if "sector_score" in sector and value_of(sector["sector_score"]) is None:
+            return False
+    matched = data.get("matched_auctions")
+    if not isinstance(matched, dict) or any(value_of(v) is None for v in matched.values()):
+        return False
+    recorded = _utc(data["recorded_at_utc"])
+    revision = _utc(data.get("ai_updated_at_utc") or data["recorded_at_utc"])
+    return frozen_at_call(td, recorded, revision) and (
+        data["ai_status"] != "ready" or frozen_at_call(td, revision, revision)
+    )
+
+
+def _encode_date(value: Any) -> str:
+    if isinstance(value, date):
+        return value.isoformat()
+    raise TypeError("unsupported snapshot value")
+
+
+def save_hot_auction_matrix(
+    cfg: Settings, trade_date: str, payload: dict, *, ttl_seconds: int = 36 * 3600
+) -> bool:
+    td = trade_date.strip()
+    try:
+        data = {
+            "trade_date": td,
+            "emotion": {},
+            "candidates": [],
+            "themes": [],
+            "bellwethers": [],
+            "nuclear_warnings": [],
+            "overheat_warnings": [],
+            "matched_auctions": {},
+            "ai_updated_at_utc": None,
+            "engine_mode": QUANT,
+            **payload,
+        }
+        if not _valid(td, data):
+            return False
+        data["ai_status_label"] = format_ai_status_label(data["ai_status"], data["engine_mode"])
+        clean = json.loads(json.dumps(data, default=_encode_date, ensure_ascii=False, allow_nan=False))
+        get_redis_runtime(cfg).set_json(auction_frozen_matrix_key(td), clean, ttl_seconds=ttl_seconds)
+        return True
+    except Exception:
+        return False
+
+
+def load_hot_auction_matrix(cfg: Settings, trade_date: str) -> dict[str, Any] | None:
+    td = trade_date.strip()
+    try:
+        data = get_redis_runtime(cfg).get_json(auction_frozen_matrix_key(td))
+        if not _valid(td, data):
+            return None
+        data["matched_auctions"] = {s: float(p) for s, p in data["matched_auctions"].items()}
+        data["ai_status_label"] = format_ai_status_label(data["ai_status"], data["engine_mode"])
+        return data
+    except Exception:
+        return None

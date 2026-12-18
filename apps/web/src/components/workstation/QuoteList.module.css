@@ -183,3 +183,24 @@
   :global(html[data-density="relaxed"]) .row { min-height: 53px; padding-block: 14px; }
   .heading button { min-height: 40px; }
 }
+
+.rowWrap { position: relative; min-width: 0; }
+.rowWrap:hover .row::before { background-color: var(--bg-subtle); }
+.rowWrap[aria-current="true"] .row::before { background-color: rgb(var(--control-rgb) / 8.5%); }
+.rowWrap .auctionMeta { padding-inline-end: 44px; }
+.rowAction {
+  position: absolute;
+  inset-inline-end: 6px;
+  bottom: 5px;
+  display: inline-flex;
+}
+.rowWrap .row:not(:has(.detail)) { padding-inline-end: 52px; }
+.rowWrap .row:not(:has(.detail)) + .rowAction { top: 50%; bottom: auto; transform: translateY(-50%); }
+@media (min-width: 1024px) {
+  :global(html[data-density="compact"]) .rowWrap .row:has(.detail:not([data-visible])) {
+    padding-inline-end: 52px;
+  }
+  :global(html[data-density="compact"]) .rowWrap .row:has(.detail:not([data-visible])) + .rowAction {
+    top: 50%; bottom: auto; transform: translateY(-50%);
+  }
+}

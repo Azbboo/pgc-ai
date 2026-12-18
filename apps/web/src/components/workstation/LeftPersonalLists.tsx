@@ -15,7 +15,8 @@ import { api } from "@/lib/api";
 import { fmtPrice } from "@/lib/formatters";
 import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 import type { ResearchPoolItem } from "@/types/terminal";
-import { aucStrengthBadgeCls, buildAuctionTooltip, isCnAuctionWindow } from "./LeftAuctionList";
+import { cnSession } from "@/lib/domesticSession";
+import { aucStrengthBadgeCls, buildAuctionTooltip } from "./LeftAuctionList";
 import {
   BoardLabel,
   ListMessage,
@@ -26,6 +27,11 @@ import {
 } from "./QuoteList";
 import { orderQuotes } from "./watchlistOrder";
 
+function isPersonalOpeningWindow() {
+  const { state, minute } = cnSession(new Date());
+  return state === "trading" && minute >= 555 && minute <= 577;
+}
+
 // TerminalShell loads the personal lists on sign-in. Only poll during the opening auction.
 function useOpeningQuotes(list: "watchlist" | "plan") {
   const accessToken = useAuthStore((s) => s.accessToken);
@@ -35,7 +41,7 @@ function useOpeningQuotes(list: "watchlist" | "plan") {
     let active = true;
     let busy = false;
     const timer = window.setInterval(async () => {
-      if (!isCnAuctionWindow() || busy || document.hidden) return;
+      if (!isPersonalOpeningWindow() || busy || document.hidden) return;
       busy = true;
       try {
         if (list === "watchlist") {
@@ -67,7 +73,7 @@ function AuctionStrength({ item }: { item: Parameters<typeof buildAuctionTooltip
   return (
     <span
       title={buildAuctionTooltip(item)}
-      className={`font-mono-num rounded px-1 text-[10px] shrink-0 ${isCnAuctionWindow() ? aucStrengthBadgeCls(value) : "bg-subtle/60 text-ink2"}`}
+      className={`font-mono-num rounded px-1 text-[10px] shrink-0 ${isPersonalOpeningWindow() ? aucStrengthBadgeCls(value) : "bg-subtle/60 text-ink2"}`}
     >
       竞 {value}
       {item.auc_day && latest && item.auc_day < latest && item.auc_day !== item.quote_day ? " · " + item.auc_day.slice(5) : ""}

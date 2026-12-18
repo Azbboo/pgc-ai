@@ -18,6 +18,7 @@ import { FetchingBar } from "@/components/shared/FetchingBar";
 import type { AuctionStrategyFilter } from "@/types/callAuction";
 import { auctionFilters } from "@/lib/screenerQueries";
 import { AuctionCandidateCards } from "./AuctionCandidateCards";
+import { AuctionAiBadge } from "./AuctionAiBadge";
 import { AuctionDatePicker } from "./AuctionDatePicker";
 import { AuctionSectorBoard } from "./AuctionSectorBoard";
 import { AuctionSectorDiagnosisBar } from "./AuctionSectorDiagnosisBar";
@@ -106,7 +107,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
           />
 
           <span
-            className={`rounded-[5px] px-2 py-0.5 text-[10.5px] max-lg:order-3 font-semibold ${
+            className={`font-mono-num tabular-nums rounded-[5px] px-2 py-0.5 text-[10.5px] max-lg:order-3 font-semibold ${
               isReplay
                 ? "border-purpleWarn/45 bg-purpleWarn/15 text-purpleWarn"
                 : matrix?.phase === "CANCELABLE_0915_0920"
@@ -118,6 +119,7 @@ export function CallAuctionWorkspace({ poolToggle, onSelectStock, selectedDate, 
           >
             {matrix?.phase_label || (noSnapshot ? "竞价记录待补充" : "正在读取竞价…")}
           </span>
+          <AuctionAiBadge status={matrix?.ai_status} label={matrix?.ai_status_label} />
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px]">

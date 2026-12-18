@@ -1,0 +1,158 @@
+"""Reconstruct the original batch and scoring order without a second market fetch."""
+
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+from app.engines.call_auction import apply_tail_guard_to_candidate, compute_sector_strength_v3
+from app.utils.math_safe import safe_float
+
+from .hot_cache import AI_MODES, QUANT, auction_context, matrix_engine
+from .pipeline_service import _load_or_fetch_tick_features
+from .sector_members_helper import load_theme_members_for_date
+from .time_rules import frozen_at_call
+
+
+def _decode(row, key, default):
+    try:
+        raw = row.get(key)
+        data = json.loads(raw) if isinstance(raw, str) else raw
+        return data if isinstance(data, type(default)) else default
+    except ValueError:
+        return default
+
+
+def frozen_rows(db, td: str, at: datetime) -> list[dict]:
+    rows = db.fetchall_dicts(
+        "SELECT * FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE AND updated_at<=?",
+        [td, at.astimezone(UTC).replace(tzinfo=None)],
+    )
+    return [r for r in rows if frozen_at_call(td, r["updated_at"], at)]
+
+
+def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, originals=None) -> dict:
+    until = at.astimezone(UTC).replace(tzinfo=None)
+    cand_rows = []
+    if originals is None:
+        cand_rows = db.fetchall_dicts(
+            """SELECT * FROM auction_candidates_daily WHERE trade_date=? AND updated_at<=?
+            ORDER BY dual_ai_prob DESC,hunter_score DESC""",
+            [td, until],
+        )
+        originals = [
+            r for r in cand_rows if r.get("is_frozen") and frozen_at_call(td, r.get("updated_at"), at)
+        ]
+    if originals:
+        cand_rows = originals
+    themes = db.fetchall_dicts(
+        "SELECT * FROM theme_auction_daily WHERE trade_date = ? ORDER BY sector_score DESC, auc_net DESC, strong_cnt DESC",
+        [td],
+    )
+    auc_map = {
+        str(r["symbol"]).upper(): r
+        for r in db.fetchall_dicts(
+            "SELECT * FROM daily_auction WHERE trade_date=? AND m_price>0 AND auc_vol>0 AND auc_amt>0 AND auc_pct_chg IS NOT NULL",
+            [td],
+        )
+    }
+    cand_rows = [r for r in cand_rows if str(r["symbol"]).upper() in auc_map]
+    is_frozen = bool(originals and cand_rows)
+    trace_map = (
+        {
+            str(r["symbol"]).upper(): r
+            for r in db.fetchall_dicts(
+                "SELECT * FROM auction_ai_score_traces WHERE trade_date = ? AND created_at<=?", [td, until]
+            )
+            if not is_frozen or frozen_at_call(td, r.get("created_at"), at)
+        }
+        if cand_rows
+        else {}
+    )
+
+    candidates: list[dict[str, Any]] = []
+    bellwethers: list[dict[str, Any]] = []
+    tick_features = (
+        _load_or_fetch_tick_features(
+            db,
+            cfg,
+            td,
+            [],
+            persist_olap=False,
+            fetch_live_ticks=False,
+            is_live_today=is_live_today,
+        )
+        if cand_rows
+        else {}
+    )
+    ranks = {}
+    for r in cand_rows:
+        sym = str(r["symbol"]).upper()
+        auc = auc_map[sym]
+        trc = trace_map.get(sym, {})
+        tags = _decode(r, "strategy_tags_json", [])
+        vetos = _decode(r, "veto_reasons_json", [])
+        brief = _decode(trc, "briefs_json", {})
+        routing = _decode(trc, "model_routing_json", {})
+        ranks[sym] = safe_float(routing.get("quant_rank"), 99)
+        mode = routing.get("mode")
+        engine_mode = mode if mode in AI_MODES else QUANT
+        row_out = {
+            "symbol": sym,
+            "code": sym.split(".")[0],
+            "name": str(r.get("name") or sym),
+            "strategy_tags": tags,
+            "hunter_score": round(safe_float(r.get("hunter_score"), 0.0), 1),
+            "hunter_grade": str(r.get("hunter_grade") or "B"),
+            "sector_name": str(r.get("sector_name") or ""),
+            "sector_score": int(r.get("sector_score") or 10),
+            "peer_rank": int(r.get("peer_rank") or 99),
+            "seal_state": str(r.get("seal_state") or "none"),
+            "chg_risk_flag": bool(r.get("chg_risk_flag")),
+            "gate_passed": bool(r.get("gate_passed", True)),
+            "veto_reasons": vetos,
+            "dual_ai_prob": round(safe_float(r.get("dual_ai_prob"), 0.0), 1),
+            "dual_ai_raw": round(safe_float(r.get("dual_ai_raw"), 0.0), 1),
+            "pro_score": round(safe_float(r.get("pro_score"), 0.0), 1),
+            "k3_risk": round(safe_float(r.get("k3_risk"), 0.0), 1),
+            "dual_veto": bool(r.get("dual_veto")),
+            "verdict_tier": str(r.get("verdict_tier") or "WATCH"),
+            "engine_mode": engine_mode,
+            "m_price": round(safe_float(auc.get("m_price"), 0.0), 2),
+            "open_bid_pct": round(safe_float(auc.get("open_bid_pct")), 2),
+            "auc_pct_chg": round(safe_float(auc.get("auc_pct_chg"), 0.0), 2),
+            "auc_amt_yi": round(safe_float(auc.get("auc_amt"), 0.0) / 1e8, 3),
+            "auc_vol_ratio": round(safe_float(auc.get("auc_vol_ratio"), 0.0), 2),
+            "auc_to_pre_vol_pct": round(safe_float(auc.get("auc_to_pre_vol_pct"), 0.0), 2),
+            "auc_net_wan": round(safe_float(auc.get("auc_net"), 0.0) / 1e4, 1),
+            "brief": brief,
+            "trace_payload": {"market_ctx_json": _decode(trc, "market_ctx_json", {})},
+        }
+        if row_out["verdict_tier"] == "LOCKED_LIMIT":
+            row_out.pop("trace_payload")
+            bellwethers.append(row_out)
+        else:
+            # The archived score already incorporates the one-time adjustment.
+            row_out["_tail_guard_applied"] = True
+            candidates.append(apply_tail_guard_to_candidate(row_out, tick_features.get(sym)))
+
+    if not themes and cand_rows:
+        members = load_theme_members_for_date(db, td)
+        if members:
+            themes = compute_sector_strength_v3(list(auc_map.values()), members, is_live_today=False)[
+                "themes"
+            ]
+    if originals:
+        candidates.sort(key=lambda c: ranks[c["symbol"]])
+    result = {
+        "trade_date": td,
+        "is_frozen": is_frozen,
+        "themes": themes if auc_map else [],
+        "candidates": candidates,
+        "bellwethers": bellwethers,
+        "engine_mode": matrix_engine(candidates),
+        **auction_context(list(auc_map.values())),
+    }
+    if is_frozen:
+        latest = max(r["updated_at"] for r in cand_rows)
+        result["recorded_at_utc"] = (latest if latest.tzinfo else latest.replace(tzinfo=UTC)).isoformat()
+    return result
