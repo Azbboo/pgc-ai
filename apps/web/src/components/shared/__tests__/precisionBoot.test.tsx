@@ -4,7 +4,10 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, generateStaticParams } from "@/app/workspace-icon/[size]/route";
-import { BRAND_P_APEX_PATH, BRAND_P_STEM_PATH, BRAND_P_FACET_PATH, BRAND_VIEWBOX, brandAxis, paths } from "../brandPaths";
+import {
+  BRAND_P_APEX_PATH, BRAND_P_STEM_PATH, BRAND_P_FACET_PATH, BRAND_P_LOOP_PATH,
+  BRAND_VIEWBOX, brandStemAxis, brandLoopAxis, paths,
+} from "../brandPaths";
 import { PgcBrandBadge, PgcBrandMark } from "../PgcBrandMark";
 import { TerminalBootScreen, WorkspaceRouteSkeleton } from "../WorkspaceBootLoader";
 
@@ -25,33 +28,58 @@ function expectGeometry(svg: string) {
   expect(Array.from(svg.matchAll(/<path d="([^"]+)"/g), (m) => m[1])).toEqual(paths);
 }
 
-describe("斜切几何字标", () => {
-  it("应用、单色徽标和浏览器图标共享三条路径", () => {
+function expectGradients(mark: string) {
+  const gradients = Array.from(mark.matchAll(/<linearGradient ([^>]+)>([\s\S]*?)<\/linearGradient>/g))
+    .filter(([, attrs]) => attrs.includes("userSpaceOnUse"));
+  expect(gradients).toHaveLength(2);
+  [brandStemAxis, brandLoopAxis].forEach((axis, i) => {
+    const [, attrs, stops] = gradients[i];
+    for (const [attr, value] of Object.entries(axis)) expect(attrs).toContain(`${attr}="${value}"`);
+    const id = attrs.match(/id="([^"]+)"/)?.[1];
+    expect(mark).toContain(`fill="url(#${id})"`);
+    expect(stops.match(/<stop /g)).toHaveLength(i === 0 ? 2 : 3);
+    if (i === 1) expect(stops).toContain('offset="0.68"');
+  });
+}
+
+describe("流光折带 P", () => {
+  it("顶部竖笔和折带在 12.2 至 13.4 之间搭接，避免抗锯齿暗缝", () => {
+    expect(BRAND_P_STEM_PATH).toContain("11.5 4H13.4V8.6H12.6V23.2");
+    expect(BRAND_P_LOOP_PATH).toMatch(/^M12\.2 4H18\.4C.*8\.6H12\.2V4Z$/);
+  });
+
+  it("应用、单色徽标和浏览器图标共享四条路径", () => {
     expect(BRAND_VIEWBOX).toBe("0 0 32 32");
-    expect(paths).toEqual([BRAND_P_STEM_PATH, BRAND_P_FACET_PATH, BRAND_P_APEX_PATH]);
-    for (const d of paths) expect(d).toMatch(/^M[\d. HVLMZ]+Z$/);
+    expect(paths).toEqual([BRAND_P_STEM_PATH, BRAND_P_FACET_PATH, BRAND_P_LOOP_PATH, BRAND_P_APEX_PATH]);
+    for (const d of paths) expect(d).toMatch(/^M[\d. HVLCMZ]+Z$/);
     const icon = readFileSync(resolve(app, "icon.svg"), "utf8");
     expectGeometry(icon);
     expect(icon).toContain('rx="7"');
-    for (const [attr, value] of Object.entries(brandAxis)) expect(icon).toContain(`${attr}="${value}"`);
+    expectGradients(icon);
     const tokens = readFileSync(resolve(app, "tokens.css"), "utf8");
     for (const color of ["#2563eb", "#0f172a", "#b45309", "#38bdf8", "#eef2f8", "#f59e0b"]) {
       expect(tokens).toMatch(new RegExp("--brand-(start|mid|end): " + color));
     }
     expect(icon).not.toMatch(/#F23645/i);
-    for (const color of ["#08090c", "#1e293b", "#38BDF8", "#EEF2F8", "#F59E0B"]) expect(icon).toContain(color);
+    for (const color of ["#08090c", "#243044", "#38BDF8", "#EEF2F8", "#F59E0B"]) expect(icon).toContain(color);
     const mark = renderToStaticMarkup(<PgcBrandMark size={27} title="交易台" className="mark" />);
     expectGeometry(mark);
+    expectGradients(mark);
     expect(mark).toContain('aria-label="交易台"');
     expect(mark).toContain('width="27"');
-    expect(mark).toContain('fill-opacity="0.34"');
+    expect(mark).toContain('fill-opacity="0.28"');
     expect(mark).toContain('fill="var(--gold)"');
     const pair = renderToStaticMarkup(<><PgcBrandMark /><PgcBrandMark /></>);
-    expect(new Set(Array.from(pair.matchAll(/linearGradient id="([^"]+)"/g), (m) => m[1])).size).toBe(2);
+    const ids = Array.from(pair.matchAll(/linearGradient id="([^"]+)"/g), (m) => m[1]);
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
+    for (const id of ids) expect(pair.split(`url(#${id})`)).toHaveLength(2);
     for (const stop of ["start", "mid", "end"]) expect(mark).toContain(`var(--brand-${stop})`);
     const mono = renderToStaticMarkup(<PgcBrandMark monochrome />);
     expectGeometry(mono);
-    expect(mono).toContain('fill="var(--ink-1)"');
+    expect(mono.split('fill="var(--ink-1)"')).toHaveLength(5);
+    expect(mono).toContain('fill-opacity="0.28"');
+    expect(mono).not.toContain("<defs>");
     expect(mono).not.toContain("linearGradient");
     expect(renderToStaticMarkup(<PgcBrandBadge size="lg" />)).toContain('width="32"');
   });
@@ -62,9 +90,12 @@ describe("斜切几何字标", () => {
     expect(response.headers.get("size")).toBe(size + "x" + size);
     const html = await response.text();
     expectGeometry(html);
-    expect(html).toContain('fill-opacity="0.34"');
+    expectGradients(html);
+    expect(html).toContain('fill-opacity="0.28"');
     for (const stop of ["#38bdf8", "#eef2f8", "#f59e0b"]) expect(html).toContain(stop);
     expect(html).toContain("background-color:#08090c");
+    expect(html).toContain("linear-gradient(145deg, #101726 0%, #090c12 58%, #15110b 100%)");
+    expect(html).toContain("#243044");
     expect(html).toMatch(/<svg width="(\d+)" height="\1"/);
     expect(html).toContain('gradientUnits="userSpaceOnUse"');
   });
@@ -74,6 +105,7 @@ describe("交易台加载状态", () => {
   it("整屏校准含品牌、动态光束和可读状态", () => {
     const html = renderToStaticMarkup(<TerminalBootScreen />);
     expectGeometry(html);
+    expectGradients(html);
     expect(html).toContain('role="status"');
     expect(html).toContain('aria-live="polite"');
     expect(html).toContain("pgc-boot-beam");

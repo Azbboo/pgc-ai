@@ -1,5 +1,6 @@
 "use client";
 
+import { isLightTheme } from "@/lib/themeRegistry";
 import { composing } from "@/lib/composition";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -459,7 +460,7 @@ export function CommandPaletteModal() {
                         >
                           <div className="flex min-w-0 items-center gap-2.5">
                             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-hairline bg-subtle/90">
-                              {cmd.icon === "themeMode" && opticTheme === "daylight" ? (
+                              {cmd.icon === "themeMode" && isLightTheme(opticTheme) ? (
                                 <Moon className="h-3.5 w-3.5 text-optic" />
                               ) : (
                                 <CommandIcon name={cmd.icon} />

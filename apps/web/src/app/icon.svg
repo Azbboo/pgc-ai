@@ -1,13 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="url(#beam)">
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
   <defs>
-    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="6" y1="26" x2="26" y2="6">
+    <linearGradient id="base" x1="18%" y1="0%" x2="82%" y2="100%">
+      <stop stop-color="#101726"/>
+      <stop offset=".58" stop-color="#090c12"/>
+      <stop offset="1" stop-color="#15110b"/>
+    </linearGradient>
+    <linearGradient id="stem" gradientUnits="userSpaceOnUse" x1="7" y1="28" x2="14" y2="4">
       <stop stop-color="#38BDF8"/>
-      <stop offset=".55" stop-color="#EEF2F8"/>
+      <stop offset="1" stop-color="#EEF2F8"/>
+    </linearGradient>
+    <linearGradient id="loop" gradientUnits="userSpaceOnUse" x1="11" y1="4" x2="26.5" y2="19.5">
+      <stop stop-color="#EEF2F8"/>
+      <stop offset="0.68" stop-color="#38BDF8"/>
       <stop offset="1" stop-color="#F59E0B"/>
     </linearGradient>
   </defs>
-  <rect x=".5" y=".5" width="31" height="31" rx="7" fill="#08090c" stroke="#1e293b"/>
-  <path d="M6 9L11 4H17L12 9V22L6 28ZM14 9L19 4H20.5L26 9.5V13.5L21 18.5H13.5V13.5H19L21 11.5V9Z"/>
-  <path d="M12 18.5H17L12 23.5Z" fill-opacity="0.34"/>
-  <path d="M26 4L28 6L26 8L24 6Z" fill="#F59E0B"/>
+  <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#base) #08090c" stroke="#243044"/>
+  <path d="M7 8.5C7 6.01 9.01 4 11.5 4H13.4V8.6H12.6V23.2L7 28V8.5Z" fill="url(#stem)"/>
+  <path d="M12.6 15.6H16.6L12.6 19.6Z" fill="#38BDF8" fill-opacity="0.28"/>
+  <path d="M12.2 4H18.4C23.15 4 26.5 7.12 26.5 11.75C26.5 16.38 23.15 19.5 18.4 19.5H14.5L16.7 14.9H18.2C20.25 14.9 21.6 13.65 21.6 11.75C21.6 9.85 20.25 8.6 18.2 8.6H12.2V4Z" fill="url(#loop)"/>
+  <path d="M25.8 3.3C26.96 3.3 27.9 4.24 27.9 5.4C27.9 6.56 26.96 7.5 25.8 7.5C24.64 7.5 23.7 6.56 23.7 5.4C23.7 4.24 24.64 3.3 25.8 3.3Z" fill="#F59E0B"/>
 </svg>

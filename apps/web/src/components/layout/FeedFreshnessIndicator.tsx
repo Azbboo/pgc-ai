@@ -40,7 +40,7 @@ export function FeedFreshnessIndicator({ discoveryDay }: { discoveryDay?: string
           pushToast({ title: "行情连接复检中", description: "如持续停更请勿参考当前延迟报价", tone: "info" });
         }}
       >
-        <AlertTriangle size={13} aria-hidden />
+        <AlertTriangle size={13} strokeWidth={1.75} aria-hidden />
         <span className="hidden sm:inline">{label}</span>
         <span className="sm:hidden">停更</span>
       </button>

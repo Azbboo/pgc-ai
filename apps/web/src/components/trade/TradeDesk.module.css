@@ -361,7 +361,7 @@
   border-radius: 5px;
   background: var(--bg-app);
 }
-:global([data-optic="daylight"]) .composer .field :is(input,select,textarea) {
+:global([data-tone="light"]) .composer .field :is(input,select,textarea) {
   background: var(--bg-subtle);
 }
 .composer .field :is(input,select,textarea):focus {

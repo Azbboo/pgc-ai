@@ -11,7 +11,7 @@
   --amber: #f59e0b;
   font-variant-numeric: tabular-nums;
 }
-:global([data-optic="daylight"]) .candles {
+:global([data-tone="light"]) .candles {
   --blue: #0076af;
   --amber: #a46000;
 }
@@ -28,7 +28,7 @@
   user-select: none;
   container-type: size;
 }
-:global([data-optic="daylight"]) .tracks {
+:global([data-tone="light"]) .tracks {
   background: radial-gradient(62% 63% at 55% 46%, #7661d41c, transparent);
 }
 .tracks > svg { display: block; overflow: visible }

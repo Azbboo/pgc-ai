@@ -1,4 +1,5 @@
 import { syncAppearance } from "@/lib/syncAppearance";
+import { isLightTheme, normalizeOpticTheme } from "@/lib/themeRegistry";
 import type { StateCreator } from "zustand";
 import type { ColorScheme, EmotionStageKey, OpticTheme, RollingDayPulse, VisualStyle } from "@/types/terminal";
 import type { TerminalStore } from "../useTerminalStore";
@@ -29,14 +30,15 @@ export const createAppearanceActions: StateCreator<TerminalStore, [], [], Appear
   },
 
   setOpticTheme: (theme) => {
-    syncAppearance(theme);
-    set({ opticTheme: theme, followSystem: false });
+    const opticTheme = normalizeOpticTheme(theme);
+    const remembered = isLightTheme(opticTheme) ? { lastLightTheme: opticTheme } : { lastDarkTheme: opticTheme };
+    syncAppearance(opticTheme);
+    set({ opticTheme, ...remembered, followSystem: false });
   },
 
   toggleOpticTheme: () => {
-    const next: OpticTheme = get().opticTheme !== "daylight" ? "daylight" : "midnight";
-    syncAppearance(next);
-    set({ opticTheme: next, followSystem: false });
+    const { opticTheme, lastDarkTheme, lastLightTheme, setOpticTheme } = get();
+    setOpticTheme(isLightTheme(opticTheme) ? lastDarkTheme : lastLightTheme);
   },
 
   toggleVisualStyle: () => {

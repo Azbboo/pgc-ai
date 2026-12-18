@@ -292,20 +292,41 @@ def tabs(d: Desk):
 
     d.btn("更多工具箱").click()
     d.btn("看盘偏好设置").click()
-    for label, value in [("纯黑夜间", "oled"), ("浅色日间", "daylight"), ("深色夜盘", "midnight")]:
-        d.btn(label).click()
+    for label, value, tone in [
+        ("纯黑夜盘", "oled", "dark"), ("冰川日光", "daylight", "light"),
+        ("暗金终端", "amber", "dark"), ("金融暖纸", "paper", "light"), ("午夜暗房", "midnight", "dark"),
+    ]:
+        d.btn(label, d.dialog).click()
         expect(root).to_have_attribute("data-optic", value)
+        expect(root).to_have_attribute("data-tone", tone)
     for label, color in [("绿涨红跌", "rgb(8, 153, 129)"), ("红涨绿跌", "rgb(242, 54, 69)")]:
         d.btn(label).click()
         expect(fields.first).to_have_css("color", color)
+    amber = d.btn("暗金终端", d.dialog)
+    amber.evaluate("button => button.scrollIntoView({block: 'start'})")
+    assert amber.evaluate("""button => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }"""), "滚回主题区时，设置标题不应挡住色卡"
+    amber.click()
     p.emulate_media(color_scheme="light")
     follow = p.get_by_label("跟随系统明暗", exact=True)
     follow.check()
-    expect(root).to_have_attribute("data-optic", "daylight")
+    expect(root).to_have_attribute("data-optic", "paper")
     p.emulate_media(color_scheme="dark")
-    expect(root).to_have_attribute("data-optic", "midnight")
-    d.btn("浅色日间").click()
+    expect(root).to_have_attribute("data-optic", "amber")
+    d.btn("冰川日光", d.dialog).click()
     expect(follow).not_to_be_checked()
     d.btn("关闭设置弹窗").click()
+    switcher = d.btn("切换看盘主题")
+    switcher.click()
+    expect(switcher).to_have_attribute("aria-expanded", "true")
+    d.btn("切至深色").click()
+    expect(root).to_have_attribute("data-optic", "amber")
+    d.btn("青瓷护眼").click()
+    expect(root).to_have_attribute("data-tone", "light")
+    p.keyboard.press("Escape")
+    expect(switcher).to_have_attribute("aria-expanded", "false")
+    expect(switcher).to_be_focused()
     showing("600411.SH", "日K")
     d.intact()

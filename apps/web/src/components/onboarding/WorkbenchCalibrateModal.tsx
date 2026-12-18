@@ -2,6 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowRight, Check } from "lucide-react";
+import { ThemeCards } from "@/components/layout/ThemeCards";
 import { PgcBrandMark } from "@/components/shared/PgcBrandMark";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
@@ -39,8 +40,6 @@ export function WorkbenchCalibrateModal() {
   const userId = useAuthStore((s) => s.authUser?.user_id);
   const navMode = useTerminalStore((s) => s.navMode);
   const setNavMode = useTerminalStore((s) => s.setNavMode);
-  const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const setOpticTheme = useTerminalStore((s) => s.setOpticTheme);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const setColorScheme = useTerminalStore((s) => s.setColorScheme);
   const closeOnboarding = useTerminalStore((s) => s.closeOnboarding);
@@ -71,9 +70,7 @@ export function WorkbenchCalibrateModal() {
             ["flight", "时间轨导航（推荐）", "顺着早盘、盘中、复盘切换，看盘区更宽"],
             ["classic", "经典侧栏", "左侧 64px 图标栏，沿用经典终端习惯"],
           ]} />
-          <Preference title="光学主题" value={opticTheme} onChange={setOpticTheme} choices={[
-            ["midnight", "午夜暗房"], ["oled", "纯黑省电"], ["daylight", "瑞士日光"],
-          ]} />
+          <ThemeCards variant="onboarding" />
           <Preference title="涨跌配色" value={colorScheme} onChange={setColorScheme} choices={[
             ["red-up", "红涨绿跌（A 股习惯）"], ["green-up", "绿涨红跌（国际习惯）"],
           ]} />

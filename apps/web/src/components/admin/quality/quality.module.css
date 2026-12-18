@@ -109,10 +109,10 @@
   .filters button { padding:6px 9px }
   .history [aria-haspopup="listbox"] { max-width:130px }
 }
-:global([data-optic=daylight]) .panel [data-state=unknown] { --accent:#8551b6 }
-:global([data-optic=daylight]) .panel [data-state=attention] { --accent:#a25e05 }
-:global([data-optic=daylight]) .panel [data-state=pass] { --accent:#07775c }
-:global([data-optic=daylight]) .primary { color:white }
+:global([data-tone="light"]) .panel [data-state=unknown] { --accent:#8551b6 }
+:global([data-tone="light"]) .panel [data-state=attention] { --accent:#a25e05 }
+:global([data-tone="light"]) .panel [data-state=pass] { --accent:#07775c }
+:global([data-tone="light"]) .primary { color:white }
 @media(max-height:780px) {
   .pane { position:static }
   .row { padding-block:7px }

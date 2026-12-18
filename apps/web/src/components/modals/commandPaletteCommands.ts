@@ -1,4 +1,5 @@
-import type { WorkstationView } from "@/types/terminal";
+import { getThemeLabel } from "@/lib/themeRegistry";
+import type { OpticTheme, WorkstationView } from "@/types/terminal";
 
 export interface PaletteCommand {
   id: string;
@@ -27,7 +28,7 @@ export interface PaletteCommand {
 }
 
 export function buildCnPaletteCommands(ctx: {
-  opticTheme: "midnight" | "daylight" | "oled";
+  opticTheme: OpticTheme;
   visualStyle: "precision" | "frosted";
   setMarketMode: (m: "CN_A" | "US") => void;
   setActiveView: (v: WorkstationView) => void;
@@ -282,7 +283,7 @@ export function buildCnPaletteCommands(ctx: {
     },
     {
       id: "toggle-optic",
-      title: `切换明暗模式：当前「${opticTheme === "oled" ? "纯黑" : opticTheme === "midnight" ? "深色夜盘" : "浅色日间"}」`,
+      title: `切换明暗模式：当前「${getThemeLabel(opticTheme)}」`,
       subtitle: "深色护眼暗盘 / 明亮浅色日盘一键切换",
       keywords: "shense qianse zhuti 深色 浅色 暗色 亮色 主题",
       icon: "themeMode",

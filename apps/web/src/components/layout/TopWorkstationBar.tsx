@@ -20,12 +20,10 @@ import {
   Keyboard,
   Layers,
   LogOut,
-  Moon,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
-  Sun,
   UserCheck,
   UserCircle2,
   UserPlus,
@@ -37,6 +35,7 @@ import { useIntelFollows } from "@/hooks/useIntelFollows";
 import { accountApi } from "@/lib/accountApi";
 import { api } from "@/lib/api";
 import { WindowGroupControl } from "./WorkspacePreferences";
+import { ThemeSwitcherPopover } from "./ThemeSwitcherPopover";
 import { MarketIndexStrip } from "./MarketIndexStrip";
 import {
   performLocalLogout,
@@ -63,8 +62,6 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
   const hideSymbols = useTerminalStore((s) => s.hideSymbols);
   const hideResearch = useTerminalStore((s) => s.hideResearch);
   const togglePrivacy = useTerminalStore((s) => s.togglePrivacyMode);
-  const opticTheme = useTerminalStore((s) => s.opticTheme);
-  const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const visualStyle = useTerminalStore((s) => s.visualStyle);
   const toggleVisualStyle = useTerminalStore((s) => s.toggleVisualStyle);
   const { canAccessUsMarket } = useUsMarketAccess();
@@ -170,7 +167,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
             data-open-search
             className="pgc-search group flex h-[30px] min-w-[30px] max-w-[275px] flex-1 items-center justify-center gap-2 rounded-lg border border-hairline bg-panel/75 px-1.5 text-xs text-ink2 transition-colors hover:border-optic/60 hover:text-ink1 sm:mr-1 sm:justify-start sm:px-2.5"
           >
-            <Search size={15} className="shrink-0 group-hover:text-optic" />
+            <Search strokeWidth={1.75} size={15} className="shrink-0 group-hover:text-optic" />
             <span className="pgc-search-name hidden min-w-0 flex-1 truncate text-left sm:block">
               {hideSymbols ? "已隐藏股票与合约" : isUs ? "搜索美股、期权或功能" : "搜索股票、拼音或功能"}
             </span>
@@ -195,7 +192,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
               aria-label="结束回看并返回最新交易日"
               className="font-mono-num flex h-7 shrink-0 items-center gap-1 rounded-md bg-gold/10 px-1 text-[11px] text-gold sm:px-2"
             >
-              <Undo2 size={13} />
+              <Undo2 strokeWidth={1.75} size={13} />
               <span className="hidden sm:inline">回看</span>
               {dayIsValid(discoveryDay) ? discoveryDay.slice(5) : "待核"}
               {dayIdx < 0 && rollingDays.length > 0 && <span className="hidden xl:inline">· 缺指数</span>}
@@ -223,7 +220,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
             }
             className="desk-button relative"
           >
-            <Bell size={17} />
+            <Bell strokeWidth={1.75} size={17} />
             {!hideSymbols && !hideResearch && totalUnreadCount > 0 && (
               <span className="font-mono-num absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-statusDanger px-1 text-[10px] font-bold text-white">
                 {totalUnreadCount > 99 ? "99+" : totalUnreadCount}
@@ -238,17 +235,9 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
             aria-pressed={privacy}
             className={`desk-button ${privacy ? "text-optic" : ""}`}
           >
-            {privacy ? <EyeOff size={17} /> : <Eye size={17} />}
+            {privacy ? <EyeOff strokeWidth={1.75} size={17} /> : <Eye strokeWidth={1.75} size={17} />}
           </button>
-          <button
-            type="button"
-            onClick={toggleOpticTheme}
-            title="切换深色 / 浅色看盘主题"
-            aria-label={opticTheme !== "daylight" ? "切换浅色" : "切换深色"}
-            className="desk-button"
-          >
-            {opticTheme !== "daylight" ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
+          <ThemeSwitcherPopover />
           <div
             ref={menuBoxRef}
             className="relative shrink-0"
@@ -274,7 +263,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                 {authUser && !hideIdentity ? (
                   (authUser.display_name || authUser.username).slice(0, 1)
                 ) : (
-                  <UserRound size={16} />
+                  <UserRound strokeWidth={1.75} size={16} />
                 )}
               </span>
               <span
@@ -283,6 +272,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                 {authUser ? (hideIdentity ? "账户" : authUser.display_name || authUser.username) : "登录"}
               </span>
               <ChevronDown
+                strokeWidth={1.75}
                 className={`hidden h-3.5 w-3.5 text-ink2 transition-transform group-aria-expanded:rotate-180 ${isHistoricalDate ? "min-[1480px]:block" : "md:block"}`}
               />
             </button>
@@ -297,7 +287,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                   }}
                   className="flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left text-ink1 hover:bg-subtle"
                 >
-                  <Settings className="h-3.5 w-3.5 text-ink2" />
+                  <Settings strokeWidth={1.75} className="h-3.5 w-3.5 text-ink2" />
                   看盘偏好设置
                 </button>
 
@@ -310,7 +300,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                   }}
                   className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left hover:bg-subtle"
                 >
-                  <Keyboard size={14} className="text-ink2" />
+                  <Keyboard strokeWidth={1.75} size={14} className="text-ink2" />
                   快捷键指南 (?)
                 </button>
 
@@ -324,9 +314,9 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                 >
                   <span className="flex items-center gap-2">
                     {visualStyle === "precision" ? (
-                      <Sparkles className="h-3.5 w-3.5 text-gold" />
+                      <Sparkles strokeWidth={1.75} className="h-3.5 w-3.5 text-gold" />
                     ) : (
-                      <Layers className="h-3.5 w-3.5 text-optic" />
+                      <Layers strokeWidth={1.75} className="h-3.5 w-3.5 text-optic" />
                     )}
                     切换视觉皮肤
                   </span>
@@ -345,7 +335,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                   }}
                   className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left hover:bg-subtle"
                 >
-                  <Compass size={14} className="text-optic" />
+                  <Compass strokeWidth={1.75} size={14} className="text-optic" />
                   重温新手引导
                 </button>
 
@@ -355,7 +345,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                   onClick={() => setMenuOpen(false)}
                   className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left text-ink1 hover:bg-subtle"
                 >
-                  <BookOpen className="h-3.5 w-3.5 text-optic" />
+                  <BookOpen strokeWidth={1.75} className="h-3.5 w-3.5 text-optic" />
                   产品介绍
                 </Link>
 
@@ -367,7 +357,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                       className="mt-1 flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2.5 text-left text-ink1 hover:bg-subtle"
                     >
                       <span className="flex items-center gap-2">
-                        <UserCheck className="h-3.5 w-3.5 text-optic" />
+                        <UserCheck strokeWidth={1.75} className="h-3.5 w-3.5 text-optic" />
                         个人中心
                       </span>
                       {authUser.must_change_password ? (
@@ -387,7 +377,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                         onClick={() => setMenuOpen(false)}
                         className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left font-medium text-gold hover:bg-subtle"
                       >
-                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <ShieldCheck strokeWidth={1.75} className="h-3.5 w-3.5" />
                         管理后台
                       </Link>
                     )}
@@ -402,7 +392,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                       }}
                       className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-hairline px-2 pt-2 pb-1.5 text-left text-statusDanger hover:bg-subtle"
                     >
-                      <LogOut className="h-3.5 w-3.5" />
+                      <LogOut strokeWidth={1.75} className="h-3.5 w-3.5" />
                       退出登录{!hideIdentity && " (" + authUser.username + ")"}
                     </button>
                   </>
@@ -416,7 +406,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                       }}
                       className="flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left font-medium text-optic hover:bg-subtle"
                     >
-                      <UserCircle2 className="h-3.5 w-3.5" />
+                      <UserCircle2 strokeWidth={1.75} className="h-3.5 w-3.5" />
                       账号登录
                     </button>
                     <button
@@ -427,7 +417,7 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                       }}
                       className="flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left text-ink1 hover:bg-subtle"
                     >
-                      <UserPlus className="h-3.5 w-3.5 text-gold" />
+                      <UserPlus strokeWidth={1.75} className="h-3.5 w-3.5 text-gold" />
                       注册新交易账户
                     </button>
                   </div>

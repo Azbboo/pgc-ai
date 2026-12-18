@@ -23,8 +23,8 @@
 .trigger[data-variant="field"][data-size="md"] { min-height: 38px; font-size: 13px; }
 .trigger[data-variant="field"][data-size="xs"] { min-height: 30px; font-size: 11px; }
 :global([data-optic="oled"]) .trigger { background: rgb(var(--bg-panel-rgb) / 92%); }
-:global([data-optic="daylight"]) .trigger {
-  background: #ffffff;
+:global([data-tone="light"]) .trigger {
+  background: rgb(var(--bg-panel-rgb));
   border-color: rgb(15 23 42 / 14%);
   box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
 }
@@ -53,7 +53,7 @@
   box-shadow: 0 10px 30px -6px rgb(0 0 0 / 50%), inset 0 1px 0 rgb(255 255 255 / 6%);
   animation: enter 120ms ease-out;
 }
-:global([data-optic="daylight"]) .menu {
+:global([data-tone="light"]) .menu {
   border-color: rgb(15 23 42 / 12%);
   box-shadow: 0 10px 30px -6px rgb(15 23 42 / 16%), 0 2px 6px rgb(15 23 42 / 5%);
 }

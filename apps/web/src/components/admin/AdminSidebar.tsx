@@ -1,5 +1,6 @@
 "use client";
 
+import { isLightTheme } from "@/lib/themeRegistry";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -188,7 +189,7 @@ export function AdminSidebar({
           aria-label="切换深浅色主题"
           title="切换深浅色主题"
         >
-          {optic === "midnight" ? <Sun size={15} /> : <Moon size={15} />}
+          {!isLightTheme(optic) ? <Sun size={15} /> : <Moon size={15} />}
         </button>
       </div>
       <Link href="/" className={css.back} onClick={onNavigate}>

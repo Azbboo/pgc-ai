@@ -1,4 +1,5 @@
 import type { ColorScheme, OpticTheme, VisualStyle } from "@/types/core";
+import { getThemeTone, normalizeOpticTheme } from "./themeRegistry";
 
 let pendingFrame: number | undefined;
 
@@ -6,8 +7,13 @@ let pendingFrame: number | undefined;
 export function syncAppearance(theme?: OpticTheme, style?: VisualStyle, scheme?: ColorScheme) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  const safeTheme = theme === undefined ? undefined : normalizeOpticTheme(theme);
+  const tone = safeTheme
+    ? getThemeTone(safeTheme)
+    : root.getAttribute("data-tone") || getThemeTone(normalizeOpticTheme(root.getAttribute("data-optic")));
   const changes = [
-    ["data-optic", theme],
+    ["data-optic", safeTheme],
+    ["data-tone", tone],
     ["data-style", style],
     ["data-color-scheme", scheme],
   ] as const;

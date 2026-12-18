@@ -104,7 +104,13 @@ describe("首次登录两阶段引导", () => {
     expect(state().onboardingStage).toBe("calibrate");
     renderStage().click("经典侧栏");
     expect(state().navMode).toBe("classic");
-    renderStage().click("瑞士日光");
+    const stage = renderStage();
+    for (const name of ["午夜暗房", "纯黑夜盘", "暗金终端", "深海静蓝", "钛灰极客", "冰川日光", "金融暖纸", "青瓷护眼"]) {
+      expect(stage.html).toContain(name);
+    }
+    stage.click("暗金终端");
+    expect(state()).toMatchObject({ opticTheme: "amber", lastDarkTheme: "amber" });
+    renderStage().click("冰川日光");
     expect(state().opticTheme).toBe("daylight");
     renderStage().click("绿涨红跌");
     expect(state().colorScheme).toBe("green-up");

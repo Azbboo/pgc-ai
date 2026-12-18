@@ -11,7 +11,7 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-:global([data-optic="daylight"]) :is(.rail, .modal, .book) {
+:global([data-tone="light"]) :is(.rail, .modal, .book) {
   --accent: var(--replay-accent, #6f4ec7);
   --accent-ink: var(--replay-on, #fff);
 }

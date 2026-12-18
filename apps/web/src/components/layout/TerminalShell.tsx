@@ -185,11 +185,13 @@ function MarketWorkspace({
   useIntradaySocket(canSubscribe && !historical && effectiveMarketMode === "CN_A");
   useUsOptionsSocket(canSubscribe && canAccessUsMarket && effectiveMarketMode === "US");
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!followSystem) return;
     const pref = window.matchMedia("(prefers-color-scheme: dark)");
-    const applyTheme = () =>
-      useTerminalStore.setState({ opticTheme: pref.matches ? "midnight" : "daylight" });
+    const applyTheme = () => {
+      const { lastDarkTheme, lastLightTheme, followSystem } = useTerminalStore.getState();
+      if (followSystem) useTerminalStore.setState({ opticTheme: pref.matches ? lastDarkTheme : lastLightTheme });
+    };
     applyTheme();
     pref.addEventListener("change", applyTheme);
     return () => pref.removeEventListener("change", applyTheme);

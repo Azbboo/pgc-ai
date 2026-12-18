@@ -1,5 +1,6 @@
 "use client";
 
+import { getThemeColors } from "@/lib/themeColors";
 import { useRef, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Download, Maximize2, X } from "lucide-react";
@@ -22,7 +23,7 @@ export function CapitalSankeyChart({ sankey, opticTheme, onSelectSymbol }: Props
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const handleExport = async (svgEl: SVGSVGElement | null) => {
-    const bg = opticTheme === "daylight" ? "#f8fafc" : "#080c14";
+    const bg = getThemeColors(opticTheme).bgApp;
     const ok = await exportSvgToPng(
       svgEl,
       `PGC-AI-主力资金流向-${new Date().toISOString().slice(0, 10)}.png`,

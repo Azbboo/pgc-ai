@@ -1,5 +1,6 @@
 "use client";
 
+import { isLightTheme } from "@/lib/themeRegistry";
 import * as Dialog from "@radix-ui/react-dialog";
 import { MarketSubnav } from "@/components/theme/MarketSubnav";
 import { AtlasStageControls } from "./AtlasStageControls";
@@ -68,7 +69,7 @@ export function AtlasWorkspace() {
   const [editingActive, setEditingActive] = useState(false);
   const [atlasOverlays, setAtlasOverlays] = useState<AtlasOverlaysPayload | null>(null);
 
-  const isDarkStage = opticTheme !== "daylight" && !forceLightStage;
+  const isDarkStage = !isLightTheme(opticTheme) && !forceLightStage;
 
   useEffect(() => {
     if (initialUrlTrack) setSelectedTrack(initialUrlTrack);
@@ -224,7 +225,7 @@ export function AtlasWorkspace() {
           mode={colorMode}
           setMode={setColorMode}
           light={forceLightStage}
-          toggleLight={opticTheme !== "daylight" ? () => setForceLightStage((v) => !v) : undefined}
+          toggleLight={!isLightTheme(opticTheme) ? () => setForceLightStage((v) => !v) : undefined}
           collapsed={drawerCollapsed}
           toggleDrawer={() => setDrawerCollapsed((v) => !v)}
         />

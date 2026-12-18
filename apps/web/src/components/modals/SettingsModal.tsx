@@ -1,11 +1,12 @@
 "use client";
 
 import { PersonalService } from "@/components/account/PersonalService";
+import { FollowSystemToggle, ThemeCards } from "@/components/layout/ThemeCards";
 import { InstallControl } from "@/components/layout/WorkspaceInstall";
 import { LayoutSync } from "@/components/layout/LayoutSync";
 import { WorkspacePreferences } from "@/components/layout/WorkspacePreferences";
 import * as Dialog from "@/components/shared/ControlledDialog";
-import { Check, ChevronRight, Clock, Keyboard, Layers, Moon, PanelLeft, Settings, Sparkles, Sun, X } from "lucide-react";
+import { Check, ChevronRight, Clock, Keyboard, Layers, PanelLeft, Settings, Sparkles, X } from "lucide-react";
 import { PrivacyControls } from "@/components/layout/PrivacyControls";
 import type { ReactNode } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -81,10 +82,7 @@ export function SettingsModal() {
   const scheme = useTerminalStore((s) => s.colorScheme);
   const setScheme = useTerminalStore((s) => s.setColorScheme);
   const density = useTerminalStore((s) => s.density);
-  const followSystem = useTerminalStore((s) => s.followSystem);
   const font = useTerminalStore((s) => s.fontLevel);
-  const theme = useTerminalStore((s) => s.opticTheme);
-  const setTheme = useTerminalStore((s) => s.setOpticTheme);
   const skin = useTerminalStore((s) => s.visualStyle);
   const setSkin = useTerminalStore((s) => s.setVisualStyle);
   const navMode = useTerminalStore((s) => s.navMode);
@@ -101,7 +99,7 @@ export function SettingsModal() {
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm" />
         <Dialog.Content
           returnTo="[data-mobile-menu]"
-          className="pgc-pop-in fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(94vw,520px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line-strong bg-panel shadow-2xl outline-none"
+          className="pgc-pop-in fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(94vw,520px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto scroll-pt-[72px] rounded-2xl border border-line-strong bg-panel shadow-2xl outline-none"
         >
           <header className="sticky top-0 z-10 flex items-center justify-between bg-panel/95 px-5 py-4 backdrop-blur">
             <Dialog.Title className="flex items-center gap-2 text-base font-bold">
@@ -130,29 +128,11 @@ export function SettingsModal() {
                   : "保留左侧可折叠图标导航栏与经典顶部工具条，延续原有工作台操作习惯。"}
               </p>
             </div>
-            <Group title="界面明暗">
-              <Choice active={theme === "midnight"} onClick={() => setTheme("midnight")}>
-                <Moon size={16} />
-                深色夜盘
-              </Choice>
-              <Choice active={theme === "daylight"} onClick={() => setTheme("daylight")}>
-                <Sun size={16} />
-                浅色日间
-              </Choice>
-              <Choice active={theme === "oled"} onClick={() => setTheme("oled")}>
-                <Moon size={16} fill="currentColor" />
-                纯黑夜间
-              </Choice>
-            </Group>
-            <label className="flex cursor-pointer items-center justify-between text-[13px]">
-              跟随系统明暗
-              <input
-                type="checkbox"
-                checked={followSystem}
-                className="h-4 w-4 accent-optic"
-                onChange={(e) => useTerminalStore.setState({ followSystem: e.target.checked })}
-              />
-            </label>
+            <fieldset className="min-w-0 space-y-3 text-[13px]">
+              <legend className="font-semibold">看盘主题</legend>
+              <ThemeCards variant="settings" />
+              <FollowSystemToggle />
+            </fieldset>
             <Group title="列表密度">
               {(
                 [
@@ -197,11 +177,15 @@ export function SettingsModal() {
             <Group title="涨跌配色">
               {(["red-up", "green-up"] as const).map((mode) => (
                 <Choice key={mode} active={scheme === mode} onClick={() => setScheme(mode)}>
-                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
-                    <path d="M5 1V13 M5 4V10" stroke={mode === "red-up" ? "#f23645" : "#089981"} />
-                    <path d="M5 4V10" stroke={mode === "red-up" ? "#f23645" : "#089981"} strokeWidth="5" />
-                    <path d="M13 5V17" stroke={mode === "red-up" ? "#089981" : "#f23645"} />
-                    <path d="M13 7V14" stroke={mode === "red-up" ? "#089981" : "#f23645"} strokeWidth="5" />
+                  <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" strokeLinecap="round">
+                    <g color={scheme === mode ? "var(--up)" : "var(--down)"}>
+                      <path d="M5.5 1.5V14" stroke="currentColor" strokeWidth="1.4" />
+                      <rect x="2.5" y="4" width="6" height="7.5" rx="1.3" fill="currentColor" />
+                    </g>
+                    <g color={scheme === mode ? "var(--down)" : "var(--up)"}>
+                      <path d="M14.5 6V18.5" stroke="currentColor" strokeWidth="1.4" />
+                      <rect x="11.5" y="8.5" width="6" height="7.5" rx="1.3" fill="currentColor" />
+                    </g>
                   </svg>
                   {mode === "red-up" ? "红涨绿跌" : "绿涨红跌"}
                 </Choice>

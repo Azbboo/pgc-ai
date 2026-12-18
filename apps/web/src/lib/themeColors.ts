@@ -1,4 +1,5 @@
 import type { ColorScheme, OpticTheme } from "@/types/core";
+import { isLightTheme, normalizeOpticTheme, THEME_META } from "./themeRegistry";
 
 export interface ThemePalette {
   isLight: boolean;
@@ -43,43 +44,46 @@ export interface ThemePalette {
   purpleRgba: (alpha: number) => string;
 }
 
-const RED_MIDNIGHT = {
-  up: "#f23645",
-  upRgb: "242, 54, 69",
-  upLight: "#ff6b78",
-  upDeep: "#a81322",
-  down: "#089981",
-  downRgb: "8, 153, 129",
-  downLight: "#2dd4bf",
-  downDeep: "#065f46",
-};
-
-const RED_DAYLIGHT = {
-  up: "#e11d48",
-  upRgb: "225, 29, 72",
-  upLight: "#fb7185",
-  upDeep: "#9f1239",
-  down: "#047857",
-  downRgb: "4, 120, 87",
-  downLight: "#34d399",
-  downDeep: "#065f46",
-};
-
-// Match tokens.css when rendering without a DOM or switching themes before the DOM updates.
+// App, chart panel and gold are already part of the swatch registry.
+// Keep the remaining canvas defaults in sync with tokens.css for SSR and theme changes.
 const SURFACES = {
   midnight: {
-    chartBg: "#12161d", bgApp: "#08090c", panelBg: "#12161d", subtleBg: "#1a1f29",
-    ink1: "#f2f4f8", ink2: "#909bad",
+    subtle: "#1a1f29", ink1: "#f2f4f8", ink2: "#909bad", line: "212, 222, 238",
+    red: "#f23645", green: "#089981", optic: "#38bdf8", purple: "#c084fc", tooltipBody: "#cbd5e1",
   },
   oled: {
-    chartBg: "#08090c", bgApp: "#000000", panelBg: "#08090c", subtleBg: "#12151c",
-    ink1: "#f2f4f8", ink2: "#909bad",
+    subtle: "#12151c", ink1: "#f2f4f8", ink2: "#909bad", line: "212, 222, 238",
+    red: "#f23645", green: "#089981", optic: "#38bdf8", purple: "#c084fc", tooltipBody: "#cbd5e1",
+  },
+  amber: {
+    subtle: "#211d18", ink1: "#f5f1e8", ink2: "#a69b8d", line: "236, 218, 190",
+    red: "#f2484b", green: "#14b88a", optic: "#38bdf8", purple: "#c084fc", tooltipBody: "#a69b8d",
+  },
+  abyss: {
+    subtle: "#152238", ink1: "#edf4ff", ink2: "#91a7c7", line: "186, 214, 255",
+    red: "#f23645", green: "#0fb89b", optic: "#60a5fa", purple: "#c084fc", tooltipBody: "#91a7c7",
+  },
+  slate: {
+    subtle: "#22252c", ink1: "#f3f4f6", ink2: "#9ca3af", line: "226, 232, 240",
+    red: "#f84958", green: "#10b981", optic: "#60a5fa", purple: "#c084fc", tooltipBody: "#9ca3af",
   },
   daylight: {
-    chartBg: "#ffffff", bgApp: "#f7f9fc", panelBg: "#ffffff", subtleBg: "#f1f5f9",
-    ink1: "#0f172a", ink2: "#526071",
+    subtle: "#f1f5f9", ink1: "#0f172a", ink2: "#526071", line: "15, 23, 42",
+    red: "#e11d48", green: "#047857", optic: "#2563eb", purple: "#7c3aed", tooltipBody: "#334155",
   },
-};
+  paper: {
+    subtle: "#eae3d5", ink1: "#1c1917", ink2: "#5c5449", line: "44, 36, 24",
+    red: "#cf223c", green: "#047857", optic: "#0f4c81", purple: "#6d28d9", tooltipBody: "#5c5449",
+  },
+  celadon: {
+    subtle: "#dfeae4", ink1: "#10221e", ink2: "#465e58", line: "16, 42, 36",
+    red: "#d1203d", green: "#047857", optic: "#0369a1", purple: "#6d28d9", tooltipBody: "#465e58",
+  },
+} as const satisfies Record<OpticTheme, Record<string, string>>;
+
+function channels(hex: string) {
+  return hex.slice(1).match(/../g)!.map((part) => parseInt(part, 16)).join(", ");
+}
 
 function rgbTripletToComma(raw: string, fallback: string): string {
   const parts = raw.trim().split(/[\s,]+/).filter(Boolean);
@@ -99,17 +103,14 @@ export function getThemeColors(
   opticTheme: OpticTheme = "midnight",
   colorScheme: ColorScheme = "red-up"
 ): ThemePalette {
-  const isLight = opticTheme === "daylight";
-  const basePair = isLight ? RED_DAYLIGHT : RED_MIDNIGHT;
-
-  const fallbackUp = colorScheme === "green-up" ? basePair.down : basePair.up;
-  const fallbackDown = colorScheme === "green-up" ? basePair.up : basePair.down;
-  const fallbackUpRgb = colorScheme === "green-up" ? basePair.downRgb : basePair.upRgb;
-  const fallbackDownRgb = colorScheme === "green-up" ? basePair.upRgb : basePair.downRgb;
-  const upLight = colorScheme === "green-up" ? basePair.downLight : basePair.upLight;
-  const upDeep = colorScheme === "green-up" ? basePair.downDeep : basePair.upDeep;
-  const downLight = colorScheme === "green-up" ? basePair.upLight : basePair.downLight;
-  const downDeep = colorScheme === "green-up" ? basePair.upDeep : basePair.downDeep;
+  opticTheme = normalizeOpticTheme(opticTheme);
+  const isLight = isLightTheme(opticTheme);
+  const { swatch } = THEME_META[opticTheme];
+  const fallback = SURFACES[opticTheme];
+  const greenUp = colorScheme === "green-up";
+  const redLight = isLight ? "#fb7185" : "#ff6b78";
+  const greenLight = isLight ? "#34d399" : "#2dd4bf";
+  const redDeep = isLight ? "#9f1239" : "#a81322";
 
   let styles: CSSStyleDeclaration | null = null;
   if (typeof document !== "undefined" && typeof window !== "undefined") {
@@ -121,64 +122,59 @@ export function getThemeColors(
     }
   }
 
-  const up = readCssVar(styles, "--up", fallbackUp);
-  const down = readCssVar(styles, "--down", fallbackDown);
-  const upRgb = rgbTripletToComma(readCssVar(styles, "--up-rgb", fallbackUpRgb), fallbackUpRgb);
-  const downRgb = rgbTripletToComma(readCssVar(styles, "--down-rgb", fallbackDownRgb), fallbackDownRgb);
-  const gold = readCssVar(styles, "--gold", isLight ? "#b45309" : "#f59e0b");
-  const optic = readCssVar(styles, "--optic", isLight ? "#2563eb" : "#38bdf8");
-  const purple = readCssVar(styles, "--purple", isLight ? "#7c3aed" : "#c084fc");
-  const fallback = SURFACES[opticTheme] ?? SURFACES.midnight;
-  const chartBg = readCssVar(styles, "--chart-bg", fallback.chartBg);
-  const bgApp = readCssVar(styles, "--bg-app", fallback.bgApp);
-  const panelBg = readCssVar(styles, "--bg-panel", fallback.panelBg);
-  const subtleBg = readCssVar(styles, "--bg-subtle", fallback.subtleBg);
-  const ink1 = readCssVar(styles, "--ink-1", fallback.ink1);
-  const ink2 = readCssVar(styles, "--ink-2", fallback.ink2);
+  const color = (name: string, value: string) => readCssVar(styles, "--" + name, value);
+  const rgb = (name: string, value: string) => {
+    const triplet = channels(value);
+    return rgbTripletToComma(color(name + "-rgb", triplet), triplet);
+  };
+  const upBase = greenUp ? fallback.green : fallback.red;
+  const downBase = greenUp ? fallback.red : fallback.green;
+  const upRgb = rgb("up", upBase);
+  const downRgb = rgb("down", downBase);
+  const goldRgb = rgb("gold", swatch.gold);
+  const opticRgb = rgb("optic", fallback.optic);
+  const purpleRgb = rgb("purple", fallback.purple);
+  const panelRgb = rgb("bg-panel", swatch.panel);
+  const ink1 = color("ink-1", fallback.ink1);
+  const ink2 = color("ink-2", fallback.ink2);
+  const line = (alpha: number) => `rgba(${fallback.line}, ${alpha})`;
 
-  const fallbackGoldRgb = isLight ? "180, 83, 9" : "245, 158, 11";
-  const goldRgb = rgbTripletToComma(readCssVar(styles, "--gold-rgb", fallbackGoldRgb), fallbackGoldRgb);
-  const fallbackOpticRgb = isLight ? "37, 99, 235" : "56, 189, 248";
-  const opticRgb = rgbTripletToComma(readCssVar(styles, "--optic-rgb", fallbackOpticRgb), fallbackOpticRgb);
-  const purpleRgb = isLight ? "124, 58, 237" : "192, 132, 252";
-
-  const darkPanel = opticTheme === "oled" ? "8, 9, 12" : "18, 22, 29";
   return {
     isLight,
     opticTheme,
     colorScheme,
-    up,
-    down,
+    up: color("up", upBase),
+    down: color("down", downBase),
     upRgb,
     downRgb,
-    upLight,
-    upDeep,
-    downLight,
-    downDeep,
-    gold,
+    upLight: greenUp ? greenLight : redLight,
+    upDeep: greenUp ? "#065f46" : redDeep,
+    downLight: greenUp ? redLight : greenLight,
+    downDeep: greenUp ? redDeep : "#065f46",
+    gold: color("gold", swatch.gold),
     goldLight: isLight ? "#fbbf24" : "#fde68a",
     goldDeep: isLight ? "#92400e" : "#b45309",
-    optic,
+    optic: color("optic", fallback.optic),
     opticLight: isLight ? "#60a5fa" : "#93e2ff",
     opticDeep: isLight ? "#1d4ed8" : "#0369a1",
-    purple,
-    bgApp,
-    chartBg,
-    panelBg,
-    subtleBg,
+    purple: color("purple", fallback.purple),
+    bgApp: color("bg-app", swatch.app),
+    chartBg: color("chart-bg", swatch.panel),
+    panelBg: color("bg-panel", swatch.panel),
+    subtleBg: color("bg-subtle", fallback.subtle),
     ink1,
     ink2,
-    grid: isLight ? "rgba(15, 23, 42, 0.065)" : "rgba(212, 222, 238, 0.075)",
-    zeroLine: isLight ? "rgba(15, 23, 42, 0.22)" : "rgba(212, 222, 238, 0.28)",
+    grid: line(isLight ? 0.065 : 0.075),
+    zeroLine: line(isLight ? 0.22 : 0.28),
     axisText: ink2,
-    crosshair: isLight ? "rgba(15, 23, 42, 0.34)" : "rgba(212, 222, 238, 0.38)",
-    frameStroke: isLight ? "rgba(15, 23, 42, 0.1)" : "rgba(212, 222, 238, 0.14)",
-    pillBg: isLight ? "rgba(255, 255, 255, 0.92)" : `rgba(${darkPanel}, 0.9)`,
-    pillStroke: isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(212, 222, 238, 0.22)",
-    tooltipBg: isLight ? "rgba(255, 255, 255, 0.96)" : `rgba(${darkPanel}, 0.95)`,
-    tooltipBorder: isLight ? "rgba(15, 23, 42, 0.16)" : "rgba(212, 222, 238, 0.18)",
+    crosshair: line(isLight ? 0.34 : 0.38),
+    frameStroke: line(isLight ? 0.1 : 0.14),
+    pillBg: `rgba(${panelRgb}, ${isLight ? 0.92 : 0.9})`,
+    pillStroke: line(isLight ? 0.12 : 0.22),
+    tooltipBg: `rgba(${panelRgb}, ${isLight ? 0.96 : 0.95})`,
+    tooltipBorder: line(isLight ? 0.16 : 0.18),
     tooltipText: ink1,
-    tooltipBody: isLight ? "#334155" : "#cbd5e1",
+    tooltipBody: fallback.tooltipBody,
     upRgba: (alpha: number) => `rgba(${upRgb}, ${alpha})`,
     downRgba: (alpha: number) => `rgba(${downRgb}, ${alpha})`,
     goldRgba: (alpha: number) => `rgba(${goldRgb}, ${alpha})`,

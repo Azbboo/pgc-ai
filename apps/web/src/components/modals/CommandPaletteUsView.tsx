@@ -1,5 +1,6 @@
 "use client";
 
+import { getThemeLabel, isLightTheme } from "@/lib/themeRegistry";
 import { composing } from "@/lib/composition";
 import { useRouter } from "next/navigation";
 import { useDirectory } from "@/components/us/research/useDirectory";
@@ -168,7 +169,7 @@ export function CommandPaletteUsView({
       },
       {
         id: "us-theme",
-        title: `切换明暗模式：当前「${opticTheme === "midnight" ? "深色夜盘" : "浅色日间"}」`,
+        title: `切换明暗模式：当前「${getThemeLabel(opticTheme)}」`,
         subtitle: "深色护眼暗盘 / 明亮浅色日盘一键切换",
         keywords: "shense qianse theme 深色 浅色 主题",
         icon: "theme",
@@ -268,7 +269,7 @@ export function CommandPaletteUsView({
     if (icon === "rules") return <ShieldAlert className={`${cls} text-purpleWarn`} />;
     if (icon === "skin") return <Layers className={`${cls} text-optic`} />;
     if (icon === "theme") {
-      return opticTheme === "daylight" ? (
+      return isLightTheme(opticTheme) ? (
         <Moon className={`${cls} text-optic`} />
       ) : (
         <Sun className={`${cls} text-gold`} />

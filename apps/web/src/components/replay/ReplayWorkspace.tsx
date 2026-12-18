@@ -1,5 +1,6 @@
 "use client";
 
+import { isLightTheme } from "@/lib/themeRegistry";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
@@ -160,7 +161,7 @@ function ReplayDesk({
             </>
           )}
           <button className="rp-icon" title="切换明暗主题" aria-label="切换明暗主题" onClick={toggle}>
-            {theme === "daylight" ? <Moon size={17} /> : <Sun size={17} />}
+            {isLightTheme(theme) ? <Moon size={17} /> : <Sun size={17} />}
           </button>
           <Link className="rp-icon" title="退出回放，返回复盘" aria-label="返回盘后复盘" href="/review">
             <ArrowLeft size={17} />

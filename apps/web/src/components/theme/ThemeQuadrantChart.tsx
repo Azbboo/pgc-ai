@@ -1,5 +1,6 @@
 "use client";
 
+import { isLightTheme } from "@/lib/themeRegistry";
 import { useId, useMemo, useRef, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Compass, Download, Maximize2, X } from "lucide-react";
@@ -35,9 +36,9 @@ export function ThemeQuadrantChart({
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fullSvgRef = useRef<SVGSVGElement | null>(null);
-  const isLight = opticTheme === "daylight";
+  const isLight = isLightTheme(opticTheme);
 
-  const pal = useMemo(() => buildThemeQuadrantPalette(isLight, colorScheme), [isLight, colorScheme]);
+  const pal = useMemo(() => buildThemeQuadrantPalette(opticTheme, colorScheme), [opticTheme, colorScheme]);
   const sample = useMemo(() => themes.slice(0, 24), [themes]);
 
   const layout = useMemo(

@@ -9,7 +9,7 @@ import { draftKey, horizons, periods } from "./notebookModel";
 import { EventSource } from "./ThesisVersions";
 
 const field =
-  "mt-1 block w-full rounded-[4px] border border-hairline bg-rail px-2 py-1.5 text-xs leading-5 text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none [[data-optic=daylight]_&]:bg-rail";
+  "mt-1 block w-full rounded-[4px] border border-hairline bg-rail px-2 py-1.5 text-xs leading-5 text-ink1 placeholder:text-ink2 focus:border-optic focus:outline-none";
 export const researchPrimary =
   "inline-flex min-h-9 items-center justify-center gap-2 rounded-[5px] bg-optic px-3 text-xs font-semibold text-[var(--control-ink)] hover:brightness-105 disabled:opacity-50";
 

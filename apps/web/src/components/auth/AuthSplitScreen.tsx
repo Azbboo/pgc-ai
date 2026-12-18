@@ -1,5 +1,6 @@
 "use client";
 
+import { isLightTheme } from "@/lib/themeRegistry";
 import { PrivacyCover } from "@/components/layout/PrivacyControls";
 
 import { syncAppearance } from "@/lib/syncAppearance";
@@ -270,7 +271,7 @@ export function AuthSplitScreen({ defaultTab = "login" }: { defaultTab?: "login"
             title="切换深色 / 浅色看盘主题"
             className="desk-button"
           >
-            {opticTheme !== "daylight" ? <Sun size={17} /> : <Moon size={17} />}
+            {!isLightTheme(opticTheme) ? <Sun size={17} /> : <Moon size={17} />}
           </button>
         </nav>
 

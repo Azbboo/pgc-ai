@@ -1,6 +1,6 @@
 import { fmtPct } from "@/lib/formatters";
 import { getThemeColors } from "@/lib/themeColors";
-import type { ColorScheme, StrategyArenaPickItem, StrategyQuadrantSpec } from "@/types/terminal";
+import type { ColorScheme, OpticTheme, StrategyArenaPickItem, StrategyQuadrantSpec } from "@/types/terminal";
 
 export interface LabelBox {
   x: number;
@@ -148,24 +148,25 @@ export function resolveQuadrantZoneLabels(quadrant: StrategyQuadrantSpec): Quadr
 }
 
 export function buildScreenerQuadrantPalette(
-  isLight: boolean,
+  opticTheme: OpticTheme,
   colorScheme: ColorScheme = "red-up"
 ): ScreenerQuadrantPalette {
-  const pal = getThemeColors(isLight ? "daylight" : "midnight", colorScheme);
+  const pal = getThemeColors(opticTheme, colorScheme);
+  const { isLight } = pal;
   return {
-    bgStart: isLight ? "#f8fafc" : "#0a0f18",
-    bgEnd: isLight ? "#f1f5f9" : "#070b12",
+    bgStart: pal.chartBg,
+    bgEnd: pal.bgApp,
     quadTintAlt: isLight ? "rgba(15,23,42,0.022)" : "rgba(148,163,184,0.024)",
     frameStroke: pal.frameStroke,
-    pillBg: isLight ? "rgba(255,255,255,0.92)" : "rgba(11,17,28,0.88)",
-    pillStroke: isLight ? "rgba(15,23,42,0.14)" : "rgba(148,163,184,0.22)",
+    pillBg: pal.pillBg,
+    pillStroke: pal.pillStroke,
     leaderStroke: isLight ? "rgba(71,85,105,0.42)" : "rgba(148,163,184,0.38)",
     grid: pal.grid,
-    crosshair: isLight ? "rgba(15,23,42,0.16)" : "rgba(148,163,184,0.2)",
-    zeroLine: isLight ? "rgba(15,23,42,0.22)" : "rgba(148,163,184,0.28)",
+    crosshair: pal.pillStroke,
+    zeroLine: pal.zeroLine,
     axis: pal.axisText,
     zoneWatermark: isLight ? "rgba(71,85,105,0.48)" : "rgba(148,163,184,0.42)",
-    ink: isLight ? "#0f172a" : "#f8fafc",
+    ink: pal.ink1,
     up: pal.up,
     upLight: pal.upLight,
     down: pal.down,
@@ -174,10 +175,10 @@ export function buildScreenerQuadrantPalette(
     goldLight: pal.goldLight,
     optic: pal.optic,
     opticLight: pal.opticLight,
-    sweetFill: isLight ? "rgba(217,119,6,0.065)" : "rgba(245,158,11,0.065)",
-    sweetStroke: isLight ? "rgba(217,119,6,0.68)" : "rgba(245,158,11,0.68)",
-    sweetGuide: isLight ? "rgba(217,119,6,0.22)" : "rgba(245,158,11,0.18)",
-    tooltipBg: isLight ? "rgba(15,23,42,0.95)" : "rgba(8,13,23,0.96)",
+    sweetFill: pal.goldRgba(0.065),
+    sweetStroke: pal.goldRgba(0.68),
+    sweetGuide: pal.goldRgba(isLight ? 0.22 : 0.18),
+    tooltipBg: isLight ? pal.ink1 : pal.tooltipBg,
   };
 }
 

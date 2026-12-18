@@ -1,5 +1,6 @@
 "use client";
 
+import { isLightTheme } from "@/lib/themeRegistry";
 import { syncAppearance } from "@/lib/syncAppearance";
 import { useEffect, useLayoutEffect, useState } from "react";
 import Link from "next/link";
@@ -109,7 +110,7 @@ export function AboutLandingPage() {
                 aria-label="切换深色与明亮主题"
                 className="grid h-8 w-8 place-items-center rounded border border-hairline hover:border-line-strong"
               >
-                {opticTheme !== "daylight" ? <Sun size={15} /> : <Moon size={15} />}
+                {!isLightTheme(opticTheme) ? <Sun size={15} /> : <Moon size={15} />}
               </button>
               <Link
                 href={authUser ? "/" : "/login"}

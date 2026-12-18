@@ -80,6 +80,78 @@
   --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 6%);
 }
 
+[data-optic="amber"] {
+  color-scheme: dark;
+  --chart-bg: #161310;
+  --bg-app: #0c0a08; --bg-app-rgb: 12 10 8;
+  --bg-rail: #110f0c; --bg-rail-rgb: 17 15 12;
+  --bg-panel: #161310; --bg-panel-rgb: 22 19 16;
+  --bg-subtle: #211d18; --bg-subtle-rgb: 33 29 24;
+  --header-bg: #100e0b;
+  --line: rgb(236 218 190 / 10%);
+  --line-strong: rgb(236 218 190 / 20%);
+  --ink-1: #f5f1e8; --ink-1-rgb: 245 241 232;
+  --ink-2: #a69b8d; --ink-2-rgb: 166 155 141;
+  --up: #f2484b; --up-rgb: 242 72 75;
+  --down: #14b88a; --down-rgb: 20 184 138;
+  --gold: #f59e0b; --gold-rgb: 245 158 11; --gold-ink: #1a1102;
+  --optic: #38bdf8; --optic-rgb: 56 189 248; --series-rgb: 56 189 248;
+  --control-rgb: 245 158 11; --control-ink: #1a1102;
+  --control-tone: 92%; --direction-tone: 72%;
+  --control-selected: rgb(245 158 11 / 14%);
+  --control-track: #1b1713;
+  --brand-start: #f59e0b; --brand-mid: #f7f1e3; --brand-end: #fbbf24;
+  --panel-shadow: inset 0 1px 0 rgb(255 244 224 / 6%), 0 8px 24px -14px rgb(0 0 0 / 60%);
+}
+
+[data-optic="abyss"] {
+  color-scheme: dark;
+  --chart-bg: #0d1627;
+  --bg-app: #060c18; --bg-app-rgb: 6 12 24;
+  --bg-rail: #09111f; --bg-rail-rgb: 9 17 31;
+  --bg-panel: #0d1627; --bg-panel-rgb: 13 22 39;
+  --bg-subtle: #152238; --bg-subtle-rgb: 21 34 56;
+  --header-bg: #08101d;
+  --line: rgb(186 214 255 / 11%);
+  --line-strong: rgb(186 214 255 / 21%);
+  --ink-1: #edf4ff; --ink-1-rgb: 237 244 255;
+  --ink-2: #91a7c7; --ink-2-rgb: 145 167 199;
+  --up: #f23645; --up-rgb: 242 54 69;
+  --down: #0fb89b; --down-rgb: 15 184 155;
+  --gold: #f59e0b; --gold-rgb: 245 158 11; --gold-ink: #1a1103;
+  --optic: #60a5fa; --optic-rgb: 96 165 250; --series-rgb: 96 165 250;
+  --control-rgb: 96 165 250; --control-ink: #051126;
+  --control-tone: 92%; --direction-tone: 70%;
+  --control-selected: rgb(96 165 250 / 15%);
+  --control-track: #101b2f;
+  --brand-start: #60a5fa; --brand-mid: #edf4ff; --brand-end: #f59e0b;
+  --panel-shadow: inset 0 1px 0 rgb(186 214 255 / 7%), 0 8px 24px -14px rgb(0 4 16 / 62%);
+}
+
+[data-optic="slate"] {
+  color-scheme: dark;
+  --chart-bg: #17191e;
+  --bg-app: #101114; --bg-app-rgb: 16 17 20;
+  --bg-rail: #14161a; --bg-rail-rgb: 20 22 26;
+  --bg-panel: #17191e; --bg-panel-rgb: 23 25 30;
+  --bg-subtle: #22252c; --bg-subtle-rgb: 34 37 44;
+  --header-bg: #121418;
+  --line: rgb(226 232 240 / 10%);
+  --line-strong: rgb(226 232 240 / 20%);
+  --ink-1: #f3f4f6; --ink-1-rgb: 243 244 246;
+  --ink-2: #9ca3af; --ink-2-rgb: 156 163 175;
+  --up: #f84958; --up-rgb: 248 73 88;
+  --down: #10b981; --down-rgb: 16 185 129;
+  --gold: #f59e0b; --gold-rgb: 245 158 11; --gold-ink: #181002;
+  --optic: #60a5fa; --optic-rgb: 96 165 250; --series-rgb: 96 165 250;
+  --control-rgb: 226 232 240; --control-ink: #0f1115;
+  --control-tone: 95%; --direction-tone: 72%;
+  --control-selected: rgb(226 232 240 / 13%);
+  --control-track: #1d2026;
+  --brand-start: #cbd5e1; --brand-mid: #f8fafc; --brand-end: #f59e0b;
+  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 6%), 0 8px 24px -14px rgb(0 0 0 / 55%);
+}
+
 [data-optic="daylight"] {
   color-scheme: light;
   --chart-bg: #ffffff;
@@ -126,6 +198,60 @@
   --header-bg: #ffffff;
 }
 
+[data-optic="paper"] {
+  color-scheme: light;
+  --chart-bg: #fbf9f4;
+  --bg-app: #f3eee4; --bg-app-rgb: 243 238 228;
+  --bg-rail: #f7f3eb; --bg-rail-rgb: 247 243 235;
+  --bg-panel: #fbf9f4; --bg-panel-rgb: 251 249 244;
+  --bg-subtle: #eae3d5; --bg-subtle-rgb: 234 227 213;
+  --header-bg: #f9f6ef;
+  --line: rgb(44 36 24 / 11%);
+  --line-strong: rgb(44 36 24 / 21%);
+  --ink-1: #1c1917; --ink-1-rgb: 28 25 23;
+  --ink-2: #5c5449; --ink-2-rgb: 92 84 73;
+  --up: #cf223c; --up-rgb: 207 34 60;
+  --down: #047857; --down-rgb: 4 120 87;
+  --gold: #9a5204; --gold-rgb: 154 82 4; --gold-ink: #ffffff;
+  --optic: #0f4c81; --optic-rgb: 15 76 129; --series-rgb: 15 76 129;
+  --purple: #6d28d9; --purple-rgb: 109 40 217;
+  --mood-rgb: 154 82 4;
+  --status-danger-rgb: 207 34 60; --status-success-rgb: 4 120 87;
+  --control-rgb: 15 76 129; --control-ink: #ffffff;
+  --control-tone: 95%; --direction-tone: 92%;
+  --control-selected: rgb(15 76 129 / 10%);
+  --control-track: #e6dfd1;
+  --brand-start: #0f4c81; --brand-mid: #1c1917; --brand-end: #9a5204;
+  --panel-shadow: 0 1px 2px rgb(44 36 24 / 5%), 0 6px 20px -12px rgb(44 36 24 / 10%), inset 0 1px 0 rgb(255 255 255 / 85%);
+}
+
+[data-optic="celadon"] {
+  color-scheme: light;
+  --chart-bg: #f7fbf9;
+  --bg-app: #ebf2ee; --bg-app-rgb: 235 242 238;
+  --bg-rail: #f1f7f4; --bg-rail-rgb: 241 247 244;
+  --bg-panel: #f7fbf9; --bg-panel-rgb: 247 251 249;
+  --bg-subtle: #dfeae4; --bg-subtle-rgb: 223 234 228;
+  --header-bg: #f4faf7;
+  --line: rgb(16 42 36 / 10.5%);
+  --line-strong: rgb(16 42 36 / 20%);
+  --ink-1: #10221e; --ink-1-rgb: 16 34 30;
+  --ink-2: #465e58; --ink-2-rgb: 70 94 88;
+  --up: #d1203d; --up-rgb: 209 32 61;
+  --down: #047857; --down-rgb: 4 120 87;
+  --gold: #9a5204; --gold-rgb: 154 82 4; --gold-ink: #ffffff;
+  --optic: #0369a1; --optic-rgb: 3 105 161; --series-rgb: 3 105 161;
+  --purple: #6d28d9; --purple-rgb: 109 40 217;
+  --mood-rgb: 154 82 4;
+  --status-danger-rgb: 209 32 61; --status-success-rgb: 4 120 87;
+  --control-rgb: 3 105 161; --control-ink: #ffffff;
+  --control-tone: 95%; --direction-tone: 92%;
+  --control-selected: rgb(3 105 161 / 10%);
+  --control-track: #dae7e0;
+  --brand-start: #0369a1; --brand-mid: #10221e; --brand-end: #9a5204;
+  --panel-shadow: 0 1px 2px rgb(16 42 36 / 4.5%), 0 6px 20px -12px rgb(16 42 36 / 9%), inset 0 1px 0 rgb(255 255 255 / 90%);
+}
+
 /* Tailwind uses --optic-rgb and CSS modules use --optic. Scope their
    interaction color to controls so chart keys stay blue in all themes. */
 :where(button, a, input, textarea, select, [role="tab"], [role="button"], [aria-current],
@@ -149,25 +275,25 @@
 :is(button, a).text-statusSuccess { color: color-mix(in srgb, rgb(var(--status-success-rgb)) var(--direction-tone), var(--ink-1)); }
 
 /* Keep chart hues intact. Text over two layers of tint needs a stronger foreground. */
-[data-optic="daylight"] :is(tr, article).bg-optic\/10 {
+[data-tone="light"] :is(tr, article).bg-optic\/10 {
   --badge-direction-tone: 76%;
   --badge-control-tone: 80%;
 }
-[data-optic="daylight"] :is(.text-up.bg-up\/10, .text-up.bg-up\/15) {
+[data-tone="light"] :is(.text-up.bg-up\/10, .text-up.bg-up\/15) {
   color: color-mix(in srgb, var(--up) var(--badge-direction-tone, 81%), var(--ink-1));
 }
-[data-optic="daylight"] :is(.text-down.bg-down\/10, .text-down.bg-down\/15) {
+[data-tone="light"] :is(.text-down.bg-down\/10, .text-down.bg-down\/15) {
   color: color-mix(in srgb, var(--down) var(--badge-direction-tone, 81%), var(--ink-1));
 }
-[data-optic="daylight"] :is(.text-gold.bg-gold\/10, .text-gold.bg-gold\/15) {
+[data-tone="light"] :is(.text-gold.bg-gold\/10, .text-gold.bg-gold\/15) {
   color: color-mix(in srgb, var(--gold) var(--badge-control-tone, 88%), var(--ink-1));
 }
-[data-optic="daylight"] .text-purpleWarn.bg-purpleWarn\/15 {
+[data-tone="light"] .text-purpleWarn.bg-purpleWarn\/15 {
   color: color-mix(in srgb, var(--purple) var(--badge-control-tone, 91%), var(--ink-1));
 }
-[data-optic="daylight"] :is(.text-optic.bg-optic\/10, .text-optic.bg-optic\/15, .text-optic.bg-optic\/20),
-[data-optic="daylight"] .aria-pressed\:text-optic[aria-pressed="true"],
-[data-optic="daylight"] [data-workspace="theme"] header button[aria-pressed="true"]:not(.bg-optic) {
+[data-tone="light"] :is(.text-optic.bg-optic\/10, .text-optic.bg-optic\/15, .text-optic.bg-optic\/20),
+[data-tone="light"] .aria-pressed\:text-optic[aria-pressed="true"],
+[data-tone="light"] [data-workspace="theme"] header button[aria-pressed="true"]:not(.bg-optic) {
   color: color-mix(in srgb, var(--optic) var(--badge-control-tone, 88%), var(--ink-1));
 }
 .pgc-auction .text-ink2\/60 { color: var(--ink-2); }
@@ -206,6 +332,31 @@
   --down: #e11d48;
 }
 
+[data-optic="amber"][data-color-scheme="green-up"] {
+  --up: #14b88a; --up-rgb: 20 184 138;
+  --down: #f2484b; --down-rgb: 242 72 75;
+}
+
+[data-optic="abyss"][data-color-scheme="green-up"] {
+  --up: #0fb89b; --up-rgb: 15 184 155;
+  --down: #f23645; --down-rgb: 242 54 69;
+}
+
+[data-optic="slate"][data-color-scheme="green-up"] {
+  --up: #10b981; --up-rgb: 16 185 129;
+  --down: #f84958; --down-rgb: 248 73 88;
+}
+
+[data-optic="paper"][data-color-scheme="green-up"] {
+  --up: #047857; --up-rgb: 4 120 87;
+  --down: #cf223c; --down-rgb: 207 34 60;
+}
+
+[data-optic="celadon"][data-color-scheme="green-up"] {
+  --up: #047857; --up-rgb: 4 120 87;
+  --down: #d1203d; --down-rgb: 209 32 61;
+}
+
 /* ============================================================================
    Market Emotion Ambient Mood Palette (Drives Precision Mood Pulse & Accents)
    ============================================================================ */
@@ -225,7 +376,7 @@
 }
 
 /* Translucent surfaces keep the same theme hues and control states. */
-[data-style="frosted"]:is([data-optic="midnight"], [data-optic="daylight"], [data-optic="oled"]) {
+[data-style="frosted"][data-tone] {
   --card-radius: 12px;
   --subtle-radius: 8px;
   --bg-rail: rgb(var(--bg-rail-rgb) / .8);
@@ -245,11 +396,11 @@
   --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 7%), 0 12px 30px -16px rgb(0 0 0 / 65%);
 }
 
-[data-style="frosted"][data-optic="daylight"] {
-  --line: rgb(15 23 42 / 10%);
-  --panel-shadow: 0 12px 30px -16px rgb(15 23 42 / 12%), inset 0 1px 0 rgb(255 255 255 / 100%);
-  --header-bg: rgb(255 255 255 / 88%);
-  --bg-rail: rgb(255 255 255 / 88%);
-  --bg-panel: rgb(255 255 255 / 88%);
-  --bg-subtle: rgb(255 255 255 / 88%);
+[data-style="frosted"][data-tone="light"] {
+  --line: rgb(var(--ink-1-rgb) / 10%);
+  --panel-shadow: 0 12px 30px -16px rgb(var(--ink-1-rgb) / 12%), inset 0 1px 0 rgb(255 255 255 / 100%);
+  --header-bg: rgb(var(--bg-panel-rgb) / 88%);
+  --bg-rail: rgb(var(--bg-rail-rgb) / 88%);
+  --bg-panel: rgb(var(--bg-panel-rgb) / 88%);
+  --bg-subtle: rgb(var(--bg-subtle-rgb) / 88%);
 }

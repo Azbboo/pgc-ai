@@ -12,6 +12,8 @@ import type {
   ColorScheme,
   EmotionStageKey,
   MarketMode,
+  DarkOpticTheme,
+  LightOpticTheme,
   OpticTheme,
   RollingDayPulse,
   StockContextMenuState,
@@ -57,6 +59,8 @@ export interface LayoutSlice extends AppearanceActions {
   marketMode: MarketMode;
   colorScheme: ColorScheme;
   opticTheme: OpticTheme;
+  lastDarkTheme: DarkOpticTheme;
+  lastLightTheme: LightOpticTheme;
   visualStyle: VisualStyle;
   marketMoodStage: EmotionStageKey;
   rollingDays: RollingDayPulse[];
@@ -176,6 +180,8 @@ export const createLayoutSlice: StateCreator<TerminalStore, [], [], LayoutSlice>
   marketMode: "CN_A",
   colorScheme: "red-up",
   opticTheme: "midnight",
+  lastDarkTheme: "midnight",
+  lastLightTheme: "daylight",
   visualStyle: "precision",
   marketMoodStage: "start",
   rollingDays: [],

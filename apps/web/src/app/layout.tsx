@@ -39,6 +39,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html
       lang="zh-CN"
       data-optic="midnight"
+      data-tone="dark"
       data-style="precision"
       data-mood="start"
       data-color-scheme="red-up"

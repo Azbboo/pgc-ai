@@ -108,11 +108,11 @@
   border-bottom: 1px solid var(--line);
   border-radius: 0;
 }
-[data-optic="daylight"] .desk-button:is([aria-expanded="true"], [aria-pressed="true"]),
-[data-optic="daylight"] [data-us-preview][aria-pressed="true"] b {
+[data-tone="light"] .desk-button:is([aria-expanded="true"], [aria-pressed="true"]),
+[data-tone="light"] [data-us-preview][aria-pressed="true"] b {
   color: color-mix(in srgb, var(--optic) 86%, var(--ink-1));
 }
-[data-optic="daylight"] [data-us-preview][aria-pressed="true"] { --direction-tone: 80%; }
+[data-tone="light"] [data-us-preview][aria-pressed="true"] { --direction-tone: 80%; }
 /* Preserve the direction palette on bars. Lift small labels off tinted rows. */
 :is([data-workspace="review"], [data-workspace="intel"], [data-pick-overview], [data-research-quote], [data-us-copilot], [data-us-preview]) .text-up,
 :is([data-workspace="watch"], [data-workspace="echelon"], [data-workspace="screener"], [data-workspace="theme"], [data-workspace="trade"]) .text-up,

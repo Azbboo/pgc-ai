@@ -1,5 +1,6 @@
 "use client";
 
+import { isLightTheme } from "@/lib/themeRegistry";
 import { PrivacyCover } from "@/components/layout/PrivacyControls";
 
 import { syncAppearance } from "@/lib/syncAppearance";
@@ -211,7 +212,7 @@ export function AccountShell() {
           title="切换深色 / 浅色主题"
           className="desk-button"
         >
-          {opticTheme === "midnight" ? <Sun size={16} /> : <Moon size={16} />}
+          {!isLightTheme(opticTheme) ? <Sun size={16} /> : <Moon size={16} />}
         </button>
         <button
           type="button"

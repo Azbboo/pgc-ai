@@ -1,5 +1,6 @@
 "use client";
 
+import { isLightTheme } from "@/lib/themeRegistry";
 import { useId, useMemo, useRef, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { Download, Filter, Maximize2, Plus, Sparkles, X } from "lucide-react";
@@ -48,7 +49,7 @@ export function ScreenerQuadrantChart({
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fullSvgRef = useRef<SVGSVGElement | null>(null);
-  const isLight = opticTheme === "daylight";
+  const isLight = isLightTheme(opticTheme);
 
   const sweetCount = useMemo(() => items.filter((i) => i.quadrant.sweet).length, [items]);
   const visibleItems = useMemo(() => {
@@ -56,7 +57,7 @@ export function ScreenerQuadrantChart({
     return density === "top16" ? base.slice(0, 16) : base.slice(0, 36);
   }, [items, density, sweetOnly]);
 
-  const pal = useMemo(() => buildScreenerQuadrantPalette(isLight, colorScheme), [isLight, colorScheme]);
+  const pal = useMemo(() => buildScreenerQuadrantPalette(opticTheme, colorScheme), [opticTheme, colorScheme]);
   const chart = useMemo(
     () =>
       buildScreenerQuadrantLayout({

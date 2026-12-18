@@ -287,7 +287,7 @@
   box-shadow: 0 2px 5px rgb(0 0 0 / 6%);
   transition: border-color .15s, box-shadow .15s;
 }
-:global([data-optic="daylight"]) .question { background: var(--bg-panel); }
+:global([data-tone="light"]) .question { background: var(--bg-panel); }
 .question:focus-within {
   border-color: var(--optic);
   box-shadow: 0 0 0 3px rgb(var(--control-rgb) / 10%);

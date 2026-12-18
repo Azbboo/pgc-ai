@@ -361,7 +361,7 @@ export function SectorTreemapChart({ treemap, opticTheme, onSelectSymbol }: Prop
   const pushToast = useTerminalStore((s) => s.pushToast);
 
   const handleExport = async (svgEl: SVGSVGElement | null) => {
-    const bg = opticTheme === "daylight" ? "#f8fafc" : "#080c14";
+    const bg = getThemeColors(opticTheme).bgApp;
     const ok = await exportSvgToPng(
       svgEl,
       `PGC-AI-板块强弱热力图-${new Date().toISOString().slice(0, 10)}.png`,

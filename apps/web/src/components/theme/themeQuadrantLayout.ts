@@ -1,5 +1,5 @@
 import { getThemeColors } from "@/lib/themeColors";
-import type { ColorScheme, ThemeRadarItem } from "@/types/terminal";
+import type { ColorScheme, OpticTheme, ThemeRadarItem } from "@/types/terminal";
 
 export interface ThemeLabelBox {
   x: number;
@@ -79,20 +79,21 @@ export function fmtThemeTick(v: number, unit: string): string {
 }
 
 export function buildThemeQuadrantPalette(
-  isLight: boolean,
+  opticTheme: OpticTheme,
   colorScheme: ColorScheme = "red-up"
 ): ThemeQuadrantPalette {
-  const pal = getThemeColors(isLight ? "daylight" : "midnight", colorScheme);
+  const pal = getThemeColors(opticTheme, colorScheme);
+  const { isLight } = pal;
   return {
-    bgStart: isLight ? "#fbfdff" : "#0b111d",
-    bgEnd: isLight ? "#f0f4fa" : "#060910",
+    bgStart: pal.chartBg,
+    bgEnd: pal.bgApp,
     frameStroke: pal.frameStroke,
     pillBg: pal.pillBg,
     pillStroke: pal.pillStroke,
     grid: pal.grid,
-    cross: isLight ? "rgba(15,23,42,0.24)" : "rgba(148,163,184,0.3)",
+    cross: pal.zeroLine,
     axis: pal.axisText,
-    ink: isLight ? "#0f172a" : "#f8fafc",
+    ink: pal.ink1,
     up: pal.up,
     upLight: pal.upLight,
     upDeep: pal.upDeep,
@@ -105,7 +106,7 @@ export function buildThemeQuadrantPalette(
     optic: pal.optic,
     opticLight: pal.opticLight,
     opticDeep: pal.opticDeep,
-    tooltipBg: isLight ? "rgba(15,23,42,0.94)" : "rgba(10,16,28,0.95)",
+    tooltipBg: isLight ? pal.ink1 : pal.tooltipBg,
   };
 }
 

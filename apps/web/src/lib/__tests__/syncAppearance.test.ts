@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { createJSONStorage } from "zustand/middleware";
 import { useTerminalStore } from "@/stores/useTerminalStore";
+import { OPTIC_THEMES, getThemeTone } from "../themeRegistry";
 import { syncAppearance } from "../syncAppearance";
 
 afterEach(() => {
@@ -32,10 +34,12 @@ it("applies every theme and skin choice before layout, then waits two frames fro
   }
   const actions = useTerminalStore.getState();
   actions.setOpticTheme("oled");
+  expect(attrs.get("data-tone")).toBe("dark");
   expect(attrs.get("data-optic")).toBe("oled");
   advance();
   actions.toggleOpticTheme();
   expect(attrs.get("data-optic")).toBe("daylight");
+  expect(attrs.get("data-tone")).toBe("light");
   actions.setVisualStyle("frosted");
   actions.toggleVisualStyle();
   expect(attrs.get("data-style")).toBe("precision");
@@ -50,4 +54,61 @@ it("applies every theme and skin choice before layout, then waits two frames fro
 
 it("supports server rendering without a document", () => {
   expect(() => syncAppearance("oled", "precision")).not.toThrow();
+});
+
+it.each(OPTIC_THEMES)("%s 在首次布局前写好主题和基调，单独换皮肤也补全基调", (theme) => {
+  const attrs = new Map<string, string>();
+  const root = {
+    getAttribute: (key: string) => attrs.get(key),
+    setAttribute: (key: string, value: string) => attrs.set(key, value),
+    removeAttribute: (key: string) => attrs.delete(key),
+    get offsetHeight() {
+      expect(attrs.get("data-theme-switching")).toBe("true");
+      expect(attrs.get("data-optic")).toBe(theme);
+      expect(attrs.get("data-tone")).toBe(getThemeTone(theme));
+      return 24;
+    },
+  };
+  vi.stubGlobal("document", { documentElement: root });
+  syncAppearance(theme);
+  expect(attrs.get("data-tone")).toBe(getThemeTone(theme));
+  attrs.delete("data-tone");
+  syncAppearance(undefined, "frosted");
+  expect(attrs.get("data-tone")).toBe(getThemeTone(theme));
+  expect(attrs.has("data-theme-switching")).toBe(false);
+});
+
+it("手动选择退出跟随系统，记住并持久化上次深浅主题", () => {
+  useTerminalStore.setState({ followSystem: true });
+  const { setOpticTheme, toggleOpticTheme } = useTerminalStore.getState();
+  setOpticTheme("amber");
+  setOpticTheme("paper");
+  const saved = useTerminalStore.persist.getOptions().partialize?.(useTerminalStore.getState());
+  expect(saved).toMatchObject({ lastDarkTheme: "amber", lastLightTheme: "paper", opticTheme: "paper", followSystem: false });
+  for (const theme of ["amber", "paper", "amber"]) {
+    toggleOpticTheme();
+    expect(useTerminalStore.getState().opticTheme).toBe(theme);
+  }
+});
+
+it.each([
+  [{ opticTheme: "constructor", lastDarkTheme: "paper", lastLightTheme: null }, "midnight", "midnight", "daylight"],
+  [{ opticTheme: null, lastDarkTheme: "abyss", lastLightTheme: "paper" }, "midnight", "abyss", "paper"],
+  [{ opticTheme: "oled" }, "oled", "oled", "daylight"],
+  [{ opticTheme: "celadon", lastDarkTheme: "amber" }, "celadon", "amber", "celadon"],
+  [{ opticTheme: "slate", lastLightTheme: "abyss" }, "slate", "slate", "daylight"],
+] as const)("恢复本机主题时兼容旧记录并校验异常值 %j", async (saved, opticTheme, lastDarkTheme, lastLightTheme) => {
+  const { persist } = useTerminalStore;
+  const { storage } = persist.getOptions();
+  try {
+    persist.setOptions({ storage: createJSONStorage(() => ({
+      getItem: () => JSON.stringify({ state: saved }),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    })) });
+    await persist.rehydrate();
+    expect(useTerminalStore.getState()).toMatchObject({ opticTheme, lastDarkTheme, lastLightTheme });
+  } finally {
+    persist.setOptions({ storage });
+  }
 });

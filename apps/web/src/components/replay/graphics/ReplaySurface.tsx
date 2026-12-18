@@ -1,5 +1,6 @@
 "use client";
 
+import { isLightTheme } from "@/lib/themeRegistry";
 import { useMemo } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { ReplaySurfaceProps } from "../model";
@@ -11,7 +12,7 @@ import s from "./graphics.module.css";
 
 export function ReplaySurface(props: ReplaySurfaceProps) {
   const { dates, index, stocks, selected, mode, peer, span, averages, marks, onSeek, playing } = props;
-  const light = useTerminalStore(state => state.opticTheme === "daylight");
+  const light = useTerminalStore(state => isLightTheme(state.opticTheme));
   const stock = stocks.find(item => item.symbol === selected);
   const other = stocks.find(item => item.symbol === peer);
   const candles = useMemo(() => mode === "stock" && stock ? dailyRows(stock, dates, index) : [],
