@@ -95,17 +95,17 @@ describe("竞价尾段标签和排序", () => {
   });
 });
 
-function desktop() {
+function desktop(items = rows) {
   return renderToStaticMarkup(
-    <AuctionCandidateCards candidates={rows} tradeDate={day} strategyFilter="all" strategyCounts={{ all: rows.length }}
+    <AuctionCandidateCards candidates={items} tradeDate={day} strategyFilter="all" strategyCounts={{ all: rows.length }}
       onChangeStrategyFilter={vi.fn()} selectedSectorName={null} onClearSector={vi.fn()} plans={null} pool={null}
       isHistoricalReplay={false} preview={false} onSelectStock={vi.fn()} onAddToPool={vi.fn()} />
   );
 }
 
-function phone(expanded: string | null = null) {
+function phone(expanded: string | null = null, items = rows) {
   return renderToStaticMarkup(
-    <AuctionPhoneList items={rows} tradeDate={day} sortKey="score" ascending={false} sort={vi.fn()} plans={null}
+    <AuctionPhoneList items={items} tradeDate={day} sortKey="score" ascending={false} sort={vi.fn()} plans={null}
       pool={null} historical={false} preview={false} expanded={expanded} toggle={vi.fn()} loading={false}
       history={null} trace={null} inspect={vi.fn()} add={vi.fn()} />
   );
@@ -125,6 +125,18 @@ function expectClean(html: string) {
 }
 
 describe("竞价候选列表与分时轨迹", () => {
+  it.each([["桌面", desktop], ["手机", (items: AuctionCandidateItem[]) => phone(base.symbol, items)]] as const)(
+    "%s 收到损坏的策略标签仍可查看候选与操作入口", (_, render) => {
+      for (const bad of ["错误", null, [null, { label: "错误" }]]) {
+        const html = render([{ ...base, strategy_labels: bad as unknown as string[] }]);
+        expectClean(html);
+        expect(html).toContain(base.name);
+        expect(html).toContain("竞价猎手抢筹");
+        expect(html).not.toContain("错误");
+      }
+    },
+  );
+
   it.each([["桌面", desktop], ["手机", phone]] as const)("%s一行只标一次，提示包含完整轨迹", (_, render) => {
     const html = render();
     expectClean(html);

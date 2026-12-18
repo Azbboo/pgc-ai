@@ -15,6 +15,7 @@ import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import {
   SEAL_LABELS,
+  auctionStrategyLabels,
   resolveSectorStrengthScore,
   secondaryRiskReason,
   sectorGradeMeta,
@@ -142,6 +143,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
             </thead>
             <tbody className="[&>tr:nth-child(even)]:bg-subtle/25">
               {sortedCandidates.map((item) => {
+                const labels = auctionStrategyLabels(item);
                 const badge = verdictBadge(item);
                 const risk = secondaryRiskReason(item);
                 const seal = SEAL_LABELS[item.seal_state] ?? SEAL_LABELS.none;
@@ -209,7 +211,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                               )}
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-1">
-                              {(item.strategy_labels || []).slice(0, 2).map((lbl) => (
+                              {labels.slice(0, 2).map((lbl) => (
                                 <span key={lbl} className="rounded bg-optic/10 px-1 py-0.5 text-[9.5px] text-optic">
                                   {lbl}
                                 </span>
@@ -308,7 +310,7 @@ export function AuctionCandidateCards(props: AuctionCandidateCardsProps) {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onAddToPool(item.symbol, item.strategy_labels[0] || "早盘竞价精选");
+                                onAddToPool(item.symbol, labels[0] || "早盘竞价精选");
                               }}
                               className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-optic px-2 py-1 text-[10.5px] font-semibold text-[var(--control-ink)] hover:opacity-90"
                             >

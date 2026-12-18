@@ -254,15 +254,42 @@ def test_real_time_sector_members_are_shared_by_filter_counts_and_premium(desk, 
     assert sector["after_auc_premium"] == 10.3
 
 
-@pytest.mark.parametrize("corrupt", [False, True])
-def test_cold_recovery_preserves_exact_cases_or_declines_to_score(desk, monkeypatch, corrupt):
+@pytest.mark.parametrize("edit", [
+    "valid", "legacy", "missing", "partial", "future", "same_day", "altered", "legacy_partial",
+    "legacy_future", "invalid_ids", "{", "[]",
+])
+def test_cold_recovery_preserves_exact_cases_or_declines_to_score(desk, monkeypatch, edit):
     db, cfg, clock, adapter, rt = desk
-    cases = [{"outcome_id": "prior", "symbol": SYM, "t1_close_pct": 1.6}]
+    cases = [{
+        "outcome_id": "prior", "symbol": SYM, "trade_date": "2026-12-01", "entry_strategy": "auction_hunter",
+        "record_type": "原始竞价跟踪", "t0_o2c_pct": 0.5, "t1_open_pct": 1.2, "t1_close_pct": 1.6,
+        "is_t0_zt": False, "is_big_meat": False,
+    }]
     monkeypatch.setattr(pipeline_service, "retrieve_similar_cases", lambda *a, **kw: cases)
     stage_runner.run_0925_quant_freeze(db, cfg)
     rt.delete_key(KEY)
-    if corrupt:
-        db.execute("""UPDATE auction_ai_score_traces SET model_routing_json='{}' WHERE symbol=?""", [SYM])
+    routing = json.loads(db.fetch_scalar(
+        "SELECT model_routing_json FROM auction_ai_score_traces WHERE symbol=?", [SYM]
+    ))
+    corrupt = edit not in ("valid", "legacy")
+    if edit == "valid":
+        assert len(routing["case_inputs_sha256"]) == 64
+    if edit.startswith("legacy"):
+        routing.pop("case_inputs_sha256", None)
+    case = routing["case_inputs"][0]
+    if edit == "missing":
+        routing = {}
+    elif edit.endswith("partial"):
+        routing["case_inputs"] = [{"outcome_id": "prior"}]
+    elif edit.endswith("future") or edit == "same_day":
+        case["trade_date"] = DAY if edit == "same_day" else "2026-12-07"
+    elif edit == "altered":
+        case["t1_close_pct"] = 78.5
+    elif edit == "invalid_ids":
+        routing.pop("case_inputs_sha256", None)
+        case["outcome_id"] = "other"
+    raw = edit if edit in ("{", "[]") else json.dumps(routing)
+    db.execute("UPDATE auction_ai_score_traces SET model_routing_json=? WHERE symbol=?", [raw, SYM])
     clock.at += timedelta(seconds=20)
 
     async def verify(db, rows, **kw):
@@ -274,6 +301,14 @@ def test_cold_recovery_preserves_exact_cases_or_declines_to_score(desk, monkeypa
     result = stage_runner.run_0925_ai_enrichment(db, cfg)
     assert result["ai_status"] == ("degraded" if corrupt else "ready")
     assert scorer.await_count == int(not corrupt)
+    assert rt.get_json(KEY)["ai_status"] == result["ai_status"]
+    assert rt.publish_event.call_args.args[0]["ai_status"] == result["ai_status"]
+    if corrupt:
+        decision = json.loads(db.fetch_scalar(
+            "SELECT model_routing_json FROM auction_ai_score_traces WHERE symbol=?", [SYM]
+        ))
+        assert decision["ai_degraded_reason"] == "missing_evidence"
+        assert decision["decision_at_utc"] == clock.at.astimezone(UTC).isoformat()
     assert all(
         json.loads(r["fewshot_ids_json"]) == ["prior"]
         for r in db.fetchall_dicts("SELECT fewshot_ids_json FROM auction_ai_score_traces")
@@ -344,3 +379,96 @@ def test_late_quant_projection_cannot_overwrite_committed_enrichment(desk, monke
     assert stage_runner.run_0925_quant_freeze(db, cfg)["unchanged"]
     assert rt.get_json(KEY)["ai_status"] == "ready" and rt.publish_event.call_count == 1
     assert rt.get_json(KEY)["candidates"][0]["pro_score"] == 92
+
+
+@pytest.mark.parametrize("day", [4, 7])
+@pytest.mark.parametrize("missing", ["amount", "symbol"])
+def test_recompute_preserves_prior_matches_and_rebuilds_same_batch(desk, day, missing):
+    db, cfg, clock, adapter, _ = desk
+    clock.at = clock.at.replace(day=day, hour=16)
+    rows = adapter.fetch_daily_auc.return_value
+
+    def run():
+        result = pipeline_service.run_0925_auction_pipeline(db, cfg, trade_date=DAY, run_dual_ai=False)
+        assert result["ok"] and not result["is_frozen"]
+        for table in ("daily_auction", "auction_candidates_daily", "auction_ai_score_traces"):
+            symbols = db.fetchall_dicts(f"SELECT symbol FROM {table} WHERE trade_date=? ORDER BY symbol", [DAY])
+            assert [r["symbol"] for r in symbols] == SYMS
+        assert db.fetch_scalar("SELECT stock_count FROM theme_auction_daily WHERE trade_date=?", [DAY]) == 5
+        return db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date=? ORDER BY symbol", [DAY])
+
+    before = run()
+    partial = [dict(r, auc_amt=1.6e8) for r in rows[:-1]]
+    if missing == "amount":
+        partial.append(dict(rows[-1], auc_amt=None, m_price=12))
+    adapter.fetch_daily_auc.return_value = partial
+    middle = run()
+    assert middle[-1] == before[-1] and middle[0]["auc_amt"] == 1.6e8
+    adapter.fetch_daily_auc.return_value = [dict(r, auc_amt=1.7e8) for r in rows]
+    assert all(row["auc_amt"] == 1.7e8 for row in run())
+
+
+def test_committed_degradation_survives_pending_cold_and_restored_reads(desk, monkeypatch):
+    db, cfg, clock, _, rt = desk
+    monkeypatch.setattr(overlay, "_fetch_fresh_intraday_quotes", lambda *_: {})
+    assert stage_runner.run_0925_quant_freeze(db, cfg)["ok"]
+    clock.at += timedelta(seconds=15)
+    with monkeypatch.context() as ctx:
+        ctx.setattr(stage_runner, "save_hot_auction_matrix", lambda *_: False)
+        assert stage_runner.run_0925_ai_enrichment(db, cfg)["reason"] == "hot_cache_publish_failed"
+
+    def read():
+        return query_service.get_auction_matrix_payload(db, settings=cfg, trade_date=DAY)
+
+    decision = clock.at
+    clock.at = clock.at.replace(minute=31)
+    pending = read()
+    rt.delete_key(KEY)
+    cold = read()
+    assert stage_runner.expire_pending_auction(cfg, DAY, clock.at, db=db)["ai_status"] == "degraded"
+    restored = read()
+    for payload in (pending, cold, restored):
+        assert (payload["ai_status"], payload["ai_status_label"]) == ("degraded", "AI 通道受限 · 量化定格")
+        assert "ai_degraded_reason" not in payload["candidates"][0]
+    rt.delete_key(KEY)
+    clock.at = decision - timedelta(seconds=1)
+    assert read()["ai_status"] == "quant_only"
+    clock.at = decision
+    assert read()["ai_status"] == "degraded"
+    clock.at = decision.replace(day=7)
+    assert read()["ai_status"] == "historical"
+
+
+def test_response_crossing_freeze_cutoff_preserves_matches_but_cannot_freeze(desk):
+    db, cfg, clock, adapter, rt = desk
+    clock.at = clock.at.replace(minute=29, second=48)
+    db.execute(
+        """INSERT INTO daily_auction(trade_date, symbol, name, m_price, auc_amt, auc_vol, auc_pct_chg,
+                  auc_vol_ratio, auc_to_pre_vol_pct, auc_turnover_rate)
+           VALUES (?, ?, '样本股', 10.3, 150000000, 10000, 3, 3, 5, 0.35)""", [DAY, SYMS[-1]],
+    )
+
+    def late(*args, **kwargs):
+        clock.at += timedelta(seconds=4)
+        return adapter.fetch_daily_auc.return_value[:-1]
+
+    adapter.fetch_daily_auc.side_effect = late
+    result = stage_runner.run_0925_quant_freeze(db, cfg)
+    assert not result["is_frozen"] and result["candidate_count"] == 5
+    assert db.fetch_scalar("SELECT count(*) FROM daily_auction") == 5
+    assert not db.fetch_scalar("SELECT count(*) FROM auction_candidates_daily WHERE is_frozen")
+    assert not rt.get_json(KEY)
+
+
+def test_tampered_hot_evidence_is_never_scored(desk, monkeypatch):
+    db, cfg, clock, _, rt = desk
+    assert stage_runner.run_0925_quant_freeze(db, cfg)["ok"]
+    hot = rt.get_json(KEY)
+    hot["candidates"][0]["similar_cases"] = [{"outcome_id": "extra", "trade_date": "2026-12-07"}]
+    rt.set_json(KEY, hot)
+    clock.at += timedelta(seconds=1)
+    scorer = AsyncMock(side_effect=AssertionError)
+    monkeypatch.setattr(stage_runner, "score_candidates_dual_async", scorer)
+    assert stage_runner.run_0925_ai_enrichment(db, cfg)["ai_status"] == "degraded"
+    scorer.assert_not_awaited()
+    assert rt.get_json(KEY)["ai_degraded_reason"] == "missing_evidence"

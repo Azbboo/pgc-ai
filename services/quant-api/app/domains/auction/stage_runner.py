@@ -23,13 +23,9 @@ from .hot_cache import (
     visible_at,
 )
 from .lease import AI_SLOT, QUANT_SLOT, renew_active, run_leased
+from .time_rules import AI_CUTOFF as _AI_CUTOFF
 from .time_rules import frozen_at_call, require_run_day, session_day
-
-_AI_CUTOFF = time(9, 29, 50)
-
-
-def _can_score(td: str, at: datetime) -> bool:
-    return td == at.date().isoformat() and session_day(at.date()) and time(9, 25) <= at.time() < _AI_CUTOFF
+from .time_rules import in_freeze_window as _can_score
 
 
 def _notify(cfg, td, status, **fields):
@@ -147,7 +143,10 @@ def _quant(db, cfg, td, expect_ai):
         now = pipeline._cst_now().astimezone(UTC)
         existing = frozen_rows(tx, td, now)
         recorded = (
-            _can_score(td, at) and frozen_at_call(td, now, now) and bool(data["candidates"] or data["themes"])
+            _can_score(td, at)
+            and _can_score(td, now.astimezone(at.tzinfo))
+            and frozen_at_call(td, now, now)
+            and bool(data["candidates"] or data["themes"])
         )
         if not existing:
             renew_active()
@@ -248,7 +247,7 @@ def _ai(db, cfg, td, samples):
             "ai_status": batch["ai_status"],
             "engine_mode": batch["engine_mode"],
         }
-    revision = committed_revision(db, td, at, batch)
+    revision = committed_revision(db, td, at, batch, verify_inputs=True)
     if revision:
         return _finish(cfg, td, revision)
     head = batch["candidates"][:15]

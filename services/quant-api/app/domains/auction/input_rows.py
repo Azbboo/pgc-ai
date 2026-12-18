@@ -12,7 +12,7 @@ from app.utils.math_safe import safe_float
 
 from .auction_writes import write_slice
 from .sector_members_helper import load_theme_members_for_date, parse_fd_seal_amounts
-from .time_rules import now_cn, opening_limit, prior_session
+from .time_rules import in_freeze_window, now_cn, opening_limit, prior_session
 
 
 def _fetch_live_auction_inputs(
@@ -23,9 +23,11 @@ def _fetch_live_auction_inputs(
     persist_olap: bool,
     fetch_remote: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    preview=date.fromisoformat(td)>opening_limit(now_cn())
-    require_remote = persist_olap and fetch_remote and td == now_cn().date().isoformat()
-    auc_rows = [] if preview or require_remote else db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date = ?", [td])
+    now = now_cn()
+    preview = date.fromisoformat(td) > opening_limit(now)
+    require_remote = persist_olap and fetch_remote and in_freeze_window(td, now)
+    auc_rows = []
+    fresh_matches = False
     fd_rows = [] if preview else db.fetchall_dicts("SELECT * FROM daily_auction_fd_frames WHERE trade_date = ?", [td])
     fd_map: dict[str, dict[str, Any]] = {str(r["symbol"]).upper(): dict(r) for r in fd_rows}
     prev_td = prior_session(td)
@@ -108,7 +110,8 @@ def _fetch_live_auction_inputs(
                         }
                     )
                 if merged_auc:
-                    auc_rows = merged_auc
+                    auc_rows = list({row["symbol"]: row for row in merged_auc}.values())
+                    fresh_matches = True
 
             try:
                 for fr in frames.result():
@@ -141,13 +144,17 @@ def _fetch_live_auction_inputs(
         finally:
             ad.close()
 
-    auc_rows=[row for row in auc_rows if has_match(row)]
+    if not (preview or require_remote or fresh_matches):
+        auc_rows = db.fetchall_dicts("SELECT * FROM daily_auction WHERE trade_date = ?", [td])
     if preview:
         for fd in fd_map.values():
             fd["ztwme_0925"]=0
-    if persist_olap and not preview and not getattr(db, "read_only", False) and auc_rows:
+    if persist_olap and not preview and not getattr(db, "read_only", False) and fresh_matches:
         d_obj = date.fromisoformat(td)
-        write_slice(
+        # Only a live freeze owns the full date. Recomputations patch valid symbols
+        # and derive every downstream row from the union read in that transaction.
+        replace = require_remote and in_freeze_window(td, now_cn())
+        merged = write_slice(
             db,
             """
             INSERT OR REPLACE INTO daily_auction
@@ -177,8 +184,11 @@ def _fetch_live_auction_inputs(
                 )
                 for r in auc_rows
             ],
-            replace_day="daily_auction",
+            replace_day="daily_auction" if replace else "",
+            read_merged_auction=not replace,
         )
-    return auc_rows, fd_map, kpl_members, live_fallback_members, burst_themes
+        if merged is not None:
+            auc_rows = merged
+    return [row for row in auc_rows if has_match(row)], fd_map, kpl_members, live_fallback_members, burst_themes
 
 

@@ -19,6 +19,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from worker.agent_scheduler import UnifiedAgentScheduler, run_agent_slot_sync
+from worker.auction_publication import publish_auction_snapshot
 from worker.auction_scheduler import CallAuctionScheduler
 from worker.config import WorkerSettings, ensure_quant_api_importable
 from worker.discovery_checks import evaluate_market_shifts
@@ -223,11 +224,15 @@ def _handle_worker_command(
     published = None
     if publish_path and state in ("done", "partial"):
         try:
-            published = (
-                bool((result or {}).get("duckdb_published"))
-                if already_published
-                else publish_duckdb_snapshot(db, publish_path)
-            )
+            if already_published:
+                published = bool((result or {}).get("duckdb_published"))
+            elif action == "auction_run":
+                td = (result or {}).get("trade_date") or cmd.get("trade_date")
+                published = publish_auction_snapshot(
+                    db, publish_path, rt, td, action, publisher=publish_duckdb_snapshot
+                )
+            else:
+                published = publish_duckdb_snapshot(db, publish_path)
         except Exception:
             published = False
         if not published:

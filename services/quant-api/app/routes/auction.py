@@ -37,13 +37,21 @@ class AuctionRunRequest(BaseModel):
     samples: int = Field(default=3, ge=1, le=5)
 
 
+def _auction_reader(db: DuckDBClient = Depends(get_db)) -> DuckDBClient:
+    # A publication may arrive less than a second after a queued read of the old file.
+    # Check its signature once per auction request, retaining the per-query throttle.
+    if db.read_only:
+        getattr(db, "olap", db).check_published_snapshot(force=True)
+    return db
+
+
 @router.get("/matrix")
 def auction_matrix(
     trade_date: str | None = Query(default=None, max_length=12),
     strategy: str = Query(default="all", max_length=32),
     sector: str | None = Query(default=None, max_length=64),
     include_preview: bool = Query(default=True),
-    db: DuckDBClient = Depends(get_db),
+    db: DuckDBClient = Depends(_auction_reader),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Unified 09:25 call-auction sector board, 4-strategy matrix, live gain overlay & sector leads."""
@@ -60,7 +68,7 @@ def auction_matrix(
 @router.get("/dates")
 def auction_dates(
     limit: int = Query(default=60, ge=5, le=120),
-    db: DuckDBClient = Depends(get_db),
+    db: DuckDBClient = Depends(_auction_reader),
 ) -> dict[str, Any]:
     """Available historical 09:25 call-auction trading dates for replay calendar."""
     return get_auction_dates_payload(db, limit=limit)
@@ -71,7 +79,7 @@ def auction_stock_history(
     symbol: str,
     trade_date: str | None = Query(default=None, max_length=12),
     days: int = Query(default=10, ge=3, le=30),
-    db: DuckDBClient = Depends(get_db),
+    db: DuckDBClient = Depends(_auction_reader),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Dual-dimension stock auction history: micro 09:15-09:25 ticks + macro N-day evolution."""
@@ -89,7 +97,7 @@ def auction_sector_history(
     theme_code: str,
     trade_date: str | None = Query(default=None, max_length=12),
     days: int = Query(default=10, ge=3, le=30),
-    db: DuckDBClient = Depends(get_db),
+    db: DuckDBClient = Depends(_auction_reader),
 ) -> dict[str, Any]:
     """N-day concept sector auction strength, strong count, net amount & post-auction premium."""
     return get_sector_auction_history_payload(
@@ -168,7 +176,7 @@ def auction_trace_detail(
     symbol: str,
     trade_date: str | None = Query(default=None, max_length=12),
     _user: AuthUser = Depends(get_current_user),
-    db: DuckDBClient = Depends(get_db),
+    db: DuckDBClient = Depends(_auction_reader),
 ) -> dict[str, Any]:
     """Authenticated user trace inspection (8-dim brief, few-shot cases, pro/risk samples)."""
     trace = get_auction_trace_detail(db, symbol, trade_date=trade_date)

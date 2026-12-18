@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { callAuctionApi } from "@/lib/callAuctionApi";
-import { invalidateAuctionQueries } from "@/lib/auctionUpdates";
+import { invalidateAuctionQueries, manualAuctionReadback } from "@/lib/auctionUpdates";
 import { matrixQuery } from "@/lib/screenerQueries";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { AuctionStrategyFilter } from "@/types/callAuction";
@@ -23,6 +23,11 @@ export function useAuctionMatrix(
   });
   const { refetch, data: matrix, isPlaceholderData: changing } = query;
   const date = selectedDate || matrix?.trade_date;
+  const readback = useRef<ReturnType<typeof manualAuctionReadback> | null>(null);
+  useEffect(() => () => {
+    readback.current?.stop();
+    readback.current = null;
+  }, [selectedDate, date]);
   const dates = useQuery({
     queryKey: ["auction", "dates", 60],
     queryFn: () => callAuctionApi.getAuctionDates(60),
@@ -68,18 +73,25 @@ export function useAuctionMatrix(
   const handleManualRun = async () => {
     if (changing || runningManual) return;
     setRunningManual(true);
+    readback.current?.stop();
+    const request = manualAuctionReadback(client);
+    readback.current = request;
     try {
       const res = await callAuctionApi.triggerManualAuctionRun({
         trade_date: selectedDate || undefined,
         is_frozen: true,
         run_dual_ai: true,
       });
-      if (date) await invalidateAuctionQueries(client, date);
-      else await client.invalidateQueries({ queryKey: ["auction", "matrix"] });
+      if (readback.current !== request) return;
+      const day = typeof res.trade_date === "string" && res.trade_date ? res.trade_date : date;
+      await request.refresh(day, res.queued === true);
+      if (readback.current !== request) return;
       await client.invalidateQueries({ queryKey: ["auction", "outcomes"] });
       const msg = typeof res?.message === "string" && res.message ? res.message : "已提交竞价核对";
       pushToast({ title: msg, tone: res?.ok ? "success" : "danger" });
     } catch {
+      request.stop();
+      if (readback.current !== request) return;
       pushToast({ title: "竞价重算失败", description: "请核对交易日和竞价资料", tone: "danger" });
     } finally {
       setRunningManual(false);

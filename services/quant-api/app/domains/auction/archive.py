@@ -7,6 +7,7 @@ from typing import Any
 from app.engines.call_auction import apply_tail_guard_to_candidate, compute_sector_strength_v3
 from app.utils.math_safe import safe_float
 
+from .case_evidence import decode_routing, verified_cases
 from .hot_cache import AI_MODES, QUANT, auction_context, matrix_engine
 from .pipeline_service import _load_or_fetch_tick_features
 from .sector_members_helper import load_theme_members_for_date
@@ -22,24 +23,20 @@ def _decode(row, key, default):
         return default
 
 
+def _utc(value):
+    return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
+
+
 def _stamp(value):
-    return (value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
+    return _utc(value).isoformat()
 
 
-def _evidence(trace, routing):
-    expected = _decode(trace, "fewshot_ids_json", [])
-    cases = routing.get("case_inputs") or []
-    if not isinstance(cases, list) or any(not isinstance(c, dict) for c in cases):
-        return None
-    return cases if [c.get("outcome_id") for c in cases] == expected else None
-
-
-def committed_revision(db, td, at, batch):
+def committed_revision(db, td, at, batch, *, verify_inputs=False):
     """Recover a committed score using only transactional rows plus the original hot quotes."""
     until = at.astimezone(UTC).replace(tzinfo=None)
     rows = db.fetchall_dicts(
         """SELECT c.symbol,c.updated_at,c.hunter_score,c.dual_ai_prob,c.dual_ai_raw,c.pro_score,
-                  c.k3_risk,c.dual_veto,c.verdict_tier,t.model_routing_json
+                  c.k3_risk,c.dual_veto,c.verdict_tier,t.model_routing_json,t.fewshot_ids_json
            FROM auction_candidates_daily c JOIN auction_ai_score_traces t
              ON c.trade_date=t.trade_date AND c.symbol=t.symbol
            WHERE c.trade_date=? AND c.is_frozen=TRUE AND c.updated_at<=? AND t.created_at<=?""",
@@ -52,6 +49,14 @@ def committed_revision(db, td, at, batch):
     failover = False
     for c in batch["candidates"]:
         row = by_symbol.get(c["symbol"])
+        if verify_inputs:
+            # The cache can disappear or diverge. Never score a different set of examples.
+            evidence = (
+                verified_cases(td, row["fewshot_ids_json"], decode_routing(row["model_routing_json"]))
+                if row
+                else None
+            )
+            c["similar_cases"] = evidence if evidence == c.get("similar_cases") else None
         if not row:
             result.append(c)
             continue
@@ -73,8 +78,16 @@ def committed_revision(db, td, at, batch):
             }
             result.append({**c, **scores, "engine_mode": mode})
         else:
-            decision = routing.get("decision_at_utc")
-            if decision and datetime.fromisoformat(decision) <= at and routing.get("ai_degraded_reason"):
+            try:
+                decision = datetime.fromisoformat(routing.get("decision_at_utc") or "")
+            except (TypeError, ValueError):
+                decision = None
+            if (
+                decision
+                and decision.tzinfo
+                and _utc(row["updated_at"]) <= decision <= at
+                and routing.get("ai_degraded_reason")
+            ):
                 failure = routing
                 c = {**c, "ai_degraded_reason": routing["ai_degraded_reason"]}
             result.append(c)
@@ -212,7 +225,9 @@ def read_archive(db, cfg, td: str, at: datetime, *, is_live_today: bool, origina
             bellwethers.append(row_out)
         else:
             # The archived score already incorporates the one-time adjustment.
-            row_out["similar_cases"] = _evidence(trc, routing)
+            row_out["similar_cases"] = verified_cases(
+                td, trc.get("fewshot_ids_json"), decode_routing(trc.get("model_routing_json"))
+            )
             row_out["_original_updated_at"] = _stamp(r["updated_at"])
             row_out["_original_hunter_score"] = r["hunter_score"]
             row_out["_tail_guard_applied"] = True

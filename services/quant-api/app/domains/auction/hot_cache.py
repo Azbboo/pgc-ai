@@ -75,7 +75,84 @@ def visible_at(payload: dict, at: datetime) -> bool:
 
 
 def _finite(value):
-    return isinstance(value, (int, float)) and value_of(value) is not None
+    return type(value) in (int, float) and value_of(value) is not None
+
+
+def _finite_tree(value):
+    # JSON decoders may accept non-standard constants and overflow 1e999 to infinity.
+    if isinstance(value, dict):
+        return all(_finite_tree(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return all(_finite_tree(v) for v in value)
+    return type(value) not in (int, float) or _finite(value)
+
+
+def _strings(value):
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _valid_candidate(item):
+    if not isinstance(item["symbol"], str) or not _strings(item.get("strategy_tags")):
+        return False
+    for field in ("strategy_labels", "veto_reasons"):
+        if field in item and not _strings(item[field]):
+            return False
+    for field in ("sector_score", "peer_rank"):
+        if type(item.get(field)) is not int:
+            return False
+    for field in ("brief", "trace_payload"):
+        if field in item and not isinstance(item[field], dict):
+            return False
+    for field in ("gate_passed", "dual_veto", "chg_risk_flag", "tail_hard_block", "late_smash_zt"):
+        if field in item and type(item[field]) is not bool:
+            return False
+    for field in (
+        "code",
+        "name",
+        "sector_name",
+        "verdict_tier",
+        "engine_mode",
+        "hunter_grade",
+        "seal_state",
+        "tail_pattern",
+        "tail_label",
+        "tail_summary",
+        "tail_warning",
+        "sector_strength_grade",
+    ):
+        if field in item and not isinstance(item[field], str):
+            return False
+    for field in (
+        "open_bid_pct",
+        "tail_60s_chg",
+        "drop_from_0920_peak",
+        "pct_0920",
+        "pct_0924",
+        "pct_0925",
+        "cur_price",
+        "cur_pct_chg",
+        "after_auc_pct",
+        "high_from_auc_pct",
+        "low_from_auc_pct",
+        "t1_close_pct",
+    ):
+        if item.get(field) is not None and not _finite(item[field]):
+            return False
+    required = (
+        "m_price",
+        "auc_pct_chg",
+        "hunter_score",
+        "dual_ai_prob",
+        "dual_ai_raw",
+        "pro_score",
+        "k3_risk",
+        "auc_amt_yi",
+        "auc_vol_ratio",
+        "auc_to_pre_vol_pct",
+    )
+    return all(_finite(item.get(k)) for k in required) and (
+        "auc_net_wan" not in item or _finite(item["auc_net_wan"])
+    )
 
 
 def _valid(td: str, data: Any) -> bool:
@@ -93,16 +170,12 @@ def _valid(td: str, data: Any) -> bool:
             for r in rows
         ):
             return False
-    for item in data["candidates"] + data["bellwethers"]:
-        if not isinstance(item["symbol"], str) or not isinstance(item.get("strategy_tags", []), list):
-            return False
-        if not all(isinstance(tag, str) for tag in item.get("strategy_tags", [])):
-            return False
-        if "sector_score" in item and value_of(item["sector_score"]) is None:
-            return False
+    if not _finite_tree(data) or not all(
+        _valid_candidate(c) for c in data["candidates"] + data["bellwethers"]
+    ):
+        return False
     fields = {
         "themes": ("stock_count", "strong_cnt", "avg_chg", "avg_vr", "auc_net", "sector_score"),
-        "candidates": ("m_price", "auc_pct_chg", "hunter_score", "dual_ai_prob"),
         "nuclear_warnings": ("auc_pct_chg", "auc_amt_yi"),
         "overheat_warnings": ("auc_pct_chg", "auc_amt_yi"),
     }

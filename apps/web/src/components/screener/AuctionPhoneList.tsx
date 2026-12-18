@@ -4,7 +4,7 @@ import type { AuctionCandidateItem, AuctionStockHistoryPayload } from "@/types/c
 import { AuctionStockDetailPanel } from "./AuctionStockDetailPanel";
 import { AuctionTailBadge } from "./AuctionTailBadge";
 import { AuctionTacticalLaunch } from "@/components/workstation/TacticalLaunch";
-import { auctionRiskReasons, verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
+import { auctionRiskReasons, auctionStrategyLabels, verdictBadge, type AuctionSortKey } from "./auctionTableHelpers";
 
 type Props = {
   tradeDate: string;
@@ -85,6 +85,7 @@ export function AuctionPhoneList({
       </div>
       {items.map((item) => {
         const opened = item.symbol === expanded;
+        const labels = auctionStrategyLabels(item);
         const risks = opened ? auctionRiskReasons(item) : [];
         const badge = verdictBadge(item);
         const Chevron = opened ? ChevronUp : ChevronDown;
@@ -151,7 +152,7 @@ export function AuctionPhoneList({
             {opened && (
               <>
                 <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2 text-ink2">
-                  <p className="w-full">{item.strategy_labels.join(" · ")}</p>
+                  <p className="w-full">{labels.join(" · ")}</p>
                   {risks.length > 0 && (
                     <p className="w-full text-gold">{risks.join("、")}</p>
                   )}
@@ -162,7 +163,7 @@ export function AuctionPhoneList({
                   {!historical && (
                     <button
                       className="desk-button h-9"
-                      onClick={() => add(item.symbol, item.strategy_labels[0] || "早盘竞价精选")}
+                      onClick={() => add(item.symbol, labels[0] || "早盘竞价精选")}
                     >
                       加入待买预案
                     </button>

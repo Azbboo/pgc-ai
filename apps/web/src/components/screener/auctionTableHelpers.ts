@@ -61,6 +61,16 @@ export function auctionDisplayText(value?: string): string {
   return tokens?.some((token) => internalTokens.has(token)) ? "" : value.trim();
 }
 
+export function auctionStrategyLabels(item: AuctionCandidateItem): string[] {
+  const labels = item.strategy_labels;
+  if (Array.isArray(labels) && labels.length && labels.every((v) => typeof v === "string")) {
+    return labels.map(auctionDisplayText).filter(Boolean);
+  }
+  if (!Array.isArray(item.strategy_tags)) return [];
+  const tags = item.strategy_tags;
+  return STRATEGY_PILLS.filter(({ key }) => key !== "all" && tags.includes(key)).map(({ label }) => label);
+}
+
 function tailChanges(item: AuctionCandidateItem) {
   const { tail_60s_chg: last, drop_from_0920_peak: drop } = item;
   return {

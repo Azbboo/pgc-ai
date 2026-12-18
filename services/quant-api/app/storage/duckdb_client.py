@@ -108,9 +108,7 @@ class DuckDBClient:
             return None
         try:
             st = self.db_path.stat()
-            if st.st_size <= 0:
-                return None
-            return (int(st.st_ino), int(st.st_mtime_ns), int(st.st_size))
+            return (st.st_ino, st.st_mtime_ns, st.st_size) if st.st_size > 0 else None
         except OSError:
             return None
 
@@ -147,15 +145,17 @@ class DuckDBClient:
             self._reload_locked()
             return f"ro:{self._snapshot_sig}"
 
-    def _maybe_reload_ro(self) -> None:
+    def check_published_snapshot(self, *, force: bool = False) -> None:
         with self._lock:
-            self._reload_locked()
+            self._reload_locked(force=force)
 
-    def _reload_locked(self) -> None:
+    _maybe_reload_ro = check_published_snapshot
+
+    def _reload_locked(self, *, force: bool = False) -> None:
         if self._closed or not self.read_only or self._is_memory:
             return
         now = time.monotonic()
-        if (now - self._last_stat_check) < _RO_STAT_POLL_SECONDS:
+        if not force and (now - self._last_stat_check) < _RO_STAT_POLL_SECONDS:
             return
         self._last_stat_check = now
         sig = self._current_snapshot_sig()

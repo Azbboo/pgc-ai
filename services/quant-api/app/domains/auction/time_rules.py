@@ -39,6 +39,13 @@ def utc_stamp(td: str, hour: int = 9, minute: int = 25) -> datetime:
     )
 
 
+AI_CUTOFF = time(9, 29, 50)
+
+
+def in_freeze_window(td: str, at: datetime) -> bool:
+    return td == at.date().isoformat() and session_day(at.date()) and time(9, 25) <= at.time() < AI_CUTOFF
+
+
 def frozen_at_call(td: str, updated: datetime | None, at: datetime) -> bool:
     if not updated or not session_day(date.fromisoformat(td)):
         return False

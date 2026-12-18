@@ -6,11 +6,14 @@ from typing import Any
 
 from app.utils.math_safe import safe_float
 
+from .case_evidence import case_digest, decode_routing, verified_cases
 from .lease import renew_active
 from .time_rules import utc_stamp
 
 
-def write_slice(db, statement: str, rows: list[tuple], *, replace_day: str = "") -> None:
+def write_slice(
+    db, statement: str, rows: list[tuple], *, replace_day: str = "", read_merged_auction: bool = False
+) -> list[dict] | None:
     # DuckDB executemany otherwise runs a transaction for each of 5,000+ stocks.
     prefix, values = statement.split("VALUES", 1)
     if not rows:
@@ -30,7 +33,15 @@ def write_slice(db, statement: str, rows: list[tuple], *, replace_day: str = "")
                 prefix + "VALUES " + ",".join([values.strip()] * len(batch)),
                 [value for row in batch for value in row],
             )
+        merged = (
+            olap.fetchall_dicts(
+                "SELECT * FROM daily_auction WHERE trade_date=? ORDER BY symbol", [rows[0][0]]
+            )
+            if read_merged_auction
+            else None
+        )
         renew_active()
+    return merged
 
 
 def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, members=None) -> None:
@@ -39,8 +50,13 @@ def _write_trace(db, td: str, c: dict[str, Any], now: datetime, rank: int, membe
         return
     routing = {**(tp.get("model_routing_json") or {}), "quant_rank": rank}
 
-    if c.get("similar_cases"):
-        routing["case_inputs"] = c["similar_cases"]
+    cases = verified_cases(td, tp.get("fewshot_ids_json", []), {"case_inputs": c.get("similar_cases", [])})
+    if cases is None:
+        routing["case_inputs_invalid"] = True
+        c["similar_cases"] = None
+    elif cases:
+        routing["case_inputs"] = cases
+        routing["case_inputs_sha256"] = case_digest(cases)
     if rank == 0 and members:
         routing["theme_members"] = members
 
@@ -104,9 +120,7 @@ def write_degradation(db, td, candidates, reason, at):
         )
         if not row:
             continue
-        routing = row["model_routing_json"] or {}
-        if isinstance(routing, str):
-            routing = json.loads(routing)
+        routing = decode_routing(row["model_routing_json"]) or {}
         routing.update(
             c.get("_diagnostics", {}),
             ai_degraded_reason=reason,
@@ -149,6 +163,14 @@ def write_scores(db, td: str, candidates: list[dict], now: datetime, members=Non
 
 
 def write_candidates(db, td: str, res: dict, now: datetime, recorded: bool) -> None:
+    if res.get("matched_auctions"):
+        # Replace derived rows together, including symbols that left the ranked set.
+        db.execute("DELETE FROM auction_candidates_daily WHERE trade_date=? AND is_frozen IS NOT TRUE", [td])
+        db.execute(
+            """DELETE FROM auction_ai_score_traces WHERE trade_date=? AND symbol NOT IN
+               (SELECT symbol FROM auction_candidates_daily WHERE trade_date=? AND is_frozen=TRUE)""",
+            [td, td],
+        )
     for rank, c in enumerate(res["candidates"] + res["bellwethers"]):
         if c.get("trace_payload"):
             c["_original_updated_at"] = now.replace(tzinfo=UTC).isoformat()

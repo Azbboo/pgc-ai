@@ -48,6 +48,16 @@ def _current_auction_phase() -> tuple[str, str]:
     return "AFTER_MARKET", "盘后核对"
 
 
+def _strategy_fields(row):
+    tags = row.get("strategy_tags")
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        tags = []
+    labels = row.get("strategy_labels")
+    if not isinstance(labels, list) or not labels or not all(isinstance(label, str) for label in labels):
+        labels = [_STRATEGY_META.get(tag, tag) for tag in tags]
+    return {**row, "strategy_tags": tags, "strategy_labels": labels}
+
+
 def _format_matrix_response(
     *,
     td: str,
@@ -67,6 +77,7 @@ def _format_matrix_response(
     ai_status_label: str | None = None,
 ) -> dict[str, Any]:
     matrix = matrix or {}
+    candidates = [_strategy_fields(c) for c in candidates]
     counts: dict[str, int] = {"all": len(candidates)}
     for sid in _STRATEGY_META:
         counts[sid] = sum(1 for c in candidates if sid in (c.get("strategy_tags") or []))
@@ -110,18 +121,13 @@ def _format_matrix_response(
         "sector_board": themes[:30],
         "nuclear_warnings": matrix.get("nuclear_warnings", []),
         "overheat_warnings": matrix.get("overheat_warnings", []),
-        "locked_limit_bellwethers": bellwethers,
+        "locked_limit_bellwethers": [_strategy_fields(c) for c in bellwethers],
         "strategy_counts": counts,
         "candidates": [
             {
-                **{
-                    k: v
-                    for k, v in c.items()
-                    if not k.startswith("_")
-                    and k not in ("trace_payload", "similar_cases", "ai_degraded_reason")
-                },
-                "strategy_labels": c.get("strategy_labels")
-                or [_STRATEGY_META.get(t, t) for t in (c.get("strategy_tags") or [])],
+                k: v
+                for k, v in c.items()
+                if not k.startswith("_") and k not in ("trace_payload", "similar_cases", "ai_degraded_reason")
             }
             for c in filtered
         ],
@@ -233,8 +239,10 @@ def get_auction_matrix_payload(
     if is_live_today and phase in ("FROZEN_0925", "AFTER_MARKET"):
         hot = load_hot_auction_matrix(cfg, td)
         if hot and visible_at(hot, at):
-            if hot["ai_status"] == "pending" and at.time() >= time(9, 30):
-                hot = committed_revision(db, td, at, hot) or {**hot, "ai_status": "degraded"}
+            if hot["ai_status"] == "pending":
+                hot = committed_revision(db, td, at, hot) or hot
+                if hot["ai_status"] == "pending" and at.time() >= time(9, 30):
+                    hot = {**hot, "ai_status": "degraded"}
             return render(hot, "09:25 已定格", hot["ai_status"])
 
     if waiting:
@@ -246,6 +254,8 @@ def get_auction_matrix_payload(
 
     data = read_archive(db, cfg, td, at, is_live_today=is_live_today)
     if data["is_frozen"]:
+        if is_live_today:
+            data = committed_revision(db, td, at, data) or data
         phase_label = ("历史回看 · " if not is_live_today else "") + "09:25 已定格"
     elif data["matched_auctions"]:
         phase_label = "当日资料复算 · 无开盘前定格" if is_live_today else "历史资料复算 · 无开盘前定格"
@@ -271,7 +281,7 @@ def get_auction_matrix_payload(
             return render(
                 {**live, "is_frozen": False}, "09:25 实时量化 · 等待定格", "pending", "量化秒出 · 等待定格"
             )
-    return render(data, phase_label)
+    return render(data, phase_label, data.get("ai_status"))
 
 
 def get_auction_trace_detail(
@@ -308,7 +318,15 @@ def get_auction_trace_detail(
             pass
     routing = row.get("model_routing_json")
     if isinstance(routing, dict):
-        for key in ("case_inputs", "theme_members", "decision_at_utc", "channels", "ai_degraded_reason"):
+        for key in (
+            "case_inputs",
+            "case_inputs_sha256",
+            "case_inputs_invalid",
+            "theme_members",
+            "decision_at_utc",
+            "channels",
+            "ai_degraded_reason",
+        ):
             routing.pop(key, None)
     row["trade_date"] = str(row["trade_date"])[:10]
     return row
