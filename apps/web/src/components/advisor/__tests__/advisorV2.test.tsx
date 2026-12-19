@@ -249,26 +249,37 @@ it("习惯保存和删除成功才通知本人其他页签，失败与切号不�
   expect(publish).toHaveBeenCalledTimes(2);
 });
 
+it("独立及明确技术语境的词语会转换", () => {
+  const before = "软件 前端 后端 系统 数据 算法 研发 开发 代码 测试 部署 模型 平台 服务 底层 技术 架构";
+  const after = "化 实现 架构 调试 链路 参数 视角 细节 层面 约束 代码 依赖 部署 接口 模块 能力 团队 师 研发 开发 优化 改造 重构 规范 门禁 质量 交付 落地 实践 验证";
+  for (const word of before.split(" ")) expect(readable(word + "工程")).not.toContain("工程");
+  for (const word of after.split(" ")) expect(readable("工程" + word)).not.toContain("工程");
+  expect(readable("JWT，工程，待核")).toBe("登录凭证，方案，待核");
+});
+
 it("增量、最终正文、复盘、判定和建议统一使用中文，保留证券行业名", async () => {
   const jargon = "日内 LIVE 跟踪，Rolling 20D 区间，Stage 3，SLOT，D3，Treemap，JWT，工程，IGNITE/BLEED/LAGGARD";
-  const natural = "建筑工程 机械工程 工程机械 水利工程 装饰工程 化学工程 园林工程 中铁工程 土木工程";
+  const natural =
+    "建筑工程 机械工程 工程机械 水利工程 装饰工程 化学工程 园林工程 中铁工程 土木工程 海油工程（600583） 通信工程 生物工程 中油工程 航天工程";
+  const facts = "海油工程代码为600583，航天工程实现扭亏，通信工程质量改善，建筑工程交付提速";
+  const input = jargon + "，软件工程，工程实现，工程师，从工程视角看，" + natural + "。" + facts;
   const banned = /\b(?:LIVE|Rolling 20D|Stage 3|SLOT|D3|Treemap|JWT|IGNITE|BLEED|LAGGARD)\b|工程/i;
   expect(readable(natural)).toBe(natural);
   const stream = new Response(
-    [{ delta: "日内 LI" }, { delta: jargon.slice(5) }, { done: { reply: jargon } }]
+    [{ delta: "日内 LI" }, { delta: input.slice(5) }, { done: { reply: input } }]
       .map((v) => "data: " + JSON.stringify(v) + "\n\n")
       .join("") + "data: [DONE]\n\n"
   );
   const updates: string[] = [];
   await readDiagnosis(stream.body!, (text) => updates.push(text));
-  expect(updates.slice(-2)).toEqual([readable(jargon), readable(jargon)]);
+  expect(updates.slice(-2)).toEqual([readable(input), readable(input)]);
   const msg = {
     id: "review",
     role: "assistant" as const,
     agent: "参谋",
     ts: "15:30",
-    content: jargon,
-    verdict: { ...state.verdict!, trigger: jargon },
+    content: input,
+    verdict: { ...state.verdict!, trigger: input },
   };
   const reply = view(<Reply msg={msg} source="大模型" inProgress={false} latest name="复盘" />);
   const card = view(
@@ -276,13 +287,16 @@ it("增量、最终正文、复盘、判定和建议统一使用中文，保留�
       turnId="terms"
       state={{
         actionCards: [
-          { ...stock, type: "research_thesis", title: jargon, thesis: jargon, counter: jargon, evidence: jargon },
+          { ...stock, type: "research_thesis", title: input, thesis: input, counter: input, evidence: input },
         ],
       }}
     />
   );
   for (const html of [reply.html, card.html, ...updates.slice(-2)]) {
-    expect(html).not.toMatch(banned);
+    const text = html.replace(/<[^>]+>/g, "");
+    expect(text).toContain(natural);
+    expect(text).toContain(facts);
+    expect(text.replaceAll(natural, "").replaceAll(facts, "")).not.toMatch(banned);
     expect(html).toMatch(/盘中实时.*近20日滚动.*第三阶段.*席位.*图表.*热力图.*登录凭证.*点火.*回落.*补涨/);
   }
 });

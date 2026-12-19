@@ -1,10 +1,50 @@
 import { state, stock, user, view } from "./advisorFixtures";
+import React from "react";
 import { expect, it, vi } from "vitest";
 import { useAuthStore } from "@/stores/useTerminalStore";
+import { useResearchDrafts } from "@/stores/researchDrafts";
+import { draftKey } from "@/components/research/notebookModel";
 import { WarRoomConclusionPane } from "@/components/agent/WarRoomConclusionPane";
 import type { AgentPickItem } from "@/types/tradingAgent";
 import { Reply } from "@/components/workstation/CopilotReply";
 import { streamDiagnosis } from "@/components/workstation/copilotStream";
+
+it("副驾驶增量、最终回答、复制与存入草稿保留证券简称并清除技术用语", () => {
+  const names = "建筑工程、工程机械、海油工程（600583）、通信工程、生物工程";
+  const msg = {
+    id: "engineering",
+    role: "assistant" as const,
+    agent: "参谋",
+    ts: "10:25",
+    symbol: "600583.SH",
+    engineMode: "大模型",
+    content: names + "。日内 LIVE 跟踪，Rolling 20D 区间，Stage 3，SLOT，D3，Treemap，JWT，工程，研发工程，工程架构。",
+  };
+  const render = (inProgress: boolean) =>
+    view(<Reply msg={msg} source="大模型" inProgress={inProgress} latest name="海油工程" />);
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const delta = render(true);
+  const final = render(false);
+  final.click("复制");
+  const archive = vi
+    .mocked(React.createElement)
+    .mock.calls.find(([, , ...children]) => children.includes("存入研究档案"));
+  const link = archive?.[1] as { onClick: () => void };
+  link.onClick();
+  const evidence = useResearchDrafts.getState().bySymbol[draftKey(msg.symbol, "general")].evidence;
+  expect(writeText).toHaveBeenCalledTimes(1);
+  const copied = writeText.mock.calls[0][0] as string;
+  expect(evidence).toContain(copied);
+  for (const value of [delta.html, final.html, copied, evidence]) {
+    const text = value.replace(/<[^>]+>/g, "");
+    expect(text).toContain(names);
+    const other = text.replace(names, "").replace("海油工程", "");
+    expect(other).not.toMatch(/LIVE|Rolling 20D|Stage 3|SLOT|D3|Treemap|JWT|工程/i);
+    expect(text).toContain("盘中实时");
+  }
+});
+
 it("精选优先展示四要素，历史批次沿用原结论", () => {
   const pick = {
     ...stock,

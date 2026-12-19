@@ -45,6 +45,9 @@ class MemoryDraft(BaseModel):
         return self
 
 
+_UNCERTAIN = re.compile(r"不(?:反对|排斥|拒绝|抵触|介意|忌)|并非不|并不是不|未必不|无所谓")
+
+
 def memory_prompt(block, message):
     if not re.search(
         r"我(的|从|习惯|只|会|喜欢|偏好|总|一般|通常|不|绝|每|忌|以后|常|曾|上次|今后|拒绝|讨厌|厌恶|少做|避免|停止|切忌|禁止|别)|记住|教训|禁忌|"
@@ -52,21 +55,23 @@ def memory_prompt(block, message):
         message,
     ):
         return None
-    if OVERRIDE.search(normalized(message)) or re.search(
-        r"(别|勿|不想|不用|不要).{0,6}(记|保存)", normalized(message)
-    ):
+    original = normalized(message)
+    if _UNCERTAIN.search(original) or OVERRIDE.search(original):
+        return None
+    if re.search(r"(别|勿|不想|不用|不要).{0,6}(记|保存)", original):
         return None
     try:
         draft = MemoryDraft.model_validate(block.get("memory_prompt"))
     except ValidationError:
         return None
-    if not _matches_lesson(draft.lesson_text, message):
+    if _UNCERTAIN.search(normalized(draft.lesson_text)) or not _matches_lesson(draft.lesson_text, message):
         return None
     return draft.model_dump(exclude={"client_request_id"})
 
 
 _NEGATIVE = re.compile(
-    r"不要|不能|绝不|从不|不|(?<!特|分|个)别|切忌|禁止|避免|停止|拒绝|讨厌|厌恶|少做|勿|严禁|从未"
+    r"不要|不能|绝不|从不|不|(?<!特|分|个)别|切忌|忌讳?|禁止|避免|停止|拒绝|讨厌|厌恶|少做|勿|严禁|"
+    r"从来没有|从没|从未|没有?|鲜少|远离|排斥|反对|抵触"
 )
 _CLAUSE = re.compile(
     r"[，,。！？!?；;、\n]|但是|但|而是|却|而且|(?:也|并)(?=不|只|避免|拒绝)|(?<=买入|追高|回踩)(?=不|只)"

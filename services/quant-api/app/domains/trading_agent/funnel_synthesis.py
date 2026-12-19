@@ -137,8 +137,11 @@ def _brief_title(value, catalysts):
         if not announcement:
             continue
         for title in variants:
-            if title == announcement or (
-                len(title) >= 12 and (title.startswith(announcement) or announcement.startswith(title))
+            if title == announcement or (len(title) >= 12 and announcement.startswith(title)):
+                return ""
+            # A short market headline can introduce a broader, multi-theme judgment.
+            if title.startswith(announcement) and (
+                len(announcement) >= 20 or len(announcement) >= 0.65 * len(title)
             ):
                 return ""
     return shown

@@ -233,13 +233,55 @@ async def test_long_announcement_is_not_a_brief_title(db, model, size):
         raw_items=[event],
         context=dict(slot_kind="PREMARKET_0845", gate=dict(GATE, trade_date=DAY)),
     )
-    for i, title in enumerate((headline, headline[:120], " ".join(headline[:100]), REPORT["brief_title"])):
+    copies = (headline, headline[:120], headline[:75], " ".join(headline[:100]))
+    for i, title in enumerate((*copies, REPORT["brief_title"])):
         model.return_value = (json.dumps(dict(REPORT, brief_title=title)), 11, 5)
         result = await engine.run_hybrid_funnel(db, run_id=f"title-{i}", **opts)
-        if i < 3:
+        if title in copies:
             assert result["brief_title"].startswith(DAY) and headline[:12] not in result["brief_title"]
         else:
             assert result["brief_title"] == title
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "title", ["机器人板块走强，半导体承压，盘前情绪分化", "盘前情绪分化，机器人板块走强，半导体承压"]
+)
+async def test_premarket_stores_synthesis_in_either_order(db, monkeypatch, model, title):
+    from datetime import datetime
+
+    from app.domains.market import sessions
+
+    collector = local_schedule(monkeypatch)
+    monkeypatch.setattr(sessions, "now_cn", lambda: datetime.fromisoformat(DAY + "T16:00:00+08:00"))
+    monkeypatch.setattr(collector, "collect_public_feeds", lambda *_: ([], {}))
+    news = ["机器人板块走强", "半导体资金流出"]
+    db.executemany(
+        """INSERT INTO intel_catalyst_news(news_id,trade_date,pub_time,title,symbols_json,themes_json,created_at)
+        VALUES (?,?,'08:05:00',?,'[]','[]',?)""",
+        [(str(i), DAY, text, DAY + " 00:06:00") for i, text in enumerate(news)],
+    )
+    model.return_value = (json.dumps(dict(REPORT, brief_title=title)), 11, 5)
+    run = await daily.run_scheduled_slot(db, slot_kind="PREMARKET_0845", trade_date=DAY, bypass_lock=True)
+    payload = json.loads(model.await_args.kwargs["messages"][-1]["content"])
+    assert {c["title"] for c in payload["catalysts"]} == set(news)
+    row = db.fetchone_dict(
+        "SELECT title,summary_md,structured_json FROM agent_daily_briefs WHERE brief_id=?", [run["brief_id"]]
+    )
+    assert row["title"] == json.loads(row["structured_json"])["brief_title"] == title
+    assert title in row["summary_md"] and REPORT["market_thesis"] in row["summary_md"]
+
+
+def test_announcement_dominating_a_title_still_falls_back():
+    short = "机器人板块走强"
+    long = "机器人板块走强带动核心零部件龙头厂商集体放量"
+    for source, title in (
+        (short, short),
+        (short, "机器人 板块走强！"),
+        (short, short + "，速览"),
+        (long, long + "，盘前情绪分化，观察主线承接，核对尾盘成交"),
+    ):
+        assert not synthesis._brief_title(title, [{"title": source}])
 
 
 @pytest.mark.asyncio

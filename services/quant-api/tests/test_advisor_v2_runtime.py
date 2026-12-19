@@ -334,6 +334,53 @@ def test_habit_polarity_applies_to_the_matching_clause(question, lesson, accepte
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "lesson"),
+    [
+        ("我忌追高买入", "喜欢追高买入"),
+        ("我不反对追高买入", "禁止追高买入"),
+        ("我不排斥追高买入", "避免追高买入"),
+        ("记住，我从来没有追高买入的习惯", "喜欢追高买入"),
+    ],
+)
+async def test_reversed_habit_is_absent_from_stream_and_done(desk, monkeypatch, question, lesson):
+    block = {"memory_prompt": {"title": "买入习惯", "lesson_text": lesson}}
+    payload = json.dumps(block, ensure_ascii=False)
+    text = f"{BODY}\n{drafts.FENCE}advisor_cards\n{payload}\n{drafts.FENCE}"
+
+    async def callback(body):
+        return response(*[{"content": char} for char in text])
+
+    setup(monkeypatch, callback)
+    events, done = await ask(desk[0], question=question)
+    assert done["llm_used"] and done["reply"].strip() == BODY
+    assert "memory_prompt" not in dict(events) and done["memory_prompt"] is None
+    assert drafts.memory_prompt(block, question) is None
+    assert not desk[0].fetch_scalar("SELECT COUNT(*) FROM agent_episodic_memories")
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    ["不反对", "不排斥", "不拒绝", "不抵触", "不介意", "不忌", "并非不", "并不是不", "未必不", "无所谓"],
+)
+def test_neutral_statement_does_not_become_a_preference_or_ban(phrase):
+    question = f"记住，我{phrase}追高买入"
+    for lesson in ("喜欢追高买入", "禁止追高买入"):
+        block = {"memory_prompt": dict(title="纪律", lesson_text=lesson)}
+        assert drafts.memory_prompt(block, question) is None
+
+
+@pytest.mark.parametrize(
+    "phrase", ["忌", "忌讳", "没有", "从来没有", "从没", "没", "从未", "鲜少", "远离", "排斥", "反对", "抵触"]
+)
+def test_negative_habit_stays_negative(phrase):
+    question = f"记住，我{phrase}追高买入"
+    for lesson, accepted in (("喜欢追高买入", False), ("避免追高买入", True)):
+        card = drafts.memory_prompt({"memory_prompt": dict(title="纪律", lesson_text=lesson)}, question)
+        assert bool(card) is accepted
+
+
+@pytest.mark.asyncio
 async def test_public_pronouns_and_private_financial_context(monkeypatch):
     search = AsyncMock(return_value={"sources": []})
     monkeypatch.setattr(stream, "search_live_catalysts", search)
