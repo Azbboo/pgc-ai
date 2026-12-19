@@ -8,12 +8,13 @@ import pytest
 from app.config import Settings
 from app.connectors import intel_sources
 from app.domains.review import seat_history_sync, seat_registry
-from app.domains.review.panoramic import capital_camps
+from app.domains.review.panoramic import capital_camps, service
 from app.domains.review.panoramic.briefing import briefing_sections
+from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
 from app.domains.review.panoramic.lhb_loader import aliases, local_lhb
 from app.domains.review.panoramic.metadata import review_metadata
 from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic as offline
-from app.domains.strategy import activation, lifecycle_service, repository, verification_service
+from app.domains.strategy import activation, impact, lifecycle_service, repository, verification_service
 from tests.test_review_briefing_camps import DAY, SYM, seat, summary
 from tests.test_review_briefing_camps import db as db
 
@@ -112,7 +113,8 @@ def saved(db, vid):
 
 
 @pytest.mark.parametrize("legacy", [True, False])
-def test_rollback_preserves_historical_membership_and_survives_rescans(db, monkeypatch, legacy):
+@pytest.mark.parametrize("target", ["v1", "v2"])
+def test_rollback_preserves_historical_membership_and_survives_rescans(db, monkeypatch, legacy, target):
     picks(db)
     if legacy:
         version(db, "v1", "ARCHIVED", "2026-12-01", "2026-12-01")
@@ -128,31 +130,49 @@ def test_rollback_preserves_historical_membership_and_survives_rescans(db, monke
         assert tier_b(db, DAY) == ["600003.SH"]
         assert switch(db, monkeypatch, 15, "v3")["ok"]
     assert tier_b(db, DAY) == ["600003.SH"]
-    assert switch(db, monkeypatch, 16, "v2")["ok"]
-    assert switch(db, monkeypatch, 16, "v2")["unchanged"]
-    old = saved(db, "v2")
+    assert switch(db, monkeypatch, 16, target)["ok"]
+    assert switch(db, monkeypatch, 16, target)["unchanged"]
+    old = saved(db, target)
     assert old["verified_picks"] == 17
     first, second = old["activation_windows"]
-    assert first["from"].startswith("2026-12-10") and first["to"].startswith("2026-12-15")
+    start, end = ("2026-12-01", "2026-12-10") if target == "v1" else ("2026-12-10", "2026-12-15")
+    assert first["from"].startswith(start) and first["to"].startswith(end)
     assert second == {"from": "2026-12-16T04:30:00Z", "to": None}
     assert saved(db, "v3")["activation_windows"][0]["to"] == second["from"]
-    assert str(db.fetch_scalar("SELECT promoted_at FROM strategy_versions WHERE version_id='v2'")) == "2026-12-16 04:30:00"
+    promoted = db.fetch_scalar("SELECT promoted_at FROM strategy_versions WHERE version_id=?", [target])
+    assert str(promoted) == "2026-12-16 04:30:00"
     # Even stale metrics supplied by a worker must not replace the latest intervals.
     bundle = SimpleNamespace(dates=["2026-12-17"], evaluation_dates=["2026-12-17"])
     monkeypatch.setattr(verification_service, "load_market_history_bundle", lambda *_a, **_kw: bundle)
     monkeypatch.setattr(repository, "evaluate_strategy_on_date", lambda *_a, **_kw: [])
     monkeypatch.setattr(repository, "simulate_dual_track_metrics",
                         lambda *_a, **_kw: {"verified_picks": 42, "activation_windows": []})
-    assert verification_service.rescan_single_strategy_version(db, "v2")["ok"]
-    refreshed = saved(db, "v2")
+    assert verification_service.rescan_single_strategy_version(db, target)["ok"]
+    refreshed = saved(db, target)
     assert refreshed["verified_picks"] == 42 and refreshed["activation_windows"] == old["activation_windows"]
     assert tier_b(db, DAY) == ["600003.SH"]
     assert tier_b(db, "2026-12-15") == ["600004.SH"]
-    assert tier_b(db, "2026-12-16") == ["600003.SH"]
+    assert tier_b(db, "2026-12-16") == (["600002.SH"] if target == "v1" else ["600003.SH"])
     assert review_metadata(db, "2026-12-09").versions[SID] == "v1"
 
 
-def test_legacy_rollback_without_evidence_does_not_resurrect_an_older_version(db):
+def test_legacy_interval_ends_at_first_sibling_window_even_after_reactivation(db, monkeypatch):
+    version(db, "v1", "ARCHIVED", "2026-12-01", "2026-12-01")
+    version(db, "v2", "ARCHIVED", "2026-12-02", "2026-12-13", "v1")
+    version(db, "v3", "ACTIVE", "2026-12-15", "2026-12-15", "v2")
+    db.execute("""UPDATE strategy_versions SET summary_json='{"activation_windows":[
+        {"from":"2026-12-10T04:30:00+08:00","to":"2026-12-11T00:00:00Z"},
+        {"from":"2026-12-13T00:00:00Z","to":"2026-12-15T00:00:00Z"}]}' WHERE version_id='v2'""")
+    # Neither a different strategy nor a shadow is evidence of this strategy switching.
+    version(db, "other", "ACTIVE", "2026-12-02", "2026-12-02")
+    db.execute("UPDATE strategy_versions SET strategy_id='other' WHERE version_id='other'")
+    version(db, "shadow", "SHADOW", "2026-12-03", "2026-12-03", "v1")
+    assert switch(db, monkeypatch, 16, "v1")["ok"]
+    assert saved(db, "v1")["activation_windows"][0]["to"] == "2026-12-09T20:30:00Z"
+
+
+@pytest.mark.parametrize("adopt", [False, True])
+def test_legacy_rollback_without_evidence_does_not_resurrect_an_older_version(db, monkeypatch, adopt):
     picks(db)
     version(db, "v1", "ARCHIVED", "2026-12-01", "2026-12-01")
     version(db, "v2", "ACTIVE", "2026-12-10", "2026-12-16", "v1")
@@ -162,6 +182,37 @@ def test_legacy_rollback_without_evidence_does_not_resurrect_an_older_version(db
     assert tier_b(db, DAY) == []
     assert tier_b(db, "2026-12-15") == ["600004.SH"]
     assert tier_b(db, "2026-12-16") == ["600003.SH"]
+    if adopt:
+        from tests.test_strategy_impact import proposal
+
+        proposal(db)
+        db.execute("""UPDATE strategy_evolution_proposals SET strategy_id=?,base_version_id='v2',
+                      trade_date='2026-12-17', proposed_version_tag='v4'""", [SID])
+        preview = impact.preview(db, "case", "adopt")
+        assert preview.eligible
+        monkeypatch.setattr(lifecycle_service, "datetime", clock(17))
+        monkeypatch.setattr(lifecycle_service, "_rescan_or_enqueue_version", lambda *a, **kw: False)
+        v4 = lifecycle_service.act_on_proposal(db, "case", "adopt", review_key=preview.review_key)["version_id"]
+        assert saved(db, "v2")["activation_windows"][0]["from"].startswith("2026-12-16")
+    else:
+        db.execute("UPDATE strategy_versions SET status='ARCHIVED' WHERE version_id='v2'")
+        version(db, "v4", "ACTIVE", "2026-12-17", "2026-12-17", "v2")
+        v4 = "v4"
+    assert tier_b(db, DAY) == []
+    assert tier_b(db, "2026-12-15") == ["600004.SH"]
+    assert tier_b(db, "2026-12-16") == ["600003.SH"]
+    assert review_metadata(db, "2026-12-17").versions[SID] == v4
+
+
+def test_one_future_version_cannot_count_as_two_independent_promotions(db):
+    version(db, "v1", "ARCHIVED", "2026-12-01", "2026-12-01")
+    version(db, "v2", "ACTIVE", "2026-12-10", "2026-12-15", "v1")
+    assert review_metadata(db, DAY).versions[SID] == "v1"
+    assert review_metadata(db, "2026-12-15").versions[SID] == "v2"
+    db.execute("UPDATE strategy_versions SET status='ARCHIVED' WHERE version_id='v2'")
+    version(db, "v3", "ACTIVE", "2026-12-17", "2026-12-17", "v2")
+    assert review_metadata(db, DAY).versions[SID] == "v1"
+    assert review_metadata(db, "2026-12-15").versions[SID] == "v2"
 
 
 def test_explicit_windows_supersede_legacy_and_change_the_review_fingerprint(db):
@@ -236,7 +287,7 @@ def test_later_deactivation_still_blocks_a_previously_archived_tag(db, monkeypat
 
 
 def test_empty_dated_registry_does_not_restore_undated_defaults(db, monkeypatch):
-    assert aliases(db, DAY) is None
+    assert aliases(db, DAY) == []
     alias(db, monkeypatch, 15, BUILTIN)
     assert aliases(db, DAY) == []
     stock = dict(symbol=SYM, tradedate=DAY, name="样本", lhb_buy=41_000_000)
@@ -255,3 +306,110 @@ def test_alias_update_cutoff_in_sql_and_iso_strings(db, monkeypatch):
         raw = [{"created_at": "2026-12-14T00:00:00", "updated_at": stamp, "is_active": True}]
         assert bool(seat_registry.aliases_for_day(raw, DAY)) == visible
         assert bool(seat_registry.list_seat_aliases(db, as_of=DAY)) == visible
+
+
+def test_unrelated_future_alias_leaves_empty_registry_and_history_identical(db, monkeypatch):
+    summary(db)
+    seat(db, buy=.39)
+    seat(db, BUILTIN, .41, idx=2)
+    before = review_metadata(db, DAY)
+    assert before.aliases_available and before.alias_rows == []
+    original = offline(db, DAY)["capital_camps"]
+    assert not original["resonance_locks"] and original["camps"][2]["net_yi"] == 0
+    alias(db, monkeypatch, 15, "无关东路营业部")
+    assert review_metadata(db, DAY) == before
+    assert offline(db, DAY)["capital_camps"] == original
+
+
+def test_registry_failure_disables_all_trader_fallbacks_but_keeps_structural_roles():
+    names = ["机构专用", "深股通专用", "东方财富证券拉萨团结路营业部", "量化专用", BRANCH, BUILTIN]
+    rows = [dict(symbol=SYM, seat_idx=i, seat_name=name, buy=41_000_000, side=0, hot_money_tag="已停用")
+            for i, name in enumerate(names, 1)]
+    detail = _build_dragon_tiger_section(
+        DAY, [], rows, [("星辰测试路", "在线游资", "")], {}, [], aliases_available=False, untrimmed=True,
+    )
+    roles = {r["seat_name"]: r["role_type"] for r in detail["listed_stocks"][0]["buy_seats"]}
+    assert roles == dict(zip(names, ["INST", "NORTH", "LASA", "QUANT", "NORMAL", "NORMAL"], strict=True))
+
+
+@pytest.mark.parametrize("disabled", [False, True])
+def test_registry_outage_blocks_archived_tags_across_three_sessions_and_recovers(db, monkeypatch, disabled):
+    summary(db)
+    for day in (DAY, "2026-12-11", "2026-12-10"):
+        seat(db, buy=.39, day=day)
+        seat(db, BRANCH, .41, idx=2, day=day)
+    db.execute("UPDATE intel_lhb_seats SET hot_money_tag='历史游资' WHERE seat_idx=2")
+    if disabled:
+        alias(db, monkeypatch, 1, BRANCH)
+        alias(db, monkeypatch, 15, BRANCH, active=False)
+    before = review_metadata(db, DAY)
+    normal = offline(db, DAY)["capital_camps"]
+    assert normal["camps"][2]["net_yi"] == (0 if disabled else .41)
+    read = db.fetchall_dicts
+    original = capital_camps.stock_flows
+    previous = []
+
+    def capture(stocks):
+        flows = original(stocks)
+        previous.append(flows[SYM]["net"]["HOT_HIGH"])
+        return flows
+
+    def fail(sql, params=None):
+        if "lhb_seat_aliases" in sql:
+            raise TimeoutError
+        return read(sql, params)
+
+    with monkeypatch.context() as error:
+        error.setattr(db, "fetchall_dicts", fail)
+        error.setattr(capital_camps, "stock_flows", capture)
+        degraded = review_metadata(db, DAY)
+        assert not degraded.aliases_available and degraded.versions_available
+        assert degraded.alias_rows == [] and degraded.fingerprint != before.fingerprint
+        camps = offline(db, DAY)["capital_camps"]
+        assert camps["camps"][2]["net_yi"] == 0 and not camps["resonance_locks"]
+        assert previous == [0, 0] and camps["multi_day_accumulations"][0]["cum_net_yi"] == 1.17
+    assert offline(db, DAY)["capital_camps"] == normal
+
+
+@pytest.mark.parametrize("table", ["lhb_seat_aliases", "strategy_versions"])
+def test_metadata_timeout_never_reads_or_populates_either_cache(db, monkeypatch, table):
+    from app.infra.snapshot_cache import clear_snapshot_caches
+
+    summary(db)
+    seat(db, BRANCH, .41)
+    db.execute("UPDATE intel_lhb_seats SET hot_money_tag='历史游资'")
+    runtime = Mock()
+    runtime.get_json.return_value = None
+    monkeypatch.setattr(Settings, "has_meoz_api_key", lambda _: True)
+    monkeypatch.setattr(service, "_query", lambda *a: [{"tradedate": DAY}] if a[2] == "emoindic_daily" else [])
+    monkeypatch.setattr(service, "_fetch_theme_window_10d", lambda **_: {})
+    monkeypatch.setattr(service, "get_redis_runtime", lambda _: runtime)
+    clear_snapshot_caches()
+    before = review_metadata(db, DAY)
+    read = db.fetchall_dicts
+
+    def online():
+        return service.get_hotmoney_panoramic_review(db, DAY, Settings())["capital_camps"]["camps"][2]["net_yi"]
+
+    def timeout(sql, params=None):
+        if table in sql:
+            raise TimeoutError
+        return read(sql, params)
+
+    assert online() == .41
+    runtime.set_json.assert_called_once()
+    runtime.reset_mock()
+    with monkeypatch.context() as error:
+        error.setattr(db, "fetchall_dicts", timeout)
+        cache = Mock(wraps=service.snapshot_cache)
+        error.setattr(service, "snapshot_cache", cache)
+        bad = review_metadata(db, DAY)
+        assert bad.aliases_available == (table != "lhb_seat_aliases")
+        assert bad.versions_available == (table != "strategy_versions")
+        assert bad.fingerprint != before.fingerprint
+        assert online() == (0 if table == "lhb_seat_aliases" else .41)
+        # Session-wide price evidence remains cacheable independently of the review.
+        assert all(call.args[1] != "panoramic" for call in cache.call_args_list)
+        runtime.get_json.assert_not_called()
+        runtime.set_json.assert_not_called()
+    assert online() == .41

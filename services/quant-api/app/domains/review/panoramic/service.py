@@ -64,6 +64,8 @@ def get_hotmoney_panoramic_review(
     connected = cfg.has_meoz_api_key()
     resolved_td = (trade_date or _default_review_date(db))[:10]
     metadata = review_metadata(db, resolved_td)
+    if not metadata.cacheable:
+        return _build_panoramic(db, resolved_td, cfg, metadata)
     return snapshot_cache(
         db, "panoramic", (resolved_td, connected, metadata.fingerprint),
         lambda: _build_panoramic(db, resolved_td, cfg, metadata), trade_date=resolved_td, swr=True, max_entries=8,
@@ -192,10 +194,10 @@ def _build_panoramic(
     if not cfg.has_meoz_api_key():
         return _build_offline_panoramic(db, target_td, metadata)
 
-    rt = get_redis_runtime(cfg)
+    rt = get_redis_runtime(cfg) if metadata.cacheable else None
     version = getattr(getattr(db, "olap", db), "snapshot_version", "uncached")
     cache_key = f"pgc:review:panoramic:v5:{version}:{metadata.fingerprint}:{target_td}"
-    cached_hit = rt.get_json(cache_key)
+    cached_hit = rt.get_json(cache_key) if rt is not None else None
     if isinstance(cached_hit, dict) and cached_hit.get("trade_date"):
         return cached_hit
 
@@ -212,7 +214,7 @@ def _build_panoramic(
         f_lhb_stk = pool.submit(_q, "longhubang_stock", {"tradedate": td_compact}, True)
         f_lhb_seat = pool.submit(_q, "longhubang_seat", {"tradedate": td_compact}, True)
         today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
-        f_hm_dict = pool.submit(_load_hotmoney_seat_dict, cfg) if target_td == today else None
+        f_hm_dict = pool.submit(_load_hotmoney_seat_dict, cfg) if metadata.aliases_available and target_td == today else None
 
         observations, lp_rows = _session_evidence(db, cfg, target_td, pool)
         lpy_raw = selected(f_lpy.result(), target_td)
@@ -438,5 +440,6 @@ def _build_panoramic(
         deep_retrace_traps=deep_retrace_traps,
     )
 
-    rt.set_json(cache_key, payload, ttl_seconds=60.0)
+    if rt is not None:
+        rt.set_json(cache_key, payload, ttl_seconds=60.0)
     return payload

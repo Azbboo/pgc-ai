@@ -60,15 +60,23 @@ def locked_version(tx: DuckDBClient, version_id: str) -> Row | None:
     return tx.fetchone_dict("SELECT * FROM strategy_versions WHERE version_id=?" + lock, [version_id])
 
 
-def activated_summary(target: Row, current: Row, now: datetime) -> str:
+def activated_summary(target: Row, current: Row, now: datetime, *, siblings: list[Row]) -> str:
     summary = summary_object(target["summary_json"])
     windows = summary.get("activation_windows") or []
     if target["status"] == "ARCHIVED" and not windows:
-        # Older versions have a single activation timestamp. Preserve it before
-        # promoted_at is overwritten for the new review revision.
-        start = target["promoted_at"] or target["created_at"]
-        end = current["promoted_at"] or now
-        if utc_timestamp(start) < utc_timestamp(end):
+        # A rollback may skip several releases. The first known successor
+        # closed the old interval, even if it has since been promoted again.
+        start = utc_timestamp(target["promoted_at"] or target["created_at"])
+        starts = [utc_timestamp(now)]
+        if current["promoted_at"]:
+            starts.append(utc_timestamp(current["promoted_at"]))
+        for sibling in siblings:
+            if sibling["promoted_at"]:
+                starts.append(utc_timestamp(sibling["promoted_at"]))
+            prior = summary_object(sibling["summary_json"]).get("activation_windows") or []
+            starts.extend(utc_timestamp(window["from"]) for window in prior)
+        end = min((stamp for stamp in starts if stamp > start), default=None)
+        if end is not None:
             windows.append(_window(start, end))
     windows.append(_window(now))
     summary["activation_windows"] = windows

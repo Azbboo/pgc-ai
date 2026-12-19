@@ -37,11 +37,15 @@ def briefing_sections(
         stocks, seats = stocks or local_stocks, seats or local_seats
     metadata = metadata or review_metadata(db, target_td)
     alias_rows = metadata.alias_rows
-    detail = _build_dragon_tiger_section(target_td, stocks, seats, hm_entries or [], dir_map,
-                                         alias_rows, untrimmed=True)
+    detail = _build_dragon_tiger_section(
+        target_td, stocks, seats, hm_entries or [], dir_map, alias_rows,
+        untrimmed=True, aliases_available=metadata.aliases_available,
+    )
     flows = stock_flows(detail["listed_stocks"])
-    camps = build_capital_camps(db, target_td, flows, alias_rows,
-                                mainlines, mem_map, dir_map, snap_by_sym)
+    camps = build_capital_camps(
+        db, target_td, flows, alias_rows, mainlines, mem_map, dir_map, snap_by_sym,
+        aliases_available=metadata.aliases_available,
+    )
     focus = build_focus_watchlist(
         db, target_td, capital_camps=camps, flows=flows, versions=metadata.versions, stage_key=stage_key, mainlines=mainlines,
         space_dragons=space_dragons, snap_by_sym=snap_by_sym, dir_map=dir_map, sealed=sealed,

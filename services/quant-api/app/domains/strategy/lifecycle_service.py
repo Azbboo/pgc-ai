@@ -376,10 +376,16 @@ def rollback_strategy_version(
             )
         elif target["status"] != "ARCHIVED" or (not target.get("promoted_at") and "@shadow-" in version_id):
             raise ValueError("未启用过的影子版本不能通过回滚启用")
+        siblings = tx.fetchall_dicts(
+            """SELECT version_id, created_at, promoted_at, summary_json FROM strategy_versions
+               WHERE strategy_id=? AND version_id<>? AND status IN ('ACTIVE', 'ARCHIVED')""",
+            [sid, version_id],
+        )
+        summary = activation.activated_summary(target, current, now, siblings=siblings)
         if not tx.execute_returning_one(
             """UPDATE strategy_versions SET status='ACTIVE', promoted_at=?, summary_json=?
                WHERE version_id=? AND status=? RETURNING version_id""",
-            [now, activation.activated_summary(target, current, now), version_id, target["status"]],
+            [now, summary, version_id, target["status"]],
         ):
             raise ValueError("目标版本已变化，请重新核对")
     return _after_change(db,{

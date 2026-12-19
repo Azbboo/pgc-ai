@@ -98,7 +98,7 @@ def _top_by_net(rows: list[Row], limit: int) -> list[Row]:
 
 def _accumulations(
     db: DuckDBClient, day: str, today: dict[str, Row],
-    alias_rows: list[Row] | None, dir_map: dict[str, Row], snap: dict[str, Row],
+    alias_rows: list[Row], dir_map: dict[str, Row], snap: dict[str, Row], *, aliases_available: bool,
 ) -> list[Row]:
     if not today:
         return []
@@ -109,8 +109,10 @@ def _accumulations(
     ):
         td = str(row["trade_date"])[:10]
         stocks, seats = local_lhb(db, td)
-        dated = aliases_for_day(alias_rows, td) if alias_rows is not None else None
-        detail = _build_dragon_tiger_section(td, stocks, seats, [], dir_map, dated, untrimmed=True)
+        dated = aliases_for_day(alias_rows, td)
+        detail = _build_dragon_tiger_section(
+            td, stocks, seats, [], dir_map, dated, untrimmed=True, aliases_available=aliases_available,
+        )
         days.append(stock_flows(detail["listed_stocks"]))
     result = []
     for sym in sorted(set().union(*days)):
@@ -198,8 +200,8 @@ def _sectors(db: DuckDBClient, day: str) -> tuple[bool, list[Row]]:
 
 def build_capital_camps(
     db: DuckDBClient, target_td: str, flows: dict[str, Row],
-    alias_rows: list[Row] | None, mainlines: list[Row], mem_map: dict[str, list[str]],
-    dir_map: dict[str, Row], snap_by_sym: dict[str, Row],
+    alias_rows: list[Row], mainlines: list[Row], mem_map: dict[str, list[str]],
+    dir_map: dict[str, Row], snap_by_sym: dict[str, Row], *, aliases_available: bool,
 ) -> dict[str, Any]:
     themes = {}
     for theme in mainlines:
@@ -211,5 +213,7 @@ def build_capital_camps(
     etf, sectors = _sectors(db, target_td)
     return dict(data_date=target_td, has_lhb_data=bool(flows), has_etf_flow=etf,
                 dominant_style=style, dominant_summary=summary, camps=cards,
-                multi_day_accumulations=_accumulations(db, target_td, flows, alias_rows, dir_map, snap_by_sym),
+                multi_day_accumulations=_accumulations(
+                    db, target_td, flows, alias_rows, dir_map, snap_by_sym, aliases_available=aliases_available,
+                ),
                 resonance_locks=locks, sector_money_resonance=sectors, capital_traps=traps)

@@ -131,10 +131,18 @@ def test_duplicate_reports_and_future_remote_rows():
     assert stock_flows(detail["listed_stocks"])[SYM]["net"]["INST"] == 4000
 
 
+def dated_hot_seat(db, symbol=SYM):
+    # A historical attribution needs a dated identity, even for a well-known branch.
+    db.execute("""INSERT INTO lhb_seat_aliases
+        (alias_id,seat_pattern,normalized_pattern,trader_name,created_at,updated_at)
+        VALUES ('caitian','深圳彩田路','深圳彩田路','彩田路','2026-12-01','2026-12-01')""")
+    seat(db, "华泰证券深圳彩田路证券营业部", .45, symbol=symbol, idx=2)
+
+
 def test_offline_and_empty_connected_fallback_use_same_units_and_auth(db, monkeypatch):
     summary(db)
     seat(db)
-    seat(db, "华泰证券深圳彩田路证券营业部", .45, idx=2)
+    dated_hot_seat(db)
     for symbol, name in (("110001.SH", "转债"), ("600002.SH", "*ST甲"), ("600003.SH", "乙退")):
         seat(db, symbol=symbol)
         summary(db, symbol, name)
@@ -189,7 +197,7 @@ def test_sector_data_and_etf_missing_stay_dated(db):
 def test_avoid_veto_precedes_all_tiers_and_strategy_score_is_dated(db):
     summary(db)
     seat(db)
-    seat(db, "华泰证券深圳彩田路证券营业部", .45, idx=2)
+    dated_hot_seat(db)
     for i in range(1, 7):
         symbol = f"60000{i}.SH"
         if i != 5:
@@ -426,7 +434,7 @@ def test_risk_thirteen_never_reenters_candidates_or_anchors(db, group):
     summary(db, tail)
     seat(db, symbol=tail, buy=.33)
     seat(db, symbol=tail, buy=.33, day="2026-12-11")
-    seat(db, "华泰证券深圳彩田路证券营业部", .45, symbol=tail, idx=2)
+    dated_hot_seat(db, tail)
     data = _build_offline_panoramic(db, DAY)
     focus = data["focus_watchlist"]
     shown = data["noodle_warnings"][group]

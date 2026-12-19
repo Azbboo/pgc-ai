@@ -23,16 +23,9 @@ def selected(rows: list[Row], day: str) -> list[Row]:
     return [r for r in rows if _iso_from_compact(r.get("tradedate") or r.get("trade_date") or day) == day]
 
 
-def aliases(db: DuckDBClient, as_of: str, *, active_only: bool = True) -> list[Row] | None:
-    try:
-        rows = list_seat_aliases(db, active_only=active_only, as_of=as_of)
-        # Only an unseeded registry may use built-ins. A dated empty set is authoritative.
-        if not rows and db.fetch_scalar("SELECT 1 FROM lhb_seat_aliases LIMIT 1") is None:
-            return None
-        return rows
-    except Exception:
-        # Aliases live in the optional transaction store. Never seed on a read.
-        return None
+def aliases(db: DuckDBClient, as_of: str, *, active_only: bool = True) -> list[Row]:
+    # A dated empty set is authoritative. Let review_metadata distinguish a read failure.
+    return list_seat_aliases(db, active_only=active_only, as_of=as_of)
 
 
 def _amounts_yi(row: Row) -> tuple[float, float, float]:

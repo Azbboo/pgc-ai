@@ -15,63 +15,70 @@ from app.storage.duckdb_client import DuckDBClient
 
 @dataclass(frozen=True)
 class ReviewMetadata:
-    alias_rows: list[Row] | None
+    alias_rows: list[Row]
     versions: dict[str, str]
     fingerprint: str
+    aliases_available: bool
+    versions_available: bool
+
+    @property
+    def cacheable(self) -> bool:
+        return self.aliases_available and self.versions_available
 
 
 def _version_history(db: DuckDBClient) -> list[Row]:
-    try:
-        # A rollback overwrites promoted_at. Both later rows and the recorded
-        # intervals are needed to distinguish a rollback from a first promotion.
-        return db.fetchall_dicts(
-            """SELECT strategy_id, version_id, version_tag, parent_version_id,
-                      status, created_at, promoted_at, summary_json
-               FROM strategy_versions WHERE status IN ('ACTIVE', 'ARCHIVED')
-               ORDER BY strategy_id, version_id""",
-        )
-    except Exception:
-        # Never admit unconfirmed versions, including on a warm review.
-        return []
+    # A rollback overwrites promoted_at. Both later rows and the recorded
+    # intervals are needed to distinguish a rollback from a first promotion.
+    return db.fetchall_dicts(
+        """SELECT strategy_id, version_id, version_tag, parent_version_id,
+                  status, created_at, promoted_at, summary_json
+           FROM strategy_versions WHERE status IN ('ACTIVE', 'ARCHIVED')
+           ORDER BY strategy_id, version_id""",
+    )
 
 
 def _version_at_cutoff(rows: list[Row], cutoff: datetime) -> str | None:
     explicit: list[tuple[datetime, bool, str]] = []
     legacy: list[tuple[datetime, bool, str]] = []
-    future_active = future_archived = False
+    unexplained_prior_future: set[str] = set()
+    future_archived: set[str] = set()
     for row in rows:
         vid = row["version_id"]
         active = row["status"] == "ACTIVE"
         promoted = utc_timestamp(row["promoted_at"]) if row.get("promoted_at") else None
-        if not active and promoted and promoted >= cutoff:
-            future_archived = True
+        if row["status"] == "ARCHIVED" and promoted and promoted >= cutoff:
+            future_archived.add(vid)
         if not row.get("created_at"):
             continue
         created = utc_timestamp(row["created_at"])
         if created >= cutoff:
             continue
-        if active and promoted and promoted >= cutoff:
-            future_active = True
         if not promoted and (
             row.get("parent_version_id") or "@shadow-" in vid.lower() or str(row["version_tag"]).lower().startswith("shadow")
         ):
             continue
 
-        windows = summary_object(row["summary_json"]).get("activation_windows")
+        windows = summary_object(row["summary_json"]).get("activation_windows") or []
+        has_prior_window = False
         if windows:
             for window in windows:
                 start = utc_timestamp(window["from"])
                 end = utc_timestamp(window["to"]) if window["to"] is not None else None
-                if start < cutoff and (end is None or end >= cutoff):
+                if start >= cutoff:
+                    continue
+                has_prior_window = True
+                if end is None or end >= cutoff:
                     explicit.append((start, active, vid))
         elif not promoted or promoted < cutoff:
             legacy.append((promoted or created, active, vid))
+        if promoted and promoted >= cutoff and not has_prior_window:
+            unexplained_prior_future.add(vid)
 
     if explicit:
         return max(explicit)[2]
-    # Two later promotions, one already archived, can hide a prior activation.
-    # An older timestamp alone cannot prove which version was live that day.
-    if not legacy or (future_active and future_archived):
+    # Archiving a restored version again does not recover its missing history.
+    # A single archived version must not count as its own second promotion.
+    if not legacy or any(future_archived - {vid} for vid in unexplained_prior_future):
         return None
     return max(legacy)[2]
 
@@ -93,8 +100,18 @@ def _effective_versions(history: list[Row], cutoff: datetime) -> dict[str, str]:
 
 def review_metadata(db: DuckDBClient, day: str) -> ReviewMetadata:
     # Include disabled rows so historical tags cannot reactivate a retired alias.
-    rows = aliases(db, as_of=day, active_only=False)
-    history = _version_history(db)
+    try:
+        rows = aliases(db, as_of=day, active_only=False)
+        aliases_available = True
+    except Exception:
+        rows, aliases_available = [], False
+    try:
+        history = _version_history(db)
+        versions_available = True
+    except Exception:
+        history, versions_available = [], False
     versions = _effective_versions(history, review_day_cutoff(day))
-    serialized = json.dumps([rows, history], sort_keys=True, default=str, separators=(",", ":"))
-    return ReviewMetadata(rows, versions, hashlib.blake2s(serialized.encode(), digest_size=16).hexdigest())
+    evidence = [aliases_available, rows, versions_available, history]
+    serialized = json.dumps(evidence, sort_keys=True, default=str, separators=(",", ":"))
+    fingerprint = hashlib.blake2s(serialized.encode(), digest_size=16).hexdigest()
+    return ReviewMetadata(rows, versions, fingerprint, aliases_available, versions_available)

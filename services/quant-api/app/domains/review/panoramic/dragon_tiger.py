@@ -18,7 +18,7 @@ def _build_dragon_tiger_section(
     hm_entries: list[tuple[str, str, str]],
     dir_map: dict[str, dict[str, Any]],
     alias_rows: list[dict[str, Any]] | None = None,
-    *, untrimmed: bool = False,
+    *, untrimmed: bool = False, aliases_available: bool = True,
 ) -> dict[str, Any]:
     """Join longhubang_stock + longhubang_seat + 121 hot-money traders with deduplicated net attribution."""
     # Filter out convertible bonds (11*, 12*) and ST stocks
@@ -53,7 +53,10 @@ def _build_dragon_tiger_section(
     trader_desc_map: dict[str, str] = {}
 
     rows = selected(lhb_seats, target_td)
-    entries = local_tags(rows) + hm_entries
+    # Without the registry we cannot tell whether a tag has been disabled.
+    # An explicit empty list also prevents the undated built-in fallback.
+    alias_rows = (alias_rows or []) if aliases_available else []
+    entries = local_tags(rows) + hm_entries if aliases_available else []
     for r in rows:
         sym = normalize_symbol(r.get("symbol"))
         code6 = sym.split(".")[0]
