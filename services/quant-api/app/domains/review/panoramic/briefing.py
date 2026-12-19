@@ -5,7 +5,8 @@ from app.domains.review.panoramic.capital_camps import build_capital_camps, stoc
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
 from app.domains.review.panoramic.flow_map import _build_flow_map
 from app.domains.review.panoramic.focus_watchlist import build_focus_watchlist
-from app.domains.review.panoramic.lhb_loader import Row, aliases, local_lhb, selected
+from app.domains.review.panoramic.lhb_loader import Row, local_lhb, selected
+from app.domains.review.panoramic.metadata import ReviewMetadata, review_metadata
 from app.storage.duckdb_client import DuckDBClient
 
 
@@ -24,21 +25,25 @@ def briefing_sections(
     dir_map: dict[str, Row], snap_by_sym: dict[str, Row], sealed: dict[str, Row], stage_key: str,
     space_dragons: list[Row], broken_board_watch: list[Row], broken_boards: list[Row],
     limit_downs_and_nukes: list[Row], deep_retrace_traps: list[Row],
+    metadata: ReviewMetadata | None = None,
     lhb_stocks: list[Row] | None = None, lhb_seats: list[Row] | None = None,
     hm_entries: list[tuple[str, str, str]] | None = None,
 ) -> Row:
     stocks, seats = selected(lhb_stocks or [], target_td), selected(lhb_seats or [], target_td)
     if not stocks or not seats:
+        if not seats:
+            hm_entries = []
         local_stocks, local_seats = local_lhb(db, target_td)
         stocks, seats = stocks or local_stocks, seats or local_seats
-    alias_rows = aliases(db)
+    metadata = metadata or review_metadata(db, target_td)
+    alias_rows = metadata.alias_rows
     detail = _build_dragon_tiger_section(target_td, stocks, seats, hm_entries or [], dir_map,
                                          alias_rows, untrimmed=True)
     flows = stock_flows(detail["listed_stocks"])
-    camps = build_capital_camps(db, target_td, flows, hm_entries or [], alias_rows,
+    camps = build_capital_camps(db, target_td, flows, alias_rows,
                                 mainlines, mem_map, dir_map, snap_by_sym)
     focus = build_focus_watchlist(
-        db, target_td, capital_camps=camps, flows=flows, stage_key=stage_key, mainlines=mainlines,
+        db, target_td, capital_camps=camps, flows=flows, versions=metadata.versions, stage_key=stage_key, mainlines=mainlines,
         space_dragons=space_dragons, snap_by_sym=snap_by_sym, dir_map=dir_map, sealed=sealed,
         broken_board_watch=broken_board_watch, noodle_warnings=dict(
             broken_boards=broken_boards, limit_downs_and_nukes=limit_downs_and_nukes,

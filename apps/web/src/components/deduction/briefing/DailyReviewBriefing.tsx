@@ -8,6 +8,7 @@ import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { HotmoneyReviewPayload } from "@/types/review";
 import { ReviewDayFillsCard } from "../ReviewDayFillsCard";
 import { ReviewPulse } from "../ReviewPulse";
+import { reviewHidden } from "../reviewGuards";
 import { SOPWizard } from "../SOPWizard";
 import { BriefingCapitalCamps } from "./BriefingCapitalCamps";
 import { BriefingFocusPool } from "./BriefingFocusPool";
@@ -33,11 +34,22 @@ export function DailyReviewBriefing({ data, historical, onSelectDate, actions, m
   const text = data.play_script?.full_review_text;
   const camps = data.capital_camps?.data_date === day ? data.capital_camps : undefined;
   const copy = async () => {
-    if (!text || actions.hidden) return;
-    const ok = await copyTextSafe(text);
+    if (!text || actions.hidden || reviewHidden()) return;
+    const ok = await copyTextSafe(text, () => !reviewHidden());
     pushToast({ title: ok ? "盘后简报已复制" : "未能复制简报，请检查剪贴板权限", tone: ok ? "success" : "warn" });
   };
 
+  if (actions.hidden) {
+    return (
+      <div data-briefing={day} className={css.briefing}>
+        <header className={css.head}>
+          <h1>每日盘后实战简报</h1>
+          <button type="button" disabled>一键复制简报</button>
+        </header>
+        <SOPWizard tradeDate={day} />
+      </div>
+    );
+  }
   return (
     <div data-briefing={day} className={css.briefing}>
       <header className={css.head}>
@@ -69,7 +81,7 @@ export function DailyReviewBriefing({ data, historical, onSelectDate, actions, m
             <TrendingUp size={14} />查看当日集合竞价
           </Link>
         </header>
-        <SOPWizard tradeDate={day} playScript={data.play_script} />
+        <SOPWizard tradeDate={day} playScript={data.play_script} blocked={actions.avoid} />
       </section>
       <Heading index="05" title="当日回撤跌停与实盘成交纪律" />
       <div className="grid items-start gap-3 lg:grid-cols-2">

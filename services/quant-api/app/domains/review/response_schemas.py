@@ -2,13 +2,39 @@
 
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.domains.monitor.response_schemas import DisciplineCheck
 from app.domains.research.response_schemas import PlanChallenge
 from app.schemas import PositionSlot, TradeMirrorEntry
 
 from .plan_versions import PlanTerms
+
+
+class ReviewFocusWatchlist(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    blocked_symbols: list[str]
+    tier_a: list[dict[str, Any]]
+    tier_b: list[dict[str, Any]]
+    tier_c: list[dict[str, Any]]
+    avoid_zone: list[dict[str, Any]]
+    summary: dict[str, Any]
+
+
+class PanoramicReview(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    trade_date: str
+    quote_date: str | None
+    emotion_header: dict[str, Any]
+    mainline_and_height: dict[str, Any]
+    capital_camps: dict[str, Any]
+    focus_watchlist: ReviewFocusWatchlist
+    dragon_tiger: dict[str, Any]
+    flow_map: dict[str, Any]
+    diffusion_map: dict[str, Any]
+    broken_board_watch: list[dict[str, Any]]
+    noodle_warnings: dict[str, Any]
+    play_script: dict[str, Any]
 
 
 class PlanReceipt(BaseModel):

@@ -82,7 +82,6 @@ GET /api/v1/review/holdings/stock/{symbol}
 GET /api/v1/review/holdings/stocks
 GET /api/v1/review/holdings/trader
 GET /api/v1/review/holdings/traders
-GET /api/v1/review/hotmoney-panoramic
 POST /api/v1/review/panoramic-tracks
 POST /api/v1/review/panoramic-tracks/generate
 DELETE /api/v1/review/panoramic-tracks/public/{track_key}

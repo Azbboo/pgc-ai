@@ -155,7 +155,7 @@ def get_daily_review_summary(
     )
 
 
-@router.get("/review/hotmoney-panoramic")
+@router.get("/review/hotmoney-panoramic", response_model=responses.PanoramicReview)
 def get_review_hotmoney_panoramic(
     trade_date: str | None = Query(default=None),
     db: DuckDBClient = Depends(get_db),

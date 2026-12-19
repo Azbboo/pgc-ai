@@ -23,9 +23,9 @@ def selected(rows: list[Row], day: str) -> list[Row]:
     return [r for r in rows if _iso_from_compact(r.get("tradedate") or r.get("trade_date") or day) == day]
 
 
-def aliases(db: DuckDBClient) -> list[Row]:
+def aliases(db: DuckDBClient, as_of: str, *, active_only: bool = True) -> list[Row]:
     try:
-        return list_seat_aliases(db, active_only=True)
+        return list_seat_aliases(db, active_only=active_only, as_of=as_of)
     except Exception:
         # Aliases live in the optional transaction store. Never seed on a read.
         return []
@@ -76,18 +76,54 @@ def local_lhb(db: DuckDBClient, day: str) -> tuple[list[Row], list[Row]]:
             lhb_buy=buy * 1e8, lhb_sell=sell * 1e8, net_amount=net * 1e8,
             lhb_amount=(buy + sell) * 1e8, amount_rate=safe_div((buy + sell) * 100, amount),
         )
-    detail = []
+    sides = defaultdict(list)
     for r in seats:
         sym = normalize_symbol(r["symbol"])
         if sym in rejected or not eligible(sym, ""):
             continue
         buy, sell, net = _amounts_yi(r)
-        detail.append(dict(
+        side = int(r["side"] == "SELL")
+        sides[sym, side].append(dict(
             symbol=sym, name=stocks.get(sym, {}).get("name"), seat_idx=r["seat_idx"],
-            seat_name=r["seat_name"], side=int(r["side"] == "SELL"), hot_money_tag=r["hot_money_tag"],
+            seat_name=r["seat_name"], side=side, hot_money_tag=r["hot_money_tag"],
             buy=buy * 1e8, sell=sell * 1e8, net_buy=net * 1e8,
         ))
-    return list(stocks.values()), detail
+    reconciled = []
+    for (sym, side), rows in sides.items():
+        amount = "sell" if side else "buy"
+        cap = stocks.get(sym, {}).get("lhb_" + amount, 0)
+        reconciled.extend(_archive_side(rows, amount, cap))
+    return list(stocks.values()), reconciled
+
+
+def _archive_side(rows: list[Row], amount: str, cap: float) -> list[Row]:
+    """Recover repeated reports from old archives that renumbered ranks.
+    A repeated amount alone is not evidence of duplication.
+    """
+    def signature(r: Row) -> tuple:
+        return r["seat_name"], round(r["buy"] / 1e4, 1), round(r["sell"] / 1e4, 1)
+
+    keys = list(map(signature, rows))
+    # A repeated block with different seats is stronger evidence than a
+    # single repeated generic row. Older five-row archives can end mid-block.
+    for size in range(2, len(keys) // 2 + 1):
+        block = keys[:size]
+        if len({k[0] for k in block}) > 1 and all(k == block[i % size] for i, k in enumerate(keys)):
+            rows = rows[:size]
+            break
+    if cap <= 0:
+        return rows
+    total = sum(r[amount] for r in rows)
+    counts = Counter(map(signature, rows))
+    kept = []
+    for r in reversed(rows):
+        key = signature(r)
+        if total > cap + 1 and r[amount] > 0 and counts[key] > 1:
+            total -= r[amount]
+            counts[key] -= 1
+        else:
+            kept.append(r)
+    return kept[::-1]
 
 
 def local_tags(rows: list[Row]) -> list[tuple[str, str, str]]:

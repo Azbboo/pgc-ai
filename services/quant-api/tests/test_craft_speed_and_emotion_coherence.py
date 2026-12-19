@@ -113,7 +113,7 @@ def test_warm_board_shared_across_pages_but_fenced_by_history(db, monkeypatch):
 
 def test_warm_panoramic_resolves_default_once_and_isolates_mode_and_date(db, monkeypatch):
     seed_board(db)
-    build = Mock(side_effect=lambda _, day, cfg: {"trade_date": day, "nested": []})
+    build = Mock(side_effect=lambda _, day, cfg, metadata: {"trade_date": day, "nested": []})
     monkeypatch.setattr(review, "_build_panoramic", build)
     warm(db, monkeypatch)
     assert build.call_count == 1 and build.call_args.args[1] == DAY
@@ -210,7 +210,8 @@ def test_archived_header_matches_rolling_while_retaining_connected_evidence(db, 
     runtime.set_json(f"pgc:review:panoramic:v4:{db.snapshot_version}:{DAY}", {"trade_date": DAY})
     review_data = client.get("/review/hotmoney-panoramic", params={"trade_date": DAY}).json()
     pulse, = client.get("/overview/rolling20d?days=120").json()
-    assert runtime.get_json(f"pgc:review:panoramic:v5:{db.snapshot_version}:{DAY}")
+    fingerprint = review.review_metadata(db, DAY).fingerprint
+    assert runtime.get_json(f"pgc:review:panoramic:v5:{db.snapshot_version}:{fingerprint}:{DAY}")
     header = review_data["emotion_header"]
     pm = header["pulse_metrics"]
     assert header["temperature"] == pulse["temp"] == 18

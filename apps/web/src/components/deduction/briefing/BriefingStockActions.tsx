@@ -7,16 +7,18 @@ import { updateStockList, useTodayPlanSymbols } from "@/lib/stockLists";
 import { validTicker } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { BriefingStock, HotmoneyReviewPayload } from "@/types/review";
+import { blockedSymbols, reviewHidden } from "../reviewGuards";
 import css from "./Briefing.module.css";
 
 export function useBriefingActions(data: HotmoneyReviewPayload, historical: boolean, onSelect: (symbol: string) => void) {
   const cache = useQueryClient();
   const selected = useTodayPlanSymbols();
   const tactical = useRankingTactical(data.trade_date, historical, "review", "复盘推演");
-  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
-  const avoid = new Set(data.focus_watchlist?.avoid_zone.map((r) => r.symbol));
+  const hidden = useTerminalStore(reviewHidden);
+  const avoid = blockedSymbols(data);
   const add = (stock: BriefingStock) => {
-    if (!avoid.has(stock.symbol)) return updateStockList("plan", stock.symbol, stock.name, cache, false, "复盘简报");
+    if (hidden || reviewHidden() || avoid.has(stock.symbol.toUpperCase())) return;
+    return updateStockList("plan", stock.symbol, stock.name, cache, false, "复盘简报");
   };
   return { selected, tactical, onSelect, hidden, avoid, add };
 }
@@ -44,12 +46,12 @@ export function BriefingStockActions({ stock, actions, tactical = false, avoid =
 }) {
   const { symbol } = stock;
   const { onTactical, pendingSymbol } = actions.tactical;
-  const allowed = !avoid && !actions.hidden && !actions.avoid.has(symbol) && validTicker(symbol, "CN_A");
+  const allowed = !avoid && !actions.hidden && !actions.avoid.has(symbol.toUpperCase()) && validTicker(symbol, "CN_A");
   return (
     <div className={css.actions}>
       <button type="button" onClick={() => actions.onSelect(symbol)}>看详情</button>
       {allowed && tactical && onTactical && (
-        <button type="button" disabled={pendingSymbol === symbol} onClick={() => onTactical(symbol)}>
+        <button type="button" disabled={pendingSymbol === symbol} onClick={() => !reviewHidden() && onTactical(symbol)}>
           {pendingSymbol === symbol ? "核对中…" : "推演"}
         </button>
       )}

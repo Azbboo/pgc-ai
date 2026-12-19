@@ -360,6 +360,6 @@ def _scan_noodles(
             )
     deep_retrace_traps.sort(key=lambda x: (x["drawdown_pct"], -x["amount_yi"]))
 
-    return broken_boards[:12], limit_downs_and_nukes[:12], deep_retrace_traps[:12]
+    return broken_boards, limit_downs_and_nukes, deep_retrace_traps
 
 

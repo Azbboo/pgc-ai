@@ -88,7 +88,8 @@ export function computeLocalOdds(
 }
 
 /** Robust clipboard writer with execCommand('copy') fallback per AC-05. */
-export async function copyTextSafe(text: string): Promise<boolean> {
+export async function copyTextSafe(text: string, allowed: () => boolean = () => true): Promise<boolean> {
+  if (!allowed()) return false;
   try {
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -97,6 +98,7 @@ export async function copyTextSafe(text: string): Promise<boolean> {
   } catch {
     // Fallback below
   }
+  if (!allowed()) return false;
   try {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -104,11 +106,13 @@ export async function copyTextSafe(text: string): Promise<boolean> {
     ta.style.opacity = "0";
     ta.style.left = "-9999px";
     document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(ta);
-    return ok;
+    try {
+      ta.focus();
+      ta.select();
+      return allowed() && document.execCommand("copy");
+    } finally {
+      document.body.removeChild(ta);
+    }
   } catch {
     return false;
   }

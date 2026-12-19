@@ -42,6 +42,9 @@ def summary(db, symbol=SYM, name="样本甲"):
 
 
 def strategy(db, sym, score, day=DAY):
+    db.execute("""INSERT OR IGNORE INTO strategy_versions
+        (version_id,strategy_id,strategy_name,version_tag,params_json,summary_json,created_at)
+        VALUES ('day','mainline_leader_dip','主线回踩','v1','{}','{}','2026-12-01')""")
     db.execute(
         """INSERT INTO strategy_pick_outcomes (trade_date,version_id,strategy_id,symbol,next_close_pct)
            VALUES (?, 'day', 'mainline_leader_dip', ?, 99.99)""", [day, sym],
@@ -264,3 +267,196 @@ async def test_postmarket_1730_enrichment_and_safe_degradation(db, monkeypatch, 
     assert ("capital_camps_summary" in result["structured"]) == (mode == "ok")
     if mode == "ok":
         assert "真机构 +0.30 亿" in result["summary_md"]
+
+
+def test_archive_reasons_round_trip_before_renumbering(db, monkeypatch):
+    from app.connectors import intel_sources
+    from app.domains.review import seat_history_sync as sync
+    from app.domains.review.panoramic.briefing import briefing_sections
+
+    stocks = [dict(symbol=SYM, tradedate=DAY, name="样本甲", lhb_buy=37000000, net_amount=37000000)]
+    seats = [dict(symbol=SYM, tradedate=DAY, reason=reason, side=0, seat_idx=rank, seat_name=name, buy=buy, sell=0)
+             for reason in ("换手", "涨幅")
+             for rank, name, buy in [(1, "机构专用", 31000000), (2, "示例营业部", 6000000)]]
+    adapter = Mock()
+    adapter.query.side_effect = lambda name, **kw: {"longhubang_stock": stocks, "longhubang_seat": seats}.get(name, [])
+    monkeypatch.setattr(Settings, "has_meoz_api_key", lambda _: True)
+    monkeypatch.setattr(intel_sources, "get_meoz_adapter", lambda _: adapter)
+    monkeypatch.setattr(sync, "_load_hotmoney_seat_dict", lambda _: [])
+    monkeypatch.setattr(sync, "get_recent_real_trade_dates", lambda **_: [DAY])
+    assert sync.backfill_lhb_seat_history(db, Settings())["saved_seats"] == 2
+    assert _build_offline_panoramic(db, DAY)["capital_camps"]["camps"][0]["net_yi"] == .31
+    for summaries, rows in ((stocks, seats), ([], []), (stocks, []), ([], seats)):
+        sections = briefing_sections(
+            db, DAY, mainlines=[], mem_map={}, dir_map={}, snap_by_sym={}, sealed={}, stage_key="ice",
+            space_dragons=[], broken_board_watch=[], broken_boards=[], limit_downs_and_nukes=[],
+            deep_retrace_traps=[], lhb_stocks=summaries, lhb_seats=rows,
+        )
+        assert sections["capital_camps"]["camps"][0]["net_yi"] == .31
+    seats.extend([dict(seats[0], reason=reason, seat_idx=3) for reason in ("换手", "涨幅")])
+    _, parsed = intel_sources.MeoZIntelFetcher(Settings()).fetch_lhb_bundle(DAY)
+    assert [r["seat_idx"] for r in parsed if r["seat_name"] == "机构专用"] == [1, 3]
+
+
+@pytest.mark.parametrize(("side", "buy", "sell"), [("BUY", .31, 0), ("SELL", 0, .31)])
+def test_legacy_blocks_and_summary_ceiling_preserve_independent_ranks(db, side, buy, sell):
+    summary(db)
+    for i in (1, 3):
+        seat(db, buy=buy, sell=sell, side=side, idx=i)
+        seat(db, "普通营业部", buy=.06, sell=.06, side=side, idx=i + 1)
+    assert len(local_lhb(db, DAY)[1]) == 2
+    db.execute("DELETE FROM intel_lhb_seats WHERE seat_name='普通营业部'")
+    db.execute("UPDATE intel_lhb_summary SET buy_yi=.31, sell_yi=.31")
+    assert len(local_lhb(db, DAY)[1]) == 1
+    db.execute("UPDATE intel_lhb_summary SET buy_yi=.88, sell_yi=.88")
+    seat(db, buy=.26 if buy else 0, sell=.26 if sell else 0, side=side, idx=4)
+    assert len(local_lhb(db, DAY)[1]) == 3
+    assert db.fetch_scalar("SELECT count(*) FROM intel_lhb_seats") == 3
+
+
+def test_version_activation_cutoff_and_unavailable_metadata(db, monkeypatch):
+    strategy(db, SYM, 10)
+    strategy(db, "600002.SH", 99)
+    for table in ("strategy_daily_picks", "strategy_pick_outcomes"):
+        db.execute(f"UPDATE {table} SET version_id='v2' WHERE symbol='600002.SH'")
+    db.execute("""INSERT INTO strategy_versions
+        (version_id,strategy_id,strategy_name,version_tag,parent_version_id,status,params_json,summary_json,created_at)
+        VALUES ('v2','mainline_leader_dip','样本','shadow-test','day','SHADOW','{}','{}','2026-12-02')""")
+
+    def picks():
+        return [r["symbol"] for r in _build_offline_panoramic(db, DAY)["focus_watchlist"]["tier_b"]]
+
+    assert picks() == [SYM]
+    db.execute("UPDATE strategy_versions SET status='ARCHIVED'")
+    assert picks() == [SYM]
+    db.execute("UPDATE strategy_versions SET status='ACTIVE', promoted_at='2026-12-15' WHERE version_id='v2'")
+    assert picks() == [SYM]
+    db.execute("UPDATE strategy_versions SET promoted_at='2026-12-14 16:00:00' WHERE version_id='v2'")
+    assert picks() == [SYM]  # UTC midnight boundary in Shanghai
+    db.execute("UPDATE strategy_versions SET promoted_at='2026-12-14 15:59:59' WHERE version_id='v2'")
+    assert picks() == ["600002.SH"]
+    read = db.fetchall_dicts
+
+    def fail(sql, params=None):
+        if "strategy_versions" in sql:
+            raise RuntimeError("unavailable")
+        return read(sql, params)
+
+    monkeypatch.setattr(db, "fetchall_dicts", fail)
+    assert picks() == []
+
+
+def test_remote_dictionary_cannot_override_archive_or_resurrect_disabled_alias(db, monkeypatch):
+    from app.domains.review.seat_registry import normalize_seat_pattern
+    from app.infra.snapshot_cache import clear_snapshot_caches
+
+    branch = "星辰测试路营业部"
+    summary(db)
+    seat(db, "机构专用", .39)
+    seat(db, branch, .41, idx=2)
+    key = normalize_seat_pattern(branch)
+    db.execute("""INSERT INTO lhb_seat_aliases
+        (alias_id,seat_pattern,normalized_pattern,trader_name,created_at,updated_at)
+        VALUES ('x',?,?,'新认定','2026-12-15','2026-12-15')""", [branch, key])
+    runtime = Mock()
+    cached = {}
+    runtime.get_json.side_effect = cached.get
+    runtime.set_json.side_effect = lambda k, v, **kw: cached.update({k: v})
+    monkeypatch.setattr(service, "get_redis_runtime", lambda _: runtime)
+    monkeypatch.setattr(Settings, "has_meoz_api_key", lambda _: True)
+    monkeypatch.setattr(service, "_query", lambda *a: [{"tradedate": DAY}] if a[2] == "emoindic_daily" else [])
+    monkeypatch.setattr(service, "_load_hotmoney_seat_dict", lambda _: [(key, "未标日期", "")])
+    monkeypatch.setattr(service, "_fetch_theme_window_10d", lambda **_: {})
+    # Simulate independent OLTP writers without changing the OLAP generation.
+    monkeypatch.setattr(type(db), "snapshot_version", property(lambda self: "ro:fixed"))
+
+    def read():
+        online = service.get_hotmoney_panoramic_review(db, DAY, Settings())
+        camps = online["capital_camps"]
+        assert camps == _build_offline_panoramic(db, DAY)["capital_camps"]
+        return [r["hot_traders"] for r in camps["resonance_locks"]]
+
+    assert read() == []
+    db.execute("UPDATE lhb_seat_aliases SET created_at='2026-12-14'")
+    assert read() == [["新认定"]]
+    db.execute("UPDATE lhb_seat_aliases SET trader_name='更名席位'")
+    assert read() == [["更名席位"]]
+    db.execute("UPDATE lhb_seat_aliases SET is_active=FALSE")
+    assert read() == []
+    assert len(cached) == 4
+    strategy(db, "600009.SH", 1)
+    db.execute("""INSERT INTO strategy_versions
+        (version_id,strategy_id,strategy_name,version_tag,status,params_json,summary_json,created_at,promoted_at)
+        VALUES ('alt','mainline_leader_dip','样本','v2','SHADOW','{}','{}','2026-12-02',NULL)""")
+
+    def fetch():
+        return service.get_hotmoney_panoramic_review(db, DAY, Settings())["focus_watchlist"]["tier_b"]
+
+    assert [r["symbol"] for r in fetch()] == ["600009.SH"]
+    db.execute("UPDATE strategy_versions SET status='ARCHIVED' WHERE version_id='day'")
+    db.execute("UPDATE strategy_versions SET status='ACTIVE', promoted_at='2026-12-15' WHERE version_id='alt'")
+    assert [r["symbol"] for r in fetch()] == ["600009.SH"]
+    db.execute("UPDATE strategy_versions SET promoted_at='2026-12-14' WHERE version_id='alt'")
+    assert not fetch()
+    assert len(cached) == 7
+    cached.clear()
+    assert read() == []
+    clear_snapshot_caches()
+    assert read() == []
+
+
+@pytest.mark.parametrize("group", ["limit_downs_and_nukes", "broken_boards", "deep_retrace_traps"])
+def test_risk_thirteen_never_reenters_candidates_or_anchors(db, group):
+    for i in range(1, 14):
+        symbol = f"6000{i:02}.SH"
+        strategy(db, symbol, i)
+        if group == "deep_retrace_traps":
+            db.execute("""INSERT INTO screener_daily_snapshot
+                (trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,amount_yi)
+                VALUES (?,?,'回落样本',10,11,9,?,10,3,5)""", [DAY, symbol, 9.8 + i * .03])
+        else:
+            broken = group == "broken_boards"
+            db.execute("""INSERT INTO limit_pool_history
+                (trade_date,symbol,name,limit_type,is_break,pct_chg,amount_yi)
+                VALUES (?,?,'风险样本',?,?,?,10)""",
+                [DAY, symbol, "u" if broken else "d", broken, (2 if broken else -10.1) + i * .01])
+    tail = "600013.SH"
+    summary(db, tail)
+    seat(db, symbol=tail, buy=.33)
+    seat(db, symbol=tail, buy=.33, day="2026-12-11")
+    seat(db, "华泰证券深圳彩田路证券营业部", .45, symbol=tail, idx=2)
+    data = _build_offline_panoramic(db, DAY)
+    focus = data["focus_watchlist"]
+    shown = data["noodle_warnings"][group]
+    assert len(shown) == 12 and tail not in {r["symbol"] for r in shown}
+    assert focus["blocked_symbols"] == [f"6000{i:02}.SH" for i in range(1, 14)]
+    assert all(not focus[k] for k in ("tier_a", "tier_b", "tier_c"))
+    assert not data["play_script"]["anchors"]
+
+
+def test_quant_and_solo_warnings_beyond_eight_are_also_blocked(db):
+    for i in range(1, 13):
+        symbol = f"6000{i:02}.SH"
+        summary(db, symbol)
+        strategy(db, symbol, i)
+        seat(db, "量化专用" if i < 12 else "普通席位", .6 - .03*i, symbol=symbol)
+    data = _build_offline_panoramic(db, DAY)
+    assert len(data["capital_camps"]["capital_traps"]) == 8
+    assert len(data["focus_watchlist"]["blocked_symbols"]) == 12
+    assert not data["focus_watchlist"]["tier_b"]
+
+
+def test_seventh_fake_is_still_blocked_in_highlights_and_script(db):
+    for i in range(1, 8):
+        sym = f"60000{i}.SH"
+        summary(db, sym)
+        seat(db, buy=1 - .08*i, sell=.82 - .08*i, symbol=sym)
+    tail = "600007.SH"
+    seat(db, buy=.33, idx=2, symbol=tail)
+    seat(db, buy=.33, day="2026-12-11", symbol=tail)
+    data = _build_offline_panoramic(db, DAY)
+    pool = data["focus_watchlist"]
+    assert tail not in {r["symbol"] for r in pool["avoid_zone"]}
+    assert pool["blocked_symbols"] == [f"60000{i}.SH" for i in range(1, 8)]
+    assert data["capital_camps"]["multi_day_accumulations"][0]["symbol"] == tail
+    assert not data["play_script"]["anchors"]

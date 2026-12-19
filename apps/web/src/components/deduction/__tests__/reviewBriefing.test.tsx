@@ -2,11 +2,16 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ReadingPosition } from "@/stores/readingPosition";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { ApiError } from "@/lib/httpClient";
 import { todayPlanQuery } from "@/lib/todayPlan";
 import { updateStockList } from "@/lib/stockLists";
+import type { RollingDayPulse } from "@/types/terminal";
 import type { HotmoneyReviewPayload } from "@/types/review";
+import { blockedSymbols } from "../reviewGuards";
+import { DeductionWorkspace } from "../DeductionWorkspace";
+import { api } from "@/lib/api";
 import { ReviewOverviewFlow } from "../ReviewOverviewFlow";
 
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
@@ -68,11 +73,11 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function render(historical = false, payload = data) {
+function render(historical = false, payload = data, workspace = false) {
   const spy = vi.spyOn(React, "createElement");
   const html = renderToStaticMarkup(<QueryClientProvider client={client}>
-    <ReviewOverviewFlow tradeDate={day} historical={historical} panoramic={payload} sopPicks={[]}
-      onSelectDate={vi.fn()} onSelectStock={onSelectStock} onAddToPlan={vi.fn()} onJumpTheme={vi.fn()} />
+    {workspace ? <DeductionWorkspace /> : <ReviewOverviewFlow tradeDate={day} historical={historical} panoramic={payload} sopPicks={[]}
+      onSelectDate={vi.fn()} onSelectStock={onSelectStock} onAddToPlan={vi.fn()} onJumpTheme={vi.fn()} />}
   </QueryClientProvider>);
   const buttons = spy.mock.calls.filter(([tag]) => tag === "button");
   spy.mockRestore();
@@ -131,6 +136,75 @@ describe("每日盘后实战简报", () => {
     const { html } = render(false, { ...data, capital_camps: undefined });
     expect(html).toMatch(/席位尚未归档.*17:15.*plan\?symbol=600002.SH.*已在预案/);
     expect(html).not.toMatch(/data-camp=|plan\?symbol=600001.SH/);
+  });
+
+  it("展示名单外的第七只风险股在高亮、主线、预案、旧风向标均不可操作", () => {
+    const pool = data.focus_watchlist!;
+    const masked = {
+      ...data,
+      focus_watchlist: { ...pool, blocked_symbols: [stock.symbol], tier_a: [], tier_b: [], tier_c: [] },
+      mainline_and_height: {
+        ...data.mainline_and_height,
+        mainlines: [{ theme_name: "样本", roles: [{ ...stock, role: "中军" }] }],
+      },
+      play_script: { ...data.play_script, anchors: [stock] },
+    } as unknown as HotmoneyReviewPayload;
+    const { html } = render(false, masked);
+    expect(html).toContain("近3日两天净买");
+    expect(html).toContain("看详情");
+    expect(html).not.toMatch(/今日预案<\/button>|>推演<|\+计划|>关注<|已在预案/);
+    expect(blockedSymbols({
+      ...data,
+      capital_camps: { ...data.capital_camps!, capital_traps: [stock] },
+      noodle_warnings: { limit_downs_and_nukes: [{ symbol: "600005.SH" }] },
+    } as unknown as HotmoneyReviewPayload)).toEqual(new Set([stock.symbol, "600004.SH", "600005.SH"]));
+  });
+
+  it.each(["privacyMode", "hideSymbols", "hideResearch"])("%s 立即移除私人正文并拦截旧回调", async (flag) => {
+    const writeText = vi.fn();
+    const send = vi.fn();
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    vi.stubGlobal("fetch", send);
+    useTerminalStore.setState({
+      sopPicks: ["600099.SH"],
+      slots: [{ ...useTerminalStore.getState().slots[0], symbol: "600099.SH", name: "隐私样本",
+        trig: 11.77, stop: 10.18, target: 12.97, planned_pct: 31 }],
+    });
+    const before = render();
+    expect(before.html).toMatch(/隐私样本.*11\.77.*10\.18.*12\.97.*31%/);
+    useTerminalStore.setState({ [flag]: true });
+    for (const label of ["一键复制简报", "复制全文", "保存明日计划", "+ 今日预案", "深度推演"]) {
+      await before.click(label);
+    }
+    expect(writeText).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    const { html } = render();
+    expect(html).not.toMatch(/600099|隐私样本|11\.77|10\.18|12\.97|31%|textarea|\+计划|\+ 今日预案|保存明日计划/);
+    expect(html).toMatch(/disabled=""[^>]*>一键复制简报.*disabled=""[^>]*>复制全文/);
+  });
+
+  it("主线旧入口在提交前与研究池响应后重新核对遮挡状态", async () => {
+    useTerminalStore.setState({
+      rollingDays: [{ iso: day } as RollingDayPulse], dayIdx: 0, places: new ReadingPosition(),
+    });
+    client.setQueryData(["review", "cycle", day], {
+      ...data, dragon_tiger: { summary_stats: { total_stocks: 0 } },
+      mainline_and_height: { ...data.mainline_and_height, mainlines: [{ theme_name: "样本", roles: [{ ...stock, role: "中军" }] }] },
+    });
+    const add = vi.spyOn(api, "addResearchPool").mockImplementation(async () => {
+      useTerminalStore.setState({ privacyMode: true });
+      return [{ symbol: stock.symbol }] as Awaited<ReturnType<typeof api.addResearchPool>>;
+    });
+    const patch = vi.spyOn(api, "editRiskBook");
+    const prior = render(false, data, true);
+    useTerminalStore.setState({ privacyMode: true });
+    await prior.click("+计划");
+    expect(add).not.toHaveBeenCalled();
+    useTerminalStore.setState({ privacyMode: false });
+    await prior.click("+计划");
+    await Promise.resolve();
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(patch).not.toHaveBeenCalled();
   });
 
   it("额度提示直接透出，服务故障显示通用错误", async () => {

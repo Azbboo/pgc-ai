@@ -53,7 +53,7 @@ def _build_dragon_tiger_section(
     trader_desc_map: dict[str, str] = {}
 
     rows = selected(lhb_seats, target_td)
-    entries = hm_entries + local_tags(rows)
+    entries = local_tags(rows) + hm_entries
     for r in rows:
         sym = normalize_symbol(r.get("symbol"))
         code6 = sym.split(".")[0]

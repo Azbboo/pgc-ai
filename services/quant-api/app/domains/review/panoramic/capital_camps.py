@@ -7,6 +7,7 @@ from typing import Any
 from app.domains.market.pulse_fields import observed
 from app.domains.review.panoramic.dragon_tiger import _build_dragon_tiger_section
 from app.domains.review.panoramic.lhb_loader import Row, local_lhb, unique_seats
+from app.domains.review.seat_registry import aliases_for_day
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div
 
@@ -96,7 +97,7 @@ def _top_by_net(rows: list[Row], limit: int) -> list[Row]:
 
 
 def _accumulations(
-    db: DuckDBClient, day: str, today: dict[str, Row], hm_entries: list[tuple[str, str, str]],
+    db: DuckDBClient, day: str, today: dict[str, Row],
     alias_rows: list[Row], dir_map: dict[str, Row], snap: dict[str, Row],
 ) -> list[Row]:
     if not today:
@@ -108,7 +109,8 @@ def _accumulations(
     ):
         td = str(row["trade_date"])[:10]
         stocks, seats = local_lhb(db, td)
-        detail = _build_dragon_tiger_section(td, stocks, seats, hm_entries, dir_map, alias_rows, untrimmed=True)
+        dated = aliases_for_day(alias_rows, td)
+        detail = _build_dragon_tiger_section(td, stocks, seats, [], dir_map, dated, untrimmed=True)
         days.append(stock_flows(detail["listed_stocks"]))
     result = []
     for sym in sorted(set().union(*days)):
@@ -195,7 +197,7 @@ def _sectors(db: DuckDBClient, day: str) -> tuple[bool, list[Row]]:
 
 
 def build_capital_camps(
-    db: DuckDBClient, target_td: str, flows: dict[str, Row], hm_entries: list[tuple[str, str, str]],
+    db: DuckDBClient, target_td: str, flows: dict[str, Row],
     alias_rows: list[Row], mainlines: list[Row], mem_map: dict[str, list[str]],
     dir_map: dict[str, Row], snap_by_sym: dict[str, Row],
 ) -> dict[str, Any]:
@@ -209,5 +211,5 @@ def build_capital_camps(
     etf, sectors = _sectors(db, target_td)
     return dict(data_date=target_td, has_lhb_data=bool(flows), has_etf_flow=etf,
                 dominant_style=style, dominant_summary=summary, camps=cards,
-                multi_day_accumulations=_accumulations(db, target_td, flows, hm_entries, alias_rows, dir_map, snap_by_sym),
+                multi_day_accumulations=_accumulations(db, target_td, flows, alias_rows, dir_map, snap_by_sym),
                 resonance_locks=locks, sector_money_resonance=sectors, capital_traps=traps)

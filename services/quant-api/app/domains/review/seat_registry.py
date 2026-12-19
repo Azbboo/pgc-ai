@@ -11,8 +11,9 @@ Resolution Priority:
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.engines.seat_authenticity import is_shared_quant_branch
 
@@ -210,20 +211,35 @@ DEFAULT_NEWGEN_SEAT_ALIASES: tuple[dict[str, Any], ...] = (
 )
 
 
-def list_seat_aliases(db: Any, *, active_only: bool = False) -> list[dict[str, Any]]:
+def review_day_cutoff(day: str) -> datetime:
+    """Exclusive end of a Shanghai trading day, in the stores' naive UTC convention."""
+    tomorrow = datetime.fromisoformat(day[:10]) + timedelta(days=1)
+    return tomorrow.replace(tzinfo=ZoneInfo("Asia/Shanghai")).astimezone(UTC).replace(tzinfo=None)
+
+
+def aliases_for_day(rows: list[dict[str, Any]], day: str) -> list[dict[str, Any]]:
+    """Use one OLTP snapshot for multiple earlier leaderboard sessions."""
+    cutoff = str(review_day_cutoff(day))
+    return [r for r in rows if str(r.get("created_at") or "") < cutoff]
+
+
+def list_seat_aliases(db: Any, *, active_only: bool = False, as_of: str | None = None) -> list[dict[str, Any]]:
     """Pure OLTP read of configured brokerage seat aliases."""
     sql = (
         "SELECT alias_id, seat_pattern, normalized_pattern, trader_name, tier, style_tag, "
         "min_wan, typical_wan, shared_branch_risk, is_active, source, note, created_at, updated_at "
         "FROM lhb_seat_aliases"
     )
-    if active_only:
-        sql += " WHERE is_active = TRUE"
+    filters = ["is_active = TRUE"] if active_only else []
+    if as_of:
+        filters.append("created_at < ?")
+    if filters:
+        sql += " WHERE " + " AND ".join(filters)
     sql += (
         " ORDER BY CASE source WHEN 'ADMIN' THEN 1 ELSE 2 END ASC, "
-        "CASE tier WHEN 'S' THEN 1 WHEN 'A' THEN 2 ELSE 3 END ASC, LENGTH(normalized_pattern) DESC"
+        "CASE tier WHEN 'S' THEN 1 WHEN 'A' THEN 2 ELSE 3 END ASC, LENGTH(normalized_pattern) DESC, alias_id"
     )
-    rows = db.fetchall_dicts(sql)
+    rows = db.fetchall_dicts(sql, [review_day_cutoff(as_of)]) if as_of else db.fetchall_dicts(sql)
     for r in rows:
         r["shared_branch_risk"] = bool(r.get("shared_branch_risk", False))
         r["is_active"] = bool(r.get("is_active", True))
@@ -408,12 +424,14 @@ def resolve_seat_identity(
         for x in DEFAULT_NEWGEN_SEAT_ALIASES
     ]
     for a in source_aliases:
-        if not a.get("is_active", True):
-            continue
         np = str(a.get("normalized_pattern") or "").strip()
         if not np:
             continue
         if any(np in v or (len(v) >= 5 and v in np) for v in variants):
+            if not a.get("is_active", True):
+                # A disabled mapping must not be resurrected by a cached tag.
+                hm_entries = []
+                continue
             tname = str(a.get("trader_name") or "").strip()
             desc = str(a.get("note") or a.get("style_tag") or "").strip()
             return "HOT", tname, desc, a

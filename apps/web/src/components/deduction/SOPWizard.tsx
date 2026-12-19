@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { reviewHidden } from "./reviewGuards";
 import { TomorrowPickStrip } from "./TomorrowPickStrip";
 import { ReviewScript } from "./ReviewScript";
 import {
@@ -31,9 +32,23 @@ const REGIME_PRESETS = [
 interface SOPWizardProps {
   tradeDate: string;
   playScript?: PlayScriptData | null;
+  blocked?: ReadonlySet<string>;
 }
 
-export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
+export function SOPWizard(props: SOPWizardProps) {
+  const hidden = useTerminalStore(reviewHidden);
+  if (hidden) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm text-ink2">
+        <p>已开启隐私保护，复盘正文与个人计划已隐藏。</p>
+        <button type="button" className="desk-button" disabled>复制全文</button>
+      </div>
+    );
+  }
+  return <PlanEditor {...props} />;
+}
+
+function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
   const sopRegime = useTerminalStore((s) => s.sopRegime);
   const sopTheme = useTerminalStore((s) => s.sopTheme);
   const sopPicks = useTerminalStore((s) => s.sopPicks);
@@ -55,6 +70,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   }, [owner, tradeDate]);
 
   const buildPlanText = () => {
+    if (reviewHidden()) return "";
     if (aiDraft.trim()) return aiDraft;
     const activeSlots = slots.filter((s) => s.symbol);
     const slotLines =
@@ -89,7 +105,7 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   };
 
   const handleSyncFromScript = () => {
-    if (!playScript) return;
+    if (reviewHidden() || !playScript) return;
     setSopFields({
       sopRegime: playScript.regime_preset,
       sopTheme: playScript.main_theme_line,
@@ -101,11 +117,12 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   };
 
   const handleAiGenerate = async () => {
+    if (reviewHidden()) return;
     if (!accessToken) {
       openGuestAuthGate("登录后可调用专属智能参谋生成盘后复盘与明日剧本");
       return;
     }
-    const current = () => context.current.owner === owner && context.current.tradeDate === tradeDate;
+    const current = () => !reviewHidden() && context.current.owner === owner && context.current.tradeDate === tradeDate;
     setGenerating(true);
     try {
       const res = await api.dailyReview(accessToken, tradeDate);
@@ -123,7 +140,11 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   };
 
   const handleCopy = async () => {
-    const ok = await copyTextSafe(buildPlanText());
+    if (reviewHidden()) return;
+    const text = buildPlanText();
+    if (!text || reviewHidden()) return;
+    const ok = await copyTextSafe(text, () => !reviewHidden());
+    if (reviewHidden()) return;
     pushToast({
       title: ok ? "《明日博弈计划》已复制到剪贴板" : "已准备好交易计划",
       tone: "success",
@@ -131,21 +152,24 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   };
 
   const handleSave = async () => {
+    if (reviewHidden()) return;
     if (!accessToken) {
       openGuestAuthGate("登录后可永久保存你的盘后复盘与明日交易计划");
       return;
     }
     try {
       const change = reviewEdits(useTerminalStore.getState());
-      if (!(await editBook(accessToken, change))) return;
+      if (reviewHidden() || !(await editBook(accessToken, change)) || reviewHidden()) return;
       pushToast({ title: "复盘计划已保存至你的账户", tone: "success" });
     } catch (err) {
+      if (reviewHidden()) return;
       pushToast({ title: "保存失败", description: String(err), tone: "danger" });
     }
   };
 
   const addPick = async (sym: string, name: string) => {
     const clean = sym.toUpperCase();
+    if (reviewHidden() || blocked?.has(clean)) return;
     if (!accessToken) {
       openGuestAuthGate("登录后可保存并同步《明日博弈计划》关注标的");
       return;
@@ -154,7 +178,10 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
       pushToast({ title: `${name} 已在明日关注池`, tone: "info" });
       return;
     }
-    if (!(await persistSopPicks(accessToken, [clean]))) {
+    if (reviewHidden()) return;
+    const saved = await persistSopPicks(accessToken, [clean]);
+    if (reviewHidden()) return;
+    if (!saved) {
       pushToast({ title: "明日观察未能保存，请刷新后重试", tone: "warn" });
       return;
     }
@@ -162,11 +189,12 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
   };
 
   const removePick = async (sym: string) => {
+    if (reviewHidden()) return;
     if (!accessToken) {
       setSopFields({ sopPicks: sopPicks.filter((x) => x !== sym) });
       return;
     }
-    if (!(await persistSopPicks(accessToken, [], [sym]))) {
+    if (!(await persistSopPicks(accessToken, [], [sym])) && !reviewHidden()) {
       pushToast({ title: "明日观察未能保存，请刷新后重试", tone: "warn" });
       return;
     }
@@ -205,8 +233,8 @@ export function SOPWizard({ tradeDate, playScript }: SOPWizardProps) {
           </div>
         </div>
 
-        <TomorrowPickStrip key={tradeDate} tradeDate={tradeDate} onAdd={addPick} />
-        {playScript && <ReviewScript tradeDate={tradeDate} playScript={playScript} onAdd={addPick} />}
+        <TomorrowPickStrip key={tradeDate} tradeDate={tradeDate} onAdd={addPick} blocked={blocked} />
+        {playScript && <ReviewScript tradeDate={tradeDate} playScript={{ ...playScript, anchors: playScript.anchors.filter((r) => !blocked?.has(r.symbol.toUpperCase())) }} onAdd={addPick} />}
       </div>
       {/* Quick Emotion Regime Presets & Mainline Edit */}
       <div className="min-w-0 space-y-2 border-t border-hairline pt-3 xl:col-span-5 xl:border-l xl:border-t-0 xl:pl-4 xl:pt-0">

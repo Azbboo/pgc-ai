@@ -22,6 +22,7 @@ import { TradingCalendarPicker } from "@/components/shared/TradingCalendarPicker
 import { UnderlineTabs, type UnderlineTabItem } from "@/components/shared/UnderlineTabs";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { api } from "@/lib/api";
+import { blockedSymbols, reviewHidden } from "./reviewGuards";
 import { ReviewDestinations, ReviewExport } from "./ReviewActions";
 import css from "./ReviewActions.module.css";
 import { persistSopPicks } from "@/lib/sopSync";
@@ -45,6 +46,7 @@ type ReviewPrimaryTab = (typeof primaryTabs)[number];
 type LedgerSubTab = "mirror" | "slots";
 
 export function DeductionWorkspace() {
+  const hidden = useTerminalStore(reviewHidden);
   const rollingDays = useTerminalStore((s) => s.rollingDays);
   const dayIdx = useTerminalStore((s) => s.dayIdx);
   const setDayIdx = useTerminalStore((s) => s.setDayIdx);
@@ -114,8 +116,9 @@ export function DeductionWorkspace() {
     }
   };
 
+  const blocked = blockedSymbols(panoramic);
   const handleAddToPlan = async (sym: string, name: string) => {
-    if (changing) return;
+    if (changing || hidden || reviewHidden() || blocked.has(sym.toUpperCase())) return;
     const clean = sym.toUpperCase();
     if (!accessToken) {
       openGuestAuthGate("登录后可将复盘标的加入明日计划与待买预案并云端同步");
@@ -123,14 +126,17 @@ export function DeductionWorkspace() {
     }
     try {
       const pool = await api.addResearchPool(accessToken, [clean], "盘后复盘加入");
-      if (useAuthStore.getState().accessToken !== accessToken) return;
+      if (reviewHidden() || useAuthStore.getState().accessToken !== accessToken) return;
       if (!pool.some((x) => x.symbol === clean)) throw Error();
       setResearchPool(pool);
       if (sopPicks.includes(clean)) {
         pushToast({ title: `${name} 已在明日计划与待买预案中`, tone: "info" });
         return;
       }
-      if (!(await persistSopPicks(accessToken, [clean]))) {
+      if (reviewHidden()) return;
+      const saved = await persistSopPicks(accessToken, [clean]);
+      if (reviewHidden() || useAuthStore.getState().accessToken !== accessToken) return;
+      if (!saved) {
         pushToast({ title: "待买预案已更新，明日观察未能保存，请重试", tone: "warn" });
         return;
       }
@@ -140,7 +146,7 @@ export function DeductionWorkspace() {
         tone: "success",
       });
     } catch {
-      if (useAuthStore.getState().accessToken !== accessToken) return;
+      if (reviewHidden() || useAuthStore.getState().accessToken !== accessToken) return;
       pushToast({
         title: "未能确认明日观察，请刷新核对",
         tone: "danger",
@@ -174,6 +180,7 @@ export function DeductionWorkspace() {
     },
   ];
 
+  const cover = <p className="p-4 text-sm text-ink2">已开启隐私保护，复盘内容已隐藏。</p>;
   if (specialist) {
     return (
       <div className="pgc-workspace-frame flex min-h-0 w-full flex-col lg:h-full">
@@ -189,7 +196,7 @@ export function DeductionWorkspace() {
           <Link href="/trade" className="desk-button ml-auto shrink-0">我的交易账本 <ArrowUpRight size={13} /></Link>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {tab === "clips" ? (
+          {hidden ? cover : tab === "clips" ? (
             <ForumClipWorkspace tradeDate={tradeDate} onAddToPlan={(sym, name) => void handleAddToPlan(sym, name)} />
           ) : <LedgerHandoff />}
         </div>
@@ -221,14 +228,15 @@ export function DeductionWorkspace() {
                 正在更新 {tradeDate}
               </span>
             )}
-            {primaryTab !== "signals" && !changing && panoramic && (
+            {!hidden && primaryTab !== "signals" && !changing && panoramic && (
               <ReviewExport key={tradeDate} data={panoramic} current={!cutoff} />
             )}
           </div>
         }
       />
 
-      {primaryTab === "signals" && (
+      {hidden && primaryTab !== "overview" && cover}
+      {!hidden && primaryTab === "signals" && (
         <SignalReview
           day={tradeDate}
           selectDay={handleSelectDateFromCycle}
@@ -271,7 +279,7 @@ export function DeductionWorkspace() {
         </div>
       )}
 
-      {primaryTab === "hotmoney" && (
+      {!hidden && primaryTab === "hotmoney" && (
         <div
           inert={changing && hotmoneySub === "lhb"}
           data-hotmoney-desk=""

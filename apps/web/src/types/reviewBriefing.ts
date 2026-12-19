@@ -78,6 +78,7 @@ export interface FocusWatchlistSection {
   tier_b: FocusStock[];
   tier_c: FocusStock[];
   avoid_zone: AvoidStock[];
+  blocked_symbols?: string[];
   summary: {
     tier_a_count: number;
     tier_b_count: number;

@@ -8,6 +8,7 @@ import { validTicker } from "@/lib/routes";
 import { fmtPct, safeNum } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/slices/navigationSlice";
 import type { HotmoneyReviewPayload } from "@/types/terminal";
+import { reviewHidden } from "./reviewGuards";
 import { IndustrySample } from "./IndustrySample";
 import { DailyReviewBriefing } from "./briefing/DailyReviewBriefing";
 
@@ -65,7 +66,7 @@ function Launch({ symbol, onTactical, pendingSymbol }: BriefingActions["tactical
   const busy = pendingSymbol === symbol;
   return (
     <button className={jump} title="核对当日不复权价格后推演" disabled={busy} aria-busy={busy}
-      onClick={() => onTactical(symbol)}>
+      onClick={() => !reviewHidden() && onTactical(symbol)}>
       {busy ? "核对中…" : "推演"}
     </button>
   );
@@ -181,9 +182,9 @@ export function ReviewOverviewFlow({
                           <span className="max-w-[25%] truncate rounded bg-subtle px-1 text-[10px] text-ink2">{plainRoleLabel(st.role)}</span>
                           {st.boards > 0 && <span className="font-mono-num shrink-0 text-[10px] text-up">{st.boards}板</span>}
                           <b className={"font-mono-num ml-auto shrink-0 " + tone(st.pct_chg)}>{fmtPct(st.pct_chg)}</b>
-                          {!avoid.has(st.symbol) && <>
+                          {!actions.hidden && !avoid.has(st.symbol.toUpperCase()) && <>
                             <Launch symbol={st.symbol} {...tactical} />
-                            <button disabled={added} onClick={() => onAddToPlan(st.symbol, st.name)}
+                            <button disabled={added} onClick={() => !reviewHidden() && onAddToPlan(st.symbol, st.name)}
                               className="shrink-0 rounded border border-hairline px-1 py-0.5 text-[11px] text-ink2 enabled:hover:border-optic enabled:hover:text-optic disabled:bg-subtle">
                               {added ? "已加" : "+计划"}
                             </button>
@@ -211,7 +212,7 @@ export function ReviewOverviewFlow({
               <span className="font-mono-num shrink-0 rounded bg-up/10 px-1.5 py-0.5 text-[11px] text-up">{d.boards}连板</span>
               <StockLink stock={d} onSelect={onSelectStock} />
               <span className="ml-auto truncate text-[11px] text-ink2" title={d.seal_quality}>{d.seal_quality}</span>
-              {!avoid.has(d.symbol) && <Launch symbol={d.symbol} {...tactical} />}
+              {!actions.hidden && !avoid.has(d.symbol.toUpperCase()) && <Launch symbol={d.symbol} {...tactical} />}
             </div>
           ))}
         </div>

@@ -32,19 +32,10 @@ STANCE = {
 }
 
 
-def _active_versions(db: DuckDBClient) -> dict[str, str]:
-    try:
-        rows = db.fetchall_dicts(
-            "SELECT strategy_id, version_id FROM strategy_versions WHERE status = 'ACTIVE'"
-        )
-    except Exception:
-        return {}
-    return {str(r["strategy_id"]): str(r["version_id"]) for r in rows if r.get("strategy_id") and r.get("version_id")}
-
-
-def _strategies(db: DuckDBClient, day: str) -> list[Row]:
+def _strategies(db: DuckDBClient, day: str, versions: dict[str, str]) -> list[Row]:
     # The outcome table supplies membership only. Scores are fixed at selection time.
-    active = _active_versions(db)
+    if not versions:
+        return []
     rows = db.fetchall_dicts(
         """SELECT o.symbol, o.strategy_id, o.version_id, p.name, p.industry, p.entry_close AS close, p.pct_chg
            FROM strategy_pick_outcomes o LEFT JOIN strategy_daily_picks p
@@ -53,9 +44,7 @@ def _strategies(db: DuckDBClient, day: str) -> list[Row]:
            ORDER BY p.score DESC NULLS LAST, o.symbol, o.strategy_id, o.version_id""",
         [day, list(STRATEGIES)],
     )
-    if not active:
-        return rows
-    return [r for r in rows if (vid := active.get(r["strategy_id"])) is None or r.get("version_id") == vid]
+    return [r for r in rows if versions.get(r["strategy_id"]) == r["version_id"]]
 
 
 def _windows(db: DuckDBClient, day: str, candidates: dict[str, Row]) -> tuple[dict[str, str], dict[str, float]]:
@@ -106,7 +95,7 @@ def _windows(db: DuckDBClient, day: str, candidates: dict[str, Row]) -> tuple[di
 def build_focus_watchlist(
     db: DuckDBClient, target_td: str, *, capital_camps: Row, flows: dict[str, Row], stage_key: str,
     mainlines: list[Row], space_dragons: list[Row], snap_by_sym: dict[str, Row], dir_map: dict[str, Row],
-    broken_board_watch: list[Row], noodle_warnings: Row, sealed: dict[str, Row],
+    versions: dict[str, str], broken_board_watch: list[Row], noodle_warnings: Row, sealed: dict[str, Row],
 ) -> Row:
     def stock(row: Row) -> Row:
         sym = normalize_symbol(row["symbol"])
@@ -126,8 +115,7 @@ def build_focus_watchlist(
             avoid.setdefault(sym, dict(**info, tags=[tag], reason=reason, risk_line="明日禁止接力，等待风险解除。"))
 
     for r in capital_camps["capital_traps"]:
-        if r["trap_type"] in ("LASA_CROWD", "FAKE_INST"):
-            exclude(r, r["trap_label"], r["evidence"])
+        exclude(r, r["trap_label"], r["evidence"])
     for r in noodle_warnings["limit_downs_and_nukes"]:
         exclude(r, r["risk_tag"], r["trap_reason"])
     for r in noodle_warnings["broken_boards"]:
@@ -156,7 +144,7 @@ def build_focus_watchlist(
             value = net.get("INST", 0) + net.get("HOT_HIGH", 0)
             if value > 0:
                 a.append((row, role, f"{theme['theme_name']}，真机构与高可信游资合计净买 {value:.0f} 万。"))
-    for row in _strategies(db, target_td):
+    for row in _strategies(db, target_td, versions):
         label = STRATEGIES[row["strategy_id"]]
         b.append((row, label, f"当日入选「{label}」，核对回踩支撑。"))
     c = [(r, r["shape_tag"], f"当日{r['shape_tag']}，留意竞价承接。") for r in broken_board_watch] + c
@@ -185,7 +173,7 @@ def build_focus_watchlist(
 
     locked = {r["symbol"] for r in space_dragons if r["seal_quality"] == "一字加速"}
     seen = set(avoid)
-    result = {"avoid_zone": list(avoid.values())[:6]}
+    result = {"avoid_zone": list(avoid.values())[:6], "blocked_symbols": sorted(avoid)}
     for tier, items, limit in (("A", a, 5), ("B", b, 5), ("C", c, 4)):
         rows = []
         anchor, risk = ACTIONS[tier]

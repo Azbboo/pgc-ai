@@ -36,6 +36,7 @@ from app.domains.review.panoramic.ladder_and_noodles import (
     _scan_noodles,
 )
 from app.domains.review.panoramic.lhb_loader import selected
+from app.domains.review.panoramic.metadata import ReviewMetadata, review_metadata
 from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic
 from app.domains.sector.membership import member_lists
 from app.engines.seat_authenticity import classify_theme_multiday
@@ -62,9 +63,10 @@ def get_hotmoney_panoramic_review(
     cfg = settings or get_settings()
     connected = cfg.has_meoz_api_key()
     resolved_td = (trade_date or _default_review_date(db))[:10]
+    metadata = review_metadata(db, resolved_td)
     return snapshot_cache(
-        db, "panoramic", (resolved_td, connected),
-        lambda: _build_panoramic(db, resolved_td, cfg), trade_date=resolved_td, swr=True, max_entries=8,
+        db, "panoramic", (resolved_td, connected, metadata.fingerprint),
+        lambda: _build_panoramic(db, resolved_td, cfg, metadata), trade_date=resolved_td, swr=True, max_entries=8,
     )
 
 
@@ -183,13 +185,16 @@ def intraday_emotion(db: DuckDBClient, cfg: Settings, target_td: str) -> dict[st
     }
 
 
-def _build_panoramic(db: DuckDBClient, target_td: str, cfg: Settings) -> dict[str, Any]:
+def _build_panoramic(
+    db: DuckDBClient, target_td: str, cfg: Settings, metadata: ReviewMetadata | None = None,
+) -> dict[str, Any]:
+    metadata = metadata or review_metadata(db, target_td)
     if not cfg.has_meoz_api_key():
-        return _build_offline_panoramic(db, target_td)
+        return _build_offline_panoramic(db, target_td, metadata)
 
     rt = get_redis_runtime(cfg)
     version = getattr(getattr(db, "olap", db), "snapshot_version", "uncached")
-    cache_key = f"pgc:review:panoramic:v5:{version}:{target_td}"
+    cache_key = f"pgc:review:panoramic:v5:{version}:{metadata.fingerprint}:{target_td}"
     cached_hit = rt.get_json(cache_key)
     if isinstance(cached_hit, dict) and cached_hit.get("trade_date"):
         return cached_hit
@@ -206,7 +211,8 @@ def _build_panoramic(db: DuckDBClient, target_td: str, cfg: Settings) -> dict[st
         f_reasons = pool.submit(_q, "theme_reason", {"tradedate": td_compact, "source": "xgb"})
         f_lhb_stk = pool.submit(_q, "longhubang_stock", {"tradedate": td_compact}, True)
         f_lhb_seat = pool.submit(_q, "longhubang_seat", {"tradedate": td_compact}, True)
-        f_hm_dict = pool.submit(_load_hotmoney_seat_dict, cfg)
+        today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+        f_hm_dict = pool.submit(_load_hotmoney_seat_dict, cfg) if target_td == today else None
 
         observations, lp_rows = _session_evidence(db, cfg, target_td, pool)
         lpy_raw = selected(f_lpy.result(), target_td)
@@ -216,11 +222,11 @@ def _build_panoramic(db: DuckDBClient, target_td: str, cfg: Settings) -> dict[st
         reasons_raw = selected(f_reasons.result(), target_td)
         lhb_stocks_raw = f_lhb_stk.result()
         lhb_seats_raw = f_lhb_seat.result()
-        hm_entries = f_hm_dict.result()
+        hm_entries = f_hm_dict.result() if f_hm_dict else []
 
     # Never classify a different day when the selected observation is missing.
     if not observations:
-        return _build_offline_panoramic(db, target_td)
+        return _build_offline_panoramic(db, target_td, metadata)
 
     # Local DuckDB lookups (full-market daily snapshot, limit_pool_history, theme members, stock directory)
     quote_td = target_td
@@ -423,7 +429,7 @@ def _build_panoramic(db: DuckDBClient, target_td: str, cfg: Settings) -> dict[st
             snap_by_sym=snap_by_sym, sealed=zt_by_sym, stage_key=header["stage_key"],
             space_dragons=space_dragons, broken_board_watch=broken_board_watch, broken_boards=broken_boards,
             limit_downs_and_nukes=limit_downs_and_nukes, deep_retrace_traps=deep_retrace_traps,
-            lhb_stocks=lhb_stocks_raw, lhb_seats=lhb_seats_raw, hm_entries=hm_entries,
+            metadata=metadata, lhb_stocks=lhb_stocks_raw, lhb_seats=lhb_seats_raw, hm_entries=hm_entries,
         ),
         diffusion_map=diffusion_map,
         broken_board_watch=broken_board_watch,

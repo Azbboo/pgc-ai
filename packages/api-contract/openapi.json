@@ -15244,6 +15244,93 @@
         "title": "PairWatchlist",
         "type": "object"
       },
+      "PanoramicReview": {
+        "additionalProperties": true,
+        "properties": {
+          "broken_board_watch": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Broken Board Watch",
+            "type": "array"
+          },
+          "capital_camps": {
+            "additionalProperties": true,
+            "title": "Capital Camps",
+            "type": "object"
+          },
+          "diffusion_map": {
+            "additionalProperties": true,
+            "title": "Diffusion Map",
+            "type": "object"
+          },
+          "dragon_tiger": {
+            "additionalProperties": true,
+            "title": "Dragon Tiger",
+            "type": "object"
+          },
+          "emotion_header": {
+            "additionalProperties": true,
+            "title": "Emotion Header",
+            "type": "object"
+          },
+          "flow_map": {
+            "additionalProperties": true,
+            "title": "Flow Map",
+            "type": "object"
+          },
+          "focus_watchlist": {
+            "$ref": "#/components/schemas/ReviewFocusWatchlist"
+          },
+          "mainline_and_height": {
+            "additionalProperties": true,
+            "title": "Mainline And Height",
+            "type": "object"
+          },
+          "noodle_warnings": {
+            "additionalProperties": true,
+            "title": "Noodle Warnings",
+            "type": "object"
+          },
+          "play_script": {
+            "additionalProperties": true,
+            "title": "Play Script",
+            "type": "object"
+          },
+          "quote_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Date"
+          },
+          "trade_date": {
+            "title": "Trade Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade_date",
+          "quote_date",
+          "emotion_header",
+          "mainline_and_height",
+          "capital_camps",
+          "focus_watchlist",
+          "dragon_tiger",
+          "flow_map",
+          "diffusion_map",
+          "broken_board_watch",
+          "noodle_warnings",
+          "play_script"
+        ],
+        "title": "PanoramicReview",
+        "type": "object"
+      },
       "PanoramicTrackGenerateRequest": {
         "properties": {
           "catalyst_note": {
@@ -20886,6 +20973,65 @@
           "curve_b_pct"
         ],
         "title": "ReviewChart",
+        "type": "object"
+      },
+      "ReviewFocusWatchlist": {
+        "additionalProperties": true,
+        "properties": {
+          "avoid_zone": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Avoid Zone",
+            "type": "array"
+          },
+          "blocked_symbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked Symbols",
+            "type": "array"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          },
+          "tier_a": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tier A",
+            "type": "array"
+          },
+          "tier_b": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tier B",
+            "type": "array"
+          },
+          "tier_c": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tier C",
+            "type": "array"
+          }
+        },
+        "required": [
+          "blocked_symbols",
+          "tier_a",
+          "tier_b",
+          "tier_c",
+          "avoid_zone",
+          "summary"
+        ],
+        "title": "ReviewFocusWatchlist",
         "type": "object"
       },
       "ReviewPick": {
@@ -41884,9 +42030,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Review Hotmoney Panoramic Api V1 Review Hotmoney Panoramic Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PanoramicReview"
                 }
               }
             },

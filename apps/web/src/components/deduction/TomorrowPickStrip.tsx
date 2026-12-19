@@ -11,8 +11,9 @@ import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
 
-export function TomorrowPickStrip({ tradeDate, onAdd }: {
+export function TomorrowPickStrip({ tradeDate, onAdd, blocked }: {
   tradeDate: string;
+  blocked?: ReadonlySet<string>;
   onAdd: (symbol: string, name: string) => void;
 }) {
   const owner = useAuthStore((s) => s.authUser?.user_id);
@@ -27,7 +28,8 @@ export function TomorrowPickStrip({ tradeDate, onAdd }: {
     retry: false,
     queryFn: () => tradingAgentApi.getReviewPicks(tradeDate, token),
   });
-  const picks = candidates.data?.trade_date === tradeDate ? candidates.data.items : [];
+  const picks = candidates.data?.trade_date === tradeDate
+    ? candidates.data.items.filter((pick) => !blocked?.has(pick.symbol.toUpperCase())) : [];
   const visible = filterSetups(picks, filter);
   if (!picks.length && !candidates.isError) return null;
 

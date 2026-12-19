@@ -2336,6 +2336,20 @@ export interface components {
       groups: string[];
       items: components["schemas"]["WatchedStock"][];
     };
+    PanoramicReview: {
+      broken_board_watch: Record<string, unknown>[];
+      capital_camps: Record<string, unknown>;
+      diffusion_map: Record<string, unknown>;
+      dragon_tiger: Record<string, unknown>;
+      emotion_header: Record<string, unknown>;
+      flow_map: Record<string, unknown>;
+      focus_watchlist: components["schemas"]["ReviewFocusWatchlist"];
+      mainline_and_height: Record<string, unknown>;
+      noodle_warnings: Record<string, unknown>;
+      play_script: Record<string, unknown>;
+      quote_date: string | null;
+      trade_date: string;
+    };
     PanoramicTrackGenerateRequest: {
       catalyst_note?: string;
       concept_name: string;
@@ -3175,6 +3189,14 @@ export interface components {
       curve_a_pct: number[];
       curve_b_pct: number[];
       labels: string[];
+    };
+    ReviewFocusWatchlist: {
+      avoid_zone: Record<string, unknown>[];
+      blocked_symbols: string[];
+      summary: Record<string, unknown>;
+      tier_a: Record<string, unknown>[];
+      tier_b: Record<string, unknown>[];
+      tier_c: Record<string, unknown>[];
     };
     ReviewPick: {
       auto_sync_eligible: boolean;
@@ -5844,7 +5866,7 @@ export interface paths {
   "/api/v1/review/hotmoney-panoramic": {
     get: {
       requestBody: never;
-      response: Record<string, unknown>;
+      response: components["schemas"]["PanoramicReview"];
     };
   };
   "/api/v1/review/panoramic-tracks": {
@@ -7076,6 +7098,7 @@ export type ApiOvernightDiscoveries = components["schemas"]["OvernightDiscoverie
 export type ApiOverseasLayout = components["schemas"]["OverseasLayout"];
 export type ApiPair = components["schemas"]["Pair"];
 export type ApiPairWatchlist = components["schemas"]["PairWatchlist"];
+export type ApiPanoramicReview = components["schemas"]["PanoramicReview"];
 export type ApiPanoramicTrackGenerateRequest = components["schemas"]["PanoramicTrackGenerateRequest"];
 export type ApiPanoramicTrackSaveRequest = components["schemas"]["PanoramicTrackSaveRequest"];
 export type ApiPeerHistory = components["schemas"]["PeerHistory"];
@@ -7174,6 +7197,7 @@ export type ApiResults = components["schemas"]["Results"];
 export type ApiReusableReport = components["schemas"]["ReusableReport"];
 export type ApiReviewCase = components["schemas"]["ReviewCase"];
 export type ApiReviewChart = components["schemas"]["ReviewChart"];
+export type ApiReviewFocusWatchlist = components["schemas"]["ReviewFocusWatchlist"];
 export type ApiReviewPick = components["schemas"]["ReviewPick"];
 export type ApiReviewPicks = components["schemas"]["ReviewPicks"];
 export type ApiRevisedQuarter = components["schemas"]["RevisedQuarter"];

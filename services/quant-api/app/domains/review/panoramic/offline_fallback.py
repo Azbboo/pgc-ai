@@ -17,13 +17,14 @@ from app.domains.review.panoramic.ladder_and_noodles import (
     _format_space_dragons,
     _scan_noodles,
 )
+from app.domains.review.panoramic.metadata import ReviewMetadata
 from app.domains.sector.membership import member_lists
 from app.engines.seat_authenticity import classify_theme_multiday
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
 
-def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]:
+def _build_offline_panoramic(db: DuckDBClient, target_td: str, metadata: ReviewMetadata | None = None) -> dict[str, Any]:
     """Deterministic fallback built purely from DuckDB tables (for offline mode & pytest)."""
     quote_td = target_td
     days = local_days(db, target_td)
@@ -195,7 +196,7 @@ def _build_offline_panoramic(db: DuckDBClient, target_td: str) -> dict[str, Any]
         ladder_gaps=ladder_gaps,
         gap_alert=gap_alert,
         **briefing_sections(
-            db, target_td, mainlines=mainlines, mem_map=memberships, dir_map=dir_map,
+            db, target_td, metadata=metadata, mainlines=mainlines, mem_map=memberships, dir_map=dir_map,
             snap_by_sym=snap_by_sym, sealed=zt_by_sym, stage_key=header["stage_key"],
             space_dragons=space_dragons, broken_board_watch=broken_board_watch, broken_boards=broken_boards,
             limit_downs_and_nukes=limit_downs_and_nukes, deep_retrace_traps=deep_retrace_traps,

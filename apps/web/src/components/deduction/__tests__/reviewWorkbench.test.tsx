@@ -264,7 +264,9 @@ describe("复盘工作台", () => {
     expect(html.match(/title="驱动依据"/g)).toHaveLength(4);
     expect(html).toMatch(/连板高度风向标.*封单稳定.*当日回撤与跌停.*承接转弱/s);
     expect(html).toMatch(/次日计划 · 观察与执行清单.*查看当日集合竞价.*xl:col-span-7.*游资盘面研判与明日剧本.*xl:col-span-5.*个人明日执行计划.*当日成交/s);
-    expect(html.match(/>推演<\/button>/g)).toHaveLength(5);
+    // The height leader also appears in the legacy limit-down list. Only the four safe roles can launch.
+    expect(html.match(/>推演<\/button>/g)).toHaveLength(4);
+    expect(html.split("连板高度风向标")[1].split("次日 3+1")[0]).not.toContain(">推演</button>");
     button(first.name).onClick();
     expect(actions.onSelectStock).toHaveBeenCalledWith(first.symbol, expect.objectContaining({
       items: [expect.objectContaining({ symbol: first.symbol })],

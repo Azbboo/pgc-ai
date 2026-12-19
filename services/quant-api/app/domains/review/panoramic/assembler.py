@@ -166,7 +166,7 @@ def _assemble_final_payload(
             }
         )
 
-    avoid_symbols = {r["symbol"] for r in focus_watchlist["avoid_zone"]}
+    avoid_symbols = set(focus_watchlist["blocked_symbols"])
     anchors = [a for a in anchors if a["symbol"] not in avoid_symbols]
     anchor_lines = "\n".join(
         f"  - [{a['role']}] {a['name']}({a['code']})：{a['watch_point']}" for a in anchors
@@ -257,9 +257,9 @@ def _assemble_final_payload(
                 "deep_retrace_count": pulse_metrics["big_noodle_count"],
                 "high_nuke_count": sum(1 for x in limit_downs_and_nukes if x["risk_tag"] == "高标断板核"),
             },
-            "broken_boards": broken_boards,
-            "limit_downs_and_nukes": limit_downs_and_nukes,
-            "deep_retrace_traps": deep_retrace_traps,
+            "broken_boards": broken_boards[:12],
+            "limit_downs_and_nukes": limit_downs_and_nukes[:12],
+            "deep_retrace_traps": deep_retrace_traps[:12],
         },
         "play_script": {
             "headline": f"{stage_label} · {tomorrow_exp}",

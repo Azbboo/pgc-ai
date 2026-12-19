@@ -7,10 +7,13 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.connectors.intel_sources import MeoZIntelFetcher
+from app.domains.market.sessions import now_cn
 from app.domains.review.panoramic.helpers import _load_hotmoney_seat_dict
 from app.domains.review.seat_registry import (
+    aliases_for_day,
     ensure_seed_seat_aliases,
     list_seat_aliases,
+    normalize_seat_pattern,
     resolve_seat_identity,
 )
 from app.engines.intel_crosscheck import summarize_lhb_profile
@@ -36,13 +39,15 @@ def repair_and_retag_local_lhb_seats(
         return {"repaired_amounts": 0, "retagged_rows": 0}
     cfg = settings or get_settings()
     ensure_seed_seat_aliases(db)
-    alias_rows = list_seat_aliases(db, active_only=True)
-    hm_entries = _load_hotmoney_seat_dict(cfg)
+    alias_rows = list_seat_aliases(db)
+    today = now_cn().date().isoformat()
 
     rows = db.fetchall_dicts(
         "SELECT CAST(trade_date AS VARCHAR) AS td, symbol, side, seat_idx, seat_name, "
         "hot_money_tag, seat_category, buy_yi, sell_yi, net_yi FROM intel_lhb_seats"
     )
+    hm_entries = _load_hotmoney_seat_dict(cfg) if any(r["td"] == today for r in rows) else []
+    by_day = {td: aliases_for_day(alias_rows, td) for td in {r["td"] for r in rows}}
     repaired_amt = 0
     retagged = 0
     updates: list[tuple[Any, ...]] = []
@@ -56,14 +61,15 @@ def repair_and_retag_local_lhb_seats(
         fixed_net = round(fixed_buy - fixed_sell, 4) if amt_changed else net
 
         sname = str(r.get("seat_name") or "").strip()
+        old_tag = str(r.get("hot_money_tag") or "")
+        archive = [(normalize_seat_pattern(sname), old_tag, "")] if old_tag else []
         role_type, trader_label, _desc, _meta = resolve_seat_identity(
-            sname, alias_rows=alias_rows, hm_entries=hm_entries
+            sname, alias_rows=by_day[r["td"]] or None, hm_entries=hm_entries if r["td"] == today else archive
         )
         new_cat = _CAT_FROM_ROLE.get(role_type, "NORMAL")
         new_tag = trader_label if role_type != "NORMAL" else ""
 
         old_cat = str(r.get("seat_category") or "NORMAL")
-        old_tag = str(r.get("hot_money_tag") or "")
         if amt_changed or new_cat != old_cat or new_tag != old_tag:
             if amt_changed:
                 repaired_amt += 1
@@ -111,8 +117,8 @@ def backfill_lhb_seat_history(
     if not cfg.has_meoz_api_key():
         return {**repair_stats, "fetched_days": 0, "saved_seats": 0, "reason": "no_meoz_key"}
 
-    alias_rows = list_seat_aliases(db, active_only=True)
-    hm_entries = _load_hotmoney_seat_dict(cfg)
+    alias_rows = list_seat_aliases(db)
+    today = now_cn().date().isoformat()
     candidate_dates = get_recent_real_trade_dates(days=max(10, target_days), settings=cfg)
     if not candidate_dates:
         rows = db.fetchall_dicts(
@@ -150,9 +156,11 @@ def backfill_lhb_seat_history(
         td_obj = date.fromisoformat(td_iso[:10])
         seats_by_sym: dict[str, list[dict[str, Any]]] = {}
         retagged_seats: list[tuple[Any, ...]] = []
+        dated_aliases = aliases_for_day(alias_rows, td_iso)
+        hm_entries = _load_hotmoney_seat_dict(cfg) if td_iso == today else []
         for s in seat_rows:
             role_type, tlabel, _d, _m = resolve_seat_identity(
-                s["seat_name"], alias_rows=alias_rows, hm_entries=hm_entries
+                s["seat_name"], alias_rows=dated_aliases or None, hm_entries=hm_entries
             )
             cat = _CAT_FROM_ROLE.get(role_type, "NORMAL")
             tag = tlabel if role_type != "NORMAL" else (s.get("hot_money_tag") or "")
