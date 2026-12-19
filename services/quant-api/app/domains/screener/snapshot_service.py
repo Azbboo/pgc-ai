@@ -158,6 +158,7 @@ def ensure_screener_window(
                 ad.close()
 
         verified_symbols: set[str] = set()
+        batch_receipt_id: str | None = None
         daily_synced = 0
         received_at = 0.0
         quotes_observed_at = None
@@ -170,12 +171,15 @@ def ensure_screener_window(
                 results = list(pool.map(_fetch_daily_day, missing_daily))
             for td_iso, rows, started, received in results:
                 daily = daily_batch(td_iso, rows)
-                save_batch(db, daily, started=started, received=received,
-                           is_close=mark_closed_final if td_iso == latest_td else True)
+                receipt_id = save_batch(
+                    db, daily, started=started, received=received,
+                    is_close=mark_closed_final if td_iso == latest_td else True,
+                )
                 if not daily.rows:
                     continue
                 if td_iso == latest_td:
                     # Alert expiry starts at request time, before slow secondary backfills.
+                    batch_receipt_id = receipt_id
                     received_at = started
                     verified_symbols = daily.verified
                     # Use the upstream response time even if other fetches or backfills finish much later.
@@ -302,6 +306,7 @@ def ensure_screener_window(
             sync_meta = {
                 "trade_date": latest_td,
                 "ts": received_at,
+                "receipt_id": batch_receipt_id,
                 "verified_symbols": sorted(verified_symbols),
                 "is_closed_final": bool(mark_closed_final),
             }

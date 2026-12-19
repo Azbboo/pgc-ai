@@ -290,7 +290,16 @@ def test_hydration(desk, monkeypatch):
     rows = {r["symbol"]: r for r in c.get(PATH).json()["items"]}
     assert rows[A]["cur_price"] is None and rows[A]["trigger_label"] == "待出价"
     assert rows[A]["dist_to_trigger_pct"] is None
-    proof.update(trade_date=DAY, is_closed_final=True, verified_symbols=[A, C])
+    proof.update(
+        trade_date=DAY, is_closed_final=True, verified_symbols=[A, C], receipt_id="close", ts=clock.at.timestamp()
+    )
+    rows = {r["symbol"]: r for r in c.get(PATH).json()["items"]}
+    assert rows[A]["cur_price"] is None and rows[A]["trigger_label"] == "待出价"
+    assert rows[A]["dist_to_trigger_pct"] is None
+    market.execute(
+        """INSERT INTO market_feed_receipts VALUES ('close', ?, ?, ?, TRUE, 2, 2, 0, 0, 0, '[]')""",
+        [DAY, clock.at, clock.at],
+    )
     rows = {r["symbol"]: r for r in c.get(PATH).json()["items"]}
     assert rows[A]["trigger_position"] == "target" and rows[A]["after_auc_pct"] == 20
     assert rows[C]["cur_price"] is None

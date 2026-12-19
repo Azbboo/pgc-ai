@@ -86,8 +86,9 @@ def save_batch(
     started: float,
     received: float,
     is_close: bool,
-) -> None:
-    """Keep older rows on failures and preserve any separately imported adjustment factor."""
+) -> str:
+    """Return the receipt committed with this batch, preserving old rows and adjustment factors."""
+    receipt_id = str(uuid4())
     history = getattr(db, "olap", db)
     with history.oltp_transaction() as tx:
         if batch.rows:
@@ -107,7 +108,7 @@ def save_batch(
                accepted, rejected, conflicts, missing_fields, examples)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             [
-                str(uuid4()),
+                receipt_id,
                 batch.day,
                 datetime.fromtimestamp(started, UTC),
                 datetime.fromtimestamp(received, UTC),
@@ -120,3 +121,4 @@ def save_batch(
                 json.dumps(sorted(batch.conflicts)[:10]),
             ],
         )
+    return receipt_id

@@ -1,6 +1,6 @@
 """Read the published market picture without initiating a fetch or writing to shared caches."""
 
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 
 from fastapi import HTTPException
 
@@ -124,6 +124,38 @@ def _auctions(db: DuckDBClient, td: str, symbols: list[str], at: datetime) -> di
     return matches
 
 
+def _receipt_matches(db: DuckDBClient, td: str, meta: dict, accepted: int) -> bool:
+    """The worker can announce a batch before the API receives the file containing it."""
+    meta_rid = meta.get("receipt_id")
+    if not isinstance(meta_rid, str) or not meta_rid.strip():
+        meta_rid = None
+    meta_ts = value_of(meta.get("ts"))
+    if meta_rid is None and meta_ts is None:
+        return False
+
+    receipts = db.fetchall_tuples(
+        """SELECT receipt_id, requested_at FROM market_feed_receipts
+           WHERE trade_date=? AND is_close=TRUE AND accepted=?""",
+        [td, accepted],
+    )
+    for rid, requested_at in receipts:
+        if meta_rid is not None and rid != meta_rid:
+            continue
+        if meta_ts is None:
+            return True  # The receipt ID alone uniquely identifies this batch.
+        try:
+            if isinstance(requested_at, str):
+                requested_at = datetime.fromisoformat(requested_at)
+            if not isinstance(requested_at, datetime):
+                continue
+            utc = requested_at.astimezone(UTC) if requested_at.tzinfo else requested_at.replace(tzinfo=UTC)
+            if abs(utc.timestamp() - meta_ts) <= 1e-3:
+                return True
+        except (ValueError, OverflowError, OSError):
+            continue
+    return False
+
+
 def _settled_symbols(db: DuckDBClient, td: str, symbols: list[str], at: datetime) -> list[str]:
     """Snapshot rows survive empty and partial batches, including overnight."""
     meta = marks.get_redis_runtime().get_json(f"pgc:screener:last_sync:{td}")
@@ -131,7 +163,9 @@ def _settled_symbols(db: DuckDBClient, td: str, symbols: list[str], at: datetime
         verified = meta.get("verified_symbols")
         if meta.get("is_closed_final") is not True or not isinstance(verified, list):
             return []
-        settled = {str(s).upper() for s in verified}
+        settled = {s.upper() for s in verified if isinstance(s, str) and s.strip()}
+        if not settled or not _receipt_matches(db, td, meta, len(settled)):
+            return []
         return [s for s in symbols if s in settled]
     if td >= at.date().isoformat():
         return []

@@ -253,10 +253,11 @@ def test_settlement_requires_per_symbol_proof_and_complete_historical_receipts(d
         ]
         batch = daily_batch(DAY, rows)
         stamp = clock.at.timestamp()
-        save_batch(market, batch, started=stamp, received=stamp + 1, is_close=final)
+        receipt_id = save_batch(market, batch, started=stamp, received=stamp + 1, is_close=final)
         if batch.verified:
             marker[key] = dict(
-                trade_date=DAY, is_closed_final=final, verified_symbols=[s.lower() for s in batch.verified]
+                trade_date=DAY, is_closed_final=final, verified_symbols=[s.lower() for s in batch.verified],
+                receipt_id=receipt_id, ts=stamp,
             )
 
     def read(at, expected_a, expected_b):
@@ -280,6 +281,11 @@ def test_settlement_requires_per_symbol_proof_and_complete_historical_receipts(d
     read(tomorrow, None, None)
     read(close, None, None)
     publish({B: 10.2})
+    good = marker[key].copy()
+    marker[key]["receipt_id"] = "not-yet-published"
+    read(close, None, None)
+    read(tomorrow, None, None)
+    marker[key] = good
     read(close, None, 10.2)
     read(tomorrow, None, 10.2)
     marker.clear()
