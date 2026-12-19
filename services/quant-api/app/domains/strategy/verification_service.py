@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from app.config import Settings, get_settings
+from app.domains.strategy.activation import store_metrics
 from app.domains.strategy.bundle_loader import load_recent_trade_dates
 from app.domains.strategy.repository import (
     _evo_lock,
@@ -208,10 +209,7 @@ def rescan_single_strategy_version(
             )
             compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
             compact["shadow_forward"] = fwd
-            db.execute(
-                "UPDATE strategy_versions SET summary_json = ? WHERE version_id = ?",
-                [json.dumps(compact, ensure_ascii=False), version_id],
-            )
+            store_metrics(db, version_id, compact)
         return {"ok": True, "version_id": version_id, "picks_count": len(res["picks"])}
 
 
@@ -272,10 +270,7 @@ def sync_and_verify_strategy_arena(
             )
             compact = {k: v for k, v in sres["metrics"].items() if k != "equity_curve"}
             compact["shadow_forward"] = fwd
-            db.execute(
-                "UPDATE strategy_versions SET summary_json = ? WHERE version_id = ?",
-                [json.dumps(compact, ensure_ascii=False), sv["version_id"]],
-            )
+            store_metrics(db, sv["version_id"], compact)
 
         audited_plan_cnt = audit_user_battle_plan(db, bundle)
 

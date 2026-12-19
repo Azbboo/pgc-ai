@@ -188,6 +188,9 @@ def test_repair_leaderboard_emerging_and_dossier(tmp_path: Path) -> None:
         [sym],
     )
 
+    # The fixture must have a matching alias before the first archived session.
+    ensure_seed_seat_aliases(db)
+    db.execute("UPDATE lhb_seat_aliases SET created_at='2026-11-30', updated_at='2026-11-30' WHERE trader_name='彩田路'")
     rep = repair_and_retag_local_lhb_seats(db)
     assert rep["repaired_amounts"] == 1
     assert rep["retagged_rows"] >= 2

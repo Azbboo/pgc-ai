@@ -98,7 +98,7 @@ def _top_by_net(rows: list[Row], limit: int) -> list[Row]:
 
 def _accumulations(
     db: DuckDBClient, day: str, today: dict[str, Row],
-    alias_rows: list[Row], dir_map: dict[str, Row], snap: dict[str, Row],
+    alias_rows: list[Row] | None, dir_map: dict[str, Row], snap: dict[str, Row],
 ) -> list[Row]:
     if not today:
         return []
@@ -109,7 +109,7 @@ def _accumulations(
     ):
         td = str(row["trade_date"])[:10]
         stocks, seats = local_lhb(db, td)
-        dated = aliases_for_day(alias_rows, td)
+        dated = aliases_for_day(alias_rows, td) if alias_rows is not None else None
         detail = _build_dragon_tiger_section(td, stocks, seats, [], dir_map, dated, untrimmed=True)
         days.append(stock_flows(detail["listed_stocks"]))
     result = []
@@ -198,7 +198,7 @@ def _sectors(db: DuckDBClient, day: str) -> tuple[bool, list[Row]]:
 
 def build_capital_camps(
     db: DuckDBClient, target_td: str, flows: dict[str, Row],
-    alias_rows: list[Row], mainlines: list[Row], mem_map: dict[str, list[str]],
+    alias_rows: list[Row] | None, mainlines: list[Row], mem_map: dict[str, list[str]],
     dir_map: dict[str, Row], snap_by_sym: dict[str, Row],
 ) -> dict[str, Any]:
     themes = {}

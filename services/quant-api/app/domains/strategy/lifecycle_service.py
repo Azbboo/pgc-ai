@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.domains.strategy import impact, tracking
+from app.domains.strategy import activation, impact, tracking
 from app.domains.strategy.repository import (
     _parse_json,
     _persist_version_picks_and_outcomes,
@@ -178,10 +178,7 @@ def _rescan_or_enqueue_version(
             )
             compact = {k: v for k, v in res["metrics"].items() if k != "equity_curve"}
             compact["shadow_forward"] = fwd
-            db.execute(
-                "UPDATE strategy_versions SET summary_json = ? WHERE version_id = ?",
-                [json.dumps(compact, ensure_ascii=False), version_id],
-            )
+            activation.store_metrics(db, version_id, compact)
     return False
 
 
@@ -244,10 +241,8 @@ def _resolve(db: DuckDBClient, proposal_id: str, action: str, review_key: str | 
     now = datetime.now(UTC).replace(tzinfo=None)
 
     if action == "adopt":
-        db.execute(
-            "UPDATE strategy_versions SET status = 'ARCHIVED' WHERE strategy_id = ? AND status = 'ACTIVE'",
-            [sid],
-        )
+        if not activation.archive_active(db, now, version_id=base_vid):
+            raise ValueError("策略基础版本已变化，请重新验证")
         track = get_strategy_track(sid)
         new_vid = f"{sid}@{new_tag}-{uuid.uuid4().hex[:4]}"
         db.execute(
@@ -264,7 +259,7 @@ def _resolve(db: DuckDBClient, proposal_id: str, action: str, review_key: str | 
                 new_tag,
                 base_vid,
                 json.dumps(new_params, ensure_ascii=False),
-                json.dumps(_parse_json(row.get("proposed_metrics_json"), {}), ensure_ascii=False),
+                activation.initial_summary(_parse_json(row.get("proposed_metrics_json"), {}), now),
                 f"采纳进化提案：{title}",
                 now,
                 now,
@@ -363,12 +358,13 @@ def rollback_strategy_version(
                 "ok": True, "unchanged": True, "version_id": version_id,
                 "queued_rescan": False, "message": f"「{sname}」{vtag} 已在使用，未更改版本",
             }
-        current = tx.execute_returning_one(
-            "UPDATE strategy_versions SET status='ARCHIVED' WHERE strategy_id=? AND status='ACTIVE' RETURNING version_id",
-            [sid],
-        )
+        current = activation.archive_active(tx, now, strategy_id=sid)
         if not current:
             raise ValueError("当前版本已变化，请刷新后核对")
+        previous_status = target["status"]
+        target = activation.locked_version(tx, version_id)
+        if not target or target["status"] != previous_status:
+            raise ValueError("目标版本已变化，请重新核对")
         if target["status"] == "SHADOW":
             history = tracking.observations(tx, datetime.now(tracking.CN).date().isoformat())
             if (current["version_id"] != target["parent_version_id"]
@@ -381,8 +377,9 @@ def rollback_strategy_version(
         elif target["status"] != "ARCHIVED" or (not target.get("promoted_at") and "@shadow-" in version_id):
             raise ValueError("未启用过的影子版本不能通过回滚启用")
         if not tx.execute_returning_one(
-            "UPDATE strategy_versions SET status='ACTIVE', promoted_at=? WHERE version_id=? AND status=? RETURNING version_id",
-            [now, version_id, target["status"]],
+            """UPDATE strategy_versions SET status='ACTIVE', promoted_at=?, summary_json=?
+               WHERE version_id=? AND status=? RETURNING version_id""",
+            [now, activation.activated_summary(target, current, now), version_id, target["status"]],
         ):
             raise ValueError("目标版本已变化，请重新核对")
     return _after_change(db,{

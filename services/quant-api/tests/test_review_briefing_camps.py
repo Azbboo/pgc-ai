@@ -378,6 +378,8 @@ def test_remote_dictionary_cannot_override_archive_or_resurrect_disabled_alias(d
 
     assert read() == []
     db.execute("UPDATE lhb_seat_aliases SET created_at='2026-12-14'")
+    assert read() == []  # A mapping edited on the following day cannot explain this trade.
+    db.execute("UPDATE lhb_seat_aliases SET updated_at='2026-12-14'")
     assert read() == [["新认定"]]
     db.execute("UPDATE lhb_seat_aliases SET trader_name='更名席位'")
     assert read() == [["更名席位"]]

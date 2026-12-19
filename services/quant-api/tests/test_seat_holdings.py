@@ -126,7 +126,8 @@ def test_backfill_refills_dates_missing_sell_side(
         def __init__(self, settings=None):
             self.settings = settings
 
-        def fetch_lhb_bundle(self, td_iso: str):
+        def fetch_lhb_bundle(self, td_iso: str, *, alias_rows):
+            assert alias_rows is not None
             return (
                 [{"symbol": "000409.SZ", "name": "云鼎科技", "reason": "涨停", "close": 12.5, "pct_chg": 10.0, "buy_yi": 0.5, "sell_yi": 0.3, "net_yi": 0.2}],
                 [

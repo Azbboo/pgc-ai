@@ -220,7 +220,14 @@ def review_day_cutoff(day: str) -> datetime:
 def aliases_for_day(rows: list[dict[str, Any]], day: str) -> list[dict[str, Any]]:
     """Use one OLTP snapshot for multiple earlier leaderboard sessions."""
     cutoff = str(review_day_cutoff(day))
-    return [r for r in rows if str(r.get("created_at") or "") < cutoff]
+
+    def before(value: Any) -> bool:
+        return str(value).replace("T", " ") < cutoff
+
+    return [
+        r for r in rows if r.get("created_at") and before(r["created_at"])
+        and (not r.get("is_active", True) or not r.get("updated_at") or before(r["updated_at"]))
+    ]
 
 
 def list_seat_aliases(db: Any, *, active_only: bool = False, as_of: str | None = None) -> list[dict[str, Any]]:
@@ -232,14 +239,17 @@ def list_seat_aliases(db: Any, *, active_only: bool = False, as_of: str | None =
     )
     filters = ["is_active = TRUE"] if active_only else []
     if as_of:
-        filters.append("created_at < ?")
+        cutoff = review_day_cutoff(as_of)
+        # A later edit cannot establish a historical match. A deactivation
+        # must still suppress the tag that was archived before the edit.
+        filters.extend(["created_at < ?", "(is_active = FALSE OR updated_at IS NULL OR updated_at < ?)"])
     if filters:
         sql += " WHERE " + " AND ".join(filters)
     sql += (
         " ORDER BY CASE source WHEN 'ADMIN' THEN 1 ELSE 2 END ASC, "
         "CASE tier WHEN 'S' THEN 1 WHEN 'A' THEN 2 ELSE 3 END ASC, LENGTH(normalized_pattern) DESC, alias_id"
     )
-    rows = db.fetchall_dicts(sql, [review_day_cutoff(as_of)]) if as_of else db.fetchall_dicts(sql)
+    rows = db.fetchall_dicts(sql, [cutoff, cutoff]) if as_of else db.fetchall_dicts(sql)
     for r in rows:
         r["shared_branch_risk"] = bool(r.get("shared_branch_risk", False))
         r["is_active"] = bool(r.get("is_active", True))

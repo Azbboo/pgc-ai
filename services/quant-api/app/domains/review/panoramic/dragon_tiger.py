@@ -61,7 +61,7 @@ def _build_dragon_tiger_section(
         if sym in rejected or not eligible(sym, name):
             continue
         seat_name = str(r.get("seat_name") or "").strip()
-        role_type, trader_label, trader_desc = _classify_seat(seat_name, entries, alias_rows or None)
+        role_type, trader_label, trader_desc = _classify_seat(seat_name, entries, alias_rows)
         buy_wan = round(safe_float(r.get("buy"), 0.0) / 1e4, 1)
         sell_wan = round(safe_float(r.get("sell"), 0.0) / 1e4, 1)
         net_wan = round(safe_float(r.get("net_buy"), buy_wan * 1e4 - sell_wan * 1e4) / 1e4, 1)

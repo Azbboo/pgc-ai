@@ -10,6 +10,7 @@ import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from app.domains.strategy import activation
 from app.domains.strategy.history_loader import _load_market_history_bundle_unlocked
 from app.engines.strategy_arena import (
     get_exit_profile,
@@ -107,7 +108,7 @@ def _seed_strategy_versions(db: DuckDBClient) -> None:
                         "",
                         "ARCHIVED",
                         json.dumps(upgrade["legacy_v1_params"], ensure_ascii=False),
-                        json.dumps({}, ensure_ascii=False),
+                        activation.initial_summary({}, v1_ts, now),
                         "初始标准实盘规则版本",
                         v1_ts,
                         v1_ts,
@@ -123,7 +124,7 @@ def _seed_strategy_versions(db: DuckDBClient) -> None:
                         v1_vid,
                         "ACTIVE",
                         json.dumps(spec["default_params"], ensure_ascii=False),
-                        json.dumps({}, ensure_ascii=False),
+                        activation.initial_summary({}, now),
                         str(upgrade["change_note"]),
                         now,
                         now,
@@ -140,7 +141,7 @@ def _seed_strategy_versions(db: DuckDBClient) -> None:
                         "",
                         "ACTIVE",
                         json.dumps(spec["default_params"], ensure_ascii=False),
-                        json.dumps({}, ensure_ascii=False),
+                        activation.initial_summary({}, now),
                         "初始标准实盘规则版本",
                         now,
                         now,
@@ -169,7 +170,7 @@ def _seed_strategy_versions(db: DuckDBClient) -> None:
                         min(active_vids) if promote_v2 and active_vids else v1_vid,
                         "ACTIVE" if promote_v2 else "ARCHIVED",
                         json.dumps(spec["default_params"], ensure_ascii=False),
-                        json.dumps({}, ensure_ascii=False),
+                        activation.initial_summary({}, now) if promote_v2 else "{}",
                         str(upgrade["change_note"]),
                         now,
                         now if promote_v2 else None,
@@ -179,10 +180,7 @@ def _seed_strategy_versions(db: DuckDBClient) -> None:
 
     if insert_rows:
         for vid in archive_vids:
-            archived = db.execute_returning_one(
-                "UPDATE strategy_versions SET status='ARCHIVED' WHERE version_id=? AND status='ACTIVE' RETURNING version_id",
-                [vid],
-            )
+            archived = activation.archive_active(db, now, version_id=vid)
             if not archived:
                 # The old version no longer owns the active slot. Re-evaluate it on the next seed.
                 insert_rows = [row for row in insert_rows if row[1] != vid.partition("@")[0]]
@@ -473,10 +471,7 @@ def _persist_version_picks_and_outcomes(
     )
     metrics.update(start_date=window[0], end_date=window[-1], history_days=len(window))
     compact_summary = {k: v for k, v in metrics.items() if k != "equity_curve"}
-    db.execute(
-        "UPDATE strategy_versions SET summary_json = ? WHERE version_id = ?",
-        [json.dumps(compact_summary, ensure_ascii=False), vid],
-    )
+    activation.store_metrics(db, vid, compact_summary)
     return {"picks": combined_for_sim, "metrics": metrics}
 
 

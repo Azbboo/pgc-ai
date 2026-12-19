@@ -121,8 +121,8 @@ class MeoZIntelFetcher:
         ad = get_meoz_adapter(self.settings)
         hot_money_map: dict[str, str] = {}
         current = td_compact == now_cn().strftime("%Y%m%d")
-        if alias_rows:
-            alias_rows = aliases_for_day(alias_rows, trade_date_iso) or None
+        if alias_rows is not None:
+            alias_rows = aliases_for_day(alias_rows, trade_date_iso)
         local_hm_entries: list[tuple[str, str, str]] = list(hm_entries or []) if current else []
         try:
             if current and not local_hm_entries:

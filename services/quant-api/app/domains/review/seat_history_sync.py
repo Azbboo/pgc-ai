@@ -64,7 +64,7 @@ def repair_and_retag_local_lhb_seats(
         old_tag = str(r.get("hot_money_tag") or "")
         archive = [(normalize_seat_pattern(sname), old_tag, "")] if old_tag else []
         role_type, trader_label, _desc, _meta = resolve_seat_identity(
-            sname, alias_rows=by_day[r["td"]] or None, hm_entries=hm_entries if r["td"] == today else archive
+            sname, alias_rows=by_day[r["td"]], hm_entries=hm_entries if r["td"] == today else archive
         )
         new_cat = _CAT_FROM_ROLE.get(role_type, "NORMAL")
         new_tag = trader_label if role_type != "NORMAL" else ""
@@ -150,7 +150,7 @@ def backfill_lhb_seat_history(
     fetched_days = 0
     saved_seats = 0
     for td_iso in to_fetch:
-        summary_rows, seat_rows = fetcher.fetch_lhb_bundle(td_iso)
+        summary_rows, seat_rows = fetcher.fetch_lhb_bundle(td_iso, alias_rows=alias_rows)
         if not summary_rows and not seat_rows:
             continue
         td_obj = date.fromisoformat(td_iso[:10])
@@ -160,7 +160,7 @@ def backfill_lhb_seat_history(
         hm_entries = _load_hotmoney_seat_dict(cfg) if td_iso == today else []
         for s in seat_rows:
             role_type, tlabel, _d, _m = resolve_seat_identity(
-                s["seat_name"], alias_rows=dated_aliases or None, hm_entries=hm_entries
+                s["seat_name"], alias_rows=dated_aliases, hm_entries=hm_entries
             )
             cat = _CAT_FROM_ROLE.get(role_type, "NORMAL")
             tag = tlabel if role_type != "NORMAL" else (s.get("hot_money_tag") or "")

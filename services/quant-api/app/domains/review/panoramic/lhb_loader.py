@@ -23,12 +23,16 @@ def selected(rows: list[Row], day: str) -> list[Row]:
     return [r for r in rows if _iso_from_compact(r.get("tradedate") or r.get("trade_date") or day) == day]
 
 
-def aliases(db: DuckDBClient, as_of: str, *, active_only: bool = True) -> list[Row]:
+def aliases(db: DuckDBClient, as_of: str, *, active_only: bool = True) -> list[Row] | None:
     try:
-        return list_seat_aliases(db, active_only=active_only, as_of=as_of)
+        rows = list_seat_aliases(db, active_only=active_only, as_of=as_of)
+        # Only an unseeded registry may use built-ins. A dated empty set is authoritative.
+        if not rows and db.fetch_scalar("SELECT 1 FROM lhb_seat_aliases LIMIT 1") is None:
+            return None
+        return rows
     except Exception:
         # Aliases live in the optional transaction store. Never seed on a read.
-        return []
+        return None
 
 
 def _amounts_yi(row: Row) -> tuple[float, float, float]:
@@ -113,12 +117,17 @@ def _archive_side(rows: list[Row], amount: str, cap: float) -> list[Row]:
             break
     if cap <= 0:
         return rows
+    # Seats and the summary are independently rounded to 0.0001 yi (10,000 yuan).
+    rounding_tol = (len(rows) + 1) * 5_000.0 + 100.0
     total = sum(r[amount] for r in rows)
     counts = Counter(map(signature, rows))
     kept = []
     for r in reversed(rows):
         key = signature(r)
-        if total > cap + 1 and r[amount] > 0 and counts[key] > 1:
+        if (
+            counts[key] > 1 and r[amount] > 0 and total > cap + rounding_tol
+            and abs((total - r[amount]) - cap) < abs(total - cap)
+        ):
             total -= r[amount]
             counts[key] -= 1
         else:
