@@ -1,5 +1,7 @@
 "use client";
 
+import { planLines } from "./planLines";
+import type { TacticalLevels } from "./tacticalModel";
 import { followChartType } from "@/lib/chartType";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Clock3 } from "lucide-react";
@@ -27,7 +29,9 @@ export function minuteSegments(day: string, points: IntradayBarPoint[]) {
   return groups;
 }
 
-export function MinuteChart({ data }: { data: UniversalKlineResponse }) {
+export function MinuteChart({ data, levels, onReturn }: {
+  data: UniversalKlineResponse; levels?: TacticalLevels; onReturn?: () => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const theme = useTerminalStore((s) => s.opticTheme);
   const scheme = useTerminalStore((s) => s.colorScheme);
@@ -65,6 +69,12 @@ export function MinuteChart({ data }: { data: UniversalKlineResponse }) {
           pointMarkersVisible: segment.length === 1,
           pointMarkersRadius: 2,
         });
+        if (levels && key === "price" && segment === groups[0]) {
+          for (const [price, color, title, lineStyle] of planLines(levels, colors)) {
+            if (price > 0 && Number.isFinite(price))
+              series.createPriceLine({ price, color, title, lineStyle, lineWidth: 1, axisLabelVisible: true });
+          }
+        }
         series.setData(segment.map(({ time, bar }) => ({ time, value: bar[key] })));
       }
     }
@@ -85,7 +95,7 @@ export function MinuteChart({ data }: { data: UniversalKlineResponse }) {
       stopType();
       chart.remove();
     };
-  }, [groups, enabled, theme, scheme]);
+  }, [groups, enabled, theme, scheme, levels]);
   const point = hover ?? groups.at(-1)?.at(-1)?.bar;
   if (!enabled || !point)
     return (
@@ -93,7 +103,7 @@ export function MinuteChart({ data }: { data: UniversalKlineResponse }) {
         <Clock3 size={26} strokeWidth={1.5} />
         <strong className="text-sm text-ink1">{day} 暂无可核对的分时记录</strong>
         <p>需要同一交易日的分钟价和均价。可先查看日线走势。</p>
-        <button className="desk-button bg-subtle !text-optic" onClick={() => setPeriod("day")}>
+        <button className="desk-button bg-subtle !text-optic" onClick={onReturn ?? (() => setPeriod("day"))}>
           返回日K
         </button>
       </div>

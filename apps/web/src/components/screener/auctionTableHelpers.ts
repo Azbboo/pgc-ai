@@ -75,7 +75,10 @@ export function auctionStrategyLabels(item: AuctionCandidateItem): string[] {
   return STRATEGY_PILLS.filter(({ key }) => key !== "all" && tags.includes(key)).map(({ label }) => label);
 }
 
-function tailChanges(item: AuctionCandidateItem) {
+export type AuctionTail = Pick<AuctionCandidateItem, "tail_pattern" | "tail_summary" | "tail_60s_chg" |
+  "drop_from_0920_peak" | "late_smash_zt" | "tail_hard_block">;
+
+function tailChanges(item: AuctionTail) {
   const { tail_60s_chg: last, drop_from_0920_peak: drop } = item;
   return {
     last60: Number.isFinite(last) ? fmtPct(last) : "",
@@ -83,7 +86,7 @@ function tailChanges(item: AuctionCandidateItem) {
   };
 }
 
-export function tailPatternBadge(item: AuctionCandidateItem): TailBadgeMeta | null {
+export function tailPatternBadge(item: AuctionTail): TailBadgeMeta | null {
   const pattern = item.tail_pattern;
   if (pattern !== "SEVERE_DUMP" && pattern !== "MILD_FADE" && pattern !== "TAIL_SURGE") return null;
   const badge = tailBadges[pattern];

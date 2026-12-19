@@ -1,5 +1,6 @@
 "use client";
 
+import { planLines } from "./planLines";
 import { amountPoint, pricePoint, createKlineSeries } from "./klineSeries";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { LineStyle, type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time } from "lightweight-charts";
@@ -49,6 +50,7 @@ interface Props {
   opticTheme: OpticTheme;
   liveTick?: LiveTick;
   compact?: boolean;
+  planLevels?: import("./tacticalModel").TacticalLevels;
   journalLayer?: TacticalLayerData;
   snapshotPrice?: number;
   adjustmentHint?: React.ReactNode;
@@ -80,7 +82,7 @@ export function ProKlineChart({
   pickMode,
   opticTheme,
   liveTick,
-  journalLayer,
+  journalLayer, planLevels,
   snapshotPrice,
   adjustmentHint,
   selection,
@@ -402,8 +404,7 @@ export function ProKlineChart({
     priceLinesRef.current = [];
 
     const pal = getThemeColors(opticTheme, colorScheme);
-
-    const levels = [
+    const levels = planLevels ? planLines(planLevels, pal) : [
       [trigPrice, pal.gold, showRiskSandbox ? "进场" : "低吸", LineStyle.Dashed],
       [stopPrice, pal.down, "止损", LineStyle.Dotted],
       [showRiskSandbox ? targetPrice : 0, pal.up, "目标", LineStyle.Dashed],
@@ -449,7 +450,7 @@ export function ProKlineChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     structureKey,
-    effectivePeriod,
+    effectivePeriod, planLevels,
     cleanBars,
     trigPrice,
     stopPrice,

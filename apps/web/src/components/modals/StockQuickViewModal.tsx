@@ -10,7 +10,7 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
-  FolderPlus,
+  NotebookPen,
   Grid2X2,
   Plus,
   Star,
@@ -28,15 +28,15 @@ import { observedAmount, periodWords, quoteChange } from "@/lib/klineHelpers";
 import { chartTick } from "@/lib/domesticQuote";
 import { fmtPct, fmtPrice, fmtRatio } from "@/lib/formatters";
 import { stockIntent } from "@/lib/stockIntents";
-import { updateStockList, usePendingList, type StockList } from "@/lib/stockLists";
+import { useQueryClient } from "@tanstack/react-query";
+import { useInTodayPlan, updateStockList, usePendingList, type StockList } from "@/lib/stockLists";
 import { useAuthStore, useRealtimeTickStore, useTerminalStore } from "@/stores/useTerminalStore";
 import { PreviewChart, previewDefaults, type PreviewPeriod } from "./PreviewChart";
 import styles from "./StockPreview.module.css";
 
-function PreviewActions({ symbol, name }: { symbol: string; name: string }) {
+function PreviewActions({ symbol, name, planning }: { symbol: string; name: string; planning: boolean }) {
   const watching = useTerminalStore((s) => s.watchlistItems.some((item) => item.symbol === symbol));
-  const planning = useTerminalStore((s) => s.sopPicks.includes(symbol));
-  const pooled = useTerminalStore((s) => s.researchPool.some((item) => item.symbol === symbol));
+  const cache = useQueryClient();
   const owner = useAuthStore((s) => s.authUser?.user_id);
   const pending = usePendingList();
   const disabled = (list: StockList) => !!owner && pending[list]?.owner === owner;
@@ -59,43 +59,17 @@ function PreviewActions({ symbol, name }: { symbol: string; name: string }) {
         className="desk-button"
         disabled={disabled("plan")}
         aria-pressed={planning}
-        aria-label={planning ? "移出明日观察" : "加入明日观察"}
-        title={planning ? "移出明日观察 (P)" : "加入明日观察 (P)"}
-        onClick={() => updateStockList("plan", symbol, name)}
+        aria-keyshortcuts="P R"
+        title="切换今日预案（P 或 R）"
+        onClick={() => updateStockList("plan", symbol, name, cache, planning)}
       >
         <Plus size={14} />
-        <span>
-          {planning ? (
-            <>
-              已<span className={styles.longLabel}>在明日</span>观察
-            </>
-          ) : (
-            "明日观察"
-          )}
-        </span>
+        {planning ? "移出今日预案" : "加入今日预案"}
         <kbd>P</kbd>
       </button>
-      <button
-        type="button"
-        className="desk-button"
-        disabled={disabled("pool") || pooled}
-        aria-pressed={pooled}
-        aria-label={pooled ? "已在研究池" : "加入研究池"}
-        title={pooled ? "已在研究池" : "加入研究池 (R)"}
-        onClick={() => updateStockList("pool", symbol, name)}
-      >
-        <FolderPlus size={14} />
-        <span>
-          {pooled ? (
-            <>
-              已<span className={styles.longLabel}>在研究</span>
-              <span className={styles.shortLabel}>入</span>池
-            </>
-          ) : (
-            "研究池"
-          )}
-        </span>
-        <kbd>R</kbd>
+      <button type="button" className="desk-button" onClick={() => stockIntent("plan", symbol)}>
+        <NotebookPen size={14} />
+        制定正式预案
       </button>
       <FollowToggleButton
         targetType="STOCK"
@@ -110,8 +84,10 @@ function PreviewActions({ symbol, name }: { symbol: string; name: string }) {
 }
 
 function CurrentStock() {
+  const cache = useQueryClient();
   const canAccessUsMarket = useContext(UsMarketAccessContext);
   const symbol = useTerminalStore((s) => s.quickViewSymbol ?? "");
+  const planning = useInTodayPlan(symbol);
   const queue = useTerminalStore((s) => s.quickViewQueue);
   const title = useTerminalStore((s) => s.quickViewQueueTitle);
   const index = useTerminalStore((s) => s.quickViewIndex);
@@ -176,7 +152,7 @@ function CurrentStock() {
       quad(symbol, undefined, true);
     } else if (!hidden && ["w", "p", "r"].includes(key)) {
       e.preventDefault();
-      void updateStockList(key === "w" ? "watch" : key === "p" ? "plan" : "pool", symbol, name);
+      void updateStockList(key === "w" ? "watch" : "plan", symbol, name, cache, planning);
     }
   }
 
@@ -280,7 +256,7 @@ function CurrentStock() {
         )}
       </div>
       <footer className={styles.actions} data-stock-actions>
-        {!hidden && <PreviewActions symbol={symbol} name={name} />}
+        {!hidden && <PreviewActions symbol={symbol} name={name} planning={planning} />}
         <button type="button" className="desk-button" onClick={() => quad(symbol, undefined, true)}>
           <Grid2X2 size={14} />
           四股同看<kbd>Q</kbd>

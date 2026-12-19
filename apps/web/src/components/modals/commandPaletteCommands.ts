@@ -70,6 +70,11 @@ export function buildCnPaletteCommands(ctx: {
       run: () => setActiveView("watch"),
     },
     {
+      id: "go-today-plan", title: "今日预案", subtitle: "早盘备选、竞价核对与观察价位",
+      keywords: "jinri yuan jihua jingjia 预案 早盘 观察 竞价",
+      icon: "plan", run: () => setActiveView("plan"),
+    },
+    {
       id: "go-trade", title: "我的交易", subtitle: "成交记录、账户与持仓",
       keywords: "jiaoyi chengjiao 交易 账本 持仓 5", shortcut: "5", icon: "review",
       run: () => setActiveView("trade"),

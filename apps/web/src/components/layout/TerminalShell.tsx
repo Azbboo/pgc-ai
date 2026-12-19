@@ -278,7 +278,7 @@ function MarketWorkspace({
     !(bundleQuery.error instanceof ApiError && bundleQuery.error.status === 401);
 
   const isWatch = pathname === "/";
-  const locked = isWatch || replay || routeView === "trade";
+  const locked = isWatch || replay || routeView === "trade" || routeView === "plan";
   const bootError =
     !replay && effectiveMarketMode === "CN_A" && rollingQuery.isError ? "大盘行情暂时无法更新" : null;
 

@@ -65,6 +65,6 @@ def retain_context(summary: Row, existing: Row | None, stage: str) -> None:
             "tp1_hit",
         )
     )
-    for key in (*fields, "selection"):
+    for key in (*fields, "selection", "desk_note", "desk_sources"):
         if key in saved:
             summary[key] = saved[key]

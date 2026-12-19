@@ -25,6 +25,7 @@ const usTabs = US_FLIGHT_ACTS.slice(0, 4).map((item, index) => ({
   ...item, Icon: [Activity, Radar, Sliders, CandlestickChart][index],
 }));
 const domesticLinks = [
+  { label: "今日预案", href: "/plan" },
   { label: "我的交易", href: "/trade" },
   { label: "市场主线", href: "/theme" },
   { label: "连板梯队", href: "/echelon" },

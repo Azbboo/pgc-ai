@@ -27,8 +27,8 @@ export function useReferencePrice(symbol: string) {
 }
 
 /** Share the same dated bars across the chart, its annotations and the copilot. */
-export function useChartQuote(symbol: string, period: KlinePeriod, range: KlineRange) {
-  const adjust = useTerminalStore((s) => (period === "intraday" ? "none" : s.klineAdjustMode));
+export function useChartQuote(symbol: string, period: KlinePeriod, range: KlineRange, unadjusted = false) {
+  const adjust = useTerminalStore((s) => (unadjusted || period === "intraday" ? "none" : s.klineAdjustMode));
   const owner = useAuthStore((s) => s.authUser?.user_id ?? null);
   const client = useQueryClient();
   const options = useMemo(() => {

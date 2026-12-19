@@ -52,6 +52,7 @@ export function toolHref(path: string, symbol: string | null) {
 }
 
 export function resolveCnAct(view: WorkstationView, search = ""): CnLocation {
+  if (view === "plan") return { act: "auction" };
   const params = new URLSearchParams(search);
   if (view === "screener" && params.get("mode") === "auction") return { act: "auction" };
   if (view === "review" && params.get("tab") === "clips") return { act: "review", specialistLabel: clips.label };

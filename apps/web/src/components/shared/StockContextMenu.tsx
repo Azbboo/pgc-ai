@@ -8,7 +8,6 @@ import {
   Bell,
   BookOpen,
   Columns2,
-  FolderPlus,
   Grid2x2,
   History,
   LineChart,
@@ -18,7 +17,8 @@ import {
   Star,
   type LucideIcon,
 } from "lucide-react";
-import { updateStockList, type StockList } from "@/lib/stockLists";
+import { useQueryClient } from "@tanstack/react-query";
+import { useInTodayPlan, updateStockList, type StockList } from "@/lib/stockLists";
 import { stockIntent } from "@/lib/stockIntents";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 
@@ -30,7 +30,8 @@ export function StockContextMenu() {
   const ctx = useTerminalStore((s) => s.stockContextMenu);
   const close = useTerminalStore((s) => s.closeStockContextMenu);
   const inWatch = useTerminalStore((s) => s.watchlistItems.some((w) => w.symbol === ctx?.symbol));
-  const inPlan = useTerminalStore((s) => s.sopPicks.includes(ctx?.symbol ?? ""));
+  const cache = useQueryClient();
+  const inPlan = useInTodayPlan(ctx?.symbol?.toUpperCase() ?? "");
   const watchName = useTerminalStore((s) => s.watchlistItems.find((w) => w.symbol === ctx?.symbol)?.name);
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideResearch);
   const ref = useRef<HTMLDivElement>(null);
@@ -70,7 +71,7 @@ export function StockContextMenu() {
   if (!ctx) return null;
   const symbol = ctx.symbol.toUpperCase();
   const name = ctx.name || watchName || symbol.split(".")[0];
-  const change = (kind: StockList) => updateStockList(kind, symbol, name);
+  const change = (kind: StockList) => updateStockList(kind, symbol, name, cache, inPlan);
 
   function move(e: KeyboardEvent) {
     const options = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
@@ -136,10 +137,9 @@ export function StockContextMenu() {
   );
   const personal: Action[] = [
     [inWatch ? "移出我的自选" : "加入我的自选", Star, () => change("watch"), inWatch ? "text-gold" : ""],
-    ["制定交易预案", NotebookPen, () => stockIntent("plan", symbol)],
+    [inPlan ? "移出今日预案" : "加入今日预案", Plus, () => change("plan"), "text-optic"],
+    ["制定正式预案", NotebookPen, () => stockIntent("plan", symbol)],
     ["设置盯盘提醒", Bell, () => stockIntent("alert", symbol)],
-    [inPlan ? "移出明日观察" : "加入明日观察", Plus, () => change("plan")],
-    ["加入研究池", FolderPlus, () => change("pool")],
     ["打开个股副驾驶", Sparkles, () => store().openFullWatch(symbol, { rightTab: "copilot" })],
   ];
   return (

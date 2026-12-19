@@ -4037,6 +4037,86 @@ export interface components {
       total_count: number;
       win_rate_after_pct: number;
     };
+    TodayPlanDecision: {
+      decision: "confirm" | "dismiss";
+    };
+    TodayPlanDeskPayload: {
+      auction_phase: string;
+      auction_phase_label: string;
+      items: components["schemas"]["TodayPlanItem"][];
+      summary: components["schemas"]["TodayPlanSummary"];
+      trade_date: string;
+    };
+    TodayPlanItem: {
+      added_at: string | null;
+      after_auc_pct?: number | null;
+      alerts_mounted?: boolean;
+      auc_amt_yi?: number | null;
+      auc_pct_chg?: number | null;
+      auc_vol_ratio?: number | null;
+      auction_warning?: boolean;
+      book?: components["schemas"]["PlanVersion"] | null;
+      cur_pct_chg?: number | null;
+      cur_price?: number | null;
+      dist_to_trigger_pct: number | null;
+      formal_plan_id?: string | null;
+      high?: number | null;
+      in_sop_picks?: boolean;
+      industry?: string;
+      low?: number | null;
+      m_price?: number | null;
+      name: string;
+      note?: string;
+      origin_label: string;
+      planned_pct?: number | null;
+      quote_status?: string;
+      seal_state?: string | null;
+      selection?: Record<string, unknown> | null;
+      sources: string[];
+      stop?: number | null;
+      symbol: string;
+      tail_hard_block?: boolean;
+      tail_label?: string | null;
+      tail_pattern?: string | null;
+      tail_summary?: string | null;
+      target?: number | null;
+      tier: "formal" | "ai_pending" | "watch";
+      trigger_label: string;
+      trigger_position: "defense" | "target" | "inside" | "above" | "below" | "unpriced" | "waiting";
+    };
+    TodayPlanLevels: {
+      high?: number | null;
+      low?: number | null;
+      note?: string;
+      planned_pct?: number | null;
+      stop?: number | null;
+      target?: number | null;
+    };
+    TodayPlanMutationReceipt: {
+      formal_plan_id?: string | null;
+      has_formal_plan?: boolean;
+      message: string;
+      plan_status?: string | null;
+      symbols: string[];
+    };
+    TodayPlanQuickAdd: {
+      high?: number | null;
+      low?: number | null;
+      note?: string;
+      origin_tag?: string;
+      planned_pct?: number | null;
+      stop?: number | null;
+      symbols: string[];
+      target?: number | null;
+    };
+    TodayPlanSummary: {
+      ai_pending_count: number;
+      alert_count: number;
+      auction_ready_count: number;
+      formal_count: number;
+      total: number;
+      watch_count: number;
+    };
     ToggleRuleRequest: {
       enabled: boolean;
     };
@@ -5637,6 +5717,36 @@ export interface paths {
       response: components["schemas"]["RollingDayPulse"][];
     };
   };
+  "/api/v1/plans/today-desk": {
+    get: {
+      requestBody: never;
+      response: components["schemas"]["TodayPlanDeskPayload"];
+    };
+  };
+  "/api/v1/plans/today-desk/quick-add": {
+    post: {
+      requestBody: components["schemas"]["TodayPlanQuickAdd"];
+      response: components["schemas"]["TodayPlanMutationReceipt"];
+    };
+  };
+  "/api/v1/plans/today-desk/{symbol}": {
+    delete: {
+      requestBody: never;
+      response: components["schemas"]["TodayPlanMutationReceipt"];
+    };
+  };
+  "/api/v1/plans/today-desk/{symbol}/ai-decision": {
+    post: {
+      requestBody: components["schemas"]["TodayPlanDecision"];
+      response: components["schemas"]["TodayPlanMutationReceipt"];
+    };
+  };
+  "/api/v1/plans/today-desk/{symbol}/levels": {
+    patch: {
+      requestBody: components["schemas"]["TodayPlanLevels"];
+      response: components["schemas"]["TodayPlanMutationReceipt"];
+    };
+  };
   "/api/v1/research-pool": {
     get: {
       requestBody: never;
@@ -7148,6 +7258,13 @@ export type ApiTimelineEvent = components["schemas"]["TimelineEvent"];
 export type ApiTimelineSectorScope = components["schemas"]["TimelineSectorScope"];
 export type ApiTimelineSegment = components["schemas"]["TimelineSegment"];
 export type ApiTimelineSummary = components["schemas"]["TimelineSummary"];
+export type ApiTodayPlanDecision = components["schemas"]["TodayPlanDecision"];
+export type ApiTodayPlanDeskPayload = components["schemas"]["TodayPlanDeskPayload"];
+export type ApiTodayPlanItem = components["schemas"]["TodayPlanItem"];
+export type ApiTodayPlanLevels = components["schemas"]["TodayPlanLevels"];
+export type ApiTodayPlanMutationReceipt = components["schemas"]["TodayPlanMutationReceipt"];
+export type ApiTodayPlanQuickAdd = components["schemas"]["TodayPlanQuickAdd"];
+export type ApiTodayPlanSummary = components["schemas"]["TodayPlanSummary"];
 export type ApiToggleRuleRequest = components["schemas"]["ToggleRuleRequest"];
 export type ApiTrackRequest = components["schemas"]["TrackRequest"];
 export type ApiTradeCaseRef = components["schemas"]["TradeCaseRef"];

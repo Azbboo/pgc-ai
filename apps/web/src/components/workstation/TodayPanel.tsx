@@ -162,7 +162,7 @@ function PersonalBrief({ priority, morning }: { priority: boolean; morning: bool
             <button onClick={() => setAll(!all)}>{all ? "收起" : "展开 " + entries.length + " 项"}</button>
           )}
           <ClosePreparation priority={priority} plans={journal.data?.plans ?? []} />
-          <Link href="/trade?tab=plans">
+          <Link href="/plan">
             核对计划 <ArrowRight size={13} />
           </Link>
         </header>
@@ -200,7 +200,7 @@ function PersonalBrief({ priority, morning }: { priority: boolean; morning: bool
           return (
             <Link
               key={e.id}
-              href={e.link}
+              href={e.type === "plan" ? "/plan?symbol=" + encodeURIComponent(e.symbol) : e.link}
               data-urgent={e.priority === 0}
               className={styles.event}
               title={[e.label, e.source, e.badge, e.text, e.date].filter(Boolean).join(" · ")}

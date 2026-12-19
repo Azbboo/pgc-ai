@@ -38,6 +38,7 @@ function activeSection(view: WorkstationView) {
 
 function RailFooter({ expanded }: { expanded: boolean }) {
   const domestic = useTerminalStore((s) => s.marketMode === "CN_A");
+  const inPlan = useTerminalStore((s) => s.activeView === "plan");
   const [library, setLibrary] = useState(false);
   const toggleNavRail = useTerminalStore((s) => s.toggleNavRail);
   const openSettings = useTerminalStore((s) => s.setSettingsModalOpen);
@@ -52,6 +53,9 @@ function RailFooter({ expanded }: { expanded: boolean }) {
     <div className="flex shrink-0 flex-col gap-1 border-t border-hairline p-2 text-ink2">
       {domestic && (
         <>
+          <IntentLink href="/plan" title="今日预案" aria-label="今日预案" aria-current={inPlan ? "page" : undefined} className={action + (inPlan ? " !text-optic" : "")}>
+            <BookOpenText size={18} />{expanded && "今日预案"}
+          </IntentLink>
           <button type="button" aria-expanded={library} aria-label="个人投研库" title="个人投研库"
             className={action} onClick={() => setLibrary(!library)}>
             <Library size={18} />{expanded && "个人投研库"}
@@ -168,6 +172,7 @@ function mobileLink(item: PrimaryNavItem) {
 const cnOrder = ["watch", "theme", "trade", "agent"];
 const cnTabs = cnOrder.flatMap((id) => CN_NAV_ITEMS.filter((item) => item.id === id).map(mobileLink));
 const cnMore = [
+  { label: "今日预案", href: "/plan", Icon: BookOpenText },
   ...libraryLinks,
   { label: "强弱回放", href: "/replay", Icon: Waypoints },
   ...CN_NAV_ITEMS.filter((item) => !cnOrder.includes(item.id)).map(mobileLink),

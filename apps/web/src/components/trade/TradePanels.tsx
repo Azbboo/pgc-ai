@@ -1,6 +1,7 @@
 "use client";
 
 import { formatPoolPatternLabel, formatPoolText } from "@/lib/poolLabels";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { levelConflict } from "@/lib/researchPoolLevels";
@@ -277,6 +278,7 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
   const [archived, setArchived] = useState(params.get("past") === "1" && params.get("tab") === "plans");
   const past = usePlans(true, archived);
   const [focus, setFocus] = useState(params.get("focusPlan"));
+  const openQuickView = useTerminalStore((s) => s.openQuickView);
   const cards = archived ? (past.data ?? []) : plans;
   const exact = focus && cards.find((p) => p.id === focus || p.shared_entries?.some((e) => e.id === focus));
   const visible = exact ? [exact] : cards;
@@ -298,6 +300,7 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link href="/plan" className={css.secondary}>前往今日预案作战台 ↗</Link>
           {!archived && <ClosePreparation plans={plans} />}
           <PlanButton className={css.secondary}><Plus size={14} />新建预案</PlanButton>
         </div>
@@ -342,8 +345,8 @@ export function PlanList({ plans, pick, watch }: Controls & { plans: Plan[] }) {
                 className="mr-auto flex items-center gap-1 font-semibold hover:text-optic"
                 data-preview-symbol={item.symbol}
                 data-stock-name={item.name}
-                title={archived ? "查看行情" : "按此预案记成交"}
-                onClick={() => archived ? watch(item) : pick(item)}
+                title="查看个股快览"
+                onClick={() => openQuickView(item.symbol)}
               >
                 {item.name}
                 <span className="font-mono-num text-ink2">{item.symbol}</span>

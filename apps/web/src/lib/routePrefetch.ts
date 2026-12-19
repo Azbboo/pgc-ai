@@ -1,3 +1,4 @@
+import { todayPlanQuery } from "./todayPlan";
 import type { QueryClient } from "@tanstack/react-query";
 import { dayIsValid, readScreen, readTheme } from "@/components/theme/discoveryRoute";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
@@ -55,11 +56,14 @@ export function prefetchRouteData(client: QueryClient, href: string) {
     }
     case "/intel":
     case "/agent":
+    case "/plan":
     case "/trade": {
       if (privacyMode || hideSymbols || hideResearch) return;
       const { accessToken, authUser } = useAuthStore.getState();
       const owner = authUser?.user_id ?? null;
-      if (pathname === "/intel") {
+      if (pathname === "/plan" && owner && owner !== "user-demo-trader" && accessToken) {
+        void client.prefetchQuery(todayPlanQuery(owner, accessToken, day));
+      } else if (pathname === "/intel") {
         if (params.get("tab") === "kol") {
           void client.prefetchQuery(kolRankingsQuery(accessToken ? owner : null, accessToken));
         } else {

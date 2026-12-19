@@ -117,12 +117,13 @@ describe("本机导航模式", () => {
   });
 
   it.each([
-    ["CN_A", "watch", 7, "看盘市场交易精选更多"],
+    ["CN_A", "watch", 8, "看盘市场交易精选更多"],
     ["US", "us_options", 5, "期权异动沙盘正股更多"],
   ] as const)("经典 %s 侧栏只显示本市场的页面和移动入口", (marketMode, activeView, count, mobile) => {
     client.setQueryData(["public-config"], { us_market_enabled: true });
     useTerminalStore.setState({ navMode: "classic", marketMode, activeView });
     const rail = renderToStaticMarkup(<QueryClientProvider client={client}><PrimaryNavRail /></QueryClientProvider>);
+    expect(rail.includes('href="/plan"')).toBe(marketMode === "CN_A");
     expect(rail.match(/<a /g)).toHaveLength(count);
     expect(rail.match(/aria-current="page"/g)).toHaveLength(1);
     expect(rail).toContain("w-[64px]");

@@ -63,7 +63,7 @@ describe("时间轨路由", () => {
     expect(Object.fromEntries(views.map(([, path]) => [path, resolveCnAct(pathToView(path)).act]))).toEqual({
       "/": "watch", "/theme": "watch", "/echelon": "watch", "/atlas": "watch", "/replay": "watch",
       "/trade": "review", "/review": "review", "/research": "research", "/agent": "research", "/intel": "research",
-      "/screener": "research",
+      "/screener": "research", "/plan": "auction",
     });
     expect(resolveCnAct(pathToView("/intel"), "mode=brief")).toEqual({ act: "research" });
     expect(resolveCnAct("screener", "?day=2026-11-23&mode=auction")).toEqual({ act: "auction" });

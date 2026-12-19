@@ -2,6 +2,7 @@ export type MarketMode = "CN_A" | "US";
 export type ColorScheme = "red-up" | "green-up";
 export type WorkstationView =
   | "watch"
+  | "plan"
   | "trade"
   | "research"
   | "agent"

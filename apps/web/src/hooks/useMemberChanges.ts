@@ -9,6 +9,8 @@ export { publishMemberChange };
 
 export async function refreshMemberViews(client: QueryClient, owner: string, area: Change) {
   if (!current(owner)) return;
+  if (area === "plans" || area === "alerts" || area === "book")
+    void client.invalidateQueries({ queryKey: ["today-plan-desk", owner] });
   if (area !== "ranking") void client.invalidateQueries({ queryKey: ["close-preparation", owner] });
   if (area !== "advisor" && area !== "ranking" && area !== "research")
     void client.invalidateQueries({ queryKey: ["research-events", owner, "decisions"] });
@@ -81,7 +83,8 @@ export function useMemberChanges() {
       }, 80);
     };
     const unsubscribe = useTerminalStore.subscribe((s, prev) => {
-      if (s.researchPool !== prev.researchPool || s.slots !== prev.slots) queue("plans", true);
+      if (s.researchPool !== prev.researchPool || s.slots !== prev.slots || s.sopPicks !== prev.sopPicks)
+        queue("plans", true);
     });
     let channel: BroadcastChannel | undefined;
     try {

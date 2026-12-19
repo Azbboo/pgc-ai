@@ -6,6 +6,8 @@ from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 
 from app.auth.security import AuthUser, get_current_user
 from app.domains.review import (
@@ -23,6 +25,8 @@ from app.domains.review import (
 )
 from app.domains.review import personal_trades as journal
 from app.domains.review import response_schemas as responses
+from app.domains.review import today_desk_schemas as desk
+from app.domains.review import today_desk_service as today
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(tags=["personal-trades"])
@@ -172,3 +176,67 @@ def version_history(
     db: DuckDBClient = Depends(get_db),
 ) -> list[dict[str, Any]]:
     return plan_facade.plan_history(db, owner, plan_id, before)
+
+
+class _PrivateDeskRoute(APIRoute):
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+
+        async def private(request):
+            headers = {"Cache-Control": "private, no-store"}
+            try:
+                return await handle(request)
+            except HTTPException as exc:
+                exc.headers = {**(exc.headers or {}), **headers}
+                raise
+            except RequestValidationError as exc:
+                # Do not echo the submitted private note or a non-finite input.
+                reason = exc.errors()[0]["msg"].removeprefix("Value error, ")
+                detail = reason if any("\u4e00" <= c <= "\u9fff" for c in reason) else (
+                    "请核对输入，单次限 1 至 20 只，价位须为正数，仓位须为 0 至 100 的整数"
+                )
+                raise HTTPException(422, detail, headers=headers) from None
+
+        return private
+
+
+_desk = APIRouter(prefix="/plans/today-desk", route_class=_PrivateDeskRoute)
+
+
+@_desk.get("")
+def today_desk(
+    day: date | None = None, owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db)
+) -> desk.TodayPlanDeskPayload:
+    return today.load_today_plan_desk(db, owner, day)
+
+
+@_desk.post("/quick-add")
+def quick_add(
+    body: desk.TodayPlanQuickAdd, owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db)
+) -> desk.TodayPlanMutationReceipt:
+    return today.quick_add_today_plan(db, owner, body)
+
+
+@_desk.patch("/{symbol}/levels")
+def update_levels(
+    symbol: str, body: desk.TodayPlanLevels, owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db)
+) -> desk.TodayPlanMutationReceipt:
+    return today.update_today_plan_levels(db, owner, symbol, body)
+
+
+@_desk.delete("/{symbol}")
+def remove_today(
+    symbol: str, archive_formal: bool = False,
+    owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db),
+) -> desk.TodayPlanMutationReceipt:
+    return today.remove_today_plan(db, owner, symbol, archive_formal)
+
+
+@_desk.post("/{symbol}/ai-decision")
+def ai_decision(
+    symbol: str, body: desk.TodayPlanDecision, owner: str = Depends(_owner), db: DuckDBClient = Depends(get_db)
+) -> desk.TodayPlanMutationReceipt:
+    return today.resolve_ai_pending_today_plan(db, owner, symbol, body.decision)
+
+
+router.include_router(_desk)

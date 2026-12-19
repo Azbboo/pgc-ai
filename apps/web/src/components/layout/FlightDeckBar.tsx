@@ -99,7 +99,7 @@ function CnNavigation({ act, date }: Pick<CnLocation, "act"> & Pick<DeckProps, "
 const destinations = {
   auction: [
     ["screener", "09:25 竞价矩阵", "/screener?mode=auction"],
-    ["trade", "今日预案", "/trade?tab=plans"],
+    ["plan", "今日预案", "/plan"],
     ["briefs", "每日简报", "/agent?tab=briefs"],
   ],
   research: [

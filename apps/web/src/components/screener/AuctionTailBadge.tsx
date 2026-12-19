@@ -1,7 +1,6 @@
-import type { AuctionCandidateItem } from "@/types/callAuction";
-import { tailPatternBadge } from "./auctionTableHelpers";
+import { tailPatternBadge, type AuctionTail } from "./auctionTableHelpers";
 
-export function AuctionTailBadge({ item }: { item: AuctionCandidateItem }) {
+export function AuctionTailBadge({ item }: { item: AuctionTail }) {
   const tail = tailPatternBadge(item);
   if (!tail) return null;
 

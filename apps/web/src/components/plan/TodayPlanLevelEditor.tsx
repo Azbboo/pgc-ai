@@ -1,0 +1,64 @@
+import { PlanButton } from "@/components/trade/PlanDialog";
+import { resultLabel } from "@/components/trade/planModel";
+import { asPlan, initialLevels, type Item, type Levels, type Save } from "./model";
+import css from "./Plan.module.css";
+
+const fields = [
+  ["low", "观察下沿"], ["high", "观察上沿"], ["stop", "防守止损"], ["target", "目标价"], ["planned_pct", "仓位%"],
+] as const;
+
+export function TodayPlanLevelEditor({ row, draft, edit, save, busy }: {
+  row: Item; draft: Levels | null; edit: (draft: Levels | null) => void; save: Save; busy: boolean;
+}) {
+  const plan = asPlan(row);
+  if (plan.book) {
+    const { terms, checks } = plan.book;
+    const main = terms.scenarios[terms.primary];
+    const review = checks[String(terms.primary)];
+    return (
+      <div className={css.formal}>
+        <div>
+          <strong>跟踪情景 · {main.label}</strong>　{terms.goal}
+          <p>失效条件　{terms.invalidation}</p>
+          <p>核验　{main.conditions.map((c, i) =>
+            c + "（" + (review?.results[i] ? resultLabel[review.results[i]] : "待核验") + "）").join(" · ")}</p>
+        </div>
+        <PlanButton plan={plan} intent="check">逐项核验</PlanButton>
+        <PlanButton plan={plan} intent="archive">归档预案</PlanButton>
+      </div>
+    );
+  }
+  if (row.tier === "ai_pending") {
+    return <div className={css.formal}>
+      <p>{row.note || "请核对入选依据，保留观察后可编辑价位。"}</p>
+      <button className={css.primary} disabled={busy} onClick={() => save({
+        kind: "decision", symbol: row.symbol, body: { decision: "confirm" },
+      })}>保留观察</button>
+      <button disabled={busy} onClick={() => save({
+        kind: "decision", symbol: row.symbol, body: { decision: "dismiss" },
+      })}>忽略候选</button>
+    </div>;
+  }
+  // Only submit the edited fields. A note must not overwrite a trailing stop updated elsewhere.
+  const values = { ...initialLevels(row), ...draft };
+  return (
+    <form className={css.editor} onSubmit={async (e) => {
+      e.preventDefault();
+      if (draft && await save({ kind: "levels", symbol: row.symbol, body: draft })) edit(null);
+    }}>
+      {fields.map(([field, title]) => <label key={field} data-level={field}>
+        {title}
+        <input type="number" inputMode="decimal" placeholder="—" disabled={busy}
+          min={field === "planned_pct" ? 0 : 0.01} max={field === "planned_pct" ? 100 : 999999}
+          step={field === "planned_pct" ? 1 : "any"}
+          value={values[field] ?? ""}
+          onChange={(e) => edit({ ...draft, [field]: e.target.value === "" ? null : e.target.valueAsNumber })}/>
+      </label>)}
+      <label className={css.note}>一句话逻辑
+        <input value={values.note ?? ""} disabled={busy} maxLength={500} placeholder="写下关注理由或等待条件"
+          onChange={(e) => edit({ ...draft, note: e.target.value })} />
+      </label>
+      <button className={css.primary} disabled={busy || !draft}>保存价位</button>
+    </form>
+  );
+}

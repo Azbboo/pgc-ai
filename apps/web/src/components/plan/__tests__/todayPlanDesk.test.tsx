@@ -1,0 +1,141 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FlightDeckBar } from "@/components/layout/FlightDeckBar";
+import { WorkspaceTabs } from "@/components/layout/WorkspaceTabs";
+import { resolveCnAct } from "@/components/layout/flightDeckModel";
+import { pathToView } from "@/lib/routes";
+import { deskRequest, todayPlanQuery } from "@/lib/todayPlan";
+import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
+import { TodayPlanWorkspace } from "../TodayPlanWorkspace";
+import { TodayPlanRow } from "../TodayPlanRow";
+import { TodayPlanLevelEditor } from "../TodayPlanLevelEditor";
+import { pastedCodes, visibleRows, type Item } from "../model";
+
+const route = vi.hoisted(() => ({ search: "" }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({}), useSearchParams: () => new URLSearchParams(route.search),
+}));
+vi.mock("react", async (load) => ({
+  ...await load<typeof import("react")>(),
+  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
+}));
+vi.mock("next/dynamic", () => ({ default: () => () => null }));
+vi.mock("@/hooks/useNarrowScreen", () => ({ useSmallWorkspace: () => false, useNarrowScreen: () => false }));
+
+const first: Item = {
+  symbol: "600410.SH", name: "样本一", tier: "watch", sources: ["09:25竞价", "复盘观察"],
+  origin_label: "09:25竞价", added_at: null, m_price: 10, auc_pct_chg: 2.35, cur_price: 10.2, after_auc_pct: 2,
+  tail_pattern: "TAIL_SURGE", trigger_label: "落入买区", trigger_position: "inside", dist_to_trigger_pct: 0,
+  low: 10, high: 11, stop: 9, target: 12,
+};
+const second: Item = {
+  symbol: "000001.SZ", name: "样本二", tier: "ai_pending", sources: ["AI精选"],
+  origin_label: "AI精选", added_at: null, trigger_label: "待出价", trigger_position: "waiting",
+  dist_to_trigger_pct: null,
+};
+let client: QueryClient;
+
+beforeEach(() => {
+  vi.stubGlobal("React", React);
+  vi.spyOn(React, "useSyncExternalStore").mockImplementation((_, read) => read());
+  route.search = "symbol=" + first.symbol;
+  client = new QueryClient();
+  useTerminalStore.setState({ ...useTerminalStore.getInitialState(), activeView: "plan" });
+  useAuthStore.getState().setAuth({ user_id: "sample", username: "sample", role: "trader", display_name: "样本" }, "local");
+  client.setQueryData(todayPlanQuery("sample", "local").queryKey, {
+    trade_date: "2026-12-04", auction_phase: "FROZEN_0925", auction_phase_label: "竞价核对",
+    items: [first, second], summary: { total: 2, formal_count: 0, watch_count: 1, ai_pending_count: 1, alert_count: 0, auction_ready_count: 1 },
+  });
+});
+afterEach(() => {
+  client.clear();
+  useAuthStore.getState().clearAuth();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function render(node: React.ReactNode) {
+  const spy = vi.spyOn(React, "createElement");
+  const html = renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  const calls = spy.mock.calls.slice();
+  spy.mockRestore();
+  expect(html).not.toMatch(/<button\b(?:(?!<\/button>)[\s\S])*<button\b|<select\b|NaN|undefined|Infinity/);
+  return {
+    html,
+    click(label: string) {
+      const btn = calls.find(([tag, props, ...children]) =>
+        tag === "button" && (children.includes(label) || Object.values(props ?? {}).includes(label))
+      );
+      expect(btn, label).toBeTruthy();
+      return (btn![1] as { onClick: () => void }).onClick();
+    },
+    submit() {
+      const form = calls.find(([tag]) => tag === "form");
+      return (form![1] as { onSubmit: (e: {preventDefault: () => void}) => Promise<void> })
+        .onSubmit({ preventDefault: vi.fn() });
+    },
+  };
+}
+
+describe("今日预案作战台", () => {
+  it("早盘竞价幕内高亮 /plan，交易档案仍属盘后", () => {
+    expect(resolveCnAct(pathToView("/plan"))).toEqual({ act: "auction" });
+    expect(resolveCnAct("trade")).toEqual({ act: "review" });
+    const { html } = render(<WorkspaceTabs>{(controls) =>
+      <FlightDeckBar controls={controls} date={{day:null,index:0,endReview:vi.fn()}} onOpenQuickFill={vi.fn()}/>
+    }</WorkspaceTabs>);
+    expect(html).toMatch(/08:45.*早盘竞价/);
+    expect(html).toMatch(/data-act="auction".*<a(?=[^>]*aria-current="page")(?=[^>]*href="\/plan")[^>]*>今日预案/);
+  });
+  it("主从详情、来源、尾段和缺价", () => {
+    const { html } = render(<TodayPlanWorkspace/>);
+    expect(html).toMatch(/预案列表.*个股详情.*<h2>样本一/);
+    for (const item of ["09:25竞价", "尾段抢筹", "竞 +2.35%", "竞后 +2.00%", "竞后 —", "AI精选",
+      "K 线与战术带", "09:25 竞价轨迹", "龙虎与情报", "研究与档案"]) expect(html).toContain(item);
+    useAuthStore.getState().clearAuth();
+    const guest = render(<TodayPlanWorkspace/>).html;
+    expect(guest).toContain("登录个人账户");
+    expect(guest).not.toContain(first.name);
+  });
+  it("秒搜与粘贴批量加股，缺价排序靠后", () => {
+    const symbols = pastedCodes("600410.SH，000001\n  920001,600410.sh");
+    expect(symbols).toEqual([first.symbol, "000001", "920001"]);
+    expect(deskRequest({kind:"add",body:{symbols}})).toEqual({
+      path:"/plans/today-desk/quick-add",method:"POST",body:JSON.stringify({symbols}),
+    });
+    expect(pastedCodes("股票简称")).toEqual([]);
+    expect(visibleRows([second, first], "all", "auction")[0]).toEqual(first);
+  });
+  it("切股只改变详情，保留、忽略及移出为独立操作", () => {
+    const save = vi.fn();
+    const select = (s: string) => { route.search = "symbol=" + s; };
+    const row = (item: Item) => render(<TodayPlanRow row={item} select={select} save={save} busy={false} selected={false}/>);
+    row(second).click(second.symbol);
+    expect(save).not.toHaveBeenCalled();
+    expect(render(<TodayPlanWorkspace/>).html).toContain("<h2>样本二</h2>");
+    row(second).click("保留");
+    row(second).click("忽略");
+    row(first).click("移出");
+    expect(save.mock.calls.map(([change]) => deskRequest(change))).toEqual([
+      {method:"POST",path:"/plans/today-desk/000001.SZ/ai-decision",body:'{"decision":"confirm"}'},
+      {method:"POST",path:"/plans/today-desk/000001.SZ/ai-decision",body:'{"decision":"dismiss"}'},
+      {method:"DELETE",path:"/plans/today-desk/600410.SH",body:undefined},
+    ]);
+  });
+  it("改价保存后才结束编辑", async () => {
+    const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const edit = vi.fn();
+    const draft = { low: 10.1, note: "等缩量" };
+    const form = render(<TodayPlanLevelEditor row={first} draft={draft} edit={edit} save={save} busy={false}/>);
+    expect(form.html).toContain('value="11"');
+    await form.submit();
+    expect(edit).not.toHaveBeenCalled();
+    await form.submit();
+    expect(edit).toHaveBeenCalledWith(null);
+    expect(deskRequest(save.mock.calls[0][0])).toEqual({
+      path: "/plans/today-desk/600410.SH/levels", method:"PATCH", body:JSON.stringify(draft),
+    });
+  });
+});

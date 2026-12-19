@@ -2,6 +2,7 @@ import type { MarketMode, WorkstationView } from "@/types/core";
 
 export const VIEW_TO_PATH: Record<WorkstationView, string> = {
   watch: "/",
+  plan: "/plan",
   trade: "/trade",
   research: "/research",
   agent: "/agent",
@@ -21,6 +22,7 @@ export const VIEW_TO_PATH: Record<WorkstationView, string> = {
 
 export const PATH_TO_VIEW: Record<string, WorkstationView> = {
   "/": "watch",
+  "/plan": "plan",
   "/trade": "trade",
   "/research": "research",
   "/agent": "agent",
@@ -41,6 +43,7 @@ export const PATH_TO_VIEW: Record<string, WorkstationView> = {
 
 export const VIEW_LABELS: Record<WorkstationView, string> = {
   watch: "实盘看盘",
+  plan: "今日预案",
   trade: "我的交易",
   research: "个股研究",
   agent: "AI 精选",
