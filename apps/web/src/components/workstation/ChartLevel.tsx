@@ -110,7 +110,7 @@ export function ChartLevel({ line, y, labelY, project, toPrice, layerHeight, pre
       <button
         type="button"
         ref={handle}
-        className="pointer-events-auto absolute left-1.5 flex h-[22px] -translate-y-1/2 touch-none select-none items-center gap-1 whitespace-nowrap rounded-md bg-panel/95 px-1 text-[11px] font-semibold shadow-md ring-1 ring-current hover:z-10 focus:z-10 focus:outline-none focus:ring-2"
+        className="pointer-events-auto absolute left-1.5 flex h-[22px] -translate-y-1/2 touch-none select-none items-center gap-1 whitespace-nowrap rounded-md bg-panel/95 px-1 text-[11px] font-semibold shadow-md ring-1 ring-current hover:z-10 focus:z-10 focus:shadow-none focus:ring-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink1"
         title="拖动调价 · ↑ ↓ 调整一分 · 回车确认 · Esc 取消"
         style={{ top: position, maxWidth: 124, cursor: "ns-resize", zIndex: proposal == null ? undefined : 12 }}
         aria-label={line.label + " " + number + "，拖动或按上下来调整"}

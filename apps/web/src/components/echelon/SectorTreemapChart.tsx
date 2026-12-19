@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import * as d3 from "d3";
 import { heatTileColors } from "./echelonPalette";
@@ -33,8 +33,7 @@ interface HoverTile {
   sectorName: string;
   pct: number;
   valueYi: number;
-  drvTag: string;
-  drvHex: string;
+  drvClass?: string;
 }
 
 function drvLabelInfo(pct: number, pal: ThemePalette, drvClass?: string): { tag: string; hex: string } {
@@ -43,6 +42,16 @@ function drvLabelInfo(pct: number, pal: ThemePalette, drvClass?: string): { tag:
   if (pct >= 5.0) return { tag: "主升强攻", hex: pal.upLight };
   if (pct > 0) return { tag: "红盘跟涨", hex: pal.gold };
   return { tag: "水下分歧", hex: pal.down };
+}
+
+export function HeatTileLabel({ pct, pal, drvClass }: { pct: number; pal: ThemePalette; drvClass?: string }) {
+  const { tag, hex } = drvLabelInfo(pct, pal, drvClass);
+  return (
+    <span className="inline-flex items-center gap-1 font-semibold" style={{ color: pal.ink1 }}>
+      <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: hex }} />
+      {tag}
+    </span>
+  );
 }
 
 function SectorTreemapCanvas({
@@ -63,6 +72,7 @@ function SectorTreemapCanvas({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
+  const pal = useMemo(() => getThemeColors(opticTheme, colorScheme), [opticTheme, colorScheme]);
   const [hover, setHover] = useState<HoverTile | null>(null);
 
   useEffect(() => {
@@ -70,7 +80,6 @@ function SectorTreemapCanvas({
     const svgEl = svgRef.current;
     if (!wrap || !svgEl) return;
 
-    const pal = getThemeColors(opticTheme, colorScheme);
     const borderCol = pal.frameStroke;
     const groupBg = pal.subtleBg;
     const ink1 = pal.ink1;
@@ -153,7 +162,6 @@ function SectorTreemapCanvas({
       const updateHover = (evt: MouseEvent, d: d3.HierarchyRectangularNode<LeafDatum>) => {
         const bounds = wrap.getBoundingClientRect();
         const pct = d.data.pct_chg || 0;
-        const drv = drvLabelInfo(pct, pal, d.data.drv_class);
         setHover({
           x: evt.clientX - bounds.left,
           y: evt.clientY - bounds.top,
@@ -162,8 +170,7 @@ function SectorTreemapCanvas({
           sectorName: d.parent?.data.name || "主线板块",
           pct,
           valueYi: d.data.value || 0,
-          drvTag: drv.tag,
-          drvHex: drv.hex,
+          drvClass: d.data.drv_class,
         });
       };
 
@@ -258,7 +265,7 @@ function SectorTreemapCanvas({
       ro.disconnect();
       d3.select(svgEl).selectAll("*").remove();
     };
-  }, [treemap, opticTheme, colorScheme, height, onSelectSymbol, openStockContextMenu, uid]);
+  }, [treemap, pal, height, onSelectSymbol, openStockContextMenu, uid]);
 
   return (
     <div ref={wrapRef} className="relative w-full overflow-x-auto">
@@ -301,16 +308,7 @@ function SectorTreemapCanvas({
             <span className="font-mono-num font-semibold text-gold">{hover.valueYi.toFixed(1)}亿</span>
           </div>
           <div className="mt-1.5 flex items-center justify-between border-t border-hairline/70 pt-1 text-[10px]">
-            <span
-              className="inline-flex items-center gap-1 font-semibold"
-              style={{ color: hover.drvHex }}
-            >
-              <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: hover.drvHex }}
-              />
-              {hover.drvTag}
-            </span>
+            <HeatTileLabel pct={hover.pct} pal={pal} drvClass={hover.drvClass} />
             <span className="text-ink2">左键看图 · 右键菜单</span>
           </div>
         </div>

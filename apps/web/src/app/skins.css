@@ -131,6 +131,11 @@ body { background-image: var(--desk-light); }
   .terminal-topbar, .pgc-workbar, .pgc-surface, .pgc-settings, .pgc-mobile-nav, .pgc-screen-modes
 ) :is(button, a, [role="tab"], [role="group"], .pgc-session-picker, .desk-button.replay-entry) {
   border-radius: var(--subtle-radius);
+}
+/* Tailwind focus rings share box-shadow with decorative shadows. */
+:is([data-optic="oled"], [data-optic="paper"]) :is(
+  .terminal-topbar, .pgc-workbar, .pgc-surface, .pgc-settings, .pgc-mobile-nav, .pgc-screen-modes
+) :is(button, a, [role="tab"], [role="group"], .pgc-session-picker, .desk-button.replay-entry):not(:focus) {
   box-shadow: none;
 }
 [data-optic="oled"] :is(.pgc-surface, .panel-card, .pgc-workbar):focus-within {

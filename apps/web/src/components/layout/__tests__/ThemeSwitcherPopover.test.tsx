@@ -93,6 +93,7 @@ it.each(["settings", "onboarding", "popover"] as const)("%s 六张预览卡显�
     expect(card).toContain(`aria-label="${name}"`);
     expect(card).toContain(shortDesc);
     expect(card).toContain(craftTag);
+    expect(shortDesc + craftTag).not.toMatch(/\d+px/i);
     expect(card).toContain("h-[24px] w-[32px]");
     expect(card).toContain(">Aa<");
     expect(card).toContain(`border-radius:${preview.radius}${preview.radius ? "px" : ""}`);

@@ -45,6 +45,7 @@ export interface ScreenerQuadrantPalette {
   crosshair: string;
   zeroLine: string;
   axis: string;
+  activeAxisInk: string;
   zoneWatermark: string;
   ink: string;
   up: string;
@@ -165,7 +166,8 @@ export function buildScreenerQuadrantPalette(
     crosshair: pal.pillStroke,
     zeroLine: pal.zeroLine,
     axis: pal.axisText,
-    zoneWatermark: isLight ? "rgba(71,85,105,0.48)" : "rgba(148,163,184,0.42)",
+    activeAxisInk: isLight ? "#ffffff" : "#06090e",
+    zoneWatermark: pal.ink2,
     ink: pal.ink1,
     up: pal.up,
     upLight: pal.upLight,

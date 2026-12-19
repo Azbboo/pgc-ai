@@ -25,7 +25,7 @@ export const THEME_META = {
     preview: { radius: 3 },
   },
   oled: {
-    id: "oled", name: "纯黑战情", shortDesc: "0px 零圆角终端", craftTag: "0px 战情", tone: "dark",
+    id: "oled", name: "纯黑战情", shortDesc: "纯黑直角终端", craftTag: "纯黑直角", tone: "dark",
     swatch: { app: "#000000", panel: "#07080a", control: "#38bdf8", gold: "#f59e0b" },
     preview: { radius: 0, hasMonoTitle: true },
   },

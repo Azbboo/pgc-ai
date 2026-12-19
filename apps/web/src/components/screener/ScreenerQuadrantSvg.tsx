@@ -238,7 +238,7 @@ export function ScreenerQuadrantSvg({
             x={activeNode.cx}
             y={c.padT + c.innerH + 13}
             textAnchor="middle"
-            fill="#06090e"
+            fill={pal.activeAxisInk}
             fontSize="9.2"
             fontWeight="700"
             fontFamily="'JetBrains Mono', monospace"
@@ -250,7 +250,7 @@ export function ScreenerQuadrantSvg({
             x={29}
             y={activeNode.cy + 3}
             textAnchor="middle"
-            fill="#06090e"
+            fill={pal.activeAxisInk}
             fontSize="9.2"
             fontWeight="700"
             fontFamily="'JetBrains Mono', monospace"

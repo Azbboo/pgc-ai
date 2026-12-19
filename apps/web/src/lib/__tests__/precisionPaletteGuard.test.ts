@@ -1,11 +1,17 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { describe, expect, it } from "vitest";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { heatTileColors, sankeyLabelColors } from "@/components/echelon/echelonPalette";
+import { HeatTileLabel } from "@/components/echelon/SectorTreemapChart";
 import { buildThemeQuadrantPalette } from "@/components/theme/themeQuadrantLayout";
-import { buildScreenerQuadrantPalette } from "@/components/screener/screenerQuadrantLayout";
+import { ScreenerQuadrantSvg } from "@/components/screener/ScreenerQuadrantSvg";
+import { buildScreenerQuadrantLayout, buildScreenerQuadrantPalette } from "@/components/screener/screenerQuadrantLayout";
+import { ChartLevel } from "@/components/workstation/ChartLevel";
+import type { StrategyArenaPickItem, StrategyQuadrantSpec } from "@/types/terminal";
 import { LIGHT_THEMES, OPTIC_THEMES, THEME_META } from "../themeRegistry";
-import { getThemeColors } from "../themeColors";
+import { getThemeColors, normalizeCanvasColor } from "../themeColors";
 
 const src = resolve(__dirname, "../..");
 const css = readFileSync(resolve(src, "app/tokens.css"), "utf8");
@@ -48,6 +54,108 @@ function mix(overlay: string, base: string, weight: number) {
   const background = values(base);
   return values(overlay).map((n, i) => Math.round(n * weight + background[i] * (1 - weight))).join(" ");
 }
+
+function renderQuadrant(pal: ReturnType<typeof buildScreenerQuadrantPalette>, isLight: boolean) {
+  const quadrant: StrategyQuadrantSpec = {
+    x_label: "涨幅", y_label: "量比", sweet_label: "甜区", sweet_x: [3, 8], sweet_y: [1, 5],
+  };
+  const item: StrategyArenaPickItem = {
+    symbol: "600410.SH", code: "600410", name: "样本", industry: "样本行业", price: 98.95,
+    pct_chg: 6, amount_yi: 20, score: 88, grade: "A", rank_idx: 1, emotion_stage: "start",
+    emotion_temp: 60, sector_zt_count: 4, signal_tag: "示例", reason_brief: "示例", factors: {},
+    quadrant: { x: 6, y: 3, size: 7, sweet: true },
+    levels: { strike_low: 92, strike_high: 96, stop_price: 90, target_price: 110, rr_ratio: 2, ma5: 95, ma10: 94 },
+  };
+  const chart = buildScreenerQuadrantLayout({
+    visibleItems: [item], allItems: [item], quadrant, tall: false, isLarge: false,
+  });
+  return renderToStaticMarkup(React.createElement(ScreenerQuadrantSvg, {
+    chart, quadrant, pal, isLight, idPrefix: "sample", svgRef: { current: null },
+    activeItem: item, hovered: null, inPoolSet: new Set<string>(),
+    onHover: vi.fn(), onSelectStock: vi.fn(), onContextMenu: vi.fn(),
+  }));
+}
+
+describe("实盘图表焦点与文字", () => {
+  beforeEach(() => { vi.stubGlobal("React", React); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("去投影规则排除焦点按钮，调价键盘轮廓在六套画布上均清晰", () => {
+    const resets = Array.from(skins.matchAll(/([^{}]+)\{([^{}]+)\}/g))
+      .filter(([, selector, body]) => selector.includes(".pgc-surface") && selector.includes("button")
+        && /box-shadow:\s*none/.test(body));
+    expect(resets.length).toBeGreaterThan(0);
+    for (const [, selector] of resets) expect(selector).toContain(":not(:focus)");
+    for (const label of ["观察上沿", "防守价"]) {
+      const html = renderToStaticMarkup(React.createElement(ChartLevel, {
+        line: { id: label, label, price: 100, tone: "text-gold" }, y: 60, labelY: 60,
+        layerHeight: 200, project: vi.fn(), toPrice: vi.fn(), preview: vi.fn(),
+      }));
+      const button = html.match(/<button\b[^>]*>/)?.[0];
+      expect(button).toContain(label);
+      expect(button).toContain("focus:ring-2");
+      expect(button).toContain("focus-visible:outline-2");
+      expect(button).toContain("focus-visible:outline-ink1");
+    }
+    for (const theme of OPTIC_THEMES) {
+      const pal = getThemeColors(theme);
+      expect(contrast(pal.ink1, pal.chartBg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each(variants)("%s %s 选股活动坐标底块和四角分区的实际填色满足对比度", (theme, scheme) => {
+    const pal = buildScreenerQuadrantPalette(theme, scheme);
+    const svg = renderQuadrant(pal, getThemeColors(theme, scheme).isLight);
+    const pairs = Array.from(svg.matchAll(/<rect\b([^>]*)><\/rect><text\b([^>]*)>(6\.0|3\.0)<\/text>/g));
+    expect(pairs.map(([, , , value]) => value)).toEqual(["6.0", "3.0"]);
+    const fill = (attrs: string) => attrs.match(/\bfill="([^"]+)"/)?.[1] ?? "";
+    for (const [, rect, text] of pairs) {
+      expect(fill(rect)).toBe(pal.optic);
+      expect(contrast(fill(text), fill(rect))).toBeGreaterThanOrEqual(4.5);
+    }
+
+    const zones = svg.match(/<g\b([^>]*)>(<text\b[^>]*>⌜ .*?)<\/g>/);
+    const labels = Array.from(zones?.[2].matchAll(/<text\b([^>]*)>/g) ?? []);
+    expect(labels).toHaveLength(4);
+    const stops = Array.from(svg.matchAll(/<stop\b[^>]*stop-color="([^"]+)"/g), ([, color]) => color);
+    expect(stops).toEqual([pal.bgStart, pal.bgEnd]);
+    // Top right and bottom left have an additional translucent layer over the gradient.
+    const tints = Array.from(svg.matchAll(/<rect\b([^>]*)>/g), ([, attrs]) => fill(attrs)).slice(1, 3);
+    expect(tints).toEqual([pal.quadTintAlt, pal.quadTintAlt]);
+    for (const [index, [, attrs]] of labels.entries()) {
+      const ink = fill(attrs) || fill(zones![1]);
+      for (const stop of stops) {
+        const tint = tints[index - 1];
+        const bg = tint ? normalizeCanvasColor(tint, "", stop) : stop;
+        const fg = normalizeCanvasColor(ink, "", bg);
+        expect(contrast(fg, bg), "分区 " + index).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it.each(variants)("%s %s 热力图浮层保留分级圆点，文字在各档底色上清晰", (theme, scheme) => {
+    const pal = getThemeColors(theme, scheme);
+    for (const [pct, drvClass, tag, dot] of [
+      [10, "hard", "涨停领涨标", pal.up], [9.5, "hard", "涨停领涨标", pal.up],
+      [6, "hard", "主升强攻", pal.upLight], [5, "hard", "主升强攻", pal.upLight],
+      [1, "hard", "红盘跟涨", pal.gold], [0, "hard", "水下分歧", pal.down],
+      [-2, "hard", "水下分歧", pal.down], [-8, "hard", "水下分歧", pal.down],
+      [6, "meta", "玄学/热梗情绪", pal.purple], [-6, "meta", "玄学/热梗情绪", pal.purple],
+    ] as const) {
+      const html = renderToStaticMarkup(React.createElement(HeatTileLabel, { pct, pal, drvClass }));
+      expect(html).toContain(tag);
+      expect(html).toContain("background-color:" + dot);
+      const ink = html.match(/style="color:(#[\da-f]{6})"/)?.[1];
+      expect(ink).toBeDefined();
+      const tile = heatTileColors(pct, pal, drvClass);
+      // Solid tooltips and 95% panels over the tile or any adjacent backdrop.
+      for (const under of [pal.panelBg, tile.top, tile.bottom, "#000000", "#ffffff"]) {
+        const bg = mix(pal.panelBg, under, 0.95);
+        expect(contrast(ink!, bg), tag + " " + pct).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});
 
 describe("Precision Desk 调色板", () => {
   it("生产代码不再使用旧版强调色或固定深色按钮文字", () => {
