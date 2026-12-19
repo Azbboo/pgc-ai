@@ -18,7 +18,7 @@ afterEach(() => {
   useTerminalStore.setState(useTerminalStore.getInitialState());
 });
 
-it("applies every theme and skin choice before layout, then waits two frames from the last change", () => {
+it("applies theme and scheme changes before layout, then waits two frames from the last change", () => {
   const attrs = new Map<string, string>();
   const frames = new Map<number, () => void>();
   const layouts = vi.fn();
@@ -49,11 +49,12 @@ it("applies every theme and skin choice before layout, then waits two frames fro
   actions.toggleOpticTheme();
   expect(attrs.get("data-optic")).toBe("daylight");
   expect(attrs.get("data-tone")).toBe("light");
-  actions.setVisualStyle("frosted");
-  actions.toggleVisualStyle();
+  actions.toggleColorScheme();
+  expect(attrs.get("data-color-scheme")).toBe("green-up");
+  syncAppearance("daylight", "frosted");
   expect(attrs.get("data-style")).toBe("precision");
   syncAppearance("daylight", "precision");
-  expect(layouts).toHaveBeenCalledTimes(4);
+  expect(layouts).toHaveBeenCalledTimes(3);
   advance();
   expect(attrs.get("data-theme-switching")).toBe("true");
   advance();
@@ -65,7 +66,7 @@ it("supports server rendering without a document", () => {
   expect(() => syncAppearance("oled", "precision")).not.toThrow();
 });
 
-it.each(OPTIC_THEMES)("%s 在首次布局前写好主题和基调，单独换皮肤也补全基调", (theme) => {
+it.each(OPTIC_THEMES)("%s 在首次布局前写好主题和基调，忽略旧磨砂覆盖并补全基调", (theme) => {
   const attrs = new Map<string, string>();
   const root = {
     getAttribute: (key: string) => attrs.get(key),
@@ -79,7 +80,9 @@ it.each(OPTIC_THEMES)("%s 在首次布局前写好主题和基调，单独换皮
     },
   };
   vi.stubGlobal("document", { documentElement: root });
-  syncAppearance(theme);
+  syncAppearance(theme, "frosted", "green-up");
+  expect(attrs.get("data-style")).toBe("precision");
+  expect(attrs.get("data-color-scheme")).toBe("green-up");
   expect(attrs.get("data-tone")).toBe(getThemeTone(theme));
   attrs.delete("data-tone");
   syncAppearance(undefined, "frosted");
@@ -110,7 +113,8 @@ it("各入口首次布局同步皮肤，立即跟随系统，手选后忽略残�
   layout.mockClear();
   renderToStaticMarkup(React.createElement(Entry));
   const cleanups = layout.mock.calls.map(([effect]) => effect());
-  expect(attrs.get("data-style")).toBe("frosted");
+  expect(attrs.get("data-style")).toBe("precision");
+  expect(attrs.get("data-optic")).toBe("paper");
   expect(attrs.get("data-color-scheme")).toBe("green-up");
   expect(matchMedia).toHaveBeenCalledWith("(prefers-color-scheme: dark)");
   expect(useTerminalStore.getState().opticTheme).toBe("paper");
@@ -118,10 +122,10 @@ it("各入口首次布局同步皮肤，立即跟随系统，手选后忽略残�
   pref.matches = true;
   change();
   expect(useTerminalStore.getState().opticTheme).toBe("amber");
-  useTerminalStore.getState().setOpticTheme("slate");
+  useTerminalStore.getState().setOpticTheme("oled");
   pref.matches = false;
   change();
-  expect(useTerminalStore.getState().opticTheme).toBe("slate");
+  expect(useTerminalStore.getState().opticTheme).toBe("oled");
   cleanups.forEach((cleanup) => cleanup?.());
   expect(pref.removeEventListener).toHaveBeenCalledWith("change", change);
   layout.mockClear();
@@ -147,10 +151,15 @@ it.each([
   [{ opticTheme: "paper", followSystem: "false" }, "paper", "midnight", "paper"],
   [{ opticTheme: "paper", followSystem: true }, "paper", "midnight", "paper"],
   [{ opticTheme: "constructor", lastDarkTheme: "paper", lastLightTheme: null }, "midnight", "midnight", "daylight"],
-  [{ opticTheme: null, lastDarkTheme: "abyss", lastLightTheme: "paper" }, "midnight", "abyss", "paper"],
+  [{ opticTheme: null, lastDarkTheme: "abyss", lastLightTheme: "paper" }, "midnight", "midnight", "paper"],
+  [{ opticTheme: "invalid", lastDarkTheme: "slate", lastLightTheme: "celadon" }, "midnight", "oled", "celadon"],
+  [{ opticTheme: "abyss", visualStyle: "frosted", lastLightTheme: "celadon" }, "midnight", "midnight", "celadon"],
+  [{ opticTheme: "daylight", lastDarkTheme: "slate", visualStyle: "frosted" }, "daylight", "oled", "daylight"],
+  [{ opticTheme: "paper", lastDarkTheme: "abyss" }, "paper", "midnight", "paper"],
+  [{ opticTheme: "oled", lastLightTheme: "slate" }, "oled", "oled", "daylight"],
   [{ opticTheme: "oled" }, "oled", "oled", "daylight"],
   [{ opticTheme: "celadon", lastDarkTheme: "amber" }, "celadon", "amber", "celadon"],
-  [{ opticTheme: "slate", lastLightTheme: "abyss" }, "slate", "slate", "daylight"],
+  [{ opticTheme: "slate", lastLightTheme: "abyss" }, "oled", "oled", "daylight"],
 ] as const)("恢复本机主题时兼容旧记录并校验异常值 %j", async (saved, opticTheme, lastDarkTheme, lastLightTheme) => {
   const { persist } = useTerminalStore;
   const { storage } = persist.getOptions();
@@ -162,7 +171,8 @@ it.each([
     })) });
     await persist.rehydrate();
     expect(useTerminalStore.getState()).toMatchObject({
-      opticTheme, lastDarkTheme, lastLightTheme, followSystem: "followSystem" in saved && saved.followSystem === true,
+      opticTheme, lastDarkTheme, lastLightTheme, visualStyle: "precision",
+      followSystem: "followSystem" in saved && saved.followSystem === true,
     });
   } finally {
     persist.setOptions({ storage });

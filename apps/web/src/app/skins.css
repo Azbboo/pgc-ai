@@ -1,0 +1,166 @@
+/* The desk owns the finish. Charts use the opaque colours in tokens.css. */
+:root {
+  --font-serif-display: Georgia, "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", serif;
+  --font-display: var(--font-sans);
+  --panel-bg: var(--bg-panel);
+  --subtle-bg: var(--bg-subtle);
+  --panel-blur: none;
+  --exchange-radius: var(--card-radius);
+  --desk-round: var(--card-radius);
+  --desk-gap: 4px;
+}
+
+:root,
+[data-optic="midnight"] {
+  --card-radius: 6px;
+  --subtle-radius: 5px;
+  --header-bg: #0b0d12;
+  --panel-shadow: inset 0 1px 0 rgb(255 255 255 / 7%), 0 8px 24px -14px rgb(0 0 0 / 55%);
+  --desk-light: radial-gradient(64rem 19rem at 50% -5rem, rgb(56 189 248 / 6%), transparent 75%);
+}
+
+[data-optic="midnight"][data-density="compact"] { --desk-gap: 3px; }
+[data-optic="midnight"][data-density="relaxed"] { --desk-gap: 6px; }
+
+[data-optic="oled"] {
+  --font-display: var(--font-mono);
+  --display-spacing: 0.02em;
+  --card-radius: 0px;
+  --subtle-radius: 0px;
+  --desk-gap: 2px;
+  --header-bg: var(--bg-rail);
+  --panel-shadow: none;
+  --desk-light: none;
+}
+
+[data-optic="amber"] {
+  --font-display: var(--font-serif-display);
+  --card-radius: 8px;
+  --subtle-radius: 6px;
+  --desk-gap: 5px;
+  --header-bg: var(--bg-rail);
+  --panel-shadow: inset 0 1px 0 rgb(251 191 36 / 18%), inset 0 0 0 1px rgb(251 191 36 / 4%), 0 10px 28px -14px rgb(0 0 0 / 72%);
+  --desk-light: radial-gradient(68rem 27rem at 50% -4rem, rgb(245 158 11 / 7%), transparent 78%);
+}
+
+[data-optic="daylight"] {
+  --card-radius: 12px;
+  --subtle-radius: 8px;
+  --exchange-radius: 9999px;
+  --desk-gap: 7px;
+  --panel-bg: rgb(255 255 255 / 88%);
+  --panel-blur: blur(14px) saturate(135%);
+  --header-bg: var(--panel-bg);
+  --panel-shadow: 0 1px 2px rgb(15 23 42 / 5%), 0 10px 26px -14px rgb(15 23 42 / 14%), inset 0 1px 0 rgb(255 255 255 / 100%);
+  --desk-light:
+    radial-gradient(58rem 34rem at 8% -8%, rgb(96 165 250 / 18%), transparent 72%),
+    radial-gradient(52rem 30rem at 96% 0%, rgb(103 232 249 / 15%), transparent 74%);
+}
+[data-optic="daylight"][data-density="compact"] { --desk-gap: 5px; }
+
+[data-optic="paper"] {
+  --font-display: var(--font-serif-display);
+  --card-radius: 2px;
+  --subtle-radius: 2px;
+  --desk-gap: 5px;
+  --header-bg: var(--bg-panel);
+  --panel-shadow: none;
+  --desk-light: none;
+}
+
+[data-optic="celadon"] {
+  --card-radius: 10px;
+  --subtle-radius: 7px;
+  --desk-gap: 6px;
+  --header-bg: var(--bg-rail);
+  --panel-shadow: 0 2px 4px rgb(16 44 38 / 4%), 0 10px 24px -14px rgb(16 44 38 / 11%), inset 0 1px 0 rgb(255 255 255 / 96%);
+  --desk-light: radial-gradient(72rem 28rem at 40% -5rem, rgb(64 152 136 / 9%), transparent 76%);
+}
+
+body { background-image: var(--desk-light); }
+.pgc-screen.bg-app { background-color: transparent; }
+:is(.pgc-surface, .panel-card, .pgc-theme-detail > *, .pgc-auction > aside, .pgc-auction > section) {
+  background-color: var(--panel-bg);
+  border-radius: var(--desk-round);
+  box-shadow: var(--panel-shadow);
+  -webkit-backdrop-filter: var(--panel-blur);
+  backdrop-filter: var(--panel-blur);
+}
+.terminal-topbar,
+[data-optic="daylight"] .pgc-workbar {
+  background: var(--header-bg);
+  -webkit-backdrop-filter: var(--panel-blur);
+  backdrop-filter: var(--panel-blur);
+}
+
+.pgc-exchange, .pgc-exchange::before, .pgc-exchange button { border-radius: var(--exchange-radius); }
+.pgc-kbd { border-radius: min(4px, var(--subtle-radius)); }
+.desk-button, .pgc-search, .pgc-theme-card, .pgc-workbar [role="tab"],
+.pgc-market-nav .pgc-session-picker, .pgc-market-nav .pgc-session-picker button {
+  border-radius: var(--subtle-radius);
+}
+.glass-surface, .pgc-settings, .pgc-chart-tooltip { border-radius: var(--card-radius); }
+
+/* Detail shadows and highlights may be supplied by individual components. */
+:is([data-optic="oled"], [data-optic="paper"]) {
+  --detail-shadow: none;
+  --detail-light: none;
+}
+:is([data-optic="oled"], [data-optic="paper"]) .pgc-flight-deck [data-pulse] {
+  animation: none;
+  box-shadow: none;
+}
+:is([data-optic="oled"], [data-optic="paper"]) .mood-pulse-line { background: var(--line-strong); }
+:is([data-optic="oled"], [data-optic="paper"]) :is(.pgc-settings > header, .pgc-settings-overlay) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:is([data-optic="oled"], [data-optic="paper"]) :is(.glass-surface, .pgc-chart-tooltip, .pgc-settings) {
+  background: var(--bg-panel);
+  border-color: var(--line-strong);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:is([data-optic="oled"], [data-optic="paper"]) :is(
+  .glass-surface, .pgc-chart-tooltip, .pgc-settings, .pgc-mobile-nav, .pgc-kbd, .mood-pulse-line
+),
+:is([data-optic="oled"], [data-optic="paper"]) .pgc-exchange::before {
+  box-shadow: none;
+}
+:is([data-optic="oled"], [data-optic="paper"]) :is(
+  .terminal-topbar, .pgc-workbar, .pgc-surface, .pgc-settings, .pgc-mobile-nav, .pgc-screen-modes
+) :is(button, a, [role="tab"], [role="group"], .pgc-session-picker, .desk-button.replay-entry) {
+  border-radius: var(--subtle-radius);
+  box-shadow: none;
+}
+[data-optic="oled"] :is(.pgc-surface, .panel-card, .pgc-workbar):focus-within {
+  border-color: rgb(var(--control-rgb));
+  outline: 1px solid rgb(var(--control-rgb));
+  outline-offset: -1px;
+}
+[data-optic="oled"] .pgc-workbar [data-pulse],
+[data-optic="oled"] .pgc-watch [role="tab"]::after { border-radius: 0; }
+[data-optic="oled"] .pgc-split-handle::after { box-shadow: none; border-radius: 0; }
+[data-optic="paper"] :is(.pgc-surface, .panel-card, .pgc-theme-detail > *, .pgc-auction > aside, .pgc-auction > section) {
+  border-top: 2px solid rgb(var(--ink-1-rgb) / 22%);
+}
+[data-optic="paper"] .terminal-topbar { box-shadow: inset 0 -1px 0 var(--line-strong); }
+
+/* Only titles and section tabs use the display face. */
+.pgc-wordmark,
+:is(header h1, header h2, main h1, main h2, .pgc-surface h3,
+    .panel-card h3, .pgc-watch [role="tab"], .pgc-screen-modes [role="tab"],
+    .pgc-flight-deck nav a, .pgc-flight-deck [data-act] a,
+    .pgc-settings legend):not(:where(.font-mono, .font-mono-num, .tabular-nums, table *)) {
+  font-family: var(--font-display);
+  letter-spacing: var(--display-spacing, normal);
+}
+[data-optic] .pgc-wordmark { letter-spacing: var(--display-spacing, -0.04em); }
+:is([data-optic="amber"], [data-optic="paper"]) .pgc-wordmark {
+  letter-spacing: 0.04em;
+  font-size: 19px;
+}
+.font-mono, .font-mono-num, table td, canvas {
+  font-family: var(--font-mono), "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}

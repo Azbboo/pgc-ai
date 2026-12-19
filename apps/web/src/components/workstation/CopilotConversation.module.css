@@ -19,9 +19,9 @@
 .reading {
   --bias: var(--gold);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--subtle-radius);
   padding: 13px 12px 10px;
-  background: radial-gradient(ellipse at 0 0, rgb(var(--control-rgb) / 9%), transparent 70%), var(--bg-rail);
+  background: var(--detail-light, radial-gradient(ellipse at 0 0, rgb(var(--control-rgb) / 9%), transparent 70%)), var(--bg-rail);
 }
 .reading[data-bias="up"] { --bias: color-mix(in srgb, var(--up) var(--direction-tone), var(--ink-1)) }
 .reading[data-bias="down"] { --bias: color-mix(in srgb, var(--down) var(--direction-tone), var(--ink-1)) }
@@ -35,7 +35,7 @@
   height: 34px;
   border-radius: 50%;
   color: rgb(var(--pulse));
-  background: radial-gradient(circle, rgb(var(--pulse) / 20%), transparent 75%);
+  background: var(--detail-light, radial-gradient(circle, rgb(var(--pulse) / 20%), transparent 75%));
 }
 .orb[data-extreme="true"] { --pulse: var(--gold-rgb); }
 .orb::before, .orb::after {
@@ -45,7 +45,7 @@
   border-radius: inherit;
   border: 1px solid rgb(var(--pulse) / 26%);
 }
-.orb::after { box-shadow: 0 0 12px rgb(var(--pulse) / 18%); }
+.orb::after { box-shadow: var(--detail-shadow, 0 0 12px rgb(var(--pulse) / 18%)); }
 .orb[data-busy="true"]::before { border-color: currentColor transparent; }
 .phase {
   position: relative;
@@ -194,7 +194,7 @@
 .rangeNeedle {
   inset-block: -3px;
   color: var(--ink-1);
-  box-shadow: 0 0 0 1px var(--bg-panel);
+  box-shadow: var(--detail-shadow, 0 0 0 1px var(--bg-panel));
   pointer-events: none;
 }
 .rangeNeedle::before {
@@ -272,7 +272,7 @@
   border-color: rgb(var(--control-rgb) / 38%);
   background-color: rgb(var(--control-rgb) / 8%);
   color: color-mix(in srgb, var(--optic), var(--ink-1) 18%);
-  box-shadow: 0 1px 10px rgb(var(--control-rgb) / 8%);
+  box-shadow: var(--detail-shadow, 0 1px 10px rgb(var(--control-rgb) / 8%));
 }
 .capsule:hover, .tactical:hover { border-color: var(--optic); background-color: var(--control-selected); }
 .capsule:hover svg, .promptHeader button:hover { color: var(--optic); }
@@ -280,17 +280,17 @@
 .composer { flex: none; padding: 0 12px 12px; font-size: 12px; }
 .tools { margin-bottom: 8px; }
 .question {
-  border-radius: 8px;
+  border-radius: var(--subtle-radius);
   border: 1px solid var(--line-strong);
   padding: 10px;
   background: rgb(var(--bg-app-rgb) / 90%);
-  box-shadow: 0 2px 5px rgb(0 0 0 / 6%);
+  box-shadow: var(--detail-shadow, 0 2px 5px rgb(0 0 0 / 6%));
   transition: border-color .15s, box-shadow .15s;
 }
 :global([data-tone="light"]) .question { background: var(--bg-panel); }
 .question:focus-within {
   border-color: var(--optic);
-  box-shadow: 0 0 0 3px rgb(var(--control-rgb) / 10%);
+  box-shadow: var(--detail-shadow, 0 0 0 3px rgb(var(--control-rgb) / 10%));
 }
 .question textarea { min-height: 44px; max-height: 120px; margin-bottom: 5px; }
 .question textarea:focus-visible { outline: none; box-shadow: none; }

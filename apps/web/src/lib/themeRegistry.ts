@@ -1,45 +1,53 @@
 import type { DarkOpticTheme, LightOpticTheme, OpticTheme } from "@/types/core";
 
+export interface ThemePreview {
+  radius: number;
+  hasSerif?: boolean;
+  hasMonoTitle?: boolean;
+  topRule?: boolean;
+  elevated?: boolean;
+}
+
 type ThemeMeta<T extends OpticTheme> = {
   id: T;
   name: string;
   shortDesc: string;
+  craftTag: string;
+  preview: ThemePreview;
   tone: T extends LightOpticTheme ? "light" : "dark";
   swatch: { app: string; panel: string; control: string; gold: string };
 };
 
 export const THEME_META = {
   midnight: {
-    id: "midnight", name: "午夜暗房", shortDesc: "经典黑曜石冷科技", tone: "dark",
+    id: "midnight", name: "午夜暗房", shortDesc: "阳极铝精密仪", craftTag: "阳极铝", tone: "dark",
     swatch: { app: "#08090c", panel: "#12161d", control: "#38bdf8", gold: "#f59e0b" },
+    preview: { radius: 3 },
   },
   oled: {
-    id: "oled", name: "纯黑夜盘", shortDesc: "极致纯黑低耗省电", tone: "dark",
-    swatch: { app: "#000000", panel: "#08090c", control: "#38bdf8", gold: "#f59e0b" },
+    id: "oled", name: "纯黑战情", shortDesc: "0px 零圆角终端", craftTag: "0px 战情", tone: "dark",
+    swatch: { app: "#000000", panel: "#07080a", control: "#38bdf8", gold: "#f59e0b" },
+    preview: { radius: 0, hasMonoTitle: true },
   },
   amber: {
-    id: "amber", name: "暗金终端", shortDesc: "暖炭黑曜石流金", tone: "dark",
-    swatch: { app: "#0c0a08", panel: "#161310", control: "#f59e0b", gold: "#f59e0b" },
-  },
-  abyss: {
-    id: "abyss", name: "深海静蓝", shortDesc: "深海驾驶舱蓝调", tone: "dark",
-    swatch: { app: "#060c18", panel: "#0d1627", control: "#60a5fa", gold: "#f59e0b" },
-  },
-  slate: {
-    id: "slate", name: "钛灰极客", shortDesc: "中性无偏色钛灰", tone: "dark",
-    swatch: { app: "#101114", panel: "#17191e", control: "#e2e8f0", gold: "#f59e0b" },
+    id: "amber", name: "暗金殿堂", shortDesc: "奢表暗金雕琢", craftTag: "奢表暗金", tone: "dark",
+    swatch: { app: "#0c0a08", panel: "#15120e", control: "#f59e0b", gold: "#f59e0b" },
+    preview: { radius: 3, hasSerif: true, topRule: true, elevated: true },
   },
   daylight: {
-    id: "daylight", name: "冰川日光", shortDesc: "通透纯白高对比", tone: "light",
-    swatch: { app: "#f7f9fc", panel: "#ffffff", control: "#2563eb", gold: "#b45309" },
+    id: "daylight", name: "冰川悬浮", shortDesc: "陶瓷景深悬浮", craftTag: "陶瓷悬浮", tone: "light",
+    swatch: { app: "#eaf0f7", panel: "#ffffff", control: "#2563eb", gold: "#b45309" },
+    preview: { radius: 6, elevated: true },
   },
   paper: {
-    id: "paper", name: "金融暖纸", shortDesc: "温润米宣普鲁士蓝", tone: "light",
-    swatch: { app: "#f3eee4", panel: "#fbf9f4", control: "#0f4c81", gold: "#9a5204" },
+    id: "paper", name: "暖宣报刊", shortDesc: "金融报刊排印", craftTag: "暖宣排印", tone: "light",
+    swatch: { app: "#f2ebe0", panel: "#faf6ee", control: "#0f4c81", gold: "#9a5204" },
+    preview: { radius: 1, hasSerif: true, topRule: true },
   },
   celadon: {
-    id: "celadon", name: "青瓷护眼", shortDesc: "低眩光清透青雾", tone: "light",
-    swatch: { app: "#ebf2ee", panel: "#f7fbf9", control: "#0369a1", gold: "#9a5204" },
+    id: "celadon", name: "影青玉瓷", shortDesc: "东方温润护眼", craftTag: "温润青瓷", tone: "light",
+    swatch: { app: "#e7f0eb", panel: "#f6faf8", control: "#0369a1", gold: "#9a5204" },
+    preview: { radius: 5, elevated: true },
   },
 } as const satisfies { [T in OpticTheme]: ThemeMeta<T> };
 
@@ -47,8 +55,15 @@ export function isOpticTheme(value: unknown): value is OpticTheme {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(THEME_META, value);
 }
 
+/** Preserve the difference between a saved midnight choice and a damaged snapshot. */
+export function parseOpticTheme(value: unknown): OpticTheme | undefined {
+  if (value === "abyss") return "midnight";
+  if (value === "slate") return "oled";
+  return isOpticTheme(value) ? value : undefined;
+}
+
 export function normalizeOpticTheme(value: unknown): OpticTheme {
-  return isOpticTheme(value) ? value : "midnight";
+  return parseOpticTheme(value) ?? "midnight";
 }
 
 export function getThemeTone(theme: OpticTheme) {

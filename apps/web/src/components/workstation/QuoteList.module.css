@@ -45,11 +45,6 @@
   transition: background-color 110ms ease;
 }
 
-:global([data-style="frosted"]) .row { border-bottom: 0 }
-:global([data-style="frosted"]) .row::before {
-  inset: 1px 4px;
-  border-radius: 7px;
-}
 .row:hover::before { background-color: var(--bg-subtle) }
 .row[aria-current="true"]::before { background-color: rgb(var(--control-rgb) / 8.5%) }
 .row[aria-current="true"]::after {
@@ -58,10 +53,9 @@
   inset-inline-start: 0;
   inset-block: 4px;
   width: 2.5px;
-  border-radius: 0 2px 2px 0;
+  border-radius: 0 min(2px, var(--subtle-radius)) min(2px, var(--subtle-radius)) 0;
   background: var(--optic);
 }
-:global([data-style="frosted"]) .row[aria-current="true"]::after { inset-inline-start: 4px }
 @media (min-width: 1024px) {
   .row:not(:has(.detail)) { min-height: 36px; padding-block: 7px }
   :global(html[data-density="compact"]) .row { min-height: 28px; padding-block: 4px }

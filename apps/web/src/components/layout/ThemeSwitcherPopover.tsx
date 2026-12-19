@@ -9,10 +9,8 @@ import { FollowSystemToggle, ThemeCards } from "./ThemeCards";
 export function ThemeSwitcherPopover() {
   const theme = useTerminalStore((s) => s.opticTheme);
   const toggle = useTerminalStore((s) => s.toggleOpticTheme);
-  const skin = useTerminalStore((s) => s.visualStyle);
-  const setSkin = useTerminalStore((s) => s.setVisualStyle);
   const { name, swatch } = THEME_META[theme];
-  const accent = swatch.gold !== swatch.control ? swatch.gold : "#f5f1e8";
+  const accent = swatch.gold !== swatch.control ? swatch.gold : "#f6f1e6";
   const light = isLightTheme(theme);
   const [open, setOpen] = useState(false);
   const group = useRef<HTMLDivElement>(null);
@@ -78,7 +76,7 @@ export function ThemeSwitcherPopover() {
         <span className="relative h-[17px] w-[17px]" aria-hidden="true">
           <span className="absolute left-0 top-px h-[13px] w-[13px] rounded-full" style={{ background: swatch.control }} />
           <span
-            className="absolute bottom-0 right-0 h-2 w-2 rounded-full ring-2 ring-rail"
+            className="absolute bottom-0 right-0 h-2 w-2 rounded-full outline outline-2 outline-rail"
             style={{ background: accent }}
           />
         </span>
@@ -97,7 +95,7 @@ export function ThemeSwitcherPopover() {
             // A click on the checkbox label must reach its input before blur can dismiss the panel.
             if (!(event.target as Element).closest("button, input")) event.preventDefault();
           }}
-          className="glass-surface pgc-pop-in absolute right-0 top-10 z-50 max-h-[calc(100dvh-56px)] w-[280px] max-w-[calc(100vw-16px)] space-y-3 overflow-y-auto rounded-xl p-3 text-xs text-ink1 max-[389px]:-right-9"
+          className="glass-surface pgc-pop-in absolute right-0 top-10 z-50 max-h-[calc(100dvh-56px)] w-[300px] max-w-[calc(100vw-16px)] space-y-3 overflow-y-auto rounded-xl p-3 text-xs text-ink1 max-[359px]:-right-[32px]"
         >
           <div className="flex items-center justify-between">
             <h2 className="text-[13px] font-semibold">看盘主题</h2>
@@ -111,20 +109,7 @@ export function ThemeSwitcherPopover() {
             </button>
           </div>
           <ThemeCards variant="popover" />
-          <div className="space-y-3 border-t border-hairline pt-3">
-            <div role="group" aria-label="界面风格" className="grid grid-cols-2 rounded-lg bg-[var(--control-track)] p-0.5">
-              {(["precision", "frosted"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={skin === value}
-                  onClick={() => setSkin(value)}
-                  className="rounded-md py-1.5 text-ink2 hover:text-ink1 aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-ink1 aria-pressed:shadow-sm"
-                >
-                  {value === "precision" ? "光学暗房" : "极简磨砂"}
-                </button>
-              ))}
-            </div>
+          <div className="border-t border-hairline pt-3">
             <FollowSystemToggle />
           </div>
         </section>

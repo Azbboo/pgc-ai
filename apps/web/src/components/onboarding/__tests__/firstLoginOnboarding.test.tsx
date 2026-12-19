@@ -105,12 +105,15 @@ describe("首次登录两阶段引导", () => {
     renderStage().click("经典侧栏");
     expect(state().navMode).toBe("classic");
     const stage = renderStage();
-    for (const name of ["午夜暗房", "纯黑夜盘", "暗金终端", "深海静蓝", "钛灰极客", "冰川日光", "金融暖纸", "青瓷护眼"]) {
+    expect(stage.html.match(/class="pgc-theme-card /g)).toHaveLength(6);
+    expect(stage.html).toContain("sm:grid-cols-3");
+    expect(stage.html).not.toMatch(/深海静蓝|钛灰极客|极简磨砂|光学暗房/);
+    for (const name of ["午夜暗房", "纯黑战情", "暗金殿堂", "冰川悬浮", "暖宣报刊", "影青玉瓷"]) {
       expect(stage.html).toContain(name);
     }
-    stage.click("暗金终端");
+    stage.click("暗金殿堂");
     expect(state()).toMatchObject({ opticTheme: "amber", lastDarkTheme: "amber" });
-    renderStage().click("冰川日光");
+    renderStage().click("冰川悬浮");
     expect(state().opticTheme).toBe("daylight");
     renderStage().click("绿涨红跌");
     expect(state().colorScheme).toBe("green-up");

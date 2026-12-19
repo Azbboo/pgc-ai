@@ -7,10 +7,14 @@ describe("getThemeColors", () => {
     vi.unstubAllGlobals();
   });
 
-  it("注册表按深色五套、浅色三套排列，拒绝异常值和原型键", () => {
-    expect(DARK_THEMES).toEqual(["midnight", "oled", "amber", "abyss", "slate"]);
+  it("注册表按深色三套、浅色三套排列，拒绝异常值和原型键", () => {
+    expect(DARK_THEMES).toEqual(["midnight", "oled", "amber"]);
     expect(LIGHT_THEMES).toEqual(["daylight", "paper", "celadon"]);
     expect(OPTIC_THEMES).toEqual([...DARK_THEMES, ...LIGHT_THEMES]);
+    expect(normalizeOpticTheme("abyss")).toBe("midnight");
+    expect(normalizeOpticTheme("slate")).toBe("oled");
+    expect(isOpticTheme("slate")).toBe(false);
+    expect(isOpticTheme("abyss")).toBe(false);
     for (const value of [null, undefined, 1, [], {}, "__proto__", "constructor", "unknown"]) {
       expect(isOpticTheme(value)).toBe(false);
       expect(isDarkTheme(value)).toBe(false);
@@ -21,13 +25,11 @@ describe("getThemeColors", () => {
 
   it.each([
     ["midnight", false, "#12161d", "#08090c", "#1a1f29", "#f2f4f8", "#909bad", "#38bdf8"],
-    ["oled", false, "#08090c", "#000000", "#12151c", "#f2f4f8", "#909bad", "#38bdf8"],
-    ["amber", false, "#161310", "#0c0a08", "#211d18", "#f5f1e8", "#a69b8d", "#38bdf8"],
-    ["abyss", false, "#0d1627", "#060c18", "#152238", "#edf4ff", "#91a7c7", "#60a5fa"],
-    ["slate", false, "#17191e", "#101114", "#22252c", "#f3f4f6", "#9ca3af", "#60a5fa"],
-    ["daylight", true, "#ffffff", "#f7f9fc", "#f1f5f9", "#0f172a", "#526071", "#2563eb"],
-    ["paper", true, "#fbf9f4", "#f3eee4", "#eae3d5", "#1c1917", "#5c5449", "#0f4c81"],
-    ["celadon", true, "#f7fbf9", "#ebf2ee", "#dfeae4", "#10221e", "#465e58", "#0369a1"],
+    ["oled", false, "#07080a", "#000000", "#111318", "#f2f4f8", "#909bad", "#38bdf8"],
+    ["amber", false, "#15120e", "#0c0a08", "#201b15", "#f6f1e6", "#aa9e8d", "#38bdf8"],
+    ["daylight", true, "#ffffff", "#eaf0f7", "#eef3f8", "#0f172a", "#4e5d70", "#2563eb"],
+    ["paper", true, "#faf6ee", "#f2ebe0", "#e9e0d0", "#1c1917", "#5c5449", "#0f4c81"],
+    ["celadon", true, "#f6faf8", "#e7f0eb", "#dce9e2", "#10221e", "#465e58", "#0369a1"],
   ] as const)("%s 在服务端和切换首帧保持画布色与明暗一致", (theme, light, panelBg, bgApp, subtleBg, ink1, ink2, optic) => {
     expect(isLightTheme(theme)).toBe(light);
     expect(isDarkTheme(theme)).toBe(!light);
@@ -44,16 +46,16 @@ describe("getThemeColors", () => {
     expect(duringSwitch).toMatchObject({ chartBg: panelBg, bgApp, optic, grid: palette.grid, tooltipBg: palette.tooltipBg });
   });
 
-  it.each(OPTIC_THEMES)("%s 磨砂表面合成为实色，日 K 轴标不接收斜杠颜色", (theme) => {
+  it.each(OPTIC_THEMES)("%s 半透明表面合成为实色，日 K 轴标不接收斜杠颜色", (theme) => {
     const base = getThemeColors(theme);
     const triplet = (hex: string) => hex.slice(1).match(/../g)!.map((pair) => parseInt(pair, 16)).join(" ");
-    const panel = theme === "oled" ? "12 15 21" : triplet(base.panelBg);
-    const subtle = theme === "oled" ? "26 31 41" : triplet(base.subtleBg);
+    const panel = triplet(base.panelBg);
+    const subtle = triplet(base.subtleBg);
     const vars: Record<string, string> = {
       "--bg-app": "rgb(" + triplet(base.bgApp) + " / 100%)",
       "--chart-bg": "rgb(" + panel + " / 80%)",
-      "--bg-panel": "rgb(" + panel + " / " + (base.isLight ? "88%" : theme === "oled" ? ".82" : ".78") + ")",
-      "--bg-subtle": "rgb(" + subtle + " / " + (base.isLight ? "88%" : theme === "oled" ? ".78" : ".74") + ")",
+      "--bg-panel": "rgb(" + panel + " / " + (base.isLight ? "88%" : ".78") + ")",
+      "--bg-subtle": "rgb(" + subtle + " / " + (base.isLight ? "88%" : ".74") + ")",
       "--up": "rgb(" + triplet(base.up) + ")",
       "--down": "rgba(" + base.downRgb + ", 1)",
       "--optic": "invalid",
@@ -70,8 +72,22 @@ describe("getThemeColors", () => {
       return rgb.split(" ").map((c, i) => Math.round(app[i] + (Number(c) - app[i]) * opacity)).join(" ");
     };
     expect(triplet(pal.chartBg)).toBe(composite(panel, 0.8));
-    expect(triplet(pal.panelBg)).toBe(composite(panel, base.isLight ? 0.88 : theme === "oled" ? 0.82 : 0.78));
-    expect(triplet(pal.subtleBg)).toBe(composite(subtle, base.isLight ? 0.88 : theme === "oled" ? 0.78 : 0.74));
+    expect(triplet(pal.panelBg)).toBe(composite(panel, base.isLight ? 0.88 : 0.78));
+    expect(triplet(pal.subtleBg)).toBe(composite(subtle, base.isLight ? 0.88 : 0.74));
+  });
+
+  it.each(["red-up", "green-up"] as const)("冰川悬浮 %s 只给外壳叠色，十字线标签使用实色", (scheme) => {
+    const vars: Record<string, string> = {
+      "--bg-app": "#eaf0f7", "--panel-bg": "rgb(255 255 255 / 88%)",
+      "--bg-panel": "#ffffff", "--chart-bg": "#ffffff", "--bg-subtle": "rgb(238 243 248 / 88%)",
+    };
+    vi.stubGlobal("document", { documentElement: { getAttribute: (key: string) => key === "data-optic" ? "daylight" : scheme } });
+    vi.stubGlobal("window", { getComputedStyle: () => ({ getPropertyValue: (key: string) => vars[key] ?? "" }) });
+    expect(getThemeColors("daylight", scheme)).toMatchObject({
+      panelBg: "#ffffff", chartBg: "#ffffff", subtleBg: "#eef3f8",
+    });
+    expect(normalizeCanvasColor(vars["--panel-bg"], "#ffffff", vars["--bg-app"])).toBe("#fcfdfe");
+    expect(normalizeCanvasColor("#ffffff80", "#abcdef", "invalid")).toBe("#abcdef");
   });
 
   it("兼容旧式颜色、百分比与透明度，无效分量回退到主题色", () => {
@@ -105,7 +121,7 @@ describe("getThemeColors", () => {
     expect(palette.goldRgba(0.5)).toBe("rgba(217, 154, 51, 0.5)");
     vars["--optic-rgb"] = "18 ? 86";
     expect(getThemeColors().opticRgba(0.5)).toBe("rgba(56, 189, 248, 0.5)");
-    expect(getThemeColors("oled").chartBg).toBe("#08090c");
+    expect(getThemeColors("oled").chartBg).toBe("#07080a");
   });
 
   it("returns red-up / green-down defaults for midnight and daylight", () => {

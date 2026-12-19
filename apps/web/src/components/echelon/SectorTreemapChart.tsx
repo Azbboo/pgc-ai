@@ -62,7 +62,6 @@ function SectorTreemapCanvas({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
-  const visualStyle = useTerminalStore((s) => s.visualStyle);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const [hover, setHover] = useState<HoverTile | null>(null);
 
@@ -259,7 +258,7 @@ function SectorTreemapCanvas({
       ro.disconnect();
       d3.select(svgEl).selectAll("*").remove();
     };
-  }, [treemap, opticTheme, colorScheme, visualStyle, height, onSelectSymbol, openStockContextMenu, uid]);
+  }, [treemap, opticTheme, colorScheme, height, onSelectSymbol, openStockContextMenu, uid]);
 
   return (
     <div ref={wrapRef} className="relative w-full overflow-x-auto">

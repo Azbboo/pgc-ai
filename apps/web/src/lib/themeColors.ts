@@ -52,31 +52,23 @@ const SURFACES = {
     red: "#f23645", green: "#089981", optic: "#38bdf8", purple: "#c084fc", tooltipBody: "#cbd5e1",
   },
   oled: {
-    subtle: "#12151c", ink1: "#f2f4f8", ink2: "#909bad", line: "212, 222, 238",
+    subtle: "#111318", ink1: "#f2f4f8", ink2: "#909bad", line: "212, 222, 238",
     red: "#f23645", green: "#089981", optic: "#38bdf8", purple: "#c084fc", tooltipBody: "#cbd5e1",
   },
   amber: {
-    subtle: "#211d18", ink1: "#f5f1e8", ink2: "#a69b8d", line: "236, 218, 190",
-    red: "#f2484b", green: "#14b88a", optic: "#38bdf8", purple: "#c084fc", tooltipBody: "#a69b8d",
-  },
-  abyss: {
-    subtle: "#152238", ink1: "#edf4ff", ink2: "#91a7c7", line: "186, 214, 255",
-    red: "#f23645", green: "#0fb89b", optic: "#60a5fa", purple: "#c084fc", tooltipBody: "#91a7c7",
-  },
-  slate: {
-    subtle: "#22252c", ink1: "#f3f4f6", ink2: "#9ca3af", line: "226, 232, 240",
-    red: "#f84958", green: "#10b981", optic: "#60a5fa", purple: "#c084fc", tooltipBody: "#9ca3af",
+    subtle: "#201b15", ink1: "#f6f1e6", ink2: "#aa9e8d", line: "238, 212, 168",
+    red: "#f2484b", green: "#14b88a", optic: "#38bdf8", purple: "#c084fc", tooltipBody: "#aa9e8d",
   },
   daylight: {
-    subtle: "#f1f5f9", ink1: "#0f172a", ink2: "#526071", line: "15, 23, 42",
+    subtle: "#eef3f8", ink1: "#0f172a", ink2: "#4e5d70", line: "15, 23, 42",
     red: "#e11d48", green: "#047857", optic: "#2563eb", purple: "#7c3aed", tooltipBody: "#334155",
   },
   paper: {
-    subtle: "#eae3d5", ink1: "#1c1917", ink2: "#5c5449", line: "44, 36, 24",
+    subtle: "#e9e0d0", ink1: "#1c1917", ink2: "#5c5449", line: "42, 33, 21",
     red: "#cf223c", green: "#047857", optic: "#0f4c81", purple: "#6d28d9", tooltipBody: "#5c5449",
   },
   celadon: {
-    subtle: "#dfeae4", ink1: "#10221e", ink2: "#465e58", line: "16, 42, 36",
+    subtle: "#dce9e2", ink1: "#10221e", ink2: "#465e58", line: "16, 44, 38",
     red: "#d1203d", green: "#047857", optic: "#0369a1", purple: "#6d28d9", tooltipBody: "#465e58",
   },
 } as const satisfies Record<OpticTheme, Record<string, string>>;
@@ -122,6 +114,7 @@ export function normalizeCanvasColor(raw: string, fallback: string, background?:
   }
   if (alpha < 1) {
     if (!background) return `rgba(${rgb.join(", ")}, ${alpha})`;
+    if (!/^#[\da-f]{6}$/i.test(background)) return fallback;
     const base = background.slice(1).match(/../g)!.map((pair) => parseInt(pair, 16));
     rgb = rgb.map((channel, i) => Math.round(channel * alpha + base[i] * (1 - alpha)));
   }

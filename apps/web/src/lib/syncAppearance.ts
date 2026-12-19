@@ -4,17 +4,14 @@ import { getThemeTone, normalizeOpticTheme } from "./themeRegistry";
 let pendingFrame: number | undefined;
 
 /** Apply persisted preferences, system changes and manual choices before the next paint. */
-export function syncAppearance(theme?: OpticTheme, style?: VisualStyle, scheme?: ColorScheme) {
+export function syncAppearance(theme?: OpticTheme, _style?: VisualStyle, scheme?: ColorScheme) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  const safeTheme = theme === undefined ? undefined : normalizeOpticTheme(theme);
-  const tone = safeTheme
-    ? getThemeTone(safeTheme)
-    : root.getAttribute("data-tone") || getThemeTone(normalizeOpticTheme(root.getAttribute("data-optic")));
+  const safeTheme = normalizeOpticTheme(theme === undefined ? root.getAttribute("data-optic") : theme);
   const changes = [
     ["data-optic", safeTheme],
-    ["data-tone", tone],
-    ["data-style", style],
+    ["data-tone", getThemeTone(safeTheme)],
+    ["data-style", "precision"],
     ["data-color-scheme", scheme],
   ] as const;
   if (!changes.some(([key, value]) => value && root.getAttribute(key) !== value)) return;

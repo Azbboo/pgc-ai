@@ -21,7 +21,6 @@ export interface PaletteCommand {
     | "quad"
     | "dual"
     | "focus"
-    | "skin"
     | "themeMode"
     | "help";
   run: () => void;
@@ -29,7 +28,6 @@ export interface PaletteCommand {
 
 export function buildCnPaletteCommands(ctx: {
   opticTheme: OpticTheme;
-  visualStyle: "precision" | "frosted";
   setMarketMode: (m: "CN_A" | "US") => void;
   setActiveView: (v: WorkstationView) => void;
   setReviewLeftTab: (
@@ -40,7 +38,6 @@ export function buildCnPaletteCommands(ctx: {
   setChartLayoutMode: (m: "single" | "dual" | "quad") => void;
   setShowRiskSandbox: (on: boolean) => void;
   openDrillModal: (opts?: { symbol?: string | null; mode?: "random" | "target" }) => void;
-  toggleVisualStyle: () => void;
   toggleOpticTheme: () => void;
   toggleFocusMode: () => void;
   setShortcutsHelpOpen: (open: boolean) => void;
@@ -48,7 +45,6 @@ export function buildCnPaletteCommands(ctx: {
 }): PaletteCommand[] {
   const {
     opticTheme,
-    visualStyle,
     setMarketMode,
     setActiveView,
     setReviewLeftTab,
@@ -57,7 +53,6 @@ export function buildCnPaletteCommands(ctx: {
     setChartLayoutMode,
     setShowRiskSandbox,
     openDrillModal,
-    toggleVisualStyle,
     toggleOpticTheme,
     toggleFocusMode,
     setShortcutsHelpOpen,
@@ -267,18 +262,6 @@ export function buildCnPaletteCommands(ctx: {
       run: () => {
         setMarketMode("US");
         setActiveView("us_options");
-      },
-    },
-    {
-      id: "toggle-skin",
-      title: `切换视觉皮肤：当前「${visualStyle === "precision" ? "光学暗房" : "极简磨砂"}」`,
-      subtitle: "在「光学暗房·情绪脉搏」与「极简磨砂·通透呼吸」之间即时对比",
-      keywords: "pifu fengge 皮肤 风格 光学 暗房 磨砂 玻璃 对比",
-      icon: "skin",
-      run: () => {
-        toggleVisualStyle();
-        const nextName = visualStyle === "precision" ? "极简磨砂 · 通透呼吸" : "光学暗房 · 情绪脉搏";
-        pushToast({ title: `已切换视觉皮肤：${nextName}`, tone: "info" });
       },
     },
     {

@@ -9,7 +9,6 @@ import {
   Keyboard,
   Maximize2,
   Network,
-  Palette,
   Radar,
   Radio,
   ShieldAlert,
@@ -49,8 +48,6 @@ export function CommandIcon({ name }: { name: PaletteCommand["icon"] }) {
       return <Columns2 className={`${cls} text-gold`} />;
     case "focus":
       return <Maximize2 className={`${cls} text-purpleWarn`} />;
-    case "skin":
-      return <Palette className={`${cls} text-optic`} />;
     case "themeMode":
       return <Sun className={`${cls} text-gold`} />;
     default:

@@ -39,7 +39,6 @@ export function CapitalSankeyCanvas({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const openStockContextMenu = useTerminalStore((s) => s.openStockContextMenu);
-  const visualStyle = useTerminalStore((s) => s.visualStyle);
   const colorScheme = useTerminalStore((s) => s.colorScheme);
   const [hover, setHover] = useState<HoverCardState | null>(null);
 
@@ -385,7 +384,7 @@ export function CapitalSankeyCanvas({
       ro.disconnect();
       d3.select(svgEl).selectAll("*").remove();
     };
-  }, [sankey, opticTheme, colorScheme, visualStyle, height, onSelectSymbol, openStockContextMenu, uid]);
+  }, [sankey, opticTheme, colorScheme, height, onSelectSymbol, openStockContextMenu, uid]);
 
   return (
     <div ref={wrapRef} className="relative w-full overflow-x-auto">

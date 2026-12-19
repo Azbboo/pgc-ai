@@ -39,12 +39,10 @@ export function CommandPaletteModal() {
   const toggleReviewRight = useTerminalStore((s) => s.toggleReviewRight);
   const setChartLayoutMode = useTerminalStore((s) => s.setChartLayoutMode);
   const toggleFocusMode = useTerminalStore((s) => s.toggleFocusMode);
-  const toggleVisualStyle = useTerminalStore((s) => s.toggleVisualStyle);
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
   const setShortcutsHelpOpen = useTerminalStore((s) => s.setShortcutsHelpOpen);
   const openDrillModal = useTerminalStore((s) => s.openDrillModal);
   const setShowRiskSandbox = useTerminalStore((s) => s.setShowRiskSandbox);
-  const visualStyle = useTerminalStore((s) => s.visualStyle);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const recentSymbols = useTerminalStore((s) => s.recentSymbols);
   const watchlistItems = useTerminalStore((s) => s.watchlistItems);
@@ -67,7 +65,6 @@ export function CommandPaletteModal() {
     () =>
       buildCnPaletteCommands({
         opticTheme,
-        visualStyle,
         setMarketMode,
         setActiveView,
         setReviewLeftTab,
@@ -76,7 +73,6 @@ export function CommandPaletteModal() {
         setChartLayoutMode,
         setShowRiskSandbox,
         openDrillModal,
-        toggleVisualStyle,
         toggleOpticTheme,
         toggleFocusMode,
         setShortcutsHelpOpen,
@@ -85,7 +81,6 @@ export function CommandPaletteModal() {
     [
       canAccessUsMarket,
       opticTheme,
-      visualStyle,
       setMarketMode,
       setActiveView,
       setReviewLeftTab,
@@ -94,7 +89,6 @@ export function CommandPaletteModal() {
       setChartLayoutMode,
       setShowRiskSandbox,
       openDrillModal,
-      toggleVisualStyle,
       toggleOpticTheme,
       toggleFocusMode,
       setShortcutsHelpOpen,

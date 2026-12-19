@@ -1,10 +1,4 @@
 /* Room between research surfaces doubles as the resizing target on the trading desk. */
-:root { --desk-gap: 4px; --desk-round: 6px }
-[data-density="compact"] { --desk-gap: 3px }
-[data-density="relaxed"] { --desk-gap: 6px }
-[data-style="frosted"] { --desk-gap: 8px; --desk-round: 12px }
-[data-style="frosted"][data-density="compact"] { --desk-gap: 6px }
-
 .pgc-watch {
   padding: var(--desk-gap);
 }
@@ -30,12 +24,7 @@
 .pgc-theme-detail > *,
 .pgc-auction > :is(aside,section) {
   border: 1px solid var(--line);
-  border-radius: var(--desk-round);
   overflow: hidden;
-  background-color: var(--bg-panel);
-  box-shadow: var(--panel-shadow);
-  backdrop-filter: var(--panel-blur);
-  -webkit-backdrop-filter: var(--panel-blur);
 }
 .pgc-watch > .pgc-surface > aside.bg-panel { background: transparent }
 
@@ -54,11 +43,6 @@
   margin-block: 0;
   background: var(--bg-rail);
   border-bottom: 1px solid var(--line);
-}
-[data-style="frosted"] .pgc-workbar {
-  background-color: var(--header-bg);
-  backdrop-filter: var(--panel-blur);
-  -webkit-backdrop-filter: var(--panel-blur);
 }
 .pgc-surface, .pgc-workbar {
   transition: border-color 120ms ease, background-color 160ms ease, box-shadow 160ms ease;
@@ -83,7 +67,7 @@
 .pgc-sheet { transition: background-color 130ms ease, color 130ms ease }
 .pgc-sheet:hover { background: var(--bg-panel); color: var(--ink-1) }
 .pgc-sheet[data-active="true"] { background: var(--control-selected); color: var(--optic) }
-.pgc-sheet button { border-radius: 6px }
+.pgc-sheet button { border-radius: var(--subtle-radius) }
 .pgc-sheet button:hover { background: rgb(var(--control-rgb) / .07) }
 .pgc-sheet button:focus-visible { outline-offset: -2px }
 .pgc-watch [role="tablist"] > [role="tab"] {
@@ -97,8 +81,6 @@
   background: rgb(var(--ink-2-rgb) / 7%);
   color: var(--ink-1);
 }
-[data-style="frosted"] .pgc-exchange,
-[data-style="frosted"] .pgc-exchange::before { border-radius: 18px }
 .pgc-section-row,.pgc-theme-detail { gap: var(--desk-gap) }
 .pgc-theme-detail { margin-bottom: var(--desk-gap) }
 .pgc-theme-detail > * { min-width: 0 }
@@ -169,11 +151,9 @@ main[data-workspace="research"] [data-research-pane] { background: var(--bg-pane
   }
 }
 @media (max-width: 1023px) {
-  .pgc-watch { --desk-gap: 6px }
   .pgc-workbar .desk-button { height: 30px }
 }
 @media (max-width: 440px) {
-  .pgc-watch { --desk-gap: 4px }
   .pgc-watch > [aria-label="看盘分区"] { height: 36px }
 }
 

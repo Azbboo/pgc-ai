@@ -102,6 +102,18 @@ describe("流光折带 P", () => {
 });
 
 describe("交易台加载状态", () => {
+  it("首帧默认午夜暗房，在工作台布局之后加载离线材质和字形", () => {
+    const layout = readFileSync(resolve(app, "layout.tsx"), "utf8");
+    expect(layout).toMatch(/import "\.\/workspace\.css";\s*import "\.\/skins\.css";/);
+    expect(layout).toMatch(/data-optic="midnight"\s+data-tone="dark"\s+data-style="precision"/);
+    const skins = readFileSync(resolve(app, "skins.css"), "utf8");
+    expect(skins).toContain('Georgia, "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", serif');
+    expect(skins).toMatch(/\.font-mono, \.font-mono-num, table td, canvas\s*\{[^}]*var\(--font-mono\)[^}]*tabular-nums/);
+    for (const name of ["skins.css", "tokens.css", "globals.css", "workspace.css"]) {
+      expect(readFileSync(resolve(app, name), "utf8")).not.toMatch(/data-style="frosted"|data-optic="(?:abyss|slate)"|fonts\.googleapis/);
+    }
+  });
+
   it("整屏校准含品牌、动态光束和可读状态", () => {
     const html = renderToStaticMarkup(<TerminalBootScreen />);
     expectGeometry(html);

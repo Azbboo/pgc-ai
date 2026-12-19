@@ -18,12 +18,10 @@ import {
   Eye,
   EyeOff,
   Keyboard,
-  Layers,
   LogOut,
   Search,
   Settings,
   ShieldCheck,
-  Sparkles,
   UserCheck,
   UserCircle2,
   UserPlus,
@@ -62,8 +60,6 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
   const hideSymbols = useTerminalStore((s) => s.hideSymbols);
   const hideResearch = useTerminalStore((s) => s.hideResearch);
   const togglePrivacy = useTerminalStore((s) => s.togglePrivacyMode);
-  const visualStyle = useTerminalStore((s) => s.visualStyle);
-  const toggleVisualStyle = useTerminalStore((s) => s.toggleVisualStyle);
   const { canAccessUsMarket } = useUsMarketAccess();
   const ruleAlerts = useRealtimeTickStore((s) => s.ruleAlerts);
   const usRuleAlerts = useRealtimeTickStore((s) => s.usRuleAlerts);
@@ -110,15 +106,6 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
     if (target === marketMode) return;
     setMarketMode(target);
     setActiveView(target === "US" ? "us_options" : "watch");
-  };
-
-  const handleToggleSkin = () => {
-    const nextLabel = visualStyle === "precision" ? "极简磨砂" : "光学暗房";
-    toggleVisualStyle();
-    pushToast({
-      title: `已切换至${nextLabel}`,
-      tone: "info",
-    });
   };
 
   return (
@@ -302,27 +289,6 @@ export function TopWorkstationBar({ date }: { date: ReturnType<typeof useMarketD
                 >
                   <Keyboard strokeWidth={1.75} size={14} className="text-ink2" />
                   快捷键指南 (?)
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleToggleSkin();
-                    setMenuOpen(false);
-                  }}
-                  className="mt-1 flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2.5 text-left text-ink1 hover:bg-subtle"
-                >
-                  <span className="flex items-center gap-2">
-                    {visualStyle === "precision" ? (
-                      <Sparkles strokeWidth={1.75} className="h-3.5 w-3.5 text-gold" />
-                    ) : (
-                      <Layers strokeWidth={1.75} className="h-3.5 w-3.5 text-optic" />
-                    )}
-                    切换视觉皮肤
-                  </span>
-                  <span className="text-[10px] text-ink2">
-                    {visualStyle === "precision" ? "光学暗房" : "极简磨砂"}
-                  </span>
                 </button>
 
                 <button

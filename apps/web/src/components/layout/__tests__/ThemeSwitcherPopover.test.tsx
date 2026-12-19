@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useTerminalStore } from "@/stores/useTerminalStore";
+import { OPTIC_THEMES, THEME_META } from "@/lib/themeRegistry";
+import { ThemeCards } from "../ThemeCards";
 import { ThemeSwitcherPopover } from "../ThemeSwitcherPopover";
 
 vi.mock("react", async (importOriginal) => {
@@ -56,22 +58,21 @@ function renderSwitcher(open: boolean) {
   };
 }
 
-it("色盘展开后显示深浅八套主题，点击立即预览并记住上次选择", () => {
+it("色盘展开后显示深浅六套主题，点击立即预览并记住上次选择", () => {
   const closed = renderSwitcher(false);
   expect(closed.html).toContain('aria-expanded="false"');
-  expect(closed.html).not.toContain("深色夜盘");
+  expect(closed.html).not.toContain("pgc-theme-card");
   closed.click("切换看盘主题");
   expect(closed.change.mock.calls[0][0](false)).toBe(true);
 
   const panel = renderSwitcher(true);
   expect(panel.html).toContain('aria-expanded="true"');
-  for (const name of ["深色夜盘", "午夜暗房", "纯黑夜盘", "暗金终端", "深海静蓝", "钛灰极客",
-    "浅色日间", "冰川日光", "金融暖纸", "青瓷护眼", "跟随系统明暗"]) {
+  for (const name of ["午夜暗房", "纯黑战情", "暗金殿堂", "冰川悬浮", "暖宣报刊", "影青玉瓷", "跟随系统明暗"]) {
     expect(panel.html).toContain(name);
   }
-  panel.click("暗金终端");
+  panel.click("暗金殿堂");
   expect(useTerminalStore.getState().opticTheme).toBe("amber");
-  panel.click("金融暖纸");
+  panel.click("暖宣报刊");
   expect(useTerminalStore.getState().opticTheme).toBe("paper");
   renderSwitcher(true).click("切至深色");
   expect(useTerminalStore.getState().opticTheme).toBe("amber");
@@ -79,25 +80,44 @@ it("色盘展开后显示深浅八套主题，点击立即预览并记住上次�
   expect(useTerminalStore.getState().opticTheme).toBe("paper");
 });
 
-it("切换两种皮肤，保持色盘打开", () => {
-  const panel = renderSwitcher(true);
-  panel.click("极简磨砂");
-  expect(useTerminalStore.getState().visualStyle).toBe("frosted");
-  panel.click("光学暗房");
-  expect(useTerminalStore.getState().visualStyle).toBe("precision");
-  expect(panel.change).not.toHaveBeenCalled();
+it.each(["settings", "onboarding", "popover"] as const)("%s 六张预览卡显示对应材质，保持精确的按钮名称", (variant) => {
+  const html = renderToStaticMarkup(<ThemeCards variant={variant} />);
+  expect(html).toContain("grid-cols-2");
+  expect(html.includes("sm:grid-cols-3")).toBe(variant !== "popover");
+  expect(html.match(/class="pgc-theme-card /g)).toHaveLength(6);
+  expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+  const cards = html.match(/<button\b[^>]*>.*?<\/button>/gs) ?? [];
+  OPTIC_THEMES.forEach((id, index) => {
+    const { name, shortDesc, swatch, preview, craftTag } = THEME_META[id];
+    const card = cards[index];
+    expect(card).toContain(`aria-label="${name}"`);
+    expect(card).toContain(shortDesc);
+    expect(card).toContain(craftTag);
+    expect(card).toContain("h-[24px] w-[32px]");
+    expect(card).toContain(">Aa<");
+    expect(card).toContain(`border-radius:${preview.radius}${preview.radius ? "px" : ""}`);
+    for (const color of [swatch.app, swatch.panel, swatch.control]) expect(card).toContain("background-color:" + color);
+    const serif = id === "amber" || id === "paper";
+    expect(card.includes("font-family:var(--font-serif-display)")).toBe(serif);
+    expect(card.includes("font-family:var(--font-mono)")).toBe(id === "oled");
+    expect(card.includes("border-top-color:")).toBe(serif);
+    expect(card.includes("box-shadow:")).toBe(["amber", "daylight", "celadon"].includes(id));
+  });
 });
 
-it("暗金终端在顶栏与色卡均显示琥珀金和暖象牙白", () => {
-  useTerminalStore.getState().setOpticTheme("amber");
-  const { html } = renderSwitcher(true);
-  const buttons = html.match(/<button\b[^>]*>.*?<\/button>/gs) ?? [];
-  const trigger = buttons.find((button) => button.includes('aria-label="切换看盘主题"'));
-  const card = buttons.find((button) => button.includes(">暗金终端<"));
+it("切换六种材质保持色盘打开，暗金殿堂以暖象牙白和琥珀金显示", () => {
+  const panel = renderSwitcher(true);
+  expect(panel.html).not.toMatch(/界面风格|极简磨砂|光学暗房|深海静蓝|钛灰极客/);
+  expect(panel.html).toContain("max-w-[calc(100vw-16px)]");
+  for (const id of OPTIC_THEMES) {
+    panel.click(THEME_META[id].name);
+    expect(useTerminalStore.getState()).toMatchObject({ opticTheme: id, visualStyle: "precision" });
+  }
+  expect(panel.change).not.toHaveBeenCalled();
+  panel.click("暗金殿堂");
+  const trigger = renderSwitcher(true).html.split("</button>")[0];
   expect(trigger).toContain("background:#f59e0b");
-  expect(trigger).toContain("background:#f5f1e8");
-  expect(card).toContain("background-color:#f59e0b");
-  expect(card).toContain("background-color:#f5f1e8");
+  expect(trigger).toContain("background:#f6f1e6");
 });
 
 it("WebKit 内部按钮按下先失焦时仍能点击切换主题", () => {
@@ -106,7 +126,7 @@ it("WebKit 内部按钮按下先失焦时仍能点击切换主题", () => {
   panel.wrapper.onMouseDownCapture();
   panel.wrapper.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null });
   expect(panel.change).not.toHaveBeenCalled();
-  panel.click("金融暖纸");
+  panel.click("暖宣报刊");
   expect(useTerminalStore.getState().opticTheme).toBe("paper");
   expect(panel.focus).not.toHaveBeenCalled();
 });

@@ -6,7 +6,7 @@ import { InstallControl } from "@/components/layout/WorkspaceInstall";
 import { LayoutSync } from "@/components/layout/LayoutSync";
 import { WorkspacePreferences } from "@/components/layout/WorkspacePreferences";
 import * as Dialog from "@/components/shared/ControlledDialog";
-import { Check, ChevronRight, Clock, Keyboard, Layers, PanelLeft, Settings, Sparkles, X } from "lucide-react";
+import { Check, ChevronRight, Clock, Keyboard, PanelLeft, Settings, X } from "lucide-react";
 import { PrivacyControls } from "@/components/layout/PrivacyControls";
 import type { ReactNode } from "react";
 import { useTerminalStore } from "@/stores/useTerminalStore";
@@ -25,7 +25,7 @@ function Choice({
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`flex h-11 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium transition-colors sm:px-3 sm:text-[13px] ${
+      className={`flex h-11 items-center gap-1 rounded-lg border px-1.5 text-xs sm:gap-2 font-medium transition-colors sm:px-3 sm:text-[13px] ${
         active
           ? "border-optic/60 bg-optic/10 text-optic"
           : "border-hairline bg-subtle/50 text-ink2 hover:text-ink1"
@@ -83,8 +83,6 @@ export function SettingsModal() {
   const setScheme = useTerminalStore((s) => s.setColorScheme);
   const density = useTerminalStore((s) => s.density);
   const font = useTerminalStore((s) => s.fontLevel);
-  const skin = useTerminalStore((s) => s.visualStyle);
-  const setSkin = useTerminalStore((s) => s.setVisualStyle);
   const navMode = useTerminalStore((s) => s.navMode);
   const setNavMode = useTerminalStore((s) => s.setNavMode);
   const markers = useTerminalStore((s) => s.showKlineMarkers);
@@ -96,10 +94,10 @@ export function SettingsModal() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm" />
+        <Dialog.Overlay className="pgc-settings-overlay fixed inset-0 z-50 bg-black/55 backdrop-blur-sm" />
         <Dialog.Content
           returnTo="[data-mobile-menu]"
-          className="pgc-pop-in fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(94vw,520px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto scroll-pt-[72px] rounded-2xl border border-line-strong bg-panel shadow-2xl outline-none"
+          className="pgc-settings pgc-pop-in fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[min(94vw,520px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto scroll-pt-[72px] rounded-2xl border border-line-strong bg-panel shadow-2xl outline-none"
         >
           <header className="sticky top-0 z-10 flex items-center justify-between bg-panel/95 px-5 py-4 backdrop-blur">
             <Dialog.Title className="flex items-center gap-2 text-base font-bold">
@@ -110,7 +108,7 @@ export function SettingsModal() {
               <X size={18} />
             </Dialog.Close>
           </header>
-          <div className="space-y-5 px-5 py-5">
+          <div className="space-y-5 px-3 py-5 sm:px-5">
             <div>
               <Group title="导航模式">
                 <Choice active={navMode === "flight"} onClick={() => setNavMode("flight")}>
@@ -190,16 +188,6 @@ export function SettingsModal() {
                   {mode === "red-up" ? "红涨绿跌" : "绿涨红跌"}
                 </Choice>
               ))}
-            </Group>
-            <Group title="界面风格">
-              <Choice active={skin === "precision"} onClick={() => setSkin("precision")}>
-                <Sparkles size={16} />
-                光学暗房
-              </Choice>
-              <Choice active={skin === "frosted"} onClick={() => setSkin("frosted")}>
-                <Layers size={16} />
-                极简磨砂
-              </Choice>
             </Group>
             <ChartSwitch label="日线游资足迹" description="标出涨停、炸板和龙虎榜买卖记录"
               checked={markers} toggle={toggleMarkers} />

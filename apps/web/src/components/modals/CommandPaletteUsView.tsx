@@ -8,7 +8,7 @@ import { accessLabel, stocks } from "@/components/us/research/links";
 import { marketStatus, latestQuote } from "@/components/us/usMarketState";
 import { useQuoteClock } from "@/components/us/useQuoteClock";
 import { useEffect, useMemo, useState } from "react";
-import { Activity, BarChart3, Flame, Layers, Moon, Radar, ShieldAlert, Sun } from "lucide-react";
+import { Activity, BarChart3, Flame, Moon, Radar, ShieldAlert, Sun } from "lucide-react";
 import type { ApiIssuer, ApiUsUniverseSymbolItem } from "@pgc-ai/api-contract";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import { usApi } from "@/lib/usApi";
@@ -20,7 +20,7 @@ interface UsCommand {
   subtitle: string;
   keywords: string;
   shortcut?: string;
-  icon: "options" | "flow" | "lab" | "rules" | "cn" | "theme" | "skin";
+  icon: "options" | "flow" | "lab" | "rules" | "cn" | "theme";
   run: () => void;
 }
 
@@ -53,7 +53,6 @@ export function CommandPaletteUsView({
   const setUsRightTab = useTerminalStore((s) => s.setUsRightTab);
   const opticTheme = useTerminalStore((s) => s.opticTheme);
   const toggleOpticTheme = useTerminalStore((s) => s.toggleOpticTheme);
-  const toggleVisualStyle = useTerminalStore((s) => s.toggleVisualStyle);
   const usTicks = useRealtimeTickStore((s) => s.usTicks);
 
   const [loading, setLoading] = useState(false);
@@ -175,16 +174,8 @@ export function CommandPaletteUsView({
         icon: "theme",
         run: () => toggleOpticTheme(),
       },
-      {
-        id: "us-skin",
-        title: "切换视觉皮肤（光学暗房 / 极简磨砂）",
-        subtitle: "即时对比两套工作台视觉风格",
-        keywords: "skin pifu 皮肤 磨砂 暗房",
-        icon: "skin",
-        run: () => toggleVisualStyle(),
-      },
     ],
-    [router, opticTheme, setActiveView, setMarketMode, setUsRightTab, toggleOpticTheme, toggleVisualStyle]
+    [router, opticTheme, setActiveView, setMarketMode, setUsRightTab, toggleOpticTheme]
   );
 
   const matchedSymbols = useMemo(() => {
@@ -267,7 +258,6 @@ export function CommandPaletteUsView({
     if (icon === "flow") return <Radar className={`${cls} text-up`} />;
     if (icon === "lab") return <Activity className={`${cls} text-gold`} />;
     if (icon === "rules") return <ShieldAlert className={`${cls} text-purpleWarn`} />;
-    if (icon === "skin") return <Layers className={`${cls} text-optic`} />;
     if (icon === "theme") {
       return isLightTheme(opticTheme) ? (
         <Moon className={`${cls} text-optic`} />

@@ -1,7 +1,7 @@
 import { syncAppearance } from "@/lib/syncAppearance";
 import { isLightTheme, normalizeOpticTheme } from "@/lib/themeRegistry";
 import type { StateCreator } from "zustand";
-import type { ColorScheme, EmotionStageKey, OpticTheme, RollingDayPulse, VisualStyle } from "@/types/terminal";
+import type { ColorScheme, EmotionStageKey, OpticTheme, RollingDayPulse } from "@/types/terminal";
 import type { TerminalStore } from "../useTerminalStore";
 import { deriveMoodFromDay } from "./helpers";
 
@@ -10,8 +10,6 @@ export interface AppearanceActions {
   toggleColorScheme: () => void;
   setOpticTheme: (theme: OpticTheme) => void;
   toggleOpticTheme: () => void;
-  toggleVisualStyle: () => void;
-  setVisualStyle: (style: VisualStyle) => void;
   setMarketMoodStage: (stage: EmotionStageKey) => void;
   setRollingDays: (days: RollingDayPulse[]) => void;
   setDayIdx: (idx: number) => void;
@@ -19,37 +17,26 @@ export interface AppearanceActions {
 
 export const createAppearanceActions: StateCreator<TerminalStore, [], [], AppearanceActions> = (set, get) => ({
   setColorScheme: (scheme) => {
-    syncAppearance(undefined, undefined, scheme);
+    syncAppearance(get().opticTheme, "precision", scheme);
     set({ colorScheme: scheme });
   },
 
   toggleColorScheme: () => {
     const next: ColorScheme = get().colorScheme === "red-up" ? "green-up" : "red-up";
-    syncAppearance(undefined, undefined, next);
+    syncAppearance(get().opticTheme, "precision", next);
     set({ colorScheme: next });
   },
 
   setOpticTheme: (theme) => {
     const opticTheme = normalizeOpticTheme(theme);
     const remembered = isLightTheme(opticTheme) ? { lastLightTheme: opticTheme } : { lastDarkTheme: opticTheme };
-    syncAppearance(opticTheme);
+    syncAppearance(opticTheme, "precision", get().colorScheme);
     set({ opticTheme, ...remembered, followSystem: false });
   },
 
   toggleOpticTheme: () => {
     const { opticTheme, lastDarkTheme, lastLightTheme, setOpticTheme } = get();
     setOpticTheme(isLightTheme(opticTheme) ? lastDarkTheme : lastLightTheme);
-  },
-
-  toggleVisualStyle: () => {
-    const next: VisualStyle = get().visualStyle === "precision" ? "frosted" : "precision";
-    syncAppearance(undefined, next);
-    set({ visualStyle: next });
-  },
-
-  setVisualStyle: (style) => {
-    syncAppearance(undefined, style);
-    set({ visualStyle: style });
   },
 
   setMarketMoodStage: (stage) => {

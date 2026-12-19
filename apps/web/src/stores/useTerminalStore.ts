@@ -1,7 +1,7 @@
 "use client";
 
 import { closedPreview } from "@/stores/stockPreview";
-import { isDarkTheme, isLightTheme, normalizeOpticTheme } from "@/lib/themeRegistry";
+import { isDarkTheme, isLightTheme, parseOpticTheme } from "@/lib/themeRegistry";
 import { chainLayout } from "@/lib/usChainLayout";
 import { create } from "zustand";
 import { useBarrageStore } from "./useBarrageStore";
@@ -130,14 +130,16 @@ export const useTerminalStore = create<TerminalStore>()(
       }),
       onRehydrateStorage: () => (state) => {
         if (!state) return;
-        // Older snapshots only saved the active theme, including OLED.
-        const { opticTheme, lastDarkTheme, lastLightTheme } = state;
-        const dark = isDarkTheme(opticTheme) ? opticTheme : lastDarkTheme;
-        const light = isLightTheme(opticTheme) ? opticTheme : lastLightTheme;
-        state.opticTheme = normalizeOpticTheme(opticTheme);
-        state.followSystem = state.followSystem === true;
+        // Older snapshots only saved the current theme. Migrate both remembered
+        // choices independently so a light session preserves its previous dark skin.
+        const current = parseOpticTheme(state.opticTheme);
+        const dark = isDarkTheme(current) ? current : parseOpticTheme(state.lastDarkTheme);
+        const light = isLightTheme(current) ? current : parseOpticTheme(state.lastLightTheme);
+        state.opticTheme = current ?? "midnight";
         state.lastDarkTheme = isDarkTheme(dark) ? dark : "midnight";
         state.lastLightTheme = isLightTheme(light) ? light : "daylight";
+        state.visualStyle = "precision";
+        state.followSystem = state.followSystem === true;
         if (state.navMode !== "classic") state.navMode = "flight";
         Object.assign(state, chainLayout(state));
         if (state.klinePeriod === "intraday") {

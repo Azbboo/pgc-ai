@@ -9,9 +9,12 @@ import { getThemeColors } from "../themeColors";
 
 const src = resolve(__dirname, "../..");
 const css = readFileSync(resolve(src, "app/tokens.css"), "utf8");
+const skins = readFileSync(resolve(src, "app/skins.css"), "utf8");
+const schemes = ["red-up", "green-up"] as const;
+const variants = OPTIC_THEMES.flatMap((theme) => schemes.map((scheme) => [theme, scheme] as const));
 
-function declarations(selector: string) {
-  const block = css.split("\n" + selector + " {")[1]?.split("}")[0];
+function declarations(selector: string, source = css) {
+  const block = source.split("\n" + selector + " {")[1]?.split("}")[0];
   if (!block) throw new Error("Missing selector " + selector);
   return Object.fromEntries(Array.from(block.matchAll(/--([\w-]+):\s*([^;]+);/g), ([, name, value]) => [name, value]));
 }
@@ -61,8 +64,6 @@ describe("Precision Desk 调色板", () => {
     ["oled", "#030b12", "#140e04"],
     ["daylight", "#ffffff", "#ffffff"],
     ["amber", "#1a1102", "#1a1102"],
-    ["abyss", "#051126", "#1a1103"],
-    ["slate", "#0f1115", "#181002"],
     ["paper", "#ffffff", "#ffffff"],
     ["celadon", "#ffffff", "#ffffff"],
   ] as const)("%s 控件与面板文字满足正文对比度", (theme, controlInk, goldInk) => {
@@ -77,6 +78,23 @@ describe("Precision Desk 调色板", () => {
     }
   });
 
+  it.each([
+    ["midnight", 6, 5, 4], ["oled", 0, 0, 2], ["amber", 8, 6, 5],
+    ["daylight", 12, 8, 7], ["paper", 2, 2, 5], ["celadon", 10, 7, 6],
+  ] as const)("%s 卡片、次级控件、留白和景深互不覆盖", (id, radius, subtle, gap) => {
+    const defaults = declarations(":root", skins);
+    const skin = { ...defaults, ...declarations('[data-optic="' + id + '"]', skins) };
+    expect(skin["card-radius"]).toBe(radius + "px");
+    expect(skin["subtle-radius"]).toBe(subtle + "px");
+    expect(skin["desk-round"]).toBe("var(--card-radius)");
+    expect(skin["desk-gap"]).toBe(gap + "px");
+    expect(skin["panel-shadow"] === "none").toBe(id === "oled" || id === "paper");
+    expect(skin["desk-light"] === "none").toBe(id === "oled" || id === "paper");
+    expect(skin["panel-blur"]).toBe(id === "daylight" ? "blur(14px) saturate(135%)" : "none");
+    expect(skin["font-display"]).toBe(id === "amber" || id === "paper" ? "var(--font-serif-display)"
+      : id === "oled" ? "var(--font-mono)" : "var(--font-sans)");
+  });
+
   it.each(OPTIC_THEMES)("%s 色卡、画布和样式的表面、主色与反转涨跌色一致", (theme) => {
     const tokens = { ...themeTokens("midnight"), ...themeTokens(theme) };
     const { swatch } = THEME_META[theme];
@@ -89,7 +107,7 @@ describe("Precision Desk 调色板", () => {
     expect(override).toMatchObject({
       up: tokens.down, down: tokens.up, "up-rgb": tokens["down-rgb"], "down-rgb": tokens["up-rgb"],
     });
-    for (const scheme of ["red-up", "green-up"] as const) {
+    for (const scheme of schemes) {
       const palette = getThemeColors(theme, scheme);
       const values = scheme === "red-up" ? tokens : { ...tokens, ...override };
       expect(palette).toMatchObject({
@@ -111,7 +129,7 @@ describe("Precision Desk 调色板", () => {
   });
 
   it.each(OPTIC_THEMES)("%s 梯队热力图整条渐变和三列流向标签保持清晰", (theme) => {
-    for (const scheme of ["red-up", "green-up"] as const) {
+    for (const scheme of schemes) {
       const pal = getThemeColors(theme, scheme);
       for (const pct of [1, 6, 10, -2, -8, "meta"] as const) {
         const tile = pct === "meta" ? heatTileColors(3, pal, "meta") : heatTileColors(pct, pal);
@@ -123,6 +141,19 @@ describe("Precision Desk 调色板", () => {
       expect(fill).toMatch(/^#[0-9a-f]{6}$/);
       expect(contrast(name, fill)).toBeGreaterThanOrEqual(6);
       expect(contrast(amount, fill)).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it.each(variants)("%s %s 主线和选股象限的坐标、标签和分时价保持对比度", (theme, scheme) => {
+    const p = getThemeColors(theme, scheme);
+    for (const build of [buildThemeQuadrantPalette, buildScreenerQuadrantPalette]) {
+      const quad = build(theme, scheme);
+      expect(quad).toMatchObject({ up: p.up, down: p.down, bgStart: p.chartBg, bgEnd: p.bgApp });
+      for (const bg of [quad.bgStart, quad.bgEnd]) {
+        for (const ink of [quad.axis, quad.ink, p.optic]) {
+          expect(contrast(ink, bg), ink + " on " + bg).toBeGreaterThanOrEqual(4.5);
+        }
+      }
     }
   });
 
@@ -147,13 +178,9 @@ describe("Precision Desk 调色板", () => {
         expect(readFileSync(resolve(workstation, file), "utf8"), file).not.toContain("text-sky-400");
       }
     }
-    for (const theme of OPTIC_THEMES) {
-      const { optic, panelBg, bgApp } = getThemeColors(theme);
-      expect(Math.min(contrast(optic, panelBg), contrast(optic, bgApp))).toBeGreaterThanOrEqual(4.5);
-    }
   });
 
-  it.each(OPTIC_THEMES)("%s 后台五种状态在磨砂及暗房的最深叠色下满足正文对比度", (theme) => {
+  it.each(variants)("%s %s 后台五种状态在面板最深叠色下满足正文对比度", (theme, scheme) => {
     const quality = readFileSync(resolve(src, "components/admin/quality/quality.module.css"), "utf8");
     const tokens = { ...themeTokens("midnight"), ...themeTokens(theme) };
     const light = THEME_META[theme].tone === "light";
@@ -169,15 +196,19 @@ describe("Precision Desk 调色板", () => {
     const radial = weight(quality.split("background:radial-gradient(")[1].split("}")[0]);
     const badge = weight(rule(".top .state"));
     expect([inkRatio, radial, badge]).toEqual([light ? 0.62 : 0.78, 0.09, 0.11]);
-    const frostPanel = theme === "oled" ? "12 15 21" : tokens["bg-panel"];
-    const frosted = mix(frostPanel, tokens["bg-app"], light ? 0.88 : theme === "oled" ? 0.82 : 0.78);
+    const pal = getThemeColors(theme, scheme);
+    const panels = [pal.panelBg];
+    if (theme === "daylight") {
+      expect(declarations('[data-optic="daylight"]', skins)["panel-bg"]).toBe("rgb(255 255 255 / 88%)");
+      panels.push(mix(pal.panelBg, pal.bgApp, 0.88));
+    }
     for (const state of ["error", "attention", "unknown", "pass", "idle"]) {
       const raw = rule(".panel [data-state=" + state + "]").match(/--accent:([^\s;}]+)/)?.[1] ?? "";
       const key = raw.match(/var\(--([-\w]+)\)/)?.[1];
       const accent = key ? tokens[key] : raw;
       expect(accent, state).toMatch(/^(?:#[\da-f]{6}|\d+ \d+ \d+)$/);
       const ink = mix(accent, tokens["ink-1"], inkRatio);
-      for (const panel of [tokens["bg-panel"], frosted]) {
+      for (const panel of panels) {
         const backdrop = mix(accent, panel, radial);
         expect(contrast(ink, mix(accent, backdrop, badge)), state).toBeGreaterThanOrEqual(4.5);
       }
@@ -195,20 +226,21 @@ describe("Precision Desk 调色板", () => {
     expect(day["mood-rgb"]).toBe(day["gold-rgb"]);
   });
 
-  it.each(LIGHT_THEMES)("%s 管理后台选中标题在侧栏渐变最深处仍满足正文对比度", (theme) => {
+  it.each(variants)("%s %s 管理后台选中标题在侧栏渐变最深处仍满足正文对比度", (theme, scheme) => {
     const admin = readFileSync(resolve(src, "components/admin/admin.module.css"), "utf8");
     const mix = admin.match(/data-tone="light"\]\) \.links a\[aria-current\] b\s*\{[^}]*var\(--optic\) (\d+)%/);
     const tint = admin.match(/\.links a\[aria-current\]\s*\{[^}]*linear-gradient\([^}]*?var\(--optic-rgb\)\/([\d.]+)/);
     expect(mix).toBeTruthy();
     expect(tint).toBeTruthy();
-    const day = themeTokens(theme);
+    const day = { ...themeTokens("midnight"), ...themeTokens(theme) };
+    const pal = getThemeColors(theme, scheme);
     const blend = (background: string, weight: number) => {
       const base = background.split(" ").map(Number);
-      return day["optic-rgb"].split(" ").map((channel, i) =>
+      return day["control-rgb"].split(" ").map((channel, i) =>
         Math.round(Number(channel) * weight + base[i] * (1 - weight))
       ).join(" ");
     };
-    const ink = blend(day["ink-1-rgb"], Number(mix![1]) / 100);
+    const ink = pal.isLight ? blend(day["ink-1-rgb"], Number(mix![1]) / 100) : day["control-rgb"];
     const fill = blend(day["bg-rail-rgb"], Number(tint![1]));
     expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
   });
