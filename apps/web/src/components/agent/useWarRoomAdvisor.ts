@@ -6,7 +6,7 @@ import { useAuthStore } from "@/stores/useAuthStore";
 import { ApiError } from "@/lib/httpClient";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import type { AgentCatalystItem, AgentPickItem, AgentProposalItem } from "@/types/tradingAgent";
-import { advisorPatch, type AdvisorLens, type AdvisorThoughtState } from "@/components/advisor/advisorTypes";
+import { advisorPatch, readable, type AdvisorLens, type AdvisorThoughtState } from "@/components/advisor/advisorTypes";
 import type { WarRoomChatTurn } from "./warRoomFormat";
 
 interface UseWarRoomAdvisorOptions {
@@ -104,6 +104,7 @@ export function useWarRoomAdvisor({
       setStreaming(true);
 
       let completed = false;
+      let rawText = "";
       try {
         await tradingAgentApi.streamAdvisorChat(
           {
@@ -124,6 +125,7 @@ export function useWarRoomAdvisor({
             )
               return;
             if (pkt.event === "reset") {
+              rawText = "";
               setTurns((prev) =>
                 prev.map((t) =>
                   t.id === advId ? { ...t, text: "", replaced: true, statusLabel: "正在核对补充资料…" } : t
@@ -165,10 +167,11 @@ export function useWarRoomAdvisor({
               onDiscoverPicks(pks, cats);
               setTurns((prev) => prev.map((t) => (t.id === advId ? { ...t, picks: pks } : t)));
             } else if (pkt.event === "delta") {
-              const chunk = String(pkt.data.text ?? "");
+              rawText += String(pkt.data.text ?? "");
+              const visible = readable(rawText);
               setTurns((prev) =>
                 prev.map((t) =>
-                  t.id === advId ? { ...t, text: t.text + chunk, statusLabel: "正在整理结论…" } : t
+                  t.id === advId ? { ...t, text: visible, statusLabel: "正在整理结论…" } : t
                 )
               );
             } else if (pkt.event === "proposal") {
@@ -187,7 +190,7 @@ export function useWarRoomAdvisor({
                   t.id === advId
                     ? {
                         ...t,
-                        text: reply,
+                        text: readable(reply),
                         isStreaming: false,
                         engineMode: engine,
                         ...advisorPatch(t, "done", pkt.data),

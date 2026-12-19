@@ -166,18 +166,7 @@ export const api = {
 
   // Real-Time Monitor Rules
   getMonitorRules: (token?: string | null) => request<MonitorRule[]>("/monitor/rules", { token }),
-  savePricePair: (
-    token: string,
-    payload: {
-      symbol: string;
-      name: string;
-      stop: number;
-      entry: number;
-      source: "pool" | "sandbox";
-      pool_id?: string;
-      version?: string;
-    }
-  ) =>
+  savePricePair: (token: string, payload: ApiSchemas["PricePair"]) =>
     saveMemberList<{ created: number; rules: MonitorRule[]; watchlist: WatchlistPayload | null }>(
       "/monitor/price-pair",
       { method: "POST", token, body: JSON.stringify(payload) }

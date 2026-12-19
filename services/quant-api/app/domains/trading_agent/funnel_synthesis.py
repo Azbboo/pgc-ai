@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 
 from app.domains.copilot.llm_gateway import LENGTH_NOTE, call_openai_chat_metered, llm_timeout
 from app.domains.copilot.metering import is_current_request_llm_allowed, should_degrade_llm_for_budget
@@ -123,6 +125,25 @@ def clean(value, limit=400):
     return value.strip()[:limit] if isinstance(value, str) else ""
 
 
+def _brief_title(value, catalysts):
+    def norm(text):
+        return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", text)).casefold()
+
+    raw = clean(value, None)
+    shown = raw[:120]
+    variants = {norm(raw), norm(shown)}
+    for item in catalysts:
+        announcement = norm(clean(item.get("title"), None))
+        if not announcement:
+            continue
+        for title in variants:
+            if title == announcement or (
+                len(title) >= 12 and (title.startswith(announcement) or announcement.startswith(title))
+            ):
+                return ""
+    return shown
+
+
 async def _optional_llm_refine_picks(
     db,
     picks,
@@ -207,9 +228,7 @@ async def _optional_llm_refine_picks(
         if isinstance(fields, dict) and all(clean(fields.get(k)) for k in FIELDS):
             p["quant_facts"]["four_elements"] = {k: clean(fields[k], 240) for k in FIELDS}
             applied = True
-    title = clean(parsed.get("brief_title"), 120)
-    if any(title == c.get("title") for c in catalysts):
-        title = ""
+    title = _brief_title(parsed.get("brief_title"), catalysts)
     sections = {k: clean(parsed.get(k), 800) for k in ("market_thesis", "sector_playbook", "watch_triggers")}
     sections["market_thesis"] = sections["market_thesis"] or clean(parsed.get("brief_summary"), 800)
     summary = "\n\n".join(v for v in sections.values() if v)

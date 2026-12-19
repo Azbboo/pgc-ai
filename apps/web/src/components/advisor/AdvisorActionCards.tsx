@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
-import { useTerminalStore, useAuthStore } from "@/stores/useTerminalStore";
+import { useAdvisorCardState } from "./advisorCardState";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import { fmtPrice } from "@/lib/formatters";
 import { readable, type AdvisorActionCard, type AdvisorThoughtState } from "./advisorTypes";
 import { applyAdvisorCard, editHabit } from "./advisorWrites";
@@ -43,18 +43,16 @@ function details(c: AdvisorActionCard) {
   );
 }
 
-export function AdvisorActionCards({ state, here = false }: { state: AdvisorThoughtState; here?: boolean }) {
+type Props = { state: AdvisorThoughtState; turnId: string; here?: boolean };
+export function AdvisorActionCards({ state, turnId, here = false }: Props) {
   if (state.degraded || (!state.actionCards?.length && !state.memoryPrompts?.length)) return null;
-  return <Confirmations state={state} here={here} />;
+  return <Confirmations state={state} turnId={turnId} here={here} />;
 }
-function Confirmations({ state, here }: { state: AdvisorThoughtState; here: boolean }) {
+function Confirmations({ state, turnId, here }: Required<Props>) {
   const client = useQueryClient();
   const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
-  const owner = useAuthStore((s) => s.authUser?.user_id);
+  const { owner, cards, busy, change } = useAdvisorCardState(turnId);
   const toast = useTerminalStore((s) => s.pushToast);
-  const [completed, setCompleted] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
   const memory = state.memoryPrompts?.[0];
 
   if (hidden) return <p className="text-xs text-ink1">隐私遮挡中，已暂停保存与落图。</p>;
@@ -70,17 +68,12 @@ function Confirmations({ state, here }: { state: AdvisorThoughtState; here: bool
     );
 
   async function save(kind: keyof typeof titles, action: () => Promise<void>) {
-    if (completed.includes(kind) || lock.current || useAuthStore.getState().authUser?.user_id !== owner) return;
-    lock.current = true;
-    setBusy(true);
-    const generation = useAuthStore.getState().generation;
+    if (!change(kind, "pending")) return;
     try {
       await action();
-      if (generation !== useAuthStore.getState().generation) return;
-      setCompleted((old) => [...old, kind]);
-      toast({ title: titles[kind][1], tone: "success" });
+      if (change(kind, "done")) toast({ title: titles[kind][1], tone: "success" });
     } catch (error) {
-      if (generation !== useAuthStore.getState().generation) return;
+      if (!change(kind)) return;
       const detail = readable(error instanceof Error ? error.message : "").trim();
       const safe =
         detail.length <= 140 &&
@@ -90,15 +83,12 @@ function Confirmations({ state, here }: { state: AdvisorThoughtState; here: bool
         );
       const fallback = kind === "add_plan" ? "预案未完整同步，请到今日预案核对" : "未能完成，请核对后重试";
       toast({ title: safe ? detail : fallback, tone: "warn" });
-    } finally {
-      lock.current = false;
-      setBusy(false);
     }
   }
   return (
     <div className="my-2 space-y-2 text-xs leading-5 text-ink1 [overflow-wrap:anywhere]">
       {state.actionCards?.map((card) => {
-        const done = completed.includes(card.type);
+        const done = cards[card.type] === "done";
         return (
           <div key={card.type} className="rounded-md border border-hairline p-2">
             <div className="font-mono-num mb-1">
@@ -117,7 +107,7 @@ function Confirmations({ state, here }: { state: AdvisorThoughtState; here: bool
               disabled={done || busy}
               onClick={() => void save(card.type, () => applyAdvisorCard(client, card, here))}
             >
-              {titles[card.type][done ? 1 : 0]}
+              {cards[card.type] === "pending" ? "处理中…" : titles[card.type][done ? 1 : 0]}
             </button>
             {done && card.type === "add_plan" && (
               <Link className="ml-3 underline" href="/plan">
@@ -127,13 +117,13 @@ function Confirmations({ state, here }: { state: AdvisorThoughtState; here: bool
           </div>
         );
       })}
-      {memory && !completed.includes("ignore") && (
+      {memory && cards.memory !== "ignored" && (
         <div className="rounded-md bg-subtle p-2">
           <strong>记住这条习惯？</strong>
           <p>
             {readable(memory.title)} · {readable(memory.lesson_text)}
           </p>
-          {completed.includes("memory") ? (
+          {cards.memory === "done" ? (
             "已记住"
           ) : (
             <>
@@ -141,15 +131,15 @@ function Confirmations({ state, here }: { state: AdvisorThoughtState; here: bool
                 type="button"
                 disabled={busy}
                 className="desk-button"
-                onClick={() => void save("memory", () => editHabit(client, memory))}
+                onClick={() => void save("memory", () => editHabit(client, memory, turnId))}
               >
-                确认记住
+                {cards.memory === "pending" ? "正在记住…" : "确认记住"}
               </button>
               <button
                 type="button"
                 disabled={busy}
                 className="ml-2 px-2 py-1"
-                onClick={() => setCompleted((prev) => [...prev, "ignore"])}
+                onClick={() => change("memory", "ignored")}
               >
                 忽略
               </button>

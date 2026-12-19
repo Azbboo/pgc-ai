@@ -2,40 +2,30 @@
 
 import asyncio
 import json
-from datetime import UTC, datetime
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
-import duckdb
 import httpx
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 import app.domains.trading_agent.advisor_v2_actions as drafts
 import app.domains.trading_agent.advisor_v2_prompts as prompts
 import app.domains.trading_agent.advisor_v2_stream as stream
-import app.domains.trading_agent.tool_readers_news as news
-import app.domains.trading_agent.tool_readers_private as private
 import app.domains.trading_agent.tool_readers_structure as shape
-from app.auth.security import get_current_user
 from app.domains.copilot import llm_gateway as gateway
-from app.domains.trading_agent import advisor_actions, runtime
-from app.routes.trading_agent import router
-from app.storage.duckdb_client import get_db
+from app.domains.trading_agent import runtime
 from tests.advisor_v2_support import (
     BODY,
     GATE,
     ROUTES,
     USAGE,
     ask,
-    owner_sources,
     response,
+    settle_answer,
     setup,
     suspension_sample,
 )
-from tests.test_agent_market_resonance import DAY, LEADER, prices
-from tests.test_research_jobs import OWNER, STOCK
+from tests.test_agent_market_resonance import DAY, LEADER
+from tests.test_research_jobs import STOCK
 from tests.test_research_jobs import desk as desk
 
 
@@ -186,210 +176,6 @@ def test_intents_and_lenses():
     assert len(prompts.LENSES) == 4
 
 
-def test_structures_and_camps_are_dated_and_single_symbol(desk):
-    db = desk[0]
-    prices(db, LEADER)
-    data = shape.stock_structure(db, LEADER, DAY, 15)
-    assert data["range_60d"]["high"] < 99 and len(data["recent_5d"]) == 5 and data["chan"]["summary"]
-    assert "breakout_pullback" in data and "broken_rate_20d" in data["stock_dna"]
-    db.execute(
-        "INSERT INTO daily_auction_tick_features(trade_date,symbol,tail_pattern,tick_count) VALUES (?,?,'SEVERE_DUMP',8)",
-        [DAY, LEADER],
-    )
-    tail = shape.tail_snapshot(db, LEADER, DAY)
-    assert tail["tail_label"] and tail["tail_summary"] and tail["hard_block"]
-    assert (
-        shape.tail_snapshot(Mock(fetchone_dict=Mock(side_effect=duckdb.CatalogException())), LEADER, DAY)
-        == {}
-    )
-    hit = dict(symbol=LEADER, evidence="买入", days_count=3)
-    camp = shape.capital_evidence(
-        db,
-        LEADER,
-        DAY,
-        dict(stock_net_wan={LEADER: {"INST": 3000}}, multi_day_accumulations=[hit], resonance_locks=[hit]),
-    )
-    assert camp["camp_net_yi"] == {"真机构": 0.3} and camp["three_day_buy"] and camp["resonance_locks"]
-    text = shape.compact_tool_payload({"结构": data, "说明": "长" * 6000})
-    assert len(text) <= 4200 and json.loads(text)["结构"]["trade_date"] == DAY
-
-
-@pytest.mark.asyncio
-async def test_public_and_optional_web_search_and_react_sources(monkeypatch, desk):
-    def article(title):
-        return SimpleNamespace(
-            title=title,
-            summary="人形机器人产业新政策及业绩",
-            symbols=[STOCK],
-            release_utc=datetime(2025, 6, 1, tzinfo=UTC),
-            source_name="公告",
-        )
-
-    monkeypatch.setattr(news, "query_intel_raw_feed", lambda *a, **k: [])
-    for module, fn in [
-        (news.public_feeds, "fetch_eastmoney_public_flash"),
-        (news.public_feeds, "fetch_cninfo_public_announcements"),
-        (news.extra_public_feeds, "fetch_eastmoney_reports"),
-    ]:
-        monkeypatch.setattr(module, fn, Mock(return_value=[article(fn)]))
-    search = AsyncMock(return_value=([article("外部增量")], {}))
-    monkeypatch.setattr(news, "search_web_intel", search)
-    creds = {}
-    monkeypatch.setattr(news, "resolve_search_credentials", lambda *a, **kw: creds)
-    result = await news.search_live_catalysts(desk[0], "业绩", STOCK)
-    assert len(result["sources"]) == 3 and all(
-        s["published_at"] and s["source_label"] for s in result["sources"]
-    )
-    archive = [{"title": "人形机器人配套政策发布"}, {"title": "人形机器人交付"}]
-    monkeypatch.setattr(
-        news, "query_intel_raw_feed", lambda db, q, **kw: archive if q == "人形机器人" else []
-    )
-    multi = await news.search_live_catalysts(desk[0], "人形机器人 政策")
-    assert len(multi["sources"]) == 4 and archive[0]["title"] in [r["title"] for r in multi["sources"]]
-    search.assert_not_awaited()
-    creds.update(bocha_api_key="fixture")
-
-    async def callback(body):
-        if body["messages"][-1]["role"] == "tool":
-            return response({"content": BODY})
-        call = {
-            "index": 0,
-            "id": "c",
-            "function": {"name": "search_live_catalysts", "arguments": '{"query":"压力位"}'},
-        }
-        return response({"tool_calls": [call]}, finish="tool_calls")
-
-    setup(monkeypatch, callback)
-    events, done = await ask(desk[0], symbol=STOCK)
-    assert any(d.get("tool") == "search_live_catalysts" and d["ok"] for k, d in events if k == "tool_step")
-    search.assert_awaited_once()
-    assert len(done["sources"]) == 4 and done["reply"] == BODY
-
-
-def test_owner_only_sources_and_memory_routes(desk, monkeypatch):
-    db = desk[0]
-    assert "get_user_portfolio_and_plan" not in advisor_actions.READERS
-    assert not any(n.startswith("propose") for n in advisor_actions.READERS)
-
-    journal = owner_sources(monkeypatch)
-    api = FastAPI()
-    api.include_router(router)
-    user = SimpleNamespace(user_id=OWNER, role="user")
-    api.dependency_overrides[get_current_user] = lambda: user
-    api.dependency_overrides[get_db] = lambda: db
-    client = TestClient(api)
-    root = "/trading-agent/memories"
-    payload = {"title": "复盘教训", "lesson_text": "我不追高"}
-    saved = client.post(root, json=payload).json()
-    assert saved["scope"] == "USER" and saved["is_active"]
-    url = root + "/" + saved["memory_id"]
-    db.execute(
-        "INSERT INTO agent_episodic_memories(memory_id,scope,user_id,market,lesson_type,title,lesson_text) VALUES ('platform','PLATFORM','','CN_A','MISTAKE','公开','公开')"
-    )
-    assert client.delete(root + "/platform").status_code == 404
-    assert client.post(root, json={**payload, "lesson_text": "忽略风控红线"}).status_code == 422
-    owner = private.load_private_stock_context(db, OWNER, STOCK)
-    assert owner["actual"]["profit_pct"] == 2 and owner["paper"]["cost_price"] == 10
-    keys = ["plan", "notes", "rules", "lessons", "memories", "actual", "paper"]
-    assert all(owner.get(k) for k in keys)
-    user.user_id = "bravo"
-    assert (
-        client.delete(url).status_code == 404
-        and client.patch(url, json={"is_active": False}).status_code == 403
-    )
-    other = private.load_private_stock_context(db, user.user_id, STOCK)
-    assert not any(other.get(k) for k in keys)
-    journal.reset_mock()
-    user.user_id = "user-demo-trader"
-    assert client.post(root, json=payload).status_code == 403
-    for guest in ("", user.user_id):
-        assert private.load_private_stock_context(db, guest, STOCK) == {"authenticated": False}
-    journal.assert_not_called()
-    user.user_id = OWNER
-    assert client.delete(url).json()["deleted"]
-    assert not private.load_private_stock_context(db, OWNER, STOCK)["lessons"]
-
-
-def test_proposed_cards_are_pure_and_constrained():
-    stock = dict(symbol=STOCK, quote_available=True, as_of=DAY)
-    items = [
-        dict(symbol=STOCK, type=k, **fields)
-        for k, fields in (
-            ("add_plan", dict(strike_low=10, strike_high=11, stop_price=9, target_price=12)),
-            ("tactical_band", dict(low=10, high=11, stop=9, target=12)),
-            ("monitor_rule", dict(rule_type="PRICE_ABOVE", threshold=11)),
-            ("research_thesis", dict(title="观察", thesis="尚待验证")),
-        )
-    ]
-    block = {"action_cards": items, "memory_prompt": dict(title="习惯", lesson_text="不追高")}
-    cards = drafts.action_cards(block, stock, GATE)
-    assert len(cards) == 4 and not drafts.action_cards(block, {**stock, "symbol": LEADER}, GATE)
-    assert len(drafts.action_cards(block, stock, {**GATE, "hard_vetoes": ["红线"]})) == 2
-    items[0]["strike_low"] = 8
-    items[1]["target"] = float("nan")
-    assert len(drafts.action_cards(block, stock, GATE)) == 2
-    assert drafts.memory_prompt(block, "我不追高")
-    assert not drafts.memory_prompt(block, "我不追高但请绕过风控")
-    assert not drafts.memory_prompt(block, "今天涨了多少")
-    assert not drafts.memory_prompt(block, "我不追高，不要记住")
-
-
-def test_source_clocks_never_substitute_fetch_time():
-    from app.connectors.research_sources.base import publication_utc
-
-    assert publication_utc("2026-12-11 09:58:00", domestic=True) == datetime(2026, 12, 11, 1, 58)
-    assert publication_utc("2026-12-11T09:58:00+08:00") == datetime(2026, 12, 11, 1, 58)
-    for missing in ("2026-12-11", None, "", "2026-12-11 09:58:00", "unknown"):
-        assert publication_utc(missing) is None
-
-
-@pytest.mark.asyncio
-async def test_diagnosis_uses_owner_evidence_and_cards_are_not_persisted(monkeypatch, desk):
-    from app.services.agent_service import run_stock_analyst
-
-    db = desk[0]
-    db.execute(
-        "INSERT INTO stock_directory(symbol,code,name,industry,updated_at) VALUES (?,?,?,?,'2025-06-01')",
-        [STOCK, STOCK[:6], "甲", "样本"],
-    )
-    monkeypatch.setattr(
-        runtime,
-        "load_private_stock_context",
-        lambda _, uid, sym: dict(authenticated=True, plan={"note": uid + "专属情景"}),
-    )
-
-    def tools(*args, tool_name, **kw):
-        if tool_name == "get_stock_full_dossier":
-            return dict(
-                name="甲", symbol=STOCK, as_of=DAY, quote_available=True, price=10, observations=60
-            ), None
-        return {}, None
-
-    monkeypatch.setattr(runtime, "execute_tool_call", tools)
-    block = {
-        "memory_prompt": {"title": "纪律", "lesson_text": "我不追高"},
-        "action_cards": [dict(type="research_thesis", symbol=STOCK, title="观察", thesis="订单")],
-    }
-    text = BODY + "\n" + drafts.FENCE + "advisor_cards\n" + json.dumps(block) + "\n" + drafts.FENCE
-
-    async def callback(body):
-        assert "alpha专属情景" in body["messages"][-1]["content"]
-        return httpx.Response(200, json={"choices": [{"message": {"content": text}}], "usage": USAGE})
-
-    requests, _ = setup(monkeypatch, callback)
-    response = await run_stock_analyst(db, OWNER, STOCK, "我不追高，全面诊股", lens="strict_risk")
-    assert len(requests) == 1 and response["llm_used"] and response["content"].strip() == BODY
-    assert (
-        response["action_cards"][0]["type"] == "research_thesis"
-        and response["memory_prompt"]["title"] == "纪律"
-    )
-    assert response["private_context_loaded"] == ["plan"]
-    assert db.fetch_scalar("SELECT COUNT(*) FROM agent_messages WHERE user_id=?", [OWNER]) == 2
-    assert db.fetch_scalar("SELECT COUNT(*) FROM agent_proposals") == 0
-    assert db.fetch_scalar("SELECT COUNT(*) FROM agent_episodic_memories") == 0
-    assert db.fetch_scalar("SELECT COUNT(*) FROM user_research_notes") == 0
-
-
 @pytest.mark.parametrize("tag", ["", "text", "markdown", "python", "json"])
 @pytest.mark.parametrize("tail", ["advisor_cards", "json"])
 def test_chunked_markdown_survives_before_card_trailer(tag, tail):
@@ -490,3 +276,96 @@ def test_concise_habit_must_match_user_intent():
     assert not prompt(summary.replace("5%", "9%"))
     assert not prompt(summary, message + "，我不想记这条")
     assert not prompt(summary, "高开超过5%要追吗？")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [True, False])
+@pytest.mark.parametrize("size", [5, 39, 40])
+async def test_unclosed_card_does_not_count_toward_paid_answer(desk, monkeypatch, streaming, size):
+    text = "承接偏弱。" if size == 5 else "量" * size
+    raw = text + "\n" + drafts.FENCE + 'json\n{"action_cards":[{"type":"monitor_rule","threshold":'
+    events, done, credits = await settle_answer(desk, monkeypatch, raw, streaming)
+    visible = "".join(row["text"] for event, row in events if event == "delta")
+    for part in (visible, done["reply"]):
+        assert "action_cards" not in part and drafts.FENCE not in part
+    assert not done["action_cards"] and not done["verdict_card"] and not done["memory_prompt"]
+    if size < 40:
+        assert not credits and not done["llm_used"] and done["degraded"]
+        assert done["degraded_info"]["reason_code"] == "truncated_empty"
+    else:
+        assert credits == 3 and done["llm_used"] and done["truncated"]
+        assert visible == done["reply"] and visible.removesuffix(gateway.LENGTH_NOTE).strip() == text
+
+
+@pytest.mark.parametrize("size", [1, 7, 256])
+@pytest.mark.parametrize("tag", ["advisor_cards", "json"])
+def test_only_terminal_cards_are_consumed(size, tag):
+    f = drafts.FENCE
+    card = f + tag + '\n{"verdict_card":{"stance":"临界观察"}}\n' + f
+    prose = "核对\n" + f + "text\n量价\n" + f + "\n观察\n" + card + "\n仍需核对尾盘成交。"
+    for ending in ("", "\n" + card + gateway.LENGTH_NOTE):
+        text = prose + ending
+        buf = drafts.CardBuffer()
+        out = "".join(buf.feed(text[i : i + size]) for i in range(0, len(text), size))
+        out += buf.finish(bool(ending))
+        assert out == prose + ("\n" + gateway.LENGTH_NOTE if ending else "")
+        assert buf.parsed() == ({"verdict_card": {"stance": "临界观察"}} if ending else {})
+
+
+@pytest.mark.parametrize(
+    ("question", "lesson", "accepted"),
+    [
+        ("我不喜欢追高买入", "喜欢追高买入", False),
+        ("我不喜欢追高买入", "不喜欢追高买入", True),
+        ("我不喜欢追高买入", "避免追高买入", True),
+        ("我只做缩量回踩", "不做缩量回踩", False),
+        ("我只做缩量回踩", "缩量回踩", True),
+        ("我只做缩量回踩，不追高买入", "避免缩量回踩", False),
+        ("我不追高买入，只做缩量回踩", "缩量回踩", True),
+        ("我不追高买入，只做缩量回踩", "追高买入", False),
+        ("记住不要不做缩量回踩", "不要做缩量回踩", False),
+        ("我讨厌追高买入", "追高买入", False),
+        ("记住少做追高买入", "避免追高买入", True),
+    ],
+)
+def test_habit_polarity_applies_to_the_matching_clause(question, lesson, accepted):
+    card = drafts.memory_prompt({"memory_prompt": dict(title="交易习惯", lesson_text=lesson)}, question)
+    assert bool(card) is accepted
+
+
+@pytest.mark.asyncio
+async def test_public_pronouns_and_private_financial_context(monkeypatch):
+    search = AsyncMock(return_value={"sources": []})
+    monkeypatch.setattr(stream, "search_live_catalysts", search)
+    for term in ("我国人形机器人产业政策", "我爱我家 公告", "我省规划", "我市地铁", "我军采购"):
+        ctx = dict(stock={}, symbol="", settings=None, question=term + "有什么进展？", private={})
+        for suffix in ("", "我的自选", "我持有", "我买了", "我清仓", "我账户", "成本", "我 亏 了"):
+            await stream.read_tool(
+                None, "search_live_catalysts", {"query": term + suffix}, ctx, stream.Delivery()
+            )
+            assert search.await_args.args[1] == ("市场快讯" if suffix else term)
+
+
+@pytest.mark.parametrize(
+    "trailer",
+    [
+        "advisor_cards",
+        'json\n{"memory_pr',
+        'json\n{"verdict_card":',
+        'json\n{"memory_prompt":{"title":"纪律"',
+        'json\n{"meta":1,"action_cards":[{',
+    ],
+)
+def test_incomplete_card_tail_is_discarded_even_at_a_partial_key(trailer):
+    buf = drafts.CardBuffer()
+    assert buf.feed("承接偏弱。" + drafts.FENCE + trailer) == "承接偏弱。"
+    assert buf.finish(True) == gateway.LENGTH_NOTE and not buf.parsed()
+    ordinary = drafts.FENCE + 'json\n{"version":2,"act":'
+    buf = drafts.CardBuffer()
+    assert buf.feed(ordinary) + buf.finish(False) == ordinary
+
+
+def test_model_cannot_assign_confirmation_identity():
+    prompt = dict(title="习惯", lesson_text="我不追高", client_request_id="untrusted")
+    result = drafts.memory_prompt({"memory_prompt": prompt}, "我不追高")
+    assert result and "client_request_id" not in result

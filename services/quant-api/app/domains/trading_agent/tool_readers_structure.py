@@ -95,11 +95,15 @@ def capital_evidence(db, sym: str, day: str, camps: Row | None = None) -> Row:
         for k in ("resonance_locks", "capital_traps", "multi_day_accumulations")
     }
     streak = [r for r in section.get("multi_day_accumulations") or [] if r.get("symbol") == sym]
-    flow = db.fetchall_dicts(
-        """SELECT CAST(trade_date AS VARCHAR) AS day,main_net_yi FROM stock_capital_flow_daily
-           WHERE symbol=? AND trade_date<=? ORDER BY trade_date DESC LIMIT 5""",
-        [sym, day],
-    )
+    missing = False
+    try:
+        flow = db.fetchall_dicts(
+            """SELECT CAST(trade_date AS VARCHAR) AS day,main_net_yi FROM stock_capital_flow_daily
+               WHERE symbol=? AND trade_date<=? ORDER BY trade_date DESC LIMIT 5""",
+            [sym, day],
+        )
+    except CatalogException:
+        flow, missing = [], True
     by_symbol = (section.get("stock_signals") or {}).get(sym, {})
     for field in matches:
         if field in by_symbol:
@@ -109,6 +113,7 @@ def capital_evidence(db, sym: str, day: str, camps: Row | None = None) -> Row:
         "camp_net_yi": net,
         **matches,
         "main_flow_5d": flow,
+        "main_flow_missing": missing,
         "three_day_buy": by_symbol.get("three_day_buy", streak[0].get("days_count") == 3 if streak else None),
     }
 

@@ -421,11 +421,27 @@ async def enrich_postmarket_memories_with_llm(
 def save_memory(db, owner, draft):
     from app.domains.market.sessions import now_cn
 
-    memory_id = "hab_" + uuid.uuid4().hex
+    request_id = draft.client_request_id
+    identity = (
+        uuid.uuid5(uuid.NAMESPACE_URL, f"{owner}:{request_id}") if request_id is not None else uuid.uuid4()
+    )
+    memory_id = "hab_" + identity.hex
+
+    def saved():
+        row = db.fetchone_dict(
+            """SELECT memory_id,scope,is_active,title,lesson_text,lesson_type,emotion_stage,pattern_tag,weight
+               FROM agent_episodic_memories WHERE memory_id=? AND scope='USER' AND user_id=?""",
+            [memory_id, owner],
+        )
+        return dict(row, client_request_id=request_id) if row else None
+
+    if request_id is not None and (original := saved()):
+        return original
     db.execute(
         """INSERT INTO agent_episodic_memories
         (memory_id,scope,user_id,market,lesson_type,emotion_stage,pattern_tag,title,lesson_text,weight,is_active,trade_date)
-        VALUES (?,'USER',?,'CN_A',?,?,?,?,?,?,TRUE,?)""",
+        VALUES (?,'USER',?,'CN_A',?,?,?,?,?,?,TRUE,?)
+        ON CONFLICT (memory_id) DO NOTHING""",
         [
             memory_id,
             owner,
@@ -438,7 +454,10 @@ def save_memory(db, owner, draft):
             now_cn().date(),
         ],
     )
-    return {"memory_id": memory_id, "scope": "USER", "is_active": True, **draft.model_dump()}
+    result = saved()
+    if not result:
+        raise HTTPException(409, "未能确认保存结果，请重试")
+    return result
 
 
 def delete_memory(db, owner, memory_id):

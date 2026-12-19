@@ -24,17 +24,48 @@ from app.domains.trading_agent.mapper_service import enrich_item_mappings
 from app.storage.duckdb_client import DuckDBClient
 
 
+def slot_cutoff_cn(trade_date: str, slot: str) -> datetime:
+    """The clock for replayed reports cannot move beyond the original slot."""
+    clock = {
+        "PREMARKET_0845": "08:45",
+        "AUCTION_0926": "09:26",
+        "INTRADAY_ALERT": "15:00",
+        "POSTMARKET_1525": "15:25",
+        "POSTMARKET_1730": "17:30",
+    }[slot]
+    end = datetime.fromisoformat(f"{trade_date}T{clock}").replace(tzinfo=sessions.CN)
+    return min(sessions.now_cn(), end)
+
+
+def _available_at(record: RawIntelRecord, cutoff_cn: datetime | None) -> bool:
+    if cutoff_cn is None:
+        return True
+    if not record.trade_date or record.trade_date[:10] > cutoff_cn.date().isoformat():
+        return False
+    # Storage and source sorting both use UTC without zone information.
+    if record.release_utc and record.release_utc.tzinfo:
+        record.release_utc = record.release_utc.astimezone(UTC).replace(tzinfo=None)
+    if record.published_at and record.published_at.tzinfo:
+        record.published_at = record.published_at.astimezone(UTC).replace(tzinfo=None)
+    stamp = record.release_utc or record.published_at
+    return stamp is not None and stamp <= cutoff_cn.astimezone(UTC).replace(tzinfo=None)
+
+
 def _collect_internal_l1(
     db: DuckDBClient,
     trade_date: str,
     *,
     owner_user_id: str = "",
     include_personal_clips: bool = False,
+    cutoff_cn: datetime | None = None,
+    lhb_trade_date: str | None = None,
 ) -> list[RawIntelRecord]:
     """Pull Layer-1 structured station intelligence. Strictly isolates private user clips."""
     ensure_intel_baseline_if_empty(db)
     records: list[RawIntelRecord] = []
     local = sessions.now_cn()
+    if cutoff_cn is not None:
+        local = min(local, cutoff_cn.astimezone(sessions.CN))
     now = local.astimezone(UTC).replace(tzinfo=None)
     cutoff = min(date.fromisoformat(trade_date), local.date())
 
@@ -75,14 +106,17 @@ def _collect_internal_l1(
             )
         )
 
+    last_close = min(cutoff, sessions.closed_through(local))
+    if lhb_trade_date is not None:
+        last_close = min(last_close, date.fromisoformat(lhb_trade_date))
     lhb_rows = db.fetchall_dicts(
         """
         SELECT trade_date, symbol, name, net_yi, seat_profile, profile_note
         FROM intel_lhb_summary
-        WHERE trade_date<=?
+        WHERE trade_date<=? AND (CAST(? AS DATE) IS NULL OR trade_date=?)
         ORDER BY trade_date DESC, ABS(net_yi) DESC
         LIMIT 12
-        """, [min(cutoff, sessions.closed_through(local))],
+        """, [last_close, lhb_trade_date, lhb_trade_date],
     )
     for r in lhb_rows:
         sym = str(r.get("symbol") or "").upper()
@@ -256,6 +290,8 @@ async def collect_multilayer_intel(
     include_public_feeds: bool = True,
     include_web_search: bool = False,
     include_personal_clips: bool = False,
+    cutoff_cn: datetime | None = None,
+    lhb_trade_date: str | None = None,
     offline_only: bool = False,
     extra_records: list[RawIntelRecord] | None = None,
 ) -> tuple[list[RawIntelRecord], dict[str, Any]]:
@@ -278,6 +314,8 @@ async def collect_multilayer_intel(
         td_iso,
         owner_user_id=owner_user_id,
         include_personal_clips=include_personal_clips,
+        cutoff_cn=cutoff_cn,
+        lhb_trade_date=lhb_trade_date,
     )
     collected.extend(l1)
     stats["l1_internal"] = len(l1)
@@ -287,6 +325,7 @@ async def collect_multilayer_intel(
     # Layer 2: Free public feeds (skipped when offline_only=True)
     if include_public_feeds and not offline_only:
         l2, l2_stats = collect_public_feeds(td_iso)
+        l2 = [r for r in l2 if _available_at(r, cutoff_cn)]
         collected.extend(l2)
         stats["l2_public"] = len(l2)
         stats["sources_used"].extend(l2_stats.get("sources_ok") or [])
@@ -294,6 +333,7 @@ async def collect_multilayer_intel(
     # Layer 3: Pluggable Bocha/Tavily search (only when query present & not offline_only)
     if include_web_search and query.strip() and not offline_only:
         l3, l3_stats = await search_web_intel(query.strip(), trade_date=td_iso, db=db, settings=settings)
+        l3 = [r for r in l3 if _available_at(r, cutoff_cn)]
         collected.extend(l3)
         stats["l3_web_search"] = len(l3)
         stats["web_search_mode"] = l3_stats.get("web_search_mode", "fallback_no_key")
@@ -302,7 +342,7 @@ async def collect_multilayer_intel(
         stats["web_search_mode"] = "offline_fallback"
 
     if extra_records:
-        collected.extend(extra_records)
+        collected.extend(r for r in extra_records if _available_at(r, cutoff_cn))
 
     # Deduplicate by content_hash + enrich mappings + evaluate deterministic materiality gate
     deduped: list[RawIntelRecord] = []

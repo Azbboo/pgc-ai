@@ -32,9 +32,15 @@ def _call_rows(db: DuckDBClient, td: str, at: datetime) -> tuple[list[dict], boo
 
 
 def evaluate_auction_verdicts(
-    db: DuckDBClient, *, run_id: str, trade_date: str, market_gate: dict[str, Any]
+    db: DuckDBClient,
+    *,
+    run_id: str,
+    trade_date: str,
+    market_gate: dict[str, Any],
+    cutoff_cn: datetime | None = None,
 ) -> dict[str, Any]:
-    at = sessions.now_cn()
+    now = sessions.now_cn()
+    at = min(now, cutoff_cn) if cutoff_cn else now
     day = date.fromisoformat(trade_date)
     empty = {"confirmed": [], "aborted": [], "source": "unavailable", "recorded": False}
     if not sessions.session_day(day) or day > sessions.opening_limit(at):
@@ -56,7 +62,7 @@ def evaluate_auction_verdicts(
     if not observed:
         return empty
     # No decision may be added to the forward ledger from a late rule reconstruction.
-    record = frozen or (day == at.date() and time(9, 25) <= at.time() < time(9, 30))
+    record = frozen or (day == now.date() and time(9, 25) <= now.time() < time(9, 30))
     confirmed: list[dict] = []
     aborted: list[dict] = []
     for row in rows:

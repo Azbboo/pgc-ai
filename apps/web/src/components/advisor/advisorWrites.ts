@@ -27,11 +27,12 @@ export function activeMember() {
   return { owner, token, user: owner.user };
 }
 
-export async function editHabit(client: QueryClient, input: AdvisorMemoryPrompt | string) {
+export async function editHabit(client: QueryClient, input: AdvisorMemoryPrompt | string, turnId?: string) {
   const { owner, user, token } = activeMember();
   if (typeof input === "string") await tradingAgentApi.deleteMemory(input, token);
-  else await tradingAgentApi.createMemory(input, token);
+  else await tradingAgentApi.createMemory({ ...input, client_request_id: turnId }, token);
   requireRequestOwner(owner);
+  publishMemberChange(user, "advisor");
   await client.invalidateQueries({ queryKey: ["advisor", user, "memories"] });
   requireRequestOwner(owner);
 }
@@ -72,12 +73,14 @@ export async function applyAdvisorCard(client: QueryClient, card: AdvisorActionC
   } else if (card.type === "monitor_rule") {
     if (!Number.isFinite(card.threshold) || card.threshold <= 0) throw Error("提醒值待核对");
     if (card.stop_price != null) {
+      if (card.rule_type !== "PRICE_ABOVE" && card.rule_type !== "PRICE_BELOW") throw Error("请核对提醒方向");
       if (!(card.stop_price > 0 && card.stop_price < card.threshold)) throw Error("防守价待核对");
       const { rules } = await api.savePricePair(token, {
         symbol,
         name,
         source: "sandbox",
         entry: card.threshold,
+        entry_rule_type: card.rule_type,
         stop: card.stop_price,
       });
       check();

@@ -23,6 +23,7 @@ class PricePair(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     symbol: str = Field(min_length=6, max_length=12)
     name: str = Field(max_length=32)
+    entry_rule_type: Literal["PRICE_BELOW", "PRICE_ABOVE"] = "PRICE_BELOW"
     entry: float = Field(ge=0.01, le=999999, multiple_of=0.01)
     stop: float = Field(ge=0.01, le=999999, multiple_of=0.01)
     source: Literal["sandbox", "pool"]
@@ -55,7 +56,11 @@ def save_price_pair(
         missing = [
             (kind, price, role_name)
             for kind, price, role_name in (
-                ("PRICE_BELOW", body.entry, "观察价"),
+                (
+                    body.entry_rule_type,
+                    body.entry,
+                    "突破观察价" if body.entry_rule_type == "PRICE_ABOVE" else "观察价",
+                ),
                 ("STOP_LOSS", body.stop, "防守价"),
             )
             if (kind, price) not in existing

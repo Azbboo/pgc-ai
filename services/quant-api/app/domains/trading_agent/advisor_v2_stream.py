@@ -163,7 +163,8 @@ async def routes(client, chain, messages, tools, streaming, delivery):
 
 
 _PRIVATE_WORDS = re.compile(
-    "我|持仓|成本|预案|习惯|亏损|盈亏|账户|账号|笔记|复盘教训|密码|密钥|口令|手机号|身份证"
+    r"我(?:的|持有|买了|亏了|套了|重仓|半仓|清仓|建仓|加仓|减仓|卖出|买入|被套|赚了)|"
+    r"持仓|成本|预案|习惯|亏损|盈亏|账户|账号|笔记|复盘教训|密码|密钥|口令|手机号|身份证"
 )
 
 
@@ -184,9 +185,14 @@ def _public_query(query, ctx):
     if not re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9 ]{1,24}", query):
         return False
     flat = query.replace(" ", "")
+    stock = ctx.get("stock") or {}
     if _PRIVATE_WORDS.search(flat):
         return False
-    stock = ctx.get("stock") or {}
+    if "我" in flat:
+        name = stock.get("name") or ""
+        remaining = flat.replace(name, "") if "我" in name and len(name) >= 2 else flat
+        if "我" in re.sub("我国|我省|我市|我军|我爱我家", "", remaining):
+            return False
     fields = [ctx["symbol"], stock.get("name"), stock.get("industry")]
     public = set(_fragments(fields))
     terms = set(_fragments(flat))
@@ -293,11 +299,8 @@ async def react(db, messages, chain, delivery, *, deep, streaming, ctx):
                 delivery.truncated = complete["truncated"]
                 tail = buffer.finish(delivery.truncated)
                 visible += tail
-                if (
-                    not visible.strip()
-                    or delivery.truncated
-                    and len(visible.removesuffix(LENGTH_NOTE).strip()) < 40
-                ):
+                prose = visible.removesuffix(LENGTH_NOTE).strip() if delivery.truncated else visible.strip()
+                if not prose or (delivery.truncated and len(prose) < 40):
                     delivery.reason = "truncated_empty" if delivery.truncated else "provider_error"
                     return
                 delivery.reply = visible

@@ -30,6 +30,7 @@ def normalized(text):
 
 class MemoryDraft(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+    client_request_id: str | None = Field(default=None, max_length=32)
     title: str = Field(min_length=1, max_length=120)
     lesson_text: str = Field(min_length=1, max_length=500)
     lesson_type: Literal["PREFERENCE", "MISTAKE", "PLAYBOOK_WIN"] = "PREFERENCE"
@@ -46,7 +47,7 @@ class MemoryDraft(BaseModel):
 
 def memory_prompt(block, message):
     if not re.search(
-        r"我(的|从|习惯|只|会|喜欢|偏好|总|一般|通常|不|绝|每|忌|以后|常|曾|上次|今后)|记住|教训|禁忌|"
+        r"我(的|从|习惯|只|会|喜欢|偏好|总|一般|通常|不|绝|每|忌|以后|常|曾|上次|今后|拒绝|讨厌|厌恶|少做|避免|停止|切忌|禁止|别)|记住|教训|禁忌|"
         r"(以后|今后|每次).{0,32}(别|不要)给我(推|选)",
         message,
     ):
@@ -61,14 +62,47 @@ def memory_prompt(block, message):
         return None
     if not _matches_lesson(draft.lesson_text, message):
         return None
-    return draft.model_dump()
+    return draft.model_dump(exclude={"client_request_id"})
+
+
+_NEGATIVE = re.compile(
+    r"不要|不能|绝不|从不|不|(?<!特|分|个)别|切忌|禁止|避免|停止|拒绝|讨厌|厌恶|少做|勿|严禁|从未"
+)
+_CLAUSE = re.compile(
+    r"[，,。！？!?；;、\n]|但是|但|而是|却|而且|(?:也|并)(?=不|只|避免|拒绝)|(?<=买入|追高|回踩)(?=不|只)"
+)
+
+
+def _clauses(text):
+    for clause in _CLAUSE.split(text):
+        phrase = normalized(clause)
+        signs = _NEGATIVE.findall(phrase)
+        # Multiple prohibitions in one clause can cancel each other or modify different actions.
+        polarity = None if len(signs) > 1 else bool(signs or re.search("吃大?面", phrase))
+        subject = re.sub(r"记住|我的?|喜欢|习惯|以后|每次|只做|偏好", "", _NEGATIVE.sub("", phrase))
+        if subject:
+            yield subject, polarity
+
+
+def _same_direction(lesson, message):
+    originals = list(_clauses(message))
+    proposed = list(_clauses(lesson))
+    for phrase, direction in proposed:
+        if direction is None:
+            return False
+        grams = {phrase[i : i + 2] for i in range(len(phrase) - 1)} or {phrase}
+        scores = [(sum(word in text for word in grams), sign) for text, sign in originals]
+        best = max((score for score, _ in scores), default=0)
+        if not best or {sign for score, sign in scores if score == best} != {direction}:
+            return False
+    return bool(proposed)
 
 
 def _matches_lesson(lesson, message):
     def numbers(text):
         return set(re.findall(r"\d+(?:\.\d+)?%?", unicodedata.normalize("NFKC", text)))
 
-    if not numbers(lesson) <= numbers(message):
+    if not numbers(lesson) <= numbers(message) or not _same_direction(lesson, message):
         return False
     summary, original = normalized(lesson), normalized(message)
     if not summary or summary in original:
@@ -78,13 +112,27 @@ def _matches_lesson(lesson, message):
     return len(shared - {"我喜", "喜欢", "我习", "习惯", "记住", "我的", "以后", "我只", "我不", "股票"}) >= 2
 
 
+CARD_KEYS = {"verdict_card", "action_cards", "memory_prompt"}
+
+
+def _looks_like_cards(raw):
+    raw = raw.removesuffix(LENGTH_NOTE).strip()
+    if not raw.startswith("{"):
+        return False
+    keys = re.findall(r'(?:\{|,)\s*"(\w+)"\s*(?::|$)', raw)
+    if CARD_KEYS.intersection(keys):
+        return True
+    partial = re.search(r'(?:\{|,)\s*"(\w{3,})$', raw)
+    return bool(partial and any(name.startswith(partial[1]) for name in CARD_KEYS))
+
+
 class CardBuffer:
     """Stream ordinary fences. Keep a JSON candidate only while it can still be the trailer."""
 
     def __init__(self):
         self.pending = ""
         self.in_code = False
-        self.trailer = None
+        self.card_tail = False
         self.candidate = {}
 
     @staticmethod
@@ -96,9 +144,7 @@ class CardBuffer:
         return obj if isinstance(obj, dict) else {}
 
     def feed(self, text):
-        if self.trailer is not None:
-            self.trailer += text
-            return ""
+        self.card_tail = False
         text = self.pending + text
         self.pending = ""
         self.candidate = {}
@@ -121,10 +167,7 @@ class CardBuffer:
             if not newline and ("advisor_cards".startswith(tag) or "json".startswith(tag)):
                 self.pending = marker + rest
                 break
-            if tag == "advisor_cards":
-                self.trailer = payload
-                break
-            if tag != "json":
+            if tag not in ("advisor_cards", "json"):
                 output.append(marker)
                 self.in_code = True
                 text = rest
@@ -134,24 +177,30 @@ class CardBuffer:
                 self.pending = marker + rest
                 break
             candidate = self._parse(raw)
-            keys = {"verdict_card", "action_cards", "memory_prompt"}
-            if keys.intersection(candidate) and suffix.strip() in ("", LENGTH_NOTE.strip()):
-                self.candidate = candidate
-                self.pending = marker + rest
-                break
+            if tag == "advisor_cards" or CARD_KEYS.intersection(candidate):
+                # The length note can itself be split across deltas. Hold the block until
+                # we know whether the following text is the note or more ordinary prose.
+                trailing = suffix.strip()
+                if LENGTH_NOTE.strip().startswith(trailing):
+                    self.pending = marker + rest
+                    self.card_tail = not trailing or trailing == LENGTH_NOTE.strip()
+                    self.candidate = candidate
+                    break
             output.append(marker + header + newline + raw + close)
             text = suffix
         return "".join(output)
 
     def parsed(self):
-        if self.trailer is None:
-            return self.candidate
-        raw, closed, _ = self.trailer.partition(FENCE)
-        return self._parse(raw) if closed else {}
+        return self.candidate if self.card_tail else {}
 
     def finish(self, truncated):
-        if self.trailer is not None or self.candidate:
-            return LENGTH_NOTE if truncated else ""
+        tag, _, payload = self.pending.removeprefix(FENCE).partition("\n")
+        tag = tag.strip().lower()
+        incomplete = FENCE not in payload and (
+            tag == "advisor_cards" or (tag == "json" and _looks_like_cards(payload))
+        )
+        if self.card_tail or incomplete:
+            return LENGTH_NOTE if truncated or self.pending.rstrip().endswith(LENGTH_NOTE.strip()) else ""
         return self.pending
 
 

@@ -19,6 +19,7 @@ export type AdvisorPrivateBadge =
   | "memories"
   | "lessons";
 export type AdvisorMemoryPrompt = {
+  client_request_id?: string;
   title: string;
   lesson_text: string;
   lesson_type: "PREFERENCE" | "MISTAKE" | "PLAYBOOK_WIN";
@@ -70,6 +71,20 @@ export function readable(value: unknown): string {
       "资料"
     )
     .replace(/ARB_0[1-5][A-Z_]*|Layer-1/gi, "风控纪律")
+    .replace(/\bRolling\s*20D\b/gi, "近20日滚动")
+    .replace(/\bStage\s*3\b/gi, "第三阶段")
+    .replace(/\bLIVE\b/gi, "盘中实时")
+    .replace(/\bSLOT\b/gi, "席位")
+    .replace(/\bD3\b/gi, "图表")
+    .replace(/\bTreemap\b/gi, "热力图")
+    .replace(/\bJWT\b/gi, "登录凭证")
+    .replace(/\bIGNITE\b/gi, "点火")
+    .replace(/\bBLEED\b/gi, "回落")
+    .replace(/\bLAGGARD\b/gi, "补涨")
+    .replace(
+      /(?<!建筑|机械|水利|装饰|化学|园林|中铁|土木|市政|环境|建设|电力|海洋|交通|石油|冶金|水电|岩土|生态)工程(?!机械|建设|咨询|承包|设计|施工|设备|装备|造价)/g,
+      "方案"
+    )
     .replace(/VWAP/gi, "分时均价")
     .replace(/VBP/gi, "筹码分布")
     .replace(/VCP/gi, "紧致平台")

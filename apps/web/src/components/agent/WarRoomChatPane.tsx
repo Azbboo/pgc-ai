@@ -217,7 +217,7 @@ export function WarRoomChatPane({
                 ) : (
                   turn.text && <FormattedWarRoomText text={readable(turn.text)} streaming={!!turn.isStreaming} />
                 )}
-                {usable && <AdvisorActionCards state={turn} />}
+                {usable && <AdvisorActionCards state={turn} turnId={turn.id} />}
                 {turn.stopped && <p className="text-xs text-gold">回答已停止，未完成部分仅供查看。</p>}
                 {turn.interrupted && <p className="text-xs text-gold">对话中断，此段不会带入研究。</p>}
                 {!!turn.picks?.length && (
@@ -248,7 +248,7 @@ export function WarRoomChatPane({
                     </span>
                     <button
                       type="button"
-                      onClick={() => onCopyText(turn.text)}
+                      onClick={() => onCopyText(readable(turn.text))}
                       className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-subtle hover:text-ink1"
                     >
                       <Copy className="h-3 w-3" />

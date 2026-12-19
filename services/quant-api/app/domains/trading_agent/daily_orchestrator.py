@@ -30,7 +30,7 @@ from app.domains.trading_agent.brief_synthesizer import (
     render_brief,
     slot_context,
 )
-from app.domains.trading_agent.collector_service import collect_multilayer_intel
+from app.domains.trading_agent.collector_service import collect_multilayer_intel, slot_cutoff_cn
 from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
 from app.domains.trading_agent.funnel_synthesis import _optional_llm_refine_picks
 from app.domains.trading_agent.ledger_memory_service import (
@@ -135,6 +135,7 @@ async def run_scheduled_slot(
 
     t0 = time.perf_counter()
     run_id = f"run_{uuid.uuid4().hex[:12]}"
+    cutoff_cn = slot_cutoff_cn(td_iso, slot_kind)
     before_open = slot_kind in {"AUCTION_0926", "PREMARKET_0845"}
     gate_day = prior_session(td_iso) if before_open else td_iso
     market_gate = get_current_market_gate(db, trade_date=gate_day) if gate_day else {}
@@ -199,7 +200,9 @@ async def run_scheduled_slot(
             }
 
         if slot_kind == "AUCTION_0926":
-            auc_res = evaluate_auction_verdicts(db, run_id=run_id, trade_date=td_iso, market_gate=market_gate)
+            auc_res = evaluate_auction_verdicts(
+                db, run_id=run_id, trade_date=td_iso, market_gate=market_gate, cutoff_cn=cutoff_cn
+            )
             source = {"frozen_0925_matrix": "开盘前留存", "previous_limit_pool": "前日封板股对照"}.get(
                 auc_res["source"], "暂无可核验的撮合记录"
             )
@@ -215,6 +218,7 @@ async def run_scheduled_slot(
                 f"- {market_gate['arbitration_decision']}"
             )
             context = slot_context(db, td_iso, slot_kind, market_gate, {}, {}, offline_only, auc_res)
+            context["cutoff_cn"] = cutoff_cn.isoformat()
             report = {}
             reset_last_llm_usage()
             engine, tier, headline, body = await _optional_llm_refine_picks(
@@ -289,6 +293,8 @@ async def run_scheduled_slot(
             db,
             settings=settings,
             trade_date=td_iso,
+            cutoff_cn=cutoff_cn,
+            lhb_trade_date=gate_day if before_open else None,
             include_public_feeds=True,
             include_web_search=use_web_search,
             include_personal_clips=False,  # Strict shared-run isolation: NEVER read private user clips
@@ -328,6 +334,7 @@ async def run_scheduled_slot(
             except Exception:
                 pass
         context = slot_context(db, td_iso, slot_kind, market_gate, sector_spotlight, camps, offline_only)
+        context["cutoff_cn"] = cutoff_cn.isoformat()
         if slot_kind == "INTRADAY_ALERT":
             context["events"] = [r.title for r in raw_items[:6]]
         funnel = await run_hybrid_funnel(

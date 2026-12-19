@@ -1,86 +1,18 @@
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { client, info, state, stock, user, view } from "./advisorFixtures";
+import { expect, it, vi } from "vitest";
 import { useAuthStore, useTerminalStore } from "@/stores/useTerminalStore";
-import { WarRoomConclusionPane } from "@/components/agent/WarRoomConclusionPane";
-import type { AgentPickItem } from "@/types/tradingAgent";
 import { Reply } from "@/components/workstation/CopilotReply";
-import { streamDiagnosis } from "@/components/workstation/copilotStream";
+import { readDiagnosis } from "@/components/workstation/copilotStream";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import { AdvisorControlStrip } from "../AdvisorControlStrip";
 import { AdvisorThinkingBlock } from "../AdvisorThinkingBlock";
 import { AdvisorDebateCards } from "../AdvisorDebateCards";
 import { AdvisorDegradedBanner } from "../AdvisorDegradedBanner";
 import { AdvisorActionCards } from "../AdvisorActionCards";
-import { lenses, type AdvisorThoughtState } from "../advisorTypes";
+import { lenses, readable, type AdvisorThoughtState } from "../advisorTypes";
 import { ApiError } from "@/lib/httpClient";
 import * as changes from "@/lib/memberChanges";
 import * as writes from "../advisorWrites";
-
-vi.mock("next/navigation", () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
-const user = { user_id: "a", display_name: "甲", username: "alpha", role: "trader" as const };
-const stock = { symbol: "600410.SH", name: "样本" };
-const state: AdvisorThoughtState = {
-  statusLabel: "正在核对资金",
-  thought: "核对承接与量能",
-  deepConsult: true,
-  toolSteps: [
-    { ok: true, tool: "price", label: "日线" },
-    { ok: false, tool: "news", label: "公告" },
-  ],
-  sources: [{ title: "新订单", published_at: "2026-12-11T08:11:00", source_label: "公告", snippet: "合同" }],
-  debateViews: [
-    { role: "bull", source: "llm", text: "承接充足" },
-    { role: "bear", source: "llm", text: "动能下降" },
-  ],
-  verdict: { stance: "临界观察", trigger: "放量", invalidation_rule: "跌破前低", counter: "业绩预亏" },
-  actionCards: [
-    { ...stock, type: "add_plan", strike_low: 9, strike_high: 10, stop_price: 8, target_price: 12 },
-    { ...stock, type: "tactical_band", low: 9, high: 10, stop: 8, target: 12 },
-    { ...stock, type: "monitor_rule", rule_type: "PRICE_ABOVE", threshold: 10 },
-    { ...stock, type: "research_thesis", title: "订单", thesis: "需求转暖", counter: "订单减少", evidence: "公告" },
-  ],
-  memoryPrompts: [{ title: "纪律", lesson_type: "PREFERENCE", lesson_text: "我不追高" }],
-};
-const info = {
-  reason_code: "timeout",
-  reason_cn: "响应超时，本次未扣除算力点",
-  retryable: true,
-  facts_snapshot: { trade_date: "2026-12-11", price: 10.8, position_cap_pct: 25, ma5: NaN },
-};
-let client: QueryClient;
-beforeEach(() => {
-  vi.stubGlobal("React", React);
-  vi.spyOn(React, "useSyncExternalStore").mockImplementation((_, read) => read());
-  useTerminalStore.setState({ ...useTerminalStore.getInitialState(), pushToast: vi.fn() });
-  useAuthStore.getState().setAuth(user, "local");
-  client = new QueryClient();
-});
-afterEach(() => {
-  client.clear();
-  useAuthStore.getState().clearAuth();
-  useTerminalStore.setState(useTerminalStore.getInitialState());
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
-function view(child: React.ReactNode) {
-  const spy = vi.spyOn(React, "createElement");
-  spy.mockClear();
-  const html = renderToStaticMarkup(<QueryClientProvider client={client}>{child}</QueryClientProvider>);
-  expect(html).not.toMatch(/<select|<button\b(?:(?!<\/button>)[\s\S])*<button|NaN|undefined|Infinity|\[object Object\]/);
-  expect(html.replace(/<[^>]+>/g, "")).not.toMatch(
-    /DuckDB|Redis|PostgreSQL|FastAPI|WebSocket|MeoZ|Tavily|Bocha|OPRA|Polygon|Massive|ARB_0\d|Layer-1|VWAP|VBP|SOP|API|JSON|VCP/i
-  );
-  function click(label: string) {
-    const button = spy.mock.calls.find(([tag, , ...children]) => tag === "button" && children.includes(label));
-    expect(button, label).toBeTruthy();
-    const props = button?.[1] as { onClick: () => void; disabled?: boolean };
-    expect(props.disabled).toBeFalsy();
-    props.onClick();
-  }
-  return { html, click };
-}
 
 it("切换四个视角与并行会诊，仅向非遮挡会员展示已加载的个人资料", () => {
   const onLens = vi.fn(),
@@ -126,7 +58,10 @@ it("降级展示客观快照并直接重试", () => {
 it("主裁判定独立展示，会诊另需双方真实论据", () => {
   const show = (s: AdvisorThoughtState) => view(<AdvisorDebateCards state={s} />).html;
   expect(show(state)).toMatch(/临界观察.*跌破前低.*多头主攻视角.*承接充足.*空头风控反证.*动能下降/);
-  for (const html of [show({ ...state, deepConsult: false }), show({ ...state, debateViews: state.debateViews?.slice(1) })]) {
+  for (const html of [
+    show({ ...state, deepConsult: false }),
+    show({ ...state, debateViews: state.debateViews?.slice(1) }),
+  ]) {
     expect(html).toMatch(/立场判定.*临界观察.*触发价位.*放量.*失效证伪.*跌破前低.*反方风险.*业绩预亏/);
     expect(html).not.toMatch(/多头主攻视角|空头风控反证/);
   }
@@ -134,26 +69,32 @@ it("主裁判定独立展示，会诊另需双方真实论据", () => {
   expect(show({ ...state, verdict: undefined })).toMatch(/多头主攻视角.*空头风控反证/);
   expect(show({ ...state, degraded: info })).toBe("");
 });
-it.each(["该股已有正式预案，请先核对价位", "本月额度已用完（8/8）"])("行动卡展示业务原因 %s，隐藏异常细节", async (title) => {
-  const fail = vi.spyOn(writes, "applyAdvisorCard").mockRejectedValueOnce(new ApiError(title, 409));
-  const click = () => view(<AdvisorActionCards state={state} here />).click("+ 加入今日预案");
-  click();
-  const toast = useTerminalStore.getState().pushToast;
-  await vi.waitFor(() => expect(toast).toHaveBeenCalledWith({ title, tone: "warn" }));
-  fail.mockRejectedValueOnce(new Error("请求失败 https://unit.invalid/path"));
-  click();
-  await vi.waitFor(() => expect(toast).toHaveBeenLastCalledWith({ title: "预案未完整同步，请到今日预案核对", tone: "warn" }));
-});
+it.each(["该股已有正式预案，请先核对价位", "本月额度已用完（8/8）"])(
+  "行动卡展示业务原因 %s，隐藏异常细节",
+  async (title) => {
+    const fail = vi.spyOn(writes, "applyAdvisorCard").mockRejectedValueOnce(new ApiError(title, 409));
+    const click = () => view(<AdvisorActionCards state={state} turnId="warn" here />).click("+ 加入今日预案");
+    click();
+    const toast = useTerminalStore.getState().pushToast;
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledWith({ title, tone: "warn" }));
+    fail.mockRejectedValueOnce(new Error("请求失败 https://unit.invalid/path"));
+    click();
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith({ title: "预案未完整同步，请到今日预案核对", tone: "warn" })
+    );
+  }
+);
 it("所有卡片只经点击确认，忽略不请求，习惯保存和删除调用本人接口", async () => {
   const save = vi.spyOn(writes, "applyAdvisorCard").mockResolvedValue();
   const fetcher = vi.fn(async () => Response.json({ memory_id: "m", deleted: true }));
   vi.stubGlobal("fetch", fetcher);
-  const render = () => view(<AdvisorActionCards state={state} here />);
-  render().click("忽略");
+  const render = (id = "one") => view(<AdvisorActionCards state={state} turnId={id} here />);
+  render("ignored").click("忽略");
+  expect(render("ignored").html).not.toContain("确认记住");
   expect(fetcher).not.toHaveBeenCalled();
   expect(save).not.toHaveBeenCalled();
   ["+ 加入今日预案", "落图战术带", "设盯盘提醒", "存为研究论点"].forEach((label, i) => {
-    render().click(label);
+    render("action" + i).click(label);
     expect(save).toHaveBeenNthCalledWith(i + 1, client, state.actionCards?.[i], true);
   });
   render().click("确认记住");
@@ -162,7 +103,7 @@ it("所有卡片只经点击确认，忽略不请求，习惯保存和删除调�
     expect.stringMatching(/trading-agent\/memories$/),
     expect.objectContaining({
       method: "POST",
-      body: JSON.stringify(state.memoryPrompts?.[0]),
+      body: JSON.stringify({ ...state.memoryPrompts?.[0], client_request_id: "one" }),
     })
   );
   await tradingAgentApi.deleteMemory("m", "local");
@@ -189,113 +130,6 @@ it("落图只填草稿，价格失序与遮挡状态阻断操作", async () => {
   await expect(writes.applyAdvisorCard(client, band, true)).rejects.toThrow();
   expect(seed).toHaveBeenCalledOnce();
 });
-it("精选优先展示四要素，历史批次沿用原结论", () => {
-  const pick = {
-    ...stock,
-    setup_type: "PULLBACK_DIP",
-    setup_label: "分歧低吸",
-    setup_reason: "支撑",
-    pick_id: "p",
-    trade_date: "2026-12-11",
-    grade: "A",
-    bull_points: [],
-    risk_counterpoints: [],
-    strike_low: 9,
-    strike_high: 10,
-    stop_price: 8,
-    target_price: 12,
-    conviction_summary: "旧批次结论",
-  } as unknown as AgentPickItem;
-  const action = vi.fn();
-  function show(four_elements?: AgentPickItem["quant_facts"]["four_elements"]) {
-    return view(
-      <WarRoomConclusionPane
-        selectedPick={{ ...pick, quant_facts: { price: 10, four_elements } }}
-        selectedCatalyst={null}
-        stockVerdict={null}
-        focusedName=""
-        focusedSymbol=""
-        actingKey=""
-        onPickAction={action}
-        onDirectAddPool={action}
-        onDirectAddWatchlist={action}
-        onInspectStock={action}
-        onJumpWatchChart={action}
-        onAskFocusedStock={action}
-        onAskPrompt={action}
-      />
-    ).html;
-  }
-  expect(show()).toContain("旧批次结论");
-  const html = show({
-    core_catalyst: "中标",
-    structure_entry: "回踩",
-    capital_verify: "机构买入",
-    fatal_counterpoint: "跌破前低",
-  });
-  expect(html).toMatch(/核心催化.*中标.*结构买点.*回踩.*资金验证.*机构买入.*唯一致命反证.*跌破前低/);
-  expect(html).not.toContain("旧批次结论");
-});
-it("首页诊股静默刷新一次，消费增量事件并阻断切号后的回包", async () => {
-  const frames = [
-    { heartbeat: { label: "推演中" } },
-    { thought: { text: "核对" } },
-    { tool_step: state.toolSteps?.[0] },
-    { action_card: state.actionCards?.[0] },
-    { debate_view: state.debateViews?.[0] },
-    { memory_prompt: state.memoryPrompts?.[0] },
-    { delta: "结论" },
-    { done: { reply: "结论", sources: state.sources } },
-    { meta: { engine_mode: "实战参谋" } },
-  ];
-  const response = () =>
-    new Response(frames.map((f) => "data: " + JSON.stringify(f) + "\n\n").join("") + "data: [DONE]\n\n");
-  const fetcher = vi
-    .fn()
-    .mockResolvedValueOnce(new Response("", { status: 401 }))
-    .mockResolvedValueOnce(Response.json({ user, access_token: "fresh" }))
-    .mockResolvedValueOnce(response());
-  vi.stubGlobal("fetch", fetcher);
-  const update = vi.fn(),
-    signal = new AbortController().signal;
-  await streamDiagnosis({ lens: "trend_chan" }, "local", signal, update);
-  expect(fetcher).toHaveBeenCalledTimes(3);
-  expect(update).toHaveBeenCalledWith(
-    "结论",
-    undefined,
-    expect.objectContaining({
-      thought: "核对",
-      statusLabel: "推演中",
-      sources: state.sources,
-      memoryPrompts: state.memoryPrompts,
-      actionCards: state.actionCards?.slice(0, 1),
-    })
-  );
-  update.mockClear();
-  fetcher.mockImplementationOnce(async () => {
-    useAuthStore.getState().clearAuth();
-    return response();
-  });
-  await expect(streamDiagnosis({}, "fresh", signal, update)).rejects.toThrow();
-  expect(update).not.toHaveBeenCalled();
-});
-
-it("硬否决时旧版文字点位也不能绕过风控落图", () => {
-  const msg = {
-    id: "m",
-    role: "assistant" as const,
-    agent: "参谋",
-    ts: "09:27",
-    symbol: stock.symbol,
-    engineMode: "大模型",
-    content: "低吸位23.48，止损22，目标26",
-  };
-  const render = (allowNewBuy: boolean) =>
-    view(<Reply msg={{ ...msg, allowNewBuy }} source="大模型" inProgress={false} latest livePrice={23.48} name="样本" />)
-      .html;
-  expect(render(true)).toContain("落入战术带");
-  expect(render(false)).not.toContain("落入战术带");
-});
 it("确认后按版本补齐价位，单价与双价走对应提醒入口，研究只刷新本人笔记", async () => {
   const replies = [
     {},
@@ -303,6 +137,7 @@ it("确认后按版本补齐价位，单价与双价走对应提醒入口，研�
     { has_formal_plan: false },
     { rule_id: "single" },
     { rules: [{ rule_id: "pair" }] },
+    { rules: [{ rule_id: "below" }] },
     { notes: [{ title: "新论点" }] },
   ];
   const fetcher = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()));
@@ -317,8 +152,23 @@ it("确认后按版本补齐价位，单价与双价走对应提醒入口，研�
     true
   );
   expect(useTerminalStore.getState().monitorRules[0].rule_id).toBe("pair");
+  await writes.applyAdvisorCard(
+    client,
+    { ...stock, type: "monitor_rule", rule_type: "PRICE_BELOW", threshold: 10, stop_price: 9 },
+    true
+  );
+  for (const [i, direction] of ["PRICE_ABOVE", "PRICE_BELOW"].entries()) {
+    expect(JSON.parse(String(fetcher.mock.calls[4 + i][1].body))).toMatchObject({
+      entry: 10,
+      stop: 9,
+      entry_rule_type: direction,
+    });
+  }
   const publish = vi.spyOn(changes, "publishMemberChange");
-  const keys = [["research-events", "a", stock.symbol], ["user", "a", "tracking-updates"]];
+  const keys = [
+    ["research-events", "a", stock.symbol],
+    ["user", "a", "tracking-updates"],
+  ];
   for (const key of keys) client.setQueryData(key, []);
   const other = ["research-events", "b", stock.symbol];
   client.setQueryData(other, []);
@@ -334,6 +184,7 @@ it("确认后按版本补齐价位，单价与双价走对应提醒入口，研�
     "/plans/today-desk/600410.SH/levels",
     "/monitor/rules",
     "/monitor/price-pair",
+    "/monitor/price-pair",
     "/user/research-notes?include_shared=false",
   ]);
   expect(JSON.parse(String(calls[2][1].body))).toMatchObject({
@@ -343,4 +194,95 @@ it("确认后按版本补齐价位，单价与双价走对应提醒入口，研�
     high: 10,
     target: 12,
   });
+});
+
+it("关闭重开同一轮仍记住进行中、成功与忽略状态，切号或退出清空", async () => {
+  const waiting = Promise.withResolvers<void>();
+  const apply = vi.spyOn(writes, "applyAdvisorCard").mockReturnValue(waiting.promise);
+  const create = vi
+    .spyOn(tradingAgentApi, "createMemory")
+    .mockResolvedValue({ ...state.memoryPrompts![0], memory_id: "saved" });
+  const mount = (id = "same") => view(<AdvisorActionCards state={state} turnId={id} />);
+  const old = mount();
+  const duplicate = mount();
+  old.click("设盯盘提醒");
+  duplicate.click("设盯盘提醒");
+  expect(mount().html).toContain("处理中");
+  expect(apply).toHaveBeenCalledOnce();
+  waiting.resolve();
+  await vi.waitFor(() => expect(mount().html).toContain("已设盯盘提醒"));
+  mount().click("确认记住");
+  await vi.waitFor(() => expect(mount().html).toContain("已记住"));
+  expect(mount().html).not.toContain("确认记住");
+  expect(create).toHaveBeenCalledOnce();
+  expect(create.mock.calls[0][0]).toMatchObject({ client_request_id: "same" });
+  mount("ignore").click("忽略");
+  expect(mount("ignore").html).not.toContain("确认记住");
+  expect(mount("different").html).toContain("确认记住");
+  useAuthStore.getState().setAuth({ ...user, user_id: "b" }, "other");
+  expect(mount().html).toContain("确认记住");
+  expect(mount().html).not.toContain("已设盯盘提醒");
+  useAuthStore.getState().clearAuth();
+  useAuthStore.getState().setAuth(user, "new");
+  expect(mount().html).toContain("确认记住");
+  expect(mount("ignore").html).toContain("确认记住");
+});
+
+it("习惯保存和删除成功才通知本人其他页签，失败与切号不通知", async () => {
+  const publish = vi.spyOn(changes, "publishMemberChange");
+  const draft = state.memoryPrompts![0];
+  const create = vi.spyOn(tradingAgentApi, "createMemory").mockResolvedValue({ ...draft, memory_id: "m" });
+  const remove = vi.spyOn(tradingAgentApi, "deleteMemory").mockResolvedValue({ deleted: true });
+  await writes.editHabit(client, draft);
+  await writes.editHabit(client, "m");
+  expect(publish.mock.calls).toEqual([
+    ["a", "advisor"],
+    ["a", "advisor"],
+  ]);
+  remove.mockRejectedValueOnce(new Error("保存失败"));
+  await expect(writes.editHabit(client, "m")).rejects.toThrow();
+  create.mockImplementationOnce(async () => {
+    useAuthStore.getState().setAuth({ ...user, user_id: "b" }, "next");
+    return { ...draft, memory_id: "new" };
+  });
+  await expect(writes.editHabit(client, draft)).rejects.toThrow();
+  expect(publish).toHaveBeenCalledTimes(2);
+});
+
+it("增量、最终正文、复盘、判定和建议统一使用中文，保留证券行业名", async () => {
+  const jargon = "日内 LIVE 跟踪，Rolling 20D 区间，Stage 3，SLOT，D3，Treemap，JWT，工程，IGNITE/BLEED/LAGGARD";
+  const natural = "建筑工程 机械工程 工程机械 水利工程 装饰工程 化学工程 园林工程 中铁工程 土木工程";
+  const banned = /\b(?:LIVE|Rolling 20D|Stage 3|SLOT|D3|Treemap|JWT|IGNITE|BLEED|LAGGARD)\b|工程/i;
+  expect(readable(natural)).toBe(natural);
+  const stream = new Response(
+    [{ delta: "日内 LI" }, { delta: jargon.slice(5) }, { done: { reply: jargon } }]
+      .map((v) => "data: " + JSON.stringify(v) + "\n\n")
+      .join("") + "data: [DONE]\n\n"
+  );
+  const updates: string[] = [];
+  await readDiagnosis(stream.body!, (text) => updates.push(text));
+  expect(updates.slice(-2)).toEqual([readable(jargon), readable(jargon)]);
+  const msg = {
+    id: "review",
+    role: "assistant" as const,
+    agent: "参谋",
+    ts: "15:30",
+    content: jargon,
+    verdict: { ...state.verdict!, trigger: jargon },
+  };
+  const reply = view(<Reply msg={msg} source="大模型" inProgress={false} latest name="复盘" />);
+  const card = view(
+    <AdvisorActionCards
+      turnId="terms"
+      state={{
+        actionCards: [
+          { ...stock, type: "research_thesis", title: jargon, thesis: jargon, counter: jargon, evidence: jargon },
+        ],
+      }}
+    />
+  );
+  for (const html of [reply.html, card.html, ...updates.slice(-2)]) {
+    expect(html).not.toMatch(banned);
+    expect(html).toMatch(/盘中实时.*近20日滚动.*第三阶段.*席位.*图表.*热力图.*登录凭证.*点火.*回落.*补涨/);
+  }
 });

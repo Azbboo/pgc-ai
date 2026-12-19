@@ -204,7 +204,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
           if (!signal.aborted)
             update(
               replyId,
-              String(result.content ?? ""),
+              readable(result.content),
               String(result.engine_mode ?? result.engine ?? ""),
               advisorPatch({}, "done", result)
             );
@@ -275,7 +275,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
         pushSentinel({
           id: `sent-manual-${Date.now()}`,
           symbol: result.symbol,
-          title: result.agent,
+          title: readable(result.agent),
           content: readable(result.content),
           engineMode: result.engine_mode ?? result.engine,
           ts: nowTime(),
@@ -285,7 +285,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
         if (controller.signal.aborted || useAuthStore.getState().generation !== generation) return;
         append({
           id: `rev-${Date.now()}`,
-          agent: result.agent,
+          agent: readable(result.agent),
           degraded: result.degraded
             ? {
                 reason_code: result.reason_code ?? "provider_error",

@@ -1,4 +1,4 @@
-import { advisorPatch, type AdvisorThoughtState } from "@/components/advisor/advisorTypes";
+import { advisorPatch, readable, type AdvisorThoughtState } from "@/components/advisor/advisorTypes";
 import { requestOwner, requireRequestOwner } from "@/lib/httpClient";
 import { openAdvisorStream } from "@/lib/tradingAgentApi";
 
@@ -25,7 +25,7 @@ export async function readDiagnosis(
         const payload = line.slice(5).trim();
         if (!payload) continue;
         if (payload === "[DONE]" && (text.trim() || state.degraded)) {
-          onUpdate(text, engine);
+          onUpdate(readable(text), engine);
           return;
         }
         const data = JSON.parse(payload);
@@ -34,7 +34,7 @@ export async function readDiagnosis(
             state = { ...state, ...advisorPatch(state, kind, value as Record<string, unknown>) };
             if (kind === "done" && typeof data.done.reply === "string") text = data.done.reply;
             if (kind === "degraded") text = "";
-            onState?.(state, text);
+            onState?.(state, readable(text));
           }
         }
         if (typeof data.meta?.engine_mode === "string") engine = data.meta.engine_mode;
@@ -42,11 +42,11 @@ export async function readDiagnosis(
         if (typeof data.replace === "string") {
           text = data.replace;
           engine = undefined;
-          onUpdate(text);
+          onUpdate(readable(text));
         }
         if (typeof data.delta === "string") {
           text += data.delta;
-          if (text) onUpdate(text, undefined);
+          if (text) onUpdate(readable(text), undefined);
         }
       }
       if (done) throw new Error("Incomplete response");

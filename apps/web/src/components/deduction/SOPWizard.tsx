@@ -134,7 +134,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
       if (res.degraded) {
         setFailure({
           reason_code: res.reason_code ?? "provider_error",
-          reason_cn: res.reason_cn ?? res.content,
+          reason_cn: readable(res.reason_cn ?? res.content),
           facts_snapshot: res.facts_snapshot ?? {},
           retryable: res.retryable ?? true,
         });
@@ -143,7 +143,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
       setFailure(undefined);
       setAiDraft(readable(res.content));
       pushToast({
-        title: `${res.engine}已生成《${tradeDate} 游资复盘与明日剧本》`,
+        title: `${readable(res.engine)}已生成《${tradeDate} 游资复盘与明日剧本》`,
         tone: "success",
       });
     } catch {

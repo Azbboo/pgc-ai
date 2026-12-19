@@ -157,3 +157,153 @@ def test_cut_off_report_keeps_only_complete_fields():
     raw = FENCE + 'json\n{"market_thesis":"完整判断","refinements":[{"symbol":"截断'
     assert synthesis.parse_report(raw) == {"market_thesis": "完整判断"}
     assert synthesis.parse_report("没有可核验对象") == {}
+
+
+def local_schedule(monkeypatch):
+    from app.domains.trading_agent import collector_service
+
+    for module in (daily, collector_service):
+        monkeypatch.setattr(module, "ensure_intel_baseline_if_empty", Mock())
+    monkeypatch.setattr(daily, "record_background_llm_usage", Mock())
+    monkeypatch.setattr(
+        daily, "get_current_market_gate", lambda _, trade_date: dict(GATE, trade_date=trade_date)
+    )
+    monkeypatch.setattr(
+        daily,
+        "get_hotmoney_panoramic_review",
+        lambda _, trade_date: dict(trade_date=trade_date, capital_camps=camps(trade_date)),
+    )
+    monkeypatch.setattr(daily, "_build_dual_engine_sector_spotlight", lambda *_: {})
+    monkeypatch.setattr(daily.slot_effects, "current_close", lambda *_: False)
+    monkeypatch.setattr(daily, "enrich_postmarket_memories_with_llm", AsyncMock(return_value={}))
+    return collector_service
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hour", [16, 23])
+async def test_premarket_replay_uses_only_known_catalysts(db, model, monkeypatch, hour):
+    from datetime import datetime, timedelta
+
+    from app.domains.market import sessions
+
+    market(db)
+    collector = local_schedule(monkeypatch)
+    at = datetime.fromisoformat(DAY).replace(hour=hour, tzinfo=sessions.CN)
+    if hour == 23:
+        at += timedelta(days=3)
+    monkeypatch.setattr(sessions, "now_cn", lambda: at)
+    db.executemany(
+        """INSERT INTO intel_catalyst_news(news_id,trade_date,pub_time,title,symbols_json,themes_json,created_at)
+        VALUES (?,?,?,?,'[]','[]',?)""",
+        [
+            ("am", DAY, "08:45:00", "早报已知事项", DAY + " 00:45:00"),
+            ("pm", DAY, "14:20:00", "下午公告机器人中标重大合同", DAY + " 00:05:01"),
+            ("late", DAY, "07:15:00", "迟到公告", DAY + " 00:45:01"),
+        ],
+    )
+    prev = daily.prior_session(DAY)
+    db.execute(
+        "INSERT INTO intel_lhb_summary(trade_date,symbol,name,net_yi) VALUES (?,?,'前市席位',3)",
+        [prev, LEADER],
+    )
+    public = []
+    for i, title in enumerate(["公开早讯", "公开迟讯"]):
+        row = item(i + 40, title=title)
+        row.source_tier = "PUBLIC_FEED"
+        row.release_utc = datetime.fromisoformat(DAY + "T08:45:00+08:00") + timedelta(seconds=i)
+        public.append(row)
+    monkeypatch.setattr(collector, "collect_public_feeds", lambda *_: (public, {}))
+    result = await daily.run_scheduled_slot(db, slot_kind="PREMARKET_0845", trade_date=DAY, bypass_lock=True)
+    payload = json.loads(model.await_args.kwargs["messages"][-1]["content"])
+    assert payload["slot"]["signal_day"] == prev
+    records = db.fetchall_tuples("SELECT title FROM intel_agent_catalysts WHERE run_id=?", [result["run_id"]])
+    for text in (str(records), str(payload["catalysts"])):
+        assert all(hit in text for hit in ("公开早讯", "前市席位龙虎榜", "早报已知事项"))
+        assert all(hit not in text for hit in ("下午公告", "样本龙虎榜", "迟到公告", "公开迟讯"))
+    assert not db.fetch_scalar("SELECT COUNT(*) FROM intel_raw_items WHERE title='公开迟讯'")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [120, 121, 128, 140])
+async def test_long_announcement_is_not_a_brief_title(db, model, size):
+    headline = ("合法公司中标公告及股东大会决议进展" * 12)[:size]
+    event = item(title=headline)
+    opts = dict(
+        trade_date=DAY,
+        raw_items=[event],
+        context=dict(slot_kind="PREMARKET_0845", gate=dict(GATE, trade_date=DAY)),
+    )
+    for i, title in enumerate((headline, headline[:120], " ".join(headline[:100]), REPORT["brief_title"])):
+        model.return_value = (json.dumps(dict(REPORT, brief_title=title)), 11, 5)
+        result = await engine.run_hybrid_funnel(db, run_id=f"title-{i}", **opts)
+        if i < 3:
+            assert result["brief_title"].startswith(DAY) and headline[:12] not in result["brief_title"]
+        else:
+            assert result["brief_title"] == title
+
+
+@pytest.mark.asyncio
+async def test_missing_optional_flow_preserves_offline_close(db, monkeypatch, open_gate):
+    from duckdb import CatalogException, IOException
+
+    from app.domains.trading_agent import tool_readers_structure
+
+    market(db)
+    local_schedule(monkeypatch)
+    monkeypatch.setattr(
+        daily, "collect_multilayer_intel", AsyncMock(return_value=([item(symbols=[LEADER])], {}))
+    )
+    original = db.fetchall_dicts
+
+    def cropped(query, *args, **kwargs):
+        if "stock_capital_flow_daily" in query:
+            raise CatalogException("stock_capital_flow_daily missing")
+        return original(query, *args, **kwargs)
+
+    monkeypatch.setattr(db, "fetchall_dicts", cropped)
+    result = await daily.run_scheduled_slot(
+        db, slot_kind="POSTMARKET_1730", trade_date=DAY, offline_only=True, bypass_lock=True
+    )
+    assert result["brief_id"]
+    facts = json.loads(
+        db.fetch_scalar(
+            "SELECT quant_facts_json FROM intel_agent_picks WHERE run_id=? AND symbol=?",
+            [result["run_id"], LEADER],
+        )
+    )
+    evidence = facts["capital_camps"]
+    assert evidence["main_flow_missing"] and evidence["main_flow_5d"] == []
+    assert evidence["three_day_buy"] and facts["structure"]["chan"]
+    with pytest.raises(IOException):
+        tool_readers_structure.capital_evidence(
+            Mock(fetchall_dicts=Mock(side_effect=IOException("read failed"))), LEADER, DAY, {}
+        )
+
+
+@pytest.mark.asyncio
+async def test_auction_replay_rejects_late_freeze_and_uses_previous_close(db, monkeypatch, model):
+    from datetime import datetime
+
+    from app.domains.market import sessions
+
+    local_schedule(monkeypatch)
+    monkeypatch.setattr(sessions, "now_cn", lambda: datetime(2026, 12, 4, 18, tzinfo=sessions.CN))
+    for i, stamp in enumerate(("01:26:00", "01:26:01")):
+        sym = ("600410.SH", LEADER)[i]
+        db.execute(
+            """INSERT INTO auction_candidates_daily(candidate_id,trade_date,symbol,name,is_frozen,updated_at,verdict_tier)
+            VALUES (?,?,?,'测试',TRUE,?,'CORE_MEAT')""",
+            [str(i), DAY, sym, DAY + " " + stamp],
+        )
+        db.execute(
+            """INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_vol,auc_amt,auc_pct_chg)
+            VALUES (?,?,'测试',10.1,200,2000,1)""",
+            [DAY, sym],
+        )
+    result = await daily.run_scheduled_slot(db, slot_kind="AUCTION_0926", trade_date=DAY, bypass_lock=True)
+    slot = json.loads(model.await_args.kwargs["messages"][-1]["content"])["slot"]
+    assert slot["cutoff_cn"] == DAY + "T09:26:00+08:00" and slot["gate"][
+        "trade_date"
+    ] == sessions.prior_session(DAY)
+    assert [r["symbol"] for r in result["auction"]["confirmed"]] == ["600410.SH"]
+    assert LEADER not in str(slot)

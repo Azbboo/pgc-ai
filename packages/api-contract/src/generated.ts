@@ -2037,6 +2037,7 @@ export interface components {
       to_plan: string;
     };
     MemoryDraft: {
+      client_request_id?: string | null;
       emotion_stage?: string;
       lesson_text: string;
       lesson_type?: "PREFERENCE" | "MISTAKE" | "PLAYBOOK_WIN";
@@ -2663,6 +2664,7 @@ export interface components {
     };
     PricePair: {
       entry: number;
+      entry_rule_type?: "PRICE_BELOW" | "PRICE_ABOVE";
       name: string;
       pool_id?: string | null;
       source: "sandbox" | "pool";
@@ -3423,6 +3425,7 @@ export interface components {
       url?: string | null;
     };
     SavedMemory: {
+      client_request_id?: string | null;
       emotion_stage?: string;
       is_active: boolean;
       lesson_text: string;

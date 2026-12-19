@@ -108,3 +108,50 @@ def suspension_sample(db):
         values,
     )
     return days
+
+
+async def settle_answer(desk, monkeypatch, raw, streaming):
+    """Run the real quota reservation, response delivery and usage event writer."""
+    from app.config import get_settings
+    from app.domains.copilot import metering
+    from app.domains.copilot.delivery import AnswerSettlement, attach
+    from app.domains.copilot.immediate_quota import claim
+    from app.infra.redis_keys import llm_day_quota_key, llm_hour_quota_key
+
+    async def callback(body):
+        if streaming:
+            return response(*[{"content": c} for c in raw], finish="length")
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": raw}, "finish_reason": "length"}]}
+        )
+
+    db, rt = desk[:2]
+    setup(monkeypatch, callback)
+    monkeypatch.setattr(runtime, "finalize_ai_usage", metering.finalize_ai_usage)
+    receipt, _, _, error = claim(rt, OWNER, 10, 50, 3, True)
+    assert receipt and not error
+    reservation = metering.AiCreditReservation(
+        OWNER, "fixture", "free", "trading_advisor", "", 3, True, True, False, receipt=receipt
+    )
+    events = []
+
+    async def app(scope, receive, send):
+        metering.set_active_ai_reservation(reservation)
+        attach(scope, reservation, db, get_settings())
+        await send({"type": "http.response.start", "status": 200})
+        async for frame in runtime.stream_trading_advisor_chat(
+            db, user_id=OWNER, message="全面诊股", streaming=streaming
+        ):
+            event, payload = frame.strip().split("\ndata: ", 1)
+            events.append((event.removeprefix("event: "), json.loads(payload)))
+            await send({"type": "http.response.body", "body": frame.encode(), "more_body": True})
+        await send({"type": "http.response.body", "body": b""})
+
+    async def deliver(message):
+        pass
+
+    await AnswerSettlement(app)({"type": "http"}, None, deliver)
+    hour, day = [rt.get_quota_usage(k(OWNER))[0] for k in (llm_hour_quota_key, llm_day_quota_key)]
+    rows = db.fetchall_tuples("SELECT credits_charged FROM ai_usage_events WHERE user_id=?", [OWNER])
+    assert reservation.finalized and hour == day and rows == [(hour,)]
+    return events, dict(events)["done"], hour

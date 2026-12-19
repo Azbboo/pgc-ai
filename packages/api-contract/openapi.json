@@ -13290,6 +13290,18 @@
       "MemoryDraft": {
         "additionalProperties": false,
         "properties": {
+          "client_request_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Request Id"
+          },
           "emotion_stage": {
             "default": "",
             "maxLength": 24,
@@ -17564,6 +17576,15 @@
             "multipleOf": 0.01,
             "title": "Entry",
             "type": "number"
+          },
+          "entry_rule_type": {
+            "default": "PRICE_BELOW",
+            "enum": [
+              "PRICE_BELOW",
+              "PRICE_ABOVE"
+            ],
+            "title": "Entry Rule Type",
+            "type": "string"
           },
           "name": {
             "maxLength": 32,
@@ -22473,6 +22494,18 @@
       "SavedMemory": {
         "additionalProperties": false,
         "properties": {
+          "client_request_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Request Id"
+          },
           "emotion_stage": {
             "default": "",
             "maxLength": 24,

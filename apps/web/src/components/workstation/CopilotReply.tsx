@@ -60,7 +60,7 @@ function ArchiveReply({ msg }: { msg: AgentChatMessage & { symbol: string } }) {
         const drafts = useResearchDrafts.getState();
         const key = draftKey(msg.symbol, "general");
         const previous = drafts.bySymbol[key]?.evidence || "";
-        const excerpt = "副驾驶观点 · " + msg.ts + "（待核验）\n" + msg.content;
+        const excerpt = "副驾驶观点 · " + msg.ts + "（待核验）\n" + readable(msg.content);
         if (previous.includes(excerpt)) return;
         const evidence = [previous, excerpt].filter(Boolean).join("\n");
         if (evidence.length > 2000) {
@@ -120,7 +120,7 @@ export function Reply({
   }, [copied]);
 
   const handleCopy = async () => {
-    if (await copyTextSafe(msg.content)) setCopied(true);
+    if (await copyTextSafe(readable(msg.content))) setCopied(true);
     else pushToast({ title: "复制失败，请手动选中文本", tone: "warn" });
   };
 
@@ -173,7 +173,7 @@ export function Reply({
               <TacticalLaunch symbol={msg.symbol} sourceLabel="副驾驶点位" levels={extracted} />
             </section>
           )}
-          {canReference(msg) && <AdvisorActionCards state={msg} here />}
+          {canReference(msg) && <AdvisorActionCards state={msg} turnId={msg.id} here />}
           <footer className="mt-2 flex flex-wrap items-center gap-x-2 text-[11px] text-ink2">
             <span>{source}</span>
             {ready && msg.symbol && canReference(msg) && <ArchiveReply msg={{ ...msg, symbol: msg.symbol }} />}
