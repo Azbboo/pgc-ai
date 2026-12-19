@@ -378,10 +378,11 @@ def test_auction_strategy_uses_open_entry_and_catches_t0_bloodbath() -> None:
     assert pick["factors"]["entry_mode"] == "AUCTION_OPEN"
     assert pick["factors"]["close_price"] == 9.0
 
-    out = compute_pick_outcome(bundle, "600410.SH", d1, pick["price"])
+    out = compute_pick_outcome(bundle, "600410.SH", d1, pick["price"], entry_mode=pick["factors"]["entry_mode"])
     # Bought at 10.0 (09:25 open), T+0 crashed to 9.0, T+1 bounced to 9.18 => TRUE return is -8.2% (NOT +2.0%!)
     assert out["t0_o2c_pct"] == pytest.approx(-10.0, abs=0.05)
     assert out["next_close_pct"] == pytest.approx(-8.2, abs=0.05)
+    assert out["exit_trade_date"] == d2 and out["split_trail_ret_pct"] == -8.47
     assert out["is_big_noodle"] is True
 
 

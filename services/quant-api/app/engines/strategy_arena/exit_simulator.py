@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from app.engines.call_auction.seal_state_machine import is_locked_lower as _is_locked_limit_down
 from app.engines.strategy_arena.as_of import industries_on
 from app.engines.strategy_arena.benchmark import benchmark_days
 from app.engines.strategy_arena.models import (
@@ -21,7 +22,7 @@ from app.engines.strategy_arena.models import (
     _compute_symbol_rolling_stats,
     derive_emotion_stage_from_pulse,
 )
-from app.utils.math_safe import safe_div, safe_float, safe_mean, safe_pct_change
+from app.utils.math_safe import safe_div, safe_float, safe_mean
 
 COST_ONE_WAY = 0.0015  # 0.15% each side = 0.30% round-trip
 
@@ -145,21 +146,6 @@ def _limit_threshold_pct(symbol: str) -> float:
     if code.startswith(("8", "4", "92")):
         return 29.5
     return 9.5
-
-
-def _is_locked_limit_down(symbol: str, bar: dict[str, Any], *, at_close: bool = False) -> bool:
-    o = safe_float(bar.get("open"), 0.0)
-    h = safe_float(bar.get("high"), 0.0)
-    l_px = safe_float(bar.get("low"), 0.0)
-    c = safe_float(bar.get("close"), 0.0)
-    pct = safe_float(bar.get("pct_chg"), safe_pct_change(c, bar.get("prev_close")))
-    if c <= 0:
-        return False
-    lim = _limit_threshold_pct(symbol)
-    # A tradable morning does not let a close-only order fill through a sealed lower limit.
-    if at_close:
-        return pct <= -lim and abs(c - l_px) < 1e-4
-    return abs(o - c) < 1e-4 and abs(h - l_px) < 1e-4 and pct <= -lim
 
 
 def _is_sealed_limit_up(bundle: MarketHistoryBundle, symbol: str, trade_date: str, bar: dict[str, Any]) -> bool:

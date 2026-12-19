@@ -125,7 +125,7 @@ def test_delayed_open_is_the_basis_of_every_forward_measurement():
     b.auction_by_date.clear()
     assert resolve_canonical_entry_price(b, SYM, SIGNAL, 10, **options) == 10.1
     del b.bars_by_sym[SYM][BUY]
-    assert compute_pick_outcome(b, SYM, SIGNAL, 10, **options) == {"outcome_status": "PENDING"}
+    assert compute_pick_outcome(b, SYM, SIGNAL, 10, **options) == {"outcome_status": "PENDING", "is_big_noodle": False}
 
 
 def test_no_early_proceeds_no_slot_for_locked_buy_and_no_day_zero_fallback():

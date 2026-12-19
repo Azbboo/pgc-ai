@@ -57,8 +57,8 @@ def test_31st_can_replace_top_name_after_tail_adjustment(db, monkeypatch):
 def test_industry_is_not_a_theme_and_legacy_has_no_floor(db, monkeypatch):
     db.executemany("INSERT INTO screener_daily_snapshot VALUES (?,?,'样本股份',10,10.23,9.8,10,10,0,100,10,1)",
                    [(d, SYM) for d in DAYS])
-    db.execute("""INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_pct_chg,auc_amt,auc_vol_ratio,
-               auc_to_pre_vol_pct,open_bid_pct) VALUES (?,?,'样本股份',10.3,3,150000000,3,5,0.5)""", [TD, SYM])
+    db.execute("""INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_pct_chg,auc_amt,auc_vol,auc_vol_ratio,
+               auc_to_pre_vol_pct,open_bid_pct) VALUES (?,?,'样本股份',10.3,3,150000000,14563100,3,5,0.5)""", [TD, SYM])
     for step in range(3):
         if step == 1:
             db.execute("""INSERT INTO sector_member_map(trade_date,level,sector_code,sector_name,symbol)
@@ -102,8 +102,8 @@ def test_cache_fallback_then_strong_kpl_wins(db, monkeypatch):
     db.execute("INSERT INTO theme_daily_flow(trade_date,theme_code,theme_name) VALUES (?, 'A', '旧题材')", [PREV])
     db.execute("""INSERT INTO theme_members_cache(trade_date,theme_symbol,symbols_json)
                VALUES (?, 'A', '["600001"]')""", [PREV])
-    db.execute("""INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_pct_chg,auc_amt,auc_vol_ratio,
-               auc_to_pre_vol_pct,open_bid_pct) VALUES (?,?,'样本股份',10.3,3,150000000,3,5,0.5)""", [TD, SYM])
+    db.execute("""INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_pct_chg,auc_amt,auc_vol,auc_vol_ratio,
+               auc_to_pre_vol_pct,open_bid_pct) VALUES (?,?,'样本股份',10.3,3,150000000,14563100,3,5,0.5)""", [TD, SYM])
     b = _load_market_history_bundle_unlocked(db, max_days=60)
     members = helper.load_theme_members_for_date(db, PREV)
     assert members and not matrix(db, monkeypatch, b, P, members) and not arena(b)
@@ -111,9 +111,9 @@ def test_cache_fallback_then_strong_kpl_wins(db, monkeypatch):
     symbols = [f"{600001+i}.SH" for i in range(6)]
     db.executemany("""INSERT INTO theme_kpl_members(trade_date,theme_code,symbol,theme_name,source)
                    VALUES (?,'KPL:1',?,'主线','KPL')""", [(PREV, sym) for sym in symbols])
-    db.executemany("""INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_pct_chg,auc_amt,auc_vol_ratio,
+    db.executemany("""INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_pct_chg,auc_amt,auc_vol,auc_vol_ratio,
                    auc_to_pre_vol_pct,open_bid_pct,auc_net,auc_buy,auc_sell)
-                   VALUES (?,?,'同业',10.6,6,150000000,5,5,0.5,90000000,120000000,30000000)""",
+                   VALUES (?,?,'同业',10.6,6,150000000,14150944,5,5,0.5,90000000,120000000,30000000)""",
                    [(TD, sym) for sym in symbols[1:]])
     b = _load_market_history_bundle_unlocked(db, max_days=60)
     members = helper.load_theme_members_for_date(db, PREV)

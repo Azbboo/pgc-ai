@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ArrowDownRight, ArrowUpRight, ChartNoAxesCombined } from "lucide-react";
 import { useRankingTactical } from "@/components/workstation/useRankingTactical";
 import { fmtPct, safeDiv, safeNum } from "@/lib/formatters";
+import { isRealizedBigLoss } from "@/lib/strategyOutcome";
 import { validTicker } from "@/lib/routes";
 import { useTerminalStore } from "@/stores/useTerminalStore";
 import type { StrategyHistoryItem as Item } from "@/types/terminal";
@@ -22,7 +23,8 @@ function exitLabel(item: Item) {
 
 function primary(item: Item) {
   const result = item.primary_pct !== undefined ? item.primary_pct : item.split_trail_ret_pct ?? item.next_close_pct;
-  return item.outcome_status !== "PENDING" && Number.isFinite(result) ? result : null;
+  return item.outcome_status !== "PENDING" && item.outcome_status !== "UNBUYABLE" && Number.isFinite(result)
+    ? result : null;
 }
 
 const keyOf = (item: Item) => [item.trade_date, item.strategy_id, item.symbol].join("/");
@@ -60,7 +62,7 @@ function Highlights({ loss, ranked, preview, scale }: {
           <button onClick={() => preview(item)}>看走势</button>
         </div>
       ))}
-      {!ranked.length && <p className={css.notice}>已载入信号中暂无{loss ? "亏损" : "盈利"}兑现。</p>}
+      {!ranked.length && <p className={css.notice}>已载入信号中暂无{loss ? "大面" : "盈利"}兑现。</p>}
     </section>
   );
 }
@@ -89,7 +91,7 @@ function OutcomeCard({ item, preview, onAddToPlan, onTactical, busy, scale }: {
       <div className={css.tags}>
         <span className={css.badge}>{item.strategy_name}</span>
         {item.emotion_label && <span>{item.emotion_label}</span>}
-        {result != null && result <= -4 && <span className={css.down}>大面警示</span>}
+        {isRealizedBigLoss(result) && <span className={css.down}>大面警示</span>}
       </div>
       {result === null ? <p className={css.pending}>待核验</p> : (
         <>
@@ -133,7 +135,7 @@ export function SignalOutcomeShowcase({ items, total, date, day, historical, cle
     return value == null ? [] : [{ item, value }];
   }).sort((a, b) => b.value - a.value);
   const gains = ranked.filter((r) => r.value > 0).slice(0, 4);
-  const losses = ranked.filter((r) => r.value < 0).reverse().slice(0, 4);
+  const losses = ranked.filter((r) => isRealizedBigLoss(r.value)).reverse().slice(0, 4);
   const scale = Math.max(1, ...ranked.map(({ value }) => Math.abs(value)));
   const filtered = date ? items.filter((item) => item.trade_date === date) : items;
   const pending = filtered.filter((item) => primary(item) === null);

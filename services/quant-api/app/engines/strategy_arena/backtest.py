@@ -23,6 +23,7 @@ from app.engines.strategy_arena.opening_portfolio import simulate_openings
 from app.engines.strategy_arena.outcomes import (
     compute_pick_outcome,
     entry_day,
+    is_big_loss,
     locked_entry,
     resolve_canonical_entry_price,
 )
@@ -32,6 +33,21 @@ from app.utils.math_safe import clamp, safe_div, safe_float
 
 def entry_mode_for(pick: dict[str, Any]) -> str:
     return str(pick.get("entry_mode") or (pick.get("factors") or {}).get("entry_mode") or "")
+
+
+def _pending(pick: dict[str, Any]) -> bool:
+    # Only pre-execution archives can have an independent dated settlement without underlying bars.
+    return pick.get("outcome_status") == "PENDING" and not pick.get("_archived_settlement")
+
+
+def _saved_exit(pick: dict[str, Any], bundle: MarketHistoryBundle, buy_day: str) -> dict[str, Any] | None:
+    """An incomplete snapshot cannot change the exit date of a settled order."""
+    day = pick.get("exit_trade_date")
+    net = pick.get("split_trail_ret_pct")
+    if (pick.get("outcome_status") != "COMPLETE" or net is None or not day or day <= buy_day
+            or day not in bundle.date_to_idx or buy_day not in bundle.date_to_idx):
+        return None
+    return dict(exit_trade_date=day, net_ret_pct=net, hold_days=bundle.date_to_idx[day]-bundle.date_to_idx[buy_day])
 
 
 def simulate_dual_track_metrics(
@@ -58,7 +74,8 @@ def simulate_dual_track_metrics(
     # Even a one-day close strategy can occupy a slot for longer during a suspension
     # or a locked lower limit. Retain the legacy metric-only path for archives without prices.
     use_multiday = profile.mode == "split_trail" or (not opening and bool(strategy_id) and any(
-        str(p["trade_date"])[:10] in bundle.bars_by_sym.get(p["symbol"], {}) for p in picks_with_outcomes
+        p.get("exit_trade_date") or str(p["trade_date"])[:10] in bundle.bars_by_sym.get(p["symbol"], {})
+        for p in picks_with_outcomes
     ))
     primary_metric_label = (
         "策略平仓均益" if use_multiday else ("次日兑现均益" if is_auction else "次日收盘均益")
@@ -69,7 +86,7 @@ def simulate_dual_track_metrics(
     if next_open:
         primary_metric_label, primary_win_label = "次日开盘买入平仓均益", "次日开盘买入平仓胜率"
     tradable = [p for p in picks_with_outcomes if p.get("outcome_status") != "UNBUYABLE"]
-    t1_verified = [p for p in tradable if p.get("next_close_pct") is not None]
+    t1_verified = [p for p in tradable if not _pending(p) and p.get("next_close_pct") is not None]
     closed_verified = t1_verified
     portfolio_entries = t1_verified
     multiday_rets: list[float] = []
@@ -92,7 +109,9 @@ def simulate_dual_track_metrics(
             has_forward_bars = archive_ready and any(
                 td < d <= exit_td and safe_float(b.get("close")) > 0 for d, b in sym_bars.items()
             )
-            if archive_ready and (ep <= 0 or not has_forward_bars):
+            if _pending(p):
+                ex = None
+            elif archive_ready and (ep <= 0 or not has_forward_bars):
                 ex = {
                     "exit_trade_date": exit_td,
                     "net_ret_pct": safe_float(p["next_close_pct"]) - archive_cost,
@@ -100,6 +119,10 @@ def simulate_dual_track_metrics(
                 }
             else:
                 ex = simulate_trade_exit_on_bundle(bundle, sym, td, ep, profile) if ep > 0 else None
+            if cost_pct == .30:
+                saved = _saved_exit(p, bundle, td)
+                if saved:
+                    ex = {**(ex or {}), **saved}
             if ep <= 0 and ex is None:
                 continue
             entry = {
@@ -120,14 +143,20 @@ def simulate_dual_track_metrics(
             mode = "NEXT_OPEN" if next_open else "AUCTION_OPEN"
             td, sym = str(p["trade_date"])[:10], p["symbol"]
             day = entry_day(bundle, td, mode)
-            if not day or locked_entry(bundle, sym, day, True):
+            saved = _saved_exit(p, bundle, day) if cost_pct == .30 else None
+            if not day or (not saved and locked_entry(bundle, sym, day, True)):
                 continue
             stored = safe_float(p.get("canonical_entry_price") or p.get("entry_close") or p.get("price"))
             ep = resolve_canonical_entry_price(bundle, sym, td, stored, strategy_id=strategy_id, entry_mode=mode)
+            if saved and ep <= 0:
+                ep = stored
             if ep <= 0:
                 continue
-            ex = simulate_trade_exit_on_bundle(bundle, sym, td, ep, profile, entry_mode=mode,
-                                               one_way_cost=cost_pct / 200)
+            ex = saved
+            if not ex and not _pending(p):
+                ex = simulate_trade_exit_on_bundle(
+                    bundle, sym, td, ep, profile, entry_mode=mode, one_way_cost=cost_pct / 200,
+                )
             # Legacy metric-only callers can supply a settled quote without a dated outcome.
             if "outcome_status" not in p and not p.get("next_trade_date") and p.get("next_close_pct") is not None:
                 exit_day = entry_day(bundle, day, "NEXT_OPEN")
@@ -169,7 +198,7 @@ def simulate_dual_track_metrics(
     losses = [abs(c) for c in eval_rets if c < 0]
     win_rate = round(safe_div(len(wins), len(eval_rets), 0.0) * 100.0, 1)
     meat_rate = round(safe_div(sum(1 for h in highs if h >= 2.0), len(highs), 0.0) * 100.0, 1)
-    noodles = sum(1 for p in closed_verified if bool(p.get("is_big_noodle")))
+    noodles = sum(is_big_loss(v) for v in eval_rets)
     noodle_rate = round(safe_div(noodles, v_cnt, 0.0) * 100.0, 1)
 
     avg_win = safe_div(sum(wins), len(wins), 0.0)
@@ -281,7 +310,7 @@ def simulate_dual_track_metrics(
         ]
         sw = round(safe_div(sum(1 for c in sub_c if c > 0), cnt, 0.0) * 100.0, 1)
         sa = round(safe_div(sum(sub_c), cnt, 0.0), 2)
-        sn = round(safe_div(sum(1 for p in sub if bool(p.get("is_big_noodle"))), cnt, 0.0) * 100.0, 1)
+        sn = round(safe_div(sum(is_big_loss(v) for v in sub_c), cnt, 0.0) * 100.0, 1)
         if sa >= 1.2 and sw >= 55.0 and sn <= 18.0:
             adv = "黄金主推"
         elif sa > 0 and sw >= 48.0:

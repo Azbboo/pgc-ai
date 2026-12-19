@@ -17,10 +17,36 @@ def board_limit_pct(symbol: str) -> int:
     return 20 if is_20cm_symbol(symbol) else 30 if symbol.startswith(("8", "4", "92")) else 10
 
 
-def upper_limit(symbol: str, prior: float) -> float:
+def limit_price(symbol: str, prior: float, *, lower: bool = False) -> float:
     """Round the exchange reference price to the nearest fen before adjusting prices."""
-    return float((Decimal(str(prior)) * (100 + board_limit_pct(symbol)) / 100)
+    change = board_limit_pct(symbol) * (-1 if lower else 1)
+    return float((Decimal(str(prior)) * (100 + change) / 100)
                  .quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def upper_limit(symbol: str, prior: float) -> float:
+    return limit_price(symbol, prior)
+
+
+def is_locked_lower(symbol: str, bar: dict, *, at_close: bool = False) -> bool:
+    """Compare raw cents. A close order cannot fill on a reseal after intraday trading."""
+    ratio = safe_float(bar.get("qfq_ratio")) or 1.0
+    if ratio <= 0:
+        return False
+
+    def raw(key: str) -> float:
+        return safe_float(bar.get("raw_" + key)) or round(safe_float(bar.get(key)) / ratio, 2)
+
+    close = raw("close")
+    if close <= 0 or close != raw("low"):
+        return False
+    prior = raw("prev_close")
+    if prior <= 0:
+        pct = safe_float(bar.get("pct_chg"))
+        prior = round(close / (1 + pct / 100), 2) if -100 < pct < 0 else 0
+    if prior <= 0 or close != limit_price(symbol, prior, lower=True):
+        return False
+    return at_close or raw("open") == raw("high") == close
 
 
 def is_locked_yizi(symbol: str, auc_pct: float, ztwme_0925: float = 0.0, *,

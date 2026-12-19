@@ -224,7 +224,7 @@ def _theme_market(sid):
     for i, sym in enumerate(PEERS):
         chg = 7.0 if i < 4 else 1.0
         b.auction_by_date[TD][sym] = dict(
-            symbol=sym, name="银行同业", m_price=10 + chg / 10, auc_pct_chg=chg, auc_vol_ratio=5,
+            symbol=sym, name="银行同业", m_price=10 + chg / 10, auc_pct_chg=chg, auc_vol=18000000, auc_vol_ratio=5,
             auc_to_pre_vol_pct=5., auc_amt=2e8, auc_net=1.9e8 if i < 4 else 0.,
         )
     return b

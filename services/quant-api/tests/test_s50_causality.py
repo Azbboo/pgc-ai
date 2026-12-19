@@ -42,7 +42,7 @@ def test_future_one_cent_dividend_cannot_change_signal(sid):
                          low=11.98, close=12.02, prev_close=12.02, vol=100) for i in range(20)]
             rows.append(dict(open=12.38, high=12.4, low=12.1, close=12.17, prev_close=12.02, vol=100))
             db.execute("""INSERT INTO daily_auction(trade_date,symbol,name,m_price,auc_pct_chg,auc_amt,
-                       auc_vol_ratio,auc_to_pre_vol_pct,open_bid_pct) VALUES (?,?,'样本股份',12.38,3,15e7,3,5,.5)""",
+                       auc_vol,auc_vol_ratio,auc_to_pre_vol_pct,open_bid_pct) VALUES (?,?,'样本股份',12.38,3,15e7,12116316,3,5,.5)""",
                        [DAYS[20], SYM])
         signal = DAYS[len(rows)-1]
         x = rows[-1]["close"] - .01

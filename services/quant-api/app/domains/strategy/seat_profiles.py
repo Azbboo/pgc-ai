@@ -13,12 +13,12 @@ from app.domains.review.panoramic.lhb_loader import (
     unique_seats,
 )
 from app.domains.review.seat_registry import (
-    aliases_for_day,
     list_seat_aliases,
     normalize_seat_pattern,
     resolve_seat_identity,
     review_day_cutoff,
 )
+from app.domains.review.seat_revisions import identities_at, read_revisions
 from app.engines.seat_authenticity import verify_seat_authenticity
 from app.engines.strategy_arena.models import MarketHistoryBundle
 from app.storage.duckdb_client import DuckDBClient
@@ -85,7 +85,8 @@ def load_seat_profiles(db: DuckDBClient, bundle: MarketHistoryBundle) -> dict[st
         )
         if not rows:
             return {}
-        aliases = list_seat_aliases(db, as_of=bundle.dates[-1])
+        revisions = read_revisions(db) or []
+        aliases = list_seat_aliases(db, as_of=None if revisions else bundle.dates[-1])
     except CatalogException:
         return {}  # An old archive without a registry cannot authenticate a named tag.
     by_day: dict[str, dict[str, list[Row]]] = defaultdict(lambda: defaultdict(list))
@@ -94,11 +95,7 @@ def load_seat_profiles(db: DuckDBClient, bundle: MarketHistoryBundle) -> dict[st
             by_day[r["td"]][r["symbol"]].append(r)
     profiles: dict[str, dict[str, Row]] = {}
     for i, day in enumerate(bundle.dates):
-        # A current tombstone must not suppress an older archived tag. Skip all
-        # later revisions, never reconstruct an earlier identity from the edited row.
-        cutoff = str(review_day_cutoff(day))
-        known = [r for r in aliases_for_day(aliases, day)
-                 if not r.get("updated_at") or str(r["updated_at"]).replace("T", " ") < cutoff]
+        known = identities_at(aliases, revisions, str(review_day_cutoff(day)))
         for sym, seats in by_day.get(day, {}).items():
             p = _profile(sym, seats, known, bundle.bars_by_sym.get(sym, {}).get(day, {}),
                          bundle.valuation_by_date.get(day, {}).get(sym, {}), bundle.lhb_by_date.get(day, {}).get(sym, {}))

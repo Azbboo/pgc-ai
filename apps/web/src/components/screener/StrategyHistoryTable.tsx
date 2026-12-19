@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { History, ShieldAlert, X } from "lucide-react";
+import { isRealizedBigLoss } from "@/lib/strategyOutcome";
 import { fmtPct, fmtPrice } from "@/lib/formatters";
 import type { QuickViewQueueContext } from "@/stores/useTerminalStore";
 import type {
@@ -103,7 +104,7 @@ export function StrategyHistoryTable({
     const n = verified.length;
     const primaryVals = verified.map((x) => primary(x) ?? 0);
     const wins = primaryVals.filter((v) => v > 0).length;
-    const noodles = primaryVals.filter((v) => v <= -4).length;
+    const noodles = primaryVals.filter(isRealizedBigLoss).length;
     const avgPrimary = n > 0 ? primaryVals.reduce((s, v) => s + v, 0) / n : 0;
     return {
       total: history.length,
@@ -304,7 +305,7 @@ export function StrategyHistoryTable({
                         {it.grade}
                       </span>
                     )}
-                    {(it.primary_pct ?? it.split_trail_ret_pct ?? 0) <= -4 && <ShieldAlert className="ml-1 inline h-3 w-3 text-down" />}
+                    {!awaitingEntry(it) && it.outcome_status !== "PENDING" && isRealizedBigLoss(it.primary_pct ?? it.split_trail_ret_pct) && <ShieldAlert className="ml-1 inline h-3 w-3 text-down" />}
                   </td>
                   {showAuctionCols && (
                     <td data-label="买日溢价" className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t0_o2c_pct)}`}>

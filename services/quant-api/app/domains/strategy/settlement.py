@@ -7,12 +7,24 @@ from app.engines.strategy_arena import (
     MarketHistoryBundle,
     compute_pick_outcome,
 )
-from app.engines.strategy_arena.outcomes import entry_day
+from app.engines.strategy_arena.outcomes import entry_day, is_big_loss
 from app.utils.math_safe import safe_div, safe_float, safe_pct_change
 
 Row = dict[str, Any]
 _HORIZONS = [f"t{n}_{kind}_pct" for n in (3, 5, 10, 20) for kind in ("close", "max")]
 _NEXT = ["next_trade_date", "next_open_pct", "next_high_pct", "next_close_pct", "is_big_noodle"]
+
+
+def needs_execution(row: Row) -> bool:
+    if row.get("outcome_status") == "UNBUYABLE":
+        return False
+    factors = _parse_json(row.get("factors_json"), {})
+    if not isinstance(factors, dict) or "exit_trade_date" not in factors:
+        return True
+    # An explicit null records a current, evaluated pending order. Respect its verification cutoff.
+    return row.get("outcome_status") != "PENDING" and (
+        row.get("split_trail_ret_pct") is None or not factors["exit_trade_date"]
+    )
 
 
 def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> None:
@@ -42,12 +54,13 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
         quotes = bundle.bars_by_sym.get(sym, {})
         # Older archives without bars may establish a dated settlement only. A later
         # quote must never reopen it or imply that another horizon is observable.
-        archived = not opening and nxt and day < nxt <= bundle.dates[-1] and not any(
+        archived = not opening and "exit_trade_date" not in factors and nxt and day < nxt <= bundle.dates[-1] and not any(
             day < d <= nxt and safe_float(b.get("close")) > 0 for d, b in quotes.items()
         )
+        # Hold only the archived observation for the historical performance series.
+        # Without a sale, the ledger must never derive realized profit from a close.
         if archived and row.get("next_close_pct") is not None:
-            row.update(outcome_status="COMPLETE", exit_trade_date=nxt)
-            row["split_trail_ret_pct"] = round(row["next_close_pct"] - .20, 2)
+            row["_archived_settlement"] = True
         else:
             row.update(dict.fromkeys(_NEXT))
             buy = entry_day(bundle, day, mode)
@@ -61,7 +74,9 @@ def prepare_pick(row: Row, version: Row, bundle: MarketHistoryBundle | None) -> 
                     row["t0_o2c_pct"] = None
             elif mode == "NEXT_OPEN":
                 row["entry_close"] = None
-    row["primary_pct"] = row.get("split_trail_ret_pct")
+    unresolved = row.get("outcome_status") in {"PENDING", "UNBUYABLE"}
+    row["primary_pct"] = None if unresolved else row.get("split_trail_ret_pct")
+    row["is_big_noodle"] = is_big_loss(row["primary_pct"])
 
 
 def matches(row: Row, outcome: str) -> bool:
@@ -70,7 +85,7 @@ def matches(row: Row, outcome: str) -> bool:
         if value is None:
             return False
         if outcome == "NOODLE":
-            return value <= -4
+            return is_big_loss(value)
         return value > 0 if outcome == "WIN" else value >= 3
     return True
 
@@ -84,6 +99,6 @@ def summarize(rows: list[Row], split: bool, auction: bool) -> Row:
         "win_rate": round(100 * safe_div(sum(v > 0 for v in values), len(values)), 1),
         "avg_close_pct": round(safe_div(sum(observations), len(observations)), 2),
         "avg_primary_pct": round(safe_div(sum(values), len(values)), 2),
-        "noodles": sum(v <= -4 for v in values),
+        "noodles": sum(is_big_loss(v) for v in values),
         "is_split_trail": split, "is_auction": auction,
     }

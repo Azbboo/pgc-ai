@@ -158,6 +158,7 @@ describe("复盘工作台", () => {
       summary: { ...summary, verified: 1, total: 1, win_rate: 100 }, total: 1, items: [winner],
     });
     const { html, button } = ledger();
+    expect(html).toContain("大面指平仓净亏至少4%");
     expect(html).not.toMatch(/<select|观察版本|99.00%|到期核验/);
     expect(html).toMatch(/aria-pressed="true">策略兑现账单.*原始收盘留档/);
     expect(html).toMatch(/综合胜率.*50.0%.*策略主均益.*\+1.61%.*核验信号数.*2 .*\/ 3.*大面风控率.*50.0%/);
@@ -177,6 +178,10 @@ describe("复盘工作台", () => {
     } as UniversalKlineResponse);
     await button("推演").onClick();
     expect(kline).toHaveBeenCalledWith(first.symbol, "day", "6m", { adjust: "none" });
+    const narrowed = { ...loser, split_trail_ret_pct: -2.25, primary_pct: -2.25, next_close_pct: -7.35 };
+    client.setQueryData(["signals/history", 45, "", "ALL"], { summary: { ...summary, noodles: 0 }, total: 1, items: [narrowed] });
+    expect(ledger().html).not.toMatch(/本窗口大面复盘.*样本乙.*-2.25%.*信号兑现明细/);
+    client.setQueryData(["signals/history", 45, "", "ALL"], { summary, total: 3, items: [pending, winner, loser] });
     client.setQueryData(["signals/history", 45, "", "ALL", day], { summary, total: 3, items: [pending, winner, loser] });
     const dated = ledger(true);
     expect(dated.html).toContain("查看全窗口");

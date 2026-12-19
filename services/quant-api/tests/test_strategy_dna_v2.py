@@ -89,7 +89,7 @@ def market(sid="", *, members=None):
     if sid in AUCTIONS or sid == "auction_hunter":
         chg = -3 if sid == "r09_anti_nuke" else 3
         b.auction_by_date[TD] = {SYM: dict(
-            symbol=SYM, name="测试股份", auc_pct_chg=chg, auc_amt=1.5e8, auc_vol_ratio=3,
+            symbol=SYM, name="测试股份", auc_pct_chg=chg, auc_amt=1.5e8, auc_vol=14563100, auc_vol_ratio=3,
             auc_to_pre_vol_pct=5., open_bid_pct=0.5, m_price=10 + chg / 10,
         )}
         if sid == "r03_leader_relay":

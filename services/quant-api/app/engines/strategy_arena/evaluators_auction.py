@@ -17,6 +17,7 @@ from app.engines.strategy_arena.models import (
     _industry_zt_counts_on_date,
     _make_trade_levels,
 )
+from app.utils.auction_observations import has_match
 from app.utils.math_safe import safe_float
 
 from .auction_context import benchmark_regime, is_two_day_zt_reclaim, prior_board
@@ -92,7 +93,7 @@ def _prepare_auction_inputs(ctx: EvalContext, *, hunter: bool = False) -> tuple[
         if kpl_members:
             break
 
-    auc_rows = list(auc_map.values())
+    auc_rows = [row for row in auc_map.values() if has_match(row)]
     sector_result = compute_sector_strength_v3(auc_rows, kpl_members, is_live_today=False)
     fd_map = bundle.fd_frames_by_date.get(td) or {}
     valuation_map = bundle.valuation_by_date.get(prev_td) or {}

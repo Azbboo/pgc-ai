@@ -6,6 +6,13 @@ from app.engines.call_auction.seal_state_machine import is_locked_yizi
 from app.engines.strategy_arena.models import AUCTION_STRATEGY_IDS, MarketHistoryBundle
 from app.utils.math_safe import safe_float, safe_pct_change
 
+BIG_LOSS_PCT = -4.0
+
+
+def is_big_loss(net_pct: float | None) -> bool:
+    """Only realized returns after both fees count toward a large loss."""
+    return net_pct is not None and net_pct <= BIG_LOSS_PCT
+
 
 def entry_day(bundle: MarketHistoryBundle, day: str, mode: str) -> str:
     if mode != "NEXT_OPEN":
@@ -112,12 +119,12 @@ def compute_pick_outcome(
     sym = str(symbol or "").upper()
     opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"} or strategy_id in AUCTION_STRATEGY_IDS
     if d_idx is not None and locked_entry(bundle, sym, trade_date, opening):
-        return {"outcome_status": "UNBUYABLE"}
+        return {"outcome_status": "UNBUYABLE", "is_big_noodle": False}
     buy_px = resolve_canonical_entry_price(
         bundle, sym, signal_day, entry_close, strategy_id=strategy_id, entry_mode=entry_mode
     )
     if d_idx is None or buy_px <= 0:
-        return {"outcome_status": "PENDING"}
+        return {"outcome_status": "PENDING", "is_big_noodle": False}
 
     sym_bars = bundle.bars_by_sym.get(sym, {})
     b0 = sym_bars.get(trade_date)
@@ -137,24 +144,19 @@ def compute_pick_outcome(
             if len(future_bars) == 20:
                 break
     if not future_bars:
-        return {"t0_o2c_pct": t0_o2c_pct, "canonical_entry_price": round(buy_px, 4 if opening else 2), "outcome_status": "PENDING"}
+        return {"t0_o2c_pct": t0_o2c_pct, "canonical_entry_price": round(buy_px, 4 if opening else 2),
+                "outcome_status": "PENDING", "is_big_noodle": False}
 
     nxt_td, b1 = future_bars[0]
     next_open_pct = round(safe_pct_change(safe_float(b1["open"]), buy_px, 0.0), 2)
     next_high_pct = round(safe_pct_change(safe_float(b1["high"]), buy_px, 0.0), 2)
     next_close_pct = round(safe_pct_change(safe_float(b1["close"]), buy_px, 0.0), 2)
-    is_big_noodle = bool(
-        next_close_pct <= -5.0
-        or (next_high_pct - next_close_pct >= 7.0 and next_close_pct < 0.0)
-        or (t0_o2c_pct is not None and t0_o2c_pct <= -5.0 and next_close_pct < 0.0)
-    )
 
     from .exit_simulator import get_exit_profile, simulate_trade_exit_on_bundle
 
     profile = get_exit_profile(strategy_id, version_tag)
     if (opening or (strategy_id and profile.mode == "t1_close")) and nxt_td != bundle.dates[d_idx + 1]:
         nxt_td = next_open_pct = next_high_pct = next_close_pct = None
-        is_big_noodle = False
 
     t3_slice = future_bars[:3]
     t3_max_pct = round(max(safe_pct_change(safe_float(b["high"]), buy_px, 0.0) for _, b in t3_slice), 2) if len(t3_slice) >= 3 else None
@@ -210,6 +212,6 @@ def compute_pick_outcome(
         "t20_max_pct": t20_max_pct,
         "t20_close_pct": t20_close_pct,
         "max_dd_20d_pct": max_dd_20d_pct,
-        "is_big_noodle": is_big_noodle,
+        "is_big_noodle": is_big_loss(execution.get("split_trail_ret_pct")),
         "outcome_status": status,
     }

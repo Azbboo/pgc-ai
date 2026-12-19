@@ -9,7 +9,7 @@ from app.domains.strategy.bundle_loader import load_performance_bundle, load_rec
 from app.domains.strategy.repository import (
     list_strategy_versions,
 )
-from app.domains.strategy.settlement import matches, prepare_pick, summarize
+from app.domains.strategy.settlement import matches, needs_execution, prepare_pick, summarize
 from app.domains.strategy.verification_service import _ensure_arena_bootstrapped
 from app.engines.strategy_arena import (
     AUCTION_STRATEGY_IDS,
@@ -106,7 +106,7 @@ def _scorecard(
         vid = v["version_id"]
         sid = v["strategy_id"]
         for row in rows:
-            prepare_pick(row, v, bundle if as_of else None)
+            prepare_pick(row, v, bundle if as_of or needs_execution(row) else None)
         metrics = simulate_dual_track_metrics(
             bundle,
             rows,
@@ -252,9 +252,10 @@ def get_strategy_history_payload(
         params,
     )
     versions = {v["version_id"]: v for v in active}
-    bundle = load_performance_bundle(db, dates=dates, symbols={r["symbol"] for r in rows}) if as_of else None
+    missing = {r["symbol"] for r in rows if as_of or needs_execution(r)}
+    bundle = load_performance_bundle(db, dates=dates, symbols=missing) if missing else None
     for row in rows:
-        prepare_pick(row, versions[row["version_id"]], bundle)
+        prepare_pick(row, versions[row["version_id"]], bundle if as_of or needs_execution(row) else None)
     filtered = [r for r in rows if matches(r, outcome_filter)]
     summary = summarize(filtered, is_focused_split, is_focused_auction)
     items = []

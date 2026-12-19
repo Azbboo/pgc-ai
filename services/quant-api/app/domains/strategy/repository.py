@@ -10,7 +10,7 @@ import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from app.domains.strategy import activation
+from app.domains.strategy import activation, outcome_store
 from app.domains.strategy.history_loader import _load_market_history_bundle_unlocked
 from app.domains.strategy.version_params import version_params
 from app.engines.strategy_arena import (
@@ -307,20 +307,8 @@ def _persist_version_picks_and_outcomes(
     if not window:
         return {"picks": [], "metrics": {}}
     bounds = [vid, window[0], window[-1]]
-    if not force_rescan:
-        force_rescan = bool(db.fetch_scalar(
-            """
-            SELECT COUNT(*) FROM strategy_pick_outcomes
-            WHERE version_id = ? AND trade_date BETWEEN ? AND ?
-              AND (ABS(COALESCE(next_close_pct, 0)) > 100.0 OR ABS(COALESCE(next_high_pct, 0)) > 120.0)
-            """,
-            bounds,
-        ))
-
+    previous = {} if force_rescan else outcome_store.previous_outcomes(db, bounds)
     latest_td = window[-1]
-    # Only replace the requested interval. Older outcomes are not pending just because the
-    # worker loaded less history on this run. Refresh both tables for the latest session.
-    sweep = bounds if force_rescan else [vid, latest_td, latest_td]
     existing_dates: set[str] = set()
     if not force_rescan:
         existing_dates = {
@@ -359,8 +347,7 @@ def _persist_version_picks_and_outcomes(
                     p["reason_brief"],
                 )
             )
-    for table in ("strategy_daily_picks", "strategy_pick_outcomes"):
-        db.execute(f"DELETE FROM {table} WHERE version_id = ? AND trade_date BETWEEN ? AND ?", sweep)
+    pick_batch = outcome_store.refresh_latest(db, bounds, force_rescan, previous, pick_batch)
     if pick_batch:
         db.executemany(
             """
@@ -406,6 +393,12 @@ def _persist_version_picks_and_outcomes(
         out = compute_pick_outcome(
             bundle, sym, td, entry_c, strategy_id=sid, entry_mode=entry_mode, version_tag=version.get("version_tag"),
         )
+        old = previous.get((td, sym))
+        retained = outcome_store.preserve_execution(old, f_obj, out)
+        if retained is not None:
+            outcome_store.queue_outcome(outcome_batch, (date.fromisoformat(td), vid, sid, sym), old, retained, now)
+            combined_for_sim.append({**sp, **retained})
+            continue
         opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"}
         if opening:
             buy = entry_day(bundle, td, entry_mode)
@@ -413,49 +406,14 @@ def _persist_version_picks_and_outcomes(
             close = bundle.bars_by_sym.get(sym, {}).get(buy, {}).get("close") if entry_c else None
             f_obj.update(entry_price=entry_c or None, close_price=close, t0_o2c_pct=out.get("t0_o2c_pct"))
         sp["entry_close"] = round(entry_c, 4 if opening else 2)
-        nxt_d = date.fromisoformat(out["next_trade_date"]) if out.get("next_trade_date") else None
-        split_ret = out.get("split_trail_ret_pct")
-        exit_rsn = out.get("exit_reason", "")
         f_obj["exit_trade_date"] = out.get("exit_trade_date")
         factors = json.dumps(f_obj, ensure_ascii=False)
         if sp["entry_close"] != stored_entry or factors != sp.get("factors_json"):
             sp["factors_json"] = factors
             entry_fix_batch.append((sp["entry_close"], factors, date.fromisoformat(td), vid, sym))
-        outcome_batch.append(
-            (
-                date.fromisoformat(td),
-                vid,
-                sid,
-                sym,
-                nxt_d,
-                out.get("next_open_pct"),
-                out.get("next_high_pct"),
-                out.get("next_close_pct"),
-                out.get("t3_max_pct"),
-                out.get("t3_close_pct"),
-                out.get("t5_max_pct"),
-                out.get("t5_close_pct"),
-                out.get("t10_max_pct"),
-                out.get("t10_close_pct"),
-                out.get("t20_max_pct"),
-                out.get("t20_close_pct"),
-                out.get("max_dd_20d_pct"),
-                split_ret,
-                exit_rsn,
-                bool(out.get("is_big_noodle", False)),
-                str(out.get("outcome_status") or "PENDING"),
-                now,
-            )
-        )
-        combined_for_sim.append(
-            {
-                **sp,
-                "trade_date": td,
-                **out,
-                "split_trail_ret_pct": split_ret,
-                "exit_reason": exit_rsn,
-            }
-        )
+        outcome_store.queue_outcome(outcome_batch, (date.fromisoformat(td), vid, sid, sym), old, out, now)
+        combined_for_sim.append({**sp, **out, "split_trail_ret_pct": out.get("split_trail_ret_pct"),
+                                 "exit_reason": out.get("exit_reason", "")})
 
     if entry_fix_batch:
         db.executemany(

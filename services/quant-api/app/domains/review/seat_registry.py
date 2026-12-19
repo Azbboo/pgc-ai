@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from app.domains.review.seat_revisions import alias_change, append_change
 from app.engines.seat_authenticity import is_shared_quant_branch
 
 _NORTH_KEYWORDS = ("深股通", "沪股通", "港股通", "陆股通")
@@ -293,85 +294,93 @@ def upsert_seat_alias(
     norm_pat = normalize_seat_pattern(clean_pat)[:128]
     if len(norm_pat) < 3:
         raise ValueError("营业部匹配关键字至少需要 3 个有效字符。")
-    existing_by_norm = db.fetchone_dict(
-        "SELECT alias_id, created_at FROM lhb_seat_aliases WHERE normalized_pattern = ? LIMIT 1",
-        [norm_pat],
-    )
-    aid = (alias_id or "").strip() or (
-        str(existing_by_norm["alias_id"]) if existing_by_norm else f"seat-{uuid.uuid4().hex[:12]}"
-    )
-    existing = get_seat_alias(db, aid)
-    now = datetime.now(UTC).replace(tzinfo=None)
-    created_at = now
-    if existing and existing.get("created_at"):
-        try:
-            created_at = datetime.fromisoformat(str(existing["created_at"]))
-        except Exception:
-            created_at = now
-    clean_tier = tier.strip().upper()
-    if clean_tier not in ("S", "A", "B"):
-        clean_tier = "A"
-    clean_source = str(source or "ADMIN").strip().upper()[:16]
-    if existing:
-        db.execute(
-            """
-            UPDATE lhb_seat_aliases
-            SET seat_pattern = ?, normalized_pattern = ?, trader_name = ?, tier = ?,
-                style_tag = ?, min_wan = ?, typical_wan = ?, shared_branch_risk = ?,
-                is_active = ?, source = ?, note = ?, updated_at = ?
-            WHERE alias_id = ?
-            """,
-            [
-                clean_pat,
-                norm_pat,
-                trader_name.strip()[:64],
-                clean_tier,
-                style_tag.strip()[:48],
-                float(max(100.0, min_wan)),
-                float(max(100.0, typical_wan)),
-                bool(shared_branch_risk),
-                bool(is_active),
-                clean_source,
-                note.strip()[:300],
-                now,
-                aid,
-            ],
+    with alias_change(db) as (db, revisions):
+        existing_by_norm = db.fetchone_dict(
+            "SELECT alias_id, created_at FROM lhb_seat_aliases WHERE normalized_pattern = ? LIMIT 1",
+            [norm_pat],
         )
-    else:
-        db.execute(
-            """
-            INSERT INTO lhb_seat_aliases (
-                alias_id, seat_pattern, normalized_pattern, trader_name, tier, style_tag,
-                min_wan, typical_wan, shared_branch_risk, is_active, source, note,
-                created_at, updated_at
+        aid = (alias_id or "").strip() or (
+            str(existing_by_norm["alias_id"]) if existing_by_norm else f"seat-{uuid.uuid4().hex[:12]}"
+        )
+        existing = get_seat_alias(db, aid)
+        now = datetime.now(UTC).replace(tzinfo=None)
+        created_at = now
+        if existing and existing.get("created_at"):
+            try:
+                created_at = datetime.fromisoformat(str(existing["created_at"]))
+            except Exception:
+                created_at = now
+        clean_tier = tier.strip().upper()
+        if clean_tier not in ("S", "A", "B"):
+            clean_tier = "A"
+        clean_source = str(source or "ADMIN").strip().upper()[:16]
+        if existing:
+            db.execute(
+                """
+                UPDATE lhb_seat_aliases
+                SET seat_pattern = ?, normalized_pattern = ?, trader_name = ?, tier = ?,
+                    style_tag = ?, min_wan = ?, typical_wan = ?, shared_branch_risk = ?,
+                    is_active = ?, source = ?, note = ?, updated_at = ?
+                WHERE alias_id = ?
+                """,
+                [
+                    clean_pat,
+                    norm_pat,
+                    trader_name.strip()[:64],
+                    clean_tier,
+                    style_tag.strip()[:48],
+                    float(max(100.0, min_wan)),
+                    float(max(100.0, typical_wan)),
+                    bool(shared_branch_risk),
+                    bool(is_active),
+                    clean_source,
+                    note.strip()[:300],
+                    now,
+                    aid,
+                ],
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                aid,
-                clean_pat,
-                norm_pat,
-                trader_name.strip()[:64],
-                clean_tier,
-                style_tag.strip()[:48],
-                float(max(100.0, min_wan)),
-                float(max(100.0, typical_wan)),
-                bool(shared_branch_risk),
-                bool(is_active),
-                clean_source,
-                note.strip()[:300],
-                created_at,
-                now,
-            ],
-        )
-    return get_seat_alias(db, aid) or {"alias_id": aid, "trader_name": trader_name}
+        else:
+            db.execute(
+                """
+                INSERT INTO lhb_seat_aliases (
+                    alias_id, seat_pattern, normalized_pattern, trader_name, tier, style_tag,
+                    min_wan, typical_wan, shared_branch_risk, is_active, source, note,
+                    created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    aid,
+                    clean_pat,
+                    norm_pat,
+                    trader_name.strip()[:64],
+                    clean_tier,
+                    style_tag.strip()[:48],
+                    float(max(100.0, min_wan)),
+                    float(max(100.0, typical_wan)),
+                    bool(shared_branch_risk),
+                    bool(is_active),
+                    clean_source,
+                    note.strip()[:300],
+                    created_at,
+                    now,
+                ],
+            )
+        saved = get_seat_alias(db, aid)
+        if not saved:
+            raise ValueError("席位保存失败，请重试")
+        append_change(db, revisions, existing, saved, now)
+        return saved
 
 
 def delete_seat_alias(db: Any, alias_id: str) -> bool:
-    if not get_seat_alias(db, alias_id):
-        return False
-    db.execute("DELETE FROM lhb_seat_aliases WHERE alias_id = ?", [alias_id])
-    return True
+    with alias_change(db) as (db, revisions):
+        prior = get_seat_alias(db, alias_id)
+        if not prior:
+            return False
+        append_change(db, revisions, prior, prior, datetime.now(UTC).replace(tzinfo=None), deleted=True)
+        db.execute("DELETE FROM lhb_seat_aliases WHERE alias_id = ?", [alias_id])
+        return True
 
 
 def ensure_seed_seat_aliases(db: Any, *, existing_rows: list[dict[str, Any]] | None = None) -> int:

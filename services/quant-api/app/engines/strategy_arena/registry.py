@@ -204,7 +204,10 @@ def evaluate_strategy_on_date(
             p["score"] = round(max(35.0, min(99.0, safe_float(p.get("score"), 60.0) + bonus)), 1)
             p["grade"] = "S" if p["score"] >= 82 else ("A" if p["score"] >= 68 else "B")
 
-    picks.sort(key=lambda x: (bool(x.get("factors", {}).get("tail_hard_block")), -x["score"], -x["amount_yi"]))
+    # The hunter finalizer already ordered by tail, score, sector, unrounded yuan and symbol.
+    # Its projection only has rounded amounts. Keep the original order through filtering and slicing.
+    if strategy_id != "auction_hunter":
+        picks.sort(key=lambda x: (bool(x.get("factors", {}).get("tail_hard_block")), -x["score"], -x["amount_yi"]))
     if params.get("require_leadership"):
         limit = min(limit, int(params["max_daily_picks"]), 4)
     for idx, p in enumerate(picks[:limit], start=1):
