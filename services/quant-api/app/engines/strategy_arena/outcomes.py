@@ -2,8 +2,36 @@
 
 from typing import Any
 
+from app.engines.call_auction.seal_state_machine import is_locked_yizi
 from app.engines.strategy_arena.models import AUCTION_STRATEGY_IDS, MarketHistoryBundle
+from app.engines.strategy_arena.stock_dna import limit_up_threshold
 from app.utils.math_safe import safe_float, safe_pct_change
+
+
+def entry_day(bundle: MarketHistoryBundle, day: str, mode: str) -> str:
+    if mode != "NEXT_OPEN":
+        return day
+    idx = bundle.date_to_idx.get(day)
+    return bundle.dates[idx + 1] if idx is not None and idx + 1 < len(bundle.dates) else ""
+
+
+def locked_entry(bundle: MarketHistoryBundle, sym: str, day: str, opening: bool) -> bool:
+    bar = bundle.bars_by_sym.get(sym, {}).get(day, {})
+    auc = bundle.auction_by_date.get(day, {}).get(sym, {})
+    threshold = limit_up_threshold(sym)
+    if opening:
+        seal = bundle.fd_frames_by_date.get(day, {}).get(sym, {}).get("ztwme_0925")
+        pct = safe_float(auc.get("auc_pct_chg"))
+        if auc.get("is_locked_yizi") or (pct >= threshold if threshold > 20 else is_locked_yizi(sym, pct, safe_float(seal))):
+            return True
+    prices = [safe_float(bar.get(k)) for k in ("open", "high", "low", "close")]
+    if prices[0] <= 0 or max(prices) != min(prices):
+        return False
+    prior = safe_float(bar.get("prev_close"))
+    idx = bundle.date_to_idx.get(day, 0)
+    if prior <= 0 and idx:
+        prior = safe_float(bundle.bars_by_sym.get(sym, {}).get(bundle.dates[idx - 1], {}).get("close"))
+    return safe_float(bar.get("pct_chg")) >= threshold or safe_pct_change(prices[0], prior) >= threshold
 
 
 def resolve_canonical_entry_price(
@@ -21,6 +49,14 @@ def resolve_canonical_entry_price(
     while preserving explicit intraday/open buy prices (e.g. 09:25 auction `m_price`).
     """
     sym = str(symbol or "").upper()
+    if entry_mode == "NEXT_OPEN":
+        trade_date = entry_day(bundle, trade_date, entry_mode)
+        bar = bundle.bars_by_sym.get(sym, {}).get(trade_date)
+        if not bar or locked_entry(bundle, sym, trade_date, True):
+            return 0.0
+        raw = safe_float(bundle.auction_by_date.get(trade_date, {}).get(sym, {}).get("m_price"))
+        ratio = safe_float(bar.get("qfq_ratio"), 1.0)
+        return round(raw * ratio, 4) if raw > 0 and ratio > 0 else safe_float(bar.get("open"))
     b0 = bundle.bars_by_sym.get(sym, {}).get(trade_date)
     stored = safe_float(stored_entry_close, 0.0)
     is_auction = entry_mode == "AUCTION_OPEN" or strategy_id in AUCTION_STRATEGY_IDS
@@ -65,17 +101,22 @@ def compute_pick_outcome(
     entry_mode: str = "",
 ) -> dict[str, Any]:
     """Compute strictly forward real T+1 / T+3 / T+5 / T+10 / T+20 performance on unified QFQ scale."""
+    signal_day = trade_date
+    trade_date = entry_day(bundle, signal_day, entry_mode)
     d_idx = bundle.date_to_idx.get(trade_date)
     sym = str(symbol or "").upper()
+    opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"} or strategy_id in AUCTION_STRATEGY_IDS
+    if d_idx is not None and locked_entry(bundle, sym, trade_date, opening):
+        return {"outcome_status": "UNBUYABLE"}
     buy_px = resolve_canonical_entry_price(
-        bundle, sym, trade_date, entry_close, strategy_id=strategy_id, entry_mode=entry_mode
+        bundle, sym, signal_day, entry_close, strategy_id=strategy_id, entry_mode=entry_mode
     )
     if d_idx is None or buy_px <= 0:
         return {"outcome_status": "PENDING"}
 
     sym_bars = bundle.bars_by_sym.get(sym, {})
     b0 = sym_bars.get(trade_date)
-    is_auction = entry_mode == "AUCTION_OPEN" or strategy_id in AUCTION_STRATEGY_IDS
+    is_auction = opening
     t0_o2c_pct: float | None = None
     if b0 is not None and safe_float(b0.get("close")) > 0:
         t0_base = buy_px if is_auction else safe_float(b0.get("open"), 0.0)
@@ -89,8 +130,10 @@ def compute_pick_outcome(
         if b is not None and safe_float(b.get("close")) > 0:
             future_bars.append((td, b))
 
+    if entry_mode == "NEXT_OPEN" and (not future_bars or future_bars[0][0] != bundle.dates[d_idx + 1]):
+        return {"t0_o2c_pct": t0_o2c_pct, "canonical_entry_price": buy_px, "outcome_status": "PENDING"}
     if not future_bars:
-        return {"t0_o2c_pct": t0_o2c_pct, "canonical_entry_price": round(buy_px, 2), "outcome_status": "PENDING"}
+        return {"t0_o2c_pct": t0_o2c_pct, "canonical_entry_price": round(buy_px, 4 if opening else 2), "outcome_status": "PENDING"}
 
     nxt_td, b1 = future_bars[0]
     next_open_pct = round(safe_pct_change(safe_float(b1["open"]), buy_px, 0.0), 2)
@@ -133,7 +176,7 @@ def compute_pick_outcome(
     status = "COMPLETE" if len(future_bars) >= 5 else "PARTIAL"
     return {
         "next_trade_date": nxt_td,
-        "canonical_entry_price": round(buy_px, 2),
+        "canonical_entry_price": round(buy_px, 4 if opening else 2),
         "t0_o2c_pct": t0_o2c_pct,
         "next_open_pct": next_open_pct,
         "next_high_pct": next_high_pct,

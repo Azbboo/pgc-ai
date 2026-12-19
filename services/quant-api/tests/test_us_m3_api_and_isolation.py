@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.config as cfg_mod
+from app.domains.us_options.baseline_fixtures import build_baseline_expirations
+from app.domains.us_options.expirations import monthly_day
 from app.main import create_app
 from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import reset_db_singleton
@@ -173,13 +176,17 @@ def test_cn_a_isolation_and_occ_rule_persistence(m3_client: TestClient) -> None:
 
 
 def test_us_lab_and_positions_ledger_mtm_bsm_fallback_double_close(public_workspace, m3_client: TestClient) -> None:
+    # Use the seeded monthly contract and a later off-chain month even after calendar rollover.
+    listed = date.fromisoformat(build_baseline_expirations("NVDA")[-1].expiration)
+    near = listed.strftime("%y%m%d")
+    far = monthly_day(listed.year + 1, listed.month).strftime("%y%m%d")
     # Guest isolation (fresh unauthenticated client)
     with TestClient(m3_client.app) as guest_client:
         assert guest_client.get("/api/v1/us/positions").json()["positions"] == []
         assert (
             guest_client.post(
                 "/api/v1/us/positions",
-                json={"underlying": "NVDA", "occ_symbol": "O:NVDA261218C00150000", "entry_price": 4.0},
+                json={"underlying": "NVDA", "occ_symbol": f"O:NVDA{near}C00150000", "entry_price": 4.0},
             ).status_code
             == 401
         )
@@ -195,8 +202,8 @@ def test_us_lab_and_positions_ledger_mtm_bsm_fallback_double_close(public_worksp
             "underlying": "NVDA",
             "spot_price": 145.0,
             "legs": [
-                {"occ_symbol": "O:NVDA261218C00145000", "side": "BUY", "quantity": 1, "entry_price": 5.4},
-                {"occ_symbol": "O:NVDA261218C00155000", "side": "SELL", "quantity": 1, "entry_price": 1.9},
+                {"occ_symbol": f"O:NVDA{near}C00145000", "side": "BUY", "quantity": 1, "entry_price": 5.4},
+                {"occ_symbol": f"O:NVDA{near}C00155000", "side": "SELL", "quantity": 1, "entry_price": 1.9},
             ],
         },
     )
@@ -210,8 +217,8 @@ def test_us_lab_and_positions_ledger_mtm_bsm_fallback_double_close(public_worksp
             "underlying": "NVDA",
             "strategy_id": "strat-m3-test",
             "legs": [
-                {"occ_symbol": "O:NVDA261218C00145000", "side": "BUY", "quantity": 1, "entry_price": 5.0},
-                {"occ_symbol": "O:NVDA270618C00200000", "side": "BUY", "quantity": 1, "entry_price": 3.25},
+                {"occ_symbol": f"O:NVDA{near}C00145000", "side": "BUY", "quantity": 1, "entry_price": 5.0},
+                {"occ_symbol": f"O:NVDA{far}C00200000", "side": "BUY", "quantity": 1, "entry_price": 3.25},
             ],
         },
         headers=trader_a["headers"],

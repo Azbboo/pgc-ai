@@ -22,6 +22,8 @@ const strategyLabels = {
   r09_anti_nuke: "断板低开防核反抽",
   sector_resonance_trend: "板块共振趋势启动",
   inst_vcp_breakout: "机构缩量收敛突破",
+  chan_structure_buy: "缠论中枢二三买",
+  breakout_pullback_vcp: "真突破缩量回踩",
   trend_core_dip_v2: "趋势中军均线低吸",
   consumer_dividend_rotation: "消费红利轮动",
 } satisfies Record<StrategyArenaSelectionId | AgentStyleMode | Lowercase<StrategyTrackKey>, string>;
@@ -31,6 +33,7 @@ const labels = new Map(Object.entries({
   watching: "观察", triggered: "触发", holding: "持仓", exited: "已了结", eliminated: "已淘汰",
   watch: "观察", ready: "待买", executed: "已成交", audited: "已验真",
   ai_pending: "待核对", ai_archived: "已归档", pending: "待核对", avoid: "回避",
+  next_open: "次日开盘买点", auction_open: "竞价买点", unbuyable: "一字涨停未成交",
   right_dip: "右侧低吸", breakout_retest: "突破回踩", auc_confirm: "竞价确认",
   screener: "选股雷达", manual: "手动添加", trading_agent: "情报研判", agent: "情报研判",
 }));

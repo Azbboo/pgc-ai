@@ -9,9 +9,20 @@ import type {
   StrategyHistorySummary,
   StrategyPerformancePayload,
 } from "@/types/terminal";
+import styles from "./StrategyHistoryTable.module.css";
 import { pctTone } from "./strategyEvolutionUtils";
 
-function fmtOptPct(val: number | null | undefined) {
+const exitLabels: Record<string, string> = {
+  HARD_STOP: "盘中硬止损", BE_STOP: "保本防守离场", STRUCT_STOP: "收盘结构止损",
+  TRAIL_TP: "分批后移动止盈", TIME: "周期到期兑现",
+};
+
+function awaitingEntry(item: StrategyHistoryItem) {
+  return item.outcome_status === "UNBUYABLE" || (item.entry_mode === "NEXT_OPEN" && !(item.entry_close > 0));
+}
+
+function fmtOptPct(item: StrategyHistoryItem, val: number | null | undefined) {
+  if (awaitingEntry(item)) return "—";
   if (val === null || val === undefined || !Number.isFinite(val)) return "待次日";
   return fmtPct(val);
 }
@@ -63,7 +74,8 @@ export function StrategyHistoryTable({
     [focusedStrategy, perf?.leaderboard]
   );
   const isSplitTrail = Boolean(historySummary?.is_split_trail || focusedMeta?.exit_mode === "split_trail");
-  const showAuctionCols = Boolean(historySummary?.is_auction || focusedMeta?.is_auction_strategy);
+  const nextOpen = history.some((it) => it.entry_mode === "NEXT_OPEN");
+  const showAuctionCols = Boolean(nextOpen || historySummary?.is_auction || focusedMeta?.is_auction_strategy);
   const showSplitCol = Boolean(
     isSplitTrail || history.some((x) => x.split_trail_ret_pct !== null && x.split_trail_ret_pct !== undefined)
   );
@@ -199,18 +211,18 @@ export function StrategyHistoryTable({
         </div>
       </div>
 
-      <div className="max-h-[460px] overflow-auto rounded-md border border-hairline">
+      <div className={`${styles.history} max-h-[460px] overflow-auto rounded-md border border-hairline`}>
         <table className="w-full min-w-[740px] text-left text-[11px]">
           <thead className="sticky top-0 z-10 border-b border-hairline bg-subtle text-[10px] text-ink2">
             <tr>
               <th className="px-2.5 py-2 font-medium">入选日 / 情绪</th>
               {focusedStrategy === "ALL" && <th className="px-2.5 py-2 font-medium">策略 / 等级</th>}
               <th className="px-2.5 py-2 font-medium">
-                {showAuctionCols ? "标的 / 09:25 竞价价" : "标的 / 入选价"}
+                {nextOpen ? "标的 / 买入价" : showAuctionCols ? "标的 / 09:25 竞价价" : "标的 / 入选价"}
               </th>
-              {showAuctionCols && <th className="px-2.5 py-2 text-right font-medium">当日溢价</th>}
-              <th className="px-2.5 py-2 text-right font-medium">次日开盘</th>
-              <th className="px-2.5 py-2 text-right font-medium">次日冲高</th>
+              {showAuctionCols && <th className="px-2.5 py-2 text-right font-medium">买日溢价</th>}
+              <th className="px-2.5 py-2 text-right font-medium">买后次日开盘</th>
+              <th className="px-2.5 py-2 text-right font-medium">买后次日冲高</th>
               <th className="px-2.5 py-2 text-right font-medium">
                 {showAuctionCols ? "次日兑现" : "次日收盘"}
               </th>
@@ -239,6 +251,7 @@ export function StrategyHistoryTable({
               history.map((it) => (
                 <tr
                   data-preview-symbol={it.symbol}
+                  data-unfilled={awaitingEntry(it) || undefined}
                   data-stock-name={it.name}
                   data-preview-day={it.trade_date}
                   key={`${it.trade_date}-${it.strategy_id}-${it.symbol}`}
@@ -255,14 +268,14 @@ export function StrategyHistoryTable({
                     </span>
                   </td>
                   {focusedStrategy === "ALL" && (
-                    <td className="whitespace-nowrap px-2.5 py-1.5">
+                    <td className={`${styles.strategy} whitespace-nowrap px-2.5 py-1.5`}>
                       <span className="font-semibold text-ink1">{it.strategy_name}</span>
                       <span className="ml-1 rounded bg-gold/15 px-1 text-[9.5px] font-bold text-gold">
                         {it.grade}
                       </span>
                     </td>
                   )}
-                  <td className="whitespace-nowrap px-2.5 py-1.5">
+                  <td className={`${styles.stock} whitespace-nowrap px-2.5 py-1.5`}>
                     <button
                       type="button"
                       data-preview-target
@@ -272,8 +285,13 @@ export function StrategyHistoryTable({
                       {it.name}
                     </button>
                     <span className="font-mono-num tabular-nums ml-1.5 text-[10px] text-ink2">
-                      {fmtPrice(it.entry_close)}
+                      {it.outcome_status === "UNBUYABLE" ? "一字涨停未成交" : it.entry_close > 0 ? fmtPrice(it.entry_close) : "待开盘"}
                     </span>
+                    {it.entry_mode === "NEXT_OPEN" && (
+                      <span className="ml-1 text-[10px] text-ink2" title="榜单公布后次日开盘买入，买后次日才可卖出">
+                        次日开盘买点
+                      </span>
+                    )}
                     {(it.is_auction || it.entry_mode === "AUCTION_OPEN") && (
                       <span
                         title="按当日 09:25 集合竞价成交价计入成本"
@@ -290,47 +308,47 @@ export function StrategyHistoryTable({
                     {it.is_big_noodle && <ShieldAlert className="ml-1 inline h-3 w-3 text-down" />}
                   </td>
                   {showAuctionCols && (
-                    <td className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t0_o2c_pct)}`}>
+                    <td data-label="买日溢价" className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t0_o2c_pct)}`}>
                       {it.t0_o2c_pct !== null && it.t0_o2c_pct !== undefined ? fmtPct(it.t0_o2c_pct) : "--"}
                     </td>
                   )}
-                  <td className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.next_open_pct)}`}>
-                    {fmtOptPct(it.next_open_pct)}
+                  <td data-label="买后次日开盘" className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.next_open_pct)}`}>
+                    {fmtOptPct(it, it.next_open_pct)}
                   </td>
-                  <td
+                  <td data-label="买后次日冲高"
                     className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right font-semibold ${pctTone(
                       it.next_high_pct
                     )}`}
                   >
-                    {fmtOptPct(it.next_high_pct)}
+                    {fmtOptPct(it, it.next_high_pct)}
                   </td>
-                  <td
+                  <td data-label={showAuctionCols ? "次日兑现" : "次日收盘"}
                     className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right font-bold ${pctTone(
                       it.next_close_pct
                     )}`}
                   >
-                    {fmtOptPct(it.next_close_pct)}
+                    {fmtOptPct(it, it.next_close_pct)}
                   </td>
                   {showSplitCol && (
-                    <td
+                    <td data-label="策略平仓"
                       className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right font-bold ${pctTone(
                         it.split_trail_ret_pct
                       )}`}
-                      title={it.exit_reason || "波段分批止盈平仓收益"}
+                      title={exitLabels[it.exit_reason ?? ""] ?? "波段分批止盈平仓收益"}
                     >
                       {it.split_trail_ret_pct !== null && it.split_trail_ret_pct !== undefined
                         ? fmtPct(it.split_trail_ret_pct)
                         : "--"}
                     </td>
                   )}
-                  <td className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t3_close_pct)}`}>
-                    {fmtOptPct(it.t3_close_pct)}
+                  <td data-label="3日收盘" className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t3_close_pct)}`}>
+                    {fmtOptPct(it, it.t3_close_pct)}
                   </td>
-                  <td className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t5_close_pct)}`}>
-                    {fmtOptPct(it.t5_close_pct)}
+                  <td data-label="5日收盘" className={`font-mono-num tabular-nums px-2.5 py-1.5 text-right ${pctTone(it.t5_close_pct)}`}>
+                    {fmtOptPct(it, it.t5_close_pct)}
                   </td>
                   <td
-                    className="max-w-[240px] truncate px-2.5 py-1.5 text-[10.5px] text-ink2"
+                    className={`${styles.reason} max-w-[240px] truncate px-2.5 py-1.5 text-[10.5px] text-ink2`}
                     title={it.reason_brief}
                   >
                     {it.reason_brief}

@@ -16,6 +16,7 @@ from app.engines.strategy_arena import (
     MarketHistoryBundle,
     evaluate_strategy_on_date,
 )
+from app.engines.strategy_arena.upgrades import LEGACY_V2_PARAMS
 from app.storage.duckdb_client import DuckDBClient
 from tests.strategy_overlay_cache import (
     test_load_market_history_bundle_invalidates_cache_on_limit_pool_break_change as test_load_market_history_bundle_invalidates_cache_on_limit_pool_break_change,
@@ -315,7 +316,7 @@ def test_broken_board_rebound_v2_anti_consensus_and_redline() -> None:
         hot_by_date={},
     )
 
-    params = STRATEGY_BY_ID["broken_board_rebound"]["default_params"]
+    params = LEGACY_V2_PARAMS["broken_board_rebound"]
     picks = evaluate_strategy_on_date(bundle, "broken_board_rebound", params, td)
     assert [p["symbol"] for p in picks] == ["300502.SZ", "000977.SZ"]
     assert picks[0]["score"] > picks[1]["score"]

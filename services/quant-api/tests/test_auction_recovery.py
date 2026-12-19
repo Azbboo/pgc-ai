@@ -246,7 +246,7 @@ def test_real_time_sector_members_are_shared_by_filter_counts_and_premium(desk, 
     monkeypatch.setattr(
         overlay,
         "_fetch_fresh_intraday_quotes",
-        lambda *_: {s: {"close": 11.33, "pct_chg": 13.3} for s in SYMS},
+        lambda *_: {s: {"close": 11.53, "pct_chg": 15.3} if s in SYMS[1:3] else {"close": 11.33, "pct_chg": 13.3} for s in SYMS},
     )
     data = query_service.get_auction_matrix_payload(db, settings=cfg, sector="T")
     sector = data["sector_board"][0]

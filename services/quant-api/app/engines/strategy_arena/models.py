@@ -81,6 +81,8 @@ class MarketHistoryBundle:
     evaluation_days: int | None = None
     auction_tick_features_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
 
+    seat_profiles_by_date: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+
     # Set only on a short-lived shallow copy shared by one multi-strategy scan.
     scan_dna_cache: dict[tuple[int, str], dict[str, Any]] | None = field(default=None, repr=False, compare=False)
     # Only synthetic day entries. Keep native inputs for strategies using observed data.

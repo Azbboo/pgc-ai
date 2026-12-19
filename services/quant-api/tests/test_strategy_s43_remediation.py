@@ -23,6 +23,7 @@ from app.engines.strategy_arena import (
     simulate_trade_exit_on_bundle,
 )
 from app.engines.strategy_arena.exit_simulator import simulate_multiday_slot_portfolio
+from app.engines.strategy_arena.upgrades import LEGACY_V2_PARAMS
 from app.storage.duckdb_client import DuckDBClient
 from tests.test_strategy_dna_v2 import AUCTIONS, BEFORE, DAILY, DAYS, PREV, SEALED, SYM, TD, market, picks
 
@@ -63,14 +64,15 @@ def test_original_strategies_ignore_synthetic_sector_and_valuation_at_ten(monkey
     previous = {key: getattr(b, key).pop(TD) for key in fields}
     intraday(monkeypatch, {SYM: b.bars_by_sym[SYM][TD]}, b.limits_by_date.get(TD, {}))
     raw, _, _ = live.overlay_live_intraday_data(b, settings=SETTINGS, now_cn=OPEN)
-    baseline, = picks(raw, sid)
+    params = (LEGACY_V2_PARAMS.get(sid) or LEGACY_V1_PARAMS[sid]) if sid != "first_board" else {}
+    baseline, = evaluate_strategy_on_date(raw, sid, params, TD)
     for key in fields:
         getattr(b, key)[PREV] = previous[key]
     with_fallback, status, _ = live.overlay_live_intraday_data(b, settings=SETTINGS, now_cn=OPEN)
     assert status["volume_pace_fraction"] == .28
     for key in fields:
         assert TD not in getattr(b, key) and getattr(with_fallback, key)[TD] == previous[key]
-    assert picks(with_fallback, sid) == [baseline]
+    assert evaluate_strategy_on_date(with_fallback, sid, params, TD) == [baseline]
 
 
 def test_outer_and_inner_cache_change_with_same_minute_volume_then_pace(monkeypatch, db):
@@ -364,7 +366,9 @@ def test_auction_cap_never_uses_the_current_closing_pulse(source):
 
     original = simulate()
     assert original["pos_cap_pct"] == (0 if source == "unknown" else 70)
-    assert original["disc_equity_wan"] == (100. if source == "unknown" else 103.5)
+    assert original["disc_equity_wan"] == 100.  # no next-session settlement on the entry date
+    curve = simulate_dual_track_metrics(b, [signal], strategy_id="auction_hunter", cost_pct=0)["equity_curve"]
+    assert curve[1]["disc_equity_wan"] == (100. if source == "unknown" else 103.5)
     b.pulse_by_date[day].update(emotion_stage="ebb", sentiment_temp=39)
     b.emotion_by_date[day] = {"emotion_stage": "ebb", "emotion_score": 39}
     assert simulate() == original

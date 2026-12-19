@@ -55,6 +55,16 @@ class ChoiceKnob:
 KnobSpec = NumericKnob | ChoiceKnob
 
 PARAM_KNOBS_BY_STRATEGY: dict[str, tuple[KnobSpec, ...]] = {
+    "chan_structure_buy": (
+        NumericKnob("min_amount_yi", "最低成交额", 2, 6, 0.5, 3, "亿"),
+        NumericKnob("min_close_pos", "确认日收盘位置下限", 0.55, 0.8, 0.05, 0.55, "%(ratio)", 2),
+        NumericKnob("max_scumbag_rate", "冲高回落占比上限", 0.05, 0.25, 0.05, 0.15, "%(ratio)", 2, higher_is_tighter=False),
+    ),
+    "breakout_pullback_vcp": (
+        NumericKnob("min_amount_yi", "最低成交额", 2, 6, 0.5, 3, "亿"),
+        NumericKnob("min_close_pos", "回踩日收盘位置下限", 0.55, 0.8, 0.05, 0.55, "%(ratio)", 2),
+        NumericKnob("max_scumbag_rate", "冲高回落占比上限", 0.05, 0.25, 0.05, 0.15, "%(ratio)", 2, higher_is_tighter=False),
+    ),
     "vol_breakout": (
         NumericKnob("max_vol_mult", "量比上限", 2.2, 4.2, 0.4, 2.6, "倍", 1, higher_is_tighter=False),
         NumericKnob("min_amount_yi", "最低成交额", 1.5, 6.0, 1.0, 3.0, "亿", 1, higher_is_tighter=True),
@@ -103,6 +113,7 @@ PARAM_KNOBS_BY_STRATEGY: dict[str, tuple[KnobSpec, ...]] = {
         NumericKnob("max_scumbag_rate", "近20日冲高回落占比上限", 0.0, 0.30, 0.05, 0.22, "%(ratio)", 2, higher_is_tighter=False),
     ),
     "auction_hunter": (
+        NumericKnob("min_sector_score", "主线强度下限", 10, 20, 2, 14, "分", 0, is_int=True),
         NumericKnob("min_hunter_score", "猎手起评线", 56.0, 80.0, 4.0, 64.0, "分", 0, is_int=True, higher_is_tighter=True),
         NumericKnob("min_auc_amt_yi", "竞价成交额下限", 0.10, 0.45, 0.05, 0.15, "亿", 2, higher_is_tighter=True),
     ),

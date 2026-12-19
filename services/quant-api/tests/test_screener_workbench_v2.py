@@ -36,7 +36,11 @@ def test_arena_returns_categories_guides_hit_counts_and_pure_chinese(screener_cl
     assert cat_keys == ["auction", "breakout", "pullback", "trend_rotation", "flow", "observation"]
 
     obs_items = [s for s in body["strategies"] if s.get("is_observation_demoted")]
-    assert {s["strategy_id"] for s in obs_items} == {"first_board_pullback", "weak_to_strong", "r09_anti_nuke"}
+    assert {s["strategy_id"] for s in obs_items} == {
+        "weak_to_strong", "first_board_pullback", "r09_anti_nuke", "chan_structure_buy", "breakout_pullback_vcp",
+        "mainline_leader_dip", "hotmoney_resonance", "broken_board_rebound",
+        "auction_hunter", "r03_leader_relay",
+    }
     assert all(s["category"] == "observation" for s in obs_items)
 
     for s in body["strategies"]:

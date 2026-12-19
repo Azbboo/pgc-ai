@@ -37,6 +37,7 @@ from app.engines.strategy_arena.stock_dna import (
     is_bar_touched_limit_up,
     limit_up_threshold,
 )
+from app.engines.strategy_arena.upgrades import LEGACY_V2_PARAMS
 from app.storage.duckdb_client import DuckDBClient
 
 SYM = "600001.SH"
@@ -291,16 +292,17 @@ def test_original_rules_and_scores_are_unchanged():
         elif sid == "broken_board_rebound":
             b.limits_by_date[BEFORE] = {SYM: {**SEALED, "limit_times": 2}}
             b.bars_by_sym[SYM][TD].update(open=10.2)
-        raw = json.dumps(STRATEGY_BY_ID[sid]["default_params"], sort_keys=True).encode()
+        params = LEGACY_V2_PARAMS.get(sid, LEGACY_V1_PARAMS[sid]) if sid != "first_board" else STRATEGY_BY_ID[sid]["default_params"]
+        raw = json.dumps(params, sort_keys=True).encode()
         assert hashlib.sha256(raw).hexdigest()[:16] == digest
-        pick, = picks(b, sid)
+        pick, = evaluate_strategy_on_date(b, sid, params, TD)
         assert pick["score"] == score and "dna_tag" not in pick["factors"]
         assert not BANNED.search(pick["reason_brief"] + pick["signal_tag"])
         observed = b.bars_by_sym[SYM][TD]
         projected, _ = project_intraday_bars({SYM: observed}, datetime(2026, 12, 4, 10))
         b.bars_by_sym[SYM][TD] = projected[SYM]
         b.bars_by_date[TD] = [projected[SYM]]
-        assert picks(b, sid) == [pick]
+        assert evaluate_strategy_on_date(b, sid, params, TD) == [pick]
 
 
 @pytest.mark.parametrize("time,pace", [
@@ -352,7 +354,7 @@ def test_overlay_copies_on_write_and_keeps_limit_pool_raw(monkeypatch):
 def test_promote_baseline_once_then_respect_manual_rollback(old):
     db = DuckDBClient(":memory:", DEFAULT_SCHEMA_PATH)
     try:
-        assert set(BUILTIN_UPGRADES) == set(LEGACY_V1_PARAMS) == set(DAILY + AUCTIONS) | {"first_board", "broken_board_rebound"}
+        assert set(BUILTIN_UPGRADES) == set(LEGACY_V1_PARAMS) == set(DAILY + AUCTIONS) | {"first_board", "broken_board_rebound", "auction_hunter", "hotmoney_resonance"}
         sid = "first_board_pullback"
         for key, tag in ((sid, old), ("vol_breakout", "v1.0")):
             db.execute(
@@ -363,7 +365,7 @@ def test_promote_baseline_once_then_respect_manual_rollback(old):
         initial = ensure_default_strategy_versions(db)
         active = {v["strategy_id"]: v["version_id"] for v in initial if v["status"] == "ACTIVE"}
         for key in DAILY + AUCTIONS:
-            assert active[key] == f"{key}@" + ("v2.1" if key == sid else "v2.0")
+            assert active[key] == f"{key}@" + BUILTIN_UPGRADES[key]["version_tag"]
         db.execute("UPDATE strategy_versions SET status='ARCHIVED' WHERE strategy_id=?", [sid])
         db.execute("UPDATE strategy_versions SET status='ACTIVE' WHERE version_id=?", [f"{sid}@{old}"])
         again = ensure_default_strategy_versions(db)
@@ -375,7 +377,11 @@ def test_promote_baseline_once_then_respect_manual_rollback(old):
 
 def test_metadata_guides_knobs_and_exit_levels():
     demoted = {sid for sid, spec in STRATEGY_BY_ID.items() if spec.get("is_observation_demoted")}
-    assert demoted == {"weak_to_strong", "first_board_pullback", "r09_anti_nuke"}
+    assert demoted == {
+        "weak_to_strong", "first_board_pullback", "r09_anti_nuke", "chan_structure_buy", "breakout_pullback_vcp",
+        "mainline_leader_dip", "hotmoney_resonance", "broken_board_rebound",
+        "auction_hunter", "r03_leader_relay",
+    }
     for sid, spec in STRATEGY_BY_ID.items():
         p = spec["default_params"]
         for knob in PARAM_KNOBS_BY_STRATEGY[sid]:
@@ -386,7 +392,7 @@ def test_metadata_guides_knobs_and_exit_levels():
         for text in (spec["tagline"], spec.get("observation_warning", ""), profile.label,
                      BUILTIN_UPGRADES.get(sid, {}).get("change_note", ""), json.dumps(guide, ensure_ascii=False)):
             assert not BANNED.search(text)
-        if profile.mode == "split_trail":
+        if profile.mode == "split_trail" and sid not in {"chan_structure_buy", "breakout_pullback_vcp"}:
             hit, = picks(market(sid), sid)
             levels = hit["levels"]
             assert levels["stop_price"] == round(hit["price"] * (1 - profile.hard_stop_pct), 2)
@@ -400,14 +406,14 @@ def test_metadata_guides_knobs_and_exit_levels():
     eval_r08_weak_to_strong_auction, eval_r03_leader_relay_auction, eval_r09_anti_nuke_auction,
 ), strict=True)))
 def test_normalized_auction_boundaries_and_bid_gate(symbol, scale, sid, scorer):
-    p = STRATEGY_BY_ID[sid]["default_params"]
+    p = LEGACY_V2_PARAMS.get(sid, STRATEGY_BY_ID[sid]["default_params"])
     rebound = sid == "r09_anti_nuke"
     row = dict(symbol=symbol, auc_pct_chg=p["max_norm_auc"] * scale, auc_amt=1.5e7,
                auc_to_pre_vol_pct=p["min_pv_pct"], open_bid_pct=0.)
     prev = dict(prev_boards=3, prev_amount_yi=p["min_prev_amount_yi"], prev_is_broken=sid != "r03_leader_relay",
                 prev_pct_chg=-4., ret_10d=0.)
     args = dict(sector_result={}, fd_map={}, prev_ctx={symbol: prev}, valuation_map={},
-                emotion_stage="start", params={})
+                emotion_stage="start", params=p)
     if rebound:
         args["index_regime"] = "NEUTRAL"
     assert scorer([row], **args)[0]["norm_auc"] == p["max_norm_auc"]

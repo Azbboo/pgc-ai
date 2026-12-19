@@ -35,8 +35,8 @@ def desk(monkeypatch):
             "tradedate": DAY,
             "symbol": s,
             "name": "样本股",
-            "m_price": 10.3,
-            "auc_pct_chg": 3,
+            "m_price": 10.5 if s in SYMS[1:3] else 10.3,
+            "auc_pct_chg": 5 if s in SYMS[1:3] else 3,  # two leaders validate the small sector
             "auc_amt": 1.5e8,
             "auc_vol_ratio": 3,
             "auc_to_pre_vol_pct": 5,

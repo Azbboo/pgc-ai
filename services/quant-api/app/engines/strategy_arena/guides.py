@@ -31,6 +31,8 @@ _STRATEGY_CATEGORY_MAP: dict[str, str] = {
     "weak_to_strong": "observation",
     "broken_board_rebound": "pullback",
     "mainline_leader_dip": "pullback",
+    "chan_structure_buy": "trend_rotation",
+    "breakout_pullback_vcp": "trend_rotation",
     "sector_resonance_trend": "trend_rotation",
     "inst_vcp_breakout": "trend_rotation",
     "trend_core_dip_v2": "trend_rotation",
@@ -53,6 +55,20 @@ def _exit_note(sid: str, version_tag: str | None = None) -> str:
 
 
 STRATEGY_GUIDES: dict[str, dict[str, Any]] = {
+    "chan_structure_buy": {
+        "core_logic": "日线三买看回踩至中枢上沿之上8%以内且不触及上沿。背驰二买看下跌力度减弱，反弹后回踩不破前低。",
+        "best_stage_note": "关注主线起势或分歧后企稳，回避拥挤板块。",
+        "entry_discipline": "回踩均量低于上攻均量的八成半，等右侧底分型收阳确认，收盘不能低于20日线的99%。",
+        "risk_warnings": ["跌回中枢或跌破一买低点，支撑失效。"],
+        "exit_discipline": _exit_note("chan_structure_buy"),
+    },
+    "breakout_pullback_vcp": {
+        "core_logic": "平台整理二十至六十日，振幅和成交量收敛后，放量收盘突破箱顶。",
+        "best_stage_note": "关注板块起势和发酵期，回避拥挤板块。",
+        "entry_discipline": "突破日不追。随后一至五日缩量回踩颈线，等收阳站稳。",
+        "risk_warnings": ["突破日长上影、回踩放量或跌破支撑时放弃。"],
+        "exit_discipline": _exit_note("breakout_pullback_vcp"),
+    },
     "r08_weak_to_strong": {
         "core_logic": "断板、炸板或开板回封后，观察竞价能否带量转强。主线热度和昨日同板块涨停家数可相互印证。",
         "best_stage_note": "退潮期回避。",
@@ -66,7 +82,7 @@ STRATEGY_GUIDES: dict[str, dict[str, Any]] = {
             "筛选开盘即获合力资金认同、具备冲板或强势拉升潜力的早盘核心标的。"
         ),
         "best_stage_note": "主升启动与发酵期胜率最高；高潮一致后次日需缩小单笔仓位防高开低走。",
-        "entry_discipline": "优先聚焦板块排名前列且处于温和红开甜区的标的，开盘 5 分钟内确认承接放量再介入。",
+        "entry_discipline": "题材强度与昨日同行涨停家数满足其一即可。缺题材记录时仍看竞价成交额、打分和股性，防范孤立高开。",
         "risk_warnings": [
             "09:20 前的虚假高开挂单不可轻信，必须以 09:25 真实成交定格结果为准。",
             "全市场情绪退潮或主线明显熄火时，高开抢筹极易演变为一日游闷杀。",
@@ -236,6 +252,8 @@ def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) ->
     legacy = legacy_rules(strategy_id, p)
     rows: list[dict[str, str]] = []
 
+    if p.get("entry_mode"):
+        rows.append({"label": "买入时点", "value": "次日开盘买点" if p["entry_mode"] == "NEXT_OPEN" else "当日竞价开盘"})
     if "min_vol_mult" in p or "max_vol_mult" in p:
         if "min_vol_mult" in p and "max_vol_mult" in p:
             rows.append(
@@ -276,20 +294,16 @@ def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) ->
     if "max_pre_10d_pct" in p and safe_float(p["max_pre_10d_pct"]) < 200:
         rows.append({"label": "前10日涨幅上限", "value": f"≤ +{_fmt_num(p['max_pre_10d_pct'], 0)}%（防高位诱多）"})
 
-    if "min_open_pct" in p or "max_open_pct" in p:
-        if strategy_id == "broken_board_rebound":
-            rows.append(
-                {
-                    "label": "次日竞价高开",
-                    "value": f"+{_fmt_num(p.get('min_open_pct', 1.2))}% ~ +{_fmt_num(p.get('max_open_pct', 5.5))}%",
-                }
-            )
+    if strategy_id == "broken_board_rebound" and ("min_open_pct" in p or "max_open_pct" in p):
+        opening = f"+{_fmt_num(p.get('min_open_pct', 1.2))}% ~ +{_fmt_num(p.get('max_open_pct', 5.5))}%"
+        rows.append({"label": "次日竞价高开", "value": opening})
     if "min_break_day_pct" in p:
         rows.append({"label": "断板日收盘底线", "value": f"≥ {_fmt_num(p['min_break_day_pct'])}%"})
     if "min_pre_boards" in p:
         rows.append({"label": "前期连板门槛", "value": f"≥ {int(p['min_pre_boards'])} 板或强主线"})
     if "max_gain_10d_pct" in p and safe_float(p["max_gain_10d_pct"]) < 200:
-        rows.append({"label": "10日涨幅红线", "value": f"≤ +{_fmt_num(p['max_gain_10d_pct'], 0)}%（避监管异动）"})
+        op = "＜" if p.get("entry_mode") or strategy_id in {"chan_structure_buy", "breakout_pullback_vcp"} else "≤"
+        rows.append({"label": "10日涨幅红线", "value": f"{op} +{_fmt_num(p['max_gain_10d_pct'], 0)}%（避监管异动）"})
 
     if "min_trend_5d_pct" in p and "max_trend_5d_pct" in p:
         rows.append(
@@ -345,7 +359,7 @@ def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) ->
 
     if "min_net_yi" in p:
         rows.append({"label": "游资机构净买入", "value": f"≥ {_fmt_num(p['min_net_yi'], 2)} 亿"})
-    if "max_hot_rank" in p:
+    if "max_hot_rank" in p and p.get("entry_mode") != "NEXT_OPEN":
         rows.append({"label": "人气榜排名区间", "value": f"前 {int(p['max_hot_rank'])} 名（避过度拥挤）"})
     if p.get("exclude_lasa"):
         rows.append({"label": "散户席位过滤", "value": "自动剔除拉萨等纯散户接盘席位主导股"})
@@ -359,6 +373,7 @@ def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) ->
         ("min_mf_ratio", "主力净买占比下限", "成"),
         ("max_scumbag_rate", "近20日冲高回落占比上限", "成"),
         ("min_amp_20d", "近20日平均振幅下限", "%"),
+        ("max_box_amp_pct", "平台振幅上限", "%"),
         ("max_amp_20d", "近20日平均振幅上限", "%"),
         ("min_zt_20d", "近20日涨停下限", "次"),
         ("max_zt_20d", "近20日涨停上限", "次"),
@@ -405,6 +420,7 @@ def format_active_params_thresholds(strategy_id: str, params: dict[str, Any]) ->
 
 
 _V1_LOGIC = {
+    "auction_hunter": "看竞价高开、量比和封单，以竞价综合打分和成交额筛选。",
     "vol_breakout": "寻找放量收阳、收盘守住5日线下方1%以内的个股。",
     "mainline_leader_dip": "寻找均线向上、回踩5日线的主线中军，关注缩量承接。",
     "first_board_pullback": "观察首板后缩量回踩，留意10日线和首板起涨位附近的支撑。",
@@ -425,7 +441,7 @@ def get_strategy_guide(
     """Build complete trader-facing strategy explanation payload for `selected_strategy.guide`."""
     if strategy_id == "resonance":
         return dict(RESONANCE_GUIDE)
-    cat_key = _STRATEGY_CATEGORY_MAP.get(strategy_id, "pullback")
+    cat_key = get_strategy_category(STRATEGY_BY_ID.get(strategy_id, {}))["category"]
     cat = CATEGORY_BY_KEY.get(cat_key, CATEGORY_BY_KEY["pullback"])
     raw = STRATEGY_GUIDES.get(strategy_id) or {
         "core_logic": "结合量价结构、板块强度与市场情绪周期，筛选具备高赔率启动特征的强势候选标的。",
@@ -443,6 +459,25 @@ def get_strategy_guide(
                "entry_discipline": "注意较首板日的缩量幅度、收盘位置和下影线。"}
     elif strategy_id == "consumer_dividend_rotation" and "max_market_med_pct" in params:
         raw = {**raw, "best_stage_note": f"全市场涨跌幅中位数不超过{params['max_market_med_pct']:g}%时观察。"}
+    if params.get("entry_mode") == "NEXT_OPEN":
+        raw = {**raw, "core_logic": "真机构与高可信游资合力，或真机构连续两至三日净买。",
+               "best_stage_note": "关注启动、发酵阶段的真实净买，退潮时留意兑现压力。",
+               "entry_discipline": "榜单公布后等次日开盘买点，封死一字涨停不买。",
+               "risk_warnings": ["回避拉萨集中接盘、假机构、量化主导和买一独大。"],
+               "exit_discipline": "买入当天不能卖出，最早在下一个交易日兑现。"}
+    elif params.get("entry_mode") == "AUCTION_OPEN":
+        raw = {**raw, "entry_discipline": "昨日断板后看今早竞价。首板须有足够成交额，有行业记录时还须有涨停助攻。尾段砸盘放弃。",
+               "exit_discipline": "最早次日收盘兑现，封死跌停则顺延。"}
+    elif params.get("require_leadership"):
+        raw = {**raw, "core_logic": "主线中军缩量回踩5日或10日线，收阳站稳后确认。缺板块资料时按量价和股性筛选。"}
+    elif params.get("require_healthy_pullback"):
+        raw = {**raw, "entry_discipline": "回踩缩量收阳，有资金记录时要求净买，守住笔低点优先。"}
+    elif strategy_id == "r03_leader_relay" and ("min_open_pct" in params or "max_open_pct" in params):
+        stages = "、".join(label for key, label in EMOTION_LABEL_MAP.items() if key not in (params.get("blocked_stages") or []))
+        lo, hi = safe_float(params.get("min_open_pct", -100)), safe_float(params.get("max_open_pct", 100))
+        cap = f"，近十日涨幅低于{safe_float(params['max_ret_10d']):g}%" if "max_ret_10d" in params else ""
+        timing = f"关注{stages}期" if stages else "各阶段均回避"
+        raw = {**raw, "best_stage_note": f"{timing}，竞价涨幅{lo:g}%至{hi:g}%{cap}。"}
     if legacy:
         raw = {
             "core_logic": _V1_LOGIC[strategy_id],

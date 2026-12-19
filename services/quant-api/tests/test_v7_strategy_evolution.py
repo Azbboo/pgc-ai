@@ -46,13 +46,14 @@ def test_v7_six_strategy_arena_and_dual_track_performance(v7_client) -> None:
         "inst_vcp_breakout",
         "trend_core_dip_v2",
         "consumer_dividend_rotation",
+        "chan_structure_buy", "breakout_pullback_vcp",
     ]
     for sid in strategy_ids:
         res = client.get("/api/v1/strategy/arena", params={"strategy_id": sid})
         assert res.status_code == 200
         body = res.json()
         assert body["selected_strategy"]["strategy_id"] == sid
-        assert len(body["strategies"]) == 15
+        assert len(body["strategies"]) == 17
         assert body["emotion"]["stage_key"] in ("ice", "start", "ferment", "climax", "diverge", "ebb")
         assert body["history_days"] >= 15
         for item in body["items"]:
@@ -66,8 +67,8 @@ def test_v7_six_strategy_arena_and_dual_track_performance(v7_client) -> None:
     perf_res = client.get("/api/v1/strategy/performance", params={"window_days": 45})
     assert perf_res.status_code == 200
     perf = perf_res.json()
-    assert len(perf["leaderboard"]) >= 15
-    assert len(perf["heatmap"]) == 15
+    assert len(perf["leaderboard"]) >= 17
+    assert len(perf["heatmap"]) == 17
     for row in perf["heatmap"]:
         assert len(row["cells"]) == 6
     for lb in perf["leaderboard"]:

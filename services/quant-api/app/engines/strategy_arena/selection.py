@@ -45,6 +45,17 @@ def passes_dna(dna: dict[str, Any], params: dict[str, Any]) -> bool:
     )
 
 
+def passes_hunter_sector(item: dict[str, Any], params: dict[str, Any], has_theme_map: bool | None) -> bool:
+    """An absent snapshot has no score. Older callers without coverage metadata use score alone."""
+    minimum = params.get("min_sector_score")
+    if has_theme_map is False or minimum is None or safe_float(item.get("sector_score")) >= safe_float(minimum):
+        return True
+    return (
+        has_theme_map is True and "min_prev_sector_zt" in params
+        and safe_float(item.get("prev_sector_zt")) >= safe_float(params["min_prev_sector_zt"])
+    )
+
+
 def daily_evidence(
     ctx: EvalContext, sym: str, bar: dict[str, Any], params: dict[str, Any], *, legacy: bool = False,
 ) -> dict[str, Any] | None:
@@ -79,3 +90,14 @@ def quality_note(evidence: dict[str, Any]) -> str:
         return ""
     prefix = "量能按盘中进度折算，" if evidence["is_volume_projected"] else ""
     return f"{prefix}{evidence['dna_tag']}。"
+
+
+def theme_assists(ctx: EvalContext) -> dict[str, int]:
+    """Count sealed leaders once per theme with membership published by this close."""
+    counts: dict[str, int] = {}
+    memberships = ctx.bundle.symbol_themes_by_date.get(ctx.trade_date, {})
+    for sym, limit in ctx.lims_today.items():
+        if limit.get("limit_type") == "u" and not limit.get("is_break"):
+            for code, _ in set(memberships.get(sym, [])):
+                counts[code] = counts.get(code, 0) + 1
+    return counts

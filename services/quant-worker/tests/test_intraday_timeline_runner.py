@@ -25,7 +25,7 @@ from app.storage.duckdb_client import DuckDBClient  # noqa: E402
 
 TD = "2026-12-08"
 A, B, C = "600000.SH", "600001.SH", "600002.SH"
-AUCTION, MOMENTUM = "auction_hunter", "vol_breakout"
+AUCTION, MOMENTUM = "r08_weak_to_strong", "vol_breakout"
 
 
 def when(at, day=TD):
@@ -87,7 +87,7 @@ def test_auction_0925_cutoff_and_continuous_60_second_scan(db, feed, monkeypatch
 
     assert observe("09:24")["skipped"]
     assert observe("09:25")["saved"] == 1
-    assert set(feed.evaluated) == AUCTION_STRATEGY_IDS
+    assert set(feed.evaluated) == AUCTION_STRATEGY_IDS | {"broken_board_rebound"}
     first = load_timeline_rows_db(db, TD)[0]
     assert first["first_seen_at"] == "09:25" and first["first_price"] == 10.4
     assert first["peak_price_after"] == 10.4
@@ -99,7 +99,7 @@ def test_auction_0925_cutoff_and_continuous_60_second_scan(db, feed, monkeypatch
     feed.auction_picks.append(B)
     feed.sealed, feed.price = True, 11
     assert observe("09:36")["saved"] == 2
-    assert set(feed.evaluated) == set(STRATEGY_BY_ID) - AUCTION_STRATEGY_IDS
+    assert set(feed.evaluated) == set(STRATEGY_BY_ID) - AUCTION_STRATEGY_IDS - {"broken_board_rebound"}
     rows = {r["symbol"]: r for r in load_timeline_rows_db(db, TD)}
     assert B not in rows and rows[A]["first_seen_at"] == "09:25"
     assert rows[A]["latest_price"] == rows[A]["peak_price_after"] == 11
@@ -287,3 +287,9 @@ def test_daemon_drives_timeline_once_per_minute_independently(db, monkeypatch, e
     monkeypatch.setattr(main, "run_intraday_timeline_tick", lambda *a: events.append("tick"))
     main.run_daemon(db, cfg, ws)
     assert events == ["ingest"] + (["tick"] * 3 if enabled else [])
+
+
+def test_auction_window_respects_the_active_rebound_version():
+    sid = "broken_board_rebound"
+    assert sid in runner.opening_ids({})
+    assert sid not in runner.opening_ids({sid: {"params": {"min_amount_yi": 3}}})

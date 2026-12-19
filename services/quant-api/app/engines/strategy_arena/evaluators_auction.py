@@ -20,6 +20,7 @@ from app.engines.strategy_arena.models import (
 from app.utils.math_safe import safe_float, safe_pct_change
 
 from .auction_context import benchmark_regime, is_two_day_zt_reclaim, prior_board
+from .selection import passes_dna, passes_hunter_sector
 from .stock_dna import scan_dna
 
 
@@ -197,10 +198,18 @@ def eval_auction_hunter(ctx: EvalContext) -> list[dict[str, Any]]:
         tick_features_map=ctx.bundle.auction_tick_features_by_date.get(ctx.trade_date) or {},
     )
     picks: list[dict[str, Any]] = []
+    has_themes = bool(sector_result.get("sym_themes"))
+    check_dna = "max_noodle_20d" in ctx.params or "max_scumbag_rate" in ctx.params
     for item in buyable:
         if safe_float(item["hunter_score"]) < min_score or safe_float(item["auc_amt_yi"]) < min_amt_yi:
             continue
+        if check_dna:
+            item["dna"] = scan_dna(ctx, item["symbol"])
+            if not passes_dna(item["dna"], ctx.params):
+                continue
         item["prev_sector_zt"] = prev_ctx.get(item["symbol"], {}).get("prev_sector_zt")
+        if not passes_hunter_sector(item, ctx.params, has_themes):
+            continue
         chg = safe_float(item["auc_pct_chg"])
         if item["m_price"] <= 0 and safe_float(bar_map.get(item["symbol"], {}).get("open")) <= 0:
             continue
@@ -214,7 +223,11 @@ def eval_auction_hunter(ctx: EvalContext) -> list[dict[str, Any]]:
                 quadrant_y=chg,
                 sweet=(2.0 <= vr <= 6.0 and 2.0 <= chg <= 5.5),
                 signal_tag=f"竞价抢筹 {int(item['hunter_score'])}分 · 量比{vr:.1f}倍",
-                reason_brief=f"早盘处于主线抢筹甜区，竞价高开 {chg:+.2f}% 且量比 {vr:.1f} 倍放量承接，所属{item['sector_name']}题材强度 {item['sector_score']} 分。",
+                reason_brief=(
+                    f"竞价高开 {chg:+.2f}%，量比 {vr:.1f} 倍。暂无题材记录，需留意接力风险。"
+                    if check_dna and not has_themes else
+                    f"早盘处于主线抢筹甜区，竞价高开 {chg:+.2f}% 且量比 {vr:.1f} 倍放量承接，所属{item['sector_name']}题材强度 {item['sector_score']} 分。"
+                ),
             )
         )
     return picks

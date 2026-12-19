@@ -234,9 +234,9 @@ def _build_arena(
         builtin_tag = BUILTIN_UPGRADES.get(sid, {}).get("version_tag", "v1.0")
         summary = (ver or {}).get("summary") or {}
         stage_mat = summary.get("stage_matrix") or []
-        decision = tracking.decision_stage(eff_bundle, latest_td, sid, stage_key)
-        stage_row = next((s for s in stage_mat if s.get("stage_key") == decision), None)
         params = (ver or {}).get("params") or spec["default_params"]
+        decision = tracking.decision_stage(eff_bundle, latest_td, sid, stage_key, params)
+        stage_row = next((s for s in stage_mat if s.get("stage_key") == decision), None)
         cat_meta = get_strategy_category(spec)
         reason = tracking.protection(sid, decision, params, live_status.get("market_break_rate"))
         if archive and ver:
@@ -388,7 +388,7 @@ def _build_arena(
         blocked_stage_labels = [EMOTION_LABEL_MAP.get(x, x) for x in raw_blocked]
         if override_params:
             eff_params.update({k: v for k, v in override_params.items() if v is not None})
-            decision = tracking.decision_stage(eff_bundle, latest_td, strategy_id, stage_key)
+            decision = tracking.decision_stage(eff_bundle, latest_td, strategy_id, stage_key, eff_params)
             reason = reason or tracking.protection(strategy_id, decision, eff_params, live_status.get("market_break_rate"))
             scan_params = dict(eff_params)
             scan_params["blocked_stages"] = []

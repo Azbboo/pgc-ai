@@ -1,0 +1,63 @@
+.history {
+  container-type: inline-size;
+}
+
+@container (max-width: 960px) {
+  .history table,
+  .history tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .history thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .history tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: 5px 8px;
+    padding: 10px;
+  }
+
+  .history td {
+    padding: 0;
+  }
+
+  .history .strategy {
+    grid-column: span 2;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .history .stock,
+  .history .reason,
+  .history td[colspan] {
+    grid-column: 1 / -1;
+    white-space: normal;
+    max-width: none;
+    overflow-wrap: anywhere;
+  }
+
+  .history td[data-label] {
+    text-align: left;
+  }
+
+  .history td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 10px;
+    font-weight: 400;
+    color: var(--ink-2);
+  }
+
+  .history tr[data-unfilled] td[data-label] {
+    display: none;
+  }
+}

@@ -216,6 +216,7 @@ def load_performance_bundle(
     bars_by_sym: dict[str, dict[str, dict[str, Any]]] = {}
     limits_by_date: dict[str, dict[str, dict[str, Any]]] = {}
 
+    auction_by_date: dict[str, dict[str, dict[str, Any]]] = {}
     clean_syms = sorted({str(s).strip().upper() for s in symbols if str(s).strip()})
     industry_map = load_industry_revisions(db, clean_dates[0], clean_dates[-1], set(clean_syms))
     chunk_size = 400
@@ -223,6 +224,12 @@ def load_performance_bundle(
         chunk = clean_syms[idx : idx + chunk_size]
         ph = ",".join(["?"] * len(chunk))
 
+        for td, sym, price, pct in db.fetchall_tuples(
+            f"SELECT CAST(trade_date AS VARCHAR), UPPER(symbol), m_price, auc_pct_chg FROM daily_auction "
+            f"WHERE trade_date BETWEEN ? AND ? AND UPPER(symbol) IN ({ph})",
+            [min_td, clean_dates[-1], *chunk],
+        ):
+            auction_by_date.setdefault(str(td)[:10], {})[sym] = {"m_price": price, "auc_pct_chg": pct}
         bar_rows = db.fetchall_tuples(
             f"""
             SELECT CAST(s.trade_date AS VARCHAR) AS td, UPPER(s.symbol) AS symbol, s.name,
@@ -303,6 +310,7 @@ def load_performance_bundle(
         industry_map=industry_map,
         pulse_by_date=pulse_by_date,
         emotion_by_date=emotion_by_date,
+        auction_by_date=auction_by_date,
         lhb_by_date={},
         hot_by_date={},
     )

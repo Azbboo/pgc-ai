@@ -9,9 +9,14 @@ Hard Anti-Overfitting Gates:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
-from app.engines.strategy_arena.backtest import backtest_strategy_params, simulate_dual_track_metrics
+from app.engines.strategy_arena.backtest import (
+    backtest_strategy_params,
+    entry_mode_for,
+    simulate_dual_track_metrics,
+)
 from app.engines.strategy_arena.feedback_bridge import (
     build_feedback_driven_mutations,
     summarize_feedback_attribution,
@@ -21,11 +26,24 @@ from app.engines.strategy_arena.mutation_space import (
     MAX_BLOCKED_STAGES,
     generate_bounded_mutations,
 )
+from app.engines.strategy_arena.outcomes import compute_pick_outcome
 from app.utils.math_safe import safe_div, safe_float
 
 MIN_TOTAL_VERIFIED_SAMPLES = 12
 MIN_OOS_VERIFIED_SAMPLES = 4
 IS_SPLIT_RATIO = 0.70
+
+
+TREND_WINDOW_DAYS = 120
+
+
+def verification_window(bundle: MarketHistoryBundle, sid: str, days: int) -> MarketHistoryBundle:
+    """Reuse the same raw history and warmup. Truncate only the scoring window."""
+    count = TREND_WINDOW_DAYS if get_strategy_track(sid) == "TREND_ROTATION" else days
+    available = min(len(bundle.dates), count)
+    if len(bundle.evaluation_dates) == available:
+        return bundle
+    return replace(bundle, evaluation_days=available)
 
 
 def _candidate_mutations_for_strategy(
@@ -83,10 +101,24 @@ def _split_is_oos_metrics(
     strategy_id: str,
     version_tag: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    is_picks = [p for p in picks if str(p.get("trade_date") or "")[:10] < split_date]
+    # Recompute each training label at the last in-sample close. Truncating the
+    # signal dates alone would still leak later exits, equity and forward horizons.
+    days = [d for d in bundle.dates if d < split_date]
+    train = replace(bundle, dates=days, date_to_idx={d: i for i, d in enumerate(days)})
+    is_picks = []
+    for p in picks:
+        day = str(p.get("trade_date") or "")[:10]
+        if day not in train.date_to_idx:
+            continue
+        clean = {k: p[k] for k in ("symbol", "trade_date", "rank_idx", "score", "grade", "industry",
+                                  "emotion_stage", "emotion_temp", "price", "entry_close", "entry_mode", "factors") if k in p}
+        mode = entry_mode_for(p)
+        outcome = compute_pick_outcome(train, p["symbol"], day, safe_float(p.get("price") or p.get("entry_close")),
+                                       strategy_id=strategy_id, entry_mode=mode)
+        is_picks.append({**clean, **outcome})
     oos_picks = [p for p in picks if str(p.get("trade_date") or "")[:10] >= split_date]
     is_m = simulate_dual_track_metrics(
-        bundle, is_picks, max_daily_picks=max_daily_picks, strategy_id=strategy_id, version_tag=version_tag
+        train, is_picks, max_daily_picks=max_daily_picks, strategy_id=strategy_id, version_tag=version_tag
     )
     oos_m = simulate_dual_track_metrics(
         bundle, oos_picks, max_daily_picks=max_daily_picks, strategy_id=strategy_id, version_tag=version_tag
@@ -232,7 +264,7 @@ def build_attribution_and_proposal(
     win_traits.extend(fb_attr["extra_win_traits"])
     loss_traits.extend(fb_attr["extra_loss_traits"])
 
-    candidates = generate_bounded_mutations(strategy_id, base_params, base_metrics)
+    candidates = generate_bounded_mutations(strategy_id, base_params, base_is)
     candidates.extend(build_feedback_driven_mutations(strategy_id, base_params, feedback_ctx))
 
     best_cand: dict[str, Any] | None = None

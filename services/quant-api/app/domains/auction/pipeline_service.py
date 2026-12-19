@@ -305,7 +305,14 @@ def run_matrix_computation(
     val_map = {str(v["symbol"]): v for v in db.fetchall_dicts("SELECT UPPER(symbol) AS symbol, circ_mv_yi FROM daily_valuation WHERE trade_date = ?", [prev_td or before(td)])}
     active_auc_params = load_active_auction_params(db,archived=not is_live_today)
     hunter_raw, bellwethers = score_auction_hunter_candidates(auc_rows, sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map)
-    hunter_buyable = filter_auction_candidates_by_params("auction_hunter", hunter_raw, active_auc_params.get("auction_hunter", {}), emotion_stage=stage)
+    for candidate in hunter_raw:
+        previous = prev_ctx.get(candidate["symbol"], {})
+        candidate["dna"] = previous.get("dna", {})
+        candidate["prev_sector_zt"] = previous.get("prev_sector_zt", 0)
+    hunter_buyable = filter_auction_candidates_by_params(
+        "auction_hunter", hunter_raw, active_auc_params.get("auction_hunter", {}),
+        emotion_stage=stage, has_theme_map=bool(sec_res.get("sym_themes")),
+    )
     auction_args = dict(
         sector_result=sec_res, fd_map=fd_map, prev_ctx=prev_ctx, valuation_map=val_map, emotion_stage=stage,
     )

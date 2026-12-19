@@ -7,9 +7,11 @@ from datetime import date
 from typing import Any
 
 from app.domains.market.directory_service import normalize_symbol
+from app.domains.market.industry_history import industries_at
 from app.engines.call_auction import compute_sector_strength_v3
+from app.engines.strategy_arena.as_of import industries_on
 from app.engines.strategy_arena.auction_context import benchmark_regime, is_two_day_zt_reclaim, prior_board
-from app.engines.strategy_arena.models import MarketHistoryBundle
+from app.engines.strategy_arena.models import MarketHistoryBundle, _industry_zt_counts_on_date
 from app.engines.strategy_arena.stock_dna import compute_stock_dna
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float, safe_pct_change
@@ -27,22 +29,13 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
         "SELECT UPPER(symbol) AS symbol, name, close, prev_close, pct_chg, amount_yi FROM screener_daily_snapshot WHERE trade_date = ?",
         [prev_td],
     )
-    dir_rows = db.fetchall_dicts(
-        "SELECT UPPER(symbol) AS symbol, COALESCE(industry, 'A股') AS industry FROM stock_directory"
-    )
-    ind_map = {str(r["symbol"]): str(r["industry"]) for r in dir_rows}
+    ind_map = industries_at(db, prev_td)
 
     lim_rows = db.fetchall_dicts(
         "SELECT UPPER(symbol) AS symbol, limit_type, is_break, limit_times, first_time, open_times FROM limit_pool_history WHERE trade_date = ?",
         [prev_td],
     )
     lim_map = {str(r["symbol"]): r for r in lim_rows}
-    sec_zt_cnt: dict[str, int] = {}
-    for sym, lr in lim_map.items():
-        if lr.get("limit_type") == "u" and not lr.get("is_break"):
-            ind = ind_map.get(sym, "A股")
-            sec_zt_cnt[ind] = sec_zt_cnt.get(ind, 0) + 1
-
     sessions = [prev_td]
     while len(sessions) < 40:
         last = prior_session(sessions[-1])
@@ -69,6 +62,15 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
         "FROM limit_pool_history WHERE trade_date BETWEEN ? AND ?", [days[0], prev_td],
     ):
         bundle.limits_by_date.setdefault(row["td"], {})[row["symbol"]] = row
+    # Match the dated arena classification. Missing industries cannot assist one another.
+    memberships = bundle.symbol_sectors_by_date.setdefault(prev_td, {})
+    for sym, code, name in db.fetchall_tuples(
+        "SELECT UPPER(symbol), sector_code, sector_name FROM sector_member_map "
+        "WHERE trade_date = ? AND level = 'INDUSTRY'", [prev_td],
+    ):
+        memberships.setdefault(sym, []).append(dict(level="INDUSTRY", sector_code=code, sector_name=name))
+    bundle.industry_map = ind_map = industries_on(bundle, prev_td)
+    sec_zt_cnt = _industry_zt_counts_on_date(bundle, prev_td)
     for day, close in db.fetchall_tuples(
         "SELECT CAST(trade_date AS VARCHAR), close FROM index_benchmark_daily "
         "WHERE symbol = '000300.SH' AND trade_date BETWEEN ? AND ?", [days[0], prev_td],
@@ -123,8 +125,8 @@ def load_prev_context_map(db: DuckDBClient, td: str) -> tuple[str, dict[str, dic
             "zt_count_20d": int(zt20.get("zt_cnt") or 0),
             "max_board_20d": int(zt20.get("max_b") or prev_boards),
         }
-        if prev_boards or state["prev_was_duanban"] or out[sym]["prev_two_day_zt_reclaim"]:
-            out[sym]["dna"] = compute_stock_dna(bundle, sym, len(days))
+        # The hunter also evaluates ordinary stocks without recent limit-up events.
+        out[sym]["dna"] = compute_stock_dna(bundle, sym, len(days))
     return prev_td, out
 
 

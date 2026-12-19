@@ -140,11 +140,13 @@ def test_watchlist_monitor_research_pool_and_clips_gates(public_workspace, tmp_p
 
             # 4. Monitor rules cap (US rules also respect max_monitor_rules)
             _set_override(db, rt, uid, "max_monitor_rules", 1)
+            # Expired contracts do not consume a monitoring slot.
+            expiry = (datetime.now(UTC) + timedelta(days=30)).strftime("%y%m%d")
             us1 = client.post(
                 "/api/v1/us/monitor/rules",
                 headers=hdr,
                 json={
-                    "symbol": "O:NVDA261218C00150000",
+                    "symbol": f"O:NVDA{expiry}C00150000",
                     "underlying_symbol": "NVDA",
                     "asset_class": "OPTION",
                     "rule_type": "OPTION_PRICE_ABOVE",
@@ -156,7 +158,7 @@ def test_watchlist_monitor_research_pool_and_clips_gates(public_workspace, tmp_p
                 "/api/v1/us/monitor/rules",
                 headers=hdr,
                 json={
-                    "symbol": "O:NVDA261218P00140000",
+                    "symbol": f"O:NVDA{expiry}P00140000",
                     "underlying_symbol": "NVDA",
                     "asset_class": "OPTION",
                     "rule_type": "OPTION_PRICE_BELOW",

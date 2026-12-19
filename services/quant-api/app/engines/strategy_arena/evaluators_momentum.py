@@ -15,10 +15,10 @@ from app.utils.math_safe import clamp, safe_float, safe_pct_change
 
 from .evaluators_rebound_flow import eval_broken_board_rebound as eval_broken_board_rebound
 from .evaluators_rebound_flow import eval_hotmoney_resonance as eval_hotmoney_resonance
-from .evaluators_trend import _make_trend_levels, is_trend_fundamental_mine
+from .evaluators_trend import _make_trend_levels, _resolve_symbol_sector_info, is_trend_fundamental_mine
 from .exit_simulator import TREND_CORE_PROFILE
-from .selection import daily_evidence, effective_params, legacy_rules, quality_note
-from .stock_dna import is_bar_broken_board
+from .selection import daily_evidence, effective_params, legacy_rules, quality_note, theme_assists
+from .stock_dna import is_bar_broken_board, limit_up_threshold
 
 
 def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
@@ -38,6 +38,9 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
     min_dev = safe_float(params["min_ma5_dev_pct"])
     max_vm = safe_float(params["max_vol_mult"])
 
+    strict = params.get("require_leadership")
+    themes = theme_assists(ctx) if strict else {}
+    has_sector_meta = bool(ind_zt_map or themes or bundle.symbol_sectors_by_date.get(ctx.trade_date))
     for bar in day_bars:
         name = str(bar.get("name") or "")
         if "ST" in name.upper() or "退" in name:
@@ -65,7 +68,8 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
             continue
 
         ma5_dev = round(safe_pct_change(c, ma5, 0.0), 2)
-        if not (min_dev <= ma5_dev <= max_dev):
+        ma10_dev = safe_pct_change(c, ma10)
+        if not (min_dev <= ma5_dev <= max_dev or (strict and min_dev <= ma10_dev <= max_dev)):
             continue
 
         vm = safe_float(st["vol_mult_5d"], 1.0)
@@ -74,9 +78,34 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
 
         ind = bundle.industry_map.get(sym, "A股")
         sec_zt = ind_zt_map.get(ind, 0)
+        support = 5
+        if strict:
+            _, sector = _resolve_symbol_sector_info(bundle, sym, ctx.trade_date, ind)
+            stage = sector.get("lifecycle_stage")
+            if stage == "CROWDED" or c <= safe_float(bar.get("open")) or not 0 < vm < 1:
+                continue
+            low = safe_float(bar.get("low"))
+            if 0 < low <= ma5 * 1.01 and c >= ma5:
+                support = 5
+            elif 0 < low <= ma10 * 1.01 and c >= ma10:
+                support = 10
+            else:
+                continue
+            if any(x["high"] == x["low"] and safe_float(x.get("pct_chg")) >= limit_up_threshold(sym)
+                   for x in st["prev_bars"][-3:]):
+                continue
+            members = bundle.symbol_themes_by_date.get(ctx.trade_date, {}).get(sym, [])
+            strongest = max((themes.get(code, 0) for code, _ in members), default=0)
+            if (has_sector_meta and stage not in {"EMERGING", "FERMENTING"}
+                    and sec_zt < params["min_sector_zt"] and strongest < 4):
+                continue
         evidence = daily_evidence(ctx, sym, bar, params, legacy=legacy)
         if evidence is None:
             continue
+        if strict:
+            evidence["support_days"] = support
+            evidence["theme_leaders"] = strongest
+            evidence["sector_meta_available"] = has_sector_meta
         score = 58.0
         if -1.5 <= ma5_dev <= 1.8:
             score += 16.0
@@ -113,8 +142,9 @@ def eval_mainline_leader_dip(ctx: EvalContext) -> list[dict[str, Any]]:
                 "emotion_stage": stage_key,
                 "emotion_temp": temp,
                 "sector_zt_count": sec_zt,
-                "signal_tag": f"容量中军{amt:.0f}亿 · 贴5日线({ma5_dev:+.1f}%)",
-                "reason_brief": f"近5日趋势 +{tr5:.1f}% 呈均线多头，今日回踩5日线({ma5:.2f})附近且量比 {vm:.2f} 倍无恐慌抛压，属主线容量中军低吸窗。" + quality_note(evidence),
+                "signal_tag": f"主线缩量回踩 · 守{support}日线" if strict else f"容量中军{amt:.0f}亿 · 贴5日线({ma5_dev:+.1f}%)",
+                "reason_brief": (f"主线板块有助攻，回踩{support}日线后收阳站稳，量比 {vm:.2f} 倍。" + quality_note(evidence))
+                if strict else f"近5日趋势 +{tr5:.1f}% 呈均线多头，今日回踩5日线({ma5:.2f})附近且量比 {vm:.2f} 倍无恐慌抛压，属主线容量中军低吸窗。" + quality_note(evidence),
                 "quadrant": {"x": ma5_dev, "y": tr5, "size": round(amt, 2), "sweet": sweet},
                 "factors": {
                     **evidence, "ma5_dev_pct": ma5_dev, "trend_5d_pct": tr5, "vol_mult": vm, "ma5": ma5, "ma10": ma10, "sector_zt": sec_zt},

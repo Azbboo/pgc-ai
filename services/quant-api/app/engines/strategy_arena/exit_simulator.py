@@ -21,7 +21,7 @@ from app.engines.strategy_arena.models import (
     _compute_symbol_rolling_stats,
     derive_emotion_stage_from_pulse,
 )
-from app.utils.math_safe import safe_div, safe_float, safe_mean
+from app.utils.math_safe import safe_div, safe_float, safe_mean, safe_pct_change
 
 COST_ONE_WAY = 0.0015  # 0.15% each side = 0.30% round-trip
 
@@ -74,6 +74,8 @@ DEFENSIVE_ROTATION_PROFILE = ExitProfile(
 )
 
 STRATEGY_EXIT_PROFILES: dict[str, ExitProfile] = {
+    "chan_structure_buy": TREND_CORE_PROFILE,
+    "breakout_pullback_vcp": TREND_ROTATION_PROFILE,
     "first_board_pullback": BURST_PULLBACK_PROFILE,
     "mainline_leader_dip": TREND_CORE_PROFILE,
     "vol_breakout": BURST_PULLBACK_PROFILE,
@@ -132,7 +134,7 @@ _V1_STRATEGY_EXIT_PROFILES: dict[str, ExitProfile] = {
 
 
 def get_exit_profile(strategy_id: str | None, version_tag: str | None = None) -> ExitProfile:
-    profiles = _V1_STRATEGY_EXIT_PROFILES if version_tag == "v1.0" else STRATEGY_EXIT_PROFILES
+    profiles = _V1_STRATEGY_EXIT_PROFILES if version_tag == "v1.0" and strategy_id in _V1_STRATEGY_EXIT_PROFILES else STRATEGY_EXIT_PROFILES
     return profiles.get((strategy_id or "").strip(), DEFAULT_T1_PROFILE)
 
 
@@ -145,15 +147,18 @@ def _limit_threshold_pct(symbol: str) -> float:
     return 9.5
 
 
-def _is_locked_limit_down(symbol: str, bar: dict[str, Any]) -> bool:
+def _is_locked_limit_down(symbol: str, bar: dict[str, Any], *, at_close: bool = False) -> bool:
     o = safe_float(bar.get("open"), 0.0)
     h = safe_float(bar.get("high"), 0.0)
     l_px = safe_float(bar.get("low"), 0.0)
     c = safe_float(bar.get("close"), 0.0)
-    pct = safe_float(bar.get("pct_chg"), 0.0)
+    pct = safe_float(bar.get("pct_chg"), safe_pct_change(c, bar.get("prev_close")))
     if c <= 0:
         return False
     lim = _limit_threshold_pct(symbol)
+    # A tradable morning does not let a close-only order fill through a sealed lower limit.
+    if at_close:
+        return pct <= -lim and abs(c - l_px) < 1e-4
     return abs(o - c) < 1e-4 and abs(h - l_px) < 1e-4 and pct <= -lim
 
 
@@ -180,20 +185,38 @@ def simulate_trade_exit_on_bundle(
     entry_price: float,
     profile: ExitProfile,
     *,
+    entry_mode: str = "",
     struct_low: float | None = None,
     one_way_cost: float = COST_ONE_WAY,
 ) -> dict[str, Any] | None:
     """Simulate causal T+1..T+max_hold split TP1 + dual-layer structural stop exit on `MarketHistoryBundle`."""
     sym = symbol.upper()
+    from .outcomes import entry_day, locked_entry, resolve_canonical_entry_price
+
+    opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"}
+    buy_px = (resolve_canonical_entry_price(bundle, sym, entry_td, entry_price, entry_mode=entry_mode)
+              if opening else safe_float(entry_price))
+    entry_td = entry_day(bundle, entry_td, entry_mode)
     d_idx = bundle.date_to_idx.get(entry_td)
-    buy_px = safe_float(entry_price, 0.0)
+    if locked_entry(bundle, sym, entry_td, opening):
+        return None
     if d_idx is None or buy_px <= 0:
         return None
 
     sym_bars = bundle.bars_by_sym.get(sym, {})
     b0 = sym_bars.get(entry_td) or {}
-    if safe_float(b0.get("close"), 0.0) > 0:
+    if not opening and safe_float(b0.get("close"), 0.0) > 0:
         buy_px = safe_float(b0.get("close"), buy_px)
+    if profile.mode == "t1_close":
+        for idx in range(d_idx + 1, len(bundle.dates)):
+            day = bundle.dates[idx]
+            bar = sym_bars.get(day, {})
+            close = safe_float(bar.get("close"))
+            if close > 0 and not _is_locked_limit_down(sym, bar, at_close=True):
+                net = (close * (1 - one_way_cost) / (buy_px * (1 + one_way_cost)) - 1) * 100
+                return dict(exit_trade_date=day, exit_date_idx=idx, exit_reason="TIME", hold_days=idx - d_idx,
+                            net_ret_pct=round(net, 2), exit_reason_cn=EXIT_REASON_CN["TIME"])
+        return None
     if struct_low is None or struct_low <= 0:
         ma10_0 = _trailing_ma(bundle, sym, d_idx, "ma10", buy_px * 0.96)
         b0_low = safe_float(b0.get("low"), buy_px * 0.97)
@@ -205,7 +228,7 @@ def simulate_trade_exit_on_bundle(
         b = sym_bars.get(td)
         if b is not None and safe_float(b.get("close"), 0.0) > 0:
             fwd.append((i, td, b))
-            if len(fwd) >= max(3, profile.max_hold) and not _is_locked_limit_down(sym, b):
+            if len(fwd) >= max(3, profile.max_hold) and not _is_locked_limit_down(sym, b, at_close=True):
                 break
     if not fwd or profile.max_hold < 1:
         return None
@@ -270,6 +293,8 @@ def simulate_trade_exit_on_bundle(
                 rem_weight -= profile.tp1_fraction
                 tp1_hit = True
 
+        if _is_locked_limit_down(sym, bar, at_close=True):
+            continue
         # 3. Close-confirm structural stop before TP1 (refuses intraday washout fake-outs)
         if not tp1_hit and profile.use_close_struct_stop and c < struct_stop_px:
             realized_pnl_frac += rem_weight * _sell_ret(c)
@@ -293,7 +318,7 @@ def simulate_trade_exit_on_bundle(
         # The last available quote is not a time exit until the full holding period elapses.
         if horizon < profile.max_hold:
             return None
-        if _is_locked_limit_down(sym, last_bar):
+        if _is_locked_limit_down(sym, last_bar, at_close=True):
             for pos, (idx, day, bar) in enumerate(fwd[horizon:], start=horizon):
                 if _is_locked_limit_down(sym, bar):
                     continue

@@ -14,8 +14,8 @@ from app.utils.math_safe import safe_float
 
 STRATEGIES = {
     "trend_core_dip_v2": "趋势中军低吸", "mainline_leader_dip": "主线龙头回踩",
-    "inst_vcp_breakout": "机构缩量突破", "chan_structure_buy": "缠论结构买点",
-    "breakout_pullback_vcp": "突破回踩缩量",
+    "inst_vcp_breakout": "机构缩量突破", "chan_structure_buy": "缠论中枢二三买",
+    "breakout_pullback_vcp": "真突破缩量回踩",
 }
 ACTIONS = {
     "A": ("明早 09:25 核对竞价承接，高开超过 5% 不追", "跌破今日低点或五日线则放弃"),

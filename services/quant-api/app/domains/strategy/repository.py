@@ -18,6 +18,8 @@ from app.engines.strategy_arena import (
     resolve_canonical_entry_price,
     simulate_trade_exit_on_bundle,
 )
+from app.engines.strategy_arena.outcomes import entry_day
+from app.engines.strategy_arena.upgrades import LEGACY_V2_PARAMS
 from app.engines.strategy_arena_engine import (
     BUILTIN_UPGRADES,
     STRATEGY_CATALOG,
@@ -95,6 +97,11 @@ def _seed_strategy_versions(db: DuckDBClient) -> None:
         upgrade = BUILTIN_UPGRADES.get(sid)
         v1_vid = f"{sid}@v1.0"
 
+        if sid in LEGACY_V2_PARAMS and f"{sid}@v2.0" not in existing_vids:
+            insert_rows.append((
+                f"{sid}@v2.0", sid, spec["name"], "v2.0", v1_vid, "ARCHIVED",
+                json.dumps(LEGACY_V2_PARAMS[sid], ensure_ascii=False), "{}", "保留旧版选股条件", v1_ts, None, track,
+            ))
         if sid not in by_sid:
             if upgrade:
                 v2_tag = str(upgrade["version_tag"])
@@ -121,7 +128,7 @@ def _seed_strategy_versions(db: DuckDBClient) -> None:
                         sid,
                         spec["name"],
                         v2_tag,
-                        v1_vid,
+                        f"{sid}@v2.0" if sid in LEGACY_V2_PARAMS else v1_vid,
                         "ACTIVE",
                         json.dumps(spec["default_params"], ensure_ascii=False),
                         activation.initial_summary({}, now),
@@ -380,29 +387,32 @@ def _persist_version_picks_and_outcomes(
     now = datetime.now(UTC).replace(tzinfo=None)
     profile = get_exit_profile(sid, version.get("version_tag"))
     outcome_batch = []
-    entry_fix_batch: list[tuple[float, date, str, str]] = []
+    entry_fix_batch = []
     combined_for_sim: list[dict[str, Any]] = []
     for sp in saved_picks:
         td = str(sp["trade_date"])[:10]
         sym = str(sp["symbol"])
         stored_entry = safe_float(sp["entry_close"])
-        entry_mode = ""
-        try:
-            f_obj = json.loads(str(sp.get("factors_json") or "{}"))
-            entry_mode = str(f_obj.get("entry_mode") or "")
-        except Exception:
-            entry_mode = ""
+        f_obj = _parse_json(sp.get("factors_json"), {})
+        entry_mode = str(f_obj.get("entry_mode") or "") if isinstance(f_obj, dict) else ""
         entry_c = resolve_canonical_entry_price(
             bundle, sym, td, stored_entry, strategy_id=sid, entry_mode=entry_mode
         )
-        if entry_c > 0 and stored_entry > 0 and abs(entry_c - stored_entry) / max(stored_entry, 0.01) > 0.02:
-            entry_fix_batch.append((round(entry_c, 2), date.fromisoformat(td), vid, sym))
-            sp["entry_close"] = round(entry_c, 2)
+        sp["entry_mode"] = entry_mode
         out = compute_pick_outcome(bundle, sym, td, entry_c, strategy_id=sid, entry_mode=entry_mode)
+        opening = entry_mode in {"NEXT_OPEN", "AUCTION_OPEN"}
+        if opening or (entry_c > 0 and stored_entry > 0 and abs(entry_c - stored_entry) / max(stored_entry, 0.01) > 0.02):
+            if opening:
+                buy = entry_day(bundle, td, entry_mode)
+                entry_c = safe_float(out.get("canonical_entry_price"))
+                close = bundle.bars_by_sym.get(sym, {}).get(buy, {}).get("close") if entry_c else None
+                f_obj.update(entry_price=entry_c or None, close_price=close, t0_o2c_pct=out.get("t0_o2c_pct"))
+            sp["entry_close"] = round(entry_c, 4 if opening else 2)
+            entry_fix_batch.append((sp["entry_close"], json.dumps(f_obj, ensure_ascii=False), date.fromisoformat(td), vid, sym))
         nxt_d = date.fromisoformat(out["next_trade_date"]) if out.get("next_trade_date") else None
         split_ret: float | None = None
         exit_rsn = ""
-        if profile.mode == "split_trail" and entry_c > 0:
+        if profile.mode == "split_trail" and entry_c > 0 and out["outcome_status"] != "UNBUYABLE":
             ex = simulate_trade_exit_on_bundle(bundle, sym, td, entry_c, profile)
             if ex is not None:
                 split_ret = safe_float(ex.get("net_ret_pct"), 0.0)
@@ -447,7 +457,7 @@ def _persist_version_picks_and_outcomes(
 
     if entry_fix_batch:
         db.executemany(
-            "UPDATE strategy_daily_picks SET entry_close = ? WHERE trade_date = ? AND version_id = ? AND symbol = ?",
+            "UPDATE strategy_daily_picks SET entry_close = ?, factors_json = ? WHERE trade_date = ? AND version_id = ? AND symbol = ?",
             entry_fix_batch,
         )
     if outcome_batch:

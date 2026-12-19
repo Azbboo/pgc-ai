@@ -23,7 +23,7 @@ from app.ws.barrage_ws import Subscription
 
 TD = "2026-12-08"
 X, Y, Z = "600001.SH", "000002.SZ", "920001.BJ"
-FIRST, VOL, DIP = "first_board", "vol_breakout", "mainline_leader_dip"
+FIRST, VOL, DIP = "first_board", "vol_breakout", "consumer_dividend_rotation"
 ADMIN = AuthUser(user_id="mod-1", username="moderator", display_name="版主", role="admin")
 TRADER = AuthUser(user_id="trader-1", username="member", display_name="股民")
 BASE = "/api/v1/barrage"
@@ -112,7 +112,7 @@ def test_first_hit_only_normalized_grade_and_real_change(db):
 def test_exclusions_auction_open_and_label_safety(db):
     rt = Mock()
     excluded = {
-        sid: [hit()] for sid in ("first_board_pullback", "weak_to_strong", "r09_anti_nuke", "unknown")
+        sid: [hit()] for sid in ("first_board_pullback", "weak_to_strong", "r09_anti_nuke", "auction_hunter", "mainline_leader_dip", "unknown")
     }
     excluded.update(
         {
@@ -130,7 +130,7 @@ def test_exclusions_auction_open_and_label_safety(db):
         assert tick(db, rt, {FIRST: [hit()]}, bars={X: bar})["published"] == 0
     rt.publish_event.assert_not_called()
     picks = {
-        "auction_hunter": [
+        "r08_weak_to_strong": [
             hit(factors={"dna_tag": "DNA指标"}, signal_tag="竞价走强"),
             {
                 **hit(
@@ -169,7 +169,7 @@ def test_tag_rejects_embedded_technical_words(word):
 )
 def test_blocked_auction_does_not_create_later_resonance(db, markers):
     rt = Mock()
-    auction = "auction_hunter"
+    auction = "r08_weak_to_strong"
     prev = [{**row(auction, grade="S"), "first_seen_at": "09:25", **markers}]
     assert tick(db, rt, {auction: [hit()]}, prev=prev)["published"] == 0
     assert tick(db, rt, {FIRST: [hit()]}, prev=prev)["published"] == 1
@@ -219,7 +219,7 @@ def test_burst_quota_prioritizes_resonance_then_grade_score_and_symbol(db):
         FIRST: [hit(c, "S", 99), hit(X, "S", 95), hit(Y, "A", 60)],
         VOL: [hit(d, "S", 97), hit(X, "A", 99), hit(Y, "A", 65)],
         DIP: [hit(f, "A", 97), hit(e, "A", 98), hit(Y, "A", 70, signal_tag="强" * 60)],
-        "hotmoney_resonance": [hit(b, "S", 86), hit(a, "S", 86)],
+        "r08_weak_to_strong": [hit(b, "S", 86), hit(a, "S", 86)],
     }
     assert tick(db, rt, picks)["published"] == 5
     items = [call.args[0]["item"] for call in rt.publish_event.call_args_list]
@@ -368,7 +368,7 @@ def test_admin_preview_real_pick_audit_and_throttle(http, db):
 def test_preview_skips_tail_blocked_intraday_samples(http, db, reason, tag):
     sql = """INSERT INTO strategy_intraday_signals (trade_date,strategy_id,symbol,first_seen_at,
              first_price,first_pct_chg,first_grade,first_score,first_reason,first_signal_tag,last_seen_at,last_active_at)
-             VALUES (?, 'auction_hunter', ?, '09:25', 10, 2, 'S', ?, ?, ?, '09:25', '09:25')"""
+             VALUES (?, 'r08_weak_to_strong', ?, '09:25', 10, 2, 'S', ?, ?, ?, '09:25', '09:25')"""
     db.execute(sql, [TD, X, 99, reason, tag])
     denied = http.post(PREVIEW, headers=headers(ADMIN))
     assert denied.status_code == 404 and denied.json()["detail"] == "暂无可用实盘策略出股样本"

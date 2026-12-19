@@ -270,17 +270,25 @@ def _auction_candidates(
     prev_hs300_above_ma10: bool | None = None, limit: int | None,
 ) -> list[dict[str, Any]]:
     # Import lazily: the arena registers all four auction scorers on package initialization.
-    from app.engines.strategy_arena.models import STRATEGY_BY_ID
+    from app.engines.strategy_arena.models import EMOTION_LABEL_MAP, STRATEGY_BY_ID
     from app.engines.strategy_arena.selection import legacy_rules, passes_dna
     from app.engines.strategy_arena.stock_dna import limit_up_threshold
-    from app.engines.strategy_arena.upgrades import LEGACY_V1_PARAMS
+    from app.engines.strategy_arena.upgrades import LEGACY_V1_PARAMS, LEGACY_V2_PARAMS
 
     p = {**LEGACY_V1_PARAMS[sid], **params} if params else STRATEGY_BY_ID[sid]["default_params"]
     legacy = legacy_rules(sid, p)
     relay = sid == "r03_leader_relay"
     rebound = sid == "r09_anti_nuke"
-    # Raw scan views clear optional stage protection. Retain the auction rules' original vetoes.
-    vetoes = STRATEGY_BY_ID[sid]["default_params"]["blocked_stages"]
+    strict_relay = relay and not legacy and ("min_open_pct" in p or "max_open_pct" in p)
+    defaults = STRATEGY_BY_ID[sid]["default_params"]
+    if relay:
+        # The original relay had the same stage exclusions as v2. Explicit [] requests raw signals.
+        fallback = LEGACY_V2_PARAMS[sid] if legacy else defaults
+        vetoes = p.get("blocked_stages", fallback["blocked_stages"]) or []
+        if strict_relay and vetoes and emotion_stage not in EMOTION_LABEL_MAP:
+            return []
+    else:
+        vetoes = defaults["blocked_stages"]
     if emotion_stage in vetoes or emotion_stage in (p.get("blocked_stages") or []):
         return []
     if rebound and index_regime.upper() == "BEAR":
@@ -313,6 +321,11 @@ def _auction_candidates(
             continue
         if safe_float(prev.get("ret_10d")) >= p.get("max_ret_10d", float("inf")):
             continue
+        if strict_relay and not (
+            safe_float(p.get("min_open_pct", -100)) <= safe_float(row.get("auc_pct_chg"))
+            <= safe_float(p.get("max_open_pct", 100))
+        ):
+            continue
         if relay:
             if broken or not p["min_boards"] <= boards <= p["max_boards"]:
                 continue
@@ -343,11 +356,11 @@ def _auction_candidates(
             continue
         pv = safe_float(row.get("auc_to_pre_vol_pct"))
         bid = safe_float(row.get("open_bid_pct"))
-        if pv < p["min_pv_pct"] or item["auc_pct_chg"] > p.get("max_open_pct", 100):
+        if pv < p["min_pv_pct"] or (not relay and item["auc_pct_chg"] > p.get("max_open_pct", 100)):
             continue
         # Historical callers without a parameter set or trading history request the
         # original S37 score (including adverse bids). Both production paths supply params.
-        legacy_score = params is None and not any(
+        legacy_score = not relay and params is None and not any(
             key in prev for key in ("dna", "prev_was_duanban", "prev_pct_chg", "prev_hs300_above_ma10")
         )
         if not legacy_score:

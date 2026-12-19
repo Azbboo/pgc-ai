@@ -1,10 +1,11 @@
-"""Original rebound_flow rules."""
+"""Versioned leaderboard and broken-board rules."""
 
 
 from __future__ import annotations
 
 from typing import Any
 
+from app.engines.call_auction.tail_guard import compute_tail_score_adjustment
 from app.engines.driver_attribution import attribute_stock_drivers
 from app.engines.strategy_arena.models import (
     EvalContext,
@@ -13,8 +14,14 @@ from app.engines.strategy_arena.models import (
 )
 from app.utils.math_safe import clamp, safe_float, safe_pct_change
 
+from .auction_context import prior_board
+from .selection import passes_dna
+from .stock_dna import scan_dna
+
 
 def eval_hotmoney_resonance(ctx: EvalContext) -> list[dict[str, Any]]:
+    if ctx.params.get("entry_mode") == "NEXT_OPEN":
+        return _verified_resonance(ctx)
     bundle = ctx.bundle
     params = ctx.params
     trade_date = ctx.trade_date
@@ -133,7 +140,9 @@ def eval_hotmoney_resonance(ctx: EvalContext) -> list[dict[str, Any]]:
 
 
 def eval_broken_board_rebound(ctx: EvalContext) -> list[dict[str, Any]]:
-    """Broken-board next-day red-open weak-to-strong evaluator (zero future lookahead)."""
+    if ctx.params.get("entry_mode") == "AUCTION_OPEN":
+        return _red_open(ctx)
+    # Archived v1 and v2 used the closing bar.
     bundle = ctx.bundle
     params = ctx.params
     date_idx = ctx.date_idx
@@ -293,4 +302,117 @@ def eval_broken_board_rebound(ctx: EvalContext) -> list[dict[str, Any]]:
             }
         )
 
+    return picks
+
+
+def _verified_resonance(ctx: EvalContext) -> list[dict[str, Any]]:
+    p = ctx.params
+    picks = []
+    for sym, profile in ctx.bundle.seat_profiles_by_date.get(ctx.trade_date, {}).items():
+        if any(profile[key] for key in ("has_fake_inst", "has_lasa_crowd", "has_quant_dominant", "is_buy1_solo")):
+            continue
+        inst, hot = profile["high_inst_net_yi"], profile["high_hot_net_yi"]
+        joint = hot > 0 and profile["high_hot_cnt"] > 0 and inst + hot >= p["min_net_yi"]
+        streak = profile["inst_3d_days"] >= 2 and profile["inst_3d_net_yi"] >= p["min_net_yi"]
+        if inst <= 0 or not (joint or streak):
+            continue
+        st = _compute_symbol_rolling_stats(ctx.bundle, sym, ctx.date_idx)
+        bar = st.get("cur") or {}
+        c, amt = safe_float(bar.get("close")), safe_float(bar.get("amount_yi"))
+        if st.get("trade_date") != ctx.trade_date or c <= 0 or amt < p["min_amount_yi"]:
+            continue
+        prev = st["prev_bars"]
+        if len(prev) < 10 or safe_pct_change(c, prev[-10]["close"]) >= p["max_gain_10d_pct"]:
+            continue
+        dna = scan_dna(ctx, sym)
+        if not passes_dna(dna, p):
+            continue
+        ind = ctx.bundle.industry_map.get(sym, "未分类")
+        assists = ctx.ind_zt_map.get(ind, 0)
+        driver = attribute_stock_drivers(symbol=sym, name=bar["name"], has_hard_tech_orders=assists >= 2 or amt >= 8,
+                                         consec_boards=int(ctx.lims_today.get(sym, {}).get("limit_times") or 0))
+        if driver.meta_pct > ctx.max_meta_pct:
+            continue
+        label = "机构游资共振" if joint else f"机构连续{profile['inst_3d_days']}日净买"
+        detail = f"游资净买 {hot:.2f} 亿" if joint else f"近三日机构合计净买 {profile['inst_3d_net_yi']:.2f} 亿"
+        score = round(min(98, 65 + joint * 6 + streak * 5 + min(10, inst * 5) + dna["dna_score"] / 8), 1)
+        pct = safe_float(bar.get("pct_chg"))
+        picks.append(dict(
+            symbol=sym, code=sym.split(".")[0], name=bar["name"], industry=ind, price=round(c, 2),
+            pct_chg=pct, amount_yi=amt, score=score, grade="S" if score >= 82 else "A",
+            emotion_stage=ctx.stage_key, emotion_temp=ctx.temp, sector_zt_count=assists,
+            signal_tag=label + " · 次日开盘买点",
+            reason_brief=f"{label}，今日机构净买 {inst:.2f} 亿，{detail}。榜后等次日开盘，一字涨停不买。",
+            factors={**profile, **dna, "entry_mode": "NEXT_OPEN", "meta_pct": driver.meta_pct},
+            quadrant=dict(x=round(inst + hot, 2), y=pct, size=amt, sweet=joint and streak),
+            levels=_make_trade_levels(c, st["ma5"], st["ma10"]),
+        ))
+    return picks
+
+
+def _red_open(ctx: EvalContext) -> list[dict[str, Any]]:
+    """Only yesterday's published context and the uncrossing print can affect the ranking."""
+    b, i, td, p = ctx.bundle, ctx.date_idx, ctx.trade_date, ctx.params
+    if i < 1:
+        return []
+    prev = b.dates[i - 1]
+    picks = []
+    for sym, auc in b.auction_by_date.get(td, {}).items():
+        amount = safe_float(auc.get("auc_amt")) / 1e8
+        if amount < p["min_auc_amt_yi"]:
+            continue
+        history = b.bars_by_sym.get(sym, {})
+        yesterday = history.get(prev, {})
+        prev_amt = safe_float(yesterday.get("amount_yi"))
+        break_pct = safe_float(yesterday.get("pct_chg"))
+        if prev_amt < p["min_amount_yi"] or break_pct < p["min_break_day_pct"]:
+            continue
+        state = prior_board(b, sym, i)
+        if not state["prev_was_duanban"]:
+            continue
+        lp = b.limits_by_date.get(b.dates[i - 2], {}).get(sym, {}) if i >= 2 else {}
+        boards = int(lp.get("limit_times") or 1) if not lp.get("is_break") else 1
+        ind = b.industry_map.get(sym, "未分类")
+        assists = ctx.ind_zt_map.get(ind, 0)
+        if boards < p["min_pre_boards"] or (boards == 1 and (
+            prev_amt < p["min_1b_amount_yi"] or (ctx.ind_zt_map and assists < p["min_1b_sector_zt"])
+        )):
+            continue
+        bar = history.get(td, {})
+        price = safe_float(auc.get("m_price")) * safe_float(bar.get("qfq_ratio"), 1) or safe_float(bar.get("open"))
+        pct = safe_float(auc.get("auc_pct_chg"), safe_pct_change(price, yesterday.get("close")))
+        if price <= 0 or not p["min_open_pct"] <= pct <= p["max_open_pct"]:
+            continue
+        tail = b.auction_tick_features_by_date.get(td, {}).get(sym)
+        adjustment, blocked, _ = compute_tail_score_adjustment(tail)
+        if blocked or (tail or {}).get("late_smash_zt"):
+            continue
+        st = _compute_symbol_rolling_stats(b, sym, i - 1)
+        prev_bars = st["prev_bars"]
+        if len(prev_bars) < 10 or safe_pct_change(yesterday["close"], prev_bars[-10]["close"]) >= p["max_gain_10d_pct"]:
+            continue
+        dna = scan_dna(ctx, sym)
+        if not passes_dna(dna, p):
+            continue
+        name = yesterday["name"]
+        drv = attribute_stock_drivers(symbol=sym, name=name, has_hard_tech_orders=assists >= 2 or prev_amt >= 5,
+                                      consec_boards=boards)
+        if drv.meta_pct > ctx.max_meta_pct:
+            continue
+        sweet = 1.5 <= pct <= 4.5
+        score = round(clamp(56 + 9 * sweet + min(10, boards * 4) + min(8, assists * 2)
+                            + min(7, amount * 6) + dna["dna_score"] / 10 + adjustment, 40, 98), 1)
+        shape = "炸板" if state["prev_is_broken"] else "断板"
+        picks.append(dict(
+            symbol=sym, code=sym.split(".")[0], name=name, industry=ind, price=round(price, 4), pct_chg=pct,
+            amount_yi=round(amount, 3), score=score, grade="S" if score >= 82 else ("A" if score >= 68 else "B"),
+            emotion_stage=ctx.stage_key, emotion_temp=ctx.temp, sector_zt_count=assists,
+            signal_tag=f"昨日{shape} · 竞价红开{pct:+.1f}%",
+            reason_brief=f"昨日{shape}，成交 {prev_amt:.1f} 亿。今早竞价高开 {pct:.2f}%，成交 {amount:.2f} 亿。{dna['dna_tag']}。",
+            factors={**dna, "entry_mode": "AUCTION_OPEN", "entry_price": price, "open_pct": pct,
+                     "prev_sector_zt": assists, "pre_boards": boards, "prev_amount_yi": prev_amt,
+                     "tail_pattern": (tail or {}).get("tail_pattern"), "meta_pct": drv.meta_pct},
+            quadrant=dict(x=pct, y=break_pct, size=amount, sweet=sweet),
+            levels=_make_trade_levels(price, st["ma5"], st["ma10"]),
+        ))
     return picks

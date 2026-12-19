@@ -21,6 +21,7 @@ from app.domains.strategy.intraday_timeline import (  # noqa: E402
     apply_intraday_timeline_tick,
     can_enter,
     capture_window,
+    opening_ids,
     settle_intraday_timeline_outcomes,
 )
 from app.domains.strategy.intraday_timeline_store import (  # noqa: E402
@@ -114,7 +115,6 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
         b["symbol"].upper(): b for b in day_bars or []
         if b.get("symbol") and b.get("trade_date", td) == td and safe_float(b.get("close")) > 0
     }
-    ids = {sid for sid in STRATEGY_BY_ID if can_enter(sid, at)}
     if at < "09:30" and opening:
         bars = {**opening, **bars}
         live = replace(live, bars_by_date={**live.bars_by_date, td: list(bars.values())})
@@ -123,6 +123,8 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
     if at <= "09:35":
         live = _auction_inputs(db, live, td)
     versions = {v["strategy_id"]: v for v in list_strategy_versions(db, status_filter="ACTIVE")}
+    auctions = opening_ids(versions)
+    ids = {sid for sid in STRATEGY_BY_ID if can_enter(sid, at, auctions)}
     picks = _scan_strategies(live, versions, td, strategy_ids=ids)
     # Freeze the archive before the upsert so this minute's new hits stay distinguishable.
     persisted = load_timeline_rows_db(db, td)
@@ -131,7 +133,7 @@ def _capture(db: DuckDBClient, settings: Settings, state: _Session, now: datetim
     result = apply_intraday_timeline_tick(
         prev_rows, trade_date=td, tick_hhmm=at,
         bars_map=bars_map, limits_map=live.limits_by_date.get(td, {}),
-        picks_by_sid=picks,
+        picks_by_sid=picks, auctions=auctions,
     )
     if result["skipped"]:
         return {"skipped": True}

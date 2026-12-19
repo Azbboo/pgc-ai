@@ -19,6 +19,8 @@ const SCENES: Partial<Record<StrategyArenaSelectionId, string>> = {
   vol_breakout: "放量突破",
   first_board: "首板启动",
   first_board_pullback: "首板回调",
+  chan_structure_buy: "缠论中枢二三买",
+  breakout_pullback_vcp: "真突破缩量回踩",
   trend_core_dip_v2: "趋势回调",
   hotmoney_resonance: "活跃资金",
 };

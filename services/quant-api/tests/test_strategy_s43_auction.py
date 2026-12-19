@@ -51,20 +51,21 @@ def context(b, sid):
 @pytest.mark.parametrize("sid", (*AUCTIONS, HUNTER))
 def test_opening_ignores_close_emotion_benchmark_and_valuation(sid):
     b = market(sid)
+    options = {"min_sector_score": 10} if sid == HUNTER else {}
     b.emotion_by_date[PREV].update(emotion_score=58, index_regime="NEUTRAL")
     b.valuation_by_date[PREV] = {SYM: {"circ_mv_yi": 150}}
-    pick, = picks(b, sid)
+    pick, = picks(b, sid, **options)
     assert (pick["emotion_stage"], pick["emotion_temp"]) == ("start", 58)
     assert pick["factors"]["main_net_yi"] is None
     assert pick["sector_zt_count"] == pick["factors"]["prev_sector_zt"]
     b.emotion_by_date[TD].update(emotion_stage="ebb", index_regime="BEAR", emotion_score=8)
     b.valuation_by_date[TD][SYM]["circ_mv_yi"] = 1
     b.benchmark_by_date[TD] = {"000300.SH": {"close": 1}}
-    assert picks(b, sid) == [pick]
+    assert picks(b, sid, **options) == [pick]
     b.valuation_by_date.pop(PREV)
-    assert picks(b, sid)
+    assert picks(b, sid, **options)
     b.valuation_by_date[PREV] = {SYM: {"circ_mv_yi": 1}}
-    assert not picks(b, sid)
+    assert not picks(b, sid, **options)
     if sid in AUCTIONS:
         b.valuation_by_date.clear()
         b.emotion_by_date[PREV]["emotion_stage"] = "ebb"
@@ -90,7 +91,7 @@ def test_hunter_matches_original_scorer_and_only_auction_volume_breaks_ties():
         b.capital_flow_by_date[TD] = {changing: {"main_net_yi": 50.}}
         b.symbol_sectors_by_date[TD] = {changing: [{"level": "SUPER", "sector_code": "SUPER_FIN_PROP"}]}
         b.theme_flow_by_date[TD] = {"银行": {"above_ma10": True, "mf_net_yi": 20}}
-        result = picks(b, HUNTER)
+        result = picks(b, HUNTER, min_sector_score=10)
         assert [(r["symbol"], r["score"], r["amount_yi"], r["pct_chg"]) for r in result] == expected
         assert [r["rank_idx"] for r in result] == [1, 2]
         assert all(r["factors"]["main_net_yi"] is None for r in result)
@@ -105,7 +106,8 @@ def test_missing_temperature_and_close_survive_persistence_and_history(db, monke
     b.evaluation_days = 1
     v = next(v for v in repository.ensure_default_strategy_versions(db)
              if v["strategy_id"] == HUNTER and v["status"] == "ACTIVE")
-    pick, = picks(b, HUNTER)
+    v["params"]["min_sector_score"] = 10
+    pick, = picks(b, HUNTER, min_sector_score=10)
     assert pick["factors"]["close_price"] is None and pick["price"] == 10.3
     repository._persist_version_picks_and_outcomes(db, b, v)
     assert db.fetchall_tuples("SELECT emotion_stage, emotion_temp FROM strategy_daily_picks") == [("unknown", None)]
@@ -177,7 +179,7 @@ async def test_observation_only_cannot_issue_core_even_with_bullish_scores(monke
         return {"pro_score": 98} if model == "pro" else {"k3_risk": 5, "veto": False}
 
     monkeypatch.setattr(dual_scorer, "resolve_llm_for_tier", lambda tier, **kwargs: ("", tier, None))
-    for matched, expected in (([sid], "WATCH"), ([sid, HUNTER], "CORE_MEAT")):
+    for matched, expected in (([sid], "WATCH"), ([sid, HUNTER], "WATCH"), ([sid, AUCTIONS[0]], "CORE_MEAT")):
         result, = await dual_scorer.score_candidates_dual_async(
             None, [{**cand, "matched_strategies": matched}], trade_date=TD,
             market_ctx={"emotion_stage": "start"}, llm_caller=bullish, samples=1,
@@ -188,8 +190,8 @@ async def test_observation_only_cannot_issue_core_even_with_bullish_scores(monke
 def test_hunter_tail_block_reaches_resonance_and_opportunities():
     b = market(HUNTER)
     b.auction_tick_features_by_date[TD] = {SYM: DUMP}
-    hunter, = picks(b, HUNTER)
-    assert hunter["factors"]["tail_hard_block"] and "dna_tag" not in hunter["factors"]
+    hunter, = picks(b, HUNTER, min_sector_score=10)
+    assert hunter["factors"]["tail_hard_block"] and "dna_tag" in hunter["factors"]
     scans = {HUNTER: [hunter], "vol_breakout": picks(market(), "vol_breakout")}
     meta = [dict(strategy_id=k, name=k, short_name=k, stage_blocked=False, is_observation_demoted=False,
                  tracking={"guard": {"level": "normal", "weight": 1.}}) for k in scans]

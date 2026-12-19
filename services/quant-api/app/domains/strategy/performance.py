@@ -77,7 +77,7 @@ def _scorecard(
                    o.next_open_pct, o.next_high_pct, o.next_close_pct,
                    o.t3_max_pct, o.t3_close_pct, o.t5_max_pct, o.t5_close_pct,
                    o.t10_max_pct, o.t10_close_pct, o.t20_max_pct, o.t20_close_pct,
-                   o.max_dd_20d_pct, o.split_trail_ret_pct, o.is_big_noodle
+                   o.max_dd_20d_pct, o.split_trail_ret_pct, o.is_big_noodle, o.outcome_status
             FROM strategy_daily_picks p
             LEFT JOIN strategy_pick_outcomes o
               ON o.trade_date = p.trade_date AND o.version_id = p.version_id AND o.symbol = p.symbol
@@ -90,9 +90,10 @@ def _scorecard(
         for r in rows:
             r["trade_date"] = str(r["trade_date"])[:10]
             r["next_trade_date"] = str(r["next_trade_date"])[:10] if r.get("next_trade_date") else None
+            r["entry_mode"] = (v.get("params") or {}).get("entry_mode", "")
             if as_of:
                 # A later snapshot can already contain settlements beyond the requested close.
-                ahead = remaining.get(r["trade_date"], 0)
+                ahead = max(0, remaining.get(r["trade_date"], 0) - int(r["entry_mode"] == "NEXT_OPEN"))
                 if not ahead:
                     for field in ("next_trade_date", "next_open_pct", "next_high_pct", "next_close_pct", "is_big_noodle"):
                         r[field] = None
@@ -101,7 +102,10 @@ def _scorecard(
                         r[f"t{horizon}_max_pct"] = r[f"t{horizon}_close_pct"] = None
                 if ahead < 20:
                     r["max_dd_20d_pct"] = r["split_trail_ret_pct"] = None
-            if sid in AUCTION_STRATEGY_IDS:
+            if as_of and r["entry_mode"] == "NEXT_OPEN" and not remaining.get(r["trade_date"]):
+                r.update(entry_close=None, outcome_status="PENDING")
+                continue
+            if sid in AUCTION_STRATEGY_IDS or r["entry_mode"] in {"NEXT_OPEN", "AUCTION_OPEN"}:
                 try:
                     fj = json.loads(str(r.get("factors_json") or "{}"))
                     ep = safe_float(fj.get("entry_price") or r.get("entry_close"), 0.0)
@@ -110,7 +114,8 @@ def _scorecard(
                         r["t0_o2c_pct"] = round(safe_pct_change(cp, ep, 0.0), 2)
                 except Exception:
                     pass
-        if get_exit_profile(sid, v.get("version_tag")).mode == "split_trail":
+        if (get_exit_profile(sid, v.get("version_tag")).mode == "split_trail"
+                or sid in AUCTION_STRATEGY_IDS or (v.get("params") or {}).get("entry_mode")):
             for r in rows:
                 sym = str(r.get("symbol") or "").upper()
                 if sym:
@@ -258,7 +263,9 @@ def get_strategy_history_payload(
 
     where_sql = " AND ".join(conds)
     is_focused_split = bool(strategy_id and strategy_id != "ALL" and get_exit_profile(strategy_id, version_tag).mode == "split_trail")
-    is_focused_auction = bool(strategy_id and strategy_id != "ALL" and strategy_id in AUCTION_STRATEGY_IDS)
+    is_focused_auction = strategy_id in AUCTION_STRATEGY_IDS or any(
+        v["strategy_id"] == strategy_id and (v.get("params") or {}).get("entry_mode") == "AUCTION_OPEN" for v in active
+    )
     primary_ret_expr = "o.split_trail_ret_pct" if is_focused_split else "o.next_close_pct"
     agg_row = db.fetchall_dicts(
         f"""
@@ -325,7 +332,8 @@ def get_strategy_history_payload(
                 entry_mode = str(fj["entry_mode"])
             ep = safe_float(fj.get("entry_price") or r.get("entry_close"), 0.0)
             cp = safe_float(fj.get("close_price"), 0.0)
-            if is_auc and ep > 0 and cp > 0:
+            is_auc = entry_mode == "AUCTION_OPEN"
+            if (is_auc or entry_mode == "NEXT_OPEN") and ep > 0 and cp > 0:
                 t0_o2c_pct = round(safe_pct_change(cp, ep, 0.0), 2)
         except Exception:
             pass

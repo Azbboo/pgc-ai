@@ -335,7 +335,9 @@ def test_equal_length_curves_cannot_select_a_strategy_as_the_benchmark(ledger, m
     for order in (versions, versions[::-1], versions[1:] + versions[:1]):
         monkeypatch.setattr(performance, "list_strategy_versions", lambda db, order=order: order)
         result = performance.get_strategy_performance_payload(db, as_of=MON)
-        assert [len(s["points"]) for s in result["equity_series"]] == [1, 1, 1]
+        assert {s["strategy_id"]: len(s["points"]) for s in result["equity_series"]} == {
+            HUNTER: 2, DAILY: 1, MULTI: 1,
+        }
         curve = result["benchmark_curve"]
         assert [p["trade_date"] for p in curve] == [FRI, MON]
         assert [p["sh_return_pct"] for p in curve] == [-2., -1.02]

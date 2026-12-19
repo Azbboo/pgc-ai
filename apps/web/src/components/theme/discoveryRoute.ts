@@ -105,6 +105,7 @@ const strategies: StrategyArenaSelectionId[] = [
   "inst_vcp_breakout",
   "trend_core_dip_v2",
   "consumer_dividend_rotation",
+  "chan_structure_buy", "breakout_pullback_vcp",
 ];
 
 export function readScreen(params: Params, morning: boolean) {

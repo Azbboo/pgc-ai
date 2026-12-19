@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_STRATEGY_CATEGORIES } from "@/components/screener/strategyNavUtils";
-import { filterAndSortLeaderboard } from "@/components/screener/strategyEvolutionUtils";
+import { readScreen } from "../discoveryRoute";
+import { filterAndSortLeaderboard, isTrendStrategy } from "@/components/screener/strategyEvolutionUtils";
 import type { LeftPaneTab } from "@/types/core";
 import type { StrategyId, StrategyLeaderboardRow } from "@/types/screener";
 
@@ -104,8 +105,14 @@ describe("ADR-007 Phase 2 Dual-Engine Sector UI Guardrails", () => {
       "inst_vcp_breakout",
       "trend_core_dip_v2",
       "consumer_dividend_rotation",
+      "chan_structure_buy", "breakout_pullback_vcp",
     ];
-    expect(trendIds).toHaveLength(4);
+    expect(trendIds).toHaveLength(6);
+    for (const id of trendIds) {
+      const query = new URLSearchParams({ scene: id, display: "timeline" });
+      expect(readScreen(query, false)).toMatchObject({ selectionId: id, displayMode: "timeline" });
+      expect(isTrendStrategy(id)).toBe(true);
+    }
     expect(DEFAULT_STRATEGY_CATEGORIES.some((c) => c.key === "trend_rotation")).toBe(true);
 
     const mockRows: StrategyLeaderboardRow[] = [

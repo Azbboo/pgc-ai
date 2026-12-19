@@ -295,11 +295,12 @@ def test_four_trend_strategies_t10_t20_evolution_and_arena_api(public_workspace,
     bundle: MarketHistoryBundle = load_market_history_bundle(db, max_days=60, use_cache=False)
 
     trend_ids = ("sector_resonance_trend", "inst_vcp_breakout", "trend_core_dip_v2", "consumer_dividend_rotation")
-    assert len(STRATEGY_CATALOG) == 15
-    for sid in trend_ids:
+    assert len(STRATEGY_CATALOG) == 17
+    for sid in (*trend_ids, "chan_structure_buy", "breakout_pullback_vcp"):
         assert get_strategy_track(sid) == "TREND_ROTATION"
         expected = {
             "trend_core_dip_v2": TREND_CORE_PROFILE,
+            "chan_structure_buy": TREND_CORE_PROFILE,
             "consumer_dividend_rotation": DEFENSIVE_ROTATION_PROFILE,
         }.get(sid, TREND_ROTATION_PROFILE)
         assert get_exit_profile(sid) == expected
@@ -344,7 +345,7 @@ def test_four_trend_strategies_t10_t20_evolution_and_arena_api(public_workspace,
             resp = client.get(f"/api/v1/strategy/arena?strategy_id=sector_resonance_trend&trade_date={td_focus}")
             assert resp.status_code == 200
             body = resp.json()
-            assert len(body["strategies"]) == 15
+            assert len(body["strategies"]) == 17
             assert any(c["key"] == "trend_rotation" for c in body["categories"])
             assert body["selected_strategy"]["strategy_track"] == "TREND_ROTATION"
             assert body["selected_strategy"]["eval_horizon"] == "T10_T20"

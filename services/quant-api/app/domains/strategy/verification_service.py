@@ -30,6 +30,7 @@ from app.engines.strategy_arena import (
     load_evolution_feedback_context,
     simulate_dual_track_metrics,
 )
+from app.engines.strategy_arena.evolution import TREND_WINDOW_DAYS, verification_window
 from app.services.screener_service import ensure_screener_window
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
@@ -191,7 +192,10 @@ def rescan_single_strategy_version(
         target = next((v for v in versions if v["version_id"] == version_id), None)
         if not target:
             return {"ok": False, "reason": "version_not_found", "version_id": version_id}
-        bundle = load_market_history_bundle(db, max_days=60, use_cache=False)
+        bundle = verification_window(
+            load_market_history_bundle(db, max_days=TREND_WINDOW_DAYS + 65, use_cache=False),
+            target["strategy_id"], 60,
+        )
         if not bundle.dates:
             return {"ok": False, "reason": "no_market_data", "version_id": version_id}
         res = _persist_version_picks_and_outcomes(db, bundle, target, force_rescan=force_rescan)
@@ -239,7 +243,7 @@ def sync_and_verify_strategy_arena(
 
         # Share raw bars with the cache without narrowing the cached bundle's own window.
         bundle = replace(
-            load_market_history_bundle(db, max_days=max(45, days + 20), use_cache=not force_rescan),
+            load_market_history_bundle(db, max_days=max(TREND_WINDOW_DAYS + 65, days + 20), use_cache=not force_rescan),
             evaluation_days=days,
         )
         if not bundle.dates:
@@ -252,7 +256,8 @@ def sync_and_verify_strategy_arena(
         active_results: dict[str, dict[str, Any]] = {}
         shadow_results: list[tuple[dict[str, Any], dict[str, Any]]] = []
         for v in active_and_shadow:
-            res = _persist_version_picks_and_outcomes(db, bundle, v, force_rescan=force_rescan)
+            window = verification_window(bundle, v["strategy_id"], days)
+            res = _persist_version_picks_and_outcomes(db, window, v, force_rescan=force_rescan)
             if v["status"] == "ACTIVE":
                 active_results[v["strategy_id"]] = {"version": v, **res}
             elif v["status"] == "SHADOW":
@@ -262,7 +267,7 @@ def sync_and_verify_strategy_arena(
         for sv, sres in shadow_results:
             act_pack = active_results.get(sv["strategy_id"])
             fwd = compute_shadow_forward_eval(
-                bundle,
+                verification_window(bundle, sv["strategy_id"], days),
                 sv,
                 sres["picks"],
                 act_pack["picks"] if act_pack else [],
@@ -288,7 +293,7 @@ def sync_and_verify_strategy_arena(
             for sid, pack in active_results.items():
                 v = pack["version"]
                 prop = build_attribution_and_proposal(
-                    bundle=bundle,
+                    bundle=verification_window(bundle, sid, days),
                     strategy_id=sid,
                     base_version_id=v["version_id"],
                     base_version_tag=v["version_tag"],

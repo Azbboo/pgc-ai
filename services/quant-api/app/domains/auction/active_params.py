@@ -10,6 +10,7 @@ from typing import Any
 
 from app.domains.strategy.repository import list_strategy_versions
 from app.engines.strategy_arena.models import STRATEGY_BY_ID
+from app.engines.strategy_arena.selection import passes_dna, passes_hunter_sector
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -37,9 +38,7 @@ def load_active_auction_params(db: DuckDBClient, *, archived:bool=False) -> dict
     for ver in active_vers:
         sid = str(ver.get("strategy_id") or "")
         if sid in defaults and isinstance(ver.get("params"), dict):
-            if sid == "auction_hunter":
-                defaults[sid].update(ver["params"])
-            elif ver["params"]:
+            if ver["params"]:
                 defaults[sid] = dict(ver["params"])
     return defaults
 
@@ -50,6 +49,7 @@ def filter_auction_candidates_by_params(
     params: dict[str, Any],
     *,
     emotion_stage: str,
+    has_theme_map: bool | None = None,
 ) -> list[dict[str, Any]]:
     """Apply evolved ACTIVE strategy thresholds and emotion blocked_stages to 09:25 candidates."""
     blocked = {str(s).strip() for s in (params.get("blocked_stages") or []) if str(s).strip()}
@@ -64,7 +64,10 @@ def filter_auction_candidates_by_params(
 
     filtered: list[dict[str, Any]] = []
     for item in candidates:
-        if min_sec is not None and safe_float(item.get("sector_score"), 0.0) < safe_float(min_sec, 0.0):
+        if strategy_id == "auction_hunter":
+            if not passes_dna(item.get("dna") or {}, params) or not passes_hunter_sector(item, params, has_theme_map):
+                continue
+        elif min_sec is not None and safe_float(item.get("sector_score"), 0.0) < safe_float(min_sec, 0.0):
             continue
         if min_amt is not None and safe_float(item.get("auc_amt_yi"), 0.0) < safe_float(min_amt, 0.0):
             continue

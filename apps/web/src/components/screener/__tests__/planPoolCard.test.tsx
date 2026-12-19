@@ -90,6 +90,7 @@ describe("待买预案卡片", () => {
       "weak_to_strong", "hotmoney_resonance", "broken_board_rebound", "r08_weak_to_strong",
       "auction_hunter", "r03_leader_relay", "r09_anti_nuke", "sector_resonance_trend",
       "inst_vcp_breakout", "trend_core_dip_v2", "consumer_dividend_rotation",
+      "chan_structure_buy", "breakout_pullback_vcp",
       "short_mainline", "trend_leader", "event_lurk", "SHORT_TERM", "TREND_ROTATION",
       "opportunities", "resonance",
     ]) {

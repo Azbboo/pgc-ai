@@ -11,6 +11,7 @@ from app.domains.strategy.bundle_loader import (
     load_adr007_bundle_extras,
     load_industry_revisions,
 )
+from app.domains.strategy.seat_profiles import load_seat_profiles
 from app.engines.call_auction import format_tail_feature_row
 from app.engines.strategy_arena import MarketHistoryBundle
 from app.storage.duckdb_client import DuckDBClient
@@ -339,4 +340,5 @@ def _load_market_history_bundle_unlocked(
         sector_universe_by_date=extras["sector_universe_by_date"],
         symbol_sectors_by_date=extras["symbol_sectors_by_date"],
     )
+    bundle.seat_profiles_by_date = load_seat_profiles(db, bundle)
     return bundle

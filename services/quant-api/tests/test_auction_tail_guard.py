@@ -30,7 +30,7 @@ from app.engines.call_auction import (
     score_candidates_dual_async,
     strategies,
 )
-from app.engines.strategy_arena import evaluate_strategy_on_date
+from app.engines.strategy_arena import LEGACY_V1_PARAMS, evaluate_strategy_on_date
 from app.storage.duckdb_client import DuckDBClient
 
 SYM = "600001.SH"
@@ -184,8 +184,8 @@ def test_hunter_retains_demoted_candidate_below_entry_threshold_and_does_not_dou
 def test_relay_and_weak_to_strong_apply_both_adjustments(strategy, prev):
     def run(feat=None, **fields):
         return strategy(
-            [auction_row(**fields)],
-            **context(**prev),
+            [auction_row(**fields)], **context(**prev),
+            params=LEGACY_V1_PARAMS["r03_leader_relay"] if strategy is eval_r03_leader_relay_auction else None,
             emotion_stage="start",
             tick_features_map={SYM: feat} if feat else None,
         )[0]
@@ -323,12 +323,13 @@ def db():
 @pytest.fixture
 def frozen_clock(monkeypatch):
     at = datetime(2026, 12, 4, 9, 26, tzinfo=CN)
-
     class Frozen(datetime):
         @classmethod
         def now(cls, tz=None):
             return at.astimezone(tz)
 
+    # These score goldens predate the sector floor and contain no sector constituents.
+    monkeypatch.setattr(pipeline, "load_active_auction_params", lambda *a, **kw: LEGACY_V1_PARAMS)
     monkeypatch.setattr(pipeline, "datetime", Frozen)
     for module in (pipeline, overlay, input_rows):
         monkeypatch.setattr(module, "now_cn", lambda: at)
@@ -370,7 +371,7 @@ def test_pipeline_archive_frozen_overlay_and_arena_share_the_same_score(db, froz
     bundle = _load_market_history_bundle_unlocked(db, max_days=5, as_of=DAY)
     assert bundle.auction_tick_features_by_date == {DAY: {SYM: format_tail_feature_row(record)}}
     assert bundle.auction_by_date[DAY][SYM]["auc_turnover_rate"] == 0.35
-    pick = evaluate_strategy_on_date(bundle, "auction_hunter", {}, DAY)[0]
+    pick = evaluate_strategy_on_date(bundle, "auction_hunter", LEGACY_V1_PARAMS["auction_hunter"], DAY)[0]
     assert pick["factors"]["open_bid_pct"] == -1.2 and pick["factors"]["tail_pattern"] == "SEVERE_DUMP"
     assert pick["score"] == cand["hunter_score"] and pick["grade"] == "B"
     assert not _load_market_history_bundle_unlocked(db, max_days=5, as_of=PREV).auction_tick_features_by_date
@@ -483,7 +484,7 @@ def test_local_matrix_fetches_only_today_and_strips_internal_state(db, frozen_cl
 def test_matrix_reorders_before_top_30_even_for_priority_strategy(db, frozen_clock, monkeypatch):
     rows = [auction_row(symbol=f"{600001 + i}.SH") for i in range(31)]
     monkeypatch.setattr(pipeline, "_fetch_live_auction_inputs", lambda *a, **kw: (rows, {}, [], [], []))
-    monkeypatch.setattr(pipeline, "load_active_auction_params", lambda *a, **kw: {})
+    monkeypatch.setattr(pipeline, "load_active_auction_params", lambda *a, **kw: {"r03_leader_relay": LEGACY_V1_PARAMS["r03_leader_relay"]})
     prev = {row["symbol"]: {"prev_boards": 3, "prev_sector_zt": 3, "prev_amount_yi": 10} for row in rows}
     prev[SYM]["prev_is_broken"] = True
     prev[rows[-1]["symbol"]]["prev_boards"] = 4  # Unique to the top relay picks, outside the hunter cut.

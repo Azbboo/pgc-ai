@@ -13,7 +13,7 @@ from app.domains.strategy.intraday_timeline_store import (
     save_timeline_rows_redis,
     upsert_timeline_rows_db,
 )
-from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, get_strategy_track
+from app.engines.strategy_arena import AUCTION_STRATEGY_IDS, STRATEGY_BY_ID, get_strategy_track
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
 
@@ -24,15 +24,23 @@ def capture_window(hhmm: str) -> bool:
     return "09:25" <= hhmm <= "11:31" or "13:00" <= hhmm <= "15:01"
 
 
-def can_enter(sid: str, hhmm: str) -> bool:
-    if sid in AUCTION_STRATEGY_IDS:
+def opening_ids(versions: dict[str, Row]) -> frozenset[str]:
+    """Rolled-back versions may still use the close of the signal day."""
+    return AUCTION_STRATEGY_IDS.union(
+        sid for sid, spec in STRATEGY_BY_ID.items()
+        if (versions.get(sid, {}).get("params") or spec["default_params"]).get("entry_mode") == "AUCTION_OPEN"
+    )
+
+
+def can_enter(sid: str, hhmm: str, auctions: frozenset[str] = AUCTION_STRATEGY_IDS) -> bool:
+    if sid in auctions:
         return "09:25" <= hhmm <= "09:35"
     return hhmm >= "09:30" and capture_window(hhmm)
 
 
-def auction_locked(sid: str, hhmm: str) -> bool:
+def auction_locked(sid: str, hhmm: str, auctions: frozenset[str] = AUCTION_STRATEGY_IDS) -> bool:
     """After the auction scan closes, a missing hit is no evidence of an exit."""
-    return sid in AUCTION_STRATEGY_IDS and not can_enter(sid, hhmm)
+    return sid in auctions and not can_enter(sid, hhmm, auctions)
 
 
 def after_pct(price: float | None, first: float) -> float | None:
@@ -68,9 +76,9 @@ def _event(row: Row, kind: str, at: str) -> None:
     row["events"] = events[:1] + events[-7:] if len(events) > 8 else events
 
 
-def _first_hit(td: str, at: str, sid: str, sym: str, hit: Row, bar: Row, sealed: bool) -> Row | None:
+def _first_hit(td: str, at: str, sid: str, sym: str, hit: Row, bar: Row, sealed: bool, auctions: frozenset[str]) -> Row | None:
     price = safe_float(bar.get("close"))
-    if price <= 0 and sid in AUCTION_STRATEGY_IDS:
+    if price <= 0 and sid in auctions:
         price = safe_float(bar.get("open"))
     if price <= 0:
         return None
@@ -97,7 +105,7 @@ def _first_hit(td: str, at: str, sid: str, sym: str, hit: Row, bar: Row, sealed:
     return row
 
 
-def _observe(row: Row, at: str, bar: Row, sealed: bool, hit: Row | None) -> None:
+def _observe(row: Row, at: str, bar: Row, sealed: bool, hit: Row | None, auctions: frozenset[str]) -> None:
     price = safe_float(bar.get("close"))
     if price <= 0 or at < row["last_seen_at"]:
         return
@@ -114,7 +122,7 @@ def _observe(row: Row, at: str, bar: Row, sealed: bool, hit: Row | None) -> None
         row.update(status="LIMIT_UP", exited_at="")
         if previous != "LIMIT_UP":
             _event(row, "LIMIT_UP", at)
-    elif auction_locked(row["strategy_id"], at):
+    elif auction_locked(row["strategy_id"], at, auctions):
         row.update(status="ACTIVE", exited_at="")
     elif hit is not None:
         row.update(status="ACTIVE", exited_at="")
@@ -132,6 +140,7 @@ def _observe(row: Row, at: str, bar: Row, sealed: bool, hit: Row | None) -> None
 def apply_intraday_timeline_tick(
     rows: list[Row], *, trade_date: str, tick_hhmm: str, bars_map: dict[str, Row],
     limits_map: dict[str, Row], picks_by_sid: dict[str, list[Row]], min_bars: int = MIN_LIVE_BARS,
+    auctions: frozenset[str] = AUCTION_STRATEGY_IDS,
 ) -> Row:
     """Apply a single real observation to the daily state, leaving skipped inputs untouched."""
     if (not capture_window(tick_hhmm) or not sessions.session_day(date.fromisoformat(trade_date))
@@ -140,18 +149,18 @@ def apply_intraday_timeline_tick(
     state = {(r["strategy_id"], r["symbol"]): dict(r) for r in rows if r["trade_date"] == trade_date}
     hits = {
         (sid, str(hit["symbol"]).upper()): hit
-        for sid, picks in picks_by_sid.items() if can_enter(sid, tick_hhmm)
+        for sid, picks in picks_by_sid.items() if can_enter(sid, tick_hhmm, auctions)
         for hit in picks if hit.get("symbol")
     }
     for (sid, sym), row in state.items():
         bar = bars_map.get(sym)
         if bar and bar.get("trade_date", trade_date) == trade_date:
-            _observe(row, tick_hhmm, bar, is_limit_up(limits_map.get(sym)), hits.pop((sid, sym), None))
+            _observe(row, tick_hhmm, bar, is_limit_up(limits_map.get(sym)), hits.pop((sid, sym), None), auctions)
     for (sid, sym), hit in hits.items():
         bar = bars_map.get(sym)
         if not bar or bar.get("trade_date", trade_date) != trade_date:
             continue
-        row = _first_hit(trade_date, tick_hhmm, sid, sym, hit, bar, is_limit_up(limits_map.get(sym)))
+        row = _first_hit(trade_date, tick_hhmm, sid, sym, hit, bar, is_limit_up(limits_map.get(sym)), auctions)
         if row:
             state[sid, sym] = row
     return {"skipped": False, "rows": list(state.values())}

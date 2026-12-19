@@ -19,6 +19,7 @@ from app.engines.strategy_arena.evaluators_trend import (
 from app.engines.strategy_arena.models import EvalContext, _compute_symbol_rolling_stats
 from app.utils.math_safe import clamp, safe_float, safe_pct_change
 
+from .chan_structure import build_strict_strokes, detect_fractals, merge_klines
 from .exit_simulator import DEFENSIVE_ROTATION_PROFILE, TREND_CORE_PROFILE
 from .selection import daily_evidence, effective_params, legacy_rules, quality_note
 
@@ -94,6 +95,18 @@ def eval_trend_core_dip_v2(ctx: EvalContext) -> list[dict[str, Any]]:
         roe = safe_float(fr.get("roe_pct"), 0.0)
 
         score = 62.0
+        if params.get("require_healthy_pullback"):
+            if not 0 < vm < 1 or c <= safe_float(bar.get("open")) or (evidence["main_net_yi"] is not None and mf_net <= 0):
+                continue
+            low = safe_float(bar.get("low"))
+            if not any(0 < low <= ma * 1.012 and c >= ma for ma in (ma10, ma20)):
+                continue
+            merged = merge_klines([b for _, b in st["hist"]])
+            strokes = build_strict_strokes(merged, detect_fractals(merged))
+            bottom = next((s["low"] for s in reversed(strokes) if s["direction"] == "down"), None)
+            if bottom and bottom <= low <= bottom * 1.035:
+                evidence["stroke_support"] = bottom
+                score += 5.0
         if -1.5 <= ma10_dev <= 1.5 or -1.5 <= ma20_dev <= 2.0:
             score += 12.0
         if vm <= 0.95:

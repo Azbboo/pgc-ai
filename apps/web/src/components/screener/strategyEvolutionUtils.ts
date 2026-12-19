@@ -13,6 +13,7 @@ export type EvolutionSubTab = "overview" | "matrix" | "evolution";
 const DEFAULT_AUCTION_IDS = new Set<string>([
   "r08_weak_to_strong",
   "auction_hunter",
+  "broken_board_rebound",
   "r03_leader_relay",
   "r09_anti_nuke",
 ]);
@@ -22,6 +23,7 @@ const DEFAULT_TREND_IDS = new Set<string>([
   "inst_vcp_breakout",
   "trend_core_dip_v2",
   "consumer_dividend_rotation",
+  "chan_structure_buy", "breakout_pullback_vcp",
 ]);
 
 export function safeNum(val: number | null | undefined, fallback = 0): number {
@@ -53,7 +55,7 @@ export function isAuctionStrategy(
   categoryMap?: Map<string, string>
 ): boolean {
   const mapped = categoryMap?.get(strategyId);
-  if (mapped) return mapped === "auction";
+  if (mapped && mapped !== "observation") return mapped === "auction";
   return DEFAULT_AUCTION_IDS.has(strategyId);
 }
 
@@ -64,7 +66,7 @@ export function isTrendStrategy(
 ): boolean {
   if (strategyTrack === "TREND_ROTATION") return true;
   const mapped = categoryMap?.get(strategyId);
-  if (mapped) return mapped === "trend_rotation";
+  if (mapped && mapped !== "observation") return mapped === "trend_rotation";
   return DEFAULT_TREND_IDS.has(strategyId);
 }
 

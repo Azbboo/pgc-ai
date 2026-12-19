@@ -20,6 +20,7 @@ from app.engines.strategy_arena import (
     get_strategy_track,
 )
 from app.engines.strategy_arena.observed import market_break_rate
+from app.engines.strategy_arena.outcomes import locked_entry, resolve_canonical_entry_price
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_float
 
@@ -49,9 +50,9 @@ def effective_stage(bundle: Any, day: str) -> tuple[str, int | None]:
     return key, temp
 
 
-def decision_stage(bundle: Any, day: str, sid: str, current: str) -> str:
+def decision_stage(bundle: Any, day: str, sid: str, current: str, params: Row | None = None) -> str:
     """Only the previous session's reading is available at the uncrossing print."""
-    if sid not in AUCTION_STRATEGY_IDS:
+    if sid not in AUCTION_STRATEGY_IDS and (params or {}).get("entry_mode") != "AUCTION_OPEN":
         return current
     idx = bundle.date_to_idx.get(day, 0)
     if idx < 1:
@@ -145,11 +146,19 @@ def _next(before: str) -> str | None:
     return None
 
 
-def _outcome(record: Row, following: list[Row], symbol: str) -> float | None:
+def _horizon(sid: str, version: Row) -> int:
+    if (version.get("params") or {}).get("entry_mode") == "NEXT_OPEN":
+        return 2
+    return 10 if get_strategy_track(sid) == "TREND_ROTATION" else 1
+
+
+def _outcome(record: Row, following: list[Row], symbol: str, delayed: bool = False) -> float | None:
     previous = record["day"]
     changes = []
     for later in following:
-        factor = later["changes"].get(symbol)
+        # The overnight gap into the first tradable session is never earned.
+        source = "opening_changes" if delayed and not changes else "changes"
+        factor = later.get(source, {}).get(symbol)
         if _next(previous) != later["day"] or type(factor) not in (int, float) or not isfinite(factor) or factor <= 0:
             return None
         previous = later["day"]
@@ -170,6 +179,7 @@ def report(history: list[Row], sid: str, version_id: str, *, as_of: str | None =
         version = session["versions"].get(sid)
         if not version or version["version_id"] != version_id:
             continue
+        horizon = _horizon(sid, version)
         saved = version["guard"]
         if not last or last[-1]["level"] != saved["level"]:
             last.append({"day": session["day"], **saved})
@@ -180,7 +190,7 @@ def report(history: list[Row], sid: str, version_id: str, *, as_of: str | None =
         following = _next(through) if len(future) < horizon else None
         overdue = as_of and following and following <= as_of
         for symbol in dict.fromkeys(session["signals"].get(sid, [])):
-            outcome = _outcome(session, future, symbol)
+            outcome = _outcome(session, future, symbol, horizon == 2)
             if outcome is None or overdue or (len(future) < horizon and not following):
                 missing += 1
                 continue
@@ -248,7 +258,7 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
         # checking the gate, or a symbol-keyed verdict could leak across these independent scores.
         rows = [p for p in raw if p["symbol"] in changes]
         data["picks"][sid] = verdicts_for(db, rows, day, None, dated=True) if rows else []
-        reason = protection(sid, decision_stage(bundle, day, sid, data["stage"]), params, rate)
+        reason = protection(sid, decision_stage(bundle, day, sid, data["stage"], params), params, rate)
         tracked = []
         if not reason:
             tracked = evaluate_strategy_on_date(bundle, sid, params, day, limit=LIMIT)
@@ -256,7 +266,7 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
         data["versions"][sid] = {
             "version_id": v["version_id"], "version_tag": v["version_tag"], "params": params,
             "name": STRATEGY_BY_ID[sid]["name"],
-            "horizon": 10 if get_strategy_track(sid) == "TREND_ROTATION" else 1,
+            "horizon": _horizon(sid, v),
             "stage_blocked": bool(reason), "protection": reason,
             "guard": report(history, sid, v["version_id"])["guard"],
         }
@@ -265,7 +275,7 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
         if sid not in versions or v["parent_version_id"] != versions[sid]["version_id"]:
             continue
         params = v["params"] or STRATEGY_BY_ID[sid]["default_params"]
-        reason = protection(sid, decision_stage(bundle, day, sid, data["stage"]), params, rate)
+        reason = protection(sid, decision_stage(bundle, day, sid, data["stage"], params), params, rate)
         tracked = []
         if not reason:
             tracked = evaluate_strategy_on_date(bundle, sid, params, day, limit=LIMIT)
@@ -273,6 +283,13 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
         data["signals"][vid] = list(dict.fromkeys(p["symbol"] for p in tracked if p["symbol"] in changes and not p.get("insufficient_history")))
     needed = {sym for row in history[-10:] for stocks in row["signals"].values() for sym in stocks}
     data["changes"] = {s: changes[s] for s in needed if s in changes}
+    data["opening_changes"] = {}
+    for sym in needed.intersection(changes):
+        bar = bundle.bars_by_sym.get(sym, {}).get(day, {})
+        close = safe_float(bar.get("close"))
+        price = resolve_canonical_entry_price(bundle, sym, day, 0, entry_mode="AUCTION_OPEN")
+        if price > 0 and close > 0 and not locked_entry(bundle, sym, day, True):
+            data["opening_changes"][sym] = close / price
     # Keep market-wide denominators outside the small rolling payload. Old archives lacking
     # this index can still settle their own selections but cannot establish missed coverage.
     data["picks"][COMPARISON] = {s: [name or "", changes[s]] for s, _, _, name in records if s in changes}
@@ -288,7 +305,7 @@ def capture_strategies(db: DuckDBClient, at: datetime, verified: set[str]) -> bo
 def shadow_verdict(history: list[Row], version: Row) -> Row:
     """Only compare signals captured against the exact active parent on shared sessions."""
     vid, sid = version["version_id"], version["strategy_id"]
-    horizon = 10 if get_strategy_track(sid) == "TREND_ROTATION" else 1
+    horizon = _horizon(sid, version)
     paired: list[tuple[str, float, float]] = []
     samples = 0
     for i, session in enumerate(history):
@@ -300,7 +317,7 @@ def shadow_verdict(history: list[Row], version: Row) -> Row:
         if len(future) < horizon:
             break
         shadow, base = (
-            [r for sym in session["signals"].get(key, []) if (r := _outcome(session, future, sym)) is not None]
+            [r for sym in session["signals"].get(key, []) if (r := _outcome(session, future, sym, horizon == 2)) is not None]
             for key in (vid, sid)
         )
         if shadow and base:

@@ -14,7 +14,7 @@ from app.infra.redis_keys import BARRAGE_EVENTS_CHANNEL
 from app.storage.duckdb_client import DuckDBClient
 
 TD = "2026-12-08"
-FIRST, VOL, DIP = "first_board", "vol_breakout", "mainline_leader_dip"
+FIRST, VOL, DIP = "first_board", "vol_breakout", "consumer_dividend_rotation"
 A, B, C, D, E, F, G, H = [f"60010{i}.SH" for i in range(8)]
 
 
@@ -80,7 +80,7 @@ def test_one_new_strategy_can_upgrade_only_two_of_five_prior_hits(db):
 
 def test_five_two_strategy_s_hits_outrank_three_strategy_a_hit(db):
     observations = [(sid, F, "A", 70) for sid in (FIRST, VOL, DIP)]
-    partners = [VOL, VOL, DIP, DIP, "hotmoney_resonance"]
+    partners = [VOL, VOL, DIP, DIP, "r08_weak_to_strong"]
     for score, (sym, partner) in enumerate(zip([A, B, C, D, E], partners, strict=True), 95):
         observations.extend([(FIRST, sym, "S", score), (partner, sym, "S", score)])
     items = publish(db, observations)
