@@ -132,8 +132,9 @@ def test_intel_routes_dossier_lhb_and_ai_grounding(demo_market_data, public_work
         )
         assert diag_resp.status_code == 200
         content = diag_resp.json()["content"]
-        assert "龙虎榜" in content
-        assert "人气" in content
+        assert diag_resp.json()["degraded"] and "未扣除" in content
+        assert "龙虎榜" not in content and "人气" not in content
+        assert "facts_snapshot" in diag_resp.json()
 
         # Theme radar detail should include real catalysts and hot stock counts
         board_resp = client.get("/api/v1/theme-radar/board")

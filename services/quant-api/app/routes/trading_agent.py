@@ -57,10 +57,12 @@ from app.domains.trading_agent.service import (
     list_agent_runs,
     stream_user_research_mission,
 )
+from app.routes.trading_agent_memories import router as memories_router
 from app.services.llm_config_service import get_redacted_llm_status, set_runtime_llm_config
 from app.storage.duckdb_client import DuckDBClient, get_db
 
 router = APIRouter(tags=["trading-agent"])
+router.include_router(memories_router)
 
 
 def _member(
@@ -160,6 +162,7 @@ async def trading_agent_chat_stream(
             symbol=body.symbol,
             market=body.market,
             deep_consult=body.deep_consult,
+            lens=body.lens,
             settings=settings,
         ),
         media_type="text/event-stream",

@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { PhasePulse, useComposerInput } from "@/components/shared/CopilotPulse";
 import { useTerminalStore } from "@/stores/useTerminalStore";
-import type { SentinelPushItem } from "@/types/terminal";
+import type { AgentChatMessage,SentinelPushItem } from "@/types/terminal";
 import { FormattedAgentText, Reply } from "./CopilotReply";
 import { useReferencePrice } from "./useChartQuote";
 import styles from "./CopilotConversation.module.css";
@@ -38,6 +38,7 @@ interface ConversationProps {
   onToggleLock: () => void;
   onAsk: (question: string) => boolean;
   onReview: () => void;
+  onRetry?:(msg:AgentChatMessage)=>void;
   onStop: () => void;
   pending: "diagnose" | "review" | "sentinel" | null;
   sourceLabel: (engine?: string) => string;
@@ -98,6 +99,7 @@ export function CopilotConversation({
   onToggleLock,
   onAsk,
   onReview,
+  onRetry,
   onStop,
   pending,
   sourceLabel,
@@ -203,6 +205,8 @@ export function CopilotConversation({
                 <Reply
                   key={msg.id}
                   msg={msg}
+                  retry={()=>onRetry?.(msg)}
+                  busy={busy}
                   name={name}
                   latest={msg === last}
                   livePrice={livePrice}

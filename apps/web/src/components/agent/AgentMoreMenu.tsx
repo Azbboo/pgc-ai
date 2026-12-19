@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, RefreshCw, Sliders, Trophy } from "lucide-react";
+import { BookOpen, ChevronDown, RefreshCw, Sliders, Trophy } from "lucide-react";
 import type { WarRoomDrawerTab } from "./WarRoomDrawerModal";
 
 type Props = {
@@ -49,7 +49,10 @@ export function AgentMoreMenu({ synced, loading, refresh, showDrawer }: Props) {
         <div role="group" aria-label="精选更多操作"
           className="glass-surface pgc-pop-in absolute right-0 top-full z-40 mt-1 grid w-52 gap-1 rounded-lg border border-hairline bg-panel p-1.5 shadow-xl [&>button]:h-9 [&>button]:justify-start [&>button]:gap-2">
           <button className="desk-button" onClick={() => { close(); showDrawer("ledger"); }}>
-            <Trophy size={14} /> AI 兑现自检与错题本
+            <Trophy size={14} /> 战绩复盘与兑现自检
+          </button>
+          <button className="desk-button" onClick={() => { close(); showDrawer("memories"); }}>
+            <BookOpen size={14} /> 交易习惯与错题本
           </button>
           <button className="desk-button" onClick={() => { close(); showDrawer("profile"); }}>
             <Sliders size={14} /> 仓位上限与自动同步

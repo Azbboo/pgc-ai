@@ -14,6 +14,7 @@ from app.config import Settings, get_settings
 from app.domains.audit.logger import extract_client_context, write_audit_log
 from app.domains.audit.redaction import REDACTED_VALUE
 from app.domains.copilot.service import enforce_copilot_quota, list_user_agent_history
+from app.domains.trading_agent.schemas import AdvisorLens
 from app.services.agent_service import (
     get_redacted_llm_status,
     run_daily_reviewer,
@@ -28,6 +29,9 @@ router = APIRouter(prefix="/agents", tags=["agents"])
 
 
 class DiagnoseRequest(BaseModel):
+    lens: AdvisorLens = "balanced"
+    deep_consult: bool = False
+    session_id: str | None = Field(default=None, max_length=36)
     symbol: str = Field(..., min_length=1, max_length=32)
     question: str = Field(default="请诊断该股当前量价、均线、筹码与低吸买卖点风险", max_length=400)
 
@@ -130,7 +134,7 @@ async def diagnose_stock(
 ) -> dict[str, Any]:
     enforce_copilot_quota(request, user, settings, db=db, agent_role="analyst", symbol=body.symbol)
     uid = user.user_id if user else ""
-    return await run_stock_analyst(db, uid, body.symbol, body.question, settings=settings)
+    return await run_stock_analyst(db, uid, settings=settings, **body.model_dump())
 
 
 @router.post("/diagnose/stream")
@@ -144,7 +148,7 @@ async def diagnose_stock_stream(
     enforce_copilot_quota(request, user, settings, db=db, agent_role="analyst", symbol=body.symbol)
     uid = user.user_id if user else ""
     return StreamingResponse(
-        stream_stock_analyst(db, uid, body.symbol, body.question, settings=settings),
+        stream_stock_analyst(db, uid, settings=settings, **body.model_dump()),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

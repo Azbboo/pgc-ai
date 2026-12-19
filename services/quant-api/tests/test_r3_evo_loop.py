@@ -343,7 +343,7 @@ def test_personal_examples_never_feed_shared_analytics_or_implicit_model_context
     assert not replay.personal_memory_alerts
     # Even a legacy public row linked to a personal decision must not be enriched.
     db.execute("UPDATE agent_episodic_memories SET source_decision_id='dec_r3_2' WHERE memory_id='mem_r3_1'")
-    monkeypatch.setattr(ledger,"resolve_llm_for_tier",lambda *a,**k: (None,None,True))
+    monkeypatch.setattr(ledger,"resolve_llm_route_chain",lambda *a,**k: [])
     monkeypatch.setattr(ledger,"should_degrade_llm_for_budget",lambda *a,**k:(False,{}))
     monkeypatch.setattr(ledger.httpx,"AsyncClient",lambda *a,**k:pytest.fail("Unexpected model request"))
     assert asyncio.run(ledger.enrich_postmarket_memories_with_llm(db))["enriched"] == 0

@@ -111,7 +111,7 @@ export interface WorkstationSlice {
   setMonitorRules: (rules: MonitorRule[]) => void;
 
   appendAgentMessage: (msg: AgentChatMessage) => void;
-  updateAgentMessage: (id: string, content: string, engineMode?: string) => void;
+  updateAgentMessage: (id: string, content: string, engineMode?: string, patch?: Partial<AgentChatMessage>) => void;
   clearAgentMessages: () => void;
   syncPriceRulerToSandbox: (
     symbol: string,
@@ -291,10 +291,10 @@ export const createWorkstationSlice: StateCreator<TerminalStore, [], [], Worksta
     }),
 
   appendAgentMessage: (msg) => set((st) => ({ agentMessages: [...st.agentMessages.slice(-24), msg] })),
-  updateAgentMessage: (id, content, engineMode) =>
+  updateAgentMessage: (id, content, engineMode, patch) =>
     set((st) => ({
       agentMessages: st.agentMessages.map((m) =>
-        m.id === id ? { ...m, content, ...(engineMode ? { engineMode } : {}) } : m
+        m.id === id ? { ...m, ...patch, content, ...(engineMode ? { engineMode } : {}) } : m
       ),
     })),
   clearAgentMessages: () =>

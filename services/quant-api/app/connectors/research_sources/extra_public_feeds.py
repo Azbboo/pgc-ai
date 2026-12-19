@@ -21,6 +21,7 @@ from app.connectors.research_sources.base import (
     is_source_in_cooldown,
     make_item_id,
     mark_source_failure,
+    publication_utc,
 )
 from app.services.market_data_service import normalize_symbol
 
@@ -321,6 +322,7 @@ def fetch_eastmoney_reports(trade_date: str, timeout: float = 5.5) -> list[RawIn
                             url=link[:480],
                             content_hash=ch,
                             published_at=_parse_cn_dt(row.get("publishDate")),
+                            release_utc=publication_utc(row.get("publishDate"), domestic=True),
                             symbols=syms,
                             themes=themes,
                         )

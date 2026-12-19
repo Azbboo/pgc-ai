@@ -80,25 +80,20 @@ async def test_complete_replies_recognize_terminal_frames(monkeypatch, tail):
 
 
 @pytest.mark.asyncio
-async def test_diagnosis_resets_before_recording_a_fallback(monkeypatch, desk):
+async def test_diagnosis_resets_before_recording_degradation(monkeypatch, desk):
     db, _, _, _ = desk
     local(monkeypatch, PART)
     history = []
-    monkeypatch.setattr(agent_service, "resolve_llm_route_chain", lambda *_a, **_k: [ROUTE])
+    monkeypatch.setattr(runtime, "resolve_llm_route_chain", lambda *_a, **_k: [ROUTE])
+    monkeypatch.setattr(runtime, "is_current_request_llm_allowed", lambda: True)
     monkeypatch.setattr(agent_service, "_save_agent_pair", lambda *args: history.append(args[-1]))
-    monkeypatch.setattr(
-        agent_service,
-        "_build_stock_grounding_context",
-        lambda *_: {"basis": "样本日线", "symbol": STOCK, "name": "甲"},
-    )
-    monkeypatch.setattr(agent_service, "build_unified_stock_diagnosis", lambda *_a, **_k: ("规则", "问题"))
-    monkeypatch.setattr(agent_service, "_quant_diagnose_fallback", lambda *_: "行情待核对")
     frames = [s async for s in agent_service.stream_stock_analyst(db, OWNER, STOCK, "核对")]
     assert frames[-1] == DONE
     values = [json.loads(s.split("data: ", 1)[1]) for s in frames[:-1]]
     assert any("replace" in v for v in values)
-    assert values[-1]["meta"]["engine_mode"] == "量化规则视图"
-    assert history == ["数据范围 · 样本日线\n行情待核对"]
+    assert values[-1]["meta"]["engine_mode"] == "服务降级"
+    degraded = next(v["degraded"] for v in values if "degraded" in v)
+    assert history == [degraded["reason_cn"]] and "未经核验的片段" not in history[0]
 
 
 @pytest.mark.asyncio
@@ -106,13 +101,13 @@ async def test_advisor_replaces_truncated_stream_without_charging_for_model(monk
     db, _, _, _ = desk
     local(monkeypatch, PART + CUT + DONE)
     metered = []
-    monkeypatch.setattr(runtime, "resolve_llm_for_tier", lambda *_a, **_k: ROUTE)
+    monkeypatch.setattr(runtime, "resolve_llm_route_chain", lambda *_a, **_k: [ROUTE])
     monkeypatch.setattr(runtime, "is_current_request_llm_allowed", lambda: True)
     monkeypatch.setattr(runtime, "finalize_ai_usage", lambda _db, **fields: metered.append(fields))
     frames = [s async for s in runtime.stream_trading_advisor_chat(db, user_id=OWNER, message="看一下市场")]
     assert any(s.startswith("event: reset") for s in frames)
     last = json.loads(frames[-1].split("data: ", 1)[1])
-    assert last["replaced"] and last["engine_mode"] == "量化规则视图"
+    assert last["replaced"] and last["engine_mode"] == "服务降级"
     assert last["reply"] and "未经核验的片段" not in last["reply"]
     assert (
         db.fetch_scalar("SELECT brief_summary FROM agent_runs WHERE run_id=?", [last["run_id"]])

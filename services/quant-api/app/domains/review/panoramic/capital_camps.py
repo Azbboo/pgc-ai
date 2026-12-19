@@ -98,7 +98,7 @@ def _top_by_net(rows: list[Row], limit: int) -> list[Row]:
 
 def _accumulations(
     db: DuckDBClient, day: str, today: dict[str, Row],
-    alias_rows: list[Row], dir_map: dict[str, Row], snap: dict[str, Row], *, aliases_available: bool,
+    alias_rows: list[Row], dir_map: dict[str, Row], snap: dict[str, Row], *, aliases_available: bool, signals: dict[str, Row] | None = None,
 ) -> list[Row]:
     if not today:
         return []
@@ -118,6 +118,8 @@ def _accumulations(
     for sym in sorted(set().union(*days)):
         totals = [d[sym]["net"] if sym in d else {} for d in days]
         values = [r.get("INST", 0) + r.get("NORTH", 0) for r in totals]
+        if signals is not None and len(days) == 3 and all(sym in d for d in days):
+            signals.setdefault(sym, {})["three_day_buy"] = all(v > 0 for v in values)
         n = sum(v > 0 for v in values)
         total = round(sum(values), 1)
         if n < 2 or total < 3000 or values[0] <= -1500:
@@ -137,10 +139,13 @@ def _accumulations(
             evidence=f"近{len(days)}个龙虎榜日，{'、'.join(tags)}有{n}天净买，累计 {total / 10000:+.2f} 亿。",
             total_wan=total,
         ))
+    if signals is not None:
+        for row in result:
+            signals.setdefault(row["symbol"], {})["multi_day_accumulations"] = [row["evidence"]]
     return _top_by_net(result, 8)
 
 
-def _resonance_and_traps(flows: dict[str, Row]) -> tuple[list[Row], list[Row]]:
+def _resonance_and_traps(flows: dict[str, Row], signals: dict[str, Row] | None = None) -> tuple[list[Row], list[Row]]:
     locks, traps = [], []
     for sym, flow in flows.items():
         st, grouped, net = flow["stock"], flow["grouped"], flow["net"]
@@ -175,6 +180,10 @@ def _resonance_and_traps(flows: dict[str, Row]) -> tuple[list[Row], list[Row]]:
                 amount = st["lasa_buy_wan"]
                 warn("LASA_CROWD", "拉萨集中接盘", amount, f"拉萨 {lasa} 席买入 {amount:.0f} 万，缺少主力承接。")
     traps.sort(key=lambda r: (-r["amount_yi"], r["symbol"]))
+    if signals is not None:
+        for key, rows in (("resonance_locks",locks),("capital_traps",traps)):
+            for row in rows:
+                signals.setdefault(row["symbol"], {}).setdefault(key, []).append(row["evidence"])
     return _top_by_net(locks, 6), traps
 
 
@@ -209,11 +218,16 @@ def build_capital_camps(
             themes.setdefault(sym, theme["theme_name"])
     cards = [_card(key, flows, themes) for key in CAMPS]
     style, summary = _dominant(cards, bool(flows))
-    locks, traps = _resonance_and_traps(flows)
+    # A per-symbol lookup must not inherit the public leaderboard display limits.
+    signals: dict[str, Row] = {}
+    locks, traps = _resonance_and_traps(flows,signals)
+    accumulations = _accumulations(
+        db, target_td, flows, alias_rows, dir_map, snap_by_sym,
+        aliases_available=aliases_available, signals=signals,
+    )
     etf, sectors = _sectors(db, target_td)
     return dict(data_date=target_td, has_lhb_data=bool(flows), has_etf_flow=etf,
                 dominant_style=style, dominant_summary=summary, camps=cards,
-                multi_day_accumulations=_accumulations(
-                    db, target_td, flows, alias_rows, dir_map, snap_by_sym, aliases_available=aliases_available,
-                ),
+                stock_net_wan={sym: f["net"] for sym, f in flows.items()},
+                stock_signals=signals, multi_day_accumulations=accumulations,
                 resonance_locks=locks, sector_money_resonance=sectors, capital_traps=traps)

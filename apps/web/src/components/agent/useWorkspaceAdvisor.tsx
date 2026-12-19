@@ -39,7 +39,7 @@ export function useWorkspaceAdvisor(view: "agent" | "intel", urlSymbol: string) 
   );
 
   const advisor = useWarRoomAdvisor({
-    authenticated: Boolean(authUser),
+    authenticated: !!authUser && authUser.user_id !== "user-demo-trader",
     accessToken,
     focusedSymbol,
     onRequireLogin: openGuestAuthGate,
@@ -54,9 +54,11 @@ export function useWorkspaceAdvisor(view: "agent" | "intel", urlSymbol: string) 
       <WarRoomAdvisorDrawer
         open={advisor.advisorOpen}
         onOpenChange={advisor.setAdvisorOpen}
-        authenticated={Boolean(authUser)}
+        authenticated={!!authUser && authUser.user_id !== "user-demo-trader"}
         focusedSymbol={focusedSymbol}
         focusedName={focusedName || fallbackName}
+        lens={advisor.lens}
+        onLens={advisor.setLens}
         deepConsult={advisor.deepConsult}
         streaming={advisor.streaming}
         turns={advisor.turns}
@@ -66,7 +68,7 @@ export function useWorkspaceAdvisor(view: "agent" | "intel", urlSymbol: string) 
         onClearFocusedSymbol={() => syncFocusSymbol("")}
         onToggleDeepConsult={advisor.setDeepConsult}
         onChangeChatInput={advisor.setChatInput}
-        onSendMessage={(txt, sym) => void advisor.handleSendMessage(txt, sym)}
+        onSendMessage={(txt, sym, retry) => void advisor.handleSendMessage(txt, sym, retry)}
         onStopStreaming={advisor.stopStreaming}
         onClearTurns={advisor.clearTurns}
         onRequireLogin={() => openGuestAuthGate("登录后即可与交易参谋实时对话、自动核验并一键入池")}
@@ -93,5 +95,15 @@ export function useWorkspaceAdvisor(view: "agent" | "intel", urlSymbol: string) 
     setFocus((f) => (f.symbol === pick.symbol ? { symbol: "", name: "" } : f));
   }
 
-  return { advisor, actions, renderAdvisor, chatPicks, chatCatalysts, focusedSymbol, focusedName, syncFocusSymbol, dismissPick };
+  return {
+    advisor,
+    actions,
+    renderAdvisor,
+    chatPicks,
+    chatCatalysts,
+    focusedSymbol,
+    focusedName,
+    syncFocusSymbol,
+    dismissPick,
+  };
 }

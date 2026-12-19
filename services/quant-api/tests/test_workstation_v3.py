@@ -159,7 +159,7 @@ def test_three_stock_ai_agents_and_zero_key_leak(v3_client) -> None:
     )
     assert diag.status_code == 200
     txt = diag.json()["content"]
-    assert "华胜天成" in txt
+    assert diag.json()["name"]=="华胜天成" and diag.json()["degraded"] and "未扣除" in txt
     assert "DuckDB" not in txt and "VWAP" not in txt
 
     stream_res = client.post(
@@ -177,12 +177,12 @@ def test_three_stock_ai_agents_and_zero_key_leak(v3_client) -> None:
         json={"symbol": "603366.SH", "event_text": "早盘放量急杀跌破均价线"},
     )
     assert sent.status_code == 200
-    assert "日出东方" in sent.json()["content"]
+    assert sent.json()["degraded"] and sent.json()["symbol"] == "603366.SH" and "未扣除" in sent.json()["content"]
 
     # 3. Daily Reviewer Agent
     rev = client.post("/api/v1/agents/daily-review", headers=hdr)
     assert rev.status_code == 200
-    assert "明日交易计划" in rev.json()["content"]
+    assert rev.json()["degraded"] and rev.json()["degraded_reason"] == rev.json()["content"]
 
 
 def test_auction_strength_formula_monotonic_and_nan_safe() -> None:
@@ -213,13 +213,14 @@ def test_auction_and_limit_board_require_observed_records(v3_client) -> None:
 
 
 def test_research_evidence_uses_observation_date_and_no_invented_targets(v3_client) -> None:
-    from app.services.agent_service import _build_stock_grounding_context, _quant_diagnose_fallback
+    from app.domains.trading_agent.advisor_views import facts_snapshot
+    from app.services.agent_service import _build_stock_grounding_context
 
     _, db = v3_client
     historical = _build_stock_grounding_context(db, "600519.SH")
-    answer = _quant_diagnose_fallback(historical, "挑战我的判断")
-    assert historical["as_of"] and historical["as_of"] in answer
-    assert "反方检查" in answer and "实时" not in answer
+    snapshot = facts_snapshot({}, historical)
+    assert historical["as_of"] and historical["as_of"] == snapshot["as_of"]
+    assert "实时" not in str(snapshot) and snapshot["price"] == historical["price"]
     missing = _build_stock_grounding_context(db, "601318.SH")
-    unknown = _quant_diagnose_fallback(missing, "检查价格")
-    assert "资料缺口" in unknown and "0.00" not in unknown and "目标价" not in unknown
+    unknown = facts_snapshot({}, missing)
+    assert not missing["quote_available"] and "price" not in unknown and "target_price" not in unknown

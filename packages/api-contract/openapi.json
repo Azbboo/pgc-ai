@@ -2766,6 +2766,17 @@
             "title": "Deep Consult",
             "type": "boolean"
           },
+          "lens": {
+            "default": "balanced",
+            "enum": [
+              "balanced",
+              "leader_relay",
+              "trend_chan",
+              "strict_risk"
+            ],
+            "title": "Lens",
+            "type": "string"
+          },
           "market": {
             "const": "CN_A",
             "default": "CN_A",
@@ -8189,13 +8200,59 @@
         "title": "DecisionMark",
         "type": "object"
       },
+      "DeletedMemory": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "deleted"
+        ],
+        "title": "DeletedMemory",
+        "type": "object"
+      },
       "DiagnoseRequest": {
         "properties": {
+          "deep_consult": {
+            "default": false,
+            "title": "Deep Consult",
+            "type": "boolean"
+          },
+          "lens": {
+            "default": "balanced",
+            "enum": [
+              "balanced",
+              "leader_relay",
+              "trend_chan",
+              "strict_risk"
+            ],
+            "title": "Lens",
+            "type": "string"
+          },
           "question": {
             "default": "请诊断该股当前量价、均线、筹码与低吸买卖点风险",
             "maxLength": 400,
             "title": "Question",
             "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
           },
           "symbol": {
             "maxLength": 32,
@@ -13230,6 +13287,58 @@
         "title": "MembershipLedgerItem",
         "type": "object"
       },
+      "MemoryDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "emotion_stage": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Emotion Stage",
+            "type": "string"
+          },
+          "lesson_text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Lesson Text",
+            "type": "string"
+          },
+          "lesson_type": {
+            "default": "PREFERENCE",
+            "enum": [
+              "PREFERENCE",
+              "MISTAKE",
+              "PLAYBOOK_WIN"
+            ],
+            "title": "Lesson Type",
+            "type": "string"
+          },
+          "pattern_tag": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Pattern Tag",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "weight": {
+            "default": 1.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 10.0,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "title",
+          "lesson_text"
+        ],
+        "title": "MemoryDraft",
+        "type": "object"
+      },
       "MemoryEntry": {
         "properties": {
           "category": {
@@ -15594,6 +15703,34 @@
         "title": "PickActionRequest",
         "type": "object"
       },
+      "PickElements": {
+        "properties": {
+          "capital_verify": {
+            "title": "Capital Verify",
+            "type": "string"
+          },
+          "core_catalyst": {
+            "title": "Core Catalyst",
+            "type": "string"
+          },
+          "fatal_counterpoint": {
+            "title": "Fatal Counterpoint",
+            "type": "string"
+          },
+          "structure_entry": {
+            "title": "Structure Entry",
+            "type": "string"
+          }
+        },
+        "required": [
+          "core_catalyst",
+          "structure_entry",
+          "capital_verify",
+          "fatal_counterpoint"
+        ],
+        "title": "PickElements",
+        "type": "object"
+      },
       "PickFacts": {
         "additionalProperties": true,
         "properties": {
@@ -15614,6 +15751,16 @@
             },
             "title": "Candidate Sources",
             "type": "array"
+          },
+          "four_elements": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PickElements"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "had_recent_zt_5d": {
             "anyOf": [
@@ -22321,6 +22468,73 @@
           "observation"
         ],
         "title": "SavedDiscovery",
+        "type": "object"
+      },
+      "SavedMemory": {
+        "additionalProperties": false,
+        "properties": {
+          "emotion_stage": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Emotion Stage",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "lesson_text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Lesson Text",
+            "type": "string"
+          },
+          "lesson_type": {
+            "default": "PREFERENCE",
+            "enum": [
+              "PREFERENCE",
+              "MISTAKE",
+              "PLAYBOOK_WIN"
+            ],
+            "title": "Lesson Type",
+            "type": "string"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "pattern_tag": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Pattern Tag",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "weight": {
+            "default": 1.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 10.0,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "title",
+          "lesson_text",
+          "memory_id",
+          "scope",
+          "is_active"
+        ],
+        "title": "SavedMemory",
         "type": "object"
       },
       "SavedStudy": {
@@ -46051,9 +46265,98 @@
         "tags": [
           "trading-agent"
         ]
+      },
+      "post": {
+        "operationId": "confirm_memory_api_v1_trading_agent_memories_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedMemory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Memory",
+        "tags": [
+          "trading-agent"
+        ]
       }
     },
     "/api/v1/trading-agent/memories/{memory_id}": {
+      "delete": {
+        "operationId": "remove_memory_api_v1_trading_agent_memories__memory_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedMemory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Memory",
+        "tags": [
+          "trading-agent"
+        ]
+      },
       "patch": {
         "operationId": "trading_agent_update_memory_api_v1_trading_agent_memories__memory_id__patch",
         "parameters": [

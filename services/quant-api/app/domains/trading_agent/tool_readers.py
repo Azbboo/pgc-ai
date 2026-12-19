@@ -9,6 +9,7 @@ from app.domains.market import sessions
 from app.domains.research.memory_facade import public_cases
 from app.domains.sector.super_sectors import normalize_theme_key
 from app.domains.trading_agent.stock_evidence import intel_evidence, price_evidence
+from app.domains.trading_agent.tool_readers_structure import capital_evidence, stock_structure, tail_snapshot
 from app.engines.strategy_arena import get_exit_profile
 from app.services.intel_service import get_stock_intel_dossier
 from app.services.market_data_service import get_universal_kline, normalize_symbol
@@ -111,7 +112,9 @@ def exec_stock_full_dossier(db: DuckDBClient, sym: str, user_id: str) -> dict[st
     return {
         **result, **intel_evidence(dossier, as_of),
         "theme_flow": theme_flow,
-        "auction_snapshot": auc_row or {},
+        "auction_snapshot": {**(auc_row or {}), **tail_snapshot(db,sym,as_of)},
+        "structure": stock_structure(db,sym,as_of,prices.get("price")),
+        "capital_camps": capital_evidence(db,sym,as_of),
         "risk_and_fundamentals": risk_meta,
     }
 
@@ -134,14 +137,14 @@ def exec_auction_snapshot(db: DuckDBClient, arguments: dict[str, Any]) -> dict[s
         )
         cand = db.fetchone_dict(
             """
-            SELECT strategy_tags_json, hunter_score, sector_name, sector_score, dual_ai_prob, verdict_tier, dual_veto
+            SELECT CAST(trade_date AS VARCHAR) AS trade_date, strategy_tags_json, hunter_score, sector_name, sector_score, dual_ai_prob, verdict_tier, dual_veto
             FROM auction_candidates_daily
             WHERE UPPER(symbol) = ?
             ORDER BY trade_date DESC LIMIT 1
             """,
             [sym.upper()],
         )
-        return {"symbol": sym, "auction": row or {}, "matrix_candidate": cand or {}}
+        return {"symbol": sym, "auction": {**(row or {}), **tail_snapshot(db,sym,(row or {}).get("trade_date",""))}, "matrix_candidate": cand or {}}
     top_themes = db.fetchall_dicts(
         """
         SELECT CAST(trade_date AS VARCHAR) AS trade_date, theme_name, sector_score, strong_cnt, stock_count, auc_net

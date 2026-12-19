@@ -13,7 +13,7 @@ from app.storage.duckdb_client import DuckDBClient
 Row = dict[str, Any]
 # The model may look up observations but has no authority to produce persistent changes.
 READERS = frozenset({
-    "get_market_regime_and_gate", "get_stock_full_dossier", "get_auction_snapshot",
+    "search_live_catalysts", "get_market_regime_and_gate", "get_stock_full_dossier", "get_auction_snapshot",
     "get_sector_echelon_and_anomalies", "get_sector_resonance_radar", "get_strategy_arena_signals",
 })
 NUMBER = r"(\d{1,6}(?:\.\d{1,2})?)"

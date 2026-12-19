@@ -52,7 +52,15 @@ class PickSetup(BaseModel, extra="allow"):
     setup_reason: str
 
 
+class PickElements(BaseModel):
+    core_catalyst: str
+    structure_entry: str
+    capital_verify: str
+    fatal_counterpoint: str
+
+
 class PickFacts(PickSetup):
+    four_elements: PickElements | None = None
     candidate_sources: list[str]
     boards: int | None = None
     pct_chg: float | None = None

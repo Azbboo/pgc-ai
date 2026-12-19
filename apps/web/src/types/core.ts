@@ -1,3 +1,4 @@
+import type { AdvisorThoughtState } from "@/components/advisor/advisorTypes";
 export type MarketMode = "CN_A" | "US";
 export type ColorScheme = "red-up" | "green-up";
 export type WorkstationView =
@@ -236,7 +237,7 @@ export interface RuleAlertItem {
   ts: string;
 }
 
-export interface AgentChatMessage {
+export interface AgentChatMessage extends AdvisorThoughtState {
   id: string;
   agent: string;
   role: "user" | "assistant";

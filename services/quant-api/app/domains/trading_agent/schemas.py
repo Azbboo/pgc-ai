@@ -33,7 +33,11 @@ class MissionRunRequest(BaseModel):
     max_picks: int = Field(default=6, ge=1, le=12)
 
 
+AdvisorLens = Literal["balanced", "leader_relay", "trend_chan", "strict_risk"]
+
+
 class AdvisorChatRequest(BaseModel):
+    lens: AdvisorLens = "balanced"
     message: str = Field(..., min_length=1, max_length=800)
     session_id: str | None = Field(default=None, max_length=36)
     symbol: str | None = Field(default=None, max_length=32)

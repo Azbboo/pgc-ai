@@ -1,16 +1,11 @@
 "use client";
 
+import { readable } from "@/components/advisor/advisorTypes";
 import Link from "next/link";
 import { PickMoreActions } from "./PickMoreActions";
 import { PickObservations, PickSources } from "./PickObservations";
 import { ResearchStart } from "./ResearchStart";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Compass,
-  ExternalLink,
-  FolderPlus,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, Compass, ExternalLink, FolderPlus } from "lucide-react";
 import { PriceRulerBar } from "@/components/shared/PriceRulerBar";
 import { TacticalLaunch } from "@/components/workstation/TacticalLaunch";
 import { fmtPct, fmtPrice, safeNum } from "@/lib/formatters";
@@ -76,6 +71,18 @@ export function WarRoomConclusionPane({
     );
 
   const setup = pickSetup(effectivePick);
+  const four: unknown = effectivePick.quant_facts?.four_elements;
+  const labels = {
+    core_catalyst: "核心催化",
+    structure_entry: "结构买点",
+    capital_verify: "资金验证",
+    fatal_counterpoint: "唯一致命反证",
+  };
+  const elements = Object.entries(labels).map(([key, label]) => [
+    label,
+    readable((four as Record<string, unknown>)?.[key]),
+  ]);
+
   const price = safeNum(effectivePick.quant_facts?.price, 0);
   const complete =
     effectivePick.stop_price > 0 &&
@@ -95,7 +102,11 @@ export function WarRoomConclusionPane({
     { label: "筹码峰", value: peakChip > 0 && fmtPrice(peakChip) },
     { label: "板块涨停", value: Number.isInteger(secZt) && secZt >= 0 && secZt + " 家", tone: "text-up" },
     { label: "拥挤度", value: crowdScore >= 0 && crowdScore + " 分", tone: crowdScore >= 75 && "text-purpleWarn" },
-    { label: "异动余量", value: Number.isFinite(anomalyRoom) && anomalyRoom + "%", tone: anomalyRoom <= 20 && "text-purpleWarn" },
+    {
+      label: "异动余量",
+      value: Number.isFinite(anomalyRoom) && anomalyRoom + "%",
+      tone: anomalyRoom <= 20 && "text-purpleWarn",
+    },
   ].filter(({ value }) => value);
 
   return (
@@ -107,9 +118,7 @@ export function WarRoomConclusionPane({
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className={`rounded border px-2 py-0.5 text-[11px] font-bold ${gradeCls(
-                    effectivePick.grade
-                  )}`}
+                  className={`rounded border px-2 py-0.5 text-[11px] font-bold ${gradeCls(effectivePick.grade)}`}
                 >
                   {gradeTitle(effectivePick.grade)}
                 </span>
@@ -158,11 +167,31 @@ export function WarRoomConclusionPane({
             <SetupBadge setup={setup} />
             <p className="min-w-0 break-words">{setup.reason}</p>
           </div>
-          <p className="mt-2 text-[13px] leading-relaxed text-ink2">
-            {formatIntelText(effectivePick.conviction_summary)}
-          </p>
-          <div role="group" aria-label="标的操作"
-            className="mt-3 flex items-center gap-2 whitespace-nowrap border-t border-hairline pt-3 max-sm:gap-1 max-sm:[&_button]:px-1 max-sm:[&_button]:text-[11px] max-sm:[&>button>svg]:hidden">
+          {elements.every(([, value]) => value) ? (
+            <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2 text-xs leading-5 text-ink1">
+              {elements.map(([label, value]) => (
+                <div
+                  key={label}
+                  className={
+                    "min-w-0 rounded-lg border bg-subtle px-3 py-2 " +
+                    (label === labels.fatal_counterpoint ? "border-gold" : "border-hairline")
+                  }
+                >
+                  <dt className="font-semibold">{label}</dt>
+                  <dd className="font-mono-num mt-1 [overflow-wrap:anywhere]">{formatIntelText(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="mt-2 text-[13px] leading-relaxed text-ink2">
+              {formatIntelText(readable(effectivePick.conviction_summary))}
+            </p>
+          )}
+          <div
+            role="group"
+            aria-label="标的操作"
+            className="mt-3 flex items-center gap-2 whitespace-nowrap border-t border-hairline pt-3 max-sm:gap-1 max-sm:[&_button]:px-1 max-sm:[&_button]:text-[11px] max-sm:[&>button>svg]:hidden"
+          >
             <button
               type="button"
               disabled={actingKey === `${effectivePick.pick_id}:ADD_RESEARCH_POOL`}
@@ -177,8 +206,10 @@ export function WarRoomConclusionPane({
                 symbol={effectivePick.symbol}
                 sourceLabel="参谋点位"
                 levels={{
-                  low: effectivePick.strike_low, high: effectivePick.strike_high,
-                  stop: effectivePick.stop_price, target: effectivePick.target_price,
+                  low: effectivePick.strike_low,
+                  high: effectivePick.strike_high,
+                  stop: effectivePick.stop_price,
+                  target: effectivePick.target_price,
                 }}
               />
             )}
@@ -252,9 +283,7 @@ export function WarRoomConclusionPane({
                 {effectivePick.atlas_track_key && (
                   <Link
                     href={`/atlas?track=${encodeURIComponent(effectivePick.atlas_track_key)}${
-                      effectivePick.atlas_part_id
-                        ? `&part=${encodeURIComponent(effectivePick.atlas_part_id)}`
-                        : ""
+                      effectivePick.atlas_part_id ? `&part=${encodeURIComponent(effectivePick.atlas_part_id)}` : ""
                     }`}
                     className="inline-flex items-center gap-1 rounded-[5px] border border-gold/40 bg-gold/10 px-2 py-0.5 font-semibold text-gold hover:bg-gold hover:text-[var(--gold-ink)]"
                   >

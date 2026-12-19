@@ -82,7 +82,7 @@ def _match_relevant_tactics(tactics: list[dict[str, Any]], emotion_stage: str, c
 
 
 def format_playbooks_prompt_block(emotion_stage: str = "", context_kind: str = "stock") -> str:
-    """Render concise pure-Chinese 279-day empirical iron rules + mandatory 4-part output spec."""
+    """Render concise pure-Chinese 279-day empirical iron rules."""
     data = load_distilled_playbooks()
     guardrails = data.get("global_empirical_guardrails") or []
     tactics = data.get("tactics") or []
@@ -109,11 +109,5 @@ def format_playbooks_prompt_block(emotion_stage: str = "", context_kind: str = "
             if tname and summary_bits:
                 lines.append(f"- {tname}：{'；'.join(summary_bits)}")
 
-    lines.append(
-        "【双视角硬核输出契约（必须严格落实，禁止空洞套话）】\n"
-        "1) 明确立场：只准明确给出「做 / 观望 / 回避」之一（退潮期/异动红线/高开一致超6%一律回避或观望）；\n"
-        "2) 量化锚定触发价位：给出具体低吸价格区间或次日早盘09:25竞价幅度与量能条件；\n"
-        "3) 失效证伪条件：给出明确破位止损价或开盘承接失效条件；\n"
-        "4) 反方唱空与核心风险理由：必须站在冷静对手盘视角指出一条最致命风险或伪强破绽。"
-    )
+    lines.append("围绕用户问题明确立场，反方唱空理由须有证据，不要求固定标题。")
     return "\n".join(lines)

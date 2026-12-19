@@ -57,11 +57,18 @@ describe("ADR-006 Phase 3 AI unification & honest quant labels", () => {
     expect(rightPane).not.toContain("多流派会诊");
 
     const chatPane = readSrc("components/agent/WarRoomChatPane.tsx");
-    expect(chatPane).toContain("双视角研判");
-    expect(chatPane).toContain("立场判定");
-    expect(chatPane).toContain("触发价位");
-    expect(chatPane).toContain("失效证伪");
-    expect(chatPane).toContain("反方风险");
+    expect(readSrc("components/advisor/AdvisorControlStrip.tsx")).toContain("深度多空会诊");
+    expect(copilotSourceLabel("服务降级")).toBe("服务降级");
+    expect(canReference({ engineMode: "服务降级" })).toBe(false);
+    const debate = readSrc("components/advisor/AdvisorDebateCards.tsx");
+    for (const target of [chatPane, readSrc("components/workstation/CopilotReply.tsx")]) {
+      expect(target).toContain("AdvisorDebateCards");
+      expect(target).toContain("AdvisorDegradedBanner");
+    }
+    expect(debate).toContain("立场判定");
+    expect(debate).toContain("触发价位");
+    expect(debate).toContain("失效证伪");
+    expect(debate).toContain("反方风险");
     expect(chatPane).toContain("量化规则视图");
 
     const conclusionPane = readSrc("components/agent/WarRoomConclusionPane.tsx");

@@ -13,8 +13,9 @@ ARB_RULE_CN_LABELS: dict[str, str] = {
 }
 
 TOOL_DISPLAY_LABELS: dict[str, str] = {
+    "search_live_catalysts": "实时检索公告与财经快讯",
     "get_market_regime_and_gate": "核验大盘情绪周期与仓位水位",
-    "get_stock_full_dossier": "调取个股量价、筹码峰与龙虎榜席位",
+    "get_stock_full_dossier": "核对量价、缠论与平台结构、筹码和席位",
     "get_auction_snapshot": "调取09:25集合竞价强度、封单变化与题材热度",
     "get_sector_echelon_and_anomalies": "扫描板块涨停梯队与盘面异动",
     "get_sector_resonance_radar": "扫描双引擎四维板块共振（大类主线/细分行业潜伏起势与拥挤过热）",
@@ -48,6 +49,18 @@ def get_openai_tool_schemas(market: str = "CN_A") -> list[dict[str, Any]]:
         {
             "type": "function",
             "function": {
+                "name": "search_live_catalysts",
+                "description": "实时检索公告与财经快讯。只填公开主题词或股票代码。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"query": {"type": "string"}, "symbol": {"type": "string"}},
+                    "required": ["query"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "get_market_regime_and_gate",
                 "description": "获取当前A股情绪周期阶段、指数体制、仲裁规则(ARB_01~05)与硬仓位上限",
                 "parameters": {"type": "object", "properties": {}, "required": []},
@@ -57,10 +70,12 @@ def get_openai_tool_schemas(market: str = "CN_A") -> list[dict[str, Any]]:
             "type": "function",
             "function": {
                 "name": "get_stock_full_dossier",
-                "description": "获取指定A股标的的真实K线均线、MACD、筹码密集峰、5/10日涨幅、龙虎榜买卖席位、题材资金流、竞价快照、人气拥挤度与异动安全上限价",
+                "description": "获取指定A股标的的真实日线与缠论中枢、二三买、平台回踩、股性、五大阵营连续净买、竞价尾段和筹码密集峰、5/10日涨幅、龙虎榜买卖席位、题材资金流、竞价快照、人气拥挤度与异动安全上限价",
                 "parameters": {
                     "type": "object",
-                    "properties": {"symbol": {"type": "string", "description": "6位股票代码或标准代码如600519.SH"}},
+                    "properties": {
+                        "symbol": {"type": "string", "description": "6位股票代码或标准代码如600519.SH"}
+                    },
                     "required": ["symbol"],
                 },
             },
@@ -69,10 +84,15 @@ def get_openai_tool_schemas(market: str = "CN_A") -> list[dict[str, Any]]:
             "type": "function",
             "function": {
                 "name": "get_auction_snapshot",
-                "description": "获取09:25早盘集合竞价全市场精选、主线题材竞价强度或指定个股竞价涨幅/封单/综合评分",
+                "description": "获取09:25早盘集合竞价全市场精选、主线题材竞价强度或指定个股竞价涨幅/尾段抢筹砸盘/封单/综合评分",
                 "parameters": {
                     "type": "object",
-                    "properties": {"symbol": {"type": "string", "description": "可选股票代码，留空则返回全市场早盘强题材与高分候选"}},
+                    "properties": {
+                        "symbol": {
+                            "type": "string",
+                            "description": "可选股票代码，留空则返回全市场早盘强题材与高分候选",
+                        }
+                    },
                 },
             },
         },
@@ -137,7 +157,9 @@ def get_openai_tool_schemas(market: str = "CN_A") -> list[dict[str, Any]]:
                 "description": "检索相关历史复盘错题教训卡（公共+本人）与本人复盘剪报",
                 "parameters": {
                     "type": "object",
-                    "properties": {"emotion_stage": {"type": "string", "description": "情绪阶段如主升/退潮/混沌"}},
+                    "properties": {
+                        "emotion_stage": {"type": "string", "description": "情绪阶段如主升/退潮/混沌"}
+                    },
                 },
             },
         },
@@ -208,7 +230,10 @@ def get_openai_tool_schemas(market: str = "CN_A") -> list[dict[str, Any]]:
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "strategy_id": {"type": "string", "description": "标准策略ID，如 r08_weak_to_strong / first_board_pullback"},
+                        "strategy_id": {
+                            "type": "string",
+                            "description": "标准策略ID，如 r08_weak_to_strong / first_board_pullback",
+                        },
                         "title": {"type": "string", "description": "简明纯中文优化标题"},
                         "rationale": {"type": "string", "description": "基于实盘/回测归因的参数调整依据"},
                         "proposed_params": {"type": "object", "description": "建议调整的参数键值对"},

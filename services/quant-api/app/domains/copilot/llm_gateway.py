@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
+import inspect
 import logging
 import ssl
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextvars import ContextVar
 from typing import Any
 
@@ -17,11 +17,33 @@ from app.domains.copilot.metering import (
     is_current_request_llm_allowed,
 )
 
+LLM_CONNECT_TIMEOUT = 10.0
+LLM_READ_TIMEOUT = 60.0
+LLM_WRITE_TIMEOUT = 15.0
+LLM_POOL_TIMEOUT = 10.0
+ADVISOR_TOTAL_BUDGET_S = 120.0
+LENGTH_NOTE = "\n\n> 注：单次输出已达长度上限，可发送「继续」展开剩余分析。"
+
+
+def llm_timeout(timeout: float | httpx.Timeout = LLM_READ_TIMEOUT) -> httpx.Timeout:
+    if isinstance(timeout, httpx.Timeout):
+        return timeout
+    return httpx.Timeout(
+        connect=min(LLM_CONNECT_TIMEOUT, float(timeout)),
+        read=float(timeout),
+        write=LLM_WRITE_TIMEOUT,
+        pool=LLM_POOL_TIMEOUT,
+    )
+
+
+def failure(out: dict | None, code: str = "provider_error") -> None:
+    if out is not None:
+        out.update(degraded=True, reason_code=code, used_llm=False)
+
+
 logger = logging.getLogger("pgc_ai.llm_gateway")
 
-_LAST_LLM_USAGE: ContextVar[tuple[int, int] | None] = ContextVar(
-    "pgc_last_llm_usage", default=None
-)
+_LAST_LLM_USAGE: ContextVar[tuple[int, int] | None] = ContextVar("pgc_last_llm_usage", default=None)
 
 
 def reset_last_llm_usage() -> None:
@@ -76,21 +98,26 @@ async def call_openai_chat_metered(
     api_key: str | None,
     messages: list[dict[str, Any]],
     temperature: float = 0.4,
-    timeout: float = 28.0,
+    timeout: float | httpx.Timeout = LLM_READ_TIMEOUT,
+    usage_out: dict[str, Any] | None = None,
     bypass_request_guard: bool = False,
     fallback_routes: list[tuple[str, str, str | None]] | None = None,
 ) -> tuple[str | None, int, int]:
     """Call OpenAI-compatible Chat Completions with optional automatic multi-provider failover."""
     attempts = _build_route_attempts(base_url, model, api_key, fallback_routes)
+    reset_last_llm_usage()
     if not attempts:
+        failure(usage_out, "no_api_key")
         return None, 0, 0
     if not bypass_request_guard and not is_current_request_llm_allowed():
+        failure(usage_out, "quota_budget")
         return None, 0, 0
 
     prompt_chars = _estimate_messages_chars(messages)
     _LAST_LLM_USAGE.set(None)
 
     for idx, (cur_url, cur_model, cur_key) in enumerate(attempts):
+        failure(usage_out)
         url = f"{cur_url}/chat/completions"
         headers = {"Authorization": f"Bearer {cur_key}", "Content-Type": "application/json"}
         payload = {
@@ -99,32 +126,53 @@ async def call_openai_chat_metered(
             "messages": messages,
         }
         try:
-            async with httpx.AsyncClient(timeout=timeout, verify=ssl.create_default_context(cafile=certifi.where())) as client:
+            async with httpx.AsyncClient(
+                timeout=llm_timeout(timeout), verify=ssl.create_default_context(cafile=certifi.where())
+            ) as client:
                 resp = await client.post(url, headers=headers, json=payload)
                 if resp.status_code != 200:
                     if idx + 1 < len(attempts):
                         logger.warning(
-                            "Model route %d unavailable (status %d), retrying.", idx + 1, resp.status_code,
+                            "Model route %d unavailable (status %d), retrying.",
+                            idx + 1,
+                            resp.status_code,
                         )
                     continue
                 data = resp.json()
                 choices = data.get("choices") or []
                 if not choices:
                     continue
-                if choices[0].get("finish_reason") not in (None, "stop"):
+                truncated = choices[0].get("finish_reason") == "length"
+                if choices[0].get("finish_reason") not in (None, "stop", "length"):
                     continue
                 text = choices[0].get("message", {}).get("content")
+                if truncated and (not isinstance(text, str) or len(text.strip()) < 40):
+                    failure(usage_out, "truncated_empty")
+                    continue
                 if not isinstance(text, str) or not (text := text.strip()):
                     continue
                 p_tok, c_tok, _ = extract_usage_from_response(
                     data, prompt_chars=prompt_chars, completion_chars=len(text)
                 )
                 _LAST_LLM_USAGE.set((p_tok, c_tok))
-                return text, p_tok, c_tok
+                if usage_out is not None:
+                    usage_out.update(
+                        truncated=truncated,
+                        used_llm=True,
+                        degraded=False,
+                        model=cur_model,
+                        prompt_tokens=p_tok,
+                        completion_tokens=c_tok,
+                        reason_code="",
+                    )
+                return text + (LENGTH_NOTE if truncated else ""), p_tok, c_tok
+        except (httpx.TimeoutException, TimeoutError):
+            failure(usage_out, "timeout")
         except Exception:
             if idx + 1 < len(attempts):
                 logger.warning(
-                    "Model route %d failed, retrying.", idx + 1,
+                    "Model route %d failed, retrying.",
+                    idx + 1,
                 )
             continue
     return None, 0, 0
@@ -137,97 +185,63 @@ async def stream_openai_chat_metered(
     api_key: str | None,
     messages: list[dict[str, Any]],
     temperature: float = 0.4,
-    timeout: float = 35.0,
+    timeout: float | httpx.Timeout = LLM_READ_TIMEOUT,
     usage_out: dict[str, Any] | None = None,
     fallback_routes: list[tuple[str, str, str | None]] | None = None,
+    on_reasoning: Callable[[str], Any] | None = None,
 ) -> AsyncIterator[str]:
-    """Stream deltas from OpenAI-compatible Chat Completions with pre-first-token multi-provider failover."""
-    if usage_out is not None:
-        usage_out.setdefault("prompt_tokens", 0)
-        usage_out.setdefault("completion_tokens", 0)
-        usage_out.update(used_llm=False, incomplete=False)
+    """Only fail over before accepting an upstream stream."""
+    from app.domains.trading_agent.advisor_stream import _stream_llm_step
+
+    out = usage_out if usage_out is not None else {}
+    out.update(prompt_tokens=0, completion_tokens=0, used_llm=False, incomplete=False, truncated=False)
     attempts = _build_route_attempts(base_url, model, api_key, fallback_routes)
     if not attempts or not is_current_request_llm_allowed():
+        failure(out, "no_api_key" if not attempts else "quota_budget")
         return
-
-    prompt_chars = _estimate_messages_chars(messages)
-
-    for idx, (cur_url, cur_model, cur_key) in enumerate(attempts):
-        url = f"{cur_url}/chat/completions"
-        headers = {"Authorization": f"Bearer {cur_key}", "Content-Type": "application/json"}
-        for include_usage in (True, False):
-            payload: dict[str, Any] = {
-                "model": cur_model,
-                "stream": True,
-                "temperature": temperature,
-                "messages": messages,
-            }
-            if include_usage:
-                payload["stream_options"] = {"include_usage": True}
-
-            yielded = complete = meaningful = False
-            completion_chars = 0
-            raw_usage: dict[str, Any] | None = None
-            retry_without_stream_opts = False
-
-            try:
-                async with httpx.AsyncClient(timeout=timeout, verify=ssl.create_default_context(cafile=certifi.where())) as client:
-                    async with client.stream("POST", url, headers=headers, json=payload) as resp:
-                        if resp.status_code == 400 and include_usage:
-                            retry_without_stream_opts = True
-                        elif resp.status_code == 200:
-                            async for line in resp.aiter_lines():
-                                if not line.startswith("data:"):
-                                    continue
-                                chunk = line[5:].strip()
-                                if not chunk:
-                                    continue
-                                if chunk == "[DONE]":
-                                    complete = True
-                                    break
-                                obj = json.loads(chunk)
-                                if obj.get("error"):
-                                    raise ValueError("Stream error")
-                                if isinstance(obj.get("usage"), dict):
-                                    raw_usage = obj["usage"]
-                                choice = (obj.get("choices") or [{}])[0]
-                                if choice.get("finish_reason") not in (None, "stop"):
-                                    raise ValueError("Truncated reply")
-                                if choice.get("finish_reason") == "stop":
-                                    complete = True
-                                delta = (choice.get("delta") or {}).get("content")
-                                if delta is not None and not isinstance(delta, str):
-                                    raise ValueError("Malformed reply")
-                                if delta:
-                                    yielded = True
-                                    meaningful = meaningful or bool(delta.strip())
-                                    completion_chars += len(delta)
-                                    yield delta
-            except Exception:
-                complete = False
-
-            if retry_without_stream_opts:
-                continue
-
-            if yielded:
-                # A partial answer must never be joined to a retry or counted as a delivery.
-                if not complete or not meaningful:
-                    if usage_out is not None:
-                        usage_out["incomplete"] = True
-                    return
-                p_tok, c_tok, _ = extract_usage_from_response(
-                    {"usage": raw_usage} if raw_usage else None,
-                    prompt_chars=prompt_chars,
-                    completion_chars=completion_chars,
-                )
-                if usage_out is not None:
-                    usage_out["prompt_tokens"] = p_tok
-                    usage_out["completion_tokens"] = c_tok
-                    usage_out["used_llm"] = True
-                    usage_out["model"] = cur_model
-                return
-            break
-        if idx + 1 < len(attempts):
-            logger.warning(
-                "Streaming model route %d returned no reply, retrying.", idx + 1,
-            )
+    for url, name, key in attempts:
+        accepted = False
+        failure(out)
+        try:
+            async with httpx.AsyncClient(
+                timeout=llm_timeout(timeout), verify=ssl.create_default_context(cafile=certifi.where())
+            ) as client:
+                async for event in _stream_llm_step(
+                    client,
+                    url=url + "/chat/completions",
+                    headers={"Authorization": f"Bearer {key}"},
+                    payload={"model": name, "temperature": temperature, "messages": messages},
+                ):
+                    kind = event["kind"]
+                    if kind == "http_error":
+                        break
+                    accepted = True
+                    if kind == "reasoning_delta" and on_reasoning:
+                        pending = on_reasoning(event["text"])
+                        if inspect.isawaitable(pending):
+                            await pending
+                    if kind == "delta":
+                        yield event["text"]
+                    elif kind in ("truncated_empty", "timeout"):
+                        failure(out, kind)
+                    elif kind == "step_complete" and event["content"].strip() and not event["tool_calls"]:
+                        out.update(
+                            prompt_tokens=event["prompt_tokens"],
+                            completion_tokens=event["completion_tokens"],
+                            truncated=event["truncated"],
+                            used_llm=True,
+                            model=name,
+                            degraded=False,
+                            reason_code="",
+                        )
+                        return
+        except (httpx.TimeoutException, TimeoutError):
+            failure(out, "timeout")
+        except (ValueError, TypeError, AttributeError, KeyError, IndexError):
+            accepted = True
+            failure(out)
+        except Exception:
+            failure(out)
+        if accepted:
+            out["incomplete"] = True
+            return

@@ -22,6 +22,7 @@ from app.connectors.research_sources.base import (
     is_source_in_cooldown,
     make_item_id,
     mark_source_failure,
+    publication_utc,
 )
 from app.connectors.research_sources.extra_public_feeds import (
     fetch_eastmoney_reports,
@@ -133,6 +134,7 @@ def fetch_eastmoney_public_flash(trade_date: str, timeout: float = 5.0) -> list[
                 url=link,
                 content_hash=ch,
                 published_at=_parse_dt_safe(row.get("showTime")),
+                release_utc=publication_utc(row.get("showTime"), domestic=True),
             )
         )
     return records
@@ -236,6 +238,7 @@ def fetch_cninfo_public_announcements(trade_date: str, timeout: float = 5.5) -> 
                 url=link,
                 content_hash=ch,
                 published_at=_parse_dt_safe(row.get("announcementTime")),
+                release_utc=publication_utc(row.get("announcementTime"), domestic=True),
                 symbols=syms,
             )
         )

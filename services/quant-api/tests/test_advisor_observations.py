@@ -67,17 +67,12 @@ def test_missing_data_remains_missing_through_both_views(db, monkeypatch, reason
     ctx = agent_service._build_stock_grounding_context(db, STOCK)
     assert not ctx["has_plan"] and not ctx["quote_available"]
     assert ctx["price"] is ctx["strike_low"] is ctx["target_price"] is ctx["stop_price"] is None
-    result = agent_service._quant_diagnose_fallback(ctx, "核对走势")
-    assert "资料缺口" in result and "0.00" not in result
     gate = {"market_known": False, "trade_date": DAY, "position_cap_pct": 0}
-    views = advisor_views._build_persona_debate_views(gate, ctx)
-    card = advisor_views._build_structured_verdict_card(gate, ctx, [])
-    message = advisor_views._build_engine_b_four_section_reply(
-        market_gate=gate, stock_dossier=ctx, persona_views=views, memories=[], message="核对走势",
-    )
-    assert "无法确认" in card["invalidation_rule"]
-    assert "缺少带日期" in message and "暂不判断仓位" in message
-    assert all(s not in message for s in ("0.00", "17.00", "None", "总仓 0%", "五日线 19"))
+    snapshot = advisor_views.facts_snapshot(gate,ctx)
+    assert snapshot == {"trade_date": DAY}
+    info = advisor_views.degraded_info("provider_error", snapshot)
+    assert "price" not in info["facts_snapshot"] and "position_cap_pct" not in info["facts_snapshot"]
+    assert all(s not in info["reason_cn"] for s in ("0.00", "17.00", "None", "总仓 0%", "五日线 19"))
 
 
 def test_no_chance_of_stale_plan_or_offday_rank(db, monkeypatch):

@@ -6,7 +6,8 @@ import { useAuthStore } from "@/stores/useAuthStore";
 import { ApiError } from "@/lib/httpClient";
 import { tradingAgentApi } from "@/lib/tradingAgentApi";
 import type { AgentCatalystItem, AgentPickItem, AgentProposalItem } from "@/types/tradingAgent";
-import type { PersonaViewCard, WarRoomChatTurn } from "./warRoomFormat";
+import { advisorPatch, type AdvisorLens, type AdvisorThoughtState } from "@/components/advisor/advisorTypes";
+import type { WarRoomChatTurn } from "./warRoomFormat";
 
 interface UseWarRoomAdvisorOptions {
   authenticated: boolean;
@@ -30,7 +31,9 @@ export function useWarRoomAdvisor({
   onErrorToast,
 }: UseWarRoomAdvisorOptions) {
   const [advisorOpen, setAdvisorOpen] = useState(false);
-  const [deepConsult, setDeepConsult] = useState(true);
+  const [deepConsult, setDeepConsult] = useState(false);
+  const [lens, setLens] = useState<AdvisorLens>("balanced");
+  const generation = useAuthStore((s) => s.generation);
   const {
     owner,
     draft: chatInput,
@@ -49,10 +52,10 @@ export function useWarRoomAdvisor({
       abortRef.current?.abort();
       abortRef.current = null;
     };
-  }, [focusedSymbol, owner]);
+  }, [focusedSymbol, owner, generation]);
 
   const handleSendMessage = useCallback(
-    async (overrideText?: string, overrideSymbol?: string) => {
+    async (overrideText?: string, overrideSymbol?: string, retry?: AdvisorThoughtState) => {
       if (!authenticated) {
         onRequireLogin("登录后即可与交易参谋实时对话、自动核验并一键入池");
         return;
@@ -74,6 +77,11 @@ export function useWarRoomAdvisor({
       const ctrl = new AbortController();
       abortRef.current = ctrl;
 
+      const options = {
+        question: text,
+        lens: retry?.lens ?? lens,
+        deepConsult: retry?.deepConsult ?? deepConsult,
+      };
       const userTurn: WarRoomChatTurn = { id: `u_${Date.now()}`, role: "user", text };
       const advId = `a_${Date.now() + 1}`;
       setTurns((prev) => [
@@ -81,6 +89,7 @@ export function useWarRoomAdvisor({
         userTurn,
         {
           id: advId,
+          ...options,
           role: "advisor",
           text: "",
           isStreaming: true,
@@ -99,9 +108,10 @@ export function useWarRoomAdvisor({
         await tradingAgentApi.streamAdvisorChat(
           {
             message: text,
-            session_id: sessionId,
+            session_id: retry?.sessionId ?? sessionId,
             symbol: targetSym || undefined,
-            deep_consult: deepConsult,
+            deep_consult: options.deepConsult,
+            lens: options.lens,
           },
           accessToken,
           (pkt) => {
@@ -109,15 +119,14 @@ export function useWarRoomAdvisor({
               completed ||
               ctrl.signal.aborted ||
               ctrl !== abortRef.current ||
+              generation !== useAuthStore.getState().generation ||
               useAuthStore.getState().authUser?.user_id !== owner
             )
               return;
             if (pkt.event === "reset") {
               setTurns((prev) =>
                 prev.map((t) =>
-                  t.id === advId
-                    ? { ...t, text: "", replaced: true, statusLabel: "模型解读未完成，正在改用规则核验…" }
-                    : t
+                  t.id === advId ? { ...t, text: "", replaced: true, statusLabel: "正在核对补充资料…" } : t
                 )
               );
             } else if (pkt.event === "status") {
@@ -135,10 +144,20 @@ export function useWarRoomAdvisor({
               setTurns((prev) =>
                 prev.map((t) => (t.id === advId ? { ...t, tools: [...(t.tools ?? []), tr] } : t))
               );
-            } else if (pkt.event === "persona_view") {
-              const pv = pkt.data as unknown as PersonaViewCard;
+            } else if (
+              [
+                "meta",
+                "heartbeat",
+                "thought",
+                "tool_step",
+                "debate_view",
+                "action_card",
+                "memory_prompt",
+                "degraded",
+              ].includes(pkt.event)
+            ) {
               setTurns((prev) =>
-                prev.map((t) => (t.id === advId ? { ...t, personas: [...(t.personas ?? []), pv] } : t))
+                prev.map((t) => (t.id === advId ? { ...t, ...advisorPatch(t, pkt.event, pkt.data) } : t))
               );
             } else if (pkt.event === "picks") {
               const pks = (pkt.data.picks as AgentPickItem[]) ?? [];
@@ -163,16 +182,6 @@ export function useWarRoomAdvisor({
               if (typeof reply !== "string" || !reply.trim()) return;
               const engine = typeof pkt.data.engine_mode === "string" ? pkt.data.engine_mode : undefined;
               completed = true;
-              const rawCard = pkt.data.verdict_card as Record<string, unknown> | undefined;
-              const verdictCard =
-                rawCard && typeof rawCard === "object"
-                  ? {
-                      stance: String(rawCard.stance ?? "观望"),
-                      trigger_zone: String(rawCard.trigger_zone ?? ""),
-                      invalidation_rule: String(rawCard.invalidation_rule ?? ""),
-                      bear_risk: String(rawCard.bear_risk ?? ""),
-                    }
-                  : undefined;
               setTurns((prev) =>
                 prev.map((t) =>
                   t.id === advId
@@ -181,7 +190,7 @@ export function useWarRoomAdvisor({
                         text: reply,
                         isStreaming: false,
                         engineMode: engine,
-                        verdictCard,
+                        ...advisorPatch(t, "done", pkt.data),
                         replaced: t.replaced || pkt.data.replaced === true,
                       }
                     : t
@@ -195,9 +204,7 @@ export function useWarRoomAdvisor({
       } catch (err) {
         if (completed) return;
         if (ctrl.signal.aborted || (err as Error).name === "AbortError") {
-          setTurns((prev) =>
-            prev.map((t) => (t.id === advId ? { ...t, isStreaming: false, stopped: true } : t))
-          );
+          setTurns((prev) => prev.map((t) => (t.id === advId ? { ...t, isStreaming: false, stopped: true } : t)));
         } else {
           const msg =
             err instanceof ApiError && err.status === 429
@@ -207,7 +214,24 @@ export function useWarRoomAdvisor({
                 : "本次回答未收完整，请稍后重试。";
           setTurns((prev) =>
             prev.map((t) =>
-              t.id === advId ? { ...t, isStreaming: false, interrupted: true, text: t.text || msg } : t
+              t.id === advId
+                ? {
+                    ...t,
+                    isStreaming: false,
+                    interrupted: true,
+                    text: "",
+                    degraded: {
+                      reason_code: "connection",
+                      reason_cn: msg,
+                      retryable: true,
+                      facts_snapshot: {},
+                    },
+                    actionCards: [],
+                    memoryPrompts: [],
+                    debateViews: [],
+                    thought: "",
+                  }
+                : t
             )
           );
           onErrorToast("参谋对话请求失败", msg);
@@ -232,6 +256,8 @@ export function useWarRoomAdvisor({
       focusedSymbol,
       sessionId,
       deepConsult,
+      lens,
+      generation,
       accessToken,
       onSyncFocusSymbol,
       onDiscoverPicks,
@@ -270,6 +296,8 @@ export function useWarRoomAdvisor({
     setAdvisorOpen,
     deepConsult,
     setDeepConsult,
+    lens,
+    setLens,
     chatInput,
     setChatInput,
     streaming,

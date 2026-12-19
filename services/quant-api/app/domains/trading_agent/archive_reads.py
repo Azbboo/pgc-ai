@@ -63,9 +63,11 @@ def query_intel_raw_feed(
     evidence_ids: list[str] | None = None,
     through_day: str = "",
     known_at: datetime | None = None,
+    read_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Query archived multi-source intelligence items for the War Room left stream."""
-    ensure_intel_baseline_if_empty(db)
+    if not read_only:
+        ensure_intel_baseline_if_empty(db)
     local = sessions.now_cn()
     now = local.astimezone(UTC).replace(tzinfo=None)
     upper = min(local.date(), date.fromisoformat(through_day)) if through_day else local.date()
@@ -112,8 +114,8 @@ def query_intel_raw_feed(
         stamp = row.get("released_at")
         row["published_at"] = (stamp.replace(tzinfo=UTC).astimezone(sessions.CN).isoformat(timespec="minutes")
                                if stamp else "")
-    if not rows and evidence_ids is None and not tk_clean and cat_up in ("ALL", "FLASH"):
-        rows = db.fetchall_dicts(
+    if (read_only or not rows) and evidence_ids is None and not tk_clean and cat_up in ("ALL", "FLASH"):
+        news = db.fetchall_dicts(
             """
             SELECT news_id AS item_id, trade_date, TRY_CAST(pub_time AS TIME) AS clock, source AS source_name,
                    title, summary, symbols_json, themes_json
@@ -125,7 +127,8 @@ def query_intel_raw_feed(
             LIMIT 120
             """, [upper, now, local.date(), local.time(), q_low],
         )
-        for row in rows:
+        rows.extend(news)
+        for row in news:
             rank, passed, _ = evaluate_materiality(row["title"], row.get("summary") or "",
                                                     symbols=_safe_json_list(row.get("symbols_json")))
             row.update(importance_score=rank, materiality_passed=passed, category="FLASH", source_tier="INTERNAL")
@@ -133,6 +136,8 @@ def query_intel_raw_feed(
             row["published_at"] = (datetime.combine(row["trade_date"], stamp, tzinfo=sessions.CN).isoformat(timespec="minutes")
                                    if stamp else "")
 
+    if read_only:
+        rows.sort(key=lambda item: (str(item["trade_date"]),item.get("published_at","")),reverse=True)
     out: list[dict[str, Any]] = []
     for r in rows:
         if cat_up != "ALL" and str(r.get("category") or "").upper() != cat_up:

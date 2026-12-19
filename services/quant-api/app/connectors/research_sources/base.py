@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 _CB_LOCK = threading.Lock()
 _CB_UNTIL: dict[str, float] = {}
@@ -92,6 +93,25 @@ _RISK_NEGATIVE_KEYWORDS: tuple[str, ...] = (
 )
 
 _NOISE_PATTERNS = re.compile(r"^(?:早安|午间公告汇总|例行提示|交易所休市安排)")
+
+
+def publication_utc(value: Any, *, domestic: bool = False) -> datetime | None:
+    """Only accept a reported instant. Domestic exchange clocks use Shanghai local time."""
+    raw = str(value or "").strip()
+    try:
+        if raw.isdigit() and len(raw) in (10, 13):
+            instant = datetime.fromtimestamp(int(raw) / (1000 if len(raw) == 13 else 1), UTC)
+        else:
+            if ":" not in raw:
+                return None
+            instant = datetime.fromisoformat(raw)
+            if not instant.tzinfo:
+                if not domestic:
+                    return None
+                instant = instant.replace(tzinfo=ZoneInfo("Asia/Shanghai"))
+        return instant.astimezone(UTC).replace(tzinfo=None)
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 @dataclass

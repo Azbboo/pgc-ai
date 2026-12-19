@@ -3,8 +3,15 @@
 import { copilotSourceLabel } from "@/lib/researchSource";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { parseErrorResponse, requestOwner } from "@/lib/httpClient";
-import { resolveStreamBase, api } from "@/lib/api";
+import { ApiError, requestOwner, requireRequestOwner, request as rest } from "@/lib/httpClient";
+import { AdvisorControlStrip } from "@/components/advisor/AdvisorControlStrip";
+import {
+  readable,
+  advisorPatch,
+  type AdvisorLens,
+  type AdvisorThoughtState,
+} from "@/components/advisor/advisorTypes";
+import { api } from "@/lib/api";
 import { useGuestAuthGate } from "@/hooks/useAuthRedirect";
 import { useTerminalStore, useAuthStore, useRealtimeTickStore } from "@/stores/useTerminalStore";
 import type { FlashEvent, RightPaneTab } from "@/types/terminal";
@@ -14,7 +21,7 @@ import { CopilotRules } from "./CopilotRules";
 import { CopilotSpark } from "./CopilotStart";
 import { StockIntelTab } from "./StockIntelTab";
 import { MainlineAssistant } from "./MainlineDetail";
-import { readDiagnosis } from "./copilotStream";
+import { streamDiagnosis } from "./copilotStream";
 
 const TABS = [
   { id: "copilot", label: "AI 副驾驶", title: "个股解读与问答" },
@@ -105,6 +112,12 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
   const update = useTerminalStore((s) => s.updateAgentMessage);
   const pushToast = useTerminalStore((s) => s.pushToast);
   const owner = useAuthStore((s) => s.authUser?.user_id);
+  const generation = useAuthStore((s) => s.generation);
+  const [lens, setLens] = useState<AdvisorLens>("balanced");
+  const [deepConsult, setDeep] = useState(false);
+  const previous = useTerminalStore((s) =>
+    s.agentMessages.findLast((m) => m.symbol === symbol && m.role === "assistant" && m.sessionId)
+  );
   const token = useAuthStore((s) => s.accessToken);
   const bulletin = useRealtimeTickStore((s) =>
     s.sentinelPushes.find((item) => !item.symbol || item.symbol === symbol)
@@ -120,10 +133,10 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       request.current?.abort();
       request.current = null;
     };
-  }, [token, symbol]);
+  }, [generation, symbol]);
 
   const ask = useCallback(
-    (question: string) => {
+    (question: string, retry?: AdvisorThoughtState) => {
       const q = question.trim();
       if (!q) return false;
       if (q.length > 400) {
@@ -146,40 +159,74 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
       setPending("diagnose");
       setTab("copilot");
       append({ id: `u-${Date.now()}`, agent: "我", role: "user", symbol, content: q, ts });
-      append({ id: replyId, agent: "个股诊股助手", role: "assistant", symbol, content: "", ts });
+      const options = { lens: retry?.lens ?? lens, deepConsult: retry?.deepConsult ?? deepConsult, question: q };
+      const sessionId = retry?.sessionId ?? previous?.sessionId;
+      append({
+        ...options,
+        sessionId,
+        id: replyId,
+        agent: "个股诊股助手",
+        role: "assistant",
+        symbol,
+        content: "",
+        ts,
+      });
 
       async function diagnose() {
-        const owner = requestOwner();
-        const response = await fetch(`${resolveStreamBase()}/agents/diagnose/stream`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          credentials: "include",
-          signal,
-          body: JSON.stringify({ symbol, question: q }),
-        });
-        if (response.status === 403) throw await parseErrorResponse(response, owner, token);
-        if (response.status === 429) {
-          update(replyId, "当前时段诊股次数已达上限，请稍后再试。", "额度提示");
-          return;
+        const account = requestOwner();
+        const body = {
+          symbol,
+          question: q,
+          session_id: sessionId,
+          lens: options.lens,
+          deep_consult: options.deepConsult,
+        };
+        try {
+          await streamDiagnosis(body, token!, signal, (text, engine, state) =>
+            update(replyId, text, engine, state)
+          );
+        } catch (error) {
+          if (!(error instanceof ApiError)) throw error;
+          requireRequestOwner(account);
+          if (signal.aborted) return;
+          if (error.status === 429) {
+            update(replyId, "当前时段诊股次数已达上限，请稍后再试。", "额度提示");
+            return;
+          }
+          if (error.status !== 404 && error.status !== 405) throw error;
+          const result = await rest<Record<string, unknown>>("/agents/diagnose", {
+            method: "POST",
+            body: JSON.stringify(body),
+            signal,
+            token,
+          });
+          requireRequestOwner(account);
+          if (!signal.aborted)
+            update(
+              replyId,
+              String(result.content ?? ""),
+              String(result.engine_mode ?? result.engine ?? ""),
+              advisorPatch({}, "done", result)
+            );
         }
-        if (response.status === 404 || response.status === 405 || (response.ok && !response.body)) {
-          const result = await api.diagnoseStock(token, symbol, q);
-          if (!signal.aborted) update(replyId, result.content, result.engine);
-          return;
-        }
-        if (!response.ok || !response.body) throw new Error("Diagnosis unavailable");
-        await readDiagnosis(response.body, (content, engine) => {
-          if (!signal.aborted) update(replyId, content, engine);
-        });
       }
 
       function stop() {
+        if (generation !== useAuthStore.getState().generation) return;
         update(replyId, "已停止本次诊股。", "诊股提示");
       }
       signal.addEventListener("abort", stop, { once: true });
       void diagnose()
         .catch(() => {
-          if (!signal.aborted) update(replyId, "诊股暂时中断，请稍后重试。", "连接中断提示");
+          if (!signal.aborted && generation === useAuthStore.getState().generation)
+            update(replyId, "", "连接中断提示", {
+              degraded: {
+                reason_code: "network",
+                reason_cn: "诊股回答未收完整，请重试。",
+                retryable: true,
+                facts_snapshot: {},
+              },
+            });
         })
         .finally(() => {
           signal.removeEventListener("abort", stop);
@@ -190,7 +237,19 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
         });
       return true;
     },
-    [append, openGate, pushToast, setTab, symbol, token, update]
+    [
+      append,
+      openGate,
+      pushToast,
+      setTab,
+      symbol,
+      token,
+      update,
+      generation,
+      lens,
+      deepConsult,
+      previous?.sessionId,
+    ]
   );
 
   const conflict = !!target && target !== symbol;
@@ -212,24 +271,32 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
     try {
       if (event) {
         const result = await api.sentinelBrief(token, event.igniter_symbol ?? null, event.headline);
-        if (controller.signal.aborted || useAuthStore.getState().accessToken !== token) return;
+        if (controller.signal.aborted || useAuthStore.getState().generation !== generation) return;
         pushSentinel({
           id: `sent-manual-${Date.now()}`,
           symbol: result.symbol,
           title: result.agent,
-          content: result.content,
-          engineMode: result.engine,
+          content: readable(result.content),
+          engineMode: result.engine_mode ?? result.engine,
           ts: nowTime(),
         });
       } else {
         const result = await api.dailyReview(token, tradeDate);
-        if (controller.signal.aborted || useAuthStore.getState().accessToken !== token) return;
+        if (controller.signal.aborted || useAuthStore.getState().generation !== generation) return;
         append({
           id: `rev-${Date.now()}`,
           agent: result.agent,
+          degraded: result.degraded
+            ? {
+                reason_code: result.reason_code ?? "provider_error",
+                reason_cn: result.reason_cn ?? result.content,
+                retryable: result.retryable ?? true,
+                facts_snapshot: result.facts_snapshot ?? {},
+              }
+            : undefined,
           role: "assistant",
-          content: result.content,
-          engineMode: result.engine,
+          content: readable(result.content),
+          engineMode: result.engine_mode ?? result.engine,
           ts: nowTime(),
         });
       }
@@ -246,14 +313,13 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
   }
 
   return (
-    <aside data-tour="copilot-pane" aria-label="副驾驶与盯盘" className="flex h-full min-h-0 w-full flex-col bg-panel">
+    <aside
+      data-tour="copilot-pane"
+      aria-label="副驾驶与盯盘"
+      className="flex h-full min-h-0 w-full flex-col bg-panel"
+    >
       <CopilotTabs active={tab} id={id} />
-      <div
-        role="tabpanel"
-        id={id + "-panel"}
-        aria-labelledby={id + tab}
-        className="flex min-h-0 flex-1 flex-col"
-      >
+      <div role="tabpanel" id={id + "-panel"} aria-labelledby={id + tab} className="flex min-h-0 flex-1 flex-col">
         {tab === "copilot" && <MainlineAssistant symbol={symbol} busy={!!pending} />}
         {tab === "copilot" && externalQuestion && target && (
           <div className="mx-2 mb-1 grid shrink-0 gap-1 rounded-xl bg-subtle p-2.5 text-xs leading-5">
@@ -285,16 +351,26 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
             </div>
           </div>
         )}
+        {tab === "copilot" && (
+          <AdvisorControlStrip
+            authenticated={!!owner && owner !== "user-demo-trader"}
+            lens={lens}
+            onLens={setLens}
+            deepConsult={deepConsult}
+            onDeep={setDeep}
+            badges={previous?.privateBadges}
+            disabled={!!pending}
+          />
+        )}
         <CopilotConversation
           key={owner ?? "guest"}
           active={tab === "copilot"}
           locked={Boolean(locked)}
-          onToggleLock={() =>
-            useTerminalStore.setState({ lockedCopilotSymbol: locked ? null : activeSymbol })
-          }
+          onToggleLock={() => useTerminalStore.setState({ lockedCopilotSymbol: locked ? null : activeSymbol })}
           name={name}
           symbol={symbol}
           onAsk={ask}
+          onRetry={(msg) => (msg.question ? ask(msg.question, msg) : void review())}
           onReview={() => void review()}
           onStop={() => request.current?.abort()}
           pending={pending}
@@ -302,9 +378,7 @@ export function RightCopilotPane({ externalQuestion, target, onConsumedQuestion 
           bulletin={bulletin}
         />
         {tab === "intel" && <StockIntelTab key={symbol} onAskIntelDiagnose={ask} />}
-        {tab === "radar" && (
-          <CopilotRadar busy={Boolean(pending)} onAnalyze={(event) => void review(event)} />
-        )}
+        {tab === "radar" && <CopilotRadar busy={Boolean(pending)} onAnalyze={(event) => void review(event)} />}
         {tab === "rules" && <CopilotRules name={name} symbol={symbol} />}
       </div>
     </aside>

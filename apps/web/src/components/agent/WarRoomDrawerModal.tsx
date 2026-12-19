@@ -1,5 +1,8 @@
 "use client";
 
+import { readable } from "@/components/advisor/advisorTypes";
+import { AdvisorHabitEditor } from "@/components/advisor/AdvisorHabitEditor";
+import { useTerminalStore } from "@/stores/useTerminalStore";
 import { PrecisionSelect } from "@/components/shared/PrecisionSelect";
 import * as Dialog from "@/components/shared/ControlledDialog";
 import { BookOpen, Scale, ShieldCheck, Sliders, Trophy, X } from "lucide-react";
@@ -16,7 +19,7 @@ import { AdvisorProfile } from "./AdvisorProfile";
 import { AdvisorInbox } from "./AdvisorInbox";
 import type { AdvisorInboxState } from "./useResearchActions";
 
-export type WarRoomDrawerTab = "proposals" | "ledger" | "profile";
+export type WarRoomDrawerTab = "proposals" | "ledger" | "memories" | "profile";
 
 interface WarRoomDrawerModalProps {
   open: boolean;
@@ -45,6 +48,7 @@ export function WarRoomDrawerModal({
   onChangeTab,
   onUpdateMemory,
 }: WarRoomDrawerModalProps) {
+  const hidden = useTerminalStore((s) => s.privacyMode || s.hideSymbols || s.hideResearch);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -64,7 +68,7 @@ export function WarRoomDrawerModal({
           </div>
 
           {/* Drawer Tabs */}
-          <div className="grid shrink-0 grid-cols-3 items-center gap-1 bg-panel px-3 py-2 text-xs">
+          <div className="grid shrink-0 grid-cols-4 items-center gap-1 bg-panel px-3 py-2 text-xs">
             {[
               {
                 id: "proposals" as const,
@@ -72,6 +76,7 @@ export function WarRoomDrawerModal({
                 icon: ShieldCheck,
               },
               { id: "ledger" as const, label: "战绩复盘", icon: Trophy },
+              { id: "memories" as const, label: "习惯记忆", icon: BookOpen },
               { id: "profile" as const, label: "风控同步", icon: Sliders },
             ].map((t) => {
               const Icon = t.icon;
@@ -82,9 +87,7 @@ export function WarRoomDrawerModal({
                   aria-pressed={activeTab === t.id}
                   onClick={() => onChangeTab(t.id)}
                   className={`inline-flex min-h-9 items-center justify-center gap-1 rounded-xl px-1 py-1 font-semibold transition-colors ${
-                    activeTab === t.id
-                      ? "bg-optic/15 text-optic"
-                      : "text-ink2 hover:bg-subtle hover:text-ink1"
+                    activeTab === t.id ? "bg-optic/15 text-optic" : "text-ink2 hover:bg-subtle hover:text-ink1"
                   }`}
                 >
                   <Icon className="hidden h-3.5 w-3.5 sm:inline" />
@@ -94,12 +97,9 @@ export function WarRoomDrawerModal({
             })}
           </div>
 
-          <div
-            key={activeTab}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 text-xs sm:p-4"
-          >
+          <div key={activeTab} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 text-xs sm:p-4">
             {activeTab === "proposals" && <AdvisorInbox data={inbox} />}
-            {activeTab === "ledger" && ledgerError && (
+            {(activeTab === "ledger" || activeTab === "memories") && ledgerError && (
               <div role="alert" className="mb-3 rounded-2xl bg-gold/10 p-3 text-gold">
                 部分记录未能更新。
                 <button className="desk-button" type="button" onClick={() => void inbox.refresh()}>
@@ -131,8 +131,8 @@ export function WarRoomDrawerModal({
                   <summary className="cursor-pointer text-optic">查看判定标准</summary>
                   <p className="pt-2">
                     取最近 {ledger?.total_decisions ?? 0} 条判断，其中 {ledger?.settled_count ?? 0}{" "}
-                    条已有次日行情。次日最高涨幅达 3% 或收涨至少 1.5% 记为达标。风险提示后次日炸板或收跌至少
-                    4.5% 记为命中。
+                    条已有次日行情。次日最高涨幅达 3% 或收涨至少 1.5% 记为达标。风险提示后次日炸板或收跌至少 4.5%
+                    记为命中。
                   </p>
                   <p>
                     平均涨跌只统计观察条件符合的股票，相对记录时的参考价计算。停牌或资料缺失时不顺延，结果仅用于核对判断。
@@ -149,8 +149,7 @@ export function WarRoomDrawerModal({
                       <div key={item.decision_id} className="rounded-xl bg-panel px-3 py-2.5 text-xs">
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-ink1">
-                            {item.name}{" "}
-                            <span className="font-mono-num text-ink2">{shortCode(item.symbol)}</span>
+                            {item.name} <span className="font-mono-num text-ink2">{shortCode(item.symbol)}</span>
                           </span>
                           <span className="font-mono-num text-[10px] text-ink2">
                             {item.scope === "USER" ? "个人" : "系统"} · {item.trade_date}
@@ -159,30 +158,32 @@ export function WarRoomDrawerModal({
                         <div className="mt-1 flex items-center justify-between text-[10.5px]">
                           <span className="text-optic">{formatActionVerdictLabel(item.action_verdict)}</span>
                           <span className="font-mono-num text-ink1">
-                            {item.t1_close_pct !== null
-                              ? `次日 ${fmtPct(item.t1_close_pct)}`
-                              : "次日行情待补"}
+                            {item.t1_close_pct !== null ? `次日 ${fmtPct(item.t1_close_pct)}` : "次日行情待补"}
                             {item.t3_close_pct != null && " · 三日 " + fmtPct(item.t3_close_pct)}
                           </span>
                         </div>
-                        {item.audit_note && (
-                          <div className="mt-1 text-[10.5px] text-ink2">{item.audit_note}</div>
-                        )}
+                        {item.audit_note && <div className="mt-1 text-[10.5px] text-ink2">{item.audit_note}</div>}
                       </div>
                     ))
                   )}
                 </div>
-
+              </div>
+            )}
+            {activeTab === "memories" && (
+              <div className="space-y-3">
+                {authenticated && !hidden && <AdvisorHabitEditor />}
                 <div className="space-y-1.5 border-t border-hairline pt-3">
                   <div className="flex items-center gap-1.5 font-semibold text-ink1">
                     <BookOpen className="h-3.5 w-3.5 text-optic" />
-                    历史复盘错题本
+                    个人习惯与历史复盘
                   </div>
                   <div className="rounded-lg border border-optic/30 bg-optic/5 p-2 text-[10.5px] text-ink2">
                     <Scale className="mr-1 inline h-3 w-3 text-optic" />
-                    公开与个人案例分开记录。需要复用时，可整理为待核实的个人记忆。
+                    启用的个人习惯仅供本人提问时使用，可随时停用或删除。
                   </div>
-                  {memories.length === 0 ? (
+                  {hidden ? (
+                    <p>隐私遮挡中，已隐藏记忆。</p>
+                  ) : memories.length === 0 ? (
                     <div className="rounded-lg border border-hairline bg-panel p-4 text-center text-ink2">
                       还没有可复核的案例，待次日收盘核对实际变化。
                     </div>
@@ -199,7 +200,7 @@ export function WarRoomDrawerModal({
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="font-semibold text-ink1">{m.title}</div>
+                              <div className="font-semibold text-ink1">{readable(m.title)}</div>
                               <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
                                 <span className="rounded bg-optic/10 px-1.5 py-0.5 font-medium text-optic">
                                   {formatMemoryLessonTypeLabel(m.lesson_type)}
@@ -208,7 +209,7 @@ export function WarRoomDrawerModal({
                                   {formatMemoryScopeLabel(m.scope)}
                                 </span>
                                 <span className="rounded bg-subtle px-1.5 py-0.5 text-ink2">
-                                  {m.emotion_stage || "全周期"}
+                                  {readable(m.emotion_stage) || "全周期"}
                                 </span>
                               </div>
                             </div>
@@ -220,7 +221,9 @@ export function WarRoomDrawerModal({
                                     size="xs"
                                     value={Number(m.weight ?? 1)}
                                     onChange={(weight) => onUpdateMemory?.(m.memory_id, { weight })}
-                                    options={Array.from(new Set([0.5, 1, 1.1, 1.15, 1.3, 1.6, Number(m.weight ?? 1)]))
+                                    options={Array.from(
+                                      new Set([0.5, 1, 1.1, 1.15, 1.3, 1.6, Number(m.weight ?? 1)])
+                                    )
                                       .sort((a, b) => a - b)
                                       .map((w) => [w, "权重 " + w] as const)}
                                   />
@@ -243,9 +246,10 @@ export function WarRoomDrawerModal({
                               )}
                             </div>
                           </div>
-                          <p className="mt-1.5 break-words leading-relaxed text-ink2">{m.lesson_text}</p>
+                          <p className="mt-1.5 break-words leading-relaxed text-ink2">{readable(m.lesson_text)}</p>
                           <div className="flex items-center justify-between gap-2">
                             <time className="font-mono-num text-ink2">{m.trade_date}</time>
+                            {m.scope === "USER" && authenticated && <AdvisorHabitEditor removeId={m.memory_id} />}
                             {m.is_active && authenticated && <AgentLesson item={m} />}
                           </div>
                         </div>

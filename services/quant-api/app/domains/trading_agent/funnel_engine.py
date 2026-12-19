@@ -11,7 +11,6 @@ Stage 4: Evidence-chain bull/bear synthesis via fast/reasoning LLM (with Engine 
 from __future__ import annotations
 
 import json
-import re
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
@@ -21,20 +20,20 @@ import httpx  # noqa: F401 - preserved for test monkeypatching of funnel_engine.
 from app.config import Settings
 from app.connectors.research_sources.base import RawIntelRecord
 from app.domains.copilot.llm_gateway import (
-    call_openai_chat_metered,
     pop_last_llm_usage,
     reset_last_llm_usage,
 )
-from app.domains.copilot.metering import is_current_request_llm_allowed, should_degrade_llm_for_budget
 from app.domains.market.emotion_cycle import EMOTION_CAP_MAP, EMOTION_LABEL_MAP
 from app.domains.market.emotion_service import get_latest_market_emotion
 from app.domains.market.pulse_fields import observed
+from app.domains.trading_agent.brief_synthesizer import title_for
 from app.domains.trading_agent.candidate_review import _evaluate_candidate_quant
 from app.domains.trading_agent.catalyst_matching import (
     build_structured_catalysts,
     match_candidates,
     query_focus,
 )
+from app.domains.trading_agent.funnel_synthesis import _optional_llm_refine_picks, enrich_picks
 from app.domains.trading_agent.market_candidates import build_market_candidates
 from app.domains.trading_agent.personas_loader import (
     evaluate_hard_risk_gate,
@@ -43,8 +42,6 @@ from app.domains.trading_agent.personas_loader import (
 )
 from app.domains.trading_agent.pick_ranking import select_balanced_picks
 from app.services.hotmoney_review_service import get_hotmoney_panoramic_review
-from app.services.llm_config_service import resolve_llm_route_chain
-from app.services.market_data_service import normalize_symbol
 from app.storage.duckdb_client import DuckDBClient
 
 
@@ -69,7 +66,9 @@ def get_current_market_gate(
         except Exception:
             report = {}
         report_date = str(report.get("trade_date") or "")[:10]
-        header = (report.get("emotion_header") or {}) if report_date and (not day or day == report_date) else {}
+        header = (
+            (report.get("emotion_header") or {}) if report_date and (not day or day == report_date) else {}
+        )
         if header.get("stage_key") in EMOTION_LABEL_MAP:
             day, key = report_date, header["stage_key"]
             score = header.get("temperature")
@@ -81,138 +80,33 @@ def get_current_market_gate(
     known = key in EMOTION_LABEL_MAP
     label = EMOTION_LABEL_MAP.get(key, "待补")
     mode = normalize_emotion_stage(label) if known else "待核验"
-    index = {"BULL": "双指数多头", "BEAR": "单边熊市破位", "NEUTRAL": "震荡分化"}.get(daily.get("index_regime"))
+    index = {"BULL": "双指数多头", "BEAR": "单边熊市破位", "NEUTRAL": "震荡分化"}.get(
+        daily.get("index_regime")
+    )
     if not index and daily.get("sh_pct") is not None and daily.get("cy_pct") is not None:
         index = normalize_index_regime(sh_pct=daily["sh_pct"], cy_pct=daily["cy_pct"])
     gate = evaluate_hard_risk_gate(
-        emotion_stage=mode, index_regime=index or "指数待确认",
-        capital_tier=capital_tier, max_single_pos_pct=max_single_pos_pct,
+        emotion_stage=mode,
+        index_regime=index or "指数待确认",
+        capital_tier=capital_tier,
+        max_single_pos_pct=max_single_pos_pct,
     )
     reference = EMOTION_CAP_MAP.get(key)
     cap = min(gate["position_cap_pct"], reference) if known else 0
     return {
-        **gate, "market_stage": label, "market_temp": score, "market_cap_pct": reference,
-        "market_known": known, "trade_date": day, "zt_cnt": zt, "dt_cnt": dt,
+        **gate,
+        "market_stage": label,
+        "market_temp": score,
+        "market_cap_pct": reference,
+        "market_known": known,
+        "trade_date": day,
+        "zt_cnt": zt,
+        "dt_cnt": dt,
         "break_rate": round(broken, 1) if broken is not None else None,
-        "position_cap_pct": cap, "single_pos_cap_pct": min(gate["single_pos_cap_pct"], cap),
+        "position_cap_pct": cap,
+        "single_pos_cap_pct": min(gate["single_pos_cap_pct"], cap),
         "allow_new_buy": gate["allow_new_buy"] and cap > 0,
     }
-
-
-async def _optional_llm_refine_picks(
-    db: DuckDBClient,
-    picks: list[dict[str, Any]],
-    catalysts: list[dict[str, Any]],
-    market_gate: dict[str, Any],
-    *,
-    tier: str = "reasoning",
-    user_id: str | None = None,
-    settings: Settings | None = None,
-) -> tuple[str, str, str | None, str | None]:
-    """Stage 4: Structured fact-grounded LLM reasoning (honest fallback, never overrides hard vetoes)."""
-    chain = resolve_llm_route_chain(tier, settings=settings, db=db)
-    base_url, model, api_key = chain[0]
-    if not api_key or not picks:
-        return "量化规则视图", "ENGINE_B", None, None
-
-    if user_id:
-        if not is_current_request_llm_allowed():
-            return "量化规则视图", "ENGINE_B", None, None
-    else:
-        degraded, _ = should_degrade_llm_for_budget(
-            db, plan_code="vip", is_background=True, settings=settings
-        )
-        if degraded:
-            return "量化规则视图", "ENGINE_B", None, None
-
-    compact_picks = [
-        {
-            "symbol": p["symbol"],
-            "name": p["name"],
-            "grade": p["grade"],
-            "has_hard_veto": p["_has_hard_veto"],
-            "facts": p["quant_facts"],
-            "levels": {
-                "strike_low": p.get("strike_low"),
-                "strike_high": p.get("strike_high"),
-                "stop_price": p.get("stop_price"),
-                "target_price": p.get("target_price"),
-            },
-            "risk_triggers": p["risk_counterpoints"][:2],
-        }
-        for p in picks[:6]
-    ]
-    compact_cats = [{"title": c["title"], "type": c["event_type"], "strength": c["strength"]} for c in catalysts[:4]]
-
-    sys_prompt = (
-        "你是A股实战情报研判与风控主裁。必须严格基于提供的结构化行情/龙虎榜/拥挤度/异动红线事实直接推理，"
-        "用纯股民中文写出各标的明确结论（必须含做多理由/触发价位区间/失效止损条件/反方唱空理由），严禁空话套话，"
-        "严禁编造价格或代码，严禁把 has_hard_veto=true 的标的改判为 S 或 A。只输出 JSON："
-        '{"brief_title":"...","brief_summary":"...","refinements":[{"symbol":"...","summary":"...","extra_risk":"..."}]}'
-    )
-    user_prompt = json.dumps(
-        {
-            "market_gate": {
-                "emotion_stage": market_gate["emotion_stage"],
-                "index_regime": market_gate["index_regime"],
-                "position_cap_pct": market_gate["position_cap_pct"],
-                "hard_vetoes": market_gate.get("hard_vetoes") or [],
-            },
-            "catalysts": compact_cats,
-            "picks": compact_picks,
-        },
-        ensure_ascii=False,
-    )
-
-    raw_text, p_tok, c_tok = await call_openai_chat_metered(
-        base_url=base_url,
-        model=model,
-        api_key=api_key,
-        messages=[
-            {"role": "system", "content": sys_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        temperature=0.25,
-        timeout=20.0,
-        bypass_request_guard=(user_id is None),
-        fallback_routes=chain[1:],
-    )
-    if not raw_text:
-        return "量化规则视图", "ENGINE_B", None, None
-
-    clean = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip())
-    m = re.search(r"\{[\s\S]*\}", clean)
-    if not m:
-        return "量化规则视图", "ENGINE_B", None, None
-    try:
-        parsed = json.loads(m.group(0))
-    except Exception:
-        return "量化规则视图", "ENGINE_B", None, None
-
-    by_sym = {p["symbol"]: p for p in picks}
-    applied_cnt = 0
-    for ref in parsed.get("refinements") or []:
-        if not isinstance(ref, dict):
-            continue
-        sym = normalize_symbol(str(ref.get("symbol") or ""))
-        target = by_sym.get(sym)
-        if not target:
-            continue
-        new_sum = str(ref.get("summary") or "").strip()
-        if new_sum:
-            target["conviction_summary"] = new_sum[:580]
-            applied_cnt += 1
-        extra_risk = str(ref.get("extra_risk") or "").strip()
-        if extra_risk and extra_risk not in target["risk_counterpoints"]:
-            target["risk_counterpoints"].insert(0, extra_risk[:200])
-            applied_cnt += 1
-
-    llm_title = str(parsed.get("brief_title") or "").strip()[:120] or None
-    llm_summary = str(parsed.get("brief_summary") or "").strip()[:600] or None
-    if applied_cnt == 0 and not llm_summary:
-        return "量化规则视图", "ENGINE_B", None, None
-
-    return f"大模型证据链研判({model})", tier.upper(), llm_title, llm_summary
 
 
 async def run_hybrid_funnel(
@@ -227,26 +121,39 @@ async def run_hybrid_funnel(
     max_picks: int = 8,
     model_tier: str = "reasoning",
     owner_user_id: str = "",
+    context: dict | None = None,
+    camps: dict | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     """Execute full 4-stage hybrid funnel and persist `intel_agent_catalysts` + `intel_agent_picks`."""
-    market_gate = get_current_market_gate(db, trade_date=trade_date, capital_tier=capital_tier)
+    market_gate = (context or {}).get("gate") or get_current_market_gate(
+        db, trade_date=trade_date, capital_tier=capital_tier
+    )
+    slot = (context or {}).get("slot_kind")
+    evidence_day = market_gate.get("trade_date") if slot == "PREMARKET_0845" else trade_date
     focus = query_focus(db, query)
     catalysts = build_structured_catalysts(db, run_id, trade_date, raw_items, focus=focus)
 
-    candidates = build_market_candidates(db, trade_date, catalysts)
+    candidates = build_market_candidates(db, evidence_day, catalysts) if evidence_day else []
     pairs = match_candidates(candidates, catalysts, run_id=run_id, trade_date=trade_date, focus=focus)
     picks: list[dict[str, Any]] = []
     for ctx, cat in pairs:
         evaluated = _evaluate_candidate_quant(
-            db, ctx["symbol"], cat, style_mode=style_mode, market_gate=market_gate,
-            trade_date=trade_date, market_ctx=ctx,
+            db,
+            ctx["symbol"],
+            cat,
+            style_mode=style_mode,
+            market_gate=market_gate,
+            trade_date=evidence_day,
+            market_ctx=ctx,
         )
         if evaluated is not None:
             picks.append(evaluated)
 
     picks = select_balanced_picks(
-        picks, max_picks=max_picks, emotion_stage=market_gate["emotion_stage"],
+        picks,
+        max_picks=max_picks,
+        emotion_stage=market_gate["emotion_stage"],
     )
     # The existing pick_id primary key also makes a retry of the same run idempotent.
     for pick in picks:
@@ -256,6 +163,8 @@ async def run_hybrid_funnel(
     market_buckets = {c["catalyst_id"]: c for ctx, c in pairs if not ctx["has_catalyst_resonance"]}
     catalysts.extend(c for key, c in market_buckets.items() if key in chosen)
 
+    enrich_picks(db, picks, catalysts, evidence_day, camps, intraday=slot == "INTRADAY_ALERT")
+    report = {}
     reset_last_llm_usage()
     engine_mode, resolved_tier, llm_title, llm_summary = await _optional_llm_refine_picks(
         db,
@@ -263,6 +172,8 @@ async def run_hybrid_funnel(
         catalysts,
         market_gate,
         tier=model_tier,
+        context=context,
+        report=report,
         user_id=owner_user_id or None,
         settings=settings,
     )
@@ -358,15 +269,15 @@ async def run_hybrid_funnel(
     s_cnt = sum(1 for p in picks if p["grade"] == "S")
     a_cnt = sum(1 for p in picks if p["grade"] == "A")
     avoid_cnt = sum(1 for p in picks if p["grade"] == "AVOID")
-    top_cat = catalysts[0]["title"] if catalysts else "全市场主线跟踪"
-    brief_title = llm_title or f"{trade_date} 情报研判 · {top_cat[:28]}"
+    brief_title = llm_title or title_for(trade_date, market_gate, context, picks, catalysts)
     brief_summary = llm_summary or (
-        f"当日天时定调「{market_gate['emotion_stage']}」（{market_gate['index_regime']}，仓位硬顶 {market_gate['position_cap_pct']}%）。"
+        f"市场阶段「{market_gate['emotion_stage']}」（{market_gate['index_regime']}，仓位硬顶 {market_gate['position_cap_pct']}%）。"
         f"共提炼 {len(catalysts)} 条主线催化，核验输出 S级 {s_cnt} 只、A级 {a_cnt} 只、排雷回避 {avoid_cnt} 只。"
     )
 
     return {
         "market_gate": market_gate,
+        "report": report,
         "catalysts": catalysts,
         "picks": picks,
         "engine_mode": engine_mode,

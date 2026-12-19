@@ -1,3 +1,4 @@
+import type { AdvisorLens, AdvisorMemoryPrompt } from "@/components/advisor/advisorTypes";
 import {
   resolveStreamBase,
   parseErrorResponse,
@@ -56,13 +57,12 @@ function parseSseBlock(blk: string, onEvent: (pkt: SseEventPacket) => void): voi
   onEvent({ event: evt, data: data as Record<string, unknown> });
 }
 
-export async function consumeSsePost(
+export async function openAdvisorStream(
   path: string,
   body: unknown,
   token: string | null | undefined,
-  onEvent: (pkt: SseEventPacket) => void,
   signal?: AbortSignal
-): Promise<void> {
+) {
   const buildHeaders = (tok: string | null | undefined): Record<string, string> => {
     const h: Record<string, string> = {
       "Content-Type": "application/json",
@@ -111,6 +111,19 @@ export async function consumeSsePost(
 
   if (!res.ok) throw await parseErrorResponse(res, owner, effectiveToken);
 
+  requireRequestOwner(owner);
+  return res;
+}
+
+export async function consumeSsePost(
+  path: string,
+  body: unknown,
+  token: string | null | undefined,
+  onEvent: (pkt: SseEventPacket) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const owner = requestOwner();
+  const res = await openAdvisorStream(path, body, token, signal);
   const reader = res.body?.getReader();
   if (!reader) return;
   const decoder = new TextDecoder("utf-8");
@@ -182,6 +195,7 @@ export const tradingAgentApi = {
       session_id?: string | null;
       symbol?: string | null;
       deep_consult?: boolean;
+      lens?: AdvisorLens;
     },
     token: string | null | undefined,
     onEvent: (pkt: SseEventPacket) => void,
@@ -255,8 +269,19 @@ export const tradingAgentApi = {
   getLedger: (token?: string | null, limit = 30) =>
     request<AgentLedgerScorecard>(`/trading-agent/ledger?limit=${limit}`, { token }),
 
-  getMemories: (token?: string | null) =>
-    request<AgentEpisodicMemory[]>("/trading-agent/memories", { token }),
+  getMemories: (token?: string | null) => request<AgentEpisodicMemory[]>("/trading-agent/memories", { token }),
+
+  createMemory: (body: AdvisorMemoryPrompt, token: string) =>
+    request<AdvisorMemoryPrompt & { memory_id: string }>("/trading-agent/memories", {
+      method: "POST",
+      body: JSON.stringify(body),
+      token,
+    }),
+  deleteMemory: (id: string, token: string) =>
+    request<{ deleted: boolean }>("/trading-agent/memories/" + encodeURIComponent(id), {
+      method: "DELETE",
+      token,
+    }),
 
   updateMemory: (memoryId: string, body: { is_active?: boolean; weight?: number }, token?: string | null) =>
     request<{ memory_id: string; is_active: boolean; weight: number }>(

@@ -427,6 +427,7 @@ export interface components {
     };
     AdvisorChatRequest: {
       deep_consult?: boolean;
+      lens?: "balanced" | "leader_relay" | "trend_chan" | "strict_risk";
       market?: "CN_A";
       message: string;
       session_id?: string | null;
@@ -1259,8 +1260,15 @@ export interface components {
       summary: string;
       voided?: boolean;
     };
+    DeletedMemory: {
+      deleted: boolean;
+      memory_id: string;
+    };
     DiagnoseRequest: {
+      deep_consult?: boolean;
+      lens?: "balanced" | "leader_relay" | "trend_chan" | "strict_risk";
       question?: string;
+      session_id?: string | null;
       symbol: string;
     };
     DiffusionDeepDiveRequest: {
@@ -2028,6 +2036,14 @@ export interface components {
       source?: string;
       to_plan: string;
     };
+    MemoryDraft: {
+      emotion_stage?: string;
+      lesson_text: string;
+      lesson_type?: "PREFERENCE" | "MISTAKE" | "PLAYBOOK_WIN";
+      pattern_tag?: string;
+      title: string;
+      weight?: number;
+    };
     MemoryEntry: {
       category: string;
       confirmed_at: string | null;
@@ -2394,9 +2410,16 @@ export interface components {
       group_name?: string;
       planned_pct?: number | null;
     };
+    PickElements: {
+      capital_verify: string;
+      core_catalyst: string;
+      fatal_counterpoint: string;
+      structure_entry: string;
+    };
     PickFacts: {
       boards?: number | null;
       candidate_sources: string[];
+      four_elements?: components["schemas"]["PickElements"] | null;
       had_recent_zt_5d?: boolean | null;
       had_surge_5d?: boolean | null;
       pct_chg?: number | null;
@@ -3398,6 +3421,17 @@ export interface components {
       symbols: string[];
       title: string;
       url?: string | null;
+    };
+    SavedMemory: {
+      emotion_stage?: string;
+      is_active: boolean;
+      lesson_text: string;
+      lesson_type?: "PREFERENCE" | "MISTAKE" | "PLAYBOOK_WIN";
+      memory_id: string;
+      pattern_tag?: string;
+      scope: string;
+      title: string;
+      weight?: number;
     };
     SavedStudy: {
       archived: boolean;
@@ -6208,8 +6242,16 @@ export interface paths {
       requestBody: never;
       response: Record<string, unknown>[];
     };
+    post: {
+      requestBody: components["schemas"]["MemoryDraft"];
+      response: components["schemas"]["SavedMemory"];
+    };
   };
   "/api/v1/trading-agent/memories/{memory_id}": {
+    delete: {
+      requestBody: never;
+      response: components["schemas"]["DeletedMemory"];
+    };
     patch: {
       requestBody: components["schemas"]["MemoryStatusRequest"];
       response: Record<string, unknown>;
@@ -6968,6 +7010,7 @@ export type ApiDailyRecap = components["schemas"]["DailyRecap"];
 export type ApiDayReview = components["schemas"]["DayReview"];
 export type ApiDecisionLog = components["schemas"]["DecisionLog"];
 export type ApiDecisionMark = components["schemas"]["DecisionMark"];
+export type ApiDeletedMemory = components["schemas"]["DeletedMemory"];
 export type ApiDiagnoseRequest = components["schemas"]["DiagnoseRequest"];
 export type ApiDiffusionDeepDiveRequest = components["schemas"]["DiffusionDeepDiveRequest"];
 export type ApiDirectionSummary = components["schemas"]["DirectionSummary"];
@@ -7062,6 +7105,7 @@ export type ApiMaterialSummary = components["schemas"]["MaterialSummary"];
 export type ApiMemberCycles = components["schemas"]["MemberCycles"];
 export type ApiMembershipGrantRequest = components["schemas"]["MembershipGrantRequest"];
 export type ApiMembershipLedgerItem = components["schemas"]["MembershipLedgerItem"];
+export type ApiMemoryDraft = components["schemas"]["MemoryDraft"];
 export type ApiMemoryEntry = components["schemas"]["MemoryEntry"];
 export type ApiMemoryStatusRequest = components["schemas"]["MemoryStatusRequest"];
 export type ApiMethodChoice = components["schemas"]["MethodChoice"];
@@ -7107,6 +7151,7 @@ export type ApiPeerRow = components["schemas"]["PeerRow"];
 export type ApiPermission = components["schemas"]["Permission"];
 export type ApiPhaseDecision = components["schemas"]["PhaseDecision"];
 export type ApiPickActionRequest = components["schemas"]["PickActionRequest"];
+export type ApiPickElements = components["schemas"]["PickElements"];
 export type ApiPickFacts = components["schemas"]["PickFacts"];
 export type ApiPicks = components["schemas"]["Picks"];
 export type ApiPlanChallenge = components["schemas"]["PlanChallenge"];
@@ -7219,6 +7264,7 @@ export type ApiSafetySimulateRequest = components["schemas"]["SafetySimulateRequ
 export type ApiSave = components["schemas"]["Save"];
 export type ApiSaveTerms = components["schemas"]["SaveTerms"];
 export type ApiSavedDiscovery = components["schemas"]["SavedDiscovery"];
+export type ApiSavedMemory = components["schemas"]["SavedMemory"];
 export type ApiSavedStudy = components["schemas"]["SavedStudy"];
 export type ApiScenarioBasis = components["schemas"]["ScenarioBasis"];
 export type ApiScheduledPlan = components["schemas"]["ScheduledPlan"];

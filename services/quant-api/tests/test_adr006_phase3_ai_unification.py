@@ -103,13 +103,23 @@ def test_multiturn_memory_and_golden_scenarios(tmp_path, monkeypatch) -> None:
     # 1. Multi-turn memory in agent_service + non-naked sentinel + honest offline fallback
     captured_msgs: list[list[dict[str, str]]] = []
 
-    async def _fake_llm(system_prompt, user_prompt, _settings=None, *, db=None, history_messages=None):
+    async def _fake_llm(system_prompt, user_prompt, _settings=None, *, db=None, history_messages=None, usage_out=None):
         msgs = [{"role": "system", "content": system_prompt}, *(history_messages or []), {"role": "user", "content": user_prompt}]
         captured_msgs.append(msgs)
         return "立场：观望。触发价位：回踩5日线。失效条件：跌破10日线。反方风险：警惕高开兑现。"
 
     monkeypatch.setattr(agent_service, "_call_openai_compat_llm", _fake_llm)
 
+    from app.domains.trading_agent import advisor_v2_stream
+
+    async def step(_client, *, payload, **_):
+        msgs=payload["messages"]
+        text=await _fake_llm(msgs[0]["content"],msgs[-1]["content"],history_messages=msgs[1:-1])
+        yield dict(kind="delta", text=text)
+        yield dict(kind="step_complete",content=text,tool_calls=[],prompt_tokens=10,completion_tokens=20,truncated=False)
+
+    monkeypatch.setattr(advisor_v2_stream,"post_step",step)
+    monkeypatch.setattr(agent_runtime,"resolve_llm_route_chain",lambda *a,**k:[("https://fixture.invalid","test","unused")])
     asyncio.run(agent_service.run_stock_analyst(db, "u1", "600410.SH", "华胜天成第一问"))
     asyncio.run(agent_service.run_stock_analyst(db, "u1", "600410.SH", "第二问：如果明天高开8%怎么办？"))
     assert len(captured_msgs) == 2
@@ -183,7 +193,7 @@ def test_honest_fallback_and_parse_failure_downgrade(tmp_path, monkeypatch) -> N
     cfg_none = Settings(llm_api_key=None, meoz_api_key="")
     rev = asyncio.run(agent_service.run_daily_reviewer(db, "u1", settings=cfg_none))
     assert rev["engine"] == "量化规则视图"
-    assert "明日交易计划" in rev["content"]
+    assert rev["degraded"] and rev["degraded_reason"] == rev["content"] and "明日交易计划" not in rev["content"]
 
     diff = asyncio.run(run_diffusion_ai_deepdive(db, "u1", theme_name="算力", settings=cfg_none))
     assert diff["engine"] == "量化规则视图"

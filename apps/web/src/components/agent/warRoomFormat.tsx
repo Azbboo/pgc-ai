@@ -1,4 +1,5 @@
 "use client";
+import type { AdvisorThoughtState } from "@/components/advisor/advisorTypes";
 
 import type { AgentPickItem, AgentProposalItem } from "@/types/tradingAgent";
 
@@ -23,7 +24,7 @@ export interface StructuredVerdictCard {
   bear_risk: string;
 }
 
-export interface WarRoomChatTurn {
+export interface WarRoomChatTurn extends AdvisorThoughtState {
   id: string;
   role: "user" | "advisor";
   text: string;
@@ -130,6 +131,7 @@ export function formatProposalTypeLabel(proposalType: string): string {
 }
 
 const MEMORY_LESSON_LABELS: Record<string, string> = {
+  PREFERENCE:"交易习惯",
   MISTAKE: "吃面复盘",
   VETO_WIN: "避坑印证",
   PLAYBOOK_WIN: "战法印证",

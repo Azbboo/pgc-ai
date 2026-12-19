@@ -20,6 +20,7 @@ from app.connectors.research_sources.base import (
     is_source_in_cooldown,
     make_item_id,
     mark_source_failure,
+    publication_utc,
 )
 from app.domains.admin.settings_store import KEY_INTEL_SEARCH_CONFIG, get_setting, set_setting
 from app.domains.audit.redaction import REDACTED_VALUE
@@ -175,6 +176,7 @@ async def _query_bocha(
                 trade_date=trade_date,
                 source_tier="WEB_SEARCH",
                 source_name="中文全网检索",
+                release_utc=publication_utc(p.get("datePublished"), domestic=True),
                 category="FLASH",
                 title=title,
                 summary=summary,
@@ -231,6 +233,7 @@ async def _query_tavily(
                 trade_date=trade_date,
                 source_tier="WEB_SEARCH",
                 source_name="海外热点检索",
+                release_utc=publication_utc(r.get("published_date")),
                 category="OVERSEAS",
                 title=title,
                 summary=summary,

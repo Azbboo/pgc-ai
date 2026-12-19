@@ -14,13 +14,12 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
-import certifi
-import httpx
+import httpx  # noqa: F401 - shared transport compatibility
 from fastapi import HTTPException
 
 from app.config import Settings
+from app.domains.copilot.llm_gateway import call_openai_chat_metered, llm_timeout
 from app.domains.copilot.metering import (
-    extract_usage_from_response,
     record_background_llm_usage,
     should_degrade_llm_for_budget,
 )
@@ -28,7 +27,8 @@ from app.domains.market.pulse_fields import observed
 from app.domains.trading_agent.decision_settlement import (
     settle_pending_ledger_entries as settle_pending_ledger_entries,
 )
-from app.services.llm_config_service import resolve_llm_for_tier
+from app.domains.trading_agent.funnel_synthesis import parse_report
+from app.services.llm_config_service import resolve_llm_route_chain
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.math_safe import safe_div, safe_float
 
@@ -169,6 +169,8 @@ def get_ledger_scorecard(
 ) -> dict[str, Any]:
     """Compute Attack Win Rate, Avg T+1/T+3 Return & Alpha of Saying No (避坑率)."""
     uid = (user_id or "").strip()
+    if uid == "user-demo-trader":
+        uid = ""
     rows = db.fetchall_dicts(
         """
         SELECT * FROM agent_decision_ledger
@@ -242,12 +244,14 @@ def get_ledger_scorecard(
 
 def list_episodic_memories(db: DuckDBClient, *, user_id: str = "", limit: int = 30) -> list[dict[str, Any]]:
     uid = (user_id or "").strip()
+    if uid == "user-demo-trader":
+        uid = ""
     rows = db.fetchall_dicts(
         """
         SELECT * FROM agent_episodic_memories
         WHERE market='CN_A' AND ((scope='PLATFORM' AND user_id='')
             OR (scope='USER' AND user_id<>'' AND user_id=?))
-        ORDER BY is_active DESC, weight DESC, created_at DESC
+        ORDER BY (scope='USER') DESC, is_active DESC, weight DESC, created_at DESC
         LIMIT ?
         """,
         [uid, limit],
@@ -282,7 +286,7 @@ def update_episodic_memory_status(
     row = db.fetchone_dict("SELECT * FROM agent_episodic_memories WHERE memory_id = ?", [memory_id])
     if not row:
         raise HTTPException(status_code=404, detail="未找到该复盘错题记忆")
-    if str(row["scope"]) == "PLATFORM" and not is_admin:
+    if row["scope"] not in ("USER", "PLATFORM") or (row["scope"] == "PLATFORM" and not is_admin):
         raise HTTPException(status_code=403, detail="公共平台记忆仅限管理员维护")
     if str(row["scope"]) == "USER" and str(row.get("user_id") or "") != user_id.strip():
         raise HTTPException(status_code=403, detail="无权修改他人错题记忆")
@@ -290,8 +294,8 @@ def update_episodic_memory_status(
     new_active = bool(row["is_active"]) if is_active is None else bool(is_active)
     new_weight = safe_float(row.get("weight"), 1.0) if weight is None else float(weight)
     db.execute(
-        "UPDATE agent_episodic_memories SET is_active = ?, weight = ? WHERE memory_id = ?",
-        [new_active, new_weight, memory_id],
+        "UPDATE agent_episodic_memories SET is_active = ?, weight = ? WHERE memory_id = ? AND scope=? AND user_id=?",
+        [new_active, new_weight, memory_id, row["scope"], row["user_id"]],
     )
     updated = (
         db.fetchone_dict("SELECT * FROM agent_episodic_memories WHERE memory_id = ?", [memory_id]) or row
@@ -310,8 +314,8 @@ async def enrich_postmarket_memories_with_llm(
     limit: int = 3,
 ) -> dict[str, Any]:
     """Use reasoning model to turn real settled T+1 loss outcomes into concrete lesson cards."""
-    base_url, model, api_key = resolve_llm_for_tier("reasoning", settings=settings, db=db)
-    if not api_key:
+    chain = resolve_llm_route_chain("reasoning", settings=settings, db=db)
+    if not chain or not any(key for _, _, key in chain):
         return {"enriched": 0, "engine": "量化规则视图"}
     degraded, _ = should_degrade_llm_for_budget(db, plan_code="vip", is_background=True, settings=settings)
     if degraded:
@@ -339,72 +343,65 @@ async def enrich_postmarket_memories_with_llm(
     enriched = 0
     total_p = 0
     total_c = 0
-    async with httpx.AsyncClient(timeout=20.0, verify=certifi.where()) as client:
-        for r in rows:
-            sym = str(r.get("symbol") or "").upper()
-            td_iso = str(r.get("trade_date") or "")[:10]
-            bar = (
-                db.fetchone_dict(
-                    "SELECT pct_chg, amount_yi FROM screener_daily_snapshot WHERE trade_date = ? AND UPPER(symbol) = ?",
-                    [td_iso, sym],
-                )
-                or {}
+    base_url, model, api_key = chain[0]
+    for r in rows:
+        sym = str(r.get("symbol") or "").upper()
+        td_iso = str(r.get("trade_date") or "")[:10]
+        bar = (
+            db.fetchone_dict(
+                "SELECT pct_chg, amount_yi FROM screener_daily_snapshot WHERE trade_date = ? AND UPPER(symbol) = ?",
+                [td_iso, sym],
             )
-            emo = (
-                db.fetchone_dict(
-                    "SELECT emotion_stage, emotion_score, break_rate, dt_cnt FROM market_emotion_daily WHERE trade_date = ?",
-                    [td_iso],
-                )
-                or {}
+            or {}
+        )
+        emo = (
+            db.fetchone_dict(
+                "SELECT emotion_stage, emotion_score, break_rate, dt_cnt FROM market_emotion_daily WHERE trade_date = ?",
+                [td_iso],
             )
-            facts = {
-                "symbol": sym,
-                "name": r.get("name"),
-                "trade_date": td_iso,
-                "day0_pct": bar.get("pct_chg"),
-                "day0_amount_yi": bar.get("amount_yi"),
-                "t1_open_pct": observed(r.get("t1_open_pct")),
-                "t1_high_pct": observed(r.get("t1_high_pct")),
-                "t1_close_pct": observed(r.get("t1_close_pct")),
-                "emotion": emo,
-                "verdict": r.get("action_verdict"),
-            }
-            prompt = (
-                "请用中文复核以下公开观察样本。涨跌幅只表示股价变化，不能据此推定成员持仓、成交或盈亏。"
-                "限140字，列出可核验事实和仍缺的证据，避免因果推断和交易指令。\n"
-                f"{json.dumps(facts, ensure_ascii=False)}"
+            or {}
+        )
+        facts = {
+            "symbol": sym,
+            "name": r.get("name"),
+            "trade_date": td_iso,
+            "day0_pct": bar.get("pct_chg"),
+            "day0_amount_yi": bar.get("amount_yi"),
+            "t1_open_pct": observed(r.get("t1_open_pct")),
+            "t1_high_pct": observed(r.get("t1_high_pct")),
+            "t1_close_pct": observed(r.get("t1_close_pct")),
+            "emotion": emo,
+            "verdict": r.get("action_verdict"),
+        }
+        prompt = (
+            "请用中文复核以下公开观察样本。涨跌幅只表示股价变化，不能据此推定成员持仓、成交或盈亏。"
+            "仅输出含lesson_text字段的对象，限140字，列出可核验事实和仍缺的证据，避免因果推断和交易指令。\n"
+            f"{json.dumps(facts, ensure_ascii=False)}"
+        )
+        try:
+            txt, p_t, c_t = await call_openai_chat_metered(
+                base_url=base_url,
+                model=model,
+                api_key=api_key,
+                messages=[dict(role="user", content=prompt)],
+                temperature=0.2,
+                timeout=llm_timeout(),
+                bypass_request_guard=True,
+                fallback_routes=chain[1:],
             )
-            try:
-                resp = await client.post(
-                    f"{base_url.rstrip('/')}/chat/completions",
-                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                    json={
-                        "model": model,
-                        "temperature": 0.2,
-                        "max_tokens": 220,
-                        "messages": [{"role": "user", "content": prompt}],
-                    },
+            lesson = parse_report(txt).get("lesson_text")
+            if isinstance(lesson, str) and lesson.strip():
+                txt = lesson.strip()
+                total_p += p_t
+                total_c += c_t
+                db.execute(
+                    """UPDATE agent_episodic_memories SET lesson_text=? WHERE memory_id=?
+                       AND scope='PLATFORM' AND user_id='' AND market='CN_A' AND is_active=TRUE""",
+                    [txt[:480], r["memory_id"]],
                 )
-                if resp.status_code != 200:
-                    continue
-                data = resp.json()
-                txt = str(
-                    (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
-                ).strip()
-                if txt:
-                    p_t, c_t, _ = extract_usage_from_response(
-                        data, prompt_chars=len(prompt), completion_chars=len(txt)
-                    )
-                    total_p += p_t
-                    total_c += c_t
-                    db.execute(
-                        """UPDATE agent_episodic_memories SET lesson_text=? WHERE memory_id=?
-                           AND scope='PLATFORM' AND user_id='' AND market='CN_A' AND is_active=TRUE""",
-                        [txt[:480], r["memory_id"]],
-                    )
-                    enriched += 1
-            except Exception:
-                continue
+                enriched += 1
+        except Exception:
+            continue
 
     if enriched > 0:
         record_background_llm_usage(
@@ -419,3 +416,36 @@ async def enrich_postmarket_memories_with_llm(
             settings=settings,
         )
     return {"enriched": enriched, "engine": f"大模型({model})" if enriched else "量化规则视图"}
+
+
+def save_memory(db, owner, draft):
+    from app.domains.market.sessions import now_cn
+
+    memory_id = "hab_" + uuid.uuid4().hex
+    db.execute(
+        """INSERT INTO agent_episodic_memories
+        (memory_id,scope,user_id,market,lesson_type,emotion_stage,pattern_tag,title,lesson_text,weight,is_active,trade_date)
+        VALUES (?,'USER',?,'CN_A',?,?,?,?,?,?,TRUE,?)""",
+        [
+            memory_id,
+            owner,
+            draft.lesson_type,
+            draft.emotion_stage,
+            draft.pattern_tag,
+            draft.title,
+            draft.lesson_text,
+            draft.weight,
+            now_cn().date(),
+        ],
+    )
+    return {"memory_id": memory_id, "scope": "USER", "is_active": True, **draft.model_dump()}
+
+
+def delete_memory(db, owner, memory_id):
+    deleted = db.execute_returning_one(
+        "DELETE FROM agent_episodic_memories WHERE memory_id=? AND scope='USER' AND user_id=? RETURNING memory_id",
+        [memory_id, owner],
+    )
+    if not deleted:
+        raise HTTPException(404, "未找到这条个人记忆")
+    return {"memory_id": memory_id, "deleted": True}

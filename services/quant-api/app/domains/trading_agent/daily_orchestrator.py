@@ -17,17 +17,22 @@ from typing import Any
 
 from app.config import Settings, get_settings
 from app.domains.admin.settings_store import KEY_AGENT_POLICY, get_setting, set_setting
+from app.domains.copilot.llm_gateway import pop_last_llm_usage, reset_last_llm_usage
 from app.domains.copilot.metering import record_background_llm_usage
 from app.domains.intel.baseline_seed import _latest_db_trade_date, ensure_intel_baseline_if_empty
 from app.domains.market.sessions import prior_session
-from app.domains.review.panoramic.briefing import capital_lines, compact_camps
 from app.domains.review.panoramic.offline_fallback import _build_offline_panoramic
 from app.domains.review.panoramic.service import get_hotmoney_panoramic_review
-from app.domains.sector.radar_service import get_dual_engine_sector_board
 from app.domains.trading_agent import slot_effects
 from app.domains.trading_agent.brief_records import _persist_daily_brief, _persist_scheduled_run
+from app.domains.trading_agent.brief_synthesizer import (
+    _build_dual_engine_sector_spotlight,
+    render_brief,
+    slot_context,
+)
 from app.domains.trading_agent.collector_service import collect_multilayer_intel
 from app.domains.trading_agent.funnel_engine import get_current_market_gate, run_hybrid_funnel
+from app.domains.trading_agent.funnel_synthesis import _optional_llm_refine_picks
 from app.domains.trading_agent.ledger_memory_service import (
     enrich_postmarket_memories_with_llm,
     extract_episodic_memories_from_settled,
@@ -75,40 +80,6 @@ def set_agent_policy(
     cur["intraday_poll_minutes"] = max(5, min(60, int(cur["intraday_poll_minutes"])))
     set_setting(db, KEY_AGENT_POLICY, cur, updated_by=updated_by)
     return cur
-
-
-def _build_dual_engine_sector_spotlight(db: DuckDBClient, td_iso: str) -> dict[str, Any]:
-    """Compute Top 3~5 dual-engine resonance sectors & crowded warnings for morning/evening briefs."""
-    try:
-        super_board = get_dual_engine_sector_board(db, level="SUPER", trade_date=td_iso, limit=12)
-        ind_board = get_dual_engine_sector_board(db, level="INDUSTRY", trade_date=td_iso, limit=8)
-        focus_top5 = [
-            {
-                "sector_code": s.get("sector_code", ""),
-                "sector_name": s.get("sector_name", ""),
-                "lifecycle_stage": s.get("lifecycle_stage", "NEUTRAL"),
-                "lifecycle_label": s.get("lifecycle_label", "轮动观察"),
-                "resonance_score": s.get("resonance_score", 0.0),
-                "red_ratio_pct": s.get("red_ratio_pct", 0.0),
-                "rs_5d_pct": s.get("rs_5d_pct", 0.0),
-                "vol_ratio_5d": s.get("vol_ratio_5d", 1.0),
-                "zt_cnt": s.get("zt_cnt", 0),
-                "core_leaders": [c.get("name") for c in (s.get("core_leaders") or [])[:3]],
-            }
-            for s in (super_board.get("focus_top5") or [])[:5]
-        ]
-        crowded = [
-            str(s.get("sector_name") or "")
-            for s in (super_board.get("sectors") or [])
-            if str(s.get("lifecycle_stage") or "").upper() == "CROWDED"
-        ][:3]
-        top_industries = [
-            f"{s.get('sector_name')}({s.get('lifecycle_label')}·{safe_float(s.get('resonance_score')):.0f}分)"
-            for s in (ind_board.get("focus_top5") or [])[:4]
-        ]
-        return {"focus_top5": focus_top5, "crowded": crowded, "top_industries": top_industries}
-    except Exception:
-        return {"focus_top5": [], "crowded": [], "top_industries": []}
 
 
 def emit_intraday_sentinel_alert(
@@ -243,16 +214,46 @@ async def run_scheduled_slot(
                 f"- 观察条件符合 **{len(auc_res['confirmed'])} 只**，出现风险标记 **{len(auc_res['aborted'])} 只**\n"
                 f"- {market_gate['arbitration_decision']}"
             )
+            context = slot_context(db, td_iso, slot_kind, market_gate, {}, {}, offline_only, auc_res)
+            report = {}
+            reset_last_llm_usage()
+            engine, tier, headline, body = await _optional_llm_refine_picks(
+                db, [], [], market_gate, tier="fast", settings=settings, context=context, report=report
+            )
+            if tier != "ENGINE_B":
+                pt, ct = pop_last_llm_usage()
+                record_background_llm_usage(
+                    db,
+                    agent_role="daily_briefing",
+                    engine_mode=engine,
+                    model_name=engine.partition("(")[2].rstrip(")"),
+                    prompt_tokens=pt,
+                    completion_tokens=ct,
+                    status_str="OK",
+                    settings=settings,
+                )
+            title = headline or title
+            summary_md, structured = render_brief(
+                context,
+                dict(
+                    report=report,
+                    picks=[],
+                    catalysts=[],
+                    market_gate=market_gate,
+                    brief_title=title,
+                    brief_summary=body or summary_md,
+                ),
+            )
             brief_id = _persist_daily_brief(
                 db,
                 trade_date=td_iso,
                 slot_kind=slot_kind,
                 run_id=run_id,
                 market_gate=market_gate,
-                engine_mode="量化规则视图",
+                engine_mode=engine,
                 title=title,
                 summary_md=summary_md,
-                structured={"auction": auc_res, "gate": market_gate},
+                structured=structured,
             )
             _persist_scheduled_run(
                 db,
@@ -260,8 +261,8 @@ async def run_scheduled_slot(
                 trade_date=td_iso,
                 run_kind="SCHEDULED_AUCTION",
                 style_mode=style_mode,
-                engine_mode="量化规则视图",
-                model_tier="ENGINE_B",
+                engine_mode=engine,
+                model_tier=tier,
                 brief_title=title,
                 brief_summary=summary_md[:600],
                 market_gate=market_gate,
@@ -295,7 +296,11 @@ async def run_scheduled_slot(
         )
 
         # Intraday Materiality Gate: zero LLM calls if no high-signal catalyst passed gate!
-        if slot_kind == "INTRADAY_ALERT" and int(source_stats.get("materiality_passed") or 0) == 0:
+        if slot_kind == "INTRADAY_ALERT":
+            raw_items = [r for r in raw_items if r.materiality_passed]
+        if slot_kind == "INTRADAY_ALERT" and (
+            not raw_items or int(source_stats.get("materiality_passed") or 0) == 0
+        ):
             return {
                 "skipped": True,
                 "reason": "intraday_materiality_gate_zero_llm",
@@ -305,6 +310,26 @@ async def run_scheduled_slot(
             }
 
         model_tier = "reasoning" if slot_kind == "POSTMARKET_1730" else "fast"
+        evidence_day = gate_day if before_open else td_iso
+        sector_spotlight = _build_dual_engine_sector_spotlight(db, evidence_day) if evidence_day else {}
+        camps = {}
+        if evidence_day and slot_kind in ("PREMARKET_0845", "POSTMARKET_1730"):
+            try:
+                if offline_only and get_settings().has_meoz_api_key():
+                    review = _build_offline_panoramic(db, evidence_day)
+                else:
+                    review = get_hotmoney_panoramic_review(db, trade_date=evidence_day)
+                section = review.get("capital_camps") or {}
+                if review.get("trade_date") == evidence_day and section.get("data_date") in (
+                    None,
+                    evidence_day,
+                ):
+                    camps = section
+            except Exception:
+                pass
+        context = slot_context(db, td_iso, slot_kind, market_gate, sector_spotlight, camps, offline_only)
+        if slot_kind == "INTRADAY_ALERT":
+            context["events"] = [r.title for r in raw_items[:6]]
         funnel = await run_hybrid_funnel(
             db,
             run_id=run_id,
@@ -313,6 +338,8 @@ async def run_scheduled_slot(
             style_mode=style_mode,
             max_picks=8 if slot_kind == "POSTMARKET_1730" else 5,
             model_tier=model_tier,
+            context=context,
+            camps=camps,
             settings=settings,
         )
 
@@ -393,51 +420,7 @@ async def run_scheduled_slot(
             latency_ms=latency_ms,
         )
 
-        sector_spotlight = _build_dual_engine_sector_spotlight(db, td_iso)
-        brief_lines = [
-            f"### 【天时定调】{gate['emotion_stage']} · {gate['index_regime']}（仓位硬顶 {gate['position_cap_pct']}%）",
-            f"- {gate['arbitration_decision']}",
-            "",
-        ]
-        if sector_spotlight["focus_top5"]:
-            brief_lines.append("### 【双引擎板块共振 · 今日重点主线 Top 5】")
-            for s in sector_spotlight["focus_top5"]:
-                leaders_txt = "、".join(s["core_leaders"]) if s["core_leaders"] else "板块普涨"
-                brief_lines.append(
-                    f"- **[{s['lifecycle_label']}] {s['sector_name']}**（共振 {safe_float(s['resonance_score']):.0f} 分 / 红盘 {safe_float(s['red_ratio_pct']):.0f}% / 5日超额 {safe_float(s['rs_5d_pct']):+.1f}% / 核心：{leaders_txt}）"
-                )
-            if sector_spotlight["top_industries"]:
-                brief_lines.append(f"- 细分先手分支：{' · '.join(sector_spotlight['top_industries'])}")
-            if sector_spotlight["crowded"]:
-                brief_lines.append(f"- 拥挤过热防追高：{'、'.join(sector_spotlight['crowded'])}")
-            brief_lines.append("")
-        brief_lines.append("### 【主线催化与产业映射】")
-        for c in catalysts[:4]:
-            brief_lines.append(f"- **[{c['event_type']}·{c['strength']}]** {c['title']}")
-        brief_lines.append("")
-        brief_lines.append("### 【精选与排雷结论】")
-        for p in picks[:6]:
-            brief_lines.append(
-                f"- **[{p['grade']}级] {p['name']}（{p['symbol']}）**：{p['conviction_summary']}"
-            )
-        extra = {}
-        if slot_kind == "POSTMARKET_1730":
-            try:
-                if offline_only and get_settings().has_meoz_api_key():
-                    review = _build_offline_panoramic(db, td_iso)
-                else:
-                    review = get_hotmoney_panoramic_review(db, trade_date=td_iso)
-                camps = compact_camps(review.get("capital_camps") or {})
-                if (review.get("trade_date") == td_iso and camps.get("data_date") in (None, td_iso)
-                        and camps.get("has_lhb_data") and camps.get("camps")):
-                    lines = ["- " + line for line in capital_lines(camps)]
-                    brief_lines.extend(["", "### 【五大资金阵营与机构游资动向】", *lines])
-                    extra["capital_camps_summary"] = camps
-            except Exception:
-                # A missing archive must not prevent publishing the rest of the daily brief.
-                pass
-        brief_md = "\n".join(brief_lines)
-
+        brief_md, structured = render_brief(context, funnel)
         brief_id = _persist_daily_brief(
             db,
             trade_date=td_iso,
@@ -447,15 +430,7 @@ async def run_scheduled_slot(
             engine_mode=funnel["engine_mode"],
             title=funnel["brief_title"],
             summary_md=brief_md,
-            structured={
-                "catalysts_count": len(catalysts),
-                "picks_count": len(picks),
-                "s_count": sum(1 for p in picks if p["grade"] == "S"),
-                "avoid_count": sum(1 for p in picks if p["grade"] == "AVOID"),
-                "dual_engine_sectors": sector_spotlight,
-                **extra,
-                "gate": gate,
-            },
+            structured=structured,
         )
 
         sync_summary: dict[str, Any] = {}
@@ -470,7 +445,12 @@ async def run_scheduled_slot(
                 sync_summary = sync_active_users_after_postmarket(db, run_id=run_id, trade_date=td_iso)
             else:
                 sync_summary = {"skipped": True, "reason": "not_current_close"}
-        elif slot_kind == "INTRADAY_ALERT" and picks and not offline_only and slot_effects.during_session(td_iso):
+        elif (
+            slot_kind == "INTRADAY_ALERT"
+            and picks
+            and not offline_only
+            and slot_effects.during_session(td_iso)
+        ):
             top_p = picks[0]
             emit_intraday_sentinel_alert(
                 top_p["symbol"],

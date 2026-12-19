@@ -9,7 +9,19 @@ from typing import Any
 
 import httpx
 
+from app.domains.copilot.llm_gateway import LENGTH_NOTE
 from app.domains.copilot.metering import extract_usage_from_response
+
+
+async def _accepted_lines(resp):
+    # A successful status commits the stream, even if the body breaks before its first token.
+    try:
+        async for line in resp.aiter_lines():
+            yield line
+    except (TimeoutError, httpx.TimeoutException):
+        yield "timeout"
+    except Exception:
+        yield "incomplete"
 
 
 async def _stream_llm_step(
@@ -22,7 +34,7 @@ async def _stream_llm_step(
     """Consume one OpenAI-compatible streaming Chat Completions step, yielding live deltas & assembled tool_calls."""
     tool_calls_acc: dict[int, dict[str, str]] = {}
     content_parts: list[str] = []
-    complete = False
+    complete = truncated = False
     emitted_reasoning_hint = False
     raw_usage: dict[str, Any] | None = None
     prompt_chars = sum(len(str(m.get("content") or "")) for m in (payload.get("messages") or []))
@@ -40,7 +52,10 @@ async def _stream_llm_step(
                 yield {"kind": "http_error", "status_code": resp.status_code}
                 return
             else:
-                async for raw_line in resp.aiter_lines():
+                async for raw_line in _accepted_lines(resp):
+                    if raw_line in ("incomplete", "timeout"):
+                        yield {"kind": raw_line}
+                        return
                     line = raw_line.strip()
                     if not line.startswith("data:"):
                         continue
@@ -65,18 +80,29 @@ async def _stream_llm_step(
                     choices = chunk.get("choices") or []
                     if not choices:
                         continue
+                    if (
+                        not isinstance(choices, list)
+                        or not isinstance(choices[0], dict)
+                        or not isinstance(choices[0].get("delta") or {}, dict)
+                    ):
+                        yield {"kind": "incomplete"}
+                        return
                     finish = choices[0].get("finish_reason")
-                    if finish and finish not in ("stop", "tool_calls"):
+                    if finish and finish not in ("stop", "tool_calls", "length"):
                         yield {"kind": "incomplete"}
                         return
                     if finish:
                         complete = True
+                        truncated |= finish == "length"
                     delta = choices[0].get("delta") or {}
 
-                    reasoning_piece = delta.get("reasoning_content")
-                    if reasoning_piece and not emitted_reasoning_hint and not content_parts:
+                    reasoning_piece = delta.get("reasoning_content") or delta.get("reasoning")
+                    if reasoning_piece and not emitted_reasoning_hint:
                         emitted_reasoning_hint = True
                         yield {"kind": "reasoning_active"}
+
+                    if isinstance(reasoning_piece, str) and reasoning_piece:
+                        yield {"kind": "reasoning_delta", "text": reasoning_piece}
 
                     content_piece = delta.get("content")
                     if content_piece is not None and not isinstance(content_piece, str):
@@ -116,6 +142,16 @@ async def _stream_llm_step(
         if v["name"]
     ]
     comp_text = "".join(content_parts)
+    if truncated:
+        if len(comp_text.strip()) < 40:
+            yield {"kind": "truncated_empty"}
+            yield {"kind": "incomplete"}
+            return
+        assembled_tcs.clear()
+        yield {"kind": "delta", "text": LENGTH_NOTE}
+    if not assembled_tcs and not comp_text.strip():
+        yield {"kind": "incomplete"}
+        return
     p_tok, c_tok, _ = extract_usage_from_response(
         {"usage": raw_usage} if raw_usage else None,
         prompt_chars=prompt_chars,
@@ -123,7 +159,8 @@ async def _stream_llm_step(
     )
     yield {
         "kind": "step_complete",
-        "content": comp_text,
+        "content": comp_text + (LENGTH_NOTE if truncated else ""),
+        "truncated": truncated,
         "tool_calls": assembled_tcs,
         "prompt_tokens": p_tok,
         "completion_tokens": c_tok,

@@ -89,7 +89,8 @@ export interface AgentPickItem {
   conviction_summary: string;
   bull_points: AgentPickBullPoint[];
   risk_counterpoints: string[];
-  quant_facts: Record<string, number | string | string[] | boolean | null> & { candidate_sources?: string[] };
+  quant_facts: Record<string, unknown> & { candidate_sources?: string[];
+    four_elements?: Record<"core_catalyst"|"structure_entry"|"capital_verify"|"fatal_counterpoint",string> };
   strike_low: number;
   strike_high: number;
   stop_price: number;

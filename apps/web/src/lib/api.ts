@@ -230,13 +230,13 @@ export const api = {
       { method: "POST", token, body: JSON.stringify({ symbol, question }) }
     ),
   sentinelBrief: (token: string | null, symbol: string | null, event_text: string) =>
-    request<{ agent: string; symbol: string; engine: string; content: string }>("/agents/sentinel-brief", {
+    request<{ agent: string; symbol: string; engine: string; engine_mode?: string; content: string }>("/agents/sentinel-brief", {
       method: "POST",
       token,
       body: JSON.stringify({ symbol, event_text }),
     }),
   dailyReview: (token: string | null, tradeDate?: string) =>
-    request<{ agent: string; engine: string; content: string }>(
+    request<{ agent: string; engine: string; engine_mode?: string; content: string; degraded?: boolean; reason_cn?: string; reason_code?: string; retryable?: boolean; facts_snapshot?: Record<string,unknown> }>(
       tradeDate ? `/agents/daily-review?trade_date=${encodeURIComponent(tradeDate)}` : "/agents/daily-review",
       {
         method: "POST",

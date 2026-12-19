@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { AdvisorDegradedBanner } from "@/components/advisor/AdvisorDegradedBanner";
+import { readable, type AdvisorDegradedInfo } from "@/components/advisor/advisorTypes";
 import { reviewHidden } from "./reviewGuards";
 import { TomorrowPickStrip } from "./TomorrowPickStrip";
 import { ReviewScript } from "./ReviewScript";
@@ -59,6 +61,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
   const pushToast = useTerminalStore((s) => s.pushToast);
   const openGuestAuthGate = useGuestAuthGate();
 
+  const [failure, setFailure] = useState<AdvisorDegradedInfo>();
   const [aiDraft, setAiDraft] = useState("");
   const [generating, setGenerating] = useState(false);
   const owner = useAuthStore((s) => s.authUser?.user_id);
@@ -66,6 +69,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
   context.current = { owner, tradeDate };
   useEffect(() => {
     setAiDraft("");
+    setFailure(undefined);
     setGenerating(false);
   }, [owner, tradeDate]);
 
@@ -127,7 +131,17 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
     try {
       const res = await api.dailyReview(accessToken, tradeDate);
       if (!current()) return;
-      setAiDraft(res.content);
+      if (res.degraded) {
+        setFailure({
+          reason_code: res.reason_code ?? "provider_error",
+          reason_cn: res.reason_cn ?? res.content,
+          facts_snapshot: res.facts_snapshot ?? {},
+          retryable: res.retryable ?? true,
+        });
+        return;
+      }
+      setFailure(undefined);
+      setAiDraft(readable(res.content));
       pushToast({
         title: `${res.engine}已生成《${tradeDate} 游资复盘与明日剧本》`,
         tone: "success",
@@ -234,6 +248,7 @@ function PlanEditor({ tradeDate, playScript, blocked }: SOPWizardProps) {
         </div>
 
         <TomorrowPickStrip key={tradeDate} tradeDate={tradeDate} onAdd={addPick} blocked={blocked} />
+        {failure && <AdvisorDegradedBanner info={failure} disabled={generating} retry={handleAiGenerate} />}
         {playScript && <ReviewScript tradeDate={tradeDate} playScript={{ ...playScript, anchors: playScript.anchors.filter((r) => !blocked?.has(r.symbol.toUpperCase())) }} onAdd={addPick} />}
       </div>
       {/* Quick Emotion Regime Presets & Mainline Edit */}
