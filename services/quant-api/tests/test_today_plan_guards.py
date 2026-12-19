@@ -233,3 +233,224 @@ def test_unlinked_legacy_pick_refresh_cannot_reuse_a_previous_confirmation(desk)
         assert decide(c, current).status_code == 200
     db.execute("UPDATE user_battle_plan_meta SET plan_status='AI_ARCHIVED'")
     assert decide(c, current, "dismiss").status_code == 409
+
+
+def test_settlement_requires_per_symbol_proof_and_complete_historical_receipts(desk, monkeypatch):
+    from app.domains.screener.daily_batch import daily_batch, save_batch
+
+    c, _, market, _, clock = desk
+    assert add(c, A, B, low=10, high=10.2, stop=9.8).status_code == 200
+    marker = {}
+    monkeypatch.setattr(marks, "get_redis_runtime", lambda: SimpleNamespace(get_json=marker.get))
+    key = f"pgc:screener:last_sync:{DAY}"
+    close = clock.at.replace(hour=15, minute=5)
+    tomorrow = close + timedelta(days=1)
+
+    def publish(quotes, final=True):
+        rows = [
+            dict(trade_date=DAY, symbol=s, open=10, high=11, low=9, close=p, pre_close=10, amount=1e8, vol=5000)
+            for s, p in quotes.items()
+        ]
+        batch = daily_batch(DAY, rows)
+        stamp = clock.at.timestamp()
+        save_batch(market, batch, started=stamp, received=stamp + 1, is_close=final)
+        if batch.verified:
+            marker[key] = dict(
+                trade_date=DAY, is_closed_final=final, verified_symbols=[s.lower() for s in batch.verified]
+            )
+
+    def read(at, expected_a, expected_b):
+        clock.at = at
+        rows = {r["symbol"]: r for r in c.get(PATH, params={"day": DAY}).json()["items"]}
+        assert {s: r["cur_price"] for s, r in rows.items()} == {A: expected_a, B: expected_b}
+        if expected_a is None:
+            assert rows[A]["dist_to_trigger_pct"] is None and rows[A]["trigger_label"] == "待出价"
+
+    clock.at = close.replace(hour=14, minute=48)
+    publish({A: 9.31}, final=False)
+    read(close, None, None)
+    read(tomorrow, None, None)
+    marker.clear()
+    read(tomorrow, None, None)
+    read(close, None, None)
+    marker[key] = dict(trade_date="2026-12-03", is_closed_final=True, verified_symbols=[A])
+    read(close, None, None)
+    marker.clear()
+    publish({})
+    read(tomorrow, None, None)
+    read(close, None, None)
+    publish({B: 10.2})
+    read(close, None, 10.2)
+    read(tomorrow, None, 10.2)
+    marker.clear()
+    read(tomorrow, None, None)
+    market.execute(
+        """INSERT INTO daily_quotes(trade_date,symbol,name,open,high,low,close,prev_close,pct_chg,
+                                    turnover_yi,vol_mult_5d,ma5,ma10,ma20,boll_up,boll_low)
+           VALUES (?,?,'样本',10,12,9,11,10,10,1,1,10,10,10,11,9)""",
+        [DAY, A],
+    )
+    read(tomorrow, 11, None)
+    read(close, 11, None)
+    publish({A: 10.15, B: 10.1})
+    read(close, 10.15, 10.1)
+    marker.clear()
+    read(close, 11, None)
+    read(tomorrow, 10.15, 10.1)
+
+
+@pytest.mark.parametrize("receipts", [False, True])
+def test_backfill_or_close_only_is_eligible_without_intraday_writes(desk, monkeypatch, receipts):
+    c, _, market, _, clock = desk
+    assert add(c, A).status_code == 200
+    market.execute(
+        """INSERT INTO screener_daily_snapshot(trade_date,symbol,name,open,high,low,close,prev_close,pct_chg)
+           VALUES (?,?,'样本',10,12,9,11,10,10)""", [DAY, A]
+    )
+    if receipts:
+        market.execute(
+            """INSERT INTO market_feed_receipts VALUES ('final',?,now(),now(),TRUE,1,1,0,0,0,'[]')""", [DAY]
+        )
+    clock.at += timedelta(days=1)
+    marker = {}
+    monkeypatch.setattr(marks, "get_redis_runtime", lambda: SimpleNamespace(get_json=lambda _: marker))
+    assert item(c)["cur_price"] == 11
+    marker.update(trade_date=DAY, is_closed_final=False, verified_symbols=[A])
+    assert item(c)["cur_price"] is None
+    marker.update(is_closed_final=True, verified_symbols=[])
+    assert item(c)["cur_price"] is None
+
+
+def fractional_slot(c, db):
+    slot = dict(slot_idx=0, symbol=A, trig=10, stop=9, target=14, planned_pct=12.5)
+    db.execute(
+        "INSERT INTO user_risk_book(user_id,slots_json,trade_logs_json) VALUES ('member',?,'[]')",
+        [json.dumps([slot])],
+    )
+    assert patch(c, item(c)["watch_version"], note="先看量").status_code == 200
+
+
+def saved_summary(db):
+    return json.loads(db.fetch_scalar("SELECT ai_summary_json FROM user_research_pool WHERE symbol=?", [A]))
+
+
+@pytest.mark.parametrize("new_pct", [20, 0])
+def test_pool_allocation_wins_and_later_desk_notes_preserve_it(desk, new_pct):
+    from app.routes.screener import router
+
+    c, db, _, who, _ = desk
+    who.role = "admin"
+    c.app.include_router(router)
+    fractional_slot(c, db)
+    old = item(c)["watch_version"]
+    first = c.get("/research-pool").json()[0]
+    assert first["planned_pct"] == item(c)["planned_pct"] == saved_summary(db)["desk_planned_pct"] == 12.5
+
+    def check():
+        assert db.fetch_scalar("SELECT planned_pct FROM user_battle_plan_meta") == new_pct
+        assert item(c)["planned_pct"] == c.get("/research-pool").json()[0]["planned_pct"] == new_pct
+        assert "desk_planned_pct" not in saved_summary(db)
+
+    body = dict(planned_pct=new_pct, version=first["version"])
+    assert c.patch(f"/research-pool/{A}/meta", json=body).status_code == 200
+    check()
+    assert item(c)["note"] == "先看量"
+    assert patch(c, old, note="过期").status_code == 409
+    assert patch(c, item(c)["watch_version"], note="仅修改备注").status_code == 200
+    assert add(c, A, origin_tag="选股雷达").status_code == 200
+    check()
+    assert patch(c, item(c)["watch_version"], planned_pct=None).status_code == 200
+    assert patch(c, item(c)["watch_version"], note="清空后再改备注").status_code == 200
+    assert "desk_planned_pct" not in saved_summary(db)
+    assert item(c)["planned_pct"] is db.fetch_scalar("SELECT planned_pct FROM user_battle_plan_meta") is None
+
+
+@pytest.mark.parametrize("new_pct", [None, 0, 20])
+def test_desk_explicit_allocation_removes_fraction_even_if_metadata_already_matches(desk, new_pct):
+    c, db, *_ = desk
+    fractional_slot(c, db)
+    if new_pct is not None:
+        db.execute("UPDATE user_battle_plan_meta SET planned_pct=?", [new_pct])
+        assert item(c)["planned_pct"] == new_pct
+    assert patch(c, item(c)["watch_version"], planned_pct=new_pct).status_code == 200
+    assert "desk_planned_pct" not in saved_summary(db)
+    assert patch(c, item(c)["watch_version"], note="继续观察").status_code == 200
+    assert item(c)["planned_pct"] == new_pct
+
+
+def test_pool_reanalysis_keeps_fraction_until_explicit_change(desk):
+    from app.services.research_pool_service import add_and_analyze_pool
+
+    c, db, *_ = desk
+    fractional_slot(c, db)
+    store = c.app.dependency_overrides[get_db]()
+    assert add_and_analyze_pool(store, "member", [A])[0]["planned_pct"] == 12.5
+    assert add_and_analyze_pool(store, "member", [A], planned_pct=0)[0]["planned_pct"] == 0
+    assert "desk_planned_pct" not in saved_summary(db)
+    assert item(c)["planned_pct"] == 0
+
+
+@pytest.mark.parametrize("state", ["EXITED", "ELIMINATED", "AI_ARCHIVED"])
+@pytest.mark.parametrize("slot", [True, False])
+def test_independent_list_requires_explicit_rejoin_before_editing(desk, state, slot):
+    c, db, *_ = desk
+    db.execute(
+        """INSERT INTO user_risk_book(user_id,sop_picks_json,slots_json,trade_logs_json)
+           VALUES ('member',?,?,'[]')""",
+        ["[]" if slot else json.dumps([A]), json.dumps([{"symbol": A, "trig": 10}]) if slot else "[]"],
+    )
+    version = item(c)["watch_version"]
+    assert version and item(c)["needs_rejoin"] is False
+    if state == "AI_ARCHIVED":
+        candidate(c)
+        assert decide(c, "old", "dismiss").status_code == 200
+    else:
+        assert add(c, A).status_code == 200
+        db.execute("UPDATE user_research_pool SET lifecycle_stage=?, exit_reason='已结案'", [state])
+    retired = item(c)
+    assert retired["tier"] == "watch" and retired["watch_version"] is None and retired["needs_rejoin"]
+    assert retired["sources"] == ["核心计划" if slot else "复盘观察"]
+    audit = db.fetchall_tuples("SELECT pool_id,lifecycle_stage,exit_reason FROM user_research_pool")
+    assert patch(c, version, note="迟到请求").status_code == 409
+    assert db.fetchall_tuples("SELECT pool_id,lifecycle_stage,exit_reason FROM user_research_pool") == audit
+    assert add(c, A, origin_tag=retired["origin_label"]).status_code == 200
+    fresh = item(c)
+    assert fresh["needs_rejoin"] is False and fresh["watch_version"] and fresh["tier"] == "watch"
+    assert patch(c, fresh["watch_version"], note="重新跟踪").status_code == 200
+    assert saved_summary(db)["desk_note"] == item(c)["note"] == "重新跟踪"
+
+
+def test_retired_pool_does_not_block_formal_plan_or_other_user(desk):
+    c, db, _, who, _ = desk
+    seed_book(db)
+    assert add(c, A).status_code == 200
+    db.execute("UPDATE user_research_pool SET lifecycle_stage='EXITED'")
+    save_formal(c)
+    assert item(c)["tier"] == "formal" and not item(c)["needs_rejoin"]
+    who.user_id = "other"
+    assert add(c, A).status_code == 200
+    assert not item(c)["needs_rejoin"] and item(c)["watch_version"]
+
+
+@pytest.mark.parametrize("invalid", [True, "12.5", float("nan"), float("inf")])
+def test_allocation_requires_a_finite_numeric_fallback(invalid):
+    from app.domains.screener.pool_defense import planned_allocation
+
+    summary = {"desk_planned_pct": invalid}
+    assert planned_allocation({}, summary) is None
+    assert planned_allocation({}, summary, 15) == 15
+    assert planned_allocation({"planned_pct": 0}, summary, 15) == 0
+
+
+def test_rejoining_ignored_independent_pick_honors_quota(desk, monkeypatch):
+    c, db, *_ = desk
+    seed_book(db)
+    candidate(c)
+    assert decide(c, "old", "dismiss").status_code == 200
+    monkeypatch.setattr(
+        entitlement, "get_user_entitlement", lambda *_a, **_k: {"quotas": {"research_pool_monthly": 1}}
+    )
+    assert add(c, B).status_code == 200
+    assert add(c, A, origin_tag=item(c)["origin_label"]).status_code == 403
+    assert item(c)["needs_rejoin"] and item(c)["watch_version"] is None
+    assert db.fetch_scalar("SELECT plan_status FROM user_battle_plan_meta WHERE symbol=?", [A]) == "AI_ARCHIVED"

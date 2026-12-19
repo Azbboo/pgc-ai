@@ -124,22 +124,40 @@ def _auctions(db: DuckDBClient, td: str, symbols: list[str], at: datetime) -> di
     return matches
 
 
+def _settled_symbols(db: DuckDBClient, td: str, symbols: list[str], at: datetime) -> list[str]:
+    """Snapshot rows survive empty and partial batches, including overnight."""
+    meta = marks.get_redis_runtime().get_json(f"pgc:screener:last_sync:{td}")
+    if isinstance(meta, dict) and meta.get("trade_date") == td:
+        verified = meta.get("verified_symbols")
+        if meta.get("is_closed_final") is not True or not isinstance(verified, list):
+            return []
+        settled = {str(s).upper() for s in verified}
+        return [s for s in symbols if s in settled]
+    if td >= at.date().isoformat():
+        return []
+
+    receipts = db.fetchall_tuples(
+        "SELECT is_close, accepted FROM market_feed_receipts WHERE trade_date=?", [td]
+    )
+    if not receipts:  # Historical backfills predate batch receipts.
+        return symbols
+    largest_close = max((count for final, count in receipts if final), default=0)
+    if largest_close <= 0:
+        return []
+    if any(not final and count > 0 for final, count in receipts):
+        total = db.fetch_scalar("SELECT COUNT(*) FROM screener_daily_snapshot WHERE trade_date=?", [td])
+        if largest_close < total:
+            return []
+    return symbols
+
+
 def _closing(db: DuckDBClient, td: str, symbols: list[str], at: datetime) -> dict[str, dict]:
     result = {}
-    # The last intraday batch may still occupy the snapshot when settlement is delayed.
-    meta = (
-        marks.get_redis_runtime().get_json(f"pgc:screener:last_sync:{td}")
-        if td == at.date().isoformat()
-        else None
-    )
-    provisional = (
-        isinstance(meta, dict) and meta.get("trade_date") == td and meta.get("is_closed_final") is False
-    )
-    tables = ("daily_quotes",) if provisional else ("screener_daily_snapshot", "daily_quotes")
-    for table in tables:
-        pending = [s for s in symbols if s not in result]
+    settled = _settled_symbols(db, td, symbols, at)
+    for table, eligible in (("screener_daily_snapshot", settled), ("daily_quotes", symbols)):
+        pending = [s for s in eligible if s not in result]
         if not pending:
-            break
+            continue
         ph = ",".join("?" for _ in pending)
         for r in db.fetchall_dicts(
             f"SELECT symbol,close,pct_chg FROM {table} WHERE trade_date=? AND UPPER(symbol) IN ({ph})",

@@ -167,6 +167,32 @@ describe("今日预案作战台", () => {
     const url = new URL(request.path, "https://example.com/");
     expect(url.searchParams.get("formal_revisions")).toBe(archive[0].plan_id + ":1," + archive[1].plan_id + ":3");
   });
+  it("原清单保留结案股，重加成功后才丢弃旧草稿", async () => {
+    const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const edit = vi.fn();
+    const row = { ...first, needs_rejoin: true, watch_version: null, origin_label: "核心计划" };
+    const draft = { note: "过期草稿", expected_version: "old" };
+    const editor = (busy: boolean) => render(<TodayPlanLevelEditor row={row} draft={draft}
+      edit={edit} save={save} busy={busy}/>);
+    const badge = render(<TodayPlanRow row={row} selected select={vi.fn()} save={save} busy={false}/>);
+    expect(badge.html).toContain("待重加");
+    expect(editor(true).html).toMatch(/<button[^>]*disabled[^>]*>重新加入观察/);
+    const card = editor(false);
+    expect(card.html).not.toMatch(/<form|保存价位|已变化，重读价位/);
+    expect(card.html).toContain("该股原观察已结案或已忽略，当前保留原清单记录");
+    await card.click("重新加入观察");
+    expect(edit).not.toHaveBeenCalled();
+    await card.click("重新加入观察");
+    expect(edit).toHaveBeenCalledWith(null);
+    expect(save).toHaveBeenCalledWith({ kind: "add", body: { symbols: [first.symbol], origin_tag: "核心计划" } });
+  });
+  it("缺少可编辑版本时也只显示重加入口，新版本解锁价位表单", () => {
+    const show = (row: Item) => render(<TodayPlanLevelEditor row={row} draft={null}
+      edit={vi.fn()} save={vi.fn()} busy={false}/>).html;
+    expect(show({ ...first, watch_version: null })).toContain("重新加入观察");
+    expect(show({ ...first, needs_rejoin: true })).not.toContain("保存价位");
+    expect(show({ ...first, needs_rejoin: false, watch_version: "new" })).toContain("保存价位");
+  });
   it("改价保存后才结束编辑", async () => {
     const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     const edit = vi.fn();

@@ -4082,6 +4082,7 @@ export interface components {
       low?: number | null;
       m_price?: number | null;
       name: string;
+      needs_rejoin?: boolean;
       note?: string;
       origin_label: string;
       planned_pct?: number | null;

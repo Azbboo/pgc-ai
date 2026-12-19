@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException
 
 from app.domains.monitor import quota_order
+from app.domains.screener.pool_defense import planned_allocation
 from app.storage.duckdb_client import DuckDBClient
 from app.utils.auction_observations import value_of
 from app.utils.market_symbols import normalize_symbol
@@ -122,7 +123,7 @@ def pool_levels(row: dict) -> dict:
         high=price(row.get("strike_high")),
         stop=price(row.get("trailing_stop")) or price(row.get("stop_price")),
         target=price(row.get("tp1_price")) or price(row.get("target_price")),
-        planned_pct=summary.get("desk_planned_pct", row.get("planned_pct")),
+        planned_pct=planned_allocation(row, summary),
     )
 
 
@@ -240,10 +241,26 @@ def collect(db: DuckDBClient, owner: str) -> dict[str, dict]:
     for pick in picks:
         if isinstance(pick, str) and (sym := normalize_symbol(pick)):
             add(sym, "复盘观察")["in_sop_picks"] = True
+    retired_syms = set()
+    if by_symbol or picks:
+        retired_syms = {
+            rec["sym"]
+            for rec in db.fetchall_dicts(
+                """SELECT UPPER(p.symbol) AS sym FROM user_research_pool p
+                   LEFT JOIN user_battle_plan_meta m
+                     ON m.user_id=p.user_id AND UPPER(m.symbol)=UPPER(p.symbol)
+                   WHERE p.user_id=? AND (COALESCE(m.plan_status,'')='AI_ARCHIVED'
+                      OR COALESCE(p.lifecycle_stage,'') IN ('EXITED','ELIMINATED'))""",
+                [owner],
+            )
+        }
     active = quota_order.active_symbols(db, owner) if result else set()
     for sym, row in result.items():
         row["alerts_mounted"] = sym in active
-        if "watch_version" not in row:
+        row["needs_rejoin"] = row["tier"] == "watch" and sym in retired_syms
+        if row["needs_rejoin"]:
+            row["watch_version"] = None
+        elif "watch_version" not in row:
             row["watch_version"] = watch_version(
                 owner, sym, {}, by_symbol.get(sym, {}), row.get("in_sop_picks", False), revision
             )

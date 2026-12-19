@@ -70,6 +70,9 @@ class TodayPlanItem(BaseModel, allow_inf_nan=False):
     formal_plan_id: str | None = None
     formal_revisions: list[FormalPlanRef] = Field(default_factory=list)
     watch_version: str | None = None
+    needs_rejoin: bool = Field(
+        default=False, description="原观察已结案或已忽略，需先显式重新加入今日观察后方可编辑价位"
+    )
     ai_pick_id: str | None = None
     book: PlanVersion | None = None
     selection: dict[str, Any] | None = None

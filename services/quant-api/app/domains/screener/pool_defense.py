@@ -50,6 +50,16 @@ def restart(db: DuckDBClient, owner: str, row: Row, summary: Row, mode: str, now
     )
 
 
+def planned_allocation(row: Row, summary: Row, default: int | None = None) -> int | float | None:
+    """An explicit allocation, including zero, supersedes a legacy slot fraction."""
+    if row.get("planned_pct") is not None:
+        return int(row["planned_pct"])
+    inherited = summary.get("desk_planned_pct")
+    if isinstance(inherited, (int, float)) and observed(inherited) is not None:
+        return inherited
+    return default
+
+
 def retain_context(summary: Row, existing: Row | None, stage: str) -> None:
     if not existing:
         return

@@ -285,6 +285,12 @@ def test_hydration(desk, monkeypatch):
                      VALUES (?,?,'样本',10,12,9,12,10,20),(?,?,'样本',10,12,9,'NaN',10,0)""",
         [DAY, A, DAY, C],
     )
+    proof = {}
+    monkeypatch.setattr(marks, "get_redis_runtime", lambda: SimpleNamespace(get_json=lambda _: proof))
+    rows = {r["symbol"]: r for r in c.get(PATH).json()["items"]}
+    assert rows[A]["cur_price"] is None and rows[A]["trigger_label"] == "待出价"
+    assert rows[A]["dist_to_trigger_pct"] is None
+    proof.update(trade_date=DAY, is_closed_final=True, verified_symbols=[A, C])
     rows = {r["symbol"]: r for r in c.get(PATH).json()["items"]}
     assert rows[A]["trigger_position"] == "target" and rows[A]["after_auc_pct"] == 20
     assert rows[C]["cur_price"] is None

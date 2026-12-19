@@ -17,7 +17,7 @@ from app.domains.membership.entitlement import (
     get_user_quota_lock,
 )
 from app.domains.screener.pool_analysis import analyze_pool_stock
-from app.domains.screener.pool_defense import retain_context
+from app.domains.screener.pool_defense import planned_allocation, retain_context
 from app.domains.screener.pool_records import current, prepare_manual, version
 from app.domains.screener.selection import SelectionRef, capture_selection
 from app.domains.trading_agent.profile_service import lock_member
@@ -116,7 +116,7 @@ def list_research_pool(db: DuckDBClient, user_id: str) -> list[dict[str, Any]]:
                 "plan_status": str(r.get("plan_status") or ("READY" if grade in ("S", "A") else "WATCH")),
                 "origin_type": str(r.get("origin_type") or "MANUAL"),
                 "agent_pick_id": str(r.get("agent_pick_id") or ""),
-                "planned_pct": int(r.get("planned_pct")) if r.get("planned_pct") is not None else default_pct,
+                "planned_pct": planned_allocation(r, summary, default_pct),
                 "source_strategy": str(r.get("source_strategy") or r["source_tag"]),
                 "added_trade_date": str(r["added_trade_date"])[:10] if r.get("added_trade_date") else "",
                 "alerts_mounted": sym in rule_syms,
@@ -174,17 +174,17 @@ def add_and_analyze_pool(
     if emit_audit and source_tag == "AI精选自动":
         raise HTTPException(422, "请使用自己的观察分组")
     scope = nullcontext(db) if member_locked else db.oltp_transaction()
-    with get_user_quota_lock(user_id), scope as db:
+    with get_user_quota_lock(user_id), scope as tx:
         req_syms = list(dict.fromkeys(s for s in (normalize_symbol(x) for x in symbols[:15]) if s))
-        source = capture_selection(db, req_syms, selection) if selection else None
+        source = capture_selection(tx, req_syms, selection) if selection else None
         if (emit_audit or refresh_only) and not member_locked:
-            lock_member(db, user_id)
+            lock_member(tx, user_id)
         if emit_audit:
             if not member_locked:
                 for sym in sorted(req_syms):
-                    prepare_manual(db, user_id, sym)
+                    prepare_manual(tx, user_id, sym)
             if req_syms:
-                existing_rows = db.fetchall_dicts(
+                existing_rows = tx.fetchall_dicts(
                     "SELECT UPPER(symbol) AS sym FROM user_research_pool WHERE user_id = ?",
                     [user_id],
                 )
@@ -193,9 +193,9 @@ def add_and_analyze_pool(
                     raise HTTPException(409, "这只股票已有观察计划，已保留原来的入选依据")
                 new_units = sum(1 for s in req_syms if s not in existing_syms)
                 if new_units > 0:
-                    used = get_monthly_research_pool_count(db, user_id)
+                    used = get_monthly_research_pool_count(tx, user_id)
                     enforce_monthly_quota(
-                        db,
+                        tx,
                         user_id,
                         used_count=used,
                         requested_units=new_units,
@@ -205,19 +205,19 @@ def add_and_analyze_pool(
         added_symbols: list[str] = []
         for sym in req_syms:
             if not emit_audit:
-                prior = db.fetchone_dict(
+                prior = tx.fetchone_dict(
                     "SELECT plan_status FROM user_battle_plan_meta WHERE user_id=? AND UPPER(symbol)=?",
                     [user_id,sym],
                 )
                 if prior and prior["plan_status"] in ("AI_PENDING","AI_ARCHIVED"):
                     raise HTTPException(409, "候选状态已变化，请刷新作战池")
-                if refresh_only and not db.fetchone_dict(
+                if refresh_only and not tx.fetchone_dict(
                     "SELECT pool_id FROM user_research_pool WHERE user_id=? AND UPPER(symbol)=?", [user_id,sym]
                 ):
                     continue
             added_symbols.append(sym)
-            analysis = analyze_pool_stock(db, sym, source_tag=source_tag)
-            existing = db.fetchone_dict(
+            analysis = analyze_pool_stock(tx, sym, source_tag=source_tag)
+            existing = tx.fetchone_dict(
                 """
                 SELECT pool_id, added_at, ai_summary_json, lifecycle_stage, entry_mode, entry_price, entry_date,
                        watch_days, exit_reason, stage_updated_at, tp1_price, trailing_stop
@@ -241,7 +241,9 @@ def add_and_analyze_pool(
                 )
             )
             summary_obj = dict(analysis["ai_summary"])
-            retain_context(summary_obj,existing,cur_stage)
+            retain_context(summary_obj, existing, cur_stage)
+            if planned_pct is not None:
+                summary_obj.pop("desk_planned_pct", None)
             if source:
                 if source["source"] == "research" and source["day"] != str(summary_obj.get("trade_date"))[:10]:
                     raise HTTPException(409, "研究日期已有变化，请刷新后再确认加入")
@@ -262,7 +264,7 @@ def add_and_analyze_pool(
                 # A transient market gap or routine re-grade cannot reset an existing defense.
                 for key in ("tp1_price", "trailing_stop"):
                     defense[key] = max(safe_float(existing.get(key)), safe_float(defense.get(key)))
-            db.execute(
+            tx.execute(
                 """
                 INSERT OR REPLACE INTO user_research_pool
                 (pool_id, user_id, symbol, name, source_tag, ai_grade, pattern_label,
@@ -305,11 +307,11 @@ def add_and_analyze_pool(
                 if planned_pct is not None
                 else (20 if grade == "S" else (15 if grade == "A" else (10 if grade == "B" else 0)))
             )
-            existing_meta = db.fetchone_dict(
+            existing_meta = tx.fetchone_dict(
                 "SELECT added_trade_date, planned_pct, source_strategy, origin_type, agent_pick_id, alerts_mounted, audit_t1_open_pct, audit_t1_high_pct, audit_t1_close_pct, audit_t3_close_pct, audit_note, plan_status FROM user_battle_plan_meta WHERE user_id = ? AND UPPER(symbol) = ?",
                 [user_id, sym],
             )
-            db.execute(
+            tx.execute(
                 """
                 INSERT OR REPLACE INTO user_battle_plan_meta
                 (user_id, symbol, plan_status, planned_pct, source_strategy, added_trade_date,
@@ -342,7 +344,7 @@ def add_and_analyze_pool(
             )
         if emit_audit and added_symbols:
             write_audit_log(
-                db,
+                tx,
                 category="user_action",
                 action="research_pool_update",
                 actor_user_id=user_id,
@@ -369,7 +371,7 @@ def update_battle_plan_meta(
         record = tx.fetchone_dict("SELECT pool_id FROM user_research_pool WHERE user_id=? AND UPPER(symbol)=?",[user_id,sym])
         if not record:
             raise HTTPException(404, "观察记录已移出，请刷新作战池")
-        current(tx,user_id,record["pool_id"],expected)
+        row = current(tx, user_id, record["pool_id"], expected)
         existing = tx.fetchone_dict(
             "SELECT * FROM user_battle_plan_meta WHERE user_id = ? AND UPPER(symbol) = ?",
             [user_id, sym],
@@ -377,6 +379,15 @@ def update_battle_plan_meta(
         now = datetime.now(UTC).replace(tzinfo=None)
         if not existing:
             raise HTTPException(409,"还没有对应的计划，请重新核对观察记录")
+        if planned_pct is not None:
+            raw = row["ai_summary_json"]
+            summary = json.loads(raw) if isinstance(raw, str) else raw
+            if summary and "desk_planned_pct" in summary:
+                summary.pop("desk_planned_pct")
+                tx.execute(
+                    "UPDATE user_research_pool SET ai_summary_json=? WHERE user_id=? AND pool_id=?",
+                    [json.dumps(summary, ensure_ascii=False), user_id, row["pool_id"]],
+                )
         # Compatibility clients still submit a checkbox. Only saved rules can enable monitoring.
         from app.domains.monitor.quota_order import active_symbols
 

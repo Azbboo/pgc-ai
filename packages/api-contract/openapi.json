@@ -26932,6 +26932,12 @@
             "title": "Name",
             "type": "string"
           },
+          "needs_rejoin": {
+            "default": false,
+            "description": "原观察已结案或已忽略，需先显式重新加入今日观察后方可编辑价位",
+            "title": "Needs Rejoin",
+            "type": "boolean"
+          },
           "note": {
             "default": "",
             "title": "Note",

@@ -40,6 +40,14 @@ export function TodayPlanLevelEditor({ row, draft, edit, save, busy }: {
       })}>忽略候选</button>
     </div>;
   }
+  if (row.needs_rejoin || (row.tier === "watch" && !row.watch_version)) {
+    return <div className={css.formal}>
+      <p>该股原观察已结案或已忽略，当前保留原清单记录；重新加入今日观察后可编辑价位与备注。</p>
+      <button type="button" className={css.primary} disabled={busy} onClick={async () => {
+        if (await save({ kind: "add", body: { symbols: [row.symbol], origin_tag: row.origin_label } })) edit(null);
+      }}>重新加入观察</button>
+    </div>;
+  }
   // Only submit the edited fields. A note must not overwrite a trailing stop updated elsewhere.
   const values = { ...initialLevels(row), ...draft };
   // Capture the version on the first keystroke and keep it through background refreshes.

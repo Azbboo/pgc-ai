@@ -21,6 +21,7 @@ export function TodayPlanRow({ row, selected, select, save, busy }: {
           <strong>{row.name}</strong><span className="font-mono-num">{code(symbol)}</span>
           <span className={css.source}>{row.origin_label}</span>
           {row.alerts_mounted && <Bell size={12} aria-label="已设提醒" />}
+          {row.needs_rejoin && <b>待重加</b>}
           {tier !== "watch" && <b>{tier === "formal" ? "正式预案" : "AI 待核对"}</b>}
         </span>
         <span className={css.readings}>

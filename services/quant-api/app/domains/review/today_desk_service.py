@@ -105,13 +105,18 @@ def _save(tx, owner, sym, name, existing, meta, body, source, slot, now):
     changes = body.model_dump(exclude_unset=True, include=set(TodayPlanLevels.model_fields))
     if existing and isinstance(body, TodayPlanEdit):
         current = {**fields, "note": sources.pool_note(existing)}
-        changes = {k: v for k, v in changes.items() if v != current[k]}
+        changes = {
+            k: v for k, v in changes.items()
+            if v != current[k] or (k == "planned_pct" and "desk_planned_pct" in summary)
+        }
         if not changes:
             return
     # The legacy five-slot record accepts fractions. The metadata column accepts integers only.
     pct = fields.get("planned_pct")
     if "planned_pct" in changes:
         summary.pop("desk_planned_pct", None)
+    elif existing:
+        fields["planned_pct"] = meta.get("planned_pct")
     elif isinstance(pct, float) and not pct.is_integer():
         summary["desk_planned_pct"] = pct
         fields["planned_pct"] = None
@@ -178,10 +183,13 @@ def _save(tx, owner, sym, name, existing, meta, body, source, slot, now):
     if meta:
         if activate:
             _sync_decision(tx, owner, sym, meta, "WATCH", now)
+        status = "WATCH" if activate or not existing else status or "WATCH"
+        allocation = "planned_pct=?," if "planned_pct" in changes else ""
+        params = [levels.planned_pct] if allocation else []
         tx.execute(
-            """UPDATE user_battle_plan_meta SET planned_pct=?,plan_status=?,origin_type='MANUAL',updated_at=?
-               WHERE user_id=? AND UPPER(symbol)=?""",
-            [levels.planned_pct, "WATCH" if activate or not existing else status or "WATCH", now, owner, sym],
+            f"""UPDATE user_battle_plan_meta SET {allocation}plan_status=?,origin_type='MANUAL',updated_at=?
+                WHERE user_id=? AND UPPER(symbol)=?""",
+            [*params, status, now, owner, sym],
         )
     else:
         tx.execute(
